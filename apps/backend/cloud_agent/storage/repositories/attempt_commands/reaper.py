@@ -7,7 +7,12 @@ from typing import Any, override
 import asyncpg
 
 from cloud_agent.ports.attempt_commands import AttemptCommands
-from cloud_agent.storage._sql.turn_ledger import LeaseExpired, end_attempt
+from cloud_agent.storage._sql.turn_ledger import (
+    RUNNING_TURN_SQL,
+    LeaseExpired,
+    end_attempt,
+    running_turn,
+)
 from cloud_agent.storage.repositories.attempt_commands._common import AttemptCommandsBase, logger
 from cloud_agent_shared.log_context import bind
 
@@ -18,11 +23,14 @@ _CLOSED_STALE = "closed_stale"
 async def _lock_expired_attempt(conn: Any, attempt_id: int) -> Any | None:
     """Lock the attempt, its job and its conversation, if it is still expired."""
     return await conn.fetchrow(
-        """
+        f"""
         SELECT a.id AS attempt_id, a.job_id, j.thread_id, a.host_id,
-               j.state, j.cancel_requested, j.current_attempt_id,
+               j.state, {RUNNING_TURN_SQL}, j.current_attempt_id,
                member.sandbox_id, member.active_attempt_id AS member_attempt_id,
-               member.admitted_job_id, member.last_settled_job_id
+               member.admitted_job_id, member.last_settled_job_id,
+               -- One that the platform aborted before the agent started is free.
+               (SELECT count(*) FROM agent_attempts ran
+                WHERE ran.job_id = a.job_id AND ran.status <> 'aborted') AS attempts
         FROM agent_attempts a
         JOIN agent_jobs j ON j.id = a.job_id
         JOIN agent_threads t ON t.id = j.thread_id
@@ -95,9 +103,10 @@ class ReaperMixin(AttemptCommandsBase, AttemptCommands):
                 attempt_id=attempt_id,
                 thread_id=row["thread_id"],
                 host_id=row["host_id"],
+                attempts=row["attempts"],
                 max_attempts=max_attempts,
                 state=row["state"],
-                cancel_requested=row["cancel_requested"],
+                turn=running_turn(row),
                 current_attempt_id=row["current_attempt_id"],
                 sandbox_id=row["sandbox_id"],
                 member_attempt_id=row["member_attempt_id"],

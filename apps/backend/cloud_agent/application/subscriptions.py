@@ -12,7 +12,7 @@ from typing import TYPE_CHECKING
 from cloud_agent.domain.model_connections import ModelConnectionUnusable
 from cloud_agent.domain.model_efforts import EFFORT_SUPPORTED
 from cloud_agent.domain.subscriptions import (
-    SUBSCRIPTION_SETTINGS,
+    SUBSCRIPTION_GROUP,
     SubscriptionOffer,
     configured_subscription,
     subscription_efforts,
@@ -30,7 +30,7 @@ if TYPE_CHECKING:
 
 
 def _values() -> dict[str, object]:
-    return {setting.key: get_setting(setting.key) for setting in SUBSCRIPTION_SETTINGS}
+    return {setting.key: get_setting(setting.key) for setting in SUBSCRIPTION_GROUP.settings}
 
 
 def subscription_offers() -> list[SubscriptionOffer]:

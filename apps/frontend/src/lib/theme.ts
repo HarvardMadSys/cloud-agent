@@ -11,6 +11,9 @@ export const DARK_MEDIA_QUERY = '(prefers-color-scheme: dark)';
 
 export const DARK_CLASS = 'dark';
 
+/** `--ui-surface` of each theme, for the browser's own bars: the ground of a phone's top bar. */
+export const THEME_COLORS: Record<ResolvedTheme, string> = { light: '#ffffff', dark: '#18181b' };
+
 export function isThemePreference(value: unknown): value is ThemePreference {
   return typeof value === 'string' && (THEME_PREFERENCES as readonly string[]).includes(value);
 }
@@ -55,6 +58,8 @@ export function applyTheme(theme: ResolvedTheme): void {
   element.classList.toggle(DARK_CLASS, theme === 'dark');
   // Paints native widgets, such as scrollbars, in the matching scheme.
   element.style.colorScheme = theme;
+  // The tag is the boot script's.
+  document.querySelector('meta[name="theme-color"]')?.setAttribute('content', THEME_COLORS[theme]);
 }
 
 /**
@@ -69,6 +74,9 @@ export function themeBootScript(): string {
     `var d=p==='dark'||(p==='system'&&matchMedia(${JSON.stringify(DARK_MEDIA_QUERY)}).matches);`,
     `document.documentElement.classList.toggle(${JSON.stringify(DARK_CLASS)},d);`,
     "document.documentElement.style.colorScheme=d?'dark':'light';",
+    "var m=document.createElement('meta');m.name='theme-color';",
+    `m.content=d?${JSON.stringify(THEME_COLORS.dark)}:${JSON.stringify(THEME_COLORS.light)};`,
+    'document.head.appendChild(m);',
     '}catch(e){}})()',
   ].join('');
 }

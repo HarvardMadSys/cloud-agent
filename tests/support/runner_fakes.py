@@ -49,6 +49,9 @@ class SettingsSandboxManager:
     def list(self) -> None:
         raise SandboxManagerError(503, "nothing is observed here")
 
+    def observe(self) -> None:
+        self.list()
+
     def apply_host_settings(self, settings: dict[str, int]) -> dict[str, object]:
         return {"applied": dict(settings), "local": {}}
 

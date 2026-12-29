@@ -232,6 +232,79 @@ describe('sending in a side chat', () => {
     );
   });
 
+  it('is empty on return when the reader left before the answer, and sends nothing twice', async () => {
+    let answered!: () => void;
+    const submit = vi.mocked(submitThreadMessage).getMockImplementation()!;
+    vi.mocked(submitThreadMessage).mockImplementationOnce(async (...args) => {
+      await new Promise<void>((resolve) => (answered = resolve));
+      return submit(...args);
+    });
+    const view = render(<SideChat {...props()} />);
+    await ready();
+    fireEvent.click(screen.getByRole('button', { name: 'Send side chat message' }));
+    await waitFor(() => expect(answered).toBeDefined());
+    view.unmount();
+    await act(async () => answered());
+
+    render(<SideChat {...props()} />);
+    await screen.findByRole('button', { name: 'Stop side chat' });
+    expect(screen.getByRole('textbox')).toHaveValue('');
+    fireEvent.keyDown(screen.getByRole('textbox'), { key: 'Enter' });
+    expect(submitThreadMessage).toHaveBeenCalledOnce();
+  });
+
+  it.each([
+    ['as it was left', 'Why keep the files?', ''],
+    ['with the draft changed since', 'And the logs?', 'And the logs?'],
+  ])('shows a message that arrives after a return, %s', async (_how, text, left) => {
+    let answered!: () => void;
+    const submit = vi.mocked(submitThreadMessage).getMockImplementation()!;
+    vi.mocked(submitThreadMessage).mockImplementationOnce(async (...args) => {
+      await new Promise<void>((resolve) => (answered = resolve));
+      return submit(...args);
+    });
+    const view = render(<SideChat {...props()} />);
+    await ready();
+    fireEvent.click(screen.getByRole('button', { name: 'Send side chat message' }));
+    await waitFor(() => expect(answered).toBeDefined());
+    view.unmount();
+
+    render(<SideChat {...props()} />);
+    const send = screen.getByRole('button', { name: 'Send side chat message' });
+    await waitFor(() => expect(send).toBeEnabled());
+    fireEvent.change(screen.getByRole('textbox'), { target: { value: text } });
+    await act(async () => answered());
+    expect(await screen.findByRole('button', { name: 'Stop side chat' })).toBeVisible();
+    expect(screen.getByRole('textbox')).toHaveValue(left);
+  });
+
+  it('keeps the same words typed again while the first message is on its way', async () => {
+    let answered!: () => void;
+    const submit = vi.mocked(submitThreadMessage).getMockImplementation()!;
+    vi.mocked(submitThreadMessage).mockImplementationOnce(async (...args) => {
+      await new Promise<void>((resolve) => (answered = resolve));
+      return submit(...args);
+    });
+    render(<SideChat {...props()} />);
+    await ready();
+    const box = screen.getByRole('textbox');
+    fireEvent.click(screen.getByRole('button', { name: 'Send side chat message' }));
+    await waitFor(() => expect(answered).toBeDefined());
+    fireEvent.change(box, { target: { value: '' } });
+    fireEvent.change(box, { target: { value: 'Why keep the files?' } });
+    await act(async () => answered());
+    await screen.findByRole('button', { name: 'Stop side chat' });
+    expect(box).toHaveValue('Why keep the files?');
+  });
+
+  it('keeps an unsent draft for the return', async () => {
+    const view = render(<SideChat {...props()} />);
+    await ready();
+    view.unmount();
+    render(<SideChat {...props()} />);
+    expect(screen.getByRole('textbox')).toHaveValue('Why keep the files?');
+  });
+
   it('keeps a draft sent while preparing and sends it once the side chat is ready', async () => {
     let created!: (job: AgentJobApi) => void;
     vi.mocked(forkAgentJob).mockReturnValueOnce(new Promise((resolve) => (created = resolve)));

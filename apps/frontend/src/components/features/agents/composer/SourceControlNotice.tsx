@@ -39,8 +39,13 @@ export function SourceControlNotice({
     <div ref={root} className="mt-5">
       {needs === 'github' ? (
         <ConnectSourceControl needs="github" onAction={onRetry} pending={retrying} />
-      ) : needs === 'repositories' ? (
+      ) : needs === 'repositories' || needs === 'withheld' ? (
         <>
+          {needs === 'withheld' ? (
+            <div className="mb-3">
+              <ConnectSourceControl needs="withheld" />
+            </div>
+          ) : null}
           <ConnectSourceControl
             needs="repositories"
             onAction={() => void goToGitHub('manage')}

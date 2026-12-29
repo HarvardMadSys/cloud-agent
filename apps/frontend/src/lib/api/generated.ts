@@ -880,6 +880,8 @@ export interface ApiSchemas {
     repos_incomplete?: boolean;
     /** Whether `repos` is incomplete only because GitHub is still listing the repositories: a later read finds more. */
     repos_reading?: boolean;
+    /** Whether `repos` is incomplete because an organization keeps its repositories back, by its single sign-on, its IP allow list or a suspended App. Waiting does not mend it; the integrations say which one and why. */
+    repos_withheld?: boolean;
     /** Effort levels each runtime can express. */
     runtime_reasoning_efforts?: Record<string, string[]>;
     /** Runtime ids that can run here. */
@@ -1865,6 +1867,14 @@ export interface ApiSchemas {
   AgentWorkspaceWriteRequest: {
     content: string;
   };
+  /** What came back for a test alert. */
+  AlertTestResult: {
+    delivered: boolean;
+    /** The same in words. */
+    message: string;
+    /** The HTTP status the receiver answered with; null when it did not answer. */
+    status: number | null;
+  };
   /** The metadata every archive object carries, signed into its write. */
   ArchiveObjectMetadata: {
     'archive-format': 'tar-gzip-v1' | 'oci-layer-archive-v1';
@@ -2633,6 +2643,10 @@ export interface ApiSchemas {
     revision: number;
     ssh_connection_id: string;
   };
+  /** What administrators can configure, in the order the admin pages show it. */
+  ConfigurationResponse: {
+    pages: ApiSchemas['SettingsPageView'][];
+  };
   /** The state of an authorization whose connect answer did not arrive. */
   ConnectOutcomeRequest: {
     provider: 'github' | 'gitlab';
@@ -3151,6 +3165,8 @@ export interface ApiSchemas {
     variables: ApiSchemas['SavedVariableView'][];
     verify_script: string;
   };
+  /** What the workspace host answers a preparation with. */
+  EnvironmentPreparationReceipt: Record<string, unknown>;
   /** An environment test or snapshot build. */
   EnvironmentRunView: {
     base_sha: string;
@@ -3611,6 +3627,8 @@ export interface ApiSchemas {
     capacity?: ApiSchemas['HostCapacityReport'] | null;
     /** Non-numeric configuration in use, by name; unknown names are dropped. */
     config_reports?: Record<string, string> | null;
+    /** Whole seconds since the last success of each loop of the host's processes, or null for none since the process started. Unknown names and other values are dropped. */
+    host_loops?: Record<string, number | null> | null;
     /** Why this host claims nothing despite having room; an empty string clears it. */
     launch_error?: string | null;
     /** Why this host takes only turns of sandboxes it holds, such as low storage or memory. Left out or empty, it takes new sandboxes too. */
@@ -5412,6 +5430,67 @@ export interface ApiSchemas {
     expected_revision: number;
     role: 'admin' | 'member';
   };
+  /** One text a setting takes, and its name on the admin pages. */
+  SettingChoice: {
+    label: string;
+    value: string;
+  };
+  /** What follows from a change, said before it is saved. It has one trigger: to or when. */
+  SettingConsequence: {
+    /** What the page counts to say how much a change affects. */
+    count?: 'provider_links' | null;
+    /** Absent where the page writes it from count. */
+    text?: string | null;
+    /** The new value it follows from. */
+    to?: string | number | boolean | null;
+    /** changed is a value that was set becoming another one. */
+    when?: 'lowered' | 'changed' | null;
+  };
+  /** One setting: its rules, and the words the admin pages show for it. Never a saved value. */
+  SettingDefinition: {
+    /** What a change applies to, where it does not apply at once. */
+    applies_to?: 'New sign-ins' | 'New sign-ups' | 'New tasks' | 'New turns' | 'New sandboxes' | 'New uploads' | 'New servers' | 'New connections' | null;
+    /** The only texts it takes. */
+    choices?: ApiSchemas['SettingChoice'][] | null;
+    /** A text of entries separated by commas. */
+    comma_separated?: boolean;
+    consequence?: ApiSchemas['SettingConsequence'] | null;
+    default: string | number | boolean;
+    description?: string | null;
+    /** The settings that are stored and saved together with it. */
+    document: 'application' | 'servers';
+    /** The guide section that explains the setting, as page.md#section. */
+    guide?: string | null;
+    /** Unique in its document. */
+    key: string;
+    kind: 'string' | 'boolean' | 'integer' | 'number';
+    label: string;
+    maximum?: number | null;
+    /** Of a text, in characters. */
+    maximum_length?: number | null;
+    minimum?: number | null;
+    /** Of a secret, once it is set. */
+    minimum_bytes?: number | null;
+    /** A text of several lines. */
+    multiline?: boolean;
+    /** Write-only: its value is never read back. */
+    secret?: boolean;
+    /** For a secret, the settings that say where it is sent; changing one needs the secret entered again or cleared. */
+    sent_to?: string[] | null;
+    /** The unit an amount is stored in; a plain count has none. */
+    unit?: 'seconds' | 'hours' | 'days' | 'bytes' | 'KiB' | 'MiB' | 'millicores' | 'per 15 minutes' | 'per hour' | 'per day' | null;
+    /** What 0 means where it is not an amount, such as "No limit". */
+    zero?: string | null;
+  };
+  /** Settings shown together. Consecutive groups of one title are shown under it once. */
+  SettingGroupView: {
+    /** Tuning most deployments leave alone, shown folded. */
+    advanced: boolean;
+    settings: ApiSchemas['SettingDefinition'][];
+    title: string;
+    /** Alternatives, each naming application settings and their values: the group is shown while one holds, and always when there is none. */
+    when: Record<string, string | number | boolean>[];
+  };
   /** Whether a setting the deployment should have is set. */
   SettingSecurityCheck: {
     configured: boolean;
@@ -5419,6 +5498,14 @@ export interface ApiSchemas {
     /** The setting's key in Admin → Settings. */
     setting: string;
     status: 'passed' | 'warning' | 'failed';
+  };
+  /** One page of Admin → Settings. */
+  SettingsPageView: {
+    groups: ApiSchemas['SettingGroupView'][];
+    /** Its address, /admin/settings/<key>. */
+    key: string;
+    section: 'Service' | 'Work' | 'Infrastructure' | 'Administration';
+    title: string;
   };
   /** First-run setup: the code from the startup log and the administrator to create. */
   SetupAdminRequest: {
@@ -5583,6 +5670,7 @@ export interface ApiSchemas {
     provider: 'github' | 'gitlab';
     repositories?: ApiSchemas['SourceControlRepository'][];
     repositories_reading?: boolean;
+    withheld?: ApiSchemas['WithheldRepositories'][];
   };
   /** A provider-attested repository safe to render in the UI. */
   SourceControlRepository: {
@@ -6135,6 +6223,12 @@ export interface ApiSchemas {
   WeatherResponse: {
     /** Null while the deployment has weather turned off, when the proxy in front estimates no place, when the weather service gave no usable answer, and when a limit on asking it was reached. */
     weather: ApiSchemas['Weather'] | null;
+  };
+  /** An organization that keeps its repositories from the user until something changes there. */
+  WithheldRepositories: {
+    organization?: string | null;
+    reason: 'single_sign_on' | 'ip_allow_list' | 'app_suspended';
+    sign_on_url?: string | null;
   };
   /** What the owner's recent requests show, for the home page and avatar. */
   WorkInsights: {

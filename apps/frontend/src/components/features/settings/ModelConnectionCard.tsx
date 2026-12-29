@@ -6,6 +6,7 @@ import { ErrorText } from '@/components/ui/ErrorText';
 import { useState, type Ref } from 'react';
 import { RowMenu, type RowMenuItem } from '@/components/ui/RowMenu';
 import { useT } from '@/components/providers';
+import { Button } from '@/components/ui/Button';
 import { UrlText } from '@/components/ui/UrlText';
 import { TrashIcon } from '@/components/ui/icons';
 import {
@@ -35,7 +36,6 @@ import { StatusText } from '@/components/ui/StatusText';
 
 // While an action runs, buttons are aria-disabled rather than disabled, so the one just pressed
 // keeps focus.
-const editClass = 'ui-button ui-button-ghost ui-button-held';
 
 /** The card's actions. A control's `data-focus` is `<connection id>:<control>`. */
 const ACTIONS = ['edit', 'more'];
@@ -407,21 +407,19 @@ export function ModelConnectionCard({
           </p>
         </div>
         <div className="flex items-center gap-1">
-          <button
+          <Button
+            look="ghost"
             ref={editRef}
-            type="button"
             data-focus={focusName(connection.id, 'edit')}
-            className={editClass}
             onClick={() => {
-              if (busy) return;
               clearErrors();
               onEdit();
             }}
             disabled={!available}
-            aria-disabled={busy}
+            held={busy}
           >
             {t('connections.edit')}
-          </button>
+          </Button>
           <RowMenu
             label={t('connections.more', { name: connection.name })}
             width={216}

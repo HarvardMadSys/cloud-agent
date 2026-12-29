@@ -109,6 +109,14 @@ class AgentConfigResponse(BaseModel):
             "that one missing from `repos` may still be theirs."
         ),
     )
+    repos_withheld: bool = Field(
+        False,
+        description=(
+            "Whether `repos` is incomplete because an organization keeps its repositories back, by "
+            "its single sign-on, its IP allow list or a suspended App. Waiting does not mend it; the integrations say "
+            "which one and why."
+        ),
+    )
     repos_reading: bool = Field(
         False,
         description=(

@@ -29,6 +29,46 @@ function startOf(menu: HTMLElement | null, initial: InitialFocus): HTMLElement |
 }
 
 /**
+ * Keeps focus in an open menu whose focused row goes with an update: the next row that is left
+ * takes it, then the one before, and with none left the trigger.
+ */
+function useKeptFocus(
+  open: boolean,
+  menuRef: RefObject<HTMLElement | null>,
+  triggerRef: RefObject<HTMLElement | null>,
+) {
+  /** The row with the focus, among the rows of that moment. */
+  const last = useRef<{ row: HTMLElement; rows: HTMLElement[] } | null>(null);
+  useLayoutEffect(() => {
+    const menu = menuRef.current;
+    if (!open || !menu) return undefined;
+    const keep = ({ target }: FocusEvent) => {
+      const rows = menuRows(menu);
+      last.current = rows.includes(target as HTMLElement)
+        ? { row: target as HTMLElement, rows }
+        : null;
+    };
+    menu.addEventListener('focusin', keep);
+    return () => {
+      last.current = null;
+      menu.removeEventListener('focusin', keep);
+    };
+  }, [open, menuRef]);
+  useLayoutEffect(() => {
+    if (!open || !last.current || last.current.row.isConnected) return;
+    const { row, rows } = last.current;
+    last.current = null;
+    if (document.activeElement !== document.body) return;
+    const left = menuRows(menuRef.current);
+    const at = rows.indexOf(row);
+    const next = [...rows.slice(at + 1), ...rows.slice(0, at).reverse()].find((item) =>
+      left.includes(item),
+    );
+    (next ?? left[0] ?? triggerRef.current)?.focus();
+  });
+}
+
+/**
  * The keyboard, dismissal and placement contract every popup menu shares. Escape closes only this
  * menu and refocuses its trigger; Tab closes it and resumes the tab order from the trigger; a
  * press or focus outside closes it without taking focus back.
@@ -71,6 +111,7 @@ export function usePopupMenu({
     startOf(menuRef.current, fromTrigger.current ?? initialFocus)?.focus();
   }, [open, placed, initialFocus, menuRef]);
 
+  useKeptFocus(open, menuRef, triggerRef);
   const close = () => onOpenChange(false);
   useDismissOutside(open, [menuRef, triggerRef, ...(submenuRef ? [submenuRef] : [])], close);
   useTopLayerEscape(open, close, triggerRef);

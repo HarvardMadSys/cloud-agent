@@ -386,6 +386,7 @@ def create_app(
     context = ManagerContext(
         supervisor=shared_supervisor,
         supervisor_start=SupervisorStart(shared_supervisor),
+        loops=loops,
         archive_controller=archive_controller,
         retained_manager=retained_manager,
         terminals=terminals,

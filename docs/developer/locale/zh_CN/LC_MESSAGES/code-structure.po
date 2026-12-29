@@ -663,6 +663,16 @@ msgid "The client for hosts' Sandbox Managers, its routing and its pools"
 msgstr "访问各主机 Sandbox Manager 的客户端，以及它的路由和连接池"
 
 #: ../developer/code-structure.md
+msgid "`settings_pages/`"
+msgstr ""
+
+#: ../developer/code-structure.md
+msgid ""
+"Every administrator setting, declared on the Settings page that shows it,"
+" one module for each page"
+msgstr "每一项管理员设置，在显示它的设置页面中声明，每个页面一个模块"
+
+#: ../developer/code-structure.md
 msgid "`skills/`"
 msgstr ""
 
@@ -690,13 +700,12 @@ msgstr "agent 上报的模型调用用量及其汇总"
 
 #: ../developer/code-structure.md:116
 msgid ""
-"The modules at the top level are `app.py`, `settings.py` and "
-"`setting_definition.py` (the saved admin settings and their rules), "
-"`tokens.py` (the capability tokens this control plane signs), "
-"`task_titles.py` and `logging_utils.py`."
+"The modules at the top level are `app.py`, `settings.py` (the saved "
+"values of the administrator settings), `setting_definition.py` (what "
+"declares one), `tokens.py` (the capability tokens this control plane "
+"signs), `task_titles.py` and `logging_utils.py`."
 msgstr ""
-"顶层模块有 `app.py`、`settings.py` 和 "
-"`setting_definition.py`（保存的管理设置及其规则）、`tokens.py`（本控制平面签发的能力令牌）、`task_titles.py`"
+"顶层模块有 `app.py`、`settings.py`（管理员设置的已保存取值）、`setting_definition.py`（用来声明一项设置）、`tokens.py`（本控制平面签发的能力令牌）、`task_titles.py`"
 " 和 `logging_utils.py`。"
 
 #: ../developer/code-structure.md:92
@@ -853,12 +862,14 @@ msgid "Admin sandbox inventory and controls, and the inventory's synchronization
 msgstr "管理员的沙箱清单和控制操作，以及清单的同步"
 
 #: ../developer/code-structure.md
-msgid "`compute`, `operator_models`"
+msgid "`compute`, `operator_models`, `model_connections`"
 msgstr ""
 
 #: ../developer/code-structure.md
-msgid "Servers and provider accounts, and the models a deployment provides"
-msgstr "服务器和服务商账号，以及部署提供的模型"
+msgid ""
+"Servers and provider accounts, the models a deployment provides, and what a "
+"check found of a connection's model"
+msgstr "服务器和服务商账号、部署提供的模型，以及对连接中某个模型的检查结果"
 
 #: ../developer/code-structure.md
 msgid "`prompt_rewrite`"
@@ -875,6 +886,14 @@ msgstr "`weather`"
 #: ../developer/code-structure.md
 msgid "The weather the mascot shows"
 msgstr "吉祥物显示的天气"
+
+#: ../developer/code-structure.md
+msgid "`configuration`"
+msgstr ""
+
+#: ../developer/code-structure.md
+msgid "The admin Settings pages: every setting's place, rules and words"
+msgstr "管理员设置页面：每项设置的位置、规则和文字"
 
 #: ../developer/code-structure.md
 msgid "`archive_settings`, `archive_requests`, `audit`, `config`"
@@ -1624,10 +1643,10 @@ msgstr ""
 
 #: ../developer/code-structure.md
 msgid ""
-"Host settings and capacity, the names of a host's loops, how many owners'"
-" requests a host takes at once, and a group's identity as the Sandbox "
-"Manager's callers send it"
-msgstr "主机设置和容量、主机各循环的名称、一台主机同时处理多少个所有者的请求，以及 Sandbox Manager 的调用方发送的沙箱组身份"
+"Host settings and capacity, a host's loops and their report, how many "
+"owners' requests a host takes at once, and a group's identity as the "
+"Sandbox Manager's callers send it"
+msgstr "主机设置和容量、主机的各循环及其上报内容、一台主机同时处理多少个所有者的请求，以及 Sandbox Manager 的调用方发送的沙箱组身份"
 
 #: ../developer/code-structure.md
 msgid "`environment`, `environment_snapshots`, `plugins`, `sandbox_mcp`"

@@ -5139,6 +5139,12 @@
             "title": "Repos Reading",
             "type": "boolean"
           },
+          "repos_withheld": {
+            "default": false,
+            "description": "Whether `repos` is incomplete because an organization keeps its repositories back, by its single sign-on, its IP allow list or a suspended App. Waiting does not mend it; the integrations say which one and why.",
+            "title": "Repos Withheld",
+            "type": "boolean"
+          },
           "runtime_reasoning_efforts": {
             "additionalProperties": {
               "items": {
@@ -11396,6 +11402,39 @@
         "title": "AgentWorkspaceWriteRequest",
         "type": "object"
       },
+      "AlertTestResult": {
+        "description": "What came back for a test alert.",
+        "properties": {
+          "delivered": {
+            "title": "Delivered",
+            "type": "boolean"
+          },
+          "message": {
+            "description": "The same in words.",
+            "title": "Message",
+            "type": "string"
+          },
+          "status": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The HTTP status the receiver answered with; null when it did not answer.",
+            "title": "Status"
+          }
+        },
+        "required": [
+          "delivered",
+          "status",
+          "message"
+        ],
+        "title": "AlertTestResult",
+        "type": "object"
+      },
       "ArchiveObjectMetadata": {
         "additionalProperties": false,
         "description": "The metadata every archive object carries, signed into its write.",
@@ -15662,6 +15701,23 @@
         "title": "ComputeSignInKey",
         "type": "object"
       },
+      "ConfigurationResponse": {
+        "description": "What administrators can configure, in the order the admin pages show it.",
+        "properties": {
+          "pages": {
+            "items": {
+              "$ref": "#/components/schemas/SettingsPageView"
+            },
+            "title": "Pages",
+            "type": "array"
+          }
+        },
+        "required": [
+          "pages"
+        ],
+        "title": "ConfigurationResponse",
+        "type": "object"
+      },
       "ConnectOutcomeRequest": {
         "description": "The state of an authorization whose connect answer did not arrive.",
         "properties": {
@@ -18710,6 +18766,12 @@
         "title": "EnvironmentListEntry",
         "type": "object"
       },
+      "EnvironmentPreparationReceipt": {
+        "additionalProperties": true,
+        "description": "What the workspace host answers a preparation with.",
+        "title": "EnvironmentPreparationReceipt",
+        "type": "object"
+      },
       "EnvironmentRunView": {
         "additionalProperties": false,
         "description": "An environment test or snapshot build.",
@@ -21277,6 +21339,30 @@
             ],
             "description": "Non-numeric configuration in use, by name; unknown names are dropped.",
             "title": "Config Reports"
+          },
+          "host_loops": {
+            "anyOf": [
+              {
+                "additionalProperties": {
+                  "anyOf": [
+                    {
+                      "maximum": 2147483647.0,
+                      "minimum": 0.0,
+                      "type": "integer"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Whole seconds since the last success of each loop of the host's processes, or null for none since the process started. Unknown names and other values are dropped.",
+            "title": "Host Loops"
           },
           "launch_error": {
             "anyOf": [
@@ -30981,6 +31067,397 @@
         "title": "SetTeamMemberRoleRequest",
         "type": "object"
       },
+      "SettingChoice": {
+        "description": "One text a setting takes, and its name on the admin pages.",
+        "properties": {
+          "label": {
+            "title": "Label",
+            "type": "string"
+          },
+          "value": {
+            "title": "Value",
+            "type": "string"
+          }
+        },
+        "required": [
+          "value",
+          "label"
+        ],
+        "title": "SettingChoice",
+        "type": "object"
+      },
+      "SettingConsequence": {
+        "description": "What follows from a change, said before it is saved. It has one trigger: to or when.",
+        "properties": {
+          "count": {
+            "anyOf": [
+              {
+                "const": "provider_links",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "What the page counts to say how much a change affects.",
+            "title": "Count"
+          },
+          "text": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Absent where the page writes it from count.",
+            "title": "Text"
+          },
+          "to": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "integer"
+              },
+              {
+                "type": "number"
+              },
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The new value it follows from.",
+            "title": "To"
+          },
+          "when": {
+            "anyOf": [
+              {
+                "enum": [
+                  "lowered",
+                  "changed"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "changed is a value that was set becoming another one.",
+            "title": "When"
+          }
+        },
+        "title": "SettingConsequence",
+        "type": "object"
+      },
+      "SettingDefinition": {
+        "description": "One setting: its rules, and the words the admin pages show for it. Never a saved value.",
+        "properties": {
+          "applies_to": {
+            "anyOf": [
+              {
+                "enum": [
+                  "New sign-ins",
+                  "New sign-ups",
+                  "New tasks",
+                  "New turns",
+                  "New sandboxes",
+                  "New uploads",
+                  "New servers",
+                  "New connections"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "What a change applies to, where it does not apply at once.",
+            "title": "Applies To"
+          },
+          "choices": {
+            "anyOf": [
+              {
+                "items": {
+                  "$ref": "#/components/schemas/SettingChoice"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The only texts it takes.",
+            "title": "Choices"
+          },
+          "comma_separated": {
+            "default": false,
+            "description": "A text of entries separated by commas.",
+            "title": "Comma Separated",
+            "type": "boolean"
+          },
+          "consequence": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/SettingConsequence"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "default": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "integer"
+              },
+              {
+                "type": "number"
+              },
+              {
+                "type": "boolean"
+              }
+            ],
+            "title": "Default"
+          },
+          "description": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Description"
+          },
+          "document": {
+            "description": "The settings that are stored and saved together with it.",
+            "enum": [
+              "application",
+              "servers"
+            ],
+            "title": "Document",
+            "type": "string"
+          },
+          "guide": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The guide section that explains the setting, as page.md#section.",
+            "title": "Guide"
+          },
+          "key": {
+            "description": "Unique in its document.",
+            "title": "Key",
+            "type": "string"
+          },
+          "kind": {
+            "enum": [
+              "string",
+              "boolean",
+              "integer",
+              "number"
+            ],
+            "title": "Kind",
+            "type": "string"
+          },
+          "label": {
+            "title": "Label",
+            "type": "string"
+          },
+          "maximum": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Maximum"
+          },
+          "maximum_length": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Of a text, in characters.",
+            "title": "Maximum Length"
+          },
+          "minimum": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Minimum"
+          },
+          "minimum_bytes": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Of a secret, once it is set.",
+            "title": "Minimum Bytes"
+          },
+          "multiline": {
+            "default": false,
+            "description": "A text of several lines.",
+            "title": "Multiline",
+            "type": "boolean"
+          },
+          "secret": {
+            "default": false,
+            "description": "Write-only: its value is never read back.",
+            "title": "Secret",
+            "type": "boolean"
+          },
+          "sent_to": {
+            "anyOf": [
+              {
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "For a secret, the settings that say where it is sent; changing one needs the secret entered again or cleared.",
+            "title": "Sent To"
+          },
+          "unit": {
+            "anyOf": [
+              {
+                "enum": [
+                  "seconds",
+                  "hours",
+                  "days",
+                  "bytes",
+                  "KiB",
+                  "MiB",
+                  "millicores",
+                  "per 15 minutes",
+                  "per hour",
+                  "per day"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The unit an amount is stored in; a plain count has none.",
+            "title": "Unit"
+          },
+          "zero": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "What 0 means where it is not an amount, such as \"No limit\".",
+            "title": "Zero"
+          }
+        },
+        "required": [
+          "document",
+          "key",
+          "label",
+          "kind",
+          "default"
+        ],
+        "title": "SettingDefinition",
+        "type": "object"
+      },
+      "SettingGroupView": {
+        "description": "Settings shown together. Consecutive groups of one title are shown under it once.",
+        "properties": {
+          "advanced": {
+            "description": "Tuning most deployments leave alone, shown folded.",
+            "title": "Advanced",
+            "type": "boolean"
+          },
+          "settings": {
+            "items": {
+              "$ref": "#/components/schemas/SettingDefinition"
+            },
+            "title": "Settings",
+            "type": "array"
+          },
+          "title": {
+            "title": "Title",
+            "type": "string"
+          },
+          "when": {
+            "description": "Alternatives, each naming application settings and their values: the group is shown while one holds, and always when there is none.",
+            "items": {
+              "additionalProperties": {
+                "anyOf": [
+                  {
+                    "type": "string"
+                  },
+                  {
+                    "type": "integer"
+                  },
+                  {
+                    "type": "number"
+                  },
+                  {
+                    "type": "boolean"
+                  }
+                ]
+              },
+              "type": "object"
+            },
+            "title": "When",
+            "type": "array"
+          }
+        },
+        "required": [
+          "title",
+          "advanced",
+          "when",
+          "settings"
+        ],
+        "title": "SettingGroupView",
+        "type": "object"
+      },
       "SettingSecurityCheck": {
         "description": "Whether a setting the deployment should have is set.",
         "properties": {
@@ -31018,6 +31495,45 @@
           "configured"
         ],
         "title": "SettingSecurityCheck",
+        "type": "object"
+      },
+      "SettingsPageView": {
+        "description": "One page of Admin → Settings.",
+        "properties": {
+          "groups": {
+            "items": {
+              "$ref": "#/components/schemas/SettingGroupView"
+            },
+            "title": "Groups",
+            "type": "array"
+          },
+          "key": {
+            "description": "Its address, /admin/settings/<key>.",
+            "title": "Key",
+            "type": "string"
+          },
+          "section": {
+            "enum": [
+              "Service",
+              "Work",
+              "Infrastructure",
+              "Administration"
+            ],
+            "title": "Section",
+            "type": "string"
+          },
+          "title": {
+            "title": "Title",
+            "type": "string"
+          }
+        },
+        "required": [
+          "key",
+          "title",
+          "section",
+          "groups"
+        ],
+        "title": "SettingsPageView",
         "type": "object"
       },
       "SetupAdminRequest": {
@@ -31906,6 +32422,13 @@
             "default": false,
             "title": "Repositories Reading",
             "type": "boolean"
+          },
+          "withheld": {
+            "items": {
+              "$ref": "#/components/schemas/WithheldRepositories"
+            },
+            "title": "Withheld",
+            "type": "array"
           }
         },
         "required": [
@@ -34957,6 +35480,47 @@
           "weather"
         ],
         "title": "WeatherResponse",
+        "type": "object"
+      },
+      "WithheldRepositories": {
+        "description": "An organization that keeps its repositories from the user until something changes there.",
+        "properties": {
+          "organization": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Organization"
+          },
+          "reason": {
+            "enum": [
+              "single_sign_on",
+              "ip_allow_list",
+              "app_suspended"
+            ],
+            "title": "Reason",
+            "type": "string"
+          },
+          "sign_on_url": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Sign On Url"
+          }
+        },
+        "required": [
+          "reason"
+        ],
+        "title": "WithheldRepositories",
         "type": "object"
       },
       "WorkInsights": {
@@ -40132,6 +40696,53 @@
         "summary": "Set Sign In Key"
       }
     },
+    "/admin/agent/configuration": {
+      "get": {
+        "description": "Return the Settings pages with their groups and settings, without any saved value.",
+        "operationId": "read_configuration_admin_agent_configuration_get",
+        "parameters": [
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ConfigurationResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Read Configuration"
+      }
+    },
     "/admin/agent/conversations": {
       "get": {
         "description": "List distinct conversations in a bounded turn-creation cohort.",
@@ -42662,6 +43273,29 @@
             }
           },
           {
+            "description": "Why `force` ends them: `gone` for a host that has neither registered nor reported for 10 minutes, `now` while its removal is under way, `deployment` while a deployment holds it. 409 refuses it when that does not hold. Without a reason, one of the first two must.",
+            "in": "query",
+            "name": "reason",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "enum": [
+                    "gone",
+                    "now",
+                    "deployment"
+                  ],
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Why `force` ends them: `gone` for a host that has neither registered nor reported for 10 minutes, `now` while its removal is under way, `deployment` while a deployment holds it. 409 refuses it when that does not hold. Without a reason, one of the first two must.",
+              "title": "Reason"
+            }
+          },
+          {
             "description": "Leave sandboxes that cannot move on the host; otherwise 409 refuses it.",
             "in": "query",
             "name": "allow_unmoved",
@@ -44555,6 +45189,59 @@
           }
         },
         "summary": "Update Settings"
+      }
+    },
+    "/admin/agent/settings/test-alert": {
+      "post": {
+        "description": "Post one test message to the saved alert webhook and say what came back.",
+        "operationId": "post_test_alert_admin_agent_settings_test_alert_post",
+        "parameters": [
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AlertTestResult"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "409": {
+            "description": "No alert webhook URL is saved."
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          },
+          "429": {
+            "description": "Too many test alerts were sent in this ten-minute period or day."
+          }
+        },
+        "summary": "Post Test Alert"
       }
     },
     "/admin/agent/source-control/github-app/manifest": {
@@ -46866,13 +47553,13 @@
             }
           },
           {
-            "description": "Ask GitHub again if it just failed to list this user's repositories. Without it, that failure answers for half a minute, so that a read that waits for a listing sees it.",
+            "description": "Ask GitHub again if it just failed to list this user's repositories, or withheld some. Without it, a failure answers for half a minute, so that a read that waits for a listing sees it, and a list with some withheld for as long as a whole one.",
             "in": "query",
             "name": "retry",
             "required": false,
             "schema": {
               "default": false,
-              "description": "Ask GitHub again if it just failed to list this user's repositories. Without it, that failure answers for half a minute, so that a read that waits for a listing sees it.",
+              "description": "Ask GitHub again if it just failed to list this user's repositories, or withheld some. Without it, a failure answers for half a minute, so that a read that waits for a listing sees it, and a list with some withheld for as long as a whole one.",
               "title": "Retry",
               "type": "boolean"
             }
@@ -52285,7 +52972,7 @@
     },
     "/v1/agent/jobs/{job_id}/thread/environment/retry": {
       "post": {
-        "description": "Retry failed preparation using the same workspace binding.",
+        "description": "Retry failed preparation using the same workspace binding.\n\nThe scripts run before the answer, which can take minutes.",
         "operationId": "retry_preparation_v1_agent_jobs__job_id__thread_environment_retry_post",
         "parameters": [
           {
@@ -52319,13 +53006,16 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "additionalProperties": true,
-                  "title": "Response Retry Preparation V1 Agent Jobs  Job Id  Thread Environment Retry Post",
-                  "type": "object"
+                  "$ref": "#/components/schemas/EnvironmentPreparationReceipt"
+                }
+              },
+              "text/event-stream": {
+                "schema": {
+                  "type": "string"
                 }
               }
             },
-            "description": "Successful Response"
+            "description": "What the host answered. A client that accepts `text/event-stream` is sent, once the host is asked, a `progress` event `{\"state\": \"preparing\"}`, and then one `answer` event with the `status` and `body` of the answer."
           },
           "422": {
             "content": {

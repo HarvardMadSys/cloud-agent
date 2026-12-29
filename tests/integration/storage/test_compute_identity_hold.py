@@ -240,7 +240,7 @@ async def test_a_server_whose_release_waits_for_the_node_list_can_be_forced_out(
     assert waiting["state"] == "waiting", waiting
     assert bool(waiting["result"].get("external_pending")) is submitted
     assert ("cancel the release" in waiting["message"]) is not submitted
-    assert "remove the server by force" in waiting["message"]
+    assert "choose Remove server and tick that it is" in waiting["message"]
     if submitted:
         with pytest.raises(StorageConflict) as refused:
             await r.repo.cancel_operation(release)

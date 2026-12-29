@@ -39,7 +39,9 @@ def test_oauth_callbacks_and_repository_access_use_current_settings(monkeypatch)
 async def test_capacity_retention_uses_the_current_limit(monkeypatch):
     monkeypatch.setattr(capacity_history, "number_setting", lambda key: 7200.0)
     capacity = SimpleNamespace(prune_capacity_history=AsyncMock(return_value=0))
-    await capacity_history._prune(capacity, limit=23, timeout_seconds=1)
+    await capacity_history._prune(
+        SimpleNamespace(host_capacity=capacity), limit=23, timeout_seconds=1
+    )
     capacity.prune_capacity_history.assert_awaited_once_with(older_than_seconds=7200.0, limit=23)
 
 

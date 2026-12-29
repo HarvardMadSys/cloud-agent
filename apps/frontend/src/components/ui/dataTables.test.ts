@@ -12,8 +12,6 @@ import { describe, expect, it } from 'vitest';
 const SOURCE = join(__dirname, '../..');
 /** Tables that are something else. */
 const OTHER_TABLES = [
-  // A host's facts, each on a row of its own: `host-controls.module.css`.
-  'app/(agents)/admin/hosts/page.tsx',
   // A chart: a bar for each stage, on one time line.
   'app/(agents)/admin/measurements/Timeline.tsx',
   // The small print under a turn, and in the trajectory's panel.

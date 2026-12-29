@@ -80,7 +80,7 @@ class ComputeRetirement:
             "The provider still does not list every node of this server. The release goes on by "
             "itself once it does. Check the server at the provider. "
             + ("To keep the server, cancel the release. " if cancellable else "")
-            + "If the machine is gone, remove the server by force.",
+            + "If the machine is gone, choose Remove server and tick that it is.",
             retryable=True,
             diagnostics=exc.diagnostics,
         )

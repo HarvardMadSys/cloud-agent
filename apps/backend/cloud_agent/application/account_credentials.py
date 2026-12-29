@@ -6,7 +6,7 @@ selects no secret column.
 
 from __future__ import annotations
 
-from typing import TYPE_CHECKING, Any, Literal, Protocol
+from typing import TYPE_CHECKING, Any, Literal
 
 from cloud_agent.application.kept_logins import keeps_sign_in
 from cloud_agent.application.mcp_connection_inputs import render_secret_hint
@@ -17,13 +17,9 @@ from cloud_agent_shared.subscriptions import subscription_source_id
 if TYPE_CHECKING:
     from datetime import datetime
 
-    from cloud_agent.ports.admin_queries import AdminCredentialQueries
+    from cloud_agent.storage.assembly import Storage
 
 CredentialKind = Literal["model_key", "kept_sign_in", "github", "gitlab", "mcp", "ssh_server"]
-
-
-class _Storage(Protocol):
-    admin_credentials: AdminCredentialQueries
 
 
 def _entry(
@@ -82,7 +78,7 @@ def _kept_sign_in(row: dict[str, Any], last: dict[str, datetime]) -> dict[str, A
     )
 
 
-async def connected_credentials(store: _Storage, *, account_id: str) -> list[dict[str, Any]]:
+async def connected_credentials(store: Storage, *, account_id: str) -> list[dict[str, Any]]:
     """Everything ``account_id`` has connected that holds a credential, by kind, oldest first.
 
     ``last_used_at`` is the newest turn started on a model key or kept sign-in;

@@ -145,6 +145,7 @@ const ANSWERS: Record<string, unknown> = {
         capabilities: [],
         accounts: [{ id: '1', label: 'fixture-owner' }],
         repositories: [{ id: 'r', name: 'fixture/repository', web_url: null }],
+        withheld: [],
         load_status: 'ready',
       },
     ],

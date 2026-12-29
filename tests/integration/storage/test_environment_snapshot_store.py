@@ -421,7 +421,7 @@ async def test_only_the_attempt_holding_the_lease_reports_on_a_snapshot(
     assert await _snapshot_and_builds(job_pool, snapshot_id) == ("ready", 1, 0)
     # A finished turn reports nothing more.
     assert await job_store.attempt_commands.transition(
-        job_id=job_id, **new, from_states=("running",), to_state="failed", detail="setup failed"
+        job_id=job_id, **new, to_state="failed", detail="setup failed"
     )
     assert not await report(new, "invalid")
     assert await _snapshot_and_builds(job_pool, snapshot_id) == ("ready", 1, 0)

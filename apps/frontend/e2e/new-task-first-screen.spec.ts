@@ -148,7 +148,7 @@ test.describe('on a phone', () => {
     );
     expect(chipBox.x + chipBox.width).toBeLessThanOrEqual(runBox.x);
     await expect(page.getByText('Enter to run · Shift + Enter for a new line')).toBeHidden();
-    await expect(box).toHaveAccessibleDescription(/Enter to run/);
+    await expect(box).not.toHaveAccessibleDescription(/Enter to run/);
 
     await chip.tap();
     const panel = page.getByRole('dialog', { name: 'Agent, model and reasoning' });

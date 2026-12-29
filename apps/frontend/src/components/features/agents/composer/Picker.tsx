@@ -8,7 +8,7 @@ import { useDismissOutside } from '@/components/ui/useDismissOutside';
 import { useTopLayerEscape } from '@/components/ui/useTopLayerEscape';
 import { MENU_LABEL, MENU_POSITIONED, MENU_SURFACE } from '@/components/ui/menuStyles';
 import type { PickerListProps } from './PickerList';
-import { PickerList, useFocusOnArrival, usePopupPart } from './popupParts';
+import { describedBy, PickerList, useFocusOnArrival, usePopupPart } from './popupParts';
 import { useComposerPlacement } from './composerFrame';
 import { TOOLBAR_CONTROL } from './composerMenuStyles';
 
@@ -206,7 +206,7 @@ export function Picker({
             id={id}
             role="dialog"
             aria-label={label}
-            aria-describedby={note ? `${id}-note` : undefined}
+            aria-describedby={describedBy(!arrived && `${id}-waiting`, note && `${id}-note`)}
             // Holds focus while the list downloads.
             tabIndex={-1}
             onKeyDown={tabWhileWaiting}
@@ -215,6 +215,7 @@ export function Picker({
           >
             <span className={`shrink-0 ${MENU_LABEL}`}>{label}</span>
             <PickerList
+              waitingId={`${id}-waiting`}
               id={id}
               label={label}
               value={value}

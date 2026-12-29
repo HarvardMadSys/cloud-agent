@@ -50,6 +50,7 @@ const FIXED: Record<string, string> = {
   'agent.database.pgadmin.open': 'Opened pgAdmin',
   'agent.database.pgadmin.setup': 'Set up pgAdmin',
   'agent.settings.update': 'Changed application settings',
+  'agent.settings.test_alert': 'Sent a test alert',
   'agent.source_control.github_app_created': 'Created the GitHub App',
   'agent.compute.connection.create': 'Added a server connection',
   'agent.compute.connection.update': 'Updated a server connection',
@@ -402,9 +403,11 @@ const SENTENCES: Record<string, Sentence> = {
   'agent.runner_host.drain': ({ host }) => `Paused new work on ${host}`,
   'agent.runner_host.undrain': ({ host }) => `Resumed new work on ${host}`,
   'agent.runner_host.remove': ({ details, host }) =>
-    details.force === true
-      ? `Removed ${host} from the pool while it was running work`
-      : `Removed ${host} from the pool`,
+    details.force === true && details.reason === 'gone'
+      ? `Removed ${host} from the pool after it went silent`
+      : details.force === true
+        ? `Removed ${host} from the pool while it was running work`
+        : `Removed ${host} from the pool`,
   'agent.runner_host.forget': ({ host }) => `Forgot ${host}`,
   'agent.runner_host.enroll_token_issued': ({ host }) => `Issued an enrollment token for ${host}`,
   'agent.sandbox.stop': ({ details, host, entry }) =>

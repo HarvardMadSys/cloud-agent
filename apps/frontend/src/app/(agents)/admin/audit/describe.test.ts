@@ -201,6 +201,9 @@ describe('describeAuditEntry', () => {
     expect(said('agent.runner_host.remove', { host: 'gpu-2', force: true })).toBe(
       'Removed gpu-2 from the pool while it was running work',
     );
+    expect(said('agent.runner_host.remove', { host: 'gpu-2', force: true, reason: 'gone' })).toBe(
+      'Removed gpu-2 from the pool after it went silent',
+    );
     expect(
       said('agent.runner_host.set_slots', { host: 'gpu-2', old_slots: null, new_slots: 6 }),
     ).toBe('Set gpu-2 to 6 turns at once (was its own)');
@@ -227,6 +230,7 @@ describe('describeAuditEntry', () => {
     );
     expect(said('agent.compute.allocation.policy')).toBe('Changed a server’s lease policy');
     expect(said('agent.compute.cloudlab_defaults.set')).toBe('Changed CloudLab defaults');
+    expect(said('agent.settings.test_alert')).toBe('Sent a test alert');
     expect(said('agent.compute.chameleon_defaults.set')).toBe('Changed Chameleon defaults');
   });
 
