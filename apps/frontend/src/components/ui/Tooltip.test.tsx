@@ -5,6 +5,7 @@ import { act, cleanup, fireEvent, render, screen } from '@testing-library/react'
 import { createRef, useState } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { Button } from './Button';
 import { Tooltip, TOOLTIP_DELAY_MS } from './Tooltip';
 import { press } from '@/test/heldRequest';
 
@@ -162,6 +163,31 @@ describe('Tooltip', () => {
     fireEvent.pointerDown(button, { pointerType: 'mouse' });
     fireEvent.click(button);
     expect(shownTooltip()).toBeNull();
+  });
+
+  it('hears a press on a `Button` that waits, which takes no `onClick` then', () => {
+    const onClick = vi.fn();
+    render(
+      <Tooltip content="These files were not saved." onTouch>
+        <Button held onClick={onClick}>
+          Restore
+        </Button>
+      </Tooltip>,
+    );
+    const button = screen.getByRole('button', { name: 'Restore' });
+    fireEvent.pointerDown(button, { pointerType: 'touch' });
+    fireEvent.click(button);
+    expect(shownTooltip()).toHaveTextContent('These files were not saved.');
+    fireEvent.pointerDown(document.body, { pointerType: 'touch' });
+    expect(shownTooltip()).toBeNull();
+
+    // Enter: a click with no pointer before it takes away the tip that focus showed.
+    keyboard = true;
+    act(() => button.focus());
+    expect(shownTooltip()).not.toBeNull();
+    fireEvent.click(button);
+    expect(shownTooltip()).toBeNull();
+    expect(onClick).not.toHaveBeenCalled();
   });
 
   it('shows at once on keyboard focus and hides when focus leaves', () => {
@@ -343,6 +369,7 @@ describe('Tooltip', () => {
   it('keeps the control’s own ref and handlers', () => {
     const ref = createRef<HTMLButtonElement>();
     const onClick = vi.fn();
+    const onClickCapture = vi.fn();
     const onFocus = vi.fn();
     const onPointerEnter = vi.fn();
     render(
@@ -353,6 +380,7 @@ describe('Tooltip', () => {
           aria-label="Send"
           aria-describedby="hint"
           onClick={onClick}
+          onClickCapture={onClickCapture}
           onFocus={onFocus}
           onPointerEnter={onPointerEnter}
         />
@@ -367,5 +395,6 @@ describe('Tooltip', () => {
     expect(onPointerEnter).toHaveBeenCalledTimes(1);
     expect(onFocus).toHaveBeenCalledTimes(1);
     expect(onClick).toHaveBeenCalledTimes(1);
+    expect(onClickCapture).toHaveBeenCalledTimes(1);
   });
 });
