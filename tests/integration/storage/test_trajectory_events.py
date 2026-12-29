@@ -53,7 +53,8 @@ async def test_uploads_of_any_size_leave_the_log_of_the_whole_turn(
 ) -> None:
     """What a reader must know between two uploads is all in the spans that are stored."""
     turn = json.loads(path.read_text())
-    events = _events(turn)
+    # One without a time gets that of its storing, which is not known here.
+    events = [event._replace(occurred_at=event.occurred_at or NOON) for event in _events(turn)]
     fence = await _fence(job_store)
     await job_pool.execute("UPDATE agent_jobs SET runtime = $1", turn["runtime"])
 

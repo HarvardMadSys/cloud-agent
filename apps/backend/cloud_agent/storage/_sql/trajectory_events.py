@@ -6,6 +6,7 @@ an attempt whose log would lack something has none, for a log with a hole looks 
 
 from __future__ import annotations
 
+from asyncio import to_thread
 from contextlib import asynccontextmanager
 from typing import TYPE_CHECKING, Any
 
@@ -17,20 +18,30 @@ from cloud_agent_shared.trajectory.records import ATTEMPT, Note
 
 if TYPE_CHECKING:
     from collections.abc import AsyncIterator, Mapping, Sequence
+    from datetime import datetime
 
     from cloud_agent.domain.execution import ReportedEvent
     from cloud_agent_shared.trajectory.records import Clock
 
 logger = get_logger(__name__)
 
+#: Whether the log of attempt ``$1`` has all its events, or those that are ``older``. Each leaves a
+#: record, stored at the same time, but not if a control plane of an earlier release stored it.
+_WHOLE_SQL = """
+    COALESCE((SELECT created_at FROM agent_job_events
+              WHERE attempt_id = $1 AND {older} ORDER BY seq DESC LIMIT 1), '-infinity')
+    <= COALESCE((SELECT stored_at FROM agent_records
+                 WHERE attempt_id = $1 ORDER BY seq DESC LIMIT 1), '-infinity')
+"""
+_IS_WHOLE_SQL = f"SELECT {_WHOLE_SQL.format(older='TRUE')}"
+
 #: What a reader of the events ``$2`` and later needs to know: one row at least, without a span when
-#: there is none. No row if the log lacks an older event, which a control plane of an earlier
-#: release stored: each event leaves a record, stored at the same time.
-_KNOWN_SQL = """
+#: there is none. No row if the log is not whole.
+_KNOWN_SQL = f"""
     WITH running AS (
         SELECT no, parent, kind FROM agent_spans WHERE attempt_id = $1 AND ended IS NULL
     )
-    SELECT j.runtime, s.*,
+    SELECT j.runtime, now() AS stored_at, s.*,
            (SELECT COALESCE(MAX(no), 0) FROM agent_spans WHERE attempt_id = $1) AS last_no
     FROM agent_attempts a
     JOIN agent_jobs j ON j.id = a.job_id
@@ -42,10 +53,7 @@ _KNOWN_SQL = """
               OR s.facts->>'response_id' = ANY($3::text[])
               OR s.name = $4)
     WHERE a.id = $1
-      AND COALESCE((SELECT created_at FROM agent_job_events
-                    WHERE attempt_id = $1 AND id < $2 ORDER BY seq DESC LIMIT 1), '-infinity')
-          <= COALESCE((SELECT stored_at FROM agent_records
-                       WHERE attempt_id = $1 ORDER BY seq DESC LIMIT 1), '-infinity')
+      AND {_WHOLE_SQL.format(older="id < $2")}
 """
 
 
@@ -54,15 +62,16 @@ _FORGET_SQL = """
     DELETE FROM agent_records WHERE attempt_id = $1
 """
 
-
-_CALLS_SQL = """
+#: The attempt's calls, whether it has a report with the key ``$2``, and its last span's number: one
+#: row at least, without a call when there is none. No row if the log is not whole.
+_CALLS_SQL = f"""
     SELECT s.*, a.last_no, a.reported
     FROM (SELECT COALESCE(MAX(no), 0) AS last_no,
                  EXISTS (SELECT FROM agent_records
                          WHERE attempt_id = $1 AND no = 0 AND value->'data' ? $2) AS reported
           FROM agent_spans WHERE attempt_id = $1) a
     LEFT JOIN agent_spans s ON s.attempt_id = $1 AND s.kind = 'tool'
-    WHERE EXISTS (SELECT FROM agent_records WHERE attempt_id = $1)
+    WHERE {_WHOLE_SQL.format(older="TRUE")}
 """
 
 
@@ -81,37 +90,42 @@ async def record_events(
         spans = [span_of_row(row) for row in rows if row["no"] is not None]
         reader = EventReader(rows[0]["runtime"], spans, last_no=rows[0]["last_no"])
         for event in events:
-            read_whole(reader, event)
+            read_stored(reader, event, rows[0]["stored_at"])
         await append_records(conn, attempt_id, reader.take())
 
 
 async def record_resources(conn: Any, attempt_id: int, report: Mapping[str, Any]) -> None:
-    """Add the attempt's resource report to its log, if it has one."""
+    """Add the attempt's resource report to its log."""
     async with _recording(conn, attempt_id):
         rows = await conn.fetch(_CALLS_SQL, attempt_id, REPORT)
-        if not rows:
-            return
-        if rows[0]["reported"]:
-            # The later report counts. The log is made anew from it once the attempt is over.
+        if not rows or rows[0]["reported"]:
+            # Of two reports the later counts. The log is made anew once the attempt is over.
             await forget_records(conn, attempt_id)
             return
         calls = [span_of_row(row) for row in rows if row["no"] is not None]
-        records = resource_records(report, calls, last_no=rows[0]["last_no"])
+        # A thread, because a report of thousands of processes takes a tenth of a second.
+        records = await to_thread(resource_records, report, calls, last_no=rows[0]["last_no"])
         await append_records(conn, attempt_id, records)
 
 
 async def record_member_window(conn: Any, attempt_id: int, summary: Mapping[str, Any]) -> None:
     """Add what one member's part in a shared sandbox used so far to the attempt's log."""
     async with _recording(conn, attempt_id):
-        if await conn.fetchval(
-            "SELECT EXISTS (SELECT FROM agent_records WHERE attempt_id = $1)", attempt_id
-        ):
+        if await conn.fetchval(_IS_WHOLE_SQL, attempt_id):
             note = Note(no=ATTEMPT, data={MEMBER_WINDOW: summary})
             await append_records(conn, attempt_id, [note])
+        else:
+            await forget_records(conn, attempt_id)
 
 
-def read_whole(reader: EventReader, event: ReportedEvent, *, clock: Clock = "read") -> None:
-    """Read ``event``, or keep it as it came if that fails."""
+def read_stored(reader: EventReader, event: ReportedEvent, stored_at: datetime) -> None:
+    """Read an event that was stored at ``stored_at``, or keep it as it came if that fails.
+
+    One without a time of its own, as older hosts send them, has the time it was stored.
+    """
+    clock: Clock = "read"
+    if event.occurred_at is None:
+        event, clock = event._replace(occurred_at=stored_at), "stored"
     try:
         reader.read(event, clock=clock)
     except Exception:

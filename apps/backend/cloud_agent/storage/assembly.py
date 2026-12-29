@@ -129,6 +129,7 @@ if TYPE_CHECKING:
         SubscriptionModelRepository,
         TeamAdminQueries,
         TeamRepository,
+        TrajectoryConversion,
         UserProfileRepository,
         WebSearchRepository,
     )
@@ -167,7 +168,7 @@ class Storage:
         )
         self.attempt_commands: AttemptCommands = PostgresAttemptCommands(pool, wakes)
         self.attempt_summaries: AttemptSummaries = PostgresAttemptSummaryRepository(pool)
-        self.trajectory_conversion: AttemptSummaries = PostgresTrajectoryConversion(pool)
+        self.trajectory_conversion: TrajectoryConversion = PostgresTrajectoryConversion(pool)
         self._admin_access(pool)
         self.compute_resources: ComputeResourceRepository = PostgresComputeResourceRepository(pool)
         self._conversations(pool)

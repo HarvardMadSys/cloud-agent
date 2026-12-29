@@ -210,7 +210,7 @@ PostgreSQL 16 on a shared machine, with 5.8 million events against 2.6 million s
 - **It runs in the transaction that stores the events, in a savepoint.** An event it cannot read is kept as it came, in a span named `unread`.
 - **Every event leaves a record, stored at the same time.** So the store sees when a log lacks an event, for example one that the control plane being replaced stored. A log with a hole looks whole, so the attempt then keeps none, and is read again once it is over. The same goes when the records cannot be written.
 - **A resource report adds to the log what the sandbox measured** (`trajectory_resources.py`): the exact window and the use of each call as notes, each process as a span, and the rest as a note on the attempt. A reported call that no event names is kept in that note.
-- **A worker converts what has ended.** It looks through all attempts, newest first, for one that has events and no log, or a log older than its last event. It reads each in one transaction, by the same reader, so the log is the one that would have been written as the turn ran.
+- **A worker converts what has ended.** It looks through all attempts, newest first, for one that has events and no log, or a log older than its last event or its report. It reads each in one transaction, by the same reader, so the log is the one that would have been written as the turn ran.
 
 What the events do not say, the records leave out:
 

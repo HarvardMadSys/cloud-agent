@@ -23,8 +23,6 @@ REPORT: Final = "resources"
 MEMBER_WINDOW: Final = "member_window"
 
 _COUNTS: Final = ("cpu_usec", "mem_peak_bytes", "io_read_bytes", "io_write_bytes")
-#: A report without any of these measured nothing.
-_MEASURED: Final = (*_COUNTS, "tool_calls", "processes", "tool_time_ms", "process_observer")
 #: Of a call, what its own processes used. The rest was sampled, or shared with other calls.
 _OF_ITS_PROCESSES: Final = tuple(f"process_{name}" for name in _COUNTS)
 _PLACED_OF_A_CALL: Final = (
@@ -51,11 +49,8 @@ def resource_records(
 ) -> list[Record]:
     """What ``report`` adds to a log whose tool calls are ``calls``.
 
-    ``last_no`` is the highest number of a span so far. A report that measured nothing adds
-    nothing.
+    ``last_no`` is the highest number of a span so far.
     """
-    if not any(report.get(name) not in (None, []) for name in _MEASURED):
-        return []
     reported = report.get("tool_calls") or ()
     numbers = _numbers(reported, calls)
     of_attempt = _rest(report, *_COUNTS, "tool_calls", "processes")
@@ -97,21 +92,27 @@ def _numbers(reported: Iterable[Mapping[str, Any]], calls: Iterable[Span]) -> di
 def _of_call(no: int, call: Mapping[str, Any]) -> Note:
     started_at, length = known_time(call.get("started_at")), call.get("duration_ms")
     window = None
-    # Any other window was read from the events, as the span's own is.
+    data = _rest(call, *_PLACED_OF_A_CALL)
     if call.get("timing_source") == "exact" and started_at is not None and is_count(length):
         window = Window(started_at, length)
+    else:
+        # The host read it from the agent's output, as the span's own was.
+        data |= _plain({name: call.get(name) for name in ("started_at", "duration_ms")})
     facts = {name.removeprefix("process_"): call.get(name) for name in _OF_ITS_PROCESSES}
     return Note(
         no=no,
         window=window,
         facts=_known(facts, _COUNTS),
-        data=_rest(call, *_PLACED_OF_A_CALL),
+        data=data,
     )
 
 
 def _of_process(no: int, process: Mapping[str, Any], numbers: Mapping[int, int]) -> Open:
-    during = [numbers[place] for place in process.get("tool_call_seqs") or () if place in numbers]
-    alone = len(during) == 1
+    places = process.get("tool_call_seqs") or ()
+    during = [numbers[place] for place in places if place in numbers]
+    alone = len(places) == len(during) == 1
+    # A call without a span is only known by its place in the report.
+    unplaced = {"tool_call_seqs": list(places)} if len(during) < len(places) else {}
     length = process.get("duration_ms")
     ended = process.get("observed_exit") or is_count(length)
     return Open(
@@ -125,7 +126,7 @@ def _of_process(no: int, process: Mapping[str, Any], numbers: Mapping[int, int])
         duration_ms=length if is_count(length) else None,
         facts=_known(process, _FACTS_OF_A_PROCESS)
         | ({"calls": during} if during and not alone else {}),
-        data=_rest(process, *_PLACED_OF_A_PROCESS),
+        data=_rest(process, *_PLACED_OF_A_PROCESS) | unplaced,
     )
 
 

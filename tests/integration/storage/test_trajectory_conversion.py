@@ -13,7 +13,8 @@ from cloud_agent.domain.execution import ReportedEvent
 from cloud_agent.schemas.resources import WorkerResourcesRequest
 from cloud_agent.storage._sql import events as events_sql
 from cloud_agent.storage.repositories import trajectory_conversion
-from cloud_agent_shared.trajectory.records import ATTEMPT
+from cloud_agent.storage.repositories.attempt_commands import reports
+from cloud_agent_shared.trajectory.records import ATTEMPT, Open
 from cloud_agent_shared.trajectory.spans import fold
 
 pytestmark = [pytest.mark.dbtest, pytest.mark.asyncio]
@@ -45,7 +46,7 @@ async def _end(pool) -> None:
 
 
 async def _settle(store):
-    return await store.trajectory_conversion.settle(before=None, window=100, max_events=10_000)
+    return await store.trajectory_conversion.convert(before=None, window=100, max_events=10_000)
 
 
 async def _forget(pool) -> None:
@@ -62,8 +63,7 @@ async def test_a_turn_read_afterwards_has_the_log_of_one_read_as_it_ran(
     fence = await _fence(job_store)
     await job_pool.execute("UPDATE agent_jobs SET runtime = $1", turn["runtime"])
     commands = job_store.attempt_commands
-    # A time that is not known is taken from the storing only by the later reading.
-    events = [event._replace(occurred_at=event.occurred_at or NOON) for event in _events(turn)]
+    events = _events(turn)
     await commands.append_events(**fence, events=events)
     called = [e.payload["id"] for e in events if e.event_type == "tool_use" and "id" in e.payload]
     report = _report([_call(n, name) for n, name in enumerate(called, 1)], [_process(1, [])])
@@ -142,6 +142,103 @@ async def test_a_reported_call_that_no_event_names_is_kept_with_the_attempt(
     [call] = log[-1][1].data["resources"]["unplaced_calls"]
     assert (call["tool_use_id"], call["duration_ms"]) == ("gone", 4)
     assert call["started_at"] == NOON.isoformat()
+
+
+async def test_a_process_of_a_call_without_a_span_is_not_given_to_another(
+    job_store, job_pool
+) -> None:
+    fence = await _fence(job_store)
+    commands = job_store.attempt_commands
+    tool = ReportedEvent("tool_use", {"name": "Bash", "id": "a"}, 1, NOON)
+    await commands.append_events(**fence, events=[tool])
+    report = _report([_call(1, "a"), _call(2, "gone")], [_process(1, [1, 2]), _process(2, [2])])
+
+    assert await commands.record_attempt_resources(**fence, rollup=report)
+
+    log, spans = await _log(job_pool, fence["attempt_id"])
+    [call] = [span for span in spans.values() if span.kind == "tool"]
+    shared, other = (record for _, record in log[-2:])
+    assert (shared.parent, shared.facts["calls"]) == (ATTEMPT, [call.no])
+    assert (other.parent, "calls" in other.facts) == (ATTEMPT, False)
+    assert [r.data["tool_call_seqs"] for r in (shared, other)] == [[1, 2], [2]]
+
+
+async def test_a_window_read_from_the_output_is_kept_beside_the_calls_own(
+    job_store, job_pool
+) -> None:
+    fence = await _fence(job_store)
+    commands = job_store.attempt_commands
+    tool = ReportedEvent("tool_use", {"name": "Bash", "id": "a"}, 1, NOON)
+    await commands.append_events(**fence, events=[tool])
+    report = _report([_call(1, "a", started_at=NOON, duration_ms=40)], [])
+
+    assert await commands.record_attempt_resources(**fence, rollup=report)
+
+    log, spans = await _log(job_pool, fence["attempt_id"])
+    said = log[-1][1].data
+    assert (said["started_at"], said["duration_ms"]) == (NOON.isoformat(), 40)
+    assert next(s for s in spans.values() if s.kind == "tool").clock == "read"
+
+
+@pytest.mark.parametrize("told", ["report", "window"])
+@pytest.mark.parametrize("missed", ["event", "report"])
+async def test_what_an_earlier_release_stored_is_not_missing_in_the_end(
+    job_store, job_pool, monkeypatch, told, missed
+) -> None:
+    """Two releases serve one attempt while the control plane is replaced."""
+    fence = await _fence(job_store)
+    commands = job_store.attempt_commands
+
+    async def none(*_: object, **__: object) -> None:
+        return None
+
+    async def event(number: int) -> None:
+        text = ReportedEvent("message", {"text": f"{number}."}, number, NOON)
+        await commands.append_events(**fence, events=[text])
+
+    async def tell() -> None:
+        if told == "report":
+            report = _report([], [_process(1, [])])
+            assert await commands.record_attempt_resources(**fence, rollup=report)
+        else:
+            summary = {"measurement_id": "measured-1", "state": "final"}
+            await commands.record_attempt_turn_summary(
+                **fence, measurement_id="measured-1", report_seq=1, state="final", summary=summary
+            )
+
+    await event(1)
+    with monkeypatch.context() as earlier:
+        earlier.setattr(events_sql, "record_events", none)
+        earlier.setattr(reports, "record_resources", none)
+        earlier.setattr(reports, "record_member_window", none)
+        await (event(2) if missed == "event" else tell())
+    if missed == "event":
+        await tell()
+        await event(3)
+    await _end(job_pool)
+
+    assert (await _settle(job_store)).attempts == 1
+
+    log, spans = await _log(job_pool, fence["attempt_id"])
+    opened = [record for _, record in log if isinstance(record, Open)]
+    texts = [record.output for record in opened if record.kind == "text"]
+    assert texts == (["1.", "2.", "3."] if missed == "event" else ["1."])
+    key = "resources" if told == "report" else "member_window"
+    assert any(key in record.data for _, record in log if record.no == ATTEMPT)
+    assert spans == fold(log)
+
+
+async def test_a_report_before_any_event_begins_the_log(job_store, job_pool) -> None:
+    fence = await _fence(job_store)
+    commands = job_store.attempt_commands
+
+    assert await commands.record_attempt_resources(**fence, rollup=_report([], [_process(1, [])]))
+    await commands.append_events(
+        **fence, events=[ReportedEvent("message", {"text": "Hi."}, 1, NOON)]
+    )
+
+    _, spans = await _log(job_pool, fence["attempt_id"])
+    assert [span.kind for span in spans.values()] == ["attempt", "process", "answer", "text"]
 
 
 async def test_of_two_reports_the_later_counts(job_store, job_pool) -> None:
