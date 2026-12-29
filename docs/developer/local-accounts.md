@@ -201,7 +201,8 @@ no named token reaches with any method:
 
 Three reads that stay open name accounts as the audit trail recorded them: the
 Audit log, the Overview's recent actions, and who added each cloud account and
-SSH key.
+SSH key. The Overview gives a named token how many people wait for approval,
+without their names.
 
 The writes each scope allows:
 
@@ -639,7 +640,7 @@ replica and keyed by hashes of the normalized identifier:
 | Mail | 3 per email in an hour and 10 in a day; 10 per address in an hour |
 | Token redemption | 30 per address in 15 minutes |
 | Verification codes | 5 checks per code; 10 per account in a day; 20 wrong per account, ever; 30 per address in an hour |
-| Sign-in provider | 20 started and 20 returned per address in 15 minutes; 5 links started per account in an hour. A new account also counts against the sign-up limits |
+| Sign-in provider | 20 started and 20 returned per address in 15 minutes; 5 links started per account in an hour; 50 new accounts per address in an hour and 100 in a day (settings), in place of the sign-up limits. A new account whose address cannot be told counts against the budget sign-ups share |
 | Phone codes (settings) | One per 60 seconds per number; 5 an hour and 10 a day per number; 20 an hour and 100 a day per address; 5 checks per code |
 
 A request from a loopback, private or link-local address is a proxy's or a

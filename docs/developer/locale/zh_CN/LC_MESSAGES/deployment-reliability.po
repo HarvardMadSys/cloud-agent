@@ -512,19 +512,58 @@ msgid ""
 "local network, the cloud metadata service or a block in "
 "`AGENT_EGRESS_PROTECTED_CIDRS` is refused when it is saved and before "
 "every delivery, and each delivery connects only to the addresses just "
-"checked. Redirects are refused, and a failed delivery is logged without "
-"the URL and does not affect requests. Notifications follow state changes,"
-" repeat at most every 30 minutes while unchanged, and retry a failed "
-"delivery the next minute. Deployment-workflow alerts belong to the "
-"downstream distribution."
-msgstr ""
-"事件总会写入日志。要接收通知，请在 Admin → Settings → Operations 中把 **Alert webhook "
-"URL**（初始值来自 `AGENT_ALERT_WEBHOOK_URL`）设为你自己的接收端；告警的时间参数在那里的 Advanced "
-"下。队列告警发送的 JSON 包含 `text`、`event`、`deployment_sha` 和汇总的 `queue` "
-"计数，从不包含提示词、仓库名、任务 ID、凭据或日志；聊天服务可能需要一个适配器。接收端必须位于公网地址：如果 URL "
-"的主机解析到回环地址、私有或链路本地网络、云元数据服务，或 `AGENT_EGRESS_PROTECTED_CIDRS` "
-"中的地址块，保存时和每次投递之前都会被拒绝，而且每次投递只连接刚刚检查过的地址。重定向会被拒绝；投递失败时记录日志但不包含 "
-"URL，也不影响请求。通知跟随状态变化发送，状态不变时最多每 30 分钟重复一次，投递失败则在下一分钟重试。部署流程的告警由下游发行版负责。"
+"checked. Redirects are refused, a delivery fails after 30 seconds in all,"
+" and a failed one is logged without the URL and does not affect requests."
+" Notifications follow state changes, repeat at most every 30 minutes "
+"while unchanged, and retry a failed delivery the next minute. Deployment-"
+"workflow alerts belong to the downstream distribution."
+msgstr "事件总会写入日志。要接收通知，请在 Admin → Settings → Operations 中把 **Alert webhook URL**（初始值来自 `AGENT_ALERT_WEBHOOK_URL`）设为你自己的接收端；告警的时间参数在那里的 Advanced 下。队列告警发送的 JSON 包含 `text`、`event`、`deployment_sha` 和汇总的 `queue` 计数，从不包含提示词、仓库名、任务 ID、凭据或日志；聊天服务可能需要一个适配器。接收端必须位于公网地址：如果 URL 的主机解析到回环地址、私有或链路本地网络、云元数据服务，或 `AGENT_EGRESS_PROTECTED_CIDRS` 中的地址块，保存时和每次投递之前都会被拒绝，而且每次投递只连接刚刚检查过的地址。重定向会被拒绝；每次投递总共最多 30 秒，超时即为失败；投递失败时记录日志但不包含 URL，也不影响请求。通知跟随状态变化发送，状态不变时最多每 30 分钟重复一次，投递失败则在下一分钟重试。部署流程的告警由下游发行版负责。"
+
+#: ../developer/deployment-reliability.md:216
+msgid "A server that goes offline"
+msgstr "离线的服务器"
+
+#: ../developer/deployment-reliability.md:218
+msgid ""
+"A host that has sent no heartbeat for 90 seconds is marked `offline` and "
+"logged as `agent_hosts_offline`. If the next check, 30 seconds later, "
+"still finds it offline, the alert webhook receives the event "
+"`host_offline` with the host's name in `details`. Each time a host goes "
+"offline is reported once, and a host at most once per alert reminder "
+"interval: one that goes offline again sooner is reported when the "
+"interval ends, if it is offline then. A failed delivery is tried again at"
+" the next check. If the control plane restarts between the two checks, "
+"the event is not sent."
+msgstr "主机 90 秒没有发送心跳时，会被标记为 `offline`，并记录日志事件 `agent_hosts_offline`。30 秒后的下一次检查如果发现它仍然离线，告警 webhook 会收到 `host_offline` 事件，`details` 中是主机的名称。主机每次离线只报告一次，同一台主机在一个告警提醒间隔内最多报告一次：如果它在间隔内再次离线，就等间隔结束时再报告，前提是它那时仍然离线。发送失败会在下一次检查时重试。如果控制平面在这两次检查之间重启，这个事件不会发送。"
+
+#: ../developer/deployment-reliability.md:227
+msgid "These hosts send no event:"
+msgstr "以下主机不会触发这个事件："
+
+#: ../developer/deployment-reliability.md:229
+msgid "one that an administrator disabled or removed;"
+msgstr "管理员已停用或移除的主机；"
+
+#: ../developer/deployment-reliability.md:230
+msgid ""
+"one whose server its provider ended during a release, or an autoscaled "
+"server past the end of its lease. While a release still waits, the host "
+"is reported like any other, also when the release has stopped its runner "
+"and then cannot go on;"
+msgstr "所在服务器在释放过程中已被其提供方终止的主机，或者所在服务器由自动扩缩容添加且租约已经结束的主机。释放还在等待时，主机与其他主机一样会被报告；释放已经停止它的 runner、之后却无法继续时也一样；"
+
+#: ../developer/deployment-reliability.md:234
+msgid ""
+"one that a [move to another server](operations-compute.md#automatic-"
+"cloudlab-node-replacement) has stopped. If the move fails then, "
+"`compute_rotation_failed` says so;"
+msgstr "因[迁移到另一台服务器](operations-compute.md#automatic-cloudlab-node-replacement)而停止的主机。如果迁移在这时失败，会有 `compute_rotation_failed` 告警说明；"
+
+#: ../developer/deployment-reliability.md:236
+msgid ""
+"one that was draining when its heartbeats ended. It stays `draining` and "
+"is never marked `offline`."
+msgstr "心跳停止时正在排空的主机。它保持 `draining` 状态，不会被标记为 `offline`。"
 
 #: ../developer/deployment-reliability.md:215
 msgid "An empty signing key"

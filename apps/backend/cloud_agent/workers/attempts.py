@@ -12,6 +12,7 @@ from cloud_agent.application.session_fork import end_given_up_forks
 from cloud_agent.domain.host_pool import HEARTBEAT_INTERVAL_S, MISSED_HEARTBEATS_BEFORE_OFFLINE
 from cloud_agent.logging_utils import get_logger
 from cloud_agent.settings import integer_setting
+from cloud_agent.workers.offline_hosts import OfflineHostAlerts
 from cloud_agent.workers.periodic import Pass, run_every, run_now_and_every
 from cloud_agent.workers.terminal_replay import (
     ReplayCursor,
@@ -38,7 +39,7 @@ RESIDENCY_CLEANUP_CONCURRENCY = 16
 RESIDENCY_CLEANUP_TIMEOUT_S = 5.0
 
 
-async def _reap_offline_hosts(store: HostPoolRepository) -> None:
+async def _reap_offline_hosts(store: HostPoolRepository, alerts: OfflineHostAlerts) -> None:
     """Move hosts that stopped heartbeating to ``offline``; finish pending removals."""
     from cloud_agent.sandbox_manager.sandbox_manager_routing import (
         retire_sandbox_manager_hosts,
@@ -55,6 +56,7 @@ async def _reap_offline_hosts(store: HostPoolRepository) -> None:
             "agent_hosts_offline",
             extra={"event": "agent_hosts_offline", "hosts": offline},
         )
+    alerts.pass_ended(offline)
     # After the pass that ended the host's last attempt has given the slot back.
     removed = await store.finish_host_removals()
     retire_sandbox_manager_hosts(removed)
@@ -160,10 +162,11 @@ async def _run_attempt_reaper(
     Each pass runs alone: one that fails or takes too long is logged and the ones after it still
     run.
     """
+    alerts = OfflineHostAlerts(store.host_pool)
     await run_every(
         interval_seconds,
         # Hosts first, or requeued work goes straight back to the host that lost it.
-        _reaper_pass("Host reaper pass", partial(_reap_offline_hosts, store.host_pool)),
+        _reaper_pass("Host reaper pass", partial(_reap_offline_hosts, store.host_pool, alerts)),
         # Before attempts: a lapsed sandbox must lose its generation before
         # anything that might route back to it is requeued.
         _reaper_pass("Residency reaper pass", partial(_reap_lapsed_residencies, store.residency)),
