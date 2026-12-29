@@ -207,9 +207,10 @@ adapter. The receiver must be on a public address: a URL whose host resolves to
 loopback, a private or link-local network, the cloud metadata service or a block
 in `AGENT_EGRESS_PROTECTED_CIDRS` is refused when it is saved and before every
 delivery, and each delivery connects only to the addresses just checked.
-Redirects are refused, and a failed delivery is logged without the URL and does
-not affect requests. Notifications follow state changes, repeat at most every 30
-minutes while unchanged, and retry a failed delivery the next minute.
+Redirects are refused, a delivery fails after 30 seconds in all, and a failed one
+is logged without the URL and does not affect requests. Notifications follow
+state changes, repeat at most every 30 minutes while unchanged, and retry a
+failed delivery the next minute.
 Deployment-workflow alerts belong to the downstream distribution.
 
 ### A server that goes offline
@@ -226,8 +227,10 @@ checks, the event is not sent.
 These hosts send no event:
 
 - one that an administrator disabled or removed;
-- one whose server is being released, by an administrator or by the autoscaler,
-  or is an autoscaled server past the end of its lease;
+- one whose server its provider ended during a release, or an autoscaled server
+  past the end of its lease. While a release still waits, the host is reported
+  like any other, also when the release has stopped its runner and then cannot
+  go on;
 - one that a [move to another server](operations-compute.md#automatic-cloudlab-node-replacement)
   has stopped. If the move fails then, `compute_rotation_failed` says so;
 - one that was draining when its heartbeats ended. It stays `draining` and is

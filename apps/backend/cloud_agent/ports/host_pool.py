@@ -518,8 +518,9 @@ class HostPoolRepository(Protocol):
     async def offline_hosts(self, *, hosts: Collection[str]) -> dict[str, bool]:
         """Those of ``hosts`` that are ``offline`` now, and whether each is silent by plan.
 
-        It is while its server is being released, while a move has stopped it to start it on
-        another server, and once the lease of a server of the auto-scaling pool has ended.
+        It is while a move has stopped it to start it on another server, once the provider has
+        ended a server that is being released, and once the lease of a server of the auto-scaling
+        pool has ended.
         """
         ...
 
