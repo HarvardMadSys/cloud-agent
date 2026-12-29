@@ -78,6 +78,7 @@ from cloud_agent.storage.repositories.admin.database import PostgresAdminDatabas
 from cloud_agent.storage.repositories.admin.overview import PostgresAdminOverviewQueries
 from cloud_agent.storage.repositories.admin.runs import PostgresAdminRunQueries
 from cloud_agent.storage.repositories.admin.sandboxes import PostgresAdminSandboxQueries
+from cloud_agent.storage.repositories.admin.startups import PostgresAdminStartupQueries
 from cloud_agent.storage.repositories.admin.usage import PostgresAdminUsageQueries
 from cloud_agent.storage.repositories.environment_snapshots import (
     PostgresEnvironmentSnapshotRepository,
@@ -113,6 +114,7 @@ if TYPE_CHECKING:
     )
     from cloud_agent.ports.admin_queries import (
         AdminRunQueries,
+        AdminStartupQueries,
         AdminUsageQueries,
     )
     from cloud_agent.ports.change_wakes import ChangeWakes
@@ -224,5 +226,6 @@ class Storage:
         self.admin_overview = PostgresAdminOverviewQueries(pool)
         self.admin_runs: AdminRunQueries = PostgresAdminRunQueries(pool)
         self.admin_sandboxes = PostgresAdminSandboxQueries(pool)
+        self.admin_startups: AdminStartupQueries = PostgresAdminStartupQueries(pool)
         self.admin_usage: AdminUsageQueries = PostgresAdminUsageQueries(pool)
         self.metrics: MetricsQueries = PostgresMetricsQueries(pool)

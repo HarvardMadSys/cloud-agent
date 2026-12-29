@@ -23,6 +23,13 @@ if TYPE_CHECKING:
         RunCursor,
         RunFilters,
     )
+    from cloud_agent.schemas.admin_startups import (
+        AdminStartupList,
+        AdminStartupSummary,
+        StartupCursor,
+        StartupFilters,
+        StartupListFilters,
+    )
 
 
 class UsageQueryTooLarge(Exception):
@@ -31,6 +38,10 @@ class UsageQueryTooLarge(Exception):
 
 class UsageQueryUnavailable(Exception):
     """The selection could not be read within its bounds."""
+
+
+class StartupWindowTooWide(Exception):
+    """The window has more startups than can be summed up in time."""
 
 
 #: Sums, then a batch of runs left out of them and those runs' attempt rows; see
@@ -87,6 +98,39 @@ class AdminRunQueries(Protocol):
         arbitrary text. Tool pairs stay within an execution. Attempt totals,
         duplicate blocks, zero-output detection and each runtime's cache
         convention still use the shared summarizer.
+        """
+        ...
+
+
+class AdminStartupQueries(Protocol):
+    """How turns start, from the stages recorded of every attempt."""
+
+    async def summary(
+        self, *, filters: StartupFilters, since: datetime, until: datetime
+    ) -> AdminStartupSummary:
+        """Sum up the startups of the attempts claimed in ``[since, until)``.
+
+        The stages alone are from one startup in some, when there are very many, and the answer
+        says in how many.
+
+        Raises:
+            StartupWindowTooWide: If the window has too many to read in time.
+        """
+        ...
+
+    async def list_startups(
+        self,
+        *,
+        filters: StartupListFilters,
+        since: datetime | None,
+        until: datetime,
+        cursor: StartupCursor | None,
+        limit: int,
+    ) -> AdminStartupList:
+        """The startups of the attempts claimed in ``[since, until)``, and a keyset page of them.
+
+        An attempt whose process never started has none. A page looks at a bounded number of
+        attempts: with a filter that few pass it can be short, or empty, and still have a cursor.
         """
         ...
 

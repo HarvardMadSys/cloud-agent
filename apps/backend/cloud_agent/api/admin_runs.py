@@ -32,6 +32,9 @@ from cloud_agent.schemas.admin_observability import (
 from cloud_agent.schemas.resources import TurnResourceSummary
 from cloud_agent.schemas.trajectory import MAX_SPANS, AdminAttemptTrajectory
 from cloud_agent.usage.turn_report import summarize_job_rollups, usage_source
+from cloud_agent_shared.trajectory.facts import (
+    Kind,  # noqa: TC001 — FastAPI resolves it.
+)
 from cloud_agent_shared.trajectory.records import ATTEMPT
 from cloud_agent_shared.turn_resources import summarize_turn_resources
 
@@ -156,12 +159,17 @@ async def get_admin_run(
 async def get_admin_attempt_trajectory(
     job_id: str = Path(max_length=256),
     attempt_id: int = Path(ge=1, le=2**63 - 1),
+    kind: list[Kind] = Query(
+        ["tool", "process"],
+        description="The kinds of span to read, such as `stage` for the startup. The attempt "
+        "itself always comes with them.",
+    ),
     _admin: str = Depends(verify_admin_access),
     store: Storage | None = Depends(get_storage),
 ) -> AdminAttemptTrajectory:
-    """An attempt's tool calls and processes with what the sandbox measured, and no text."""
+    """An attempt's spans with what the sandbox measured, and no text."""
     trajectory = await require_store(store).trajectories.attempt(
-        job_id=job_id, attempt_id=attempt_id, kinds=("attempt", "tool", "process"), limit=MAX_SPANS
+        job_id=job_id, attempt_id=attempt_id, kinds={"attempt", *kind}, limit=MAX_SPANS
     )
     if trajectory is None:
         raise HTTPException(status_code=404, detail="Run execution not found.")
