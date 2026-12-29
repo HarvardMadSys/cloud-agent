@@ -170,21 +170,22 @@ class MemberSessions:
         """
         facts = SandboxActionFacts()
         try:
-            return self._acquire(
-                spec,
-                thread_id=thread_id,
-                owner=owner,
-                activation_generation=activation_generation,
-                has_settled_context=has_settled_context,
-                manifest=manifest,
-                facts=facts,
-                expected_container_id=expected_container_id,
-                profiling=profiling,
-                start_seq=start_seq,
-                restore=restore,
-                environment_snapshot=environment_snapshot,
-                wait_until=wait_until,
-            )
+            with self._state.admitting(spec.sandbox_id):
+                return self._acquire(
+                    spec,
+                    thread_id=thread_id,
+                    owner=owner,
+                    activation_generation=activation_generation,
+                    has_settled_context=has_settled_context,
+                    manifest=manifest,
+                    facts=facts,
+                    expected_container_id=expected_container_id,
+                    profiling=profiling,
+                    start_seq=start_seq,
+                    restore=restore,
+                    environment_snapshot=environment_snapshot,
+                    wait_until=wait_until,
+                )
         except (SessionBusy, SessionLeaseLost) as exc:
             exc.container_action = (
                 CONTAINER_ACTION_NONE
@@ -1147,6 +1148,7 @@ class MemberSessions:
             member.settlement_receipt = None
             if lost:
                 member.lose()
+                member.lost_run_closes += 1
             else:
                 if interrupted_job_id is not None and transport is not None:
                     # Claude Code names a new chat's session only during its first turn.
@@ -1157,9 +1159,13 @@ class MemberSessions:
                 member.last_settled_job_id = interrupted_job_id or member.last_settled_job_id
             self._state.arm_idle_if_quiescent(group)
             descriptor = self._state.descriptor(group, member)
-        if transport is not None:
-            with contextlib.suppress(Exception):
-                transport.close()
+        try:
+            if transport is not None:
+                with contextlib.suppress(Exception):
+                    transport.close()
+        finally:
+            if lost:
+                self._lost_run_closed(member)
         if observer_cursor is not None:
             with contextlib.suppress(Exception):
                 self._manager.finish_guest_observation(group.spec, observer_cursor)
@@ -1167,6 +1173,10 @@ class MemberSessions:
             with contextlib.suppress(RuntimeError):
                 member.turn_lock.release()
         return descriptor
+
+    def _lost_run_closed(self, member: _Member) -> None:
+        with self._state.lock:
+            member.lost_run_closes -= 1
 
     def residency_lost(
         self,
@@ -1210,14 +1220,18 @@ class MemberSessions:
                 orphaned_window = member.window
                 member.window = None
             member.transport = None
+            member.lost_run_closes += 1
             member.residency_generation = 0
             member.resident_state = "restarting" if member.native_session_id else "stopped"
-        if turn is not None:
-            with contextlib.suppress(Exception):
-                turn.interrupt()
-        if transport is not None:
-            with contextlib.suppress(Exception):
-                transport.close()
+        try:
+            if turn is not None:
+                with contextlib.suppress(Exception):
+                    turn.interrupt()
+            if transport is not None:
+                with contextlib.suppress(Exception):
+                    transport.close()
+        finally:
+            self._lost_run_closed(member)
         if orphaned_window is not None:
             orphaned_window.close()
         if orphaned_observer_cursor is not None:

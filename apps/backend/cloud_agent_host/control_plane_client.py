@@ -684,9 +684,10 @@ class ControlPlane:
     ) -> dict[str, Any]:
         """Release a failed activation without claiming context continuity.
 
-        ``interrupted``, with ``lost``, says that the agent can go on from its saved session. An
-        older control plane does not read it and gives the chat up. ``native_session_id`` names that
-        session for a chat no turn of which has settled.
+        ``interrupted`` says that the agent can go on from its saved session. An older control plane
+        does not read it and gives the chat up. ``native_session_id`` names that session for a chat
+        no turn of which has settled. Without ``lost``, no prompt was sent, and whether the turn was
+        admitted is not known.
         The control plane refuses the whole release for a longer reason than its limit.
         """
         return self._post(

@@ -12,6 +12,7 @@ import { useUserHomeProfile } from './useUserHomeProfile';
 const auth = vi.hoisted(() => ({ userId: 'alice' as string | undefined }));
 vi.mock('@/components/providers/AuthProvider', () => ({
   useAuth: () => ({ state: { user: auth.userId ? { id: auth.userId } : null } }),
+  useSignedInAccount: () => auth.userId,
 }));
 vi.mock('@/lib/api/insights', () => ({ getInsights: vi.fn() }));
 vi.mock('@/lib/api/userProfile', () => ({ getUserProfile: vi.fn() }));

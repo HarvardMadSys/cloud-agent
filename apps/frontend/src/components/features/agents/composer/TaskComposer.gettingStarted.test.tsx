@@ -23,11 +23,13 @@ import { FirstRunProvider } from '../firstRun';
 import { TaskComposer } from './TaskComposer';
 import { RETURN_REFRESH_MS } from './useComposerConfig';
 import { environmentList, globalEnvironment } from '@/test/environments';
+import '@/test/composerParts';
 
 const navigation = vi.hoisted(() => ({ push: vi.fn() }));
 vi.mock('next/navigation', () => ({ useRouter: () => navigation, usePathname: () => '/' }));
 vi.mock('@/components/providers/AuthProvider', () => ({
   useAuth: () => ({ state: { user: { id: 'alice' } } }),
+  useSignedInAccount: () => 'alice',
 }));
 vi.mock('@/lib/api/agents', () => ({
   createAgentJob: vi.fn(),

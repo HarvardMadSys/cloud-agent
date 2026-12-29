@@ -39,14 +39,14 @@ class TurnRecorder:
         self._clock = clock or TurnClock.start()
         self._tools = ToolWindowTracker()
 
-    def observe(self, event: HarnessEvent, *, mono: float | None = None) -> str | None:
-        """Note one event as it is read; when that was.
+    def observe(self, event: HarnessEvent) -> str | None:
+        """Note one event as it is read; when it happened.
 
         Called at the native read, before any queue: a slow reader of the turn's stream must not
         move an event's time, or a tool's window past the hook marks collected within it. The
         same reading stamps the event and bounds the tool call it opens or closes.
         """
-        mono = time.monotonic() if mono is None else mono
+        mono = time.monotonic() if event.mono is None else event.mono
         self._tools.observe(event.event_type, event.payload, mono=mono)
         return self._clock.utc(mono)
 

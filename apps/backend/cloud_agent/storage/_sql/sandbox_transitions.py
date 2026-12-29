@@ -1189,6 +1189,34 @@ CLEAR_MARKS_MEMBERS_SQL = f"""
                   AND m.residency_ends_generation = closed.generation AND {_MARKED_ONE_ENDED}
                 """
 
+#: The deleted chats that still have a place in the sandbox of turn ``$1``, which nothing works in.
+DELETED_MEMBERS_SQL = """
+                SELECT m.thread_id, m.residency_generation AS generation, g.host
+                FROM agent_jobs j
+                JOIN agent_thread_sandbox_memberships own ON own.thread_id = j.thread_id
+                JOIN agent_sandboxes g ON g.id = own.sandbox_id
+                JOIN agent_thread_sandbox_memberships m ON m.sandbox_id = g.id
+                JOIN agent_threads t ON t.id = m.thread_id
+                WHERE j.id = $1 AND t.deleted_at IS NOT NULL
+                  AND m.resident_slot_id IS NOT NULL
+                  AND m.resident_state NOT IN ('stopped', 'lost')
+                  AND m.residency_status = 'none'
+                  AND m.active_attempt_id IS NULL
+                ORDER BY m.thread_id
+                """
+
+#: The host has no process of residency ``$2`` of deleted chat ``$1`` any more.
+DELETED_MEMBER_CLOSED_SQL = """
+                UPDATE agent_thread_sandbox_memberships m
+                SET resident_state = 'stopped', updated_at = NOW()
+                FROM agent_threads t
+                WHERE m.thread_id = $1 AND m.residency_generation = $2
+                  AND t.id = m.thread_id AND t.deleted_at IS NOT NULL
+                  AND m.resident_state NOT IN ('stopped', 'lost')
+                  AND m.residency_status = 'none'
+                  AND m.active_attempt_id IS NULL
+                """
+
 STOPPING_TURNS_SQL = f"""
                 SELECT m.thread_id, m.active_attempt_id AS attempt_id, g.host
                 FROM agent_thread_sandbox_memberships m

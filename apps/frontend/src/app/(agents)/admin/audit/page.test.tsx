@@ -141,7 +141,7 @@ describe('admin Audit log', () => {
         entry(3, {
           action: 'agent.host_settings.set',
           category: 'settings',
-          details: { changes: { agent_timeout_s: 7200 }, old_values: { agent_timeout_s: 3600 } },
+          details: { changes: { agent_timeout_s: { previous: 3600, value: 7200 } } },
         }),
         entry(2, {
           actor_id: 'admin:01KQGM0E6VEG598F',

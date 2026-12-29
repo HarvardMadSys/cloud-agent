@@ -45,7 +45,7 @@ if TYPE_CHECKING:
         OwnJoinRequestRecord,
         TeamRecord,
     )
-    from cloud_agent.ports.teams import TeamRepository
+    from cloud_agent.storage.assembly import Storage
 
 
 def new_invitation_token() -> tuple[str, bytes]:
@@ -177,11 +177,11 @@ def invitation_response(invitation: InvitationRecord) -> InvitationResponse:
 
 
 async def create_invitation(
-    teams: TeamRepository, actor: str, team_id: str, *, request_key: str
+    store: Storage, actor: str, team_id: str, *, request_key: str
 ) -> InvitationCreatedResponse:
     """Mint a link; a replayed key returns the earlier invitation without one."""
     token, token_hash = new_invitation_token()
-    invitation, created = await teams.create_invitation(
+    invitation, created = await store.teams.create_invitation(
         actor, team_id, request_key=request_key, token_hash=token_hash, ttl=INVITATION_TTL
     )
     return InvitationCreatedResponse(
@@ -190,7 +190,7 @@ async def create_invitation(
 
 
 async def decide_join_request(
-    teams: TeamRepository,
+    store: Storage,
     owners: Any,
     actor: str,
     team_id: str,
@@ -200,7 +200,7 @@ async def decide_join_request(
 ) -> JoinRequestResponse:
     """Approve only an applicant whose account is admitted now; declining asks nothing."""
     if approve:
-        request = await teams.get_join_request(actor, team_id, request_id)
+        request = await store.teams.get_join_request(actor, team_id, request_id)
         if request.state == "pending":
             await _require_admitted(
                 owners,
@@ -208,13 +208,13 @@ async def decide_join_request(
                 message="This account cannot use Agent right now, so it cannot join.",
                 code="applicant_not_admitted",
             )
-    decided = await teams.decide_join_request(actor, team_id, request_id, approve=approve)
+    decided = await store.teams.decide_join_request(actor, team_id, request_id, approve=approve)
     (response,) = await applicant_responses(owners, [decided])
     return response
 
 
 async def transfer_ownership(
-    teams: TeamRepository,
+    store: Storage,
     owners: Any,
     actor: str,
     team_id: str,
@@ -223,12 +223,12 @@ async def transfer_ownership(
     expected_revision: int,
 ) -> TeamRecord:
     """Hand the team only to a member whose account is admitted now."""
-    team = await teams.get_team(actor, team_id)
+    team = await store.teams.get_team(actor, team_id)
     if team.role != "owner":
         raise TeamForbidden("Only the team owner can do this.")
     if user_id != actor:
         # Before the directory: an owner must not learn a non-member's standing.
-        members = await teams.list_members(actor, team_id)
+        members = await store.teams.list_members(actor, team_id)
         if not any(member.user_id == user_id for member in members):
             raise TeamNotFound("No such member.")
         await _require_admitted(
@@ -237,7 +237,7 @@ async def transfer_ownership(
             message="This member cannot use Agent right now, so they cannot own the team.",
             code="owner_not_admitted",
         )
-    return await teams.transfer_ownership(
+    return await store.teams.transfer_ownership(
         actor, team_id, user_id=user_id, expected_revision=expected_revision
     )
 

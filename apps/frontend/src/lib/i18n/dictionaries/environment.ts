@@ -51,6 +51,7 @@ export const environmentEn = {
   'environment.snapshot.building': 'Prebuilding',
   'environment.snapshot.failed': 'Prebuild failed',
   'environment.choose': 'Choose environment',
+  'environment.gone': '{name} is no longer available to you.',
   'environment.temporaryHint':
     'Scratch cannot use a repository environment. It uses the base image and your personal global variables.',
   'environment.none': 'No environment',

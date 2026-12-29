@@ -35,7 +35,7 @@ def _config(**overrides: Any) -> RemoteTransportConfig:
     settings = {
         "endpoint": normalize_url("https://127.0.0.1:9/sse"),
         "auth": AuthProfile(kind=AuthKind.STATIC),
-        "policy": EgressPolicy(allow_private=True),
+        "policy": lambda: EgressPolicy(allow_private=True),
         "secret": "synthetic-credential",
     }
     settings.update(overrides)

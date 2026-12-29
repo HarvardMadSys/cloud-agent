@@ -1,21 +1,27 @@
 // @vitest-environment jsdom
 import '@testing-library/jest-dom/vitest';
-import { cleanup, fireEvent, render, screen } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { LocaleProvider } from '@/components/providers/LocaleProvider';
 import { claimInvitation, listOwnJoinRequests, type OwnJoinRequest } from '@/lib/api/teams';
 import { readInvitationToken, stashInvitationToken } from '@/lib/teamInvitation';
+import { getUserProfile, saveUserProfile, type UserProfile } from '@/lib/api/userProfile';
 import { APIError } from '@/lib/utils/errors';
+import { cacheUserProfile } from '../profile/useUserProfile';
 import { JoinTeamView } from './JoinTeamView';
 import { expectReady, held } from '@/test/heldRequest';
 
-const auth = vi.hoisted(() => ({ signedIn: true }));
+const auth = vi.hoisted(() => ({
+  signedIn: true,
+  id: 'bob',
+  identity: undefined as Record<string, unknown> | undefined,
+}));
 vi.mock('@/components/providers/AuthProvider', () => ({
   useAuth: () => ({
     state: {
       loading: false,
       isAuthenticated: auth.signedIn,
-      user: auth.signedIn ? { id: 'bob' } : null,
+      user: auth.signedIn ? { id: auth.id, identity: auth.identity } : null,
     },
   }),
 }));
@@ -23,6 +29,7 @@ vi.mock('@/lib/api/teams', () => ({
   claimInvitation: vi.fn(),
   listOwnJoinRequests: vi.fn(),
 }));
+vi.mock('@/lib/api/userProfile', () => ({ getUserProfile: vi.fn(), saveUserProfile: vi.fn() }));
 vi.mock('@/components/providers/SiteConfigProvider', () => ({
   useSiteConfig: () => ({ branding: { appName: 'Cloud Agent' } }),
 }));
@@ -49,6 +56,7 @@ function view() {
 describe('JoinTeamView', () => {
   beforeEach(() => {
     auth.signedIn = true;
+    auth.identity = undefined;
     vi.mocked(claimInvitation).mockReset();
     vi.mocked(listOwnJoinRequests).mockReset();
     window.history.replaceState(null, '', `/teams/join#token=${TOKEN}`);
@@ -190,5 +198,118 @@ describe('JoinTeamView', () => {
     expect(screen.getByRole('heading', { name: 'Platform' })).toBeVisible();
     expect(screen.queryByRole('button', { name: 'Refresh status' })).not.toBeInTheDocument();
     expect(screen.queryByText('Awaiting approval')).not.toBeInTheDocument();
+  });
+});
+
+describe('an applicant the team would know only by an id', () => {
+  const PROFILE: UserProfile = {
+    first_name: '',
+    last_name: '',
+    image_data_url: null,
+    revision: 4,
+    email: '',
+    companion_data_url: 'data:image/svg+xml;base64,PHN2Zy8+',
+  };
+
+  beforeEach(() => {
+    vi.resetAllMocks();
+    auth.signedIn = true;
+    auth.id = 'bob';
+    auth.identity = { label: 'bob', provider_linked: true };
+    cacheUserProfile('bob', PROFILE);
+    vi.mocked(getUserProfile).mockResolvedValue(PROFILE);
+    vi.mocked(saveUserProfile).mockResolvedValue({ ...PROFILE, first_name: 'Bob' });
+    vi.mocked(claimInvitation).mockResolvedValue(pending);
+    window.history.replaceState(null, '', `/teams/join#token=${TOKEN}`);
+  });
+  afterEach(() => {
+    cleanup();
+    window.sessionStorage.clear();
+  });
+
+  it('gives a name, saved before the request is sent', async () => {
+    view();
+    const button = await screen.findByRole('button', { name: 'Ask to join' });
+    const name = screen.getByLabelText('Your name');
+    for (const blank of ['', '   ']) {
+      fireEvent.change(name, { target: { value: blank } });
+      fireEvent.click(button);
+    }
+    expect(saveUserProfile).not.toHaveBeenCalled();
+    expect(claimInvitation).not.toHaveBeenCalled();
+
+    fireEvent.change(name, { target: { value: 'Bob van Dyke' } });
+    fireEvent.click(button);
+    expect(await screen.findByRole('heading', { name: 'Request sent' })).toBeVisible();
+    expect(saveUserProfile).toHaveBeenCalledExactlyOnceWith({
+      first_name: 'Bob',
+      last_name: 'van Dyke',
+      expected_revision: 4,
+    });
+    expect(vi.mocked(saveUserProfile).mock.invocationCallOrder[0]).toBeLessThan(
+      vi.mocked(claimInvitation).mock.invocationCallOrder[0],
+    );
+  });
+
+  it('sends nothing without a name even where the browser does not check the field', async () => {
+    view();
+    const name = await screen.findByLabelText('Your name');
+    fireEvent.change(name, { target: { value: '   ' } });
+    fireEvent.submit(name.closest('form')!);
+    await act(async () => {});
+    expect(saveUserProfile).not.toHaveBeenCalled();
+    expect(claimInvitation).not.toHaveBeenCalled();
+  });
+
+  it('sends nothing when the name could not be saved, and keeps the link', async () => {
+    vi.mocked(saveUserProfile).mockRejectedValue(new APIError('conflict', 'Changed.', 409));
+    view();
+    fireEvent.change(await screen.findByLabelText('Your name'), { target: { value: 'Bob' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Ask to join' }));
+    expect(await screen.findByRole('alert')).toHaveTextContent('Could not save your name');
+    expect(claimInvitation).not.toHaveBeenCalled();
+    expect(readInvitationToken()).toBe(TOKEN);
+    expectReady(screen.getByRole('button', { name: 'Ask to join' }));
+
+    fireEvent.change(screen.getByLabelText('Your name'), { target: { value: 'Bobby' } });
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+  });
+
+  it('asks nothing with the old link when another is opened while the name is saved', async () => {
+    const saving = held<UserProfile>();
+    vi.mocked(saveUserProfile).mockReturnValueOnce(saving.promise);
+    view();
+    fireEvent.change(await screen.findByLabelText('Your name'), { target: { value: 'Bob' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Ask to join' }));
+    await waitFor(() => expect(saveUserProfile).toHaveBeenCalledOnce());
+    window.location.hash = `#token=${'F'.repeat(43)}`;
+    expectReady(await screen.findByRole('button', { name: 'Ask to join' }));
+    await saving.answer({ ...PROFILE, first_name: 'Bob' });
+    expect(claimInvitation).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ['an email', { label: 'bob@example.org', email: 'bob@example.org' }, PROFILE],
+    ['a sign-up name', { label: 'bob', user_name: 'Bob' }, PROFILE],
+    ['a login name', { label: 'bob', login_name: 'bob' }, PROFILE],
+    ['a profile name', { label: 'bob' }, { ...PROFILE, first_name: 'Bob' }],
+  ])('is not asked with %s', async (_what, identity, profile) => {
+    auth.identity = identity;
+    cacheUserProfile('bob', profile);
+    vi.mocked(getUserProfile).mockResolvedValue(profile);
+    view();
+    fireEvent.click(await screen.findByRole('button', { name: 'Ask to join' }));
+    expect(await screen.findByRole('heading', { name: 'Request sent' })).toBeVisible();
+    expect(screen.queryByLabelText('Your name')).not.toBeInTheDocument();
+    expect(saveUserProfile).not.toHaveBeenCalled();
+  });
+
+  it('may still ask to join when the profile cannot be read', async () => {
+    auth.id = 'eve';
+    auth.identity = { label: 'eve' };
+    vi.mocked(getUserProfile).mockRejectedValue(new APIError('unavailable', 'Later.', 503));
+    view();
+    fireEvent.click(await screen.findByRole('button', { name: 'Ask to join' }));
+    expect(await screen.findByRole('heading', { name: 'Request sent' })).toBeVisible();
   });
 });

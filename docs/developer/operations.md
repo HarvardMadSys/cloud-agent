@@ -120,22 +120,34 @@ URL that GitHub credentials are sent to. Saved credentials stay write-only.
 
 ### Editing settings
 
-A group is read-only until you choose **Edit**. Change the fields, select
-**Review changes**, check the current and proposed values, then choose
-**Apply changes**; **Cancel** discards the group's drafts, and unsaved edits
-survive switching categories. A credential field shows only whether a value is
-set: **Replace secret** (or **Set secret**) enters a new one, and an empty
-replacement keeps the saved value. Each field's **More actions** menu offers
-**Restore default…** or **Clear secret…**. The **Administrator setup required**
-prompt links to required or partly configured fields.
+Change an application setting where it stands. A bar at the foot of the page
+counts what is not saved, across all the tabs of Settings. **Discard** takes all
+of it back and offers **Undo**. **Review** (Ctrl+S, or ⌘S on a Mac) lists each
+change with the saved and the new value; the cross beside a change leaves it
+out. **Save** saves all of them or none, and the message after it offers
+**Undo**, unless a saved credential was replaced or removed: nobody can read its
+old value. Leaving Settings with unsaved changes asks first.
 
-The other settings cards work the same way: each section of **Sandbox
-defaults**, **Sandbox archives**, **CloudLab defaults**, **Chameleon defaults**
-and **Auto-scaling**. A row that holds one choice has no **Edit**: choose an
-agent's version under **Agent versions**, or the **SSH key** every server signs
-in with, then **Review change**. **Update**, **Install**, **Retry** and
-**Roll back** open the same review. When the server refuses a save, the review
-stays open and says why; **Back to editing** keeps the drafts. Accounts and SSH
+A credential field shows only whether a value is set: **Replace** (or **Add**)
+enters a new one, and an empty replacement keeps the saved value. The (i) beside
+a setting's name has **Use default**, or **Remove** for a credential. Both wait
+for the review like any other change. The **Administrator setup required** prompt
+links to required or partly configured fields.
+
+When the server refuses a change, the review stays open and says why at that
+change. When somebody else has saved the same setting since you opened it, the
+review shows their value and asks which one to keep. Changes to other settings
+do not hold up a save.
+
+Each section of **Sandbox defaults**, **Sandbox archives**, **CloudLab
+defaults**, **Chameleon defaults** and **Auto-scaling** is read-only until you
+choose **Edit**. Change its fields, select **Review changes**, check the current
+and proposed values, then choose **Apply changes**. A row that holds one choice
+has no **Edit**: choose an agent's version under **Agent versions**, or the
+**SSH key** every server signs in with, then **Review change**. **Update**,
+**Install**, **Retry** and **Roll back** open the same review. When the server
+refuses a save, the review stays open and says why; **Back to editing** keeps
+the drafts. Accounts and SSH
 keys, **Server setup**, provided models and the GitHub App are saved when you
 add or change them, without a review.
 
@@ -154,7 +166,7 @@ exists, so renaming a heading means updating the settings that link to it.
 A saved credential is sent only where it was entered for. The SMTP password
 goes with the SMTP host, port and security, and the provider sign-in
 **Application secret** with the **Inference Base URL**: while one is saved, a
-change to where it goes must replace it, or clear it, in the same save. The
+change to where it goes must replace it, or remove it, in the same save. The
 editor asks for it at the credential's field before the review, and the API
 refuses such an update with `422 invalid_setting` naming the credential.
 Entering the same value again is enough.
@@ -162,7 +174,9 @@ Entering the same value again is enough.
 The API is `GET /admin/agent/settings` and `PUT /admin/agent/settings` with a
 partial body such as `{"settings": {"max_attempts": 3}}`. Add
 `"expected_revision"` with the `revision` you read to have the write refused with
-409 if someone saved in the meantime; the editor always sends it. Writes appear
+409 if someone saved in the meantime. The editor always sends it. After a 409 it
+reads the settings again and, unless one of your own changes was made elsewhere
+too, saves at the new revision. Writes appear
 in the Audit log.
 
 Listeners pick up saved changes every five seconds; a setting's summary says so
@@ -195,8 +209,9 @@ default. A signing key, encryption key or service token below a new minimum
 length stays in use until you replace it. A GitHub API URL that is not HTTPS,
 or carries a user name, password, query or fragment, is kept instead of the
 default, which would send GitHub credentials somewhere you never chose: GitHub
-stays unavailable until you replace it. Save a valid value or confirm
-**Restore default** to clear the warning. Stored credentials that cannot be
+stays unavailable until you replace it. Save another
+valid value to clear the warning, or send `null` for the setting to
+`PUT /admin/agent/settings` to store the default. Stored credentials that cannot be
 decrypted, or are not encrypted, still stop the listener.
 
 ### A new installation
@@ -1028,7 +1043,7 @@ the reported tokens as an estimated cost
 ([The admin Usage page](#the-admin-usage-page)).
 
 Each attempt's events are reduced into an `agent_attempt_thread_stats` rollup
-(reducer version 3), stored with the state of its reduction, so a later read
+(reducer version 4), stored with the state of its reduction, so a later read
 reduces only the events after it: the usage a run's usage line is pushed after
 each model call does not read the turn again. A repeated report counts once, a
 retry's attempt counts as its own report, and a Fork's copied history is not
@@ -1050,10 +1065,11 @@ history waits for all of it, and Context insights fills in as it asks again.
 | Grok Build (1.0.92) | At the end of each prompt, a failed one included, for the prompt and the subagents it waited for: `inputTokens` (cached included), `cachedReadTokens`, `cacheCreationTokens`, `outputTokens`, `reasoningTokens` | `inputTokens` |
 | Antigravity (1.5.25) | With the answer to each prompt, a failed one included, for the main conversation: `inputTokens`, `cachedReadTokens`, `cachedWriteTokens`, `outputTokens`, `thoughtTokens` | The three input counters added |
 | Muse Code (1.4.25) | Nothing | None |
-| OpenCode, Kilo | No verified counter shape; any counter they emit is shown as reported | Unknown |
+| OpenCode (1.18.9), Kilo (7.4.17) | Per model request, a compaction's and a subagent's included: uncached input, cache reads, cache writes, output, reasoning | The three input counters added |
 
-Codex, Grok Build and Antigravity report reasoning tokens, which are part of the
-output and shown beside it. No agent reports a cost or a request count, so those are always null.
+Codex, Grok Build, Antigravity, OpenCode and Kilo report reasoning tokens, which are
+part of the output and shown beside it. OpenCode and Kilo count them beside their
+output, so the platform adds the two. No agent reports a cost or a request count, so those are always null.
 
 **What is not counted.** Codex reports each model call with its thread's running
 total. A call counts toward a turn only when the notification names that running
@@ -1072,6 +1088,11 @@ leaves the call of `/compact` out of the total, so that call is not counted;
 
 pi reports no usage for the model call that writes a compaction's summary, so that
 call is not counted.
+
+OpenCode reports no usage for the short request that names a new conversation, so that
+request is not counted. Turns from before the platform counted the requests of OpenCode
+and Kilo hold the counts of the main conversation, which are read from their events.
+They hold none of their subagents' requests, so those are missing from their totals.
 
 Grok Build leaves the subagents it runs in the background out of what it reports,
 and Antigravity leaves out all of its subagents. What these two spend by
@@ -1205,7 +1226,14 @@ its target (`target_type`, `target_id`) and the user it affected
   `before` pages the same filtered list. The page keeps its filters in the
   address bar and asks for whole days in the viewer's time zone.
 - **Changes.** An opened row shows a change field by field, before and after,
-  with the raw `details` one click away.
+  with the raw `details` one click away. A change to the configuration
+  (application, server and archive settings, compute defaults, the SSH key and
+  autoscaling) is saved in one transaction with its row, which holds the fields
+  that changed as `changes: {field: {previous, value}}`. Of a secret it says
+  only whether it was set, replaced or cleared, and a text over 4,096
+  characters is cut there, with its length and a hash. A save that changes no
+  value adds no row, except for autoscaling, whose every save starts a new
+  revision.
 - **Export.** The page's export reads the same route a page of 100 at a time
   and writes the rows the filters match, newest first, as CSV or JSON, each
   with the sentence the page shows. It stops at 5,000 rows and says whether
@@ -1627,7 +1655,11 @@ Codex is started with `request_max_retries=6`: it sends a request that got a
 connection failure or a 5xx again, up to 42 times in about 80 seconds, and then
 fails the turn. An HTTP 400 fails it at once, and a 401 after a few seconds. A
 429 fails it at once too unless it has a `Retry-After`, which Codex waits out
-whatever its length, up to five times. It waits one out at a 5xx as well. In a control-plane release the model relay is away until every replaced
+whatever its length and without a word, up to five times. The member's loopback
+service therefore gives Codex a wait at a 429 that names none or a short one: 1,
+4, 9, 15 and 20 seconds, and no more than 60 in all. It gives none where the
+provider names a used-up quota or a longer wait, so the turn fails at once.
+Codex waits a `Retry-After` out at a 5xx as well. In a control-plane release the model relay is away until every replaced
 service has stopped, because Compose stops them all before it starts any. The
 control plane and the MCP relay may take 90 seconds when they have work to
 finish, and a Codex turn that needs the model in that time can then fail.
@@ -1978,7 +2010,8 @@ exchanges it at `POST /app-manifests/{code}/conversions` and saves the App ID,
 client ID and secret, private key and installation URL in **one** settings
 write, with the App's bot as **Agent commit co-author** when GitHub names it.
 The state is single-use and bound to the administrator, and the audit trail
-records `agent.source_control.github_app_created` without a secret. Replacing
+records `agent.source_control.github_app_created` and, for the settings write,
+`agent.settings.update`, both without a secret. Replacing
 a configured App needs confirmation, because every user connects and installs
 the new one again. GitHub answers the secrets only once: if the save fails
 after the exchange, the error names the App to delete on GitHub. The page is
@@ -2348,7 +2381,7 @@ sharding.
 
 | Variable | Default | Notes |
 | --- | --- | --- |
-| `AGENT_SANDBOX_BACKEND` | `kata` | Deploy refuses `kata` until the host has the shim and a real container proves it gets its own kernel. `container` is an explicit shared-kernel downgrade. `process` (no isolation) refuses to start unless `AGENT_SANDBOX_ALLOW_UNISOLATED=1` |
+| `AGENT_SANDBOX_BACKEND` | `kata` | Deploy refuses `kata` until the host has the shim and a real container proves it gets its own kernel. `container` is an explicit shared-kernel downgrade. |
 | `AGENT_SANDBOX_IMAGE` | required | Image built from `Dockerfile.agent-sandbox`, or an equivalent deployment-owned image |
 | `AGENT_RUNTIME_DOWNLOAD_NETWORK` | `bridge` | Docker network for the download step of an agent update from Admin Settings. Only npm runs there, with package scripts off and `/bin/false` as its script shell, or, for a vendor's release such as Muse Code, `curl`, which fetches only the HTTPS file pinned by digest: under the sandboxes' runtime on `bridge`, and on Docker's default runtime on any other network, which a Kata guest may not be able to use; the scripts and the check run with no network, under the sandboxes' runtime |
 | `AGENT_RUNTIME_REGISTRY_URL` | public npm | Registry for agent updates until the host's first heartbeat answer; after that, **Agent package registry** in Admin → Settings → Agent versions. pi updates come from `@earendil-works/pi-coding-agent`, so a private mirror must carry it as well as the image's `@mariozechner` package |
@@ -2361,7 +2394,7 @@ sharding.
 | `AGENT_HOST_SLOTS` | `3` | Turns at once until an admin sets a number on the Servers page; 2 to 128 |
 | `AGENT_RETAINED_DOCKER_DATA_ROOT` | `/var/lib/docker` | Expected daemon `DockerRootDir`. Keep the default; see [Retained Docker storage](#retained-docker-storage-on-a-host) |
 | `AGENT_HOST_STORAGE_PROBE` | `overlay_root` | Probe behind the Servers page's Storage column; `off` turns it off. See [How full is the sandbox storage?](#how-full-is-the-sandbox-storage) |
-| `AGENT_STORAGE_MIN_AVAILABLE_MIB` | `1024` | Bootstrap value for **Storage reserve for new sandboxes**, replaced by the admin setting after the first settings heartbeat. Below it, the host claims only turns of sandboxes it already holds; new chats and restores wait or go to another host. It is an admission guard, not a disk quota |
+| `AGENT_STORAGE_MIN_AVAILABLE_MIB` | `5120` | Bootstrap value for **Storage reserve for new sandboxes**, replaced by the admin setting after the first settings heartbeat. Below it, the host claims only turns of sandboxes it already holds; new chats and restores wait or go to another host. It is an admission guard, not a disk quota |
 | `AGENT_SANDBOX_MCP_URL` | derived | Host only: the MCP-only relay URL as this host's sandboxes see it, derived from the MCP tunnel alias. Never point it at the full control API |
 | `AGENT_MCP_TUNNEL_*` | none | MCP-only listener destination and its own restricted SSH key and known-hosts; see `ENVIRONMENT.md` |
 
@@ -3483,9 +3516,9 @@ Admission checks free space only through the
 
 Downstream deployment automation runs the host and control-plane scripts; this
 repository publishes neutral artifacts (see
-[the release contract](../../deploy/release/README.md)). Until the first
-release, hosts and the control plane are deployed together, and neither
-supports the other's previous release
+[the release contract](../../deploy/release/README.md)). Deploy hosts and the
+control plane from one commit. Each works with the other's previous release
+while a host finishes its turns
 ([AGENTS.md §4](../../AGENTS.md#4-workflow)). The two tracks can run in
 parallel behind an exact-SHA readiness fence.
 
@@ -3781,7 +3814,7 @@ The Servers table's **Storage** column shows how much of the filesystem holding
 the sandbox writable layers is in use, in `df` terms. It covers the filesystem,
 not one chat; a stopped container still holds its repository, dependencies,
 changes and native session there. The same reading feeds
-**Storage reserve for new sandboxes** (default 1024 MiB): below it, the runner
+**Storage reserve for new sandboxes** (default 5120 MiB): below it, the runner
 claims only turns of sandboxes the host already holds. New chats and restores
 from a checkpoint stay queued for another host. The Servers page gives the reason
 on the host's row until the host reports enough room again, and the host logs
@@ -3790,7 +3823,7 @@ or lower the reserve to allow new sandboxes
 ([sandbox settings](configuration.md#sandbox-settings-from-the-admin-pages)).
 
 When only hosts below their reserve could run a waiting turn, its owner reads that
-the servers are short of storage, and the queue monitor reports
+the servers are short of storage or memory, and the queue monitor reports
 [`queued_without_storage`](deployment-reliability.md#detection-after-deployment). An
 [auto-scaling pool](operations-compute.md#when-the-auto-scaling-pool-grows) then
 adds a server, unless one of its servers was below the reserve before its first
@@ -3852,6 +3885,36 @@ write (inodes, quotas and read-only remounts still fail), it includes every othe
 writer on the filesystem, and it does not predict how many more sandboxes fit.
 Rootless, remote-Docker, btrfs, ZFS and devicemapper hosts report `unsupported`,
 and Docker Desktop shows `unverified`.
+
+### When a server runs short of memory
+
+An idle sandbox keeps its memory until its idle timeout. When less than 3 GiB is
+left, the sandbox manager stops idle sandboxes early, the longest idle first and
+one at a time, until 4 GiB is free. A start that finds less than 2 GiB does it
+first, until 3 GiB is free. A stopped sandbox keeps its files and session and starts
+again with the next message. A sandbox with an open terminal or sign-in, or with
+a command that a turn left in the background, is not stopped early. One used in the
+last two minutes is stopped only for a start that finds no older one, and one with
+services from its environment's start script only after all others. The sandbox
+manager logs each stop as `shared_chat_stopped_for_memory`.
+
+A stop that returns no memory is logged as `shared_chat_memory_not_returned`.
+After two in a row something else on the server holds the memory, and early stops
+pause: for 30 seconds, then twice as long after each further one, up to ten
+minutes, or one minute if a start needs the room. A pause ends early when the
+free memory falls further.
+
+If less than 2 GiB is left all the same, the runner takes no new sandbox until
+3 GiB is free, as it does below the storage reserve. The Servers page gives the
+reason on the host's row, and the host logs `agent_host_memory_low` and
+`agent_host_memory_recovered`. Where the memory is smaller than 8 GiB, these
+amounts shrink in proportion.
+
+Under Kata a second pool counts as well: the guests' memory is a file in the
+host's `/dev/shm`, a tmpfs that holds half the memory by default, and a guest
+that needs more than is left there dies. Host Compose mounts an empty directory of
+the host's `/dev/shm` read-only at `/run/host-metrics/shm` to read its free space.
+A figure that cannot be read stops and refuses nothing.
 
 ### Removing the images of earlier releases
 
@@ -4559,10 +4622,10 @@ accepted risks.
   [reasoning levels](local-accounts.md#reasoning-levels).
 - **The context size** of each model is read at the same times, from the same
   `GET <Base URL>/models` answer: `context_length`, `context_window`,
-  `max_model_len` or `max_context_length`. Codex and Pi compact a long chat by it. A new size takes
+  `max_model_len` or `max_context_length`. Codex, Pi and Claude Code compact a long chat by it. A new size takes
   effect at the chat's next message, which starts the agent's process again and
   resumes the conversation. When the provider lists none, as OpenAI's own listing
-  does, Codex assumes 272,000 tokens for a model it does not know. OpenCode and Kilo
+  does, Codex assumes 272,000 tokens for a model it does not know, and Claude Code 200,000. OpenCode and Kilo
   ask for answers of at most 32,000 tokens from a model of 200,000 tokens or more,
   and otherwise of at most 16,384 tokens or a quarter of the size, whichever is less.
 - **Where requests go.** The OpenAI CLIs append `/chat/completions` or
@@ -4657,17 +4720,22 @@ conversation. No CLI reports their size and the platform stores neither, so the
 member's loopback service measures each request as it passes and writes the
 sizes, never the text, on the CLI's stderr. The conversation's **Context** tab
 shows them as estimates in Token stats, the window card and the Context browser,
-and as not recorded until one of the conversation's turns is measured. A CLI or a sibling
-member can forge a record, so records are only shown to the owner and nothing
-acts on them; the request meter entry in [AGENTS.md](../../AGENTS.md) §7
-describes the boundary.
+and as not recorded until one of the conversation's turns is measured. As each
+request ends, the service also writes how it went. That is stored with the turn, is
+in its downloaded log and is not shown in the web app. A CLI or a sibling member can
+forge a record, so nothing acts on them; the request meter entry in
+[AGENTS.md](../../AGENTS.md) §7 describes the boundary.
 
 - **Where it runs.** On a translated turn, the translator measures. Every other
   turn, on an owner's connection or a provided one, starts its CLI behind the
   same launcher (`model-protocol-translator.pyz`) with the service in
   passthrough: bound to one upstream origin (for a provided model, the host's
   `model-tunnel`), it holds no key and forwards requests and answers unchanged,
-  except the refusal described under **The longest answer**.
+  with four exceptions: the refusal described under **The longest answer**, the
+  `Retry-After` that Codex gets at a 429, and on Chat Completions two for pi. A
+  status from 520 to 524 becomes a 502 or a 504, at which it tries again, and a
+  refusal with a `Retry-After` of more than a minute gets `x-should-retry: false`,
+  without which its library waits that long in silence.
   The CLI is told `http://127.0.0.1:<port>/<authority><path>`, which keeps the
   provider's host in the URL for CLIs that recognize a provider by it. Claude
   Code on `api.anthropic.com` is not metered, because it decides features such
@@ -4686,6 +4754,26 @@ describes the boundary.
   in an attempt (a title or summary request offers none, and a subagent's comes
   later): Token stats shows the latest measured turn's, and the Context browser
   shows each request's attempt's, with its tools by size.
+- **How each request went.** A second record, starting with
+  `\x1emodel-request-end`, becomes an event of the type `model_request`. Its
+  `occurred_at` is when the request ended, so it began `duration_ms` earlier. Every
+  request sent is one event, each try of a repeated one included. Sending again at
+  once because a kept connection had closed is the same try:
+
+  | Field | Meaning |
+  |---|---|
+  | `seq` | The request's number, in the order they ended, from 1 for each CLI process. A gap is a record that was lost. A request that was still running when the CLI process ended leaves neither a record nor a gap |
+  | `outcome` | `completed` (the whole answer arrived), `failed` (no answer, an error status, an error in the answer, or one that broke off) or `cancelled` (the CLI hung up) |
+  | `status_code` | The provider's HTTP status |
+  | `duration_ms`, `first_byte_ms` | From the send to the end, and to the first byte of the answer's body |
+  | `mode`, `protocol`, `model` | `passthrough` or `translated`, the API spoken with the provider, and the model named |
+  | `request_bytes`, `response_bytes` | The sizes of the two bodies, as sent |
+  | `response_id`, `provider_request_id` | The provider's id of its answer, and of the request (from its response header) |
+
+  An empty field is not known. A turn keeps 2,000 of them, and then one `lifecycle`
+  event with `phase: "model_requests_cut"`. Requests that are not metered have none:
+  those of Claude Code on `api.anthropic.com`, and any over a WebSocket. Tokens and
+  cost stay with the `usage` events.
 
 ### Signing in at a provider for a key
 
@@ -5235,10 +5323,9 @@ agent state.
 ## Provided models
 
 A deployment can offer models of its own. An administrator saves a provider's
-Base URL and the deployment's key under **Admin → Settings → Models**; the
-connection offers every model the provider lists for that key, and every
-admitted owner finds them in the composer with nothing to set up. The
-provided models entry in
+Base URL and the deployment's key under **Admin → Models**; the connection
+offers every model the provider lists for that key, and every admitted owner
+finds them in the composer with nothing to set up. The provided models entry in
 [AGENTS.md](../../AGENTS.md) §7 describes the
 boundaries.
 
@@ -5299,7 +5386,11 @@ its listing is read again, by **Read models again** or by saving a new key or
 Base URL. Pi and Codex are told this size and compact by it: Pi from 40,000
 tokens up, and Codex from 16,000 up to the 272,000 it assumes for a model it does
 not know. A larger size changes nothing in Codex, which keeps the windows it has
-for its own models. Without a size, Pi assumes 128,000 tokens. OpenCode and Kilo
+for its own models. Without a size, Pi assumes 128,000 tokens. Claude Code
+is told a size from 100,000 up to the 200,000 it assumes, and compacts about 33,000
+tokens before it is full. On a smaller model it compacts when the provider refuses a
+request, and the chat still shows the listed size from 32,000 tokens up. A larger size
+changes nothing in Claude Code. OpenCode and Kilo
 are told it too: it sets how long an answer they ask for, and Kilo plans the
 summary of a full chat by it from 32,768 tokens up. They take a size under 16,000
 for none. A model ID can come from at most one provided connection, and an owner's
@@ -5307,10 +5398,10 @@ own enabled connection offering the same model takes precedence for that owner.
 
 **What owners read about a model.** The composer's Model menu lists a
 connection's models under **Included · *name***, by their IDs. Under
-**Describe models for accounts** on the connection's card, give a model a
-description of at most 60 characters, such as *Fast* or *Strongest*, and tick
-**Recommended** for the ones to suggest: owners see the description under the
-model and a **Recommended** tag beside it. **Save descriptions**
+**Notes for users** in the connection's menu, give a model a
+description of at most 60 characters, such as *Fast* or *Strongest*, and switch
+**Recommended** on in the table for the ones to suggest: owners see the
+description under the model and a **Recommended** tag beside it. Each save
 (`PUT /admin/agent/operator-model-connections/{id}/model-notes`) replaces every
 note of the connection at once, calls no provider, and is audited as a change
 to the connection. A model the listing stops offering loses its note.
@@ -5386,8 +5477,8 @@ page warns while there are none.
    command="",restrict,port-forwarding,permitopen="127.0.0.1:8002" ssh-ed25519 AAAA... models
    ```
 
-2. In **Admin → Settings → Models**, add the connection (a name, the Base URL and
-   the key), let the save verify it, then enable it.
+2. In **Admin → Models**, add the connection (a name, the Base URL and
+   the key), let the save verify it, then turn it on from its menu.
 
 **Operating it:**
 
@@ -5491,6 +5582,10 @@ restarted, or got no answer. Admin pages name each kind. The host logs the cause
 as `run failed`, with the stage, the job's ID and known Secrets masked. Reasons
 written for the owner keep their text, such as a sign-in the agent needs or a
 repository over the import limit.
+
+A sandbox that did not start, or that ended before the agent had the message,
+fails the message only on the third attempt. Until then the message returns to
+the queue (`sandbox_stopped`), and the next attempt starts the sandbox again.
 
 Two causes have a reason of their own. After a failed start the runner asks the
 sandbox what it has left. If the limit of 512 processes and threads leaves no

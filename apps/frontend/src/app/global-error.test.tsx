@@ -14,22 +14,10 @@ beforeAll(async () => {
   await loadDictionary('zh-CN');
 });
 
-// It replaces the root layout, so it is mounted on the document. `screen` is bound to the `<body>`
-// it replaced.
-let unmount: (() => void) | null = null;
-
-function renderDocument(ui: ReactElement) {
-  const view = render(ui, { container: document });
-  unmount = view.unmount;
-  return view;
-}
+// It replaces the root layout, so it is mounted on the document.
+const renderDocument = (ui: ReactElement) => render(ui, { container: document });
 
 afterEach(() => {
-  // RTL's cleanup reads `document.body`, which unmounting takes away.
-  unmount?.();
-  unmount = null;
-  document.append(document.createElement('html'));
-  document.documentElement.append(document.createElement('body'));
   cleanup();
   localStorage.clear();
 });

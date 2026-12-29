@@ -1944,7 +1944,7 @@
             "additionalProperties": {
               "type": "integer"
             },
-            "description": "`queued` (turns waiting past the alert age), `unavailable` (of those, turns no serving host may take), `storage_low` (turns that only hosts short of storage could take), `update_outstanding` (turns that wait for a server that takes none until it is updated), `restore_failing` (sandboxes with a waiting turn that several restores have failed), `running`, and when the host and worker signing key is empty `control_signing_key_missing` and `control_signing_key_in_environment`.",
+            "description": "`queued` (turns waiting past the alert age), `unavailable` (of those, turns no serving host may take), `storage_low` (turns that only hosts short of storage or memory could take), `update_outstanding` (turns that wait for a server that takes none until it is updated), `restore_failing` (sandboxes with a waiting turn that several restores have failed), `running`, and when the host and worker signing key is empty `control_signing_key_missing` and `control_signing_key_in_environment`.",
             "title": "Queue",
             "type": "object"
           },
@@ -21133,7 +21133,7 @@
                 "type": "null"
               }
             ],
-            "description": "Why this host takes only turns of sandboxes it holds, such as low storage. Left out or empty, it takes new sandboxes too.",
+            "description": "Why this host takes only turns of sandboxes it holds, such as low storage or memory. Left out or empty, it takes new sandboxes too.",
             "title": "New Sandbox Error"
           },
           "physical_host": {
@@ -25900,7 +25900,7 @@
             "type": "boolean"
           },
           "waits_for_sandbox_storage": {
-            "description": "Whether the turn named by `job_id` needs a new sandbox and waits because every server that could run it is short of storage. Always false while `stalled` or `at_running_turn_cap` is set.",
+            "description": "Whether the turn named by `job_id` needs a new sandbox and waits because every server that could run it is short of storage or memory. Always false while `stalled` or `at_running_turn_cap` is set.",
             "title": "Waits For Sandbox Storage",
             "type": "boolean"
           },
@@ -36134,7 +36134,7 @@
           },
           "interrupted": {
             "default": false,
-            "description": "With lost: the agent can go on from its saved session, so the chat is kept if that session is known.",
+            "description": "The agent can go on from its saved session, so the chat of an admitted turn is kept if that session is known. Without lost, the turn may not have been admitted.",
             "title": "Interrupted",
             "type": "boolean"
           },
@@ -44134,7 +44134,7 @@
         "summary": "Read Settings"
       },
       "put": {
-        "description": "Validate and atomically persist the submitted settings, recording safe changes.",
+        "description": "Validate the submitted settings, then persist and record them in one transaction.",
         "operationId": "update_settings_admin_agent_settings_put",
         "parameters": [
           {

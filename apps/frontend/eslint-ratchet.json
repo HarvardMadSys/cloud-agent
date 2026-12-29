@@ -22,7 +22,8 @@
         "src/app/(agents)/admin/conversations/filters.ts",
         "src/app/(agents)/admin/hosts/CapacityChart.tsx",
         "src/components/features/agents/composer/PendingMessageQueue.tsx",
-        "src/components/features/settings/ProfileSettings.tsx"
+        "src/components/features/settings/ProfileSettings.tsx",
+        "src/components/features/teams/JoinTeamView.tsx"
       ],
       "rules": { "complexity": ["error", 18] }
     },
@@ -32,7 +33,6 @@
         "src/app/(agents)/admin/measurements/present.ts",
         "src/components/features/agents/environment/EnvironmentDialog.tsx",
         "src/components/features/agents/environment/EnvironmentPicker.tsx",
-        "src/components/features/teams/JoinTeamView.tsx",
         "src/lib/api/client.ts",
         "src/lib/workspaceLink.ts"
       ],
@@ -134,10 +134,6 @@
     {
       "files": ["src/components/features/agents/workspace/WorkspaceFiles.tsx"],
       "rules": { "complexity": ["error", 38] }
-    },
-    {
-      "files": ["src/app/(agents)/admin/settings/ApplicationSettingGroup.tsx"],
-      "rules": { "complexity": ["error", 40] }
     },
     {
       "files": ["src/components/features/agents/sidebar/AgentsSidebar.tsx"],

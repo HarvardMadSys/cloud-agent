@@ -48,10 +48,10 @@ _INPUT_KEYS = (INPUT_KEY, "input_token_count", "prompt_tokens")
 _OUTPUT_KEYS = (OUTPUT_KEY, "output_token_count", "completion_tokens")
 _CACHE_READ_KEYS = (CACHE_READ_KEY, "cache_read_tokens", "cached_tokens")
 _CACHE_WRITE_KEYS = (CACHE_WRITE_KEY, "cache_write_tokens")
-#: Part of output, never added to it; Codex, Grok Build and Antigravity report them.
+#: Part of output, never added to it. Claude Code and pi report none.
 _REASONING_KEYS = (REASONING_KEY,)
 #: Runtimes that report uncached input, cache reads and cache writes as disjoint counters.
-DISJOINT_INPUT_RUNTIMES = frozenset({"antigravity", "claude-code", "pi"})
+DISJOINT_INPUT_RUNTIMES = frozenset({"antigravity", "claude-code", "kilo", "opencode", "pi"})
 #: Runtimes whose input counter already includes cache reads and writes.
 INCLUSIVE_INPUT_RUNTIMES = frozenset({"codex", "grok"})
 TOKEN_KEY_GROUPS = (
@@ -111,7 +111,7 @@ class ThreadStats:
 #: Bump when stored rollups must change: the next page that reads an attempt then reduces it
 #: again from its first event, about 10 ms for 300 events and minutes for a page of 10,000 runs.
 #: A state of another shape is reduced again without a bump.
-ATTEMPT_ROLLUP_VERSION = 3
+ATTEMPT_ROLLUP_VERSION = 4
 
 
 @dataclass(frozen=True)
