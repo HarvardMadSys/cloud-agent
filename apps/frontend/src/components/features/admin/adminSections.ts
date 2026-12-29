@@ -12,8 +12,6 @@ export const ADMIN_SECTION_GROUPS: { name?: string; sections: AdminSection[] }[]
     sections: [
       { key: 'overview', label: 'Overview', href: '/admin' },
       { key: 'users', label: 'Users', href: '/admin/users' },
-      { key: 'usage', label: 'Usage', href: '/admin/usage' },
-      { key: 'audit', label: 'Audit log', href: '/admin/audit' },
     ],
   },
   {
@@ -27,14 +25,22 @@ export const ADMIN_SECTION_GROUPS: { name?: string; sections: AdminSection[] }[]
     ],
   },
   {
-    name: 'Diagnostics',
+    name: 'Monitoring',
     sections: [
       { key: 'activity', label: 'Activity', href: '/admin/activity' },
+      { key: 'usage', label: 'Usage', href: '/admin/usage' },
       { key: 'measurements', label: 'Measurements', href: '/admin/measurements' },
-      { key: 'database', label: 'Database', href: '/admin/database' },
     ],
   },
-  { sections: [{ key: 'settings', label: 'Settings', href: '/admin/settings' }] },
+  {
+    name: 'Administration',
+    sections: [
+      { key: 'security', label: 'Security', href: '/admin/security' },
+      { key: 'audit', label: 'Audit log', href: '/admin/audit' },
+      { key: 'database', label: 'Database', href: '/admin/database' },
+      { key: 'settings', label: 'Settings', href: '/admin/settings' },
+    ],
+  },
 ];
 
 /** What an admin page says it belongs to. `notFound` is no section. */
@@ -49,6 +55,7 @@ export type AdminSectionKey =
   | 'activity'
   | 'usage'
   | 'measurements'
+  | 'security'
   | 'settings'
   | 'database'
   | 'audit'

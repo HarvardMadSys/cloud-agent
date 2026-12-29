@@ -20,7 +20,7 @@ describe('AdminSidebar', () => {
   it('lists the admin sections with the one at the address marked, and a way back to tasks', () => {
     render(<AdminSidebar collapsed={false} pane={pane} backHref="/job-1" />);
     const nav = screen.getByRole('navigation', { name: 'Admin sections' });
-    expect(within(nav).getAllByRole('link')).toHaveLength(12);
+    expect(within(nav).getAllByRole('link')).toHaveLength(13);
     expect(within(nav).getByRole('link', { name: 'Usage' })).toHaveAttribute(
       'aria-current',
       'page',
@@ -29,7 +29,7 @@ describe('AdminSidebar', () => {
     expect(screen.getByTestId('account-menu')).toBeInTheDocument();
   });
 
-  it('names its two groups, in English, and opens the Overview at /admin', () => {
+  it('names its three groups, in English, and opens the Overview at /admin', () => {
     location.pathname = '/admin';
     render(<AdminSidebar collapsed={false} pane={pane} backHref="/" />);
     const nav = screen.getByRole('navigation', { name: 'Admin sections' });
@@ -39,8 +39,9 @@ describe('AdminSidebar', () => {
         .getAllByRole('link')
         .map((link) => link.textContent);
     expect(names('Infrastructure')).toEqual(['Servers', 'Sandboxes', 'Agents', 'Models']);
-    expect(names('Diagnostics')).toEqual(['Activity', 'Measurements', 'Database']);
-    expect(within(nav).getAllByRole('group')).toHaveLength(2);
+    expect(names('Monitoring')).toEqual(['Activity', 'Usage', 'Measurements']);
+    expect(names('Administration')).toEqual(['Security', 'Audit log', 'Database', 'Settings']);
+    expect(within(nav).getAllByRole('group')).toHaveLength(3);
     const overview = within(nav).getByRole('link', { name: 'Overview' });
     expect(overview).toHaveAttribute('href', '/admin');
     expect(overview).toHaveAttribute('aria-current', 'page');

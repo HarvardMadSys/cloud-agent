@@ -111,6 +111,7 @@ const SETTINGS = [
 const ADMIN = [
   ['Users', '/admin/users'],
   ['Usage', '/admin/usage'],
+  ['Security', '/admin/security'],
   ['Audit log', '/admin/audit'],
   ['Servers', '/admin/hosts'],
   ['Sandboxes', '/admin/sandboxes'],

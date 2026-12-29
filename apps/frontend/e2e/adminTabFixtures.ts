@@ -260,6 +260,7 @@ export const ADMIN_TABS = [
   { name: 'Overview', path: '/admin', heading: 'Overview', answered: '87' },
   { name: 'Users', path: '/admin/users', heading: 'Users', answered: 'Researcher 2' },
   { name: 'Usage', path: '/admin/usage', heading: 'Usage', answered: MODEL },
+  { name: 'Security', path: '/admin/security', heading: 'Security', answered: 'Status page' },
   {
     name: 'Audit log',
     path: '/admin/audit',
