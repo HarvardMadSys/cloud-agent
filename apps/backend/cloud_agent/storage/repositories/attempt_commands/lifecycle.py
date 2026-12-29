@@ -91,6 +91,9 @@ class LifecycleMixin(AttemptCommandsBase, AttemptCommands):
         goal_envelope: GoalReportEnvelope | None = None,
         terminals_left: bool = False,
     ) -> bool:
+        if goal_envelope is not None and to_state not in TERMINAL_STATES:
+            # Nothing clears a report when a turn goes back to the queue.
+            raise ValueError(f"a turn moved to {to_state} cannot have a goal report")
         async with self._pool.acquire() as conn, conn.transaction():
             # Attempt, conversation, jobs: the terminal sweep below can pause this
             # conversation's goal. Without the explicit first lock, a concurrent abort and the

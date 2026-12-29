@@ -13,7 +13,7 @@ import subprocess
 import tarfile
 import time
 from types import SimpleNamespace
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any, ClassVar
 
 import pytest
 from tests.support.runner_fakes import NoRuntimeDownloads
@@ -31,6 +31,7 @@ from cloud_agent_host.container.chat_sandbox_models import (
     CHAT_RUNTIME_LABEL,
     CHAT_RUNTIME_VERSION_LABEL,
 )
+from cloud_agent_host.container.sandbox import RUNTIME_VERSION_LABEL_PREFIX
 from cloud_agent_host.member_setup import runtime_install, tree_copy
 from cloud_agent_host.runtime_downloads import RuntimeDownloads
 from cloud_agent_host.runtime_images import (
@@ -1387,7 +1388,14 @@ def test_downloaded_versions_are_listed_oldest_first():
 
 
 class FakeManager:
-    """The retained-sandbox manager's surface the copy uses."""
+    """The retained-sandbox manager's surface the copy uses, with no container proven yet."""
+
+    #: What the image the chat was made from holds.
+    labels: ClassVar = {
+        f"{RUNTIME_VERSION_LABEL_PREFIX}claude-code.version": "2.1.220",
+        f"{RUNTIME_VERSION_LABEL_PREFIX}claude-code.versions": "2.1.220",
+    }
+    proven = SimpleNamespace(get=lambda _spec: None)
 
     def __init__(self, *, marker_present: bool = False, activate_exit: int = 0) -> None:
         self.backend = SimpleNamespace(
@@ -1418,7 +1426,7 @@ class FakeManager:
     def require(self, _spec):
         # The real one is a ``docker container inspect``: recorded with Docker's other calls.
         subprocess.run(["docker", "container", "inspect", "chat"], check=False)
-        return SimpleNamespace(container_id="chat-container")
+        return SimpleNamespace(container_id="chat-container", labels=self.labels)
 
     def run(self, argv, *, timeout):
         self.runs.append(argv)
@@ -1456,6 +1464,17 @@ def test_a_version_the_image_holds_is_not_copied(downloaded):
     manager = FakeManager()
     runtime_install.ensure_downloaded_runtime(manager, None, "claude-code", "2.1.220")
     assert manager.execs == []
+
+
+def test_a_version_only_todays_image_holds_is_copied_from_it_into_an_older_chat(downloaded):
+    """No download is kept of what the host's own image holds."""
+    manager = FakeManager()
+    manager.backend.image_menu = lambda: {"claude-code": ["2.1.310"]}
+
+    runtime_install.ensure_downloaded_runtime(manager, None, "claude-code", "2.1.310")
+
+    assert manager.runs[0][-1] == IMAGE
+    assert len(manager.copies) == 1
 
 
 def test_a_copy_already_in_the_chat_is_not_made_again(downloaded):

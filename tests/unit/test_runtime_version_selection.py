@@ -77,6 +77,25 @@ def test_a_thread_keeps_the_version_it_started_on() -> None:
     )
 
 
+def test_a_version_the_pins_left_behind_does_not_hold_a_thread_without_a_sandbox(caplog) -> None:
+    """Its attempts failed before a sandbox existed, and this host's image is a newer one."""
+    assert (
+        resolve_runtime_version(
+            runtime="claude-code",
+            thread_version="2.1.210",
+            selected={},
+            available=_MENU,
+            host_default=_DEFAULT,
+        )
+        == "2.1.220"
+    )
+    (record,) = caplog.records
+    assert (record.event, record.thread_version) == (
+        "agent_runtime_version_unavailable",
+        "2.1.210",
+    )
+
+
 def test_a_selection_this_host_cannot_serve_falls_back() -> None:
     """An image rebuilt with a shorter menu must not park the queue."""
     assert (

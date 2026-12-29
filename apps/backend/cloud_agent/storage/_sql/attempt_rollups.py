@@ -26,6 +26,7 @@ from cloud_agent.domain.thread_stats import (
 from cloud_agent.logging_utils import get_logger
 from cloud_agent.storage._sql.ledger import USAGE_EVENT_PAYLOAD_SQL
 from cloud_agent.storage._sql.rows import load_json
+from cloud_agent_shared.step_usage import stored_step_usage
 
 logger = get_logger(__name__)
 
@@ -66,6 +67,33 @@ _JOB_ROLLUPS_SQL = f"""
     ORDER BY a.id
 """
 
+
+def stored_step_sql(job_id: str) -> str:
+    """The raw line that may hold OpenCode's or Kilo's usage, for :func:`usage_event`.
+
+    Chats from before the host counted it hold it so. ``job_id`` names no column of the
+    event, so the runtime is looked up once and no other agent's raw records are read.
+    """
+    return f"""CASE WHEN e.event_type = 'raw'
+                 AND (SELECT j.runtime IN ('opencode', 'kilo')
+                      FROM agent_jobs j WHERE j.id = {job_id})
+                 AND e.payload->>'text' LIKE '%"step-finish"%'
+                THEN e.payload->>'text' END"""
+
+
+def usage_event(row: Mapping[str, Any]) -> dict[str, Any]:
+    """The event of ``row`` as the usage reducer reads it, a stored step as its usage."""
+    step = stored_step_usage(row["step_line"]) if row["step_line"] else None
+    return {
+        "job_id": row["job_id"],
+        "attempt_id": row["attempt_id"],
+        "seq": row["seq"],
+        "event_type": row["event_type"] if step is None else "usage",
+        "created_at": row["created_at"],
+        "payload": load_json(row["payload"]) if step is None else step,
+    }
+
+
 _STALE_EVENTS_SQL = f"""
     /* thread_stats_stale_events */
     SELECT e.job_id,
@@ -73,7 +101,8 @@ _STALE_EVENTS_SQL = f"""
            e.seq,
            e.event_type,
            e.created_at,
-           {USAGE_EVENT_PAYLOAD_SQL} AS payload
+           {USAGE_EVENT_PAYLOAD_SQL} AS payload,
+           {stored_step_sql("(SELECT job_id FROM agent_attempts WHERE id = $1)")} AS step_line
     FROM agent_job_events e
     WHERE e.attempt_id = $1
       AND e.seq >= COALESCE($2::integer, -2147483648)
@@ -247,17 +276,7 @@ def _log_rebuild(target: dict[str, Any], *, cause: str, state_seq: int | None = 
 
 
 def _fold(accumulator: AttemptStatsAccumulator, events: list[Any]) -> None:
-    accumulator.extend(
-        {
-            "job_id": row["job_id"],
-            "attempt_id": row["attempt_id"],
-            "seq": row["seq"],
-            "event_type": row["event_type"],
-            "created_at": row["created_at"],
-            "payload": load_json(row["payload"]),
-        }
-        for row in events
-    )
+    accumulator.extend(usage_event(row) for row in events)
 
 
 async def _reduce_pages(

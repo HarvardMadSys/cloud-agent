@@ -2,12 +2,14 @@
 
 from __future__ import annotations
 
+import hashlib
 from typing import TYPE_CHECKING, Any, Protocol
 
-from fastapi import APIRouter, Depends, HTTPException, Request, Response
+from fastapi import Depends, HTTPException, Request
 from pydantic import BaseModel, ConfigDict, Field
 
 from cloud_agent import settings
+from cloud_agent.api._admin_router import admin_router
 from cloud_agent.api.deps import (
     get_client_ip,
     get_storage,
@@ -59,6 +61,10 @@ def _settings_view(revision: int, encoded: Any) -> dict[str, Any]:
     return view
 
 
+#: A longer text is audited by this many of its first characters, its length and a hash.
+_AUDITED_CHARS = 4096
+
+
 def _refuse_managed(changes: dict[str, Any]) -> None:
     """Refuse an edit the deployment's Terms files would silently override."""
     if site_content.site_content().terms and set(changes) & set(site_content.TERMS_SETTINGS):
@@ -82,14 +88,18 @@ async def _refuse_unreachable_webhook(changes: dict[str, Any]) -> None:
         ) from None
 
 
-def _no_store(response: Response) -> None:
-    response.headers["Cache-Control"] = "no-store"
+def _audited(value: Any) -> Any:
+    """``value`` as the audit entry records it: a long text shortened.
+
+    The hash tells apart two texts that differ only in what is left out.
+    """
+    if not isinstance(value, str) or len(value) <= _AUDITED_CHARS:
+        return value
+    digest = hashlib.sha256(value.encode()).hexdigest()[:16]
+    return f"{value[:_AUDITED_CHARS]}… ({len(value):,} characters, SHA-256 {digest})"
 
 
-router = APIRouter(
-    prefix="/admin/agent/settings",
-    dependencies=[Depends(_no_store), Depends(verify_admin_access)],
-)
+router = admin_router("/admin/agent/settings")
 
 
 @router.get("")
@@ -164,8 +174,8 @@ async def update_settings(
             }
         else:
             safe_changes[key] = {
-                "previous": previous.get(key, defaults.get(key)),
-                "value": current_view["values"].get(key),
+                "previous": _audited(previous.get(key, defaults.get(key))),
+                "value": _audited(current_view["values"].get(key)),
             }
     await log_admin_action(
         storage,

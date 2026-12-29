@@ -4,12 +4,19 @@ import { useRouter } from 'next/navigation';
 import { createAgentJob } from '@/lib/api/agents';
 import type { AgentJobApi, CreateAgentJobRequest, GoalInputApi } from '@/lib/api/agents';
 import { failure, say, type Translator } from '@/lib/i18n/translate';
+import { APIError, worded } from '@/lib/utils/errors';
 import { useAgentReads } from '../AgentReadProvider';
 import type { useAttachments } from '../attachments/useAttachments';
 import { clearReturnDraft } from '../githubReturn';
 import { openCreatedTask } from '../taskOpening';
 import { newTaskRequest, type NewTaskChoices } from './newTaskRequest';
 import type { ComposerDraftStore } from './useComposerDraft';
+
+/** The environment was edited, removed or taken away after New task read it. */
+const ENVIRONMENT_REFUSALS = {
+  environment_changed: 'composer.environmentChanged',
+  environment_not_found: 'composer.environmentChanged',
+} as const;
 
 /**
  * What New task sends: the task, or a `/goal` objective, as one create request with exactly what
@@ -30,6 +37,7 @@ export function useNewTaskSend({
   setGoalHint,
   setSubmitting,
   setError,
+  rereadEnvironments,
   t,
 }: {
   userId?: string;
@@ -48,6 +56,8 @@ export function useNewTaskSend({
   setGoalHint: (hint: string | null) => void;
   setSubmitting: (submitting: boolean) => void;
   setError: (error: string | null) => void;
+  /** Read the environments again, so that the next Run names their current versions. */
+  rereadEnvironments: () => void;
   t: Translator;
 }) {
   const router = useRouter();
@@ -67,6 +77,15 @@ export function useNewTaskSend({
     );
   }
 
+  function create(prompt: string, goal?: GoalInputApi): Promise<AgentJobApi> {
+    return attachments
+      .whileSending(createAgentJob(requestBody(prompt, goal), { account: userId }))
+      .catch((cause: unknown) => {
+        if (cause instanceof APIError && cause.code in ENVIRONMENT_REFUSALS) rereadEnvironments();
+        return worded(ENVIRONMENT_REFUSALS)(cause);
+      });
+  }
+
   /**
    * `/goal <objective>` on a task that does not exist yet: one request, so a failure leaves no task
    * behind. A refused creation is thrown; the command reports it and keeps the text. No
@@ -76,9 +95,7 @@ export function useNewTaskSend({
     if (pluginsBlocked) throw new Error(pluginBlockedReason);
     const snapshot = draftStore.capture();
     setGoalHint(null);
-    const job = await attachments.whileSending(
-      createAgentJob(requestBody(objective, { objective }), { account: userId }),
-    );
+    const job = await create(objective, { objective });
     draftStore.acknowledge(snapshot);
     openCreated(job, objective);
   }
@@ -102,9 +119,7 @@ export function useNewTaskSend({
     setError(null);
     try {
       const snapshot = draftStore.capture();
-      const job = await attachments.whileSending(
-        createAgentJob(requestBody(task.trim()), { account: userId }),
-      );
+      const job = await create(task.trim());
       draftStore.acknowledge(snapshot);
       openCreated(job, task.trim(), true);
     } catch (cause: unknown) {

@@ -12,12 +12,15 @@ import type { SettingsTab } from './settingsSections';
 
 export function SettingsSectionNav({
   tabs,
+  unsaved,
   selected,
   onSelect,
   nav,
   focusedTab,
 }: {
   tabs: SettingsTab[];
+  /** How many changes in a tab are not saved. */
+  unsaved: ReadonlyMap<string, number>;
   selected: string;
   onSelect: (tab: string) => void;
   nav: RefObject<HTMLElement>;
@@ -39,7 +42,12 @@ export function SettingsSectionNav({
       <SectionList
         kind="tab"
         idPrefix="admin-settings"
-        items={tabs.map(({ id, label, lang }) => ({ value: id, label, lang }))}
+        items={tabs.map(({ id, label, lang }) => ({
+          value: id,
+          label,
+          lang,
+          unsaved: unsaved.get(id),
+        }))}
         current={selected}
         onChange={onSelect}
       />

@@ -407,3 +407,69 @@ async def test_an_erasure_waits_for_a_replacement_with_a_copy(
         async with job_pool.acquire() as conn:
             await conn.execute("UPDATE agent_compute_allocations SET observed_state='terminated'")
     assert (await _erase(job_store)).account.erased_at is not None
+
+
+async def _handed_over_by_a(pool, store, servers: _Servers) -> None:
+    """The sandbox lives in its checkpoint, and runner A still has the container it left."""
+    await make_account(store, "moved@example.org", admission="approved", account_id=OWNER)
+    job, _ = await covered(pool, store, user_id=OWNER)
+    await enrol_host(store, "runner-c", RESTORE_HOST)
+    async with pool.acquire() as conn:
+        await conn.execute("UPDATE agent_sandboxes SET state = 'cold'")
+    servers.held = {
+        "runner-a": [
+            {
+                "sandbox_id": SANDBOX,
+                "generation": 1,
+                "container_id": "container-aa",
+                "origin_thread_id": job["thread_id"],
+                "running": False,
+            }
+        ]
+    }
+
+
+async def _deleted_without_asking(store) -> None:
+    await _close(store)
+    assert await request_delete(store, SANDBOX, discard=True) == "accepted"
+
+
+async def test_a_removed_server_that_a_waiting_sandbox_left_is_named(job_pool, job_store, servers):
+    """The deletion asked no server, so it says nothing of the container."""
+    await _handed_over_by_a(job_pool, job_store, servers)
+    await _remove(job_pool, "runner-a")
+    await _deleted_without_asking(job_store)
+
+    [left] = (await _erase(job_store)).left_on_removed_hosts
+
+    assert left["host"] == "runner-a"
+    assert [held["container_name"] for held in left["sandboxes"]] == [CONTAINER_NAME]
+
+
+@pytest.mark.parametrize("returns", [True, False])
+async def test_a_silent_server_that_a_waiting_sandbox_left_is_waited_for(
+    job_pool, job_store, servers, returns
+):
+    """The administrator can end the wait by removing it."""
+    await _handed_over_by_a(job_pool, job_store, servers)
+    async with job_pool.acquire() as conn:
+        await conn.execute(
+            "UPDATE agent_runner_hosts SET last_heartbeat_at = NOW() - INTERVAL '3 days' "
+            "WHERE host = 'runner-a'"
+        )
+    servers.silent = {"runner-a"}
+    await _deleted_without_asking(job_store)
+
+    with pytest.raises(AccountTransitionRefused) as refused:
+        await _erase(job_store)
+    assert refused.value.code == "host_cleanup_pending"
+    assert "runner-a" in str(refused.value)
+
+    if returns:
+        servers.silent = set()
+    else:
+        await _remove(job_pool, "runner-a")
+    result = await _erase(job_store)
+
+    named = [left["host"] for left in result.left_on_removed_hosts]
+    assert (named, len(_own(servers, "runner-a"))) == (([], 0) if returns else (["runner-a"], 1))

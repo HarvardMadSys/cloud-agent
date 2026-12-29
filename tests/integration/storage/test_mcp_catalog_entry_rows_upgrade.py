@@ -43,11 +43,7 @@ async def test_an_upgrade_keeps_the_saved_directory_and_its_order(upgrade_store:
     async with upgrade_store.mcp_catalog.read_mcp_catalog() as stored:
         assert stored is not None
         rows = [row async for batch in stored.batches for row in batch]
-    assert (stored.registry_url, stored.settings_revision, stored.generation) == (
-        "https://registry.example",
-        1,
-        7,
-    )
+    assert (stored.registry_url, stored.generation) == ("https://registry.example", 7)
     assert [json.loads(entry) for entry, _, _, _ in rows] == _ENTRIES
     assert [(name, label) for _, name, label, _ in rows] == [
         ("com.example/b", "b"),

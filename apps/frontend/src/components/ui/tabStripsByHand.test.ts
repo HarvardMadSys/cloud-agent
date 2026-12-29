@@ -46,8 +46,7 @@ const OTHER_CHOICES = [
   'components/features/agents/mcp/McpAddDialog.tsx',
   // The lanes of the overview, whose names press the step list's filter for them.
   'components/features/agents/trajectory/TrajectoryFilters.tsx',
-  // The home page and its picture of the app, with their own styles.
-  'components/features/landing/LandingDemo.tsx',
+  // The home page's picture of the app, with its own styles.
   'components/features/landing/ProductWindow.tsx',
   // Days of a calendar, of which one can be picked.
   'components/features/usage/ContextActivityHeatmap.tsx',

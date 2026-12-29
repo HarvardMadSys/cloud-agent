@@ -5,8 +5,10 @@ import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-li
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { getAgentAdminSettings, setAgentAdminSettings } from '@/lib/api/adminSettings';
+import { openReview, saveBar, saveIn } from '@/components/features/admin/values/editingTestHelpers';
 import { chooseOption, optionNames } from '@/components/ui/__tests__/select';
 
+import { openAbout } from '../aboutTestFixtures';
 import ApplicationSettings from './ApplicationSettings';
 import { accountProviderSnapshot } from './settingsTestFixtures';
 
@@ -45,16 +47,13 @@ function shownKeys(): string[] {
   return ALL.filter((key) => field(key) !== null);
 }
 
-function group(title: string): HTMLElement {
-  return screen.getByRole('form', { name: title });
-}
-
 function chooseProvider(name: string) {
   chooseOption(field('accounts.email_provider')!, name);
 }
 
-function edit(title: string) {
-  fireEvent.click(screen.getByRole('button', { name: `Edit ${title} settings` }));
+async function save() {
+  saveIn(await openReview());
+  await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
 }
 
 function categoryCount(category: string): string | null {
@@ -113,9 +112,8 @@ describe('provider-aware application settings', () => {
     expect(screen.getByRole('heading', { name: 'Sign-up and approval' })).toBeVisible();
   });
 
-  it('switches the mail provider in the editor and submits only the selected provider', async () => {
+  it('shows the fields of the provider being chosen, and saves nothing of the other', async () => {
     await renderWith({ 'accounts.smtp_host': 'smtp.example.org' });
-    edit('Account email');
     fireEvent.change(field('accounts.smtp_host')!, { target: { value: 'draft.example.org' } });
     chooseProvider('Tencent SES');
 
@@ -123,17 +121,16 @@ describe('provider-aware application settings', () => {
     expect(field('accounts.tencent_ses_from_email')).toBeInTheDocument();
     // The shared credentials appear for the provider being chosen, before it is saved.
     expect(screen.getByRole('heading', { name: 'Tencent Cloud credentials' })).toBeVisible();
-    expect(categoryCount('Accounts')).toBe(String(ALWAYS.length + 5));
-    // The hidden SMTP draft is neither counted nor submitted.
-    expect(within(group('Account email')).getByText('1 unsaved change')).toBeInTheDocument();
+    // The hidden SMTP draft is neither counted nor sent.
+    expect(saveBar()).toHaveTextContent('1 unsaved change');
+    expect(categoryCount('Accounts')).toBe('1');
 
     fireEvent.change(field('accounts.tencent_ses_from_email')!, {
       target: { value: 'noreply@example.org' },
     });
-    fireEvent.click(screen.getByRole('button', { name: 'Review Account email changes' }));
-    const dialog = screen.getByRole('dialog', { name: 'Review changes' });
+    const dialog = await openReview();
+    expect(dialog).toHaveAccessibleName('Review 2 changes');
     expect(within(dialog).queryByText('SMTP host')).not.toBeInTheDocument();
-    expect(within(dialog).getByText('2 changes')).toBeInTheDocument();
     expect(within(dialog).getByText('SMTP')).toBeInTheDocument();
     expect(within(dialog).getByText('Tencent SES')).toBeInTheDocument();
 
@@ -147,8 +144,8 @@ describe('provider-aware application settings', () => {
         { revision: 2 },
       ),
     );
-    fireEvent.click(within(dialog).getByRole('button', { name: 'Apply changes' }));
-    await screen.findByText('Account email settings saved.');
+    saveIn(dialog);
+    await waitFor(() => expect(dialog).not.toBeInTheDocument());
     expect(write).toHaveBeenCalledTimes(1);
     expect(write.mock.calls[0].slice(0, 2)).toEqual([
       {
@@ -158,52 +155,40 @@ describe('provider-aware application settings', () => {
       1,
     ]);
     expect(field('accounts.smtp_host')).toBeNull();
-    expect(screen.getByRole('heading', { name: 'Tencent Cloud credentials' })).toBeVisible();
+    expect(categoryCount('Accounts')).toBe(String(ALWAYS.length + 5));
   });
 
   it('offers the built-in mail providers by name in a labelled dropdown', async () => {
     await renderWith({});
-    expect(field('accounts.email_provider')).toHaveTextContent(/^SMTP$/);
-    edit('Account email');
     const provider = screen.getByRole('combobox', { name: 'Email provider' });
     expect(provider).toBe(field('accounts.email_provider'));
     expect(optionNames(provider)).toEqual(['SMTP', 'Tencent SES']);
     expect(provider).toHaveTextContent('SMTP');
-    expect(within(group('Account email')).getByText('Default: SMTP')).toBeInTheDocument();
-    expect(screen.queryByLabelText('Use multiple lines for Email provider')).toBeNull();
+    expect(openAbout('Email provider')).toHaveTextContent('DefaultSMTP');
   });
 
   it('keeps an unknown saved provider selectable and replaces it only when another is chosen', async () => {
     await renderWith({ 'accounts.email_provider': 'acme' });
-    expect(field('accounts.email_provider')).toHaveTextContent(/^acme$/);
-    edit('Account email');
     const provider = field('accounts.email_provider')!;
-    expect(optionNames(provider)).toEqual(['SMTP', 'Tencent SES', 'acme (current value)']);
-    expect(provider).toHaveTextContent('acme (current value)');
+    expect(provider).toHaveTextContent('acme');
+    expect(optionNames(provider)).toEqual(['SMTP', 'Tencent SES', 'acme']);
 
     chooseProvider('SMTP');
     expect(field('accounts.smtp_host')).toBeInTheDocument();
-    chooseProvider('acme (current value)');
+    chooseProvider('acme');
     expect(field('accounts.smtp_host')).toBeNull();
-    expect(within(group('Account email')).getByText('No changes yet')).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: 'Review Account email changes' })).toBeDisabled();
+    expect(saveBar()).toHaveAttribute('inert');
 
     chooseProvider('Tencent SES');
-    fireEvent.click(screen.getByRole('button', { name: 'Review Account email changes' }));
-    const dialog = screen.getByRole('dialog', { name: 'Review changes' });
-    expect(within(dialog).getByText('acme')).toBeInTheDocument();
-    expect(within(dialog).getByText('Tencent SES')).toBeInTheDocument();
     write.mockResolvedValue(
       accountProviderSnapshot({ 'accounts.email_provider': 'tencent_ses' }, { revision: 2 }),
     );
-    fireEvent.click(within(dialog).getByRole('button', { name: 'Apply changes' }));
-    await screen.findByText('Account email settings saved.');
+    await save();
     expect(write.mock.calls[0][0]).toEqual({ 'accounts.email_provider': 'tencent_ses' });
   });
 
-  it('brings back a hidden draft when switching back and drops the provider draft on cancel', async () => {
+  it('brings back a hidden draft when switching back, and drops all of them with Discard', async () => {
     await renderWith({ 'accounts.smtp_host': 'smtp.example.org' });
-    edit('Account email');
     fireEvent.change(field('accounts.smtp_host')!, { target: { value: 'draft.example.org' } });
     chooseProvider('Tencent SES');
     chooseProvider('SMTP');
@@ -211,11 +196,11 @@ describe('provider-aware application settings', () => {
     expect(field('accounts.smtp_host')).toHaveValue('draft.example.org');
     expect(field('accounts.tencent_ses_region')).toBeNull();
     expect(screen.queryByRole('heading', { name: 'Tencent Cloud credentials' })).toBeNull();
-    expect(within(group('Account email')).getByText('1 unsaved change')).toBeInTheDocument();
+    expect(saveBar()).toHaveTextContent('1 unsaved change');
 
     chooseProvider('Tencent SES');
-    fireEvent.click(screen.getByRole('button', { name: 'Cancel editing Account email' }));
-    expect(field('accounts.smtp_host')).toHaveTextContent('smtp.example.org');
+    fireEvent.click(within(saveBar()).getByRole('button', { name: 'Discard' }));
+    expect(field('accounts.smtp_host')).toHaveValue('smtp.example.org');
     expect(field('accounts.email_provider')).toHaveTextContent('SMTP');
     expect(screen.queryByRole('heading', { name: 'Tencent Cloud credentials' })).toBeNull();
     expect(write).not.toHaveBeenCalled();
@@ -223,36 +208,29 @@ describe('provider-aware application settings', () => {
 
   it('keeps an unsent credential draft hidden while no consumer needs it', async () => {
     await renderWith({});
-    edit('Account email');
     chooseProvider('Tencent SES');
-    edit('Tencent Cloud credentials');
-    fireEvent.click(screen.getByRole('button', { name: 'Set Tencent Cloud SecretId' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Add Tencent Cloud SecretId' }));
     fireEvent.change(field('accounts.tencent_secret_id')!, { target: { value: 'AKID-draft' } });
 
     chooseProvider('SMTP');
     expect(screen.queryByRole('heading', { name: 'Tencent Cloud credentials' })).toBeNull();
     expect(field('accounts.tencent_secret_id')).toBeNull();
-    expect(
-      screen.queryByRole('button', { name: 'Review Tencent Cloud credentials changes' }),
-    ).toBeNull();
+    expect(saveBar()).toHaveAttribute('inert');
     const leave = new Event('beforeunload', { cancelable: true });
     window.dispatchEvent(leave);
     expect(leave.defaultPrevented).toBe(false);
 
     chooseProvider('Tencent SES');
     expect(field('accounts.tencent_secret_id')).toHaveValue('AKID-draft');
-    expect(
-      within(group('Tencent Cloud credentials')).getByText('1 unsaved change'),
-    ).toBeInTheDocument();
+    expect(saveBar()).toHaveTextContent('2 unsaved changes');
     expect(write).not.toHaveBeenCalled();
   });
 
-  it('enables phone sign-in and configures Tencent text messages from one editor', async () => {
+  it('enables phone sign-in and configures Tencent text messages in one save', async () => {
     await renderWith({ 'accounts.tencent_sms_app_id': 'stale' });
     expect(shownKeys().filter((key) => key.includes('sms'))).toEqual(['accounts.sms_enabled']);
 
-    edit('Phone sign-in');
-    chooseOption(field('accounts.sms_enabled')!, 'Enabled');
+    fireEvent.click(field('accounts.sms_enabled')!);
     expect(field('accounts.sms_provider')).toBeInTheDocument();
     expect(field('accounts.sms_code_ttl_s')).toBeInTheDocument();
     expect(field('accounts.tencent_sms_app_id')).toBeNull();
@@ -274,34 +252,27 @@ describe('provider-aware application settings', () => {
         { revision: 2 },
       ),
     );
-    fireEvent.click(screen.getByRole('button', { name: 'Review Phone sign-in changes' }));
-    fireEvent.click(
-      within(screen.getByRole('dialog')).getByRole('button', { name: 'Apply changes' }),
-    );
-    await screen.findByText('Phone sign-in settings saved.');
+    await save();
     expect(write.mock.calls[0][0]).toEqual({
       'accounts.sms_enabled': true,
       'accounts.sms_provider': 'tencent',
       'accounts.tencent_sms_template_id': '2100',
     });
-    expect(field('accounts.tencent_sms_template_id')).toHaveTextContent('2100');
+    expect(field('accounts.tencent_sms_template_id')).toHaveValue('2100');
     expect(screen.getByRole('heading', { name: 'Tencent Cloud credentials' })).toBeVisible();
   });
 
-  it('hides phone sign-in details again when the switch is turned off in the editor', async () => {
+  it('hides phone sign-in details again when the switch is turned off', async () => {
     await renderWith({ 'accounts.sms_enabled': true, 'accounts.sms_provider': 'tencent' });
-    edit('Phone sign-in');
     fireEvent.change(field('accounts.tencent_sms_template_id')!, { target: { value: '2100' } });
-    chooseOption(field('accounts.sms_enabled')!, 'Disabled');
+    fireEvent.click(field('accounts.sms_enabled')!);
     expect(shownKeys().filter((key) => key.includes('sms'))).toEqual(['accounts.sms_enabled']);
     expect(screen.queryByRole('heading', { name: 'Tencent Cloud credentials' })).toBeNull();
 
-    write.mockResolvedValue(accountProviderSnapshot({ 'accounts.sms_provider': 'tencent' }));
-    fireEvent.click(screen.getByRole('button', { name: 'Review Phone sign-in changes' }));
-    fireEvent.click(
-      within(screen.getByRole('dialog')).getByRole('button', { name: 'Apply changes' }),
+    write.mockResolvedValue(
+      accountProviderSnapshot({ 'accounts.sms_provider': 'tencent' }, { revision: 2 }),
     );
-    await screen.findByText('Phone sign-in settings saved.');
+    await save();
     expect(write.mock.calls[0][0]).toEqual({ 'accounts.sms_enabled': false });
   });
 

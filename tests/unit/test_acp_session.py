@@ -131,7 +131,7 @@ class _AcpProcess:
     def stderr_text(self) -> str:
         return ""
 
-    def request_prefixes(self) -> list[dict]:
+    def meter_records(self) -> list[Any]:
         return []
 
     def methods(self) -> list[str]:

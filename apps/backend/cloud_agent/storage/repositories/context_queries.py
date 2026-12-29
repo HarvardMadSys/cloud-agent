@@ -199,32 +199,47 @@ def _per_thread_sql(f: int) -> str:
     """Each matching conversation's runs summarized, and its sort number (``$5``)."""
     return f"""
     WITH runs AS ({_range_runs_sql(f)}),
+    -- Each run's attempts, and what the conversation's newest request ran on.
+    read AS (
+        SELECT r.*, a.id AS attempt_id, p.attempt_id IS NOT NULL AS profiled,
+               p.main_requests, p.subagent_requests, p.peak_prompt_tokens, p.latest_prompt_tokens,
+               p.latest_observed_at, p.context_window, p.compactions,
+               FIRST_VALUE((r.runtime, r.model)) OVER (
+                   PARTITION BY r.thread_id ORDER BY p.latest_observed_at DESC NULLS LAST
+               ) AS newest_ran_on
+        FROM runs r
+        LEFT JOIN agent_attempts a ON a.job_id = r.id
+        LEFT JOIN agent_attempt_context_profiles p
+            ON p.attempt_id = a.id AND p.reducer_version = $4
+    ),
     per_thread AS (
         SELECT r.thread_id,
                COUNT(DISTINCT r.id) AS turns,
                MAX(r.created_at) AS last_turn_at,
                ARRAY_AGG(DISTINCT r.runtime) AS runtimes,
                ARRAY_AGG(DISTINCT r.model) AS models,
-               COUNT(a.id) AS attempts,
+               COUNT(r.attempt_id) AS attempts,
                -- An attempt without events has nothing to read: it is as read
                -- as one whose profile is stored.
-               COUNT(a.id) FILTER (
-                   WHERE p.attempt_id IS NOT NULL
-                      OR NOT EXISTS (SELECT 1 FROM agent_job_events e WHERE e.attempt_id = a.id)
+               COUNT(r.attempt_id) FILTER (
+                   WHERE r.profiled
+                      OR NOT EXISTS (SELECT 1 FROM agent_job_events e WHERE e.attempt_id = r.attempt_id)
                ) AS attempts_profiled,
-               COALESCE(SUM(p.main_requests), 0) AS main_requests,
-               COALESCE(SUM(p.subagent_requests), 0) AS subagent_requests,
-               MAX(p.peak_prompt_tokens) AS peak_prompt_tokens,
+               COALESCE(SUM(r.main_requests), 0) AS main_requests,
+               COALESCE(SUM(r.subagent_requests), 0) AS subagent_requests,
+               MAX(r.peak_prompt_tokens) AS peak_prompt_tokens,
                -- The newest request's, which is NULL when its size was not reported.
-               (ARRAY_AGG(p.latest_prompt_tokens ORDER BY p.latest_observed_at DESC)
-                    FILTER (WHERE p.latest_observed_at IS NOT NULL))[1]
+               (ARRAY_AGG(r.latest_prompt_tokens ORDER BY r.latest_observed_at DESC)
+                    FILTER (WHERE r.latest_observed_at IS NOT NULL))[1]
                    AS latest_prompt_tokens,
-               MAX(p.context_window) AS context_window,
-               COALESCE(SUM(p.compactions), 0) AS compactions
-        FROM runs r
-        LEFT JOIN agent_attempts a ON a.job_id = r.id
-        LEFT JOIN agent_attempt_context_profiles p
-            ON p.attempt_id = a.id AND p.reducer_version = $4
+               -- The window last reported for that request's agent and model: a running turn
+               -- may not have reported its own yet.
+               (ARRAY_AGG(r.context_window ORDER BY r.latest_observed_at DESC NULLS LAST)
+                    FILTER (WHERE r.context_window IS NOT NULL
+                              AND (r.runtime, r.model) IS NOT DISTINCT FROM r.newest_ran_on))[1]
+                   AS context_window,
+               COALESCE(SUM(r.compactions), 0) AS compactions
+        FROM read r
         GROUP BY r.thread_id
     ),
     ranked AS (
