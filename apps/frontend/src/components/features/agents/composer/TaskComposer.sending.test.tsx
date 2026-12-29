@@ -1,11 +1,21 @@
 // @vitest-environment jsdom
 import '@testing-library/jest-dom/vitest';
 
-import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
-import { afterEach, beforeEach, expect, it, vi } from 'vitest';
+import {
+  act,
+  cleanup,
+  fireEvent,
+  render,
+  renderHook,
+  screen,
+  waitFor,
+} from '@testing-library/react';
+import { startTransition, use, useState, type ReactNode } from 'react';
+import { afterEach, beforeEach, expect, it, onTestFinished, vi } from 'vitest';
 
 import { createAgentJob, getAgentConfig, listRepoBranches } from '@/lib/api/agents';
 import type { AgentJobApi } from '@/lib/api/agents';
+import { onAgentSessionsChanged } from '@/lib/api/agentSessionEvents';
 import { listEnvironments } from '@/lib/api/environments';
 import { getInsights } from '@/lib/api/insights';
 import { listMcpConnections } from '@/lib/api/mcp';
@@ -18,6 +28,7 @@ import { held } from '@/test/heldRequest';
 
 import { githubAccessUrl } from '../githubAccess';
 import { requestGitHubAccess } from '../githubReturn';
+import { useTaskOpening } from '../taskOpening';
 import { TaskComposer } from './TaskComposer';
 
 const navigation = vi.hoisted(() => ({ push: vi.fn() }));
@@ -81,8 +92,24 @@ const run = () => screen.getByRole('button', { name: /^(Run|Starting)/ });
 const write = (text: string) => fireEvent.change(box(), { target: { value: text } });
 const enter = () => fireEvent.keyDown(box(), { key: 'Enter' });
 
+/** Ends the move under way, on a page or on New task. */
+let arrive: (page: ReactNode) => Promise<void>;
+
+/** The app's router: it keeps the page until the one it moves to has come. */
+function Router({ children }: { children: ReactNode }) {
+  const [page, setPage] = useState<ReactNode | Promise<ReactNode>>(children);
+  navigation.push.mockImplementation(() => {
+    const next = Promise.withResolvers<ReactNode>();
+    startTransition(() => setPage(next.promise));
+    arrive = (to) => act(async () => next.resolve(to));
+  });
+  return page instanceof Promise ? use(page) : page;
+}
+
+const newTask = <TaskComposer initialRepo="owner/repository" />;
+
 async function open(text: string) {
-  const view = render(<TaskComposer initialRepo="owner/repository" />);
+  const view = render(<Router>{newTask}</Router>);
   await screen.findByRole('textbox', { name: 'What shall we build?' });
   write(text);
   await waitFor(() => expect(run()).toBeEnabled());
@@ -124,13 +151,59 @@ it.each(presses)('holds Run after %s until the page of the task is there', async
   await created.answer({ id: 'new-job' } as AgentJobApi);
   expect(navigation.push).toHaveBeenCalledWith('/new-job');
   expectHeld();
-  fireEvent.click(run());
-  enter();
-  write('Ship the release now');
-  enter();
+  await act(async () => {
+    fireEvent.click(run());
+    enter();
+    write('Ship the release now');
+    enter();
+  });
   expectHeld();
   expect(createAgentJob).toHaveBeenCalledTimes(1);
   expect(navigation.push).toHaveBeenCalledTimes(1);
+
+  await arrive(<p>The task</p>);
+  expect(await screen.findByText('The task')).toBeInTheDocument();
+  expect(screen.queryByRole('textbox')).not.toBeInTheDocument();
+});
+
+it('gives a new New task to a reader who stays on it before the page of the task is there', async () => {
+  const created = { id: 'new-job', thread_id: 'new-thread' } as AgentJobApi;
+  vi.mocked(createAgentJob).mockResolvedValueOnce(created);
+  const toldSidebar = vi.fn();
+  onTestFinished(onAgentSessionsChanged(toldSidebar));
+  await open('Ship the release');
+  enter();
+  await waitFor(() => expect(navigation.push).toHaveBeenCalledWith('/new-job'));
+  expect(box()).toHaveValue('Ship the release');
+  const { result: opening } = renderHook(useTaskOpening);
+  expect(opening.current?.jobId).toBe('new-job');
+  // On the task's page the sidebar reads its list by itself.
+  expect(toldSidebar).not.toHaveBeenCalled();
+  await arrive(newTask);
+  expect(box()).toHaveValue('');
+  expect(run()).toHaveTextContent('Run');
+  expect(toldSidebar).toHaveBeenCalledExactlyOnceWith({ threadIds: ['new-thread'] });
+  expect(opening.current).toBeNull();
+
+  vi.mocked(createAgentJob).mockResolvedValueOnce({ id: 'next-job' } as AgentJobApi);
+  write('Write the notes');
+  await waitFor(() => expect(run()).toBeEnabled());
+  enter();
+  await waitFor(() => expect(navigation.push).toHaveBeenLastCalledWith('/next-job'));
+  expect(createAgentJob).toHaveBeenCalledTimes(2);
+});
+
+it('keeps what was written after the task was sent for the new New task', async () => {
+  const created = held<AgentJobApi>();
+  vi.mocked(createAgentJob).mockReturnValueOnce(created.promise);
+  await open('Ship the release');
+  enter();
+  await waitFor(expectHeld);
+  write('Write the notes');
+  await created.answer({ id: 'new-job' } as AgentJobApi);
+  await arrive(newTask);
+  expect(box()).toHaveValue('Write the notes');
+  await waitFor(() => expect(run()).toBeEnabled());
 });
 
 it('starts anew for a reader who comes back from the task', async () => {
@@ -167,69 +240,85 @@ it('says why a task was not created until the next try, whatever is typed meanwh
   expect(screen.getByRole('alert')).toHaveTextContent('Still no room');
 });
 
-const FILE_LOST = 'Could not read dropped files';
+const DROP_LOST = 'Could not read dropped files';
+const FILE_LOST = '1 dropped item was not attached: it could not be read.';
 
-/** Each way the line under the box gets its words, with a failure of its own. */
+/** Each way the line under the box gets its words, with what two failures of its own say. */
 const failures = {
-  'a refused task': async () => {
-    write('Ship the release');
-    vi.mocked(createAgentJob).mockRejectedValueOnce(new Error('No room'));
-    enter();
+  'a refused task': {
+    says: ['No room', 'Still no room'],
+    fail: async (why: string) => {
+      write('Ship the release');
+      vi.mocked(createAgentJob).mockRejectedValueOnce(new Error(why));
+      enter();
+    },
   },
-  'a refused goal': async () => {
-    write('/goal ship the release');
-    vi.mocked(createAgentJob).mockRejectedValueOnce(new Error('No goal'));
-    enter();
+  'a refused goal': {
+    says: ['No goal', 'Still no goal'],
+    fail: async (why: string) => {
+      write('/goal ship the release');
+      vi.mocked(createAgentJob).mockRejectedValueOnce(new Error(why));
+      enter();
+    },
   },
-  'a lost drop': async () => {
-    const items = [
-      {
-        kind: 'file',
-        webkitGetAsEntry: () => {
-          throw new Error('Gone');
-        },
-      },
-    ];
-    await act(async () => {
-      fireEvent.drop(box().closest('div')!, {
-        dataTransfer: { types: ['Files'], items, files: [] },
+  'a lost drop': {
+    says: [DROP_LOST, FILE_LOST],
+    fail: async (why: string) => {
+      const webkitGetAsEntry = () => {
+        if (why === DROP_LOST) throw new Error('Gone');
+        const file = (_found: unknown, lost: (cause: Error) => void) => lost(new Error('Gone'));
+        return { isFile: true, isDirectory: false, name: 'a.txt', fullPath: '/a.txt', file };
+      };
+      await act(async () => {
+        fireEvent.drop(box().closest('div')!, {
+          dataTransfer: {
+            types: ['Files'],
+            items: [{ kind: 'file', webkitGetAsEntry }],
+            files: [],
+          },
+        });
       });
-    });
+    },
   },
-  'a trip to GitHub': async () => {
-    vi.mocked(githubAccessUrl).mockRejectedValueOnce(new Error('No GitHub'));
-    act(() => requestGitHubAccess('manage'));
+  'a trip to GitHub': {
+    says: ['No GitHub', 'Still no GitHub'],
+    fail: async (why: string) => {
+      vi.mocked(githubAccessUrl).mockRejectedValueOnce(new Error(why));
+      act(() => requestGitHubAccess('manage'));
+    },
   },
 };
-const words = {
-  'a refused task': 'No room',
-  'a refused goal': 'No goal',
-  'a lost drop': FILE_LOST,
-  'a trip to GitHub': 'No GitHub',
-};
-type Failure = keyof typeof failures;
-const kinds = Object.keys(failures) as Failure[];
+const kinds = Object.keys(failures) as Array<keyof typeof failures>;
+
+/** Exactly these words: `Error: No room` would hold them too. */
+const expectSaid = (words: string) =>
+  waitFor(() => expect(screen.getByRole('alert').textContent).toBe(words));
 
 it.each(kinds.flatMap((before) => kinds.map((after) => [before, after] as const)))(
   'shows only the last failure: %s, then %s',
   async (before, after) => {
+    const [first] = failures[before].says;
+    const [, second] = failures[after].says;
     await open('Ship the release');
-    await failures[before]();
-    await waitFor(() => expect(screen.getByRole('alert')).toHaveTextContent(words[before]));
+    await failures[before].fail(first);
+    await expectSaid(first);
     await waitFor(() => expect(run()).toBeEnabled());
-    await failures[after]();
-    await waitFor(() => expect(screen.getByRole('alert')).toHaveTextContent(words[after]));
-    if (words[before] !== words[after]) {
-      expect(screen.getByRole('alert')).not.toHaveTextContent(words[before]);
-    }
+    await failures[after].fail(second);
+    await expectSaid(second);
   },
 );
+
+it('says that a task could not be started when its refusal has no words', async () => {
+  await open('Ship the release');
+  await failures['a refused task'].fail('');
+  await expectSaid('could not start the task');
+});
 
 it('takes a failure away as a task or a trip to GitHub starts, and not as a goal does', async () => {
   await open('Ship the release');
   const failed = async () => {
-    await failures['a lost drop']();
-    await waitFor(() => expect(screen.getByRole('alert')).toHaveTextContent(FILE_LOST));
+    await failures['a lost drop'].fail(FILE_LOST);
+    await expectSaid(FILE_LOST);
   };
   const out = held<AgentJobApi>();
 

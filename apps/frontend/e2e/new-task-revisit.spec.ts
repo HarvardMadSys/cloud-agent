@@ -183,3 +183,46 @@ test('another account in this tab gets its own page and answers, none kept from 
   await reads.release();
   await expect(project(page)).toBeVisible();
 });
+
+test('New task clicked before the page of the task just made is there gives a new one', async ({
+  page,
+  request,
+}) => {
+  await page.goto('/?repo=fixture%2Frepository');
+  const run = page.getByRole('button', { name: /^(Run|Starting)/ });
+  // Halfway through a text, the click changes nothing.
+  await taskBox(page).fill('Fix the flaky');
+  await newTask(page).click();
+  await expect(page).toHaveURL(/\/$/);
+  await expect(taskBox(page)).toHaveValue('Fix the flaky');
+  await newTask(page).click();
+  await expect(taskBox(page)).toHaveValue('Fix the flaky');
+
+  await project(page).click();
+  await page.getByRole('button', { name: 'fixture/repository' }).click();
+  await taskBox(page).fill('Fix the flaky test');
+  const task = await hold(page, [/\/created-1\?_rsc=/]);
+  await page.keyboard.press('Enter');
+  await expect.poll(() => task.seen.length).toBeGreaterThan(0);
+  await expect(run).toHaveText('Starting…');
+  await expect(taskBox(page)).toHaveValue('Fix the flaky test');
+
+  await newTask(page).click();
+  await expect(taskBox(page)).toHaveValue('');
+  await expect(run).toHaveText('Run');
+  await task.release();
+  await expect(page).toHaveURL(/\/$/);
+  const made = page.getByRole('link', { name: /Fix the flaky test/ });
+  await expect(made).toBeVisible();
+  await expect(made).not.toHaveAttribute('aria-current');
+
+  await taskBox(page).fill('Write the notes');
+  await project(page).click();
+  await page.getByRole('button', { name: 'fixture/repository' }).click();
+  await run.click();
+  await expect(page).toHaveURL(/\/created-2$/);
+  expect((await state(request)).creates.map((made: { prompt: string }) => made.prompt)).toEqual([
+    'Fix the flaky test',
+    'Write the notes',
+  ]);
+});

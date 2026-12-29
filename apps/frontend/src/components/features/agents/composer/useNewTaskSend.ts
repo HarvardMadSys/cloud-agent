@@ -1,6 +1,5 @@
 'use client';
 
-import { useRouter } from 'next/navigation';
 import { createAgentJob } from '@/lib/api/agents';
 import type { AgentJobApi, CreateAgentJobRequest, GoalInputApi } from '@/lib/api/agents';
 import { failure, say, type Translator } from '@/lib/i18n/translate';
@@ -41,6 +40,7 @@ export function useNewTaskSend({
   pluginBlockedReason,
   setGoalHint,
   rereadEnvironments,
+  moveTo,
   t,
 }: {
   userId?: string;
@@ -58,9 +58,10 @@ export function useNewTaskSend({
   setGoalHint: (hint: string | null) => void;
   /** Read the environments again, so that the next Run names their current versions. */
   rereadEnvironments: () => void;
+  /** Opens the page of the task created. */
+  moveTo: (task: AgentJobApi) => void;
   t: Translator;
 }) {
-  const router = useRouter();
   const reads = useAgentReads();
   const mounted = useMountedRef();
   const { busy, error, run, fail } = useAction<'task'>((cause, name) =>
@@ -114,7 +115,7 @@ export function useNewTaskSend({
     if (!mounted.current) return;
     reads.prefetch(job.id, { opening: true });
     openCreatedTask(job, sent, { firstMessage });
-    router.push(`/${job.id}`);
+    moveTo(job);
   }
 
   /** Create the task the box holds. */
