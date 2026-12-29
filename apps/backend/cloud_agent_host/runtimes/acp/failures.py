@@ -10,6 +10,8 @@ from __future__ import annotations
 import re
 from typing import Any
 
+from cloud_agent_host.error_pages import page_title
+
 #: The JSON-RPC error ACP answers a session request with when nobody is signed in.
 AUTH_REQUIRED_CODE = -32000
 
@@ -28,7 +30,6 @@ _ANTIGRAVITY_REFUSED = re.compile(
 )
 #: The address in an error of Grok's HTTP client.
 _GROK_ADDRESS = re.compile(r" for url \([^)]*\)")
-_PAGE_TITLE = re.compile(r"<title[^>]*>([^<]*)</title", re.IGNORECASE)
 
 
 def grok_error(error: Any) -> Any:
@@ -80,8 +81,7 @@ def _refusal(message: str, status: str, name: str) -> str:
     a reader, and of JSON nothing.
     """
     if message.lstrip().startswith(("<", "{")):
-        title = _PAGE_TITLE.search(message)
-        message = title[1] if title else ""
+        message = page_title(message)
     named = name if name.startswith(status) else f"{status} {name}"
     line = next((line.strip() for line in message.splitlines() if line.strip()), named)
     return line if line == named else f"{line} ({named})"

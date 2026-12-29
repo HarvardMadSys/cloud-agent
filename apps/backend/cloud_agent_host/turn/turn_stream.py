@@ -13,6 +13,7 @@ import httpx
 from cloud_agent_host import question_change_signals
 from cloud_agent_host.bounded_output import OutputPump, TextTail
 from cloud_agent_host.claimed_job import ClaimedJob, LeaseLost
+from cloud_agent_host.error_pages import without_page_in
 from cloud_agent_host.logging_utils import get_logger
 from cloud_agent_host.runtimes import SERVER_FAILED_PREFIX, NormalizedEvent, cut_once_masked
 from cloud_agent_host.sandbox_manager_client import (
@@ -325,7 +326,9 @@ class _TurnRelay:
         if self._on_saved_session is not None and frame.get("saved_session_id"):
             self._on_saved_session(str(frame["saved_session_id"]))
         event_type = str(frame.get("event_type") or "")
-        payload = _relayed_payload(self._control, frame.get("payload"))
+        # Before the cut, which could take the page's title.
+        reported = without_page_in(event_type, frame.get("payload"))
+        payload = _relayed_payload(self._control, reported)
         # A call stopped on purpose, or an edit with nothing to change, did not fail.
         if (
             event_type == "tool_result"
