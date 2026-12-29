@@ -480,11 +480,11 @@ msgstr "`agent_sandbox_events`：更新、删除、截断"
 msgid ""
 "Refuses: the log is append-only. Since `0169_erase_sandbox_events.py` it "
 "lets a delete through while the transaction erases the account that owns "
-"the sandbox, and since `0194_forget_unused_sandbox.py` one of the entries"
+"the sandbox, and since `0195_forget_unused_sandbox.py` one of the entries"
 " triggers wrote while it removes a sandbox no turn got."
 msgstr ""
 "拒绝：这份日志只允许追加。自 `0169_erase_sandbox_events.py` "
-"起，当事务正在清除拥有该沙箱的账号时，它允许删除通过；自 `0194_forget_unused_sandbox.py` "
+"起，当事务正在清除拥有该沙箱的账号时，它允许删除通过；自 `0195_forget_unused_sandbox.py` "
 "起，当事务正在移除一个从未有轮次用上的沙箱时，它允许删除该沙箱由触发器写入的记录。"
 
 #: ../developer/database-schema.md

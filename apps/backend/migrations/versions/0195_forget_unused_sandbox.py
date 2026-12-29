@@ -13,16 +13,16 @@ The function is replaced in place: no row changes, and no table is locked. The c
 release replaces never sets the setting, so it serves on this revision unchanged. The downgrade
 restores the function as it was, and refuses nothing.
 
-Revision ID: 0194_forget_unused_sandbox
-Revises: 0193_release_reason
+Revision ID: 0195_forget_unused_sandbox
+Revises: 0194_trajectory
 """
 
 from __future__ import annotations
 
 from alembic import op
 
-revision = "0194_forget_unused_sandbox"
-down_revision = "0193_release_reason"
+revision = "0195_forget_unused_sandbox"
+down_revision = "0194_trajectory"
 branch_labels = None
 depends_on = None
 
