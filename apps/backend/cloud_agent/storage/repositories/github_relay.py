@@ -1,10 +1,13 @@
-"""Postgres implementation of the GitHub relay port."""
+"""What the GitHub relay reads and writes.
+
+Two operations: resolving a residency's placeholder to the running turn it
+speaks for, and recording a pull request GitHub created through the relay.
+"""
 
 from __future__ import annotations
 
-from typing import TYPE_CHECKING, override
+from typing import TYPE_CHECKING
 
-from cloud_agent.ports.github_relay import GitHubRelayRepository
 from cloud_agent.storage._sql.fences import RESIDENCY_CALLER_FROM, live_residency_caller_sql
 
 if TYPE_CHECKING:
@@ -13,17 +16,27 @@ if TYPE_CHECKING:
     import asyncpg
 
 
-class PostgresGitHubRelayRepository(GitHubRelayRepository):
+class PostgresGitHubRelayRepository:
     """The GitHub relay's caller fence and pull request record."""
 
     def __init__(self, pool: asyncpg.Pool) -> None:
         """Wrap the pool the control plane already owns."""
         self._pool = pool
 
-    @override
     async def resolve_github_caller(
         self, *, thread_id: str, residency_generation: int
     ) -> dict[str, Any] | None:
+        """Name the running turn a residency's GitHub placeholder speaks for.
+
+        Returns ``{"job_id", "attempt_id", "thread_id", "user_id", "repo"}``,
+        and ``repos`` for a chat with a project's repositories instead of one,
+        only while that residency generation is the chat's hot, unexpired one;
+        its admitted attempt is the job's current, running, leased attempt on
+        the membership's own host; the job is running and not asked to stop;
+        and that host is still enrolled. Anything else is ``None``, so Stop,
+        a superseded attempt, a rotated residency or a removed host leave the
+        placeholder buying nothing.
+        """
         # One statement holds both halves the MCP relay checks in two
         # (``resolve_residency_attempt``, then ``resolve_model_credential``). A
         # GitHub request is a single forwarded call, so the relay reads the fence
@@ -58,7 +71,6 @@ class PostgresGitHubRelayRepository(GitHubRelayRepository):
             result["repos"] = raw_repos
         return result
 
-    @override
     async def record_pull_request(
         self,
         *,
@@ -72,6 +84,14 @@ class PostgresGitHubRelayRepository(GitHubRelayRepository):
         base_ref: str,
         draft: bool,
     ) -> None:
+        """Record a pull request GitHub created for this conversation.
+
+        Idempotent per ``(thread_id, repo, number)``: a retried creation, or
+        the same pull request reported twice, keeps the first record. The turn
+        that opened it names it as its ``published_pr_url``, which keeps the
+        first pull request that turn opened; writing it bumps the job's
+        revision, which is what tells the owner's open tabs to read it.
+        """
         async with self._pool.acquire() as conn, conn.transaction():
             # The conversation before its turn: a trigger writes its activity time.
             await conn.execute(

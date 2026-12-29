@@ -9,6 +9,7 @@ import { AttachmentStrip } from '../attachments/AttachmentStrip';
 import type { useAttachments } from '../attachments/useAttachments';
 import { useFileDrop } from '../attachments/useFileDrop';
 import { ComposerSendButton, ComposerTextarea } from '../composer/ConversationComposer';
+import { useDraftTextBox, type ComposerDraftStore } from '../composer/useComposerDraft';
 import type { useOfferedEffort } from '../composer/effort';
 import { EffortPicker } from '../composer/EffortPicker';
 import { choiceLabel, type ModelChoice, type turnModelPicker } from '../composer/modelSource';
@@ -20,7 +21,7 @@ export function SideChatComposer({
   attachments,
   setActionError,
   draft,
-  setDraft,
+  text,
   userId,
   ready,
   unavailable,
@@ -45,8 +46,9 @@ export function SideChatComposer({
     'entries' | 'remove' | 'onPaste' | 'addDropped' | 'uploading'
   >;
   setActionError: (error: string | null) => void;
-  draft: string;
-  setDraft: (draft: string) => void;
+  draft: ComposerDraftStore;
+  /** What the draft says now. */
+  text: string;
   userId?: string;
   ready: boolean;
   unavailable: boolean;
@@ -68,6 +70,7 @@ export function SideChatComposer({
   status: string;
 }) {
   const t = useT();
+  const box = useDraftTextBox(draft);
   /** Whether a paste or a drop attaches its files. */
   const takesFiles = ready && !unavailable && Boolean(userId) && !submitting;
   const drop = useFileDrop({
@@ -89,9 +92,9 @@ export function SideChatComposer({
         aria-label={t('sideChat.message')}
         placeholder={t('sideChat.message')}
         rows={2}
-        value={draft}
+        textareaRef={box}
         disabled={unavailable || !userId}
-        onChange={(event) => setDraft(event.target.value)}
+        onChange={(event) => draft.setValue(event.target.value)}
         onPaste={(event) => {
           if (takesFiles) attachments.onPaste(event);
         }}
@@ -151,7 +154,7 @@ export function SideChatComposer({
               !ready ||
               unavailable ||
               modelUnavailable ||
-              !draft.trim() ||
+              !text.trim() ||
               submitting ||
               attachments.uploading
             }

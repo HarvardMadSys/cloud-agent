@@ -1,6 +1,7 @@
 'use client';
 
 import { useT } from '@/components/providers';
+import { Button } from '@/components/ui/Button';
 import {
   CHECK_LIMIT,
   CONNECTION_CHANGED,
@@ -52,20 +53,16 @@ export function RecheckButton({
 }) {
   const t = useT();
   return (
-    <button
-      type="button"
+    <Button
       data-focus={focus}
       aria-label={t(rechecking ? 'connections.recheckingModel' : 'connections.recheckModel', {
         model,
       })}
       title={t('connections.recheckHint')}
-      className="ui-button ui-button-secondary ui-button-held"
-      aria-disabled={busy}
-      onClick={() => {
-        if (!busy) onRecheck();
-      }}
+      held={busy}
+      onClick={() => onRecheck()}
     >
       {t(rechecking ? 'connections.rechecking' : 'connections.recheck')}
-    </button>
+    </Button>
   );
 }

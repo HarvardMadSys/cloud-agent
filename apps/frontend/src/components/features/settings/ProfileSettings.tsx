@@ -14,6 +14,7 @@ import {
   type ProfileNames,
 } from '@/components/features/profile/accountName';
 import { cacheUserProfile, lastUserProfile } from '@/components/features/profile/useUserProfile';
+import { Button } from '@/components/ui/Button';
 import { RetryNotice } from '@/components/ui/RetryNotice';
 import { SECTION_HEADING } from '@/components/ui/Section';
 import { SettingsGroup, SettingsRow } from './layout';
@@ -462,23 +463,20 @@ function ProfileEditor({
               event.target.value = '';
             }}
           />
-          <button
+          <Button
             ref={upload}
-            type="button"
-            className="ui-button ui-button-secondary shrink-0 ui-button-held"
+            className="shrink-0"
             disabled={disabled}
             // Waiting, not disabled, so it keeps focus.
-            aria-disabled={readingImage}
-            onClick={() => {
-              if (!readingImage) input.current?.click();
-            }}
+            held={readingImage}
+            onClick={() => input.current?.click()}
           >
             {readingImage ? t('settings.profile.reading') : t('settings.profile.upload')}
-          </button>
+          </Button>
           {image ? (
-            <button
-              type="button"
-              className="ui-button ui-button-ghost ui-ghost-end shrink-0"
+            <Button
+              look="ghost"
+              className="ui-ghost-end shrink-0"
               disabled={disabled || readingImage}
               onClick={() => {
                 setImage(null);
@@ -489,7 +487,7 @@ function ProfileEditor({
               }}
             >
               {t('settings.profile.remove')}
-            </button>
+            </Button>
           ) : null}
         </SettingsRow>
         <AvatarGuide />
