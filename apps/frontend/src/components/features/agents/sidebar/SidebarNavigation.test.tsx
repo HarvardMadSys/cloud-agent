@@ -20,6 +20,8 @@ import type { AgentProjectApi, AgentThreadApi } from '@/lib/api/agents/threads';
 import { announceAgentSessionsChanged } from '@/lib/api/agentSessionEvents';
 import { jobRow, threadFields } from '@/test/agentJobs';
 import { chooseRowAction, openViewOptions } from '@/test/sidebarRows';
+import { readNothingAhead } from '@/test/readNothingAhead';
+readNothingAhead();
 function threadOf(title: string, job: AgentJobApi): AgentThreadApi {
   return { ...threadFields(job.thread_id), title, jobs: [job], messages: [] };
 }
