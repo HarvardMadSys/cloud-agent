@@ -3158,7 +3158,9 @@ checkpoint covers a group when it matches the group's container, generation and
 start fence, records every member's last settled turn, and has a base image
 another host can pull by digest. For a chat that has run no turn since the Fork
 that made it, a checkpoint that records no settled turn is enough, and a chat marked
-lost needs no record. Other groups stay bound to the removed host and
+lost needs no record. For a chat whose last run was cut short, a checkpoint that names
+the turn before that run is enough: the start fence shows that it was taken after the
+run, and the new host goes on from the session the control plane recorded. Other groups stay bound to the removed host and
 continue only if it is enrolled again; the admin sandbox page shows which is
 which. A provider confirming that a node terminated, or a host
 [moving out before its lease ends](operations-compute.md#moving-sandboxes-out-before-a-lease-ends),
