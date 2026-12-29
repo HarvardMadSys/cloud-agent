@@ -156,6 +156,29 @@ describe('New task while an organization withholds repositories', () => {
     expect(menu.querySelectorAll('[data-repository-option]')).toHaveLength(3);
     expect(menu).toHaveTextContent('Some of your repositories are withheld on GitHub.');
     expect(screen.queryByRole('heading', { name: /GitHub/ })).toBeNull();
+
+    // The user has signed in to the organization, so the service's kept answer is not good enough.
+    vi.mocked(getAgentConfig).mockResolvedValue(config());
+    fireEvent.click(screen.getByRole('button', { name: 'Refresh' }));
+    await waitFor(() => expect(getAgentConfig).toHaveBeenLastCalledWith({ retry: true }));
+    await waitFor(() => expect(menu).not.toHaveTextContent('withheld on GitHub'));
+  });
+
+  it('waits for the next list while it shows the last one', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    try {
+      vi.mocked(getAgentConfig).mockResolvedValue(
+        config({ repos: [], repos_incomplete: true, repos_withheld: true, repos_reading: true }),
+      );
+      render(<TaskComposer />);
+      const heading = { name: 'GitHub withholds your repositories' };
+      expect(await screen.findByRole('heading', heading)).toBeVisible();
+      vi.mocked(getAgentConfig).mockResolvedValue(config());
+      await act(async () => vi.advanceTimersByTimeAsync(3_000));
+      await waitFor(() => expect(screen.queryByRole('heading', heading)).toBeNull());
+    } finally {
+      vi.useRealTimers();
+    }
   });
 });
 

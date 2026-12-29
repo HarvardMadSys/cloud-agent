@@ -8,7 +8,7 @@ A listing that failed is kept for a while too, and answers the reads that follow
 GitHub again each time would say that the repositories are still being read for as long as GitHub
 does not answer.
 
-The last whole answer is kept beside it, to show while a new listing runs. It is no evidence of
+The last answer that did not fail is kept beside it, to show while a new listing runs. It is no evidence of
 access, which every task and credential checks for itself.
 """
 
@@ -30,7 +30,7 @@ LISTING_BOUND_S = 120.0
 #: How long a listing that failed answers for the next one, unless its user asks GitHub again. A
 #: page that waits for the listing looks more often than this, and has to find it.
 FAILED_KEPT_S = 30.0
-#: How long the last whole answer is kept to be shown. Another control plane process does not hear
+#: How long the last settled answer is kept to be shown. Another control plane process does not hear
 #: that the connection changed, and may show it until then.
 LAST_KEPT_S = 300.0
 
@@ -47,6 +47,11 @@ class Listing(NamedTuple):
     #: GitHub did not answer for another one.
     withheld: tuple[Withheld, ...] = ()
 
+    @property
+    def settled(self) -> bool:
+        """Whether asking again soon finds the same: only withheld repositories are missing."""
+        return self.complete or bool(self.withheld)
+
 
 class RepositoryListings:
     """The listings in flight, one per user, and what is kept of the last ones."""
@@ -55,7 +60,7 @@ class RepositoryListings:
         """Start with none."""
         self._running: dict[str, asyncio.Task[Listing]] = {}
         self._failed = RepositoryCache[str, asyncio.Task[Listing]]("failed_listings")
-        self._last = RepositoryCache[str, list[str]]("last_listings")
+        self._last = RepositoryCache[str, Listing]("last_listings")
 
     async def read(self, user_id: str, read: Callable[[], Coroutine[Any, Any, Listing]]) -> Listing:
         """What this user's listing in flight finds, or one that just failed, or one started now.
@@ -76,13 +81,13 @@ class RepositoryListings:
         """Whether a listing for this user is still on its way, or has only just ended."""
         return user_id in self._running
 
-    def last(self, user_id: str) -> list[str] | None:
-        """This user's last whole answer, since their connection last changed."""
+    def last(self, user_id: str) -> Listing | None:
+        """This user's last settled answer, since their connection last changed."""
         return self._last.get(user_id, ttl=LAST_KEPT_S)
 
-    def remember(self, user_id: str, repositories: list[str]) -> None:
-        """Keep a whole answer to show while the next listing runs."""
-        self._last.remember(user_id, repositories, ttl=LAST_KEPT_S)
+    def remember(self, user_id: str, listing: Listing) -> None:
+        """Keep a settled answer to show while the next listing runs."""
+        self._last.remember(user_id, listing, ttl=LAST_KEPT_S)
 
     def retry(self, user_id: str) -> None:
         """Let the next read ask GitHub again where this user's last listing failed."""
@@ -128,7 +133,7 @@ class RepositoryListings:
                 return
             error = done.exception()  # Retrieved here too: every caller may have gone.
             # A connection that cannot be read is not GitHub's failure, and is found at once.
-            failed = not done.result().complete if error is None else True
+            failed = not done.result().settled if error is None else True
             if current and failed and not isinstance(error, SourceControlError):
                 self._failed.remember(user_id, done, ttl=FAILED_KEPT_S)
 

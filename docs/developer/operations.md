@@ -794,11 +794,17 @@ refused with the reason, and **Settings → Integrations** names each such
 organization. After signing in to the organization, the user also has to
 reauthorize GitHub there. GitHub leaves an organization out of the user's
 installations when the user connected without its sign-on, and gives at most its
-number, so the page then says that one is missing without its name. A claim ends its turn in the same way when GitHub
-refuses the App itself the clone token for one of these reasons, or for a
-permission that the installation has not approved. While GitHub does not answer
-or limits the rate, the claim goes back to the queue. An organization with an IP
-allow list has to add the control plane's public address and those of its hosts.
+number, so the page then says that one is missing without its name. The control
+plane asks for the installations beside the repositories and waits three seconds
+for them. If GitHub does not answer in that time, the repositories are listed
+without that notice and the log has `agent_github_installations_unavailable`. A
+list that lacks only withheld repositories is kept as long as a whole one, until
+the user refreshes it or connects GitHub again. A claim ends its turn in the same
+way when GitHub refuses the App itself the clone token for one of these reasons,
+or for a permission that the installation has not approved. While GitHub does not
+answer or limits the rate, the claim goes back to the queue. An organization with
+an IP allow list has to add the control plane's public address and those of its
+hosts.
 
 **Renamed or moved repositories.** A chat keeps the `owner/name` it started
 with. When GitHub redirects that name, the check follows the one redirect, on the

@@ -13,10 +13,15 @@ export function selectableRepos(config: AgentConfigApi | null): string[] {
 /**
  * GitHub did not answer for all of the account's repositories: one that `/config` leaves out may
  * still be theirs, so no choice is made or taken away because of it. Not where GitHub withholds
- * some: that is its answer, until something changes there.
+ * some: that is its answer, until something changes there. While the list is read again, what it
+ * withheld last is shown and the next answer is waited for.
  */
 export function reposIncomplete(config: AgentConfigApi | null): boolean {
-  return Boolean(config?.github_connected && config.repos_incomplete && !config.repos_withheld);
+  return Boolean(
+    config?.github_connected &&
+    config.repos_incomplete &&
+    (config.repos_reading || !config.repos_withheld),
+  );
 }
 
 /** What stands between the account and its repositories, which New task says over the task box. */

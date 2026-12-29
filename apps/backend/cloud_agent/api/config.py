@@ -108,8 +108,9 @@ async def get_agent_config(
     retry: bool = Query(
         False,
         description=(
-            "Ask GitHub again if it just failed to list this user's repositories. Without it, that "
-            "failure answers for half a minute, so that a read that waits for a listing sees it."
+            "Ask GitHub again if it just failed to list this user's repositories, or withheld some. "
+            "Without it, a failure answers for half a minute, so that a read that waits for a "
+            "listing sees it, and a list with some withheld for as long as a whole one."
         ),
     ),
     user: dict[str, Any] = Depends(require_agent_owner),
@@ -120,7 +121,7 @@ async def get_agent_config(
     if fresh and github.credentials is not None:
         github.credentials.forget_user(user["user_id"])
     elif retry and github.credentials is not None:
-        github.credentials.listings.retry(user["user_id"])
+        github.credentials.retry_listing(user["user_id"])
     (
         (listed_repos, github_account),
         named_projects,

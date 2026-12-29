@@ -164,7 +164,8 @@ class AccessWithheld(GitHubAppError):
     """GitHub withholds what the user's token asked for until something changes there.
 
     Settled, and no refusal of the user's access. ``repositories`` are those that a list did hold,
-    and ``organizations`` the ids of those it lacks, where GitHub gave them.
+    and ``organizations`` the ids of those it lacks, where GitHub gave them. ``None`` is a refusal
+    of everything asked for, not a list with something missing.
     """
 
     def __init__(
@@ -172,7 +173,7 @@ class AccessWithheld(GitHubAppError):
         withheld: Withheld,
         *,
         repositories: tuple[str, ...] = (),
-        organizations: frozenset[int] = frozenset(),
+        organizations: frozenset[int] | None = None,
     ) -> None:
         super().__init__(f"GitHub withholds this: {withheld.reason}", withheld=withheld)
         self.reason = withheld.reason
@@ -232,6 +233,8 @@ class ReachedInstallations:
     #: The organizations the list lacks until their single sign-on; empty if GitHub gives no id,
     #: ``None`` for a whole list.
     left_out: frozenset[int] | None
+    #: The installations on the account of a person, which has no single sign-on.
+    personal: frozenset[int] = frozenset()
 
 
 class InstallationRefused(GitHubAppError):
@@ -397,9 +400,9 @@ class GitHubAppCredentials:
         #: The listings of users' repositories in flight.
         self.listings = RepositoryListings()
         #: Per user, per set of connected installations.
-        self._user_repositories = RepositoryCache[tuple[str, tuple[int, ...]], list[str]](
-            "user_repositories"
-        )
+        self._user_repositories = RepositoryCache[
+            tuple[str, tuple[int, ...]], tuple[list[str], tuple[Withheld, ...]]
+        ]("user_repositories")
         #: Successful bounded listings of one installation: positive witnesses, never denials.
         self._user_installation_repositories = RepositoryCache[tuple[str, int], list[str]](
             "user_installation_repositories"
@@ -815,21 +818,43 @@ class GitHubAppCredentials:
         self, user_id: str, installation_ids: tuple[int, ...]
     ) -> list[str] | None:
         """This user's repositories if read within the last minute, else ``None``."""
+        cached = self.cached_user_listing(user_id, installation_ids)
+        return cached[0] if cached is not None else None
+
+    def cached_user_listing(
+        self, user_id: str, installation_ids: tuple[int, ...]
+    ) -> tuple[list[str], tuple[Withheld, ...]] | None:
+        """The same, with what GitHub withheld from that answer."""
         cached = self._user_repositories.get(
             (user_id, installation_ids),
             ttl=number_setting("github_repository_cache_s"),
         )
-        return list(cached) if cached is not None else None
+        return (list(cached[0]), cached[1]) if cached is not None else None
 
     def remember_user_repositories(
-        self, user_id: str, installation_ids: tuple[int, ...], repositories: list[str]
+        self,
+        user_id: str,
+        installation_ids: tuple[int, ...],
+        repositories: list[str],
+        withheld: tuple[Withheld, ...] = (),
     ) -> None:
         """Keep one user's answer for the next minute's reads."""
         self._user_repositories.remember(
             (user_id, installation_ids),
-            list(repositories),
+            (list(repositories), withheld),
             ttl=number_setting("github_repository_cache_s"),
         )
+
+    def retry_listing(self, user_id: str) -> None:
+        """Let the next read ask GitHub again where the last one failed, or found some withheld.
+
+        A user who has signed in to an organization asks this way. A whole answer stays.
+        """
+        self.listings.retry(user_id)
+        for key in [key for key in self._user_repositories if key[0] == user_id]:
+            cached = self.cached_user_listing(*key)
+            if cached is not None and cached[1]:
+                self._user_repositories.pop(key)
 
     def cached_user_installation_repositories(
         self, user_id: str, installation_id: int
@@ -1167,14 +1192,19 @@ class GitHubAppCredentials:
                 # A refusal is settled here as it is for the repositories of one installation.
                 return ReachedInstallations({}, None)
             raise
-        accounts = {entry.get("id"): (entry.get("account") or {}).get("id") for entry in entries}
+        accounts = {entry.get("id"): entry.get("account") or {} for entry in entries}
         return ReachedInstallations(
             {
-                installation: account
+                installation: account["id"]
                 for installation, account in accounts.items()
-                if isinstance(installation, int) and isinstance(account, int)
+                if isinstance(installation, int) and isinstance(account.get("id"), int)
             },
             left_out,
+            frozenset(
+                installation
+                for installation, account in accounts.items()
+                if isinstance(installation, int) and account.get("type") == "User"
+            ),
         )
 
     async def _installation_entries(

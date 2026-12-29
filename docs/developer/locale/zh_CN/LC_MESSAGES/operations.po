@@ -1841,19 +1841,28 @@ msgid ""
 "organization, the user also has to reauthorize GitHub there. GitHub "
 "leaves an organization out of the user's installations when the user "
 "connected without its sign-on, and gives at most its number, so the page "
-"then says that one is missing without its name. A claim ends its turn in "
-"the same way when GitHub refuses the App itself the clone token for one "
-"of these reasons, or for a permission that the installation has not "
-"approved. While GitHub does not answer or limits the rate, the claim goes"
-" back to the queue. An organization with an IP allow list has to add the "
-"control plane's public address and those of its hosts."
+"then says that one is missing without its name. The control plane asks "
+"for the installations beside the repositories and waits three seconds for"
+" them. If GitHub does not answer in that time, the repositories are "
+"listed without that notice and the log has "
+"`agent_github_installations_unavailable`. A list that lacks only withheld"
+" repositories is kept as long as a whole one, until the user refreshes it"
+" or connects GitHub again. A claim ends its turn in the same way when "
+"GitHub refuses the App itself the clone token for one of these reasons, "
+"or for a permission that the installation has not approved. While GitHub "
+"does not answer or limits the rate, the claim goes back to the queue. An "
+"organization with an IP allow list has to add the control plane's public "
+"address and those of its hosts."
 msgstr ""
-"**被限制的仓库**。有时用户有权限，GitHub 仍会拒绝，直到 GitHub 上的设置改变：组织要求先通过其单点登录，"
-"或只允许其 IP 允许列表中的地址，或者 App 的安装已被暂停。这些情况都不算服务中断。新消息、领取任务和目标会被拒绝，并给出原因；"
-"**Settings → Integrations** 会列出每个这样的组织。登录组织之后，用户还需要在那里重新授权 GitHub。"
-"如果用户连接时没有通过某个组织的单点登录，GitHub 不会把该组织列入用户的安装，最多只给出其编号，因此页面只说明缺少一个组织，不显示名称。"
-"如果 GitHub 出于这些原因，或因为安装尚未批准某项权限，而拒绝向 App 本身签发克隆令牌，领取任务时会以同样的方式结束这一轮。"
-"GitHub 没有响应或限制请求频率时，任务会回到队列。使用 IP 允许列表的组织需要加入控制平面和各主机的公网地址。"
+"**被限制的仓库**。有时用户有权限，GitHub 仍会拒绝，直到 GitHub 上的设置改变：组织要求先通过其单点登录，或只允许其 IP "
+"允许列表中的地址，或者 App 的安装已被暂停。这些情况都不算服务中断。新消息、领取任务和目标会被拒绝，并给出原因；**Settings → "
+"Integrations** 会列出每个这样的组织。登录组织之后，用户还需要在那里重新授权 "
+"GitHub。如果用户连接时没有通过某个组织的单点登录，GitHub "
+"不会把该组织列入用户的安装，最多只给出其编号，因此页面只说明缺少一个组织，不显示名称。控制平面在读取仓库的同时查询这些安装，最多等待三秒。GitHub "
+"没有在这段时间内回答时，页面照常列出仓库，但不显示这条提示，日志中会有 "
+"`agent_github_installations_unavailable`。只缺少被限制的仓库的列表，与完整列表保留同样长的时间，直到用户刷新列表或重新连接 GitHub。如果 GitHub "
+"出于这些原因，或因为安装尚未批准某项权限，而拒绝向 App 本身签发克隆令牌，领取任务时会以同样的方式结束这一轮。GitHub "
+"没有响应或限制请求频率时，任务会回到队列。使用 IP 允许列表的组织需要加入控制平面和各主机的公网地址。"
 
 #: ../developer/operations.md:789
 msgid ""
@@ -2336,7 +2345,7 @@ msgstr ""
 "](#provided-models)），管理端用量页把它作为估算费用显示在报告的 token 数旁边（[管理端 Usage 页面](#the-"
 "admin-usage-page)）。"
 
-#: ../developer/operations.md:1044
+#: ../developer/operations.md:1050
 msgid ""
 "Each attempt's events are reduced into an `agent_attempt_thread_stats` "
 "rollup (reducer version 3), stored with the state of its reduction, so a "
@@ -2466,7 +2475,7 @@ msgstr "没有经过验证的计数器格式；它们发出的任何计数器都
 msgid "Unknown"
 msgstr "未知"
 
-#: ../developer/operations.md:1069
+#: ../developer/operations.md:1075
 msgid ""
 "Codex, Grok Build and Antigravity report reasoning tokens, which are part"
 " of the output and shown beside it. No agent reports a cost or a request "
@@ -3557,7 +3566,7 @@ msgstr ""
 "兼容的服务和已迁移的数据；如果降级会丢弃这些数据，就向前修复。MCP 凭据与源码管理共用 "
 "`AGENT_SOURCE_CONTROL_ENCRYPTION_KEY`，通过加密域相互隔离。"
 
-#: ../developer/operations.md:1595
+#: ../developer/operations.md:1601
 msgid ""
 "A retained chat keeps the agent CLI it started on after the image moves "
 "to a newer one, so a release's adapters also launch every earlier pinned "
@@ -3623,7 +3632,7 @@ msgstr ""
 "不会报告它的重试。对于没有正在运行的轮次的对话，模型中继会以 409 回答其请求；这样的请求会重试，不算密钥被拒绝。runner "
 "的执行超时仍然限制整轮，所有者取消仍可中断退避，对话中会显示每次重试。"
 
-#: ../developer/operations.md:1616
+#: ../developer/operations.md:1636
 msgid ""
 "Codex is started with `request_max_retries=6`: it sends a request that "
 "got a connection failure or a 5xx again, up to 42 times in about 80 "
@@ -8219,7 +8228,7 @@ msgstr ""
 "存储或调低预留值，才能新建沙箱（[沙箱设置](configuration.md#sandbox-settings-from-the-admin-"
 "pages)）。"
 
-#: ../developer/operations.md:3780
+#: ../developer/operations.md:3800
 msgid ""
 "When only hosts below their reserve could run a waiting turn, its owner "
 "reads that the servers are short of storage, and the queue monitor "
@@ -9960,7 +9969,7 @@ msgstr ""
 "或同组的兄弟成员可以伪造记录，所以记录只展示给所有者，也没有任何逻辑依据它们采取行动；[AGENTS.md](../../AGENTS.md) "
 "§7 中关于请求计量器的条目描述了这条边界。"
 
-#: ../developer/operations.md:4653
+#: ../developer/operations.md:4673
 msgid ""
 "**Where it runs.** On a translated turn, the translator measures. Every "
 "other turn, on an owner's connection or a provided one, starts its CLI "

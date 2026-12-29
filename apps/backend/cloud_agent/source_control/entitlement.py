@@ -54,6 +54,9 @@ _INSTALLATION_LOOKUP_CONCURRENCY = 8
 _REPOSITORY_CHECK_CONCURRENCY = 5
 #: How long a listing is waited for while the last one can be shown: most end within it.
 _WAIT_WITH_LAST_S = 1.0
+#: How long the user's installations are waited for. They only tell of a single sign-on, and the
+#: repositories are held back meanwhile, so this is shorter than any page waits for its first list.
+_REACHED_WAIT_S = 3.0
 
 
 class RepoNotAllowed(Exception):
@@ -125,12 +128,14 @@ async def _connected_repos(
     repository all the others.
     """
     grants = await store.list_repo_grants(user_id=user_id)
-    if not grants:
+    last = app_credentials.listings.last(user_id)
+    if not grants and last is not None and last.repositories:
         app_credentials.listings.forget(user_id)
     installation_ids = tuple(sorted(int(grant["installation_id"]) for grant in grants))
-    cached = app_credentials.cached_user_repositories(user_id, installation_ids)
+    cached = app_credentials.cached_user_listing(user_id, installation_ids)
     if cached is not None:
-        return Listing(set(cached), reconnect=False, complete=True)
+        names, known = cached
+        return Listing(set(names), reconnect=False, complete=not known, withheld=known)
     token = await user_access_token(user_id, store=store, app_credentials=app_credentials)
     if token is None:
         app_credentials.listings.forget(user_id)
@@ -148,13 +153,23 @@ async def _connected_repos(
         app_credentials.remember_user_installation_repositories(user_id, installation_id, names)
         return names
 
-    async def installations() -> ReachedInstallations | Exception:
+    async def installations() -> ReachedInstallations | UserAuthorizationRevoked:
         # Asked each time too: the grants hold what GitHub listed when the user connected, and
-        # nothing of an organization it left out then.
+        # nothing of an organization it left out then. The repositories do not depend on it.
         try:
-            return await app_credentials.reached_installations(token.value)
-        except Exception as exc:
+            async with asyncio.timeout(_REACHED_WAIT_S):
+                return await app_credentials.reached_installations(token.value)
+        except UserAuthorizationRevoked as exc:
             return exc
+        except Exception as exc:
+            logger.warning(
+                "agent_github_installations_unavailable",
+                extra={
+                    "event": "agent_github_installations_unavailable",
+                    "reason": type(exc).__name__,
+                },
+            )
+            return ReachedInstallations({}, None)
 
     reached, results = await asyncio.gather(
         installations(),
@@ -163,14 +178,16 @@ async def _connected_repos(
             return_exceptions=True,
         ),
     )
-    if any(isinstance(result, UserAuthorizationRevoked) for result in (reached, *results)):
+    if isinstance(reached, UserAuthorizationRevoked) or any(
+        isinstance(result, UserAuthorizationRevoked) for result in results
+    ):
         await forget_revoked_token(user_id, token, store=store)
         app_credentials.forget_user(user_id)
         return Listing(set(), reconnect=True, complete=True)
     logins = {int(grant["installation_id"]): grant.get("account_login") for grant in grants}
     repos: set[str] = set()
     refused: dict[int, AccessWithheld] = {}
-    failed = isinstance(reached, Exception)
+    failed = False
     for installation_id, result in zip(installation_ids, results, strict=True):
         if isinstance(result, AccessWithheld):
             repos.update(name for name in result.repositories if _REPO_RE.fullmatch(name))
@@ -188,14 +205,14 @@ async def _connected_repos(
             )
             continue
         repos.update(name for name in result if _REPO_RE.fullmatch(name or ""))
-    withheld = () if isinstance(reached, Exception) else _withheld_from(refused, logins, reached)
-    # A withheld answer is not kept either: the user can end that at any time.
-    complete = not (failed or withheld)
-    if complete:
-        app_credentials.remember_user_repositories(user_id, installation_ids, sorted(repos))
-        app_credentials.listings.remember(user_id, sorted(repos))
-    # An outage is told first. It passes, and the next answer has the rest.
-    return Listing(repos, reconnect=False, complete=complete, withheld=() if failed else withheld)
+    if failed:
+        # An outage is told before what is withheld. It passes, and the next answer has the rest.
+        return Listing(repos, reconnect=False, complete=False)
+    withheld = _withheld_from(refused, logins, reached)
+    listing = Listing(repos, reconnect=False, complete=not withheld, withheld=withheld)
+    app_credentials.remember_user_repositories(user_id, installation_ids, sorted(repos), withheld)
+    app_credentials.listings.remember(user_id, listing)
+    return listing
 
 
 def _withheld_from(
@@ -211,19 +228,37 @@ def _withheld_from(
     """
     withheld = []
     unidentified = 0
+    hidden = reached.left_out is not None
     unnamed = set(reached.left_out or ()) - set(reached.accounts.values())
     for installation_id, refusal in refused.items():
-        account = reached.accounts.get(installation_id)
-        if refusal.organizations and account is not None and account not in refusal.organizations:
-            unnamed |= refusal.organizations - set(reached.accounts.values())
+        if not _is_its_own(installation_id, refusal, reached):
+            unnamed |= (refusal.organizations or frozenset()) - set(reached.accounts.values())
+            hidden = hidden or not refusal.organizations
             continue
-        unidentified += account is None
+        unidentified += installation_id not in reached.accounts
         organization = logins[installation_id] or f"Installation {installation_id}"
         withheld.append(Withheld(refusal.reason, organization))
     # A grant of an installation that GitHub no longer lists may be one of these.
-    if len(unnamed) > unidentified or (reached.left_out is not None and not withheld):
+    if len(unnamed) > unidentified or (hidden and not withheld):
         withheld.append(Withheld("single_sign_on"))
     return tuple(withheld)
+
+
+def _is_its_own(
+    installation_id: int, refusal: AccessWithheld, reached: ReachedInstallations
+) -> bool:
+    """Whether the account of the installation is the one that withholds something."""
+    if refusal.reason != "single_sign_on":
+        return True
+    if installation_id in reached.personal:
+        return False
+    if refusal.organizations is None:
+        return True
+    account = reached.accounts.get(installation_id)
+    if account is None:
+        # Whose account it is, is not known. The list of installations never lacks a person's own.
+        return bool(refusal.organizations & (reached.left_out or frozenset()))
+    return not refusal.organizations or account in refusal.organizations
 
 
 async def _connected_repo(
@@ -369,8 +404,8 @@ class ListedRepositories:
     #: GitHub answered for every installation. When false, a repository that is missing here may
     #: still be the user's.
     complete: bool = True
-    #: Not complete only because the listing is still running: ``names`` has what the last whole
-    #: one found, and a later call finds more.
+    #: Not complete only because the listing is still running: ``names`` and ``withheld`` have what
+    #: the last settled one found, and a later call finds more.
     reading: bool = False
     #: The user's connection no longer works, and waiting does not mend it: they have to connect
     #: GitHub again.
@@ -429,14 +464,14 @@ async def list_repositories(
                     "reason": type(exc).__name__,
                 },
             )
-    names = (last or ()) if reading else listing.repositories
-    repos.update((name.casefold(), name) for name in names)
+    shown = last if reading and last is not None else listing
+    repos.update((name.casefold(), name) for name in shown.repositories)
     return ListedRepositories(
         sorted(repos.values()),
         complete=listing.complete,
         reading=reading,
         reconnect=listing.reconnect,
-        withheld=listing.withheld,
+        withheld=shown.withheld,
     )
 
 

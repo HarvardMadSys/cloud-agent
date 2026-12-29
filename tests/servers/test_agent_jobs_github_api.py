@@ -125,7 +125,10 @@ class _FakeGitHubApp:
     def cached_user_repositories(self, user_id, installation_ids):
         return None
 
-    def remember_user_repositories(self, user_id, installation_ids, repositories):
+    def cached_user_listing(self, user_id, installation_ids):
+        return None
+
+    def remember_user_repositories(self, user_id, installation_ids, repositories, withheld=()):
         pass
 
     def cached_user_installation_repositories(self, user_id, installation_id):
@@ -148,6 +151,9 @@ class _FakeGitHubApp:
 
     def remember_user_repository_permission(self, user_id, installation_id, repo, allowed):
         pass
+
+    def retry_listing(self, user_id):
+        self.listings.retry(user_id)
 
     def forget_user(self, user_id):
         self.forgotten.append(user_id)

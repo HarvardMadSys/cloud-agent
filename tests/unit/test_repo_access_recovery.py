@@ -57,6 +57,7 @@ def _connection(monkeypatch, *, failure: bool):
 
     app = SimpleNamespace(
         cached_user_repositories=lambda *args: None,
+        cached_user_listing=lambda *args: None,
         listings=RepositoryListings(),
         writable_repositories_for_user=repositories,
         reached_installations=AsyncMock(return_value=ReachedInstallations({}, None)),
@@ -233,7 +234,7 @@ async def test_picker_installations_are_bounded_concurrent_and_cached_individual
         return [f"owner/r{installation_id}"]
 
     app = SimpleNamespace(
-        cached_user_repositories=lambda *args: None,
+        cached_user_listing=lambda *args: None,
         remember_user_repositories=lambda *args: None,
         cached_user_installation_repositories=lambda user_id, installation_id: cache.get(
             (user_id, installation_id)

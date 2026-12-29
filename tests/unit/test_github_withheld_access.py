@@ -5,6 +5,7 @@ GitHub answers the control plane's own HTTP client. Each answer has the form of 
 
 from __future__ import annotations
 
+import asyncio
 from types import SimpleNamespace
 from unittest.mock import AsyncMock
 
@@ -12,8 +13,9 @@ import httpx
 import pytest
 from tests.unit.test_agent_github_app import _client_returning, config as config, keypair as keypair
 
+from cloud_agent.api import config as config_api, source_control as source_control_api
 from cloud_agent.api.source_control import _withheld_repositories
-from cloud_agent.source_control import entitlement
+from cloud_agent.source_control import entitlement, github_cache
 from cloud_agent.source_control.github_app import (
     AppConfig,
     GitHubAppCredentials,
@@ -66,9 +68,12 @@ def _listed(*names: str, **headers: str) -> httpx.Response:
     return httpx.Response(200, headers=named, json={"repositories": entries})
 
 
-def _reached(accounts: dict[int, int], *left_out: int) -> httpx.Response:
+def _reached(accounts: dict[int, int], *left_out: int, person: int | None = None) -> httpx.Response:
     """The user's installations with their accounts' ids, less those of ``left_out``."""
-    entries = [{"id": one, "account": {"id": account}} for one, account in accounts.items()]
+    entries = [
+        {"id": one, "account": {"id": id_, "type": "User" if id_ == person else "Organization"}}
+        for one, id_ in accounts.items()
+    ]
     named = "partial-results; organizations=" + ",".join(map(str, left_out))
     headers = {"x-github-sso": named} if left_out else {}
     return httpx.Response(200, headers=headers, json={"installations": entries})
@@ -190,7 +195,7 @@ async def test_a_list_that_an_organization_cuts_is_not_called_complete(
 
     # The user signed in, or the organization changed its list. The next look finds it.
     connected.answers["/user/installations/7/repositories"] = _listed("acme/app")
-    connected.credentials.listings.retry("u")
+    connected.credentials.retry_listing("u")
     assert await _list(connected) == entitlement.ListedRepositories(["acme/app", "octo/tool"])
 
 
@@ -212,7 +217,7 @@ async def test_it_is_told_to_a_user_with_no_installation_at_all(connected):
     assert (await _list(connected)).withheld == (Withheld("single_sign_on"),)
 
     connected.answers["/user/installations"] = _reached({})
-    connected.credentials.listings.retry("u")
+    connected.credentials.retry_listing("u")
     assert await _list(connected) == entitlement.ListedRepositories([])
 
 
@@ -244,6 +249,163 @@ async def test_an_outage_elsewhere_is_told_before_what_is_withheld(connected):
 async def test_an_installation_the_user_lost_lists_nothing_as_before(connected):
     connected.answers["/user/installations/7/repositories"] = _refusal("Not Found", status=404)
     assert await _list(connected) == entitlement.ListedRepositories(["octo/tool"])
+
+
+@pytest.mark.parametrize(
+    "answer",
+    [
+        httpx.Response(502),
+        _refusal("API rate limit exceeded", x_ratelimit_remaining="0", x_ratelimit_reset="1"),
+        _refusal("You have exceeded a secondary rate limit", retry_after="60"),
+        httpx.Response(200, text="<html>"),
+    ],
+    ids=["outage", "rate-limit", "secondary-limit", "other-form"],
+)
+async def test_the_list_of_installations_does_not_decide_whether_the_repositories_are_whole(
+    connected, caplog, answer
+):
+    connected.answers["/user/installations/7/repositories"] = _listed("acme/app")
+    connected.answers["/user/installations"] = answer
+    assert await _list(connected) == entitlement.ListedRepositories(["acme/app", "octo/tool"])
+    assert "agent_github_installations_unavailable" in caplog.text
+
+
+async def test_a_user_without_an_installation_is_not_told_of_an_outage(connected):
+    """Their page asks them to give the App access, and offers a temporary workspace."""
+    connected.store.list_repo_grants.return_value = []
+    connected.answers["/user/installations"] = httpx.Response(502)
+    assert await _list(connected) == entitlement.ListedRepositories([])
+
+
+async def test_a_late_list_of_installations_does_not_hold_the_repositories_back(
+    connected, monkeypatch, caplog
+):
+    # The wait has to end within that of either page, or it shows no repository at all.
+    assert (
+        min(config_api._LISTING_WAIT_S, source_control_api._PAGE_LISTING_WAIT_S)
+        > entitlement._REACHED_WAIT_S
+    )
+    monkeypatch.setattr(entitlement, "_REACHED_WAIT_S", 0.02)
+    connected.answers["/user/installations/7/repositories"] = _listed("acme/app")
+
+    async def never(_token: str) -> None:
+        await asyncio.Event().wait()
+
+    monkeypatch.setattr(connected.credentials, "reached_installations", never)
+    async with asyncio.timeout(5):
+        listed = await _list(connected)
+    assert listed == entitlement.ListedRepositories(["acme/app", "octo/tool"])
+    assert "agent_github_installations_unavailable" in caplog.text
+
+
+async def test_a_refusal_is_told_by_name_without_the_list_of_installations(connected):
+    connected.answers["/user/installations"] = httpx.Response(502)
+    connected.answers["/user/installations/7/repositories"] = _refusal(
+        _SAML, x_github_sso="required"
+    )
+    assert (await _list(connected)).withheld == (Withheld("single_sign_on", "acme"),)
+
+
+async def test_a_cut_list_has_no_name_while_its_account_is_not_known(connected):
+    """GitHub may give a person's own installation the ids of their organizations."""
+    connected.answers["/user/installations"] = httpx.Response(502)
+    connected.answers["/user/installations/7/repositories"] = _listed(
+        "acme/open", x_github_sso="partial-results; organizations=90"
+    )
+    listed = await _list(connected)
+    assert listed.names == ["acme/open", "octo/tool"]
+    assert listed.withheld == (Withheld("single_sign_on"),)
+
+
+@pytest.mark.parametrize(
+    "answer",
+    [
+        _listed("octo/tool", x_github_sso="partial-results"),
+        _listed("octo/tool", x_github_sso="partial-results; organizations=80"),
+        _listed("octo/tool", x_github_sso="partial-results; organizations=90"),
+        _refusal(_SAML, x_github_sso="required"),
+    ],
+    ids=["no-ids", "its-own-id", "another-id", "refusal"],
+)
+async def test_a_personal_account_is_never_marked_for_single_sign_on(connected, answer):
+    connected.answers["/user/installations"] = _reached({7: 70, 8: 80}, person=80)
+    connected.answers["/user/installations/7/repositories"] = _listed("acme/app")
+    connected.answers["/user/installations/8/repositories"] = answer
+    listed = await _list(connected)
+    assert "octo" not in {withheld.organization for withheld in listed.withheld}
+    assert "acme/app" in listed.names
+
+
+async def test_a_suspended_app_on_a_personal_account_is_still_told(connected):
+    connected.answers["/user/installations"] = _reached({7: 70, 8: 80}, person=80)
+    connected.answers["/user/installations/7/repositories"] = _listed("acme/app")
+    connected.answers["/user/installations/8/repositories"] = _refusal(_SUSPENDED)
+    assert (await _list(connected)).withheld == (Withheld("app_suspended", "octo"),)
+
+
+@pytest.fixture()
+def clock(monkeypatch):
+    """The seconds that the kept answers go by."""
+    now = SimpleNamespace(seconds=1_000.0)
+    monkeypatch.setattr(github_cache, "time", SimpleNamespace(monotonic=lambda: now.seconds))
+    return now
+
+
+async def test_a_list_that_lacks_only_withheld_repositories_is_kept_like_a_whole_one(
+    connected, clock, monkeypatch
+):
+    connected.answers["/user/installations/7/repositories"] = _refusal(_ALLOW_LIST)
+    first = await _list(connected)
+    assert first.withheld
+
+    ask = AsyncMock(side_effect=AssertionError("the kept answer is good for a minute"))
+    with monkeypatch.context() as kept:
+        kept.setattr(connected.credentials, "reached_installations", ask)
+        kept.setattr(connected.credentials, "writable_repositories_for_user", ask)
+        clock.seconds += 45
+        assert await _list(connected) == first
+
+    # After it, the page shows that answer while GitHub is slow, and waits for the next one.
+    clock.seconds += 30
+    asked = asyncio.Event()
+
+    async def slow(_token: str) -> None:
+        asked.set()
+        await asyncio.Event().wait()
+
+    monkeypatch.setattr(connected.credentials, "reached_installations", slow)
+    shown = await entitlement.list_repositories(
+        "u", store=connected.store, app_credentials=connected.credentials, env={}, wait_s=0.02
+    )
+    assert asked.is_set()
+    assert shown == entitlement.ListedRepositories(
+        ["octo/tool"], complete=False, reading=True, withheld=first.withheld
+    )
+    await connected.credentials.listings.aclose()
+
+
+@pytest.mark.parametrize("way", ["connected-again", "refreshed"])
+async def test_signing_in_to_the_organization_shows_its_repositories_at_once(connected, way):
+    connected.answers["/user/installations"] = _reached({8: 80}, 70)
+    connected.answers["/user/installations/7/repositories"] = _refusal(
+        _SAML, x_github_sso="required"
+    )
+    assert (await _list(connected)).withheld
+    connected.answers["/user/installations"] = _reached({7: 70, 8: 80})
+    connected.answers["/user/installations/7/repositories"] = _listed("acme/app")
+    if way == "refreshed":
+        connected.credentials.retry_listing("u")
+    else:
+        connected.credentials.forget_user("u")
+    assert await _list(connected) == entitlement.ListedRepositories(["acme/app", "octo/tool"])
+
+
+async def test_a_refresh_keeps_a_whole_answer(connected):
+    connected.answers["/user/installations/7/repositories"] = _listed("acme/app")
+    whole = await _list(connected)
+    connected.answers.clear()
+    connected.credentials.retry_listing("u")
+    assert await _list(connected) == whole
 
 
 def _minting(monkeypatch, config, answer: httpx.Response) -> GitHubAppCredentials:

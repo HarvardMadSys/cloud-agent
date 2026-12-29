@@ -115,8 +115,18 @@ class _App:
     ) -> list[str] | None:
         return self.cache.get(user_id)
 
+    def cached_user_listing(
+        self, user_id: str, installation_ids: tuple[int, ...]
+    ) -> tuple[list[str], tuple[()]] | None:
+        repos = self.cache.get(user_id)
+        return (repos, ()) if repos is not None else None
+
     def remember_user_repositories(
-        self, user_id: str, installation_ids: tuple[int, ...], repos: list[str]
+        self,
+        user_id: str,
+        installation_ids: tuple[int, ...],
+        repos: list[str],
+        withheld: tuple[()] = (),
     ) -> None:
         self.cache[user_id] = repos
 
