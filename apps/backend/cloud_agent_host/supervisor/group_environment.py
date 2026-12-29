@@ -62,6 +62,30 @@ class GroupEnvironmentPreparation:
             start_seq = _SAME_RUN
         with self._state.lock:
             group, _member = self._state.member(thread_id)
+        with self._state.admitting(group.spec.sandbox_id):
+            receipt = self._prepare(
+                thread_id,
+                environment,
+                preparer,
+                activation_owner=activation_owner,
+                start_seq=start_seq,
+            )
+            with self._state.lock:
+                # What the owner asked for this for, such as a terminal, comes next.
+                self._state.arm_idle_if_quiescent(group)
+        return receipt
+
+    def _prepare(
+        self,
+        thread_id: str,
+        environment: Any,
+        preparer: Any,
+        *,
+        activation_owner: str | None,
+        start_seq: int | _SameRun | None,
+    ) -> dict[str, Any]:
+        with self._state.lock:
+            group, _member = self._state.member(thread_id)
             # Also for a boot that is ready: an earlier process of this host may have prepared it.
             _note_services_locked(group, environment)
         finish_thaw(self._state, group)

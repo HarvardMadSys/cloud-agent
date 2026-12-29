@@ -3788,7 +3788,7 @@ or lower the reserve to allow new sandboxes
 ([sandbox settings](configuration.md#sandbox-settings-from-the-admin-pages)).
 
 When only hosts below their reserve could run a waiting turn, its owner reads that
-the servers are short of storage, and the queue monitor reports
+the servers are short of storage or memory, and the queue monitor reports
 [`queued_without_storage`](deployment-reliability.md#detection-after-deployment). An
 [auto-scaling pool](operations-compute.md#when-the-auto-scaling-pool-grows) then
 adds a server, unless one of its servers was below the reserve before its first
@@ -3850,6 +3850,36 @@ write (inodes, quotas and read-only remounts still fail), it includes every othe
 writer on the filesystem, and it does not predict how many more sandboxes fit.
 Rootless, remote-Docker, btrfs, ZFS and devicemapper hosts report `unsupported`,
 and Docker Desktop shows `unverified`.
+
+### When a server runs short of memory
+
+An idle sandbox keeps its memory until its idle timeout. When less than 3 GiB is
+left, the sandbox manager stops idle sandboxes early, the longest idle first and
+one at a time, until 4 GiB is free. A start that finds less than 2 GiB does it
+first, until 3 GiB is free. A stopped sandbox keeps its files and session and starts
+again with the next message. A sandbox with an open terminal or sign-in, or with
+a command that a turn left in the background, is not stopped early. One used in the
+last two minutes is stopped only for a start that finds no older one, and one with
+services from its environment's start script only after all others. The sandbox
+manager logs each stop as `shared_chat_stopped_for_memory`.
+
+A stop that returns no memory is logged as `shared_chat_memory_not_returned`.
+After two in a row something else on the server holds the memory, and early stops
+pause: for 30 seconds, then twice as long after each further one, up to ten
+minutes, or one minute if a start needs the room. A pause ends early when the
+free memory falls further.
+
+If less than 2 GiB is left all the same, the runner takes no new sandbox until
+3 GiB is free, as it does below the storage reserve. The Servers page gives the
+reason on the host's row, and the host logs `agent_host_memory_low` and
+`agent_host_memory_recovered`. Where the memory is smaller than 8 GiB, these
+amounts shrink in proportion.
+
+Under Kata a second pool counts as well: the guests' memory is a file in the
+host's `/dev/shm`, a tmpfs that holds half the memory by default, and a guest
+that needs more than is left there dies. Host Compose mounts an empty directory of
+the host's `/dev/shm` read-only at `/run/host-metrics/shm` to read its free space.
+A figure that cannot be read stops and refuses nothing.
 
 ### Removing the images of earlier releases
 
