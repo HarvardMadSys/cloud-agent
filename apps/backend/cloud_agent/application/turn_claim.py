@@ -32,7 +32,7 @@ from cloud_agent.application.sandbox_incidents import sandbox_notes
 from cloud_agent.application.ssh_servers import build_ssh_access, servers_for_thread, ssh_key_cipher
 from cloud_agent.crypto.credential_cipher import CredentialCipherError
 from cloud_agent.domain.errors import Refused, Unavailable
-from cloud_agent.domain.execution import FAILED, RUNNING
+from cloud_agent.domain.execution import FAILED
 from cloud_agent.domain.execution_profiles import ExecutionProfile
 from cloud_agent.domain.projects import conversation_repositories
 from cloud_agent.environments.environments import (
@@ -200,7 +200,6 @@ async def _end_turn(
     """Fail the claimed turn with the owner-facing ``detail``, log ``event``, give back ``error``."""
     await store.attempt_commands.transition(
         **claim_fence(claim),
-        from_states=(RUNNING,),
         to_state=FAILED,
         detail=detail,
     )

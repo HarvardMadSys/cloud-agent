@@ -47,7 +47,7 @@ from cloud_agent.domain.model_connections import (
 )
 from cloud_agent.domain.model_sign_in import (
     CALLBACK_PATH,
-    MODEL_SIGN_IN_SETTINGS,
+    MODEL_SIGN_IN_GROUP,
     SignInProvider,
     configured_provider,
 )
@@ -119,7 +119,7 @@ class SignInStorage(Protocol):
 def sign_in_provider() -> SignInProvider | None:
     """The provider as the settings configure it now, or ``None`` while one is missing."""
     return configured_provider(
-        {setting.key: text_setting(setting.key) for setting in MODEL_SIGN_IN_SETTINGS}
+        {setting.key: text_setting(setting.key) for setting in MODEL_SIGN_IN_GROUP.settings}
     )
 
 

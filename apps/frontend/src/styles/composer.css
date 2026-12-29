@@ -8,8 +8,10 @@
       background-color var(--ui-duration-fast) var(--ui-ease);
   }
 
-  .ui-composer:hover {
-    border-color: rgb(var(--ui-border-control));
+  @media (hover: hover) and (pointer: fine) {
+    .ui-composer:hover {
+      border-color: rgb(var(--ui-border-control));
+    }
   }
 
   .ui-composer:focus-within {
@@ -39,8 +41,10 @@
     box-shadow: var(--ui-shadow-sm);
   }
 
-  .ui-composer:hover .ui-composer-shell {
-    border-color: rgb(var(--ui-border-control));
+  @media (hover: hover) and (pointer: fine) {
+    .ui-composer:hover .ui-composer-shell {
+      border-color: rgb(var(--ui-border-control));
+    }
   }
 
   .ui-composer:focus-within .ui-composer-shell {

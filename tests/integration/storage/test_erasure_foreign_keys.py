@@ -18,8 +18,6 @@ pytestmark = [pytest.mark.dbtest, pytest.mark.asyncio]
 #: Foreign keys left without an index, and why reading the whole table does not matter.
 _SMALL = {
     ("agent_environment_bindings", ("team_id",)): "an account is in few teams",
-    ("agent_model_connection_scan_keys", ("connection_id",)): "the table is empty and unused",
-    ("agent_native_session_edges", ("source_thread_id",)): "nothing writes the table any more",
     ("agent_repository_environment_defaults", ("environment_id",)): (
         "an owner has few environments, and the table one row per repository"
     ),

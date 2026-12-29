@@ -1,9 +1,15 @@
-import { getAgentRunnerHosts, type AgentRunnerHostPool } from '@/lib/api/admin';
+import {
+  getAgentRunnerHostCapacityHistory,
+  getAgentRunnerHosts,
+  type AgentRunnerHostPool,
+  type CapacityRange,
+} from '@/lib/api/admin';
 import {
   getComputeConnections,
   getComputeOperations,
   getComputeProviders,
   getComputeServers,
+  getRetirementImpact,
 } from '@/lib/api/compute';
 
 import { adminKept } from '../adminKept';
@@ -25,3 +31,13 @@ export const computeConnections = adminKept('connections', (signal) =>
   getComputeConnections(signal),
 );
 export const computeOperations = adminKept('operations', () => getComputeOperations());
+/** One host's load over time. The last argument is its enrollment, which has a curve of its own. */
+export const capacityHistory = adminKept(
+  'capacity-history',
+  (signal, host: string, range: CapacityRange, _epoch: string | null) =>
+    getAgentRunnerHostCapacityHistory(host, range, signal),
+);
+/** What the release of a server would meet now. */
+export const retirementImpact = adminKept('retirement-impact', (_signal, id: string) =>
+  getRetirementImpact(id),
+);

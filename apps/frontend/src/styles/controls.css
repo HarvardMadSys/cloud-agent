@@ -93,8 +93,10 @@
     @apply bg-accent text-accent-foreground;
   }
 
-  .ui-button-primary:hover:not(:disabled):not([aria-disabled='true']) {
-    @apply bg-accent-hover;
+  @media (hover: hover) and (pointer: fine) {
+    .ui-button-primary:hover:not(:disabled):not([aria-disabled='true']) {
+      @apply bg-accent-hover;
+    }
   }
 
   .ui-button-secondary {
@@ -126,8 +128,10 @@
     @apply bg-red-600 text-white;
   }
 
-  .ui-button-danger:hover:not(:disabled):not([aria-disabled='true']) {
-    @apply bg-red-700;
+  @media (hover: hover) and (pointer: fine) {
+    .ui-button-danger:hover:not(:disabled):not([aria-disabled='true']) {
+      @apply bg-red-700;
+    }
   }
 
   /* A button inside a list row or a panel's toolbar. */
@@ -156,9 +160,11 @@
     @apply opacity-80;
   }
 
-  .ui-button-secondary:hover:not(:disabled):not([aria-disabled='true']),
-  .ui-button-ghost:hover:not(:disabled):not([aria-disabled='true']) {
-    @apply bg-surface-hover text-foreground;
+  @media (hover: hover) and (pointer: fine) {
+    .ui-button-secondary:hover:not(:disabled):not([aria-disabled='true']),
+    .ui-button-ghost:hover:not(:disabled):not([aria-disabled='true']) {
+      @apply bg-surface-hover text-foreground;
+    }
   }
 
   /* A ghost button in the row a turn ends with, under the answer it must not
@@ -172,8 +178,10 @@
     outline-offset: -2px;
   }
 
-  .ui-button-quiet:hover:not(:disabled):not([aria-disabled='true']) {
-    background-color: rgb(var(--ui-surface-hover) / 0.7);
+  @media (hover: hover) and (pointer: fine) {
+    .ui-button-quiet:hover:not(:disabled):not([aria-disabled='true']) {
+      background-color: rgb(var(--ui-surface-hover) / 0.7);
+    }
   }
 
   .ui-button-quiet svg {
@@ -228,13 +236,17 @@
     }
   }
 
-  .ui-button-secondary:hover:not(:disabled):not([aria-disabled='true']) {
-    border-color: rgb(var(--ui-border-strong) / 0.75);
+  @media (hover: hover) and (pointer: fine) {
+    .ui-button-secondary:hover:not(:disabled):not([aria-disabled='true']) {
+      border-color: rgb(var(--ui-border-strong) / 0.75);
+    }
   }
 
   /* A button that starts something destructive keeps its red ink under the pointer. */
-  .ui-button.text-status-error:hover:not(:disabled):not([aria-disabled='true']) {
-    color: rgb(var(--ui-status-error));
+  @media (hover: hover) and (pointer: fine) {
+    .ui-button.text-status-error:hover:not(:disabled):not([aria-disabled='true']) {
+      color: rgb(var(--ui-status-error));
+    }
   }
 
   /* A link, or a button that reads as one: the underline is what marks it. */
@@ -245,8 +257,10 @@
     transition: text-decoration-thickness var(--ui-duration-fast) var(--ui-ease);
   }
 
-  .ui-link:hover {
-    text-decoration-thickness: 2px;
+  @media (hover: hover) and (pointer: fine) {
+    .ui-link:hover {
+      text-decoration-thickness: 2px;
+    }
   }
 
   .ui-card {
@@ -257,9 +271,11 @@
     @apply min-h-8 border-b-2 border-transparent text-secondary;
   }
 
-  .ui-tab:hover {
-    @apply text-foreground;
-    border-bottom-color: rgb(var(--ui-border-strong) / 0.45);
+  @media (hover: hover) and (pointer: fine) {
+    .ui-tab:hover {
+      @apply text-foreground;
+      border-bottom-color: rgb(var(--ui-border-strong) / 0.45);
+    }
   }
 
   .ui-tab[aria-selected='true'],
