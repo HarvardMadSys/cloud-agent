@@ -11853,6 +11853,15 @@ msgid ""
 "starts the sandbox again."
 msgstr "如果沙箱没有启动，或者在代理收到消息之前就终止了，消息到第三次尝试才会失败。在此之前，消息返回队列（`sandbox_stopped`），下一次尝试会重新启动沙箱。"
 
+#: ../developer/operations.md:5469
+msgid ""
+"A new chat whose server never made a container for it may start on "
+"another one: the control plane then removes the sandbox's record "
+"(`unused_sandbox_forgotten`). The chat stays with its server if the "
+"server made the container, even one that did not start, or may still be "
+"making it."
+msgstr "如果服务器从未为新会话创建过容器，该会话可以在另一台服务器上启动：控制平面会移除该沙箱的记录（`unused_sandbox_forgotten`）。如果服务器已经创建了容器（即使容器没有启动），或者可能仍在创建，会话就留在这台服务器上。"
+
 #: ../developer/operations.md:5483
 msgid ""
 "Two causes have a reason of their own. After a failed start the runner "

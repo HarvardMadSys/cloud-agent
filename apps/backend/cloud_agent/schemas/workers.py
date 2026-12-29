@@ -467,6 +467,20 @@ class WorkerSandboxAbandonRequest(BaseModel):
     idle_timeout_seconds: float = Field(1800.0, gt=0, le=7 * 24 * 60 * 60)
 
 
+class WorkerSandboxForgetRequest(BaseModel):
+    """The sandbox of a new chat for which its host never made a container."""
+
+    sandbox_id: StorableName = Field(..., min_length=1, max_length=256)
+    sandbox_generation: DbBigint = Field(..., ge=1)
+    activation_generation: DbBigint = Field(..., ge=1)
+
+
+class WorkerSandboxForgetResponse(BaseModel):
+    """Whether the sandbox is off the record, so that any host may take the chat."""
+
+    forgotten: bool
+
+
 class WorkerReleaseRequest(BaseModel):
     """A claimed turn handed back because it provably never began."""
 

@@ -15,7 +15,7 @@ from pydantic import ValidationError
 
 from cloud_agent_host.bounded_output import MAX_PROTOCOL_LINE_BYTES, protocol_lines
 from cloud_agent_host.logging_utils import get_logger
-from cloud_agent_host.manager_api.models import SharedTurnRequest
+from cloud_agent_host.manager_api.models import SharedTurnRequest, SharedUnusedRequest
 from cloud_agent_host.session_lifecycle import (
     CHECKPOINT_VALID_HEADER,
     CONFLICT_HEADER,
@@ -158,6 +158,13 @@ class SandboxManagerError(RuntimeError):
         if isinstance(self.__cause__, httpx.TransportError):
             return not self.timed_out
         return self.status_code == 503 and self.message in (MANAGER_NOT_READY, MANAGER_STOPPING)
+
+    @property
+    def not_begun(self) -> bool:
+        """The manager did nothing of the request: it was not reached, or serves no chat."""
+        if isinstance(self.__cause__, (httpx.ConnectError, httpx.ConnectTimeout)):
+            return True
+        return self.__cause__ is None and self.not_served
 
     @property
     def activation_unknown(self) -> bool:
@@ -945,6 +952,11 @@ class SandboxManagerClient:
             # The caller's turn waits for it. The manager goes on without the caller.
             timeout=_FULL_STOP_TIMEOUT_S,
         )
+
+    def require_unmade_sandbox(self, thread_id: str, *, sandbox_id: str) -> None:
+        """Raise unless this host has no container of a chat's sandbox and makes none."""
+        body = SharedUnusedRequest.model_construct(sandbox_id=sandbox_id)
+        self._shared_request(thread_id, "unused", _body(body), timeout=60.0)
 
 
 def sandbox_manager_from_env(*, timeout: float = 180) -> SandboxManagerClient:
