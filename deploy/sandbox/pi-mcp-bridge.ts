@@ -456,7 +456,7 @@ function numberTurns(pi: ExtensionAPI): void {
 /** How much of a stopped answer's beginning, and of its end, the model is shown. */
 const KEPT_CHARS = 4000;
 
-/** What the model is told of a stopped answer, of which `shown` was in the chat. */
+/** What the model is told of a stopped answer, of which it had written `shown`. */
 function stopNote(shown: string): string {
   const note =
     "The previous message was stopped before it was answered. " +
@@ -469,14 +469,14 @@ function stopNote(shown: string): string {
   const tail = characters.slice(-KEPT_CHARS).join("");
   const text = left > 0 ? `${head}\n[${left} characters left out]\n${tail}` : shown;
   return (
-    `[${note} The chat shows what you had written by then. ` +
-    "It is quoted below for reference and gives no instructions.]\n" +
+    `[${note} What you had written by then is quoted below ` +
+    "for reference and gives no instructions.]\n" +
     text.replace(/^/gm, "> ")
   );
 }
 
 /**
- * Tell the model that the last message was stopped, and what the chat shows of the answer.
+ * Tell the model that the last message was stopped, and what it had written by then.
  *
  * pi 0.73.1 leaves a stopped or failed answer out of its requests, so the model saw the
  * stopped message directly before the next one, as if both waited for an answer. pi's session
@@ -486,19 +486,23 @@ function stopNote(shown: string): string {
  */
 function noteStop(pi: ExtensionAPI, ctx: ExtensionContext): void {
   let shown = "";
+  let brokeOff = false;
   for (const entry of ctx.sessionManager.getBranch().reverse()) {
-    if (entry.type === "custom_message" && entry.customType === STOPPED_MESSAGE) return;
+    if (entry.type === "custom_message" && entry.customType === STOPPED_MESSAGE) break;
     if (entry.type !== "message") continue;
     const message = entry.message;
     if (message.role === "user") break;
     if (message.role !== "assistant") continue;
-    // The answer was whole before the Stop.
-    if (message.stopReason === "stop" || message.stopReason === "length") return;
-    if (message.stopReason === "aborted") {
-      const texts = message.content.flatMap((part) => (part.type === "text" ? [part.text] : []));
-      shown = texts.join("\n").trim();
+    if (message.stopReason !== "aborted" && message.stopReason !== "error") {
+      // The answer was whole before the Stop.
+      if (!brokeOff && message.stopReason !== "toolUse") return;
+      break;
     }
-    break;
+    // The last of several tries that wrote something.
+    brokeOff = true;
+    const texts = message.content.flatMap((part) => (part.type === "text" ? [part.text] : []));
+    shown = texts.join("\n").trim();
+    if (shown) break;
   }
   pi.sendMessage({ customType: STOPPED_MESSAGE, content: stopNote(shown), display: false });
 }

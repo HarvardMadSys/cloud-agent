@@ -121,6 +121,10 @@ class PiRpcSession(JsonResidentSession[PiRuntime]):
         without one.
         """
         _response, data = self._command(label, {"type": "get_commands"})
+        return self._extension_commands_in(data)
+
+    @staticmethod
+    def _extension_commands_in(data: dict[str, Any]) -> list[tuple[object, object]] | None:
         commands = data.get("commands")
         if not isinstance(commands, list) or not all(isinstance(c, dict) for c in commands):
             return None
@@ -188,6 +192,21 @@ class PiRpcSession(JsonResidentSession[PiRuntime]):
     def send_abort(self, turn: PiTurn) -> None:
         """Tell pi to abort what ``turn`` is doing now."""
         self._write_from(turn, {"id": self._request_id("abort"), "type": "abort"})
+
+    def ask_commands(self, turn: PiTurn) -> str:
+        """Ask pi for its commands; returns the request's id."""
+        request_id = self._request_id("stopped-commands")
+        self._write_from(turn, {"id": request_id, "type": "get_commands"})
+        return request_id
+
+    def has_bridge_command(self, answer: dict[str, Any]) -> bool:
+        """Whether pi's ``answer`` to :meth:`ask_commands` lists the bridge's command.
+
+        The bridge of an older container lacks it, and pi would send the text to the model.
+        """
+        data = answer.get("data")
+        listed = self._extension_commands_in(data) if isinstance(data, dict) else None
+        return (TURNS_COMMAND, adapter.PI_MCP_BRIDGE) in (listed or ())
 
     def note_stop(self, turn: PiTurn) -> str:
         """Have the bridge tell the model that ``turn`` was stopped; returns the request's id."""
@@ -339,7 +358,9 @@ class PiRpcSession(JsonResidentSession[PiRuntime]):
             return [HarnessEvent(LIFECYCLE, started, raw_line=line)]
         if value is not None and turn.is_state(value):
             return [turn.ending_event(line) if turn.over else HarnessEvent(LINE, raw_line=line)]
-        if value is not None and one_of(value.get("command"), {"abort", "get_state"}):
+        if value is not None and one_of(
+            value.get("command"), {"abort", "get_state", "get_commands"}
+        ):
             return [HarnessEvent(LINE, raw_line=line)]  # Maybe an earlier turn's.
         if value is not None and str(value.get("id")).startswith("number-"):
             return [HarnessEvent(LINE, raw_line=line)]  # The answer to the turn's number.

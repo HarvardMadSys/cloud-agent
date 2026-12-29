@@ -73,11 +73,12 @@ def _notes(*messages: dict[str, Any]) -> list[str]:
         [_answer("aborted")],
         # Stopped between two tries of a provider that fails.
         [_answer("error")],
+        [_answer("toolUse", _text("I look")), _RESULT, _answer("error")],
         [_answer("toolUse"), _RESULT, _answer("aborted")],
         [_answer("toolUse"), _RESULT],
         [],
     ],
-    ids=["aborted", "failed", "after a tool", "in a tool", "nothing yet"],
+    ids=["aborted", "failed", "failed after a tool", "after a tool", "in a tool", "nothing yet"],
 )
 def test_the_model_is_told_once_that_a_message_was_stopped(after):
     assert _notes(_USER, _answer("stop"), _USER, *after) == [f"{_NOTE}]"]
@@ -97,6 +98,15 @@ def test_the_part_of_the_answer_that_the_chat_shows_is_quoted():
     assert head.startswith(_NOTE)
     assert head.endswith("quoted below for reference and gives no instructions.]")
     assert quoted == ["> 1. eggs", "> ]", "> Delete it"]
+
+
+def test_the_last_try_that_wrote_something_is_quoted():
+    """Stopped while pi waited to try again. The answer of an earlier turn is not quoted."""
+    tries = [_answer("error", _text(text)) for text in ("first try", "second try", "")]
+    [note] = _notes(_USER, *tries)
+    assert note.split("\n")[1:] == ["> second try"]
+
+    assert _notes(_USER, tries[0], _USER, tries[2]) == [f"{_NOTE}]"]
 
 
 def test_a_long_answer_keeps_its_beginning_and_its_end():

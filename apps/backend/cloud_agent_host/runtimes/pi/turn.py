@@ -71,8 +71,9 @@ class PiTurn(JsonResidentTurn[PiRuntime]):
         self._compacted = False
         #: Whether pi has said that the turn is over.
         self.over = False
-        #: The request that tells the model of a Stop. The turn is over once pi has answered it,
-        #: so a process that is ended right after the turn has saved the note.
+        #: The request that tells the model of a Stop, or the question before it whether pi
+        #: can. The turn is over once pi has answered, so a process that is ended right after
+        #: the turn has saved the note.
         self._note_request: str | None = None
         #: The question that waits for its answer; pi's next news makes it void.
         self._state_request: str | None = None
@@ -208,19 +209,30 @@ class PiTurn(JsonResidentTurn[PiRuntime]):
                 self.ask()
             return False
         if self._note_request is not None:
-            self.over = value.get("id") == self._note_request
-            return self.over
+            return self._read_note(value)
         if self._state_request is None or value.get("id") != self._state_request:
             return False
         if value.get("success") is not True:
             return False
         require(value, "data", dict)
         over = self._read_state(value["data"])
-        if over and self._cancelled:
-            self._note_request = self._pi.note_stop(self)
+        # Without a run, a plugin took the prompt, and the model never sees it.
+        asked = self._ran or self._running
+        if over and self._cancelled and asked:
+            self._note_request = self._pi.ask_commands(self)
             return False
         self.over = over
         return over
+
+    def _read_note(self, value: dict[str, Any]) -> bool:
+        """Follow the note of a Stop; whether nothing is left to do."""
+        if value.get("id") != self._note_request:
+            return False
+        if value.get("command") == "get_commands" and self._pi.has_bridge_command(value):
+            self._note_request = self._pi.note_stop(self)
+            return False
+        self.over = True
+        return True
 
     def _read_state(self, state: dict[str, Any]) -> bool:
         """Whether pi's state, with nothing announced since the question, ends the turn."""

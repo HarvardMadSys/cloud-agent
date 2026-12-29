@@ -78,7 +78,8 @@ def _package(root: Path) -> Path:
 class _Model(ThreadingHTTPServer):
     """A Chat Completions endpoint that answers every request with one word.
 
-    It does not finish an answer to ``LONG``, and fails for ``BUSY``.
+    It does not finish an answer to ``LONG``, breaks off one to ``BROKEN``, and fails for
+    ``BUSY``.
     """
 
     def __init__(self) -> None:
@@ -101,6 +102,11 @@ class _Model(ThreadingHTTPServer):
                 self.send_response(200)
                 self.send_header("Content-Type", "text/event-stream")
                 self.end_headers()
+                if "BROKEN" in last:
+                    self._send({"content": "The first half"}, None)
+                    error = {"message": "overloaded_error", "type": "server_error"}
+                    self.wfile.write(f"data: {json.dumps({'error': error})}\n\n".encode())
+                    return
                 if "LONG" in last:
                     self._send({"content": "The first half"}, None)
                     self.connection.settimeout(30)
@@ -409,15 +415,16 @@ def test_a_chat_whose_first_number_fails_is_not_forked_by_its_messages(
 
 
 @pytest.mark.parametrize(
-    ("prompt", "sign", "shown"),
+    ("prompt", "sign", "written"),
     [
         ("LONG", "The first half", "> The first half"),
         # pi has given up this request and waits to send it again.
         ("BUSY", "auto_retry_start", None),
+        ("BROKEN", "auto_retry_start", "> The first half"),
     ],
 )
-def test_the_model_is_told_of_a_stopped_message_and_of_what_the_chat_shows(
-    new_chat, model, prompt, sign, shown
+def test_the_model_is_told_of_a_stopped_message_and_of_what_it_had_written(
+    new_chat, model, prompt, sign, written
 ):
     """Also in a new process right after the Stop, and in a Fork, where the note is no turn."""
     note = "The previous message was stopped before it was answered."
@@ -431,10 +438,27 @@ def test_the_model_is_told_of_a_stopped_message_and_of_what_the_chat_shows(
         asked = model.asked[-1]
         assert asked.count(note) == 1
         assert asked.index(prompt) < asked.index(note) < asked.index("BRAVO")
-        assert asked.count("The first half") == (shown is not None)
-        assert shown is None or shown in asked
+        assert asked.count("The first half") == (written is not None)
+        assert written is None or written in asked
 
     new_chat.open(new_chat.fork(2))
     new_chat.turn("DELTA")
     assert note in model.asked[-1]
     assert "BRAVO" not in model.asked[-1]
+
+
+def test_a_stop_with_an_older_bridge_sends_the_model_nothing(
+    new_chat, model, monkeypatch, tmp_path
+):
+    """The bridge of a container that is still running may lack the host's command."""
+    source = (_SANDBOX / "pi-mcp-bridge.ts").read_text()
+    name = f'TURNS_COMMAND = "{TURNS_COMMAND}"'
+    assert name in source
+    (tmp_path / "bridge.ts").write_text(source.replace(name, 'TURNS_COMMAND = "other"'))
+    monkeypatch.setattr(adapter, "PI_MCP_BRIDGE", str(tmp_path / "bridge.ts"))
+    new_chat.open()
+    new_chat.stop("LONG", "The first half")
+    new_chat.turn("BRAVO")
+
+    assert len(model.asked) == 2
+    assert TURNS_COMMAND not in model.asked[-1]

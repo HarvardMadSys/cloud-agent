@@ -6,6 +6,9 @@ import json
 import queue
 from typing import TYPE_CHECKING, Any
 
+from cloud_agent_host.runtimes import PI_MCP_BRIDGE
+from cloud_agent_host.runtimes.pi.fork_point import TURNS_COMMAND
+
 if TYPE_CHECKING:
     from collections.abc import Callable, Iterator
 
@@ -32,6 +35,12 @@ class PiProcess:
         self.killed = False
         self.stdin_closed = False
         self.mute = self.holds_note = False
+        #: The one command it lists; ``None`` leaves the answer to the test.
+        self.command: dict[str, Any] | None = {
+            "name": TURNS_COMMAND,
+            "source": "extension",
+            "sourceInfo": {"path": PI_MCP_BRIDGE},
+        }
         self.before_reading: Callable[[str], None] = lambda _line: None
         self.state: dict[str, Any] = {
             "sessionId": session_id,
@@ -77,6 +86,9 @@ class PiProcess:
             return
         if command["type"] == "get_state":
             self.say(pi_answer("get_state", command["id"], **self.state))
+        elif command["type"] == "get_commands":
+            if self.command is not None:
+                self.say(pi_answer("get_commands", command["id"], commands=[self.command]))
         elif command["id"].startswith("stopped-") and not self.holds_note:
             self.say(pi_answer("prompt", command["id"]))
 
