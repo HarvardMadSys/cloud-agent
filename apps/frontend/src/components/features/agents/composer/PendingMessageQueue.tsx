@@ -5,6 +5,7 @@ import { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useSta
 import toast from 'react-hot-toast';
 
 import { useT } from '@/components/providers/LocaleProvider';
+import { Button } from '@/components/ui/Button';
 import { formatFileSize } from '@/lib/metricFormat';
 import { isComposingText } from '@/lib/keyboardShortcuts';
 import type { PendingMessageApi } from '@/lib/api/pendingMessages';
@@ -157,9 +158,6 @@ function without<T>(record: Record<string, T>, key: string): Record<string, T> {
 const ACTION_WORD = 'hidden [@container(min-width:30rem)]:inline';
 const ACTION_BUTTON =
   'inline-flex items-center gap-1 rounded-md px-1.5 py-0.5 text-[12px] text-secondary ui-press enabled:hover:bg-gray-200/70 enabled:hover:text-foreground disabled:cursor-not-allowed disabled:opacity-40 dark:enabled:hover:bg-white/10 ui-button-held';
-const TEXT_BUTTON = 'ui-button ui-button-ghost ui-button-compact';
-const PRIMARY_BUTTON = 'ui-button ui-button-primary ui-button-compact';
-const OUTLINE_BUTTON = 'ui-button ui-button-secondary ui-button-compact';
 
 const ACTION_ICONS = {
   edit: <PencilIcon size={12} />,
@@ -434,19 +432,17 @@ export function PendingMessageQueue({
             <span className="truncate text-xs text-amber-600 dark:text-amber-400">
               {t(`queue.paused.${queue.pausedReason}`)}
             </span>
-            <button
-              type="button"
+            <Button
+              size="compact"
               data-action="resume"
               aria-label={t('queue.resumeLabel')}
               disabled={disabled}
-              aria-disabled={queue.resuming}
-              onClick={() => {
-                if (!queue.resuming) void resume();
-              }}
-              className={`shrink-0 ${OUTLINE_BUTTON} ui-button-held`}
+              held={queue.resuming}
+              onClick={() => void resume()}
+              className="shrink-0"
             >
               {t('queue.resume')}
-            </button>
+            </Button>
           </div>
         ) : null}
       </div>
@@ -511,25 +507,24 @@ export function PendingMessageQueue({
                     <span className="min-w-0 flex-1 truncate text-[12px] text-secondary">
                       {t('queue.editHint')}
                     </span>
-                    <button
-                      type="button"
+                    <Button
+                      look="ghost"
+                      size="compact"
                       data-action="cancel"
-                      aria-disabled={editor.saving}
+                      held={editor.saving}
                       onClick={() => void settle(message, null)}
-                      className={`${TEXT_BUTTON} ui-button-held`}
                     >
                       {t('queue.cancelEdit')}
-                    </button>
-                    <button
-                      type="button"
+                    </Button>
+                    <Button
+                      look="primary"
+                      size="compact"
                       data-action="save"
-                      aria-disabled={editor.saving}
-                      aria-busy={editor.saving}
+                      busy={editor.saving}
                       onClick={() => void settle(message, editor.draft)}
-                      className={`${PRIMARY_BUTTON} ui-button-held`}
                     >
                       {editor.saving ? t('queue.saving') : t('queue.save')}
-                    </button>
+                    </Button>
                   </div>
                   {editor.note ? (
                     <ErrorText role="alert" className="mt-1.5 text-[12px]">
@@ -640,13 +635,13 @@ export function PendingMessageQueue({
                 className="mt-1.5 w-full resize-none rounded-md border border-gray-200 bg-white px-2 py-1.5 text-xs leading-5 text-gray-600 dark:border-white/10 dark:bg-gray-950 dark:text-gray-300"
               />
               <div className="mt-1 flex justify-end">
-                <button
-                  type="button"
+                <Button
+                  look="ghost"
+                  size="compact"
                   onClick={() => setEditors((current) => without(current, id))}
-                  className={TEXT_BUTTON}
                 >
                   {t('queue.dismiss')}
-                </button>
+                </Button>
               </div>
             </li>
           ))}
