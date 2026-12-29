@@ -2,6 +2,7 @@
 import '@testing-library/jest-dom/vitest';
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
+import { Drawer } from '@/components/ui/Drawer';
 import type { AccountEntry, AccountIdentity } from '@/lib/api/accounts';
 import { lookupAccounts } from '@/lib/api/accountLookup';
 import { deferred } from '@/test/deferred';
@@ -357,6 +358,26 @@ describe('the card and the pointer', () => {
     expect(page).not.toHaveBeenCalled();
     fireEvent.keyDown(search, { key: 'Escape' });
     expect(page).toHaveBeenCalledTimes(1);
+  });
+
+  it('closes over a dialog on Escape, and leaves the dialog open', () => {
+    listed(account(ADA, { email: 'ada@example.edu' }));
+    const onClose = vi.fn();
+    render(
+      <Drawer title="Entry" onClose={onClose}>
+        <AccountName id={ADA} />
+      </Drawer>,
+    );
+    const name = screen.getByRole('link', { name: 'ada@example.edu' });
+    act(() => name.focus());
+    expect(screen.getByRole('group', { name: 'About ada@example.edu' })).toBeInTheDocument();
+
+    fireEvent.keyDown(name, { key: 'Escape' });
+    expect(screen.queryByRole('group')).not.toBeInTheDocument();
+    expect(onClose).not.toHaveBeenCalled();
+    expect(name).toHaveFocus();
+    fireEvent.keyDown(name, { key: 'Escape' });
+    expect(onClose).toHaveBeenCalledTimes(1);
   });
 
   it('keeps a card the pointer opened when its button is clicked, until a second click', () => {

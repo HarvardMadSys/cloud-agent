@@ -148,7 +148,14 @@ export interface DialogFrameProps extends Omit<ModalProps, 'children'> {
   size?: keyof typeof SIZES;
   /** One height whatever it shows, so that changing tabs does not resize it. */
   tall?: boolean;
+  /** On a narrow screen it comes up from the bottom edge, the width of the screen. */
+  sheet?: boolean;
 }
+
+const SHEET = 'max-[899px]:max-h-[92dvh] max-[899px]:max-w-none max-[899px]:rounded-b-none';
+
+const shape = ({ size = 'xl', tall, sheet }: Pick<DialogFrameProps, 'size' | 'tall' | 'sheet'>) =>
+  `${SIZES[size]} ${tall ? 'h-[min(46rem,100%)]' : ''} ${sheet ? SHEET : ''}`;
 
 /**
  * The app's one dialog: a title and its close button that stay in view, a body that scrolls, and a
@@ -169,8 +176,9 @@ export function DialogFrame({
   footer,
   onSubmit,
   noValidate,
-  size = 'xl',
-  tall = false,
+  size,
+  tall,
+  sheet,
   initialFocus = 'button[data-close]',
   ...modal
 }: DialogFrameProps) {
@@ -197,7 +205,8 @@ export function DialogFrame({
       initialFocus={initialFocus}
       labelledBy={`${id}-title`}
       describedBy={describedBy}
-      className={`${SIZES[size]} overflow-hidden rounded-2xl border border-border bg-surface text-foreground shadow-card ${tall ? 'h-[min(46rem,100%)]' : ''}`}
+      layerClassName={sheet ? 'p-4 max-[899px]:items-end max-[899px]:p-0' : undefined}
+      className={`${shape({ size, tall, sheet })} overflow-hidden rounded-2xl border border-border bg-surface text-foreground shadow-card`}
     >
       <div className="shrink-0 px-6 pb-4 pt-5">
         <div className="flex items-start justify-between gap-4">

@@ -1955,12 +1955,13 @@ msgstr ""
 #: ../developer/database-schema.md
 msgid ""
 "The cached MCP registry directory that Admin settings name, refreshed "
-"hourly by default and saved only if the settings did not change "
-"meanwhile: when, from which registry and under which settings revision it"
-" was saved. Its servers are the rows of `agent_mcp_catalog_entries`."
+"hourly by default and saved only if that address did not change "
+"meanwhile and no newer scan saved first: when, from which registry and "
+"under which settings revision it was saved. Its servers are the rows of "
+"`agent_mcp_catalog_entries`."
 msgstr ""
 "Admin 设置中指定的 MCP "
-"注册表目录的缓存，默认每小时刷新一次，并且只有在此期间设置未变时才会保存：记录它保存的时间、来源注册表和设置版本。目录中的服务器是 "
+"注册表目录的缓存，默认每小时刷新一次，并且只有在此期间注册表地址未变、也没有更新的扫描先保存时才会保存：记录它保存的时间、来源注册表和设置版本。目录中的服务器是 "
 "`agent_mcp_catalog_entries` 的各行。"
 
 #: ../developer/database-schema.md

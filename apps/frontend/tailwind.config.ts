@@ -1,5 +1,6 @@
 import type { Config } from 'tailwindcss';
 import colors from 'tailwindcss/colors';
+import plugin from 'tailwindcss/plugin';
 import { ERROR_SCALE } from './src/styles/errorPalette';
 
 export default {
@@ -119,5 +120,12 @@ export default {
       },
     },
   },
-  plugins: [],
+  plugins: [
+    // The width of a list's own column (components/features/admin/list/listFolds.ts): the sidebar
+    // beside it can be open, closed or dragged. `list-narrow` is a window of some 1,180px with it.
+    plugin(({ addVariant }) => {
+      addVariant('list-narrow', '@container list (max-width: 53.99rem)');
+      addVariant('list-phone', '@container list (max-width: 36.49rem)');
+    }),
+  ],
 } satisfies Config;

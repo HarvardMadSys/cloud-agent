@@ -1,6 +1,4 @@
-import type { AdminSettingDefinition, AgentAdminSettings } from '@/lib/api/adminSettings';
-
-import type { Changes } from './settingRefusals';
+import type { AgentAdminSettings } from '@/lib/api/adminSettings';
 
 /** `a`, `a and b`, `a, b and c`. */
 export function listed(names: string[]): string {
@@ -9,24 +7,23 @@ export function listed(names: string[]): string {
 }
 
 /**
- * Saved secrets that `changes` would send somewhere new, each with what to do about it. The server
- * refuses such a change unless the same save replaces or clears the secret, because a write-only
- * value must not follow its destination unseen.
+ * Saved secrets that a change of the settings `changed` would send somewhere new, each with what to
+ * do about it. The server refuses such a change unless the same save replaces or removes the
+ * secret, because a write-only value must not follow its destination unseen.
  */
 export function secretsToEnterAgain(
-  fields: AdminSettingDefinition[],
-  changes: Changes,
-  snapshot: AgentAdminSettings,
+  changed: ReadonlySet<string>,
+  { definitions, secret_configured: configured }: AgentAdminSettings,
 ): Record<string, string> {
-  const labels = new Map(fields.map((field) => [field.key, field.label]));
+  const labels = new Map(definitions.map((field) => [field.key, field.label]));
   const found: Record<string, string> = {};
-  for (const field of fields) {
-    if (!field.secret || !snapshot.secret_configured[field.key] || field.key in changes) continue;
-    const moved = (field.sent_to ?? []).filter((key) => key in changes);
+  for (const { key, label, secret, sent_to: sentTo = [] } of definitions) {
+    if (!secret || !configured[key] || changed.has(key)) continue;
+    const moved = sentTo.filter((destination) => changed.has(destination));
     if (!moved.length) continue;
-    found[field.key] =
-      `Enter ${field.label} again, or clear it, to change ` +
-      `${listed(moved.map((key) => labels.get(key) ?? key))}: ` +
+    found[key] =
+      `Enter ${label} again, or remove it, to change ` +
+      `${listed(moved.map((destination) => labels.get(destination) ?? destination))}: ` +
       'a saved secret is sent only where it was entered for.';
   }
   return found;

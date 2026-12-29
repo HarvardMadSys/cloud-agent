@@ -144,7 +144,7 @@ class PostgresNotificationMaintenanceRepository:
         return bool(adopted == found)
 
     async def prune_notification_changes(self, *, limit: int = 500) -> int:
-        """Delete one bounded batch of expired markers."""
+        """Delete at most ``limit`` expired markers, and return how many."""
         if limit <= 0:
             raise ValueError("notification prune limit must be positive")
         async with self._pool.acquire() as conn:

@@ -15,11 +15,11 @@ from httpx import ASGITransport, AsyncClient
 from tests.support.archive_policy import hooked_supervisor
 from tests.support.model_urls import connection_url
 from tests.support.pi_process import PiProcess
+from tests.support.process_backend import ProcessBackend
 from tests.support.supervisor_stand_ins import StandInTransport, StandInTransportFactory
 from tests.unit.test_shared_session_supervisor import _launch, _Manager, _members, _spec
 
 from cloud_agent_host import drivers
-from cloud_agent_host.container.sandbox import ProcessBackend
 from cloud_agent_host.drivers import (
     LINE,
     TURN_COMPLETED,

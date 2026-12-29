@@ -372,6 +372,17 @@ class SharedForkCopy(BaseModel):
     point: str | None = Field(None, pattern=RESTORE_POINT)
 
 
+class SharedForkPrompt(BaseModel):
+    """The prompt of the turn to fork at (``cloud_agent_shared.fork_prompt.ForkPrompt``)."""
+
+    length: int = Field(..., ge=1)
+    sha256: str = Field(..., pattern=r"^[0-9a-f]{64}$")
+    nth: int = Field(..., ge=1)
+    of: int = Field(..., ge=1)
+    interrupted_to: int = Field(..., ge=0)
+    interrupted_after: int = Field(..., ge=0)
+
+
 class SharedForkRequest(SharedSandboxIdentityRequest):
     """Prompt-free fork-only request for one member of a shared sandbox."""
 
@@ -383,6 +394,8 @@ class SharedForkRequest(SharedSandboxIdentityRequest):
     #: How many interrupted turns have a number up to the source turn's, and how many a higher one.
     interrupted_to: int = Field(0, ge=0)
     interrupted_after: int = Field(0, ge=0)
+    #: Sent for Claude Code alone, whose history is searched for it.
+    prompt: SharedForkPrompt | None = None
     target_thread_id: str = Field(..., min_length=1, max_length=256)
     target_slot_id: int = Field(..., ge=0, le=127)
     source_launch: SharedResidentLaunchConfig

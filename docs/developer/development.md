@@ -55,7 +55,7 @@ common changes, start with these files (backend paths are relative to
 | Request or response validation | The owning module in `cloud_agent/schemas/`, imported directly. |
 | A new caller of task creation | `cloud_agent/application/job_admission.py`; `api/jobs.py` is an existing caller. |
 | Workspace files, terminals, or Git views | `cloud_agent/api/workspace.py` and `sandbox_manager/sandbox_manager_client.py`; host handling is in `cloud_agent_host/manager_api/workspaces.py` and `terminals.py`, which `sandbox_manager.py` assembles into the app. |
-| A query or persistent field | The relevant `cloud_agent/ports/` interface and `storage/` implementation, plus an additive revision under `apps/backend/migrations/versions/` for schema changes. |
+| A query or persistent field | The repository in `cloud_agent/storage/repositories/` that owns the data, plus an additive revision under `apps/backend/migrations/versions/` for schema changes. |
 | Compute-resource lifecycle | `cloud_agent/application/compute_resources.py`, `compute_reconcile.py`, `workers/compute_resources.py`, and `providers/compute/`. |
 | Host claims or worker HTTP calls | `cloud_agent_host/claimed_job.py`, `control_plane_client.py`, and the orchestration in `service/host_service.py` and `turn/turn_child.py`. |
 | Retained-container values or lifecycle | `cloud_agent_host/container/chat_sandbox_models.py` for value types; `container/chat_sandbox.py` for Docker lifecycle. |
@@ -83,15 +83,18 @@ imports inside functions and `TYPE_CHECKING` blocks:
 - In the shared package, only `cloud_agent_shared/git/` (Git subprocesses and
   archives) and the operation-profiling collector may import process, network
   or background-thread modules. The tests list each exemption.
+- Each module imports only from its own layer and the layers below it, and the
+  packages of one layer do not import each other in a circle
+  ([the layers](code-structure.md#the-layers)).
 - HTTP adapters call application flows and the storage capabilities they need.
   Bootstrap, application flows, workers and domain modules never import route
   modules. Application flows and domain rules never import FastAPI or
   Starlette: they raise the domain errors in `domain/errors.py`, which
   `api/errors.py` maps onto HTTP.
-- `ports/` defines capabilities without importing their implementations.
-  `Depends(get_storage)` returns the `Storage` assembly; type against the
-  narrow protocol you use and call a capability such as `store.audit`. Callers
-  outside storage never import `storage/repositories/`.
+- `Depends(get_storage)` returns the `Storage` assembly. Annotate it as
+  `Storage` and call a capability's method, such as
+  `store.teams.list_teams(...)`. Callers outside storage never import
+  `storage/repositories/`, and `ports/` never imports an implementation.
 - Nothing depends on the HybridInference Gateway
   ([AGENTS.md §5](../../AGENTS.md#5-permanent-rules)).
 
@@ -192,6 +195,11 @@ node scripts/check-runtime-site-config.mjs
 `CLOUD_AGENT_BUILD_SKIP_CHECKS=1` it skips both. CI and `make ci-frontend` set
 it for the builds these checks make, since they lint and type-check
 separately; a release image and a plain `npm run build` keep both.
+
+VS Code takes more than half of a build's time.
+`CLOUD_AGENT_BUILD_WITHOUT_VSCODE=1` leaves it out, and `/vscode/<task>` then
+says that the page could not be displayed. `npm run test:browser` with the same
+setting skips the tests that open the editor.
 
 Browser recovery tests run the production Next.js build in Chromium:
 
@@ -313,7 +321,13 @@ import a changed module, directly or through other modules
 (`apps/frontend/scripts/affected-unit-tests.mjs`), and ESLint and Prettier
 check only the changed files their ignore files do not name. `Web builds` is
 skipped when the web app's changes are only unit tests, Markdown, the ESLint
-ratchets or the OpenAPI snapshot. TypeScript always checks the whole program.
+ratchets or the OpenAPI snapshot. It builds without VS Code, and skips the
+browser tests that open it, unless the change is to VS Code's own files, the
+package manifest or lock, the build's configuration files and loaders, or the
+Content-Security-Policy. What those tests alone would catch therefore shows on
+`dev`, after the merge. A push, an image and a run started by hand always have
+VS Code.
+TypeScript always checks the whole program.
 
 Everything runs whenever these rules cannot tell what a change affects: for a
 push to `dev` or `main`, a manual dispatch, a change to CI itself (the
