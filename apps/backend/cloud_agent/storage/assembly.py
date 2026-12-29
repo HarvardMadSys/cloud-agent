@@ -113,7 +113,6 @@ if TYPE_CHECKING:
         SandboxRepository,
         SessionForkRepository,
         SettingsRepository,
-        SkillRepository,
         SourceControlRepository,
         SubscriptionLoginRepository,
     )
@@ -175,7 +174,7 @@ class Storage:
         self.sandbox_incidents = PostgresSandboxIncidentRepository(pool, wakes)
         self.session_fork: SessionForkRepository = PostgresSessionForkRepository(pool)
         self.settings: SettingsRepository = PostgresSettingsRepository(pool)
-        self.skills: SkillRepository = PostgresSkillRepository(pool)
+        self.skills = PostgresSkillRepository(pool)
         self.attachments = PostgresAttachmentRepository(pool)
         self.source_control: SourceControlRepository = PostgresSourceControlRepository(pool)
         self.ssh_servers = PostgresSshServerRepository(pool)

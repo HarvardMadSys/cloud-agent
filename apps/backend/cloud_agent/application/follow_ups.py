@@ -130,7 +130,7 @@ async def prepare_follow_up(
         project=parent.get("project_name"),
     )
     skills = (
-        await resolve_skill_selection(store.skills, user_id=user["user_id"], skill_ids=skill_ids)
+        await resolve_skill_selection(store, user_id=user["user_id"], skill_ids=skill_ids)
         if skill_ids is not None
         else None
     )

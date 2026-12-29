@@ -78,7 +78,6 @@ PORTS_TO_FOLD = {
     "sandbox",
     "session_fork",
     "settings",
-    "skills",
     "source_control",
     "subscription_logins",
 }

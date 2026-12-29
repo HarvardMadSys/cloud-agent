@@ -47,7 +47,6 @@ if TYPE_CHECKING:
         McpConnectionRepository,
         ModelConnectionRepository,
         ProjectRepository,
-        SkillRepository,
         SourceControlRepository as SourceControlPort,
     )
     from cloud_agent.schemas.jobs import AgentJobCreate
@@ -159,11 +158,11 @@ def require_registered_runtime(runtime: str) -> None:
 
 
 async def resolve_skill_selection(
-    store: SkillRepository, *, user_id: str, skill_ids: list[int] | None
+    store: Storage, *, user_id: str, skill_ids: list[int] | None
 ) -> list[dict[str, Any]] | None:
     """Resolve owned instruction snapshots before persisting a submission."""
     try:
-        return await resolve_skills(store, user_id=user_id, skill_ids=skill_ids)
+        return await resolve_skills(store.skills, user_id=user_id, skill_ids=skill_ids)
     except SkillError as exc:
         raise Refused("invalid", "invalid_skill_selection", str(exc)) from exc
 
@@ -369,7 +368,7 @@ async def _admit_and_create_job(
     except ValueError as exc:
         raise Unavailable("invalid_configuration", str(exc)) from exc
     skills = await resolve_skill_selection(
-        job_store.skills, user_id=user["user_id"], skill_ids=body.skill_ids
+        job_store, user_id=user["user_id"], skill_ids=body.skill_ids
     )
     attachments = await resolve_attachment_selection(
         job_store, user_id=user["user_id"], attachment_ids=body.attachment_ids
