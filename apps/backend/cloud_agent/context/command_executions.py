@@ -11,8 +11,8 @@ execution's session updates that execution.
 - ``stopped``: a background command that was stopped before it ended;
 - ``unknown``: no result, and the attempt is over (a crash, a cancellation, a retry).
 
-The result of a call that goes on in the background is no outcome. Claude Code records the
-command's end apart, and so does a read of its task or a stop of it.
+The result of a call that goes on in the background is no outcome. The command's end is recorded
+apart, and a read of its task or a stop of it tells it too.
 
 A duration is the tool-call duration the platform measured (``recorded``), else the
 interval between the call and result events (``events``, harness lag included).
@@ -34,7 +34,11 @@ from cloud_agent.domain.command_executions import (  # noqa: TC001 — Pydantic 
     CommandSort,
 )
 from cloud_agent.domain.cursors import decode_cursor, encode_cursor
-from cloud_agent_shared.runtime_catalog import RUNTIME_CATALOG
+from cloud_agent_shared.runtime_catalog import (
+    RUNTIME_CATALOG,
+    BackgroundCommands,
+    runtime_definition,
+)
 
 #: "Slow" from this many milliseconds; published as ``slow_cutoff_ms``. Ten seconds is
 #: what bowenliang123/dsh-context (Apache-2.0) uses.
@@ -67,24 +71,14 @@ _COMMAND_TOOLS = {
 }
 #: Tool names that continue or read a command session rather than start one.
 _POLL_TOOLS = frozenset(
-    {"bashoutput", "writestdin", "write_stdin", "commandoutput", "poll", "shell_output"}
-    | {"taskoutput", "taskstop", "killshell", "killbash"}
+    {"writestdin", "write_stdin", "commandoutput", "poll", "shell_output"}
+).union(
+    *(
+        (*background.read_tools, *background.stop_tools)
+        for entry in RUNTIME_CATALOG
+        if (background := entry.background_commands)
+    )
 )
-#: The ones that end a session, and Claude Code's, whose error is not the command's.
-_STOP_TOOLS = frozenset({"taskstop", "killshell", "killbash"})
-_TASK_TOOLS = _STOP_TOOLS | {"bashoutput", "taskoutput"}
-#: How a background task ended, by the status Claude Code gives it.
-_TASK_ENDS: dict[str, CommandStatus] = {
-    "completed": "completed",
-    "failed": "failed",
-    "stopped": "stopped",
-    "killed": "stopped",
-}
-#: Where a CLI writes the exit code of a failed command, when no field gives it: Claude Code on
-#: the first line, pi on the last. pi's text is stored in a JSON list, and only a short result
-#: has its last line, so the host records the code of a long one.
-_CLAUDE_EXIT_LINE = re.compile(r"Exit code (\d{1,9})(?:\n|$)")
-_PI_EXIT_LINE = re.compile(r'Command exited with code (\d{1,9})(?:"\}\])?$')
 #: Input keys a recorded command may sit under, in the order tried.
 _COMMAND_KEYS = ("command", "cmd")
 CONTEXT_COMMANDS_CURSOR_VERSION = 1
@@ -413,27 +407,44 @@ def _structured_evidence(execution: _Execution, structured: Mapping[str, Any]) -
 
 def _stated_exit_code(runtime: str, row: Mapping[str, Any]) -> int | None:
     """The exit code a failed command's result states in its text."""
-    if runtime == "claude-code":
-        stated = _CLAUDE_EXIT_LINE.match(str(row.get("content") or ""))
-    elif runtime == "pi":
-        stated = _PI_EXIT_LINE.search(str(row.get("content_tail") or ""))
+    entry = runtime_definition(runtime)
+    if entry is None or entry.exit_code_line is None:
+        return None
+    line = entry.exit_code_line
+    if line.at_end:
+        stated = re.search(line.pattern, str(row.get("content_tail") or ""))
     else:
-        stated = None
+        stated = re.match(line.pattern, str(row.get("content") or ""))
     return int(stated[1]) if stated else None
+
+
+def _background_commands(execution: _Execution) -> BackgroundCommands | None:
+    """How the execution's CLI tells the end of a command in the background."""
+    entry = runtime_definition(execution.runtime)
+    return entry.background_commands if entry else None
+
+
+def _stops(execution: _Execution, tool: str) -> bool:
+    background = _background_commands(execution)
+    return background is not None and tool in background.stop_tools
 
 
 def _apply_poll(execution: _Execution, tool: str, row: Mapping[str, Any]) -> bool:
     """Apply the result of a call that read or stopped the session; return whether it ended."""
-    if tool in _TASK_TOOLS and _truth(row.get("is_error")):
+    background = _background_commands(execution)
+    if background is None:
+        return _apply_result(execution, row)
+    stops = tool in background.stop_tools
+    if (stops or tool in background.read_tools) and _truth(row.get("is_error")):
         return False
-    if tool in _STOP_TOOLS:
+    if stops:
         execution.end = "stopped"
         return True
     structured = row.get("structured_output")
     task_status = structured.get("task_status") if isinstance(structured, Mapping) else None
     if task_status is None:
         return _apply_result(execution, row)
-    execution.end = _TASK_ENDS.get(str(task_status))
+    execution.end = background.ends.get(str(task_status))
     _apply_result(execution, row)
     return execution.end is not None
 
@@ -570,7 +581,7 @@ def _time_to_end(
     execution: _Execution, call: Mapping[str, Any], row: Mapping[str, Any], poll: str | None
 ) -> None:
     """The duration of an execution that ``row`` settled, the result of its call or of ``poll``."""
-    if poll and poll not in _STOP_TOOLS and execution.end is not None:
+    if poll and not _stops(execution, poll) and execution.end is not None:
         # The task ended some time before the read that says so.
         execution.duration_ms = execution.duration_basis = None
         return
@@ -631,15 +642,18 @@ def _index_ends(rows: Sequence[Mapping[str, Any]], index: _Index) -> None:
         if record.session_id is not None
     }
     for row in rows:
-        status = _TASK_ENDS.get(str(row.get("status")))
         call_id = _text(row.get("tool_use_id"))
-        if row.get("event_type") != "lifecycle" or status is None or call_id is None:
+        if row.get("event_type") != "lifecycle" or call_id is None:
             continue
         identity = (int(row["attempt_id"]), call_id)
         own = index.calls.get(identity)
         execution = own or started.get((str(row.get("session_id")), call_id))
-        # Claude Code reports the end of a command it waited for in the same way.
+        # The end of a command that the CLI waited for can be reported in the same way.
         if execution is None or not execution.background:
+            continue
+        background = _background_commands(execution)
+        status = background.ends.get(str(row.get("status"))) if background else None
+        if status is None:
             continue
         execution.end = status
         ended = _event_duration(index.call_rows[identity], row) if own is not None else None

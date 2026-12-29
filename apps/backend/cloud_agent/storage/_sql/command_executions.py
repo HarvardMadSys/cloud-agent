@@ -152,7 +152,7 @@ RESULTS_SQL = f"""
                 THEN (e.payload->>'exit_code')::integer END AS exit_code,
            left(COALESCE(e.payload->>'content', ''), {MAX_OUTPUT_PREVIEW}) AS content,
            length(COALESCE(e.payload->>'content', '')) AS content_chars,
-           -- pi's exit code is at the end.
+           -- Where some CLIs state the exit code (``ExitCodeLine.at_end``).
            CASE WHEN e.payload->>'is_error' = 'true'
                 THEN right(e.payload->>'content', 80) END AS content_tail,
            e.payload->>'status' AS status,
