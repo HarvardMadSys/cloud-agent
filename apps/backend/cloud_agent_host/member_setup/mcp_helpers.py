@@ -9,12 +9,14 @@ from typing import TYPE_CHECKING
 
 from cloud_agent_host.member_setup.install_locks import install_lock
 from cloud_agent_host.member_setup.trusted_files import install_trusted_file
-from cloud_agent_host.sandbox_mcp import GATEWAY
 from cloud_agent_shared.shared_protocol import FORK_HELPER
 
 if TYPE_CHECKING:
-    from cloud_agent_host.container.chat_sandbox import ChatSandboxManager, ChatSandboxSpec
+    from cloud_agent_host.container.chat_sandbox_models import ChatSandboxSpec
+    from cloud_agent_host.container.sandbox_commands import SandboxCommands
 
+#: The program that is the sandbox MCP gateway and runner, in the guest.
+GATEWAY = "/usr/local/bin/cloud-agent-mcp"
 _HELPERS = {
     "pi": ("pi-freeinference", "pi-mcp-bridge.ts", "provider-refusals.ts"),
     "opencode": (
@@ -65,24 +67,24 @@ def _helpers(runtime: str) -> list[_Helper]:
 
 
 def install_mcp_helpers_once(
-    manager: ChatSandboxManager, spec: ChatSandboxSpec, runtime: str
+    commands: SandboxCommands, spec: ChatSandboxSpec, runtime: str
 ) -> None:
     """Install ``runtime``'s MCP adapters."""
-    _install_once(manager, spec, _helpers(runtime), what=f"{runtime} MCP adapter")
+    _install_once(commands, spec, _helpers(runtime), what=f"{runtime} MCP adapter")
 
 
-def install_sandbox_mcp_once(manager: ChatSandboxManager, spec: ChatSandboxSpec) -> None:
+def install_sandbox_mcp_once(commands: SandboxCommands, spec: ChatSandboxSpec) -> None:
     """Install the program that is the sandbox MCP gateway and runner. One that is up stays up."""
-    _install_once(manager, spec, _shipped((Path(GATEWAY).name,)), what="sandbox MCP program")
+    _install_once(commands, spec, _shipped((Path(GATEWAY).name,)), what="sandbox MCP program")
 
 
-def install_fork_helper_once(manager: ChatSandboxManager, spec: ChatSandboxSpec) -> None:
+def install_fork_helper_once(commands: SandboxCommands, spec: ChatSandboxSpec) -> None:
     """Install the helper that forks a Claude session. It needs the image's Agent SDK."""
-    _install_once(manager, spec, _shipped((FORK_HELPER,)), what="fork helper")
+    _install_once(commands, spec, _shipped((FORK_HELPER,)), what="fork helper")
 
 
 def _install_once(
-    manager: ChatSandboxManager, spec: ChatSandboxSpec, helpers: list[_Helper], *, what: str
+    commands: SandboxCommands, spec: ChatSandboxSpec, helpers: list[_Helper], *, what: str
 ) -> None:
     """Install ``helpers`` under the chat's install lock, once per container.
 
@@ -90,18 +92,18 @@ def _install_once(
     ``spec``'s last proof verified is not looked for again, until this host ships
     other content.
     """
-    proven = manager.exact.proven.get(spec)
+    proven = commands.exact.proven.get(spec)
     missing = [
-        helper for helper in helpers if not manager.exact.proven.holds_helper(proven, helper.key)
+        helper for helper in helpers if not commands.exact.proven.holds_helper(proven, helper.key)
     ]
     if missing:
         with install_lock(spec.container_name):
             for helper in missing:
                 directory, name = helper.target.rsplit("/", 1)
                 # Whatever content this path was known to hold is about to be replaced.
-                manager.exact.proven.forget_helpers(proven, f"{helper.target}@")
+                commands.exact.proven.forget_helpers(proven, f"{helper.target}@")
                 install_trusted_file(
-                    manager,
+                    commands,
                     spec,
                     directory=directory,
                     name=name,
@@ -109,4 +111,4 @@ def _install_once(
                     mode=helper.mode,
                     what=what,
                 )
-                manager.exact.proven.note_helper(proven, helper.key)
+                commands.exact.proven.note_helper(proven, helper.key)

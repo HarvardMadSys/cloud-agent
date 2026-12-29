@@ -52,7 +52,6 @@ from cloud_agent_shared.model_connections import (
     ProtocolPlan,
     is_operator_connection_id,
 )
-from cloud_agent_shared.runtime_catalog import CLAUDE_CODE, CODEX, KILO, OPENCODE, PI
 from cloud_agent_shared.subscriptions import is_subscription_source
 
 if TYPE_CHECKING:
@@ -342,17 +341,16 @@ def unusable_error(exc: ModelConnectionUnusable, *, kind: RefusalKind) -> Refuse
     return Refused(kind, "model_connection_unusable", str(exc), details={"reason": exc.reason})
 
 
-#: The CLIs told the size. pi, Codex and Claude Code compact a chat by it, and assume one for a
-#: model they do not know: 128,000 tokens in pi, 272,000 in Codex and 200,000 in Claude Code.
-#: For OpenCode and Kilo it settles how long an answer to ask for, and Kilo also plans the
-#: summary of a full chat by it.
-_TOLD_CONTEXT_LENGTH = frozenset({CLAUDE_CODE.name, PI.name, CODEX.name, OPENCODE.name, KILO.name})
-
-
 async def _context_length(
     connections: ModelConnectionRepository, claim: Mapping[str, Any], connection_id: str
 ) -> int | None:
-    """The context size in tokens the provider lists for the claimed turn's model, if any."""
+    """The context size in tokens the provider lists for the claimed turn's model, if any.
+
+    Every CLI on a connection is told it. pi, Codex and Claude Code compact a chat by it, and
+    assume one for a model they do not know: 128,000 tokens in pi, 272,000 in Codex and 200,000
+    in Claude Code. For OpenCode and Kilo it settles how long an answer to ask for, and Kilo also
+    plans the summary of a full chat by it.
+    """
     model = str(claim["model"])
     if is_operator_connection_id(connection_id):
         return await connections.operator_context_length(connection_id=connection_id, model=model)
@@ -381,11 +379,7 @@ async def claim_model_connection(
         if access.relayed and MODEL_RELAY_CAPABILITY not in capabilities:
             await store.attempt_commands.release_claim(**fence, retry_after_seconds=30)
             raise waiting
-        if (
-            MODEL_CONTEXT_CAPABILITY in capabilities
-            and claim["runtime"] in _TOLD_CONTEXT_LENGTH
-            and not access.subscription
-        ):
+        if MODEL_CONTEXT_CAPABILITY in capabilities and not access.subscription:
             length = await _context_length(store.model_connections, claim, access.connection_id)
             return access.model_copy(update={"context_length": length})
         return access

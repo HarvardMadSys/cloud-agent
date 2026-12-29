@@ -34,6 +34,7 @@ from cloud_agent_host.drivers import (
     LiveDriver,
     TurnInput,
 )
+from cloud_agent_host.error_pages import without_page
 from cloud_agent_host.harness_event import LINE, HarnessEvent
 from cloud_agent_host.runtimes import (
     ERROR,
@@ -287,7 +288,7 @@ class AcpSession(JsonResidentSession[AcpRuntime]):
             raise session_gone(self.runtime.agent)
         # Masked here: the sandbox manager answers with this error's text, and may cut it again.
         masked = SecretRedactor(self._context.secrets)
-        message = masked.head(_error_text(error), _ERROR_MESSAGE_CHARS)
+        message = masked.head(without_page(_error_text(error)), _ERROR_MESSAGE_CHARS)
         refused = SessionRefused if what is None else AgentChoiceRefused
         raise refused(f"{self.runtime.agent} refused {what or method}: {message}")
 

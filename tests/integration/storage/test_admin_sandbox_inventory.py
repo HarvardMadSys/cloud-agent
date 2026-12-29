@@ -173,7 +173,7 @@ async def test_snapshot_pages_stay_consistent_and_deltas_repair_changes_between_
         await conn.execute(
             "UPDATE agent_threads SET title='Changed title' WHERE id='thread-000002'"
         )
-        # Production deletion retains the immutable trajectory and archives the row.
+        # Production deletion retains the immutable history and archives the row.
         await conn.execute("UPDATE agent_sandboxes SET archived_at=NOW() WHERE id='sandbox-000003'")
     second = await read(host_pool_db, first.next_cursor, limit=1)
     third = await read(host_pool_db, second.next_cursor, limit=1)

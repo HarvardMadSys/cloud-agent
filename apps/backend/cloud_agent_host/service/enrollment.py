@@ -10,6 +10,7 @@ host runs untrusted repository code next door.
 from __future__ import annotations
 
 import fcntl
+import http.client
 import json
 import os
 import sys
@@ -23,6 +24,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, TypedDict, TypeVar, Unpack
 
+from cloud_agent_host.control_plane_answers import is_own_refusal
 from cloud_agent_host.logging_utils import get_logger
 from cloud_agent_host.service import incident_relay
 from cloud_agent_shared.host_settings import admin_values
@@ -487,9 +489,9 @@ def _post(url: str, body: dict[str, Any], *, bearer: str = "") -> dict[str, Any]
     """POST JSON and return the parsed answer.
 
     Raises:
-        HostRemoved: On 401/403 — the credential is not, or is no longer, one
-            this control plane accepts.
-        EnrollmentError: On anything else.
+        HostRemoved: On the control plane's own 401 or 403: the credential is not, or is
+            no longer, one it accepts.
+        EnrollmentError: On anything else, a proxy's 401 or 403 included.
     """
     payload = _encode(body)
     request = urllib.request.Request(
@@ -504,8 +506,13 @@ def _post(url: str, body: dict[str, Any], *, bearer: str = "") -> dict[str, Any]
         with urllib.request.urlopen(request, timeout=_TIMEOUT_S) as response:
             return json.loads(response.read() or b"{}")
     except urllib.error.HTTPError as exc:
-        detail = exc.read()[:300].decode(errors="replace")
-        if exc.code in (401, 403):
+        try:
+            answer = exc.read()
+        except (OSError, http.client.HTTPException):
+            # Cut off, so it does not tell whose it is.
+            answer = b""
+        detail = answer[:300].decode(errors="replace")
+        if exc.code in (401, 403) and is_own_refusal(exc.code, answer):
             raise HostRemoved(f"{exc.code} from {url}: {detail}") from exc
         raise EnrollmentError(f"{exc.code} from {url}: {detail}") from exc
     # ``OSError``, not ``URLError``: a peer that resets an already-open socket

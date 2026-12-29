@@ -28,6 +28,7 @@ from cloud_agent.domain.attempt_rollup_state import (
     decode_time,
     encode_time,
 )
+from cloud_agent_shared.runtime_catalog import runtimes_with
 
 # The runner's normalized event kinds (``cloud_agent_host.runtimes``) read here.
 _TOOL_USE = "tool_use"
@@ -51,9 +52,9 @@ _CACHE_WRITE_KEYS = (CACHE_WRITE_KEY, "cache_write_tokens")
 #: Part of output, never added to it. Claude Code and pi report none.
 _REASONING_KEYS = (REASONING_KEY,)
 #: Runtimes that report uncached input, cache reads and cache writes as disjoint counters.
-DISJOINT_INPUT_RUNTIMES = frozenset({"antigravity", "claude-code", "kilo", "opencode", "pi"})
+DISJOINT_INPUT_RUNTIMES = runtimes_with(lambda entry: entry.input_counts == "disjoint")
 #: Runtimes whose input counter already includes cache reads and writes.
-INCLUSIVE_INPUT_RUNTIMES = frozenset({"codex", "grok"})
+INCLUSIVE_INPUT_RUNTIMES = runtimes_with(lambda entry: entry.input_counts == "inclusive")
 TOKEN_KEY_GROUPS = (
     _INPUT_KEYS,
     _OUTPUT_KEYS,

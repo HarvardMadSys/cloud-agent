@@ -139,6 +139,7 @@ def _launch_context(environment: BoundEnvironment | None = None, **changes: Any)
         await_member_launch=lambda spec, **kwargs: None,
         exact=HELPER_IN_PLACE,
     )
+    manager.commands = manager
     spec = ChatSandboxSpec(
         thread_id="athr_owner",
         sandbox_id="asbx_owner",
@@ -255,6 +256,7 @@ def test_a_launch_without_them_leaves_no_earlier_credentials_in_the_slot(tmp_pat
         await_member_launch=lambda spec, **kwargs: None,
         exact=HELPER_IN_PLACE,
     )
+    manager.commands = manager
     manager.reap_member_processes = partial(ChatSandboxManager.reap_member_processes, manager)
     manager.write_member_inference_env = partial(
         ChatSandboxManager.write_member_inference_env, manager
