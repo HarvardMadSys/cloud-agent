@@ -2252,6 +2252,17 @@ msgstr ""
 "只有当同一项设置在审阅之后被改过时，应用设置的保存才会以 409 被拒绝。以前，"
 "期间的任何一次保存都会使它被拒绝。"
 
+#: ../developer/upgrade-notes.md:1158
+msgid ""
+"`0206_configuration_history_index` indexes the audit records that the "
+"history of the configuration reads. It changes no row, and the control "
+"plane being replaced serves on it and goes on writing while the index is "
+"built. After an interrupted build, run the migration again. The downgrade"
+" drops the index."
+msgstr ""
+"`0206_configuration_history_index` "
+"为配置历史所读取的审计记录建立索引。它不修改任何行；建立索引期间，被替换的控制平面仍可正常运行并继续写入。如果建立过程中断，请重新运行该迁移。降级会删除这个索引。"
+
 #: ../developer/upgrade-notes.md:1060
 msgid "Servers keep 5 GiB free for new sandboxes"
 msgstr "服务器为新沙箱保留 5 GiB 空闲空间"
