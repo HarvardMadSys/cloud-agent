@@ -1,14 +1,20 @@
-"""An agent CLI is named in its catalog entry and its host package, and nowhere else.
+"""Which files name an agent CLI, apart from its catalog entry and its host package.
 
 ``cloud_agent_shared/runtime_catalog.py`` holds one entry for each CLI, with its facts, and
-``cloud_agent_host/runtimes/`` the package that runs it. Any other code asks the catalog for the
-fact it needs ("can it fork", "does it report goals") and never compares an id.
+``cloud_agent_host/runtimes/`` the package that runs it. Other code asks the catalog for the fact
+it needs ("can it fork", "does it report goals") and does not compare an id. The files that still
+do are in the lists below: ``KEPT`` for good, and ``TO_MOVE`` until their facts have moved.
 
-This scans the code of the control plane, the host, the shared package and ``deploy/`` for the
-names of the CLIs, and holds what it finds equal to the lists below. A name in a comment or a
-docstring decides nothing and does not count, and neither does one in a file that is named after
-the same CLI. The lists only get shorter: take an entry out when its file no longer names the CLI,
-and add none for a new CLI.
+This scans the tracked files of the control plane, the host, the shared package and ``deploy/`` for
+the ids of the CLIs and the names of their programs. A name in a comment or a docstring decides
+nothing and does not count; outside Python, only a comment on a line of its own is known as one.
+A name in a file that is named after the same CLI does not count either. The scan reads words, so
+it does not see a name that code builds from parts.
+
+A name that is not listed fails. The lists only get shorter: take an entry out when its file no
+longer names the CLI, and add none for a new CLI. An entry that is no longer needed fails only in a
+branch that changes its file. Two branches that are each right could otherwise break ``dev``
+together, when one takes out the last name and the other brings the list.
 """
 
 from __future__ import annotations
@@ -22,7 +28,7 @@ from pathlib import Path
 
 import pytest
 
-from cloud_agent_shared.runtime_catalog import registered_runtimes
+from cloud_agent_shared.runtime_catalog import RUNTIME_CATALOG
 
 ROOT = Path(__file__).resolve().parents[2]
 BACKEND = "apps/backend"
@@ -98,7 +104,7 @@ TO_MOVE: dict[str, dict[str, set[str]]] = {
         "cloud_agent_host/container/chat_sandbox_models.py": {ANTIGRAVITY, CLAUDE, GROK, MUSE},
         "cloud_agent_host/container/chat_sandbox_observation.py": {CLAUDE},
         "cloud_agent_host/container/chat_sandbox_workspace.py": {CLAUDE, CODEX, KILO, OPENCODE},
-        "cloud_agent_host/driver_errors.py": {CLAUDE, CODEX, KILO, OPENCODE, PI},
+        "cloud_agent_host/driver_errors.py": {ANTIGRAVITY, GROK, KILO, MUSE, PI},
         "cloud_agent_host/drivers.py": {CLAUDE, CODEX},
         "cloud_agent_host/launch/inference.py": {KILO, OPENCODE, PI},
         "cloud_agent_host/member_setup/mcp_helpers.py": {KILO, OPENCODE, PI},
@@ -139,9 +145,13 @@ TO_MOVE: dict[str, dict[str, set[str]]] = {
     },
 }
 
-#: How code spells an id, where that is not the id itself.
-SPELLED = {CLAUDE: "claude"}
-_WORDS = {SPELLED.get(name, name).replace("-", "_"): name for name in registered_runtimes()}
+#: The words that name a CLI, its id and its program, and the CLI's id.
+_WORDS = {
+    word.replace("-", "_"): entry.name
+    for entry in RUNTIME_CATALOG
+    for word in (entry.name, entry.binary)
+    if word
+}
 _NAMED = re.compile(rf"(?<![a-z])({'|'.join(_WORDS)})(?![a-z])")
 #: A string right after one of these is a docstring, or a statement with no effect.
 _STATEMENT_START = {tokenize.ENCODING, tokenize.NEWLINE, tokenize.INDENT, tokenize.DEDENT}
@@ -169,13 +179,44 @@ def _code(source: str) -> str:
     return "\n".join(kept)
 
 
+def _without_comment_lines(source: str) -> str:
+    """A script or a configuration file, without the lines that are only a ``#`` comment."""
+    return re.sub(r"(?m)^\s*#.*$", "", source)
+
+
 def _named_in(path: Path) -> set[str]:
     try:
         source = path.read_text(encoding="utf-8")
     except UnicodeDecodeError:
         return set()
-    found = _names(source)
-    return _names(_code(source)) if found and path.suffix == ".py" else found
+    if not _names(source):
+        return set()
+    return _names(_code(source) if path.suffix == ".py" else _without_comment_lines(source))
+
+
+def _git(*args: str) -> list[str]:
+    """The files that a git command lists, or none where it fails."""
+    listed = subprocess.run(["git", *args, "-z"], cwd=ROOT, capture_output=True, check=False)
+    return [name for name in listed.stdout.decode().split("\0") if name]
+
+
+def _scanned() -> dict[str, set[str]]:
+    """The tracked files that name a CLI, where only its entry and its package should."""
+    found: dict[str, set[str]] = {}
+    tracked = [name for name in _git("ls-files", *SCANNED) if (ROOT / name).is_file()]
+    assert tracked, "git listed no files"
+    for name in tracked:
+        if name.endswith(".md") or name.startswith(DEFINITIONS):
+            continue
+        if names := _named_in(ROOT / name) - _names(name):
+            found[name] = names
+    return found
+
+
+def _missing(wanted: dict[str, set[str]], held: dict[str, set[str]]) -> dict[str, list[str]]:
+    """What ``wanted`` has for each file that ``held`` has not."""
+    left = {name: names - held.get(name, set()) for name, names in wanted.items()}
+    return {name: sorted(names) for name, names in left.items() if names}
 
 
 def _listed() -> dict[str, set[str]]:
@@ -190,25 +231,15 @@ def _listed() -> dict[str, set[str]]:
 
 
 def test_only_the_listed_places_name_an_agent_cli() -> None:
-    found: dict[str, set[str]] = {}
-    for root in SCANNED:
-        for path in sorted((ROOT / root).rglob("*")):
-            name = path.relative_to(ROOT).as_posix()
-            if (
-                path.is_file()
-                and path.suffix not in {".md", ".pyc"}
-                and not name.startswith(DEFINITIONS)
-                and (names := _named_in(path) - _names(name))
-            ):
-                found[name] = names
-    listed = _listed()
-    new = {name: names - listed.get(name, set()) for name, names in found.items()}
-    gone = {name: names - found.get(name, set()) for name, names in listed.items()}
-    assert not {name: sorted(names) for name, names in new.items() if names}, (
+    found, listed = _scanned(), _listed()
+    assert not _missing(found, listed), (
         "These files name an agent CLI. Ask its entry in runtime_catalog.py for the fact, or put "
         "the step in its package under cloud_agent_host/runtimes/."
     )
-    assert not {name: sorted(names) for name, names in gone.items() if names}, (
+    # Nothing on ``dev`` itself, where a failure would stop everybody.
+    changed = set(_git("diff", "--name-only", "--merge-base", "origin/dev"))
+    gone = _missing(listed, found)
+    assert not {name: names for name, names in gone.items() if name in changed}, (
         "These files no longer name these CLIs. Take them out of the lists in this test."
     )
 
@@ -223,12 +254,18 @@ def test_only_the_listed_places_name_an_agent_cli() -> None:
         ("MAX_CODEX_WAIT_S = 1", {CODEX}),
         ("f'/agent-state/claude/{key}'", {CLAUDE}),
         ("label = 'OpenCode or pi'", {OPENCODE, PI}),
+        ("run(['agy', '--version'])", {ANTIGRAVITY}),
         ("subprocess.PIPE; api = 'pip'", set()),
         ('def f():\n    """Codex."""\n    return 1  # pi\n', set()),
     ],
 )
 def test_the_scan_reads_code_and_no_prose(source: str, names: set[str]) -> None:
     assert _names(_code(source)) == names
+
+
+def test_the_scan_skips_comment_lines_outside_python() -> None:
+    script = "# Codex first.\n  # then pi\nrun kilo  # and grok\n"
+    assert _names(_without_comment_lines(script)) == {KILO, GROK}
 
 
 #: Adds a CLI to the catalog before anything reads it, and asks each owner of a fact.
