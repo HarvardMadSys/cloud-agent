@@ -187,7 +187,9 @@ class ChatSandboxManager(
             # A racing replica may have won after our inspect.
             raced = self.inspect(spec.container_name)
             if raced is None:
-                if image is None and _pinned_image_gone(spec, created.stderr):
+                if image in (None, spec.sandbox_image_digest) and _pinned_image_gone(
+                    spec, created.stderr
+                ):
                     raise SandboxImageReplaced
                 raise SandboxError(
                     "chat sandbox could not be created: " + created.stderr.strip()[:300]

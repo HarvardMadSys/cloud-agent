@@ -59,6 +59,20 @@ async def test_custom_environment_is_imported_once_and_reset_uses_the_default(up
     assert runtime.turn_settings() == default_values(RUNNER_SETTING_KEYS)
 
 
+async def test_a_former_default_is_not_taken_for_a_value_somebody_chose(upgrade_store):
+    """A server of an earlier release gets the new default, and keeps what was set on it."""
+    hosts = upgrade_store.host_pool
+    desired = {}
+    for host, reserve in (("runner-a", 1024), ("runner-b", 2048)):
+        await hosts.register_host(host=host, credential_hash=hash_secret(host))
+        local = {**default_values(RUNNER_SETTING_KEYS), "storage_min_available_mib": reserve}
+        answer = await hosts.record_host_heartbeat(
+            host=host, credential_hash=hash_secret(host), settings_local=local
+        )
+        desired[host] = answer["settings_desired"]
+    assert desired == {"runner-a": {}, "runner-b": {"storage_min_available_mib": 2048}}
+
+
 async def test_partial_runner_report_waits_for_the_sandbox_managers_legacy_settings(upgrade_store):
     hosts = upgrade_store.host_pool
     credential = hash_secret("legacy")
