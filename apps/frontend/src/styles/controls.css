@@ -90,12 +90,12 @@
 
   /* Filled buttons are flat: the colour alone marks the action. */
   .ui-button-primary {
-    @apply bg-accent text-accent-foreground;
+    @apply bg-accent-fill text-accent-fill-foreground;
   }
 
   @media (hover: hover) and (pointer: fine) {
     .ui-button-primary:hover:not(:disabled):not([aria-disabled='true']) {
-      @apply bg-accent-hover;
+      @apply bg-accent-fill-hover;
     }
   }
 
@@ -152,7 +152,7 @@
 
   /* A busy filled button keeps its colour: it is working, not unavailable. */
   .ui-button-primary[aria-busy='true']:is(:disabled, .ui-button-held) {
-    @apply bg-accent text-accent-foreground opacity-80;
+    @apply bg-accent-fill text-accent-fill-foreground opacity-80;
     box-shadow: none;
   }
 

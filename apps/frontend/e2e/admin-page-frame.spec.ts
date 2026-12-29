@@ -106,7 +106,9 @@ for (const width of [390, 1280])
       test(`${name} scrolls with the main column alone, and not sideways`, async ({ page }) => {
         await routeAdmin(page);
         await page.goto(path);
-        await expect(page.getByRole('main').getByText(answered).first()).toBeVisible();
+        // A list has some of its values twice, for a wide and for a narrow window.
+        const shown = page.getByRole('main').getByText(answered).filter({ visible: true });
+        await expect(shown.first()).toBeVisible();
         await expectOneScroller(page);
       });
     for (const { tab, answered } of SETTINGS_TABS)

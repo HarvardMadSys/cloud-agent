@@ -255,7 +255,7 @@ export function McpCatalogBrowser({
         }}
       />
       {data?.stale && available ? (
-        <p role="status" className="mb-3 text-xs text-amber-700 dark:text-amber-300">
+        <p role="status" className="mb-3 text-xs text-status-warning">
           {t('mcpAdd.directory.stale')}
         </p>
       ) : null}

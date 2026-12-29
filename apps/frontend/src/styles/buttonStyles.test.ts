@@ -10,7 +10,7 @@ import { describe, expect, it } from 'vitest';
 
 const SOURCE = join(__dirname, '..');
 const FILL =
-  /(?<![\w:/-])bg-(?:crimson|gray-900|red-[56]00|accent|status-error|foreground)(?![\w/-])/;
+  /(?<![\w:/-])bg-(?:crimson|gray-900|red-[56]00|accent(?:-fill)?|status-error|foreground)(?![\w/-])/;
 const INK = /(?<![\w:-])text-(?:white|accent-foreground|surface)(?![\w/-])/;
 
 /** Filled boxes that are not action buttons, by a part of their classes. */

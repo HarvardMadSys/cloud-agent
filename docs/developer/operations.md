@@ -1264,25 +1264,25 @@ can override who controls it. The page uses
 **Turn on** and **Turn off** under `measurements`.
 
 - **Turn on** asks what to measure (**Sandbox startup**, **Terminal opening**,
-  **File access**) and where (one online or draining host, or **All hosts**),
-  then collects until **Turn off**, whether or not the page stays open.
+  **File access**) and where (one online or draining server, or **All
+  servers**), then collects until **Turn off**, whether or not the page stays
+  open.
 - **Samples come only from real use.** Sandbox startup times each claimed turn
   from its claim to the prompt reaching the agent; the other two time opening a
   terminal and listing or opening files in a workspace. The switch starts no
   work of its own. One terminal interaction can store several samples.
 - **Turn off** stops selecting new operations. Measurements already under way
   finish, and stored samples stay.
-- **The status line is the stored configuration,** not what every process has
+- **On and Off are the stored configuration,** not what every process has
   applied. The control plane applies a change at once; each runner picks it up
-  at its next sync and passes it to its sandbox manager, so a host can take
+  at its next sync and passes it to its sandbox manager, so a server can take
   about 30 seconds to start collecting and about 5 seconds to stop. A runner
   that cannot reach the control plane keeps its last configuration until it
   can.
-- **No switch.** **Measurement set by deployment configuration** means the
-  control plane is in environment mode
-  (`AGENT_OPERATION_PROFILING_MODE=environment`): a static run descriptor
-  decides, and the deployment may still be collecting. **Measurement
-  unavailable** means profiling is disabled on the control plane
+- **No switch.** **Set by deployment configuration** means the control plane is
+  in environment mode (`AGENT_OPERATION_PROFILING_MODE=environment`): a static
+  run descriptor decides, and the deployment may still be collecting.
+  **Unavailable** means profiling is disabled on the control plane
   (`AGENT_OPERATION_PROFILING_MODE=disabled`, or an invalid value).
 
 ### The stages of every startup

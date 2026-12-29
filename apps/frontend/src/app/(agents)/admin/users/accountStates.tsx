@@ -65,7 +65,7 @@ export function AccessState({ account }: { account: AccountEntry }) {
   if (!isWaiting(account)) return <State>{label}</State>;
   return (
     <span className="inline-flex flex-wrap items-baseline gap-x-2.5">
-      <State tone="info">{label}</State>
+      <State tone="warning">{label}</State>
       <Waited account={account} />
     </span>
   );

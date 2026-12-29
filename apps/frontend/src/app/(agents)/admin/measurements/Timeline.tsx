@@ -10,28 +10,30 @@ import {
   type TimelineRow,
 } from './present';
 
+/** Each stage with its place in the total under it, so that both fit a narrow panel. */
 export function Timeline({ record }: { record: MeasurementRecord }) {
   const rows = timelineRows(record);
   const total = duration(record.duration_us);
   if (rows.length === 0) {
     return (
-      <p className="mt-2 text-xs text-secondary">
+      <p className="mt-2 text-[13px] text-secondary">
         Total {total.display}. This record has no stages, so there is no breakdown.
       </p>
     );
   }
   return (
-    <table className="mt-2 w-full table-fixed text-left text-xs" aria-label="Where the time went">
+    <table
+      className="mt-2 w-full table-fixed text-left align-top text-[13px] leading-5"
+      aria-label="Where the time went"
+    >
       <colgroup>
-        <col className="w-60" />
         <col />
         <col className="w-24" />
-        <col className="w-16" />
+        <col className="w-14" />
       </colgroup>
       <thead className="sr-only">
         <tr>
           <th>Stage</th>
-          <th>Position in the total</th>
           <th>Duration</th>
           <th>Share of the total</th>
         </tr>
@@ -44,7 +46,6 @@ export function Timeline({ record }: { record: MeasurementRecord }) {
           <th scope="row" className="pt-1.5 font-medium text-foreground">
             Total
           </th>
-          <td />
           <td
             className="pt-1.5 text-right font-medium tabular-nums text-foreground"
             title={total.exact ?? undefined}
@@ -80,6 +81,32 @@ function nameTitle(row: TimelineRow): string | undefined {
   return `${row.rawName ?? row.name}${source}. ${ATTACHED_STAGE_NOTE}`;
 }
 
+/** Where the row is in the total, across the whole row whatever its depth: one scale for all. */
+function Bar({ row, total }: { row: TimelineRow; total: number }) {
+  const left = Math.min(100, Math.max(0, ((row.startUs ?? 0) / total) * 100));
+  const width = Math.min(100 - left, Math.max(0.4, ((row.durationUs ?? 0) / total) * 100));
+  return (
+    <div
+      aria-hidden="true"
+      className="absolute inset-x-0 bottom-1.5 h-1.5 overflow-hidden rounded-sm bg-surface-hover"
+    >
+      <div
+        className={`absolute inset-y-0 rounded-sm ${barClass(row)}`}
+        style={{
+          left: `${left}%`,
+          width: `${width}%`,
+          backgroundImage: row.kind === 'gap' ? HATCH : undefined,
+        }}
+      />
+    </div>
+  );
+}
+
+function durationTitle(row: TimelineRow, exact: string | null): string | undefined {
+  if (row.truncated) return `${exact ?? ''} · ${TRUNCATED_STAGE_NOTE}`;
+  return exact ?? undefined;
+}
+
 function TimelineLine({ row, total }: { row: TimelineRow; total: number }) {
   const measured = duration(row.durationUs);
   const attached = row.kind === 'attached';
@@ -89,16 +116,11 @@ function TimelineLine({ row, total }: { row: TimelineRow; total: number }) {
     row.durationUs !== null &&
     Number.isFinite(total) &&
     total > 0;
-  const left = placed ? Math.min(100, Math.max(0, ((row.startUs ?? 0) / total) * 100)) : 0;
-  const width = placed
-    ? Math.min(100 - left, Math.max(0.4, ((row.durationUs ?? 0) / total) * 100))
-    : 0;
-
   return (
-    <tr className={attached ? 'text-secondary' : ''}>
+    <tr className={`relative align-top ${attached ? 'text-secondary' : ''}`}>
       <th
         scope="row"
-        className={`truncate py-1 pr-3 font-normal ${nameClass(row)}`}
+        className={`pt-1.5 font-normal [overflow-wrap:anywhere] ${placed ? 'pb-4' : 'pb-1.5'} ${nameClass(row)}`}
         style={row.depth ? { paddingLeft: '1.25rem' } : undefined}
         title={nameTitle(row)}
       >
@@ -107,32 +129,15 @@ function TimelineLine({ row, total }: { row: TimelineRow; total: number }) {
           <span className="text-secondary"> · {producerLabel(row.source)}</span>
         )}
         {row.problem && <span className="ml-1.5 text-status-error">{row.problem}</span>}
+        {placed && <Bar row={row} total={total} />}
       </th>
-      <td className="py-1" aria-hidden>
-        {placed && (
-          <div className="relative h-2 rounded-sm bg-surface-hover">
-            <div
-              className={`absolute inset-y-0 rounded-sm ${barClass(row)}`}
-              style={{
-                left: `${left}%`,
-                width: `${width}%`,
-                backgroundImage: row.kind === 'gap' ? HATCH : undefined,
-              }}
-            />
-          </div>
-        )}
-      </td>
       <td
-        className="py-1 pl-3 text-right tabular-nums"
-        title={
-          row.truncated
-            ? `${measured.exact ?? ''} · ${TRUNCATED_STAGE_NOTE}`
-            : (measured.exact ?? undefined)
-        }
+        className="pl-3 pt-1.5 text-right tabular-nums"
+        title={durationTitle(row, measured.exact)}
       >
         {measured.display}
       </td>
-      <td className="py-1 pl-2 text-right tabular-nums text-muted">{row.share ?? ''}</td>
+      <td className="pl-2 pt-1.5 text-right tabular-nums text-muted">{row.share ?? ''}</td>
     </tr>
   );
 }

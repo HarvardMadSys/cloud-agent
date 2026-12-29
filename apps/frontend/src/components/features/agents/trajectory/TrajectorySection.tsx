@@ -64,7 +64,7 @@ export function SectionHeader({
         <InlineCode text={name} />
       </span>
       {failed > 0 ? (
-        <span className="shrink-0 tabular-nums text-red-600 dark:text-red-400">
+        <span className="shrink-0 tabular-nums text-status-error">
           {t('trajectory.section.failed', { count: failed })}
         </span>
       ) : null}

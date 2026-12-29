@@ -80,8 +80,7 @@ const ALLOWED: Record<keyof typeof PARTS, Record<string, string>> = {
   stale: {
     'app/(agents)/admin/ReadNotice.tsx': 'the part',
     'app/(agents)/admin/hosts/StaleReadNote.tsx': 'a poll, which gives the time of its last answer',
-    'app/(agents)/admin/measurements/MeasurementControlPanel.tsx':
-      'a poll, which tries again itself',
+    'app/(agents)/admin/measurements/MeasurementsHead.tsx': 'a poll, which tries again itself',
   },
   more: { 'app/(agents)/admin/CursorList.tsx': 'the part' },
   refresh: {},

@@ -2,10 +2,10 @@ import type { ReactNode } from 'react';
 import type { StatusTone } from './StatusText';
 
 const TONES: Record<StatusTone | 'accent', string> = {
-  success: 'bg-status-success/10 text-status-success',
-  info: 'bg-status-info/10 text-status-info',
-  warning: 'bg-status-warning/10 text-status-warning',
-  error: 'bg-status-error/10 text-status-error',
+  success: 'bg-status-success-tint text-status-success',
+  info: 'bg-status-info-tint text-status-info',
+  warning: 'bg-status-warning-tint text-status-warning',
+  error: 'bg-status-error-tint text-status-error',
   neutral: 'bg-surface-hover text-secondary',
   accent: 'bg-accent-subtle text-accent',
 };

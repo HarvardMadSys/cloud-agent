@@ -9,7 +9,6 @@ import {
   hex,
   hueDistance,
   NON_TEXT,
-  over,
   sources,
   splitClass,
   STYLESHEET,
@@ -130,11 +129,7 @@ describe('focus and error colours', () => {
       const error = themeColor(theme, 'status-error');
       const grounds = {
         ...surfaces(theme),
-        // A notice's ground: red-50 in light, red-500 at 10% over the surface in dark.
-        tint:
-          theme === 'light'
-            ? hex(ERROR_SCALE[50])
-            : over(hex(ERROR_SCALE[500]), 0.1, themeColor('dark', 'surface')),
+        tint: themeColor(theme, 'status-error-tint'),
       };
       for (const [name, ground] of Object.entries(grounds)) {
         expect(contrast(error, ground), `${theme}, on ${name}`).toBeGreaterThanOrEqual(AA);

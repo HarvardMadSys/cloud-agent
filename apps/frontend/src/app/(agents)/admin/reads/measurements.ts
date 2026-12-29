@@ -16,12 +16,14 @@ const PROFILING_RUNS_LISTED = 50;
 export const profilingRuns = adminKept('profiling-runs', (signal) =>
   listProfilingRuns({ limit: PROFILING_RUNS_LISTED }, signal),
 );
-export const profilingSummary = adminKept('profiling-summary', (signal, runId: string) =>
-  summarizeProfilingRun(runId, signal),
-);
-export const samples = adminKept('samples', (signal, filters: MeasurementFilters) =>
-  listMeasurements(filters, signal),
-);
+export const profilingSummary = adminKept('profiling-summary', async (signal, runId: string) => ({
+  ...(await summarizeProfilingRun(runId, signal)),
+  read_at: Date.now(),
+}));
+export const samples = adminKept('samples', async (signal, filters: MeasurementFilters) => ({
+  ...(await listMeasurements(filters, signal)),
+  read_at: Date.now(),
+}));
 export const sampleDetail = adminKept('sample', (signal, id: string) => getMeasurement(id, signal));
 export const measurementWriter = adminKept('measurement-writer', (signal) =>
   getMeasurementWriterStatus(signal),

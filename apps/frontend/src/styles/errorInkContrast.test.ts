@@ -49,8 +49,8 @@ describe('red inks', () => {
   it('finds a red ink under AA on its fill, its hover fill or a surface', () => {
     const at = (classes: string) => underAA(classes.split(' '));
     expect(at('bg-red-50 text-red-600 hover:bg-red-100')).toEqual([
-      'light: text-red-600 on bg-red-100, 4.21:1',
-      'dark: text-red-600 on bg-red-100, 4.21:1',
+      'light: text-red-600 on bg-red-100, 4.48:1',
+      'dark: text-red-600 on bg-red-100, 4.48:1',
     ]);
     expect(at('text-red-500 dark:text-red-400')).toEqual(
       ['surface', 'surface-raised', 'surface-muted', 'surface-hover'].map((name) =>
