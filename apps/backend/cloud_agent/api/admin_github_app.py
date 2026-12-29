@@ -5,7 +5,7 @@ Neither route answers nor logs the code, the state or any of the App's secrets.
 
 from __future__ import annotations
 
-from typing import TYPE_CHECKING, Protocol
+from typing import TYPE_CHECKING
 
 from fastapi import Depends, Request
 from pydantic import BaseModel, ConfigDict, Field
@@ -27,13 +27,7 @@ from cloud_agent.application.github_app_manifest import (
 )
 
 if TYPE_CHECKING:
-    from cloud_agent.ports import AuditRepository, SettingsRepository, SourceControlRepository
-
-
-class _Storage(Protocol):
-    source_control: SourceControlRepository
-    settings: SettingsRepository
-    audit: AuditRepository
+    from cloud_agent.storage.assembly import Storage
 
 
 router = admin_router("/admin/agent/source-control/github-app", tags=["admin"])
@@ -90,7 +84,7 @@ class GitHubAppCreated(BaseModel):
 )
 async def start_github_app_manifest(
     body: GitHubAppManifestRequest,
-    store: _Storage | None = Depends(get_storage),
+    store: Storage | None = Depends(get_storage),
     admin_id: str = Depends(verify_admin_access),
 ) -> GitHubAppManifestStart:
     """Start creating the App on GitHub; nothing is saved until GitHub sends the code back."""
@@ -117,7 +111,7 @@ async def start_github_app_manifest(
 async def finish_github_app_manifest(
     body: GitHubAppManifestFinish,
     request: Request,
-    store: _Storage | None = Depends(get_storage),
+    store: Storage | None = Depends(get_storage),
     admin_id: str = Depends(verify_admin_access),
 ) -> GitHubAppCreated:
     """Exchange GitHub's code for the App's credentials and save them all at once."""

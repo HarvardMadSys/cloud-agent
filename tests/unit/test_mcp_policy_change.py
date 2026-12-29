@@ -93,7 +93,7 @@ async def _reap() -> None:
         return {attempt: {1, 2} for attempt in attempts}
 
     queries = SimpleNamespace(live_mcp_connections=live)
-    await runtime.reap_host_sessions(SimpleNamespace(credential_queries=queries))
+    await runtime.reap_host_sessions(queries)
 
 
 @pytest.mark.parametrize("url", [PRIVATE, PLAIN])

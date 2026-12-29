@@ -253,6 +253,15 @@ routes for files, Git, downloads and restores use it;
 `application/chat_terminals.py` adds what a terminal needs. A new route about a
 chat's workspace starts from one of the two.
 
+`application/conversation_access.py` answers whether a chat may go on for its
+owner: `Allowed`, `Denied` with a reason, or `Unknown` when GitHub or the
+database did not say. It is asked for the account, the repositories and the
+environment's team. The claim, a goal's round, a waiting message, a new
+message and an open terminal each act on the answer in their own way. New code
+that goes on with a chat asks there, handles `Unknown` apart from `Denied`, and
+holds no transaction while it asks. What reads an environment's values has the
+team checked in the same transaction instead.
+
 ## API schemas are organized by domain
 
 Import each model from the module that owns it, such as

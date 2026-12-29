@@ -13,7 +13,7 @@ from typing import Any
 import asyncpg
 import pytest
 
-from cloud_agent.ports.operator_models import ChargeOutcomeUnknown
+from cloud_agent.domain.operator_models import ChargeOutcomeUnknown
 from cloud_agent.storage.repositories.operator_models import PostgresOperatorModelRepository
 
 pytestmark = pytest.mark.asyncio

@@ -25,6 +25,7 @@ from cloud_agent.api.errors import typed_error
 from cloud_agent.api.hosts import authenticate_host
 from cloud_agent.application.chat_terminals import open_terminals
 from cloud_agent.application.chat_workspace import ChatWorkspace, NoWorkspaceHost
+from cloud_agent.application.conversation_access import Denied, repository_access, require_allowed
 from cloud_agent.application.workspace_repositories import every_repository
 from cloud_agent.domain.errors import Refused, Unavailable
 from cloud_agent.domain.projects import conversation_repositories
@@ -55,11 +56,8 @@ from cloud_agent.schemas.environments import (
 )
 from cloud_agent.source_control.entitlement import (
     RepoAccessUnavailable,
-    RepoNotAllowed,
     RepoRenamed,
     RepoWithheld,
-    require_entitled_repo,
-    require_repositories,
 )
 from cloud_agent.workers.work_signal import WorkSignal  # noqa: TC001 — FastAPI resolves it.
 from cloud_agent_shared.environment import (
@@ -219,18 +217,19 @@ async def _entitled(store: Any, user_id: str, repo: str, credentials: Any) -> No
 async def _all_entitled(
     store: Any, user_id: str, repos: list[str], credentials: Any, *, project: str | None = None
 ) -> None:
-    try:
-        await require_repositories(
-            repos,
-            lambda repo: require_entitled_repo(
-                repo, user_id, store=store.source_control, app_credentials=credentials
-            ),
-            project=project,
+    access = await repository_access(
+        repos,
+        user_id,
+        source_control=store.source_control,
+        app_credentials=credentials,
+        project=project,
+    )
+    if isinstance(access, Denied):
+        told = isinstance(access.reason, RepoRenamed | RepoWithheld)
+        raise HTTPException(
+            403, str(access.reason) if told else "Repository is not available to this owner"
         )
-    except (RepoRenamed, RepoWithheld) as exc:
-        raise HTTPException(403, str(exc)) from None
-    except RepoNotAllowed:
-        raise HTTPException(403, "Repository is not available to this owner") from None
+    require_allowed(access)
 
 
 async def _job_entitled(store: Any, user_id: str, job: JobRow, credentials: Any) -> None:

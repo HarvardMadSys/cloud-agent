@@ -73,7 +73,7 @@ export function HistoryTab({
       {server.allocation && (
         <Section title="Operations">
           <ServerActivity
-            allocationId={server.allocation.id}
+            allocation={server.allocation}
             operations={inventory.visibleOperations}
             read={inventory.operationsRead}
             onOpen={onShowOperation}

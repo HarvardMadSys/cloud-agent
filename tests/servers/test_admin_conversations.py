@@ -7,10 +7,12 @@ import pytest
 from httpx import ASGITransport, AsyncClient
 from tests.servers.test_admin_runs import ADMIN, _admin_run_row, setup as run_setup  # noqa: F401
 from tests.support.owners import SESSIONS
+from tests.support.storage import partial_storage
 from tests.support.usage import END, START
 
 from cloud_agent.accounts.config import LOCAL_SESSION_COOKIE
 from cloud_agent.api import admin_conversations
+from cloud_agent.api.deps import get_required_storage
 from cloud_agent.domain.cursors import cursor_scope, encode_cursor
 from cloud_agent.schemas.admin_conversations import (
     ConversationCursor,
@@ -64,7 +66,9 @@ def setup(run_setup):  # noqa: F811 — imported pytest fixture
         ),
     )
     app.include_router(admin_conversations.router)
-    app.dependency_overrides[admin_conversations.get_admin_conversation_queries] = lambda: queries
+    app.dependency_overrides[get_required_storage] = lambda: partial_storage(
+        admin_conversations=queries
+    )
     return app, queries, gateway
 
 

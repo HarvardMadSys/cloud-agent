@@ -6,7 +6,7 @@ import { InventoryActions } from './InventoryActions';
 
 /**
  * The first row of the server inventory: the page's heading, or the
- * inventory's own when it stands alone, with Setup, Activity and Add server at
+ * inventory's own when it stands alone, with Setup, Operations and Add server at
  * the far end.
  */
 export default function ServersHead({

@@ -54,7 +54,7 @@ UNTRUSTED_EXECUTION_PROFILE = "untrusted-kata-v1"
 #: Recommended, not required: a group's writable layer survives ``docker stop``,
 #: so without a quota one tenant can fill the disk every other group writes to.
 UNTRUSTED_DISK_QUOTA_RECOMMENDED = (
-    "this untrusted sandbox has no container disk quota: set Container disk "
+    "this untrusted sandbox has no disk quota: set Disk "
     "(sandbox_disk_mib) above 0 for this server, on Docker overlay2 backed by XFS "
     "with project quotas"
 )

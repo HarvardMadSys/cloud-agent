@@ -17,7 +17,7 @@ def test_the_setting_allows_twenty_by_default_and_zero_for_no_limit():
     assert setting.default == 20
     assert setting.minimum == 0
     assert setting.kind == "integer"
-    assert setting.label == "Queued turns per user"
+    assert setting.label == "Queued turns"
 
 
 async def test_no_limit_runs_no_statement_and_takes_no_lock():

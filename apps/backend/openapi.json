@@ -2064,7 +2064,7 @@
             "additionalProperties": {
               "type": "integer"
             },
-            "description": "`queued` (turns waiting past the alert age), `unavailable` (of those, turns no serving host may take), `storage_low` (turns that only hosts short of storage or memory could take), `update_outstanding` (turns that wait for a server that takes none until it is updated), `restore_failing` (sandboxes with a waiting turn that several restores have failed), `host_removed` (turns that can only run on a server that was removed, in none of the counts before), `running`, and when the host and worker signing key is empty `control_signing_key_missing` and `control_signing_key_in_environment`.",
+            "description": "`queued` (turns waiting past the alert age), `unavailable` (of those, turns no serving host may take), `storage_low` (turns that only hosts short of storage or memory could take), `update_outstanding` (turns that wait for a server that takes none until it is updated), `restore_failing` (sandboxes with a waiting turn that several restores have failed), `host_removed` (turns that can only run on a server that was removed, in none of the counts before), `running`, and when the server signing key is empty `control_signing_key_missing` and `control_signing_key_in_environment`.",
             "title": "Queue",
             "type": "object"
           },
@@ -4753,6 +4753,39 @@
         "title": "AdminUsageDay",
         "type": "object"
       },
+      "AdminUsageDayCost": {
+        "additionalProperties": false,
+        "description": "The provided models' cost of one whole UTC day, up to now for today.",
+        "properties": {
+          "cost_microusd": {
+            "minimum": 0.0,
+            "title": "Cost Microusd",
+            "type": "integer"
+          },
+          "date": {
+            "title": "Date",
+            "type": "string"
+          },
+          "requests": {
+            "minimum": 0.0,
+            "title": "Requests",
+            "type": "integer"
+          },
+          "unpriced_requests": {
+            "minimum": 0.0,
+            "title": "Unpriced Requests",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "date",
+          "cost_microusd",
+          "requests",
+          "unpriced_requests"
+        ],
+        "title": "AdminUsageDayCost",
+        "type": "object"
+      },
       "AdminUsageGroup": {
         "additionalProperties": false,
         "description": "One breakdown row; its key is the complete stored identity.",
@@ -4801,13 +4834,19 @@
             "minimum": 0.0,
             "title": "Requests",
             "type": "integer"
+          },
+          "unpriced_requests": {
+            "minimum": 0.0,
+            "title": "Unpriced Requests",
+            "type": "integer"
           }
         },
         "required": [
           "first_day",
           "last_day",
           "cost_microusd",
-          "requests"
+          "requests",
+          "unpriced_requests"
         ],
         "title": "AdminUsagePreviousCost",
         "type": "object"
@@ -4816,6 +4855,13 @@
         "additionalProperties": false,
         "description": "What the deployment's provided models cost, as the model relay recorded it.\n\nWhole UTC days, narrowed only by the account and model filters: each request's tokens at\n\nthe model's listed prices then, not the provider's bill. A turn on an owner's own\n\nconnection is billed by that owner's provider and is not in it.",
         "properties": {
+          "by_day": {
+            "items": {
+              "$ref": "#/components/schemas/AdminUsageDayCost"
+            },
+            "title": "By Day",
+            "type": "array"
+          },
           "by_model": {
             "additionalProperties": {
               "type": "integer"
@@ -4857,6 +4903,11 @@
             "minimum": 0.0,
             "title": "Requests",
             "type": "integer"
+          },
+          "unpriced_requests": {
+            "minimum": 0.0,
+            "title": "Unpriced Requests",
+            "type": "integer"
           }
         },
         "required": [
@@ -4865,6 +4916,7 @@
           "cost_microusd",
           "requests",
           "estimated_requests",
+          "unpriced_requests",
           "previous"
         ],
         "title": "AdminUsageProvidedCost",
@@ -22140,6 +22192,18 @@
             "title": "Env",
             "type": "string"
           },
+          "former_label": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The name the admin pages showed before, a search word.",
+            "title": "Former Label"
+          },
           "guide": {
             "description": "The guide section that explains the setting, as page.md#section.",
             "title": "Guide",
@@ -31178,6 +31242,18 @@
             ],
             "title": "Document",
             "type": "string"
+          },
+          "former_label": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The name the admin pages showed before, a search word.",
+            "title": "Former Label"
           },
           "guide": {
             "anyOf": [
@@ -45449,7 +45525,7 @@
             "description": "Successful Response"
           },
           "409": {
-            "description": "No alert webhook URL is saved."
+            "description": "No alert webhook is saved."
           },
           "422": {
             "content": {

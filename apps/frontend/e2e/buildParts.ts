@@ -28,12 +28,16 @@ function sizeOf(files: string[]): number {
   return sent.reduce((total, bytes) => total + bytes, 0);
 }
 
+/** What Next downloads with every page of the app, for what stands in its place. */
+const STAND_INS = ['/error', '/global-error', '/not-found', '/(agents)/error'];
+
 /**
  * What a page downloads first, in bytes, without the list of files. The list alone is shorter in a
  * build without VS Code (`next.config.js`), so a page is as large there as on `dev`.
  */
 export function firstLoad(page: string): number {
-  return sizeOf(scripts(page).filter((file) => !isFileList(file)));
+  const files = new Set([page, ...STAND_INS].flatMap(scripts));
+  return sizeOf([...files].filter((file) => !isFileList(file)));
 }
 
 export function fileList(): number {
@@ -84,9 +88,6 @@ export function holdParts(page: Page, names: string[]) {
   const files = names.flatMap((name) => part(name));
   return holdScripts(page, (url) => files.some((file) => url.endsWith(file)));
 }
-
-/** What Next downloads with every page of the app, for what stands in its place. */
-const STAND_INS = ['/error', '/global-error', '/not-found', '/(agents)/error'];
 
 /** Holds every script that `opened` does not ask for as it opens. */
 export function holdTheRest(page: Page, opened: string) {

@@ -42,7 +42,7 @@ vi.mock('@/lib/api/adminRuntimeUpgrades', async (original) => ({
   })),
 }));
 
-const REGISTRY = 'Agent package registry';
+const REGISTRY = 'Package registry';
 
 function registrySnapshot() {
   return applicationSnapshot({
@@ -92,7 +92,7 @@ describe('the agent package registry', () => {
       'true',
     );
     const panel = screen.getByRole('tabpanel', { name: 'Agent versions' });
-    const registry = within(panel).getByRole('group', { name: 'Package registry' });
+    const registry = within(panel).getByRole('group', { name: 'Agent packages' });
     expect(registry).toContainElement(input);
     const versions = within(panel).getByRole('heading', { name: 'Default versions' });
     expect(

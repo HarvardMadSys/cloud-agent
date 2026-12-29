@@ -31,8 +31,7 @@ from cloud_agent.domain.model_usage import (
     TokenUsage,
     estimated_prompt_tokens,
 )
-from cloud_agent.domain.operator_models import ModelPrices, relay_route
-from cloud_agent.ports.operator_models import ChargeOutcomeUnknown
+from cloud_agent.domain.operator_models import ChargeOutcomeUnknown, ModelPrices, relay_route
 from cloud_agent.tokens import (
     mint_residency_mcp_token,
     mint_residency_model_token,

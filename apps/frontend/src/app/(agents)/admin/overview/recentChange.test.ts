@@ -46,6 +46,26 @@ describe('a recent change', () => {
     ).toEqual(['Changed 2 settings', 'Most servers: 4 → 6 and 1 more']);
   });
 
+  it('says the unit of an amount, and which setting where two have one name', () => {
+    const settings = [
+      { key: 'email.region', label: 'Region' },
+      { key: 'sms.region', label: 'Region' },
+      { key: 'accounts.session_ttl_days', label: 'Sign in again after', unit: 'days' },
+    ] as AdminSettingDefinition[];
+    const changed = (key: string, previous: unknown, value: unknown) =>
+      recentChange(
+        auditEntry(1, {
+          action: 'agent.settings.update',
+          details: { changes: { [key]: { previous, value } } },
+        }),
+        { ...NAMES, settings },
+      );
+    expect(changed('sms.region', 'us-east-1', 'us-west-2').text).toBe(
+      'Changed Region (sms.region)',
+    );
+    expect(changed('accounts.session_ttl_days', 30, 1).detail).toBe('30 days → 1 day');
+  });
+
   it('reads the older shape of a server setting, and names the server', () => {
     const details = {
       changes: { sandbox_memory_mib: 8192 },

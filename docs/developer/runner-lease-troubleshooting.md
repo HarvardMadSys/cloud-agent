@@ -32,7 +32,7 @@ after the reaper has superseded the attempt, when:
 - its last acknowledged renewal is a whole lease old.
 
 A lease must therefore outlast one heartbeat interval plus one request timeout
-(40 seconds): the **Turn lease** setting takes 41 seconds or more, and an
+(40 seconds): the **Move a turn after silence of** setting takes 41 seconds or more, and an
 `AGENT_LEASE_TTL` outside its range is ignored in favour of the default. A
 cancellation does not stop renewal; the lease is kept while the runner releases
 or drains the turn.
@@ -156,7 +156,7 @@ suspend and resume wait for the events queued before them.
 A streaming turn therefore survives a control plane that is away for less than
 what is left of its lease. A renewal goes out every 30 seconds, so with the
 default lease of 120 seconds that is at least 75 seconds. For longer
-interruptions, raise **Turn lease**. A turn whose server is gone then also takes
+interruptions, raise **Move a turn after silence of**. A turn whose server is gone then also takes
 that much longer to be given up on. An agent whose model is reached through the
 control plane also depends on how long it repeats a model request, which for
 Codex is about 70 seconds.

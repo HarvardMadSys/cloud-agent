@@ -1,6 +1,6 @@
 import type { ComputeOperation } from '@/lib/api/compute';
 
-import OperationPanels from '../../hosts/OperationPanels';
+import { OperationDrawer } from '../../hosts/OperationsDrawer';
 import type { RunnerPool } from '../../hosts/useRunnerPool';
 import type { ServerInventory } from '../../hosts/useServerInventory';
 import type { OneServer, ServerNode } from './oneServer';
@@ -110,12 +110,5 @@ export function ServerDialogs({
       />
     );
   }
-  return (
-    <OperationPanels
-      inventory={inventory}
-      open={{ id: open.operation }}
-      onOpen={close}
-      serverId={server.id}
-    />
-  );
+  return <OperationDrawer id={open.operation} inventory={inventory} onClose={close} />;
 }

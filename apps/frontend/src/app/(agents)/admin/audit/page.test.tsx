@@ -4,7 +4,19 @@ import '@testing-library/jest-dom/vitest';
 vi.mock('@/lib/api/adminSettings', () => ({
   getAgentAdminSettings: async () => ({
     revision: 1,
-    definitions: [],
+    definitions: [
+      {
+        key: 'accounts.session_ttl_days',
+        label: 'Sign in again after',
+        former_label: 'Session lifetime (days)',
+        unit: 'days',
+        description: '',
+        category: 'Accounts',
+        kind: 'integer',
+        default: 30,
+        secret: false,
+      },
+    ],
     values: {},
     secret_configured: {},
     setup: { required: false, groups: [], bootstrap_missing: [] },
@@ -120,7 +132,7 @@ beforeEach(() => {
       {
         key: 'agent_timeout_s',
         env: 'AGENT_TIMEOUT_S',
-        label: 'Turn time limit',
+        label: 'Longest turn',
         description: '',
         unit: 'seconds',
         default: 3600,
@@ -184,7 +196,7 @@ describe('admin Audit log', () => {
     render(<AdminAuditLogPage />);
 
     expect(
-      await screen.findByRole('button', { name: 'Changed Turn time limit for all servers' }),
+      await screen.findByRole('button', { name: 'Changed Longest turn for all servers' }),
     ).toBeVisible();
     expect(screen.getAllByRole('columnheader').map((cell) => cell.textContent)).toEqual([
       'What',
@@ -943,9 +955,9 @@ describe('admin Audit log', () => {
         }),
       );
       render(<AdminAuditLogPage />);
-      await openRow(/^Changed Turn time limit/);
+      await openRow(/^Changed Longest turn/);
 
-      expect(fact('Changed')).toHaveTextContent('Turn time limit');
+      expect(fact('Changed')).toHaveTextContent('Longest turn');
       expect(fact('Before')).toHaveTextContent('1 h');
       expect(fact('After')).toHaveTextContent('2 h');
       const raw = screen.getByText(/"agent_timeout_s": 7200/);
@@ -954,6 +966,26 @@ describe('admin Audit log', () => {
       fireEvent.click(screen.getByText('As recorded'));
 
       expect(raw).toBeVisible();
+    });
+
+    it('of an application setting says its name and unit', async () => {
+      list.mockResolvedValue(
+        page([
+          entry(1, {
+            action: 'agent.settings.update',
+            category: 'settings',
+            details: {
+              changes: { 'accounts.session_ttl_days': 1 },
+              old_values: { 'accounts.session_ttl_days': 30 },
+            },
+          }),
+        ]),
+      );
+      render(<AdminAuditLogPage />);
+      await openRow(/^Changed Sign in again after/);
+
+      expect(fact('Before')).toHaveTextContent('30 days');
+      expect(fact('After')).toHaveTextContent('1 day');
     });
 
     it('of several has a line for each', async () => {
@@ -968,7 +1000,7 @@ describe('admin Audit log', () => {
       render(<AdminAuditLogPage />);
       await openRow(/^Changed 2 settings/);
       expect(
-        within(records()[0]).getByText('Turn time limit: 1 h → 2 h, terminal limit: Default → 4'),
+        within(records()[0]).getByText('Longest turn: 1 h → 2 h, terminal limit: Default → 4'),
       ).toBeInTheDocument();
 
       const table = within(screen.getByRole('table', { name: 'Changes' }));
@@ -976,7 +1008,7 @@ describe('admin Audit log', () => {
         table.getAllByRole('row').map((row) => [...row.children].map((c) => c.textContent)),
       ).toEqual([
         ['Changed', 'Before', 'After'],
-        ['Turn time limit', '1 h', '2 h'],
+        ['Longest turn', '1 h', '2 h'],
         ['terminal limit', 'Default', '4'],
       ]);
     });
