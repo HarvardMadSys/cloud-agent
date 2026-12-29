@@ -16,10 +16,16 @@ import { APIError } from '@/lib/utils/errors';
 import { connectionFields } from '@/test/compute';
 import { expectWaiting, held, press } from '@/test/heldRequest';
 
+import { emptyAdminAnswers } from '../../../adminKept';
+import { computeProviders } from '../../../reads/servers';
 import ServerSetupPage from './page';
 
 const toast = vi.hoisted(() => ({ success: vi.fn() }));
 vi.mock('react-hot-toast', () => ({ default: toast }));
+vi.mock('@/components/providers/AuthProvider', async (original) => ({
+  ...(await original<typeof import('@/components/providers/AuthProvider')>()),
+  useSignedInAccount: () => 'grace',
+}));
 vi.mock('@/lib/api/admin', async (original) => ({
   ...(await original<typeof import('@/lib/api/admin')>()),
   listAdminAuditLog: vi.fn(),
@@ -116,6 +122,7 @@ const prepared = { profiles: ['a', 'b'].map((id) => ({ id, label: id })) };
 
 beforeEach(() => {
   sessionStorage.clear();
+  emptyAdminAnswers();
   window.history.replaceState(null, '', '/admin/settings/servers/setup');
   answer();
   vi.mocked(listAdminAuditLog).mockResolvedValue({ entries: [], next_cursor: null } as never);
@@ -301,6 +308,24 @@ describe('Server setup', () => {
         expect(toast.success).toHaveBeenCalledWith(
           'servers works. New servers use key of Ada, which was chosen first.',
         ),
+      );
+      expect(api.setComputeSshKey).not.toHaveBeenCalled();
+    });
+
+    it('does not go by a read that began before that choice', async () => {
+      const early = held<ComputeCatalog>();
+      const before = await api.getComputeProviders();
+      vi.mocked(api.validateComputeConnection).mockImplementation(async () => {
+        vi.mocked(api.getComputeProviders).mockReturnValueOnce(early.promise);
+        void computeProviders.read('grace');
+        answer({ key: 'ada', connections: [made, sshKey('ada', 'key of Ada')] });
+        return { connection: { ...made, status: 'verified' } };
+      });
+      await create();
+      await waitFor(() => expect(api.validateComputeConnection).toHaveBeenCalled());
+      await early.answer(before);
+      await waitFor(() =>
+        expect(toast.success).toHaveBeenCalledWith(expect.stringContaining('chosen first')),
       );
       expect(api.setComputeSshKey).not.toHaveBeenCalled();
     });
