@@ -1,7 +1,7 @@
 import { spawn, spawnSync } from 'node:child_process';
 import { cpSync, existsSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
-import { createServer as createPortReservation } from 'node:net';
 import { join, resolve } from 'node:path';
+import { freePorts } from './free-ports.mjs';
 
 export const WEB_ROOT = resolve(import.meta.dirname, '..');
 export const NEXT_DIR = join(WEB_ROOT, '.next');
@@ -98,23 +98,6 @@ export function verifyStandaloneVariant(variant) {
   }
 }
 
-export async function reservePort() {
-  const reservation = createPortReservation();
-  await new Promise((resolve, reject) => {
-    reservation.once('error', reject);
-    reservation.listen(0, '127.0.0.1', resolve);
-  });
-  const address = reservation.address();
-  if (!address || typeof address === 'string') {
-    reservation.close();
-    throw new Error('Could not reserve a loopback port');
-  }
-  await new Promise((resolve, reject) =>
-    reservation.close((error) => (error ? reject(error) : resolve())),
-  );
-  return address.port;
-}
-
 function waitForTermination(termination, timeoutMs) {
   return new Promise((resolve) => {
     let finished = false;
@@ -134,7 +117,7 @@ export async function startStandalone({
   env,
   captureOutput = false,
   spawnProcess = spawn,
-  reserveServerPort = reservePort,
+  reserveServerPort = async () => (await freePorts(1))[0],
   signalTarget = process,
   stopGraceMs = STOP_GRACE_MS,
   forceKillWaitMs = FORCE_KILL_WAIT_MS,
