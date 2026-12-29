@@ -20,6 +20,7 @@ from tests.support.agent_jobs import (
     settled as _settled,
     shared_claim_attestation as _shared_claim_attestation,
 )
+from tests.support.audit import BY_ADMIN
 from tests.support.db import due_stop, heartbeat_one, waiting_on as _waiting_on
 from tests.support.follow_ups import append_follow_up
 from tests.support.session_forks import refused_fork
@@ -1209,7 +1210,7 @@ async def test_native_fork_ordinal_counts_settlement_even_if_job_finalization_fa
     assert (await job_store.conversation_queries.get_job(first["id"]))["native_turn_no"] == 1
     assert (await job_store.conversation_queries.get_job(second["id"]))["state"] == "queued"
 
-    await job_store.host_pool.set_host_settings(changes={"sandbox_disk_mib": 32768})
+    await job_store.host_pool.set_host_settings(changes={"sandbox_disk_mib": 32768}, **BY_ADMIN)
     assert (await job_store.host_pool.host_settings())["sandbox_disk_mib"] == 32768
     second_claim = await _claim(
         job_store,
@@ -2092,19 +2093,19 @@ async def test_concurrent_claims_keep_queued_turns_in_order(job_pool, job_store:
 
 async def test_enabled_archive_policy_requires_exact_host_and_replica_revision(job_store: Storage):
     job = await _create_job(job_store, task_prompt="archive-fenced work")
+    archives = {
+        "enabled": True,
+        "region": "us-east-1",
+        "kms_key_arn": (
+            "arn:aws:kms:us-east-1:123456789012:key/00000000-0000-0000-0000-000000000000"
+        ),
+        "expected_bucket_owner": "123456789012",
+        "max_archive_bytes": 2 * 1024**3,
+        "multipart_threshold_bytes": 8 * 1024**2,
+        "multipart_part_bytes": 8 * 1024**2,
+    }
     configured = await job_store.host_pool.set_sandbox_archive_settings(
-        expected_revision=0,
-        settings={
-            "enabled": True,
-            "region": "us-east-1",
-            "kms_key_arn": (
-                "arn:aws:kms:us-east-1:123456789012:key/00000000-0000-0000-0000-000000000000"
-            ),
-            "expected_bucket_owner": "123456789012",
-            "max_archive_bytes": 2 * 1024**3,
-            "multipart_threshold_bytes": 8 * 1024**2,
-            "multipart_part_bytes": 8 * 1024**2,
-        },
+        expected_revision=0, settings=archives, **BY_ADMIN
     )
     assert configured is not None and configured["revision"] == 1
 
@@ -2146,18 +2147,7 @@ async def test_enabled_archive_policy_requires_exact_host_and_replica_revision(j
 
     next_job = await _create_job(job_store, task_prompt="archive revision changed")
     next_policy = await job_store.host_pool.set_sandbox_archive_settings(
-        expected_revision=1,
-        settings={
-            "enabled": True,
-            "region": "us-east-1",
-            "kms_key_arn": (
-                "arn:aws:kms:us-east-1:123456789012:key/00000000-0000-0000-0000-000000000000"
-            ),
-            "expected_bucket_owner": "123456789012",
-            "max_archive_bytes": 1024**3,
-            "multipart_threshold_bytes": 8 * 1024**2,
-            "multipart_part_bytes": 8 * 1024**2,
-        },
+        expected_revision=1, settings={**archives, "max_archive_bytes": 1024**3}, **BY_ADMIN
     )
     assert next_policy is not None and next_policy["revision"] == 2
     assert (
@@ -3312,7 +3302,7 @@ async def test_retained_follow_up_keeps_owning_host_image_and_cli_pin_after_pool
         )
         is None
     )
-    assert await job_store.host_pool.set_active_runner_host(host="runner-b")
+    assert await job_store.host_pool.set_active_runner_host(host="runner-b", **BY_ADMIN)
     child = await append_follow_up(
         job_pool,
         parent_job_id=job["id"],

@@ -89,6 +89,9 @@ export const SearchIcon = line(
 /** Reads again, or changes to another. */
 export const RefreshIcon = line(<path d="M19.5 12a7.5 7.5 0 1 1-2.2-5.3M19.5 4.5v3.8h-3.8" />);
 
+/** Narrows a list, or puts it in another order. */
+export const FilterIcon = line(<path d="M4 7h16M7 12h10M10 17h4" />);
+
 export const DownloadIcon = line(<path d="M12 4v11m0 0-4-4m4 4 4-4M5 19h14" />);
 
 export const FolderIcon = line(

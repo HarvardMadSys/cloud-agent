@@ -50,6 +50,7 @@ REVIEWED_TABLES: dict[str, tuple[str, ...]] = {
         "terminal_ready",
         "waiting_for_sign_in",
         "status",
+        "release_reason",
         "started_at",
         "finished_at",
         "host_id",

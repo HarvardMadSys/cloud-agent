@@ -994,12 +994,16 @@ msgid ""
 "`lease_generation` and `lease_expires_at`, the context it ran with, the "
 "control plane's release when the attempt was claimed (`deployment_sha`), "
 "and how it ended: `finished`, `superseded` once its lease lapsed, or "
-"`aborted` before the agent started."
+"`aborted` before the agent started, with the reason in `release_reason`. "
+"An attempt aborted before `0193_release_reason.py`, or by an older "
+"control plane after it, has it only in its `attempt_aborted` event."
 msgstr ""
 "一轮在一台主机上的一次运行：持有租约的 worker、`lease_generation` 和 "
 "`lease_expires_at`、运行时的上下文、该 attempt "
 "被认领时控制平面的版本（`deployment_sha`），以及结束方式：正常结束为 `finished`；租约失效后为 "
-"`superseded`；agent 启动之前就中止的为 `aborted`。"
+"`superseded`；agent 启动之前就中止的为 `aborted`，原因记在 `release_reason` 中。在 "
+"`0193_release_reason.py` 之前中止的 attempt，以及在它之后由旧版控制平面中止的 attempt，原因只在各自的 "
+"`attempt_aborted` 事件里。"
 
 #: ../developer/database-schema.md
 msgid "`agent_job_events`"
@@ -1220,7 +1224,7 @@ msgid "One record of an attempt's log: that a span opened, grew, was noted on or
 msgstr "attempt 日志中的一条记录：某个 span 开始、增长、补充信息或结束（`record`）、该 span 的编号（`no`）、发生的时间（`at`），以及记录的其余内容（`value`）。`seq` 从 1 开始为一次 attempt 的记录连续编号。只追加。"
 
 #: ../developer/database-schema.md
-msgid "`0193_trajectory.py`"
+msgid "`0194_trajectory.py`"
 msgstr ""
 
 #: ../developer/database-schema.md
@@ -1979,12 +1983,13 @@ msgstr ""
 #: ../developer/database-schema.md
 msgid ""
 "The cached MCP registry directory that Admin settings name, refreshed "
-"hourly by default and saved only if the settings did not change "
-"meanwhile: when, from which registry and under which settings revision it"
-" was saved. Its servers are the rows of `agent_mcp_catalog_entries`."
+"hourly by default and saved only if that address did not change "
+"meanwhile and no newer scan saved first: when, from which registry and "
+"under which settings revision it was saved. Its servers are the rows of "
+"`agent_mcp_catalog_entries`."
 msgstr ""
 "Admin 设置中指定的 MCP "
-"注册表目录的缓存，默认每小时刷新一次，并且只有在此期间设置未变时才会保存：记录它保存的时间、来源注册表和设置版本。目录中的服务器是 "
+"注册表目录的缓存，默认每小时刷新一次，并且只有在此期间注册表地址未变、也没有更新的扫描先保存时才会保存：记录它保存的时间、来源注册表和设置版本。目录中的服务器是 "
 "`agent_mcp_catalog_entries` 的各行。"
 
 #: ../developer/database-schema.md

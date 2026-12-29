@@ -5,7 +5,7 @@ import toast, { Toaster } from 'react-hot-toast';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import type { AgentConversationApi } from '@/lib/api/agents';
 import { announceAgentSessionsChanged } from '@/lib/api/agentSessionEvents';
-import { expectReady } from '@/test/heldRequest';
+import { expectReady, held } from '@/test/heldRequest';
 import { jobRow } from '@/test/agentJobs';
 import { chooseRowAction } from '@/test/sidebarRows';
 
@@ -123,19 +123,31 @@ it('offers Undo after an archive, which puts the row back', async () => {
   expect(await screen.findByRole('link', { name: 'Task a' })).toBeInTheDocument();
 });
 
+/** The service refuses an Undo once the notice it was pressed in has gone. */
+function refuseUndo() {
+  const undoing = held<void>();
+  api.restore.mockReturnValueOnce(undoing.promise);
+  return async () => {
+    await waitFor(() => expect(screen.queryByText('Task archived')).toBeNull());
+    await undoing.refuse(new Error('refused'));
+  };
+}
+
 it('says when Undo failed, and tries again', async () => {
-  api.restore.mockRejectedValueOnce(new Error('refused'));
+  const refuse = refuseUndo();
   fireEvent.click(await archiveFirst());
+  await refuse();
   fireEvent.click(await screen.findByRole('button', { name: 'Retry' }));
   expect(api.restore).toHaveBeenCalledTimes(2);
   expect(await screen.findByRole('link', { name: 'Task a' })).toBeInTheDocument();
 });
 
 it('gives focus to a row when Undo and Retry are used from the keyboard, and to none after a click', async () => {
-  api.restore.mockRejectedValueOnce(new Error('refused'));
+  const refuse = refuseUndo();
   const undo = await archiveFirst();
   act(() => undo.focus());
   fireEvent.click(undo, { detail: 1 });
+  await refuse();
   const retry = await screen.findByRole('button', { name: 'Retry' });
   expect(document.activeElement?.closest('#agents-sidebar')).toBeNull();
 

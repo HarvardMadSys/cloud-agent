@@ -6,7 +6,8 @@
 
 import { useCallback, useEffect, useRef, useState, type CSSProperties } from 'react';
 import { useT } from '@/components/providers';
-import { KEYBOARD_INPUT_SELECTOR, isFreshEscape } from '@/lib/keyboardShortcuts';
+import { useEscape } from '@/components/ui/escapeLayers';
+import { KEYBOARD_INPUT_SELECTOR } from '@/lib/keyboardShortcuts';
 import { PaneResizer } from '../PaneResizer';
 import { ActivityWindow } from '../conversation/ActivityWindow';
 import type { ActivityOverview } from '../conversation/activityOverview';
@@ -113,23 +114,13 @@ export type ActivityPaneState = ReturnType<typeof useActivityPane>;
 
 /** Escape inside the pane closes it, unless a field or a dialog in it has the key. */
 export function useActivityPaneEscape({ activityVisible, closeActivity }: ActivityPaneState) {
-  useEffect(() => {
-    if (!activityVisible) return;
-    const onKeyDown = (event: KeyboardEvent) => {
-      const target = event.target instanceof Element ? event.target : null;
-      if (
-        !isFreshEscape(event) ||
-        !target?.closest(`#${ACTIVITY_PANE_ID}`) ||
-        target.closest(`${KEYBOARD_INPUT_SELECTOR}, [role="dialog"]:not(#${ACTIVITY_PANE_ID})`)
-      )
-        return;
-      event.preventDefault();
-      event.stopPropagation();
-      closeActivity();
-    };
-    window.addEventListener('keydown', onKeyDown, true);
-    return () => window.removeEventListener('keydown', onKeyDown, true);
-  }, [activityVisible, closeActivity]);
+  const narrow = useNarrowLayout();
+  useEscape(activityVisible, 'pane', ({ target }) => {
+    const from = target instanceof Element ? target : null;
+    if (!narrow && !from?.closest(`#${ACTIVITY_PANE_ID}`)) return false;
+    const kept = `${KEYBOARD_INPUT_SELECTOR}, [role="dialog"]:not(#${ACTIVITY_PANE_ID}), [role="menu"]`;
+    return from?.closest(kept) ? false : closeActivity();
+  });
 }
 
 export function JobActivityPane({
@@ -153,7 +144,7 @@ export function JobActivityPane({
   const pane = useRef<HTMLElement>(null);
   const narrow = useNarrowLayout();
   const sheet = narrow && activityVisible;
-  useSheet(pane, sheet, closeActivity);
+  useSheet(pane, sheet);
   if (!activityVisible) return null;
   return (
     <>

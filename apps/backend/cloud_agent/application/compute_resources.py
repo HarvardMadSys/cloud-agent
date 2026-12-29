@@ -59,6 +59,7 @@ from cloud_agent.providers.compute.compute_config import observation_seconds
 from cloud_agent.providers.compute.compute_secrets import ComputeSecretError
 from cloud_agent.providers.compute.setup_tunnels import tunnel_leftovers
 from cloud_agent.schemas.compute import (
+    PROVIDER_DEFAULTS,
     AddComputeConnection,
     ChameleonDefaults,
     CloudLabAutoscalingPolicy,
@@ -93,11 +94,6 @@ if TYPE_CHECKING:
     )
 
 logger = get_logger(__name__)
-
-_PROVIDER_DEFAULTS: dict[str, type[ChameleonDefaults | CloudLabDefaults]] = {
-    "chameleon": ChameleonDefaults,
-    "cloudlab": CloudLabDefaults,
-}
 
 # Other provider errors carry their own safe message.
 _CHECK_FAILURES = {
@@ -359,7 +355,7 @@ class ComputeCommands:
 
     async def provider_defaults(self, provider_id: str) -> dict[str, Any]:
         """The saved defaults a provider's forms start from; none for one without."""
-        model = _PROVIDER_DEFAULTS.get(provider_id)
+        model = PROVIDER_DEFAULTS.get(provider_id)
         if model is None:
             return {}
         self.registry.get(provider_id)
@@ -367,18 +363,27 @@ class ComputeCommands:
         return model.model_validate(stored).model_dump(mode="json")
 
     async def set_provider_defaults(
-        self, provider_id: str, defaults: ChameleonDefaults | CloudLabDefaults
+        self,
+        provider_id: str,
+        defaults: ChameleonDefaults | CloudLabDefaults,
+        *,
+        actor_id: str,
+        admin_ip: str,
     ) -> dict[str, Any]:
         """Replace the non-secret defaults new servers of this provider start from."""
         self.registry.get(provider_id)
         return await self.repository.set_provider_defaults(
-            provider_id, defaults.model_dump(mode="json")
+            provider_id, defaults.model_dump(mode="json"), actor_id=actor_id, admin_ip=admin_ip
         )
 
-    async def set_sign_in_key(self, request: SignInKey) -> dict[str, Any]:
+    async def set_sign_in_key(
+        self, request: SignInKey, *, actor_id: str, admin_ip: str
+    ) -> dict[str, Any]:
         """Name the saved SSH key every server and Server setup's machine sign in with."""
         try:
-            key = await self.repository.set_sign_in_key(request.ssh_connection_id)
+            key = await self.repository.set_sign_in_key(
+                request.ssh_connection_id, actor_id=actor_id, admin_ip=admin_ip
+            )
         except StorageConflict as exc:
             if exc.code is ConflictCode.AUTOSCALING_CONNECTION_UNVERIFIED:
                 raise ComputeRefusal(
@@ -430,7 +435,7 @@ class ComputeCommands:
         )
 
     async def set_cloudlab_autoscaling(
-        self, request: UpdateCloudLabAutoscaling, *, actor: str
+        self, request: UpdateCloudLabAutoscaling, *, actor_id: str, admin_ip: str
     ) -> dict[str, Any]:
         """Validate the provider account, immutable routes and automatic placement."""
         policy = request.policy
@@ -511,7 +516,8 @@ class ComputeCommands:
                 mode="json"
             ),
             profile_snapshots=snapshots,
-            requested_by=actor,
+            actor_id=actor_id,
+            admin_ip=admin_ip,
         )
         return self._cloudlab_autoscaling_view(saved)
 
@@ -1324,7 +1330,7 @@ class ComputeCommands:
             ssh_connection_id = await self._one_key()
             await self._connection(ssh_connection_id, "existing_ssh")
         effective = dict(supplied)
-        if provider_id in _PROVIDER_DEFAULTS:
+        if provider_id in PROVIDER_DEFAULTS:
             defaults = await self.provider_defaults(provider_id)
             if provider_id == "chameleon":
                 # Its saved defaults do not cover the whole form, such as host-key checking.

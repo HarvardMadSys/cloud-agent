@@ -2,8 +2,9 @@
  * No unit test may reach the network: a forgotten mock would send real requests, and one that
  * resolves after the environment is torn down throws where no test can catch it.
  */
+import { setImmediate as nextTask } from 'node:timers/promises';
 import { threadId } from 'node:worker_threads';
-import { cleanup, configure } from '@testing-library/react';
+import { cleanup, configure, getConfig } from '@testing-library/react';
 import { afterEach, beforeEach, vi } from 'vitest';
 import { clearAccountResources } from './src/components/features/profile/accountResource';
 import { resetRequestFacts } from './src/components/providers/requestFacts';
@@ -46,6 +47,22 @@ vi.mock('@/lib/api/serviceLoad', () => ({ getServiceLoad: vi.fn(async () => 'nor
 
 // The default 1 s failed correct renders on a busy CI host.
 configure({ asyncUtilTimeout: 5_000 });
+
+// React draws what arrives outside `act` in tasks of its own: the draw, its effects, and what those
+// set. `findBy…` and `waitFor` give it one task after they find what they look for, so on a busy
+// host a test looked at a page that was still being drawn. Ten has been enough for every test. Fake
+// timers do not hold these back. Wrapped once: a shared worker keeps the configuration from one
+// test file to the next.
+const { asyncWrapper } = getConfig();
+if (!('drawsFirst' in asyncWrapper)) {
+  const drawnFirst: typeof asyncWrapper = (find) =>
+    asyncWrapper(async () => {
+      const found = await find();
+      for (let task = 0; task < 10; task += 1) await nextTask();
+      return found;
+    });
+  configure({ asyncWrapper: Object.assign(drawnFirst, { drawsFirst: true }) });
+}
 
 // Node's BroadcastChannel, which jsdom leaves in place, reaches every worker thread of the run: a
 // signed-in page in one test file made a page in another read its session again. Each thread gets

@@ -25,6 +25,7 @@ export function PageHeader({
   about,
   back,
   actions,
+  beside = false,
   children,
 }: {
   title: string;
@@ -39,13 +40,17 @@ export function PageHeader({
   /** A `BackLink`. */
   back?: ReactNode;
   actions?: ReactNode;
+  /** The actions are short, such as a time and one icon, and stay beside the title on a phone. */
+  beside?: boolean;
   /** Lines between the title and the description, such as a state and an ID. */
   children?: ReactNode;
 }) {
   return (
     <header className="flex min-w-0 flex-col gap-2">
       {back}
-      <div className={`flex items-start justify-between gap-x-6 gap-y-3 ${ONE_ICON.row}`}>
+      <div
+        className={`flex items-start justify-between gap-x-6 gap-y-3 ${beside ? '' : ONE_ICON.row}`}
+      >
         <div className="min-w-0 flex-[1_1_20rem]">
           <div className="flex items-center gap-1">
             <h1
@@ -74,7 +79,11 @@ export function PageHeader({
           ) : null}
         </div>
         {actions ? (
-          <div className={`flex flex-wrap items-center gap-2 ${ONE_ICON.actions}`}>{actions}</div>
+          <div
+            className={`flex items-center gap-2 ${beside ? 'shrink-0' : `flex-wrap ${ONE_ICON.actions}`}`}
+          >
+            {actions}
+          </div>
         ) : null}
       </div>
     </header>

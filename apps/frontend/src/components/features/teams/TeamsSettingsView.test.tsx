@@ -26,6 +26,7 @@ import {
 } from '@/lib/api/teams';
 import { APIError } from '@/lib/utils/errors';
 import { deferred } from '@/test/deferred';
+import { expectReady, expectWaiting, held, press } from '@/test/heldRequest';
 import { TeamsSettingsView } from './TeamsSettingsView';
 
 vi.mock('@/components/providers/AuthProvider', () => ({
@@ -173,6 +174,70 @@ describe('TeamsSettingsView', () => {
     fireEvent.click(await screen.findByRole('button', { name: 'Retry' }));
     expect(await screen.findByRole('button', { name: 'Retry' })).toBeVisible();
     expect(screen.getByRole('button', { name: /^Platform/ })).toBeVisible();
+  });
+
+  it('keeps an open team’s last details on screen when reading them again fails', async () => {
+    view();
+    expect(await screen.findByRole('region', { name: 'Members' })).toBeVisible();
+    cleanup();
+
+    vi.mocked(listMembers).mockRejectedValueOnce(new Error('offline'));
+    view();
+    expect(await screen.findByRole('alert')).toHaveTextContent('Teams could not be loaded.');
+    expect(screen.getByRole('region', { name: 'Members' })).toHaveTextContent('Alice');
+
+    // Retry keeps its focus while the team is read, and when it still cannot be.
+    const again = held<TeamMember[]>();
+    vi.mocked(listMembers).mockReturnValueOnce(again.promise);
+    const retry = screen.getByRole('button', { name: 'Retry' });
+    press(retry);
+    expectWaiting(retry, listMembers, 3);
+    await again.refuse(new Error('offline'));
+    expectReady(retry);
+    expect(retry).toHaveFocus();
+
+    press(retry);
+    await waitFor(() => expect(screen.queryByRole('alert')).not.toBeInTheDocument());
+    expect(screen.getByRole('region', { name: 'Members' })).toHaveTextContent('Alice');
+  });
+
+  it('says why a change failed when the team cannot be read again either', async () => {
+    vi.mocked(listJoinRequests).mockResolvedValue([bobAsks]);
+    vi.mocked(decideJoinRequest).mockRejectedValue(new Error('offline'));
+    view();
+    const approve = await screen.findByRole('button', { name: 'Approve' });
+    vi.mocked(listMembers).mockRejectedValueOnce(new Error('offline'));
+    fireEvent.click(approve);
+    expect(await screen.findByRole('button', { name: 'Retry' })).toBeVisible();
+    expect(screen.getAllByRole('alert')).toHaveLength(2);
+    expect(screen.getByRole('region', { name: 'Members' })).toBeVisible();
+  });
+
+  it('says why a change was refused also when the team may no longer be read', async () => {
+    vi.mocked(listJoinRequests).mockResolvedValue([bobAsks]);
+    vi.mocked(decideJoinRequest).mockRejectedValue(
+      new APIError('forbidden', 'Only a team’s admins may answer requests.', 403),
+    );
+    view();
+    const approve = await screen.findByRole('button', { name: 'Approve' });
+    vi.mocked(listMembers).mockRejectedValue(new APIError('not_found', 'No such team.', 404));
+    // Until the list of teams is read again, which closes the team.
+    vi.mocked(listTeams).mockReturnValue(new Promise(() => undefined));
+    fireEvent.click(approve);
+    await screen.findByText('Teams could not be loaded.');
+    expect(screen.queryByRole('region', { name: 'Members' })).not.toBeInTheDocument();
+    expect(screen.getAllByRole('alert')).toHaveLength(2);
+  });
+
+  it('does not show a team as it was before a change that went through', async () => {
+    vi.mocked(listJoinRequests).mockResolvedValue([bobAsks]);
+    vi.mocked(decideJoinRequest).mockResolvedValue(undefined as never);
+    view();
+    const approve = await screen.findByRole('button', { name: 'Approve' });
+    vi.mocked(listMembers).mockRejectedValueOnce(new Error('offline'));
+    fireEvent.click(approve);
+    expect(await screen.findByRole('button', { name: 'Retry' })).toBeVisible();
+    expect(screen.queryByRole('region', { name: 'Members' })).not.toBeInTheDocument();
   });
 
   it('lists your own requests that wait for approval', async () => {
