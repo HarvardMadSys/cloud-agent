@@ -25,6 +25,7 @@ from cloud_agent_host.archive.sandbox_archive_presigned import (
     SignedArchiveRequest,
 )
 from cloud_agent_host.session_lifecycle import SessionLeaseLost
+from cloud_agent_shared.log_context import carry
 from cloud_agent_shared.sandbox_archive_settings import MIB
 
 if TYPE_CHECKING:
@@ -177,7 +178,7 @@ def send_parts(
         ) as client,
         ThreadPoolExecutor(_PART_WORKERS, thread_name_prefix="sandbox-archive-part") as workers,
     ):
-        return dict(sent for sent in workers.map(send, sorted(requests)) if sent is not None)
+        return dict(sent for sent in workers.map(carry(send), sorted(requests)) if sent is not None)
 
 
 def upload_deadline(requests: Mapping[int, SignedArchiveRequest]) -> float:

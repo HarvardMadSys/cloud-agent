@@ -20,6 +20,7 @@ from fastapi import HTTPException
 from cloud_agent_host.container.sandbox import SandboxError
 from cloud_agent_host.logging_utils import get_logger
 from cloud_agent_shared.host_settings import SANDBOX_MANAGER_SETTING_KEYS, default_values
+from cloud_agent_shared.log_context import LogIds, bind
 from cloud_agent_shared.secret_redaction import SecretRedactor
 
 if TYPE_CHECKING:
@@ -89,8 +90,11 @@ class _TerminalSession:
         limits: _TerminalLimits | None = None,
         secrets: dict[str, str] | None = None,
         on_result: Callable[[dict[str, Any]], None] | None = None,
+        log_ids: LogIds | None = None,
     ) -> None:
         self.id = terminal_id
+        #: What its thread's log lines name: the thread outlives the request that opened it.
+        self._log_ids = log_ids or LogIds()
         self.shell = process.shell
         self.cwd = "/workspace"
         self.rows = rows
@@ -123,7 +127,7 @@ class _TerminalSession:
         self._active_streams = 0
         self._async_waiters: set[asyncio.Future[None]] = set()
         self._pump_thread = threading.Thread(
-            target=self._pump,
+            target=self._run,
             daemon=True,
             name=f"workspace-terminal-{terminal_id[-8:]}",
         )
@@ -131,7 +135,7 @@ class _TerminalSession:
     def start(self, ready: ReadyThread | None = None) -> None:
         """Start draining output, on ``ready`` when given, so the PTY can never back up."""
         if ready is not None:
-            self._pump_thread = ready.give(self._pump)
+            self._pump_thread = ready.give(self._run)
         else:
             self._pump_thread.start()
 
@@ -437,6 +441,10 @@ class _TerminalSession:
             reset_seq = oldest.seq
         if reset_seq is not None:
             self._events.appendleft(_TerminalEvent(reset_seq, "reset", reason="output_truncated"))
+
+    def _run(self) -> None:
+        with bind(**self._log_ids):
+            self._pump()
 
     def _pump(self) -> None:
         """Continuously drain the PTY and publish one terminal exit event."""
