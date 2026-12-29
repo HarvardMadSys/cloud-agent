@@ -3697,7 +3697,7 @@
         "type": "object"
       },
       "AdminSecurityChecks": {
-        "description": "The checklist, in the order the Overview lists it.",
+        "description": "The checks, in the order Admin lists them.",
         "properties": {
           "checks": {
             "items": {

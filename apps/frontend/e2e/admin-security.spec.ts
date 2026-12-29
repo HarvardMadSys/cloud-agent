@@ -1,5 +1,6 @@
 import { CHECK_TITLES } from '../src/app/(agents)/admin/overview/security';
-import { heldAdministrator, type Read } from './adminPages';
+import { captchaSettings, overviewAnswers } from './adminOverviewFixtures';
+import { heldAdministrator, readsOf, type Read } from './adminPages';
 import { expect, test } from './network-change';
 
 /** How long the page waits for a slow read before it draws what the others answered. */
@@ -48,6 +49,51 @@ test('the section the address names is brought back once longer lists above it a
   await expect
     .poll(async () => Math.abs((await section.boundingBox())!.y - landed))
     .toBeLessThanOrEqual(1);
+});
+
+test("each check's status, words and link begin on one baseline", async ({ page }) => {
+  await page.setViewportSize({ width: 1100, height: 760 });
+  const reads = await heldAdministrator(page, 'many');
+  for (const read of readsOf('/admin/security')) await reads.answer(read);
+  await page.goto('/admin/security');
+  const checks = page.getByRole('list', { name: 'Security checks' }).getByRole('listitem');
+  await expect(checks).toHaveCount(6);
+  for (const check of await checks.all()) {
+    // Every piece is 14px on a 20px line, so equal tops are equal baselines.
+    const tops = await check.evaluate((row) =>
+      [row.querySelector('[aria-hidden="true"]')!.nextSibling!, ...row.querySelectorAll('p, a')]
+        .slice(0, 3)
+        .map((node) => {
+          const range = document.createRange();
+          range.selectNodeContents(node);
+          return range.getClientRects()[0].top;
+        }),
+    );
+    expect(tops).toHaveLength(3);
+    expect(Math.max(...tops) - Math.min(...tops)).toBeLessThan(0.5);
+  }
+});
+
+test('with only the site key of the captcha empty, its check opens that field, focused', async ({
+  page,
+}) => {
+  const checks = overviewAnswers()['/admin/agent/overview/security-checks'];
+  const reads = await heldAdministrator(page, 'none', {
+    settings: captchaSettings(true),
+    security: {
+      ...checks,
+      checks: checks.checks.map((check) =>
+        check.id === 'captcha' ? { ...check, site_key_set: false } : check,
+      ),
+    },
+  });
+  for (const read of new Set([...readsOf('/admin/security'), ...readsOf('/admin/settings')]))
+    await reads.answer(read);
+  await page.goto('/admin/security');
+  await page.getByRole('link', { name: 'Captcha settings' }).click();
+  const field = 'application-setting-accounts.turnstile_site_key';
+  await expect(page).toHaveURL((url) => url.hash === `#${field}`);
+  await expect(page.locator(`[id="${field}"]`)).toBeFocused();
 });
 
 test.describe('under a finger', () => {

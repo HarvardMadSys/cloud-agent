@@ -840,9 +840,9 @@ msgstr ""
 
 #: ../developer/code-structure.md
 msgid ""
-"The admin Overview and its security checklist, stored observations, "
+"The admin Overview, the security checks, stored observations, "
 "conversation metadata, the database browser, and named admin tokens"
-msgstr "管理员 Overview 页面及其安全检查清单、保存的观测数据、对话元数据、数据库浏览器和具名管理员令牌"
+msgstr "管理员 Overview 页面、安全检查、保存的观测数据、对话元数据、数据库浏览器和具名管理员令牌"
 
 #: ../developer/code-structure.md
 msgid "`admin_sandboxes`, `admin_sandbox_inventory`"

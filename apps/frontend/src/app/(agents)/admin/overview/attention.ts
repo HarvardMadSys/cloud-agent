@@ -117,7 +117,7 @@ function failedCheckItem(check: SecurityCheck, generatedAt: string, now: number)
   };
 }
 
-/** The other warnings may be intended, such as open sign-up, and stay in the checklist. */
+/** The other warnings may be intended, such as open sign-up. Security has them all. */
 function securityItems(security: AdminSecurityChecks, now: number): AttentionItem[] {
   return security.checks.flatMap((check): AttentionItem[] => {
     if (check.status === 'failed') return [failedCheckItem(check, security.generated_at, now)];

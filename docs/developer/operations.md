@@ -83,8 +83,7 @@ lists a Fork without any as well, unless a turn result is selected.
 
 Then come four parts: turns per day, the most active users, the five leases that
 end first, and the five latest changes from the Audit log, with the old and the
-new value where the record has them. **Security checklist** at the foot opens to
-the checks below.
+new value where the record has them.
 
 `GET /admin/agent/overview` returns the people waiting, the turns running and
 waiting, the failed turns and the unfinished sandbox deletions. The latest changes
@@ -98,7 +97,7 @@ A page that was open before an update still asks for what the former Overview
 showed: `sensitive_events`, and `GET /admin/agent/overview/top-users`. Both stay
 for now and will be removed.
 
-### The security checklist
+### Security checks
 
 **Admin → Security** shows these checks, and under them every administrator and
 the [named admin tokens](local-accounts.md#named-tokens). An administrator whose

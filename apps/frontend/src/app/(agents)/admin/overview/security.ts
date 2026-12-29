@@ -204,19 +204,3 @@ export function checkRow(check: SecurityCheck, generatedAt: string, now = Date.n
   if (check.id === 'weak_credentials') return weakCredentialsRow(check);
   return settingRow(check);
 }
-
-const STATUS_ORDER: SecurityCheckStatus[] = ['failed', 'warning', 'passed'];
-
-export function checklistSummary(checks: { status: SecurityCheckStatus }[]): string {
-  const words: Record<SecurityCheckStatus, [string, string]> = {
-    failed: ['failed', 'failed'],
-    warning: ['warning', 'warnings'],
-    passed: ['passed', 'passed'],
-  };
-  return STATUS_ORDER.map((status) => {
-    const count = checks.filter((check) => check.status === status).length;
-    return count > 0 ? countOf(count, ...words[status]) : null;
-  })
-    .filter(Boolean)
-    .join(' · ');
-}

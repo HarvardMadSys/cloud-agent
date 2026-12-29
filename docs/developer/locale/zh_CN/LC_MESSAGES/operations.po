@@ -461,11 +461,10 @@ msgstr ""
 msgid ""
 "Then come four parts: turns per day, the most active users, the five "
 "leases that end first, and the five latest changes from the Audit log, "
-"with the old and the new value where the record has them. **Security "
-"checklist** at the foot opens to the checks below."
+"with the old and the new value where the record has them."
 msgstr ""
 "再往下是四个部分：每天的轮次、最活跃的用户、最先到期的五个租约，以及 Audit log "
-"中最近的五项更改；记录中有旧值和新值时一并显示。页面底部的 **Security checklist** 展开后显示下面的检查。"
+"中最近的五项更改；记录中有旧值和新值时一并显示。"
 
 #: ../developer/operations.md:89
 msgid ""
@@ -494,8 +493,8 @@ msgstr ""
 "/admin/agent/overview/top-users`。两者暂时保留，以后会移除。"
 
 #: ../developer/operations.md:91
-msgid "The security checklist"
-msgstr "安全检查清单"
+msgid "Security checks"
+msgstr "安全检查"
 
 #: ../developer/operations.md
 msgid ""

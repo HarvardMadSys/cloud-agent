@@ -608,7 +608,7 @@ export interface ApiSchemas {
     generation: number;
     last_activity_at: string;
   };
-  /** The checklist, in the order the Overview lists it. */
+  /** The checks, in the order Admin lists them. */
   AdminSecurityChecks: {
     checks: (ApiSchemas['SignupSecurityCheck'] | ApiSchemas['CaptchaSecurityCheck'] | ApiSchemas['SettingSecurityCheck'] | ApiSchemas['AdminTokenSecurityCheck'] | ApiSchemas['WeakCredentialsSecurityCheck'])[];
     generated_at: string;
