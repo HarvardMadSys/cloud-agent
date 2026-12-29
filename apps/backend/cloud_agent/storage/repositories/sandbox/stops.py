@@ -83,7 +83,9 @@ _SWEEP_MAY_DELETE_SQL = f"""(
 #: error when the sweep asked, so the sweep asks again, later after each refusal: nothing else frees
 #: the space the sandbox takes. Only while ``$2``, archives are enabled. A request still pending has
 #: used up its tries to have the host drop what it packed. Going on with it repeats only that, so
-#: nothing is packed again before the host has answered.
+#: nothing is packed again before the host has answered. The host's answer and its time are read from the
+#: sandbox's events, which commit with the request's changes. A write of the attempt history may be
+#: dropped.
 _FULL_DISK_RETRY_SQL = f"""(
     $2::boolean AND NOT g.deletion_discard AND g.state = {GroupState.STOPPED.sql}
     AND (
@@ -94,10 +96,11 @@ _FULL_DISK_RETRY_SQL = f"""(
         )
     )
     AND (
-        SELECT bool_or(tried.sandbox_manager_status = 507)
-               AND max(tried.finished_at) < NOW() - {_sweep_wait_sql(FULL_DISK_RETRY_SECONDS)}
-        FROM agent_sandbox_deletion_attempts tried
-        WHERE tried.request_id = g.deletion_request_id
+        SELECT bool_or(tried.details->>'sandbox_manager_status' = '507')
+               AND max(tried.created_at) < NOW() - {_sweep_wait_sql(FULL_DISK_RETRY_SECONDS)}
+        FROM agent_sandbox_events tried
+        WHERE tried.sandbox_id = g.id
+          AND tried.details->>'request_id' = g.deletion_request_id
     )
 )"""
 

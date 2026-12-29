@@ -5,6 +5,7 @@ The worker and the store are real. The host and S3 are stand-ins.
 
 from __future__ import annotations
 
+import asyncio
 from typing import TYPE_CHECKING, Any
 
 import pytest
@@ -14,6 +15,8 @@ from cloud_agent.sandbox_manager.sandbox_manager_client import SandboxManagerErr
 from cloud_agent.workers import sandbox_deletion as worker
 
 if TYPE_CHECKING:
+    from collections.abc import AsyncIterator
+
     from cloud_agent.storage.assembly import Storage
 
 pytestmark = [pytest.mark.dbtest, pytest.mark.asyncio]
@@ -98,11 +101,30 @@ async def _group(pool) -> dict[str, Any]:
 
 async def _age(pool, minutes: int) -> None:
     """Make the last answer of the host ``minutes`` old."""
+    async with pool.acquire() as conn, conn.transaction():
+        # The events are append-only.
+        await conn.execute("SET LOCAL session_replication_role = replica")
+        await conn.execute(
+            "UPDATE agent_sandbox_events SET created_at = NOW() - make_interval(mins => $1)",
+            minutes,
+        )
+
+
+@pytest.fixture(params=["INSERT", "UPDATE"])
+async def slow_history(request, job_pool) -> AsyncIterator[None]:
+    """Writes of the attempt history take longer than the deletion waits for them."""
     await _execute(
-        pool,
-        "UPDATE agent_sandbox_deletion_attempts "
-        f"SET finished_at = NOW() - INTERVAL '{minutes} minutes'",
+        job_pool,
+        f"""
+        CREATE FUNCTION stall_attempt_history() RETURNS trigger LANGUAGE plpgsql AS $$
+        BEGIN PERFORM pg_sleep(10); RETURN NEW; END; $$;
+        CREATE TRIGGER stall_attempt_history BEFORE {request.param}
+        ON agent_sandbox_deletion_attempts
+        FOR EACH ROW EXECUTE FUNCTION stall_attempt_history();
+        """,
     )
+    yield
+    await _execute(job_pool, "DROP FUNCTION stall_attempt_history() CASCADE")
 
 
 async def _refused(pool, store: Storage, *, minutes_ago: int, state: str = "failed") -> str:
@@ -130,6 +152,46 @@ async def test_it_is_asked_for_again_with_an_archive(job_pool, job_store: Storag
     assert (host.packs, host.discards) == (2, 0)
     assert (await _group(job_pool))["deletion_state"] == "failed"
     assert await worker.retire_deleted_session_sandboxes(job_store) == 0
+
+
+@pytest.mark.usefixtures("slow_history")
+async def test_it_is_asked_for_again_when_the_attempt_history_was_not_written(
+    job_pool, job_store: Storage, host: _Host
+):
+    refused = await _refused(job_pool, job_store, minutes_ago=59)
+    async with job_pool.acquire() as conn:
+        assert not await conn.fetchval(
+            "SELECT COUNT(*) FROM agent_sandbox_deletion_attempts "
+            "WHERE finished_at IS NOT NULL OR sandbox_manager_status IS NOT NULL"
+        )
+    assert await worker.retire_deleted_session_sandboxes(job_store) == 0
+    await _age(job_pool, 61)
+    assert await worker.retire_deleted_session_sandboxes(job_store) == 1
+    assert (await _group(job_pool))["deletion_request_id"] != refused
+
+
+async def test_it_is_asked_for_again_when_the_worker_ended_before_it_recorded_the_refusal(
+    job_pool, job_store: Storage, host: _Host, monkeypatch
+):
+    await settled_stopped_group(job_pool, job_store)
+    await _execute(job_pool, "UPDATE agent_threads SET deleted_at = NOW()")
+    assert await worker.retire_deleted_session_sandboxes(job_store) == 1
+
+    async def ends(*_args: Any) -> dict[str, Any]:
+        raise asyncio.CancelledError
+
+    with monkeypatch.context() as patch:
+        patch.setattr(host, "abort_sandbox_deletion", ends)
+        with pytest.raises(asyncio.CancelledError):
+            await worker.delete_one_archived_sandbox(job_store)
+
+    # The next worker only has the host drop the archive.
+    await _execute(job_pool, "UPDATE agent_sandboxes SET deletion_claim_expires_at = NOW()")
+    assert await worker.delete_one_archived_sandbox(job_store)
+    assert (host.packs, host.aborts) == (1, 1)
+    assert (await _group(job_pool))["deletion_state"] == "failed"
+    await _age(job_pool, 61)
+    assert await worker.retire_deleted_session_sandboxes(job_store) == 1
 
 
 async def test_it_waits_longer_after_each_refusal_up_to_a_day(
