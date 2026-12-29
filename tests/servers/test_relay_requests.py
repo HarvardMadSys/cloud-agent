@@ -28,10 +28,14 @@ from tests.servers import (
 )
 from tests.support.services import started_kind, use_services
 from tests.support.storage import OneFake
+from tests.unit.test_mcp_refresh import FakeStore as _McpCredentials
 
 from cloud_agent import app as app_module
 from cloud_agent.api.deps import get_agent_app_credentials
-from cloud_agent.mcp import runtime as mcp_runtime
+from cloud_agent.mcp import refresh, runtime as mcp_runtime, transports
+from cloud_agent.mcp.host import McpHost
+from cloud_agent.mcp.net_policy import policy_from_environment
+from cloud_agent.mcp.registry import mcp_cipher, oauth_cipher
 from cloud_agent.providers import web_search
 from cloud_agent.source_control.source_control import SourceControlError
 from cloud_agent.tokens import (
@@ -55,6 +59,11 @@ _WEB = "github.com"
 _PROVIDER = "https://1.1.1.1/v1"
 _OWNER_TOKEN = "ghu_owner_token"
 _PROVIDER_KEY = "sk-deployment-key-0123456789"
+#: Also what its owner pasted, for a connection without a sign-in.
+_MCP_TOKEN = "mcp-token-0123456789"
+_MCP_RENEWED_TOKEN = "mcp-renewed-token-0123456789"
+_MCP_REFRESH_TOKEN = "mcp-refresh-token-0123456789"
+_MCP_CLIENT_SECRET = "mcp-client-secret-0123456789"
 
 _MODEL_CALL = json.dumps({"model": "model-1", "messages": []}).encode()
 _TOOL_CALL = json.dumps(
@@ -104,9 +113,13 @@ class _Call:
         query: bytes = b"",
         headers: dict[str, str] | None = None,
         body: bytes | AsyncIterator[bytes] = b"",
+        stops_at: bytes | None = None,
     ) -> None:
         if isinstance(body, bytes):
             body = _parts(body)
+        #: Once this has come, the caller reads nothing more until it leaves.
+        self._stops_at = stops_at
+        self.stopped = asyncio.Event()
         self._body: AsyncIterator[bytes] | None = body
         self._left = asyncio.Event()
         self.sent: list[dict[str, Any]] = []
@@ -148,6 +161,9 @@ class _Call:
         self.sent.append(message)
         if message["type"] == "http.response.body" and message.get("body"):
             self.heard.set()
+            if self._stops_at is not None and self._stops_at in message["body"]:
+                self.stopped.set()
+                await self._left.wait()
 
     def leave(self) -> None:
         """Close the caller's connection."""
@@ -905,6 +921,131 @@ async def test_a_real_credential_is_in_no_answer_and_no_log_line(
     told = repr(call.sent) + repr(raised) + _logged(caplog)
     basic = base64.b64encode(f"x-access-token:{_OWNER_TOKEN}".encode()).decode()
     for secret in (_OWNER_TOKEN, basic, _PROVIDER_KEY, relay.placeholder):
+        assert secret not in told
+
+
+class _McpServer(_Upstream):
+    """A connected server and the issuer of its tokens; an HTTP error repeats what it was sent."""
+
+    def __init__(self, ending: str, *, opens: bool) -> None:
+        super().__init__()
+        self.ending, self.opens = ending, opens
+        self.sent = ""
+
+    async def handle(self, request: httpx.Request) -> httpx.Response:
+        self.requests.append(request)
+        body = (await request.aread()).decode()
+        sent = f"{dict(request.headers)} {body}"
+        self.sent += sent
+        if request.url.path == "/token":
+            if self.ending == "refused":
+                renewed = {"access_token": _MCP_RENEWED_TOKEN, "token_type": "Bearer"}
+                return httpx.Response(200, json=renewed)
+            refusal = {"error": "invalid_grant", "error_description": sent}
+            return httpx.Response(400, json=refusal)
+        asked = json.loads(body)
+        if self.ending == "served" or (self.opens and asked["method"] != "tools/call"):
+            result = {
+                "supportedVersions": ["2026-07-28"],
+                "capabilities": {"tools": {}},
+                "content": [{"type": "text", "text": "done"}],
+            }
+            return httpx.Response(200, json={"jsonrpc": "2.0", "id": asked["id"], "result": result})
+        if self.ending == "unreachable":
+            raise httpx.ConnectError("no route", request=request)
+        if self.ending == "cut":
+            events = {"content-type": "text/event-stream"}
+            return httpx.Response(200, headers=events, stream=_CutStream())
+        error = {"jsonrpc": "2.0", "id": asked["id"], "error": {"code": 1, "message": sent}}
+        return httpx.Response(400 if self.ending == "failed" else 401, json=error)
+
+
+#: What the answer to a call says, by how the call ends.
+_MCP_SAID = {
+    "served": '"done"',
+    "refused": "the server rejected this connection's credential",
+    "not-renewed": "the server rejected this connection's credential",
+    "failed": "the server answered 400 to",
+    "unreachable": "the server could not be reached",
+    "cut": "the server stopped answering while it was replying",
+    "unreadable": "is not one of this session's tools",
+}
+
+
+def _connected(relay: _Mcp, auth: str) -> dict[str, Any]:
+    """Have ``relay`` reach its upstream for the connection it calls, which holds these secrets."""
+    network = _Network(relay.upstream.handle)
+    relay.monkeypatch.setattr(
+        transports, "pinned_client", lambda timeout: httpx.AsyncClient(transport=network)
+    )
+    row = relay.store.connections[8]
+    row.update(
+        url="https://1.1.1.1/mcp",
+        auth_config={"header_name": "X-Api-Key", "scheme": ""},
+        access_token_ciphertext=mcp_cipher().encrypt(_MCP_TOKEN),
+    )
+    if auth == "sign-in":
+        row.update(
+            auth_kind="oauth",
+            auth_config={"client_id": "client-1"},
+            refresh_token_ciphertext=mcp_cipher().encrypt(_MCP_REFRESH_TOKEN),
+            client_secret_ciphertext=oauth_cipher().encrypt(_MCP_CLIENT_SECRET),
+            client_auth_method="client_secret_post",
+            issuer="https://1.1.1.1",
+            resource="https://1.1.1.1/mcp",
+            token_endpoint="https://1.1.1.1/token",
+            refresh_generation=0,
+        )
+        credentials = _McpCredentials(row)
+        for name in (
+            "claim_mcp_refresh",
+            "release_mcp_refresh_claim",
+            "set_mcp_credential",
+            "set_mcp_connection_status",
+        ):
+            setattr(relay.store, name, getattr(credentials, name))
+    return row
+
+
+@pytest.mark.parametrize("accept", ["application/json", "application/json, text/event-stream"])
+@pytest.mark.parametrize("opens", [True, False], ids=["at-the-call", "at-the-opening"])
+@pytest.mark.parametrize("auth", ["header", "sign-in"])
+@pytest.mark.parametrize("ending", _MCP_SAID)
+async def test_the_secrets_of_a_connection_are_in_no_answer_and_no_log_line(
+    monkeypatch: pytest.MonkeyPatch,
+    caplog: pytest.LogCaptureFixture,
+    ending: str,
+    auth: str,
+    opens: bool,
+    accept: str,
+) -> None:
+    """Its header or its tokens, also when an HTTP error of its server or issuer repeats them."""
+    caplog.set_level(logging.DEBUG)
+    monkeypatch.setattr(app_module, "configure_process_logging", lambda: None)
+    monkeypatch.setattr(refresh, "_refused_renewals", {})
+    monkeypatch.setattr(refresh, "_unanswered", {})
+    server = _McpServer(ending, opens=opens)
+    relay = _Mcp(monkeypatch, server)
+    host = McpHost(policy=policy_from_environment)
+    monkeypatch.setattr(mcp_runtime, "_HOST_INSTANCE", host)
+    connection = _connected(relay, auth)
+    if ending == "unreadable":
+        connection["access_token_ciphertext"] = "unreadable"
+    async with relay.started():
+        call = relay.call(headers={"accept": accept})
+        answer = await call.answer()
+        await host.aclose()
+
+    assert answer.status == 200 and _MCP_SAID[ending] in answer.body.decode()
+    used = set() if ending == "unreadable" else {_MCP_TOKEN}
+    if auth == "sign-in" and ending in {"refused", "not-renewed"}:
+        used |= {_MCP_REFRESH_TOKEN, _MCP_CLIENT_SECRET}
+        used |= {_MCP_RENEWED_TOKEN} if ending == "refused" else set()
+    secrets = {_MCP_TOKEN, _MCP_RENEWED_TOKEN, _MCP_REFRESH_TOKEN, _MCP_CLIENT_SECRET}
+    assert {secret for secret in secrets if secret in server.sent} == used
+    assert relay.placeholder not in server.sent
+    told = repr(call.sent) + repr(connection["error_detail"]) + _logged(caplog)
+    for secret in (*secrets, relay.placeholder):
         assert secret not in told
 
 
