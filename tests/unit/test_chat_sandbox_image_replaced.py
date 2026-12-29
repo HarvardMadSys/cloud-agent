@@ -14,6 +14,7 @@ from types import SimpleNamespace
 
 import pytest
 
+from cloud_agent_host.archive.sandbox_checkpoints import checkpoint_image_reference
 from cloud_agent_host.container.chat_sandbox import ChatSandboxManager, ChatSandboxSpec
 from cloud_agent_host.container.chat_sandbox_models import (
     IMAGE_REPLACED_BEFORE_CREATE,
@@ -21,6 +22,7 @@ from cloud_agent_host.container.chat_sandbox_models import (
 )
 from cloud_agent_host.container.sandbox import ContainerBackend, SandboxError
 from cloud_agent_host.network.chat_sandbox_network import ChatSandboxNetwork
+from cloud_agent_shared.environment_snapshots import snapshot_image_reference
 
 _LOCAL = "sha256:" + "8" * 64
 #: How Docker's containerd image store names a locally built image.
@@ -35,7 +37,7 @@ def _plain_group_network(monkeypatch):
     monkeypatch.setattr(ChatSandboxNetwork, "require_host_rules", lambda _self: None)
 
 
-def _spec(image: str) -> ChatSandboxSpec:
+def _spec(image: str | None) -> ChatSandboxSpec:
     return ChatSandboxSpec(
         thread_id="athr_01",
         sandbox_id="asbx_01",
@@ -74,18 +76,19 @@ def _missing(image: str, *, pull: bool) -> str:
     )
 
 
+@pytest.mark.parametrize("overridden", [False, True], ids=["pinned", "override"])
 @pytest.mark.parametrize("image", [_LOCAL, _LOCAL_NAMED], ids=["id", "name"])
 def test_a_create_from_a_replaced_local_image_is_refused_in_words_the_owner_can_act_on(
-    monkeypatch, image
+    monkeypatch, image, overridden
 ):
     manager = ChatSandboxManager(ContainerBackend(image="img"))
-    command = manager.build_create_command(_spec(image))
-    pull = command[command.index("--pull") + 1] != "never" if "--pull" in command else True
+    override = image if overridden else None
+    pull = _pull_policy(manager.build_create_command(_spec(image), image=override))
     # Docker never looks elsewhere for a bare id.
-    _create_fails(monkeypatch, _missing(image, pull=pull and image != _LOCAL))
+    _create_fails(monkeypatch, _missing(image, pull=pull != "never" and image != _LOCAL))
 
     with pytest.raises(SandboxImageReplaced) as refused:
-        manager.create(_spec(image))
+        manager.create(_spec(image), image=override)
 
     assert str(refused.value) == IMAGE_REPLACED_BEFORE_CREATE
     assert "No such image" not in str(refused.value)
@@ -93,30 +96,73 @@ def test_a_create_from_a_replaced_local_image_is_refused_in_words_the_owner_can_
     assert isinstance(refused.value, SandboxError)
 
 
-def test_docker_may_fetch_only_a_pullable_image():
+def _pull_policy(command: list[str]) -> str | None:
+    return command[command.index("--pull") + 1] if "--pull" in command else None
+
+
+@pytest.mark.parametrize("image", [_LOCAL, _LOCAL_NAMED], ids=["id", "name"])
+@pytest.mark.parametrize("overridden", [False, True], ids=["pinned", "override"])
+def test_docker_never_fetches_a_locally_built_image(image, overridden):
     manager = ChatSandboxManager(ContainerBackend(image="img"))
 
-    assert "--pull" in manager.build_create_command(_spec(_LOCAL_NAMED))
-    assert "--pull" not in manager.build_create_command(_spec(_PULLABLE))
+    command = manager.build_create_command(_spec(image), image=image if overridden else None)
+
+    assert _pull_policy(command) == "never"
+
+
+def test_docker_never_fetches_a_checkpoint_or_snapshot_image():
+    manager = ChatSandboxManager(ContainerBackend(image="img"))
+    spec = _spec(_PULLABLE)
+    checkpoint, owner, snapshot = "c" * 32, "a" * 64, "b" * 32
+
+    restored = manager.build_create_command(
+        spec,
+        image=checkpoint_image_reference(spec.sandbox_id, checkpoint),
+        checkpoint_id=checkpoint,
+    )
+    prepared = manager.build_create_command(
+        spec,
+        image=snapshot_image_reference(owner, snapshot),
+        environment_snapshot=(owner, snapshot),
+    )
+
+    assert (_pull_policy(restored), _pull_policy(prepared)) == ("never", "never")
+
+
+def test_docker_may_fetch_a_pullable_digest_or_the_configured_image():
+    manager = ChatSandboxManager(ContainerBackend(image="img"))
+
+    assert _pull_policy(manager.build_create_command(_spec(_PULLABLE))) is None
+    assert _pull_policy(manager.build_create_command(_spec(None))) is None
 
 
 @pytest.mark.parametrize(
-    ("image", "override", "stderr"),
+    ("image", "stderr"),
     [
         # Docker fetches a pullable digest itself; its failure is another one.
-        (_PULLABLE, None, f"Error response from daemon: No such image: {_PULLABLE}"),
-        # A checkpoint's or snapshot's image is not the group's pinned one.
-        (_LOCAL, _LOCAL, f"Error response from daemon: No such image: {_LOCAL}"),
+        (_PULLABLE, f"Error response from daemon: No such image: {_PULLABLE}"),
         # Any other failure reads as it always has.
-        (_LOCAL, None, "Error response from daemon: conflict"),
+        (_LOCAL, "Error response from daemon: conflict"),
     ],
-    ids=["pullable", "override", "other-failure"],
+    ids=["pullable", "other-failure"],
 )
-def test_other_failed_creations_keep_dockers_own_reason(monkeypatch, image, override, stderr):
+def test_other_failed_creations_keep_dockers_own_reason(monkeypatch, image, stderr):
     _create_fails(monkeypatch, stderr)
     manager = ChatSandboxManager(ContainerBackend(image="img"))
 
     with pytest.raises(SandboxError, match="chat sandbox could not be created") as failed:
-        manager.create(_spec(image), image=override)
+        manager.create(_spec(image))
+
+    assert not isinstance(failed.value, SandboxImageReplaced)
+
+
+def test_a_missing_checkpoint_image_is_not_called_a_replaced_one(monkeypatch):
+    spec, checkpoint = _spec(_LOCAL), "c" * 32
+    image = checkpoint_image_reference(spec.sandbox_id, checkpoint)
+    _create_fails(monkeypatch, _missing(image, pull=False))
+    manager = ChatSandboxManager(ContainerBackend(image="img"))
+
+    with pytest.raises(SandboxError, match="No such image") as failed:
+        manager.create(spec, image=image, checkpoint_id=checkpoint)
 
     assert not isinstance(failed.value, SandboxImageReplaced)

@@ -181,14 +181,16 @@ class ContainerCreationMixin:
             ]
         if self.backend.runtime:
             argv += ["--runtime", self.backend.runtime]
-        pinned = spec.sandbox_image_digest
-        if image is None and pinned and not pullable_image(pinned):
-            # Built on this host. Docker would ask Docker Hub for it by name once it is gone.
+        reference = image or spec.sandbox_image_digest
+        if reference and not pullable_image(reference):
+            # Made on this host: a locally built image, a loaded checkpoint or a snapshot. Docker
+            # would ask Docker Hub for it by name once it is gone. The configured image below may be
+            # a tag that Docker is meant to fetch.
             argv += ["--pull", "never"]
         argv += [
             "--entrypoint",
             "/bin/sh",
-            image or pinned or self.backend.image,
+            reference or self.backend.image,
             "-c",
             _INIT_COMMAND,
         ]
