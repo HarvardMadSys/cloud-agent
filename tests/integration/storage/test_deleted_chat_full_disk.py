@@ -171,6 +171,7 @@ async def test_it_is_asked_for_again_when_the_attempt_history_was_not_written(
     assert (await _group(job_pool))["deletion_request_id"] != refused
 
 
+@pytest.mark.usefixtures("slow_history")
 async def test_it_is_asked_for_again_when_the_worker_ended_before_it_recorded_the_refusal(
     job_pool, job_store: Storage, host: _Host, monkeypatch
 ):
@@ -283,6 +284,29 @@ async def test_a_host_that_never_confirmed_it_dropped_the_archive_is_asked_that_
     assert (await _group(job_pool))["deletion_request_id"] != refused
     assert await worker.delete_one_archived_sandbox(job_store)
     assert (host.packs, host.discards) == (2, 0)
+
+
+async def test_a_request_whose_cleanup_could_not_be_recorded_is_packed_again(
+    job_pool, job_store: Storage, host: _Host, monkeypatch
+):
+    async def times_out(**_fence: Any) -> bool:
+        raise TimeoutError
+
+    with monkeypatch.context() as patch:
+        patch.setattr(job_store.sandbox, "renew_admin_sandbox_deletion_claim", times_out)
+        refused = await _refused(job_pool, job_store, minutes_ago=59, state="pending")
+    group = await _group(job_pool)
+    assert not group["deletion_cleanup_required"]
+    assert group["deletion_retry_exhausted_at"] is not None
+    assert await worker.retire_deleted_session_sandboxes(job_store) == 0
+
+    # The host was not asked to drop anything, so it accepts the same request again.
+    await _age(job_pool, 61)
+    assert await worker.retire_deleted_session_sandboxes(job_store) == 1
+    assert await worker.delete_one_archived_sandbox(job_store)
+    group = await _group(job_pool)
+    assert (group["deletion_state"], group["deletion_request_id"]) == ("failed", refused)
+    assert (host.packs, host.aborts, host.discards) == (2, 1, 0)
 
 
 async def test_it_is_never_deleted_without_an_archive_once_archives_are_disabled(

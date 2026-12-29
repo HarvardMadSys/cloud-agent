@@ -82,18 +82,19 @@ _SWEEP_MAY_DELETE_SQL = f"""(
 #: The host's disk was too full to pack the archive that was asked for sandbox ``g``. Nobody reads that
 #: error when the sweep asked, so the sweep asks again, later after each refusal: nothing else frees
 #: the space the sandbox takes. Only while ``$2``, archives are enabled. A request still pending has
-#: used up its tries to have the host drop what it packed. Going on with it repeats only that, so
-#: nothing is packed again before the host has answered. The host's answer and its time are read from the
-#: sandbox's events, which commit with the request's changes. A write of the attempt history may be
-#: dropped, but only that history names the full disk of a request from before the events held the
-#: host's status.
+#: stopped because the host did not confirm that it dropped what it packed. Going on with it repeats
+#: only that, so nothing is packed again before the host has answered. If the host was never asked,
+#: because the cleanup could not be recorded, the same request packs again. The host's answer and its
+#: time are read from the sandbox's events, which commit with the request's changes. A write of the
+#: attempt history may be dropped, but only that history names the full disk of a request from before
+#: the events held the host's status.
 _FULL_DISK_RETRY_SQL = f"""(
     $2::boolean AND NOT g.deletion_discard AND g.state = {GroupState.STOPPED.sql}
     AND (
         g.deletion_state = {DeletionState.FAILED.sql}
         OR (
             g.deletion_state = {DeletionState.PENDING.sql}
-            AND g.deletion_cleanup_required AND g.deletion_retry_exhausted_at IS NOT NULL
+            AND g.deletion_retry_exhausted_at IS NOT NULL
         )
     )
     AND (
