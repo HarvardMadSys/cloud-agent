@@ -6,7 +6,7 @@ for, and a consumer that finds either has moved discards it. That is what makes
 the queue safe to replay after a crash, and what stops a wakeup that outlived
 its goal from resurrecting it.
 
-Its own port rather than a handful of methods on :mod:`cloud_agent.ports.goals`
+Its own port rather than a handful of methods on ``Storage.goals``
 because it is a different subject with a different lifecycle: the goal is what
 the conversation is working toward, the queue is the obligation to look at it,
 and only the second one is consumed.

@@ -56,7 +56,9 @@ async def claim_environment_run(
         ):
             return None
         host_row = await conn.fetchrow(
-            "SELECT * FROM agent_runner_hosts WHERE host=$1 FOR UPDATE", host
+            "SELECT status,credential_hash,slots_used,slots_total,slots_desired "
+            "FROM agent_runner_hosts WHERE host=$1 FOR UPDATE",
+            host,
         )
         if (
             host_row is None
@@ -72,7 +74,7 @@ async def claim_environment_run(
         beside_turns = await conn.fetchval(f"SELECT {slots_beside_turns('$1')}", host)
         used = int(host_row["slots_used"]) + int(beside_turns)
         if any(
-            host_row.get(k) is not None and used >= int(host_row[k])
+            host_row[k] is not None and used >= int(host_row[k])
             for k in ("slots_total", "slots_desired")
         ):
             return None

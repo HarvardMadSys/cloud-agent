@@ -5105,6 +5105,12 @@
             "title": "Repos Reading",
             "type": "boolean"
           },
+          "repos_withheld": {
+            "default": false,
+            "description": "Whether `repos` is incomplete because an organization keeps its repositories back, by its single sign-on, its IP allow list or a suspended App. Waiting does not mend it; the integrations say which one and why.",
+            "title": "Repos Withheld",
+            "type": "boolean"
+          },
           "runtime_reasoning_efforts": {
             "additionalProperties": {
               "items": {
@@ -9544,6 +9550,12 @@
             "description": "The host's bootstrap environment values, for diagnostics.",
             "title": "Settings Local"
           },
+          "settings_revision": {
+            "default": 0,
+            "description": "Raised by one with each change of `settings_desired` or of the turns at once.",
+            "title": "Settings Revision",
+            "type": "integer"
+          },
           "slots_desired": {
             "anyOf": [
               {
@@ -9815,6 +9827,95 @@
           "thread_ids"
         ],
         "title": "AgentSessionSelection",
+        "type": "object"
+      },
+      "AgentSideChat": {
+        "description": "One side chat of a conversation. No task list has it.",
+        "properties": {
+          "first_message": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "First Message"
+          },
+          "fork_anchor_job_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Fork Anchor Job Id"
+          },
+          "job_id": {
+            "title": "Job Id",
+            "type": "string"
+          },
+          "last_activity_at": {
+            "title": "Last Activity At",
+            "type": "string"
+          },
+          "sandbox_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Sandbox Id"
+          },
+          "state": {
+            "enum": [
+              "queued",
+              "running",
+              "succeeded",
+              "failed",
+              "cancelled"
+            ],
+            "title": "State",
+            "type": "string"
+          },
+          "thread_id": {
+            "title": "Thread Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "thread_id",
+          "job_id",
+          "state",
+          "first_message",
+          "sandbox_id",
+          "fork_anchor_job_id",
+          "last_activity_at"
+        ],
+        "title": "AgentSideChat",
+        "type": "object"
+      },
+      "AgentSideChatsResponse": {
+        "description": "A conversation's side chats, the one last active first.",
+        "properties": {
+          "side_chats": {
+            "items": {
+              "$ref": "#/components/schemas/AgentSideChat"
+            },
+            "title": "Side Chats",
+            "type": "array"
+          }
+        },
+        "required": [
+          "side_chats"
+        ],
+        "title": "AgentSideChatsResponse",
         "type": "object"
       },
       "AgentTerminalSessionCreateRequest": {
@@ -11265,6 +11366,39 @@
           "content"
         ],
         "title": "AgentWorkspaceWriteRequest",
+        "type": "object"
+      },
+      "AlertTestResult": {
+        "description": "What came back for a test alert.",
+        "properties": {
+          "delivered": {
+            "title": "Delivered",
+            "type": "boolean"
+          },
+          "message": {
+            "description": "The same in words.",
+            "title": "Message",
+            "type": "string"
+          },
+          "status": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The HTTP status the receiver answered with; null when it did not answer.",
+            "title": "Status"
+          }
+        },
+        "required": [
+          "delivered",
+          "status",
+          "message"
+        ],
+        "title": "AlertTestResult",
         "type": "object"
       },
       "ArchiveObjectMetadata": {
@@ -12816,9 +12950,15 @@
         "properties": {
           "defaults": {
             "$ref": "#/components/schemas/ChameleonDefaults"
+          },
+          "revision": {
+            "description": "Raised by one with each change of a provider's defaults, the SSH key or the Server setup values.",
+            "title": "Revision",
+            "type": "integer"
           }
         },
         "required": [
+          "revision",
           "defaults"
         ],
         "title": "ChameleonDefaultsResponse",
@@ -13126,9 +13266,15 @@
         "properties": {
           "defaults": {
             "$ref": "#/components/schemas/CloudLabDefaults"
+          },
+          "revision": {
+            "description": "Raised by one with each change of a provider's defaults, the SSH key or the Server setup values.",
+            "title": "Revision",
+            "type": "integer"
           }
         },
         "required": [
+          "revision",
           "defaults"
         ],
         "title": "CloudLabDefaultsResponse",
@@ -13522,6 +13668,7 @@
               "running",
               "completed",
               "failed",
+              "stopped",
               "unknown"
             ],
             "title": "Status",
@@ -14235,9 +14382,15 @@
               }
             ],
             "title": "Pending Request Id"
+          },
+          "revision": {
+            "description": "Raised by one with each change of a provider's defaults, the SSH key or the Server setup values.",
+            "title": "Revision",
+            "type": "integer"
           }
         },
         "required": [
+          "revision",
           "available",
           "deployment_sha",
           "blocked_reasons"
@@ -14281,6 +14434,11 @@
             "title": "Providers",
             "type": "array"
           },
+          "revision": {
+            "description": "Raised by one with each change of a provider's defaults, the SSH key or the Server setup values.",
+            "title": "Revision",
+            "type": "integer"
+          },
           "secret_store_configured": {
             "title": "Secret Store Configured",
             "type": "boolean"
@@ -14298,6 +14456,7 @@
           }
         },
         "required": [
+          "revision",
           "providers",
           "deployment_profiles",
           "secret_store_configured",
@@ -15491,12 +15650,18 @@
       "ComputeSignInKey": {
         "description": "The SSH key every server and Server setup's machine sign in with.",
         "properties": {
+          "revision": {
+            "description": "Raised by one with each change of a provider's defaults, the SSH key or the Server setup values.",
+            "title": "Revision",
+            "type": "integer"
+          },
           "ssh_connection_id": {
             "title": "Ssh Connection Id",
             "type": "string"
           }
         },
         "required": [
+          "revision",
           "ssh_connection_id"
         ],
         "title": "ComputeSignInKey",
@@ -18565,6 +18730,12 @@
           "snapshot"
         ],
         "title": "EnvironmentListEntry",
+        "type": "object"
+      },
+      "EnvironmentPreparationReceipt": {
+        "additionalProperties": true,
+        "description": "What the workspace host answers a preparation with.",
+        "title": "EnvironmentPreparationReceipt",
         "type": "object"
       },
       "EnvironmentRunView": {
@@ -22857,6 +23028,12 @@
             "description": "Runtime settings set for every server.",
             "title": "Host Settings",
             "type": "object"
+          },
+          "host_settings_revision": {
+            "default": 0,
+            "description": "Raised by one with each change of `host_settings` or `active_host`.",
+            "title": "Host Settings Revision",
+            "type": "integer"
           },
           "hosts": {
             "items": {
@@ -32187,6 +32364,13 @@
             "default": false,
             "title": "Repositories Reading",
             "type": "boolean"
+          },
+          "withheld": {
+            "items": {
+              "$ref": "#/components/schemas/WithheldRepositories"
+            },
+            "title": "Withheld",
+            "type": "array"
           }
         },
         "required": [
@@ -35238,6 +35422,47 @@
           "weather"
         ],
         "title": "WeatherResponse",
+        "type": "object"
+      },
+      "WithheldRepositories": {
+        "description": "An organization that keeps its repositories from the user until something changes there.",
+        "properties": {
+          "organization": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Organization"
+          },
+          "reason": {
+            "enum": [
+              "single_sign_on",
+              "ip_allow_list",
+              "app_suspended"
+            ],
+            "title": "Reason",
+            "type": "string"
+          },
+          "sign_on_url": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Sign On Url"
+          }
+        },
+        "required": [
+          "reason"
+        ],
+        "title": "WithheldRepositories",
         "type": "object"
       },
       "WorkInsights": {
@@ -44885,6 +45110,59 @@
         "summary": "Update Settings"
       }
     },
+    "/admin/agent/settings/test-alert": {
+      "post": {
+        "description": "Post one test message to the saved alert webhook and say what came back.",
+        "operationId": "post_test_alert_admin_agent_settings_test_alert_post",
+        "parameters": [
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AlertTestResult"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "409": {
+            "description": "No alert webhook URL is saved."
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          },
+          "429": {
+            "description": "Too many test alerts were sent in this ten-minute period or day."
+          }
+        },
+        "summary": "Post Test Alert"
+      }
+    },
     "/admin/agent/source-control/github-app/manifest": {
       "post": {
         "description": "Start creating the App on GitHub; nothing is saved until GitHub sends the code back.",
@@ -47194,13 +47472,13 @@
             }
           },
           {
-            "description": "Ask GitHub again if it just failed to list this user's repositories. Without it, that failure answers for half a minute, so that a read that waits for a listing sees it.",
+            "description": "Ask GitHub again if it just failed to list this user's repositories, or withheld some. Without it, a failure answers for half a minute, so that a read that waits for a listing sees it, and a list with some withheld for as long as a whole one.",
             "in": "query",
             "name": "retry",
             "required": false,
             "schema": {
               "default": false,
-              "description": "Ask GitHub again if it just failed to list this user's repositories. Without it, that failure answers for half a minute, so that a read that waits for a listing sees it.",
+              "description": "Ask GitHub again if it just failed to list this user's repositories, or withheld some. Without it, a failure answers for half a minute, so that a read that waits for a listing sees it, and a list with some withheld for as long as a whole one.",
               "title": "Retry",
               "type": "boolean"
             }
@@ -52613,7 +52891,7 @@
     },
     "/v1/agent/jobs/{job_id}/thread/environment/retry": {
       "post": {
-        "description": "Retry failed preparation using the same workspace binding.",
+        "description": "Retry failed preparation using the same workspace binding.\n\nThe scripts run before the answer, which can take minutes.",
         "operationId": "retry_preparation_v1_agent_jobs__job_id__thread_environment_retry_post",
         "parameters": [
           {
@@ -52647,13 +52925,16 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "additionalProperties": true,
-                  "title": "Response Retry Preparation V1 Agent Jobs  Job Id  Thread Environment Retry Post",
-                  "type": "object"
+                  "$ref": "#/components/schemas/EnvironmentPreparationReceipt"
+                }
+              },
+              "text/event-stream": {
+                "schema": {
+                  "type": "string"
                 }
               }
             },
-            "description": "Successful Response"
+            "description": "What the host answered. A client that accepts `text/event-stream` is sent, once the host is asked, a `progress` event `{\"state\": \"preparing\"}`, and then one `answer` event with the `status` and `body` of the answer."
           },
           "422": {
             "content": {
@@ -60569,6 +60850,62 @@
           }
         },
         "summary": "Resume Thread Queue"
+      }
+    },
+    "/v1/agent/threads/{thread_id}/side-chats": {
+      "get": {
+        "description": "List the side chats opened beside a conversation, archived ones too.\n\nThe task lists leave them out, and each takes a place in the conversation's sandbox until it\nis deleted.",
+        "operationId": "list_agent_side_chats_v1_agent_threads__thread_id__side_chats_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "thread_id",
+            "required": true,
+            "schema": {
+              "title": "Thread Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AgentSideChatsResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "List Agent Side Chats"
       }
     },
     "/v1/agent/uploads": {

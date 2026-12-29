@@ -27,6 +27,7 @@ from cloud_agent_host.manager_api.models import (  # noqa: TC001 — FastAPI res
 )
 from cloud_agent_host.manager_api.routing import route
 from cloud_agent_host.operation_call import open_call
+from cloud_agent_shared.log_context import LogIds
 
 if TYPE_CHECKING:
     from collections.abc import AsyncIterator, Callable
@@ -145,6 +146,8 @@ class TerminalRoutes:
                     run_id=body.run_id,
                     sign_in=body.sign_in,
                     on_sign_in_end=sign_in_ended,
+                    # The conversation that opens it: the group's origin can be another one.
+                    log_ids=LogIds(thread_id=workspace_id, sandbox_id=descriptor.sandbox_id),
                 )
             return call.answer(body_out)
         except Exception as exc:

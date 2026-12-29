@@ -17,6 +17,7 @@ from concurrent.futures import ThreadPoolExecutor
 from typing import TYPE_CHECKING, Any, BinaryIO, Final
 
 from cloud_agent_shared.errors import SandboxError
+from cloud_agent_shared.log_context import carry
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Mapping
@@ -86,7 +87,9 @@ def download_ranges(
 
     hasher = hashlib.sha256()
     with ThreadPoolExecutor(max_workers=RANGE_WORKERS, thread_name_prefix="s3-range") as pool:
-        pending = [(start, pool.submit(fetch, start)) for start in starts[0 if pinned else 1 :]]
+        pending = [
+            (start, pool.submit(carry(fetch), start)) for start in starts[0 if pinned else 1 :]
+        ]
         try:
             if not pinned:
                 _hash(fd, hasher, 0, size, check_deadline)

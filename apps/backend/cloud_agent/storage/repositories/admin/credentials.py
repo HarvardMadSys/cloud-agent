@@ -7,9 +7,7 @@ left out.
 
 from __future__ import annotations
 
-from typing import TYPE_CHECKING, Any, override
-
-from cloud_agent.ports.admin_queries import AdminCredentialQueries
+from typing import TYPE_CHECKING, Any
 
 if TYPE_CHECKING:
     import asyncpg
@@ -70,15 +68,28 @@ _LAST_TURNS_SQL = """
 """
 
 
-class PostgresAdminCredentialQueries(AdminCredentialQueries):
-    """The rows behind an account's list of connected credentials."""
+class PostgresAdminCredentialQueries:
+    """What one account has connected that holds a credential, never the credential.
+
+    Nothing here is fenced by ownership: the route that reads it requires an administrator.
+    """
 
     def __init__(self, pool: asyncpg.Pool) -> None:
         """Use the shared Agent database pool."""
         self._pool = pool
 
-    @override
     async def account_credentials(self, account_id: str) -> dict[str, list[dict[str, Any]]]:
+        """The account's live rows of each kind, oldest first, without a secret column.
+
+        ``model_connections`` (id, name, base_url, enabled, created_at),
+        ``kept_sign_ins`` (runtime, updated_at), ``github`` (github_user_id,
+        login, connected_at), ``gitlab`` (id, username, web_url, created_at),
+        ``mcp`` (id, label, url, auth_kind, account_label, hint, enabled,
+        status, created_at) and ``ssh_servers`` (id, name, address, port,
+        username, public_key, status, created_at). ``last_turns`` has one row
+        per source the account's turns ran on (``source``, ``at``): the newest
+        turn it started there, a Fork's copied turns left out.
+        """
         async with (
             self._pool.acquire() as conn,
             conn.transaction(isolation="repeatable_read", readonly=True),

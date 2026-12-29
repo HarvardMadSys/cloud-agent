@@ -21,6 +21,7 @@
       "files": [
         "src/app/(agents)/admin/hosts/CapacityChart.tsx",
         "src/components/features/agents/composer/PendingMessageQueue.tsx",
+        "src/components/features/agents/environment/WorkspaceEnvironment.tsx",
         "src/components/features/settings/ProfileSettings.tsx",
         "src/components/features/teams/JoinTeamView.tsx"
       ],
@@ -61,7 +62,6 @@
     {
       "files": [
         "src/components/features/agents/composer/TaskComposer.tsx",
-        "src/components/features/agents/environment/WorkspaceEnvironment.tsx",
         "src/components/features/agents/mcp/McpAddDialog.tsx"
       ],
       "rules": { "complexity": ["error", 22] }

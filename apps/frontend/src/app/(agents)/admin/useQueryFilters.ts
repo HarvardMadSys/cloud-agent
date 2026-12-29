@@ -23,11 +23,15 @@ function listUnder(): string | null {
  * `drawer` names what is open in a drawer over the list, if anything. Opening it adds an entry to
  * the history, so that Back closes it; another one in the same drawer takes that entry over, and
  * closing it on the page goes back past it.
+ *
+ * `about` names the one thing, if any, that a link held the list to. No control of the page can
+ * choose it again, so giving it up adds an entry too, and Back returns to it.
  */
 export function useQueryFilters<F>(
   read: (query: string) => F,
   write: (filters: F) => string | null,
   drawer?: (filters: F) => string | null,
+  about?: (filters: F) => string | null,
 ): [F, Dispatch<SetStateAction<F>>] {
   const query = useSearchParams()?.toString() ?? '';
   const [filters, setFilters] = useState(() => read(query));
@@ -63,6 +67,8 @@ export function useQueryFilters<F>(
       under.current = null;
       setLeaving(true);
       window.history.back();
+    } else if (list === null && about?.(read(seen.current)) && !about(filters)) {
+      window.history.pushState(null, '', address);
     } else {
       under.current = opened.current === null ? null : list;
       window.history.replaceState(
@@ -72,7 +78,7 @@ export function useQueryFilters<F>(
       );
     }
     seen.current = next;
-  }, [filters, write, drawer, leaving]);
+  }, [filters, read, write, drawer, about, leaving]);
   // The router drops it as what it fetched for the page arrives, which draws the page again. It is
   // put back for a reload, and for a return to this entry.
   useEffect(() => {

@@ -6,7 +6,7 @@ from typing import TYPE_CHECKING, Any, NoReturn
 
 from cloud_agent.domain.errors import Unavailable
 from cloud_agent.logging_utils import get_logger
-from cloud_agent.source_control.github_app import AppNotInstalled
+from cloud_agent.source_control.github_app import AppNotInstalled, InstallationRefused
 
 if TYPE_CHECKING:
     from cloud_agent.domain.execution import ClaimRow
@@ -31,6 +31,7 @@ async def mint_clone_token(
     one fails with a message its owner can act on.
 
     Raises:
+        InstallationRefused: GitHub refuses the App a token, which waiting does not end.
         Unavailable: GitHub could not mint a token; the claim was handed back.
     """
     repo = claim["repo"]
@@ -44,6 +45,8 @@ async def mint_clone_token(
             extra={"event": "agent_job_clone_token_unavailable", "job_id": claim["id"]},
         )
         return None
+    except InstallationRefused:
+        raise
     except Exception as exc:
         await _hand_back(attempt_commands, claim, exc)
 
@@ -54,7 +57,10 @@ async def mint_repository_clone_tokens(
     *,
     app_credentials: Any | None,
 ) -> dict[str, str | None]:
-    """Mint per-repository read-only clone tokens for a Named Project conversation."""
+    """Mint per-repository read-only clone tokens for a Named Project conversation.
+
+    Raises as :func:`mint_clone_token` does.
+    """
     entries = claim.get("thread_repositories") or []
     if not entries:
         return {}
@@ -71,6 +77,8 @@ async def mint_repository_clone_tokens(
                 extra={"event": "agent_job_clone_token_unavailable", "job_id": claim["id"]},
             )
             tokens[repo] = None
+        except InstallationRefused:
+            raise
         except Exception as exc:
             await _hand_back(attempt_commands, claim, exc)
     return tokens

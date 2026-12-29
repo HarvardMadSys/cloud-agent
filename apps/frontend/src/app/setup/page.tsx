@@ -5,6 +5,7 @@ import { useState } from 'react';
 
 import { FormField } from '@/components/ui/FormField';
 import { useDocumentTitle } from '@/components/DocumentTitle';
+import { Button, buttonClass } from '@/components/ui/Button';
 import ApplicationSettings from '../(agents)/admin/settings/ApplicationSettings';
 import { ErrorText } from '@/components/ui/ErrorText';
 import { PageHeader } from '@/components/ui/PageHeader';
@@ -30,10 +31,8 @@ export default function SetupPage() {
       {token ? (
         <>
           <div className="mt-5 flex flex-wrap items-center gap-3 text-sm">
-            <button type="button" className="ui-button ui-button-secondary" onClick={lock}>
-              Lock setup
-            </button>
-            <Link href="/login" className="ui-button ui-button-ghost">
+            <Button onClick={lock}>Lock setup</Button>
+            <Link href="/login" className={buttonClass('ghost')}>
               Go to sign-in
             </Link>
           </div>
@@ -72,9 +71,9 @@ export default function SetupPage() {
               className="ui-input w-full"
             />
           </FormField>
-          <button type="submit" className="ui-button ui-button-primary mt-4 w-full sm:w-auto">
+          <Button type="submit" look="primary" className="mt-4 w-full sm:w-auto">
             Unlock setup
-          </button>
+          </Button>
           {denied && (
             <ErrorText role="alert" className="mt-3 text-sm">
               The recovery token was not accepted.

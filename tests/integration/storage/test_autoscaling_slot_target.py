@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 from datetime import timedelta
 
 import pytest
@@ -379,3 +380,32 @@ async def test_a_heartbeat_during_the_check_closes_the_server_only_if_its_limit_
         None if outcome == "ready" else "autoscaling_capacity_changed",
     )
     assert await _left(host_pool_db) == (held, 6)
+
+
+async def test_a_new_target_raises_the_revision_of_the_servers_settings(
+    host_pool_db, host_pool_store, hosts
+):
+    """A review from before autoscaling had the server can outlast it."""
+    allocation_id, sampled_at = await _member(host_pool_db, host_pool_store, hosts)
+    before = (await hosts.get_host(host=HOST))["settings_revision"]
+
+    for _ in range(2):
+        await _apply(host_pool_store, allocation_id, sampled_at)
+
+    async with host_pool_db.acquire() as conn:
+        records = await conn.fetch(
+            "SELECT actor_id, details::text FROM agent_admin_audit_log WHERE action = $1",
+            "agent.runner_host.set_slots",
+        )
+    assert (await hosts.get_host(host=HOST))["settings_revision"] == before + 1
+    assert [(row["actor_id"], json.loads(row["details"])) for row in records] == [
+        (
+            "service:cloudlab-autoscaling",
+            {
+                "host": HOST,
+                "revision": before + 1,
+                "changes": {"slots": {"previous": 6, "value": 4}},
+                "reported": 6,
+            },
+        )
+    ]

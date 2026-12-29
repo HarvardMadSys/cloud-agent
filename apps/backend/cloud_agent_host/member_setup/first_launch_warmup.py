@@ -23,6 +23,7 @@ from cloud_agent_host.container.sandbox import KATA_RUNTIME, runtime_bin_dir
 from cloud_agent_host.github_relay_trust import ensure_github_relay_trust
 from cloud_agent_host.member_setup.compat_helper import install_compat_helper
 from cloud_agent_host.runtimes import get_runtime
+from cloud_agent_shared.log_context import bind
 
 if TYPE_CHECKING:
     from collections.abc import Callable
@@ -49,7 +50,7 @@ def warm_first_launch(
     if manager.backend.runtime != KATA_RUNTIME:
         return None
     thread = threading.Thread(
-        target=_warm,
+        target=_run,
         args=(manager, spec, container_id),
         name="first-launch-warmup",
         daemon=True,
@@ -60,6 +61,11 @@ def warm_first_launch(
         _left_to_the_launch(spec, "thread", exc)
         return None
     return thread
+
+
+def _run(manager: ChatSandboxManager, spec: ChatSandboxSpec, container_id: str) -> None:
+    with bind(sandbox_id=spec.sandbox_id):
+        _warm(manager, spec, container_id)
 
 
 def _warm(manager: ChatSandboxManager, spec: ChatSandboxSpec, container_id: str) -> None:

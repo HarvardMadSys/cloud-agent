@@ -1,0 +1,179 @@
+"""What the turn ledger says it changed: every turn whose state it wrote, and no other."""
+
+from __future__ import annotations
+
+from typing import TYPE_CHECKING, Any
+
+import pytest
+import pytest_asyncio
+from tests.integration.storage.test_turn_endings import _DELAYS_S, _Scene
+from tests.support.follow_ups import append_follow_up
+from tests.support.row_records import recorder
+
+from cloud_agent.storage._sql.jobs import lock_conversation_by_job
+from cloud_agent.storage._sql.turn_ledger import (
+    Ended,
+    Finished,
+    HandedBack,
+    LeaseExpired,
+    end_attempt,
+    end_turns,
+)
+from cloud_agent_shared.sandbox_restore import CHECKPOINT_INVALID_RELEASE_REASON
+
+if TYPE_CHECKING:
+    from collections.abc import Awaitable, Callable
+
+pytestmark = [pytest.mark.dbtest, pytest.mark.asyncio]
+
+
+@pytest_asyncio.fixture(name="scene")
+async def _scene(job_pool: Any) -> Any:
+    async with recorder(job_pool, delays_s=_DELAYS_S) as watched:
+        yield _Scene(job_pool, watched)
+
+
+async def _states(scene: _Scene) -> dict[str, tuple[str, str]]:
+    async with scene.pool.acquire() as conn:
+        rows = await conn.fetch("SELECT id, thread_id, state FROM agent_jobs")
+    return {row["id"]: (row["thread_id"], row["state"]) for row in rows}
+
+
+async def _ends(scene: _Scene, end: Callable[[Any], Awaitable[Ended | None]]) -> Ended | None:
+    """Run ``end`` in a transaction, and compare what it says with the rows."""
+    before = await _states(scene)
+    async with scene.pool.acquire() as conn, conn.transaction():
+        ended = await end(conn)
+    after = await _states(scene)
+    said = {} if ended is None else {turn.job_id: turn for turn in ended.turns}
+    assert ended is None or len(said) == len(ended.turns)
+    assert {job_id: (turn.thread_id, turn.state) for job_id, turn in said.items()} == {
+        job_id: row for job_id, row in after.items() if row != before[job_id]
+    }
+    return ended
+
+
+async def _two_behind(scene: _Scene) -> list[str]:
+    behind = await append_follow_up(
+        scene.pool, parent_job_id=scene.turn["id"], user_id="user-1", prompt="Then this."
+    )
+    last = await append_follow_up(
+        scene.pool, parent_job_id=behind["id"], user_id="user-1", prompt="And this."
+    )
+    return [behind["id"], last["id"]]
+
+
+def _finish(scene: _Scene, state: str, **other: Any) -> Callable[[Any], Awaitable[Ended | None]]:
+    cause = {
+        "job_id": scene.turn["id"],
+        "attempt_id": scene.claim["attempt_id"],
+        "lease_generation": scene.claim["lease_generation"],
+        "from_states": ("running",),
+        "state": state,
+    }
+
+    async def end(conn: Any) -> Ended | None:
+        await lock_conversation_by_job(conn, job_id=scene.turn["id"])
+        return await end_turns(conn, Finished(**(cause | other)))
+
+    return end
+
+
+def _expire(scene: _Scene, **other: Any) -> Callable[[Any], Awaitable[Ended | None]]:
+    async def end(conn: Any) -> Ended | None:
+        row = await conn.fetchrow(
+            """
+            SELECT j.id AS job_id, a.id AS attempt_id, j.thread_id, a.host_id, j.state,
+                   j.cancel_requested, j.current_attempt_id, m.sandbox_id,
+                   m.active_attempt_id AS member_attempt_id, m.admitted_job_id,
+                   m.last_settled_job_id
+            FROM agent_attempts a JOIN agent_jobs j ON j.id = a.job_id
+            LEFT JOIN agent_thread_sandbox_memberships m ON m.thread_id = j.thread_id
+            WHERE a.id = $1
+            """,
+            scene.claim["attempt_id"],
+        )
+        return await end_attempt(conn, LeaseExpired(**({"max_attempts": 3} | dict(row) | other)))
+
+    return end
+
+
+async def test_a_finish_names_the_turns_that_fail_with_the_chat(scene: _Scene) -> None:
+    await scene.later_turn("admitted")
+    behind = await _two_behind(scene)
+    ended = await _ends(scene, _finish(scene, "failed"))
+    assert ended is not None
+    assert ended.turns[0].job_id == scene.turn["id"]
+    assert {turn.job_id for turn in ended.turns} == {scene.turn["id"], *behind}
+    assert ended.state == "failed"
+
+
+async def test_a_finish_leaves_the_turns_behind_a_settled_one(scene: _Scene) -> None:
+    await scene.later_turn("settled")
+    await _two_behind(scene)
+    ended = await _ends(scene, _finish(scene, "succeeded"))
+    assert ended is not None
+    assert [turn.job_id for turn in ended.turns] == [scene.turn["id"]]
+
+
+async def test_a_refused_finish_changes_nothing(scene: _Scene) -> None:
+    await scene.later_turn("settled")
+    assert await _ends(scene, _finish(scene, "succeeded", lease_generation=99)) is None
+
+
+@pytest.mark.parametrize("stopped", [False, True])
+async def test_a_claim_handed_back_without_a_checkpoint_names_every_turn(
+    scene: _Scene, stopped: bool
+) -> None:
+    await scene.in_checkpoint()
+    scene.turn = await scene.message_behind()
+    await scene.last_restore()
+    behind = await _two_behind(scene)
+    if stopped:
+        await scene.stop()
+    ended = await _ends(
+        scene,
+        lambda conn: end_attempt(
+            conn, HandedBack(scene.claim["attempt_id"], CHECKPOINT_INVALID_RELEASE_REASON)
+        ),
+    )
+    assert ended is not None
+    assert {turn.job_id for turn in ended.turns} == {scene.turn["id"], *behind}
+    assert ended.state == ("cancelled" if stopped else "failed")
+
+
+async def test_a_claim_handed_back_names_its_turn(scene: _Scene) -> None:
+    await scene.later_turn("reserved")
+    ended = await _ends(
+        scene,
+        lambda conn: end_attempt(conn, HandedBack(scene.claim["attempt_id"], "sandbox_busy")),
+    )
+    assert ended is not None and ended.state == "queued"
+
+
+async def test_an_admitted_turn_is_not_handed_back(scene: _Scene) -> None:
+    await scene.later_turn("admitted")
+    assert (
+        await _ends(
+            scene,
+            lambda conn: end_attempt(conn, HandedBack(scene.claim["attempt_id"], "sandbox_busy")),
+        )
+        is None
+    )
+
+
+async def test_an_expired_lease_names_the_turns_that_fail_with_the_chat(scene: _Scene) -> None:
+    await scene.later_turn("admitted")
+    behind = await _two_behind(scene)
+    ended = await _ends(scene, _expire(scene))
+    assert ended is not None and ended.state == "failed"
+    assert {turn.job_id for turn in ended.turns} == {scene.turn["id"], *behind}
+
+
+async def test_a_stale_attempt_changes_no_turn_but_those_of_a_lost_chat(scene: _Scene) -> None:
+    """Its turn moved on, but nobody knows what the attempt left in the sandbox."""
+    await scene.later_turn("reserved")
+    behind = await _two_behind(scene)
+    ended = await _ends(scene, _expire(scene, current_attempt_id=None))
+    assert ended is not None and ended.state is None
+    assert {turn.job_id for turn in ended.turns} == set(behind)

@@ -10,7 +10,7 @@ import { APIError } from '@/lib/utils/errors';
 import type { AgentJob } from '../types';
 import type { SideChatTab } from '../workspace/useWorkspaceTabs';
 import { useSideChatSession } from './useSideChatSession';
-import { sideChatKeys } from './sideChatStorage';
+import { markSideChatDeleted, sideChatKeys } from './sideChatStorage';
 import { threadFields } from '@/test/agentJobs';
 
 vi.mock('@/lib/api/agents', () => ({
@@ -423,8 +423,10 @@ describe('side chat durable recovery', () => {
     vi.mocked(getAgentJobThread).mockResolvedValueOnce(null);
     const { result } = renderHook(() => useSideChatSession(source, userId, true, [], sideTab));
     await waitFor(() => expect(result.current.error).toBe('sideChat.deleted'));
-    expect(localStorage.getItem(receiptKey)).toBeNull();
-    act(() => result.current.retry());
+    expect(JSON.parse(localStorage.getItem(receiptKey)!)).toEqual({
+      deletedAt: expect.any(Number),
+    });
+    act(() => void result.current.retry());
     await waitFor(() => expect(result.current.status).toBe('ready'));
   });
   it('offers explicit recovery for corrupt storage and does not leak JSON parser errors', async () => {
@@ -449,6 +451,44 @@ describe('automatic code review', () => {
   };
   const key = sideChatKeys(userId, 'main', tab.id).session;
   const reviewJob = { ...copied, id: 'review-turn', forked_from_job_id: null, turn_no: 3 };
+
+  /** What another window's write of the review's record is to this one. */
+  const heardOfRecord = () =>
+    window.dispatchEvent(new StorageEvent('storage', { key, newValue: localStorage.getItem(key) }));
+  const openReview = async () => {
+    vi.mocked(submitThreadMessage).mockResolvedValue({ pending: null, job: reviewJob });
+    const view = renderHook(() => useSideChatSession(source, userId, true, [anchor], tab));
+    await waitFor(() => expect(view.result.current.status).toBe('ready'));
+    return view;
+  };
+
+  it.each([
+    [
+      'in another window',
+      () => {
+        markSideChatDeleted(key);
+        heardOfRecord();
+      },
+    ],
+    ['on another device', () => vi.mocked(getAgentJobThread).mockResolvedValue(null)],
+  ])('stays deleted when it was deleted %s, until a new one is asked for', async (_, remove) => {
+    const { result } = await openReview();
+
+    act(remove);
+    act(() => void document.dispatchEvent(new Event('visibilitychange')));
+    await waitFor(() => expect(result.current.error).toBe('sideChat.deleted'));
+    for (let shown = 0; shown < 2; shown += 1) {
+      act(() => void document.dispatchEvent(new Event('visibilitychange')));
+      await waitFor(() => expect(result.current.status).toBe('error'));
+    }
+    expect(result.current.session).toBeNull();
+    expect(forkAgentJob).toHaveBeenCalledTimes(1);
+    expect(submitThreadMessage).toHaveBeenCalledTimes(1);
+
+    act(() => void result.current.retry());
+    await waitFor(() => expect(result.current.status).toBe('ready'));
+    expect(forkAgentJob).toHaveBeenCalledTimes(2);
+  });
 
   it('starts one child review across concurrent consumers and restores it without resending', async () => {
     vi.mocked(submitThreadMessage).mockResolvedValue({ pending: null, job: reviewJob });
