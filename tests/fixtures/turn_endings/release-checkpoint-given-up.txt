@@ -7,6 +7,7 @@ locks, in order
   - agent_admin_sandbox_changes asbx_restore sandbox: no key update
     agent_sandboxes asbx_restore: no key update
   - agent_notification_changes turn-2 job: no key update
+  - agent_goal_wakeups #1: no key update
   - agent_jobs turn-3: no key update
     agent_notification_changes turn-3 job: no key update
   - agent_environment_bindings #1: key share
@@ -18,6 +19,9 @@ agent_attempts turn-2-attempt-4: updated
   status: "running" -> "aborted"
   finished_at: null -> now
   release_reason: null -> "sandbox_checkpoint_invalid"
+agent_goal_wakeups #1: updated
+  waiting_job_id: "turn-2" -> null
+  renewed updated_at
 agent_job_events new: inserted
   job_id: "turn-2"
   attempt_id: turn-2-attempt-4

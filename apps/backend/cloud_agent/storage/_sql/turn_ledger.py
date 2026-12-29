@@ -70,7 +70,11 @@ from cloud_agent.domain.turn_endings import (
 )
 from cloud_agent.storage._sql.events import insert_events
 from cloud_agent.storage._sql.fences import leased_attempt_sql
-from cloud_agent.storage._sql.goals import arm_finish_wakeup, goal_after_terminal
+from cloud_agent.storage._sql.goals import (
+    arm_finish_wakeup,
+    free_parked_wakeups,
+    goal_after_terminal,
+)
 from cloud_agent.storage._sql.hosts import release_host_slot
 from cloud_agent.storage._sql.jobs import (
     ChangedTurn,
@@ -341,11 +345,15 @@ async def _fail_turns_behind(
 async def _tell_goal(
     conn: Any, ending: Ending, *, job_id: str, thread_id: str, round_: Any = None
 ) -> None:
-    """``round_`` is the turn's row, which a cause has to read if its goal may have to judge it."""
+    """Free the wakeups that wait for an ended turn, then have its goal judge the round or pause.
+
+    ``round_`` is the turn's row, which a cause has to read if its goal may have to judge it.
+    """
     if ending.goal is Goal.JUDGES:
         assert round_ is not None, "a goal judges a turn by its row"
         await arm_finish_wakeup(conn, round_, job_id=job_id)
     elif ending.goal is Goal.PAUSES:
+        await free_parked_wakeups(conn, job_id=job_id)
         await goal_after_terminal(
             conn,
             job_id=job_id,

@@ -228,3 +228,16 @@ async def test_a_message_sent_into_a_turn_without_a_checkpoint_goes_back_in_line
     async with scene.pool.acquire() as conn:
         rows = await conn.fetch("SELECT state, send_now_handed_off FROM agent_pending_messages")
     assert [tuple(row) for row in rows] == [("queued", False)]
+
+
+async def test_a_wakeup_that_waited_for_an_expired_turn_can_be_claimed_at_once(
+    scene: _Scene,
+) -> None:
+    await scene.later_turn("settled")
+    await scene.set_goal()
+    wakeup_id, wakeups = await scene.owner_wakeup(), scene.store.goal_wakeups
+    await wakeups.release_wakeup(wakeup_id=wakeup_id, waiting_job_id=scene.turn["id"])
+    assert await wakeups.claim_wakeups(thread_id=scene.chat) == []
+    await scene.expire()
+    await scene.reap("failed")
+    assert [free["id"] for free in await wakeups.claim_wakeups(thread_id=scene.chat)] == [wakeup_id]
