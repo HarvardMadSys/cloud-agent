@@ -25,6 +25,7 @@ from cloud_agent_host.container.sandbox import (
 )
 from cloud_agent_host.launch.facet import PrepareContext
 from cloud_agent_host.launch.runtime import RuntimeFacet
+from cloud_agent_host.runtimes import member_launch
 from cloud_agent_host.runtimes.http_bridge import kilo_mcp
 from cloud_agent_host.turn.shared_live_attempt import runtime_version_unavailable
 from cloud_agent_shared.runtime_catalog import downloadable_runtimes
@@ -88,7 +89,8 @@ class _Host:
         stat.write_text('#!/bin/sh\necho "0:$(PATH=/usr/bin:/bin stat -c %a "$3")"\n')
         stat.chmod(0o755)
         monkeypatch.setattr(self.manager, "exec_capture", self._in_the_guest)
-        monkeypatch.setattr(self.manager, "ensure_mcp_helpers", lambda *_args: None)
+        monkeypatch.setattr(self.manager.commands, "exec_capture", self._in_the_guest)
+        monkeypatch.setattr(member_launch, "install_mcp_helpers_once", lambda *_args: None)
 
     @staticmethod
     def _docker(tmp_path: Path, menu: dict[str, str]) -> str:
@@ -136,7 +138,7 @@ class _Host:
             runtime_version=self.old,
             mcp_server_ids=(),
             mcp_base_url="",
-        ).prepare(PrepareContext(manager=self.manager, spec=self.spec, slot_id=0))
+        ).prepare(PrepareContext(commands=self.manager.commands, spec=self.spec, slot_id=0))
 
 
 @pytest.mark.parametrize("runtime", sorted(_PINS))

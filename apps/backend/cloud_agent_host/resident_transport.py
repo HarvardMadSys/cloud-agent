@@ -621,7 +621,7 @@ class ResidentTransportFactory:
 
         Returns whether the servers are served, which the CLI's configuration follows.
         """
-        context = PrepareContext(self._manager, spec, launch.slot_id)
+        context = PrepareContext(self._manager.commands, spec, launch.slot_id)
         served = False
         for kind in PREPARE_BEFORE_LAUNCH:
             facet = launch.facet(kind)
@@ -633,7 +633,7 @@ class ResidentTransportFactory:
 
     def _prepare_runtime_helpers(self, spec: ChatSandboxSpec, launch: ResidentLaunch) -> None:
         """Run each remaining facet's trusted step before the first spawn."""
-        context = PrepareContext(self._manager, spec, launch.slot_id)
+        context = PrepareContext(self._manager.commands, spec, launch.slot_id)
         for kind in PREPARE_AT_SPAWN:
             launch.facet(kind).prepare(context)
 

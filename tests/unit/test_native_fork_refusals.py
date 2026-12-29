@@ -14,6 +14,7 @@ from cloud_agent_host.container.chat_sandbox import ChatSandboxSpec
 from cloud_agent_host.container.sandbox import SandboxError
 from cloud_agent_host.drivers import DriverError
 from cloud_agent_host.resident_transport import ResidentLaunch, ResidentTransportFactory
+from cloud_agent_host.runtimes.claude import member as claude_member
 from cloud_agent_shared.interrupted_runs import NumberedTurns
 
 _OPERATION = "fork-operation"
@@ -115,10 +116,10 @@ def test_a_fork_whose_helper_cannot_be_installed_is_not_journaled(
     """It made no child, so the chat can be forked again."""
     transport, writes = factory
 
-    def fail(_spec: Any) -> None:
+    def fail(_commands: Any, _spec: Any) -> None:
         raise SandboxError("could not install the fork helper")
 
-    monkeypatch.setattr(transport._manager, "ensure_fork_helper", fail)
+    monkeypatch.setattr(claude_member, "install_fork_helper_once", fail)
     source = _source(_launch("athr_source", native_session_id="native-source", slot=0))
     target = _launch("athr_child", native_session_id=None, slot=2)
 

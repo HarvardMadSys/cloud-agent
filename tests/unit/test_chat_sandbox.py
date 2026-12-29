@@ -59,7 +59,7 @@ from cloud_agent_host.network.chat_sandbox_network import CHAT_OFFLINE_DNS, Chat
 from cloud_agent_host.observe import guest_observer
 
 #: What runs a bounded exec's ``docker exec`` client and holds its output.
-_CAPTURE = "cloud_agent_host.container.chat_sandbox_members.capture_bounded"
+_CAPTURE = "cloud_agent_host.container.sandbox_commands.capture_bounded"
 
 
 def _spec() -> ChatSandboxSpec:

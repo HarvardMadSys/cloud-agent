@@ -12,6 +12,7 @@ from cloud_agent_host.member_setup.member_homes import (
     PRIVATE_MEMBER_HOME_PROLOGUE,
     member_state_dir,
 )
+from cloud_agent_host.runtimes.codex.mcp import install_mcp_policy
 from cloud_agent_host.runtimes.codex.moved_connection import clean_history_step, name_connection
 from cloud_agent_host.runtimes.codex.plugins import install_codex_plugins
 from cloud_agent_host.runtimes.member_launch import MemberLaunch
@@ -81,7 +82,7 @@ class CodexMember(MemberLaunch):
     def install_helpers(self, context: PrepareContext, runtime: RuntimeFacet) -> None:
         super().install_helpers(context, runtime)
         if runtime.mcp_server_ids:
-            context.manager.ensure_codex_mcp_policy(context.spec, runtime.mcp_base_url)
+            install_mcp_policy(context.commands, context.spec, runtime.mcp_base_url)
 
     @override
     def install_plugins(

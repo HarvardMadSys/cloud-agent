@@ -11,6 +11,7 @@ import sys
 import threading
 import time
 from dataclasses import replace
+from pathlib import Path
 from types import SimpleNamespace
 from typing import Any
 
@@ -39,6 +40,7 @@ from cloud_agent_host.container.chat_sandbox_models import (
 from cloud_agent_host.container.sandbox import KATA_RUNTIME, ContainerBackend, SandboxError
 from cloud_agent_host.drivers import DriverError
 from cloud_agent_host.launch import inference as inference_facet
+from cloud_agent_host.member_setup import mcp_helpers
 from cloud_agent_host.member_setup.compat_helper import helper_key
 from cloud_agent_host.member_setup.member_homes import PRIVATE_MEMBER_HOME_PROLOGUE
 from cloud_agent_host.member_setup.member_preparation import (
@@ -63,6 +65,13 @@ from cloud_agent_shared.sandbox_mcp import (
     SANDBOX_MCP_SERVER_NAME,
     SANDBOX_MCP_URL,
     SandboxMcpServer,
+)
+
+#: This host's programs that a launch puts in the container as root.
+_INSTALLED_PROGRAMS = (
+    *mcp_helpers._helpers("pi"),
+    *mcp_helpers._helpers("opencode"),
+    *mcp_helpers._shipped((Path(GATEWAY).name,)),
 )
 
 _SPEC = ChatSandboxSpec(
@@ -664,16 +673,12 @@ def _manager(guest: _Guest) -> ChatSandboxManager:
     # So was this host's member loopback service, which a direct plan's CLI
     # starts behind: once found, a launch spends no exec on it.
     manager.exact.proven.note_helper(proven, helper_key())
-    manager.exec_capture = guest.exec_capture
+    manager.exec_capture = manager.commands.exec_capture = guest.exec_capture
     manager.spawn = lambda *_a, **_kw: guest.events.append(("spawn", None, None))
     manager.await_member_launch = lambda *_a, **_kw: None
-    for root_only in (
-        "ensure_mcp_helpers",
-        "ensure_sandbox_mcp",
-        "ensure_kilo_mcp_runtime",
-        "ensure_codex_mcp_policy",
-    ):
-        setattr(manager, root_only, lambda *_a: None)
+    # And each program of this host that a launch installs as root.
+    for program in _INSTALLED_PROGRAMS:
+        manager.exact.proven.note_helper(proven, program.key)
     return manager
 
 
@@ -836,7 +841,7 @@ def test_the_browser_and_the_revoke_run_beside_the_members_queue(driver):
         together.wait()
         return recorded(spec, argv, **kwargs)
 
-    manager.exec_capture = meet
+    manager.exec_capture = manager.commands.exec_capture = meet
 
     ResidentTransportFactory(manager).open(_SPEC, _launch("claude-code"))
 
@@ -859,7 +864,7 @@ def test_a_launch_that_fails_leaves_no_step_running(driver):
             failed.set()
         return result
 
-    manager.exec_capture = late_revoke
+    manager.exec_capture = manager.commands.exec_capture = late_revoke
 
     with pytest.raises(DriverError, match="codex member state could not be prepared"):
         ResidentTransportFactory(manager).open(_SPEC, _launch("codex"))
@@ -1022,6 +1027,7 @@ def test_claude_slot_is_reaped_before_new_member_launch_state(monkeypatch):
         spawn=lambda *_args, **_kwargs: events.append("spawn"),
         await_member_launch=lambda *_args, **_kwargs: None,
     )
+    manager.commands = manager
     factory = ResidentTransportFactory(manager)  # type: ignore[arg-type]
     monkeypatch.setattr(
         claude_member, "prepare_member_state", lambda *_args: events.append("prepare")

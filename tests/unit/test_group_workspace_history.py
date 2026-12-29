@@ -723,6 +723,7 @@ class _Execs:
 
     def __init__(self, stdout: bytes, returncode: int, runtime: str) -> None:
         self.backend = SimpleNamespace(runtime=runtime)
+        self.commands = self
         self.result = subprocess.CompletedProcess([], returncode, stdout, b"")
         self.asked: list[dict[str, Any]] = []
 
@@ -840,6 +841,7 @@ class _Closed:
 
     def __init__(self, *rounds: dict[int, list[str]], opens: bool = True) -> None:
         self.backend = SimpleNamespace(runtime="runc", gid=10001)
+        self.commands = self
         self.rounds = list(rounds)
         self.opens = opens
         self.calls: list[tuple[Any, ...]] = []
