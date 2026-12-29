@@ -26,14 +26,20 @@ from tests.support.sandbox_manager_stand_ins import (
 from cloud_agent_host.container.retained_backend import RetainedChatBackend
 from cloud_agent_host.manager_api import terminal_manager
 from cloud_agent_host.retained_workspace import ARTIFACTS_RELATIVE
+from cloud_agent_shared.contract.call import Bytes, NoFields
 
 if TYPE_CHECKING:
-    from collections.abc import Callable
+    from collections.abc import Awaitable, Callable
     from pathlib import Path
 
     import pytest
+    from pydantic import BaseModel
 
+    from cloud_agent.sandbox_manager.sandbox_manager_client import SandboxManagerClient
     from cloud_agent_host.manager_api.context import ManagerContext
+    from cloud_agent_shared.contract.call import Call
+
+    type Send = Callable[[SandboxManagerClient], Awaitable[Any]]
 
 CHAT = "athr_source"
 #: The first terminal that is opened.
@@ -57,6 +63,13 @@ _OF_EACH_RUN = {"finished_restore": None, "interrupted_restore": None, "restarte
 def signs_in_as(runtime_id: str) -> dict[str, Any]:
     """The sign-in of the chat's one member, to its own CLI."""
     return {"runtime_id": runtime_id, "slot_id": 0, "thread_id": CHAT}
+
+
+def asks(call: Call[Any, Any], request: BaseModel | None = None, **options: Any) -> Send:
+    """The request of ``call`` about the chat."""
+    if call.answer is Bytes:
+        return lambda host: host.open_stream(call, NoFields(), workspace_id=CHAT)
+    return lambda host: host.send(call, request or NoFields(), workspace_id=CHAT, **options)
 
 
 class WorkspaceSupervisor(SharedSupervisor):

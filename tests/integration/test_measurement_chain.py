@@ -20,6 +20,7 @@ from httpx import ASGITransport, AsyncClient
 from tests.support.fake_storage import (
     FakeStorage,
 )
+from tests.support.host_calls import AnswersCalls, Asked, answers
 from tests.support.jobs import (
     _attach_shared_workspace,
     _build_app,
@@ -37,6 +38,7 @@ from cloud_agent.measurement import measurement_ingest
 from cloud_agent.sandbox_manager import sandbox_manager_routing
 from cloud_agent_host import operation_call
 from cloud_agent_shared import operation_profiling
+from cloud_agent_shared.contract.manager_files import OPEN_PATH
 from cloud_agent_shared.profiling.schema import ENV_PROFILING_RUN, ENV_PROFILING_SINK
 
 RUN_ID = "e2e-run-1"
@@ -77,7 +79,7 @@ def _deployment(monkeypatch, tmp_path):
     forget_measured_interactions()
 
 
-class _SandboxManager:
+class _SandboxManager(AnswersCalls):
     """A sandbox manager stand-in that speaks the same candidate protocol as the real one."""
 
     def __init__(self, *, delay_s: float = 0.03) -> None:
@@ -91,15 +93,17 @@ class _SandboxManager:
         """Accept the manifest re-registration a workspace request performs."""
         return None
 
-    async def files(self, workspace_id: str, path: str, *, profiling=None):
+    @answers(OPEN_PATH)
+    async def files(self, asked: Asked):
         """Answer one read, filed by the kind the read found."""
+        path = asked.request.path
         self.calls.append(path)
         if self.delay_s:
             import asyncio
 
             await asyncio.sleep(self.delay_s)
         call = operation_call.open_call(
-            profiling, operations=("files.list", "files.open") if path else ("files.list",)
+            asked.profiling, operations=("files.list", "files.open") if path else ("files.list",)
         )
         with call.stage("admission"):
             pass

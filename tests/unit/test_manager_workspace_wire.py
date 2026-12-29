@@ -17,8 +17,9 @@ from typing import TYPE_CHECKING, Any
 
 import httpx
 import pytest
+from pydantic import BaseModel
 from tests.support.process_state import forget_profiling
-from tests.support.workspace_manager import BASE, CHAT, SHELL, WorkspaceManager, signs_in_as
+from tests.support.workspace_manager import BASE, CHAT, SHELL, WorkspaceManager, asks, signs_in_as
 
 from cloud_agent.application.chat_workspace import workspace_missing
 from cloud_agent.sandbox_manager.sandbox_manager_client import (
@@ -29,6 +30,25 @@ from cloud_agent_host import retained_workspace
 from cloud_agent_host.container.chat_sandbox_models import SandboxNotRunning
 from cloud_agent_host.manager_api import terminal_manager, workspaces
 from cloud_agent_host.workspace_history.guest_files import HistoryError
+from cloud_agent_shared.contract.manager_files import (
+    COMPARE_FILES,
+    DOWNLOAD_WORKSPACE,
+    LIST_IMAGES,
+    OPEN_IMAGE,
+    OPEN_PATH,
+    READ_BASE_FILE,
+    READ_BYTES,
+    READ_GIT,
+    RESTORE_FILES,
+    SAVE_FILE,
+    ArtifactImagesRequest,
+    FileWriteRequest,
+    GitFileRequest,
+    GitRequest,
+    RestoreRequest,
+    WorkspaceFileRequest,
+    WorkspacePathRequest,
+)
 from cloud_agent_shared.environment import BoundEnvironment, EnvironmentAction, EnvironmentVariable
 from cloud_agent_shared.operation_profiling import (
     ENV_PROFILING_MODE,
@@ -61,10 +81,10 @@ ENVIRONMENT = BoundEnvironment(
     ],
 )
 RUN = "01234567-89ab-4cde-8f01-23456789abcd"
-MOUNTS = [
-    {"repo": "org/api", "mount_path": "api", "base_sha": FIRST_COMMIT, "ordinal": 0},
-    {"repo": "org/web", "mount_path": "web", "closed": "no_access"},
-]
+MOUNTS = (
+    f'[{{"repo":"org/api","mount_path":"api","base_sha":"{FIRST_COMMIT}"}},'
+    '{"repo":"org/web","mount_path":"web","base_sha":null,"closed":"no_access"}]'
+)
 SENT_MOUNTS = (
     "%5B%7B%22repo%22%3A%22org%2Fapi%22%2C%22mount_path%22%3A%22api%22%2C"
     f"%22base_sha%22%3A%22{FIRST_COMMIT}%22%7D%2C%7B%22repo%22%3A%22org%2Fweb%22%2C"
@@ -222,7 +242,7 @@ EACH_RUN = '"finished_restore":null,"interrupted_restore":null,"restarted":false
 #: Every request about a workspace, to a Sandbox Manager that does each.
 ASKED = {
     "list a folder": Asked(
-        lambda host: host.files(CHAT, ""),
+        asks(OPEN_PATH, WorkspacePathRequest(path="")),
         "GET",
         f"{W}/files?path=",
         '{"path":"","kind":"directory","entries":['
@@ -236,12 +256,12 @@ ASKED = {
         most_mib=32,
     ),
     "open a file": Asked(
-        lambda host: host.files(
-            CHAT,
-            "README.md",
-            editing=True,
+        asks(
+            OPEN_PATH,
+            WorkspacePathRequest(
+                path="README.md", editing=True, closed='["web=org/web","+api=org/api"]'
+            ),
             profiling={"unknown": "ü"},
-            closed=["web=org/web", "+api=org/api"],
         ),
         "GET",
         f"{W}/files?path=README.md&editing=true"
@@ -253,7 +273,7 @@ ASKED = {
         most_mib=32,
     ),
     "a file that is too large to show": Asked(
-        lambda host: host.files(CHAT, "README.md"),
+        asks(OPEN_PATH, WorkspacePathRequest(path="README.md")),
         "GET",
         f"{W}/files?path=README.md",
         '{"path":"README.md","kind":"file","content":null,"size":16,"binary":false,'
@@ -262,7 +282,7 @@ ASKED = {
         most_mib=32,
     ),
     "a link": Asked(
-        lambda host: host.files(CHAT, "link"),
+        asks(OPEN_PATH, WorkspacePathRequest(path="link")),
         "GET",
         f"{W}/files?path=link",
         '{"path":"link","kind":"symlink","size":3,"writable":false,"source":"workspace",'
@@ -271,7 +291,7 @@ ASKED = {
         most_mib=32,
     ),
     "a listing that is measured": Asked(
-        lambda host: host.files(CHAT, "api", profiling=MEASURED),
+        asks(OPEN_PATH, WorkspacePathRequest(path="api"), profiling=MEASURED),
         "GET",
         f"{W}/files?path=api",
         '{"path":"api","kind":"directory","entries":[],"truncated":false,"writable":true,'
@@ -284,7 +304,7 @@ ASKED = {
         most_mib=32,
     ),
     "a picture": Asked(
-        lambda host: host.file_image(CHAT, ".cloud-agent-artifacts/plot.png"),
+        asks(OPEN_IMAGE, WorkspaceFileRequest(path=".cloud-agent-artifacts/plot.png")),
         "GET",
         f"{W}/files/image?path=.cloud-agent-artifacts%2Fplot.png",
         '{"path":".cloud-agent-artifacts/plot.png","kind":"file","content":null,'
@@ -293,7 +313,7 @@ ASKED = {
         most_mib=32,
     ),
     "a picture that is none": Asked(
-        lambda host: host.file_image(CHAT, "README.md"),
+        asks(OPEN_IMAGE, WorkspaceFileRequest(path="README.md")),
         "GET",
         f"{W}/files/image?path=README.md",
         '{"path":"README.md","kind":"file","content":null,"size":16,"binary":false,'
@@ -301,7 +321,7 @@ ASKED = {
         most_mib=32,
     ),
     "a file's bytes": Asked(
-        lambda host: host.file_bytes(CHAT, "README.md", closed=["web=org/web"]),
+        asks(READ_BYTES, WorkspaceFileRequest(path="README.md", closed='["web=org/web"]')),
         "GET",
         f"{W}/files/bytes?path=README.md&closed=%5B%22web%3Dorg%2Fweb%22%5D",
         '{"path":"README.md","kind":"file","content_base64":"b25lCnR3byDigJwy4oCdCg==","size":16,'
@@ -309,14 +329,18 @@ ASKED = {
         most_mib=32,
     ),
     "the screenshots": Asked(
-        lambda host: host.artifact_images(CHAT, 1_766_999_999),
+        asks(LIST_IMAGES, ArtifactImagesRequest(since=1_766_999_999)),
         "GET",
         f"{W}/artifacts/images?since=1766999999.0",
         '{"images":[{"path":".cloud-agent-artifacts/plot.png","size":14,'
         '"modified_at":1767000000.0}],"truncated":false}',
     ),
     "save a file": Asked(
-        lambda host: host.write_file(CHAT, "new “a”.txt", "ä\n", closed=["web=org/web"]),
+        asks(
+            SAVE_FILE,
+            FileWriteRequest(content="ä\n"),
+            in_query=WorkspaceFileRequest(path="new “a”.txt", closed='["web=org/web"]'),
+        ),
         "PUT",
         f"{W}/files?path=new+%E2%80%9Ca%E2%80%9D.txt&closed=%5B%22web%3Dorg%2Fweb%22%5D",
         '{"path":"new “a”.txt","kind":"file","content":"ä\\n","content_base64":null,'
@@ -326,17 +350,21 @@ ASKED = {
         most_mib=32,
     ),
     "a save after which the sandbox ends": Asked(
-        lambda host: host.write_file(CHAT, "new.txt", "ä"),
+        asks(
+            SAVE_FILE,
+            FileWriteRequest(content="ä"),
+            in_query=WorkspaceFileRequest(path="new.txt"),
+        ),
         "PUT",
         f"{W}/files?path=new.txt",
         '{"path":"new.txt","kind":"file","content":"ä","size":2,"truncated":false,'
-        '"omitted_reason":null,"writable":true,"source":"workspace"}',
+        '"writable":true,"source":"workspace","omitted_reason":null}',
         body='{"content":"ä"}',
         arranged=_ends_after_a_save,
         most_mib=32,
     ),
     "compare with a point": Asked(
-        lambda host: host.compare_files(CHAT, POINT),
+        asks(COMPARE_FILES, point=POINT),
         "GET",
         f"{W}/history/{POINT}",
         f'{{"returns":{NO_FILES},"changes":{ONE_FILE},"goes":{NO_FILES},"left_alone":{NO_FILES},'
@@ -344,7 +372,7 @@ ASKED = {
         timeout_s=110.0,
     ),
     "compare with a point that is not saved": Asked(
-        lambda host: host.compare_files(CHAT, POINT),
+        asks(COMPARE_FILES, point=POINT),
         "GET",
         f"{W}/history/{POINT}",
         '{"error":"unknown_point","path":null,"before":null}',
@@ -352,7 +380,7 @@ ASKED = {
         arranged=_history_refuses("unknown_point"),
     ),
     "restore a point": Asked(
-        lambda host: host.restore_files(CHAT, POINT, request_id="restore-1", asked_at=5),
+        asks(RESTORE_FILES, RestoreRequest(request_id="restore-1", asked_at=5), point=POINT),
         "POST",
         f"{W}/history/{POINT}/restore",
         '{"before":"ffffffffffffffff","now":"eeeeeeeeeeeeeeee","repeated":false,'
@@ -365,7 +393,7 @@ ASKED = {
         timeout_s=1200.0,
     ),
     "a restore that stops half way": Asked(
-        lambda host: host.restore_files(CHAT, POINT, request_id="restore-1", asked_at=5),
+        asks(RESTORE_FILES, RestoreRequest(request_id="restore-1", asked_at=5), point=POINT),
         "POST",
         f"{W}/history/{POINT}/restore",
         '{"error":"unfinished_restore","path":"Über.txt","before":"ffffffffffffffff"}',
@@ -374,7 +402,7 @@ ASKED = {
         arranged=_history_refuses("unfinished_restore", path="Über.txt", before="f" * 16),
     ),
     "Git's view": Asked(
-        lambda host: host.git(CHAT, BASE),
+        asks(READ_GIT, GitRequest(base_sha=BASE)),
         "GET",
         f"{W}/git?base_sha={BASE}",
         f'{{"available":true,"revision":"{REVISION}",{GIT_VIEW}',
@@ -382,7 +410,7 @@ ASKED = {
         most_mib=32,
     ),
     "Git's view without a commit": Asked(
-        lambda host: host.git(CHAT),
+        asks(READ_GIT, GitRequest()),
         "GET",
         f"{W}/git",
         f'{{"available":true,"revision":"{REVISION}",{GIT_VIEW}',
@@ -390,7 +418,7 @@ ASKED = {
         most_mib=32,
     ),
     "Git's view of two repositories": Asked(
-        lambda host: host.git(CHAT, mounts=MOUNTS),
+        asks(READ_GIT, GitRequest(mounts=MOUNTS)),
         "GET",
         f"{W}/git?mounts={SENT_MOUNTS}",
         f'{BOTH_VIEWS},"patch":{API_PATCH},"left_out":[{WEB_LEFT_OUT}],"commits":[{API_COMMIT}],'
@@ -401,7 +429,7 @@ ASKED = {
         most_mib=32,
     ),
     "Git's summary of two repositories": Asked(
-        lambda host: host.git_metadata(CHAT, mounts=MOUNTS),
+        asks(READ_GIT, GitRequest(metadata=True, mounts=MOUNTS)),
         "GET",
         f"{W}/git?metadata=true&mounts={SENT_MOUNTS}",
         f'{BOTH_VIEWS},"repositories":[{API_VIEW}}},{WEB_VIEW}}}]}}',
@@ -410,7 +438,7 @@ ASKED = {
         most_mib=32,
     ),
     "Git's summary": Asked(
-        lambda host: host.git_metadata(CHAT, BASE, 5),
+        asks(READ_GIT, GitRequest(metadata=True, base_sha=BASE, changes_limit=5)),
         "GET",
         f"{W}/git?metadata=true&base_sha={BASE}&changes_limit=5",
         f'{{"available":true,"revision":"{REVISION}",{CHANGES},'
@@ -419,7 +447,7 @@ ASKED = {
         most_mib=32,
     ),
     "a file as it was": Asked(
-        lambda host: host.git_file(CHAT, "README.md", BASE),
+        asks(READ_BASE_FILE, GitFileRequest(path="README.md", base_sha=BASE)),
         "GET",
         f"{W}/git/file?path=README.md&base_sha={BASE}",
         '{"path":"README.md","kind":"file","size":4,"content_base64":"b25lCg=="}',
@@ -427,7 +455,7 @@ ASKED = {
         most_mib=32,
     ),
     "a file as it was that is too large": Asked(
-        lambda host: host.git_file(CHAT, "api/README.md", mounts=MOUNTS),
+        asks(READ_BASE_FILE, GitFileRequest(path="api/README.md", mounts=MOUNTS)),
         "GET",
         f"{W}/git/file?path=api%2FREADME.md&mounts={SENT_MOUNTS}",
         '{"path":"api/README.md","kind":"file","size":4,"omitted_reason":"too_large"}',
@@ -573,7 +601,7 @@ ASKED = {
 #: The same for the two that are answered with a stream.
 STREAMED = {
     "download the workspace": Asked(
-        lambda host: host.workspace_archive(CHAT),
+        asks(DOWNLOAD_WORKSPACE),
         "GET",
         f"{W}/archive",
         "",
@@ -615,7 +643,8 @@ async def _sent(manager: WorkspaceManager, send: Send) -> Any:
     async def seventh() -> int:
         return 7
 
-    return await send(manager.wire.client.with_start_fence(seventh))
+    returned = await send(manager.wire.client.with_start_fence(seventh))
+    return returned.model_dump(exclude_unset=True) if isinstance(returned, BaseModel) else returned
 
 
 def _assert_asked(exchange: Exchange, asked: Asked) -> None:
