@@ -87,10 +87,10 @@ describe('the map', () => {
     expect(servers.get('mute')!.counts).toEqual({ executing: 0, busy: 0, idle: 0, silent: 5 });
   });
 
-  it('folds a server only when that hides more than one line', () => {
-    expect(cellsShown(56, 14, 3)).toBe(56);
-    expect(cellsShown(57, 14, 3)).toBe(42);
-    expect(cellsShown(28, 14, 1)).toBe(28);
-    expect(cellsShown(29, 14, 1)).toBe(14);
+  it('folds what its lines do not hold, and leaves room to say how many', () => {
+    expect(cellsShown(42, 14, 3)).toBe(42);
+    expect(cellsShown(43, 14, 3)).toBe(40);
+    expect(cellsShown(14, 14, 1)).toBe(14);
+    expect(cellsShown(90, 14, 1)).toBe(12);
   });
 });

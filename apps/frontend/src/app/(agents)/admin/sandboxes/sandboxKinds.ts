@@ -94,7 +94,8 @@ export function byIdle(servers: Map<string, MapServer>): string[] {
     .map(({ host }) => host);
 }
 
-/** How many of a server's cells are drawn: `lines` of them, unless one line more holds them all. */
+/** The cells of a server that its `lines` hold, less two for `+76` where some do not fit. */
 export function cellsShown(count: number, perLine: number, lines: number): number {
-  return count > perLine * (lines + 1) ? perLine * lines : count;
+  const room = perLine * lines;
+  return count > room ? Math.max(0, room - 2) : count;
 }

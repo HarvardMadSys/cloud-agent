@@ -338,7 +338,7 @@ test.describe('the map of the running sandboxes', () => {
       await serve(page, fleet());
       await page.goto('/admin/sandboxes');
       await map(page)
-        .getByRole('button', { name: /^and \d+ more on elm$/ })
+        .getByRole('button', { name: /^\+\d+ more on elm$/ })
         .press('Enter');
       const elm = map(page).getByRole('button', { name: 'elm', exact: true });
       await expect(elm).toBeFocused();
@@ -361,6 +361,9 @@ test.describe('the map of the running sandboxes', () => {
         .evaluateAll((all) => all.map((one) => one.getBoundingClientRect().height));
       expect(heights).toHaveLength(3);
       expect(Math.min(...heights)).toBeGreaterThanOrEqual(44);
+      await map(page)
+        .getByRole('button', { name: /^Show all/ })
+        .tap();
       await map(page).getByRole('button', { name: 'birch', exact: true }).tap();
       await expect(page.getByRole('link', { name: 'Task birch' })).toBeInViewport();
       await expect(page.getByRole('link', { name: 'Task cedar' })).toHaveCount(0);

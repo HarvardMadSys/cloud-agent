@@ -28,8 +28,9 @@ import {
 import styles from './sandboxMap.module.css';
 
 const CELL_PX = 24;
-const SERVERS = { wide: 8, narrow: 4 };
-const LINES = { wide: 3, narrow: 1 };
+/** Folded, the blocks take two rows, and a map with one row has as much room for its cells. */
+const ROWS = 2;
+const LINES = 3;
 const SMALL = 'text-xs leading-4';
 
 export interface SandboxMapProps {
@@ -52,18 +53,18 @@ export interface SandboxMapProps {
   onTick: (ids: string[], on: boolean) => void;
 }
 
-/** How many cells fit on a line of a block, and whether the blocks are in one column. */
+/** How many cells fit on a line of a block, and how many blocks beside each other. */
 function useRoom() {
-  const [room, setRoom] = useState({ perLine: 0, narrow: false });
+  const [room, setRoom] = useState({ perLine: 0, columns: 1 });
   const watch = useCallback((blocks: HTMLDivElement | null) => {
     if (!blocks) return;
     const measure = () => {
-      const columns = getComputedStyle(blocks).gridTemplateColumns.split(' ');
+      const widths = getComputedStyle(blocks).gridTemplateColumns.split(' ');
       // The outer two pixels of the first and last cell stand outside of the block.
-      const perLine = Math.floor(((parseFloat(columns[0]) || 336) + 4) / CELL_PX);
-      const narrow = columns.length === 1;
+      const perLine = Math.floor(((parseFloat(widths[0]) || 336) + 4) / CELL_PX);
+      const columns = widths.length;
       setRoom((last) =>
-        last.perLine === perLine && last.narrow === narrow ? last : { perLine, narrow },
+        last.perLine === perLine && last.columns === columns ? last : { perLine, columns },
       );
     };
     measure();
@@ -132,7 +133,14 @@ function saidOf(
 /** What the running sandboxes do, by the server they are on. It filters the list under it. */
 export function SandboxMap({ running, ...props }: SandboxMapProps) {
   if (running === null) return <Outline />;
-  return running.length > 0 ? <MapOf running={running} {...props} /> : null;
+  if (running.length > 0) return <MapOf running={running} {...props} />;
+  return (
+    <Section title="By server" className="mt-3">
+      <p className={`${styles.map} pt-2 text-[13px] leading-5 text-secondary`}>
+        No server has a sandbox running.
+      </p>
+    </Section>
+  );
 }
 
 function MapOf({
@@ -149,20 +157,18 @@ function MapOf({
   onTick,
 }: SandboxMapProps & { running: SandboxObservation[] }) {
   const router = useRouter();
-  const { perLine, narrow, watch } = useRoom();
+  const { perLine, columns, watch } = useRoom();
+  const narrow = columns === 1;
   const servers = useStill(useMemo(() => mapServers(running, silent), [running, silent]));
   const [all, setAll] = useState(false);
   const [pointed, setPointed] = useState<string | null>(null);
   const row = usePointedRow();
   const names = useMemo(() => new Map(hosts.map(({ value, label }) => [value, label])), [hosts]);
-  const size = narrow ? 'narrow' : 'wide';
   // A cell is too small for a finger, which presses the whole block instead.
   const finger = useTouchScreen() || narrow;
   const opened = useChosen(chosen);
-  const shown = servers.filter(
-    ({ host }, at) =>
-      all || at < SERVERS[size] || opened.has(host) || servers.length <= SERVERS[size],
-  );
+  const shown = servers.filter(({ host }, at) => all || at < columns * ROWS || opened.has(host));
+  const lines = all || servers.length <= columns ? LINES : 1;
 
   const map = useRef<HTMLDivElement>(null);
   /** The button goes with its press, so the first server that it added takes the focus. */
@@ -188,7 +194,7 @@ function MapOf({
   const block = (server: MapServer) => {
     const { host, sandboxes } = server;
     const isChosen = host === chosen;
-    const folded = cellsShown(sandboxes.length, perLine, LINES[size]);
+    const folded = cellsShown(sandboxes.length, perLine, lines);
     return (
       <Block
         key={host}
@@ -211,10 +217,22 @@ function MapOf({
   };
 
   return (
-    <Section title="By server" className="relative mt-3">
+    <Section
+      title="By server"
+      className="relative mt-3"
+      actions={
+        shown.length < servers.length && (
+          // Under a finger it is taller than the heading's row, which keeps its height.
+          <ShowMore onClick={showAll} className="[@media(pointer:coarse)]:-my-1.5">
+            Show all {servers.length} <span className="sr-only">servers</span>
+          </ShowMore>
+        )
+      }
+    >
       <ReadingLine
         row={running.find(({ sandbox }) => sandbox.id === pointed) ?? null}
         silent={silent}
+        besideButton={shown.length < servers.length}
         rest={kept ? `${kept.size} of ${countOf(running.length, 'sandbox', 'sandboxes')}` : ''}
       />
       <div ref={map} className={`${styles.map} pt-2`}>
@@ -232,11 +250,6 @@ function MapOf({
         >
           {perLine > 0 && shown.map(block)}
         </div>
-        {shown.length < servers.length ? (
-          <ShowMore onClick={showAll} className="mt-2">
-            Show all {servers.length} servers
-          </ShowMore>
-        ) : null}
         <Key
           running={running}
           counted={counted}
@@ -253,10 +266,12 @@ function MapOf({
 function ReadingLine({
   row,
   silent,
+  besideButton,
   rest,
 }: {
   row: SandboxObservation | null;
   silent: ReadonlyMap<string, string>;
+  besideButton: boolean;
   /** What stands there while nothing is pointed at. */
   rest: string;
 }) {
@@ -265,12 +280,16 @@ function ReadingLine({
   return (
     <p
       aria-hidden
-      className={`absolute left-28 right-0 top-0 truncate text-right !leading-8 tabular-nums ${SMALL} ${row ? 'text-foreground' : 'text-secondary'}`}
+      className={`absolute left-28 top-0 truncate ${besideButton ? 'right-24' : 'right-0'} text-right !leading-8 tabular-nums ${SMALL} ${row ? 'text-foreground' : 'text-secondary'}`}
     >
       {words}
     </p>
   );
 }
+
+/** On the line of the cells, in the room of two. */
+const MORE =
+  'flex h-6 w-12 items-center justify-center text-xs font-medium tabular-nums text-secondary';
 
 const WORDS = { executing: 'running', busy: 'in use', idle: 'idle' } as const;
 
@@ -327,40 +346,44 @@ function Block({
         </span>
       </div>
       {/* The list has every one of them as a row, for the keyboard and a screen reader. */}
-      <div aria-hidden className={styles.cells}>
-        {sandboxes.slice(0, room).map(({ sandbox }) => (
-          <a
-            key={sandbox.id}
-            href={adminSandboxHref(sandbox.id)}
-            tabIndex={-1}
-            draggable={false}
-            data-id={sandbox.id}
-            data-off={(kept && !kept.has(sandbox.id)) || undefined}
-            data-ringed={ticked.has(sandbox.id) || row === sandbox.id || undefined}
-            className={styles.cell}
-          >
-            <span className={styles.mark} data-kind={kindOf(sandbox, silent !== undefined)}>
-              {sandbox.last_incident ? <span className={styles.incident} /> : null}
+      <div className={styles.cells}>
+        <div aria-hidden className="contents">
+          {sandboxes.slice(0, room).map(({ sandbox }) => (
+            <a
+              key={sandbox.id}
+              href={adminSandboxHref(sandbox.id)}
+              tabIndex={-1}
+              draggable={false}
+              data-id={sandbox.id}
+              data-off={(kept && !kept.has(sandbox.id)) || undefined}
+              data-ringed={ticked.has(sandbox.id) || row === sandbox.id || undefined}
+              className={styles.cell}
+            >
+              <span className={styles.mark} data-kind={kindOf(sandbox, silent !== undefined)}>
+                {sandbox.last_incident ? <span className={styles.incident} /> : null}
+              </span>
+            </a>
+          ))}
+        </div>
+        {more > 0 ? (
+          finger ? (
+            <span className={MORE}>
+              +{more} <span className="sr-only">more</span>
             </span>
-          </a>
-        ))}
+          ) : (
+            <ShowMore
+              onClick={() => {
+                // The button goes with its press.
+                named.current?.focus();
+                onChoose();
+              }}
+              className={`!min-h-0 ${MORE}`}
+            >
+              +{more} <span className="sr-only">more on {name}</span>
+            </ShowMore>
+          )
+        ) : null}
       </div>
-      {more > 0 ? (
-        finger ? (
-          <p className={`mt-1.5 text-secondary ${SMALL}`}>and {more} more</p>
-        ) : (
-          <ShowMore
-            onClick={() => {
-              // The button goes with its press.
-              named.current?.focus();
-              onChoose();
-            }}
-            className="mt-0.5"
-          >
-            and {more} more<span className="sr-only"> on {name}</span>
-          </ShowMore>
-        )
-      ) : null}
     </div>
   );
 }
@@ -412,16 +435,18 @@ function Key({
   );
 }
 
-/** As tall as one row of servers with a line of cells each: how many there are is not known yet. */
+/** Two rows of servers with a line of cells each. */
 function Outline() {
   return (
     <Section title="By server" className="mt-3">
       <div className={`${styles.map} pt-2`}>
-        <div className={styles.blocks}>
-          <div>
-            <Bone className="mb-[calc(0.375rem+5px)] mt-[5px] h-2.5 w-24" />
-            <Bone className="h-5 w-3/4" />
-          </div>
+        <div className={`${styles.blocks} ${styles.outlined}`}>
+          {['w-3/4', 'w-1/2', 'w-3/5', 'w-2/5'].map((width) => (
+            <div key={width}>
+              <Bone className="mb-[calc(0.375rem+5px)] mt-[5px] h-2.5 w-24" />
+              <Bone className={`h-5 ${width}`} />
+            </div>
+          ))}
         </div>
         <div className="mt-3 flex min-h-7 items-center [@media(pointer:coarse)]:min-h-11">
           <Bone className="h-2.5 w-40" />

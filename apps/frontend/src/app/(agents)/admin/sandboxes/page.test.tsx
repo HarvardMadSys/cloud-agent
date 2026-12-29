@@ -258,9 +258,10 @@ describe('the map of the running sandboxes', () => {
     expect(document.activeElement).toHaveAttribute('data-server', `host-${before.length}`);
   });
 
-  it('is there for the running ones alone', async () => {
+  it('is there for the running ones alone, and says so when there are none', async () => {
     await open([adminSandbox('gone', { state: 'stopped' })]);
-    expect(screen.queryByRole('region', { name: 'By server' })).toBeNull();
+    expect(map()).toHaveTextContent('No server has a sandbox running.');
+    expect(cells()).toHaveLength(0);
   });
 });
 
