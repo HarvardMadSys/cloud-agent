@@ -36,6 +36,11 @@ async def _recorded(db, *actions: str) -> list[dict[str, Any]]:
     return [{**dict(row), "details": json.loads(row["details"])} for row in rows]
 
 
+async def _from_zero(db) -> None:
+    """A new server starts at a number of its own (``0201_settings_revision_start``)."""
+    await db.execute("UPDATE agent_runner_hosts SET settings_revision = 0")
+
+
 async def _key(store, name: str) -> None:
     await store.compute_resources.save_connection(
         connection_id=name,
@@ -53,10 +58,10 @@ async def test_settings_for_every_server_and_the_server_for_new_sandboxes_share_
 ):
     await enrol(host_pool_store, "runner-a", hosts, slots_total=2)
 
-    await hosts.set_host_settings(changes={"agent_timeout_s": 7200}, **BY_ADMIN)
+    await hosts.set_host_settings(changes={"agent_timeout_s": 9000}, **BY_ADMIN)
     await hosts.set_active_runner_host(host="runner-a", **BY_ADMIN)
     await hosts.set_active_runner_host(host="runner-a", **BY_ADMIN)
-    await hosts.set_host_settings(changes={"agent_timeout_s": 7200}, **BY_ADMIN)
+    await hosts.set_host_settings(changes={"agent_timeout_s": 9000}, **BY_ADMIN)
     await hosts.set_host_settings(changes={"agent_timeout_s": None}, **BY_ADMIN)
     await hosts.set_active_runner_host(host=None, **BY_ADMIN)
 
@@ -64,9 +69,9 @@ async def test_settings_for_every_server_and_the_server_for_new_sandboxes_share_
         host_pool_db, "agent.host_settings.set", "agent.runner_host.set_active"
     )
     assert [(row["details"]["revision"], row["details"]["changes"]) for row in records] == [
-        (1, {"agent_timeout_s": {"previous": None, "value": 7200}}),
+        (1, {"agent_timeout_s": {"previous": None, "value": 9000}}),
         (2, {"active_host": {"previous": None, "value": "runner-a"}}),
-        (3, {"agent_timeout_s": {"previous": 7200, "value": None}}),
+        (3, {"agent_timeout_s": {"previous": 9000, "value": None}}),
         (4, {"active_host": {"previous": "runner-a", "value": None}}),
     ]
     pool = await pool_snapshot(hosts)
@@ -78,6 +83,7 @@ async def test_a_servers_settings_and_its_turns_at_once_share_a_revision(
 ):
     for name in ("runner-a", "runner-b"):
         await enrol(host_pool_store, name, hosts, slots_total=2)
+    await _from_zero(host_pool_db)
 
     await hosts.set_runner_host_settings(
         host="runner-a", changes={"agent_timeout_s": 7200}, **BY_ADMIN
@@ -129,6 +135,7 @@ async def test_values_imported_from_a_server_are_recorded_as_the_services_own_ch
     credential = hash_secret("legacy")
     for name in ("runner-a", "runner-b"):
         await hosts.register_host(host=name, credential_hash=credential)
+    await _from_zero(host_pool_db)
     local = {**default_values(), "agent_timeout_s": 10800}
 
     for name, values in (("runner-a", local), ("runner-b", default_values()), ("runner-a", local)):
@@ -150,8 +157,11 @@ async def test_values_imported_from_a_server_are_recorded_as_the_services_own_ch
     assert revisions == {"runner-a": 1, "runner-b": 0}
 
 
-async def test_enrolling_a_server_again_keeps_its_values_and_their_revision(host_pool_store, hosts):
+async def test_enrolling_a_server_again_keeps_its_values_and_their_revision(
+    host_pool_db, host_pool_store, hosts
+):
     await enrol(host_pool_store, "runner-a", hosts, slots_total=2)
+    await _from_zero(host_pool_db)
     await hosts.set_host_slots_desired(host="runner-a", slots=4, **BY_ADMIN)
 
     await enrol(host_pool_store, "runner-a", hosts, slots_total=2)
