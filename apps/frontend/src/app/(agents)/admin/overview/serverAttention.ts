@@ -135,20 +135,33 @@ function renewsItself({ allocation }: OverviewServer): boolean {
   return Boolean(allocation.policy.enabled || allocation.rotation.enabled);
 }
 
+/** What becomes of a server's lease when it ends. */
+export type LeaseOutlook = 'refused' | 'renews' | 'ends' | 'released';
+
+export function leaseOutlook(server: OverviewServer, operations: ComputeOperation[]): LeaseOutlook {
+  if (server.allocation?.desired_state === 'absent') return 'released';
+  if (renewalRefused(server, operations)) return 'refused';
+  return renewsItself(server) ? 'renews' : 'ends';
+}
+
+/** Whether someone has to act on a lease that has `left` to run. */
+export function leaseNeedsAttention(outlook: LeaseOutlook, left: number): boolean {
+  return outlook === 'refused' || (outlook === 'ends' && left <= LEASE_SOON_MS);
+}
+
 function leaseItem(
   server: OverviewServer,
   operations: ComputeOperation[],
   now: number,
 ): AttentionItem | null {
   const left = Date.parse(server.expiresAt ?? '') - now;
-  if (!Number.isFinite(left) || server.allocation?.desired_state === 'absent') return null;
-  const refused = renewalRefused(server, operations);
-  if (!refused && (left > LEASE_SOON_MS || renewsItself(server))) return null;
+  const outlook = leaseOutlook(server, operations);
+  if (!Number.isFinite(left) || !leaseNeedsAttention(outlook, left)) return null;
   return {
     key: `lease:${server.key}`,
     tone: left < DAY_MS ? 'error' : 'warning',
     text: `Lease of ${server.name} ${left > 0 ? `ends in ${spanOf(left)}` : 'has ended'}`,
-    detail: refused ? 'Renewal was refused' : 'Not renewed automatically',
+    detail: outlook === 'refused' ? 'Renewal was refused' : 'Not renewed automatically',
     action: 'Open',
     href: serverHref(server.key, 'lease'),
   };
