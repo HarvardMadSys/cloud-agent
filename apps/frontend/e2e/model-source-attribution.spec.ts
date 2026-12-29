@@ -69,8 +69,11 @@ for (const unavailable of [false, true]) {
     if (unavailable) {
       await expect(chip).toContainText('unavailable');
       await expect(page.getByRole('button', { name: 'Run', exact: true })).toBeDisabled();
-      await page.locator('#new-task-prompt').press('Enter');
-      await expect(picker).toBeFocused();
+      // Enter does nothing until the project's environment is read, which Run does not show here.
+      await expect(async () => {
+        await page.locator('#new-task-prompt').press('Enter');
+        await expect(picker).toBeFocused({ timeout: 500 });
+      }).toPass({ timeout: 10_000 });
       expect(submitted).toEqual([]);
       const kept = picker.getByRole('option', { selected: true });
       await expect(kept).toContainText('unavailable');
