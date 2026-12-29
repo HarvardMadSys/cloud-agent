@@ -10,12 +10,12 @@ from datetime import UTC, datetime, timedelta
 from typing import TYPE_CHECKING, Any, Literal
 from urllib.parse import parse_qs, quote, urlencode, urlsplit
 
-from cloud_agent.mcp.net_policy import (
+from cloud_agent.mcp.transports import TransportError
+from cloud_agent.outbound.addresses import (
     EgressPolicy,
     EndpointRejected,
     normalize_url,
 )
-from cloud_agent.mcp.transports import TransportError
 
 if TYPE_CHECKING:
     from collections.abc import Awaitable, Callable, Mapping, Sequence

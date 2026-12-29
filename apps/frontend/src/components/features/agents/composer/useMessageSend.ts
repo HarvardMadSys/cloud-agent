@@ -12,6 +12,9 @@ import type { useAttachments } from '../attachments/useAttachments';
 import type { ComposerDraftSnapshot, ComposerDraftStore } from './useComposerDraft';
 import type { PendingQueue } from './usePendingMessages';
 
+/** What goes with a message's text, or null when it is not to go after all. */
+type Rest = Omit<ThreadMessageRequest, 'prompt'> | null;
+
 interface MessageSendOptions<Own extends string> {
   /** Held by the page: Stop and forks show their failures on the same line. */
   action: Action<'draft' | Own>;
@@ -21,8 +24,8 @@ interface MessageSendOptions<Own extends string> {
   files: Pick<ReturnType<typeof useAttachments>, 'whileSending' | 'reset'>;
   /** The draft may not go now. */
   blocked: boolean;
-  /** What goes with the draft's text, or null when it is not to go after all. */
-  compose: () => Promise<Omit<ThreadMessageRequest, 'prompt'> | null>;
+  /** With nothing to look up, the request goes in the tick of the press. */
+  compose: () => Rest | Promise<Rest>;
   /** The draft is on its way. */
   onStart?: (sent: ComposerDraftSnapshot) => void;
   /** It went, and the reader is still here. */
@@ -51,7 +54,8 @@ export function useMessageSend<Own extends string = never>({
 
   async function deliver(
     name: 'draft' | Own,
-    message: ThreadMessageRequest | (() => Promise<ThreadMessageRequest | null>),
+    prompt: string,
+    compose: () => Rest | Promise<Rest>,
     { sent, requestId }: { sent?: ComposerDraftSnapshot; requestId?: string },
   ): Promise<ThreadMessageResultApi | null> {
     let answer: ThreadMessageResultApi | null = null;
@@ -59,8 +63,10 @@ export function useMessageSend<Own extends string = never>({
       let body: ThreadMessageRequest | null = null;
       let result: ThreadMessageResultApi;
       try {
-        body = typeof message === 'function' ? await message() : message;
-        if (!body) return;
+        const composed = compose();
+        const rest = composed instanceof Promise ? await composed : composed;
+        if (!rest) return;
+        body = { prompt, ...rest };
         const request = submitThreadMessage(threadId, body, ...(requestId ? [{ requestId }] : []));
         if (sent) onStart?.(sent);
         result = await (sent ? files.whileSending(request) : request);
@@ -92,23 +98,16 @@ export function useMessageSend<Own extends string = never>({
     if (blocked || action.busy || !draft.capture().value.trim()) return null;
     action.clear();
     // Nothing is out yet, so a command such as `/retry` can send its own message.
-    if (await instead?.()) return null;
+    if (instead && (await instead())) return null;
     // What was typed meanwhile goes too.
     const sent = draft.capture();
     const prompt = sent.value.trim();
     if (!prompt) return null;
-    return deliver(
-      'draft',
-      async () => {
-        const rest = await compose();
-        return rest && { prompt, ...rest };
-      },
-      { sent },
-    );
+    return deliver('draft', prompt, compose, { sent });
   }
 
-  const sendOwn = (name: Own, message: ThreadMessageRequest, requestId: string) =>
-    deliver(name, message, { requestId });
+  const sendOwn = (name: Own, { prompt, ...rest }: ThreadMessageRequest, requestId: string) =>
+    deliver(name, prompt, () => rest, { requestId });
 
   return { send, sendOwn };
 }

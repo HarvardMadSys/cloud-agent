@@ -8,6 +8,8 @@ const entry = (id: string, subject: string, change = {}) => ({
   subject,
   status: 'sent',
   recipient_count: 121,
+  sent_count: 119,
+  failed_count: 2,
   scheduled_at: null,
   sent_at: '2026-11-27T14:00:00Z',
   created_by: 'admin:01LEAD',
@@ -21,6 +23,8 @@ const planned = entry('mail-1', 'Planned maintenance on Thursday, 3 December', {
   status: 'scheduled',
   sent_at: null,
   scheduled_at: '2026-12-03T09:00:00Z',
+  sent_count: 0,
+  failed_count: 0,
 });
 const LIST = [
   planned,
@@ -53,6 +57,17 @@ async function announcements(page: Page) {
           html: '<p style="font:15px sans-serif">The service is down from … for ….</p>',
           text: '',
           delivery_problem: null,
+          sender: 'Example Lab <agent@example.test>',
+          takes_request_key: true,
+        },
+      });
+    if (pathname.endsWith('/audience'))
+      return route.fulfill({
+        json: {
+          counts: [
+            { status: 'active', admission: 'approved', count: 121 },
+            { status: 'active', admission: 'pending', count: 13 },
+          ],
         },
       });
     if (route.request().method() === 'POST') {
@@ -65,6 +80,8 @@ async function announcements(page: Page) {
           broadcast: LIST.find(({ id }) => pathname.endsWith(id)),
           recipients: PEOPLE,
           total_recipients: PEOPLE.length,
+          html: '<p style="font:15px sans-serif">Tasks can work toward a result now.</p>',
+          text: 'Tasks can work toward a result now.',
         },
       });
     return route.fulfill({ json: { broadcasts: LIST, total: LIST.length } });
@@ -105,6 +122,7 @@ test('a send without an answer is still said after a look at the list', async ({
   await page.getByRole('button', { name: 'Send to 121 people' }).click();
   await page.getByRole('dialog').getByRole('button', { name: 'Send to 121 people' }).click();
   const doubt = page.getByText('An earlier attempt may already have been sent.');
+  await expect(doubt).toContainText('does not send it twice');
   await doubt.getByRole('link', { name: 'Announcements' }).click();
   await expect(page).toHaveURL(/\/admin\/users\/announcements$/);
   await page.getByRole('link', { name: 'New announcement' }).click();
@@ -113,6 +131,36 @@ test('a send without an answer is still said after a look at the list', async ({
   await page.reload();
   await expect(page.getByLabel('Starts')).toHaveValue('Thursday at 09:00');
   await expect(doubt).toBeVisible();
+});
+
+test('a scheduled one that was accepted without an answer is found again after its time', async ({
+  page,
+}) => {
+  await page.clock.install({ time: new Date('2026-12-01T09:00:00Z') });
+  await announcements(page);
+  const asked: Record<string, unknown>[] = [];
+  await page.route(/\/account-mail$/, (route) => {
+    if (route.request().method() !== 'POST') return route.fallback();
+    asked.push(route.request().postDataJSON());
+    return asked.length === 1
+      ? route.fulfill({ status: 502 })
+      : route.fulfill({ status: 201, json: LIST[1] });
+  });
+  await page.goto('/admin/users/announcements/new');
+  await page.getByLabel('Starts').fill('Thursday at 09:00');
+  await page.getByLabel('Lasts').fill('two hours');
+  await page.getByText('At a time', { exact: true }).click();
+  await page.getByLabel('Date and time', { exact: true }).fill('2026-12-01T10:00');
+  await page.getByRole('button', { name: 'Schedule for 121 people' }).click();
+  await page.getByRole('dialog').getByRole('button', { name: 'Schedule for 121 people' }).click();
+  await expect(page.getByText('does not send it twice')).toBeVisible();
+  await page.clock.setSystemTime(new Date('2026-12-01T12:00:00Z'));
+  await page.getByRole('button', { name: 'Schedule for 121 people' }).click();
+  // Nothing is sent, so nothing is asked.
+  await expect(page).toHaveURL(/\/admin\/users\/announcements\/mail-2$/);
+  await expect(page.getByText('Nothing was sent again.')).toBeVisible();
+  const [first, second] = asked;
+  expect(second).toEqual({ ...first, repeat_only: true });
 });
 
 for (const width of [1024, 1440])

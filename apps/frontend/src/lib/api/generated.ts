@@ -1950,6 +1950,16 @@ export interface ApiSchemas {
     tool_time_ms?: number | null;
     turn_summary?: ApiSchemas['TurnResourceSummary'] | null;
   };
+  /** How many accounts an announcement to this one state and access would reach now. */
+  AudienceCount: {
+    admission: 'not_applied' | 'pending' | 'approved' | 'rejected' | 'revoked';
+    count: number;
+    status: 'active' | 'suspended';
+  };
+  /** The accounts with a verified address, by state and access; a pair without any is left out. */
+  AudienceResponse: {
+    counts: ApiSchemas['AudienceCount'][];
+  };
   /** The named admin token behind a ``named_token`` actor, whose label is the owner's name. */
   AuditActorToken: {
     id: string;
@@ -2055,20 +2065,26 @@ export interface ApiSchemas {
     source: 'global' | 'environment' | null;
     value: string | null;
   };
-  /** One broadcast and a page of its recipients. */
+  /** One broadcast, its text as every recipient reads it, and a page of its recipients. */
   BroadcastDetailResponse: {
     broadcast: ApiSchemas['BroadcastEntry'];
+    html: string;
     recipients: ApiSchemas['BroadcastRecipientEntry'][];
+    text: string;
     total_recipients: number;
   };
   /** One broadcast as the administration page lists it. */
   BroadcastEntry: {
     created_at: string;
     created_by: string;
+    erased_count: number;
+    failed_count: number;
     id: string;
     recipient_count: number;
     scheduled_at: string | null;
     sent_at: string | null;
+    sent_count: number;
+    skipped_count: number;
     status: 'scheduled' | 'sending' | 'sent' | 'failed' | 'cancelled';
     subject: string;
     target_admissions: string[];
@@ -2089,7 +2105,9 @@ export interface ApiSchemas {
     delivery_problem?: string | null;
     html: string;
     recipient_count: number;
+    sender?: string | null;
     subject: string;
+    takes_request_key?: true;
     text: string;
   };
   /** One recipient's outcome. */
@@ -2891,6 +2909,10 @@ export interface ApiSchemas {
   /** Send now, or at ``scheduled_at``. */
   CreateBroadcastRequest: {
     body_markdown?: string;
+    /** Answer with the message that ``request_key`` stands for, or refuse with ``not_created`` where there is none; never create one. */
+    repeat_only?: boolean;
+    /** Chosen by the caller for one message and repeated when it tries again: a create whose key is known answers with the message that exists and sends nothing. */
+    request_key?: string | null;
     /** Omitted sends within the next pass. Without an offset, UTC. */
     scheduled_at?: string | null;
     subject?: string;
@@ -6337,6 +6359,7 @@ export interface ApiSchemas {
     native_memory_import?: boolean;
     parent_job_id?: string | null;
     plugins?: ApiSchemas['SandboxPlugin'][];
+    reads_stages?: boolean;
     reasoning_effort?: string | null;
     repo: string | null;
     repositories?: ApiSchemas['WorkerClaimRepository'][];

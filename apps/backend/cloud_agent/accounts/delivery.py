@@ -31,6 +31,12 @@ def delivery_refusal(mail: AccountMail) -> str | None:
     return template_refusal(mail) if isinstance(_transport(), TencentSesMailer) else None
 
 
+def mail_sender() -> str | None:
+    """The address account mail comes from now, or ``None`` while none is set."""
+    transport = _transport()
+    return (transport.sender or None) if transport is not None else None
+
+
 class DeliveryMailer:
     """The account mailer the settings select, chosen again for every message."""
 

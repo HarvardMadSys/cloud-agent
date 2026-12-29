@@ -261,7 +261,9 @@ def test_a_probe_reaches_the_supervisor_as_one_that_may_only_borrow():
     asked = []
 
     class RecordingSupervisor(SharedSupervisor):
-        def ensure_resident(self, thread_id, token, launch, profiling=None, *, borrow_only=False):
+        def ensure_resident(
+            self, thread_id, token, launch, profiling=None, *, borrow_only=False, stages=None
+        ):
             asked.append(borrow_only)
             return session_descriptor(thread_id)
 

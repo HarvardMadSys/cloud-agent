@@ -1055,6 +1055,19 @@ with `503` until the control plane is replaced.
 - The API takes at most 16 MiB for a server setup, so a release bundle of up to
   about 11 MiB.
 
+### An announcement is not sent twice
+
+`0199_announcement_request_key` adds `agent_local_broadcasts.request_key`, with a
+unique index. It is empty for the messages the database already holds. The table has
+one row for each announcement, so the index is built at once, and the revision waits
+at most five seconds for the table's lock. The downgrade drops the column, and
+with it the protection of a send that is repeated.
+
+The same revision adds `sent_count`, `failed_count` and `skipped_count`, and counts the
+recipients of every finished announcement once (about 3 s for 20 announcements to 100,000
+accounts each). The control plane being replaced serves on the new schema. Counts it does
+not store are counted when they are read.
+
 ### Turns record when their steps began
 
 `0192_trajectory_times` adds `agent_job_events.occurred_at`, `started_at` on

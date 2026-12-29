@@ -112,7 +112,7 @@ def _noted(span: Span, record: Note) -> Span:
 def _ended(span: Span, record: End, position: int) -> Span:
     length = None
     if span.started_at is not None and record.at is not None:
-        length = _milliseconds(record.at) - _milliseconds(span.started_at)
+        length = whole_ms(record.at) - whole_ms(span.started_at)
     return replace(
         span,
         state=record.state,
@@ -124,8 +124,11 @@ def _ended(span: Span, record: End, position: int) -> Span:
     )
 
 
-def _milliseconds(moment: datetime) -> int:
-    """``moment`` in whole milliseconds, all that a browser reads of a time."""
+def whole_ms(moment: datetime) -> int:
+    """``moment`` in whole milliseconds, all that a browser reads of a time.
+
+    The length of a span is counted in them.
+    """
     return (moment - _EPOCH) // _MILLISECOND
 
 
