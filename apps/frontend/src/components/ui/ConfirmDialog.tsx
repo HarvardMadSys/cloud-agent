@@ -1,6 +1,7 @@
 'use client';
 
 import type { ReactNode } from 'react';
+import { Button } from './Button';
 import { DialogFrame } from './DialogFrame';
 import { ErrorText } from './ErrorText';
 
@@ -64,30 +65,19 @@ export function ConfirmDialog({
       bodyDescribes
       footer={
         <>
-          <button
-            type="button"
-            data-cancel=""
-            aria-disabled={busy}
-            onClick={() => {
-              if (!busy) onCancel();
-            }}
-            className="ui-button ui-button-secondary ui-button-held"
-          >
+          <Button data-cancel="" held={busy} onClick={() => onCancel()}>
             {cancelLabel}
-          </button>
+          </Button>
           {confirmLabel ? (
-            <button
-              type="button"
+            <Button
+              look={danger ? 'danger' : 'primary'}
               data-confirm=""
-              aria-disabled={busy || waiting}
-              aria-busy={busy}
-              onClick={() => {
-                if (!busy && !waiting) onConfirm();
-              }}
-              className={`ui-button ui-button-held ${danger ? 'ui-button-danger' : 'ui-button-primary'}`}
+              busy={busy}
+              held={waiting}
+              onClick={() => onConfirm()}
             >
               {confirmLabel}
-            </button>
+            </Button>
           ) : null}
         </>
       }
