@@ -48,8 +48,6 @@ describe('whether a process was seen to exit', () => {
     ['failed', true],
     ['stopped', true],
     ['open', false],
-    ['left', false],
-    ['lost', false],
   ])('%s: %s', (state, seen) => {
     expect(sawExit(span(1, 'process', { state }))).toBe(seen);
   });

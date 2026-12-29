@@ -2095,6 +2095,10 @@ msgid "The measurements in a run's details, the time its tools took, and the res
 msgstr "运行详情中的测量数据、工具用时以及 Admin 中一次运行的资源都读取新表。对于更新之前的轮次，在后台任务处理到它之前这些数据是空的；更新期间正在运行的轮次，则要等它结束之后才有。"
 
 #: ../developer/upgrade-notes.md
+msgid "`0195_record_notes_index` indexes the notes in `agent_records`, which a page of a conversation looks up by span. It changes no row. The index is built `CONCURRENTLY`: records go on being written, and the build waits for the transactions already running to finish. When it is interrupted, apply the revision again, which drops the invalid index and builds it anew. The control plane being replaced serves on it, and the downgrade drops the index."
+msgstr "`0195_record_notes_index` 为 `agent_records` 中的 note 建立索引，对话页面按 span 查找它们。它不修改任何行。索引以 `CONCURRENTLY` 方式建立：记录可以继续写入，建立过程会等待已在运行的事务结束。如果中途被打断，请重新应用该修订：它会删除无效的索引并重新建立。被替换的控制平面可以在此修订上运行，降级会删除该索引。"
+
+#: ../developer/upgrade-notes.md
 msgid "Token counts and times come from the trajectories"
 msgstr "token 计数和时间来自轨迹"
 

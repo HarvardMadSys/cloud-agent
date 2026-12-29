@@ -31,9 +31,9 @@ export function processCount(call: Span, processes: Span[]): number {
   return processes.filter((process) => startedDuring(process, call)).length;
 }
 
-/** `open`, `left` and `lost` say that nobody saw the process end. */
+/** Whether anybody saw the process end. One that outlived its attempt stays open. */
 export function sawExit(process: Span): boolean {
-  return !['open', 'left', 'lost'].includes(process.state);
+  return process.state !== 'open';
 }
 
 /** How the attempt's processes were observed, or null if they were not. */

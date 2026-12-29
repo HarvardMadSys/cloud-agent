@@ -190,6 +190,7 @@ describe('ConversationMetricsProvider', () => {
         attempts: [
           {
             ...job.attempt_telemetry[0],
+            status: 'finished',
             tool_time_ms: 1_000,
             tool_timing_exact: true,
           },

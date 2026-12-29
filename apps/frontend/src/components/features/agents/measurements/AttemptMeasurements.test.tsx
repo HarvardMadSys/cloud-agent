@@ -310,7 +310,7 @@ describe('what the spans say of each call and process', () => {
     const running: Span = {
       ...TINY,
       parent: 0,
-      state: 'left',
+      state: 'open',
       duration_ms: null,
       facts: { pid: 412, executable: '/bin/tiny' },
     };

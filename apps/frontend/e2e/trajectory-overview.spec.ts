@@ -57,6 +57,7 @@ function attempt(attempt_id: number, duration_ms: number | null, tool_time_ms: n
   return {
     attempt_id,
     attempt_no: attempt_id,
+    status: 'finished',
     continuity_mode: null,
     context_status: null,
     duration_ms,

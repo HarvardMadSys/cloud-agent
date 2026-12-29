@@ -23,7 +23,7 @@ export function span(no: number, kind: Span['kind'], fields: Partial<Span> = {})
 /** The attempt's own span, after an observer saw all its processes unless `facts` say otherwise. */
 export function observed(facts: Span['facts'] = {}): Span {
   return span(0, 'attempt', {
-    state: 'left',
+    state: 'open',
     facts: {
       process_observer: 'kata-guest-ebpf-v1',
       process_observation_complete: true,
@@ -39,6 +39,7 @@ export function attemptTrajectory(
 ): AgentAttemptTrajectoryApi {
   return {
     ...attemptSummary(attemptId),
+    status: 'finished',
     tool_time_ms: null,
     tool_timing_exact: false,
     spans: [],

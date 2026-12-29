@@ -94,6 +94,7 @@ async function routeRunTiming(page: Page) {
               {
                 attempt_id: 1,
                 attempt_no: 1,
+                status: 'finished',
                 continuity_mode: null,
                 context_status: null,
                 duration_ms: 100_000,

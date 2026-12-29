@@ -204,6 +204,7 @@ export interface ApiSchemas {
     spans: ApiSchemas['SpanView'][];
     spans_cut?: boolean;
     started_at?: string | null;
+    status: string;
     tool_time_ms?: number | null;
     tool_timing_exact?: boolean;
   };
@@ -825,6 +826,27 @@ export interface ApiSchemas {
     allowed: boolean;
     permissions: ('agent.use' | 'agent.admin')[];
   };
+  /** An attempt and its spans as they were when its log ended at ``seq``. */
+  AgentAttemptLog: {
+    attempt_id: number;
+    attempt_no: number;
+    context_status?: 'new' | 'live' | 'restored' | 'lost' | null;
+    continuity_mode?: 'hot' | 'warm_native' | null;
+    duration_ms?: number | null;
+    job_id: string;
+    seq: number;
+    spans: ApiSchemas['ToldSpanView'][];
+    started_at?: string | null;
+    status: string;
+    tool_time_ms?: number | null;
+    tool_timing_exact?: boolean;
+    turn_no: number;
+  };
+  /** A page of an attempt's log, oldest first. */
+  AgentAttemptRecords: {
+    has_more: boolean;
+    records: (ApiSchemas['OpenedView'] | ApiSchemas['GrownView'] | ApiSchemas['NotedView'] | ApiSchemas['EndedView'])[];
+  };
   /** Identity, continuity and duration without unselected resource details. */
   AgentAttemptSummary: {
     attempt_id: number;
@@ -844,6 +866,7 @@ export interface ApiSchemas {
     spans: ApiSchemas['SpanView'][];
     spans_cut?: boolean;
     started_at?: string | null;
+    status: string;
     tool_time_ms?: number | null;
     tool_timing_exact?: boolean;
   };
@@ -1759,6 +1782,11 @@ export interface ApiSchemas {
     title: string;
     updated_at?: string | null;
   };
+  /** A page of a conversation's attempts, the newest first. */
+  AgentThreadTrajectory: {
+    attempts: ApiSchemas['AgentAttemptLog'][];
+    next: string | null;
+  };
   /** When an attempt ran, and how long at least one of its tool calls did. */
   AgentTrajectoryAttemptTiming: {
     attempt_id: number;
@@ -1767,6 +1795,7 @@ export interface ApiSchemas {
     continuity_mode?: 'hot' | 'warm_native' | null;
     duration_ms?: number | null;
     started_at?: string | null;
+    status: string;
     tool_time_ms?: number | null;
     tool_timing_exact?: boolean;
   };
@@ -2114,6 +2143,7 @@ export interface ApiSchemas {
   ClaimTestInput: {
     attestation?: Record<string, unknown>;
   };
+  Clock: 'exact' | 'read' | 'stored';
   /** Desired singleton policy; provider secrets remain connection references. */
   CloudLabAutoscalingPolicy: {
     configuration?: Record<string, unknown>;
@@ -3009,6 +3039,20 @@ export interface ApiSchemas {
     /** Files that something kept writing to. */
     unequal?: string[];
   };
+  /** A span ended. */
+  EndedView: {
+    at?: string | null;
+    attempt_id: number;
+    data?: Record<string, unknown>;
+    facts?: ApiSchemas['SpanFacts'];
+    no: number;
+    output?: unknown;
+    record: 'end';
+    seq: number;
+    state?: ApiSchemas['Ending'];
+    stored_at?: string | null;
+  };
+  Ending: 'done' | 'failed' | 'stopped';
   /** A stable named command executed through the owner terminal surface. */
   EnvironmentAction: {
     command: string;
@@ -3445,6 +3489,17 @@ export interface ApiSchemas {
     rounds_used: number;
     state: 'active' | 'paused' | 'complete';
     updated_at?: string | null;
+  };
+  /** A piece of a span's text. */
+  GrownView: {
+    at?: string | null;
+    attempt_id: number;
+    no: number;
+    record: 'grow';
+    reset?: boolean;
+    seq: number;
+    stored_at?: string | null;
+    text: string;
   };
   HTTPValidationError: {
     detail?: ApiSchemas['ValidationError'][];
@@ -4238,6 +4293,18 @@ export interface ApiSchemas {
     host_keys: string[];
     token: string;
   };
+  /** Something that was learned of a span. */
+  NotedView: {
+    at?: string | null;
+    attempt_id: number;
+    data?: Record<string, unknown>;
+    facts?: ApiSchemas['SpanFacts'];
+    no: number;
+    record: 'note';
+    seq: number;
+    stored_at?: string | null;
+    window?: ApiSchemas['WindowView'] | null;
+  };
   /** Authorization callback values supplied by GitHub or GitLab. */
   OAuthConnectRequest: {
     code: string;
@@ -4246,6 +4313,26 @@ export interface ApiSchemas {
   /** The same answer whatever happened, where saying more would leak. */
   OkResponse: {
     ok?: true;
+  };
+  /** A span began. One that was over by then has its end too. */
+  OpenedView: {
+    agent?: number | null;
+    at?: string | null;
+    attempt_id: number;
+    clock?: ApiSchemas['Clock'];
+    data?: Record<string, unknown>;
+    duration_ms?: number | null;
+    facts?: ApiSchemas['SpanFacts'];
+    input?: unknown;
+    kind: ApiSchemas['Kind'];
+    name?: string | null;
+    no: number;
+    output?: unknown;
+    parent?: number;
+    record: 'open';
+    seq: number;
+    state?: ApiSchemas['State'];
+    stored_at?: string | null;
   };
   /** A new provided connection: its models are what the provider lists for the key. */
   OperatorModelConnectionCreate: {
@@ -5506,7 +5593,7 @@ export interface ApiSchemas {
   /** One thing that happened in an attempt, without its texts. */
   SpanView: {
     agent?: number | null;
-    clock: 'exact' | 'read' | 'stored';
+    clock: ApiSchemas['Clock'];
     duration_ms?: number | null;
     facts: ApiSchemas['SpanFacts'];
     kind: ApiSchemas['Kind'];
@@ -5514,7 +5601,7 @@ export interface ApiSchemas {
     no: number;
     parent?: number;
     started_at?: string | null;
-    state: 'open' | 'done' | 'failed' | 'stopped' | 'left' | 'lost';
+    state: ApiSchemas['State'];
   };
   /** A sandbox group's whole SSH state at one revision. */
   SshAccess: {
@@ -5621,6 +5708,7 @@ export interface ApiSchemas {
   StartSkipped: {
     skip_start_next_turn: boolean;
   };
+  State: 'open' | 'done' | 'failed' | 'stopped';
   /**
    * An agent this deployment lets an owner run on their own vendor subscription.
    *
@@ -5814,6 +5902,22 @@ export interface ApiSchemas {
   TokenRequest: {
     password?: string | null;
     token: string;
+  };
+  /** A span with what went into it and what came out of it. */
+  ToldSpanView: {
+    agent?: number | null;
+    clock: ApiSchemas['Clock'];
+    data: Record<string, unknown>;
+    duration_ms?: number | null;
+    facts: ApiSchemas['SpanFacts'];
+    input?: unknown;
+    kind: ApiSchemas['Kind'];
+    name?: string | null;
+    no: number;
+    output?: unknown;
+    parent?: number;
+    started_at?: string | null;
+    state: ApiSchemas['State'];
   };
   /** What happens when an agent calls one tool on one connection. */
   ToolPolicy: 'deny' | 'confirm' | 'allow';
@@ -6055,6 +6159,11 @@ export interface ApiSchemas {
   WeatherResponse: {
     /** Null while the deployment has weather turned off, when the proxy in front estimates no place, when the weather service gave no usable answer, and when a limit on asking it was reached. */
     weather: ApiSchemas['Weather'] | null;
+  };
+  /** A measured start and length. */
+  WindowView: {
+    duration_ms: number;
+    started_at: string;
   };
   /** What the owner's recent requests show, for the home page and avatar. */
   WorkInsights: {

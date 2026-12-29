@@ -44,6 +44,7 @@ const timed = (
   fields: Partial<AgentTrajectoryAttemptTimingApi> = {},
 ): AgentTrajectoryAttemptTimingApi => ({
   ...attemptSummary(attemptId, { duration_ms: 60_000 }),
+  status: 'finished',
   tool_time_ms: 15_000,
   tool_timing_exact: true,
   ...fields,

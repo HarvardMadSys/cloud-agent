@@ -151,6 +151,7 @@ async function asAdministrator(page: Page) {
       json: {
         attempt_id: 7,
         attempt_no: 1,
+        status: 'finished',
         continuity_mode: 'cold',
         context_status: 'live',
         duration_ms: 50_000,

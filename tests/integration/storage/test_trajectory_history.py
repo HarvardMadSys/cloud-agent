@@ -294,3 +294,14 @@ async def test_news_says_how_the_turn_and_its_attempts_stand(job_pool, job_store
         attempt_id,
     )
     assert (await _news()).attempts != first.attempts
+
+
+async def test_a_page_looks_up_the_notes_of_its_spans(job_pool) -> None:
+    """It read the whole log of an attempt for each of its spans, 24 seconds for a long one."""
+    async with job_pool.acquire() as conn, conn.transaction():
+        # The tables here are small enough to be read whole.
+        await conn.execute("SET LOCAL enable_seqscan = off")
+        plan = await conn.fetch(
+            f"EXPLAIN {repository._TOLD_SPANS_SQL}", [1], list(NOT_TOLD), 1, 0, 10, 1000
+        )
+    assert "idx_agent_records_notes" in "\n".join(row[0] for row in plan)
