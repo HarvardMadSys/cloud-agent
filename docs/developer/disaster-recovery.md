@@ -201,35 +201,126 @@ turns and hosts added after the dump are missing from the database. Heartbeats
 remove nothing the database does not know, so the containers of missing chats stay
 on their hosts.
 
-Each host also remembers a count of the activations and starts of every chat, and
-refuses a request with an earlier count, which an older database sends. The chat's
-messages then fail. Restore in this order, with ingress closed:
+The rest of the dump does not fit the hosts either:
+
+- A host remembers a count of the activations and starts of every chat, and refuses a
+  request with an earlier count, which an older database sends. The chat's messages
+  then fail.
+- A sandbox that was restored or moved after the dump has a container of a later
+  generation than the database names. Its own host refuses the chat, or the server it
+  left goes on with older files. If the dump names it as `restoring`, its container can
+  even be removed as superseded.
+- Work that was queued or running in the dump starts again.
+
+Restore in this order, with ingress closed. Steps 4 to 6 run once, after the dump is
+restored and before the API starts.
 
 1. Keep the API and the relays stopped, and stop every host stack with
    `deploy/host/sandbox_host.sh down`, which waits for running turns. This clears the
    counts in the sandbox manager's memory, and its archive policy, which it does not
    replace with an older revision.
-2. Restore the dump into the database with the matching root keys, as
-   [above](#restore-and-verify-before-reopening).
-3. Raise the start counts before the API starts. A host keeps the start count of each
-   sandbox's last [checkpoint](operations.md#restoring-a-removed-hosts-sandboxes) on
-   disk, so stopping the stack does not clear it. Name every intact host, and leave
-   out a host whose machine is gone: its sandboxes can only return from a checkpoint
-   with the same count.
+2. On every intact host, list the sandbox containers of its Compose project. Replace
+   `host-a` with the host's name in the database:
 
-   ```sql
-   UPDATE agent_sandboxes
-   SET start_seq = start_seq + 1000000, restore_checkpoint_id = NULL
-   WHERE host IN ('host-a', 'host-b') AND state NOT IN ('cold', 'restoring');
+   ```bash
+   docker ps --all --no-trunc --filter label=org.freeinference.chat-shared-live=true \
+     --filter "label=org.freeinference.sandbox-namespace=${COMPOSE_PROJECT:?}" \
+     --format 'host-a,{{.Label "org.freeinference.chat-sandbox-id"}},{{.Label "org.freeinference.chat-generation"}},{{.ID}}'
    ```
 
-   The checkpoints in the dump then no longer count as current for these sandboxes,
-   because a host may hold newer files. A sandbox gets a new checkpoint at its next
-   stop after a start.
-4. Start the API and the relays, then each host stack with
-   `deploy/host/sandbox_host.sh activate`. Enroll a host again if it was enrolled, or
-   got a new credential, after the dump.
-5. Continue a chat on each host before you reopen ingress.
+   Join the lists of all hosts into one `held.csv`, where `psql` can read it.
+3. Restore only the database from the dump, with the matching root keys: steps 1 and 2
+   of [the full restore](#restore-and-verify-before-reopening). Do not restore any
+   host's storage, and start no listener.
+4. Look at the work in the dump:
+
+   ```sql
+   SELECT state, turn_source, user_id, thread_id, id, created_at
+   FROM agent_jobs WHERE state IN ('queued', 'running') ORDER BY created_at;
+   SELECT user_id, id, goal_updated_at FROM agent_threads WHERE goal_state = 'active';
+   SELECT state, purpose, user_id, id FROM agent_environment_runs
+   WHERE state IN ('queued', 'running');
+   ```
+
+   Much of it probably ran after the dump, and running it again repeats its effects
+   outside the sandbox. To let none of it start, end the turns and environment runs,
+   and pause the goals and waiting messages. Their owners can send them again or resume
+   them:
+
+   ```sql
+   BEGIN;
+   UPDATE agent_threads t
+   SET queue_paused_reason = COALESCE(t.queue_paused_reason, 'stopped')
+   WHERE EXISTS (SELECT 1 FROM agent_pending_messages p WHERE p.thread_id = t.id);
+   UPDATE agent_threads
+   SET goal_state = 'paused', goal_pause_reason = 'user',
+       goal_pause_detail = 'paused after the service was restored from a backup',
+       goal_revision = goal_revision + 1, goal_updated_at = NOW()
+   WHERE goal_state = 'active';
+   UPDATE agent_jobs
+   SET cancel_requested = TRUE, updated_at = NOW(),
+       terminal_resume_pending = terminal_resume_pending OR state = 'queued',
+       state = CASE state WHEN 'queued' THEN 'cancelled' ELSE state END
+   WHERE state IN ('queued', 'running');
+   UPDATE agent_environment_runs
+   SET cancel_requested = TRUE, cleanup_complete = (host IS NULL), state = 'cancelled',
+       finished_at = NOW(), updated_at = NOW()
+   WHERE state IN ('queued', 'running');
+   COMMIT;
+   ```
+5. Release the chats from the turns that were running in the dump. Those turns are over
+   on the hosts. Without this, each of these chats is marked lost when its turn's lease
+   is found expired. A chat whose first turn was running keeps its files, but its agent
+   does not remember that turn:
+
+   ```sql
+   UPDATE agent_thread_sandbox_memberships
+   SET active_attempt_id = NULL, admitted_job_id = NULL, admitted_at = NULL
+   WHERE active_attempt_id IS NOT NULL OR admitted_job_id IS NOT NULL;
+   ```
+6. In one `psql` session, load the list, bind each sandbox to the newest container a
+   host holds, and raise the start counts. A host keeps the start count of each
+   sandbox's last [checkpoint](operations.md#restoring-a-removed-hosts-sandboxes) on
+   disk, so stopping the stack does not clear it.
+
+   ```sql
+   BEGIN;
+   CREATE TEMP TABLE held (
+       host text, sandbox_id text, generation bigint, container_id text
+   );
+   \copy held FROM 'held.csv' WITH (FORMAT csv)
+   DELETE FROM held older USING held newer
+   WHERE older.sandbox_id = newer.sandbox_id AND older.generation < newer.generation;
+   UPDATE agent_sandboxes g
+   SET host = held.host, generation = held.generation, container_id = held.container_id,
+       state = 'stopped', restore_checkpoint_id = NULL, restore_attempt_id = NULL,
+       restore_attempts = 0, idle_deadline = NULL, updated_at = NOW()
+   FROM held
+   WHERE g.id = held.sandbox_id AND g.deletion_state IN ('none', 'failed')
+     AND (held.generation > g.generation
+          OR (held.generation = g.generation AND g.state = 'restoring'));
+   UPDATE agent_sandboxes g
+   SET start_seq = g.start_seq + 1000000
+   FROM held
+   WHERE g.id = held.sandbox_id AND g.host = held.host AND g.generation = held.generation;
+   COMMIT;
+   ```
+
+   A sandbox that no intact host holds keeps its row, so it can still be restored from
+   its checkpoint where the dump allows that.
+7. Start the API and the relays, then each host stack with
+   `deploy/host/sandbox_host.sh activate`. Enroll a host again, under the same name, if
+   it was enrolled, or got a new credential, after the dump.
+8. Continue a chat on each host before you reopen ingress.
+
+The checkpoints in the dump no longer count as current for the sandboxes in the list,
+because a host may hold newer files. This includes a sandbox that has not changed since.
+Until such a sandbox has started and stopped once more, no other host can take it, and
+removing its server is refused because it cannot move. Its chat's owner starts it with a
+message or by opening its files or a terminal; an administrator cannot do this for
+another person's chat. So keep each server until its chats have been used and their
+sandboxes have stopped. If a server is removed anyway, the chats left on it continue only
+after it is enrolled again.
 
 ## Recover a previous artifact release
 
