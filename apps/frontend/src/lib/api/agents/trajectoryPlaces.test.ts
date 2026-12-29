@@ -31,9 +31,9 @@ describe('where the next read begins', () => {
   });
 
   it('reads again from the first attempt whose log is not whole', () => {
-    const all = attempts(['finished'], ['finished'], ['finished']);
-    const lost = attemptLog([], { attempt_id: 2, whole: false });
-    expect(readThrough(new Map(all).set('ajob_2', [lost]))).toBe(1);
+    const all = attempts(['finished'], ['finished'], ['finished'], ['finished']);
+    const lost = attemptLog([], { attempt_id: 3, whole: false });
+    expect(readThrough(new Map(all).set('ajob_3', [lost]))).toBe(1);
   });
 
   it('reads everything where nothing before is over', () => {

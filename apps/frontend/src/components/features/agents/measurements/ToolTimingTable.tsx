@@ -9,7 +9,7 @@ import { useT } from '@/components/providers';
 import { DisclosureChevron } from '@/components/ui/DisclosureChevron';
 import { formatBytes, formatCpu, formatDuration } from '@/lib/metricFormat';
 import type { Span } from '@/lib/api/agents/spans';
-import { callDuration, isMeasured, processCount } from '@/lib/trajectory/spans';
+import { isMeasured, processCount } from '@/lib/trajectory/spans';
 import type { ToolTiming } from './toolTimings';
 
 /** A call with its span, once the host's figures were read. */

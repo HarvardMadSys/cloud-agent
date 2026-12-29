@@ -96,7 +96,7 @@ function withAttempt(
   );
 }
 
-/** Of two that differ in whether the log is whole, the later: it is made once the attempt is over. */
+/** Of two of which one is not whole, the later. A new log is made once the attempt is over. */
 function laterLog(held: AttemptLog, read: AttemptLog): AttemptLog {
   const whole = held.whole ? held : read;
   if (isOver(whole)) return whole;
