@@ -9,6 +9,7 @@ from __future__ import annotations
 import asyncio
 from typing import Any
 
+import asyncpg
 import pytest
 
 from cloud_agent.domain.cursors import LONGEST_SNAPSHOT_CURSOR, decode_cursor, encode_cursor
@@ -77,7 +78,7 @@ async def test_pages_read_on_after_a_restore(host_pool_db):
     await _write_markers(host_pool_db, _AHEAD)
     maintenance = PostgresNotificationMaintenanceRepository(host_pool_db)
 
-    assert await maintenance.adopt_restored_markers() == 4
+    assert await maintenance.adopt_restored_markers()
 
     # What both readers in the web app do: a snapshot, then the changes since.
     inventory = await _inventory(host_pool_db)
@@ -88,7 +89,9 @@ async def test_pages_read_on_after_a_restore(host_pool_db):
     assert not (await _notifications(host_pool_db, notifications["change_cursor"]))[
         "reset_required"
     ]
-    assert await maintenance.adopt_restored_markers() == 0
+    stamped = await host_pool_db.fetch(_IDS)
+    assert await maintenance.adopt_restored_markers()
+    assert await host_pool_db.fetch(_IDS) == stamped
 
 
 async def test_a_new_inventory_cursor_is_good_while_an_older_transaction_runs(host_pool_db):
@@ -127,35 +130,75 @@ async def test_markers_of_this_cluster_are_never_touched(host_pool_db):
 
     async with host_pool_db.acquire() as conn, conn.transaction():
         await conn.execute("SELECT agent_mark_admin_sandbox_change('host','a-new-host')")
-        assert await maintenance.adopt_restored_markers() == 0
+        assert await maintenance.adopt_restored_markers()
 
     after = await host_pool_db.fetch(_IDS)
     assert [row for row in after if row["id"] != "a-new-host"] == before
 
 
-async def test_a_change_made_while_the_markers_are_adopted_keeps_its_own_id(host_pool_db):
+async def test_a_user_who_writes_a_marker_meanwhile_is_never_waited_for(host_pool_db):
+    """Waiting for one held marker while holding others could be a deadlock with its writer."""
+    await _write_markers(host_pool_db, _AHEAD)
+    maintenance = PostgresNotificationMaintenanceRepository(host_pool_db)
+    async with host_pool_db.acquire() as conn, conn.transaction():
+        await conn.execute("SELECT agent_mark_admin_sandbox_change('host','a-host')")
+        written = await conn.fetchval("SELECT pg_current_xact_id()::text")
+
+        async with asyncio.timeout(5):
+            assert not await maintenance.adopt_restored_markers()
+        # The other tables are done and hold nothing: this write needs no turn.
+        await conn.execute("SET LOCAL lock_timeout = '1s'")
+        await conn.execute("UPDATE agent_notification_changes SET changed_at=NOW()")
+
+    ids = {(row["place"], row["id"]): row["xid"] for row in await host_pool_db.fetch(_IDS)}
+    assert ids[("admin", "a-host")] == written
+    assert await maintenance.adopt_restored_markers()
+
+
+async def test_a_marker_whose_writer_gave_up_is_adopted_next_time(host_pool_db):
     await _write_markers(host_pool_db, _AHEAD)
     maintenance = PostgresNotificationMaintenanceRepository(host_pool_db)
     async with host_pool_db.acquire() as conn:
-        async with conn.transaction():
-            await conn.execute("SELECT agent_mark_admin_sandbox_change('host','a-host')")
-            written = await conn.fetchval("SELECT pg_current_xact_id()::text")
-            adoption = asyncio.create_task(maintenance.adopt_restored_markers())
-            async with asyncio.timeout(5), host_pool_db.acquire() as watcher:
-                while not await watcher.fetchval(
-                    "SELECT count(*) FROM pg_locks WHERE NOT granted AND transactionid::text=$1",
-                    written,
-                ):
-                    await asyncio.sleep(0.01)
-        assert await adoption == 3
-    ids = {(row["place"], row["id"]): row["xid"] for row in await host_pool_db.fetch(_IDS)}
-    assert ids[("admin", "a-host")] == written
+        transaction = conn.transaction()
+        await transaction.start()
+        await conn.execute("SELECT agent_mark_admin_sandbox_change('host','a-host')")
+        assert not await maintenance.adopt_restored_markers()
+        await transaction.rollback()
+
+    before = await host_pool_db.fetch(_IDS)
+    assert await maintenance.adopt_restored_markers()
+    after = await host_pool_db.fetch(_IDS)
+    assert [row["place"] for row, old in zip(after, before, strict=True) if row != old] == ["admin"]
 
 
-async def test_two_control_planes_adopt_the_markers_once(host_pool_db):
+async def test_a_table_that_fails_undoes_no_other(host_pool_db):
+    """The sandbox floor's update is refused; the owners' tables come before it."""
+    await _write_markers(host_pool_db, _AHEAD)
+    before = await host_pool_db.fetch(_IDS)
+    maintenance = PostgresNotificationMaintenanceRepository(host_pool_db)
+    floor = next(row["xid"] for row in before if row["place"] == "admin floor")
+    await host_pool_db.execute(
+        "ALTER TABLE agent_admin_sandbox_change_floor "
+        f"ADD CONSTRAINT refused CHECK (floor_xid='{floor}'::xid8)"
+    )
+    try:
+        with pytest.raises(asyncpg.CheckViolationError):
+            await maintenance.adopt_restored_markers()
+    finally:
+        await host_pool_db.execute(
+            "ALTER TABLE agent_admin_sandbox_change_floor DROP CONSTRAINT refused"
+        )
+    after = await host_pool_db.fetch(_IDS)
+    unchanged = [row["place"] for row, old in zip(after, before, strict=True) if row == old]
+    assert unchanged == ["admin floor"]
+
+
+async def test_two_control_planes_leave_no_marker_behind(host_pool_db):
     await _write_markers(host_pool_db, _AHEAD)
     maintenance = PostgresNotificationMaintenanceRepository(host_pool_db)
 
-    adopted = await asyncio.gather(*(maintenance.adopt_restored_markers() for _ in range(2)))
+    await asyncio.gather(*(maintenance.adopt_restored_markers() for _ in range(2)))
 
-    assert sum(adopted) == 4
+    stamped = await host_pool_db.fetch(_IDS)
+    assert await maintenance.adopt_restored_markers()
+    assert await host_pool_db.fetch(_IDS) == stamped

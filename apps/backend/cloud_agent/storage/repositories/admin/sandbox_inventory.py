@@ -141,7 +141,7 @@ async def _changes(
         """SELECT NOW() AS observed_at,pg_current_snapshot()::text AS snapshot,
            COALESCE((SELECT floor_xid FROM agent_admin_sandbox_change_floor WHERE id),'0')
                > pg_snapshot_xmin($1::text::pg_snapshot)
-           -- From before the database was restored into another cluster.
+           -- From before a restore into another cluster, as in ``notification_state``.
            OR pg_snapshot_xmax($1::text::pg_snapshot)>pg_snapshot_xmax(pg_current_snapshot())
            AS expired""",
         cursor.database_snapshot,
