@@ -1185,7 +1185,8 @@ The candidate installs the host recipe and takes a live pre-copy without
 enrolling or claiming; the source then waits for an idle moment. At the drain
 deadline, 160 minutes before expiry with the default two-hour turn limit, new
 claims pause even if the candidate is still preparing. Running turns finish and
-new messages queue; no move kills an active turn. The worker then stops the
+new messages queue; no move kills an active turn. Environment runs, sign-ins and
+forks finish too, unless the lease ends in less than 40 minutes. The worker then stops the
 runner, then the sandbox manager for up to 10 minutes (it stops each sandbox
 cleanly and, with lifecycle archives on, stores its final archive), then the
 remaining containers and daemons. It copies the final changes, transfers the
