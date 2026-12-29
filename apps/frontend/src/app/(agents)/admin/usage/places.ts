@@ -1,8 +1,8 @@
 // The page's figures and its outline, laid out alike.
 
 /**
- * What the figures are held to, what of them is not final and what has no price. The row is there without either, so
- * that a press on a user or a model moves nothing under the pointer.
+ * What the figures are held to, what of them is not final and what has no price. The row is there
+ * without them, so that a press on a user or a model moves nothing under the pointer.
  */
 export const UNDER_FIGURES =
   'flex min-h-12 flex-wrap items-center gap-x-4 gap-y-1 py-2 [@media(pointer:coarse)]:min-h-[3.75rem]';

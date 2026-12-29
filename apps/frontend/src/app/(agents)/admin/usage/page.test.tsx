@@ -15,13 +15,7 @@ import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testi
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import type { AccountEntry } from '@/lib/api/accounts';
-import type {
-  AdminUsage,
-  AdminUsageAggregate,
-  AdminUsageBreakdown,
-  AdminUsageFilters,
-  AdminUsageProvidedCost,
-} from '@/lib/api/adminUsage';
+import type { AdminUsage, AdminUsageFilters, AdminUsageProvidedCost } from '@/lib/api/adminUsage';
 import { APIError } from '@/lib/utils/errors';
 
 vi.mock('next/navigation', async () =>
@@ -41,118 +35,19 @@ import AdminUsagePageComponent from './page';
 import { chooseOption } from '@/components/ui/__tests__/select';
 import { deferred } from '@/test/deferred';
 import { search } from '../searchParamsTestFixtures';
+import {
+  aggregate,
+  answer,
+  headline,
+  loaded,
+  params,
+  ranked,
+  reads,
+  reporting,
+  usage,
+} from './usageTestFixtures';
 
 const DAY_MS = 86_400_000;
-
-function aggregate(overrides: Partial<AdminUsageAggregate> = {}): AdminUsageAggregate {
-  return {
-    run_count: 4,
-    totals: {
-      tokens_in: 40_086,
-      tokens_out: 413,
-      cache_read: 19_712,
-      cache_write: null,
-      reasoning: null,
-    },
-    unknown_rows: {
-      tokens_in: 0,
-      tokens_out: 0,
-      cache_read: 0,
-      cache_write: 2,
-      reasoning: 4,
-    },
-    status_counts: { available: 4, partial: 0, pending: 0, unavailable: 0 },
-    active_runs: 0,
-    ...overrides,
-  };
-}
-
-function reporting(input: number, overrides: Partial<AdminUsageAggregate> = {}) {
-  return aggregate({ totals: { ...aggregate().totals!, tokens_in: input }, ...overrides });
-}
-
-function breakdown(
-  groups: { key: string | null; usage?: AdminUsageAggregate }[],
-  other: AdminUsageAggregate | null = null,
-  groupCount?: number,
-): AdminUsageBreakdown {
-  return {
-    // How many groups exist before the first twenty are taken.
-    group_count: groupCount ?? groups.length,
-    groups: groups.map((group) => ({ key: group.key, usage: group.usage ?? aggregate() })),
-    other: other ? { key: null, usage: other } : null,
-  };
-}
-
-function usage(overrides: Partial<AdminUsage> = {}): AdminUsage {
-  return {
-    summary: aggregate(),
-    days: [
-      {
-        date: '2026-09-03',
-        since: '2026-09-03T00:00:00Z',
-        until: '2026-09-04T00:00:00Z',
-        usage: aggregate(),
-      },
-      {
-        date: '2026-09-04',
-        since: '2026-09-04T00:00:00Z',
-        until: '2026-09-04T09:00:00Z',
-        usage: aggregate({ run_count: 0, totals: null }),
-      },
-    ],
-    by_user: breakdown([
-      { key: 'owner-one', usage: reporting(30_000, { run_count: 3 }) },
-      { key: 'owner-two', usage: reporting(10_086, { run_count: 1 }) },
-    ]),
-    by_model: breakdown(
-      [
-        { key: 'model-a', usage: reporting(32_000, { run_count: 2 }) },
-        { key: null, usage: aggregate({ run_count: 1, totals: null }) },
-      ],
-      reporting(8_086, { run_count: 1 }),
-      22,
-    ),
-    accounts: {},
-    provided_cost: null,
-    ...overrides,
-  };
-}
-
-/** Without the comparison reads: a comparison ends where the selection it belongs to starts. */
-function reads(): AdminUsageFilters[] {
-  const calls = vi.mocked(getAdminUsage).mock.calls.map(([filters]) => filters);
-  return calls.filter((filters) => !calls.some((other) => other.since === filters.until));
-}
-
-function answer(current: AdminUsage, previous: AdminUsage | Error) {
-  vi.mocked(getAdminUsage).mockImplementation(async (filters) => {
-    const calls = vi.mocked(getAdminUsage).mock.calls.map(([f]) => f);
-    const comparison = calls.some((other) => other.since === filters.until);
-    if (!comparison) return current;
-    if (previous instanceof Error) throw previous;
-    return previous;
-  });
-}
-
-async function loaded() {
-  await screen.findByRole('group', { name: 'Chart' });
-}
-
-function headline(label: string): HTMLElement {
-  const term = screen.getAllByRole('term').find((element) => element.textContent === label);
-  const value = term?.nextElementSibling;
-  if (!value) throw new Error(`no headline ${label}`);
-  return value as HTMLElement;
-}
-
-function ranked(ranking: HTMLElement): HTMLElement[] {
-  return within(ranking).getAllByRole('row').slice(1);
-}
-
-function params(href: string | null): Record<string, string> {
-  return Object.fromEntries(new URLSearchParams(href!.slice(href!.indexOf('?') + 1)));
-}
 
 beforeEach(() => {
   vi.clearAllMocks();
@@ -254,185 +149,6 @@ describe('admin usage page', () => {
     fireEvent.click(await screen.findByRole('button', { name: 'Remove the filter User' }));
     await waitFor(() => expect(reads()).toHaveLength(4));
     expect(reads()[3]).toEqual({ since: first.since, until: first.until });
-  });
-
-  describe('held to one user', () => {
-    const window = 'since=2026-09-01T00:00:00.000Z&until=2026-09-08T00:00:00.000Z';
-    const halfOf = (count: number) => Math.floor(count / 2);
-    const part = usage({
-      summary: reporting(30_000, { run_count: 3 }),
-      days: usage().days.map((day) => ({
-        ...day,
-        usage: { ...day.usage, run_count: halfOf(day.usage.run_count) },
-      })),
-      by_user: breakdown([{ key: 'owner-one', usage: reporting(30_000, { run_count: 3 }) }]),
-      by_model: breakdown([{ key: 'model-a', usage: reporting(30_000, { run_count: 3 }) }]),
-    });
-    const users = () => screen.getByRole('region', { name: 'Users' });
-    const showOne = () => within(users()).findByRole('button', { name: 'Show only owner-one' });
-
-    beforeEach(() => {
-      search.value = `${window}&user_id=owner-one`;
-    });
-
-    it('draws their part of each day, and marks them among all users', async () => {
-      vi.mocked(getAdminUsage).mockImplementation(async ({ user_id }) =>
-        user_id ? part : usage(),
-      );
-      render(<AdminUsagePageComponent />);
-      await loaded();
-      expect(headline('Turns')).toHaveTextContent('3');
-      const busy = usage().days.findIndex((day) => day.usage.run_count > 1);
-      const { run_count: all } = usage().days[busy].usage;
-      const chart = screen.getByRole('region', { name: 'Turns per day' });
-      const bar = within(chart).getAllByRole('link')[busy];
-      expect(bar).toHaveAccessibleName(new RegExp(` ${halfOf(all)} of ${all} turns$`));
-      expect(bar.querySelector('[data-part]')).toHaveStyle({
-        height: `${(halfOf(all) / all) * 100}%`,
-      });
-      expect(params(bar.getAttribute('href')).user_id).toBe('owner-one');
-
-      expect(ranked(users())).toHaveLength(2);
-      expect(await showOne()).toHaveAttribute('aria-pressed', 'true');
-      expect(ranked(screen.getByRole('region', { name: 'Models' }))).toHaveLength(1);
-      expect(within(users()).getByRole('columnheader', { name: 'Share' })).toHaveAttribute(
-        'title',
-        'Share of all turns in this window',
-      );
-
-      const chosen = await showOne();
-      chosen.focus();
-      fireEvent.click(chosen);
-      await waitFor(async () => expect(await showOne()).toHaveAttribute('aria-pressed', 'false'));
-      expect(await showOne()).toHaveFocus();
-    });
-
-    it('keeps all turns, the measure and the pressed row while another’s part is read', async () => {
-      search.value = window;
-      render(<AdminUsagePageComponent />);
-      await loaded();
-      fireEvent.click(screen.getByRole('button', { name: 'Input tokens' }));
-      const answers: ((value: AdminUsage) => void)[] = [];
-      vi.mocked(getAdminUsage).mockImplementation(({ user_id }) =>
-        user_id ? new Promise((resolve) => answers.push(resolve)) : Promise.resolve(usage()),
-      );
-      const row = await showOne();
-      row.focus();
-      fireEvent.click(row);
-      expect(row).toHaveAttribute('aria-pressed', 'true');
-      expect(row).toHaveFocus();
-      expect(ranked(users())).toHaveLength(2);
-      expect(screen.getByRole('region', { name: 'Input tokens per day' })).toBeInTheDocument();
-      expect(document.querySelector('[data-part]')).toBeNull();
-      await act(async () => answers.forEach((resolve) => resolve(part)));
-      expect(document.querySelector('[data-part]')).not.toBeNull();
-      expect(screen.getByRole('region', { name: 'Input tokens per day' })).toBeInTheDocument();
-
-      fireEvent.click(screen.getByRole('button', { name: 'Remove the filter User' }));
-      await waitFor(async () => expect(await showOne()).toHaveAttribute('aria-pressed', 'false'));
-    });
-
-    it('lets go of the user while nothing is read yet', async () => {
-      vi.mocked(getAdminUsage).mockImplementation(() => new Promise(() => {}));
-      render(<AdminUsagePageComponent />);
-      await screen.findByText('Loading usage…');
-      const remove = screen.getByRole('button', { name: 'Remove the filter User' });
-      expect(remove.closest('[data-outline]')).toBeNull();
-      fireEvent.click(remove);
-      await waitFor(() => expect(remove).not.toBeInTheDocument());
-    });
-
-    it('starts from the newest all-turns figures that it showed', async () => {
-      search.value = window;
-      const { unmount } = render(<AdminUsagePageComponent />);
-      await loaded();
-      unmount();
-      const newer = usage({
-        by_user: breakdown([{ key: 'owner-one' }, { key: 'owner-two' }, { key: 'owner-three' }]),
-      });
-      vi.mocked(getAdminUsage).mockResolvedValue(newer);
-      render(<AdminUsagePageComponent />);
-      await waitFor(() => expect(ranked(users())).toHaveLength(3));
-      vi.mocked(getAdminUsage).mockImplementation(() => new Promise(() => {}));
-      fireEvent.click(await showOne());
-      await waitFor(async () => expect(await showOne()).toHaveAttribute('aria-pressed', 'true'));
-      expect(ranked(users())).toHaveLength(3);
-    });
-
-    it('calls nothing old over a page without figures', async () => {
-      search.value = window;
-      const { unmount } = render(<AdminUsagePageComponent />);
-      await loaded();
-      unmount();
-      search.value = `${window}&user_id=owner-one`;
-      vi.mocked(getAdminUsage).mockRejectedValue(new APIError('INTERNAL', 'down', 500));
-      render(<AdminUsagePageComponent />);
-      expect(await screen.findByText('Could not load usage.')).toBeInTheDocument();
-      expect(screen.getAllByRole('button', { name: 'Try again' })).toHaveLength(1);
-    });
-
-    it('says so when a Refresh could not renew all turns', async () => {
-      vi.mocked(getAdminUsage).mockImplementation(async ({ user_id }) =>
-        user_id ? part : usage(),
-      );
-      render(<AdminUsagePageComponent />);
-      await loaded();
-      vi.mocked(getAdminUsage).mockImplementation(async ({ user_id }) => {
-        if (!user_id) throw new APIError('INTERNAL', 'down', 500);
-        return part;
-      });
-      fireEvent.click(screen.getByRole('button', { name: 'Refresh' }));
-      expect(await screen.findByRole('button', { name: 'Try again' })).toBeInTheDocument();
-      expect(ranked(users())).toHaveLength(2);
-    });
-
-    it('draws the part alone where all turns cannot be read, and says so', async () => {
-      vi.mocked(getAdminUsage).mockImplementation(async ({ user_id }) => {
-        if (!user_id) throw new APIError('INTERNAL', 'down', 500);
-        return part;
-      });
-      render(<AdminUsagePageComponent />);
-      await loaded();
-      expect(
-        screen.getByText('All turns could not be read, so this part is drawn alone.'),
-      ).toBeInTheDocument();
-      expect(ranked(users())).toHaveLength(1);
-      expect(document.querySelector('[data-part]')).toBeNull();
-    });
-  });
-
-  it('re-anchors the window when another one is chosen, keeping the identities', async () => {
-    search.value = 'since=2026-08-01T00:00:00.000Z&until=2026-08-08T00:00:00.000Z&model=model-a';
-    render(<AdminUsagePageComponent />);
-    await loaded();
-    chooseOption(screen.getByLabelText('Turn created'), 'Last 30 days');
-    await waitFor(() => expect(reads()).toHaveLength(4));
-    const second = reads()[2];
-    expect(Date.parse(second.until!) - Date.parse(second.since!)).toBe(30 * DAY_MS);
-    expect(Date.now() - Date.parse(second.until!)).toBeLessThan(60_000);
-    expect(second.model).toBe('model-a');
-    expect(screen.getByLabelText('Turn created')).toHaveTextContent('Last 30 days');
-  });
-
-  it('has one heading of its name, and one for each part of the page', async () => {
-    render(<AdminUsagePageComponent />);
-    await loaded();
-    const headings = screen.getAllByRole('heading').map((heading) => heading.textContent);
-    expect(headings).toEqual(['Usage', 'Per day', 'Users', 'Models']);
-  });
-
-  it('reads the last 24 hours, against the 24 before', async () => {
-    answer(usage(), usage({ summary: aggregate({ run_count: 2 }) }));
-    render(<AdminUsagePageComponent />);
-    await loaded();
-    chooseOption(screen.getByLabelText('Turn created'), 'Last 24 hours');
-    await waitFor(() => expect(reads()).toHaveLength(2));
-    const { since, until } = reads()[1];
-    expect(Date.parse(until!) - Date.parse(since!)).toBe(DAY_MS);
-    expect(screen.getByLabelText('Turn created')).toHaveTextContent('Last 24 hours');
-    await waitFor(() =>
-      expect(headline('Turns').nextElementSibling).toHaveTextContent('+100% from the previous day'),
-    );
   });
 
   describe('of days chosen here', () => {

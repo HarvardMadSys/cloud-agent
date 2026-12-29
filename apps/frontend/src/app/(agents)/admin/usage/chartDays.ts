@@ -84,7 +84,7 @@ function costDay(day: AdminUsageDay, costs: Map<string, AdminUsageDayCost>, read
   return {
     name,
     turns: day.usage.run_count,
-    unpriced,
+    unpriced: unpriced || undefined,
     value: cost,
     partial,
     full: dollars(cost),

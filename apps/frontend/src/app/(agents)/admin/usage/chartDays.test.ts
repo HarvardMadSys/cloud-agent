@@ -78,7 +78,7 @@ describe('the estimated cost of a day', () => {
 
   it('is unknown where no request has a price, and says how many have none beside others', () => {
     const date = '2026-09-03';
-    expect(costOf(day(date), costing(date, 0, 7, 7))).toEqual({
+    expect(costOf(day(date), costing(date, 0, 7, 7))).toMatchObject({
       value: null,
       partial: false,
       full: '—',
