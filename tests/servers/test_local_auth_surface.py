@@ -9,6 +9,7 @@ import pytest
 import pytest_asyncio
 from httpx import ASGITransport, AsyncClient
 from tests.support.owners import SessionAccounts, use_session_secret
+from tests.support.services import use_services
 
 from cloud_agent import settings
 from cloud_agent.accounts import config
@@ -36,7 +37,7 @@ async def client(monkeypatch):
     from cloud_agent.app import create_app
 
     app = create_app()
-    app.state.owners = _NoDirectory()
+    use_services(app, owners=_NoDirectory())
     async with AsyncClient(
         transport=ASGITransport(app=app), base_url="https://test", follow_redirects=False
     ) as http:

@@ -45,6 +45,22 @@ _STATED_GONE = "An administrator removed this server without its provider's conf
 _SETTLED = frozenset({"succeeded", "failed", "cancelled"})
 
 
+#: Whether the allocation is one end of a move, and the Host is on the other end: a node that is
+#: being prepared, or one that was left. The lease settings of the Host's node go along with it.
+_WITHOUT_ITS_HOST_SQL = """
+SELECT EXISTS (
+    SELECT 1 FROM agent_compute_allocations a
+    JOIN agent_compute_allocations other
+      ON other.id = a.predecessor_id OR other.predecessor_id = a.id
+    JOIN agent_compute_nodes n ON n.allocation_id = other.id
+    JOIN agent_runner_hosts h ON h.compute_node_id = n.id
+    WHERE a.id = $1
+) AND NOT EXISTS (
+    SELECT 1 FROM agent_compute_nodes n JOIN agent_runner_hosts h ON h.compute_node_id = n.id
+    WHERE n.allocation_id = $1
+)"""
+
+
 class AllocationsMixin(ComputeRepositoryBase, ComputeResourceRepository):
     """Allocations, their policy, their inventory, and what observing them finds."""
 
@@ -582,6 +598,9 @@ class AllocationsMixin(ComputeRepositoryBase, ComputeResourceRepository):
     ) -> dict[str, Any]:
         async with self._pool.acquire() as conn, conn.transaction():
             await lock_compute_entry(conn, exclusive=True)
+            # Under this fence no Host changes its node, so the change is on the one that has it.
+            if await conn.fetchval(_WITHOUT_ITS_HOST_SQL, allocation_id):
+                raise StorageConflict(ConflictCode.ALLOCATION_WITHOUT_ITS_HOST)
             row = await conn.fetchrow(
                 """UPDATE agent_compute_allocations
                 SET policy=$3::jsonb,management_mode=COALESCE($4,management_mode),revision=revision+1,updated_at=NOW()

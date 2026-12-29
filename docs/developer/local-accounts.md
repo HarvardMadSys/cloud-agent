@@ -124,8 +124,8 @@ The admin API (`/admin/agent/*` and `/v1/admin/*`) admits three credentials:
 - **An administrator's session.** The Audit log names the administrator.
 - **A named admin token**, for automation such as a deployment holding the host
   fence, a job that adds and removes servers, or a monitor that reads the pool.
-  The Audit log names it as `Admin token · <name> · owned by <owner>`, and
-  links to the owner.
+  The Audit log gives its name, with **Admin token, owned by** its owner under
+  it, and links to the owner.
 - **The deployment's `ADMIN_TOKEN`**, the operator's recovery access. It
   belongs to no person: the Audit log names it **Shared recovery token**, with
   the warning **No person attached**.
@@ -197,7 +197,7 @@ no named token reaches with any method:
 | `/admin/agent/operator-model-connections/{connection_id}/usage` | Who used a provided model, by email |
 | `/admin/agent/admin-tokens` | The tokens themselves |
 | `/admin/agent/pgadmin` | pgAdmin opens the database as its owner |
-| `/admin/agent/conversations`, `/admin/agent/sandboxes/{sandbox_id}/trajectory` | What people wrote |
+| `/admin/agent/conversations`, `/admin/agent/sandboxes/{sandbox_id}/history` | What people wrote |
 
 Three reads that stay open name accounts as the audit trail recorded them: the
 Audit log, the Overview's recent actions, and who added each cloud account and

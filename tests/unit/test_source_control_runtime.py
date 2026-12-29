@@ -27,6 +27,7 @@ from cloud_agent.source_control.source_control_runtime import (
     SourceControlRuntime,
     SourceControlUnavailable,
 )
+from cloud_agent.workers.process_services import ListenerServices
 
 if TYPE_CHECKING:
     from pathlib import Path
@@ -682,15 +683,15 @@ async def test_the_lifespan_hands_the_loops_the_provider_not_a_snapshot(
 
     app = FastAPI()
     async with lifespan(app, background=True):
-        runtime = app.state.source_control
-        loops = app.state.background_loops
+        runtime = app.state.services.source_control
+        loops = app.state.services.background_loops
         await asyncio.sleep(0)
         assert isinstance(runtime, SourceControlRuntime)
-        assert app.state.compute_commands is compute_commands
+        assert app.state.services.compute_commands is compute_commands
         compute_builder.assert_called_once_with(
-            repository=app.state.storage.compute_resources,
-            host_pool=app.state.storage.host_pool,
-            http=app.state.http,
+            repository=app.state.services.storage.compute_resources,
+            host_pool=app.state.services.storage.host_pool,
+            http=app.state.services.http,
         )
         assert "compute" in started
         assert not loops.task("compute_resource_task").done()
@@ -728,12 +729,12 @@ async def test_the_lifespan_hands_the_loops_the_provider_not_a_snapshot(
         await asyncio.sleep(0)
         assert not started, f"the relay listener started {sorted(started)}"
         # Its own two: settings, and the MCP sessions this process holds.
-        assert set(loop_names(relay.state.background_loops)) == {
+        assert set(loop_names(relay.state.services.background_loops)) == {
             "settings_task",
             "mcp_maintenance_task",
         }
-        assert relay.state.source_control is None
-        assert relay.state.compute_commands is None
+        # Neither source control nor the compute commands: this listener has no such service.
+        assert type(relay.state.services) is ListenerServices
         compute_builder.assert_not_called()
         relay_runtime_builder.assert_not_called()
 

@@ -10,6 +10,7 @@ import httpx
 import pytest
 from fastapi import FastAPI
 from tests.support.owners import SESSIONS, use_session_secret
+from tests.support.services import use_services
 from tests.unit.test_user_profile import data_url, picture
 
 from cloud_agent.accounts.agent_access import AgentAccess
@@ -49,7 +50,7 @@ def app(monkeypatch):
         local_accounts=SESSIONS, user_profile=repository
     )
     application.state.repository = repository
-    application.state.owners = gateway
+    use_services(application, owners=gateway)
     return application
 
 
@@ -79,7 +80,9 @@ async def test_owner_is_taken_from_session_and_email_is_read_only(app):
         replace_image=False,
         image_data_url=None,
     )
-    assert all(call.args == ("owner-1",) for call in app.state.owners.user_email.await_args_list)
+    assert all(
+        call.args == ("owner-1",) for call in app.state.services.owners.user_email.await_args_list
+    )
 
 
 async def test_every_answer_carries_the_accounts_fixed_companion(app):
@@ -193,7 +196,7 @@ async def test_revision_conflicts_and_gateway_failures_do_not_report_success(app
         app.state.repository.save_user_profile.side_effect = ProfileConflict()
         conflict = await client.patch(PATH, headers=headers(), json=body)
         app.state.repository.save_user_profile.reset_mock()
-        app.state.owners.user_email.side_effect = OwnerDirectoryError("unavailable")
+        app.state.services.owners.user_email.side_effect = OwnerDirectoryError("unavailable")
         unavailable = await client.patch(PATH, headers=headers(), json=body)
     assert conflict.status_code == 409
     assert unavailable.status_code == 503
@@ -206,7 +209,7 @@ async def test_unauthenticated_and_revoked_users_cannot_read_or_write(app):
         transport=httpx.ASGITransport(app=app), base_url="https://agent.example"
     ) as client:
         assert (await client.get(PATH)).status_code == 401
-        app.state.owners.agent_access.side_effect = lambda owner: AgentAccess(
+        app.state.services.owners.agent_access.side_effect = lambda owner: AgentAccess(
             allowed=False, permissions=[]
         )
         assert (await client.get(PATH, headers=headers())).status_code == 403

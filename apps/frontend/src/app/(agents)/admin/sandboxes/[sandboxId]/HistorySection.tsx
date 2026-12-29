@@ -1,6 +1,6 @@
 import type { ComponentProps } from 'react';
 
-import type { AdminSandboxTrajectoryEvent } from '@/lib/api/adminSandboxes';
+import type { AdminSandboxHistoryEvent } from '@/lib/api/adminSandboxes';
 import { EmptyState } from '@/components/ui/EmptyState';
 import { Section } from '@/components/ui/Section';
 
@@ -29,19 +29,21 @@ function detailValue(value: unknown): string {
 }
 
 /** The sandbox's recorded lifecycle, earliest first, with the way to read more of it. */
-export function TrajectorySection({
+export function HistorySection({
   events,
   observedAt,
   list,
 }: {
-  events: AdminSandboxTrajectoryEvent[];
+  events: AdminSandboxHistoryEvent[];
   observedAt: string;
   list: ComponentProps<typeof LoadMore>['list'];
 }) {
   return (
     <Section
-      id="sandbox-trajectory-heading"
-      title="Trajectory"
+      id="sandbox-history-heading"
+      // The heading's former id, for links that were saved with it.
+      frameId="sandbox-trajectory-heading"
+      title="History"
       actions={
         <p className="text-xs text-muted">
           Observed <Time value={observedAt} />
@@ -49,9 +51,9 @@ export function TrajectorySection({
       }
     >
       {events.length ? (
-        <ol aria-label="Sandbox trajectory" className="-mt-3">
+        <ol aria-label="Sandbox history" className="-mt-3">
           {events.map((event) => (
-            <TrajectoryEvent key={event.id} event={event} />
+            <HistoryEvent key={event.id} event={event} />
           ))}
         </ol>
       ) : (
@@ -62,7 +64,7 @@ export function TrajectorySection({
   );
 }
 
-function TrajectoryEvent({ event }: { event: AdminSandboxTrajectoryEvent }) {
+function HistoryEvent({ event }: { event: AdminSandboxHistoryEvent }) {
   const details = Object.entries(event.details ?? {});
   return (
     <li className="border-b border-border/60 py-3 text-sm leading-5 last:border-b-0">

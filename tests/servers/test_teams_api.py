@@ -11,6 +11,7 @@ import httpx
 import pytest
 from fastapi import FastAPI
 from tests.support.owners import SESSIONS, account_record, use_session_secret
+from tests.support.services import use_services
 from tests.support.storage import capability_mock, partial_storage
 
 from cloud_agent.accounts.agent_access import AgentAccess
@@ -90,7 +91,7 @@ def app(monkeypatch):
     store = partial_storage(local_accounts=SESSIONS, teams=repository)
     application.dependency_overrides[get_storage] = lambda: store
     application.state.repository = repository
-    application.state.owners = gateway
+    use_services(application, owners=gateway)
     application.state.admitted = admitted
     return application
 
@@ -244,7 +245,7 @@ async def test_claiming_sends_the_hash_and_shows_only_team_name_and_inviter(app)
     assert body["inviter_display_name"] == "Alice Liddell"
     assert "owner_user_id" not in body and "email" not in body
     # The inviter had a name, so the Gateway was not asked for an email.
-    app.state.owners.accounts.assert_awaited_once_with({})
+    app.state.services.owners.accounts.assert_awaited_once_with({})
 
 
 async def test_approval_requires_the_applicants_current_admission(app):
@@ -261,7 +262,7 @@ async def test_approval_requires_the_applicants_current_admission(app):
     assert refused.json()["error"]["type"] == "applicant_not_admitted"
     repository.decide_join_request.assert_not_called()
 
-    app.state.owners.agent_access.side_effect = OwnerDirectoryError("down")
+    app.state.services.owners.agent_access.side_effect = OwnerDirectoryError("down")
     unavailable = await call(
         app,
         "POST",
@@ -286,7 +287,7 @@ async def test_declining_asks_the_gateway_nothing_about_the_applicant(app):
     assert response.status_code == 200
     assert response.json()["state"] == "declined"
     assert response.json()["display_name"] == "bob@example.com"
-    assert [c.args for c in app.state.owners.agent_access.await_args_list] == [("alice",)]
+    assert [c.args for c in app.state.services.owners.agent_access.await_args_list] == [("alice",)]
     repository.get_join_request.assert_not_called()
 
 
@@ -303,7 +304,7 @@ async def test_transfer_asks_the_gateway_only_about_an_actual_member(app):
         json={"user_id": "carol", "expected_revision": 3},
     )
     assert outsider.status_code == 404
-    assert [c.args for c in app.state.owners.agent_access.await_args_list] == [("alice",)]
+    assert [c.args for c in app.state.services.owners.agent_access.await_args_list] == [("alice",)]
 
     repository.transfer_ownership.return_value = TeamRecord(
         **{**TEAM.__dict__, "owner_user_id": "bob", "role": "member", "revision": 4}
@@ -453,4 +454,4 @@ async def test_admin_cannot_use_transfer_to_probe_a_members_gateway_access(app):
     app.state.repository.list_members.assert_not_called()
     app.state.repository.transfer_ownership.assert_not_called()
     # Only the caller's own access was read: nothing about carol.
-    assert [c.args for c in app.state.owners.agent_access.await_args_list] == [("bob",)]
+    assert [c.args for c in app.state.services.owners.agent_access.await_args_list] == [("bob",)]
