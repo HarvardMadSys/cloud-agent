@@ -254,13 +254,16 @@ class PrefixMeter:
 
 
 MAX_PENDING_RECORDS = 64
+#: As long as an answer's end waits for its request's record to be written.
+RECORD_WAIT_S = 0.5
 
 
 class RecordWriter:
     """Records written on one descriptor from a thread of their own.
 
-    A full pipe nobody reads stalls this writer, never a model request. The thread starts
-    with the first record, in the service process, after the fork.
+    A full pipe nobody reads stalls this writer, and holds up a model request by at most
+    :data:`RECORD_WAIT_S`. The thread starts with the first record, in the service process,
+    after the fork.
     """
 
     def __init__(self, fd: int = 2) -> None:
@@ -281,6 +284,12 @@ class RecordWriter:
             return False
         return True
 
+    def flush(self, limit: float) -> None:
+        """Wait until every queued record is written, or ``limit`` seconds."""
+        done = self._queue.all_tasks_done
+        with done:
+            done.wait_for(lambda: not self._queue.unfinished_tasks, limit)
+
     def _run(self) -> None:
         while True:
             view = memoryview(self._queue.get())
@@ -288,7 +297,8 @@ class RecordWriter:
                 while view:
                     view = view[os.write(self._fd, view) :]
             except OSError:
-                continue  # A closed stderr: the record is lost, never a request.
+                pass  # A closed stderr: the record is lost, never a request.
+            self._queue.task_done()
 
 
 _RECORDS = RecordWriter()
@@ -297,6 +307,11 @@ _RECORDS = RecordWriter()
 def emit_record(line: bytes) -> bool:
     """Queue one request-prefix record for stderr; False when it was dropped."""
     return _RECORDS.put(line)
+
+
+def flush_records() -> None:
+    """Wait, at most :data:`RECORD_WAIT_S`, until what was emitted is on stderr."""
+    _RECORDS.flush(RECORD_WAIT_S)
 
 
 class _ClientGone(Exception):
@@ -705,6 +720,7 @@ class _Handler(BaseHTTPRequestHandler):
                 )
             except (OSError, http.client.HTTPException):
                 _log("the provider could not be reached")
+                _record_unanswered(exchange)
                 self._error(502, "The model provider could not be reached.")
                 return False
             if response.status >= 300:
@@ -739,6 +755,7 @@ class _Handler(BaseHTTPRequestHandler):
             said = exchange.read_refusal()
             full = refusals.full_context(said) if status in refusals.STATUSES else None
             if full is not None:
+                _record_unanswered(exchange)
                 self._refuse_full(full, body)
                 return
             if for_images and refusals.takes_no_images(said):
@@ -751,6 +768,7 @@ class _Handler(BaseHTTPRequestHandler):
                 raise _AskAgain(_Change.SIGNATURE)
             if message := refusals.longest_answer(said, body.get("max_tokens")):
                 _log("the model gives no answer this long")
+                _record_unanswered(exchange)
                 self._send_json(400, client_error(client, 400, message))
                 return
         shown = _upstream_status(status)
@@ -761,6 +779,7 @@ class _Handler(BaseHTTPRequestHandler):
             waits = status == 429 and not refusals.quota_used_up(exchange.read_refusal())
             wait = self.server.codex_waits.wait(request_key(body), wait) if waits else None
         headers = {} if wait is None else {"retry-after": str(wait)}
+        _record_unanswered(exchange)
         self._send_json(shown, client_error(client, shown, plain), headers)
 
     def _refuse_full(self, full: refusals.FullContext, body: dict[str, Any]) -> None:
@@ -790,6 +809,7 @@ class _Handler(BaseHTTPRequestHandler):
             timer.cancel()
             full = refusals.full_context_in(opening[-1]) if opening else None
             if full is not None and begin.prevent():
+                _record_unanswered(exchange)
                 self._refuse_full(full, body)
                 return False
         begin()
@@ -807,6 +827,8 @@ class _Handler(BaseHTTPRequestHandler):
             exchange.keep()
             self.server.keep_answer(stream.answer)
         exchange.wait.end(answered=stream.succeeded)
+        if not stream.succeeded:
+            _record_unanswered(exchange)
         self._write(stream.finish())
         if not stream.succeeded:
             _log("the provider's stream did not finish")
@@ -838,6 +860,7 @@ class _Handler(BaseHTTPRequestHandler):
             chat = None
         full = refusals.full_context_in(chat) if isinstance(chat, dict) else None
         if full is not None:
+            _record_unanswered(exchange)
             self._refuse_full(full, body)
             return False
         answer = (
@@ -849,6 +872,7 @@ class _Handler(BaseHTTPRequestHandler):
         )
         if answer is None:
             _log("the provider's answer was unreadable or unfinished")
+            _record_unanswered(exchange)
             self._error(502, "The model provider's answer could not be read.")
             return False
         exchange.keep()
@@ -857,6 +881,11 @@ class _Handler(BaseHTTPRequestHandler):
             self.server.keep_answer({**said, "reasoning_content": reasoning_of(said)})
         self._send_json(200, answer)
         return True
+
+
+def _record_unanswered(exchange: _Exchange) -> None:
+    """Record a request that got no answer, before the CLI is told and can end its turn."""
+    exchange.request.end("cancelled" if exchange.cancelled else "failed")
 
 
 def shutdown_socket(sock: socket.socket | None) -> None:
@@ -1228,7 +1257,9 @@ class _Server(LoopbackServer):
         super().__init__(sock, _Handler, _log)
         self.binding = binding
         self.meter = PrefixMeter(mode="translated")
-        self.requests = RequestLog(mode="translated", emit=lambda line: emit_record(line))
+        self.requests = RequestLog(
+            mode="translated", emit=lambda line: emit_record(line), flush=flush_records
+        )
         self.upstream = _UpstreamPool(binding, ssl.create_default_context())
         self.codex_waits = CodexWaits()
         self.patience = _Patience()

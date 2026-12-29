@@ -33,6 +33,12 @@ _LAST_EVENT = re.compile(
     rb'\n(?:event: ?|data: ?\{"type": ?")(?:message_stop|response\.(?:completed|incomplete))\b'
     rb'|\ndata: ?\[DONE\]|"finish_reason": ?"'
 )
+#: The last events that nothing follows. A Chat Completions ``finish_reason`` is not one: the
+#: usage and ``[DONE]`` come after it.
+_FINAL_EVENT = re.compile(
+    rb'\n(?:event: ?|data: ?\{"type": ?")(?:message_stop|response\.(?:completed|incomplete))\b'
+    rb"|\ndata: ?\[DONE\]"
+)
 #: Longer than any match of :data:`_LAST_EVENT`.
 _LAST_EVENT_BYTES = 64
 #: The response headers in which providers name a request, for a question to their support.
@@ -42,9 +48,12 @@ _REQUEST_ID_HEADERS = ("request-id", "x-request-id", "x-oai-request-id")
 class RequestLog:
     """Numbers and writes the records of one service's requests. Thread-safe."""
 
-    def __init__(self, *, mode: str, emit: Callable[[bytes], bool]) -> None:
+    def __init__(
+        self, *, mode: str, emit: Callable[[bytes], bool], flush: Callable[[], None] = lambda: None
+    ) -> None:
         self._mode = mode
         self._emit = emit
+        self._flush = flush
         self._lock = threading.Lock()
         self._ended = 0
 
@@ -53,10 +62,15 @@ class RequestLog:
         return ModelRequest(self, protocol, request_bytes)
 
     def write(self, record: dict[str, Any]) -> None:
-        """Number and emit one ended request's ``record``. A lost one keeps its number."""
+        """Number and emit one ended request's ``record``. A lost one keeps its number.
+
+        It returns once the record is written, as far as ``flush`` waits: a service writes it
+        before the end of the answer, which the CLI's turn may end at.
+        """
         with self._lock:
             self._ended += 1
             self._emit(request_line({"seq": self._ended, "mode": self._mode, **record}))
+        self._flush()
 
 
 class ModelRequest:
@@ -75,6 +89,7 @@ class ModelRequest:
         self._tail = b"\n"
         self._stream = False
         self._last_event = False
+        self._final_event = False
         self._provider_request_id: str | None = None
         self._ended = False
         #: The model it names, once its body was read for that.
@@ -101,6 +116,7 @@ class ModelRequest:
         self._response_bytes += len(data)
         recent = self._tail + data
         self._last_event = self._last_event or _LAST_EVENT.search(recent) is not None
+        self._final_event = self._final_event or _FINAL_EVENT.search(recent) is not None
         self._tail = recent[-_LAST_EVENT_BYTES:]
         if len(self._start) < _ID_BYTES:
             self._start += data[: _ID_BYTES - len(self._start)]
@@ -131,9 +147,17 @@ class ModelRequest:
             }
         )
 
+    @property
+    def answer_over(self) -> bool:
+        """Whether a CLI that has read this far needs no end of the body to take the answer."""
+        return self._stream and self._final_event and self._blank_line_ends()
+
+    def _blank_line_ends(self) -> bool:
+        return self._tail.endswith((b"\n\n", b"\n\r\n"))
+
     def _heard_out(self) -> bool:
         """Whether the CLI left only after the last event, ahead of the end of the body."""
-        return self._last_event and self._tail.endswith((b"\n\n", b"\n\r\n"))
+        return self._last_event and self._blank_line_ends()
 
     def _whole(self) -> bool:
         """Whether an answer whose body has ended is one; a compressed stream is taken for it."""

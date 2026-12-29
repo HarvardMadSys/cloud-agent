@@ -643,6 +643,113 @@ def test_each_request_is_recorded_as_it_ends(meter, provider, requests):
     assert requests[1]["seq"] == 2
 
 
+def _declared(status: int, data: bytes) -> Callable[[BaseHTTPRequestHandler], None]:
+    def answer(handler: BaseHTTPRequestHandler) -> None:
+        handler.send_response(status)
+        handler.send_header("content-type", "application/json")
+        handler.send_header("content-length", str(len(data)))
+        handler.end_headers()
+        handler.wfile.write(data)
+
+    return answer
+
+
+@pytest.fixture
+def slow_records(requests, monkeypatch):
+    """The request records, each of which takes a while to be made."""
+    emit = model_passthrough.emit_record
+
+    def slow(line: bytes) -> bool:
+        time.sleep(0.2)
+        return emit(line)
+
+    monkeypatch.setattr(model_passthrough, "emit_record", slow)
+    return requests
+
+
+@pytest.mark.parametrize(
+    ("status", "data"),
+    [(429, b'{"error":{}}'), (200, b'{"id":"msg_1","content":[]}'), (529, b"")],
+    ids=["refusal", "json", "no-body"],
+)
+def test_a_request_is_recorded_before_the_cli_has_its_answer(
+    meter, provider, slow_records, status, data
+):
+    provider.respond = _declared(status, data)
+    connection = http.client.HTTPConnection("127.0.0.1", meter, timeout=10)
+    _post(connection, "/provider.example/v1/messages", _body())
+    # The CLI's turn can end here.
+    assert [record["status_code"] for record in slow_records] == [status]
+
+
+def test_a_stream_is_recorded_before_the_cli_has_its_last_event(meter, provider, slow_records):
+    read = threading.Event()
+
+    def held_open(handler: BaseHTTPRequestHandler) -> None:
+        handler.send_response(200)
+        handler.send_header("content-type", "text/event-stream")
+        handler.send_header("transfer-encoding", "chunked")
+        handler.end_headers()
+        handler.wfile.write(b"%x\r\n%s\r\n" % (len(_SSE), _SSE))
+        handler.wfile.flush()
+        read.wait(10)
+        handler.wfile.write(b"0\r\n\r\n")
+
+    provider.respond = held_open
+    connection = http.client.HTTPConnection("127.0.0.1", meter, timeout=10)
+    connection.request("POST", "/provider.example/v1/messages", body=_body())
+    response = connection.getresponse()
+    data = b""
+    while len(data) < len(_SSE):
+        data += response.read1(len(_SSE) - len(data))
+    try:
+        # Claude Code takes the answer at this event, before the body has ended.
+        assert [record["outcome"] for record in slow_records] == ["completed"]
+    finally:
+        read.set()
+    response.read()
+    assert [record["response_bytes"] for record in slow_records] == [len(_SSE)]
+
+
+def test_an_emitted_record_is_on_the_pipe_once_it_is_flushed():
+    read_end, write_end = os.pipe()
+    try:
+        writer = protocol_translator.RecordWriter(write_end)
+        writer.put(b"record\n")
+        writer.flush(10)
+        os.set_blocking(read_end, False)
+        assert os.read(read_end, 100) == b"record\n"
+    finally:
+        os.close(read_end)
+        os.close(write_end)
+
+
+def test_a_pipe_nobody_reads_holds_up_a_flush_only_to_its_limit():
+    read_end, write_end = os.pipe()
+    writer = protocol_translator.RecordWriter(write_end)
+    try:
+        os.set_blocking(write_end, False)
+        with contextlib.suppress(BlockingIOError):
+            while True:
+                os.write(write_end, b"x" * 4096)
+        os.set_blocking(write_end, True)
+        writer.put(b"record\n")
+        started = time.monotonic()
+        writer.flush(0.2)
+        assert 0.2 <= time.monotonic() - started < 10
+    finally:
+        # The writer's thread goes on once the pipe is read, and ends with the process.
+        os.set_blocking(read_end, False)
+        deadline = time.monotonic() + 10
+        data = b""
+        while b"record\n" not in data[-4103:] and time.monotonic() < deadline:
+            with contextlib.suppress(BlockingIOError):
+                data = data[-16:] + os.read(read_end, 65536)
+        writer.flush(10)
+        os.close(read_end)
+        os.close(write_end)
+
+
 def test_a_request_without_a_whole_answer_failed(meter, provider, requests):
     def short(handler: BaseHTTPRequestHandler) -> None:
         handler.send_response(200)
