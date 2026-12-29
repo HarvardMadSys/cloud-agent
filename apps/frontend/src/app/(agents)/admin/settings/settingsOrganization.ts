@@ -90,6 +90,11 @@ const SETTING_GROUPS: SettingGroup[] = [
       'accounts.tencent_ses_region',
       'accounts.tencent_ses_from_email',
       'accounts.tencent_ses_from_name',
+    ],
+  },
+  {
+    title: 'Email templates',
+    keys: [
       'accounts.tencent_ses_template_verification',
       'accounts.tencent_ses_template_verification_code',
       'accounts.tencent_ses_template_password_reset',
@@ -313,11 +318,11 @@ const SETTING_GROUPS: SettingGroup[] = [
     keys: ['api_docs', 'streams.max_per_user'],
   },
   {
-    title: 'Package registry',
+    title: 'Agent packages',
     keys: ['runtime_registry_url'],
   },
   {
-    title: 'Isolation',
+    title: 'New sandboxes',
     keys: ['default_execution_profile'],
   },
   {

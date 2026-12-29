@@ -114,7 +114,7 @@ export const accountAdminZhCN: Record<keyof typeof accountAdminEn, string> = {
     '让该账号在所有设备上退出登录并停止其工作。其数据会保留；重新开启后，Agent 权限需要重新批准。',
   'adminAccounts.explain.resume': '允许该账号重新登录；Agent 权限需要重新批准。',
   'adminAccounts.explain.listed':
-    '如果它的邮箱在“管理员邮箱地址”中（管理 → 设置 → 账号），此操作会被拒绝：请先从那里移除，或者停用账号。',
+    '如果它的邮箱在“始终是管理员”中（管理 → 设置 → 账号），此操作会被拒绝：请先从那里移除，或者停用账号。',
   'adminAccounts.heading.details': '详细信息',
   'adminAccounts.heading.decision': '处理',
   'adminAccounts.heading.notes': '备注',

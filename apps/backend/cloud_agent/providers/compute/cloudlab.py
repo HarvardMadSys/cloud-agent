@@ -88,7 +88,7 @@ class CloudLabConfig(CloudNodeConfig):
 
 
 #: Points a failure the administrator can correct at the setting that causes it.
-_CHECK_URL = "Check the CloudLab API URL setting."
+_CHECK_URL = "Check the CloudLab API address in Admin Settings."
 _SENSITIVE_LABEL = re.compile(
     r"token|secret|password|credential|bearer|api[_-]?key|jwt", re.IGNORECASE
 )
@@ -257,7 +257,7 @@ def _connection_failure(error: BaseException, url: SplitResult) -> tuple[Diagnos
         # leaves an SSLWantReadError behind, which is no certificate problem.
         return "connect_failed", (
             f"{unreachable} {endpoint} did not accept a connection within "
-            f"{cloud_common.STEP_TIMEOUT_S:g} seconds. Check the CloudLab API URL setting and "
+            f"{cloud_common.STEP_TIMEOUT_S:g} seconds. Check the CloudLab API address in Admin Settings and "
             "any firewall between this server and CloudLab."
         )
     if any(isinstance(cause, ConnectionResetError) for cause in causes):
@@ -272,7 +272,7 @@ def _connection_failure(error: BaseException, url: SplitResult) -> tuple[Diagnos
     ):
         return "tls_verification_failed", (
             f"{unreachable} the TLS handshake with {endpoint} failed. "
-            "Check that the CloudLab API URL setting names CloudLab's HTTPS port."
+            "Check that the CloudLab API address in Admin Settings names CloudLab's HTTPS port."
         )
     return "connect_failed", f"CloudLab could not be reached at {endpoint}."
 

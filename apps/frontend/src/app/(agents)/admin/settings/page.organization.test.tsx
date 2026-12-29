@@ -37,38 +37,33 @@ type Field = [key: string, category: string, label: string, kind?: 'boolean' | '
 // Real registry keys and categories, in registry order, which names tuning before the settings
 // administrators change.
 const FIELDS: Field[] = [
-  ['log_level', 'Operations', 'Control-plane log level'],
-  ['github_request_timeout_s', 'Source control', 'GitHub request timeout (seconds)', 'integer'],
-  ['mcp_registry_url', 'MCP', 'MCP registry URL'],
-  ['mcp_allow_plain_http', 'MCP', 'Allow HTTP MCP targets', 'boolean'],
-  ['web_search_provider', 'Web search', 'Web search provider'],
-  ['site.app_name', 'Appearance', 'Application name'],
-  ['compute.cloudlab_api_url', 'Compute', 'CloudLab API URL'],
-  ['compute.poll_seconds', 'Compute', 'Compute scheduling interval (seconds)', 'integer'],
-  ['web_base_url', 'Sign-in', 'Web app URL'],
-  ['github_app_id', 'Source control', 'GitHub App ID'],
-  ['queue_alert_after_s', 'Operations', 'Queue alert age (seconds)', 'integer'],
-  ['attachments.max_file_bytes', 'Attachments', 'Maximum upload file size (bytes)', 'integer'],
-  [
-    'attachments.staged_retention_hours',
-    'Attachments',
-    'Abandoned upload retention (hours)',
-    'integer',
-  ],
-  ['goals.arm_after_seconds', 'Goals', 'Goal activation delay (seconds)', 'integer'],
-  ['control_signing_secret', 'Security', 'Host and worker signing key'],
-  ['default_execution_profile', 'Execution', 'New session isolation policy'],
-  ['trust_proxy_headers', 'Security', 'Trust forwarded client addresses', 'boolean'],
-  ['runtime_registry_url', 'Agent versions', 'Agent package registry'],
+  ['log_level', 'Operations', 'Level'],
+  ['github_request_timeout_s', 'Source control', 'GitHub timeout', 'integer'],
+  ['mcp_registry_url', 'MCP', 'Registry'],
+  ['mcp_allow_plain_http', 'MCP', 'Plain HTTP', 'boolean'],
+  ['web_search_provider', 'Web search', 'Search with'],
+  ['site.app_name', 'Appearance', 'Service name'],
+  ['compute.cloudlab_api_url', 'Compute', 'API address'],
+  ['compute.poll_seconds', 'Compute', 'Check servers every', 'integer'],
+  ['web_base_url', 'Sign-in', 'Web address'],
+  ['github_app_id', 'Source control', 'App ID'],
+  ['queue_alert_after_s', 'Operations', 'Alert when a turn waits', 'integer'],
+  ['attachments.max_file_bytes', 'Attachments', 'Largest file', 'integer'],
+  ['attachments.staged_retention_hours', 'Attachments', 'Keep unsent uploads for', 'integer'],
+  ['goals.arm_after_seconds', 'Goals', 'Start after', 'integer'],
+  ['control_signing_secret', 'Security', 'Server signing key'],
+  ['default_execution_profile', 'Execution', 'Isolation'],
+  ['trust_proxy_headers', 'Security', 'Trust client addresses from the proxy', 'boolean'],
+  ['runtime_registry_url', 'Agent versions', 'Package registry'],
   ['model_sign_in.name', 'Model sign-in', 'Provider name'],
   [
     'subscription.codex.enabled',
     'Bring your own subscription',
-    'Codex subscription sign-in',
+    'Codex with a ChatGPT plan',
     'boolean',
   ],
   ['accounts.signup_enabled', 'Accounts', 'Public sign-up', 'boolean'],
-  ['accounts.login_per_15min', 'Accounts', 'Sign-in attempts per address (15 min)', 'integer'],
+  ['accounts.login_per_15min', 'Accounts', 'Sign-ins per account and address', 'integer'],
 ];
 
 function snapshot(over: Partial<AgentAdminSettings> = {}): AgentAdminSettings {
@@ -146,15 +141,15 @@ describe('settings categories', () => {
     expect(within(sections).queryByRole('heading')).not.toBeInTheDocument();
     expect(within(sections).queryByRole('link')).not.toBeInTheDocument();
     expect(screen.getByRole('tab', { name: 'General' })).toHaveAttribute('aria-selected', 'true');
-    expect(within(panel('General')).getByLabelText('Application name')).toBeVisible();
-    expect(within(panel('General')).getByLabelText('Web app URL')).toBeVisible();
+    expect(within(panel('General')).getByLabelText('Service name')).toBeVisible();
+    expect(within(panel('General')).getByLabelText('Web address')).toBeVisible();
     expect(within(panel('General')).queryByText('Advanced')).not.toBeInTheDocument();
   });
 
   it('keeps the registry that agents come from with the servers that download them', async () => {
     open();
     await settingsRead();
-    expect(within(panel('Compute')).getByLabelText('Agent package registry')).toBeInTheDocument();
+    expect(within(panel('Compute')).getByLabelText('Package registry')).toBeInTheDocument();
   });
 
   it('puts source control, MCP and web search in Integrations, and security in Operations with its keys under Advanced', async () => {
@@ -163,17 +158,17 @@ describe('settings categories', () => {
     for (const name of ['Source control', 'MCP', 'Web search', 'Security']) {
       expect(screen.queryByRole('tab', { name })).not.toBeInTheDocument();
     }
-    for (const label of ['GitHub App ID', 'MCP registry URL', 'Web search provider']) {
+    for (const label of ['App ID', 'Registry', 'Search with']) {
       expect(within(panel('Integrations')).getByLabelText(label)).toBeInTheDocument();
     }
     fireEvent.click(screen.getByRole('tab', { name: 'Operations' }));
     const operations = panel('Operations');
-    const logging = within(operations).getByLabelText('Control-plane log level');
-    const key = within(operations).getByLabelText('Host and worker signing key');
+    const logging = within(operations).getByLabelText('Level');
+    const key = within(operations).getByLabelText('Server signing key');
     expect(logging.compareDocumentPosition(key) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
     expect(logging).toBeVisible();
     expect(key).not.toBeVisible();
-    expect(section('Host and worker signing key')).not.toHaveAttribute('open');
+    expect(section('Server signing key')).not.toHaveAttribute('open');
   });
 
   it('heads the shown section once, with no explanation under it', async () => {
@@ -194,8 +189,8 @@ describe('settings categories', () => {
 
   it('shows the execution and compute categories on the Sandbox and Compute tabs', async () => {
     open('/admin/settings?tab=sandbox');
-    await screen.findByLabelText('New session isolation policy');
-    expect(within(panel('Sandbox')).getByLabelText('New session isolation policy')).toBeVisible();
+    await screen.findByLabelText('Isolation');
+    expect(within(panel('Sandbox')).getByLabelText('Isolation')).toBeVisible();
     expect(screen.getAllByRole('tab', { name: 'Compute' })).toHaveLength(1);
     for (const name of ['Execution', 'CloudLab']) {
       expect(screen.queryByRole('tab', { name })).not.toBeInTheDocument();
@@ -203,10 +198,8 @@ describe('settings categories', () => {
 
     fireEvent.click(screen.getByRole('tab', { name: 'Compute' }));
     const compute = panel('Compute');
-    expect(within(compute).getByLabelText('CloudLab API URL')).toBeVisible();
-    expect(
-      within(compute).getByLabelText('Compute scheduling interval (seconds)'),
-    ).not.toBeVisible();
+    expect(within(compute).getByLabelText('API address')).toBeVisible();
+    expect(within(compute).getByLabelText('Check servers every')).not.toBeVisible();
   });
 });
 
@@ -214,8 +207,8 @@ describe('important settings first, tuning under Advanced', () => {
   it('shows the important settings of a tab first and keeps its tuning collapsed', async () => {
     // Integrations gathers several registry categories.
     const tab = 'Integrations';
-    const important = 'GitHub App ID';
-    const advanced = 'GitHub request timeout (seconds)';
+    const important = 'App ID';
+    const advanced = 'GitHub timeout';
     open();
     await settingsRead();
     fireEvent.click(screen.getByRole('tab', { name: tab }));
@@ -238,22 +231,22 @@ describe('reaching a collapsed setting', () => {
   it('opens Advanced for a search result, then focuses and scrolls to the setting', async () => {
     open();
     await settingsRead();
-    const input = screen.getByLabelText('Trust forwarded client addresses');
+    const input = screen.getByLabelText('Trust client addresses from the proxy');
     const scroll = vi.fn();
     input.scrollIntoView = scroll;
 
     fireEvent.change(screen.getByRole('searchbox', { name: 'Search settings' }), {
-      target: { value: 'forwarded' },
+      target: { value: 'trust client' },
     });
     fireEvent.click(
       within(screen.getByRole('region', { name: 'Settings search results' })).getByRole('button', {
-        name: 'Open Trust forwarded client addresses in Operations · Advanced',
+        name: 'Open Trust client addresses from the proxy in Operations · Session security · Advanced',
       }),
     );
 
     await waitFor(() => expect(input).toHaveFocus());
     expect(input).toBeVisible();
-    expect(section('Trust forwarded client addresses')).toHaveAttribute('open');
+    expect(section('Trust client addresses from the proxy')).toHaveAttribute('open');
     expect(screen.getByRole('tab', { name: 'Operations' })).toHaveAttribute(
       'aria-selected',
       'true',
@@ -263,7 +256,7 @@ describe('reaching a collapsed setting', () => {
 
   it('opens Advanced for a link to the setting, on the tab that hosts it', async () => {
     open('/admin/settings#application-setting-compute.poll_seconds');
-    const input = await screen.findByLabelText('Compute scheduling interval (seconds)');
+    const input = await screen.findByLabelText('Check servers every');
     await waitFor(() => expect(input).toHaveFocus());
     expect(input).toBeVisible();
     expect(screen.getByRole('tab', { name: 'Compute' })).toHaveAttribute('aria-selected', 'true');
@@ -282,15 +275,19 @@ describe('reaching a collapsed setting', () => {
               label: 'Session security',
               required: true,
               needs_setup: true,
-              missing: [{ key: 'trust_proxy_headers', label: 'Trust forwarded client addresses' }],
+              missing: [
+                { key: 'trust_proxy_headers', label: 'Trust client addresses from the proxy' },
+              ],
             },
           ],
           bootstrap_missing: [],
         },
       }),
     );
-    const [link] = await screen.findAllByRole('link', { name: 'Trust forwarded client addresses' });
-    const input = screen.getByLabelText('Trust forwarded client addresses');
+    const [link] = await screen.findAllByRole('link', {
+      name: 'Trust client addresses from the proxy',
+    });
+    const input = screen.getByLabelText('Trust client addresses from the proxy');
     expect(input).not.toBeVisible();
     fireEvent.click(link);
     await waitFor(() => expect(input).toHaveFocus());
@@ -301,7 +298,7 @@ describe('reaching a collapsed setting', () => {
 });
 
 describe('edits under Advanced', () => {
-  const label = 'Queue alert age (seconds)';
+  const label = 'Alert when a turn waits';
 
   it('keeps an unsaved change and its error in view until it is taken back', async () => {
     open('/admin/settings?tab=operations');
@@ -331,7 +328,7 @@ describe('edits under Advanced', () => {
   it('is saved with the other changes of the page, and then counted as changed', async () => {
     open('/admin/settings?tab=operations');
     fireEvent.change(await screen.findByLabelText(label), { target: { value: '120' } });
-    fireEvent.change(screen.getByLabelText('Control-plane log level'), {
+    fireEvent.change(screen.getByLabelText('Level'), {
       target: { value: 'DEBUG' },
     });
     const changes = { queue_alert_after_s: 120, log_level: 'DEBUG' };

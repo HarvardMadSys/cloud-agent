@@ -10,7 +10,7 @@ import { Disclosure } from '@/components/ui/Disclosure';
 import { Drawer } from '@/components/ui/Drawer';
 import { Fact, Facts } from '@/components/ui/Facts';
 import { RetryNotice } from '@/components/ui/RetryNotice';
-import type { AdminAuditLogEntry, HostSettingDefinition } from '@/lib/api/admin';
+import type { AdminAuditLogEntry } from '@/lib/api/admin';
 import type { ServerName } from '@/lib/api/serverNames';
 
 import { AccountName } from '../accountNames';
@@ -20,6 +20,7 @@ import { Time, TimeWithUtc } from '../shared';
 import { useAdminRead } from '../useAdminRead';
 import { AuditActor } from './AuditActor';
 import { AuditResult } from './AuditResult';
+import type { NamedSetting } from './changes';
 import { describeActor, describeRow, recordedChanges } from './describe';
 import { auditHref, type AuditFilters } from './filters';
 
@@ -100,7 +101,7 @@ function Details({
   definitions,
 }: {
   entry: AdminAuditLogEntry;
-  definitions: HostSettingDefinition[];
+  definitions: NamedSetting[];
 }) {
   const { target_user_id: subject, target_type: type, target_id: id } = entry;
   const changes = recordedChanges(entry, definitions);
@@ -193,7 +194,7 @@ function Outline() {
 
 interface DrawerProps {
   id: number;
-  definitions: HostSettingDefinition[];
+  definitions: NamedSetting[];
   servers: Map<string, ServerName>;
   onClose: () => void;
 }

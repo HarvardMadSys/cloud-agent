@@ -117,7 +117,7 @@ export const accountAdminEn = english({
   'adminAccounts.explain.resume':
     'Lets the account sign in again; Agent access needs a new approval.',
   'adminAccounts.explain.listed':
-    'Refused while its email is in Administrator email addresses (Admin → Settings → Accounts): remove it there first, or suspend the account.',
+    'Refused while its email is under Always administrators (Admin → Settings → Accounts): remove it there first, or suspend the account.',
   'adminAccounts.heading.details': 'Details',
   'adminAccounts.heading.decision': 'Decision',
   'adminAccounts.heading.notes': 'Notes',

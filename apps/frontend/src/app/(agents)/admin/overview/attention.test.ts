@@ -428,7 +428,7 @@ describe('settings, checks and the audit log', () => {
       queue: queue('execution_unconfigured'),
       settings: settings({ groups }),
     });
-    expect(alarm).toMatch(/^error: Turns are not starting \| No turn can start: the host and/);
+    expect(alarm).toMatch(/^error: Turns are not starting \| No turn can start: the server/);
     expect(rest).toEqual([github]);
     expect(
       said({ settings: settings({ bootstrap_missing: [{ key: 'K', label: 'Root key' }] }) }),

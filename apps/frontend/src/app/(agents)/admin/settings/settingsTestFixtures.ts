@@ -10,7 +10,7 @@ export function applicationSnapshot(over: Partial<AgentAdminSettings> = {}): Age
     definitions: [
       {
         key: 'site.app_name',
-        label: 'Application name',
+        label: 'Service name',
         description: 'Name shown in the application.',
         category: 'Appearance',
         kind: 'string',
@@ -19,7 +19,7 @@ export function applicationSnapshot(over: Partial<AgentAdminSettings> = {}): Age
       },
       {
         key: 'identity.registration_enabled',
-        label: 'Registration enabled',
+        label: 'Public sign-up',
         description: 'Allow new users to register.',
         category: 'Accounts',
         kind: 'boolean',
@@ -61,7 +61,7 @@ const ACCOUNT_FIELDS: AccountField[] = [
   ['accounts.signup_enabled', 'Open sign-up', 'boolean', true],
   [
     'accounts.email_provider',
-    'Email provider',
+    'Send email with',
     'string',
     'smtp',
     { choices: ['smtp', 'tencent_ses'] },
@@ -77,31 +77,26 @@ const ACCOUNT_FIELDS: AccountField[] = [
   ['accounts.smtp_from', 'Sender address', 'string', ''],
   [
     'accounts.tencent_ses_region',
-    'Tencent SES region',
+    'Region',
     'string',
     'ap-guangzhou',
     { choices: ['ap-guangzhou', 'ap-hongkong'] },
   ],
-  ['accounts.tencent_ses_from_email', 'Tencent SES sender address', 'string', ''],
-  [
-    'accounts.tencent_ses_template_verification',
-    'Tencent SES verification template ID',
-    'integer',
-    0,
-  ],
+  ['accounts.tencent_ses_from_email', 'Sender address', 'string', ''],
+  ['accounts.tencent_ses_template_verification', 'Verify address', 'integer', 0],
   ['accounts.sms_enabled', 'Phone sign-in', 'boolean', false],
   [
     'accounts.sms_provider',
-    'Text message provider',
+    'Send text messages with',
     'string',
     'none',
     { choices: ['none', 'tencent'] },
   ],
-  ['accounts.sms_code_ttl_s', 'Code lifetime (seconds)', 'integer', 300],
-  ['accounts.tencent_secret_id', 'Tencent Cloud SecretId', 'string', '', { secret: true }],
-  ['accounts.tencent_secret_key', 'Tencent Cloud SecretKey', 'string', '', { secret: true }],
-  ['accounts.tencent_sms_app_id', 'Tencent SMS application ID', 'string', ''],
-  ['accounts.tencent_sms_template_id', 'Tencent SMS template ID', 'string', ''],
+  ['accounts.sms_code_ttl_s', 'Code lifetime', 'integer', 300],
+  ['accounts.tencent_secret_id', 'SecretId', 'string', '', { secret: true }],
+  ['accounts.tencent_secret_key', 'SecretKey', 'string', '', { secret: true }],
+  ['accounts.tencent_sms_app_id', 'Application ID', 'string', ''],
+  ['accounts.tencent_sms_template_id', 'Template ID', 'string', ''],
   ['accounts.turnstile_site_key', 'Turnstile site key', 'string', ''],
 ];
 
@@ -188,7 +183,7 @@ export const hostSettingDefinitions: HostSettingDefinition[] = [
   {
     key: 'agent_timeout_s',
     env: 'AGENT_TIMEOUT_S',
-    label: 'Turn time limit',
+    label: 'Longest turn',
     description: 'How long one agent turn may run before the host stops it.',
     unit: 'seconds',
     default: 3600,
@@ -200,7 +195,7 @@ export const hostSettingDefinitions: HostSettingDefinition[] = [
   {
     key: 'source_import_max_mib',
     env: 'AGENT_SOURCE_IMPORT_MAX_MIB',
-    label: 'Repository size limit',
+    label: 'Largest repository',
     description: 'Maximum checkout size.',
     unit: 'MiB',
     default: 1024,
@@ -212,7 +207,7 @@ export const hostSettingDefinitions: HostSettingDefinition[] = [
   {
     key: 'chat_idle_timeout_s',
     env: 'AGENT_CHAT_IDLE_TIMEOUT_S',
-    label: 'Sandbox idle timeout',
+    label: 'Stop an idle sandbox after',
     description: 'When an idle sandbox stops.',
     unit: 'seconds',
     default: 1800,
@@ -224,7 +219,7 @@ export const hostSettingDefinitions: HostSettingDefinition[] = [
   {
     key: 'shared_resident_capacity',
     env: 'AGENT_SHARED_RESIDENT_CAPACITY',
-    label: 'Sessions per sandbox',
+    label: 'Tasks per sandbox',
     description: 'Capacity of a new sandbox. Existing sandboxes keep theirs.',
     unit: 'count',
     default: 8,
@@ -236,7 +231,7 @@ export const hostSettingDefinitions: HostSettingDefinition[] = [
   {
     key: 'terminal_idle_ttl_s',
     env: 'AGENT_TERMINAL_IDLE_TTL_SECONDS',
-    label: 'Terminal idle timeout',
+    label: 'Close an idle terminal after',
     description: 'When an idle terminal closes.',
     unit: 'seconds',
     default: 1800,
@@ -248,7 +243,7 @@ export const hostSettingDefinitions: HostSettingDefinition[] = [
   {
     key: 'terminal_hard_ttl_s',
     env: 'AGENT_TERMINAL_HARD_TTL_SECONDS',
-    label: 'Terminal max lifetime',
+    label: 'Close any terminal after',
     description: 'Maximum terminal lifetime.',
     unit: 'seconds',
     default: 28800,
@@ -275,7 +270,7 @@ export const resourceDefinitions: HostSettingDefinition[] = [
   {
     key: 'sandbox_cpu_millicores',
     env: 'AGENT_SANDBOX_CPU_MILLICORES',
-    label: 'Container CPU',
+    label: 'CPU',
     description: 'CPU limit for new sandboxes. Existing sandboxes keep their limit.',
     unit: 'millicores',
     default: 2000,
@@ -287,7 +282,7 @@ export const resourceDefinitions: HostSettingDefinition[] = [
   {
     key: 'sandbox_memory_mib',
     env: 'AGENT_SANDBOX_MEMORY_MIB',
-    label: 'Container memory',
+    label: 'Memory',
     description: 'Memory limit for new sandboxes. Existing sandboxes keep their limit.',
     unit: 'MiB',
     default: 4096,
@@ -299,7 +294,7 @@ export const resourceDefinitions: HostSettingDefinition[] = [
   {
     key: 'sandbox_disk_mib',
     env: 'AGENT_SANDBOX_DISK_MIB',
-    label: 'Container disk',
+    label: 'Disk',
     description: 'Disk quota for new sandboxes. Zero disables the per-container quota.',
     unit: 'MiB',
     default: 0,

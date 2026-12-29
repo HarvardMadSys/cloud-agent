@@ -85,8 +85,8 @@ const sessions = {
 const settings = {
   revision: 1,
   definitions: [
-    ['site.app_name', 'Appearance', 'Application name'],
-    ['accounts.signup_enabled', 'Accounts', 'Registration enabled'],
+    ['site.app_name', 'Appearance', 'Service name'],
+    ['accounts.signup_enabled', 'Accounts', 'Public sign-up'],
   ].map(([key, category, label]) => ({
     key,
     category,

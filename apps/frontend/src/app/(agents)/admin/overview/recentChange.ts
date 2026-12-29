@@ -6,7 +6,13 @@ import type { AdminSettingDefinition } from '@/lib/api/adminSettings';
 import type { ServerName } from '@/lib/api/serverNames';
 import { asRecord } from '@/lib/record';
 
-import { auditChanges, changeField, changeValue, type AuditChange } from '../audit/changes';
+import {
+  auditChanges,
+  changeField,
+  changeValue,
+  type AuditChange,
+  type NamedSetting,
+} from '../audit/changes';
 import { describeAuditEntry } from '../audit/describe';
 
 /** What names the things in an audit record, as far as it has been read. */
@@ -25,16 +31,18 @@ const SETTINGS = new Set([
   'agent.runner_host.set_settings',
 ]);
 
+function settingsOf(names: ChangeNames): NamedSetting[] {
+  return [...names.settings, ...names.hostSettings];
+}
+
 function fieldName(field: string, names: ChangeNames): string {
-  const label =
-    names.settings.find(({ key }) => key === field)?.label ??
-    changeField(field, names.hostSettings);
+  const label = changeField(field, settingsOf(names));
   return label === field ? field.replace(/[._]/g, ' ') : label;
 }
 
 function valueOf(value: unknown, field: string, names: ChangeNames): string {
   if (typeof value === 'boolean') return value ? 'On' : 'Off';
-  return changeValue(value, field, names.hostSettings);
+  return changeValue(value, field, settingsOf(names));
 }
 
 /** `Off → On`, or `Enabled: Off → On and 2 more` where the field is not named yet. */

@@ -125,14 +125,14 @@ describe('creating the App', () => {
   });
 
   it('shows the server’s refusal and stays on the page', async () => {
-    vi.mocked(startGitHubAppManifest).mockRejectedValue(new Error('Set the Web app URL first.'));
+    vi.mocked(startGitHubAppManifest).mockRejectedValue(new Error('Set the Web address first.'));
     render(<GitHubAppSetupPage />);
 
     await screen.findByLabelText('App name');
     fireEvent.click(screen.getByLabelText('My own GitHub account'));
     fireEvent.click(screen.getByRole('button', { name: 'Continue on GitHub' }));
 
-    expect(await screen.findByRole('alert')).toHaveTextContent('Set the Web app URL first.');
+    expect(await screen.findByRole('alert')).toHaveTextContent('Set the Web address first.');
     expect(postManifestToGitHub).not.toHaveBeenCalled();
   });
 });

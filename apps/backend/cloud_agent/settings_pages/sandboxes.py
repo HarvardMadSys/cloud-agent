@@ -21,7 +21,8 @@ PAGE = SettingsPage(
             (
                 Setting(
                     "default_execution_profile",
-                    "New session isolation policy",
+                    "Isolation",
+                    former_label="New session isolation policy",
                     default="trusted-v1",
                     choices={
                         "trusted-v1": "Container",

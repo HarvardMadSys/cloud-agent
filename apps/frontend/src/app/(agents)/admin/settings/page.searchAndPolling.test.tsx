@@ -182,7 +182,7 @@ describe('settings search', () => {
     'ignores $key with $signal while composing a search',
     async ({ key, isComposing, keyCode }) => {
       renderSettings('Sandbox');
-      await screen.findByLabelText('Turn time limit');
+      await screen.findByLabelText('Longest turn');
       const input = screen.getByRole('searchbox', { name: 'Search settings' });
       act(() => input.focus());
       fireEvent.compositionStart(input);
@@ -213,7 +213,7 @@ describe('settings search', () => {
   it('selects an unfamiliar server-defined category with Enter without losing an application draft', async () => {
     vi.mocked(getAgentAdminSettings).mockResolvedValue(applicationSnapshot());
     renderSettings();
-    const applicationName = await loadedField('Application name');
+    const applicationName = await loadedField('Service name');
     fireEvent.change(applicationName, { target: { value: 'Unsaved application name' } });
 
     const results = searchFor('future.maximum');
@@ -232,11 +232,11 @@ describe('settings search', () => {
 
     fireEvent.click(
       within(searchFor('application name')).getByRole('button', {
-        name: 'Open Application name in General',
+        name: 'Open Service name in General · Branding',
       }),
     );
     await waitFor(() => expect(applicationName).toHaveFocus());
-    expect(screen.getByRole('textbox', { name: 'Application name' })).toBe(applicationName);
+    expect(screen.getByRole('textbox', { name: 'Service name' })).toBe(applicationName);
     expect(saveBar()).toHaveTextContent('1 unsaved change');
     expect(getAgentAdminSettings).toHaveBeenCalledTimes(1);
   });
@@ -346,7 +346,7 @@ describe('settings search', () => {
 
   it('keeps the current section for no matches and clears search with Escape or the clear button', async () => {
     renderSettings('Sandbox');
-    await screen.findByLabelText('Turn time limit');
+    await screen.findByLabelText('Longest turn');
     const input = screen.getByRole('searchbox', { name: 'Search settings' });
     const results = searchFor('no-such-setting-ever');
     expect(within(results).getByRole('status')).toHaveTextContent('No settings found.');
@@ -377,15 +377,15 @@ describe('polling and account boundaries', () => {
   it('preserves drafts while polling, then updates application status', async () => {
     vi.useFakeTimers();
     renderSettings('Sandbox');
-    await vi.waitFor(() => expect(screen.getByLabelText('Turn time limit')).toBeInTheDocument());
-    fireEvent.change(editField('Turn time limit for all servers'), {
+    await vi.waitFor(() => expect(screen.getByLabelText('Longest turn')).toBeInTheDocument());
+    fireEvent.change(editField('Longest turn for all servers'), {
       target: { value: '2' },
     });
     await vi.advanceTimersByTimeAsync(30_000);
-    expect(screen.getByLabelText('Turn time limit for all servers')).toHaveValue(2);
+    expect(screen.getByLabelText('Longest turn for all servers')).toHaveValue(2);
 
     setLimit.mockResolvedValue(pool({ host_settings: { agent_timeout_s: 7200 } }));
-    submit(screen.getByLabelText('Turn time limit for all servers'));
+    submit(screen.getByLabelText('Longest turn for all servers'));
     await vi.waitFor(() =>
       expect(screen.getByText('Applied on 0 of 1 server')).toBeInTheDocument(),
     );
@@ -402,12 +402,12 @@ describe('polling and account boundaries', () => {
   it('takes the snapshot a save returns, and discards a read that started before the save', async () => {
     vi.useFakeTimers();
     renderSettings('Sandbox');
-    await vi.waitFor(() => expect(screen.getByLabelText('Turn time limit')).toBeInTheDocument());
+    await vi.waitFor(() => expect(screen.getByLabelText('Longest turn')).toBeInTheDocument());
     const poll = deferred<AgentRunnerHostPool>();
     list.mockReturnValueOnce(poll.promise);
     await act(async () => vi.advanceTimersByTimeAsync(30_000));
     setLimit.mockResolvedValue(pool({ host_settings: { agent_timeout_s: 7200 } }));
-    const input = editField('Turn time limit for all servers');
+    const input = editField('Longest turn for all servers');
     fireEvent.change(input, { target: { value: '2' } });
     expect(setLimit).not.toHaveBeenCalled();
     submit(input);
@@ -422,17 +422,17 @@ describe('polling and account boundaries', () => {
   it('keeps the last snapshot on a failed poll and labels the failure', async () => {
     vi.useFakeTimers();
     renderSettings('Sandbox');
-    await vi.waitFor(() => expect(screen.getByLabelText('Turn time limit')).toBeInTheDocument());
+    await vi.waitFor(() => expect(screen.getByLabelText('Longest turn')).toBeInTheDocument());
     list.mockRejectedValue(new Error('Connection lost'));
     await act(() => vi.advanceTimersByTimeAsync(30_000));
     expect(screen.getByRole('alert')).toHaveTextContent('Connection lost');
-    expect(screen.getByLabelText('Turn time limit')).toBeInTheDocument();
+    expect(screen.getByLabelText('Longest turn')).toBeInTheDocument();
   });
 
   it('clears protected data and stops polling when admin access is revoked', async () => {
     vi.useFakeTimers();
     renderSettings('Sandbox');
-    await vi.waitFor(() => expect(screen.getByLabelText('Turn time limit')).toBeInTheDocument());
+    await vi.waitFor(() => expect(screen.getByLabelText('Longest turn')).toBeInTheDocument());
     fireEvent.change(screen.getByRole('searchbox', { name: 'Search settings' }), {
       target: { value: 'Claude Code' },
     });
@@ -440,7 +440,7 @@ describe('polling and account boundaries', () => {
     list.mockRejectedValue(new APIError('FORBIDDEN', 'Forbidden', 403));
     await act(() => vi.advanceTimersByTimeAsync(30_000));
     expect(screen.getByText('Admin access required')).toBeInTheDocument();
-    expect(screen.queryByLabelText('Turn time limit')).not.toBeInTheDocument();
+    expect(screen.queryByLabelText('Longest turn')).not.toBeInTheDocument();
     expect(screen.queryByRole('searchbox', { name: 'Search settings' })).not.toBeInTheDocument();
     expect(
       screen.queryByRole('region', { name: 'Settings search results' }),
@@ -453,13 +453,13 @@ describe('polling and account boundaries', () => {
     const save = deferred<AgentRunnerHostPool>();
     setLimit.mockReturnValueOnce(save.promise);
     const view = renderSettings('Sandbox');
-    const input = await loadedField('Turn time limit for all servers');
+    const input = await loadedField('Longest turn for all servers');
     fireEvent.change(input, { target: { value: '2' } });
     submit(input);
     expect(setLimit).toHaveBeenCalledOnce();
     view.unmount();
     renderSettings('Sandbox');
-    await screen.findByLabelText('Turn time limit');
+    await screen.findByLabelText('Longest turn');
     await act(async () => save.resolve(pool({ host_settings: { agent_timeout_s: 7200 } })));
     expect(screen.queryByText('Applied on 0 of 1 server')).not.toBeInTheDocument();
   });

@@ -101,10 +101,10 @@ def _decode(
             except CredentialCipherError:
                 # Name the setting, never the value.
                 raise SettingsEncryptionError(
-                    f"Stored secret for {setting.label} could not be decrypted"
+                    f"Stored secret for {setting.full_name} could not be decrypted"
                 ) from None
         elif setting.secret and value:
-            raise ValueError(f"Unencrypted stored secret for {setting.label}")
+            raise ValueError(f"Unencrypted stored secret for {setting.full_name}")
         try:
             values[setting.key] = setting.validate(value, saved=True)
         except ValueError as exc:
@@ -135,7 +135,8 @@ def _validate_relations(
         smaller, larger = pair.smaller, pair.larger
         if values[smaller] > values[larger]:
             message = (
-                f"{SETTINGS_BY_KEY[smaller].label} cannot exceed {SETTINGS_BY_KEY[larger].label}"
+                f"{SETTINGS_BY_KEY[smaller].full_name} cannot exceed "
+                f"{SETTINGS_BY_KEY[larger].full_name}"
             )
             if problems is None or smaller in changed or larger in changed:
                 raise ValueError(message)
@@ -176,7 +177,8 @@ def validate_settings_update(previous: Mapping[str, Any], encoded: Mapping[str, 
     for key in ("source_control_encryption_key", "compute_encryption_key"):
         if before[key] and before[key] != after[key]:
             raise ValueError(
-                f"{SETTINGS_BY_KEY[key].label} cannot be replaced or reset without re-encrypting stored credentials"
+                f"{SETTINGS_BY_KEY[key].full_name} cannot be replaced or reset without "
+                "re-encrypting stored credentials"
             )
     for setting in SETTINGS:
         _refuse_moving_secret(setting, before, after, changed)
@@ -226,12 +228,12 @@ def _refuse_moving_secret(
     """
     if not setting.sent_to or not before[setting.key] or setting.key in changed:
         return
-    moved = [SETTINGS_BY_KEY[key].label for key in setting.sent_to if before[key] != after[key]]
+    moved = [SETTINGS_BY_KEY[key].full_name for key in setting.sent_to if before[key] != after[key]]
     if moved:
         names = " and ".join([", ".join(moved[:-1]), moved[-1]] if len(moved) > 1 else moved)
         raise InvalidSetting(
             setting.key,
-            f"Enter {setting.label} again, or clear it, to change {names}: a saved secret "
+            f"Enter {setting.full_name} again, or clear it, to change {names}: a saved secret "
             "is sent only where it was entered for.",
         )
 
@@ -274,7 +276,9 @@ def initial_settings() -> dict[str, Any]:
                     f"({setting.env}): use at least {setting.minimum_bytes} bytes"
                 ) from None
             except (ValueError, OverflowError):
-                raise ValueError(f"Invalid initial configuration for {setting.label}") from None
+                raise ValueError(
+                    f"Invalid initial configuration for {setting.label} ({setting.env})"
+                ) from None
         values[setting.key] = value
         result[setting.key] = _encode(setting, value)
     _validate_relations(values)

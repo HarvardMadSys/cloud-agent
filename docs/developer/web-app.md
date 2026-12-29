@@ -2212,7 +2212,7 @@ The Git tab says there are no changes only after a read of the workspace found
 none. While its first read is on the way it says it is loading. When the turn's
 workspace cannot be read yet, as before a host takes the turn, it says
 **Workspace not ready** and that the changes show once it is ready. The host
-returns at most 2 MiB of a Git read (the **Command output size limit** host
+returns at most 2 MiB of a Git read (the **Largest command output** host
 setting). A larger diff, such as thousands of generated files or one very large
 file, is answered with 413, and the tab says the changes are too large to
 preview there. It offers **Open Files**, whose **Changes** list names every

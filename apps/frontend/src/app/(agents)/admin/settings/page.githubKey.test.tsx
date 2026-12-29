@@ -37,7 +37,7 @@ function snapshot(): AgentAdminSettings {
       ...base.definitions,
       {
         key: 'github_app_private_key',
-        label: 'GitHub App private key',
+        label: 'Private key',
         description: 'PEM private key.',
         category: 'Source control',
         kind: 'string',
@@ -64,8 +64,8 @@ afterEach(() => {
 it('describes the saved GitHub key without claiming all processes have applied it', async () => {
   window.history.replaceState(null, '', '/admin/settings?tab=integrations');
   render(<AdminSettingsPage />);
-  await screen.findByText('GitHub App private key');
-  expect(openAbout('GitHub App private key')).toHaveTextContent(
+  await screen.findByText('Private key');
+  expect(openAbout('Private key')).toHaveTextContent(
     'The saved key takes precedence over a mounted one.',
   );
   expect(screen.queryByText(/mounted key file is not read/)).not.toBeInTheDocument();

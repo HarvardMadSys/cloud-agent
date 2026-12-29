@@ -2,13 +2,13 @@ import { useEffect, useRef, useState } from 'react';
 
 import { ListHead } from '@/components/features/admin/list/ListHead';
 import { MenuButton } from '@/components/ui/MenuButton';
-import type { HostSettingDefinition } from '@/lib/api/admin';
 import type { ServerName } from '@/lib/api/serverNames';
 import { saveFile } from '@/lib/saveFile';
 import { getErrorMessage } from '@/lib/utils/errors';
 
 import { FINE_PRINT } from '../console';
 import { number } from '../shared';
+import type { NamedSetting } from './changes';
 import { auditCsv, auditJson, collectAuditRows, EXPORT_LIMIT, exportFilename } from './exportRows';
 import { auditFiltersFromQuery, auditQuery } from './filters';
 
@@ -62,7 +62,7 @@ export function AuditHead({
   query: string;
   /** Where the period of the rows on screen begins, once there are any. */
   since: string | null | undefined;
-  definitions: HostSettingDefinition[];
+  definitions: NamedSetting[];
   servers: Map<string, ServerName>;
 }) {
   const [state, setState] = useState<ExportState>({ kind: 'idle' });

@@ -70,7 +70,8 @@ _TERMS: dict[str, str] = {
 def _switch(vendor: SubscriptionVendor) -> Setting:
     return Setting(
         enabled_key(vendor.runtime),
-        f"{vendor.agent} on owners' own {vendor.account} plans",
+        f"{vendor.agent} with a {vendor.account} plan",
+        former_label=f"{vendor.agent} on owners' own {vendor.account} plans",
         default=False,
         description=(
             f"Lets owners run {vendor.agent} on their own {vendor.account} plans instead of "
