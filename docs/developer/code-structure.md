@@ -240,6 +240,14 @@ maintenance and closing. The relay's handlers and bootstrap both call it
 directly. `application/send_now.py` owns the eager send-now handoff tasks;
 crash recovery stays with the durable delivery rows and their recovery worker.
 
+`application/chat_workspace.py` opens a chat's workspace for one request of its
+owner. `ChatWorkspace.open` checks the owner's access to the repositories, finds
+the host, registers the chat's group there and hands out a client that takes the
+start fence as it sends the first request that may start the container. The
+routes for files, Git, downloads and restores use it;
+`application/chat_terminals.py` adds what a terminal needs. A new route about a
+chat's workspace starts from one of the two.
+
 ## API schemas are organized by domain
 
 Import each model from the module that owns it, such as
@@ -336,7 +344,7 @@ what never waits for a container uses the event loop's default executor, such as
 Stop and the health check. The control plane takes a place of the same kind
 before it takes a connection (`SandboxManagerPoolLease.borrow`). Before such a
 request it registers the chat's group with the server, and these registrations
-have places of their own (`_registered_sandbox_manager`), a few for each chat
+have places of their own (`registered_host`), a few for each chat
 and for each server. So neither ever holds all of its connections to a server.
 
 `runner.py` is the command line. The host service (`service/host_service.py`)
