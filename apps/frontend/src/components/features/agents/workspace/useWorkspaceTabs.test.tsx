@@ -41,6 +41,20 @@ it('opens with no side chat, numbers the tabs the + button creates and pins each
   expect(result.current.chats.at(-1)?.anchor).toEqual({ jobId: 'main-2', sandboxId: 'group' });
 });
 
+it('opens a side chat that is known already once, and then only shows it', () => {
+  const { result } = renderHook(() => useWorkspaceTabs('owner', source, [row]));
+  const known = {
+    id: 'side-chat-known' as const,
+    anchor: { jobId: 'main-0', sandboxId: 'group' },
+    reviewPrompt: 'Review it',
+  };
+  act(() => void result.current.add(known));
+  act(() => result.current.select('git'));
+  act(() => void result.current.add(known));
+  expect(result.current.selected).toBe(known.id);
+  expect(result.current.chats).toEqual([{ ...known, number: 1 }]);
+});
+
 it('isolates open tabs and selection by account and main conversation, restoring them on return', () => {
   const open = (userId: string, job: AgentJob) =>
     renderHook(() => useWorkspaceTabs(userId, job, [])).result;

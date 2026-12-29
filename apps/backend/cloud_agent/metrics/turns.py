@@ -205,3 +205,14 @@ def _deployment_gauges(reading: DeploymentReading) -> Iterator[Metric]:
             slots.add_metric((host.host,), host.slots)
     yield slots
     yield used
+    succeeded = GaugeMetricFamily(
+        "cloud_agent_host_loop_last_success_timestamp_seconds",
+        "When each loop of a Host's processes last succeeded; the loop heartbeat is the Host's "
+        "last heartbeat.",
+        labels=("host", "loop"),
+    )
+    for successes in reading.successes:
+        succeeded.add_metric((successes.host, "heartbeat"), successes.heartbeat_at)
+        for loop, at in successes.loops.items():
+            succeeded.add_metric((successes.host, loop), at)
+    yield succeeded

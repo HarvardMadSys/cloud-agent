@@ -251,6 +251,7 @@ class HostPoolRepository(Protocol):
         sandbox_archive_settings_applied_revision: int | None = None,
         runtime_downloads: Sequence[Mapping[str, Any]] | None = None,
         config_reports: Mapping[str, str] | None = None,
+        host_loops: Mapping[str, int | None] | None = None,
     ) -> dict[str, Any] | None:
         """Record a heartbeat, promoting the host to ``online`` when it may.
 
@@ -317,6 +318,11 @@ class HostPoolRepository(Protocol):
                 was asked to hold, already validated. ``None`` leaves it.
             config_reports: Non-numeric configuration the host says it uses
                 now, such as its npm registry. ``None`` leaves the report.
+            host_loops: Whole seconds since the last success of each loop of the
+                host, ``None`` for a loop without one since its process started.
+                Stored as this clock's time less the age. A loop left out keeps
+                its time, and so does one with ``None``; without a time, that one
+                gets the time of this heartbeat.
 
         Returns:
             The updated host row, or ``None`` when the host no longer exists
@@ -684,9 +690,13 @@ class HostPoolRepository(Protocol):
         """
         ...
 
-    async def host_settings(self) -> dict[str, Any]:
-        """The runtime settings set for every server, as stored.
+    async def host_settings(self) -> tuple[int, dict[str, Any]]:
+        """The runtime settings set for every server, as stored, and their revision.
 
+        The revision counts every change of a value here or of the server for
+        new sandboxes, whoever makes it. The record of each change holds it. A
+        change whose record could not be written stands and is counted too, so
+        its number is then missing among the records.
         A server's own values win over these, and a setting set nowhere falls
         back to the built-in default. Read through
         ``cloud_agent_shared.host_settings.admin_values``, which drops anything

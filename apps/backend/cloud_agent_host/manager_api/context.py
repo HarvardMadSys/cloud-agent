@@ -67,6 +67,7 @@ if TYPE_CHECKING:
     from cloud_agent_host.container.chat_sandbox import ChatSandboxManager
     from cloud_agent_host.container.retained_backend import RetainedChatBackend
     from cloud_agent_host.ephemeral_sign_in import EphemeralSignInManager
+    from cloud_agent_host.loops import HostLoops
     from cloud_agent_host.manager_api.calls import (
         _CommandSlots,
         _EndpointLifecycleCalls,
@@ -368,6 +369,7 @@ class ManagerContext:
 
     supervisor: SharedChatSessionSupervisor
     supervisor_start: SupervisorStart
+    loops: HostLoops
     archive_controller: SandboxArchiveController | None
     retained_manager: ChatSandboxManager | None
     terminals: _TerminalManager

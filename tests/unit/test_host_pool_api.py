@@ -148,7 +148,7 @@ class FakeHostPoolStore(AllCapabilities):
             "enrolled": False,
             "credential_hash": None,
         }
-        row.update(overrides)
+        row.update({"settings_revision": 0, **overrides})
         self.rows[host] = row
         return row
 
@@ -213,14 +213,11 @@ class FakeHostPoolStore(AllCapabilities):
         sandbox_archive_settings_applied_revision: int | None = None,
         runtime_downloads: list[dict[str, Any]] | None = None,
         config_reports: dict[str, str] | None = None,
+        host_loops: dict[str, int | None] | None = None,
     ) -> dict[str, Any] | None:
         row = self.rows.get(host)
         if row is None:
             return None
-        if config_reports is not None:
-            row["config_reports"] = dict(config_reports)
-        if runtime_downloads is not None:
-            row["runtime_downloads"] = [dict(report) for report in runtime_downloads]
         if row["status"] in (HOST_ENROLLING, HOST_OFFLINE):
             row["status"] = HOST_ONLINE
             row["drain_fence_epoch"] = uuid4()
@@ -238,6 +235,9 @@ class FakeHostPoolStore(AllCapabilities):
             ("runtime_versions_available", runtime_versions_available),
             ("settings_applied", settings_applied),
             ("settings_local", settings_local),
+            ("host_loops", host_loops),
+            ("config_reports", config_reports),
+            ("runtime_downloads", runtime_downloads),
         ):
             if value is not None:
                 row[field] = value
@@ -441,10 +441,10 @@ class FakeHostPoolStore(AllCapabilities):
         rows = [{**row, "is_active": row["host"] == self.active_host} for row in self.rows.values()]
         return rows, self.active_host, dict(self.runtime_versions), datetime.now(UTC)
 
-    async def host_settings(self) -> dict[str, Any]:
+    async def host_settings(self) -> tuple[int, dict[str, Any]]:
         if self.host_settings_undecodable:
             raise TypeError("host settings: dictionary update sequence element #0 has length 1")
-        return dict(self.global_settings)
+        return 0, dict(self.global_settings)
 
     async def runtime_download_targets(self) -> list[dict[str, str]]:
         if self.runtime_policy_undecodable:

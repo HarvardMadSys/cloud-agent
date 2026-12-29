@@ -616,7 +616,7 @@ def _host_app(storage: _FakeStorage, monkeypatch) -> FastAPI:
 def test_a_host_is_told_the_configuration_in_force() -> None:
     """The exchange answers with the experiment, its operations and its end."""
     storage = _FakeStorage()
-    service = ProfilingControlService(control=storage.profiling_control, deployment="test")
+    service = ProfilingControlService(store=storage, deployment="test")
     started = _run_sync(service.start, service, now=datetime.now(UTC))
     assert started is not None
 
@@ -641,7 +641,7 @@ def test_a_host_is_told_the_configuration_in_force() -> None:
 def test_a_stopped_deployment_hands_the_host_no_run() -> None:
     """A policy with no run is a command to stop, not an absence of news."""
     storage = _FakeStorage()
-    service = ProfilingControlService(control=storage.profiling_control, deployment="test")
+    service = ProfilingControlService(store=storage, deployment="test")
     started = _run_sync(service.start, service, now=datetime.now(UTC))
     assert started is not None and started.run_id
     _run_sync(

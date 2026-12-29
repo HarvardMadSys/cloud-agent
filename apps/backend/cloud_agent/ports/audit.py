@@ -1,7 +1,7 @@
 """Port: the admin audit trail.
 
-Admin actions are recorded through this port and read back only through
-:mod:`cloud_agent.ports.audit_log`, for the admin Audit log page.
+Admin actions are recorded through this port. The admin Audit log page and the
+Overview read them back through ``Storage.audit_log``.
 
 Declared here, beside the code that calls it, so a caller depends on the
 operations it needs rather than on the whole persistence surface.

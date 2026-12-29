@@ -9,7 +9,7 @@ import { finishConnection, type ConnectOutcome } from '@/components/features/age
 import { connectUrl, leaveFor } from '@/components/features/agents/githubAccess';
 import { callbackAlreadyUsed, takeReturnPath } from '@/components/features/agents/githubReturn';
 import { useT } from '@/components/providers';
-import { Button } from '@/components/ui/Button';
+import { Button, buttonClass } from '@/components/ui/Button';
 import type { AgentIntegrationProvider } from '@/lib/api/agents';
 import { describeProviderAuthorizationFailure } from '@/lib/authorizationOutcome';
 import { say } from '@/lib/i18n/translate';
@@ -76,7 +76,7 @@ function Progress({ name, to }: { name: string; to: string | null }) {
       </p>
       {to && stillHere ? (
         // The browser's own navigation: the router's is what did not arrive.
-        <a href={to} className="ui-button ui-button-primary">
+        <a href={to} className={buttonClass('primary')}>
           {t('integrations.return.continue')}
         </a>
       ) : null}
@@ -145,7 +145,7 @@ function ConnectedInner() {
         alert
         actions={
           <ConnectAgain provider={provider} label={t('integrations.return.tryAgain')}>
-            <Link href="/settings/integrations" className="ui-button ui-button-secondary">
+            <Link href="/settings/integrations" className={buttonClass('secondary')}>
               {t('integrations.return.back')}
             </Link>
           </ConnectAgain>
@@ -167,9 +167,9 @@ function NextStep({ outcome, onLeave }: { outcome: ConnectOutcome; onLeave: () =
       <ScreenMessage
         title={t('integrations.return.requestedTitle')}
         actions={
-          <button type="button" onClick={onLeave} className="ui-button ui-button-primary">
+          <Button look="primary" onClick={onLeave}>
             {t('integrations.return.continue')}
-          </button>
+          </Button>
         }
       >
         {t('integrations.return.requestedBody')}
@@ -177,9 +177,9 @@ function NextStep({ outcome, onLeave }: { outcome: ConnectOutcome; onLeave: () =
     );
   }
   const notNow = (
-    <button type="button" onClick={onLeave} className="ui-button ui-button-ghost">
+    <Button look="ghost" onClick={onLeave}>
       {t('integrations.return.notNow')}
-    </button>
+    </Button>
   );
   if (outcome.kind !== 'install') {
     return (
@@ -203,7 +203,7 @@ function NextStep({ outcome, onLeave }: { outcome: ConnectOutcome; onLeave: () =
       title={t(own ? 'integrations.return.ownRepos' : 'integrations.return.installTitle')}
       actions={
         <>
-          <a href={outcome.url} className="ui-button ui-button-primary">
+          <a href={outcome.url} className={buttonClass('primary')}>
             {t(own ? 'integrations.return.installOwn' : 'integrations.return.install')}
           </a>
           {notNow}

@@ -7,7 +7,7 @@ import json
 import os
 import threading
 from dataclasses import asdict, dataclass
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any, NamedTuple
 from urllib.parse import quote
 
 import httpx
@@ -76,6 +76,7 @@ from cloud_agent_shared.contract.manager_snapshots import (
 )
 from cloud_agent_shared.environment import environment_payload
 from cloud_agent_shared.errors import SandboxError
+from cloud_agent_shared.host_loops import HostLoopReport, read_loop_report
 from cloud_agent_shared.subscription_models import listed_models
 
 if TYPE_CHECKING:
@@ -328,6 +329,14 @@ _SUPERVISOR = "shared Session Supervisor"
 def _name_its_work(request: httpx.Request) -> None:
     """Give the sandbox manager the ids of the work this request belongs to, for its log."""
     request.headers.update(log_context.request_headers())
+
+
+class HostObservation(NamedTuple):
+    """What the sandbox manager says of its host."""
+
+    sandboxes: list[dict[str, Any]]
+    #: Empty from a sandbox manager that does not report its loops.
+    loops: HostLoopReport
 
 
 class SandboxManagerClient:
@@ -596,10 +605,15 @@ class SandboxManagerClient:
         return status.model_dump(exclude_unset=True)
 
     def list(self) -> builtins.list[dict[str, Any]]:
-        """Observe every retained container owned by this host's sandbox manager.
+        """Observe every retained container owned by this host's sandbox manager."""
+        return self.observe().sandboxes
+
+    def observe(self) -> HostObservation:
+        """Every retained container, as :meth:`list`, and how the sandbox manager's loops do.
 
         A row that breaks its type is left out, for that sandbox alone to go unobserved: a refused
-        listing would stop the idle stops, checkpoints and incidents of the whole host.
+        listing would stop the idle stops, checkpoints and incidents of the whole host. So is a
+        loop or an age that :func:`read_loop_report` does not take.
         """
         service = "chat Session Supervisor"
         body = self._ask(
@@ -611,7 +625,7 @@ class SandboxManagerClient:
         rows = body.get("sandboxes")
         if not isinstance(rows, list) or not all(isinstance(row, dict) for row in rows):
             raise SandboxManagerError(502, f"{service} returned invalid data")
-        return _usable_rows(rows)
+        return HostObservation(_usable_rows(rows), read_loop_report(body.get("loops")))
 
     def confirm_incidents(self, confirmed: dict[str, builtins.list[str]]) -> None:
         """Tell the sandbox manager which incident rows the control plane stored."""

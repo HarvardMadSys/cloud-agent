@@ -223,6 +223,7 @@ class FakeStore(AllCapabilities):
             row["client_secret_ciphertext"] = secret
         for key in (
             "expires_at",
+            "scopes",
             "issuer",
             "resource",
             "client_auth_method",

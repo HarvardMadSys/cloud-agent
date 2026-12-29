@@ -139,9 +139,12 @@ class MemoryResources:
     async def set_provider_defaults(self, provider_id, defaults, *, actor_id, admin_ip):
         self.defaults[provider_id] = defaults
         self.recorded.append((f"{provider_id} defaults", actor_id, admin_ip))
-        return defaults
+        return len(self.recorded)
 
-    async def save_setup_request(self, saved):
+    async def compute_defaults_revision(self):
+        return len(self.recorded)
+
+    async def save_setup_request(self, saved, *, actor_id, admin_ip):
         self.defaults["automatic_setup"] = saved
 
     async def sign_in_key(self):
@@ -156,7 +159,7 @@ class MemoryResources:
             raise StorageConflict(ConflictCode.AUTOSCALING_CONNECTION_UNVERIFIED)
         self.key = connection_id
         self.recorded.append(("SSH key", actor_id, admin_ip))
-        return connection_id
+        return len(self.recorded)
 
     async def list_connections(self):
         return list(self.connections.values())
@@ -772,7 +775,7 @@ async def test_automatic_setup_readiness_is_awaited_and_not_audited(compute_api)
     response = await client.get("/admin/agent/compute-automatic-setup", headers=ADMIN)
 
     assert response.status_code == 200
-    assert response.json() == status
+    assert response.json() == {"revision": 0, **status}
     assert response.headers["cache-control"] == "no-store"
     service.read_status.assert_awaited_once_with()
     service.create.assert_not_awaited()
@@ -915,7 +918,7 @@ async def test_cloudlab_defaults_are_saved_and_exposed_in_the_catalog(compute_ap
         "node_types": list(DEFAULT_CLOUDLAB_NODE_TYPES),
         "node_type_binding": "phystype",
     }
-    assert saved.json() == {"defaults": effective}
+    assert (initial.json()["revision"], saved.json()) == (0, {"revision": 1, "defaults": effective})
     assert repo.defaults == {"cloudlab": effective}
     assert repo.recorded == [("cloudlab defaults", "admin-token", "127.0.0.1")]
     assert repo.audit_rows == []
@@ -993,11 +996,11 @@ async def test_every_server_signs_in_with_the_one_key_settings_name(compute_api)
         "/admin/agent/compute-ssh-key", headers=ADMIN, json={"ssh_connection_id": "node-key"}
     )
     assert saved.status_code == 200, saved.text
-    assert saved.json() == {"ssh_connection_id": "node-key"}
+    assert saved.json() == {"revision": 1, "ssh_connection_id": "node-key"}
     assert repo.recorded == [("SSH key", "admin-token", "127.0.0.1")]
     assert [row["action"] for row in repo.audit_rows] == ["agent.compute.connection.create"]
     catalog = (await client.get("/admin/agent/compute-providers", headers=ADMIN)).json()
-    assert catalog["ssh_connection_id"] == "node-key"
+    assert (catalog["revision"], catalog["ssh_connection_id"]) == (1, "node-key")
     assert all("ssh_connection_id" not in provider for provider in catalog["providers"])
 
     response = await client.post("/admin/agent/servers", headers=ADMIN, json=body)
