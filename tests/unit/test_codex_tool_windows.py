@@ -15,6 +15,7 @@ from tests.support.turn_clock import MIDNIGHT
 from tests.unit.test_guest_observer import _cursor, _event, _snapshot
 from tests.unit.test_live_sessions import _codex_turn
 
+from cloud_agent_host.cli_connection import ExactBaseUrl, SubscriptionBaseUrl
 from cloud_agent_host.observe.guest_observer import attribute_processes, finish_observation
 from cloud_agent_host.observe.tool_windows import (
     ToolMark,
@@ -22,8 +23,7 @@ from cloud_agent_host.observe.tool_windows import (
     ToolWindowTracker,
     hook_command,
 )
-from cloud_agent_host.runtimes import CodexRuntime, ExactBaseUrl
-from cloud_agent_host.runtimes.base import SubscriptionBaseUrl
+from cloud_agent_host.runtimes import CodexRuntime
 
 _FLAGS = "/<session-flags>/config.toml"
 

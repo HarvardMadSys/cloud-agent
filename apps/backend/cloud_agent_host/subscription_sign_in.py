@@ -29,6 +29,7 @@ from cloud_agent_host.drivers import DriverError
 from cloud_agent_host.member_setup.member_homes import PRIVATE_MEMBER_STATE_ROOTS
 from cloud_agent_shared.host_settings import MAX_RESIDENT_SLOTS
 from cloud_agent_shared.kept_logins import KEPT_LOGIN_MARKER, KEPT_LOGIN_NEW
+from cloud_agent_shared.runtime_catalog import RUNTIME_CATALOG
 from cloud_agent_shared.subscriptions import (
     SIGN_IN_REQUIRED,
     SubscriptionVendor,
@@ -310,8 +311,6 @@ def sign_in_spec(base_env: dict[str, str], sign_in: TerminalSignIn) -> SandboxSp
 
     It holds no credential and nothing that would outrank the login.
     """
-    from cloud_agent_host.runtimes import get_runtime
-
     vendor = required_vendor(sign_in.runtime_id)
     path = SANDBOX_PATH
     if sign_in.runtime_version:
@@ -328,7 +327,8 @@ def sign_in_spec(base_env: dict[str, str], sign_in: TerminalSignIn) -> SandboxSp
         **login_env(vendor, login_dir),
         SIGN_IN_ENV: login_dir,
     }
-    command = sign_in_argv(sign_in.runtime_id, get_runtime(sign_in.runtime_id).binary, login_dir)
+    binary = {entry.name: entry.binary for entry in RUNTIME_CATALOG}[sign_in.runtime_id]
+    command = sign_in_argv(sign_in.runtime_id, binary, login_dir)
     if vendor.kept_login_file:
         command = [
             "/bin/sh",
