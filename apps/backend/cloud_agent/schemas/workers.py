@@ -454,6 +454,10 @@ class WorkerSandboxAbandonRequest(BaseModel):
         max_length=512,
         description="With interrupted, for a chat no turn of which has settled: the session its agent saved the prompt in.",
     )
+    sandbox_discarded: bool = Field(
+        False,
+        description="The host has no sandbox of this chat, no turn of which ever got one: another host may take the chat.",
+    )
     checkpoint_valid: bool | None = Field(
         None,
         description="Whether the stored checkpoint is what its record says, as far as a failed restore got.",

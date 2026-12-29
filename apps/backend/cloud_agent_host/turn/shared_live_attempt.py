@@ -323,6 +323,8 @@ class _SharedLiveAttempt:
         self.manifest = shared_group_manifest(reservation, thread_id=job.thread_id)
         self.supervisor: SandboxManagerClient | None = None
         self.source: GitSourcePrefetch | None = None
+        self.lease = {}  # until the sandbox manager gives one
+        self.lease_not_begun = False  # nor did it do anything toward one
         self.lease_token: str | None = None
         self.snapshot: EnvironmentSnapshotRef | None = None
         self.snapshot_outcome: str | None = None
@@ -490,6 +492,7 @@ class _SharedLiveAttempt:
                 "sandbox_busy", with_reason("sandbox busy", owner_text(stopped.refusal))
             ) from stopped
         except SandboxManagerError as exc:
+            self.lease_not_begun = exc.not_begun and not refusals
             if self.restore is not None and (exc.status_code == 424 or exc.timed_out):
                 self.checkpoint_valid = exc.checkpoint_valid
                 raise HandBack(
@@ -1273,7 +1276,8 @@ class _SharedLiveAttempt:
             return self._hand_back(back)
         room = SandboxRoom()
         if unadmitted and self.supervisor is not None and from_sandbox(exc):
-            room = sandbox_room(self.manager, self.spec)
+            ran = self.lease.get("container_id") or self.reservation.get("container_id")
+            room = sandbox_room(self.manager, self.spec, container_id=ran)
         if room.stopped:
             # The next attempt starts it again.
             stopped = HandBack(SANDBOX_STOPPED, self._owner_detail(exc, room))

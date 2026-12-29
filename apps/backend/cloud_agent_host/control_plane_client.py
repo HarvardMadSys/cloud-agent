@@ -681,6 +681,7 @@ class ControlPlane:
         checkpoint_valid: bool | None = None,
         interrupted: bool = False,
         native_session_id: str | None = None,
+        sandbox_discarded: bool = False,
     ) -> dict[str, Any]:
         """Release a failed activation without claiming context continuity.
 
@@ -688,6 +689,9 @@ class ControlPlane:
         older control plane does not read it and gives the chat up. ``native_session_id`` names that
         session for a chat no turn of which has settled.
         The control plane refuses the whole release for a longer reason than its limit.
+
+        ``sandbox_discarded`` says that this server has no sandbox of a chat no turn of which
+        ever got one, so that another server may take the chat.
         """
         return self._post(
             "sandbox/abandon",
@@ -697,6 +701,7 @@ class ControlPlane:
                 "lost": lost,
                 **({"interrupted": True} if interrupted else {}),
                 **({"native_session_id": native_session_id} if native_session_id else {}),
+                **({"sandbox_discarded": True} if sandbox_discarded else {}),
                 "checkpoint_valid": checkpoint_valid,
                 "detail": (
                     None

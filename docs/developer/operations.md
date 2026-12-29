@@ -5524,6 +5524,11 @@ A sandbox that did not start, or that ended before the agent had the message,
 fails the message only on the third attempt. Until then the message returns to
 the queue (`sandbox_stopped`), and the next attempt starts the sandbox again.
 
+A new chat whose server could not make its sandbox may start on another one. The
+server first removes what there was of the sandbox, and then the control plane
+removes its record (`unused_sandbox_forgotten`). While the server may still be
+making the sandbox, the chat stays with it.
+
 Two causes have a reason of their own. After a failed start the runner asks the
 sandbox what it has left. If the limit of 512 processes and threads leaves no
 room for the agent's CLI, the message returns to the queue

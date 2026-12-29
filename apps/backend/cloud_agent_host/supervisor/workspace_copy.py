@@ -30,6 +30,7 @@ from cloud_agent_host.member_setup.tree_copy import (
     copy_tree,
     says_disk_full,
 )
+from cloud_agent_host.session_lifecycle import SessionBusy
 from cloud_agent_host.supervisor.workspace_history import RESTORE_S, held_still, most_bytes
 from cloud_agent_host.workspace_history.guest_files import HistoryError
 from cloud_agent_shared.git.branches import branch_name_for
@@ -308,9 +309,17 @@ class WorkspaceCopies:
             files="point" if restored else "now",
         )
 
-    def remove(self, thread_id: str, sandbox_id: str) -> None:
-        """Remove a new sandbox whose fork failed, whatever there is of it."""
+    def remove(
+        self, thread_id: str, sandbox_id: str, *, unused_generation: int | None = None
+    ) -> None:
+        """Remove a new sandbox whose fork failed, whatever there is of it.
+
+        With ``unused_generation``, one of that generation that ``thread_id``'s first turn could
+        not get. It is refused as busy while anything here may still make or use it.
+        """
         with self._state.lock:
+            if unused_generation is not None:
+                self._require_unused_locked(thread_id, sandbox_id, unused_generation)
             # Listed as being created, so that no reconciliation takes the container for a chat's.
             self._state.creating.add(sandbox_id)
             group = self._state.groups.pop(sandbox_id, None)
@@ -332,6 +341,22 @@ class WorkspaceCopies:
                 self._state.condition.notify_all()
 
     # --- steps ---
+
+    def _require_unused_locked(self, thread_id: str, sandbox_id: str, generation: int) -> None:
+        # A request whose caller gave up goes on here: it is listed as creating, then admitting.
+        group = self._state.groups.get(sandbox_id)
+        if sandbox_id in self._state.creating or (
+            group is not None
+            and (
+                group.spec.generation != generation
+                or group.spec.thread_id != thread_id
+                or set(group.members) != {thread_id}
+                or group.members[thread_id].last_settled_job_id is not None
+                or self._state.is_admitting_locked(group)
+                or not group.lifecycle.is_quiescent()
+            )
+        ):
+            raise SessionBusy("the sandbox is still being made or used")
 
     def _require_room(self, source_id: str, copy_id: str) -> None:
         """Refuse a copy the disk has no room for: a full one would stop every chat's work.

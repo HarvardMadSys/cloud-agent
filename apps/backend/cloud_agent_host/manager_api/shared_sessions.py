@@ -23,6 +23,7 @@ from cloud_agent_host.manager_api.context import (
 )
 from cloud_agent_host.manager_api.models import (  # noqa: TC001 — FastAPI resolves the request models.
     SharedAbandonRequest,
+    SharedDiscardRequest,
     SharedForkEndRequest,
     SharedForkRequest,
     SharedIdleStopRequest,
@@ -425,6 +426,21 @@ class SharedSessionRoutes:
             executor=self._context.stop_pool,
         )
         return asdict(descriptor)
+
+    @route("POST", "/shared-sandboxes/{thread_id}/discard-unused")
+    async def discard_unused_sandbox(
+        self, thread_id: str, body: SharedDiscardRequest
+    ) -> dict[str, Any]:
+        """Remove what there is of a sandbox that no turn has got; busy if one still may."""
+        await self._context.supervisor_call(
+            lambda owner: owner.discard_unused(
+                thread_id, body.sandbox_id, unused_generation=body.generation
+            ),
+            SandboxError,
+            ValueError,
+            executor=self._context.stop_pool,
+        )
+        return {"ok": True}
 
     @route("POST", "/shared-sandboxes/{thread_id}/fork")
     async def fork_shared_chat_session(

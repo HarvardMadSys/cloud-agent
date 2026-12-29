@@ -117,15 +117,17 @@ class SharedChatSessionSupervisor:
             sample_interval_s=sample_interval_s,
             checkpoint_interval_s=max(0.0, checkpoint_interval_s),
         )
+        copies = WorkspaceCopies(
+            self._state, lifecycle=self._lifecycle, registration=self._registration
+        )
+        self.discard_unused = copies.remove
         self._forks = ForkService(
             self._state,
             lifecycle=self._lifecycle,
             sessions=self._sessions,
             transport_factory=transport_factory,
             native_forker=native_forker or transport_factory.fork_native,
-            copies=WorkspaceCopies(
-                self._state, lifecycle=self._lifecycle, registration=self._registration
-            ),
+            copies=copies,
         )
         self._environment = GroupEnvironmentPreparation(self._state, lifecycle=self._lifecycle)
         self._initial_archive = InitialArchiveCapture(self._state, lifecycle=self._lifecycle)

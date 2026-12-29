@@ -11627,6 +11627,14 @@ msgid ""
 "starts the sandbox again."
 msgstr "如果沙箱没有启动，或者在代理收到消息之前就终止了，消息到第三次尝试才会失败。在此之前，消息返回队列（`sandbox_stopped`），下一次尝试会重新启动沙箱。"
 
+#: ../developer/operations.md:5469
+msgid ""
+"A new chat whose server could not make its sandbox may start on another "
+"one. The server first removes what there was of the sandbox, and then the"
+" control plane removes its record (`unused_sandbox_forgotten`). While the"
+" server may still be making the sandbox, the chat stays with it."
+msgstr "新会话所在的服务器无法创建它的沙箱时，会话可以在另一台服务器上启动。服务器先移除该沙箱已有的部分，然后控制平面移除它的记录（`unused_sandbox_forgotten`）。如果服务器可能仍在创建该沙箱，会话就留在这台服务器上。"
+
 #: ../developer/operations.md:5483
 msgid ""
 "Two causes have a reason of their own. After a failed start the runner "

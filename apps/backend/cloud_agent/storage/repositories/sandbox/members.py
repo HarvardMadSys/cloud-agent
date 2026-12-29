@@ -2,7 +2,10 @@
 
 from __future__ import annotations
 
+import logging
 from typing import TYPE_CHECKING, Any, override
+
+import asyncpg
 
 from cloud_agent.domain.host_pool import CLAIMABLE_STATUSES
 from cloud_agent.domain.reservation_refusals import HostNotOnline, ReservationForkInProgress
@@ -25,6 +28,7 @@ from cloud_agent.storage._sql.sandbox_transitions import (
     ABANDON_THREAD_SANDBOX_MEMBERS_SQL,
     ADMIT_THREAD_SANDBOX_TURN_GROUP_SQL,
     ADMIT_THREAD_SANDBOX_TURN_MEMBERS_SQL,
+    FORGET_UNUSED_MEMBER_SQL,
     INSERT_SANDBOX_GROUP_SQL,
     INSERT_SANDBOX_MEMBERSHIP_SQL,
     INTERRUPT_THREAD_SANDBOX_MEMBERS_SQL,
@@ -52,6 +56,8 @@ from cloud_agent_shared.interrupted_runs import RUN_INTERRUPTED_GUIDANCE
 if TYPE_CHECKING:
     from cloud_agent.domain.sandbox_group import ThreadSandboxRow
 
+logger = logging.getLogger(__name__)
+
 
 async def _require_host_takes_new_chats(conn: Any, host: str) -> None:
     """Refuse a new group on a host that left the pool, or that never could hold one."""
@@ -73,6 +79,38 @@ _OPEN_RESIDENCY_SQL = """
     SELECT residency_status = 'hot' AND residency_lease_expires_at > clock_timestamp()
     FROM agent_thread_sandbox_memberships WHERE thread_id = $1
 """
+
+
+#: Until the transaction ends or it is '', the automatic history of sandbox ``$1`` may be deleted.
+_FORGETTING_SQL = "SELECT set_config('agent.forgetting_sandbox', $1, true)"
+
+
+async def _forget_unused_group(conn: Any, thread_id: str, sandbox_id: str) -> None:
+    """Make a chat no turn of which got a sandbox a new one again, which any host may claim.
+
+    Its host has removed what there was of the sandbox. A group with anything on record stays:
+    another chat, a settled turn, a deletion, an event or whatever else refers to it.
+    """
+    try:
+        async with conn.transaction():
+            if await conn.fetchval(FORGET_UNUSED_MEMBER_SQL, thread_id, sandbox_id) is None:
+                return
+            await conn.execute(_FORGETTING_SQL, sandbox_id)
+            await conn.execute(
+                "DELETE FROM agent_sandbox_events WHERE sandbox_id = $1 AND source = 'system'",
+                sandbox_id,
+            )
+            await conn.execute("DELETE FROM agent_sandboxes WHERE id = $1", sandbox_id)
+            await conn.execute(_FORGETTING_SQL, "")
+    except asyncpg.ForeignKeyViolationError as exc:
+        logger.info("unused sandbox %s stays on record: %s", sandbox_id, exc.constraint_name)
+        return
+    logger.info(
+        "chat without a sandbox left its server: thread_id=%s sandbox_id=%s",
+        thread_id,
+        sandbox_id,
+        extra={"event": "unused_sandbox_forgotten"},
+    )
 
 
 async def _number_turn(conn: Any, thread_id: str, job_id: str) -> int | None:
@@ -659,6 +697,7 @@ class MemberLifecycleMixin(SandboxRepositoryBase, SandboxRepository):
         checkpoint_valid: bool | None = None,
         interrupted: bool = False,
         native_session_id: str | None = None,
+        sandbox_discarded: bool = False,
     ) -> ThreadSandboxRow | None:
         async with self._pool.acquire() as conn, conn.transaction():
             if lost and interrupted:
@@ -736,6 +775,8 @@ class MemberLifecycleMixin(SandboxRepositoryBase, SandboxRepository):
                 f"SELECT s.* FROM {THREAD_SANDBOX_SOURCE} WHERE s.thread_id = $1",
                 thread_id,
             )
+            if sandbox_discarded and not lost:
+                await _forget_unused_group(conn, thread_id, shared["sandbox_id"])
         return None if current is None else sandbox_row_to_dict(current)
 
     @override

@@ -36156,6 +36156,12 @@
             "description": "With interrupted, for a chat no turn of which has settled: the session its agent saved the prompt in.",
             "title": "Native Session Id"
           },
+          "sandbox_discarded": {
+            "default": false,
+            "description": "The host has no sandbox of this chat, no turn of which ever got one: another host may take the chat.",
+            "title": "Sandbox Discarded",
+            "type": "boolean"
+          },
           "sandbox_generation": {
             "maximum": 9.223372036854776e+18,
             "minimum": 1.0,

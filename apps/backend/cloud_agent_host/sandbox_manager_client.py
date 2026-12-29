@@ -16,6 +16,7 @@ from cloud_agent_host.bounded_output import MAX_PROTOCOL_LINE_BYTES, protocol_li
 from cloud_agent_host.manager_api.models import (
     EnvironmentSnapshotCaptureRequest,
     SharedAbandonRequest,
+    SharedDiscardRequest,
     SharedIdleStopRequest,
     SharedKeptLoginRequest,
     SharedLeaseRequest,
@@ -121,6 +122,13 @@ class SandboxManagerError(RuntimeError):
         if isinstance(self.__cause__, httpx.TransportError):
             return not self.timed_out
         return self.status_code == 503 and self.message in (MANAGER_NOT_READY, MANAGER_STOPPING)
+
+    @property
+    def not_begun(self) -> bool:
+        """The manager did nothing of the request: it was not reached, or serves no chat."""
+        if isinstance(self.__cause__, (httpx.ConnectError, httpx.ConnectTimeout)):
+            return True
+        return self.__cause__ is None and self.not_served
 
     @property
     def activation_unknown(self) -> bool:
@@ -859,6 +867,20 @@ class SandboxManagerClient:
                 )
             ),
             # The caller's turn waits for it. The manager goes on without the caller.
+            timeout=_FULL_STOP_TIMEOUT_S,
+        )
+
+    def discard_unused_sandbox(self, thread_id: str, *, sandbox_id: str, generation: int) -> None:
+        """Remove what there is of a new chat's sandbox that no turn has got.
+
+        Once this returns, this server neither has it nor is making it.
+        """
+        self._shared_request(
+            thread_id,
+            "discard-unused",
+            _body(
+                SharedDiscardRequest.model_construct(sandbox_id=sandbox_id, generation=generation)
+            ),
             timeout=_FULL_STOP_TIMEOUT_S,
         )
 

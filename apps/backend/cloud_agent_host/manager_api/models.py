@@ -206,6 +206,13 @@ class SharedIdleStopRequest(BaseModel):
         return self
 
 
+class SharedDiscardRequest(BaseModel):
+    """The sandbox that a new chat's turn could not get, so that another server may make one."""
+
+    sandbox_id: str = Field(..., min_length=1, max_length=256)
+    generation: int = Field(..., ge=1)
+
+
 class SandboxArchivePrepareRequest(BaseModel):
     """Exact stopped identity and immutable S3 object for one admin deletion."""
 

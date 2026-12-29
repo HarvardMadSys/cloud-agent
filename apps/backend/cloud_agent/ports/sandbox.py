@@ -701,8 +701,13 @@ class SandboxRepository(Protocol):
         checkpoint_valid: bool | None = None,
         interrupted: bool = False,
         native_session_id: str | None = None,
+        sandbox_discarded: bool = False,
     ) -> ThreadSandboxRow | None:
         """Release a failed shared-member activation without replaying it.
+
+        ``sandbox_discarded``, without ``lost``, is the host's word that it has no sandbox of this
+        chat. If no turn ever got one, the chat's group is removed, so any host may take the chat.
+        The answer is then the group as it was.
 
         ``interrupted``, with ``lost``, is the host's word that the agent can go on from its saved
         session. The chat then keeps its context if the attempt still holds its lease and that

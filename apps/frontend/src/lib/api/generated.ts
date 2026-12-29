@@ -6328,6 +6328,8 @@ export interface ApiSchemas {
     lost: boolean;
     /** With interrupted, for a chat no turn of which has settled: the session its agent saved the prompt in. */
     native_session_id?: string | null;
+    /** The host has no sandbox of this chat, no turn of which ever got one: another host may take the chat. */
+    sandbox_discarded?: boolean;
     sandbox_generation: number;
   };
   /** Durably reserve this job before its prompt can reach Agent CLI stdin. */

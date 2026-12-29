@@ -1,4 +1,4 @@
-"""Whether a turn that was cut short leaves a chat that can go on, and what it then says."""
+"""What a turn that was cut short leaves of its chat: one that goes on, or one as good as new."""
 
 from __future__ import annotations
 
@@ -37,6 +37,38 @@ def can_go_on(attempt: _SharedLiveAttempt) -> bool:
     return found is not None and found.container_id == str(attempt.lease["container_id"])
 
 
+def discard_unused_sandbox(attempt: _SharedLiveAttempt) -> bool:
+    """Remove what there is here of a new chat's sandbox that no turn has got.
+
+    The chat then belongs to no server, and its next turn may start on another. ``False`` leaves
+    it with this one: something here may still use the sandbox, or did not answer.
+    """
+    reservation = attempt.reservation
+    if (
+        attempt.supervisor is None  # nothing was asked for
+        or attempt.lease_token is not None
+        or attempt.has_context
+        or attempt.restore is not None
+        or attempt.heart.lease_lost
+        or reservation.get("container_id")
+        or attempt.spec.thread_id != attempt.job.thread_id
+        or len(attempt.manifest) != 1
+    ):
+        return False
+    if attempt.lease_not_begun and attempt.activation_generation == 1:
+        return True  # no earlier turn asked for it either
+    try:
+        attempt.supervisor.discard_unused_sandbox(
+            attempt.job.thread_id,
+            sandbox_id=attempt.spec.sandbox_id,
+            generation=attempt.spec.generation,
+        )
+    except Exception as exc:
+        _log_control_failure("unused_sandbox_discard", attempt.job.job_id, exc)
+        return False
+    return True
+
+
 def tell_control_plane(
     attempt: _SharedLiveAttempt, *, lost: bool, goes_on: bool, detail: str | None
 ) -> dict[str, Any]:
@@ -48,10 +80,12 @@ def tell_control_plane(
     stopped = str(detail).startswith("cancelled by owner")
     said = interrupted_detail(None if stopped else detail) if goes_on else detail
 
-    going_on: dict[str, Any] = {"interrupted": True} if goes_on else {}
+    left: dict[str, Any] = {"interrupted": True} if goes_on else {}
     if goes_on and not attempt.has_context:
         # The control plane has no session of a chat whose first turn never settled.
-        going_on["native_session_id"] = attempt.saved_session_id
+        left["native_session_id"] = attempt.saved_session_id
+    if not lost and discard_unused_sandbox(attempt):
+        left["sandbox_discarded"] = True
 
     def abandon() -> dict[str, Any]:
         return attempt.control.abandon_chat_sandbox(
@@ -59,7 +93,7 @@ def tell_control_plane(
             activation_generation=attempt.activation_generation,
             lost=lost,
             detail=said,
-            **going_on,
+            **left,
             idle_timeout_seconds=attempt.idle_timeout_s,
             checkpoint_valid=attempt.checkpoint_valid,
         )
