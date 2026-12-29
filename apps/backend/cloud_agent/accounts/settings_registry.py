@@ -24,6 +24,7 @@ _PROVIDER_SIGNUPS = (
     "In place of the email and phone limits. "
     "Lower it if anyone can get an account at the provider: the default assumes not."
 )
+_TERMS_TEXT_LENGTH = 50_000
 
 ACCOUNT_SETTINGS: tuple[Setting, ...] = (
     Setting(
@@ -89,8 +90,9 @@ ACCOUNT_SETTINGS: tuple[Setting, ...] = (
         CATEGORY,
         "",
         env="AGENT_LOCAL_TERMS_TEXT",
-        description="Shown on the /terms page and in the sign-up consent step, when no Terms URL is "
-        "set. Plain text; blank lines separate paragraphs.",
+        maximum_length=_TERMS_TEXT_LENGTH,
+        description="Shown on /terms and at sign-up when no Terms URL is set. Plain text, at most "
+        f"{_TERMS_TEXT_LENGTH:,} characters; blank lines separate paragraphs.",
     ),
     Setting(
         "accounts.admin_emails",

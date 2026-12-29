@@ -1,10 +1,10 @@
 """One turn's token usage as its agent reported it, ready to be summed.
 
 - **input** (``tokens_in``) counts every input token, cached or not, only where the
-  agent's counters establish that sum: Claude Code and pi report uncached input, cache
-  reads and cache writes as disjoint counters, Codex's ``inputTokens`` already includes
+  agent's counters establish that sum: Claude Code, pi, OpenCode and Kilo report uncached
+  input, cache reads and cache writes as disjoint counters, Codex's ``inputTokens`` already includes
   cached input, and any other agent's input stays unknown.
-- **reasoning** is reported by Codex alone, as a part of output, never added to it.
+- **reasoning** is a part of output, never added to it.
 
 The provider keeps the bill: no cost and no request count is ever known here. An
 attempt that reported nothing is coverage, never zero usage.

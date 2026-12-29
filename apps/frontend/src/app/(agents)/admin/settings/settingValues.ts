@@ -58,6 +58,12 @@ function parseStringValue(definition: AdminSettingDefinition, draft: string): Pa
   ) {
     return { error: `Enter a value of at least ${definition.minimum_bytes} bytes.` };
   }
+  // In code points, as the server counts.
+  if (definition.maximum_length && [...draft].length > definition.maximum_length) {
+    return {
+      error: `Enter at most ${definition.maximum_length.toLocaleString('en-US')} characters.`,
+    };
+  }
   return { value: draft };
 }
 
