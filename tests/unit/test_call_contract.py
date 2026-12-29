@@ -9,13 +9,14 @@ from __future__ import annotations
 import asyncio
 import dataclasses
 import importlib
+import inspect
 import json
 import pkgutil
 import subprocess
 import sys
 import traceback
 import warnings
-from types import SimpleNamespace
+from types import CodeType, SimpleNamespace
 from typing import TYPE_CHECKING, Annotated, Any
 
 import httpx
@@ -31,6 +32,7 @@ from cloud_agent_host.archive.sandbox_checkpoints import SandboxCheckpointCaptur
 from cloud_agent_host.container.sandbox import SandboxError
 from cloud_agent_host.manager_api.routing import Refused, bind, served_call, serves
 from cloud_agent_host.sandbox_manager_client import SandboxManagerClient, SandboxManagerError
+from cloud_agent_host.session_lifecycle import CONFLICT_HEADER
 from cloud_agent_host.supervisor.shared_session_state import SharedSessionDescriptor
 from cloud_agent_shared import contract
 from cloud_agent_shared.contract.call import (
@@ -44,6 +46,7 @@ from cloud_agent_shared.contract.call import (
 )
 from cloud_agent_shared.contract.manager_members import (
     ABANDON,
+    CONFLICTS,
     FORGET_INSTALLATION,
     INTERRUPT,
     KEPT_LOGIN,
@@ -54,6 +57,7 @@ from cloud_agent_shared.contract.manager_members import (
     SIGN_IN_WAIT,
     STOP_IDLE,
     MemberState,
+    SharedSettleRequest,
 )
 from cloud_agent_shared.contract.manager_snapshots import (
     CAPTURE_SNAPSHOT,
@@ -88,8 +92,10 @@ SENT: dict[Call[Any, Any], Callable[[SandboxManagerClient], Any]] = {
     CAPTURE_SNAPSHOT: lambda client: client.capture_environment_snapshot(**CAPTURE),
     SNAPSHOT_IMAGES: lambda client: client.environment_snapshot_images(),
     DELETE_SNAPSHOTS: lambda client: client.delete_environment_snapshots(DELETIONS),
-    SETTLE: lambda client: client.settle_shared(
-        "athr_source", token="lease", job_id="ajob_1", context_status="live"
+    SETTLE: lambda client: client.send_step(
+        SETTLE,
+        "athr_source",
+        SharedSettleRequest(token="lease", job_id="ajob_1", context_status="live"),
     ),
     ABANDON: lambda client: client.abandon_shared("athr_source", token="lease", lost=False),
     INTERRUPT: lambda client: client.interrupt_shared("athr_source", token="lease"),
@@ -255,6 +261,27 @@ def test_a_value_of_another_type_is_quoted_nowhere(call, wire, capfd, caplog):
     assert [exc.status_code for exc in raised] == refused
 
 
+def _names_in(code: CodeType) -> set[str]:
+    """The attributes and globals that ``code`` uses, with the functions defined inside it."""
+    inner = [part for part in code.co_consts if isinstance(part, CodeType)]
+    return set(code.co_names).union(*(_names_in(part) for part in inner))
+
+
+def test_a_call_that_the_supervisor_answers_declares_each_of_its_conflicts(wire):
+    """A conflict that a call leaves out would reach the runner as a status alone."""
+    answers = {
+        call: _names_in(inspect.unwrap(route.endpoint).__code__)
+        for route in wire.app.routes
+        if isinstance(route, APIRoute) and (call := served_call(route.endpoint)) is not None
+    }
+    asked = [call for call, names in answers.items() if names & {"supervisor_call", "supervised"}]
+
+    assert SETTLE in asked and SNAPSHOT_IMAGES not in asked
+    assert {call.path: set(CONFLICTS) - set(call.refusals) for call in asked} == {
+        call.path: set() for call in asked
+    }
+
+
 @every_call
 def test_the_codes_of_a_call_tell_its_refusals_apart(call):
     codes = [refusal.code for refusal in call.refusals]
@@ -304,7 +331,7 @@ def test_a_route_names_only_a_refusal_that_its_call_declares(refusal, named):
     class Routes:
         @serves(SNAPSHOT_IMAGES)
         async def images(self) -> EnvironmentSnapshotImages:
-            raise Refused(refusal, "not now", {"X-Fact": "1"})
+            raise Refused(refusal, "not now", {"X-Fact": "1", CONFLICT_HEADER: "busy"})
 
     app = FastAPI()
     bind(app.router, Routes())
@@ -317,6 +344,9 @@ def test_a_route_names_only_a_refusal_that_its_call_declares(refusal, named):
     assert raised.value.refusal == (None if named is None else refusal)
     assert wire.last().answered_as.get("x-refusal") == named
     assert wire.last().answered_as["x-fact"] == "1"
+    # The older header goes only where the code replaces it.
+    assert raised.value.conflict == ("busy" if named is None and refusal.status == 409 else None)
+    assert (CONFLICT_HEADER.lower() in wire.last().answered_as) is (named is None)
 
 
 def test_a_request_that_got_no_answer_was_not_refused():

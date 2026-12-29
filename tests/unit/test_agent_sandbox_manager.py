@@ -1187,30 +1187,6 @@ async def test_the_sandbox_manager_launches_tools_through_its_hosts_own_mcp_rela
     assert plain.mcp_base_url == ""
 
 
-def test_a_crash_an_older_sandbox_manager_answers_as_plain_text_still_names_the_call():
-    """A sandbox manager without the JSON answer, mid-rollout, still yields a findable error."""
-    client = SandboxManagerClient("http://sandbox_manager", "sandbox-manager-secret")
-    client._client.close()
-    client._client = httpx.Client(
-        transport=httpx.MockTransport(
-            lambda _request: httpx.Response(500, text="Internal Server Error")
-        )
-    )
-    try:
-        with pytest.raises(SandboxManagerError) as raised:
-            client.settle_shared(
-                "athr_source", token="lease", job_id="ajob_source", context_status="new"
-            )
-    finally:
-        client.close()
-
-    assert raised.value.status_code == 500
-    assert str(raised.value) == (
-        "shared Session Supervisor rejected the lifecycle transition (settle): "
-        "HTTP 500 Internal Server Error"
-    )
-
-
 @pytest.mark.asyncio
 async def test_file_routes_use_the_shared_container_not_a_host_directory(monkeypatch):
     supervisor = SharedSupervisor()

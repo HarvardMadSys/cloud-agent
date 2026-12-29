@@ -78,14 +78,18 @@ def serves[**Params, Answer: BaseModel](
 def _headers_naming(exc: Refused, call: Call[Any, Any]) -> dict[str, str]:
     """The headers of ``exc`` as the answer to ``call``.
 
-    They name the refusal if ``call`` declares it, in place of :data:`CONFLICT_HEADER`.
+    They name the refusal if ``call`` declares it, in place of :data:`CONFLICT_HEADER`. A runner of
+    a build that reads only that one never sees the change: ``deploy/host/sandbox_host.sh`` stops
+    the runner and every turn before it replaces the manager. If the manager were replaced alone, a
+    turn already running would no longer learn that the new one does not know its activation. Its
+    point before the run would count as failed, and a refused ``forget-installation`` would fail
+    the turn, where both now give it back to the queue.
     """
-    headers = {
-        name: value for name, value in (exc.headers or {}).items() if name != CONFLICT_HEADER
-    }
-    return (
-        {**headers, REFUSAL_HEADER: exc.refusal.code} if exc.refusal in call.refusals else headers
-    )
+    headers = dict(exc.headers or {})
+    if exc.refusal in call.refusals:
+        headers.pop(CONFLICT_HEADER, None)
+        headers[REFUSAL_HEADER] = exc.refusal.code
+    return headers
 
 
 def served_call(endpoint: object) -> Call[Any, Any] | None:

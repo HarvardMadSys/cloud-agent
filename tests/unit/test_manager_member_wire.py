@@ -19,6 +19,7 @@ from cloud_agent_host.container.chat_sandbox import RetainedChatLost
 from cloud_agent_host.container.sandbox import SandboxError
 from cloud_agent_host.sandbox_manager_client import SandboxManagerError
 from cloud_agent_host.session_lifecycle import ActivationUnknown, SessionBusy
+from cloud_agent_shared.contract.manager_members import SETTLE, SharedSettleRequest
 
 if TYPE_CHECKING:
     from collections.abc import Callable
@@ -59,8 +60,10 @@ class Step(NamedTuple):
 
 STEPS = {
     "settle": Step(
-        lambda client: client.settle_shared(
-            "athr_source", token="lease", job_id="ajob_1", context_status="live"
+        lambda client: client.send_step(
+            SETTLE,
+            "athr_source",
+            SharedSettleRequest(token="lease", job_id="ajob_1", context_status="live"),
         ),
         "settle",
         b'{"token":"lease","job_id":"ajob_1","context_status":"live"}',
@@ -344,8 +347,10 @@ def test_a_step_that_breaks_a_rule_names_the_field(supervisor):
     wire = ManagerWire(manager_app(supervisor))
 
     refusal = _refused(
-        lambda: wire.client.settle_shared(
-            "athr_source", token="lease", job_id="", context_status="live"
+        lambda: wire.client.send_step(
+            SETTLE,
+            "athr_source",
+            SharedSettleRequest.model_construct(token="lease", job_id="", context_status="live"),
         )
     )
     assert (refusal.status_code, refusal.message) == (

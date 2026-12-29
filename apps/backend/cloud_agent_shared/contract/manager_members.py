@@ -111,7 +111,11 @@ class SharedSettleRequest(SharedLeaseRequest):
 
 
 class MemberState(BaseModel):
-    """One member and its group, as the manager holds them (its ``SharedSessionDescriptor``)."""
+    """One member and its group, as the manager holds them (its ``SharedSessionDescriptor``).
+
+    Every field may be required, since the runner and the manager of a host are always one build:
+    ``deploy/host/sandbox_host.sh`` stops the runner and every turn before it replaces the manager.
+    """
 
     thread_id: str
     origin_thread_id: str

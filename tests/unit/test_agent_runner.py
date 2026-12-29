@@ -379,7 +379,7 @@ def _run_shared_boundary_case(
 
     supervisor.acquire_shared.side_effect = acquire_shared
     supervisor.ensure_shared_resident.side_effect = ensure_shared_resident
-    supervisor.settle_shared.return_value = {"native_session_id": observed_session_id}
+    supervisor.send_step.return_value = {"native_session_id": observed_session_id}
     monkeypatch.setattr(shared_live_attempt, "sandbox_manager_from_env", lambda: supervisor)
     monkeypatch.setattr(
         shared_live_attempt,
@@ -726,7 +726,7 @@ def test_settled_success_survives_a_failed_completion_event_upload(
     )
 
     assert result == expected_code
-    supervisor.settle_shared.assert_called_once()
+    supervisor.send_step.assert_called_once()
     control.settle_chat_sandbox.assert_called_once()
     assert control.record_chat_process.call_args.kwargs["residency_generation"] == 11
     assert control.admit_chat_turn.call_args.kwargs["residency_generation"] == 11
@@ -779,7 +779,7 @@ def test_a_settled_turn_is_never_reported_failed_because_its_finish_was(
     )
 
     assert result == expected_code
-    supervisor.settle_shared.assert_called_once()
+    supervisor.send_step.assert_called_once()
     control.settle_chat_sandbox.assert_called_once()
     supervisor.abandon_shared.assert_not_called()
     control.abandon_chat_sandbox.assert_not_called()
@@ -906,7 +906,7 @@ def test_lost_lifecycle_ack_recovers_without_repeating_the_agent_turn(monkeypatc
         if stage == "admission":
             control.admit_chat_turn.side_effect = [httpx.ReadTimeout("ack lost"), None]
         elif stage == "supervisor_settle":
-            supervisor.settle_shared.side_effect = [
+            supervisor.send_step.side_effect = [
                 sandbox_manager_client.SandboxManagerError(503, "ack lost"),
                 {"native_session_id": "native-existing"},
             ]
@@ -919,7 +919,7 @@ def test_lost_lifecycle_ack_recovers_without_repeating_the_agent_turn(monkeypatc
     assert result == 0
     stream.assert_called_once()
     assert control.admit_chat_turn.call_count == (2 if stage == "admission" else 1)
-    assert supervisor.settle_shared.call_count == (2 if stage == "supervisor_settle" else 1)
+    assert supervisor.send_step.call_count == (2 if stage == "supervisor_settle" else 1)
     assert control.settle_chat_sandbox.call_count == (2 if stage == "control_settle" else 1)
     supervisor.abandon_shared.assert_not_called()
     control.abandon_chat_sandbox.assert_not_called()
@@ -951,7 +951,7 @@ def test_a_control_plane_restart_at_the_turn_boundary_does_not_fail_the_turn(mon
 
     assert result == 0
     assert [call.args[0] for call in finish.call_args_list] == ["succeeded"]
-    supervisor.settle_shared.assert_called_once()
+    supervisor.send_step.assert_called_once()
     supervisor.abandon_shared.assert_not_called()
     control.abandon_chat_sandbox.assert_not_called()
     assert len(tries) > 3 and tries[-1] >= 30
@@ -991,7 +991,7 @@ def test_a_settlement_the_control_plane_never_records_keeps_the_sandboxs_session
         monkeypatch, 0, None, "claude-code", configure=configure, heart=Heart()
     )
 
-    supervisor.settle_shared.assert_called_once()
+    supervisor.send_step.assert_called_once()
     supervisor.abandon_shared.assert_not_called()
     assert max(clock.sleeps) == control_plane_client._RETRY_MAX_DELAY_S
     if lease_runs_out:
@@ -1027,7 +1027,7 @@ def test_native_failure_preserves_only_a_verified_turn_boundary(
     assert result == (0 if code == 130 else 1)
     assert finish.call_args.args[0] == ("cancelled" if code == 130 else "failed")
     if preserved:
-        supervisor.settle_shared.assert_called_once()
+        supervisor.send_step.assert_called_once()
         control.settle_chat_sandbox.assert_called_once()
         assert (
             control.settle_chat_sandbox.call_args.kwargs["native_session_id"] == "native-existing"
@@ -1035,7 +1035,7 @@ def test_native_failure_preserves_only_a_verified_turn_boundary(
         supervisor.abandon_shared.assert_not_called()
         control.abandon_chat_sandbox.assert_not_called()
     else:
-        supervisor.settle_shared.assert_not_called()
+        supervisor.send_step.assert_not_called()
         control.settle_chat_sandbox.assert_not_called()
         assert control.abandon_chat_sandbox.call_args.kwargs["lost"] is True
 
@@ -1095,7 +1095,7 @@ def test_shared_runner_never_persists_a_different_session_returned_by_the_sandbo
     assert result == 2
     assert finish.call_args.args[0] == "failed"
     assert finish.call_args.args[1] == run_failure.UNEXPECTED
-    supervisor.settle_shared.assert_called_once()
+    supervisor.send_step.assert_called_once()
     control.settle_chat_sandbox.assert_not_called()
     assert control.abandon_chat_sandbox.call_args.kwargs["lost"] is True
 

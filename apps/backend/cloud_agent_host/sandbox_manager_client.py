@@ -40,7 +40,6 @@ from cloud_agent_shared.contract.manager_members import (
     NATIVE_MEMORIES,
     POINT_BEFORE_RUN,
     RESIDENCY_LOST,
-    SETTLE,
     SIGN_IN_WAIT,
     STOP_IDLE,
     SharedAbandonRequest,
@@ -50,7 +49,6 @@ from cloud_agent_shared.contract.manager_members import (
     SharedNativeMemoriesRequest,
     SharedResidencyLostRequest,
     SharedRestorePointRequest,
-    SharedSettleRequest,
 )
 from cloud_agent_shared.contract.manager_snapshots import (
     CAPTURE_SNAPSHOT,
@@ -444,7 +442,7 @@ class SandboxManagerClient:
             # Its text quotes the answer, which can hold a credential.
             raise SandboxManagerError(502, f"{service} returned invalid data") from None
 
-    def _send_step[Request: BaseModel, Answer: BaseModel](
+    def send_step[Request: BaseModel, Answer: BaseModel](
         self,
         call: Call[Request, Answer],
         thread_id: str,
@@ -720,7 +718,7 @@ class SandboxManagerClient:
 
     def forget_installation(self, thread_id: str, *, token: str) -> None:
         """Let the install script run again in the workspace that this member empties next."""
-        self._send_step(
+        self.send_step(
             FORGET_INSTALLATION, thread_id, SharedLeaseRequest.model_construct(token=token)
         )
 
@@ -769,31 +767,14 @@ class SandboxManagerClient:
 
     def interrupt_shared(self, thread_id: str, *, token: str) -> None:
         """Interrupt one exact member turn."""
-        self._send_step(INTERRUPT, thread_id, SharedLeaseRequest.model_construct(token=token))
+        self.send_step(INTERRUPT, thread_id, SharedLeaseRequest.model_construct(token=token))
 
     def shared_residency_lost(self, thread_id: str, *, generation: int) -> dict[str, Any]:
         """Close the exact member process whose renewable grant was rejected."""
-        return self._send_step(
+        return self.send_step(
             RESIDENCY_LOST,
             thread_id,
             SharedResidencyLostRequest.model_construct(generation=generation),
-        )
-
-    def settle_shared(
-        self,
-        thread_id: str,
-        *,
-        token: str,
-        job_id: str,
-        context_status: str,
-    ) -> dict[str, Any]:
-        """Release a successful member activation while keeping its process."""
-        return self._send_step(
-            SETTLE,
-            thread_id,
-            SharedSettleRequest.model_construct(
-                token=token, job_id=job_id, context_status=context_status
-            ),
         )
 
     def restore_point(
@@ -807,7 +788,7 @@ class SandboxManagerClient:
         unanswered: bool,
     ) -> dict[str, Any]:
         """The ``point`` of the workspace before the member's next prompt, or a ``reason``."""
-        return self._send_step(
+        return self.send_step(
             POINT_BEFORE_RUN,
             thread_id,
             SharedRestorePointRequest.model_construct(
@@ -821,7 +802,7 @@ class SandboxManagerClient:
 
     def sign_in_wait(self, thread_id: str, *, token: str) -> dict[str, Any]:
         """``sign_ins`` the member's terminals finished, and whether its owner ``stopped`` it."""
-        return self._send_step(
+        return self.send_step(
             SIGN_IN_WAIT, thread_id, SharedLeaseRequest.model_construct(token=token)
         )
 
@@ -834,7 +815,7 @@ class SandboxManagerClient:
         (``content``), its ``digest``, the copy it changed from (``base``) and the ``marker``
         that the chat holds now.
         """
-        return self._send_step(
+        return self.send_step(
             KEPT_LOGIN,
             thread_id,
             SharedKeptLoginRequest.model_construct(token=token, mark=None),
@@ -845,7 +826,7 @@ class SandboxManagerClient:
         self, thread_id: str, *, token: str, digest: str, over: str, timeout_s: float | None = None
     ) -> None:
         """Record ``digest`` as the login the member last gave, in place of the marker ``over``."""
-        self._send_step(
+        self.send_step(
             KEPT_LOGIN,
             thread_id,
             SharedKeptLoginRequest.model_construct(token=token, mark=digest, over=over),
@@ -854,7 +835,7 @@ class SandboxManagerClient:
 
     def capture_native_memories(self, thread_id: str, *, token: str) -> dict[str, Any]:
         """The notes the member's CLI keeps in the sandbox: ``{"notes": [{name, content}]}``."""
-        return self._send_step(
+        return self.send_step(
             NATIVE_MEMORIES, thread_id, SharedNativeMemoriesRequest.model_construct(token=token)
         )
 
@@ -862,7 +843,7 @@ class SandboxManagerClient:
         self, thread_id: str, *, token: str, lost: bool, interrupted_job_id: str | None = None
     ) -> dict[str, Any]:
         """Release one failed member without stopping healthy siblings."""
-        return self._send_step(
+        return self.send_step(
             ABANDON,
             thread_id,
             SharedAbandonRequest.model_construct(
@@ -880,7 +861,7 @@ class SandboxManagerClient:
         member_activation_generations: dict[str, int] | None,
     ) -> dict[str, Any]:
         """Apply a group- and activation-fenced shared idle stop."""
-        return self._send_step(
+        return self.send_step(
             STOP_IDLE,
             thread_id,
             SharedIdleStopRequest.model_construct(
@@ -898,7 +879,7 @@ class SandboxManagerClient:
 
         One that a turn or a workspace operation is using is refused.
         """
-        return self._send_step(
+        return self.send_step(
             STOP_IDLE,
             thread_id,
             SharedIdleStopRequest.model_construct(

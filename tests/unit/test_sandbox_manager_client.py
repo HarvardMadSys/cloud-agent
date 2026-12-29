@@ -23,6 +23,7 @@ from cloud_agent_host.session_lifecycle import (
     ARCHIVE_OPERATION_TIMEOUT_S,
     LOADING_ACQUIRE_TIMEOUT_S,
 )
+from cloud_agent_shared.contract.manager_members import SETTLE, SharedSettleRequest
 
 
 def _spec() -> ChatSandboxSpec:
@@ -558,3 +559,20 @@ def test_endpoint_specific_fields_remain_validated_after_object_decoding(call, b
 
     assert raised.value.status_code == 502
     assert str(raised.value) == expected
+
+
+def test_a_crash_an_older_sandbox_manager_answers_as_plain_text_still_names_the_call():
+    """A sandbox manager without the JSON answer, mid-rollout, still yields a findable error."""
+    client = _client(lambda _request: httpx.Response(500, text="Internal Server Error"))
+    settled = SharedSettleRequest(token="lease", job_id="ajob_source", context_status="new")
+    try:
+        with pytest.raises(SandboxManagerError) as raised:
+            client.send_step(SETTLE, "athr_source", settled)
+    finally:
+        client.close()
+
+    assert raised.value.status_code == 500
+    assert str(raised.value) == (
+        "shared Session Supervisor rejected the lifecycle transition (settle): "
+        "HTTP 500 Internal Server Error"
+    )
