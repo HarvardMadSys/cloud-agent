@@ -111,7 +111,7 @@ modules = [
 [host]
 title = "Host"
 package = "cloud_agent_host"
-max_exceptions = 37
+max_exceptions = 34
 layers = [
     { name = "programs", holds = "The runner and the Sandbox Manager: their commands, routes, claims and turns", modules = [
         "archive_relay", "candidate_check", "claimed_job", "control_plane_answers", "control_plane_client",
@@ -146,10 +146,10 @@ layers = [
     ] },
     { name = "foundation", holds = "Helpers that need nothing else of the host", modules = [
         "__init__", "atomic_file", "bounded_output", "driver_errors", "error_pages", "github_relay_env",
-        "guest_json", "harness_event", "line_guard", "logging_utils", "loops", "measurement_delivery",
-        "operation_call", "project_repositories", "refused_call", "reply_preview", "request_meter",
-        "session_lifecycle", "shared_client", "shortened_record", "stream_deltas", "stream_redaction",
-        "unreadable_fields",
+        "guest_json", "harness_event", "host_credential", "line_guard", "logging_utils", "loops",
+        "measurement_delivery", "operation_call", "project_repositories", "refused_call", "reply_preview",
+        "request_meter", "session_lifecycle", "shared_client", "shortened_record", "stream_deltas",
+        "stream_redaction", "unreadable_fields",
     ] },
 ]
 
@@ -165,7 +165,6 @@ programs = [
 ]
 sessions = [
     # What these use of the programs, such as the path of a credential, moves down.
-    "environment_preparation -> service.enrollment",
     "native_memories -> claimed_job",
     "native_memories -> control_plane_client (types)",
     "native_memories -> sandbox_manager_client (types)",
@@ -173,7 +172,6 @@ sessions = [
     "retained_workspace -> manager_api.workspace_commands",
     "upload_import -> claimed_job (types)",
     "upload_import -> control_plane_client (types)",
-    "upload_import -> service.enrollment",
     "workspace_git -> manager_api.workspace_commands",
     # Step 2, `Call`, as above.
     "subscription_sign_in -> manager_api.models (types)",
@@ -205,7 +203,6 @@ engine = [
     "container.sandbox -> runtime_images",
     "container.sandbox -> runtime_qualification",
     # Data declared beside the code that uses it moves down.
-    "action_receipts -> service.enrollment",
     "host_capacity -> observe.sandbox_inventory",
 ]
 foundation = [

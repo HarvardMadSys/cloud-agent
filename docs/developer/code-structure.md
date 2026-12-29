@@ -105,7 +105,7 @@ HOST  cloud_agent_host/
   engine        action_receipts  container  host_capacity  memory_room  runtime_images
                 storage_admission  storage_attestation
   foundation    atomic_file  bounded_output  driver_errors  error_pages  github_relay_env
-                guest_json  harness_event  line_guard  logging_utils  loops
+                guest_json  harness_event  host_credential  line_guard  logging_utils  loops
                 measurement_delivery  operation_call  project_repositories  refused_call
                 reply_preview  request_meter  session_lifecycle  shared_client
                 shortened_record  stream_deltas  stream_redaction  unreadable_fields
