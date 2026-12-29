@@ -1186,7 +1186,7 @@ run in Admin read the new tables. For a turn from before the update they stay em
 until the worker has come to it, and so they do for one that runs during the update
 until it has ended.
 
-`0200_record_notes_index` indexes the notes in `agent_records`, which a page of a
+`0201_record_notes_index` indexes the notes in `agent_records`, which a page of a
 conversation looks up by span. It changes no row. The index is built `CONCURRENTLY`:
 records go on being written, and the build waits for the transactions already
 running to finish. When it is interrupted, apply the revision again, which drops the
@@ -1226,7 +1226,7 @@ being replaced serves on it. The downgrade drops the column.
 
 ### Token counts and times come from the trajectories
 
-`0201_attempt_totals` adds `agent_attempt_totals`, empty. The revision waits at most
+`0202_attempt_totals` adds `agent_attempt_totals`, empty. The revision waits at most
 five seconds for the lock of `agent_attempts`, and the control plane being replaced
 serves on it. The downgrade drops the table.
 
