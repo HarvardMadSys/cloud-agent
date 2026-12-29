@@ -1028,7 +1028,7 @@ the reported tokens as an estimated cost
 ([The admin Usage page](#the-admin-usage-page)).
 
 Each attempt's events are reduced into an `agent_attempt_thread_stats` rollup
-(reducer version 3), stored with the state of its reduction, so a later read
+(reducer version 4), stored with the state of its reduction, so a later read
 reduces only the events after it: the usage a run's usage line is pushed after
 each model call does not read the turn again. A repeated report counts once, a
 retry's attempt counts as its own report, and a Fork's copied history is not
@@ -1050,10 +1050,11 @@ history waits for all of it, and Context insights fills in as it asks again.
 | Grok Build (1.0.92) | At the end of each prompt, a failed one included, for the prompt and the subagents it waited for: `inputTokens` (cached included), `cachedReadTokens`, `cacheCreationTokens`, `outputTokens`, `reasoningTokens` | `inputTokens` |
 | Antigravity (1.5.25) | With the answer to each prompt, a failed one included, for the main conversation: `inputTokens`, `cachedReadTokens`, `cachedWriteTokens`, `outputTokens`, `thoughtTokens` | The three input counters added |
 | Muse Code (1.4.25) | Nothing | None |
-| OpenCode, Kilo | No verified counter shape; any counter they emit is shown as reported | Unknown |
+| OpenCode (1.18.9), Kilo (7.4.17) | Per model request, a compaction's and a subagent's included: uncached input, cache reads, cache writes, output, reasoning | The three input counters added |
 
-Codex, Grok Build and Antigravity report reasoning tokens, which are part of the
-output and shown beside it. No agent reports a cost or a request count, so those are always null.
+Codex, Grok Build, Antigravity, OpenCode and Kilo report reasoning tokens, which are
+part of the output and shown beside it. OpenCode and Kilo count them beside their
+output, so the platform adds the two. No agent reports a cost or a request count, so those are always null.
 
 **What is not counted.** Codex reports each model call with its thread's running
 total. A call counts toward a turn only when the notification names that running
@@ -1072,6 +1073,11 @@ leaves the call of `/compact` out of the total, so that call is not counted;
 
 pi reports no usage for the model call that writes a compaction's summary, so that
 call is not counted.
+
+OpenCode reports no usage for the short request that names a new conversation, so that
+request is not counted. Turns from before the platform counted the requests of OpenCode
+and Kilo hold the counts of the main conversation, which are read from their events.
+They hold none of their subagents' requests, so those are missing from their totals.
 
 Grok Build leaves the subagents it runs in the background out of what it reports,
 and Antigravity leaves out all of its subagents. What these two spend by
