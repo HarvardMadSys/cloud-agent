@@ -12,8 +12,9 @@ as unknown, never as 0.
 What each runtime reports:
 
 - Claude Code: ``usage`` + ``usage_id`` on assistant block events (repeated on each
-  block of a response), ``compact_boundary``, and ``context_windows`` on the result. Where
-  the call began without its input size, a ``usage`` event of the same id may name it.
+  block of a response), ``compact_boundary``, and ``context_windows`` on the result. The
+  blocks hold the output as the call began. A ``usage`` event of the same id brings the whole
+  output, and the input size where the call began without one.
 - Codex: one ``usage`` event per call the host counted, whose ``usage_id`` starts with
   ``codex:`` and whose input already includes the cache. A call it did not count is a
   ``thread/tokenUsage/updated`` raw event, as every call was before the host counted them:
@@ -21,8 +22,9 @@ What each runtime reports:
   resumes, which is no request of this attempt. Codex's own estimate of the context, sent
   after compacting, is no request either. ``contextCompaction`` items.
 - pi: one ``usage`` event per assistant message, and ``compact_boundary``.
-- OpenCode and Kilo: ``step-finish`` parts, and ``compact_boundary``, which earlier chats hold
-  as ``session.compacted`` raw events.
+- OpenCode and Kilo: one ``usage`` event per model request, whose ``usage_id`` starts with
+  ``step:``, a compaction's included, and ``compact_boundary``. Earlier chats hold them as
+  ``step-finish`` parts and ``session.compacted`` in raw events.
 """
 
 from __future__ import annotations
@@ -40,10 +42,11 @@ from cloud_agent.context.context_running import (
     event_tokens,
 )
 from cloud_agent_shared.event_payloads import codex_usage_is_estimate
+from cloud_agent_shared.step_usage import STEP_USAGE_ID
 from cloud_agent_shared.text_tokens import ESTIMATE_BASIS, estimate_from_counts
 
 #: A semantic change bumps this so every stored profile is rebuilt from the ledger.
-CONTEXT_PROFILE_VERSION = 9
+CONTEXT_PROFILE_VERSION = 10
 #: No runtime counts this far. A larger number is stored with its event, but the sums of such
 #: counts fit no column.
 _MAX_COUNT = 2**53
@@ -317,7 +320,7 @@ class ContextProfileAccumulator:
         elif event_type == "error":
             self._windows(payload.get("context_windows"))
         elif event_type == "usage":
-            self._usage(payload, meta)
+            self._usage(payload, meta, subagent=subagent)
         elif event_type == "raw":
             self._raw(payload, meta)
         if event_type in _CONTENT_EVENT:
@@ -387,16 +390,27 @@ class ContextProfileAccumulator:
         if not subagent and request.prompt is None:
             self._streaming = request
 
-    def _claude_size(self, payload: Mapping[str, Any]) -> None:
-        """Take the input size a call reported only as it ended, for a request without one."""
+    def _claude_end(self, payload: Mapping[str, Any]) -> None:
+        """Take what a call reported as it ended: its output, and its input size if it had none."""
         usage = payload.get("usage")
         known = self._by_usage_id.get(f"main:{payload.get('usage_id')}")
-        if known is None or known.prompt is not None or not isinstance(usage, Mapping):
+        if known is None or not isinstance(usage, Mapping):
+            return
+        output = _count(usage.get("output_tokens"))
+        if output is not None:
+            known.output = max(known.output or 0, output)
+        if known.prompt is not None:
             return
         parts = _anthropic_request(usage) or _UNSIZED
         known.prompt, known.cache_read, known.cache_write, known.uncached = parts
 
-    def _usage(self, payload: Mapping[str, Any], meta: tuple[int, int | None, str | None]) -> None:
+    def _usage(
+        self,
+        payload: Mapping[str, Any],
+        meta: tuple[int, int | None, str | None],
+        *,
+        subagent: bool,
+    ) -> None:
         """Read a ``usage`` event by the rule of the runtime that sent it."""
         usage_id = payload.get("usage_id")
         if isinstance(usage_id, str) and usage_id.startswith(_CODEX_USAGE_ID):
@@ -407,12 +421,23 @@ class ContextProfileAccumulator:
                 total=usage_id.rpartition(":")[2],
             )
             return
-        self._pi_usage(payload, meta)
-        self._claude_size(payload)
+        if isinstance(usage_id, str) and usage_id.startswith(STEP_USAGE_ID):
+            if usage_id not in self._seen_parts:
+                self._split_usage(payload, meta, source="opencode_step", subagent=subagent)
+            self._seen_parts.add(usage_id)
+            return
+        self._split_usage(payload, meta, source="pi_usage", subagent=False)
+        self._claude_end(payload)
 
-    def _pi_usage(
-        self, payload: Mapping[str, Any], meta: tuple[int, int | None, str | None]
+    def _split_usage(
+        self,
+        payload: Mapping[str, Any],
+        meta: tuple[int, int | None, str | None],
+        *,
+        source: str,
+        subagent: bool,
     ) -> None:
+        """Record a request whose report counts the cache beside the input."""
         parts = _split_request(
             uncached=payload.get("input_tokens"),
             read=payload.get("cache_read_tokens"),
@@ -420,7 +445,7 @@ class ContextProfileAccumulator:
         )
         if parts is None:
             return
-        self.sources.add("pi_usage")
+        self.sources.add(source)
         model = payload.get("model")
         self._record(
             _Request(
@@ -429,7 +454,7 @@ class ContextProfileAccumulator:
                 _count(payload.get("output_tokens")),
                 model=model[:256] if isinstance(model, str) and model else None,
             ),
-            subagent=False,
+            subagent=subagent,
         )
 
     def _codex_report(
