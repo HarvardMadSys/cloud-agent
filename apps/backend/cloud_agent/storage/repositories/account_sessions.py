@@ -19,6 +19,7 @@ from cloud_agent.ports.accounts import (
 from cloud_agent.storage._sql.local_accounts import (
     ACCOUNT_COLUMNS,
     ACCOUNT_FROM,
+    PROVE_PROVIDER_SQL,
     lock_account_row,
     record,
 )
@@ -99,6 +100,8 @@ class SessionsMixin(LocalAccountRepository):
             await conn.execute(
                 "UPDATE agent_local_accounts SET last_login_at = NOW() WHERE id = $1", account_id
             )
+            if provider_key is not None:
+                await conn.execute(PROVE_PROVIDER_SQL, account_id, provider_key)
         return account
 
     @override

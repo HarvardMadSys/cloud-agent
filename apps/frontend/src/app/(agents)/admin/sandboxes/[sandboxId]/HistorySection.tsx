@@ -144,8 +144,10 @@ function EventFacts({ event }: { event: AdminSandboxHistoryEvent }) {
   );
 }
 
+const LIST = 'admin:sandbox:history';
+
 function EventDrawer({ event, onClose }: { event: AdminSandboxHistoryEvent; onClose: () => void }) {
-  const opener = useMemo(() => rowOpener(eventKey(event)), [event]);
+  const opener = useMemo(() => rowOpener(eventKey(event), LIST), [event]);
   return (
     <Drawer
       title={eventLabel(event.event_type)}
@@ -219,7 +221,7 @@ export function HistorySection({
     <HistoryFrame sandboxId={sandboxId} observedAt={observedAt}>
       <ListArea>
         <ListTable
-          name="admin:sandbox:history"
+          name={LIST}
           label="History"
           what="events"
           columns={columns}

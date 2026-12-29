@@ -1,18 +1,28 @@
-"""Postgres persistence for one save of several documents of the configuration."""
+"""Postgres persistence for the documents of the configuration, their save and their history."""
 
 from __future__ import annotations
 
 from typing import TYPE_CHECKING
 
+from cloud_agent.domain.configuration import CurrentDocument, Edit, ServerReport
+from cloud_agent.domain.host_pool import HOST_DRAINING, HOST_ONLINE
 from cloud_agent.storage._sql.configuration import save_documents
+from cloud_agent.storage._sql.configuration_history import read_history
 from cloud_agent.storage._sql.documents import DOCUMENTS
+from cloud_agent.storage._sql.rows import load_json
+from cloud_agent_shared.host_settings import admin_values, reported_values
 
 if TYPE_CHECKING:
     from collections.abc import Sequence
 
     import asyncpg
 
-    from cloud_agent.domain.configuration import Edit, SavedDocument, SettingRefusal
+    from cloud_agent.domain.configuration import (
+        DocumentName,
+        RecordedSave,
+        SavedDocument,
+        SettingRefusal,
+    )
 
 
 class PostgresConfigurationRepository:
@@ -20,6 +30,58 @@ class PostgresConfigurationRepository:
 
     def __init__(self, pool: asyncpg.Pool) -> None:
         self._pool = pool
+
+    async def read(self) -> tuple[list[CurrentDocument], list[ServerReport]]:
+        """The deployment-wide documents, and what each connected server uses, by name."""
+        current = []
+        async with self._pool.acquire() as conn:
+            # Before the documents: a value saved in between then shows as not yet used.
+            rows = await conn.fetch(
+                """
+                SELECT host, settings_desired, settings_applied,
+                       sandbox_archive_settings_applied_revision
+                FROM agent_runner_hosts
+                WHERE status = ANY($1::text[])
+                  AND last_heartbeat_at >= NOW() - INTERVAL '90 seconds'
+                ORDER BY host
+                """,
+                [HOST_ONLINE, HOST_DRAINING],
+            )
+            for name, document in DOCUMENTS.items():
+                if name == "server":
+                    continue
+                read = document(Edit(name, {}))
+                await read.load(conn)
+                current.append(
+                    CurrentDocument(
+                        name, read.revision, read.before, await read.fixed(conn), read.problems
+                    )
+                )
+        return current, [
+            ServerReport(
+                row["host"],
+                admin_values(load_json(row["settings_desired"])),
+                reported_values(load_json(row["settings_applied"])),
+                row["sandbox_archive_settings_applied_revision"],
+            )
+            for row in rows
+        ]
+
+    async def history(
+        self,
+        *,
+        place: tuple[DocumentName, str | None] | None = None,
+        key: str | None = None,
+        before_id: int | None = None,
+        limit: int,
+    ) -> list[RecordedSave]:
+        """The records of saves, newest first, before the record ``before_id``.
+
+        Of one document, or of one setting of it; without ``place`` of every document. A server that
+        was added again starts anew.
+        """
+        async with self._pool.acquire() as conn:
+            return await read_history(conn, place=place, key=key, before_id=before_id, limit=limit)
 
     async def save(
         self,

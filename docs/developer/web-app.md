@@ -2179,15 +2179,15 @@ tabs show none. The tabs inside the views, such as Git's **preview** and
 fill, which forced colours drop, so there the current one is outlined in the
 highlight colour, except while it has focus and its focus ring shows.
 
-From 1024px wide the workspace is a column beside the conversation. On a
-narrower screen it opens as a sheet over the page, at the pane's default width
-from the right edge, or across the whole screen below 640px. The page behind it
-is dimmed and cannot be reached, and its **Chat**, **Trajectory** and
-**Context** tabs go on naming the view underneath. Focus moves into the sheet
-when it opens and back to the control that opened it when it closes. The
-sheet's close button, a click on the dimmed page and Escape each close it, and
-an Escape while it is open never stops the run. Step and run details open the
-same way
+From 1024px wide the workspace is a column beside the conversation, and on a
+phone each of its tabs is a page ([On a phone](#on-a-phone)). On a screen
+between the two it opens as a sheet over the page, at the pane's default width
+from the right edge. The page behind it is dimmed and cannot be reached, and its
+**Chat**, **Trajectory** and **Context** tabs go on naming the view underneath.
+Focus moves into the sheet when it opens and back to the control that opened it
+when it closes. The sheet's close button, a click on the dimmed page and Escape
+each close it, and an Escape while it is open never stops the run. Step and run
+details open the same way
 ([`narrowSheet.tsx`](../../apps/frontend/src/components/features/agents/job-detail/narrowSheet.tsx)).
 
 The Git tab shows every changed file one after another in its own scroll,
@@ -2729,9 +2729,18 @@ header has: a tile for each part of the task, **Changes** with its number and
 **Context** with its share, how much of the steps Chat shows, the to-dos and
 subagents once there are any, and the task's actions, **Archive task** and
 **Permanently delete…** among them. **Stop** is there only while no message box
-shows. Trajectory and Context put their name in the bar over the task's title,
-with an arrow back to the chat in place of the task list's button. The name takes
-the focus as the part opens, and **...** as the reader comes back.
+shows. **Side chats** opens a list inside the sheet, with those that nothing was
+sent in yet, which only this browser has.
+
+Each part of a task, a tab of the workspace or a side chat as well as Trajectory
+and Context, is a page over the conversation under the bar (`PART_PAGE` in
+`narrowSheet.tsx`). It slides in from the right by its whole width while the
+conversation goes a part of the way to the left, and out the same way; a part
+opened from another fades in over it (`PaneMotion.tsx`). The conversation stays
+laid out beneath, so it keeps its place and its draft, but cannot be reached. The
+bar has the part's name over the task's title and the mark of its run, with an
+arrow back in place of the task list's button. The name takes the focus as the
+part opens, and **...** as the reader comes back.
 
 A task's message box is one row there: the **+** button, the text, and one round
 button at its end (`PhoneMessageActions.tsx`). That button is **Stop** while the

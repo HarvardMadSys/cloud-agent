@@ -117,6 +117,7 @@ async def _fail_restore(
         attempt_id=claim["attempt_id"],
         lease_generation=claim["lease_generation"],
         reason=reason,
+        retry_after_seconds=0,
     )
 
 

@@ -2,6 +2,7 @@ import { correctPlace } from '@/lib/exitGhost';
 import { playExit } from '@/lib/fade';
 import { translationOf } from '@/lib/geometry';
 import { motionAllowed, stopEntrances } from '@/lib/motion';
+import { playSlideOut } from '@/lib/slide';
 
 /**
  * An exit for something in the page that is too large or too alive to copy,
@@ -87,6 +88,8 @@ export interface LeaveOptions {
   position: 'fixed' | 'absolute';
   /** How far to the right it goes as it fades. With reduced motion it only fades. */
   shift?: number;
+  /** Goes by that shift alone, or without one stays, under what fades in over it. */
+  opaque?: boolean;
   zIndex?: number;
   /** Anything else it needs to look as it did, such as a border its neighbour drew. */
   style?: Partial<Record<'boxShadow', string>>;
@@ -134,11 +137,12 @@ export function leaveItself(seen: Drawn, options: LeaveOptions): Leaving {
   }
 
   const to = seen.x + (motionAllowed(element) ? (options.shift ?? 0) : 0);
-  const animation = playExit(
-    element,
-    { opacity: seen.opacity, transform: `translate(${seen.x}px, ${seen.y}px)` },
-    { opacity: 0, transform: `translate(${to}px, ${seen.y}px)` },
-  );
+  const from = `translate(${seen.x}px, ${seen.y}px)`;
+  const away = `translate(${to}px, ${seen.y}px)`;
+  const drawn = { opacity: seen.opacity, transform: from };
+  const animation = options.opaque
+    ? playSlideOut(element, from, away)
+    : playExit(element, drawn, { opacity: 0, transform: away });
   let ended = false;
   const end = () => {
     if (ended) return;

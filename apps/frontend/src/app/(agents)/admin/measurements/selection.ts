@@ -2,7 +2,7 @@
 // page's exports.
 
 import type { MeasurementFilters } from '@/lib/api/adminMeasurements';
-import { outcomeLabel } from './present';
+import { LISTED_OPERATIONS, operationName, outcomeLabel } from './present';
 
 export const MEASUREMENTS_PATH = '/admin/measurements';
 
@@ -167,50 +167,41 @@ export function namesRecords(selection: MeasurementSelection): boolean {
   );
 }
 
-interface FilterChip {
-  clear: Partial<MeasurementSelection>;
+interface LinkedFilter {
+  key: string;
   label: string;
+  value: string;
+  clear: Partial<MeasurementSelection>;
 }
 
 /**
- * The filters the operation menu does not show. They arrive by link and must stay visible, or the
- * list would look like the whole run.
+ * The filters that no view of the list stands for. They arrive by link and must stay visible, or
+ * the list would look like the whole run.
  */
-export function filterChips(selection: MeasurementSelection): FilterChip[] {
-  const chips: FilterChip[] = [];
-  if (selection.job_id) chips.push({ clear: { job_id: null }, label: `Turn ${selection.job_id}` });
-  if (selection.attempt_id) {
-    chips.push({ clear: { attempt_id: null }, label: `Startup #${selection.attempt_id}` });
-  }
-  if (selection.thread_id) {
-    chips.push({ clear: { thread_id: null }, label: `Session ${selection.thread_id}` });
-  }
-  if (selection.interaction_id) {
-    chips.push({
-      clear: { interaction_id: null },
-      label: `Interaction ${selection.interaction_id}`,
-    });
-  }
-  if (selection.request_kind.length) {
-    chips.push({
-      clear: { request_kind: [] },
-      label: `Request ${selection.request_kind.join(', ')}`,
-    });
-  }
-  if (selection.coverage_scope.length) {
-    chips.push({
-      clear: { coverage_scope: [] },
-      label: `Scope ${selection.coverage_scope.join(', ')}`,
-    });
-  }
-  if (selection.outcome) {
-    chips.push({ clear: { outcome: null }, label: `Result ${outcomeLabel(selection.outcome)}` });
-  }
-  if (selection.collection_complete !== null) {
-    chips.push({
-      clear: { collection_complete: null },
-      label: selection.collection_complete ? 'Fully measured only' : 'Partly measured only',
-    });
-  }
-  return chips;
+export function linkedFilters(selection: MeasurementSelection): LinkedFilter[] {
+  const { operation, request_kind, coverage_scope, outcome, collection_complete } = selection;
+  const found: LinkedFilter[] = [];
+  const add = (key: string, label: string, value: string, clear: Partial<MeasurementSelection>) =>
+    found.push({ key, label, value, clear });
+  if (operation.length > 1 || operation.some((name) => !LISTED_OPERATIONS.includes(name)))
+    add('operation', 'Operation', operation.map(operationName).join(', '), { operation: [] });
+  if (selection.job_id) add('job_id', 'Turn', selection.job_id, { job_id: null });
+  if (selection.attempt_id)
+    add('attempt_id', 'Startup', `#${selection.attempt_id}`, { attempt_id: null });
+  if (selection.thread_id) add('thread_id', 'Task', selection.thread_id, { thread_id: null });
+  if (selection.interaction_id)
+    add('interaction_id', 'Interaction', selection.interaction_id, { interaction_id: null });
+  if (request_kind.length)
+    add('request_kind', 'Request', request_kind.join(', '), { request_kind: [] });
+  if (coverage_scope.length)
+    add('coverage_scope', 'Scope', coverage_scope.join(', '), { coverage_scope: [] });
+  if (outcome) add('outcome', 'Result', outcomeLabel(outcome), { outcome: null });
+  if (collection_complete !== null)
+    add(
+      'collection_complete',
+      'Samples',
+      collection_complete ? 'Fully measured only' : 'Partly measured only',
+      { collection_complete: null },
+    );
+  return found;
 }

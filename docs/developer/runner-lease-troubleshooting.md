@@ -233,6 +233,35 @@ one, and when the database refuses it: `agent_settled_outcome_not_stored` in the
 log says that the settlement was recorded without it, and
 `agent_settled_outcome_refused` that the reaper could not apply it.
 
+## Whether a turn that could not start is tried again
+
+The runner says why the turn did not start, and **the control plane decides**
+what becomes of it. `POST /v1/agent/worker/jobs/<job>/start-failed` names the
+reason and changes nothing. If the answer is `goes_back`, the runner releases
+the turn to the queue. Otherwise it finishes the turn as failed, with the
+sentence that it wrote for the owner. The control plane logs each decision as
+`agent_turn_start_failed`. The rules are in `domain/turn_endings.py`:
+
+| Reason | The turn fails | Otherwise no host claims it for |
+|---|---|---|
+| `control_plane_unavailable`, `sandbox_manager_timeout`, `sandbox_stopped` | On the third attempt | 30 seconds |
+| `sandbox_out_of_processes` | On the fifth attempt | 30 seconds |
+| `sandbox_manager_unavailable` | 15 minutes after the first hand-back | 30 seconds, doubling up to four minutes |
+| `sandbox_restore_failed`, `sandbox_checkpoint_invalid` | Once its checkpoint is given up | 30 seconds, and until the restore is due |
+| `sandbox_busy`, `sandbox_disk_full`, `source_stopped`, `launch_failed` | Never | 30 seconds |
+| `claim_failed`, `credential_unavailable` (the control plane gives its own claim back) | Never | 30 seconds |
+| `host_not_online`, `fork_in_progress` (the control plane refuses the reservation) | Never | No time: a claim refuses the turn until the reason has passed |
+
+Every attempt counts, whatever ended it, except those that were handed back for
+`sandbox_manager_unavailable`. A runner that gets no decision uses the same rules
+itself, as it did in the release before. The host service releases a turn that its
+child never accepted (`launch_failed`) without the question.
+
+A report of `failed` is refused with 503 when the turn's prompt was never sent and
+its sandbox manager gives the control plane no answer. The turn is then left to
+its lease, whose end returns it to the queue while it has attempts. So a turn can
+go back once more after its 15 minutes.
+
 ## When a retained conversation can continue
 
 A reported preparation failure **before admission** leaves the conversation

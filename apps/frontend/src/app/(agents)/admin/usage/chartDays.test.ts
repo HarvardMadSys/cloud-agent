@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 
 import type { AdminUsageDay, AdminUsageDayCost } from '@/lib/api/adminUsage';
 
-import { chartDays, latestDay } from './chartDays';
+import { chartDays, latestDay, partDay, type ChartDay } from './chartDays';
 
 const READ_AT = Date.parse('2026-09-10T15:00:00Z');
 
@@ -37,6 +37,8 @@ describe('the estimated cost of a day', () => {
   it('is of the whole UTC day, also where the window starts or ends within it', () => {
     const cost = costing('2026-09-03', 7_133_250, 88);
     expect(costOf(day('2026-09-03'), cost)).toEqual({
+      name: 'Sep 3',
+      turns: 1,
       value: 7_133_250,
       partial: false,
       full: '$7.13',
@@ -76,7 +78,7 @@ describe('the estimated cost of a day', () => {
 
   it('is unknown where no request has a price, and says how many have none beside others', () => {
     const date = '2026-09-03';
-    expect(costOf(day(date), costing(date, 0, 7, 7))).toEqual({
+    expect(costOf(day(date), costing(date, 0, 7, 7))).toMatchObject({
       value: null,
       partial: false,
       full: '—',
@@ -131,6 +133,8 @@ describe('a window that ends after the day it was read on', () => {
       expect(today.reading).toMatch(/^Sep 10 \(part of the day\) · /);
       expect(rest).toEqual(
         ['Sep 11', 'Sep 12'].map((reading) => ({
+          name: reading,
+          turns: 0,
           value: 0,
           partial: false,
           full: '',
@@ -147,5 +151,72 @@ describe('a window that ends after the day it was read on', () => {
     expect(latestDay(days.slice(0, 1), READ_AT)).toBe(0);
     // All of it is to come.
     expect(latestDay(days.slice(2), READ_AT)).toBe(1);
+  });
+});
+
+describe('one user’s part of a day', () => {
+  const chartDay = (value: number | null, turns: number): ChartDay => ({
+    name: 'Sep 3',
+    turns,
+    value,
+    partial: false,
+    full: String(value),
+    short: String(value),
+    exact: `${value} in full`,
+    reading: `Sep 3 · ${turns} turns`,
+  });
+
+  it('is told beside all of the day', () => {
+    expect(partDay(chartDay(168, 168), chartDay(42, 42), 'turns')).toEqual({
+      share: 0.25,
+      exact: '42 in full of 168 in full',
+      reading: 'Sep 3 · 42 of 168 turns',
+    });
+    expect(partDay(chartDay(900, 168), chartDay(90, 42), 'tokens_in').reading).toBe(
+      'Sep 3 · 90 of 900 · 42 of 168 turns',
+    );
+    expect(partDay(chartDay(8, 168), chartDay(2, 42), 'cost').reading).toBe(
+      'Sep 3 · 2 of 8 estimated',
+    );
+  });
+
+  it('is never more than all of it, and says nothing that is not known', () => {
+    // A turn can start between the two reads.
+    expect(partDay(chartDay(3, 3), chartDay(4, 4), 'turns')).toMatchObject({
+      share: 1,
+      reading: 'Sep 3 · 4 of 4 turns',
+    });
+    expect(partDay(chartDay(8, 9), undefined, 'cost')).toEqual({
+      share: null,
+      exact: null,
+      reading: 'All turns, Sep 3 · 9 turns',
+    });
+    expect(partDay(chartDay(8, 9), chartDay(null, 2), 'tokens_out')).toMatchObject({
+      share: null,
+      exact: null,
+      reading: 'Sep 3 · 2 of 9 turns, no usage reported yet',
+    });
+    // Nobody reported any: the turns are still theirs.
+    expect(partDay({ ...chartDay(0, 9), value: null }, chartDay(null, 0), 'tokens_out')).toEqual({
+      share: null,
+      exact: null,
+      reading: 'Sep 3 · 0 of 9 turns, no usage reported yet',
+    });
+  });
+
+  it('tells what the cost of the part leaves out', () => {
+    expect(partDay(chartDay(8, 9), { ...chartDay(2, 3), unpriced: 1 }, 'cost').reading).toBe(
+      'Sep 3 · 2 of 8 estimated, 1 request with no price',
+    );
+    const unpriced = { ...chartDay(null, 3), reading: 'Sep 3 · 4 requests, no price' };
+    expect(partDay(chartDay(8, 9), unpriced, 'cost')).toEqual({
+      share: null,
+      exact: null,
+      reading: 'Sep 3 · 4 requests, no price',
+    });
+    // The relay's whole day can have a cost where the window has no turns of it.
+    expect(partDay(chartDay(8, 0), chartDay(2, 0), 'cost').reading).toBe(
+      'Sep 3 · 2 of 8 estimated',
+    );
   });
 });

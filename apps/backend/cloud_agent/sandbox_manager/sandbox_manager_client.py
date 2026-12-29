@@ -18,6 +18,9 @@ from cloud_agent.outbound.http_body import (
 from cloud_agent.outbound.tls import shared_tls_context
 from cloud_agent.sandbox_manager.manager_address import manager_transport
 from cloud_agent_shared import log_context
+from cloud_agent_shared.contract.call import REFUSAL_HEADER
+from cloud_agent_shared.contract.manager_members import WORKSPACE_MISSING
+from cloud_agent_shared.contract.manager_workspaces import RUNS_NOT_ENDED
 from cloud_agent_shared.environment import environment_payload
 from cloud_agent_shared.host_settings import HOST_SETTINGS_BY_KEY
 from cloud_agent_shared.operation_profiling import (
@@ -38,6 +41,7 @@ if TYPE_CHECKING:
     from collections.abc import AsyncIterator, Awaitable, Callable, Mapping, Sequence
     from contextlib import AbstractAsyncContextManager
 
+    from cloud_agent_shared.contract.call import Refusal
     from cloud_agent_shared.fork_prompt import ForkPrompt
     from cloud_agent_shared.interrupted_runs import NumberedTurns
 
@@ -159,6 +163,16 @@ def _closed_folders(closed: Sequence[str]) -> dict[str, str]:
     return {"closed": json.dumps(list(closed), separators=(",", ":"))} if closed else {}
 
 
+#: What a host says for a refusal that the control plane acts on, in a build from before
+#: 2026-12-30, which sends no code. Hosts are updated after the control plane, once their turns
+#: have ended, so it has to understand both. This can go when every enrolled host has a newer
+#: build: the pool view names each one's (``runner_version``).
+_SAID_WITHOUT_CODE = {
+    WORKSPACE_MISSING: "shared chat workspace is not materialized",
+    RUNS_NOT_ENDED: "this waits for the workspace's runs to end",
+}
+
+
 @dataclass
 class SandboxManagerError(RuntimeError):
     """A bounded, owner-safe failure returned by the internal sandbox manager."""
@@ -178,9 +192,19 @@ class SandboxManagerError(RuntimeError):
     #: False for an error reply without the manager's own reason: something between may have
     #: answered in its place.
     explained: bool = field(default=True, compare=False, repr=False)
+    #: The code of the refusal that the manager named (:data:`REFUSAL_HEADER`), if it did.
+    code: str | None = field(default=None, compare=False, repr=False)
 
     def __str__(self) -> str:
         return self.message
+
+    def refused_with(self, refusal: Refusal) -> bool:
+        """Whether the manager declined the request with ``refusal``."""
+        if self.status_code != refusal.status:
+            return False
+        if self.code is None:
+            return self.message == _SAID_WITHOUT_CODE.get(refusal)
+        return self.code == refusal.code
 
     @property
     def workspace_gone(self) -> bool:
@@ -209,6 +233,15 @@ class SandboxManagerStream:
             await self._response.aclose()
         finally:
             await self._client.aclose()
+
+
+class _Reply(NamedTuple):
+    """What a sandbox manager answered; ``body`` is ``None`` for one over its limit."""
+
+    status_code: int
+    body: bytes | None
+    #: The refusal that it names.
+    code: str | None
 
 
 class SandboxManagerClient:
@@ -290,12 +323,15 @@ class SandboxManagerClient:
             yield client
 
     @staticmethod
-    def _response_error(status_code: int, body: bytes | None) -> SandboxManagerError:
+    def _response_error(
+        status_code: int, body: bytes | None, code: str | None = None
+    ) -> SandboxManagerError:
         """Read a bounded, owner-safe error from a sandbox manager's error reply.
 
         ``body`` is ``None`` when the reply passed its ceiling; the generic
-        message stands in for whatever detail it held. A refused credential is
-        explained in the log only, because an owner can do nothing about it.
+        message stands in for whatever detail it held. ``code`` is the refusal it
+        names. A refused credential is explained in the log only, because an owner
+        can do nothing about it.
         """
         message = "The live workspace request failed."
         decoded = _json_object(body) if body is not None else None
@@ -310,7 +346,7 @@ class SandboxManagerClient:
                 log_reason=f"HTTP {status_code}: {message}",
                 credential_refused=True,
             )
-        return SandboxManagerError(status_code, message, explained=explained)
+        return SandboxManagerError(status_code, message, explained=explained, code=code)
 
     def _unanswered(self, message: str, exc: httpx.HTTPError) -> SandboxManagerError:
         """The owner-safe failure of a request the manager gave no whole answer to."""
@@ -339,8 +375,8 @@ class SandboxManagerClient:
         places: str | None = None,
         may_start: bool = False,
         **request: Any,
-    ) -> tuple[int, bytes | None]:
-        """Send one request; return its status and its body read under ``limit``.
+    ) -> _Reply:
+        """Send one request and read its body under ``limit``.
 
         ``limit`` defaults to the control cap. ``read_success=False`` leaves a success
         body unread; an error's is always read. ``may_start`` is a request that can start the
@@ -361,10 +397,13 @@ class SandboxManagerClient:
                 timeout=timeout,
                 **request,
             ) as response:
-                if response.status_code < 400 and not read_success:
-                    return response.status_code, b""
-                return response.status_code, await _read_capped(
-                    response, limit or MAX_SANDBOX_MANAGER_CONTROL_BYTES
+                unread = response.status_code < 400 and not read_success
+                return _Reply(
+                    response.status_code,
+                    b""
+                    if unread
+                    else await _read_capped(response, limit or MAX_SANDBOX_MANAGER_CONTROL_BYTES),
+                    response.headers.get(REFUSAL_HEADER),
                 )
 
     async def _call(
@@ -377,14 +416,14 @@ class SandboxManagerClient:
             else MAX_SANDBOX_MANAGER_CONTROL_BYTES
         )
         try:
-            status_code, body = await self._exchange(method, path, limit=limit, **request)
+            reply = await self._exchange(method, path, limit=limit, **request)
         except httpx.HTTPError as exc:
             raise self._unanswered(words.unavailable, exc) from exc
-        if status_code >= 400:
-            raise self._response_error(status_code, body)
-        if body is None:
+        if reply.status_code >= 400:
+            raise self._response_error(*reply)
+        if reply.body is None:
             raise SandboxManagerError(502, words.oversized)
-        decoded = _json_object(body)
+        decoded = _json_object(reply.body)
         if decoded is None:
             raise SandboxManagerError(502, words.invalid)
         return decoded
@@ -450,7 +489,7 @@ class SandboxManagerClient:
         So a step that would hand it Secrets or wait far longer fails fast.
         """
         try:
-            status_code, body = await self._exchange("GET", "/health", timeout=5)
+            status_code, body, _ = await self._exchange("GET", "/health", timeout=5)
         except httpx.HTTPError as exc:
             raise self._unanswered("Sandbox manager is unavailable", exc) from exc
         if body is None or status_code >= 400 or _json_object(body) is None:
@@ -506,13 +545,11 @@ class SandboxManagerClient:
         Deliberately short: a hanging sandbox manager must not hold up a heartbeat.
         """
         try:
-            status_code, body = await self._exchange(
-                "GET", "/health", timeout=3, read_success=False
-            )
+            reply = await self._exchange("GET", "/health", timeout=3, read_success=False)
         except httpx.HTTPError as exc:
             raise self._unanswered(f"unreachable: {exc}", exc) from exc
-        if status_code >= 400:
-            raise self._response_error(status_code, body)
+        if reply.status_code >= 400:
+            raise self._response_error(*reply)
 
     async def list_sandboxes(
         self, *, timeout: float = 10, thread_id: str | None = None
@@ -525,7 +562,7 @@ class SandboxManagerClient:
         deletes those files.
         """
         try:
-            status_code, raw = await self._exchange(
+            status_code, raw, _ = await self._exchange(
                 "GET",
                 "/sandboxes",
                 timeout=timeout,
@@ -888,6 +925,7 @@ class SandboxManagerClient:
                 raise self._response_error(
                     response.status_code,
                     await _read_capped(response, MAX_SANDBOX_MANAGER_CONTROL_BYTES),
+                    response.headers.get(REFUSAL_HEADER),
                 )
             opened = True
             return client, response

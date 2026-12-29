@@ -163,3 +163,15 @@ test('a failed terminal chunk download can be retried without reloading the docu
   await expect(page.locator('.xterm-screen')).toBeVisible();
   await expect.poll(async () => (await state(request)).terminalStreams).toBeGreaterThan(0);
 });
+
+test('the error screen shows when the code of the root layout does not load', async ({ page }) => {
+  await page.route('**/_next/static/chunks/root-*.js', async (route) => {
+    // Once the app waits for the file: it notices an earlier answer only after two minutes.
+    await page.waitForFunction(
+      () => document.querySelector<HTMLScriptElement>('script[src*="/chunks/root-"]')?.onerror,
+    );
+    await route.fulfill({ status: 404 });
+  });
+  await page.goto('/');
+  await expect(page.getByText('This page could not be displayed', { exact: true })).toBeVisible();
+});

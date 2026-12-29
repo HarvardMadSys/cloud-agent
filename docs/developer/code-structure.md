@@ -350,7 +350,9 @@ snapshots, for a member's start, its steps and its turn, and for the host's
 settings, policies and inventory are declared this way. The others still name
 their path on each side, with `route`. The runner calls six of those: the initial
 archive and its status, the preparation of an environment and its cancellation,
-SSH access, and the health check.
+SSH access, and the health check. The routes about a chat's workspace already
+have their refusals there. The control plane asks an error which one it is with
+`refused_with`, which also knows what a host says that is not updated yet.
 
 The programs in a sandbox decide how long a call into it takes. An owner's file
 and terminal requests therefore go through `ManagerContext.owner_request`: they
@@ -376,7 +378,7 @@ each claim carries. Each claimed turn runs in a child process,
 - `turn/shared_live_attempt.py` runs the attempt as a sequence of stages;
 - `turn/startup_stages.py` tells of the stages of its startup, in every turn;
 - `turn/startup_requests.py` repeats the requests made before the prompt, and
-  decides when a turn goes back to the queue;
+  asks the control plane whether a turn that could not start is tried again;
 - `turn/turn_stream.py` relays the admitted turn;
 - `turn/source_preparation.py` does the trusted Git work on the chat's source,
   outside the sandbox.

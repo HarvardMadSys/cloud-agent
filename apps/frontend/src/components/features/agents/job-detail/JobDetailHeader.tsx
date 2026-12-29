@@ -43,6 +43,7 @@ import { useStopsBelow } from './useStopsBelow';
 export const NEXT_TURN = { id: 'next' };
 
 export interface JobDetailHeaderProps {
+  userId?: string;
   panels: JobDetailPanels;
   job: AgentJob;
   title: string;

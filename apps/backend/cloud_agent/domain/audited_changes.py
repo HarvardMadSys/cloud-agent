@@ -25,6 +25,11 @@ def recorded_value(value: Any) -> Any:
     return f"{value[:_AUDITED_CHARS]}… ({len(value):,} characters, SHA-256 {digest})"
 
 
+def is_cut(recorded: Any) -> bool:
+    """Whether :func:`recorded_value` kept only the start of a text."""
+    return isinstance(recorded, str) and len(recorded) > _AUDITED_CHARS
+
+
 def _fields(
     values: Mapping[str, Any], secrets: Collection[str], prefix: str = ""
 ) -> Iterator[tuple[str, Any]]:

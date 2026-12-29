@@ -1,12 +1,17 @@
 /*
  * The Changes panel's files. A sticky box stops at the scroll's padding (--agent-git-pad, the Git
- * tab's p-5), so each one is raised by it, or scrolled lines would show above the bars. The
+ * tab's own), so each one is raised by it, or scrolled lines would show above the bars. The
  * selector's height is fixed, since the name bar below it is placed from it.
  */
 .agent-git-workspace {
   container: git-workspace / inline-size;
   --agent-git-pad: 1.25rem;
   --agent-git-picker: 3rem;
+}
+@media theme('phone') {
+  .agent-git-workspace {
+    --agent-git-pad: 1rem;
+  }
 }
 .agent-git-file-list {
   display: none;
