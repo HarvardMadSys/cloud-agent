@@ -10,6 +10,7 @@ import {
   dayTurnsHref,
   failedTurnsHref,
   leaseLeft,
+  leaseWeeks,
   RUNNING_HREF,
   soonestLeases,
   spanOf,
@@ -19,6 +20,7 @@ import {
 
 const NOW = Date.UTC(2026, 11, 21, 12);
 const HOUR = 3_600_000;
+const DAY = 24 * HOUR;
 const iso = (time: number) => new Date(time).toISOString();
 
 describe('a span of time', () => {
@@ -144,5 +146,17 @@ describe('the leases that end first', () => {
     ];
     expect(soonestLeases(servers, 2).map((item) => item.name)).toEqual(['soon', 'middle']);
     expect(soonestLeases(servers, 5).map((item) => item.name)).toEqual(['soon', 'middle', 'late']);
+  });
+
+  it('draws them on an axis of two to four weeks that holds the longest', () => {
+    const weeks = (...days: number[]) =>
+      leaseWeeks(
+        days.map((left) => ({ expiresAt: iso(NOW + left * DAY) })),
+        NOW,
+      );
+    expect(weeks(-1)).toBe(2);
+    expect(weeks(3, 14)).toBe(2);
+    expect(weeks(3, 14.5)).toBe(3);
+    expect(weeks(200)).toBe(4);
   });
 });

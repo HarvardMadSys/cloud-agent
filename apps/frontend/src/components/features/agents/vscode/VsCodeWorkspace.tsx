@@ -4,7 +4,7 @@ import dynamic from 'next/dynamic';
 
 import '@/lib/i18n/dictionaries/taskPage';
 
-import { DocumentTitle } from '@/components/DocumentTitle';
+import { DocumentTitle } from '@/components/ui/DocumentTitle';
 import { useT } from '@/components/providers';
 import { RetryNotice } from '@/components/ui/RetryNotice';
 import { ScreenMessage } from '@/components/ui/ScreenMessage';

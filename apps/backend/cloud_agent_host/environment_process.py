@@ -6,6 +6,7 @@ import re
 import threading
 import time
 from concurrent.futures import Future
+from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any
 
 from cloud_agent_host.container.chat_sandbox_models import RetainedChatLost, SandboxNotRunning
@@ -289,6 +290,25 @@ def prepare_operation(backend: RetainedChatBackend, uid: int) -> tuple[str, str]
             _PREPARE_ERRORS.get(result.returncode, "Environment operation could not be prepared")
         )
     return f"/run/agent-environments/{uid}", TOOLS_ROOT + "/home"
+
+
+@dataclass(frozen=True)
+class ActionUser:
+    """The user of one environment action, whose terminal runs the action's command."""
+
+    backend: RetainedChatBackend
+    uid: int
+
+    def prepare(self, env: dict[str, str]) -> tuple[str, dict[str, str]]:
+        """Make its private home and the shared tool home; return the former and its environment."""
+        manager, spec = self.backend.manager, self.backend.spec
+        directory = prepare_home(manager, spec, self.uid)
+        home = prepare_tool_home(manager, spec, self.uid)
+        return directory, {**tool_environment(), **env, "HOME": home}
+
+    def reap(self) -> None:
+        """End every process of the action, detached ones included."""
+        kill_identity(self.backend, self.uid)
 
 
 class EnvironmentProcess(SandboxProcess):

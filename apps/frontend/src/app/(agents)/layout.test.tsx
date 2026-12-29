@@ -11,7 +11,7 @@ import type { AgentAccessApi } from '@/lib/api/session';
 import { useJobRunActions } from '@/components/features/agents/job-detail/useJobRunActions';
 import { SkillDialog } from '@/components/features/agents/skills/SkillDialog';
 import { useFoldSidebarWhenSandboxStarts } from '@/components/features/agents/sidebar/sidebarFold';
-import { sidebarFoldStorageKey } from '@/components/features/agents/sidebar/sidebarFoldPreference';
+import { sidebarFoldStorageKey } from '@/lib/sidebarFoldPreference';
 import type { AgentEvent, AgentJob } from '@/components/features/agents/types';
 import { KeyboardShortcutsSettings } from '@/components/features/settings/KeyboardShortcutsSettings';
 import { TaskListSettings } from '@/components/features/settings/TaskListSettings';

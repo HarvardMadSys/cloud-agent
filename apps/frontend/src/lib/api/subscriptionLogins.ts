@@ -1,6 +1,6 @@
 import type { ApiSchemas } from './generated';
 import { requestJson, requestOk } from './request';
-import { notifyKeptSignInsChanged } from '@/components/features/agents/composer/subscriptionSignInEvents';
+import { notifyKeptSignInsChanged } from './subscriptionSignInEvents';
 
 /** Never the sign-in itself, which no route answers. */
 export type KeptSignIn = ApiSchemas['KeptSignIn'];

@@ -5,7 +5,7 @@ import { useT } from '@/components/providers';
 import type { TranslationKey } from '@/lib/i18n/translate';
 import { CrossfadeLabel, useHeldState } from '@/components/ui/CrossfadeLabel';
 import { useNow } from '@/lib/useNow';
-import { connectionAgentName } from '@/components/features/settings/modelConnectionDisplay';
+import { connectionAgentName } from '@/components/features/agents/models/modelConnectionDisplay';
 import type { AgentJob } from '../types';
 import type { RunState } from '../runState';
 import { REPORTS_OUTPUT, type LiveNote, type LiveTool } from '../trajectory/agentLiveStatus';

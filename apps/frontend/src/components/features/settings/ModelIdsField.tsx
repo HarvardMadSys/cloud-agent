@@ -7,7 +7,10 @@ import { useState, type KeyboardEvent, type ReactNode } from 'react';
 import { FormField } from '@/components/ui/FormField';
 import { useT } from '@/components/providers';
 import { Button } from '@/components/ui/Button';
-import { connectionReason, connectionAgentNames } from './modelConnectionDisplay';
+import {
+  connectionReason,
+  connectionAgentNames,
+} from '@/components/features/agents/models/modelConnectionDisplay';
 import type { ModelChecks, ModelCheckState } from '@/lib/api/modelConnectionEdits';
 import type { ModelStatus } from '@/lib/api/modelConnections';
 import { isModelId, withModel } from './modelConnectionChanges';

@@ -10,7 +10,7 @@ import {
 } from '@/lib/api/subscriptionLogins';
 import { held, press } from '@/test/heldRequest';
 import { subscriptionState, useLastSubscriptions } from '../agents/subscriptionState';
-import { notifyKeptSignInsChanged } from '../agents/composer/subscriptionSignInEvents';
+import { notifyKeptSignInsChanged } from '@/lib/api/subscriptionSignInEvents';
 import { KeptSignInsCard } from './KeptSignInsCard';
 
 const session = vi.hoisted(() => ({ account: 'alice' }));

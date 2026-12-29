@@ -16,7 +16,7 @@ import {
   projectFilters,
   projectName,
 } from './contextInsightsPresent';
-import { SettingsRow } from '@/components/features/settings/layout';
+import { SettingsRow } from '@/components/ui/SettingsRows';
 import { Button } from '@/components/ui/Button';
 import { compactCount } from '@/lib/metricFormat';
 import { isComposingText } from '@/lib/keyboardShortcuts';

@@ -1,6 +1,6 @@
 'use client';
 
-import { useDocumentTitle } from '@/components/DocumentTitle';
+import { useDocumentTitle } from '@/components/ui/DocumentTitle';
 import type { AdminSectionKey } from '@/components/features/admin/adminSections';
 
 /**

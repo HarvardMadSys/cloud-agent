@@ -4,7 +4,7 @@ import Link from 'next/link';
 import { useRouter, useSearchParams } from 'next/navigation';
 import { Suspense, useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
 import toast from 'react-hot-toast';
-import { useDocumentTitle } from '@/components/DocumentTitle';
+import { useDocumentTitle } from '@/components/ui/DocumentTitle';
 import { finishConnection, type ConnectOutcome } from '@/components/features/agents/connectReturn';
 import { connectUrl, leaveFor } from '@/components/features/agents/githubAccess';
 import { callbackAlreadyUsed, takeReturnPath } from '@/components/features/agents/githubReturn';

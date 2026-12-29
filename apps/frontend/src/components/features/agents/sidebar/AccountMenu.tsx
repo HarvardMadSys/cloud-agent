@@ -34,11 +34,7 @@ import {
   ShieldIcon,
   SunIcon,
 } from '@/components/features/settings/icons';
-import {
-  isSettingsPath,
-  SETTINGS_PATHS,
-  USAGE_PATH,
-} from '@/components/features/settings/navigation';
+import { isSettingsPath, SETTINGS_PATHS, USAGE_PATH } from '@/lib/appPaths';
 import { usePreloadedUsage } from '@/components/features/usage/usePreloadedUsage';
 import {
   MENU_ACTIONS,

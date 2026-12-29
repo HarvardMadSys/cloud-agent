@@ -16,6 +16,7 @@ from tests.support.agent_jobs import (
 from tests.support.audit import BY_ADMIN
 from tests.support.follow_ups import append_follow_up
 from tests.support.queue_health import enrol_host as _host, owned_host as _owned_host
+from tests.support.sandbox_restores import covered
 
 from cloud_agent.schemas.goals import GoalInput
 from cloud_agent.settings import number_setting
@@ -94,6 +95,7 @@ async def test_queue_health_ignores_new_jobs_and_blocked_followups(job_pool, job
         "unavailable": 1,
         "storage_low": 0,
         "restore_failing": 0,
+        "host_removed": 0,
         "running": 0,
     }
     await job_pool.execute(
@@ -223,13 +225,88 @@ async def test_retained_owner_is_used_even_when_new_chats_are_pinned_elsewhere(j
     assert snapshot["queued"] == 1
     assert snapshot["unavailable"] == 0
     await job_pool.execute(
-        "UPDATE agent_runner_hosts SET status = 'offline' WHERE host = 'shared-runner'"
+        "UPDATE agent_runner_hosts SET status = 'offline', "
+        "last_heartbeat_at = NOW() - INTERVAL '11 minutes' WHERE host = 'shared-runner'"
     )
     assert (
         await job_store.host_pool.queue_health(
             expected_deployment_sha="new-generation", queue_alert_after_s=QUEUE_ALERT_AFTER_S
         )
     )["unavailable"] == 1
+
+
+async def test_a_turn_of_a_removed_host_is_no_fault_of_the_pool(job_pool, job_store):
+    """Its chat's files are on that host alone, and every other turn can start."""
+    parent, _, _ = await _reserve_shared_chat(job_store)
+    await job_pool.execute(
+        "UPDATE agent_sandboxes SET state = 'stopped', container_id = 'container-aa'"
+    )
+    await job_pool.execute("UPDATE agent_jobs SET state = 'queued' WHERE id = $1", parent["id"])
+    await _age(job_pool)
+    await _host(job_store)
+
+    async def counts() -> tuple[int, int, int]:
+        health = await job_store.host_pool.queue_health(
+            expected_deployment_sha="test-deployment", queue_alert_after_s=QUEUE_ALERT_AFTER_S
+        )
+        return health["queued"], health["unavailable"], health["host_removed"]
+
+    async def named() -> list[str]:
+        return await job_store.host_pool.removed_hosts_waited_for(
+            queue_alert_after_s=QUEUE_ALERT_AFTER_S
+        )
+
+    async def told(user_id: str) -> bool:
+        return await job_store.host_pool.waits_for_removed_host(
+            job_id=parent["id"], user_id=user_id
+        )
+
+    # A silent host may come back, so the turn waits for it as before.
+    await job_pool.execute(
+        "UPDATE agent_runner_hosts SET status = 'offline', "
+        "last_heartbeat_at = NOW() - INTERVAL '11 minutes' WHERE host = 'shared-runner'"
+    )
+    assert (await counts(), await told("user-1")) == ((1, 1, 0), False)
+    assert await named() == []
+
+    assert await job_store.host_pool.remove_host(host="shared-runner", force=True) == "ok"
+    assert (await counts(), await told("user-1")) == ((0, 0, 1), True)
+    assert not await told("user-2")
+    assert await named() == ["shared-runner"]
+
+    # A turn that is being stopped waits for nothing.
+    await job_pool.execute(
+        "UPDATE agent_jobs SET cancel_requested = TRUE WHERE id = $1", parent["id"]
+    )
+    assert (await counts(), await told("user-1"), await named()) == ((0, 0, 0), False, [])
+    await job_pool.execute(
+        "UPDATE agent_jobs SET cancel_requested = FALSE, updated_at = NOW() WHERE id = $1",
+        parent["id"],
+    )
+    # Too short a time for an alarm, and its owner is told already.
+    assert (await counts(), await told("user-1"), await named()) == ((0, 0, 0), True, [])
+
+
+async def test_a_removed_host_leaves_the_turn_of_a_saved_sandbox_to_the_pool(job_pool, job_store):
+    job, _ = await covered(job_pool, job_store)
+    turn = await append_follow_up(
+        job_pool, parent_job_id=job["id"], user_id=job["user_id"], prompt="Later"
+    )
+    assert turn is not None
+    await _age(job_pool)
+    await job_pool.execute(
+        "UPDATE agent_runner_hosts SET last_heartbeat_at = NOW() - INTERVAL '11 minutes' "
+        "WHERE host = 'runner-a'"
+    )
+    assert await job_store.host_pool.remove_host(host="runner-a", force=True) == "ok"
+
+    health = await job_store.host_pool.queue_health(
+        expected_deployment_sha="test-deployment", queue_alert_after_s=QUEUE_ALERT_AFTER_S
+    )
+    assert (health["unavailable"], health["host_removed"]) == (1, 0)
+    assert not await job_store.host_pool.waits_for_removed_host(
+        job_id=turn["id"], user_id=job["user_id"]
+    )
 
 
 async def test_autoscaling_observes_only_new_groups_and_effective_free_slots(job_pool, job_store):

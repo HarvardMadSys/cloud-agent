@@ -183,7 +183,7 @@ const RULES: { name: string; use: string; pattern: RegExp; allowed: Record<strin
     pattern:
       /["'`](?=[^"'`]*\bui-(?:button|icon-button|tab|input)\b)(?=[^"'`]*pointer:coarse\)\]:min-h-11)(?![^"'`]*\smin-h-\d)[^"'`]*["'`]/,
     allowed: {
-      'components/features/settings/OfferedModels.tsx': 'one of its two sizes is smaller',
+      'components/features/agents/models/OfferedModels.tsx': 'one of its two sizes is smaller',
     },
   },
   {

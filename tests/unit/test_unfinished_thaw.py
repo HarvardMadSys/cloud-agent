@@ -23,11 +23,11 @@ from tests.unit.test_shared_session_supervisor import _members, _spec as _group_
 
 from cloud_agent_host.container import chat_sandbox_writers as writers
 from cloud_agent_host.container.chat_sandbox import (
-    MEMBER_UID_BASE,
     ChatSandboxManager,
     ChatSandboxSpec,
     ChatSandboxStatus,
 )
+from cloud_agent_host.container.chat_sandbox_models import MEMBER_UID_BASE
 from cloud_agent_host.container.sandbox import ContainerBackend, SandboxError
 from cloud_agent_host.environment_process import ACTION_UIDS, ENVIRONMENT_UIDS
 from cloud_agent_host.session_lifecycle import CONFLICT_WAIT_S, SessionBusy
