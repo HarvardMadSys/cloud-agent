@@ -20,9 +20,6 @@ const NOT_BUTTONS: Record<string, string[]> = {
     "'border-accent bg-accent text-accent-foreground'",
   ],
   'components/features/agents/job-detail/JobTranscript.tsx': ["'bg-foreground text-surface'"],
-  'components/features/agents/mcp/McpSessionPanel.tsx': [
-    "'bg-gray-900 dark:bg-gray-100 font-medium text-white dark:text-gray-900'",
-  ],
   // Tooltips.
   'components/features/usage/ContextActivityHeatmap.tsx': ['pointer-events-none fixed'],
   'components/ui/Tooltip.tsx': ['fixed left-0 top-0'],

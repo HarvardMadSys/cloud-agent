@@ -16,12 +16,13 @@ import { Badge } from '@/components/ui/Badge';
 import { StatusText } from '@/components/ui/StatusText';
 import { SettingsPage } from '@/components/features/settings/SettingsPage';
 import { ownTeams } from '@/components/features/settings/settingsReads';
+import { Button } from '@/components/ui/Button';
 import { createTeam, newRequestKey, type Team } from '@/lib/api/teams';
 import { useAction } from '@/lib/useAction';
 import { useRefocus } from '@/lib/useRefocus';
 import { RetryNotice } from '@/components/ui/RetryNotice';
 import { TeamDetails } from './TeamDetails';
-import { GHOST, INPUT, SECONDARY, formatTeamTime, teamErrorMessage } from './teamUi';
+import { INPUT, formatTeamTime, teamErrorMessage } from './teamUi';
 import { useTeamRead } from './useTeamRead';
 import '@/lib/i18n/dictionaries/teams';
 
@@ -78,16 +79,14 @@ function Teams() {
       title={t('teams.title')}
       headingRef={heading}
       action={
-        <button
+        <Button
           ref={createButton}
-          type="button"
-          className="ui-button ui-button-secondary"
           aria-expanded={creating}
           aria-controls={creating ? createFormId : undefined}
           onClick={() => setCreating((value) => !value)}
         >
           {t('teams.create.label')}
-        </button>
+        </Button>
       }
     >
       <div ref={page}>
@@ -262,17 +261,12 @@ function CreateTeam({
             }}
             disabled={saving}
           />
-          <button type="button" className={GHOST} disabled={saving} onClick={onCancel}>
+          <Button look="ghost" disabled={saving} onClick={onCancel}>
             {t('teams.cancel')}
-          </button>
-          <button
-            type="submit"
-            className={`${SECONDARY} ui-button-held`}
-            disabled={!name.trim()}
-            aria-disabled={saving}
-          >
+          </Button>
+          <Button type="submit" disabled={!name.trim()} held={saving}>
             {saving ? t('teams.create.saving') : t('teams.create.submit')}
-          </button>
+          </Button>
         </SettingsRow>
       </SettingsGroup>
     </form>
