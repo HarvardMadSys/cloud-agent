@@ -19,7 +19,11 @@ from cloud_agent_host.container.chat_sandbox import RetainedChatLost
 from cloud_agent_host.container.sandbox import SandboxError
 from cloud_agent_host.sandbox_manager_client import SandboxManagerError
 from cloud_agent_host.session_lifecycle import ActivationUnknown, SessionBusy
-from cloud_agent_shared.contract.manager_members import SETTLE, SharedSettleRequest
+from cloud_agent_shared.contract.manager_members import (
+    SANDBOX_MADE,
+    SETTLE,
+    SharedSettleRequest,
+)
 
 if TYPE_CHECKING:
     from collections.abc import Callable
@@ -238,6 +242,19 @@ STEPS = {
         ),
         MEMBER,
     ),
+    "unmade sandbox": Step(
+        lambda client: client.require_unmade_sandbox("athr_source", sandbox_id="asbx_new"),
+        "unused",
+        b'{"sandbox_id":"asbx_new"}',
+        60.0,
+        (
+            "admin_deletion_target_absent",
+            "athr_source",
+            {"sandbox_id": "asbx_new", "container_id": None},
+        ),
+        OK,
+        returned=False,
+    ),
 }
 
 every_step = pytest.mark.parametrize("step", STEPS.values(), ids=STEPS.keys())
@@ -394,3 +411,35 @@ def test_the_residency_of_a_chat_that_is_not_here(supervisor):
         404,
         "shared chat workspace is not materialized",
     )
+
+
+def test_a_sandbox_that_was_made_or_still_may_be(supervisor):
+    supervisor.unmade = False
+    wire = ManagerWire(manager_app(supervisor))
+
+    refusal = _refused(lambda: STEPS["unmade sandbox"].send(wire.client))
+
+    assert (refusal.status_code, refusal.message) == (
+        409,
+        "the sandbox was made, or still may be",
+    )
+    assert (refusal.refusal, refusal.conflict) == (SANDBOX_MADE, None)
+    assert not refusal.owner_readable
+    assert wire.last().answered_as == {
+        "content-type": "application/json",
+        "x-refusal": "sandbox_made",
+    }
+
+
+def test_a_manager_that_cannot_say_if_a_sandbox_was_made(supervisor):
+    """One of an older build has no such route. It says nothing of the sandbox."""
+    app = manager_app(supervisor)
+    app.router.routes[:] = [
+        route for route in app.router.routes if not getattr(route, "path", "").endswith("/unused")
+    ]
+
+    refusal = _refused(lambda: STEPS["unmade sandbox"].send(ManagerWire(app).client))
+
+    assert (refusal.status_code, refusal.message) == (404, "Not Found")
+    assert (refusal.refusal, refusal.not_begun) == (None, False)
+    assert supervisor.calls == []

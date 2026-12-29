@@ -646,6 +646,43 @@ msgstr ""
 "对同一个仍然存活的 attempt 和激活重复结算，会返回已记录的边界，不会推进工作区 epoch 或原生轮次序号。sandbox manager"
 " 重启会丢失内存中的回执，所以跨越重启、无法确定是否完成的情况会以安全方式失败。"
 
+#: ../developer/runner-lease-troubleshooting.md:155
+msgid ""
+"The settlement also stores how the runner has decided that the turn ends "
+"(`agent_jobs.settled_outcome`), in the words of the `finish` that follows"
+" it. If the lease ends before that `finish` arrives, the reaper **ends "
+"the turn as the settlement said**, so a turn whose agent completed it is "
+"not shown as failed, and the chat keeps its context. The last events of "
+"the turn may be missing then:"
+msgstr ""
+"结算还会保存 runner 对这一轮如何结束的决定（`agent_jobs.settled_outcome`），内容与随后的 `finish` "
+"相同。如果租约在 `finish` 到达之前到期，回收器会\\ **按结算所说的结果结束这一轮**\\ ，因此 agent "
+"已经完成的轮次不会显示为失败，对话也会保留上下文。这时，这一轮最后的事件可能缺失："
+
+#: ../developer/runner-lease-troubleshooting.md:161
+msgid "The report of a goal's round counts as unavailable, which pauses the goal."
+msgstr "目标回合的报告视为不可用，目标会因此暂停。"
+
+#: ../developer/runner-lease-troubleshooting.md:162
+msgid ""
+"If a message was sent into the turn and no event says that the agent took"
+" it, the queue pauses and the message goes back into it. Its owner "
+"decides whether to send it again."
+msgstr "如果有一条消息发送到了这一轮，而没有事件说明 agent 已经收到它，队列会暂停，这条消息会回到队列中。是否再次发送由它的所有者决定。"
+
+#: ../developer/runner-lease-troubleshooting.md:166
+msgid ""
+"A Stop that nobody has answered still cancels the turn. The reaper fails "
+"the turn, as before the outcome was stored, when a runner of an older "
+"release did not send one, and when the database refuses it: "
+"`agent_settled_outcome_not_stored` in the log says that the settlement "
+"was recorded without it, and `agent_settled_outcome_refused` that the "
+"reaper could not apply it."
+msgstr ""
+"尚未得到处理的停止请求仍会取消这一轮。在下面两种情况下，回收器会像保存结果之前那样让这一轮失败：旧版本的 runner "
+"没有发送结果，或者数据库拒绝了它。日志中的 `agent_settled_outcome_not_stored` "
+"表示结算已经记录，但没有保存结果；`agent_settled_outcome_refused` 表示回收器无法应用保存的结果。"
+
 #: ../developer/runner-lease-troubleshooting.md:154
 msgid "When a retained conversation can continue"
 msgstr "保留对话什么时候还能继续"

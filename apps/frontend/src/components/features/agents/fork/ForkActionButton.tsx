@@ -1,10 +1,10 @@
 'use client';
 
+import { buttonClass } from '@/components/ui/Button';
 import { Spinner } from '@/components/ui/Spinner';
 import { createContext, useContext, useEffect, useState, type ReactNode } from 'react';
 import { useT } from '@/components/providers';
 import { Tooltip } from '@/components/ui/Tooltip';
-import { TURN_ACTION } from '../conversation/turnAction';
 import type { TranslationKey } from '@/lib/i18n/translate';
 
 /** Only one fork is made at a time on a page. */
@@ -62,7 +62,7 @@ export function ForkActionButton({
           setAsked(true);
           onClick();
         }}
-        className={`${TURN_ACTION} ui-button-held ${showLabel ? '' : 'ui-button-quiet-icon'}`}
+        className={`${buttonClass('quiet')} ui-button-held ${showLabel ? '' : 'ui-button-quiet-icon'}`}
       >
         {pending ? <Spinner /> : icon}
         {showLabel ? text : null}

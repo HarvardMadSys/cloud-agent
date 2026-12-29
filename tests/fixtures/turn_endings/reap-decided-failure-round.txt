@@ -1,0 +1,69 @@
+The lease of an automatic round expires after it settled as a failure.
+
+locks, in order
+  - agent_attempts turn-2-attempt-1: update
+    agent_jobs turn-2: no key update
+    agent_threads chat-1: no key update
+  - agent_thread_sandbox_memberships chat-1: no key update
+  - agent_notification_changes turn-2 job: no key update
+  - agent_jobs turn-1: key share
+  - agent_runner_hosts runner-a: no key update
+
+rows
+agent_attempts turn-2-attempt-1: updated
+  status: "running" -> "superseded"
+  finished_at: null -> now
+agent_goal_wakeups new: inserted
+  thread_id: "chat-1"
+  goal_id: "goal-1"
+  revision: 1
+  trigger: "finish"
+  trigger_ref: "job:turn-2"
+  state: "pending"
+  attempts: 0
+  now: not_before, created_at, updated_at
+agent_job_events new: inserted
+  job_id: "turn-2"
+  attempt_id: turn-2-attempt-1
+  seq: 1
+  event_type: "attempt_superseded"
+  payload: {"reason": "lease_expired", "attempt_no": 1}
+  usage_summary: {"has_text": false, "_usage_projection": "random-1"}
+  now: created_at, occurred_at
+agent_jobs turn-2: updated
+  state: "running" -> "failed"
+  terminal_resume_pending: false -> true
+  detail: null -> "the agent failed"
+  goal_report_parse: null -> "unavailable"
+  goal_report_detail: null -> "the end of the round did not arrive, so its report was not read"
+  renewed updated_at, revision
+agent_notification_changes turn-2 job: updated
+  terminal: false -> true
+  renewed change_xid, changed_at
+agent_records turn-2-attempt-1 1: inserted
+  attempt_id: turn-2-attempt-1
+  seq: 1
+  no: 1
+  record: "open"
+  value: {"data": {"reason": "lease_expired", "attempt_no": 1}, "kind": "event", "name": "attempt_superseded", "state": "done"}
+  now: at, stored_at
+agent_runner_hosts runner-a: updated
+  slots_used: 1 -> 0
+agent_spans turn-2-attempt-1 1: inserted
+  attempt_id: turn-2-attempt-1
+  no: 1
+  kind: "event"
+  name: "attempt_superseded"
+  parent: 0
+  state: "done"
+  clock: "read"
+  facts: {}
+  opened: 1
+  ended: 1
+  now: started_at
+agent_thread_sandbox_memberships chat-1: updated
+  admitted_job_id: "turn-2" -> null
+  admitted_at: earlier -> null
+  last_error: null -> "job finalization expired after context settlement"
+  renewed updated_at
+agent_threads chat-1: renewed last_activity_at

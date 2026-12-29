@@ -50,6 +50,7 @@ from cloud_agent.domain.errors import Refused, Unavailable
 from cloud_agent.domain.execution import FAILED, QUEUED, TERMINAL_STATES, LeaseLost
 from cloud_agent.domain.goals import GoalReportEnvelope
 from cloud_agent.domain.reservation_refusals import ReservationDeferred
+from cloud_agent.domain.turn_endings import SettledOutcome
 from cloud_agent.goals.controller import continue_after_finish
 from cloud_agent.goals.report import parse_goal_report, unavailable
 from cloud_agent.logging_utils import get_logger
@@ -953,6 +954,9 @@ async def worker_settle_thread_sandbox(
         base_sha=body.base_sha,
         idle_timeout_seconds=body.idle_timeout_seconds,
         prompt_lost=body.prompt_lost,
+        outcome=None
+        if body.outcome is None
+        else SettledOutcome(body.outcome.state, body.outcome.detail),
     )
     if row is None:
         raise _lease_lost()

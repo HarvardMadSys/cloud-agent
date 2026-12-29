@@ -122,7 +122,7 @@ modules = [
 [host]
 title = "Host"
 package = "cloud_agent_host"
-max_exceptions = 79
+max_exceptions = 78
 layers = [
     { name = "programs", holds = "The runner and the Sandbox Manager: their commands, routes, claims and turns", modules = [
         "archive_relay", "candidate_check", "claimed_job", "control_plane_answers", "control_plane_client",
@@ -164,7 +164,6 @@ layers = [
 programs = [
     # Step 2, `Call`: what the runner and the Sandbox Manager send each other moves to the shared contract.
     "ephemeral_sign_in -> manager_api.models",
-    "sandbox_manager_client -> manager_api.models",
     # Step 4, folders for the loose modules, with the values that two of them share moved down.
     "control_plane_client -> turn.restore_point (types)",
     "runtime_downloads -> service.local_settings",

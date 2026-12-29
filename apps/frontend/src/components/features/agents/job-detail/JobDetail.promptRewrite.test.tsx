@@ -17,6 +17,7 @@ import { rewritePrompt, type RewritePromptResult } from '@/lib/api/promptRewrite
 import { transcriptPresentationDefaultKey } from '@/components/features/agents/conversation/transcriptPresentation';
 import { JobDetail } from './JobDetail';
 import type { AgentJob } from '@/components/features/agents/types';
+import '@/test/composerParts';
 
 answerQueue('ajob_1', 'succeeded');
 vi.mock('@/lib/api/promptRewrite', () => ({ rewritePrompt: vi.fn() }));

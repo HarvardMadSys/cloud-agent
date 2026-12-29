@@ -19,6 +19,7 @@ from cloud_agent_host.logging_utils import get_logger
 from cloud_agent_host.runtimes import NormalizedEvent
 from cloud_agent_host.sandbox_manager_client import SandboxManagerError
 from cloud_agent_shared import operation_profiling
+from cloud_agent_shared.contract.manager_start import StagesHad
 from cloud_agent_shared.trajectory.stages import CLONE, STAGE, STARTUP, StageLog
 
 if TYPE_CHECKING:
@@ -142,7 +143,8 @@ class StartupStages:
         try:
             answer = manager_call(*args, **kwargs)
         except SandboxManagerError as exc:
-            self.tell(exc.startup_stages)
+            if isinstance(exc.call_facts, StagesHad):
+                self.tell(exc.call_facts.startup_stages)
             raise
         self.tell(answer.pop("startup_stages", ()))
         return answer

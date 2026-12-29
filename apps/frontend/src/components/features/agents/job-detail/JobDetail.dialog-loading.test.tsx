@@ -24,6 +24,8 @@ vi.mock('@/components/features/agents/skills/SkillPicker', async (importOriginal
   await skillLoad.pending;
   return importOriginal<typeof import('@/components/features/agents/skills/SkillPicker')>();
 });
+// What the mock hands over once it may: loaded here, so that no wait below includes it.
+await vi.importActual('@/components/features/agents/skills/SkillPicker');
 
 const job = displayJob({
   id: 'job-running',

@@ -39,6 +39,7 @@ from cloud_agent_host.subscription_sign_in import SubscriptionSignInRequired, re
 from cloud_agent_host.supervisor import member_sign_ins
 from cloud_agent_host.turn import shared_live_attempt, sign_in_wait
 from cloud_agent_shared.contract.manager_members import ACTIVATION_UNKNOWN
+from cloud_agent_shared.contract.manager_start import SIGN_IN_REQUIRED, SignInNeeded
 from cloud_agent_shared.kept_logins import (
     KEPT_LOGIN_MARKER,
     KEPT_LOGIN_NEW,
@@ -72,7 +73,13 @@ _ON_A_PLAN = {
 
 
 def _refused(finished: int) -> SandboxManagerError:
-    return SandboxManagerError(503, _REFUSAL, owner_readable=True, sign_ins=finished)
+    return SandboxManagerError(
+        503,
+        _REFUSAL,
+        owner_readable=True,
+        refusal=SIGN_IN_REQUIRED,
+        facts=SignInNeeded(sign_ins=finished),
+    )
 
 
 class _Host:
@@ -681,15 +688,13 @@ def test_an_unknown_chat_or_an_old_lease_is_a_lost_lease(manager) -> None:
 
 
 def test_the_refusal_says_the_count_and_is_told_apart_from_any_other() -> None:
-    from cloud_agent_host.sandbox_manager_client import _sign_ins
-
     refusal = SubscriptionSignInRequired(required_vendor("codex"))
     refusal.sign_ins = 3
     answer = supervisor_error(refusal)
     assert answer.status_code == 503
     sent = httpx.Response(503, headers=answer.headers)
-    assert _sign_ins(sent) == 3
-    assert _sign_ins(httpx.Response(503)) is None
+    assert SignInNeeded.read(sent.headers) == SignInNeeded(sign_ins=3)
+    assert SignInNeeded.read(httpx.Response(503).headers) is None
 
 
 # ── a newer sign-in and a live process ─────────────────────────────────────
