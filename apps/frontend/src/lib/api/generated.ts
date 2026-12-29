@@ -5011,6 +5011,10 @@ export interface ApiSchemas {
     models: string[];
     name: string;
   };
+  /** What the linked provider account is for, besides signing in. */
+  ProviderAccountResponse: {
+    models: 'given' | 'needed' | 'off';
+  };
   /** What the provider sent back to the web app's callback page. */
   ProviderFinishRequest: {
     code: string;

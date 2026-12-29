@@ -5,7 +5,9 @@ import { useId, type ReactNode, type RefObject } from 'react';
 import { useT } from '@/components/providers';
 import { DialogFrame } from '@/components/ui/DialogFrame';
 import { ErrorText } from '@/components/ui/ErrorText';
+import { IconButton } from '@/components/ui/IconButton';
 import {
+  BackIcon,
   DownloadIcon,
   FolderIcon,
   PencilIcon,
@@ -16,11 +18,18 @@ import {
 import { SegmentedControl } from '@/components/ui/SegmentedControl';
 import { SHEET_CARD, SheetGroup, SheetRow } from '@/components/ui/SheetList';
 import { Spinner } from '@/components/ui/Spinner';
+import { StatusGlyph } from '@/components/ui/StatusGlyph';
 import { Switch } from '@/components/ui/Switch';
+import { useSheetPages } from '@/components/ui/useSheetPages';
 import { isNamedProject, isTemporaryWorkspace } from '@/lib/temporaryWorkspace';
+import { useMountedRef } from '@/lib/useMountedRef';
 import { RowIcon } from '../composer/ComposerPlusMenu';
 import { ActivityIcon } from '../conversation/ActivityWindow';
+import { SideChatRows } from '../conversation/SideChatRows';
+import { SideChatIcon } from '../conversation/SideChatsMenu';
+import { sideChatTabOf } from '../conversation/sideChatStorage';
 import { BoxesIcon } from '../conversation/SubagentPane';
+import { useSideChats } from '../conversation/useSideChats';
 import type { TaskActions } from '../conversation/useTaskActions';
 import { ForkedFrom } from '../fork/ForkedFrom';
 import { FORK_WORDS } from '../fork/ForkMenuItem';
@@ -31,7 +40,8 @@ import { ArchiveIcon } from '../sidebar/ArchiveControls';
 import { PinIcon } from '../sidebar/TaskRowMenu';
 import { taskList } from '../taskList';
 import { shownChangeCount, useChangeCount } from '../workspace/changeCount';
-import type { WorkspaceTab } from '../workspace/useWorkspaceTabs';
+import { PART_NAMES } from '../workspace/partNames';
+import type { SideChatTab } from '../workspace/useWorkspaceTabs';
 import { TAB_GLYPHS } from '../workspace/WorkspaceTabBar';
 import { useContextSize } from './ContextMeter';
 import { VIEW_LABELS } from './HeaderControls';
@@ -97,13 +107,17 @@ function TaskParts({ panels, job, leaveFor }: Pick<TaskSheetProps, 'panels' | 'j
   const count = shownChangeCount(job);
   const changes = useChangeCount(typeof count === 'number' ? count : 0);
   const context = useContextSize();
-  const { tab, setTab, openWorkspace } = panels;
-  const workspace = (part: WorkspaceTab) => () => leaveFor(() => openWorkspace(part));
+  const { tab, workspaceOpen, workspaceTab, openPart } = panels;
+  const shown = workspaceOpen ? workspaceTab : tab;
+  const tile = (part: Parameters<typeof openPart>[0]) => ({
+    current: shown === part,
+    onOpen: () => leaveFor(() => openPart(part)),
+  });
   return (
     <div className="mt-3 grid grid-cols-3 gap-2 max-[359px]:grid-cols-2 sm:grid-cols-6">
       <PartTile
         icon={glyph(TAB_GLYPHS.git)}
-        label={t('jobPage.changes')}
+        label={t(PART_NAMES.git)}
         figure={
           count ? (
             <span className={FIGURE}>
@@ -114,14 +128,10 @@ function TaskParts({ panels, job, leaveFor }: Pick<TaskSheetProps, 'panels' | 'j
             </span>
           ) : null
         }
-        onOpen={workspace('git')}
+        {...tile('git')}
       />
-      <PartTile icon={<FolderIcon />} label={t('jobPage.files')} onOpen={workspace('files')} />
-      <PartTile
-        icon={<TerminalIcon />}
-        label={t('jobPage.terminal')}
-        onOpen={workspace('terminal')}
-      />
+      <PartTile icon={<FolderIcon />} label={t(PART_NAMES.files)} {...tile('files')} />
+      <PartTile icon={<TerminalIcon />} label={t(PART_NAMES.terminal)} {...tile('terminal')} />
       <PartTile
         icon={glyph([
           'M6 7v10',
@@ -129,13 +139,11 @@ function TaskParts({ panels, job, leaveFor }: Pick<TaskSheetProps, 'panels' | 'j
           'M6 7a2 2 0 1 0 0-4 2 2 0 0 0 0 4Zm0 14a2 2 0 1 0 0-4 2 2 0 0 0 0 4Z',
         ])}
         label={t(VIEW_LABELS.trajectory)}
-        current={tab === 'trajectory'}
-        onOpen={() => leaveFor(() => setTab('trajectory'))}
+        {...tile('trajectory')}
       />
       <PartTile
         icon={glyph(['M5.6 18.5a9 9 0 1 1 12.8 0', 'm12 13 3.5-4'])}
         label={t(VIEW_LABELS.context)}
-        current={tab === 'context'}
         figure={
           context ? (
             <span
@@ -147,12 +155,12 @@ function TaskParts({ panels, job, leaveFor }: Pick<TaskSheetProps, 'panels' | 'j
             </span>
           ) : null
         }
-        onOpen={() => leaveFor(() => setTab('context'))}
+        {...tile('context')}
       />
       <PartTile
         icon={glyph(TAB_GLYPHS.environment)}
-        label={t('environment.title')}
-        onOpen={workspace('environment')}
+        label={t(PART_NAMES.environment)}
+        {...tile('environment')}
       />
     </div>
   );
@@ -261,22 +269,20 @@ const FORK_ICONS = {
 
 /** What makes another conversation of this one. */
 function CopyRows({
-  panels,
   forkBlocked,
   making,
   onFork,
   actions,
   leaveFor,
-}: Pick<TaskSheetProps, 'panels' | 'forkBlocked' | 'making' | 'onFork' | 'actions' | 'leaveFor'>) {
+  children,
+}: Pick<TaskSheetProps, 'forkBlocked' | 'making' | 'onFork' | 'actions' | 'leaveFor'> & {
+  children: ReactNode;
+}) {
   const t = useT();
   const inactive = Boolean(forkBlocked) || actions.busy;
   return (
     <SheetGroup>
-      <SheetRow
-        icon={glyph(['M4 5.5h16v11h-9l-4 3.5v-3.5H4v-11Z'])}
-        label={t('sideChat.new')}
-        onClick={() => leaveFor(() => panels.openWorkspace(panels.addSideChat()))}
-      />
+      {children}
       {(['fork', 'join'] as const).map((kind) => {
         const pending = making === kind;
         return (
@@ -379,25 +385,91 @@ function TaskPlace({ job, status }: Pick<TaskSheetProps, 'job' | 'status'>) {
   );
 }
 
+/** The task's side chats, with those that only a tab of this browser holds. */
+function useTaskSideChats({ panels, job, userId, leaveFor }: TaskSheetProps) {
+  const { workspaceTabs, workspaceOpen, workspaceTab, openPart } = panels;
+  const { chats } = workspaceTabs;
+  const { threadId } = job;
+  const mounted = useMountedRef();
+  const open = (chat?: Parameters<typeof panels.addSideChat>[0]) =>
+    leaveFor(() => openPart(panels.addSideChat(chat)));
+  const close = (id: SideChatTab['id']) => {
+    if (workspaceOpen && workspaceTab === id) openPart('chat');
+    return panels.closeSideChat(id);
+  };
+  const sideChats = useSideChats({
+    ...{ threadId, userId, chats },
+    shown: Boolean(userId),
+    // Its first message may still have been read when the reader closed the sheet.
+    onOpen: (chat) => mounted.current && open(chat),
+    onClose: close,
+  });
+  const sent = new Set(
+    sideChats.listed.map(({ thread_id }) => sideChatTabOf(userId ?? '', threadId, thread_id)),
+  );
+  return { sideChats, unsent: chats.filter(({ id }) => !sent.has(id)), open, close };
+}
+
 /** What a phone's task page can show and do, which a wider window has in its header. */
 export function TaskSheet(props: TaskSheetProps) {
   const { panels, job, title, status, returnFocus, onClose } = props;
   const t = useT();
+  const pages = useSheetPages<'sideChats'>();
+  const { sideChats, unsent, open, close } = useTaskSideChats(props);
+  const count = sideChats.listed.length + unsent.length;
+  const onChat = panels.tab === 'chat' && !panels.workspaceOpen;
   return (
     <DialogFrame
       sheet
       ground="cards"
-      title={title}
-      description={<TaskPlace job={job} status={status} />}
+      title={pages.page ? t('sideChats.title') : title}
+      description={pages.page ? undefined : <TaskPlace job={job} status={status} />}
+      back={
+        pages.page ? (
+          <IconButton
+            ref={pages.back}
+            label={t('workspaceFiles.back')}
+            onClick={pages.leave}
+            className="-ml-2.5 -mr-2.5"
+          >
+            <BackIcon />
+          </IconButton>
+        ) : undefined
+      }
       returnFocus={returnFocus}
       closeLabel={t('taskActions.close')}
       onClose={onClose}
     >
-      <TaskParts {...props} />
-      {panels.tab === 'chat' ? <StepsShown {...props} /> : null}
-      <RunRows {...props} />
-      <CopyRows {...props} />
-      <KeepRows {...props} />
+      {pages.page ? (
+        <div
+          style={{ minHeight: pages.height && `min(${pages.height}px, 60dvh)` }}
+          className="ui-enter"
+        >
+          <SideChatRows
+            {...{ sideChats, unsent }}
+            onNew={() => open()}
+            onOpen={open}
+            onClose={close}
+          />
+        </div>
+      ) : (
+        <div ref={pages.list} className="flow-root">
+          <TaskParts {...props} />
+          {onChat ? <StepsShown {...props} /> : null}
+          <RunRows {...props} />
+          <CopyRows {...props}>
+            <SheetRow
+              icon={sideChats.running ? <StatusGlyph mark="running" /> : <SideChatIcon />}
+              label={t(count ? 'sideChats.title' : 'sideChat.new')}
+              {...(count
+                ? { detail: count, ...pages.row('sideChats') }
+                : { onClick: () => open() })}
+            />
+          </CopyRows>
+          <KeepRows {...props} />
+        </div>
+      )}
+      {sideChats.asked}
     </DialogFrame>
   );
 }
