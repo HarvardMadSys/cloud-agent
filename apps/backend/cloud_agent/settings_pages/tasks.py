@@ -29,7 +29,8 @@ PAGE = SettingsPage(
             (
                 Setting(
                     "turns.max_running_per_user",
-                    "Running turns per user",
+                    "Running turns",
+                    former_label="Running turns per user",
                     default=4,
                     minimum=0,
                     maximum=10_000,
@@ -43,7 +44,8 @@ PAGE = SettingsPage(
                 ),
                 Setting(
                     "turns.max_queued_per_user",
-                    "Queued turns per user",
+                    "Queued turns",
+                    former_label="Queued turns per user",
                     default=20,
                     minimum=0,
                     maximum=10_000,
@@ -57,7 +59,8 @@ PAGE = SettingsPage(
                 ),
                 Setting(
                     "streams.max_per_user",
-                    "Live streams per account",
+                    "Open live views",
+                    former_label="Live streams per account",
                     default=24,
                     minimum=1,
                     maximum=1_000_000,
@@ -76,7 +79,8 @@ PAGE = SettingsPage(
             (
                 Setting(
                     "attachments.max_file_bytes",
-                    "Maximum upload file size (bytes)",
+                    "Largest file",
+                    former_label="Maximum upload file size (bytes)",
                     default=5 * _MIB,
                     minimum=1,
                     maximum=5 * _MIB,
@@ -85,7 +89,8 @@ PAGE = SettingsPage(
                 ),
                 Setting(
                     "attachments.max_total_bytes",
-                    "Maximum upload total size (bytes)",
+                    "Largest upload",
+                    former_label="Maximum upload total size (bytes)",
                     default=20 * _MIB,
                     minimum=1,
                     maximum=20 * _MIB,
@@ -94,7 +99,8 @@ PAGE = SettingsPage(
                 ),
                 Setting(
                     "attachments.max_files",
-                    "Maximum upload file count",
+                    "Files per upload",
+                    former_label="Maximum upload file count",
                     default=50,
                     minimum=1,
                     maximum=50,
@@ -104,7 +110,8 @@ PAGE = SettingsPage(
                 # would not stop one account from growing the database without end.
                 Setting(
                     "attachments.max_user_bytes",
-                    "Maximum stored upload bytes per user",
+                    "Stored files per user",
+                    former_label="Maximum stored upload bytes per user",
                     default=1024 * _MIB,
                     minimum=1,
                     maximum=64 * 1024 * _MIB,
@@ -122,7 +129,8 @@ PAGE = SettingsPage(
             (
                 Setting(
                     "skills.max_skill_bytes",
-                    "Maximum skill size (bytes)",
+                    "Largest skill",
+                    former_label="Maximum skill size (bytes)",
                     default=64 * 1024,
                     minimum=1,
                     maximum=64 * 1024,
@@ -130,14 +138,16 @@ PAGE = SettingsPage(
                 ),
                 Setting(
                     "skills.max_selected",
-                    "Maximum selected skills",
+                    "Skills per task",
+                    former_label="Maximum selected skills",
                     default=16,
                     minimum=1,
                     maximum=16,
                 ),
                 Setting(
                     "skills.max_selection_bytes",
-                    "Maximum selected skill size (bytes)",
+                    "Skills per task, total size",
+                    former_label="Maximum selected skill size (bytes)",
                     default=128 * 1024,
                     minimum=1,
                     maximum=128 * 1024,
@@ -145,7 +155,8 @@ PAGE = SettingsPage(
                 ),
                 Setting(
                     "skills.max_library",
-                    "Maximum library skills",
+                    "Skills per user",
+                    former_label="Maximum library skills",
                     default=100,
                     minimum=1,
                     maximum=100,
@@ -173,7 +184,8 @@ PAGE = SettingsPage(
             (
                 Setting(
                     "vscode_extensions",
-                    "VS Code extensions",
+                    "Extensions",
+                    former_label="VS Code extensions",
                     default=DEFAULT_VSCODE_EXTENSIONS,
                     comma_separated=True,
                     check=lambda value: bool(_EXTENSIONS.fullmatch(value)),
@@ -193,7 +205,8 @@ PAGE = SettingsPage(
                 # Covers a decision in flight, yet a goal nothing is working on is noticed.
                 Setting(
                     "goals.arm_after_seconds",
-                    "Goal activation delay (seconds)",
+                    "Start after",
+                    former_label="Goal activation delay (seconds)",
                     default=60.0,
                     minimum=1,
                     maximum=3600,
@@ -203,7 +216,8 @@ PAGE = SettingsPage(
                 # itself.
                 Setting(
                     "goals.stalled_after_seconds",
-                    "Goal stall timeout (seconds)",
+                    "Stalled after",
+                    former_label="Goal stall timeout (seconds)",
                     default=900.0,
                     minimum=60,
                     maximum=86_400,
@@ -211,7 +225,8 @@ PAGE = SettingsPage(
                 ),
                 Setting(
                     "goals.max_wakeup_attempts",
-                    "Maximum goal wakeup attempts",
+                    "Wake-up tries",
+                    former_label="Maximum goal wakeup attempts",
                     default=5,
                     minimum=1,
                     maximum=100,
@@ -219,7 +234,8 @@ PAGE = SettingsPage(
                 # The first step; each retry doubles it up to goals.wakeup_backoff_max_seconds.
                 Setting(
                     "goals.wakeup_backoff_seconds",
-                    "Goal wakeup retry delay (seconds)",
+                    "First retry after",
+                    former_label="Goal wakeup retry delay (seconds)",
                     default=5.0,
                     minimum=0.1,
                     maximum=300,
@@ -227,7 +243,8 @@ PAGE = SettingsPage(
                 ),
                 Setting(
                     "goals.wakeup_backoff_max_seconds",
-                    "Maximum goal retry delay (seconds)",
+                    "Longest wait between retries",
+                    former_label="Maximum goal retry delay (seconds)",
                     default=300.0,
                     minimum=1,
                     maximum=3600,
@@ -241,7 +258,8 @@ PAGE = SettingsPage(
             (
                 Setting(
                     "max_attempts",
-                    "Maximum job attempts",
+                    "Tries per turn",
+                    former_label="Maximum job attempts",
                     default=3,
                     minimum=1,
                     maximum=20,
@@ -249,7 +267,8 @@ PAGE = SettingsPage(
                 # How long an idle resident process keeps running after its host goes quiet.
                 Setting(
                     "residency_ttl_s",
-                    "Residency lease duration (seconds)",
+                    "Keep a sandbox reserved for",
+                    former_label="Residency lease duration (seconds)",
                     default=1800.0,
                     minimum=120,
                     maximum=86_400,
@@ -258,7 +277,8 @@ PAGE = SettingsPage(
                 ),
                 Setting(
                     "attachments.staged_retention_hours",
-                    "Abandoned upload retention (hours)",
+                    "Keep unsent uploads for",
+                    former_label="Abandoned upload retention (hours)",
                     default=24,
                     minimum=1,
                     maximum=8760,

@@ -385,7 +385,7 @@ describe('what a server runs and how full it is', () => {
       return;
     }
     expect(warning).toHaveAttribute('role', 'status');
-    expect(warning?.getAttribute('title')).toContain('Set Container disk above 0');
+    expect(warning?.getAttribute('title')).toContain('Set Disk above 0');
   });
 
   it('draws a host whose optional pool fields are all null or empty', async () => {

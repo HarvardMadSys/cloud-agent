@@ -48,6 +48,17 @@ export function MailState({ entry, className }: { entry: MailEntry; className?: 
   return <StateWord state={entry.status} className={className} />;
 }
 
+/** How many the mail server did not confirm, where there are any. Some of them may have arrived. */
+export function FailedCount({ entry: { failed_count: count = 0 } }: { entry: MailEntry }) {
+  const { t } = useLocale();
+  if (count === 0) return null;
+  return (
+    <span className="whitespace-nowrap text-xs text-status-error">
+      {t('adminAccounts.mail.failedCount', { count })}
+    </span>
+  );
+}
+
 /** The people of a cancelled message stay stored as pending, and nothing will reach them. */
 export function RecipientState({ row, cancelled }: { row: MailRecipient; cancelled: boolean }) {
   const { t } = useLocale();

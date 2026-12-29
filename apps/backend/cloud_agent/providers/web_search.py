@@ -19,6 +19,7 @@ from urllib.parse import urlsplit
 
 import httpx
 
+from cloud_agent.outbound.clients import AddressPolicy, outbound_client
 from cloud_agent.settings import text_setting
 from cloud_agent_shared.shared_protocol import PLATFORM_MCP_SERVER_PREFIX
 
@@ -616,5 +617,5 @@ async def search(
 
     if client is not None:
         return _bounded_result(await send(client), provider, request)
-    async with httpx.AsyncClient() as owned:
+    async with outbound_client(AddressPolicy.CODE_NAMED) as owned:
         return _bounded_result(await send(owned), provider, request)

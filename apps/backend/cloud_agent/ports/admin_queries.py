@@ -19,34 +19,11 @@ if TYPE_CHECKING:
     from datetime import date, datetime
 
     from cloud_agent.domain.usage_sums import AdminUsageAggregate, BucketSize
-    from cloud_agent.schemas.admin_conversations import (
-        AdminConversationDetail,
-        AdminConversationList,
-        ConversationCursor,
-        ConversationTurnsCursor,
-    )
-    from cloud_agent.schemas.admin_database import (
-        DatabaseQuery,
-        DatabaseQueryResult,
-        DatabaseTables,
-    )
     from cloud_agent.schemas.admin_observability import (
         AdminRunCounts,
         AdminRunList,
         RunCursor,
         RunFilters,
-    )
-    from cloud_agent.schemas.admin_sandbox_inventory import (
-        AdminSandboxInventoryPage,
-        SandboxInventoryCursor,
-    )
-    from cloud_agent.schemas.admin_sandboxes import (
-        AdminSandboxDetail,
-        AdminSandboxHistoryPage,
-        AdminSandboxList,
-        SandboxCursor,
-        SandboxHistoryCursor,
-        SandboxStateFilter,
     )
 
 
@@ -81,146 +58,6 @@ class SummedUsage:
     by: Mapping[UsageKey, Mapping[str | None, AdminUsageAggregate]]
 
 
-class AdminConversationQueries(Protocol):
-    """Conversations whose turns match a run cohort, and one conversation's turns."""
-
-    async def list_conversations(
-        self,
-        *,
-        filters: RunFilters,
-        since: datetime,
-        until: datetime,
-        cursor: ConversationCursor | None,
-        limit: int,
-    ) -> AdminConversationList:
-        """Conversations ordered by their newest matching turn, then identity.
-
-        A Fork's copied turns match nothing, except that a Fork without a turn
-        of its own is listed by them while ``filters`` names no state.
-        """
-        ...
-
-    async def detail(
-        self,
-        thread_id: str,
-        *,
-        filters: RunFilters,
-        since: datetime | None,
-        until: datetime | None,
-        cursor: ConversationTurnsCursor | None,
-        limit: int,
-    ) -> AdminConversationDetail | None:
-        """Keep all turns in context, marking matches instead of hiding siblings."""
-        ...
-
-
-class AdminDatabaseQueries(Protocol):
-    """Read-only, parameterized access to explicitly reviewed Agent columns."""
-
-    async def list_tables(self) -> DatabaseTables:
-        """The reviewed tables and the columns of each that may be read."""
-        ...
-
-    async def query(self, request: DatabaseQuery) -> DatabaseQueryResult:
-        """One bounded, filtered page of a reviewed table.
-
-        Raises:
-            DatabaseQueryInvalid: If the request names an unreviewed column or value.
-            DatabaseQueryTimeout: If the statement exceeds its timeout.
-            DatabaseQueryUnavailable: If the database cannot answer.
-        """
-        ...
-
-
-@dataclass(frozen=True, slots=True)
-class PendingApplications:
-    """The sign-up applications that wait for review."""
-
-    count: int
-    oldest_submitted_at: datetime | None
-    #: Who has waited longest: each account's own name, else what it signs in with.
-    names: list[str]
-
-
-@dataclass(frozen=True, slots=True)
-class UnfinishedTurns:
-    """The turns running now and those waiting to be started."""
-
-    running: int
-    #: A turn behind an unfinished one of its conversation waits for that, and is not counted.
-    waiting: int
-
-
-@dataclass(frozen=True, slots=True)
-class HostTurns:
-    """How many turns a host had, with the name its server reports."""
-
-    host: str
-    name: str
-    count: int
-
-
-@dataclass(frozen=True, slots=True)
-class FailedTurns:
-    """The turns of a window that failed, and the host most of them last ran on."""
-
-    count: int
-    #: ``None`` when no host had taken any of them.
-    most_on: HostTurns | None
-
-
-@dataclass(frozen=True, slots=True)
-class SandboxDeletion:
-    """A sandbox whose deletion was requested and has not finished."""
-
-    sandbox_id: str
-    requested_at: datetime
-
-
-@dataclass(frozen=True, slots=True)
-class UnfinishedDeletions:
-    """The sandbox deletions that stand open, with the longest waiting first."""
-
-    count: int
-    oldest: list[SandboxDeletion]
-
-
-class AdminOverviewQueries(Protocol):
-    """The counts the admin Overview shows that no other admin read gives."""
-
-    async def pending_applications(self, *, named: int) -> PendingApplications:
-        """How many applications wait for review, and who the ``named`` longest waiting are."""
-        ...
-
-    async def unfinished_turns(self) -> UnfinishedTurns:
-        """How many turns run now, and how many wait to be started."""
-        ...
-
-    async def unfinished_deletions(self, *, before: datetime, named: int) -> UnfinishedDeletions:
-        """The sandbox deletions requested before ``before`` that have not finished.
-
-        However old, and also those whose automatic retries stopped, which wait for an
-        administrator to resume them. The ``named`` longest waiting are named.
-        """
-        ...
-
-    async def failed_turns(self, *, since: datetime, until: datetime) -> FailedTurns:
-        """The turns created in ``[since, until)`` that ended failed.
-
-        The same turns the admin runs list shows for ``state=failed`` and that
-        window, so a Fork's copies of its source's turns are left out.
-        """
-        ...
-
-    async def shared_token_actions(self, *, since: datetime) -> tuple[int, datetime | None]:
-        """How many audit entries the shared ``ADMIN_TOKEN`` wrote from ``since``, and the newest.
-
-        The entries the Audit log lists for that actor: what the token changed
-        or read there, not every request it made.
-        """
-        ...
-
-
 class AdminRunQueries(Protocol):
     """Content-free run metadata and attempts."""
 
@@ -236,7 +73,7 @@ class AdminRunQueries(Protocol):
         """A creation-time window of runs and a keyset page within it.
 
         A Fork's copies of its source's turns are left out: they never ran.
-        :meth:`AdminConversationQueries.detail` returns them.
+        ``Storage.admin_conversations.detail`` returns them.
         """
         ...
 
@@ -261,55 +98,6 @@ class AdminRunQueries(Protocol):
 
     async def attempts(self, job_id: str) -> list[dict[str, Any]]:
         """Read execution identities and their server names, without credentials or failure text."""
-        ...
-
-
-class AdminSandboxInventory(Protocol):
-    """Consistent pages of every sandbox group, then only the groups that changed."""
-
-    async def read(
-        self,
-        *,
-        cursor: SandboxInventoryCursor | None,
-        state: str,
-        include_archived: bool,
-        limit: int,
-    ) -> AdminSandboxInventoryPage:
-        """Return one projected snapshot page or one bounded change page."""
-        ...
-
-
-class AdminSandboxQueries(Protocol):
-    """Sandbox groups, one group's detail, and its history."""
-
-    @property
-    def inventory(self) -> AdminSandboxInventory:
-        """The snapshot-and-changes reader behind the console's sandbox list."""
-        ...
-
-    async def list_sandboxes(
-        self,
-        *,
-        cursor: SandboxCursor | None,
-        limit: int,
-        state: SandboxStateFilter,
-        include_archived: bool = False,
-    ) -> AdminSandboxList:
-        """A page of the groups in ``state``, archived ones only when asked for."""
-        ...
-
-    async def detail(self, sandbox_id: str) -> AdminSandboxDetail | None:
-        """One group with its members, checkpoints and deletion attempts."""
-        ...
-
-    async def history(
-        self,
-        sandbox_id: str,
-        *,
-        cursor: SandboxHistoryCursor | None,
-        limit: int,
-    ) -> AdminSandboxHistoryPage | None:
-        """A page of one group's lifecycle events, or None when it does not exist."""
         ...
 
 
@@ -354,15 +142,18 @@ class AdminUsageQueries(Protocol):
         model: str | None,
         user_ids: list[str],
         models: list[str],
+        by_day: bool,
     ) -> list[dict[str, Any]]:
         """What the model relay recorded for provided models over ``[first_day, last_day]``.
 
         One row adds up every request the relay recorded on those UTC days
         that matches ``user_id`` and ``model`` (``level`` ``"total"``). Then
         one row per account of ``user_ids`` (``"user"``) and one per model of
-        ``models`` (``"model"``) among them. Each row has ``level``,
-        ``user_id``, ``model``, ``cost_microusd``, ``requests`` and
-        ``estimated_requests``.
+        ``models`` (``"model"``) among them, and with ``by_day`` one per day
+        that has a request (``"day"``). Each row has ``level``, ``user_id``,
+        ``model``, ``day``, ``cost_microusd``, ``requests``,
+        ``estimated_requests`` and ``unpriced_requests``: the requests recorded
+        at no cost, of a model its connection still lists without a price.
 
         Raises:
             UsageQueryUnavailable: If the read fails or exceeds its timeout.

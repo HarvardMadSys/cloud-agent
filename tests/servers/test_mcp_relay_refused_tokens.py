@@ -25,9 +25,9 @@ from tests.unit.test_mcp_refresh import (
 
 from cloud_agent.mcp import host as host_module, refresh, runtime as mcp_runtime
 from cloud_agent.mcp.host import McpHost
-from cloud_agent.mcp.net_policy import EgressPolicy
 from cloud_agent.mcp.registry import mcp_cipher
 from cloud_agent.mcp.transports import connect_streamable
+from cloud_agent.outbound.addresses import EgressPolicy
 
 if TYPE_CHECKING:
     from collections.abc import AsyncIterator

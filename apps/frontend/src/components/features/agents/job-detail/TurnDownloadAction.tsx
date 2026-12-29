@@ -1,9 +1,9 @@
 'use client';
 
 import { useT } from '@/components/providers';
+import { Button } from '@/components/ui/Button';
 import { DownloadIcon } from '@/components/ui/icons';
 import { Spinner } from '@/components/ui/Spinner';
-import { TURN_ACTION } from '../conversation/turnAction';
 import { DownloadError, useWorkspaceDownload } from '../workspace/TemporaryWorkspace';
 
 /**
@@ -17,20 +17,18 @@ export function TurnDownloadAction({ jobId }: { jobId: string }) {
   const name = t(downloading ? 'temporaryWorkspace.downloading' : 'temporaryWorkspace.download');
   return (
     <>
-      <button
-        type="button"
+      <Button
+        look="quiet"
         onClick={() => void download()}
-        aria-disabled={downloading}
-        aria-busy={downloading}
+        busy={downloading}
         aria-label={name}
         title={name}
-        className={`${TURN_ACTION} ui-button-held`}
       >
         <span className="ui-quiet-mark">
           {downloading ? <Spinner /> : <DownloadIcon size={14} />}
         </span>
         <span>{t('temporaryWorkspace.downloadShort')}</span>
-      </button>
+      </Button>
       <DownloadError error={error} className="order-last basis-full px-1.5" />
     </>
   );

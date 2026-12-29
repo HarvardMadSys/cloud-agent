@@ -19,14 +19,18 @@ from urllib.parse import quote
 import httpx
 
 from cloud_agent.logging_utils import get_logger
-from cloud_agent.mcp.http_body import IDENTITY_ENCODING_HEADERS, iter_response_bytes
 from cloud_agent.mcp.launch import (
     LaunchPlanError,
     is_exact_release,
     package_index,
     split_package_reference,
 )
-from cloud_agent.mcp.tls import shared_tls_context
+from cloud_agent.outbound.clients import AddressPolicy, outbound_client
+from cloud_agent.outbound.http_body import (
+    IDENTITY_ENCODING_HEADERS,
+    iter_response_bytes,
+)
+from cloud_agent.outbound.tls import shared_tls_context
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Iterable, Mapping
@@ -148,7 +152,8 @@ class Releases:
             url = f"{NPM_REGISTRY}/{quote(name, safe='@/')}/{quote(tag, safe='')}"
         else:
             url = f"{PYPI_JSON_API}/{quote(_pypi_name(name), safe='')}/json"
-        client = httpx.AsyncClient(
+        client = outbound_client(
+            AddressPolicy.CODE_NAMED,
             timeout=timeout,
             transport=self._transport,
             verify=shared_tls_context(),

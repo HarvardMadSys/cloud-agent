@@ -108,15 +108,15 @@ msgstr ""
 "`agent-keys` 卷中，控制平面会把其余密钥生成到自己的设置里（[新安装](operations.md#admin-"
 "settings)）。请把这个卷与数据库分开备份，否则已保存的连接和设置将无法解密。"
 
-#: ../developer/smoke.md:46
+#: ../developer/smoke.md:44
 msgid ""
 "Confirm the site address in first-run setup (`/setup/administrator`), or"
-"     set **Web app URL** and **Public API URL** under Admin → Settings →"
+"     set **Web address** and **API address** under Admin → Settings →"
 "     General. The     app is served at the root of its hostname, with the"
 " API at `/api`."
 msgstr ""
 "在首次运行设置（`/setup/administrator`）中确认站点地址，或在 Admin → Settings → General 中设置 "
-"**Web app URL** 和 **Public API URL**。应用部署在其主机名的根路径，API 在 `/api`。"
+"**Web address** 和 **API address**。应用部署在其主机名的根路径，API 在 `/api`。"
 
 #: ../developer/smoke.md:50
 msgid ""
@@ -354,4 +354,3 @@ msgid ""
 "section, and the source SHA, environment, host, job and pull request "
 "identifiers. Keep the record with the deployment's acceptance evidence."
 msgstr "边做边记录：每个编号小节的 UTC 时间、结果和备注，以及源码 SHA、环境、主机、任务和拉取请求的标识。把记录和部署的验收证据放在一起。"
-

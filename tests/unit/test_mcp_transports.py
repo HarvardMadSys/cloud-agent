@@ -29,7 +29,6 @@ from cloud_agent.mcp.models import (
     AuthProfile,
     HeaderAuth,
 )
-from cloud_agent.mcp.net_policy import EgressPolicy, normalize_url
 from cloud_agent.mcp.protocol import ProtocolError, initialize_params, negotiate_version
 from cloud_agent.mcp.transports import (
     NOT_STREAMABLE_HTTP,
@@ -40,6 +39,10 @@ from cloud_agent.mcp.transports import (
     build_headers,
     connect_streamable,
     guard_target,
+)
+from cloud_agent.outbound.addresses import (
+    EgressPolicy,
+    normalize_url,
 )
 
 pytestmark = pytest.mark.asyncio
@@ -726,13 +729,13 @@ class TestAddressPinning:
 
     async def test_the_backend_dials_the_pinned_address(self) -> None:
         """The mechanism, without a socket: a checked name keeps its answer."""
-        from cloud_agent.mcp.net_policy import (
+        from cloud_agent.outbound.addresses import (
             UncheckedTarget,
             check_addresses,
             dial_spellings,
             pinned_addresses,
         )
-        from cloud_agent.mcp.transports import _PinnedNetworkBackend
+        from cloud_agent.outbound.pinned_dial import _PinnedNetworkBackend
 
         check_addresses("mcp.example.com", ["198.51.100.7"], EgressPolicy(allow_private=True))
         assert pinned_addresses("mcp.example.com") == ("198.51.100.7",)
@@ -786,7 +789,7 @@ class TestAddressPinning:
         self, monkeypatch: pytest.MonkeyPatch
     ) -> None:
         """The check spells the name one way and the dialler another."""
-        from cloud_agent.mcp.transports import _PinnedNetworkBackend
+        from cloud_agent.outbound.pinned_dial import _PinnedNetworkBackend
 
         real_getaddrinfo = socket.getaddrinfo
 
@@ -849,8 +852,8 @@ class TestAddressPinning:
 
     async def test_the_addresses_tried_share_one_connect_budget(self) -> None:
         """Three addresses are not three timeouts."""
-        from cloud_agent.mcp.net_policy import check_addresses
-        from cloud_agent.mcp.transports import _PinnedNetworkBackend
+        from cloud_agent.outbound.addresses import check_addresses
+        from cloud_agent.outbound.pinned_dial import _PinnedNetworkBackend
 
         seen: list[float | None] = []
 
@@ -889,8 +892,12 @@ class TestAddressPinning:
 
     async def test_the_fass_name_is_pinned_under_the_spelling_that_is_dialled(self) -> None:
         """``str.encode("idna")`` is not what this stack dials."""
-        from cloud_agent.mcp.net_policy import check_addresses, dial_spellings, pinned_addresses
-        from cloud_agent.mcp.transports import _PinnedNetworkBackend
+        from cloud_agent.outbound.addresses import (
+            check_addresses,
+            dial_spellings,
+            pinned_addresses,
+        )
+        from cloud_agent.outbound.pinned_dial import _PinnedNetworkBackend
 
         check_addresses("faß.example", ["198.51.100.4"], EgressPolicy(allow_private=True))
         assert "xn--fa-hia.example" in dial_spellings("faß.example")

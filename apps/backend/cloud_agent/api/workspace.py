@@ -57,6 +57,7 @@ from cloud_agent.application.chat_workspace import (
     require_workspace_started,
     workspace_missing,
 )
+from cloud_agent.application.conversation_access import Denied, environment_access, require_allowed
 from cloud_agent.application.kept_logins import keep_terminal_sign_in, keeps_sign_in
 from cloud_agent.application.subscriptions import subscription_offer
 from cloud_agent.application.workspace_repositories import (
@@ -65,7 +66,7 @@ from cloud_agent.application.workspace_repositories import (
 )
 from cloud_agent.domain.conversation_refusals import JobNotFound
 from cloud_agent.domain.errors import Refused, Unavailable
-from cloud_agent.environments.environments import EnvironmentAccessRevoked, EnvironmentNotFound
+from cloud_agent.environments.environments import EnvironmentAccessRevoked
 from cloud_agent.logging_utils import get_logger
 from cloud_agent.measurement import measurement_writer
 from cloud_agent.measurement.operation_measurement import (
@@ -876,13 +877,16 @@ def _terminal_stream_guard(
         )
 
     async def still_held() -> bool:
+        if binding_id:
+            environment = await environment_access(
+                require_store(store).environments, user_id, str(binding_id)
+            )
+            if isinstance(environment, Denied):
+                return False
+            require_allowed(environment)
         try:
-            if binding_id:
-                await require_store(store).environments.require_binding_access(
-                    user_id, str(binding_id)
-                )
             await terminal_access(request).recheck(user_id, chat_workspace_id(job), repositories)
-        except (EnvironmentAccessRevoked, EnvironmentNotFound, RepoAccessUnavailable, Refused):
+        except (RepoAccessUnavailable, Refused):
             return False
         return True
 

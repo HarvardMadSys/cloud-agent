@@ -2,7 +2,7 @@
 export const WEB_APP_URL = 'web_base_url';
 
 /**
- * The origin a Web app URL names when it is not `served`; null when they match or it names none.
+ * The origin a web address names when it is not `served`; null when they match or it names none.
  * The control plane never uses a request's own address for these links. Another origin can be
  * intended (an alias of the same app), so the page warns and does not refuse.
  */
@@ -22,6 +22,6 @@ export function webAppUrlWarning(value: unknown): string | null {
   const served = window.location.origin;
   const other = otherWebOrigin(value, served);
   return other
-    ? `This console is open at ${served}, but the Web app URL is ${other}. Sign-in callbacks and links in emails are built from the Web app URL. If ${other} is not another address of this app, change it.`
+    ? `This console is open at ${served}, but the web address is ${other}. Sign-in callbacks and links in emails are built from the web address. If ${other} is not another address of this app, change it.`
     : null;
 }

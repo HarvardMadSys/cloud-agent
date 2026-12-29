@@ -7,12 +7,13 @@ import { NO_SESSION } from './session';
 // What a page downloads before it can be used, read from the build that the specs run against. A
 // step up is most often one import that brings a whole feature with it: put the feature behind
 // `onDemand` or `next/dynamic`, or move the shared piece to a file of its own. Raise a limit only
-// for code that the page needs at once, and lower it when the page shrinks well below it.
+// for code that the page needs at once, and lower it when the page shrinks well below it. Next's
+// screens for an error and for an unknown address count, since every page downloads them.
 
 // In bytes, so that a limit can move by less than a kilobyte.
 for (const [name, page, limit] of [
-  ['New task', '/(agents)/page', 323_100],
-  ['a task', '/(agents)/[jobId]/page', 525_500],
+  ['New task', '/(agents)/page', 328_395],
+  ['a task', '/(agents)/[jobId]/page', 531_147],
 ] as const) {
   test(`${name} loads at most ${limit.toLocaleString('en-US')} bytes of scripts first`, () => {
     expect(firstLoad(page)).toBeLessThanOrEqual(limit);

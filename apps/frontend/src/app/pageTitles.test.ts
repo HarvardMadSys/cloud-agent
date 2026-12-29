@@ -43,7 +43,10 @@ function resolve(from: string, specifier: string): string | null {
 }
 
 function rendered(file: string, source: string): string[] {
-  const imports = [...source.matchAll(/^import\s+(?!type\b)([^;]*?)\s+from\s+'([^']+)'/gm)];
+  const imports = [
+    ...source.matchAll(/^import\s+(?!type\b)([^;]*?)\s+from\s+'([^']+)'/gm),
+    ...source.matchAll(/^const\s+(\w+)\s*=\s*dynamic\(\s*\(\)\s*=>\s*import\('([^']+)'\)/gm),
+  ];
   const tags = new Set(
     [...source.matchAll(/(?:^|[\s({>?:&|])<([A-Z]\w*)/gm)].map(([, tag]) => tag),
   );

@@ -19,6 +19,7 @@ import {
   reportedTokens,
   share,
   shortDay,
+  shortUsd,
 } from './dashboard';
 
 function aggregate(overrides: Partial<AdminUsageAggregate> = {}): AdminUsageAggregate {
@@ -71,6 +72,18 @@ describe('number formats', () => {
       display: '—',
       exact: null,
     });
+  });
+});
+
+describe('shortUsd', () => {
+  it.each([
+    [48_315_250, '$48.32'],
+    [99_994_999, '$99.99'],
+    [99_995_000, '$100'],
+    [1_234_567_890, '$1,235'],
+    [98_765_432_120_000, '$98.8M'],
+  ])('writes %i as %s', (microusd, text) => {
+    expect(shortUsd(microusd)).toBe(text);
   });
 });
 

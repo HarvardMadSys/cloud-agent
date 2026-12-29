@@ -28,6 +28,8 @@ import httpx
 from sigstore.models import Bundle
 from sigstore.verify import Verifier, policy
 
+from cloud_agent.outbound.clients import AddressPolicy, outbound_client
+
 if TYPE_CHECKING:
     from collections.abc import Callable
 
@@ -318,7 +320,9 @@ class SandboxProvenance:
     async def _bundles(self, digest: str) -> list[_Fetched]:
         """Every provenance bundle GitHub keeps for ``digest``, read but not yet decoded."""
         try:
-            async with httpx.AsyncClient(timeout=15.0, transport=self._transport) as client:
+            async with outbound_client(
+                AddressPolicy.CODE_NAMED, timeout=15.0, transport=self._transport
+            ) as client:
                 response = await client.get(
                     _ATTESTATIONS + digest,
                     params={"per_page": _PAGE, "predicate_type": "provenance"},

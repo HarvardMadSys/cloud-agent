@@ -320,12 +320,9 @@ async def _start_listener(
     app: FastAPI, opened: _Opened, *, database_url: str, background: bool, source_control: bool
 ) -> None:
     """Build this listener's services, attach them, and start its loops."""
-    from http.cookiejar import CookieJar, DefaultCookiePolicy
-
-    import httpx
-
     from cloud_agent.accounts.directory import LocalOwnerDirectory
     from cloud_agent.bootstrap.identity import bind_identity_source
+    from cloud_agent.outbound.clients import AddressPolicy, no_cookies, outbound_client
     from cloud_agent.settings import initialize_settings
     from cloud_agent.source_control.source_control_runtime import SourceControlRuntime
     from cloud_agent.storage.assembly import Storage
@@ -341,9 +338,7 @@ async def _start_listener(
     # requests each pass their own deadline. It keeps no cookies: one answer's
     # cookie would go out with later requests that carry the deployment's
     # credentials.
-    opened.http = httpx.AsyncClient(
-        cookies=CookieJar(policy=DefaultCookiePolicy(allowed_domains=[]))
-    )
+    opened.http = outbound_client(AddressPolicy.CODE_NAMED, cookies=no_cookies())
     shared = ListenerServices(
         storage=storage,
         owners=LocalOwnerDirectory(storage.local_accounts),

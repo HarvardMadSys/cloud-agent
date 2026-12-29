@@ -10,7 +10,7 @@ the old state; a new key does not, as no process holds it.
 from __future__ import annotations
 
 from datetime import UTC, date, datetime, timedelta
-from typing import TYPE_CHECKING, Any, Protocol
+from typing import TYPE_CHECKING, Any
 
 from fastapi import Depends, Query, Request, Response
 from pydantic import Field
@@ -47,24 +47,10 @@ from cloud_agent_shared.model_connections import MAX_API_KEY_CHARS
 
 if TYPE_CHECKING:
     from cloud_agent.domain.operator_models import ModelPrices
-    from cloud_agent.ports import (
-        AuditRepository,
-        HostPoolRepository,
-        LocalAccountRepository,
-        OperatorModelRepository,
-        ResidencyRepository,
-    )
+    from cloud_agent.storage.assembly import Storage
 
 _MAX_USAGE_ROWS = 2000
 _MAX_USAGE_DAYS = 92
-
-
-class _Storage(Protocol):
-    audit: AuditRepository
-    host_pool: HostPoolRepository
-    local_accounts: LocalAccountRepository
-    operator_models: OperatorModelRepository
-    residency: ResidencyRepository
 
 
 router = admin_router(
@@ -121,14 +107,14 @@ def _view(row: dict[str, Any], prices: dict[str, ModelPrices]) -> OperatorModelC
     )
 
 
-async def _answer(store: _Storage, row: dict[str, Any]) -> OperatorModelConnectionView:
+async def _answer(store: Storage, row: dict[str, Any]) -> OperatorModelConnectionView:
     prices = await store.operator_models.operator_prices(connection_ids=[row["id"]])
     return _view(row, prices[row["id"]])
 
 
 async def _audit(
     request: Request,
-    store: _Storage,
+    store: Storage,
     actor: str,
     action: str,
     row: dict[str, Any],
@@ -145,7 +131,7 @@ async def _audit(
 
 @router.get("", response_model=OperatorModelConnectionList)
 async def list_connections(
-    store: _Storage | None = Depends(get_storage),
+    store: Storage | None = Depends(get_storage),
 ) -> OperatorModelConnectionList:
     """Every provided connection, with its models, their prices and their verification."""
     store = require_store(store)
@@ -168,7 +154,7 @@ async def create_connection(
     request: Request,
     body: OperatorModelConnectionCreate,
     actor: str = Depends(verify_admin_access),
-    store: _Storage | None = Depends(get_storage),
+    store: Storage | None = Depends(get_storage),
 ) -> OperatorModelConnectionView:
     """Read what the key lists, verify it, then add the connection, disabled."""
     OperatorModelConnections.require_enabled()
@@ -193,7 +179,7 @@ async def update_connection(
     connection_id: str,
     body: OperatorModelConnectionUpdate,
     actor: str = Depends(verify_admin_access),
-    store: _Storage | None = Depends(get_storage),
+    store: Storage | None = Depends(get_storage),
 ) -> OperatorModelConnectionView:
     """Rename, rotate the key of, move, enable or disable a provided connection.
 
@@ -219,7 +205,7 @@ async def refresh_models(
     request: Request,
     connection_id: str,
     actor: str = Depends(verify_admin_access),
-    store: _Storage | None = Depends(get_storage),
+    store: Storage | None = Depends(get_storage),
 ) -> OperatorModelConnectionView:
     """Read the provider's listing again with the stored key, and follow it.
 
@@ -238,7 +224,7 @@ async def set_model_notes(
     connection_id: str,
     body: OperatorModelNotesUpdate,
     actor: str = Depends(verify_admin_access),
-    store: _Storage | None = Depends(get_storage),
+    store: Storage | None = Depends(get_storage),
 ) -> OperatorModelConnectionView:
     """Say what each model is for, and recommend some; replaces every note at once."""
     store = require_store(store)
@@ -260,7 +246,7 @@ async def set_model_notes(
 
 async def _audit_update(
     request: Request,
-    store: _Storage,
+    store: Storage,
     actor: str,
     saved: SavedEdit,
 ) -> None:
@@ -302,7 +288,7 @@ async def delete_connection(
     request: Request,
     connection_id: str,
     actor: str = Depends(verify_admin_access),
-    store: _Storage | None = Depends(get_storage),
+    store: Storage | None = Depends(get_storage),
 ) -> Response:
     """Delete a provided connection: its key is erased and its running processes are closed."""
     store = require_store(store)
@@ -311,7 +297,7 @@ async def delete_connection(
     return Response(status_code=204)
 
 
-async def _emails(store: _Storage, account_ids: list[str]) -> dict[str, str]:
+async def _emails(store: Storage, account_ids: list[str]) -> dict[str, str]:
     """Each account's email where it has one; an unreadable directory answers none."""
     if not account_ids:
         return {}
@@ -326,7 +312,7 @@ async def usage(
     connection_id: str,
     start: date | None = Query(None, alias="from"),
     end: date | None = Query(None, alias="to"),
-    store: _Storage | None = Depends(get_storage),
+    store: Storage | None = Depends(get_storage),
 ) -> OperatorModelUsageResponse:
     """What each account used of each model per UTC day, at the listed prices of the time."""
     store = require_store(store)
