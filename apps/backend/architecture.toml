@@ -111,7 +111,7 @@ modules = [
 [host]
 title = "Host"
 package = "cloud_agent_host"
-max_exceptions = 24
+max_exceptions = 23
 layers = [
     { name = "programs", holds = "The runner and the Sandbox Manager: their commands, routes, claims and turns", modules = [
         "archive_relay", "candidate_check", "claimed_job", "control_plane_answers", "control_plane_client",
@@ -135,9 +135,9 @@ layers = [
         "container.chat_sandbox", "container.chat_sandbox_create", "container.chat_sandbox_exec",
         "container.chat_sandbox_listing", "container.chat_sandbox_members",
         "container.chat_sandbox_observation", "container.chat_sandbox_writers",
-        "container.github_relay_trust", "container.install_locks", "container.member_preparation",
-        "container.retained_backend", "container.sandbox_commands", "container.sandbox_files",
-        "container.sandbox_markers", "container.sandbox_terminals",
+        "container.github_relay_trust", "container.guest_observer_warmup", "container.install_locks",
+        "container.member_preparation", "container.retained_backend", "container.sandbox_commands",
+        "container.sandbox_files", "container.sandbox_markers", "container.sandbox_terminals",
     ] },
     { name = "guard", holds = "The network guard, and the observers of a sandbox", modules = ["network", "observe"] },
     { name = "engine", holds = "Docker and Kata, and facts about the host", modules = [
@@ -186,7 +186,6 @@ sandbox = [
 ]
 guard = [
     # Step 1, as above: each names the small part of the manager it uses.
-    "observe.guest_observer_warmup -> container.chat_sandbox_observation (types)",
 ]
 engine = [
     # Step 1, the splits on the host.

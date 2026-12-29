@@ -97,9 +97,9 @@ HOST  cloud_agent_host/
                 container.chat_sandbox_exec  container.chat_sandbox_listing
                 container.chat_sandbox_members  container.chat_sandbox_observation
                 container.chat_sandbox_writers  container.github_relay_trust
-                container.install_locks  container.member_preparation
-                container.retained_backend  container.sandbox_commands
-                container.sandbox_files  container.sandbox_markers
+                container.guest_observer_warmup  container.install_locks
+                container.member_preparation  container.retained_backend
+                container.sandbox_commands  container.sandbox_files  container.sandbox_markers
                 container.sandbox_terminals
   guard         network  observe
   engine        action_receipts  container  host_capacity  memory_room  storage_admission
