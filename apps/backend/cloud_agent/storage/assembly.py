@@ -118,7 +118,6 @@ if TYPE_CHECKING:
         SettingsRepository,
         SkillRepository,
         SourceControlRepository,
-        SshServerRepository,
         SubscriptionLoginRepository,
     )
     from cloud_agent.ports.admin_queries import (
@@ -185,7 +184,7 @@ class Storage:
         self.skills: SkillRepository = PostgresSkillRepository(pool)
         self.attachments: AttachmentRepository = PostgresAttachmentRepository(pool)
         self.source_control: SourceControlRepository = PostgresSourceControlRepository(pool)
-        self.ssh_servers: SshServerRepository = PostgresSshServerRepository(pool)
+        self.ssh_servers = PostgresSshServerRepository(pool)
         self.model_connections: ModelConnectionRepository = PostgresModelConnectionRepository(pool)
         self._subscriptions(pool)
         self.operator_models: OperatorModelRepository = PostgresOperatorModelRepository(pool)

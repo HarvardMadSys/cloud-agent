@@ -88,7 +88,6 @@ PORTS_TO_FOLD = {
     "settings",
     "skills",
     "source_control",
-    "ssh_servers",
     "subscription_logins",
 }
 
