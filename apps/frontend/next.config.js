@@ -220,6 +220,13 @@ const nextConfig = {
         destination: '/admin/sandboxes',
         permanent: false,
       },
+      // A tab of the settings until it got a page.
+      {
+        source: '/admin/settings',
+        has: [{ type: 'query', key: 'tab', value: 'models' }],
+        destination: '/admin/models',
+        permanent: false,
+      },
     ];
   },
 };

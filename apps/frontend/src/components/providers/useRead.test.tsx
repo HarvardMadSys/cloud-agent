@@ -225,3 +225,22 @@ it('shows an answer without an account, and does not keep it', async () => {
   view.unmount();
   expect((await open()).shown()).toMatchObject({ data: null, loading: true });
 });
+
+it('reads only while it is active, and lets no read land that was out when it stopped', async () => {
+  const view = renderHook(({ active }) => useRead(rows, ['a', 1], { active }), {
+    initialProps: { active: false },
+  });
+  const turn = async (active: boolean) => {
+    view.rerender({ active });
+    await act(async () => {});
+  };
+  expect(load).not.toHaveBeenCalled();
+  await turn(true);
+  await turn(false);
+  await sent[0].answer(['one']);
+  expect(view.result.current.data).toBeNull();
+  await turn(true);
+  await sent[1].answer(['one', 'two']);
+  expect(view.result.current.data).toEqual(['one', 'two']);
+  expect(load).toHaveBeenCalledTimes(2);
+});
