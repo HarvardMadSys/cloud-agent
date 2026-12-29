@@ -127,11 +127,11 @@ def run_history(
     A :class:`SandboxError` means that it never ran.
     """
     install_once(
-        manager,
+        manager.commands,
         spec,
         _program_key(),
         lambda: install_trusted_file(
-            manager,
+            manager.commands,
             spec,
             directory=PROGRAM_DIRECTORY,
             name=PROGRAM_NAME,

@@ -120,7 +120,7 @@ function QuestionDialog({
         const name = `${titleId}-question-${index}`;
         return (
           <fieldset key={question.id} disabled={submitting} className={index ? 'mt-6' : undefined}>
-            <legend className="text-sm font-semibold text-gray-900 dark:text-gray-100">
+            <legend className="text-sm font-semibold text-foreground">
               {question.kind === 'plan_approval' ? (
                 question.header || t('nativeQuestion.planApproval')
               ) : (
@@ -131,7 +131,7 @@ function QuestionDialog({
               )}
             </legend>
             {question.kind === 'plan_approval' ? (
-              <div className="mt-3 max-h-[50vh] overflow-y-auto rounded-lg border border-gray-200 px-4 py-3 text-gray-900 dark:border-white/10 dark:text-gray-100">
+              <div className="mt-3 max-h-[50vh] overflow-y-auto rounded-lg border border-gray-200 px-4 py-3 text-foreground dark:border-white/10">
                 <Markdown text={question.question} />
               </div>
             ) : null}
@@ -145,7 +145,7 @@ function QuestionDialog({
                 return (
                   <label
                     key={optionIndex}
-                    className="flex cursor-pointer items-start gap-3 rounded-lg border border-gray-200 px-3 py-2.5 text-sm text-gray-900 focus-within:ring-2 focus-within:ring-focus dark:border-white/10 dark:text-gray-100"
+                    className="flex cursor-pointer items-start gap-3 rounded-lg border border-gray-200 px-3 py-2.5 text-sm text-foreground focus-within:ring-2 focus-within:ring-focus dark:border-white/10"
                   >
                     <input
                       type={question.multiple ? 'checkbox' : 'radio'}
@@ -182,7 +182,7 @@ function QuestionDialog({
                 );
               })}
               {question.allow_custom && question.options.length ? (
-                <label className="flex cursor-pointer items-center gap-3 rounded-lg border border-gray-200 px-3 py-2.5 text-sm text-gray-900 dark:border-white/10 dark:text-gray-100">
+                <label className="flex cursor-pointer items-center gap-3 rounded-lg border border-gray-200 px-3 py-2.5 text-sm text-foreground dark:border-white/10">
                   <input
                     type={question.multiple ? 'checkbox' : 'radio'}
                     name={name}
