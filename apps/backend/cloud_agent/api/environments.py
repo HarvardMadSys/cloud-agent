@@ -30,7 +30,6 @@ from cloud_agent.domain.projects import conversation_repositories
 from cloud_agent.domain.source_control import REPO_PATTERN
 from cloud_agent.environments.environments import (
     EnvironmentAccessRevoked,
-    EnvironmentConflict,
     EnvironmentForbidden,
     EnvironmentNotFound,
 )
@@ -596,9 +595,6 @@ async def import_variables(
     )
     if current["repo"]:
         await _entitled(store, user["user_id"], current["repo"], credentials)
-    global_view = await repository.get_global_environment(user["user_id"])
-    if body.global_revision is not None and global_view["revision"] != body.global_revision:
-        raise EnvironmentConflict("Global variables changed; preview the import again")
     return await repository.save_environment(
         user["user_id"],
         repo=current["repo"],

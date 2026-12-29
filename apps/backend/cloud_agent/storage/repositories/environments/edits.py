@@ -283,9 +283,27 @@ class EditsMixin(EnvironmentRepositoryBase, EnvironmentConfigurationRepository):
             )
         return list(values.values()), changes
 
+    async def _wrote_version(
+        self, conn: Any, row: Mapping[str, Any], user_id: str, revision: int
+    ) -> bool:
+        """Whether the team's audit log names ``user_id`` as who saved this version."""
+        return bool(
+            await conn.fetchval(
+                "SELECT EXISTS(SELECT 1 FROM agent_team_audit_events "
+                "WHERE team_id=$1 AND target_id=$2 AND actor_user_id=$3 "
+                "AND action IN ('environment_created','environment_updated') "
+                "AND details->'revision'=to_jsonb($4::bigint))",
+                row["team_id"],
+                row["id"],
+                user_id,
+                revision,
+            )
+        )
+
     async def _took_effect(
         self,
         conn: Any,
+        user_id: str,
         row: Mapping[str, Any],
         *,
         name: str,
@@ -293,10 +311,11 @@ class EditsMixin(EnvironmentRepositoryBase, EnvironmentConfigurationRepository):
         scripts: dict[str, Any],
         edits: builtins.list[VariableEdit],
     ) -> bool:
-        """Whether a save made at ``revision`` is what the current version ``row`` already holds.
+        """Whether this save, made at ``revision``, already wrote the current version of ``row``.
 
         A client whose answer was lost sends the save again. Only the very next version counts, so
-        that a save never hides one made in between.
+        that a save never hides one made in between, and only for the person and the changes that
+        wrote it.
         """
         if row["revision"] != revision + 1 or row["name"] != name:
             return False
@@ -304,10 +323,14 @@ class EditsMixin(EnvironmentRepositoryBase, EnvironmentConfigurationRepository):
         saved = await self._environment_version(conn, row["id"], revision + 1)
         if saved is None or _json(saved["document"]) != scripts:
             return False
+        if row.get("team_id") and not await self._wrote_version(conn, row, user_id, revision + 1):
+            return False
         stored = await self._environment_stored_variables(conn, before["id"] if before else None)
         try:
-            edited, _changes = self._apply_variable_edits(stored, edits)
+            edited, changes = self._apply_variable_edits(stored, edits)
         except EnvironmentInputError:
+            return False
+        if _json(saved["changes"]) != changes:
             return False
         held = await self._environment_stored_variables(conn, saved["id"])
         wanted, current = (
@@ -344,7 +367,7 @@ class EditsMixin(EnvironmentRepositoryBase, EnvironmentConfigurationRepository):
                 return None
         row = await self._environment_row(conn, user_id, environment_id, edit=True)
         if row["repo"] != repo or not await self._took_effect(
-            conn, row, name=name, revision=revision, scripts=scripts, edits=edits
+            conn, user_id, row, name=name, revision=revision, scripts=scripts, edits=edits
         ):
             return None
         return await self._environment_public(conn, row)
@@ -367,8 +390,6 @@ class EditsMixin(EnvironmentRepositoryBase, EnvironmentConfigurationRepository):
         try:
             async with self._pool.acquire() as conn, conn.transaction():
                 await self._environment_lock(conn, user_id)
-                if expected_global_revision is not None:
-                    await self._check_global_revision(conn, user_id, expected_global_revision)
                 repeated = await self._repeated_save(
                     conn,
                     user_id,
@@ -382,6 +403,8 @@ class EditsMixin(EnvironmentRepositoryBase, EnvironmentConfigurationRepository):
                 )
                 if repeated is not None:
                     return repeated
+                if expected_global_revision is not None:
+                    await self._check_global_revision(conn, user_id, expected_global_revision)
                 row, created = await self._row_to_save(
                     conn,
                     user_id,
@@ -678,7 +701,13 @@ class EditsMixin(EnvironmentRepositoryBase, EnvironmentConfigurationRepository):
                 project_id,
             )
             if existing is not None and await self._took_effect(
-                conn, existing, name=env_name, revision=revision, scripts=scripts, edits=parsed
+                conn,
+                user_id,
+                existing,
+                name=env_name,
+                revision=revision,
+                scripts=scripts,
+                edits=parsed,
             ):
                 published = await self._environment_public(conn, existing)
             else:

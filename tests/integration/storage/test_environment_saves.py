@@ -6,7 +6,7 @@ import json
 
 import pytest
 from tests.support.environments import save as _save
-from tests.support.teams import new_team
+from tests.support.teams import join, new_team
 
 from cloud_agent.environments.environments import EnvironmentConflict
 from cloud_agent_shared.environment import EnvironmentInputError, EnvironmentScripts
@@ -19,10 +19,10 @@ def _key(monkeypatch):
     monkeypatch.setenv("AGENT_SOURCE_CONTROL_ENCRYPTION_KEY", "environment-saves-test-key")
 
 
-async def _publish(store, **over):
+async def _publish(store, user_id="alice", **over):
     """Save with the arguments the shared helper does not take."""
     return await store.environments.save_environment(
-        "alice",
+        user_id,
         **{
             "repo": "org/repo",
             "name": "Development",
@@ -173,6 +173,48 @@ async def test_a_different_save_at_a_past_revision_is_refused(job_store, job_poo
     with pytest.raises(EnvironmentConflict, match="refresh before saving"):
         await _publish(job_store, **sent)
     assert await _written(job_pool) == (1, 3)
+
+
+async def test_only_the_admin_who_saved_a_team_environment_repeats_the_save(job_store, job_pool):
+    team = await new_team(job_store)
+    await join(job_store, team.id, "bob")
+    revision = (await job_store.teams.get_team("alice", team.id)).revision
+    await job_store.teams.set_member_role(
+        "alice", team.id, "bob", role="admin", expected_revision=revision
+    )
+    env = await _publish(job_store, team_id=team.id)
+    edit = {
+        "environment_id": env["id"],
+        "revision": 1,
+        "edits": [{"name": "TOKEN", "value": "private-one"}],
+    }
+    assert (await _publish(job_store, **edit))["revision"] == 2
+    with pytest.raises(EnvironmentConflict, match="refresh before saving"):
+        await _publish(job_store, user_id="bob", **edit)
+    assert (await _publish(job_store, **edit))["revision"] == 2
+
+
+async def test_a_repeat_makes_the_changes_the_version_records(job_store):
+    """The same outcome reached by other changes is another save."""
+    token = {"name": "TOKEN", "value": "private-one"}
+    env = await _publish(job_store, edits=[token])
+    edit = {"environment_id": env["id"], "revision": 1}
+    await _publish(job_store, **edit, edits=[{"name": "TOKEN", "operation": "keep"}])
+    with pytest.raises(EnvironmentConflict, match="refresh before saving"):
+        await _publish(job_store, **edit, edits=[token])
+
+
+async def test_an_import_into_the_global_variables_can_be_sent_again(job_store, job_pool):
+    imported = {
+        "repo": None,
+        "name": "Global variables",
+        "edits": [{"name": "TOKEN", "value": "private-one"}],
+        "expected_global_revision": 0,
+    }
+    saved = await _publish(job_store, **imported)
+    assert (await _publish(job_store, **imported))["revision"] == saved["revision"] == 1
+    with pytest.raises(EnvironmentConflict, match="preview the import again"):
+        await _publish(job_store, **{**imported, "edits": []})
 
 
 async def test_two_environments_of_a_repository_never_share_a_name(job_store, job_pool):
