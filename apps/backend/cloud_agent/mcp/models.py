@@ -106,6 +106,16 @@ SUPPORTED_PROTOCOL_VERSIONS: tuple[str, ...] = (
 
 PREFERRED_PROTOCOL_VERSION = "2026-07-28"
 
+#: The revisions a server may answer ``initialize`` with, newest first; the first is the one asked
+#: for. A request of the two oldest needs nothing the later ones do not have, and servers built
+#: on an earlier SDK speak nothing newer.
+HANDSHAKE_PROTOCOL_VERSIONS: tuple[str, ...] = (
+    "2025-11-25",
+    "2025-06-18",
+    "2025-03-26",
+    "2024-11-05",
+)
+
 
 @dataclass(frozen=True)
 class HeaderAuth:

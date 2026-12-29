@@ -277,6 +277,46 @@ class TestEraDetection:
         assert not transport.stateless
         await client.aclose()
 
+    @pytest.mark.parametrize(
+        "answers", ["2025-06-18", "2025-03-26", "2024-11-05", None], ids=lambda v: v or "as asked"
+    )
+    async def test_a_server_of_an_earlier_revision_is_usable(self, answers: str | None) -> None:
+        """Servers built on an earlier SDK name their own revision; others repeat the client's."""
+        sent: list[tuple[str, str | None]] = []
+
+        def handler(request: httpx.Request) -> httpx.Response:
+            body = _json_body(request)
+            method = str(body.get("method"))
+            sent.append((method, request.headers.get("mcp-protocol-version")))
+            if method == "server/discover":
+                return httpx.Response(400, text="Bad Request: no session")
+            if method == "initialize":
+                agreed = answers or body["params"]["protocolVersion"]
+                return _reply(request, {"protocolVersion": agreed, "capabilities": {"tools": {}}})
+            if "id" not in body:
+                return httpx.Response(202)
+            return _reply(request, {"tools": []})
+
+        client = _client(handler)
+        transport, handshake = await connect_streamable(_config(), client=client)
+        expected = answers or "2025-11-25"
+        assert handshake.protocol_version == expected
+        assert await transport.request("tools/list") == {"tools": []}
+        assert sent[-1] == ("tools/list", expected)
+        await client.aclose()
+
+    @pytest.mark.parametrize("answers", ["2026-07-28", "1999-01-01", ""])
+    async def test_a_revision_without_a_known_handshake_is_refused(self, answers: str) -> None:
+        def handler(request: httpx.Request) -> httpx.Response:
+            if _json_body(request).get("method") != "initialize":
+                return httpx.Response(400, text="Bad Request: no session")
+            return _reply(request, {"protocolVersion": answers, "capabilities": {}})
+
+        client = _client(handler)
+        with pytest.raises(ProtocolError):
+            await connect_streamable(_config(), client=client)
+        await client.aclose()
+
     async def test_an_unsupported_version_is_retried_once_with_one_it_offers(self) -> None:
         """The list the server sends is the only thing that makes the retry
         supported rather than a guess."""
