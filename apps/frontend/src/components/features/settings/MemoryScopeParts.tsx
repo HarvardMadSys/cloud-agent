@@ -95,7 +95,7 @@ export function AddMemoryForm({
         onChange={(event) => setDraft(event.target.value)}
         placeholder={t('settings.memory.addPlaceholder')}
         readOnly={pending}
-        className="ui-focus-ring -mx-1.5 min-h-8 min-w-0 flex-1 rounded-md bg-transparent px-1.5 text-sm leading-5 text-foreground placeholder:text-muted [@media(pointer:coarse)]:min-h-11 max-md:[@media(pointer:coarse)]:text-base"
+        className="ui-focus-ring -mx-1.5 min-h-8 min-w-0 flex-1 rounded-md bg-transparent px-1.5 text-sm leading-5 text-foreground placeholder:text-muted [@media(pointer:coarse)]:min-h-11 max-md:[@media(pointer:coarse)]:text-base/5"
       />
       <button
         type="submit"
