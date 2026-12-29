@@ -13,6 +13,7 @@ from tests.support.row_records import recorder
 from cloud_agent.storage._sql.jobs import lock_conversation_by_job
 from cloud_agent.storage._sql.turn_ledger import (
     RUNNING_TURN_SQL,
+    AccessEnded,
     ChatsDeleted,
     Ended,
     Finished,
@@ -292,3 +293,12 @@ async def test_deleted_chats_name_their_queued_turns(scene: _Scene) -> None:
     await _another_chat(scene)
     ended = await _ends_queued(scene, ChatsDeleted([scene.chat]))
     assert ended == dict.fromkeys(behind, "cancelled")
+
+
+async def test_ended_access_names_every_queued_turn_of_the_owner(scene: _Scene) -> None:
+    await scene.later_turn("admitted")
+    behind = await _two_behind(scene)
+    others = await _another_chat(scene)
+    assert await _ends_queued(scene, AccessEnded("user-2")) == {}
+    ended = await _ends_queued(scene, AccessEnded("user-1"))
+    assert ended == dict.fromkeys([*behind, *others], "cancelled")

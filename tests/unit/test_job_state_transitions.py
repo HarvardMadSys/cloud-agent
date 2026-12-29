@@ -31,7 +31,7 @@ SITES = (
     ("_sql/jobs.py", "fail_unrunnable_follow_ups", {QUEUED}, {FAILED}),
     ("_sql/jobs.py", "fail_discontinuous_follow_ups", {QUEUED}, {FAILED}),
     (LEDGER, "_cancel_with_chats", {QUEUED}, {CANCELLED}),
-    ("repositories/owner_work.py", "end_owner_work", {QUEUED}, {CANCELLED}),
+    (LEDGER, "_cancel_with_access", {QUEUED}, {CANCELLED}),
     # ``request_cancel`` cancels a queued turn; a running one is only flagged.
     (LEDGER, "_stop_in_queue", {QUEUED}, {CANCELLED}),
     # The claim selects a claimable, that is queued, turn.

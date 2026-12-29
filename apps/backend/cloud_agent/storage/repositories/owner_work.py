@@ -16,6 +16,7 @@ from cloud_agent.storage._sql.goals import PAUSE_GOALS_SQL
 from cloud_agent.storage._sql.pending_messages import PAUSE_QUEUE_SQL
 from cloud_agent.storage._sql.residency_ends import ACCESS_ENDED, end_residencies
 from cloud_agent.storage._sql.sandbox import lock_memberships
+from cloud_agent.storage._sql.turn_ledger import AccessEnded, end_turns
 
 if TYPE_CHECKING:
     import asyncpg
@@ -69,12 +70,7 @@ class PostgresOwnerWorkRepository:
                     user_id,
                 )
             ]
-            cancelled = await conn.fetch(
-                "UPDATE agent_jobs SET state = 'cancelled', cancel_requested = TRUE, "
-                "terminal_resume_pending = TRUE, updated_at = NOW() "
-                "WHERE user_id = $1 AND state = 'queued' RETURNING id",
-                user_id,
-            )
+            cancelled = await end_turns(conn, AccessEnded(user_id))
             stopping = await conn.fetch(
                 "UPDATE agent_jobs SET cancel_requested = TRUE, stop_reason = $2, "
                 "updated_at = NOW() "

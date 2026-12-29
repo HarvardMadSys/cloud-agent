@@ -32,6 +32,7 @@ Cause           The turns  The goal
 ==============  =========  ================================
 StoppedInQueue  Cancelled  Pauses if the turn was its round
 ChatsDeleted    Cancelled  Its caller pauses it
+AccessEnded     Cancelled  Its caller pauses it
 ==============  =========  ================================
 
 Both functions run in their caller's transaction and write the turn, its attempt, its chat's
@@ -208,8 +209,18 @@ class ChatsDeleted:
     thread_ids: Sequence[str]
 
 
+@dataclass(frozen=True, slots=True)
+class AccessEnded:
+    """This owner may not use Agent any more. Their running turns are asked to stop by the caller.
+
+    It has locked all the owner's conversations, in id order.
+    """
+
+    user_id: str
+
+
 #: Why turns end that wait in the queue.
-type QueuedCause = StoppedInQueue | ChatsDeleted
+type QueuedCause = StoppedInQueue | ChatsDeleted | AccessEnded
 
 
 @dataclass(frozen=True, slots=True)
@@ -248,6 +259,8 @@ async def end_turns(conn: Any, cause: Finished | QueuedCause) -> Ended | list[Ch
             return await _stop_in_queue(conn, cause)
         case ChatsDeleted():
             return await _cancel_with_chats(conn, cause)
+        case AccessEnded():
+            return await _cancel_with_access(conn, cause)
 
 
 @overload
@@ -842,5 +855,15 @@ async def _cancel_with_chats(conn: Any, cause: ChatsDeleted) -> list[ChangedTurn
         "terminal_resume_pending = TRUE, updated_at = NOW() "
         "WHERE thread_id = ANY($1::text[]) AND state = 'queued' RETURNING id, thread_id",
         cause.thread_ids,
+    )
+    return [ChangedTurn(row["id"], row["thread_id"], CANCELLED) for row in rows]
+
+
+async def _cancel_with_access(conn: Any, cause: AccessEnded) -> list[ChangedTurn]:
+    rows = await conn.fetch(
+        "UPDATE agent_jobs SET state = 'cancelled', cancel_requested = TRUE, "
+        "terminal_resume_pending = TRUE, updated_at = NOW() "
+        "WHERE user_id = $1 AND state = 'queued' RETURNING id, thread_id",
+        cause.user_id,
     )
     return [ChangedTurn(row["id"], row["thread_id"], CANCELLED) for row in rows]
