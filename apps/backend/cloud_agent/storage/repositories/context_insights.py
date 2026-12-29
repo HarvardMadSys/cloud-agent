@@ -26,19 +26,15 @@ from cloud_agent.storage._sql.attempt_totals import (
     JOIN_TOTALS_SQL,
 )
 from cloud_agent.storage._sql.text_sizes import token_estimate_join_sql
+from cloud_agent.storage._sql.timed_read import timed_read
 
 if TYPE_CHECKING:
     import asyncpg
 
     from cloud_agent.domain.context_insights import ContextSort
 
-#: Each statement is planned for its own filters: a plan for any of them ran for seconds. No JIT,
-#: because compiling took longer than running. Session state must never stay on a pooled connection
-#: (``bootstrap/lifespan._release_as_is``).
-_SETTINGS_SQL: Final = """
-    SET LOCAL statement_timeout = '5s'; SET LOCAL plan_cache_mode = force_custom_plan;
-    SET LOCAL jit = off
-"""
+#: A range can hold years of turns.
+_LONGEST_S: Final = 10
 
 
 def _range_runs_sql(f: int, *, day: bool = True, prompt: bool = False) -> str:
@@ -262,11 +258,7 @@ class PostgresContextInsights:
         project = (filters.repo, filters.temporary, filters.project_id)
         day = (filters.day_since, filters.day_until)
         chosen = (filters.q, *project, *day)
-        async with (
-            self._pool.acquire() as conn,
-            conn.transaction(isolation="repeatable_read", readonly=True),
-        ):
-            await conn.execute(_SETTINGS_SQL)
+        async with timed_read(self._pool, seconds=_LONGEST_S) as conn:
             rows = await conn.fetch(
                 _PAGE_SQL, *owned, sort, *(after or (None,) * 3), limit + 1, *chosen
             )

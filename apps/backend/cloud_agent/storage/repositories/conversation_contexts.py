@@ -7,7 +7,6 @@ only for its preview, or when its reader asks for it.
 from __future__ import annotations
 
 import asyncio
-from contextlib import asynccontextmanager
 from operator import attrgetter
 from typing import TYPE_CHECKING, Any, Final, NamedTuple
 
@@ -42,10 +41,11 @@ from cloud_agent.storage._sql.context_steps import (
 )
 from cloud_agent.storage._sql.rows import load_json
 from cloud_agent.storage._sql.text_sizes import token_estimate_join_sql
+from cloud_agent.storage._sql.timed_read import timed_read
 from cloud_agent.storage._sql.trajectory import JOIN_LOG_SQL, OUTPUT_SQL
 
 if TYPE_CHECKING:
-    from collections.abc import AsyncIterator, Iterable, Mapping, Sequence
+    from collections.abc import Iterable, Mapping, Sequence
 
     import asyncpg
 
@@ -56,6 +56,7 @@ _MOST_TEXTS: Final = 20_000
 #: The newest marks that one read lists.
 _MOST_MARKS: Final = 10_000
 _PREVIEW_CHARS: Final = 200
+_LONGEST_S: Final = 10
 
 _CONVERSATION_SQL: Final = f"""
     SELECT j.thread_id, j.id AS job_id, j.turn_no, j.created_at, j.runtime, j.model, j.state,
@@ -217,7 +218,7 @@ _TEXT_SQL: Final = f"""
 class PostgresConversationContexts:
     """Reads one conversation, named by any of its turns.
 
-    Every answer comes from one moment. It is None for a conversation that is not the user's or was
+    Every answer comes from one moment, and one that takes too long is given up. It is None for a conversation that is not the user's or was
     deleted, and for a request or a text that is not in it.
     """
 
@@ -227,7 +228,7 @@ class PostgresConversationContexts:
 
     async def overview(self, job_id: str, *, user_id: str, newest: int) -> ContextOverview | None:
         """The conversation with its ``newest`` requests."""
-        async with self._reading() as conn:
+        async with timed_read(self._pool, seconds=_LONGEST_S) as conn:
             conversation = await _conversation(conn, job_id, user_id)
             if conversation is None:
                 return None
@@ -250,7 +251,7 @@ class PostgresConversationContexts:
         self, job_id: str, *, user_id: str, first: int, last: int
     ) -> CarriedTexts | None:
         """The texts that the requests with the indices ``first`` to ``last`` carried."""
-        async with self._reading() as conn:
+        async with timed_read(self._pool, seconds=_LONGEST_S) as conn:
             conversation = await _conversation(conn, job_id, user_id)
             if conversation is None:
                 return None
@@ -263,7 +264,7 @@ class PostgresConversationContexts:
     ) -> RequestContext | None:
         """The request that ``answer`` answered, with a preview of its ``previews`` largest texts."""
         attempt_id, no = answer
-        async with self._reading() as conn:
+        async with timed_read(self._pool, seconds=_LONGEST_S) as conn:
             conversation = await _conversation(conn, job_id, user_id)
             if conversation is None or attempt_id not in conversation.places:
                 return None
@@ -291,7 +292,7 @@ class PostgresConversationContexts:
 
     async def times(self, job_id: str, *, user_id: str) -> list[AttemptTiming] | None:
         """What the time of each attempt went to, for those that recorded any."""
-        async with self._reading() as conn:
+        async with timed_read(self._pool, seconds=_LONGEST_S) as conn:
             conversation = await _conversation(conn, job_id, user_id)
             if conversation is None:
                 return None
@@ -319,18 +320,9 @@ class PostgresConversationContexts:
         limit: int,
     ) -> SpanText | None:
         """``limit`` characters after the first ``offset`` of what a span was given or gave."""
-        row = await self._pool.fetchrow(_TEXT_SQL, job_id, user_id, *span, side, offset, limit)
+        async with timed_read(self._pool, seconds=_LONGEST_S) as conn:
+            row = await conn.fetchrow(_TEXT_SQL, job_id, user_id, *span, side, offset, limit)
         return SpanText(**row) if row is not None else None
-
-    @asynccontextmanager
-    async def _reading(self) -> AsyncIterator[Any]:
-        """A connection whose statements all see one moment."""
-        async with (
-            self._pool.acquire() as conn,
-            conn.transaction(isolation="repeatable_read", readonly=True),
-        ):
-            await conn.execute("SET LOCAL statement_timeout = '10s'")
-            yield conn
 
 
 class _Asked(NamedTuple):

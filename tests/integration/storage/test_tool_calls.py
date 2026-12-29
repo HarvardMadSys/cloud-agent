@@ -293,6 +293,12 @@ class _Counting:
     def acquire(self) -> Any:
         return self
 
+    def transaction(self, **_: object) -> Any:
+        return self
+
+    async def execute(self, _: str) -> None:
+        """What a read sets for its statements."""
+
     async def __aenter__(self) -> Any:
         return self
 
