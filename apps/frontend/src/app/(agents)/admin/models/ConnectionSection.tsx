@@ -25,7 +25,7 @@ import { useAdminView } from '../adminKept';
 import { connectionUsage } from '../reads/models';
 import { dateTime, number, timeTitle } from '../shared';
 import { useAdminRead } from '../useAdminRead';
-import { isAccessDenied, providedFailure, usageTotals, utcDay } from './connectionForm';
+import { isAccessDenied, leavesOut, providedFailure, usageTotals, utcDay } from './connectionForm';
 import { ModelTable, ModelTableOutline } from './ModelTable';
 import { NotesDialog } from './NotesDialog';
 import { UsageDialog } from './UsageDialog';
@@ -48,7 +48,7 @@ export function ConnectionOutline() {
               <Bone className="h-2.5 w-8" />
               <Bone className="h-2.5 w-52 max-w-full" />
               <span className="flex min-h-5 min-w-44 items-center">
-                <Bone className="h-2.5 w-40" />
+                <Bone className="h-2.5 w-56" />
               </span>
             </div>
             <ModelTableOutline rows={models} />
@@ -73,9 +73,12 @@ function weekText(
       count: number(requests),
     });
   }
-  return t(truncated ? 'adminModels.card.weekCostMore' : 'adminModels.card.weekCost', {
+  const text = t(truncated ? 'adminModels.card.weekCostMore' : 'adminModels.card.weekCost', {
     cost: formatUsd(cost),
   });
+  return leavesOut(usage, connection.prices)
+    ? t('adminModels.card.weekPricedOnly', { text })
+    : text;
 }
 
 function WeekCost({
@@ -90,7 +93,7 @@ function WeekCost({
   const { data, error } = useAdminRead(view, 0, onAccessDenied);
   if (data) return <span className="tabular-nums">{weekText(data, connection, t)}</span>;
   if (error) return <span className="text-muted">{t('adminModels.card.weekUnread')}</span>;
-  return <Bone className="h-2.5 w-40" />;
+  return <Bone className="h-2.5 w-56" />;
 }
 
 function useConnectionActions({
@@ -145,10 +148,13 @@ function useConnectionActions({
 function StateLine({
   connection,
   busy,
+  usageOpened,
   onAccessDenied,
 }: {
   connection: OperatorModelConnection;
   busy: Working | boolean;
+  /** How often the usage dialog was open: it reads the same week, so the line follows it. */
+  usageOpened: number;
   onAccessDenied: () => void;
 }) {
   const t = useT();
@@ -164,7 +170,9 @@ function StateLine({
         <span role="status">
           {busy ? t(busy === 'refresh' ? 'adminModels.card.refreshing' : 'connections.busy') : null}
         </span>
-        {busy ? null : <WeekCost connection={connection} onAccessDenied={onAccessDenied} />}
+        {busy ? null : (
+          <WeekCost key={usageOpened} connection={connection} onAccessDenied={onAccessDenied} />
+        )}
       </span>
     </div>
   );
@@ -193,6 +201,7 @@ export function ConnectionSection({
   const { name, enabled, key_refused_at: refusedAt } = connection;
   const actions = useConnectionActions({ connection, onChange, onDelete, onAccessDenied });
   const [open, setOpen] = useState<'usage' | 'notes' | null>(null);
+  const [usageOpened, setUsageOpened] = useState(0);
   const [saved, setSaved] = useState(false);
   const blocked = featureOff && !enabled;
   const { asked } = actions;
@@ -237,7 +246,12 @@ export function ConnectionSection({
         </>
       }
     >
-      <StateLine connection={connection} busy={actions.busy} onAccessDenied={onAccessDenied} />
+      <StateLine
+        connection={connection}
+        busy={actions.busy}
+        usageOpened={usageOpened}
+        onAccessDenied={onAccessDenied}
+      />
       {refusedAt ? (
         <p
           role="alert"
@@ -273,7 +287,10 @@ export function ConnectionSection({
       {open === 'usage' ? (
         <UsageDialog
           connection={connection}
-          onClose={() => setOpen(null)}
+          onClose={() => {
+            setOpen(null);
+            setUsageOpened((times) => times + 1);
+          }}
           onAccessDenied={onAccessDenied}
         />
       ) : null}

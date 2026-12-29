@@ -2,6 +2,7 @@
 
 import { useState } from 'react';
 
+import { useSignedInAccount } from '@/components/providers/AuthProvider';
 import { useT } from '@/components/providers/LocaleProvider';
 import { About } from '@/components/ui/About';
 import { Button } from '@/components/ui/Button';
@@ -10,16 +11,16 @@ import { ErrorText } from '@/components/ui/ErrorText';
 import { FormField } from '@/components/ui/FormField';
 import {
   OPERATOR_MAX_DESCRIPTION_CHARS,
-  setOperatorModelNotes,
   type OperatorModelConnection,
 } from '@/lib/api/adminOperatorModels';
 import { useAction } from '@/lib/useAction';
 
-import { isAccessDenied, providedFailure, sentNotes } from './connectionForm';
+import { changeNotes } from './changeNotes';
+import { isAccessDenied, providedFailure, withDescriptions } from './connectionForm';
 
 /**
- * What owners read about each model in the composer's Model menu. Saving replaces every note at
- * once and calls no provider.
+ * What owners read about each model in the composer's Model menu. Saving sends what was written
+ * here and calls no provider.
  */
 export function NotesDialog({
   connection,
@@ -32,19 +33,26 @@ export function NotesDialog({
   onClose: () => void;
   onAccessDenied: () => void;
 }) {
+  const account = useSignedInAccount();
   const t = useT();
   const { model_notes: saved } = connection;
   const [descriptions, setDescriptions] = useState<Record<string, string>>({});
   const { busy, error, run } = useAction((cause) => providedFailure(cause, t));
-  const text = (model: string) => descriptions[model] ?? saved?.[model]?.description ?? '';
+  const before = (model: string) => saved?.[model]?.description ?? '';
+  const text = (model: string) => descriptions[model] ?? before(model);
 
   async function save() {
-    const notes = connection.models.map((model) => [
-      model,
-      { description: text(model), recommended: saved?.[model]?.recommended ?? false },
-    ]);
+    const written = Object.fromEntries(
+      Object.entries(descriptions).filter(([model, now]) => now.trim() !== before(model)),
+    );
+    if (Object.keys(written).length === 0) {
+      onClose();
+      return;
+    }
     try {
-      onSaved(await setOperatorModelNotes(connection.id, sentNotes(Object.fromEntries(notes))));
+      onSaved(
+        await changeNotes(account, connection.id, (notes) => withDescriptions(notes, written)),
+      );
     } catch (cause) {
       if (isAccessDenied(cause)) onAccessDenied();
       throw cause;

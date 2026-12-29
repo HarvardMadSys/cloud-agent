@@ -30,7 +30,7 @@ export function CostChart({
   const name = (day: string) =>
     bucketLabel(day, 'day', locale, from.slice(0, 4) !== to.slice(0, 4));
   return (
-    <div aria-hidden="true">
+    <div aria-hidden="true" data-testid="cost-chart" className="[container-type:inline-size]">
       <div className="flex flex-wrap items-baseline justify-between gap-x-4 text-[13px] leading-5">
         <span className="text-secondary">{t('adminModels.usage.costByDay')}</span>
         <span className="tabular-nums">
@@ -56,12 +56,22 @@ export function CostChart({
           </div>
         ))}
       </div>
-      <div className="mt-1.5 flex gap-[3px] text-xs text-muted">
-        {days.map(({ day }, index) => (
-          <span key={day} className="flex min-w-0 flex-1 justify-center whitespace-nowrap">
-            {ticks.has(index) ? name(day) : null}
-          </span>
-        ))}
+      <div className="relative mt-1.5 h-4 text-xs text-muted">
+        {days.map(({ day }, index) => {
+          if (!ticks.has(index)) return null;
+          const at = ((index + 0.5) / days.length) * 100;
+          // Under its bar; one of the outer bars' names stands inside the chart's edges.
+          const edge = `clamp(0px, calc(${at}cqw - 50%), calc(100cqw - 100%))`;
+          return (
+            <span
+              key={day}
+              className="absolute left-0 top-0 whitespace-nowrap"
+              style={{ transform: `translateX(${edge})` }}
+            >
+              {name(day)}
+            </span>
+          );
+        })}
       </div>
     </div>
   );

@@ -7,6 +7,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { AccountEntry } from '@/lib/api/accounts';
 import { lookupAccounts } from '@/lib/api/accountLookup';
 import * as api from '@/lib/api/adminOperatorModels';
+import { expectReady } from '@/test/heldRequest';
 
 import { openAbout } from '../aboutTestFixtures';
 import { utcDay } from './connectionForm';
@@ -98,7 +99,7 @@ describe('what a connection cost in the last seven days', () => {
       truncated: false,
     });
     render(<AdminModelsPage />);
-    await line('$3.25 in the last 7 days');
+    await line('Estimated cost in the last 7 days: $3.25');
     expect(vi.mocked(api.getOperatorModelUsage).mock.calls[0].slice(0, 2)).toEqual([
       PROVIDED_ID,
       WEEK,
@@ -108,7 +109,23 @@ describe('what a connection cost in the last seven days', () => {
   it('is only a lower bound when the server did not send every row', async () => {
     vi.mocked(api.getOperatorModelUsage).mockResolvedValue({ rows: [used()], truncated: true });
     render(<AdminModelsPage />);
-    await line('More than $1.25 in the last 7 days');
+    await line('Estimated cost in the last 7 days: more than $1.25');
+  });
+
+  it('says which models it leaves out, where some have no listed price', async () => {
+    vi.mocked(api.listOperatorModelConnections).mockResolvedValue(
+      providedList([providedConnection({ prices: { 'house-fast': PRICED.prices['house-fast'] } })]),
+    );
+    vi.mocked(api.getOperatorModelUsage).mockResolvedValue({
+      rows: [used(), used({ model: 'house-deep', cost_microusd: 0 })],
+      truncated: false,
+    });
+    render(<AdminModelsPage />);
+    await line('Estimated cost in the last 7 days: $1.25, only models with a listed price');
+    const usage = await openUsage();
+    expect(
+      within(usage).getByText('The cost leaves out models without a listed price.'),
+    ).toBeInTheDocument();
   });
 
   it('gives way to the number of requests where no price is listed', async () => {
@@ -269,9 +286,7 @@ describe('what was used of a connection', () => {
   });
 
   it('says when more rows matched than are shown, and when none did', async () => {
-    vi.mocked(api.getOperatorModelUsage)
-      .mockResolvedValueOnce({ rows: [used()], truncated: true })
-      .mockResolvedValueOnce({ rows: [], truncated: false });
+    vi.mocked(api.getOperatorModelUsage).mockResolvedValue({ rows: [used()], truncated: true });
     render(<AdminModelsPage />);
     const usage = await openUsage();
     expect(
@@ -279,6 +294,8 @@ describe('what was used of a connection', () => {
         'More rows matched than are shown. Choose a shorter range to see the rest.',
       ),
     ).toBeInTheDocument();
+    await waitFor(() => expectReady(within(usage).getByRole('button', { name: 'Show usage' })));
+    vi.mocked(api.getOperatorModelUsage).mockResolvedValue(NOTHING);
     fireEvent.click(within(usage).getByRole('button', { name: 'Show usage' }));
     expect(
       await within(usage).findByText('No usage was recorded in these days.'),
@@ -286,22 +303,28 @@ describe('what was used of a connection', () => {
     expect(within(usage).queryByRole('table')).not.toBeInTheDocument();
   });
 
-  it('opens with the seven days the page has read, and will not ask for a range that ends before it starts', async () => {
+  it('opens with the seven days the page has read, reads them again, and will not ask for a range that ends before it starts', async () => {
     render(<AdminModelsPage />);
     const usage = await openUsage();
     expect(
       await within(usage).findByText('No usage was recorded in these days.'),
     ).toBeInTheDocument();
-    expect(api.getOperatorModelUsage).toHaveBeenCalledTimes(1);
-    fireEvent.change(within(usage).getByLabelText('From (UTC day)'), {
+    vi.mocked(api.getOperatorModelUsage).mockResolvedValue({ rows: [used()], truncated: false });
+    fireEvent.keyDown(document.activeElement!, { key: 'Escape' });
+    await waitFor(() => expect(usage).not.toBeInTheDocument());
+    const again = await openUsage();
+    expect(await within(again).findByText('$1.25')).toBeInTheDocument();
+    // The line under the name says the same as the dialog.
+    expect(await screen.findByText('Estimated cost in the last 7 days: $1.25')).toBeInTheDocument();
+    fireEvent.change(within(again).getByLabelText('From (UTC day)'), {
       target: { value: '2026-11-12' },
     });
-    fireEvent.change(within(usage).getByLabelText('To (UTC day)'), {
+    fireEvent.change(within(again).getByLabelText('To (UTC day)'), {
       target: { value: '2026-11-01' },
     });
-    expect(within(usage).getByRole('button', { name: 'Show usage' })).toBeDisabled();
+    expect(within(again).getByRole('button', { name: 'Show usage' })).toBeDisabled();
     expect(
-      within(usage).getByText('Choose a first day that is not after the last day.'),
+      within(again).getByText('Choose a first day that is not after the last day.'),
     ).toBeInTheDocument();
   });
 

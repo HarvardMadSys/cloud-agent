@@ -179,14 +179,26 @@ export function sentNotes(notes: ModelNotes): ModelNotes {
 
 /** The saved notes with some models recommended, or no longer. */
 export function withRecommended(
-  notes: ModelNotes | undefined,
+  notes: ModelNotes,
   recommended: Record<string, boolean>,
 ): ModelNotes {
   const next = { ...notes };
   for (const [model, wanted] of Object.entries(recommended)) {
     next[model] = { description: next[model]?.description ?? '', recommended: wanted };
   }
-  return sentNotes(next);
+  return next;
+}
+
+/** The saved notes with some descriptions written anew. */
+export function withDescriptions(
+  notes: ModelNotes,
+  descriptions: Record<string, string>,
+): ModelNotes {
+  const next = { ...notes };
+  for (const [model, description] of Object.entries(descriptions)) {
+    next[model] = { description, recommended: next[model]?.recommended ?? false };
+  }
+  return next;
 }
 
 /** What the rows of a usage answer add up to. Input tokens include the cached ones. */
@@ -198,6 +210,11 @@ export function usageTotals({ rows }: OperatorModelUsage) {
     total.cost += row.cost_microusd;
   }
   return total;
+}
+
+/** Whether some of the usage is of models without a listed price, which the cost leaves out. */
+export function leavesOut({ rows }: OperatorModelUsage, prices: OperatorModelConnection['prices']) {
+  return rows.some(({ model }) => !Object.hasOwn(prices, model));
 }
 
 /** What each day of the range cost, days without a request included. */

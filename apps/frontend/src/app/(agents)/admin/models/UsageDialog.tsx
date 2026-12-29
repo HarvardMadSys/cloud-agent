@@ -26,7 +26,7 @@ import { useAction } from '@/lib/useAction';
 import { AccountName } from '../accountNames';
 import { connectionUsage } from '../reads/models';
 import { number } from '../shared';
-import { isAccessDenied, providedFailure, usageTotals, utcDay } from './connectionForm';
+import { isAccessDenied, providedFailure, leavesOut, usageTotals, utcDay } from './connectionForm';
 import { CostChart } from './CostChart';
 
 const inputClass = 'ui-input w-full';
@@ -170,7 +170,7 @@ function RangeForm({
           onChange={(event) => onChange({ from, to: event.target.value })}
         />
       </FormField>
-      <Button type="submit" disabled={!valid} busy={busy}>
+      <Button type="submit" className="min-w-28" disabled={!valid} busy={busy}>
         {t(busy ? 'adminModels.usage.loading' : 'adminModels.usage.show')}
       </Button>
       {valid ? null : (
@@ -182,7 +182,15 @@ function RangeForm({
   );
 }
 
-function UsageFigures({ usage, range }: { usage: OperatorModelUsage; range: Range }) {
+function UsageFigures({
+  usage,
+  range,
+  prices,
+}: {
+  usage: OperatorModelUsage;
+  range: Range;
+  prices: OperatorModelConnection['prices'];
+}) {
   const t = useT();
   if (usage.rows.length === 0) {
     return <EmptyState className="text-sm">{t('adminModels.usage.empty')}</EmptyState>;
@@ -204,6 +212,9 @@ function UsageFigures({ usage, range }: { usage: OperatorModelUsage; range: Rang
         <Stat label={t('adminModels.usage.tokens')} value={compactCount(total.tokens)} />
         <Stat label={t('adminModels.usage.estimatedCost')} value={formatUsd(total.cost)} />
       </StatStrip>
+      {leavesOut(usage, prices) ? (
+        <p className="text-[13px] leading-5 text-secondary">{t('adminModels.usage.leavesOut')}</p>
+      ) : null}
       <CostChart usage={usage} from={range.from} to={range.to} />
       <UsageTable usage={usage} />
     </>
@@ -211,7 +222,8 @@ function UsageFigures({ usage, range }: { usage: OperatorModelUsage; range: Rang
 }
 
 /**
- * What accounts used of a connection. It opens with the last seven days, which the page has read.
+ * What accounts used of a connection. It opens with the last seven days as the page has
+ * read them, and reads them again.
  * The cost is an estimate at the provider's listed prices, not what it charged, and nothing is
  * limited by it. A request whose answer named no usage is recorded by estimate, and said to be.
  */
@@ -245,8 +257,8 @@ export function UsageDialog({
       }
     });
   useEffect(() => {
-    // The page may be reading it now, for the line under the connection's name.
-    if (!shown) void show('read');
+    // With nothing to show, the page may be reading it now, for the line under the name.
+    void show(shown ? 'reread' : 'read');
     // Once, for the range the dialog opens with.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
@@ -278,7 +290,9 @@ export function UsageDialog({
         {!shown && busy ? (
           <LoadingLine className="text-sm">{t('common.loading')}</LoadingLine>
         ) : null}
-        {shown ? <UsageFigures usage={shown.usage} range={shown.range} /> : null}
+        {shown ? (
+          <UsageFigures usage={shown.usage} range={shown.range} prices={connection.prices} />
+        ) : null}
       </div>
     </DialogFrame>
   );

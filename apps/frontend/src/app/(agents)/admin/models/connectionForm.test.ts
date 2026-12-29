@@ -17,6 +17,7 @@ import {
   type ProvidedFields,
   usageTotals,
   utcDay,
+  sentNotes,
   withRecommended,
 } from './connectionForm';
 import { priced, providedConnection, refusal } from './modelsTestFixtures';
@@ -247,9 +248,7 @@ describe('the notes on the models', () => {
   });
 
   it('leave out a model nothing is said about', () => {
-    expect(withRecommended({ a: { description: '', recommended: true } }, { a: false })).toEqual(
-      {},
-    );
-    expect(withRecommended(undefined, {})).toEqual({});
+    const cleared = withRecommended({ a: { description: ' ', recommended: true } }, { a: false });
+    expect(sentNotes(cleared)).toEqual({});
   });
 });

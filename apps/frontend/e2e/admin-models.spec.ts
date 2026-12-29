@@ -47,7 +47,7 @@ test('a search in Settings leads to the page', async ({ page }) => {
   await page.getByRole('searchbox', { name: 'Search settings' }).fill('provided models');
   await page.getByRole('link', { name: 'Open Provided models in Models' }).click();
   await expect(page).toHaveURL(/\/admin\/models$/);
-  await expect(provider(page)).toContainText('$48.20 in the last 7 days');
+  await expect(provider(page)).toContainText('Estimated cost in the last 7 days: $48.20');
 });
 
 test('a connection is added: checked first, then listed switched off', async ({ page }) => {
@@ -86,7 +86,7 @@ test('a connection is added: checked first, then listed switched off', async ({ 
   await expect(dialog).toHaveCount(0);
   const added = page.getByRole('region', { name: 'New provider', exact: true });
   await expect(added.getByText('Off', { exact: true })).toBeVisible();
-  await expect(added).toContainText('$0.00 in the last 7 days');
+  await expect(added).toContainText('Estimated cost in the last 7 days: $0.00');
   expect(sent).toEqual([
     { name: 'New provider', base_url: 'https://new.example.test/v1', api_key: 'sk-fixture' },
   ]);
@@ -101,7 +101,7 @@ test('a model is recommended by one press, and nothing moves', async ({ page }) 
     return route.fulfill({ json: { ...first, model_notes: notes } });
   });
   await page.goto('/admin/models');
-  await expect(provider(page)).toContainText('$48.20 in the last 7 days');
+  await expect(provider(page)).toContainText('Estimated cost in the last 7 days: $48.20');
   const before = await provider(page).boundingBox();
   const small = page.getByRole('switch', { name: 'Recommend small-1' });
   await small.click();
@@ -125,19 +125,19 @@ test('what a connection is doing takes the place of what it cost', async ({ page
     return route.fulfill({ json: list().connections[0] });
   });
   await page.goto('/admin/models');
-  await expect(provider(page)).toContainText('$48.20 in the last 7 days');
+  await expect(provider(page)).toContainText('Estimated cost in the last 7 days: $48.20');
   const before = await provider(page).boundingBox();
   await choose(page, 'Read models again');
   await expect(provider(page)).toContainText('Reading its models…');
   await expect(provider(page)).not.toContainText('$48.20');
   expect(await provider(page).boundingBox()).toEqual(before);
   answer();
-  await expect(provider(page)).toContainText('$48.20 in the last 7 days');
+  await expect(provider(page)).toContainText('Estimated cost in the last 7 days: $48.20');
 });
 
 test('the usage opens with the week the page has read', async ({ page }) => {
   await page.goto('/admin/models');
-  await expect(provider(page)).toContainText('$48.20 in the last 7 days');
+  await expect(provider(page)).toContainText('Estimated cost in the last 7 days: $48.20');
   await page.getByRole('button', { name: 'Usage by day of Provider 0' }).click();
   const dialog = page.getByRole('dialog', { name: 'Usage by day of Provider 0' });
   await expect(dialog.getByText('$48.20')).toBeVisible();
@@ -145,6 +145,39 @@ test('the usage opens with the week the page has read', async ({ page }) => {
   await page.keyboard.press('Escape');
   await expect(dialog).toHaveCount(0);
 });
+
+for (const width of [390, 1440])
+  test(`the usage of any range stays in its dialog at ${width} px`, async ({ page }) => {
+    await page.setViewportSize({ width, height: 844 });
+    const day = (ago: number) => new Date(Date.now() - ago * 86_400_000).toISOString().slice(0, 10);
+    await page.goto('/admin/models');
+    await page.getByRole('button', { name: 'Usage by day of Provider 0' }).click();
+    const dialog = page.getByRole('dialog');
+    const show = dialog.getByRole('button', { name: 'Show usage' });
+    for (const days of [7, 8, 14, 31, 92]) {
+      await dialog.getByLabel('From (UTC day)').fill(day(days - 1));
+      await expect(show).toBeEnabled();
+      await show.click();
+      await expect(dialog.getByTestId('cost-chart').locator('.group')).toHaveCount(days);
+      const beyond = await dialog.getByTestId('cost-chart').evaluate((chart) => {
+        const { left, right } = chart.getBoundingClientRect();
+        return [...chart.querySelectorAll('*')].filter((part) => {
+          const box = part.getBoundingClientRect();
+          return box.left < left - 1 || box.right > right + 1;
+        }).length;
+      });
+      expect(beyond).toBe(0);
+      // Only the table scrolls sideways, in a box of its own.
+      expect(
+        await dialog.getByTestId('cost-chart').evaluate((chart) => {
+          const over: number[] = [];
+          for (let box = chart.parentElement; box; box = box.parentElement)
+            over.push(box.scrollWidth - box.clientWidth);
+          return Math.max(...over);
+        }),
+      ).toBe(0);
+    }
+  });
 
 for (const width of [320, 390, 800, 1280])
   test(`the longest names stay in the page at ${width} px`, async ({ page }) => {

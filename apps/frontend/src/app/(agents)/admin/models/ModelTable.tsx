@@ -1,7 +1,8 @@
 'use client';
 
-import { useEffect, useRef, useState } from 'react';
+import { useRef, useState } from 'react';
 
+import { useSignedInAccount } from '@/components/providers/AuthProvider';
 import { ModelStatusList } from '@/components/features/settings/ModelStatusList';
 import { connectionAgentNames } from '@/components/features/settings/modelConnectionDisplay';
 import { useT } from '@/components/providers/LocaleProvider';
@@ -11,11 +12,12 @@ import { DATA_ROW, DATA_TABLE, DATA_TD, DATA_TH } from '@/components/ui/dataTabl
 import { ErrorText } from '@/components/ui/ErrorText';
 import { Switch } from '@/components/ui/Switch';
 import { TableScroll } from '@/components/ui/TableScroll';
-import { setOperatorModelNotes, type OperatorModelConnection } from '@/lib/api/adminOperatorModels';
+import type { OperatorModelConnection } from '@/lib/api/adminOperatorModels';
 import type { ModelStatus } from '@/lib/api/modelConnections';
 import type { Translator } from '@/lib/i18n/translate';
 import { useAction } from '@/lib/useAction';
 
+import { changeNotes } from './changeNotes';
 import {
   inOutPrice,
   isAccessDenied,
@@ -99,8 +101,8 @@ function agentsText(status: ModelStatus, t: Translator): string {
 }
 
 /**
- * Which models are recommended. A press shows at once. Saving replaces every note of the
- * connection, so one request is out at a time, and what is pressed meanwhile goes with the next.
+ * Which models are recommended. A press shows at once. One save is out at a time, and what is
+ * pressed meanwhile goes with the next.
  */
 function useRecommended({
   connection,
@@ -111,15 +113,12 @@ function useRecommended({
   onChange: (connection: OperatorModelConnection) => void;
   onAccessDenied: () => void;
 }) {
+  const account = useSignedInAccount();
   const t = useT();
   const { error, run } = useAction((cause) => providedFailure(cause, t));
   /** Pressed, and not saved yet. */
   const pressed = useRef<Record<string, boolean>>({});
   const [shown, setShown] = useState(pressed.current);
-  const latest = useRef(connection);
-  useEffect(() => {
-    latest.current = connection;
-  }, [connection]);
   const keep = (next: Record<string, boolean>) => {
     pressed.current = next;
     setShown(next);
@@ -128,10 +127,12 @@ function useRecommended({
   async function save() {
     try {
       while (Object.keys(pressed.current).length > 0) {
-        const sent = pressed.current;
-        const notes = withRecommended(latest.current.model_notes, sent);
-        latest.current = await setOperatorModelNotes(connection.id, notes);
-        onChange(latest.current);
+        let sent: Record<string, boolean> = {};
+        const saved = await changeNotes(account, connection.id, (notes) => {
+          sent = pressed.current;
+          return withRecommended(notes, sent);
+        });
+        onChange(saved);
         keep(
           Object.fromEntries(
             Object.entries(pressed.current).filter(([model, wanted]) => sent[model] !== wanted),

@@ -270,7 +270,7 @@ export const ADMIN_TABS = [
     name: 'Models',
     path: '/admin/models',
     heading: 'Models',
-    answered: '$48.20 in the last 7 days',
+    answered: 'Estimated cost in the last 7 days: $48.20',
   },
   { name: 'Activity', path: '/admin/activity', heading: 'Activity', answered: 'Fixture session 1' },
   { name: 'Measurements', path: '/admin/measurements', heading: 'Measurements', answered: '4,321' },
