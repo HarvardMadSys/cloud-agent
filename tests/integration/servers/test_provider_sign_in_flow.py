@@ -37,6 +37,7 @@ from cloud_agent import settings
 from cloud_agent.accounts import config
 from cloud_agent.accounts.directory import LocalOwnerDirectory
 from cloud_agent.application import model_sign_in, sign_in_provider as flow
+from cloud_agent.storage._sql.local_erasure import has_work
 from cloud_agent.storage.assembly import Storage
 
 pytestmark = [pytest.mark.dbtest, pytest.mark.asyncio]
@@ -584,3 +585,42 @@ async def test_the_refusal_of_a_closed_account_s_link_names_who_can_help(env, pr
     error = refused.json()["detail"]["error"]
     assert error["type"] == "provider_identity_out_of_use"
     assert "An administrator can restore it, or erase it" in error["message"]
+
+
+#: What the web app reads when a new account opens New task, Usage and each settings page.
+_READ_BY_THE_PAGES = (
+    "/v1/agent/config",
+    "/v1/agent/conversations",
+    "/v1/agent/conversations/read-receipts",
+    "/v1/agent/environment-globals",
+    "/v1/agent/environments",
+    "/v1/agent/insights",
+    "/v1/agent/integrations",
+    "/v1/agent/mcp/connections",
+    "/v1/agent/memories",
+    "/v1/agent/memories/projects",
+    "/v1/agent/model-connections",
+    "/v1/agent/model-connections/kept-models",
+    "/v1/agent/profile",
+    "/v1/agent/projects",
+    "/v1/agent/sessions",
+    "/v1/agent/skills",
+    "/v1/agent/ssh-servers",
+    "/v1/agent/subscription-logins",
+    "/v1/agent/team-join-requests",
+    "/v1/agent/teams",
+    "/v1/auth/account",
+    "/v1/session/me",
+)
+
+
+async def test_looking_around_leaves_a_new_account_without_work(env, pool, provider):
+    """Or the extra account of someone who only looked could not give its link up."""
+    _configure(**{"sign_in_provider.approve_new_accounts": True})
+    async with _browser(env) as http:
+        created = (await _continue_with(http, provider, "gateway-eve")).json()["session"]
+        assert created["agent_access"]["allowed"] is True
+        answers = {path: (await http.get(path)).status_code for path in _READ_BY_THE_PAGES}
+    assert set(answers.values()) == {200}, answers
+    async with pool.acquire() as conn:
+        assert not await has_work(conn, created["id"])

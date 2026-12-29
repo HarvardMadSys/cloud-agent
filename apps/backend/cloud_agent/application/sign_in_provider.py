@@ -544,7 +544,7 @@ _LINK_KEPT: dict[ProviderLinkKept, tuple[str, str]] = {
     "in_use": (
         "provider_identity_in_use",
         "Sign in with it, or unlink it there first. If that account has no other way to sign in, "
-        "add one before you unlink.",
+        "add one before you unlink, or ask an administrator.",
     ),
     "until_deleted": (
         "provider_identity_linked",

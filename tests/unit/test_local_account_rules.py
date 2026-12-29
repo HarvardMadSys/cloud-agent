@@ -256,6 +256,7 @@ _SELF_REVIEW = f"self:{_account().id}"
             False,
             "until_deleted",
         ),
+        ({"status": "active", "is_admin": True}, False, False, "in_use"),
         ({"status": "active"}, False, True, "in_use"),
         ({"status": "active", "phone": "+8613800138000"}, False, False, "in_use"),
         (

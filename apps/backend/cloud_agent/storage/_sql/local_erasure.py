@@ -150,9 +150,14 @@ async def owner_tables(conn: Any) -> set[str]:
 
 
 #: Tables whose rows an account has without having made anything: its name and picture, what its
-#: pages were told, and settings and requests that serve only its own next steps.
+#: pages were told, and settings and requests that serve only its own next steps. A new account that
+#: may use Agent is sent on to set up models, so the model connection that leaves is none either: it
+#: can be made again, and one that was used has a conversation.
 _NO_WORK_TABLES = {
     "agent_memory_settings",
+    "agent_model_account_handles",
+    "agent_model_connection_checks",
+    "agent_model_connections",
     "agent_notification_change_floors",
     "agent_notification_changes",
     "agent_oauth_states",
@@ -163,7 +168,9 @@ _NO_WORK_TABLES = {
 async def has_work(conn: Any, account_id: str) -> bool:
     """Whether the account holds anything its owner would miss, as a conversation or a team.
 
-    A table added later counts until it is listed in :data:`_NO_WORK_TABLES`.
+    A table added later counts until it is listed in :data:`_NO_WORK_TABLES`. Some of the tables have
+    no index by owner. An account without work reads those in full. That is rare and short, and
+    a caller's row locks keep only the owner waiting.
     """
     tables = sorted(await owner_tables(conn) - _NO_WORK_TABLES)
     rows = " OR ".join(

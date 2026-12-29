@@ -142,11 +142,19 @@ async def test_an_account_with_work_keeps_its_link_and_can_be_reopened(storage, 
     assert (restored.status, restored.provider_key) == ("active", _KEY)
 
 
-async def test_a_name_and_settings_are_no_work(storage, pool):
+async def test_a_name_and_a_model_connection_are_no_work(storage, pool):
     holder = await _holder(storage)
     async with pool.acquire() as conn:
         await conn.execute(
             "INSERT INTO agent_user_profiles (user_id, first_name) VALUES ($1, 'Ada')", holder
+        )
+        # A new account that may use Agent is sent on to set up models.
+        await conn.execute(
+            "INSERT INTO agent_model_connections "
+            "(id, user_id, name, base_url, models, api_key_ciphertext) "
+            "VALUES ($1, $2, 'Models', 'https://models.example/v1', '{m}', 'x')",
+            f"mconn_{'0' * 32}",
+            holder,
         )
         assert await owner_tables(conn) >= _NO_WORK_TABLES
     await _close(storage, holder)

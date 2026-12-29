@@ -237,7 +237,8 @@ def keeps_provider_link(
     only_the_link = not (record.email or record.login_name or record.phone)
     can_go = accepted and only_the_link and not has_work
     if record.status == "active":
-        return "until_deleted" if can_go else "in_use"
+        # An administrator cannot delete their own account.
+        return "until_deleted" if can_go and not record.is_admin else "in_use"
     return None if can_go and self_closed and record.status == "deleted" else "out_of_use"
 
 
