@@ -2668,11 +2668,11 @@ A button that only starts something destructive, such as one that opens a
 confirmation, is secondary or ghost with `text-status-error`. `size="compact"`
 is for a list row or a panel's toolbar, and `size="sm"` for 13px text.
 
-`busy` says that what the button sent is on its way: it keeps its colour.
-`held` says that something else has to end first: it greys. Either way the
-button keeps the focus and a press does nothing, nor does Enter in its form.
-`disabled` is for a button that may not be pressed, such as Save on an empty
-form.
+`busy` says that what the button sent is on its way: `primary` and `danger`
+keep their colour, and the other looks grey. `held` says that something else
+has to end first: every look greys. Either way the button keeps the focus and
+a press does nothing, nor does Enter in its form. `disabled` is for a button
+that may not be pressed, such as Save on an empty form.
 
 Many older buttons still write these classes out. `buttonStyles.test.ts` fails
 on a solid fill with light text written by hand.

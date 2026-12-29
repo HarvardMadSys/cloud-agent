@@ -29,7 +29,7 @@ export interface ButtonProps extends Omit<
 > {
   look?: ButtonLook;
   size?: ButtonSize;
-  /** What it sent is on its way. It keeps its colour. */
+  /** What it sent is on its way. `primary` and `danger` keep their colour, the others grey. */
   busy?: boolean;
   /** Something else has to end first. It greys. */
   held?: boolean;
