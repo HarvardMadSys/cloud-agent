@@ -17,11 +17,11 @@ from cloud_agent import settings
 from cloud_agent.api import admin_configuration
 from cloud_agent.api.errors import install_domain_errors
 from cloud_agent.deployment import site_content
+from cloud_agent.domain.audited_changes import RecordedChange
 from cloud_agent.domain.configuration import (
     ConfigurationChanged,
     CurrentDocument,
     Edit,
-    RecordedChange,
     RecordedSave,
     SavedDocument,
     ServerReport,
@@ -51,9 +51,10 @@ class _Repository:
     async def read(self):
         return self.current
 
-    async def history(self, **asked) -> list[RecordedSave]:
+    async def history(self, **asked) -> tuple[CurrentDocument | None, list[RecordedSave]]:
         self.asked = asked
-        return self.recorded[: asked["limit"]]
+        current = asked["place"] and CurrentDocument(asked["place"][0], 9, {})
+        return current, self.recorded[: asked["limit"]]
 
     async def save(self, edits, *, refused=(), **who) -> list[SavedDocument]:
         self.saves.append({"edits": edits, **who})
@@ -438,7 +439,8 @@ def test_a_secret_of_the_archive_needs_the_encryption_key_too(client, repository
 
 def _recorded(number: int, *changes: RecordedChange) -> RecordedSave:
     at = datetime(2026, 12, 20, tzinfo=UTC)
-    return RecordedSave(number, "application", None, number, "ben", at, "Why", changes)
+    actor = {"actor_id": "admin:ben", "actor_type": "admin", "actor_label": "ben"}
+    return RecordedSave(number, "application", None, number, actor, at, "Why", changes)
 
 
 def test_the_history_says_what_cannot_be_undone(client, repository) -> None:
@@ -463,9 +465,10 @@ def test_the_history_says_what_cannot_be_undone(client, repository) -> None:
         "limit": 2,
     }
     assert answer.json()["next_before"] == 9
-    [save] = answer.json()["saves"]
-    assert (save["revision"], save["by"], save["note"]) == (9, "ben", "Why")
-    assert [(one["key"], one["previous"], one["final"]) for one in save["changes"]] == [
+    changes = answer.json()["changes"]
+    assert {(one["id"], one["revision"], one["note"]) for one in changes} == {(9, 9, "Why")}
+    assert {one["by"]["actor_label"] for one in changes} == {"ben"}
+    assert [(one["key"], one["previous"], one["final"]) for one in changes] == [
         ("max_attempts", 3, None),
         ("serper_api_key", True, "A secret is not recorded. Enter it again."),
         ("accounts.terms_text", long, "Only the start of this text was recorded."),

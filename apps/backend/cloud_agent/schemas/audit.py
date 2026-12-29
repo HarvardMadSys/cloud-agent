@@ -32,18 +32,9 @@ class AuditActorToken(BaseModel):
     )
 
 
-class AdminAuditLogEntry(BaseModel):
-    """One recorded action, as the Audit log page shows it."""
+class AdminAuditActor(BaseModel):
+    """Who acted, as a recorded row and the present state of the account tell it."""
 
-    id: int
-    action: str = Field(description="Dotted action name, e.g. ``agent.runner_host.drain``.")
-    category: AuditCategoryName | None = Field(
-        None, description="The Audit log filter this action falls under, or null for none."
-    )
-    kind: Literal["change", "access", "self_service"] | None = Field(
-        None,
-        description="Changed the platform or someone else's data, opened it, or changed oneself.",
-    )
     actor_id: str | None = Field(
         None, description="``admin:<account id>``, ``token:<token id>``, ``admin-token`` ..."
     )
@@ -63,6 +54,20 @@ class AdminAuditLogEntry(BaseModel):
     )
     actor_token: AuditActorToken | None = Field(
         None, description="The named admin token that acted, for ``named_token`` actors."
+    )
+
+
+class AdminAuditLogEntry(AdminAuditActor):
+    """One recorded action, as the Audit log page shows it."""
+
+    id: int
+    action: str = Field(description="Dotted action name, e.g. ``agent.runner_host.drain``.")
+    category: AuditCategoryName | None = Field(
+        None, description="The Audit log filter this action falls under, or null for none."
+    )
+    kind: Literal["change", "access", "self_service"] | None = Field(
+        None,
+        description="Changed the platform or someone else's data, opened it, or changed oneself.",
     )
     admin_ip: str = Field(description="The caller's address, best effort.")
     target_user_id: str | None = Field(

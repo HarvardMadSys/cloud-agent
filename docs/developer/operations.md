@@ -237,11 +237,19 @@ or cleared. `servers` counts the connected servers that use a
 value and names those that do not yet, and those with a value of their own. The
 values of one server are in `GET /admin/agent/runner-hosts`.
 
-`GET /admin/agent/configuration/history` lists the saves with who made them, when
-and why, newest first, from the audit log: of all documents, of one
-(`document`, and `host` for a server), or of one setting (`key`). To undo a
-change, save its `previous` value. `final` says where that is not possible: a
-secret is not recorded, and of a text over 4,096 characters only the start is.
+`GET /admin/agent/configuration/history` lists the changes with who made them,
+when and why, newest first, from the audit log: of all documents, of one
+(`document`, and `host` for a server), or of one setting (`key`). `limit` counts
+saves, 50 by default, and `next_before` leads to older ones. To undo a change,
+save its `previous` value; to use an earlier value again, save its `value`.
+`final` and `value_final` say where that is not possible: a secret is not
+recorded, and of a text over 4,096 characters only the start is.
+
+In the history of one setting, `in_use` marks the present value. A value without
+a record has no `by` and no `at`: `origin` is `earlier` for one from before the
+first record, such as one from the environment, and `unrecorded` for a present
+value that differs from the last record. An empty list means that nobody changed
+the default. The history of a server begins when the server was added.
 
 Listeners pick up saved changes every five seconds; a setting's summary says so
 when a change waits for more than that. The web server reads the public

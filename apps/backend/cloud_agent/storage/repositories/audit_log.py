@@ -9,7 +9,7 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING
 
-from cloud_agent.storage._sql.admin_audit import COMPUTE_REQUEST_SQL, OPERATION_RESULT_SQL
+from cloud_agent.storage._sql.admin_audit import AUDIT_ROW_SQL
 from cloud_agent.storage._sql.rows import load_json
 
 if TYPE_CHECKING:
@@ -18,35 +18,6 @@ if TYPE_CHECKING:
     from typing import Any
 
     import asyncpg
-
-_SELECT = f"""
-SELECT l.id, l.action, l.actor_id, l.actor_type, l.actor_label, l.admin_ip,
-       l.target_user_id, l.subject_label, l.target_type, l.target_id, l.target_label,
-       l.details, l.success, l.outcome, l.reason, l.correlation_id, l.created_at,
-       COALESCE(r.outcome, {OPERATION_RESULT_SQL},
-           CASE WHEN {COMPUTE_REQUEST_SQL} AND o.id IS NULL THEN 'unrecorded' END) AS result,
-       COALESCE(r.created_at, CASE WHEN o.state IN ('succeeded', 'failed', 'cancelled')
-           THEN o.completed_at END) AS result_at,
-       CASE WHEN r.outcome IS NULL AND o.state NOT IN ('succeeded', 'failed', 'cancelled')
-           THEN o.updated_at END AS progress_at,
-       COALESCE(actor.status = 'deleted', FALSE) AS actor_deleted,
-       COALESCE(actor.erased_at IS NOT NULL, FALSE) AS actor_erased,
-       COALESCE(subject.status = 'deleted', FALSE) AS subject_deleted,
-       COALESCE(subject.erased_at IS NOT NULL, FALSE) AS subject_erased,
-       tok.name AS actor_token_name, tok.owner_account_id AS actor_token_owner_id
-FROM agent_admin_audit_log l
-LEFT JOIN agent_admin_audit_outcomes r ON r.event_id = l.id
-LEFT JOIN agent_compute_operations o
-       ON {COMPUTE_REQUEST_SQL} AND o.id = l.correlation_id
-LEFT JOIN agent_admin_tokens tok
-       ON starts_with(l.actor_id, 'token:') AND tok.id = substr(l.actor_id, 7)
-LEFT JOIN agent_local_accounts actor ON actor.id = CASE
-       WHEN starts_with(l.actor_id, 'admin:') THEN substr(l.actor_id, 7)
-       WHEN starts_with(l.actor_id, 'self:') THEN substr(l.actor_id, 6)
-       WHEN starts_with(l.actor_id, 'token:') THEN tok.owner_account_id
-     END
-LEFT JOIN agent_local_accounts subject ON subject.id = l.target_user_id
-"""
 
 #: Where each text filter looks. The page shows an account by the name it has now, which is
 #: not always the recorded one. A named admin token is also found by its name.
@@ -164,7 +135,7 @@ class PostgresAuditLogRepository:
         where = f"WHERE {' AND '.join(conditions)}" if conditions else ""
         async with self._pool.acquire() as conn:
             rows = await conn.fetch(
-                f"{_SELECT} {where} ORDER BY l.id DESC LIMIT {bind(limit)}", *args
+                f"{AUDIT_ROW_SQL} {where} ORDER BY l.id DESC LIMIT {bind(limit)}", *args
             )
         return [{**dict(row), "details": load_json(row["details"])} for row in rows]
 
@@ -191,7 +162,7 @@ class PostgresAuditLogRepository:
             return {}
         async with self._pool.acquire() as conn:
             rows = await conn.fetch(
-                f"{_SELECT} WHERE l.action = $1 AND l.target_type = $2"
+                f"{AUDIT_ROW_SQL} WHERE l.action = $1 AND l.target_type = $2"
                 " AND l.target_id = ANY($3::text[]) ORDER BY l.id",
                 action,
                 target_type,

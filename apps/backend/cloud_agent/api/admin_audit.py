@@ -9,13 +9,12 @@ from fastapi import Depends, HTTPException, Query
 
 from cloud_agent.api._admin_router import admin_router
 from cloud_agent.api.deps import get_required_storage
+from cloud_agent.application.audit_view import audit_actor
 from cloud_agent.domain.audit import (
     PEOPLE,
     AuditCategory,
     AuditKind,
     actions_in,
-    actor_account_id,
-    actor_token_id,
     audit_action,
 )
 from cloud_agent.schemas._datetimes import (
@@ -24,7 +23,6 @@ from cloud_agent.schemas._datetimes import (
 from cloud_agent.schemas.audit import (
     AdminAuditLogEntry,
     AdminAuditLogResponse,
-    AuditActorToken,
     AuditWriteFailures,
 )
 from cloud_agent_shared.storable_fields import DbBigint
@@ -54,17 +52,6 @@ def _actions(category: AuditCategory | None, kind: AuditKind | None) -> tuple[st
     return actions_in(category, kind) or ("",)
 
 
-def _actor_token(row: dict[str, Any]) -> AuditActorToken | None:
-    token_id = actor_token_id(row.get("actor_id"))
-    if token_id is None:
-        return None
-    return AuditActorToken(
-        id=token_id,
-        name=row.get("actor_token_name"),
-        owner_account_id=row.get("actor_token_owner_id"),
-    )
-
-
 def _entry(row: dict[str, Any]) -> AdminAuditLogEntry:
     details = row.get("details")
     details = details if isinstance(details, dict) else None
@@ -74,13 +61,7 @@ def _entry(row: dict[str, Any]) -> AdminAuditLogEntry:
         action=row["action"],
         category=declared.category if declared is not None else None,
         kind=declared.kind if declared is not None else None,
-        actor_id=row.get("actor_id"),
-        actor_type=row["actor_type"],
-        actor_account_id=actor_account_id(row.get("actor_id")),
-        actor_label=row.get("actor_label"),
-        actor_deleted=bool(row.get("actor_deleted")),
-        actor_erased=bool(row.get("actor_erased")),
-        actor_token=_actor_token(row),
+        **audit_actor(row),
         admin_ip=row["admin_ip"],
         target_user_id=row.get("target_user_id"),
         subject_label=row.get("subject_label"),

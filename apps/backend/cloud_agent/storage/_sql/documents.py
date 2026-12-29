@@ -13,6 +13,8 @@ from cloud_agent.storage._sql.rows import load_json
 from cloud_agent_shared.host_settings import HOST_SETTINGS_BY_KEY, admin_values
 
 if TYPE_CHECKING:
+    from collections.abc import Mapping
+
     from cloud_agent.domain.configuration import DocumentName, SettingRefusal
 
 #: The server for new sandboxes, a setting of ``servers`` with a column of its own.
@@ -106,6 +108,8 @@ class ServersDocument(Document):
     order = 1
     changes_policy = True
     actions = ("agent.host_settings.set", "agent.runner_host.set_active")
+    alone: ClassVar = {"agent.runner_host.set_active": ACTIVE_HOST}
+    former_names: ClassVar = {("agent.runner_host.set_active", "host"): ACTIVE_HOST}
     target_id = "host_defaults"
 
     @override
@@ -229,6 +233,15 @@ class ServerDocument(Document):
     order = 3
     target_type = "host"
     actions = ("agent.runner_host.set_settings", "agent.runner_host.set_slots")
+    alone: ClassVar = {"agent.runner_host.set_slots": SLOTS}
+    # A server that was added again under the same id starts anew.
+    of_host_sql = """l.target_id = {host} AND l.created_at >= COALESCE(
+        (SELECT first_seen_at FROM agent_runner_hosts WHERE host = {host}), '-infinity')"""
+
+    @override
+    @classmethod
+    def recorded_host(cls, target_id: str, details: Mapping[str, Any]) -> str | None:
+        return target_id
 
     @property
     @override

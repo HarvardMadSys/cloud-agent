@@ -4,8 +4,10 @@ from __future__ import annotations
 
 import json
 
+import pytest
+
 from cloud_agent import settings
-from cloud_agent.domain.audited_changes import audited_changes
+from cloud_agent.domain.audited_changes import audited_changes, recorded_changes
 from cloud_agent.domain.configuration import Edit
 from cloud_agent.storage._sql.documents import ApplicationDocument
 
@@ -95,3 +97,87 @@ def test_no_secret_setting_reaches_the_record() -> None:
         setting.key: {"secret": True, "previous": True, "value": True} for setting in secrets
     }
     assert "canary" not in json.dumps(recorded)
+
+
+def _read(details: dict) -> list[tuple]:
+    return [(one.key, one.previous, one.value) for one in recorded_changes(details)]
+
+
+def test_what_is_recorded_is_read_back() -> None:
+    changes = audited_changes(
+        {"kept": 1, "limit": 2, "key": None}, {"kept": 1, "limit": 4, "key": "new"}, secrets={"key"}
+    )
+    assert _read({"revision": 3, "changes": changes}) == [("key", False, True), ("limit", 2, 4)]
+    assert [one.secret for one in recorded_changes({"changes": changes})] == [True, False]
+
+
+@pytest.mark.parametrize("word", [True, "[redacted]"])
+def test_a_secret_was_set_replaced_or_removed(word) -> None:
+    nothing = False if word is True else None
+    marked = {"secret": True} if word is True else {}
+    details = {
+        "changes": {
+            "set": {**marked, "previous": nothing, "value": word},
+            "replaced": {**marked, "previous": word, "value": word},
+            "removed": {**marked, "previous": word, "value": nothing},
+            "untouched": {**marked, "previous": nothing, "value": nothing},
+        }
+    }
+    assert _read(details) == [
+        ("set", False, True),
+        ("replaced", True, True),
+        ("removed", True, False),
+    ]
+
+
+def test_new_values_alone_say_that_the_previous_ones_are_not_known() -> None:
+    [change] = recorded_changes({"revision": 2, "changes": {"pgadmin_url": "http://pgadmin:5050"}})
+    assert (change.has_previous, change.previous, change.value) == (
+        False,
+        None,
+        "http://pgadmin:5050",
+    )
+
+
+def test_old_values_beside_the_new_ones() -> None:
+    details = {
+        "host": "cedar",
+        "changes": {"agent_timeout_s": 7200, "terminal_limit": None, "same": 1},
+        "old_values": {"agent_timeout_s": 3600, "terminal_limit": 4, "same": 1},
+    }
+    assert _read(details) == [("agent_timeout_s", 3600, 7200), ("terminal_limit", 4, None)]
+
+
+def test_an_account_state_before_and_after() -> None:
+    state = {"status": "active", "admission": "pending", "is_admin": False}
+    approved = {"from": state, "to": {**state, "admission": "approved"}, "version": 3}
+    assert _read(approved) == [("admission", "pending", "approved")]
+    [change] = recorded_changes({"to": {"status": "active"}})
+    assert (change.key, change.has_previous) == ("status", False)
+    [change] = recorded_changes({"to": 4})
+    assert (change.key, change.has_previous) == ("value", False)
+
+
+def test_old_and_new_of_one_name_as_a_value_or_as_a_form() -> None:
+    details = {
+        "runtime": "codex",
+        "old_version": "0.40.0",
+        "new_version": None,
+        "old_revision": 2,
+        "new_revision": 3,
+        "old_settings": {"enabled": False, "region": "us-east-1"},
+        "new_settings": {"enabled": True, "region": "us-east-1", "kms_key_arn": "arn"},
+    }
+    assert _read(details) == [
+        ("version", "0.40.0", None),
+        ("revision", 2, 3),
+        ("enabled", False, True),
+        ("kms_key_arn", None, "arn"),
+    ]
+
+
+@pytest.mark.parametrize(
+    "details", [{}, {"host": "cedar", "old_slots": 4}, {"sandbox_id": "asbx_1", "request_id": "r"}]
+)
+def test_details_that_record_no_change(details) -> None:
+    assert recorded_changes(details) == []

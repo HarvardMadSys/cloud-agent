@@ -13,7 +13,7 @@ from cloud_agent.storage._sql.rows import load_json
 from cloud_agent_shared.host_settings import admin_values, reported_values
 
 if TYPE_CHECKING:
-    from collections.abc import Sequence
+    from collections.abc import Mapping, Sequence
 
     import asyncpg
 
@@ -22,6 +22,13 @@ if TYPE_CHECKING:
         RecordedSave,
         SavedDocument,
         SettingRefusal,
+    )
+    from cloud_agent.storage._sql.configuration import Document
+
+
+def _current(read: Document, fixed: Mapping[str, str] | None = None) -> CurrentDocument:
+    return CurrentDocument(
+        read.edit.document, read.revision, read.before, fixed or {}, read.problems
     )
 
 
@@ -52,11 +59,7 @@ class PostgresConfigurationRepository:
                     continue
                 read = document(Edit(name, {}))
                 await read.load(conn)
-                current.append(
-                    CurrentDocument(
-                        name, read.revision, read.before, await read.fixed(conn), read.problems
-                    )
-                )
+                current.append(_current(read, await read.fixed(conn)))
         return current, [
             ServerReport(
                 row["host"],
@@ -74,14 +77,26 @@ class PostgresConfigurationRepository:
         key: str | None = None,
         before_id: int | None = None,
         limit: int,
-    ) -> list[RecordedSave]:
+    ) -> tuple[CurrentDocument | None, list[RecordedSave]]:
         """The records of saves, newest first, before the record ``before_id``.
 
-        Of one document, or of one setting of it; without ``place`` of every document. A server that
-        was added again starts anew.
+        Of one document, or of one setting of it, with the document as it is now; ``None`` for a
+        server that is not there. Without ``place`` of every document. A server that was added again
+        starts anew.
         """
-        async with self._pool.acquire() as conn:
-            return await read_history(conn, place=place, key=key, before_id=before_id, limit=limit)
+        # One snapshot, or a save in between would look like a value without a record.
+        async with (
+            self._pool.acquire() as conn,
+            conn.transaction(isolation="repeatable_read", readonly=True),
+        ):
+            current = None
+            if place is not None:
+                read = DOCUMENTS[place[0]](Edit(place[0], {}, place[1]))
+                await read.load(conn)
+                current = None if read.missing else _current(read)
+            return current, await read_history(
+                conn, place=place, key=key, before_id=before_id, limit=limit
+            )
 
     async def save(
         self,

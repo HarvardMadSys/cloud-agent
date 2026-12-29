@@ -1,13 +1,15 @@
 """What the audit record of a configuration change says of the values it changed.
 
 ``{field: {"previous": ..., "value": ...}}`` for each field that differs. A nested form is compared
-field by field, each named by its path (``renewal_policy.enabled``).
+field by field, each named by its path (``renewal_policy.enabled``). :func:`recorded_changes` reads
+it back, together with every other form in which a record names what changed.
 """
 
 from __future__ import annotations
 
 import hashlib
 from collections.abc import Mapping
+from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any
 
 if TYPE_CHECKING:
@@ -15,6 +17,9 @@ if TYPE_CHECKING:
 
 #: A longer text is recorded by this many of its first characters, its length and a hash.
 _AUDITED_CHARS = 4096
+#: What an earlier release wrote in place of a secret.
+_REDACTED = "[redacted]"
+_MISSING = object()
 
 
 def recorded_value(value: Any) -> Any:
@@ -68,3 +73,66 @@ def audited_changes(
         elif old or new:
             changes[path] = {"secret": True, "previous": bool(old), "value": bool(new)}
     return changes
+
+
+@dataclass(frozen=True)
+class RecordedChange:
+    """One field in the record of a change."""
+
+    key: str
+    #: The record of an earlier release may hold no previous value.
+    has_previous: bool
+    #: Of a secret, whether one was set.
+    previous: Any
+    value: Any
+    secret: bool
+
+
+def recorded_changes(details: Mapping[str, Any]) -> list[RecordedChange]:
+    """The fields that a record says were changed.
+
+    It holds ``changes`` as :func:`audited_changes` writes it. Earlier releases wrote the new values
+    alone, with ``old_values`` beside them or not, or ``old_<name>`` and ``new_<name>``. The record
+    of an account's state has ``from`` and ``to``. These pairs are one value or a whole form each.
+    """
+    found = [*_listed(details)]
+    if "to" in details:
+        found += _compared("value", details.get("from", _MISSING), details["to"])
+    for key, old in details.items():
+        name = key.removeprefix("old_")
+        if name != key and f"new_{name}" in details:
+            found += _compared(name, old, details[f"new_{name}"])
+    return [
+        one
+        for one in found
+        # A secret that was there before and after was replaced.
+        if not one.has_previous or one.previous != one.value or (one.secret and one.value)
+    ]
+
+
+def _listed(details: Mapping[str, Any]) -> Iterator[RecordedChange]:
+    changes, old = details.get("changes"), details.get("old_values")
+    for key, change in changes.items() if isinstance(changes, Mapping) else ():
+        if isinstance(change, Mapping) and "previous" in change:
+            known, previous, value = True, change["previous"], change.get("value")
+        elif isinstance(old, Mapping):
+            known, previous, value = key in old, old.get(key), change
+        else:
+            known, previous, value = False, None, change
+        if _REDACTED in (previous, value) or (isinstance(change, Mapping) and "secret" in change):
+            yield RecordedChange(key, known, bool(previous), bool(value), secret=True)
+        else:
+            yield RecordedChange(key, known, previous, value, secret=False)
+
+
+def _compared(name: str, old: Any, new: Any) -> Iterator[RecordedChange]:
+    if not isinstance(old, Mapping) and not isinstance(new, Mapping):
+        known = old is not _MISSING
+        yield RecordedChange(name, known, old if known else None, new, secret=False)
+        return
+    before = old if isinstance(old, Mapping) else {}
+    after = new if isinstance(new, Mapping) else {}
+    for key in dict.fromkeys((*before, *after)):
+        yield RecordedChange(
+            key, isinstance(old, Mapping), before.get(key), after.get(key), secret=False
+        )

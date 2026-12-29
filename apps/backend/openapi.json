@@ -1252,6 +1252,89 @@
         "title": "AdminAttemptTrajectory",
         "type": "object"
       },
+      "AdminAuditActor": {
+        "description": "Who acted, as a recorded row and the present state of the account tell it.",
+        "properties": {
+          "actor_account_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The acting account, for ``admin`` and ``user`` actors.",
+            "title": "Actor Account Id"
+          },
+          "actor_deleted": {
+            "default": false,
+            "description": "The acting account has since been deleted.",
+            "title": "Actor Deleted",
+            "type": "boolean"
+          },
+          "actor_erased": {
+            "default": false,
+            "description": "The acting account has since been erased; ``actor_deleted`` is then true too.",
+            "title": "Actor Erased",
+            "type": "boolean"
+          },
+          "actor_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "``admin:<account id>``, ``token:<token id>``, ``admin-token`` ...",
+            "title": "Actor Id"
+          },
+          "actor_label": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The acting account's name when the row was written.",
+            "title": "Actor Label"
+          },
+          "actor_token": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/AuditActorToken"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The named admin token that acted, for ``named_token`` actors."
+          },
+          "actor_type": {
+            "description": "``break_glass`` is access belonging to no account, such as ADMIN_TOKEN.",
+            "enum": [
+              "admin",
+              "named_token",
+              "break_glass",
+              "service",
+              "system",
+              "user",
+              "anonymous"
+            ],
+            "title": "Actor Type",
+            "type": "string"
+          }
+        },
+        "required": [
+          "actor_type"
+        ],
+        "title": "AdminAuditActor",
+        "type": "object"
+      },
       "AdminAuditLogEntry": {
         "description": "One recorded action, as the Audit log page shows it.",
         "properties": {
@@ -1529,9 +1612,9 @@
           }
         },
         "required": [
+          "actor_type",
           "id",
           "action",
-          "actor_type",
           "admin_ip",
           "target_type",
           "target_id",
@@ -16964,8 +17047,15 @@
         "type": "object"
       },
       "ConfigurationHistoryResponse": {
-        "description": "Saves of the configuration, newest first.",
+        "description": "Changes of the configuration, newest first.",
         "properties": {
+          "changes": {
+            "items": {
+              "$ref": "#/components/schemas/SettingChange"
+            },
+            "title": "Changes",
+            "type": "array"
+          },
           "next_before": {
             "anyOf": [
               {
@@ -16975,19 +17065,12 @@
                 "type": "null"
               }
             ],
-            "description": "Pass it as before for the saves that follow. Absent at the end.",
+            "description": "Pass it as before for the changes that follow. null at the end.",
             "title": "Next Before"
-          },
-          "saves": {
-            "items": {
-              "$ref": "#/components/schemas/ConfigurationSave"
-            },
-            "title": "Saves",
-            "type": "array"
           }
         },
         "required": [
-          "saves"
+          "changes"
         ],
         "title": "ConfigurationHistoryResponse",
         "type": "object"
@@ -17024,85 +17107,6 @@
           "documents"
         ],
         "title": "ConfigurationResponse",
-        "type": "object"
-      },
-      "ConfigurationSave": {
-        "description": "One save of one document, from the audit trail.",
-        "properties": {
-          "at": {
-            "format": "date-time",
-            "title": "At",
-            "type": "string"
-          },
-          "by": {
-            "title": "By",
-            "type": "string"
-          },
-          "changes": {
-            "items": {
-              "$ref": "#/components/schemas/RecordedSetting"
-            },
-            "title": "Changes",
-            "type": "array"
-          },
-          "document": {
-            "enum": [
-              "application",
-              "servers",
-              "server",
-              "sandbox-archive"
-            ],
-            "title": "Document",
-            "type": "string"
-          },
-          "host": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "description": "The server, for the document server.",
-            "title": "Host"
-          },
-          "id": {
-            "title": "Id",
-            "type": "integer"
-          },
-          "note": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Note"
-          },
-          "revision": {
-            "anyOf": [
-              {
-                "type": "integer"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "description": "A number missing between two saves is one whose record was lost.",
-            "title": "Revision"
-          }
-        },
-        "required": [
-          "document",
-          "id",
-          "by",
-          "at",
-          "changes"
-        ],
-        "title": "ConfigurationSave",
         "type": "object"
       },
       "ConnectOutcomeRequest": {
@@ -30096,81 +30100,6 @@
         "title": "RecordedComposition",
         "type": "object"
       },
-      "RecordedSetting": {
-        "description": "What one save made of one setting.",
-        "properties": {
-          "final": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "description": "Why previous cannot be saved again. Absent when it can.",
-            "title": "Final"
-          },
-          "key": {
-            "title": "Key",
-            "type": "string"
-          },
-          "previous": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "integer"
-              },
-              {
-                "type": "number"
-              },
-              {
-                "type": "boolean"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "description": "null on one server without a value of its own, or where final says so.",
-            "title": "Previous"
-          },
-          "secret": {
-            "description": "Then the values say only whether it was set.",
-            "title": "Secret",
-            "type": "boolean"
-          },
-          "value": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "integer"
-              },
-              {
-                "type": "number"
-              },
-              {
-                "type": "boolean"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Value"
-          }
-        },
-        "required": [
-          "key",
-          "secret",
-          "previous",
-          "value"
-        ],
-        "title": "RecordedSetting",
-        "type": "object"
-      },
       "RecordedShare": {
         "additionalProperties": false,
         "description": "One category's recorded content, estimated in tokens.",
@@ -33060,6 +32989,196 @@
           "expected_revision"
         ],
         "title": "SetTeamMemberRoleRequest",
+        "type": "object"
+      },
+      "SettingChange": {
+        "description": "A value that one setting got, and who gave it, from the audit trail.",
+        "properties": {
+          "at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "At"
+          },
+          "by": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/AdminAuditActor"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "document": {
+            "enum": [
+              "application",
+              "servers",
+              "server",
+              "sandbox-archive"
+            ],
+            "title": "Document",
+            "type": "string"
+          },
+          "final": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Why previous cannot be saved again. Absent when it can.",
+            "title": "Final"
+          },
+          "host": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The server, for the document server.",
+            "title": "Host"
+          },
+          "id": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Of the record, which all changes of a save share.",
+            "title": "Id"
+          },
+          "in_use": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Whether it is the value now. Only the history of one setting says so.",
+            "title": "In Use"
+          },
+          "key": {
+            "title": "Key",
+            "type": "string"
+          },
+          "note": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Note"
+          },
+          "origin": {
+            "default": "save",
+            "description": "save has a record, which says who and when. In the history of one setting, two values may have none. earlier was there before the first record: it was saved before changes were recorded, or came from the environment. unrecorded is in use although the last record says another value: its record was lost, or it came with an update or from the site files.",
+            "enum": [
+              "save",
+              "earlier",
+              "unrecorded"
+            ],
+            "title": "Origin",
+            "type": "string"
+          },
+          "previous": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "integer"
+              },
+              {
+                "type": "number"
+              },
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "null is the default, on one server the value for every server, or a value that was not recorded, as final says.",
+            "title": "Previous"
+          },
+          "revision": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Of the document after the save. A record of an earlier release has none.",
+            "title": "Revision"
+          },
+          "secret": {
+            "description": "Then the values say only whether it was set: false and true is set, true and true replaced, true and false removed.",
+            "title": "Secret",
+            "type": "boolean"
+          },
+          "value": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "integer"
+              },
+              {
+                "type": "number"
+              },
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Value"
+          },
+          "value_final": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Why value cannot be saved again. null when it can.",
+            "title": "Value Final"
+          }
+        },
+        "required": [
+          "key",
+          "secret",
+          "previous",
+          "value",
+          "document"
+        ],
+        "title": "SettingChange",
         "type": "object"
       },
       "SettingChoice": {
@@ -43470,7 +43589,7 @@
     },
     "/admin/agent/configuration/history": {
       "get": {
-        "description": "Return who changed the configuration, newest first, from the audit trail.\n\nTo undo a change, save its previous values. A secret is not recorded and cannot come back.",
+        "description": "Return who changed the configuration, newest first, from the audit trail.\n\nWith key it is the history of one setting: the value in use is marked, and one that no record\nexplains has nobody who saved it. Empty means that nobody changed the default. To go back to a\nvalue, save it. A secret is not recorded and cannot come back.",
         "operationId": "read_history_admin_agent_configuration_history_get",
         "parameters": [
           {
@@ -43559,11 +43678,13 @@
             }
           },
           {
+            "description": "Of saves. Each has every setting that it changed.",
             "in": "query",
             "name": "limit",
             "required": false,
             "schema": {
-              "default": 20,
+              "default": 50,
+              "description": "Of saves. Each has every setting that it changed.",
               "maximum": 100,
               "minimum": 1,
               "title": "Limit",
