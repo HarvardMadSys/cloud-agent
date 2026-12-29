@@ -2044,6 +2044,14 @@ msgid ""
 "turns themselves are not affected."
 msgstr "先更新控制平面，再更新各主机。旧版控制平面会拒绝已更新主机的资源报告，因此在这期间结束的轮次不会留下工具调用的时间和资源，也不会留下进程记录。轮次本身不受影响。"
 
+#: ../developer/upgrade-notes.md
+msgid "Tables for the trajectories of turns"
+msgstr "用于保存轮次轨迹的表"
+
+#: ../developer/upgrade-notes.md
+msgid "`0193_trajectory` adds `agent_records` and `agent_spans`, both empty. Nothing writes them in this release. The revision waits at most five seconds for the lock of `agent_attempts`, and the control plane being replaced serves on it. The downgrade drops both tables."
+msgstr "`0193_trajectory` 新增 `agent_records` 和 `agent_spans` 两张空表。本版本中没有代码写入它们。该修订等待 `agent_attempts` 的锁最多五秒，被替换的控制平面可以在该修订上继续提供服务。降级会删除这两张表。"
+
 #: ../developer/upgrade-notes.md:1051
 msgid "Records stored by earlier builds"
 msgstr "早期构建存储的记录"

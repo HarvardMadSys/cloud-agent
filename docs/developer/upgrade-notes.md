@@ -1062,6 +1062,13 @@ resource report of an updated host, so the turns that end in between keep no
 tool calls' times or resources and no processes. The turns themselves are not
 affected.
 
+### Tables for the trajectories of turns
+
+`0193_trajectory` adds `agent_records` and `agent_spans`, both empty. Nothing
+writes them in this release. The revision waits at most five seconds for the lock
+of `agent_attempts`, and the control plane being replaced serves on it. The
+downgrade drops both tables.
+
 ### Records stored by earlier builds
 
 The web app reads only the forms of records that current builds store. Older
