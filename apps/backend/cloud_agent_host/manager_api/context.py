@@ -46,6 +46,7 @@ from cloud_agent_host.session_lifecycle import (
 from cloud_agent_host.subscription_sign_in import SubscriptionSignInRequired
 from cloud_agent_host.supervisor.shared_session_state import SharedMemberManifest
 from cloud_agent_host.supervisor.workspace_copy import FilesNotCopied
+from cloud_agent_shared import log_context
 from cloud_agent_shared.contract.call import INVALID, NOT_FOUND, UNAVAILABLE
 from cloud_agent_shared.contract.manager_members import GONE, RESTORE_FAILED
 from cloud_agent_shared.operation_profiling import PROFILING_CONTEXT_HEADER
@@ -108,9 +109,14 @@ _LOGGED_REASON_CHARS = 2000
 
 
 def authenticator(expected_token: str | None) -> Callable[..., Awaitable[None]]:
-    """The dependency every route runs first: the caller holds the shared token."""
+    """The dependency every route runs first: the caller holds the shared token.
 
-    async def authenticate(x_agent_workspace_token: str | None = Header(None)) -> None:
+    Its log lines then get the ids that the caller names, and the conversation of the path.
+    """
+
+    async def authenticate(
+        request: Request, x_agent_workspace_token: str | None = Header(None)
+    ) -> None:
         # A coroutine, so no request waits for a thread before its token is checked.
         # Bytes, not str: compare_digest raises TypeError for a non-ASCII str.
         if (
@@ -119,6 +125,11 @@ def authenticator(expected_token: str | None) -> Callable[..., Awaitable[None]]:
             or not secrets.compare_digest(expected_token.encode(), x_agent_workspace_token.encode())
         ):
             raise HTTPException(status_code=401, detail=SANDBOX_MANAGER_REFUSAL)
+        log_context.add(
+            **log_context.read_header(request.headers.getlist(log_context.LOG_CONTEXT_HEADER))
+        )
+        path = request.path_params
+        log_context.add(thread_id=path.get("thread_id") or path.get("workspace_id"))
 
     return authenticate
 

@@ -5,6 +5,9 @@ opens, and every later record names its span by that number. It sends its record
 record of a span comes before its opening only if the opening was lost. The host's writer counts up
 from 1, and the control plane's down from -1, so that neither waits for the other. What a host sends
 with a number below 0 is therefore refused by whoever stores it.
+
+``facts`` are the small typed values a span holds. ``data`` is anything else that was said, by name:
+it stays in the log, for whoever opens the record.
 """
 
 from __future__ import annotations
@@ -48,24 +51,25 @@ def _need(holds: bool, rule: str) -> None:
         raise InvalidRecordError(rule)
 
 
-def _utc(at: datetime) -> datetime:
+def known_time(at: datetime | None) -> datetime | None:
+    """``at`` in UTC, as records hold it. None for a time without a zone or that no clock shows."""
     try:
-        moment = at.astimezone(UTC) if at.tzinfo is not None else None
+        moment = at.astimezone(UTC) if at is not None and at.tzinfo is not None else None
     except OverflowError:
-        moment = None
+        return None
     # Postgres reads the last moment of the year 9999 as infinity.
-    if moment is None or not 1970 <= moment.year < 9999:
+    return moment if moment is not None and 1970 <= moment.year < 9999 else None
+
+
+def _utc(at: datetime) -> datetime:
+    moment = known_time(at)
+    if moment is None:
         raise InvalidRecordError("a time names its zone and is plausible")
     return moment
 
 
 def _name(held: str) -> str | None:
     return storable_text(held)[:MAX_NAME_CHARS] or None
-
-
-def _facts(held: Mapping[str, Any]) -> dict[str, Any]:
-    texts = {name: storable_text(value) for name, value in held.items() if isinstance(value, str)}
-    return known_facts({**held, **texts})
 
 
 def _content(held: Any) -> Any:
@@ -82,6 +86,13 @@ def _content(held: Any) -> Any:
         raise InvalidRecordError("an input or output is JSON") from None
 
 
+def _facts(held: Mapping[str, Any]) -> dict[str, Any]:
+    stored = {
+        name: _content(value) for name, value in held.items() if isinstance(value, str | dict)
+    }
+    return known_facts({**held, **stored})
+
+
 #: The form each field of a record is stored in.
 _STORED_FORMS: Final[Mapping[str, Callable[[Any], Any]]] = {
     "at": _utc,
@@ -90,6 +101,7 @@ _STORED_FORMS: Final[Mapping[str, Callable[[Any], Any]]] = {
     "input": _content,
     "output": _content,
     "facts": _facts,
+    "data": _content,
 }
 
 
@@ -111,15 +123,17 @@ def _settle(record: Open | Grow | Note | End) -> None:
 
 @dataclass(frozen=True, slots=True)
 class Window:
-    """A measured start and length, in place of the times the records have."""
+    """A start and a length known better than the times the records have, in place of those."""
 
     started_at: datetime
     duration_ms: int
+    clock: Literal["exact", "read"] = "exact"
 
     def __post_init__(self) -> None:
         """See :func:`_settle`."""
         object.__setattr__(self, "started_at", _utc(self.started_at))
         _need(is_count(self.duration_ms), "a length is a whole number of milliseconds")
+        _need(self.clock in ("exact", "read"), "a window is measured, or read by the host")
 
 
 @dataclass(frozen=True, slots=True, kw_only=True)
@@ -141,6 +155,7 @@ class Open:
     duration_ms: int | None = None
     output: Any = None
     facts: Mapping[str, Any] = field(default_factory=dict)
+    data: Mapping[str, Any] = field(default_factory=dict)
 
     def __post_init__(self) -> None:
         """See :func:`_settle`."""
@@ -185,6 +200,7 @@ class Note:
     at: datetime | None = None
     window: Window | None = None
     facts: Mapping[str, Any] = field(default_factory=dict)
+    data: Mapping[str, Any] = field(default_factory=dict)
 
     def __post_init__(self) -> None:
         """See :func:`_settle`."""
@@ -201,6 +217,7 @@ class End:
     #: What came out. None: the text it grew.
     output: Any = None
     facts: Mapping[str, Any] = field(default_factory=dict)
+    data: Mapping[str, Any] = field(default_factory=dict)
 
     def __post_init__(self) -> None:
         """See :func:`_settle`."""
@@ -226,13 +243,18 @@ def write_record(record: Record) -> dict[str, Any]:
     value: dict[str, Any] = {"record": _NAMES[type(record)]}
     for each in fields(record):
         held = getattr(record, each.name)
-        nothing = not held if each.name == "facts" else held is None or held == each.default
+        by_name = each.name in ("facts", "data")
+        nothing = not held if by_name else held is None or held == each.default
         if nothing and each.name not in _REQUIRED:
             continue
         if isinstance(held, datetime):
             held = held.isoformat()
         elif isinstance(held, Window):
-            held = {"started_at": held.started_at.isoformat(), "duration_ms": held.duration_ms}
+            held = {
+                "started_at": held.started_at.isoformat(),
+                "duration_ms": held.duration_ms,
+                **({} if held.clock == "exact" else {"clock": held.clock}),
+            }
         value[each.name] = held
     return value
 
@@ -273,9 +295,9 @@ def _moment(held: Any) -> datetime:
 
 
 def _window(held: Any) -> Window:
-    if not isinstance(held, dict) or held.keys() != {"started_at", "duration_ms"}:
+    if not isinstance(held, dict) or held.keys() - {"clock"} != {"started_at", "duration_ms"}:
         raise InvalidRecordError("a window is a start and a length")
-    return Window(_moment(held["started_at"]), held["duration_ms"])
+    return Window(**{**held, "started_at": _moment(held["started_at"])})
 
 
 def _one_of(words: tuple[str, ...]) -> Callable[[Any], bool]:
@@ -297,4 +319,5 @@ _CHECKS: Final[Mapping[str, Callable[[Any], bool]]] = {
     "reset": lambda held: isinstance(held, bool),
     "window": lambda held: isinstance(held, Window),
     "facts": lambda held: isinstance(held, Mapping),
+    "data": lambda held: isinstance(held, Mapping),
 }

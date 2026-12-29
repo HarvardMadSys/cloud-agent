@@ -95,16 +95,16 @@ def _opened(record: Open, position: int) -> Span:
 
 
 def _noted(span: Span, record: Note) -> Span:
-    facts = {**span.facts, **record.facts}
-    if record.window is None or span.state == "open":
+    facts, window = {**span.facts, **record.facts}, record.window
+    if window is None or span.state == "open" or (span.clock == "exact" != window.clock):
         return replace(span, facts=facts)
-    if span.clock != "exact" and span.duration_ms is not None:
+    if window.clock == "exact" != span.clock and span.duration_ms is not None:
         facts[READ_MS] = span.duration_ms
     return replace(
         span,
-        started_at=record.window.started_at,
-        duration_ms=record.window.duration_ms,
-        clock="exact",
+        started_at=window.started_at,
+        duration_ms=window.duration_ms,
+        clock=window.clock,
         facts=facts,
     )
 

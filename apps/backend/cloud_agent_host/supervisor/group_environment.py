@@ -28,6 +28,7 @@ from cloud_agent_host.supervisor.unresumed_writers import (
     freeze_writers,
     thaw_writers,
 )
+from cloud_agent_shared.log_context import carry
 
 if TYPE_CHECKING:
     from cloud_agent_host.supervisor.group_lifecycle_controller import GroupLifecycleController
@@ -223,7 +224,7 @@ class GroupEnvironmentPreparation:
                         return
 
         monitor_thread = threading.Thread(
-            target=monitor, daemon=True, name="environment-lease-fence"
+            target=carry(monitor), daemon=True, name="environment-lease-fence"
         )
         monitor_thread.start()
         return monitor_thread

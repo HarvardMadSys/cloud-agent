@@ -293,7 +293,11 @@ as those machines' clocks.
 An attempt's trajectory is a log of records and the spans they add up to. The log
 is the source: a span is written in the transaction that stores its records, by
 the rules in `cloud_agent_shared/trajectory/spans.py`, and can be made again from
-them. Nothing writes these two tables yet.
+them. Both are written in the transaction that stores the attempt's events in
+`agent_job_events`, or its resource report in the three tables below. An attempt
+whose log would lack something has none while it runs. Once it is over, a worker
+makes the log that it lacks from those tables. No page reads the trajectory's two
+tables yet.
 
 | Table | What a row is | Created in |
 |---|---|---|
@@ -347,8 +351,8 @@ delete a host whose fence is active
 
 | Table | What a row is | Created in |
 |---|---|---|
-| `agent_runner_hosts` | One host, by its enrollment name: its `status` (`enrolling`, `online`, `draining`, `offline` or `disabled`), the hash of its credential, its slots, capacity and reported settings, its drain fence, the server node it runs on, and the lifecycle archive namespace named by the first lifecycle request granted to it since enrolling, the only one its credential may then use (the SHA-256 digest of its Compose project name, which is not secret). | `baseline/hosts.py` |
-| `agent_runner_policy` | The fleet's policy: the host new chats are pinned to, if any, runtime versions, and host, archive and server defaults, among them the SSH key every machine signs in with. The archive's access key is encrypted under the settings root key. | `baseline/hosts.py` |
+| `agent_runner_hosts` | One host, by its enrollment name: its `status` (`enrolling`, `online`, `draining`, `offline` or `disabled`), the hash of its credential, its slots, capacity and reported settings, the settings saved for it with the revision that counts their changes, its drain fence, the server node it runs on, and the lifecycle archive namespace named by the first lifecycle request granted to it since enrolling, the only one its credential may then use (the SHA-256 digest of its Compose project name, which is not secret). | `baseline/hosts.py` |
+| `agent_runner_policy` | The fleet's policy: the host new chats are pinned to, if any, runtime versions, and host, archive and server defaults, among them the SSH key every machine signs in with. One revision counts the changes of the host defaults and the host for new chats, another those of the server defaults, and the archive settings have their own. The archive's access key is encrypted under the settings root key. | `baseline/hosts.py` |
 | `agent_host_enroll_tokens` | One single-use enrollment token for one host name, stored as its hash and valid for 15 minutes. | `baseline/hosts.py` |
 | `agent_host_admission_holds` | One restriction on what a host may admit (no new groups, or no claims at all), held for one purpose (bootstrap, lease deadline, retirement, rotation, autoscaling or move-out) until that purpose lifts it. A hold never changes the host's status. | `baseline/hosts.py` |
 | `agent_sign_in_slots` | One slot that a sign-in made before a task holds on its host, until the sandbox is removed or `expires_at` passes. It names no account. | `0182_sign_in_slots.py` |

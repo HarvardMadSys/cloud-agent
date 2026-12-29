@@ -331,7 +331,7 @@ class WorkspaceRoutes:
         def export(retained: RetainedChatBackend, _call: SandboxManagerCall) -> dict[str, Any]:
             try:
                 with tempfile.TemporaryFile(prefix="cloud-agent-workspace-export-") as source:
-                    retained.manager.export_archive(
+                    retained.manager.files.export_archive(
                         retained.spec, CHAT_WORKDIR, source, max_bytes=limits.download_bytes
                     )
                     source.seek(0)

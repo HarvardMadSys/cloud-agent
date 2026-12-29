@@ -210,10 +210,17 @@ loopback, a private or link-local network, the cloud metadata service or a block
 in `AGENT_EGRESS_PROTECTED_CIDRS` is refused when it is saved and before every
 delivery, and each delivery connects only to the addresses just checked.
 Redirects are refused, a delivery fails after 30 seconds in all, and a failed one
-is logged without the URL and does not affect requests. Notifications follow
-state changes, repeat at most every 30 minutes while unchanged, and retry a
-failed delivery the next minute.
+is logged with the reason but without the URL and does not affect requests.
+Notifications follow state changes, repeat at most every 30 minutes while
+unchanged, and retry a failed delivery the next minute.
 Deployment-workflow alerts belong to the downstream distribution.
+
+`POST /admin/agent/settings/test-alert` sends one test message (`event` is
+`test_alert`) to the saved URL in the same way and answers in words what came
+back: whether it was delivered, the HTTP status, or why nothing arrived. It
+neither replaces nor delays another notification. The Audit log records it with
+that answer; a test whose control plane stops before the answer has no record. A
+deployment sends at most 5 in each ten-minute period and 30 in each day, UTC.
 
 ### A server that goes offline
 

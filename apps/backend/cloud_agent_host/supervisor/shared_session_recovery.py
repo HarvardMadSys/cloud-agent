@@ -9,6 +9,7 @@ from typing import TYPE_CHECKING
 
 from cloud_agent_host.container.sandbox import SandboxError
 from cloud_agent_host.session_lifecycle import SessionBusy
+from cloud_agent_shared.log_context import bind
 
 if TYPE_CHECKING:
     from collections.abc import Callable
@@ -90,10 +91,11 @@ class SharedSessionRecovery:
         discovered: bool,
         read_marker: bool,
     ) -> None:
-        try:
-            self._recover(check, inspection, discovered, read_marker)
-        except Exception:
-            logger.exception("shared sandbox background recovery failed")
+        with bind(sandbox_id=check.spec.sandbox_id):
+            try:
+                self._recover(check, inspection, discovered, read_marker)
+            except Exception:
+                logger.exception("shared sandbox background recovery failed")
 
     def _recover(
         self,

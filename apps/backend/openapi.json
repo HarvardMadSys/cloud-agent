@@ -9553,6 +9553,12 @@
             "description": "The host's bootstrap environment values, for diagnostics.",
             "title": "Settings Local"
           },
+          "settings_revision": {
+            "default": 0,
+            "description": "Raised by one with each change of `settings_desired` or of the turns at once.",
+            "title": "Settings Revision",
+            "type": "integer"
+          },
           "slots_desired": {
             "anyOf": [
               {
@@ -9824,6 +9830,95 @@
           "thread_ids"
         ],
         "title": "AgentSessionSelection",
+        "type": "object"
+      },
+      "AgentSideChat": {
+        "description": "One side chat of a conversation. No task list has it.",
+        "properties": {
+          "first_message": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "First Message"
+          },
+          "fork_anchor_job_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Fork Anchor Job Id"
+          },
+          "job_id": {
+            "title": "Job Id",
+            "type": "string"
+          },
+          "last_activity_at": {
+            "title": "Last Activity At",
+            "type": "string"
+          },
+          "sandbox_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Sandbox Id"
+          },
+          "state": {
+            "enum": [
+              "queued",
+              "running",
+              "succeeded",
+              "failed",
+              "cancelled"
+            ],
+            "title": "State",
+            "type": "string"
+          },
+          "thread_id": {
+            "title": "Thread Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "thread_id",
+          "job_id",
+          "state",
+          "first_message",
+          "sandbox_id",
+          "fork_anchor_job_id",
+          "last_activity_at"
+        ],
+        "title": "AgentSideChat",
+        "type": "object"
+      },
+      "AgentSideChatsResponse": {
+        "description": "A conversation's side chats, the one last active first.",
+        "properties": {
+          "side_chats": {
+            "items": {
+              "$ref": "#/components/schemas/AgentSideChat"
+            },
+            "title": "Side Chats",
+            "type": "array"
+          }
+        },
+        "required": [
+          "side_chats"
+        ],
+        "title": "AgentSideChatsResponse",
         "type": "object"
       },
       "AgentTerminalSessionCreateRequest": {
@@ -11274,6 +11369,39 @@
           "content"
         ],
         "title": "AgentWorkspaceWriteRequest",
+        "type": "object"
+      },
+      "AlertTestResult": {
+        "description": "What came back for a test alert.",
+        "properties": {
+          "delivered": {
+            "title": "Delivered",
+            "type": "boolean"
+          },
+          "message": {
+            "description": "The same in words.",
+            "title": "Message",
+            "type": "string"
+          },
+          "status": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The HTTP status the receiver answered with; null when it did not answer.",
+            "title": "Status"
+          }
+        },
+        "required": [
+          "delivered",
+          "status",
+          "message"
+        ],
+        "title": "AlertTestResult",
         "type": "object"
       },
       "ArchiveObjectMetadata": {
@@ -12825,9 +12953,15 @@
         "properties": {
           "defaults": {
             "$ref": "#/components/schemas/ChameleonDefaults"
+          },
+          "revision": {
+            "description": "Raised by one with each change of a provider's defaults, the SSH key or the Server setup values.",
+            "title": "Revision",
+            "type": "integer"
           }
         },
         "required": [
+          "revision",
           "defaults"
         ],
         "title": "ChameleonDefaultsResponse",
@@ -13135,9 +13269,15 @@
         "properties": {
           "defaults": {
             "$ref": "#/components/schemas/CloudLabDefaults"
+          },
+          "revision": {
+            "description": "Raised by one with each change of a provider's defaults, the SSH key or the Server setup values.",
+            "title": "Revision",
+            "type": "integer"
           }
         },
         "required": [
+          "revision",
           "defaults"
         ],
         "title": "CloudLabDefaultsResponse",
@@ -13531,6 +13671,7 @@
               "running",
               "completed",
               "failed",
+              "stopped",
               "unknown"
             ],
             "title": "Status",
@@ -14244,9 +14385,15 @@
               }
             ],
             "title": "Pending Request Id"
+          },
+          "revision": {
+            "description": "Raised by one with each change of a provider's defaults, the SSH key or the Server setup values.",
+            "title": "Revision",
+            "type": "integer"
           }
         },
         "required": [
+          "revision",
           "available",
           "deployment_sha",
           "blocked_reasons"
@@ -14290,6 +14437,11 @@
             "title": "Providers",
             "type": "array"
           },
+          "revision": {
+            "description": "Raised by one with each change of a provider's defaults, the SSH key or the Server setup values.",
+            "title": "Revision",
+            "type": "integer"
+          },
           "secret_store_configured": {
             "title": "Secret Store Configured",
             "type": "boolean"
@@ -14307,6 +14459,7 @@
           }
         },
         "required": [
+          "revision",
           "providers",
           "deployment_profiles",
           "secret_store_configured",
@@ -15500,12 +15653,18 @@
       "ComputeSignInKey": {
         "description": "The SSH key every server and Server setup's machine sign in with.",
         "properties": {
+          "revision": {
+            "description": "Raised by one with each change of a provider's defaults, the SSH key or the Server setup values.",
+            "title": "Revision",
+            "type": "integer"
+          },
           "ssh_connection_id": {
             "title": "Ssh Connection Id",
             "type": "string"
           }
         },
         "required": [
+          "revision",
           "ssh_connection_id"
         ],
         "title": "ComputeSignInKey",
@@ -22849,6 +23008,12 @@
             "description": "Runtime settings set for every server.",
             "title": "Host Settings",
             "type": "object"
+          },
+          "host_settings_revision": {
+            "default": 0,
+            "description": "Raised by one with each change of `host_settings` or `active_host`.",
+            "title": "Host Settings Revision",
+            "type": "integer"
           },
           "hosts": {
             "items": {
@@ -44406,6 +44571,59 @@
         "summary": "Update Settings"
       }
     },
+    "/admin/agent/settings/test-alert": {
+      "post": {
+        "description": "Post one test message to the saved alert webhook and say what came back.",
+        "operationId": "post_test_alert_admin_agent_settings_test_alert_post",
+        "parameters": [
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AlertTestResult"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "409": {
+            "description": "No alert webhook URL is saved."
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          },
+          "429": {
+            "description": "Too many test alerts were sent in this ten-minute period or day."
+          }
+        },
+        "summary": "Post Test Alert"
+      }
+    },
     "/admin/agent/source-control/github-app/manifest": {
       "post": {
         "description": "Start creating the App on GitHub; nothing is saved until GitHub sends the code back.",
@@ -60090,6 +60308,62 @@
           }
         },
         "summary": "Resume Thread Queue"
+      }
+    },
+    "/v1/agent/threads/{thread_id}/side-chats": {
+      "get": {
+        "description": "List the side chats opened beside a conversation, archived ones too.\n\nThe task lists leave them out, and each takes a place in the conversation's sandbox until it\nis deleted.",
+        "operationId": "list_agent_side_chats_v1_agent_threads__thread_id__side_chats_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "thread_id",
+            "required": true,
+            "schema": {
+              "title": "Thread Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AgentSideChatsResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "List Agent Side Chats"
       }
     },
     "/v1/agent/uploads": {

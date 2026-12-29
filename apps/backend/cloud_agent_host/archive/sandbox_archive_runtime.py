@@ -710,7 +710,7 @@ class SandboxArchiveController:
         # First, because closing a retired service is best effort: after the durable delete it could
         # turn this committed transition back into a start failure.
         self._release_final_pin(_lifecycle_key(spec, inspection))
-        self._manager.clear_final_archive_marker(
+        self._manager.markers.clear_final_archive_marker(
             spec,
             expected_container_id=inspection.container_id,
         )
@@ -746,9 +746,9 @@ class SandboxArchiveController:
             state="skipped",
         )
         writer = (
-            self._manager.write_final_archive_marker
+            self._manager.markers.write_final_archive_marker
             if inspection.running
-            else self._manager.write_stopped_final_archive_marker
+            else self._manager.markers.write_stopped_final_archive_marker
         )
         writer(
             spec,
@@ -786,9 +786,9 @@ class SandboxArchiveController:
     ) -> _FinalArchiveMarker | None:
         """This container's own final marker, not one a checkpoint carried into it."""
         reader = (
-            self._manager.read_stopped_final_archive_marker_optional
+            self._manager.markers.read_stopped_final_archive_marker_optional
             if stopped
-            else self._manager.read_running_final_archive_marker
+            else self._manager.markers.read_running_final_archive_marker
         )
         payload = reader(spec, expected_container_id=inspection.container_id)
         if payload is None:
@@ -869,9 +869,9 @@ class SandboxArchiveController:
         )
         try:
             writer = (
-                self._manager.write_stopped_final_archive_marker
+                self._manager.markers.write_stopped_final_archive_marker
                 if stopped
-                else self._manager.write_final_archive_marker
+                else self._manager.markers.write_final_archive_marker
             )
             writer(
                 spec,
@@ -975,7 +975,7 @@ class SandboxArchiveController:
                 inspection=inspection,
                 policy=slot.policy,
             ).with_receipt(receipt)
-            self._manager.write_stopped_final_archive_marker(
+            self._manager.markers.write_stopped_final_archive_marker(
                 spec,
                 uploaded_marker.encode(),
                 expected_container_id=inspection.container_id,
@@ -1006,7 +1006,7 @@ class SandboxArchiveController:
         builds = marker.slow_builds + 1
         if builds >= MAX_SLOW_FINAL_BUILDS:
             return False
-        self._manager.write_stopped_final_archive_marker(
+        self._manager.markers.write_stopped_final_archive_marker(
             spec,
             replace(marker, slow_builds=builds).encode(),
             expected_container_id=inspection.container_id,
@@ -1299,7 +1299,7 @@ class SandboxArchiveController:
         # Recovery after a sandbox manager restart: only the root-owned marker may choose a policy,
         # never the current DB revision.
         marker = _FinalArchiveMarker.decode(
-            self._manager.read_final_archive_marker(
+            self._manager.markers.read_final_archive_marker(
                 spec,
                 expected_container_id=inspection.container_id,
             )
