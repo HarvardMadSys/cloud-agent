@@ -666,6 +666,18 @@ async def test_a_sign_in_that_was_only_begun_keeps_the_session(monkeypatch):
     await built.aclose()
 
 
+async def test_a_session_opened_during_a_sign_in_does_not_get_its_token(monkeypatch):
+    """The sign-in may be to another account, and the session holds the state of the first."""
+    server = TokenServer()
+    server.valid.add("another")
+    begun = replace(_WITH_TOKEN, oauth_generation=1)
+    built, session = await _open(monkeypatch, server, begun, secret="first")
+    completed = replace(begun, oauth_generation=2, credential_version=2)
+    second = await built.open(completed, secret="another", key=_KEY)
+    assert second is not session and server.live == {"s2"}
+    await built.aclose()
+
+
 async def test_the_right_is_asked_for_before_a_session_gets_a_renewed_token(monkeypatch):
     server = TokenServer()
     built, session = await _open_with_token(monkeypatch, server)
@@ -693,6 +705,31 @@ async def test_a_session_tied_to_its_first_token_is_replaced(monkeypatch, status
     for _ in range(2):
         assert (await built.call_tool(session, name="t")).content
     assert server.ran == ["s1", "s2", "s2"]
+    await built.aclose()
+
+
+@pytest.mark.parametrize("status", [401, 403])
+async def test_calls_that_meet_a_tied_session_together_all_run(monkeypatch, status):
+    server = TokenServer(tied=status)
+    server.valid.add("second")
+    agreed = asyncio.Event()
+
+    async def one_refusal_late(request: httpx.Request) -> httpx.Response:
+        reply = await server(request)
+        if request.content and json.loads(request.content).get("id") == late:
+            await asyncio.wait_for(agreed.wait(), 10)
+        if reply.is_success and "s2" in server.live and b"notifications/" in request.content:
+            agreed.set()
+        return reply
+
+    late = ""
+    built, session = await _open_with_token(monkeypatch, one_refusal_late)
+    await built.call_tool(session, name="t")
+    late = f"c{session.transport._next_id + 3}"
+    await built.open(replace(_WITH_TOKEN, credential_version=2), secret="second", key=_KEY)
+    results = await asyncio.gather(*(built.call_tool(session, name="t") for _ in range(3)))
+    assert all(result.content for result in results)
+    assert server.ran == ["s1", "s2", "s2", "s2"]
     await built.aclose()
 
 

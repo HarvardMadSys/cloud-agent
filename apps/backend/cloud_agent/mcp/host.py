@@ -363,7 +363,11 @@ class SessionFingerprint:
         )
 
     def same_grant(self, connection: McpConnection) -> bool:
-        """Whether a new token was issued for the same sign-in, and so for the same account."""
+        """Whether a new token was issued for the same sign-in, and so for the same account.
+
+        A sign-in moves the generation when it begins and when it is completed, so a refresh after
+        one that was given up opens a new session once.
+        """
         return self.same_right(connection) and self.oauth_generation == connection.oauth_generation
 
 

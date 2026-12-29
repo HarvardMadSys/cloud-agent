@@ -511,8 +511,11 @@ class StreamableHttpTransport:
                 async with call.limit:
                     try:
                         return await self._exchange(call, params, input_schema)
-                    except SessionEnded as exc:
-                        await self._replace_session(exc.session_id)
+                    except TransportError as exc:
+                        session_id = self._refused_session(call, exc)
+                        if session_id is None:
+                            raise
+                        await self._replace_session(session_id)
                     return await self._exchange(call, params, input_schema)
             except TimeoutError as exc:
                 raise TransportError(call.overdue()) from exc
@@ -555,6 +558,20 @@ class StreamableHttpTransport:
         except asyncio.CancelledError:
             await asyncio.shield(telling)
             raise
+
+    def _refused_session(self, call: _Call, exc: TransportError) -> str | None:
+        """The session to replace before ``call`` is sent again, or None if ``exc`` is final.
+
+        A server may tie a session to the token that opened it, and refuse a renewed one there.
+        One that does so with a 400 or a 404 is dealt with as one that has ended the session.
+        """
+        if isinstance(exc, SessionEnded):
+            return exc.session_id
+        if exc.status not in (401, 403) or call.session_id is None:
+            return None
+        untried = self._untried is not None and call.secret == self._untried
+        # Another call may have had the session replaced meanwhile.
+        return call.session_id if untried or call.session_id != self.session_id else None
 
     async def _replace_session(self, ended: str) -> None:
         """Agree a new session in place of ``ended``, unless a concurrent call already has.
@@ -606,10 +623,11 @@ class StreamableHttpTransport:
         response = await post(body, call)
         try:
             call.running = response.status_code < 400 or response.status_code in _GATEWAY_GAVE_UP
-            await self._check_session_takes(call, response)
             await self._raise_for_status(response, method, request_id=request_id)
             self._capture(response)
             call.session_id = response.headers.get(SESSION_ID_HEADER) or call.session_id
+            if call.secret == self._untried:
+                self._untried = None
             content_type = response.headers.get("content-type", "")
             if content_type.startswith("text/event-stream"):
                 answer = await self._streamed_answer(response, call=call, limit=limit, poster=post)
@@ -759,20 +777,6 @@ class StreamableHttpTransport:
             raise TransportError(
                 f"the server could not be reached: {network_failure(exc)}"
             ) from exc
-
-    async def _check_session_takes(self, call: _Call, response: httpx.Response) -> None:
-        """Have a new session agreed when this one refuses the first use of a renewed secret.
-
-        A server may tie a session to the token that opened it. One that says so with a 400 or a 404
-        is dealt with as one that has ended the session.
-        """
-        if self._untried is None or call.secret != self._untried:
-            return
-        if response.status_code < 400:
-            self._untried = None
-        elif call.session_id and response.status_code in (401, 403):
-            self._untried = None
-            raise SessionEnded(call.session_id, call.method)
 
     async def _raise_for_status(
         self, response: httpx.Response, method: str, *, request_id: str = ""
