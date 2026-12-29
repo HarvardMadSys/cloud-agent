@@ -319,7 +319,10 @@ async def _changes(
         SELECT NOW() AS observed_at,pg_current_snapshot()::text AS snapshot,
                COALESCE(NOT pg_visible_in_snapshot((
                    SELECT floor_xid FROM agent_notification_change_floors WHERE user_id=$2
-               ),$1::text::pg_snapshot),FALSE) AS expired
+               ),$1::text::pg_snapshot),FALSE)
+               -- From before the database was restored into another cluster.
+               OR pg_snapshot_xmax($1::text::pg_snapshot)>pg_snapshot_xmax(pg_current_snapshot())
+               AS expired
         """,
         cursor.database_snapshot,
         user_id,
