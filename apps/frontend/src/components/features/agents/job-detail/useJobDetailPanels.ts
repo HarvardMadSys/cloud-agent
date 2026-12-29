@@ -17,6 +17,7 @@ import {
 import { turnContextFromJobs } from '../trajectory/conversationSteps';
 import type { AgentEvent, AgentJob } from '../types';
 import { useResizablePane } from '../useResizablePane';
+import { useSidePane } from './useSidePane';
 import { useStepLink } from './useStepLink';
 import type { StepFilter } from '../trajectory/trajectoryNavigation';
 import {
@@ -50,15 +51,8 @@ function focusedElement(): HTMLElement | null {
   return active instanceof HTMLElement ? active : null;
 }
 
-/** Whether the open workspace fills the window. Closing it gives the page back. */
-function useWorkspaceFullScreen(workspaceOpen: boolean) {
-  const [fullScreen, setFullScreen] = useState(false);
-  useEffect(() => {
-    if (!workspaceOpen) setFullScreen(false);
-  }, [workspaceOpen]);
-  const toggle = useCallback(() => setFullScreen((current) => !current), []);
-  return [workspaceOpen && fullScreen, toggle] as const;
-}
+/** What the pane under the workspace and the inspector lists. */
+export type ActivityKind = 'todos' | 'subagents';
 
 /** Owns the mutually exclusive workspace and inspector, their focus, and retained panels. */
 export function useJobDetailPanels({
@@ -82,14 +76,22 @@ export function useJobDetailPanels({
   }, []);
   // The subagent being read; without one, Chat and the trajectory show the whole conversation.
   const [subagent, setSubagent] = useState<SubagentTarget | null>(null);
-  const [workspaceOpen, setWorkspaceOpen] = useState(false);
-  const [workspaceFullScreen, toggleWorkspaceFullScreen] = useWorkspaceFullScreen(workspaceOpen);
+  const {
+    workspaceOpen,
+    workspaceFullScreen,
+    inspector,
+    showWorkspace,
+    toggleWorkspaceFullScreen,
+    showInspector,
+    closeSidePane,
+  } = useSidePane();
   // The subagent pane shows unless the reader closed it in this conversation.
   const [subagentsOpen, setSubagentsOpen] = useState(true);
   const workspaceTriggerRef = useRef<HTMLElement | null>(null);
   const focusWorkspaceRef = useRef(false);
   const wideLayout = useWideLayout();
-  const [activityOpen, setActivityOpen] = useState(false);
+  // It lies under the side pane and shows again once that closes, so it is a state of its own.
+  const [activity, setActivity] = useState<ActivityKind | null>(null);
   const activityToggleRef = useRef<HTMLButtonElement>(null);
   const workspaceTabs = useWorkspaceTabs(userId, job, threadJobs);
   const workspaceTab = workspaceTabs.selected;
@@ -107,8 +109,6 @@ export function useJobDetailPanels({
       current.has(workspaceTab) ? current : new Set(current).add(workspaceTab),
     );
   }, [workspaceOpen, workspaceTab]);
-  // The workspace and the step inspector take turns in the same right region.
-  const [inspector, setInspector] = useState<InspectorSelection | null>(null);
   const focusInspectorRef = useRef(false);
   const [trajectoryQuery, setTrajectoryQuery] = useState('');
   const [stepFilter, setStepFilter] = useState<StepFilter | null>(null);
@@ -200,15 +200,17 @@ export function useJobDetailPanels({
   const latest = useRef({ workspaceOpen, workspaceTabs });
   latest.current = { workspaceOpen, workspaceTabs };
 
-  const openWorkspace = useCallback((tab: WorkspaceTab) => {
-    const { workspaceOpen, workspaceTabs } = latest.current;
-    if (!workspaceOpen) workspaceTriggerRef.current = focusedElement();
-    focusWorkspaceRef.current = true;
-    setRecordedFile(null);
-    workspaceTabs.select(tab);
-    setWorkspaceOpen(true);
-    setInspector(null);
-  }, []);
+  const openWorkspace = useCallback(
+    (tab: WorkspaceTab) => {
+      const { workspaceOpen, workspaceTabs } = latest.current;
+      if (!workspaceOpen) workspaceTriggerRef.current = focusedElement();
+      focusWorkspaceRef.current = true;
+      setRecordedFile(null);
+      workspaceTabs.select(tab);
+      showWorkspace();
+    },
+    [showWorkspace],
+  );
 
   const openWorkspaceFile = useCallback(
     (path: string) => {
@@ -250,7 +252,7 @@ export function useJobDetailPanels({
 
   const toggleWorkspace = useCallback(() => {
     if (workspaceOpen) {
-      setWorkspaceOpen(false);
+      closeSidePane('workspace');
       const trigger = workspaceTriggerRef.current;
       workspaceTriggerRef.current = null;
       window.requestAnimationFrame(() => {
@@ -263,10 +265,9 @@ export function useJobDetailPanels({
     } else {
       workspaceTriggerRef.current = focusedElement();
       focusWorkspaceRef.current = true;
-      setInspector(null);
-      setWorkspaceOpen(true);
+      showWorkspace();
     }
-  }, [workspaceOpen, setWorkspaceOpen]);
+  }, [workspaceOpen, showWorkspace, closeSidePane]);
 
   useEffect(() => {
     if (!workspaceOpen || !focusWorkspaceRef.current) return;
@@ -275,7 +276,7 @@ export function useJobDetailPanels({
   }, [workspaceOpen, workspaceTab, requestedFile?.token, recordedFile]);
 
   const closeInspector = useCallback(() => {
-    setInspector(null);
+    closeSidePane('inspector');
     setFocusJobId(null);
     const trigger = inspectorTriggerRef.current;
     inspectorTriggerRef.current = null;
@@ -284,7 +285,7 @@ export function useJobDetailPanels({
       if (trigger && document.contains(trigger)) trigger.focus();
       else if (trigger) activityToggleRef.current?.focus();
     });
-  }, []);
+  }, [closeSidePane]);
 
   // Remember what opened the panel so closing it can hand focus back.
   const rememberInspectorTrigger = useCallback(() => {
@@ -306,14 +307,13 @@ export function useJobDetailPanels({
     (stepKey: string) => {
       const step = getTrajectorySteps().find((candidate) => candidate.key === stepKey);
       rememberInspectorTrigger();
-      setWorkspaceOpen(false);
-      setInspector((current) => {
-        const keepTab = current?.kind === 'step' && current.stepKey === stepKey;
-        const tab: StepTab = keepTab ? current.tab : 'summary';
+      showInspector((shown) => {
+        const keepTab = shown?.kind === 'step' && shown.stepKey === stepKey;
+        const tab: StepTab = keepTab ? shown.tab : 'summary';
         return { kind: 'step', stepKey, tab: step ? normalizeStepTab(step, tab) : 'summary' };
       });
     },
-    [rememberInspectorTrigger, setWorkspaceOpen, getTrajectorySteps],
+    [rememberInspectorTrigger, showInspector, getTrajectorySteps],
   );
 
   // Every inspectable transcript row holds this action, so it keeps one identity and reads the
@@ -343,12 +343,11 @@ export function useJobDetailPanels({
   const openRun = useCallback(
     (jobId: string, turnNo: number, tab: RunTab = 'overview') => {
       rememberInspectorTrigger();
-      setWorkspaceOpen(false);
-      setInspector({ kind: 'run', jobId, turnNo, tab });
+      showInspector(() => ({ kind: 'run', jobId, turnNo, tab }));
       setTab('trajectory');
       setFocusJobId(jobId);
     },
-    [rememberInspectorTrigger, setWorkspaceOpen],
+    [rememberInspectorTrigger, showInspector],
   );
 
   const openMeasurements = useCallback(
@@ -396,16 +395,35 @@ export function useJobDetailPanels({
     setSubagent({ jobId, key });
   }, []);
 
-  const selectInspectorTab = useCallback((next: StepTab | RunTab) => {
-    setInspector((current) => current && ({ ...current, tab: next } as InspectorSelection));
-  }, []);
+  const selectInspectorTab = useCallback(
+    (next: StepTab | RunTab) => {
+      showInspector((shown) => shown && ({ ...shown, tab: next } as InspectorSelection));
+    },
+    [showInspector],
+  );
+
+  // These two take the region from whichever pane has it.
+  const showActivity = useCallback(
+    (kind: ActivityKind) => {
+      closeSidePane();
+      setFocusJobId(null);
+      setActivity(kind);
+    },
+    [closeSidePane],
+  );
+  const hideActivity = useCallback(() => setActivity(null), []);
+  const showSubagents = useCallback(() => {
+    closeSidePane();
+    setActivity(null);
+    setSubagentsOpen(true);
+  }, [closeSidePane]);
 
   // Returning to Chat closes details selected from the trajectory.
   useEffect(() => {
     if (tab !== 'chat') return;
-    setInspector(null);
+    closeSidePane('inspector');
     setFocusJobId(null);
-  }, [tab]);
+  }, [tab, closeSidePane]);
 
   // A field keeps its Escape, except the empty message box, where the key would stop the run.
   useEscape(inspector !== null, 'pane', (event) => {
@@ -440,7 +458,7 @@ export function useJobDetailPanels({
     setSubagent,
     setSubagentFilter,
     workspaceOpen,
-    setWorkspaceOpen,
+    showWorkspace,
     workspaceFullScreen,
     toggleWorkspaceFullScreen,
     workspaceTabs,
@@ -452,15 +470,15 @@ export function useJobDetailPanels({
     wideLayout,
     subagentsOpen,
     setSubagentsOpen,
+    showSubagents,
     subagentPane,
     activityPane,
-    activityOpen,
-    setActivityOpen,
+    activity,
+    showActivity,
+    hideActivity,
     activityToggleRef,
     inspector,
-    setInspector,
     focusJobId,
-    setFocusJobId,
     trajectoryQuery,
     setTrajectoryQuery,
     stepFilter,
