@@ -695,7 +695,13 @@ test.describe('on a phone', () => {
     await asAdministrator(page, []);
     const other = { id: '01OTHER', label: 'ed@example.test', is_admin: false };
     await page.route('**/api/v1/admin/accounts/01APPLICANT', (route) =>
-      route.fulfill({ json: { ...applicant, same_name: { total: 1, accounts: [other] } } }),
+      route.fulfill({
+        json: {
+          ...applicant,
+          identity: { ...applicant.identity, user_name: 'Ed Lind' },
+          same_name: { total: 1, accounts: [other] },
+        },
+      }),
     );
     await page.route('**/api/v1/admin/accounts/01APPLICANT/credentials', (route) =>
       route.fulfill({ json: { credentials: [] } }),
