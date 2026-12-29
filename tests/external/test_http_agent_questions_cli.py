@@ -72,16 +72,21 @@ def _ask(session: Any, act: Any) -> Any:
     """Run a turn that asks a question, for which ``act`` is called with the turn and it."""
     turn = session.start_turn(TurnInput(prompt="Ask me.", model="m"))
 
+    asked = threading.Event()
+
     def respond() -> None:
         deadline = time.monotonic() + 60
         while time.monotonic() < deadline:
             for question in turn.pending_questions():
+                asked.set()
                 act(turn, question["request_id"])
                 return
             time.sleep(0.05)
+        turn.interrupt()
 
     threading.Thread(target=respond, daemon=True).start()
     list(turn.iter_events())
+    assert asked.is_set(), "the agent asked no question"
     return turn.wait()
 
 

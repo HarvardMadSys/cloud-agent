@@ -159,6 +159,7 @@ def main() -> None:
         model_entry["options"] = {"reasoningEffort": effort}
     config = {
         # Without it, a question that the owner skips ends the turn without an answer.
+        # It also covers a refused permission, but the bridge grants each one asked for.
         "experimental": {"continue_loop_on_deny": True},
         "plugin": plugin_sources(),
         # The image build disables every project config source, including legacy MCP.
