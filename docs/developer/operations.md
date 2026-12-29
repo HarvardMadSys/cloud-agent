@@ -337,10 +337,11 @@ and Firefox keep at most 180 for one site) or more than 512 query parameters
 There are two request logs:
 
 - **Each listener's uvicorn access log**, in its container's log, for example
-  `docker compose logs control-plane`. It has every request: those the hosts
-  send over their tunnels and those the web app's server sends, which never pass
-  the edge, as well as the browsers'. With `AGENT_LOG_FORMAT=json` its lines are
-  JSON too.
+  `docker compose logs control-plane`. It has every request, whatever
+  `AGENT_LOG_LEVEL` says: those the hosts send over their tunnels and those the
+  web app's server sends, which never pass the edge, as well as the browsers'.
+  Its lines are in the format of the service's other lines, text or JSON, as
+  `AGENT_LOG_FORMAT` says.
 - **The edge's access log**, in `docker compose logs edge`. It has only the
   requests browsers send through the edge, in nginx's `main` format: the
   client's `X-Forwarded-For` as the front reported it, the status nginx

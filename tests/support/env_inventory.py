@@ -753,16 +753,10 @@ RAW_SETTING_READS: dict[tuple[str, str, str], str] = {
         "which the saved setting hides (#1532); the value itself is never used"
     ),
     **{
-        ("apps/backend/cloud_agent/logging_utils.py", "configure_process_logging", name): (
-            "process logging starts before the first snapshot; apply_settings replaces it "
-            "with the saved value once one is adopted"
-        )
-        for name in ("AGENT_LOG_LEVEL", "AGENT_LOG_FORMAT")
-    },
-    **{
-        ("apps/backend/cloud_agent_host/logging_utils.py", "configure_process_logging", name): (
-            "a host process's own log settings: the host image has no settings registry, "
-            "and its logging is deployment configuration under the same name"
+        ("apps/backend/cloud_agent_shared/logging_utils.py", "configure_process_logging", name): (
+            "the control plane's logging starts before the first snapshot, and apply_settings "
+            "replaces it with the saved value once one is adopted; on a host it is deployment "
+            "configuration under the same name, since the host image has no settings registry"
         )
         for name in ("AGENT_LOG_LEVEL", "AGENT_LOG_FORMAT")
     },
