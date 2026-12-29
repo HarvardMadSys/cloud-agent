@@ -74,7 +74,6 @@ KEPT: dict[str, dict[str, set[str]]] = {
         },
         "cloud_agent/file_activity/normalize.py": {CODEX},
         "cloud_agent/file_activity/scan.py": {CODEX},
-        "cloud_agent/storage/_sql/attempt_rollups.py": {KILO, OPENCODE},
         "cloud_agent/storage/_sql/context.py": {CLAUDE, CODEX},
         "cloud_agent/storage/_sql/file_activity.py": {CODEX},
         "cloud_agent/storage/repositories/context_queries.py": {CLAUDE},
@@ -302,7 +301,8 @@ from cloud_agent.context.command_executions import (
 from cloud_agent.context.context_events import event_capabilities
 from cloud_agent.context.context_request import SNAPSHOT_RUNTIMES
 from cloud_agent.domain.execution_profiles import SHARED_SANDBOX_RUNTIME_PINS
-from cloud_agent.domain.thread_stats import DISJOINT_INPUT_RUNTIMES, INCLUSIVE_INPUT_RUNTIMES
+from cloud_agent.domain.execution import ReportedEvent
+from cloud_agent.domain.trajectory_events import EventReader
 from cloud_agent.goals.models import GOAL_REPORT_RUNTIMES
 from cloud_agent.storage._sql import command_executions as command_sql
 from cloud_agent_shared.environment import INFERENCE_NAMES, RESERVED_PREFIXES
@@ -331,7 +331,10 @@ assert any(
 )
 assert [row.support for row in event_capabilities([cli])] == ["reported"]
 assert cli in SNAPSHOT_RUNTIMES
-assert cli in INCLUSIVE_INPUT_RUNTIMES and cli not in DISJOINT_INPUT_RUNTIMES
+reader = EventReader(cli)
+counts = {"usage_id": "u", "input_tokens": 5, "cache_read_input_tokens": 3, "output_tokens": 1}
+reader.read(ReportedEvent("usage", counts, 1, None))
+assert any(getattr(record, "facts", {}).get("prompt_tokens") == 5 for record in reader.records)
 assert _numbers_to_count({"runtime_id": cli, "latest_native_turn_no": 3}).latest == 3
 assert "MADE_" in RESERVED_PREFIXES and "MADE_API_KEY" in INFERENCE_NAMES
 """

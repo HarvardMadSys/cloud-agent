@@ -1,21 +1,10 @@
 'use client';
 
-import { useState } from 'react';
 import { useT } from '@/components/providers';
-import { CrossfadeLabel, useHeldState } from '@/components/ui/CrossfadeLabel';
-import { useNow } from '@/lib/useNow';
-import {
-  isLiveRunState,
-  RUN_STATE_LABELS,
-  runClock,
-  runElapsed,
-  type RunState,
-  type RunTimeJob,
-} from '../runState';
+import { CrossfadeLabel } from '@/components/ui/CrossfadeLabel';
+import type { RunState, RunTimeJob } from '../runState';
 import { RUN_STATE_TONES, TONE_FILL } from '../stateTones';
-
-/** "2m 05s" while the seconds tick, so that the pill does not change width twice a minute. */
-const steadySeconds = (clock: string) => clock.replace(/m (?=\ds$)/, 'm 0');
+import { useFirstSeen, useRunStatus } from './useRunStatus';
 
 /**
  * The run's state in the task header, and how long it has taken, which stands at the pill's end.
@@ -34,16 +23,7 @@ export function RunStatusPill({
   run: RunState;
 }) {
   const t = useT();
-  // A state passed through is said long enough to read; one the run ends in, at once.
-  const run = useHeldState(state, `${job.id}:${state}`, !isLiveRunState(state));
-  const live = isLiveRunState(run);
-  const now = useNow(live);
-  // When the page first saw this run, for a row that does not say when it started.
-  const [observed, setObserved] = useState(() => ({ id: job.id, at: Date.now() }));
-  if (observed.id !== job.id) setObserved({ id: job.id, at: Date.now() });
-  const elapsed = runElapsed(job, run, now, observed.at);
-  const label = t(RUN_STATE_LABELS[run]);
-  const clock = elapsed === undefined ? undefined : runClock(elapsed);
+  const { run, live, label, clock, shownClock } = useRunStatus(job, state, useFirstSeen(job.id));
   return (
     <span
       role="group"
@@ -72,7 +52,7 @@ export function RunStatusPill({
           <span
             className={`agent-conversation-clock tabular-nums text-muted ${live ? '' : 'agent-conversation-label'}`}
           >
-            {live ? steadySeconds(clock) : clock}
+            {shownClock}
           </span>
         </>
       ) : null}

@@ -5,18 +5,20 @@ Agent administrator, except the usage aggregate, which owner routes also read
 for one owner at a time. Each protocol is implemented by the class of the same
 name with a ``Postgres`` prefix under ``storage/repositories/admin/``.
 
-The usage refusals live here, beside the protocol that raises them, so that a
-caller can catch one without importing the implementation.
+The refusal of a usage read lives here, beside the protocol that raises it, so that
+a caller can catch it without importing the implementation.
 """
 
 from __future__ import annotations
 
-from typing import TYPE_CHECKING, Any, Protocol
+from dataclasses import dataclass
+from typing import TYPE_CHECKING, Any, Literal, Protocol
 
 if TYPE_CHECKING:
-    from collections.abc import AsyncGenerator, AsyncIterator
+    from collections.abc import Mapping, Sequence
     from datetime import date, datetime
 
+    from cloud_agent.domain.usage_sums import AdminUsageAggregate, BucketSize
     from cloud_agent.schemas.admin_observability import (
         AdminRunCounts,
         AdminRunList,
@@ -32,25 +34,43 @@ if TYPE_CHECKING:
     )
 
 
-class UsageQueryTooLarge(Exception):
-    """The selection exceeds a published bound and is refused as a whole."""
-
-
 class UsageQueryUnavailable(Exception):
-    """The selection could not be read within its bounds."""
+    """The usage could not be read in time."""
 
 
 class StartupWindowTooWide(Exception):
     """The window has more startups than can be summed up in time."""
 
 
-#: Sums, then a batch of runs left out of them and those runs' attempt rows; see
-#: :meth:`AdminUsageQueries.run_sums`.
-RunSumsPart = tuple[list[dict[str, Any]], list[dict[str, Any]], list[dict[str, Any]]]
+#: What usage can be summed by. ``bucket`` is the UTC day, week or month a turn was created in, and
+#: its first day names it.
+UsageKey = Literal["user_id", "model", "bucket", "thread_id"]
+
+
+@dataclass(frozen=True, slots=True, kw_only=True)
+class UsageSelection:
+    """The turns created in ``[since, until)`` that match every filter given."""
+
+    since: datetime
+    until: datetime
+    user_id: str | None = None
+    model: str | None = None
+    runtime: str | None = None
+    repo: str | None = None
+    thread_ids: Sequence[str] | None = None
+
+
+@dataclass(frozen=True, slots=True, kw_only=True)
+class SummedUsage:
+    """The usage of a selection, every turn counted once in all and once by each key asked for."""
+
+    total: AdminUsageAggregate
+    #: A key without turns is absent. None is the key of turns that have none.
+    by: Mapping[UsageKey, Mapping[str | None, AdminUsageAggregate]]
 
 
 class AdminRunQueries(Protocol):
-    """Content-free run metadata, attempts, usage inputs and resource rows."""
+    """Content-free run metadata and attempts."""
 
     async def list_runs(
         self,
@@ -91,16 +111,6 @@ class AdminRunQueries(Protocol):
         """Read execution identities and their server names, without credentials or failure text."""
         ...
 
-    async def usage_inputs(self, job_id: str) -> dict[str, Any]:
-        """Project numeric usage and hashed identities for accounting and timing.
-
-        Hashing response and tool IDs preserves equality without fetching their
-        arbitrary text. Tool pairs stay within an execution. Attempt totals,
-        duplicate blocks, zero-output detection and each runtime's cache
-        convention still use the shared summarizer.
-        """
-        ...
-
 
 class AdminStartupQueries(Protocol):
     """How turns start, from the stages recorded of every attempt."""
@@ -136,69 +146,23 @@ class AdminStartupQueries(Protocol):
 
 
 class AdminUsageQueries(Protocol):
-    """Bounded usage aggregation over one repeatable-read view of the database."""
+    """Sums over what the agents reported and what the model relay recorded."""
 
-    def batched_selection(
+    async def sums(
         self,
+        selection: UsageSelection,
         *,
-        since: datetime,
-        until: datetime,
-        user_id: str,
-        thread_ids: list[str] | None,
-        max_runs: int,
-        max_attempts: int,
-        deadline: float,
-    ) -> AsyncIterator[tuple[list[dict[str, Any]], list[dict[str, Any]]]]:
-        """Yield one owner's runs as consecutive bounded batches.
+        by: Sequence[UsageKey],
+        bucket: BucketSize = "day",
+    ) -> SummedUsage:
+        """Sum what the agents of the selected turns reported, in all and by one key or more.
 
-        Every batch is read in the same read-only repeatable-read transaction,
-        so the batches together describe one instant: never a run still
-        ``running`` beside the usage its finished attempt had already reported. A
-        batch holds at most ``max_runs`` runs and ``max_attempts`` attempts; one
-        that would not is retried at half the size, down to :data:`MIN_BATCH_RUNS`. Nothing is skipped: the batches
-        partition every run the predicate selects. Rollups reduced on the way
-        are stored once the read is over.
+        A Fork's copied turns are left out: they ran, and count, where they were copied from.
 
-        Yields:
-            Each batch's cohort rows, and one row per attempt with ``job_id``,
-            ``attempt_id``, ``attempt_no`` and ``rollup``, ``None`` for an attempt
-            without events.
+        One statement reads it all, so no turn counts as running with usage from after its end.
 
         Raises:
-            UsageQueryTooLarge: If even the smallest batch exceeds a budget.
-            UsageQueryUnavailable: If a statement fails, times out, or the
-                whole read passes ``deadline`` (a ``time.monotonic`` instant).
-        """
-        ...
-
-    def run_sums(
-        self,
-        *,
-        since: datetime,
-        until: datetime,
-        user_id: str | None = None,
-        model: str | None = None,
-        runtime: str | None = None,
-        repo: str | None = None,
-        max_runs: int,
-        max_attempts: int,
-        deadline: float,
-    ) -> AsyncGenerator[RunSumsPart]:
-        """Yield the runs created in ``[since, until)`` that match, summed where they can be.
-
-        The first part holds the rows the database summed: the fields of ``AdminUsageAggregate``
-        with a ``level`` and a ``key``. Level ``"all"`` is every run, and ``"user_id"``,
-        ``"model"`` and ``"day"`` have one row for each value, ``None`` for an empty one and a
-        UTC creation day as ``YYYY-MM-DD``. A run is in these only when every attempt's stored
-        usage covers its newest event. The runs that are not come after them as batches shaped
-        and bounded as :meth:`batched_selection` yields them, with no sums. Every part is read
-        in one view, and no run is in two. What a batch reduced is stored before the batch is
-        yielded, so a read that ends early leaves the next one less to do.
-
-        Raises:
-            UsageQueryTooLarge: If even the smallest batch exceeds a budget.
-            UsageQueryUnavailable: If a statement fails, times out, or the
-                whole read passes ``deadline`` (a ``time.monotonic`` instant).
+            UsageQueryUnavailable: If the read fails or exceeds its timeout.
         """
         ...
 

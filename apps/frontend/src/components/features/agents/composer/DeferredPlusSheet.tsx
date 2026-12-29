@@ -1,16 +1,10 @@
 'use client';
 
-import {
-  useCallback,
-  useEffect,
-  useRef,
-  useState,
-  type ComponentProps,
-  type ReactNode,
-} from 'react';
+import { useCallback, useEffect, useState, type ComponentProps, type ReactNode } from 'react';
 import { useT } from '@/components/providers';
 import { DialogFrame } from '@/components/ui/DialogFrame';
 import { PartWaiting } from '@/components/ui/PartWaiting';
+import { useAfterClose } from '@/components/ui/useAfterClose';
 import { onDemand } from '@/lib/onDemand';
 import { whenIdle } from '@/lib/whenIdle';
 import { PlusButton, useFilePicker, type PlusMenuProps } from './ComposerPlusMenu';
@@ -56,14 +50,7 @@ export function PlusSheetButton({
   useEffect(() => whenIdle(() => void Sheet.load().catch(() => undefined)), []);
   const files = useFilePicker(onFiles);
   const [open, setOpen] = useState<{ at: 'model' | null } | null>(null);
-  const next = useRef<(() => void) | null>(null);
-  // Behind an open sheet nothing takes focus, so what needs it waits for the sheet to be gone.
-  useEffect(() => {
-    if (open) return;
-    const act = next.current;
-    next.current = null;
-    act?.();
-  }, [open]);
+  const afterClose = useAfterClose(open !== null);
   const openAt = (at: 'model' | null) => {
     onOpen();
     setOpen({ at });
@@ -86,7 +73,7 @@ export function PlusSheetButton({
           onPickFile={files.pick}
           onClose={close}
           leaveFor={(act) => {
-            next.current = act;
+            afterClose(act);
             close();
           }}
         />

@@ -2378,12 +2378,28 @@ msgstr ""
 "之间失联，这一轮会按这一列保存的主机决定结束；以前它会失败。数据库中已有的行，这一列都为空。主机和控制平面可以按任意顺序更新。上一个版本的主机不发送结果，上一个版本的控制平面不读取结果，所以只要其中一方是旧版本，这样的轮次仍会像以前一样失败。这个修订只改动系统目录，等待该表的锁最多五秒。即将被替换的控制平面可以在它上面继续提供服务。降级会删除这一列。"
 
 #: ../developer/upgrade-notes.md
+msgid "Token counts and times come from the trajectories"
+msgstr "token 计数和时间来自轨迹"
+
+#: ../developer/upgrade-notes.md
+msgid "`0202_attempt_totals` adds `agent_attempt_totals`, empty. The revision waits at most five seconds for the lock of `agent_attempts`, and the control plane being replaced serves on it. The downgrade drops the table."
+msgstr "`0202_attempt_totals` 新增空表 `agent_attempt_totals`。该修订等待 `agent_attempts` 的锁最多五秒，被替换的控制平面可以在该修订上继续提供服务。降级会删除这张表。"
+
+#: ../developer/upgrade-notes.md
+msgid "The token counts on the Usage pages, in Context and in Admin, and a run's times in Admin are now read from the tables of the entry above. The counts of a turn from before the update are missing until the worker has come to it, so the Usage pages show less at first. Some figures of earlier turns change a little: times are those the host read, not those at which the control plane stored an event, and an output of 0 tokens beside a text shows as unknown everywhere."
+msgstr "用量页面、Context 和 Admin 中的 token 计数，以及 Admin 中一次运行的时间，现在都读取上一条所述的表。更新之前的轮次在后台任务处理到它之前没有计数，因此用量页面起初显示的数字较小。较早轮次的一些数字会略有变化：时间取主机读到事件的时间，而不是控制平面存储事件的时间；有文本却报告输出为 0 个 token 的，各处都显示为未知。"
+
+#: ../developer/upgrade-notes.md
+msgid "`GET /v1/agent/jobs/{id}/usage` and the usage in a run's admin detail name the whole input `prompt_tokens`, which was `normalized_input_tokens`. `GET /v1/agent/jobs/{id}/thread/stats` returns only turns, tokens, the uncached input, the cache hit ratio and the output rate."
+msgstr "`GET /v1/agent/jobs/{id}/usage` 和 Admin 运行详情中的用量把全部输入命名为 `prompt_tokens`，原来是 `normalized_input_tokens`。`GET /v1/agent/jobs/{id}/thread/stats` 只返回轮次数、token、未缓存的输入、缓存命中率和输出速度。"
+
+#: ../developer/upgrade-notes.md
 msgid "Startups are read through indexes"
 msgstr "启动通过索引读取"
 
 #: ../developer/upgrade-notes.md
 msgid ""
-"`0202_startup_indexes` adds an index on `agent_attempts` and two partial "
+"`0203_startup_indexes` adds an index on `agent_attempts` and two partial "
 "ones on `agent_spans`, by which the admin routes find the startups of a "
 "period and their stages. It changes no row. Every index is built "
 "`CONCURRENTLY`: writes go on, and each build waits for the transactions "
@@ -2392,7 +2408,7 @@ msgid ""
 " which drops an invalid index and builds it anew. The control plane being"
 " replaced serves on this revision, and the downgrade drops the three."
 msgstr ""
-"`0202_startup_indexes` 在 `agent_attempts` 上新增一个索引，在 `agent_spans` "
+"`0203_startup_indexes` 在 `agent_attempts` 上新增一个索引，在 `agent_spans` "
 "上新增两个部分索引，管理路由用它们查找一段时间内的启动及其阶段。它不修改任何行。每个索引都以 `CONCURRENTLY` "
 "方式构建：期间写入照常进行，每次构建会等待已在运行的事务结束。`agent_spans` "
 "上的两个索引要读取整张表，可能需要几分钟。如果修订中断，重新应用即可，它会删除无效的索引并重新构建。即将被替换的控制平面可以在这个修订上继续提供服务，降级会删除这三个索引。"

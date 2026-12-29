@@ -140,6 +140,7 @@ test('an address that names no tab of a server says so', async ({ page }) => {
 for (const [name, viewport] of [
   ['desktop', { width: 1084, height: 1400 }],
   ['400 px', { width: 400, height: 2000 }],
+  ['360 px', { width: 360, height: 2000 }],
 ] as const)
   for (const order of ['in turn', 'the other way round'])
     test(`a server's page stays where it is as each read answers ${order}, ${name}`, async ({

@@ -6,6 +6,7 @@ import json
 from typing import TYPE_CHECKING, Any, ClassVar, override
 
 from cloud_agent import settings
+from cloud_agent.storage._sql.archive_document import ArchiveDocument
 from cloud_agent.storage._sql.compute_admission import host_compute_admission
 from cloud_agent.storage._sql.configuration import Document, Record, read_records
 from cloud_agent.storage._sql.rows import load_json
@@ -290,4 +291,5 @@ DOCUMENTS: dict[DocumentName, type[Document]] = {
     "application": ApplicationDocument,
     "servers": ServersDocument,
     "server": ServerDocument,
+    "sandbox-archive": ArchiveDocument,
 }

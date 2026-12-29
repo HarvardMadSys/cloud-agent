@@ -8,19 +8,14 @@ import { LocaleProvider } from '@/components/providers/LocaleProvider';
 import type { AgentThreadStatsApi, SessionTokensApi } from '@/lib/api/agents';
 import { LOCALE_STORAGE_KEY } from '@/lib/i18n/locales';
 import { loadDictionary } from '@/lib/i18n/translate';
+import { threadStats } from '@/test/responses';
 import type { ThreadStatsStatus } from '../../conversation/useThreadStats';
 import { TokenStats } from './TokenStats';
 
 function makeStats(overrides: Partial<AgentThreadStatsApi> = {}): AgentThreadStatsApi {
-  return {
-    thread_id: 'athr_1',
+  return threadStats({
     turns: 3,
-    tool_calls: 56,
-    failed_tool_calls: 0,
-    wall_seconds: 798,
-    model_seconds: 778,
-    tool_seconds: 19.7,
-    first_output_seconds: 96,
+    prompt_tokens: 5_800_000,
     input_tokens: 5_800_000,
     output_tokens: 89_700,
     cache_read_tokens: 0,
@@ -28,21 +23,11 @@ function makeStats(overrides: Partial<AgentThreadStatsApi> = {}): AgentThreadSta
     uncached_input_tokens: 5_800_000,
     cache_hit_ratio: 0,
     output_tokens_per_second: 135,
-    tokens_source: 'runtime',
     ...overrides,
-  };
+  });
 }
 
-const UNREPORTED: Partial<AgentThreadStatsApi> = {
-  input_tokens: null,
-  output_tokens: null,
-  cache_read_tokens: null,
-  cache_write_tokens: null,
-  uncached_input_tokens: null,
-  cache_hit_ratio: null,
-  output_tokens_per_second: null,
-  tokens_source: 'unavailable',
-};
+const UNREPORTED = threadStats({ turns: 3 });
 
 const TOKENS = {
   recorded: [
@@ -151,7 +136,7 @@ describe('TokenStats, reported', () => {
   });
 
   it('draws nothing for tokens a runtime does not report, and says so', () => {
-    const card = show(makeStats(UNREPORTED));
+    const card = show(UNREPORTED);
 
     expect(within(card).getByText('—')).toBeInTheDocument();
     expect(within(card).getByText(/does not report token counts/)).toBeInTheDocument();
@@ -249,7 +234,7 @@ describe('TokenStats in Chinese', () => {
   it('states the reported totals in Chinese, numbers unchanged', async () => {
     await loadDictionary('zh-CN');
     window.localStorage.setItem(LOCALE_STORAGE_KEY, 'zh-CN');
-    const card = show(makeStats(UNREPORTED));
+    const card = show(UNREPORTED);
 
     expect(
       await within(card).findByText('此任务的 Agent 不报告 token 数，因此不显示。'),

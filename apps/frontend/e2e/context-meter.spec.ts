@@ -89,7 +89,6 @@ for (const { width, rows, shows } of [
   { width: 1512, rows: 'one', shows: 'share' },
   { width: 1460, rows: 'two', shows: 'all' },
   { width: 1084, rows: 'two', shows: 'all' },
-  { width: 404, rows: 'two', shows: 'size' },
 ]) {
   test(`at ${width}px the meter fills its kept place and follows the run`, async ({
     page,
@@ -286,27 +285,6 @@ test('in a 1460px window beside the widest task list the header has the meter an
   await expect(header).toHaveAttribute('data-rows', 'two');
   const title = await box(page.getByRole('heading', { level: 1 }));
   expect(title.width).toBeGreaterThanOrEqual(TITLE_LEAST_REM * 16);
-});
-
-test('at 320px the header leaves the meter out and the title keeps its room', async ({
-  page,
-  request,
-}) => {
-  await page.setViewportSize({ width: 320, height: 685 });
-  await run(request);
-  await page.goto('/source');
-  await expect(pill(page)).toBeVisible();
-  const header = taskHeader(page);
-  const title = page.getByRole('heading', { level: 1 });
-  await streaming(request);
-  const before = [await box(header), await box(title), await box(pill(page))];
-  expect(before[1].width).toBeGreaterThan(110);
-  const data = { job: 'source', events: [requestOf(11, 188_800)] };
-  await emit(request, data);
-  const place = page.locator('.agent-conversation-meter');
-  await expect(place).toHaveAttribute('data-shown', 'true');
-  await expect(place).toBeHidden();
-  expect([await box(header), await box(title), await box(pill(page))]).toEqual(before);
 });
 
 test.describe('in a 1084x685 window', () => {

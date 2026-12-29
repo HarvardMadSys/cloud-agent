@@ -21,8 +21,8 @@ import shutil
 
 import pytest
 from tests.support.claude_cli import ClaudeCli, FakeAnthropicGateway
+from tests.support.usage import reported_tokens
 
-from cloud_agent.domain.thread_stats import summarize_thread
 from cloud_agent_host.runtimes import ClaudeCodeRuntime
 
 pytestmark = pytest.mark.external
@@ -131,9 +131,8 @@ def test_resident_claude_result_usage_is_per_turn_and_long_answers_survive(tmp_p
         credential="conformance-key",
     )
     runtime = ClaudeCodeRuntime()
-    events = []
     try:
-        for turn_no in [1, 2]:
+        for _ in range(2):
             start = len(cli.transcript)
             result = cli.turn("say ok")
             assert result is not None and result["is_error"] is False
@@ -150,18 +149,7 @@ def test_resident_claude_result_usage_is_per_turn_and_long_answers_survive(tmp_p
                 event.event_type == "message" and event.payload["text"] == answer
                 for event in normalized
             )
-            for seq, event in enumerate(normalized):
-                events.append(
-                    {
-                        "job_id": f"turn-{turn_no}",
-                        "attempt_id": turn_no,
-                        "seq": seq,
-                        "event_type": event.event_type,
-                        "payload": event.payload,
-                    }
-                )
+            tokens = reported_tokens("claude-code", normalized)
+            assert (tokens.input_tokens, tokens.output_tokens) == (1, 1)
     finally:
         cli.close()
-    stats = summarize_thread(job_ids=["turn-1", "turn-2"], attempts=[], events=events)
-    assert stats.input_tokens == 2
-    assert stats.output_tokens == 2

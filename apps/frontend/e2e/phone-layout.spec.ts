@@ -1,5 +1,5 @@
 import { type APIRequestContext, type Locator, type Page } from '@playwright/test';
-import { configure, noUnknownCalls } from './fixture';
+import { configure, noUnknownCalls, openWorkspace } from './fixture';
 import { expect, test } from './network-change';
 
 async function measured(request: APIRequestContext) {
@@ -52,11 +52,8 @@ test.describe('on a phone', () => {
     expect(shell.height).toBe(52);
     await expect(page.locator('header:not(.agent-conversation-header) nav')).toHaveCount(0);
     await expect(page.locator('footer')).toHaveCount(0);
-    const tabs = await box(page, 'nav[aria-label="Run views"]');
-    const workspace = await box(page, 'button[aria-controls="job-workspace-pane"]');
-    expect(Math.abs(tabs.y + tabs.height / 2 - (workspace.y + workspace.height / 2))).toBeLessThan(
-      2,
-    );
+    // One bar: the task has no header of its own under it.
+    await expect(page.locator('.agent-conversation-header')).toHaveCount(0);
 
     const totals = page.getByLabel('Task totals', { exact: true });
     await expect(totals).toBeAttached();
@@ -70,8 +67,7 @@ test.describe('on a phone', () => {
       if (!region || !composer) return 0;
       return composer.getBoundingClientRect().top - region.getBoundingClientRect().top;
     });
-    // About 180 px today; the strip this guards against was under 10.
-    expect(reading).toBeGreaterThanOrEqual(568 / 4);
+    expect(reading).toBeGreaterThanOrEqual((568 * 2) / 3);
   });
 
   test('a turn’s View execution is a touch-sized target', async ({ page }) => {
@@ -172,9 +168,8 @@ test.describe('on a phone', () => {
     await page.keyboard.press('Escape');
     await expect(sidebar).not.toBeInViewport();
 
-    await page.getByRole('button', { name: 'Open workspace' }).click();
+    await openWorkspace(page, 'Files');
     const workspace = page.getByRole('dialog', { name: 'Task workspace' });
-    await workspace.getByRole('tab', { name: 'Files' }).click();
     await workspace.getByRole('button', { name: 'src', exact: true }).click();
     const folder = workspace.getByRole('button', { name: 'Retry loading folder src' });
     await expect(folder).toBeVisible();

@@ -1,28 +1,33 @@
 'use client';
 
 import Link from 'next/link';
-import { useSearchParams } from 'next/navigation';
 import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
 
 import { useSignedInAccount } from '@/components/providers/AuthProvider';
 import type { ComputeCatalog, ComputeConnection } from '@/lib/api/compute';
 import { getErrorMessage } from '@/lib/utils/errors';
+import { buttonClass } from '@/components/ui/Button';
 import { LoadingLine } from '@/components/ui/LoadingLine';
 import { Section } from '@/components/ui/Section';
+import { StatusText } from '@/components/ui/StatusText';
 
 import { useAgainAfterChange } from '../adminKept';
 import { computeConnections, computeProviders, computeServers } from '../reads/servers';
 import CloudLabAutoscaling from '../hosts/CloudLabAutoscaling';
-import ComputeSetup from '../hosts/ComputeSetup';
-import SavedConnections from '../hosts/SavedConnections';
 import { accessDenied } from '../shared';
-import { Notice } from '../console';
+import { EMPTY_VALUE, Notice } from '../console';
 import ChameleonSettings from './ChameleonSettings';
 import CloudLabSettings from './CloudLabSettings';
-import { SETTING_GROUP } from './settingRows';
+import { CLOUD_ACCOUNTS, SERVER_SETUP, SSH_KEYS } from './servers/addresses';
+import { SETTING_GROUP, SETTING_LABEL, SETTING_ROW } from './settingRows';
 import SshKeySetting from './SshKeySetting';
 import { useVisited } from './useVisited';
-import { ACCOUNTS_SECTION, SETUP_SECTION, SSH_KEY_SECTION } from '../hosts/ComputeCredentials';
+import { SSH_KEY_SECTION } from '../hosts/ComputeCredentials';
+
+/** The rows' own ids, where links from elsewhere land. */
+const ACCOUNTS_SECTION = 'compute-setting-accounts';
+const KEYS_SECTION = 'compute-setting-keys';
+const SETUP_SECTION = 'compute-setting-setup';
 
 interface ServerSetupData {
   catalog: ComputeCatalog | null;
@@ -71,8 +76,56 @@ function useServerSetupData(visited: boolean, onAccessDenied: (cause: unknown) =
   return { ...data, error, reload };
 }
 
-const SETUP_ABOUT =
-  'Servers connect to this node, which serves the site and runs its control plane. Setup signs in to it over SSH and creates the Host environment and the tunnel credentials. Servers cannot run sandboxes before it is done.';
+/** What stands on a page of its own: how much of it there is, and the way there. */
+function PageRow({
+  id,
+  label,
+  href,
+  children,
+}: {
+  id: string;
+  label: string;
+  href: string;
+  /** Nothing until it is read. */
+  children: ReactNode;
+}) {
+  return (
+    <div id={id} className={`${SETTING_ROW} scroll-mt-6`}>
+      <span className={SETTING_LABEL}>{label}</span>
+      <div className="flex min-h-8 items-center justify-between gap-4 text-sm leading-6">
+        <span className="min-w-0 break-words text-foreground">{children}</span>
+        <Link href={href} aria-label={`Manage ${label}`} className={buttonClass('secondary', 'sm')}>
+          Manage
+        </Link>
+      </div>
+    </div>
+  );
+}
+
+const names = (items: { name: string }[]) =>
+  items.map(({ name }) => name).join(', ') || <span className={EMPTY_VALUE}>None</span>;
+
+/** The accounts, keys and setups that new servers are made with. */
+function NewServers({ catalog, connections }: Pick<ServerSetupData, 'catalog' | 'connections'>) {
+  const setups = catalog?.deployment_profiles.length ?? 0;
+  const ssh = (connection: ComputeConnection) => connection.provider_id === 'existing_ssh';
+  return (
+    <ComputeSection title="New servers">
+      <div>
+        <PageRow id={ACCOUNTS_SECTION} label="Cloud accounts" href={CLOUD_ACCOUNTS}>
+          {catalog && names(connections.filter((connection) => !ssh(connection)))}
+        </PageRow>
+        <PageRow id={KEYS_SECTION} label="SSH keys" href={SSH_KEYS}>
+          {catalog && names(connections.filter(ssh))}
+        </PageRow>
+        <PageRow id={SETUP_SECTION} label="Server setup" href={SERVER_SETUP}>
+          {catalog &&
+            (setups ? `${setups} prepared` : <StatusText tone="warning">Not prepared</StatusText>)}
+        </PageRow>
+      </div>
+    </ComputeSection>
+  );
+}
 
 /** One section of the tab. Links land on its frame. */
 function ComputeSection({
@@ -82,7 +135,7 @@ function ComputeSection({
   about,
   children,
 }: {
-  id: string;
+  id?: string;
   title?: string;
   /** The section's name, when the content brings its own heading. */
   label?: string;
@@ -103,10 +156,7 @@ function ComputeSection({
   );
 }
 
-/**
- * Everything servers need, set up in one place; Admin → Servers adds servers from it and never sets
- * it up itself.
- */
+/** What new servers get, and the pool that adds them. Admin → Servers adds a server from it. */
 export default function ComputeSettings({
   selected,
   hosted,
@@ -118,20 +168,11 @@ export default function ComputeSettings({
   onAccessDenied: (cause: unknown) => void;
 }) {
   const visited = useVisited(selected);
-  const adding = useSearchParams().get('add');
   const { catalog, connections, activeHost, error, reload } = useServerSetupData(
     visited,
     onAccessDenied,
   );
   const sshKeys = connections.filter((connection) => connection.provider_id === 'existing_ssh');
-  const [setupSaved, setSetupSaved] = useState(false);
-  // Server setup can add a key and then use it, so the account list reads both again: it shows the
-  // key and stops offering Remove for it.
-  const [accountsRevision, setAccountsRevision] = useState(0);
-  const accountsChanged = () => {
-    setAccountsRevision((current) => current + 1);
-    void reload();
-  };
   // A link from Admin → Servers names a section; it is drawn only once read.
   const loaded = catalog !== null;
   useEffect(() => {
@@ -155,49 +196,13 @@ export default function ComputeSettings({
               <SshKeySetting
                 current={catalog.ssh_connection_id ?? null}
                 keys={sshKeys}
-                onSaved={accountsChanged}
+                onSaved={() => void reload()}
               />
             ) : (
               <LoadingLine>Loading SSH keys…</LoadingLine>
             )}
           </ComputeSection>
-          <ComputeSection id={SETUP_SECTION} title="Server setup" about={SETUP_ABOUT}>
-            <ComputeSetup
-              catalog={catalog}
-              connections={connections}
-              onConnectionSaved={accountsChanged}
-              onSaved={() => {
-                setSetupSaved(true);
-                accountsChanged();
-              }}
-            />
-            {setupSaved && (
-              <p role="status" className="text-sm text-secondary">
-                Server setup is saved. Add servers under{' '}
-                <Link href="/admin/servers" className="underline underline-offset-2">
-                  Admin → Servers
-                </Link>
-                .
-              </p>
-            )}
-          </ComputeSection>
-          <ComputeSection id={ACCOUNTS_SECTION}>
-            {catalog ? (
-              <SavedConnections
-                catalog={catalog}
-                adding={adding}
-                revision={accountsRevision}
-                onChanged={() => void reload()}
-              />
-            ) : (
-              <LoadingLine>Loading accounts and SSH keys…</LoadingLine>
-            )}
-          </ComputeSection>
-        </>
-      )}
-      {hosted}
-      {visited && (
-        <>
+          <NewServers catalog={catalog} connections={connections} />
           <CloudLabSettings onAccessDenied={onAccessDenied} onSaved={() => void reload()} />
           <ChameleonSettings
             onAccessDenied={onAccessDenied}
@@ -219,6 +224,7 @@ export default function ComputeSettings({
           )}
         </>
       )}
+      {hosted}
     </>
   );
 }

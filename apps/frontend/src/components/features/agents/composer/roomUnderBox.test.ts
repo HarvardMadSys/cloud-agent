@@ -90,7 +90,17 @@ describe('the room under the box', () => {
           moved,
         });
       const moved = vi.fn(() => void ask());
-      return { ask, moved, close: () => room.release(element) };
+      return {
+        ask,
+        moved,
+        close: () => room.release(element),
+        /** More comes into the popup, and is on the page before anything is drawn. */
+        hold: async (height: number) => {
+          wanted = height;
+          element.append(document.createElement('div'));
+          await Promise.resolve();
+        },
+      };
     };
     return { popup, risen: () => Math.abs(Number.parseFloat(column.style.top) || 0) };
   }
@@ -143,6 +153,63 @@ describe('the room under the box', () => {
     pane = { height: 800, width: 844 };
     menu.ask();
     expect(risen()).toBe(0);
+  });
+
+  it('rises on for what comes into an open popup, and not for one that has closed', async () => {
+    const { popup, risen } = page();
+    pane.height = 480;
+    const settings = popup(140);
+    settings.ask();
+    expect(risen()).toBe(26);
+    await settings.hold(184);
+    expect(risen()).toBe(70);
+    settings.close();
+    settings.moved.mockClear();
+    await settings.hold(300);
+    expect(settings.moved).not.toHaveBeenCalled();
+  });
+
+  it('rises for what comes into a popup under a press once the press is over', async () => {
+    const { popup, risen } = page();
+    pane.height = 480;
+    const list = popup(140);
+    list.ask();
+    fireEvent.pointerDown(document.body);
+    await list.hold(184);
+    vi.advanceTimersByTime(1000);
+    expect(risen()).toBe(26);
+    fireEvent.pointerUp(document.body);
+    // Its click may still come.
+    list.ask();
+    expect(risen()).toBe(26);
+    vi.advanceTimersByTime(100);
+    expect(risen()).toBe(70);
+
+    // Not for more that has gone again, nor for a popup that the press closes.
+    fireEvent.pointerDown(document.body);
+    await list.hold(220);
+    await list.hold(160);
+    fireEvent.pointerUp(document.body);
+    vi.advanceTimersByTime(100);
+    expect(risen()).toBe(70);
+    fireEvent.pointerDown(document.body);
+    await list.hold(220);
+    fireEvent.pointerUp(document.body);
+    list.close();
+    vi.advanceTimersByTime(300);
+    expect(risen()).toBe(0);
+  });
+
+  it('rises under a press for a popup that opens, and in a window that turns', () => {
+    const { popup, risen } = page();
+    pane.height = 480;
+    fireEvent.pointerDown(document.body);
+    const menu = popup(140);
+    menu.ask();
+    expect(risen()).toBe(26);
+    pane = { height: 460, width: 844 };
+    menu.ask();
+    expect(risen()).toBe(46);
   });
 
   it('stays under a press until its click, and does not wait for one that a menu took', () => {

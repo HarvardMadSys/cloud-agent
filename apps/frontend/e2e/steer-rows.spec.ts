@@ -1,6 +1,6 @@
 import { type APIRequestContext, type Locator, type Page } from '@playwright/test';
 import { chooseLevel, foldLine, stepRows, workLines } from './chatLevels';
-import { configure, noUnknownCalls } from './fixture';
+import { configure, noUnknownCalls, openView } from './fixture';
 import { expect, test } from './network-change';
 
 function stored(id: number, event_type: string, payload: Record<string, unknown>) {
@@ -46,7 +46,7 @@ async function open(page: Page, request: APIRequestContext, text: string) {
 }
 
 async function steerRow(page: Page): Promise<Locator> {
-  await page.getByRole('button', { name: 'trajectory', exact: true }).click();
+  await openView(page, 'trajectory');
   const row = page.locator('[data-step-key^="steer:"]');
   await expect(row).toBeVisible();
   return row;

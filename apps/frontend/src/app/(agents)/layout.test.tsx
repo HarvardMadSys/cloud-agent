@@ -15,6 +15,7 @@ import { sidebarFoldStorageKey } from '@/lib/sidebarFoldPreference';
 import type { AgentEvent, AgentJob } from '@/components/features/agents/types';
 import { KeyboardShortcutsSettings } from '@/components/features/settings/KeyboardShortcutsSettings';
 import { TaskListSettings } from '@/components/features/settings/TaskListSettings';
+import { COMPACT_QUERY } from '@/lib/phoneQuery';
 import { onPlatform } from '@/lib/platformTestSupport';
 import { QUIET_MS, readAnswered, readFailed } from '@/lib/api/serverReach';
 import { APIError } from '@/lib/utils/errors';
@@ -688,7 +689,7 @@ describe('AgentsLayout mobile task list', () => {
   it('starts with the composer visible and the task list closed on a narrow screen, with the account menu in the header only while closed', () => {
     renderLayout();
 
-    expect(window.matchMedia).toHaveBeenCalledWith('(max-width: 767px)');
+    expect(window.matchMedia).toHaveBeenCalledWith(COMPACT_QUERY);
     expect(screen.getByRole('main')).toBeVisible();
     expect(screen.getByText('Task composer')).toBeVisible();
     expect(screen.queryByTestId('sidebar-stub')).not.toBeInTheDocument();

@@ -12,8 +12,8 @@ from tests.support.migrations import REPO, apply_migrations, downgrade_to
 
 pytestmark = [pytest.mark.dbtest, pytest.mark.asyncio]
 
-_BEFORE = "0201_settings_revision_start"
-_REVISION = "0202_startup_indexes"
+_BEFORE = "0202_attempt_totals"
+_REVISION = "0203_startup_indexes"
 
 _INDEXES_SQL = """
     SELECT c.relname, pg_get_indexdef(c.oid) AS definition FROM pg_index i

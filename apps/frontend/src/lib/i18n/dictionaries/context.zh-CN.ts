@@ -17,7 +17,6 @@ export const contextZhCN: Record<keyof typeof contextEn, string> = {
   'usage.chart.byWeek': '每周{metric}',
   'usage.chart.byMonth': '每月{metric}',
   'usage.chart.soFar': '截至目前',
-  'usage.error.tooLarge': '这段用量太大，无法汇总。请选择更短的范围。',
   'usage.error.unavailable': '暂时无法读取用量，请重试。',
   'usage.error.responseTooLarge': '这段用量太大，无法返回。请选择更短的范围。',
 

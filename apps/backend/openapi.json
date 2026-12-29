@@ -1972,9 +1972,16 @@
             "title": "Title"
           },
           "tool_calls": {
-            "default": 0,
-            "title": "Tool Calls",
-            "type": "integer"
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Null while an attempt is not converted from its events.",
+            "title": "Tool Calls"
           },
           "turn_no": {
             "title": "Turn No",
@@ -2214,9 +2221,16 @@
             "title": "Title"
           },
           "tool_calls": {
-            "default": 0,
-            "title": "Tool Calls",
-            "type": "integer"
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Null while an attempt is not converted from its events.",
+            "title": "Tool Calls"
           },
           "turn_no": {
             "title": "Turn No",
@@ -11596,143 +11610,6 @@
         "title": "AgentThreadResponse",
         "type": "object"
       },
-      "AgentThreadStatsResponse": {
-        "description": "Aggregate numbers for a thread, derived from its stored events.\n\nOptional fields are ``null``, never ``0``, where the runtime reports no measure.",
-        "properties": {
-          "cache_hit_ratio": {
-            "anyOf": [
-              {
-                "type": "number"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Cache Hit Ratio"
-          },
-          "cache_read_tokens": {
-            "anyOf": [
-              {
-                "type": "integer"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Cache Read Tokens"
-          },
-          "cache_write_tokens": {
-            "anyOf": [
-              {
-                "type": "integer"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Cache Write Tokens"
-          },
-          "failed_tool_calls": {
-            "title": "Failed Tool Calls",
-            "type": "integer"
-          },
-          "first_output_seconds": {
-            "anyOf": [
-              {
-                "type": "number"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "First Output Seconds"
-          },
-          "input_tokens": {
-            "anyOf": [
-              {
-                "type": "integer"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Input Tokens"
-          },
-          "model_seconds": {
-            "title": "Model Seconds",
-            "type": "number"
-          },
-          "output_tokens": {
-            "anyOf": [
-              {
-                "type": "integer"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Output Tokens"
-          },
-          "output_tokens_per_second": {
-            "anyOf": [
-              {
-                "type": "number"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Output Tokens Per Second"
-          },
-          "thread_id": {
-            "title": "Thread Id",
-            "type": "string"
-          },
-          "tokens_source": {
-            "title": "Tokens Source",
-            "type": "string"
-          },
-          "tool_calls": {
-            "title": "Tool Calls",
-            "type": "integer"
-          },
-          "tool_seconds": {
-            "title": "Tool Seconds",
-            "type": "number"
-          },
-          "turns": {
-            "title": "Turns",
-            "type": "integer"
-          },
-          "uncached_input_tokens": {
-            "anyOf": [
-              {
-                "type": "integer"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Uncached Input Tokens"
-          },
-          "wall_seconds": {
-            "title": "Wall Seconds",
-            "type": "number"
-          }
-        },
-        "required": [
-          "thread_id",
-          "turns",
-          "tool_calls",
-          "failed_tool_calls",
-          "wall_seconds",
-          "model_seconds",
-          "tool_seconds",
-          "tokens_source"
-        ],
-        "title": "AgentThreadStatsResponse",
-        "type": "object"
-      },
       "AgentTrajectoryAttemptTiming": {
         "description": "When an attempt ran, and how long at least one of its tool calls did.",
         "properties": {
@@ -13784,7 +13661,8 @@
             "enum": [
               "application",
               "servers",
-              "server"
+              "server",
+              "sandbox-archive"
             ],
             "title": "Document",
             "type": "string"
@@ -19085,7 +18963,8 @@
             "enum": [
               "application",
               "servers",
-              "server"
+              "server",
+              "sandbox-archive"
             ],
             "title": "Document",
             "type": "string"
@@ -23595,7 +23474,7 @@
         "description": "What one owner's run reported about its model use.",
         "properties": {
           "runtime": {
-            "$ref": "#/components/schemas/RuntimeUsage"
+            "$ref": "#/components/schemas/TokenCounts"
           },
           "source": {
             "anyOf": [
@@ -29212,7 +29091,8 @@
             "enum": [
               "application",
               "servers",
-              "server"
+              "server",
+              "sandbox-archive"
             ],
             "title": "Document",
             "type": "string"
@@ -30249,79 +30129,6 @@
         "title": "RuntimeUpgradesResponse",
         "type": "object"
       },
-      "RuntimeUsage": {
-        "description": "The agent's own token report for one job; ``None`` is unknown, never zero.",
-        "properties": {
-          "cache_read_tokens": {
-            "anyOf": [
-              {
-                "type": "integer"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Cache Read Tokens"
-          },
-          "cache_write_tokens": {
-            "anyOf": [
-              {
-                "type": "integer"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Cache Write Tokens"
-          },
-          "input_tokens": {
-            "anyOf": [
-              {
-                "type": "integer"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Input Tokens"
-          },
-          "normalized_input_tokens": {
-            "anyOf": [
-              {
-                "type": "integer"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Normalized Input Tokens"
-          },
-          "output_tokens": {
-            "anyOf": [
-              {
-                "type": "integer"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Output Tokens"
-          },
-          "reasoning_tokens": {
-            "anyOf": [
-              {
-                "type": "integer"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Reasoning Tokens"
-          }
-        },
-        "title": "RuntimeUsage",
-        "type": "object"
-      },
       "RuntimeVariableView": {
         "additionalProperties": false,
         "description": "A workspace's variable, and which configuration it came from.",
@@ -31323,7 +31130,8 @@
             "enum": [
               "application",
               "servers",
-              "server"
+              "server",
+              "sandbox-archive"
             ],
             "title": "Document",
             "type": "string"
@@ -31607,7 +31415,7 @@
         "type": "object"
       },
       "SessionStatistics": {
-        "description": "Run performance estimates, with unavailable measurements left absent.",
+        "description": "Where the time of a turn's attempts went, as far as it was recorded.",
         "properties": {
           "first_output_seconds": {
             "anyOf": [
@@ -32162,7 +31970,8 @@
             "description": "The settings that are stored and saved together with it.",
             "enum": [
               "application",
-              "servers"
+              "servers",
+              "sandbox-archive"
             ],
             "title": "Document",
             "type": "string"
@@ -32369,7 +32178,7 @@
             "type": "string"
           },
           "when": {
-            "description": "Alternatives, each naming application settings and their values: the group is shown while one holds, and always when there is none.",
+            "description": "Alternatives, each naming settings of the group's own document and their values: the group is shown while one holds, and always when there is none.",
             "items": {
               "additionalProperties": {
                 "anyOf": [
@@ -35105,6 +34914,130 @@
         "title": "ThreadRepositoryView",
         "type": "object"
       },
+      "ThreadStats": {
+        "description": "A conversation's tokens, how much of its input was cached, and how fast it was written.",
+        "properties": {
+          "cache_hit_ratio": {
+            "anyOf": [
+              {
+                "maximum": 1.0,
+                "minimum": 0.0,
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Cache Hit Ratio"
+          },
+          "cache_read_tokens": {
+            "anyOf": [
+              {
+                "minimum": 0.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Cache Read Tokens"
+          },
+          "cache_write_tokens": {
+            "anyOf": [
+              {
+                "minimum": 0.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Cache Write Tokens"
+          },
+          "input_tokens": {
+            "anyOf": [
+              {
+                "minimum": 0.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Input Tokens"
+          },
+          "output_tokens": {
+            "anyOf": [
+              {
+                "minimum": 0.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Output Tokens"
+          },
+          "output_tokens_per_second": {
+            "anyOf": [
+              {
+                "minimum": 0.0,
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Output Tokens Per Second"
+          },
+          "prompt_tokens": {
+            "anyOf": [
+              {
+                "minimum": 0.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Prompt Tokens"
+          },
+          "reasoning_tokens": {
+            "anyOf": [
+              {
+                "minimum": 0.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Reasoning Tokens"
+          },
+          "turns": {
+            "minimum": 0.0,
+            "title": "Turns",
+            "type": "integer"
+          },
+          "uncached_input_tokens": {
+            "anyOf": [
+              {
+                "minimum": 0.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Uncached Input Tokens"
+          }
+        },
+        "required": [
+          "turns"
+        ],
+        "title": "ThreadStats",
+        "type": "object"
+      },
       "ThreadTiming": {
         "additionalProperties": false,
         "description": "Where the executions' time went.",
@@ -35206,6 +35139,85 @@
           "end_ms"
         ],
         "title": "TimingSegment",
+        "type": "object"
+      },
+      "TokenCounts": {
+        "description": "The tokens that agents reported of their own model calls, each call counted once.",
+        "properties": {
+          "cache_read_tokens": {
+            "anyOf": [
+              {
+                "minimum": 0.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Cache Read Tokens"
+          },
+          "cache_write_tokens": {
+            "anyOf": [
+              {
+                "minimum": 0.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Cache Write Tokens"
+          },
+          "input_tokens": {
+            "anyOf": [
+              {
+                "minimum": 0.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Input Tokens"
+          },
+          "output_tokens": {
+            "anyOf": [
+              {
+                "minimum": 0.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Output Tokens"
+          },
+          "prompt_tokens": {
+            "anyOf": [
+              {
+                "minimum": 0.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Prompt Tokens"
+          },
+          "reasoning_tokens": {
+            "anyOf": [
+              {
+                "minimum": 0.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Reasoning Tokens"
+          }
+        },
+        "title": "TokenCounts",
         "type": "object"
       },
       "TokenRequest": {
@@ -47487,7 +47499,7 @@
     },
     "/admin/agent/usage": {
       "get": {
-        "description": "Aggregate cached usage for runs created in ``[since, until)``.",
+        "description": "Sum the usage of runs created in ``[since, until)``.",
         "operationId": "get_admin_usage_admin_agent_usage_get",
         "parameters": [
           {
@@ -55510,7 +55522,7 @@
     },
     "/v1/agent/jobs/{job_id}/thread/stats": {
       "get": {
-        "description": "Summarize the thread containing a job: turns, timings, tokens.\n\nMeasures the thread's runtime does not report come back ``null`` rather than zero.",
+        "description": "The tokens of the conversation that a job is in, and how fast its answers were written.\n\nWhat the runtime does not report comes back ``null`` rather than zero.",
         "operationId": "get_agent_thread_stats_v1_agent_jobs__job_id__thread_stats_get",
         "parameters": [
           {
@@ -55544,7 +55556,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/AgentThreadStatsResponse"
+                  "$ref": "#/components/schemas/ThreadStats"
                 }
               }
             },

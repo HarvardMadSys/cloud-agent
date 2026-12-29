@@ -14,8 +14,8 @@ from cloud_agent.api.deps import (
     require_store,
     verify_admin_access,
 )
+from cloud_agent.domain.attempt_totals import session_statistics, sum_tokens
 from cloud_agent.domain.cursors import cursor_scope, decode_cursor
-from cloud_agent.domain.thread_stats import reduce_attempts, summarize_session_statistics
 from cloud_agent.logging_utils import get_logger
 from cloud_agent.schemas.admin_observability import (
     AdminAttempt,
@@ -31,7 +31,7 @@ from cloud_agent.schemas.admin_observability import (
 )
 from cloud_agent.schemas.resources import TurnResourceSummary
 from cloud_agent.schemas.trajectory import MAX_SPANS, AdminAttemptTrajectory
-from cloud_agent.usage.turn_report import summarize_job_rollups, usage_source
+from cloud_agent.usage.turn_report import JobUsageResponse, usage_source
 from cloud_agent_shared.trajectory.facts import (
     Kind,  # noqa: TC001 — FastAPI resolves it.
 )
@@ -126,23 +126,24 @@ async def count_admin_runs(
 async def get_admin_run(
     job_id: str = Path(max_length=256),
     _admin: str = Depends(verify_admin_access),
-    queries: AdminRunQueries = Depends(get_admin_run_queries),
+    storage: Storage | None = Depends(get_storage),
 ) -> AdminRunDetail:
     """Read a turn's metadata and its agent's usage report; never its stored failure message."""
-    run = await _run(queries, job_id)
-    runtime_inputs = await queries.usage_inputs(job_id)
-    usage = summarize_job_rollups(
-        rollups=reduce_attempts(runtime_inputs["events"]),
-        runtime=run["runtime"],
-        # Which connection it was stays the owner's.
-        source=usage_source(run.get("model_connection_id")),
-    )
+    store = require_store(storage)
+    run = await _run(store.admin_runs, job_id)
+    attempts = await store.trajectories.turn(job_id)
     reason = run.get("failure_reason")
     return AdminRunDetail(
         run=AdminRun.model_validate(run),
-        attempts=[AdminAttempt.model_validate(row) for row in await queries.attempts(job_id)],
-        usage=usage,
-        session_statistics=summarize_session_statistics(**runtime_inputs),
+        attempts=[
+            AdminAttempt.model_validate(row) for row in await store.admin_runs.attempts(job_id)
+        ],
+        usage=JobUsageResponse(
+            runtime=sum_tokens(attempts),
+            # Which connection it was stays the owner's.
+            source=usage_source(run.get("model_connection_id")),
+        ),
+        session_statistics=session_statistics(attempts),
         sandbox_id=run.get("sandbox_id"),
         failure=(
             AdminRunFailure(reason=reason, exit_code=run.get("failure_exit_code"))
@@ -184,7 +185,7 @@ def _member_window(trajectory: AttemptTrajectory) -> TurnResourceSummary | None:
         (span.facts.get("member_window") for span in trajectory.spans if span.no == ATTEMPT), None
     )
     summary = summarize_turn_resources(
-        measured, attempt_terminal=trajectory.time.status != "running"
+        measured, attempt_terminal=trajectory.attempt.status != "running"
     )
     try:
         return None if summary is None else TurnResourceSummary.model_validate(summary)

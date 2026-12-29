@@ -54,34 +54,34 @@ still be observed. A failed installation leaves the resource visible and intact.
 ### The SSH key every machine signs in with
 
 One saved SSH key signs in to every machine: new CloudLab, Chameleon and
-autoscaled servers, existing SSH servers, and this node in
+autoscaled servers, existing SSH servers, and the control-plane machine in
 [Server setup](#automatic-setup). Choose it under **SSH key** at the top of
 **Admin → Settings → Compute**. A new CloudLab experiment or Chameleon lease
-gets its public half for the SSH user, so the cloud account need not hold it.
-A machine you already have must hold it in the SSH user's
+gets its public half for the SSH user, so the cloud account need not hold it. A
+machine you already have must hold it in the SSH user's
 `~/.ssh/authorized_keys`; **Add server** shows the public key to install and
 asks for no key. Servers already added keep the key they were added with.
 
 It is saved with `PUT /admin/agent/compute-ssh-key` (`ssh_connection_id`, a
-saved SSH key) and audited as `agent.compute.ssh_key.set`. The catalog,
-`GET /admin/agent/compute-providers`, reports it as `ssh_connection_id`. Until
-one is chosen, **Add server** refuses to create or connect any server except a
-resource it only tracks, and autoscaling cannot be enabled. On a fresh
-deployment, Server setup adds the first key and names it. The upgrade that
-introduced it named the first saved key it found among Server setup's key,
-CloudLab's and then Chameleon's sign-in key, the autoscaling policy's key and
-the newest server's key, preferring a verified one while autoscaling was on.
+saved SSH key) and audited as `agent.compute.ssh_key.set`. The catalog, `GET
+/admin/agent/compute-providers`, reports it as `ssh_connection_id`. Until one is
+chosen, **Add server** creates and connects no server except one it only lists,
+and autoscaling cannot be enabled. On a fresh deployment, a key created or
+added in **Server setup** or **Add server** is named once its check passes,
+unless another was chosen by then; one added under **SSH keys** is not. The
+upgrade that introduced it named the first saved key it found among Server setup's key, CloudLab's and
+then Chameleon's sign-in key, the autoscaling policy's key and the newest
+server's key, preferring a verified one while autoscaling was on.
 
 Wherever the console names a saved SSH key (**Sign-in to this server** in a
-server's settings, **SSH key** and **Accounts & SSH keys** in Settings →
-Compute, **Add server**,
-autoscaling and Server setup), it shows the key's name, the SHA-256 fingerprint
-of its public half as `ssh-keygen -l` prints it, and when the key was added and
-by whom. `GET /admin/agent/compute-connections` returns these as
-`public_key_fingerprint`, `created_at` and `added_by`. `added_by` is the actor
-of the key's `agent.compute.connection.create` audit row, named as the Audit
-log names it, and `null` if that row was never written or could not be read.
-Nothing records when a key last signed in to a machine.
+server's settings, **SSH key** and the **SSH keys** page in Settings → Compute,
+**Add server**, autoscaling and Server setup), it shows the key's name, the
+SHA-256 fingerprint of its public half as `ssh-keygen -l` prints it, and when
+the key was added and by whom. `GET /admin/agent/compute-connections` returns
+these as `public_key_fingerprint`, `created_at` and `added_by`. `added_by` is
+the actor of the key's `agent.compute.connection.create` audit row, named as the
+Audit log names it, and `null` if that row was never written or could not be
+read. Nothing records when a key last signed in to a machine.
 
 ### Preparing an existing SSH server
 
@@ -140,16 +140,16 @@ storage path in place of `/mydata`:
 **Add server** checks an existing machine before it records anything. It signs
 in with the selected key and runs setup's read-only checks of the operating
 system, architecture, `sudo`, KVM and the sandbox storage path. If the machine
-fails, the form lists what to fix, with these commands for the user and path
-you entered, and adds nothing; press **Add server** again once the machine is
+fails, the page lists what to fix, with these commands for the user and path you
+entered, and adds nothing; press **Check and add** again once the machine is
 fixed. Without `sudo` the check cannot read the root-owned Docker and containerd
 stores, so a storage conflict shows only once `sudo` works. A storage conflict
 names each part that failed: a daemon off its default storage, another mount or
-link at the daemon stores, or data already in them. Setup checks again before
-it installs anything. A CloudLab node does not exist until its server is added,
-so setup checks it once it boots. The API for the check is
-`POST /admin/agent/servers/check`, with the provider, credential, configuration
-and storage path of the server it would add; it records nothing.
+link at the daemon stores, or data already in them. Setup checks again before it
+installs anything. A CloudLab node does not exist until its server is added, so
+setup checks it once it boots. The API for the check is `POST
+/admin/agent/servers/check`, with the provider, credential, configuration and
+storage path of the server it would add; it records nothing.
 
 If setup stops after a server is added, the server's **Overview** shows why,
 with the same commands, and **Retry setup**. The setup operation in the
@@ -227,16 +227,14 @@ policy's types one candidate at a time. Cloud Agent never reserves a node.
 
 ### Sandbox storage path
 
-When you add or create a server, enter **Sandbox storage path**: a writable
-mount point on the server, usually a mounted data disk, for example `/mydata`. A
-machine with one disk can bind a folder onto itself
-([Preparing an existing SSH server](#preparing-an-existing-ssh-server)). New CloudLab
-servers start with `/mydata`, where the `small-lan` and Cloud Agent profiles
-mount their data disk; change it if your template mounts the disk elsewhere.
-New Chameleon servers do not ask for it: every Chameleon node type has one
-disk, its root disk, so each new node binds `/srv/cloud-agent` onto itself on
-that disk at first boot. A Chameleon autoscaling policy with no path uses the
-same folder. Observation-only imports need no path.
+When you add or create a server, enter the **Folder for sandboxes**: a writable mount point on the
+server, usually a mounted data disk, for example `/mydata`. A machine with one disk can bind a
+folder onto itself ([Preparing an existing SSH server](#preparing-an-existing-ssh-server)). New
+CloudLab servers start with `/mydata`, where the `small-lan` and Cloud Agent profiles mount their
+data disk; change it if your template mounts the disk elsewhere. New Chameleon servers do not ask
+for it: every Chameleon node type has one disk, its root disk, so each new node binds
+`/srv/cloud-agent` onto itself on that disk at first boot. A Chameleon autoscaling policy with no
+path uses the same folder. Observation-only imports need no path.
 
 Bootstrap keeps sandbox workspaces and native sessions in `<path>/docker` and
 `<path>/containerd`, bound onto the daemons' standard `/var/lib/docker` and
@@ -266,32 +264,31 @@ the disk and bind mounts are present. A request that omits
 
 ### Automatic setup
 
-Open **Admin → Settings → Compute** and, under **Server setup**, use
-**Automatic setup**. The
-control-plane image carries the Host source bundle for its own release. The
-application supplies the revision and environment, generates three tunnel keys
-per setup slot (control, MCP and model; see
-[Tunnels and the sandbox manager route](#tunnels-and-the-sandbox-manager-route)),
-and discovers the control-plane
-listener ports and Docker bridge. Supply these once:
+Open **Admin → Settings → Compute** and, beside **Server setup**, choose **Manage**, then
+**Prepare**. The page also says when servers were last prepared and by whom, and lists every setup
+with what uses it. The control-plane image carries the Host source bundle for its own release. The
+application supplies the revision and environment, generates three tunnel keys per setup slot
+(control, MCP and model; see [Tunnels and the sandbox manager
+route](#tunnels-and-the-sandbox-manager-route)), and discovers the control-plane listener ports and
+Docker bridge. Supply these once:
 
-1. Setup signs in to this node, the one that serves the site and runs the
-   control plane, with [the SSH key every machine signs in
-   with](#the-ssh-key-every-machine-signs-in-with), which must hold the node's
-   independently verified host key. On a fresh deployment none is saved yet:
-   Server setup asks for a private key and that host key, saves the key and
-   names it as that key.
-2. Enter its SSH user. Setup signs in at the deployment's address
-   for the node: the supported deployer supplies its FQDN, or
-   `AGENT_CONTROL_PLANE_SSH_HOST` (other deployers must supply it). **Different
-   SSH address or port** overrides it, open when none is known. Saved and pending
-   setups take precedence. The node needs Python 3, passwordless `sudo`, nftables
-   (`/usr/sbin/nft`), systemd and the supported Docker Compose deployment.
+1. Setup signs in to the control-plane machine, the one that serves the site and
+   runs the control plane, with [the SSH key every machine signs in
+   with](#the-ssh-key-every-machine-signs-in-with), which must hold the
+   machine's independently verified host key. On a fresh deployment none is
+   saved yet: create or add one on the page. **Prepare** then shows its public
+   half to put in the machine's `~/.ssh/authorized_keys`, asks for the host key
+   and saves it to the key.
+2. Enter its SSH user. **SSH address** starts with the deployment's address for the machine: the
+   supported deployer supplies its FQDN, or `AGENT_CONTROL_PLANE_SSH_HOST` (other deployers must
+   supply it). Saved and unfinished setups take precedence. The machine needs Python 3, passwordless
+   `sudo`, nftables (`/usr/sbin/nft`), systemd and the supported Docker Compose deployment.
 3. Enter an approved private IPv4 pool for chat networks, a reachable DNS
    resolver outside it, and the protected infrastructure CIDRs. These depend on
    your network and need an administrator's decision.
-4. Choose the number of setup slots and prepare the setups. Two slots give a
-   current node and its replacement separate sandbox manager routes.
+4. Choose how many servers to prepare for, which is the number of setup slots,
+   and choose **Prepare**. Two slots give a current node and its replacement
+   separate sandbox manager routes.
 
 The application creates restricted SSH accounts on the control-plane machine:
 the MCP credential reaches only the MCP-only listener, the model credential
@@ -318,11 +315,10 @@ until the next boot or `sudo systemctl restart cloud-agent-tunnels-firewall`.
 `sudo nft list table ip cloud_agent_tunnels` shows it, with a counter of the
 packets it dropped.
 
-Keys and configuration are encrypted in Postgres before remote authorization
-starts. A setup becomes selectable once all its slots finish. If a request fails
-or the browser closes, reopen Server setup and retry the pending setup; it reuses
-its credentials and routes. **Start new setup** keeps the infrastructure inputs
-and creates a new request, leaving an unfinished setup unavailable. A setup's
+Keys and configuration are encrypted in Postgres before remote authorization starts. A setup becomes
+selectable once all its slots finish. If a request fails or the browser closes, reopen Server setup
+and choose **Try again**; it reuses its credentials and routes. **Start over** keeps the
+infrastructure inputs and creates a new request, leaving an unfinished setup unavailable. A setup's
 tunnel credentials, install directory and enrollment stay fixed.
 
 A control-plane release rolls forward every host it installed once it runs:
@@ -365,17 +361,16 @@ the deployment that drained the Host, or override it with
 `POST /admin/agent/runner-hosts/<host>/undrain?force=true`.
 
 When the registry in `AGENT_COMPUTE_SANDBOX_IMAGE_REPOSITORY` (default
-`ghcr.io/harvardmadsys/cloud-agent-sandbox`) holds `sandbox-<commit>` for this
-release, and the publish workflow attested that image, the generated Host
-configuration pulls `<repository>:sandbox-{deployment_sha}` instead of
-building, and a profile that advances with a release pulls that release's
-image. A pulled image is recorded by its digest, so another Host can restore
-the node's chats from their checkpoints ([Restoring a removed host's sandboxes](operations.md#restoring-a-removed-hosts-sandboxes));
-a built image keeps chats on their Host. The profile's
-`automatic_setup.sandbox_image` says which (`published` or `built`). Stored
-setups keep the environment they were created with: use **Start new setup** to
-move existing slots to the published image. A setup that pulls fails on a later
-release whose image was never published or attested.
+`ghcr.io/harvardmadsys/cloud-agent-sandbox`) holds `sandbox-<commit>` for this release, and the
+publish workflow attested that image, the generated Host configuration pulls
+`<repository>:sandbox-{deployment_sha}` instead of building, and a profile that advances with a
+release pulls that release's image. A pulled image is recorded by its digest, so another Host can
+restore the node's chats from their checkpoints ([Restoring a removed host's
+sandboxes](operations.md#restoring-a-removed-hosts-sandboxes)); a built image keeps chats on their
+Host. The profile's `automatic_setup.sandbox_image` says which (`published` or `built`). Stored
+setups keep the environment they were created with: choose **Prepare again** to get setups that use
+the published image. A setup that pulls fails on a later release whose image was never published or
+attested.
 
 The tag says only where to look, because anyone who can write to the package
 can move it. Each deploy resolves it once, then verifies with Sigstore an
@@ -405,20 +400,18 @@ gh attestation verify oci://ghcr.io/harvardmadsys/cloud-agent-sandbox@sha256:<di
   --source-ref refs/heads/dev --source-digest <commit>
 ```
 
-Automatic setup needs a control-plane image built with its full release
-revision, plus the compute encryption key and the server signing key,
-which a new deployment generates. The form shows missing prerequisites; deploy an image
-built with its release revision, or use manual setup.
+Automatic setup needs a control-plane image built with its full release revision, plus the server
+credential key and the server signing key, which a new deployment generates. The page shows what is
+missing, with the way to it; deploy an image built with its release revision, or use manual setup.
 
 ### Manual setup
 
-**Advanced manual setup** takes a reviewed source archive, its 40-character
-revision and installation directory, the Host environment, the control and MCP
-tunnel keys (and the model tunnel's, which only a host that serves provided
-models needs) and verified known-hosts files. The control plane validates the archive and
-encrypts every environment and credential value in Postgres; profile read APIs
-expose IDs, labels and status, never settings. Create a new profile to change tunnel credentials,
-the install directory or the Host environment.
+**Add by hand**, over the list of setups, takes a reviewed source archive, its 40-character revision
+and installation directory, the Host environment, the control and MCP tunnel keys (and the model
+tunnel's, which only a host that serves provided models needs) and verified known-hosts files. The
+control plane validates the archive and encrypts every environment and credential value in Postgres;
+profile read APIs expose IDs, labels and status, never settings. Create a new profile to change
+tunnel credentials, the install directory or the Host environment.
 
 Start the Host environment from
 [`compute-host.env.example`](../../deploy/control-plane/compute-host.env.example)
@@ -508,11 +501,10 @@ policy names it, even when paused: remove the server, or choose another account
 for autoscaling, first. It is also refused (`setup_connection_in_use`) while
 Server setup's saved request names it as the control-plane machine's key. That
 request stays after a setup finishes: a setup still being prepared resumes from
-it, and the next run starts from it. Run **Configure automatically** with
-another key first. It is refused (`defaults_connection_in_use`) as well while
-it is [the SSH key every machine signs in
-with](#the-ssh-key-every-machine-signs-in-with): choose another under **SSH
-key** first. Both removals are audited by ID.
+it, and the next run starts from it. Choose another key and **Prepare again**
+first. It is refused (`defaults_connection_in_use`) as well while it is [the SSH
+key every machine signs in with](#the-ssh-key-every-machine-signs-in-with):
+choose another under **SSH key** first. Both removals are audited by ID.
 
 ### Tunnels and the sandbox manager route
 
@@ -657,17 +649,14 @@ The image includes `openssh-client`; the control plane gets no Docker socket or
 root. Existing-SSH deployments need no endpoint.
 
 CloudLab has no default endpoint. Set the **API address** setting of CloudLab (or
-`AGENT_CLOUDLAB_API_URL`) to the production HTTPS Portal API,
-`https://boss.emulab.net:43794`, as CloudLab's
-[portal-api README](https://gitlab.flux.utah.edu/emulab/portal-api) gives it,
-then press **Check** on the CloudLab account under a server's **Accounts & SSH
-keys**. The portal's web address,
-`www.cloudlab.us`, does not serve the API: its port 43794 is filtered, so a URL
-naming it waits out the 60-second connect timeout and reports that CloudLab
-could not be reached. Validation makes a read-only experiment-list request,
-checks the response shape and refuses redirects. See the
-[Portal API manual](https://docs.cloudlab.us/advanced-topics.html) and its
-[OpenAPI source](https://gitlab.flux.utah.edu/emulab/portal-api/-/blob/master/openapi.json).
+`AGENT_CLOUDLAB_API_URL`) to the production HTTPS Portal API, `https://boss.emulab.net:43794`, as CloudLab's [portal-api
+README](https://gitlab.flux.utah.edu/emulab/portal-api) gives it, then choose **Check** in the
+CloudLab account's menu on the **Cloud accounts** page. The portal's web address, `www.cloudlab.us`,
+does not serve the API: its port 43794 is filtered, so a URL naming it waits out the 60-second
+connect timeout and reports that CloudLab could not be reached. Validation makes a read-only
+experiment-list request, checks the response shape and refuses redirects. See the [Portal API
+manual](https://docs.cloudlab.us/advanced-topics.html) and its [OpenAPI
+source](https://gitlab.flux.utah.edu/emulab/portal-api/-/blob/master/openapi.json).
 
 ## Chameleon bare-metal servers
 
@@ -681,10 +670,10 @@ against a fake site, not a live one, so watch the first server at each site.
    a credential with **Unrestricted** checked and an expiry after the servers'
    last lease, and keep its ID and secret. A restricted credential cannot
    create leases, because the reservation service creates trusts for you.
-2. In **Admin → Settings → Compute**, under **Accounts & SSH keys**, choose
-   **Add account** and the provider **Chameleon**. Enter its site, the
-   credential ID and the secret, then press **Save and check**. Validation
-   lists the project's leases and accepts only the site's own HTTPS endpoints.
+2. In **Admin → Settings → Compute → Cloud accounts**, choose **Add account**
+   and the provider **Chameleon**. Enter its site, the credential ID and the
+   secret, then choose **Add and check**. Validation lists the project's leases
+   and accepts only the site's own HTTPS endpoints.
 3. Provide a public HTTPS control-plane address, as for
    [CloudLab registration](#cloudlab-nodes-that-register-their-own-host-keys).
    The node posts its host keys to it at first boot, with a one-time token from
@@ -854,53 +843,48 @@ the initial duration can change per server. Every server signs in with [the SSH
 key every machine signs in with](#the-ssh-key-every-machine-signs-in-with),
 chosen under **SSH key**.
 
-1. In **Admin → Settings → Compute**, under **Accounts & SSH keys**, add and
-   check what the server uses. An existing SSH server needs the one SSH key to
-   hold its verified host keys. CloudLab needs an account with an API token,
-   and the one SSH key holds the management private key. A new experiment registers
-   its host key at first boot, which needs the Cloud Agent profile as its
-   template and a public HTTPS control-plane address
-   ([registration](#cloudlab-nodes-that-register-their-own-host-keys)). To
-   connect an existing experiment, or to choose **Verified keys saved on the
-   SSH key** in the advanced options, save the node's verified host keys on
-   the SSH key. **Generate SSH key** makes a key in the control plane, so no
-   private key is pasted, and shows only its public key, which each new
-   CloudLab or Chameleon server gets when it is created
-   (`POST /admin/agent/compute-connections/ssh-key` with a `name`, audited as
-   `agent.compute.connection.create`). **Check** on an SSH key loads its
-   private key; host keys are optional there, because each use that connects
-   with them refuses a key without them.
-2. In **Admin → Servers**, choose **Add server**, then existing SSH or
-   CloudLab, and for CloudLab select the saved account. Add server only chooses
-   among saved accounts; its **Add an account in Settings** link opens the
-   form. Every server signs in with the one SSH key, which Add server shows and
-   does not ask for.
-3. Enter the details: for existing SSH, an address, port and user; for
+1. In **Admin → Settings → Compute**, under **Cloud accounts** and **SSH keys**, add and check what
+   the server uses. An existing SSH server needs the one SSH key to hold its verified host keys.
+   CloudLab needs an account with an API token, and the one SSH key holds the management private
+   key. A new experiment registers its host key at first boot, which needs the Cloud Agent profile
+   as its template and a public HTTPS control-plane address
+   ([registration](#cloudlab-nodes-that-register-their-own-host-keys)). To connect an existing
+   experiment, or to choose **Verified keys saved on the SSH key** in the advanced options, save the
+   node's verified host keys on the SSH key. **Create key** makes a key in the control plane, so no
+   private key is pasted, and shows only its public key, which each new CloudLab or Chameleon server
+   gets when it is created (`POST /admin/agent/compute-connections/ssh-key` with a `name`, audited
+   as `agent.compute.connection.create`). **Check** on an SSH key loads its private key; host keys
+   are optional there, because each use that connects with them refuses a key without them.
+2. In **Admin → Servers**, choose **Add server**, then **CloudLab**,
+   **Chameleon** or **Own server**, and for a cloud server the saved account.
+   While a part is missing, **Needed first** lists it with the button that makes
+   it: the server credential key, the SSH key, the server setup
+   and the account. Every server signs in with the one SSH key, which Add server
+   shows and does not ask for.
+3. Enter the details: for your own server, an address, port and user; for
    CloudLab, an experiment UUID to attach, or a profile and project to
-   provision.
-4. Submit and follow the operation until it is ready. An existing SSH server is
-   checked first and added only once it passes
-   ([Preparing an existing SSH server](#preparing-an-existing-ssh-server)).
-   HTTP 202 only means the operation was recorded; allocation, installation,
-   enrollment and readiness follow. A new CloudLab node usually boots in 10 to
-   15 minutes, a Chameleon one in 10 to 20; the server shows **Creating** and
-   when it started meanwhile. A status read that times out, fails on the
-   provider's side or is rate limited leaves the operation's message as it
-   was, and is reported only after reads have failed for 10 minutes.
-   A server its provider has not shown ready, with all its nodes listed, within
-   two hours stops as `blocked` with `boot_timeout`, and
-   `compute_server_boot_timeout` alerts. Time the control
-   plane was away or the operation was stopped counts as ten minutes at most. Look
-   the server up at the provider, then retry to wait two more hours. If it will
-   not boot, delete it there, then
-   [force its removal](operations.md#removing-a-server). One that the auto-scaling
-   pool added is released instead, unless its Host was already installed: its
-   operation ends as `failed` with that reason, and the pool can add another.
-   A Host that is installed but not reached for 30 minutes, for example because its
-   tunnel does not connect, stops as `blocked` with `host_not_answering`, and
-   `compute_operation_failing` alerts. Check its tunnel settings and its network,
-   then retry to wait 30 more minutes, or release the server. The pool
-   [releases its own](#when-the-auto-scaling-pool-grows) instead.
+   provision. The form keeps them while the browser tab is open, until the server
+   is added or **Cancel** is pressed.
+4. Submit. The page reads the settings, the SSH key and the account once more. If one of them has
+   changed since you saw it, nothing is sent: the new value is marked **Changed**, and pressing the
+   button again accepts it. The Servers page then opens with **Operations**; follow the new server
+   there until it is ready. An existing SSH server is checked first and added only once it passes
+   ([Preparing an existing SSH server](#preparing-an-existing-ssh-server)). HTTP 202 only means the
+   operation was recorded; allocation, installation, enrollment and readiness follow. A new CloudLab
+   node usually boots in 10 to 15 minutes, a Chameleon one in 10 to 20; the server
+   shows **Creating** and when it started meanwhile. A status read that times out, fails on the provider's side or is rate limited
+   leaves the operation's message as it was, and is reported only after reads have failed for 10
+   minutes. A server its provider has not shown ready, with all its nodes listed, within two hours
+   stops as `blocked` with `boot_timeout`, and `compute_server_boot_timeout` alerts. Time the
+   control plane was away or the operation was stopped counts as ten minutes at most. Look the
+   server up at the provider, then retry to wait two more hours. If it will not boot, delete it
+   there, then [force its removal](operations.md#removing-a-server). One that the auto-scaling pool
+   added is released instead, unless its Host was already installed: its operation ends as `failed`
+   with that reason, and the pool can add another. A Host that is installed but not reached for 30
+   minutes, for example because its tunnel does not connect, stops as `blocked` with
+   `host_not_answering`, and `compute_operation_failing` alerts. Check its tunnel settings and its
+   network, then retry to wait 30 more minutes, or release the server. The pool [releases its
+   own](#when-the-auto-scaling-pool-grows) instead.
 5. Optionally select the ready Host as the **global sandbox location**.
    Readiness does not change the saved location.
 6. Before enabling renewal, review the allocation's full scope. Attached or
@@ -979,7 +963,7 @@ log has the type of an internal error under `compute_operation_failed`.
 | Result | Recovery |
 | --- | --- |
 | CloudLab could not be reached | The message names the endpoint and the reason. An unresolved name, a refused connection or a 60-second connect timeout points at the CloudLab **API address** (`https://boss.emulab.net:43794`) or a firewall in between; a reset connection usually means a proxy; a failed TLS handshake means the URL names a port that is not HTTPS. An expired certificate is CloudLab's to replace; report it. The operation retries after 30 seconds, then waits twice as long after each further failure, up to 10 minutes, or up to the time in **Read cloud leases every** for a read of a server; **Check** on the account (`POST /admin/agent/compute-connections/{connection_id}/validate`) checks at once. |
-| CloudLab rejected the API token | CloudLab answers `401` for a revoked token and for one whose CloudLab user was removed or deactivated; the second says that CloudLab no longer has the token's user, although the token has not expired. The operation is `blocked` and the account is marked `rejected`, which renaming it does not clear. Until the account works again it is refused for new and imported servers, its servers say so, their renewals and node replacements wait, and they are read only hourly, near the end of their lease after at most half the time left, but no more often than every 5 minutes. A refusal that has passed is cleared by a read that CloudLab answers or, for an account without servers, by pressing **Check**. Otherwise, sign in to CloudLab as an active user, create a Portal API token, and save it with **Edit account** under the server's **Accounts & SSH keys**, which checks its servers again; then press **Check**. |
+| CloudLab rejected the API token | CloudLab answers `401` for a revoked token and for one whose CloudLab user was removed or deactivated; the second says that CloudLab no longer has the token's user, although the token has not expired. The operation is `blocked` and the account is marked `rejected`, which renaming it does not clear. Until the account works again it is refused for new and imported servers, its servers say so, their renewals and node replacements wait, and they are read only hourly, near the end of their lease after at most half the time left, but no more often than every 5 minutes. A refusal that has passed is cleared by a read that CloudLab answers or, for an account without servers, by pressing **Check**. Otherwise, sign in to CloudLab as an active user, create a Portal API token, and save it with **Edit** on the **Cloud accounts** page, which checks the account and its servers again. |
 | SSH key or identity refused | Fix the machine or key, update the connection and retry the same operation. Host-key checks stay on. |
 | Cloud create unanswered, no UUID saved | On CloudLab the operation waits (`create_unconfirmed`) and reads the project's experiments. The one with the server's name, profile and SSH key, created after the server was added, is adopted. If none has appeared 15 minutes after the create was sent, it is sent again under the same name, which CloudLab refuses while an experiment holds it, so a late create can never make a second one. Two such experiments, one that appears only after the create was sent again (its node holds an older registration token), a missing create sent within an hour of a node type being skipped (its name carries the type, so one sent again could carry another), or a create under an experiment name set in the server's configuration (only a name made from the server's ID proves ownership) stop the operation as `unknown`; other providers stop as `unknown` at once. For an `unknown` one, find the experiment in the account and project and resolve it explicitly. If the portal has none, **Nothing was created** cancels the operation for good, and the server can be removed once a queued `discard` has freed what the acquisition had set aside, normally within seconds. That is your statement, not checked with the provider, so check the portal first. It is refused once anything names an experiment: a registered node, a saved UUID, node or Host, or a provider diagnostic. Autoscaled acquisitions cancel on their own. |
 | UUID saved, later observation failed | Repair access and resume. Releasing the server deletes that experiment by its UUID. |

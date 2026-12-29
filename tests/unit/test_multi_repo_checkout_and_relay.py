@@ -18,7 +18,7 @@ from tests.support.services import use_services
 from cloud_agent.api.deps import get_agent_app_credentials, get_storage
 from cloud_agent.application.prompt_injections import claim_prompt
 from cloud_agent.relays.github import relay as github_relay
-from cloud_agent.relays.github.limits import RelayLimits
+from cloud_agent.relays.github.limits import GitHubLimits
 from cloud_agent.relays.github.records import PullRequestRecords
 from cloud_agent.source_control import github_user_token
 from cloud_agent.source_control.github_relay_policy import (
@@ -250,7 +250,7 @@ async def test_github_relay_records_pull_requests_across_multiple_bound_reposito
     use_services(app, GitHubRelayServices, upstream=upstream)
     app.dependency_overrides[get_storage] = _MultiRepoRelayStore
     app.dependency_overrides[get_agent_app_credentials] = lambda: object()
-    app.dependency_overrides[github_relay.get_limits] = RelayLimits
+    app.dependency_overrides[github_relay.get_limits] = GitHubLimits
     app.dependency_overrides[github_relay.get_records] = PullRequestRecords
 
     token = mint_residency_github_token(thread_id="athr_multi", residency_generation=1)

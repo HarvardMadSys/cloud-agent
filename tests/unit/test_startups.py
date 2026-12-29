@@ -5,7 +5,7 @@ from __future__ import annotations
 from typing import get_args
 
 import pytest
-from tests.support.trajectories import attempt
+from tests.support.trajectories import trajectory_of
 
 from cloud_agent.domain.startups import ATTEMPT_STATUSES, recorded_as, stage_part
 from cloud_agent.domain.trajectory import stage_standing
@@ -20,7 +20,7 @@ from cloud_agent_shared.trajectory.stages import STAGE_NAMES
 def test_a_stage_still_open_when_its_attempt_is_over_was_lost(status: str) -> None:
     """Unlike a command left in the background, which goes on after a turn that finished."""
     stage, command = (Span(no=no, kind=kind) for no, kind in ((1, "stage"), (2, "tool")))
-    trajectory = attempt(stage, command, status=status)
+    trajectory = trajectory_of(stage, command, status=status)
 
     assert trajectory.standing(stage) == stage_standing("open", status) == "lost"
     assert trajectory.standing(command) == ("left" if status == "finished" else "lost")
@@ -28,7 +28,7 @@ def test_a_stage_still_open_when_its_attempt_is_over_was_lost(status: str) -> No
 
 def test_a_stage_of_a_running_attempt_is_under_way() -> None:
     stage = Span(no=1, kind="stage")
-    assert attempt(stage, status="running").standing(stage) == "open"
+    assert trajectory_of(stage, status="running").standing(stage) == "open"
 
 
 def test_a_filter_by_state_reads_exactly_the_stages_that_stand_so() -> None:

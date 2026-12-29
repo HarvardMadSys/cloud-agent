@@ -1,7 +1,7 @@
 'use client';
 
 import Link from 'next/link';
-import { useEffect, useId, useRef, useState } from 'react';
+import { useEffect, useId, useRef, useState, type RefObject } from 'react';
 
 import { Drawer } from '@/components/ui/Drawer';
 import { EmptyState } from '@/components/ui/EmptyState';
@@ -27,9 +27,12 @@ function OperationState({ operation }: { operation: ComputeOperation }) {
 /** What is under way or waits for an administrator, with what can be done, and what finished. */
 export function OperationsDrawer({
   inventory,
+  returnFocus,
   onClose,
 }: {
   inventory: ServerInventory;
+  /** The button that opens it, also when the page's address did. */
+  returnFocus: RefObject<HTMLElement>;
   onClose: () => void;
 }) {
   const { visibleOperations, operationsRead } = inventory;
@@ -44,7 +47,7 @@ export function OperationsDrawer({
   const finished = visibleOperations.filter((operation) => !isActive(operation));
   const shown = all ? finished : finished.slice(0, FINISHED_SHOWN);
   return (
-    <Drawer title="Operations" onClose={onClose} lang="en">
+    <Drawer title="Operations" returnFocus={returnFocus} onClose={onClose} lang="en">
       {visibleOperations.length === 0 && operationsRead === 'waiting' ? (
         <LoadingLine>Loading operations…</LoadingLine>
       ) : visibleOperations.length === 0 && operationsRead === 'failed' ? (
