@@ -137,9 +137,10 @@ function useCardState() {
   return { open, toggle, wrapper, trigger, card, handlers };
 }
 
-// On touch its target is 44px high, which moves nothing around it.
 const TRIGGER =
-  'ui-focus-ring flex min-w-0 items-baseline gap-1.5 overflow-hidden rounded-sm text-left [@media(pointer:coarse)]:-my-3 [@media(pointer:coarse)]:py-3';
+  'ui-focus-ring flex min-w-0 items-baseline gap-1.5 overflow-hidden rounded-sm text-left';
+/** Moves nothing around it. */
+const REACH = '[@media(pointer:coarse)]:-my-3 [@media(pointer:coarse)]:py-3';
 
 /**
  * The way in for touch, where a name only follows its link. Keyboard focus on the name opens the
@@ -184,6 +185,7 @@ export function AccountAnchor({
   nameClassName = '',
   badge,
   children,
+  reach = false,
   className = '',
 }: {
   id: string;
@@ -201,11 +203,13 @@ export function AccountAnchor({
   nameClassName?: string;
   badge?: ReactNode;
   children?: ReactNode;
+  /** A finger's target of 44px, for a list whose rows leave room for it. */
+  reach?: boolean;
   className?: string;
 }) {
   const { open, toggle, wrapper, trigger, card, handlers } = useCardState();
   const style = useAnchoredPopover(open, trigger, card, { width: 288, preferredHeight: 220 });
-  const nameClass = `${TRIGGER} ${nameClassName}`;
+  const nameClass = `${TRIGGER} ${reach ? REACH : ''} ${nameClassName}`;
   return (
     <span
       ref={wrapper}

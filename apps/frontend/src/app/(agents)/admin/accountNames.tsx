@@ -282,6 +282,7 @@ export function AccountName({
   label,
   localized = false,
   withState = true,
+  reach,
   className = '',
 }: {
   id: string;
@@ -295,6 +296,8 @@ export function AccountName({
   localized?: boolean;
   /** Off where the page shows the account's status itself. */
   withState?: boolean;
+  /** A finger's target of 44px, for a list whose rows leave room for it. */
+  reach?: boolean;
   className?: string;
 }) {
   const accountOf = useAccounts([id]);
@@ -316,6 +319,7 @@ export function AccountName({
       lang={lang}
       name={<Words shown={shown} label={label} />}
       nameClassName={account ? 'hover:[&>:first-child]:underline' : ''}
+      reach={reach}
       className={className}
     >
       {stateShown && ' '}

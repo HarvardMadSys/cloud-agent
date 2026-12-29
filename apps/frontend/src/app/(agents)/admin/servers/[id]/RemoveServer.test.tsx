@@ -4,11 +4,21 @@ import { act, cleanup, fireEvent, screen, waitFor, within } from '@testing-libra
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import * as api from '@/lib/api/compute';
+import type { ComputeOperation } from '@/lib/api/compute';
 import { APIError } from '@/lib/utils/errors';
-import { nodeAddress, serverHost, typeServerName } from '@/test/compute';
+import { nodeAddress, operationFields, serverHost, typeServerName } from '@/test/compute';
 
-import { answerPool, host, managed, mocked, pool, resetCalls, snapshot } from '../poolTestFixtures';
-import { chooseAction, openServer, serverShown } from './serverPageTestFixtures';
+import {
+  answerPool,
+  host,
+  managed,
+  mocked,
+  pool,
+  resetCalls,
+  setDocumentHidden,
+  snapshot,
+} from '../poolTestFixtures';
+import { chooseAction, openServer, removalRead, serverShown } from './serverPageTestFixtures';
 
 const router = vi.hoisted(() => ({ push: vi.fn(), replace: vi.fn() }));
 const toast = vi.hoisted(() => ({ success: vi.fn(), dismiss: vi.fn() }));
@@ -24,6 +34,8 @@ vi.mock('@/lib/api/admin', { spy: true });
 vi.mock('@/lib/api/compute', { spy: true });
 
 const NAME = 'CloudLab experiment';
+/** Long enough for its machine to be gone. */
+const SILENT = { seconds_since_seen: 601 };
 const GONE = 'The machine is gone. Lose what is only on it.';
 const refused = (code: string, message = `refused: ${code}`) => new APIError(code, message, 409);
 const removeServer = vi.mocked(api.removeComputeServer);
@@ -44,9 +56,37 @@ async function open(name: string, title = `Remove ${name}?`) {
   return within(element);
 }
 
+/** The provider was asked for the machine and does not find it. */
+const notFound = (kind = 'inspect', over: Partial<ComputeOperation> = {}): ComputeOperation => ({
+  ...operationFields,
+  id: `operation-${kind}`,
+  request_id: `request-${kind}`,
+  kind,
+  allocation_id: 'resource-a',
+  state: 'blocked',
+  step: 'observe',
+  message: 'The experiment no longer exists',
+  created_at: '2026-12-01T00:00:00Z',
+  updated_at: '2026-12-01T00:00:00Z',
+  blocked_reasons: [{ code: 'not_found', message: 'The experiment no longer exists' }],
+  allowed_actions: [],
+  ...over,
+});
+const answerOperations = (...operations: ComputeOperation[]) =>
+  vi.mocked(api.getComputeOperations).mockResolvedValue({ operations });
+
 /** Whether the dialog says it now: what it says in the other case keeps its room, unseen. */
 const said = (words: RegExp) =>
   screen.queryAllByText(words).some((item) => !item.closest('[aria-hidden="true"]'));
+
+/** Leaves the page and returns to it, which reads the pool again. */
+const comeBack = () =>
+  act(async () => {
+    for (const hidden of [true, false]) {
+      setDocumentHidden(hidden);
+      document.dispatchEvent(new Event('visibilitychange'));
+    }
+  });
 
 const press = (dialog: ReturnType<typeof within>, name: string) =>
   fireEvent.click(dialog.getByRole('button', { name }));
@@ -62,7 +102,9 @@ describe('a server that answers', () => {
     const element = screen.getByRole('dialog', { name: 'Remove runner-a?' });
     const dialog = within(element);
     expect(dialog.getByText('2, waited for')).toBeInTheDocument();
-    expect(dialog.getByText('The machine and its files stay as they are.')).toBeInTheDocument();
+    expect(
+      dialog.getByText(/its files stay as they are. Once removed it cannot come back/),
+    ).toBeInTheDocument();
     expect(dialog.queryByRole('checkbox')).not.toBeInTheDocument();
     expect(dialog.getByRole('button', { name: 'Remove' })).toBeDisabled();
     typeServerName(element, 'runner-a');
@@ -126,7 +168,7 @@ describe('a server that answers', () => {
     mocked.remove.mockResolvedValueOnce(pool([host({ status: 'disabled' })]));
     fireEvent.click(dialog.getByRole('checkbox', { name: /Do not wait/ }));
     press(dialog, 'Remove anyway');
-    await waitFor(() => expect(mocked.remove).toHaveBeenLastCalledWith('runner-a', true));
+    await waitFor(() => expect(mocked.remove).toHaveBeenLastCalledWith('runner-a', 'deployment'));
   });
 
   it('says what ends when a removal under way is not waited for', async () => {
@@ -139,7 +181,7 @@ describe('a server that answers', () => {
     expect(dialog.getByText('2, ended now')).toBeInTheDocument();
     expect(dialog.getByText(/marked lost.*prebuilds fail.*not yet moved stay/)).toBeInTheDocument();
     press(dialog, 'Remove now');
-    await waitFor(() => expect(mocked.remove).toHaveBeenCalledWith('runner-a', true));
+    await waitFor(() => expect(mocked.remove).toHaveBeenCalledWith('runner-a', 'now'));
   });
 });
 
@@ -190,6 +232,7 @@ describe('a server of several hosts', () => {
     openServer('resource-a');
     fireEvent.click(await screen.findByRole('button', { name: 'Remove node' }));
     const element = screen.getByRole('dialog', { name: 'Remove node runner-a?' });
+    await removalRead();
     expect(element).toHaveTextContent('The server and its other nodes stay.');
     typeServerName(element, 'runner-a');
     press(within(element), 'Remove');
@@ -201,8 +244,8 @@ describe('a server of several hosts', () => {
 
 describe('a server that does not answer', () => {
   it.each([
-    ['offline', { status: 'offline' }],
-    ['never reported', { status: 'enrolling' }],
+    ['offline', { ...SILENT, status: 'offline' }],
+    ['never reported', { status: 'enrolling', last_heartbeat_at: null }],
     ['went silent while paused', { status: 'draining', seconds_since_seen: 601 }],
   ])('is not waited for: %s', async (_, over) => {
     answerPool(pool([host({ ...over, slots_used: 1 })]));
@@ -212,12 +255,13 @@ describe('a server that does not answer', () => {
     expect(dialog.getByText(/It does not answer/)).toBeInTheDocument();
     expect(dialog.getByRole('checkbox', { name: GONE })).not.toBeChecked();
     press(dialog, 'Remove anyway');
-    await waitFor(() => expect(mocked.remove).toHaveBeenCalledExactlyOnceWith('runner-a', true));
+    await waitFor(() => expect(mocked.remove).toHaveBeenCalledExactlyOnceWith('runner-a', 'gone'));
     expect(mocked.forget).not.toHaveBeenCalled();
   });
 
   it('ends a managed one on the word that its machine is gone', async () => {
-    answerPool(pool([host({ status: 'offline' })]), [managed()]);
+    answerPool(pool([host({ ...SILENT, status: 'offline' })]), [managed()]);
+    answerOperations(notFound());
     removeServer.mockResolvedValue({ removed: true });
     openServer('resource-a');
     const dialog = await open(NAME);
@@ -233,14 +277,17 @@ describe('a server that does not answer', () => {
   });
 
   it('says what is lost, in the place of what waits, once its machine is said to be gone', async () => {
-    const offline = pool([host({ status: 'offline' })]);
+    const offline = pool([host({ ...SILENT, status: 'offline' })]);
     answerPool(offline);
     vi.mocked(api.getComputeServers).mockResolvedValue(
       snapshot({ hosts: [serverHost('runner-a', 'offline', { retained_groups: 2 })] }),
     );
     openServer();
     const dialog = await open('runner-a');
-    const [waits, stay] = [/The others wait until it returns/, /its files stay as they are/];
+    const [waits, stay] = [
+      /The others wait until it is set up again/,
+      /its files stay as they are/,
+    ];
     const lost = /The files of the others are lost.*until you delete those sandboxes/;
     expect([waits, stay, lost].map(said)).toEqual([true, true, false]);
     fireEvent.click(dialog.getByRole('checkbox', { name: GONE }));
@@ -248,7 +295,7 @@ describe('a server that does not answer', () => {
   });
 
   it('speaks of no sandbox where there is none', async () => {
-    answerPool(pool([host({ status: 'offline' })]));
+    answerPool(pool([host({ ...SILENT, status: 'offline' })]));
     vi.mocked(api.getComputeServers).mockResolvedValue(
       snapshot({ hosts: [serverHost('runner-a', 'offline', { retained_groups: 0 })] }),
     );
@@ -260,7 +307,7 @@ describe('a server that does not answer', () => {
   });
 
   it('forgets one added by hand whose machine is gone, or says what keeps its record', async () => {
-    answerPool(pool([host({ status: 'offline' })]));
+    answerPool(pool([host({ ...SILENT, status: 'offline' })]));
     mocked.remove.mockResolvedValue(pool([host({ status: 'disabled' })]));
     mocked.forget.mockRejectedValueOnce(refused('retained_groups_present'));
     openServer();
@@ -277,11 +324,12 @@ describe('a server that does not answer', () => {
     mocked.forget.mockResolvedValueOnce(pool([]));
     press(dialog, 'Remove anyway');
     await waitFor(() => expect(router.replace).toHaveBeenCalledWith('/admin/servers'));
-    expect(mocked.remove).toHaveBeenCalledExactlyOnceWith('runner-a', true);
+    expect(mocked.remove).toHaveBeenCalledExactlyOnceWith('runner-a', 'gone');
   });
 
   it('names a host that still reports, and offers the release', async () => {
-    answerPool(pool([host({ status: 'offline' })]), [managed()]);
+    answerPool(pool([host({ ...SILENT, status: 'offline' })]), [managed()]);
+    answerOperations(notFound());
     removeServer.mockRejectedValue(refused('host_still_reporting'));
     openServer('resource-a');
     const dialog = await open(NAME);
@@ -293,7 +341,8 @@ describe('a server that does not answer', () => {
   });
 
   it('goes on with an ordinary removal once the server is recorded as gone', async () => {
-    answerPool(pool([host({ status: 'offline' })]), [managed()]);
+    answerPool(pool([host({ ...SILENT, status: 'offline' })]), [managed()]);
+    answerOperations(notFound());
     removeServer.mockRejectedValueOnce(
       refused('server_ended_records_kept', 'The server is now recorded as gone.'),
     );
@@ -304,7 +353,7 @@ describe('a server that does not answer', () => {
     expect(await dialog.findByRole('alert')).toHaveTextContent('now recorded as gone');
     expect(dialog.queryByRole('checkbox')).not.toBeInTheDocument();
     removeServer.mockResolvedValueOnce({ removed: true });
-    press(dialog, 'Remove anyway');
+    press(dialog, 'Remove');
     await waitFor(() => expect(router.replace).toHaveBeenCalledWith('/admin/servers'));
     expect(removeServer).toHaveBeenLastCalledWith('resource-a', 2);
     expect(mocked.remove).not.toHaveBeenCalled();
@@ -313,11 +362,6 @@ describe('a server that does not answer', () => {
 
 describe('a server without a host at work', () => {
   it.each([
-    [
-      'whose agent never came up',
-      { nodes: [{ ...nodeAddress, id: 'node-a', name: 'node 1', hosts: [] }] },
-      GONE,
-    ],
     [
       'without an answer to its creation',
       { state: 'unknown', external_id: null, nodes: [] },
@@ -383,14 +427,220 @@ describe('a server without a host at work', () => {
   });
 });
 
-it('never turns a yes to stopping a server into one to forgetting it', async () => {
+describe('a server that changes while its dialog is open', () => {
+  const again = async (over: Record<string, unknown>) => {
+    answerPool(pool([host(over)]));
+    await comeBack();
+  };
+  /** Its name was dropped, its button waits for it, and what was pressed went nowhere. */
+  const asksAgain = async (dialog: ReturnType<typeof within>, words: string, button: string) => {
+    await waitFor(() => expect(dialog.getByRole('alert')).toHaveTextContent(words));
+    const name = dialog.getByLabelText('Type runner-a to confirm');
+    expect(name).toHaveValue('');
+    expect(name).toHaveFocus();
+    expect(dialog.getByRole('button', { name: button })).toBeDisabled();
+    press(dialog, button);
+    expect(mocked.remove).not.toHaveBeenCalled();
+  };
+
+  it('drops the word that its machine is gone once it reports again, and then waits', async () => {
+    answerPool(pool([host({ ...SILENT, status: 'offline' })]));
+    openServer();
+    const dialog = await open('runner-a');
+    fireEvent.click(dialog.getByRole('checkbox', { name: GONE }));
+    await again({ status: 'online', slots_used: 3 });
+    await asksAgain(dialog, 'It reports again.', 'Remove');
+    expect(dialog.queryByRole('checkbox')).not.toBeInTheDocument();
+    expect(dialog.queryByText(/does not answer/)).not.toBeInTheDocument();
+    expect(dialog.getByText('3, waited for')).toBeInTheDocument();
+
+    mocked.remove.mockResolvedValue(pool([host({ status: 'draining', removal_pending: true })]));
+    typeServerName(screen.getByRole('dialog'), 'runner-a');
+    press(dialog, 'Remove');
+    await waitFor(() => expect(mocked.remove).toHaveBeenCalledExactlyOnceWith('runner-a', false));
+    expect(mocked.forget).not.toHaveBeenCalled();
+  });
+
+  it('does not force it out unasked either', async () => {
+    answerPool(pool([host({ ...SILENT, status: 'offline' })]));
+    openServer();
+    const dialog = await open('runner-a');
+    await again({ status: 'online', slots_used: 3 });
+    await asksAgain(dialog, 'It reports again.', 'Remove');
+  });
+
+  it('no longer ends its turns once somebody else keeps it', async () => {
+    answerPool(pool([host({ status: 'draining', removal_pending: true, slots_used: 2 })]));
+    openServer();
+    const dialog = await open('runner-a', 'Remove runner-a now?');
+    await again({ status: 'online', slots_used: 2 });
+    await asksAgain(dialog, 'It is no longer being removed.', 'Remove');
+    expect(screen.getByRole('dialog', { name: 'Remove runner-a?' })).toBeInTheDocument();
+  });
+
+  it('never turns a yes to stopping it into one to forgetting it', async () => {
+    openServer();
+    const dialog = await open('runner-a');
+    await again({ status: 'disabled' });
+    await asksAgain(dialog, 'It changed while this was open.', 'Remove');
+    expect(mocked.forget).not.toHaveBeenCalled();
+    mocked.forget.mockResolvedValue(pool([]));
+    typeServerName(screen.getByRole('dialog'), 'runner-a');
+    press(dialog, 'Remove');
+    await waitFor(() => expect(mocked.forget).toHaveBeenCalledExactlyOnceWith('runner-a'));
+    expect(mocked.remove).not.toHaveBeenCalled();
+  });
+
+  it('is asked about as it is now, however old the page is', async () => {
+    answerPool(pool([host({ ...SILENT, status: 'offline' })]));
+    openServer();
+    await serverShown();
+    answerPool(pool([host({ slots_used: 3 })]));
+    const dialog = await open('runner-a');
+    expect(dialog.queryByRole('alert')).not.toBeInTheDocument();
+    expect(dialog.getByText('3, waited for')).toBeInTheDocument();
+    expect(dialog.queryByRole('checkbox')).not.toBeInTheDocument();
+  });
+
+  it('holds its button until the sandboxes were counted', async () => {
+    let count = () => {};
+    vi.mocked(api.getComputeServers).mockImplementation(
+      () =>
+        new Promise((resolve) => {
+          count = () =>
+            resolve(
+              snapshot({ hosts: [serverHost('runner-a', 'online', { retained_groups: 4 })] }),
+            );
+        }),
+    );
+    openServer();
+    await act(async () => count());
+    await serverShown();
+    fireEvent.click(screen.getByRole('button', { name: 'Server actions' }));
+    fireEvent.click(screen.getByRole('menuitem', { name: 'Remove server' }));
+    const element = screen.getByRole('dialog');
+    typeServerName(element, 'runner-a');
+    press(within(element), 'Remove');
+    expect(mocked.remove).not.toHaveBeenCalled();
+    await act(async () => count());
+    await removalRead();
+    expect(within(element).getByText('4, moved first')).toBeInTheDocument();
+  });
+});
+
+it('waits for one that has only missed reports, and says when it last reported', async () => {
+  const late = { status: 'offline', seconds_since_seen: 240, slots_used: 1 };
+  answerPool(pool([host(late)]));
+  mocked.remove.mockResolvedValue(pool([host({ ...late, removal_pending: true })]));
   openServer();
   const dialog = await open('runner-a');
-  answerPool(pool([host({ status: 'disabled' })]));
-  await act(async () => void window.dispatchEvent(new Event('focus')));
-  await serverShown('runner-a');
-  mocked.remove.mockResolvedValue(pool([host({ status: 'disabled' })]));
+  expect(dialog.getByText(/It last reported 4m ago/)).toBeInTheDocument();
+  expect(dialog.queryByRole('checkbox')).not.toBeInTheDocument();
   press(dialog, 'Remove');
-  await waitFor(() => expect(mocked.remove).toHaveBeenCalledWith('runner-a', false));
-  expect(mocked.forget).not.toHaveBeenCalled();
+  await waitFor(() => expect(mocked.remove).toHaveBeenCalledExactlyOnceWith('runner-a', false));
+});
+
+describe('the machine of a managed server', () => {
+  const REMOVED = pool([host({ ...SILENT, status: 'disabled' })]);
+
+  it('leads to its release while the provider still has it', async () => {
+    answerPool(REMOVED, [managed()]);
+    openServer('resource-a');
+    const dialog = await open(NAME);
+    expect(dialog.queryByRole('checkbox')).not.toBeInTheDocument();
+    expect(dialog.getByText(/still at cloudlab, and is billed until you/)).toBeInTheDocument();
+    press(dialog, 'Release server');
+    expect(screen.getByRole('dialog', { name: `Release ${NAME}?` })).toBeInTheDocument();
+  });
+
+  const hoursAgo = (hours: number) => new Date(Date.now() - hours * 3_600_000).toISOString();
+  it.each<[string, ComputeOperation[], Record<string, unknown>, boolean]>([
+    ['the provider does not find it', [notFound()], {}, true],
+    [
+      'a later look found it',
+      [notFound('inspect', { blocked_reasons: [] }), notFound()],
+      {},
+      false,
+    ],
+    ['its release was refused', [notFound('retire', { blocked_reasons: [] })], {}, true],
+    ['its release is under way', [notFound('retire', { state: 'running' })], {}, false],
+    [
+      'its release failed a moment ago and is tried again',
+      [notFound('retire', { state: 'waiting', created_at: hoursAgo(0.1) })],
+      {},
+      false,
+    ],
+    [
+      'its release has been tried for hours',
+      [notFound('retire', { state: 'waiting', created_at: hoursAgo(3) })],
+      {},
+      true,
+    ],
+    [
+      'its provider is not set up here any more',
+      [],
+      {
+        allowed_actions: ['remove'],
+        blocked_reasons: [{ code: 'provider_unavailable', message: '' }],
+      },
+      true,
+    ],
+  ])('may be said to be gone, or not: %s', async (_, operations, over, offered) => {
+    answerPool(REMOVED, [managed(over)]);
+    answerOperations(...operations);
+    openServer('resource-a');
+    const dialog = await open(NAME);
+    expect(dialog.queryAllByRole('checkbox', { name: GONE })).toHaveLength(offered ? 1 : 0);
+  });
+
+  it('is not said to be gone within ten minutes of its last report', async () => {
+    answerPool(pool([host({ status: 'disabled' })]), [managed()]);
+    answerOperations(notFound());
+    openServer('resource-a');
+    expect((await open(NAME)).queryByRole('checkbox')).not.toBeInTheDocument();
+  });
+});
+
+it('says of a host that only drains that it is not removed yet', async () => {
+  const box = { labels: { physical_host: 'gpu-box' } };
+  const [one, two] = [
+    host({ ...box, host: 'gpu-1', slots_used: 1 }),
+    host({ ...box, host: 'gpu-2' }),
+  ];
+  answerPool(pool([one, two]));
+  mocked.remove
+    .mockImplementationOnce(async () => {
+      const after = pool([{ ...one, status: 'draining', removal_pending: true }, two]);
+      answerPool(after);
+      return after;
+    })
+    .mockRejectedValueOnce(refused('cannot_move'));
+  openServer('gpu-1');
+  const dialog = await open('gpu-box');
+  press(dialog, 'Remove');
+  expect(await dialog.findByRole('alert')).toHaveTextContent(
+    '1 of 2 hosts will be removed once their work has ended. gpu-2: Some of its sandboxes',
+  );
+});
+
+it('goes on after a refusal that an older control plane gives no code', async () => {
+  const words = 'runner-a cannot move its sandboxes.';
+  mocked.remove
+    .mockRejectedValueOnce(refused('UNKNOWN_ERROR', words))
+    .mockRejectedValueOnce(refused('UNKNOWN_ERROR', words))
+    .mockResolvedValueOnce(pool([host({ status: 'disabled' })]));
+  openServer();
+  const dialog = await open('runner-a');
+  press(dialog, 'Remove');
+  expect(await dialog.findByRole('alert')).toHaveTextContent(words);
+  fireEvent.click(dialog.getByRole('checkbox', { name: /Leave them on it/ }));
+  press(dialog, 'Remove anyway');
+  fireEvent.click(await dialog.findByRole('checkbox', { name: /Do not wait/ }));
+  press(dialog, 'Remove anyway');
+  await waitFor(() => expect(mocked.remove).toHaveBeenCalledTimes(3));
+  expect(mocked.remove.mock.calls).toEqual([
+    ['runner-a', false],
+    ['runner-a', false, true],
+    ['runner-a', 'deployment'],
+  ]);
 });

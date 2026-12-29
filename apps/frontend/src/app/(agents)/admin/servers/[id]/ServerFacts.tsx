@@ -4,8 +4,8 @@ import { LiveText } from '@/lib/liveClock';
 import { leaseLeft } from '../../overview/present';
 
 /** How many are on the server, and what becomes of them. */
-export function onIt(count: number | null, end: string): string {
-  if (count === null) return 'Could not be read';
+export function onIt(count: number | null, end: string, reading = false): string {
+  if (count === null) return reading ? 'Reading…' : 'Could not be read';
   if (count === 0) return 'None';
   return end ? `${count}, ${end}` : String(count);
 }

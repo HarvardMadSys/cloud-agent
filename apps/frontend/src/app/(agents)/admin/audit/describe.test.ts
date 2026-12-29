@@ -164,6 +164,9 @@ describe('describeAuditEntry', () => {
     expect(said('agent.runner_host.remove', { host: 'gpu-2', force: true })).toBe(
       'Removed gpu-2 from the pool while it was running work',
     );
+    expect(said('agent.runner_host.remove', { host: 'gpu-2', force: true, reason: 'gone' })).toBe(
+      'Removed gpu-2 from the pool after it went silent',
+    );
     expect(
       said('agent.runner_host.set_slots', { host: 'gpu-2', old_slots: null, new_slots: 6 }),
     ).toBe('Set gpu-2 to 6 turns at once (was its own)');

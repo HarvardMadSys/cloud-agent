@@ -53,6 +53,7 @@ export function AuditActor({
         deleted={actor.actor_deleted}
         erased={actor.actor_erased}
         label={currentUserId && id === currentUserId ? 'You' : undefined}
+        reach={lines}
         className={className}
       />
     );

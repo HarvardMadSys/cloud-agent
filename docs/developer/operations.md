@@ -2667,9 +2667,12 @@ lease end, such as an attached server, stays until you remove it.
 A server whose provider cannot confirm its machine is gone, for example because
 the provider now refuses the account's credential, can never be released, so its
 records stay. When you know the machine is gone, tick **The machine is gone** in
-the dialog of **Remove server**, which has it while no host of the server
-answers (the API adds `?force=true` to the same request). Nothing is asked of or
-released at the provider, so delete anything left there yourself.
+the dialog of **Remove server**, which has it once no host of the server has
+reported for 10 minutes and its provider does not find the machine, has not
+carried out its release, or cannot be asked for one (the API adds `?force=true`
+to the same request). Otherwise the dialog leads to **Release server**: the
+machine still runs and is billed. Nothing is asked of or released at the
+provider, so delete anything left there yourself.
 
 Cloud Agent records your statement and ends the server as the provider's own
 answer that the machine was terminated would: its waiting operations are
@@ -3539,22 +3542,19 @@ The sandbox manager of such a host may refuse the control plane's credential
 while the host does not run the target commit, because the update gives it the new
 one. On the target commit no update follows, so it has to accept the credential.
 
-When the control plane installed every online host, none can prove the target
-commit first. The check then passes once each of them that advertises
-`shared-sandbox-v1` has sent that heartbeat and its sandbox manager has answered.
-In such a pool, a host you update yourself fails the check if it is draining, does
-not advertise `shared-sandbox-v1`, or is offline and sent a heartbeat in the last 24
-hours: its own activation may have failed. Bring it back, or [remove
-it](#removing-a-server) if it is gone. Its records cannot be deleted while it holds
-sandboxes: revoke it then with
-`POST /admin/agent/runner-hosts/<host>/remove?force=true`, after which it no longer
-counts here
-([what happens to its sandboxes](#restoring-a-removed-hosts-sandboxes)). The deployment
-log names the hosts that were let through and those that were not checked: hosts that
-have been silent for longer, removed hosts, and hosts the control plane updates that
-are offline, draining or without `shared-sandbox-v1`.
-A pool without an online host does not pass. Neither does placement pinned to a host
-the control plane installed, unless a drained host proves the commit.
+When the control plane installed every online host, none can prove the target commit first. The
+check then passes once each of them that advertises `shared-sandbox-v1` has sent that heartbeat and
+its sandbox manager has answered. In such a pool, a host you update yourself fails the check if it
+is draining, does not advertise `shared-sandbox-v1`, or is offline and sent a heartbeat in the last
+24 hours: its own activation may have failed. Bring it back, or [remove it](#removing-a-server) if
+it is gone. Its records cannot be deleted while it holds sandboxes: revoke it then with `POST
+/admin/agent/runner-hosts/<host>/remove?force=true&reason=gone` once it has been silent for 10
+minutes, after which it no longer counts here ([what happens to its
+sandboxes](#restoring-a-removed-hosts-sandboxes)). The deployment log names the hosts that were let
+through and those that were not checked: hosts that have been silent for longer, removed hosts, and
+hosts the control plane updates that are offline, draining or without `shared-sandbox-v1`. A pool
+without an online host does not pass. Neither does placement pinned to a host the control plane
+installed, unless a drained host proves the commit.
 
 The deploy user writes `.shared-live-ready` in the deployment checkout; runners
 mount only that file, read-only, at `/run/cloud-agent/shared-live-ready`. The

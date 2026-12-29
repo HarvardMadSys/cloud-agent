@@ -66,10 +66,8 @@ export function ServerDialogs({
     pool,
     onHistory,
     onClose: close,
-    onChanged: () => {
-      void pool.load(true);
-      void inventory.refresh();
-    },
+    operations: inventory.operations,
+    onRead: () => Promise.all([pool.load(true), inventory.refresh()]),
   };
   if (open === 'remove')
     return (

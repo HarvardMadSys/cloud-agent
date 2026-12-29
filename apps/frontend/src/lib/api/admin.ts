@@ -122,18 +122,23 @@ export async function setAgentRunnerHostSettings(
   return requestJson(hostPath(host, '/settings'), jsonRequest('PUT', { settings }));
 }
 
+/** Why a removal does not wait: the host is silent, is being removed, or a deployment holds it. */
+export type ForceReason = 'gone' | 'now' | 'deployment';
+
 /**
  * Fails with `no_move_target` or `cannot_move` when some sandboxes would stay, unless
  * `allowUnmoved`. `force` ends the attempts still running on the host: their work is requeued once,
- * and a chat whose turn may already have run is marked lost.
+ * and a chat whose turn may already have run is marked lost. It is refused once its
+ * reason no longer holds.
  */
 export async function removeAgentRunnerHost(
   host: string,
-  force = false,
+  force: ForceReason | false = false,
   allowUnmoved = false,
 ): Promise<AgentRunnerHostPool> {
   const path = withQuery(hostPath(host, '/remove'), {
-    force: force || undefined,
+    force: force ? true : undefined,
+    reason: force || undefined,
     allow_unmoved: allowUnmoved || undefined,
   });
   return requestJson(path, { method: 'POST' });

@@ -1,6 +1,6 @@
 // How the tests of a server's page open it, move between its tabs and choose what is in its menu.
 
-import { fireEvent, render, screen } from '@testing-library/react';
+import { fireEvent, render, screen, within } from '@testing-library/react';
 import { vi } from 'vitest';
 
 import type { ServerTab } from '../../serverName';
@@ -23,8 +23,17 @@ export async function serverShown(name = 'runner-a'): Promise<void> {
   });
 }
 
+/** Waits until the dialog has read the server again: its button does nothing before. */
+export async function removalRead(): Promise<void> {
+  await vi.waitFor(() => {
+    const button = within(screen.getByRole('dialog')).getByRole('button', { name: /^Remove/ });
+    if (button.getAttribute('aria-disabled') !== 'false') throw new Error('still reading');
+  });
+}
+
 /** Chooses `item` in the server's menu, once the server is on the page. */
 export async function chooseAction(item: string): Promise<void> {
   fireEvent.click(await vi.waitFor(() => screen.getByRole('button', { name: 'Server actions' })));
   fireEvent.click(screen.getByRole('menuitem', { name: item }));
+  if (item === 'Remove server') await removalRead();
 }

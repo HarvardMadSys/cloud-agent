@@ -1,4 +1,4 @@
-import { useState, type FormEvent, type ReactNode } from 'react';
+import { useEffect, useRef, useState, type FormEvent, type ReactNode } from 'react';
 
 import { Button } from '@/components/ui/Button';
 import { DialogFrame } from '@/components/ui/DialogFrame';
@@ -11,6 +11,8 @@ export function NameDialog({
   confirm,
   busy,
   blocked = false,
+  held = false,
+  times = 0,
   children,
   after,
   onConfirm,
@@ -23,6 +25,10 @@ export function NameDialog({
   busy: boolean;
   /** Something else the action still waits for, such as a box to tick. */
   blocked?: boolean;
+  /** What it is about is still being read. */
+  held?: boolean;
+  /** Asks for the name again when it goes up. */
+  times?: number;
   /** What is lost, and any choice about it. */
   children: ReactNode;
   /** Under the field: why the last try was refused. */
@@ -31,10 +37,20 @@ export function NameDialog({
   onClose: () => void;
 }) {
   const [typed, setTyped] = useState('');
+  const [answered, setAnswered] = useState(times);
+  if (answered !== times) {
+    setAnswered(times);
+    setTyped('');
+  }
+  const field = useRef<HTMLInputElement>(null);
+  // The button that may have had the focus is off until the name is typed.
+  useEffect(() => {
+    if (times > 0) field.current?.focus();
+  }, [times]);
   const ready = typed.trim() === name && !blocked;
   function submit(event: FormEvent) {
     event.preventDefault();
-    if (ready && !busy) onConfirm();
+    if (ready && !busy && !held) onConfirm();
   }
   return (
     <DialogFrame
@@ -51,7 +67,7 @@ export function NameDialog({
           <Button look="ghost" held={busy} onClick={onClose}>
             Cancel
           </Button>
-          <Button look="danger" type="submit" disabled={!ready} busy={busy}>
+          <Button look="danger" type="submit" disabled={!ready} busy={busy} held={held}>
             {confirm}
           </Button>
         </>
@@ -67,6 +83,7 @@ export function NameDialog({
           }
         >
           <input
+            ref={field}
             data-name=""
             className="ui-input w-full"
             autoComplete="off"

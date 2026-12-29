@@ -128,7 +128,10 @@ function Release({
         </>
       }
     >
-      <WhatFollows {...{ allocation, source, impact, sandboxes, turns }} />
+      <WhatFollows
+        {...{ allocation, source, impact, sandboxes, turns }}
+        reading={impact === null && !reading.error}
+      />
     </NameDialog>
   );
 }
@@ -140,8 +143,10 @@ function WhatFollows({
   impact,
   sandboxes,
   turns,
+  reading,
 }: Pick<ReleaseProps, 'allocation' | 'source' | 'sandboxes' | 'turns'> & {
   impact: RetirementImpact | null;
+  reading: boolean;
 }) {
   const onServer = impact ? impact.retained_groups : sandboxes;
   const waits = (impact?.blocked_reasons ?? []).flatMap(({ code }) => WAITS[code] ?? []);
@@ -156,7 +161,7 @@ function WhatFollows({
       <ServerFacts
         nodes={(impact ?? allocation).nodes.length}
         hosts={impact?.hosts ?? allocation.nodes.flatMap((node) => node.hosts)}
-        sandboxes={onIt(onServer, 'have to go first')}
+        sandboxes={onIt(onServer, 'have to go first', reading)}
         turns={onIt(impact?.active_attempts ?? turns, 'waited for')}
         expiresAt={allocation.expires_at}
       />
