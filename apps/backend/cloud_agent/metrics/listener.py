@@ -24,6 +24,7 @@ from cloud_agent.metrics.certificate import register_certificate_end
 from cloud_agent.metrics.database_pool import POOL_WAIT, PoolGauges
 from cloud_agent.metrics.http import HTTP_DURATION, HTTP_REQUESTS, HttpMetrics
 from cloud_agent.metrics.turns import DeploymentMetrics
+from cloud_agent.workers.process_services import GitHubRelayServices, ListenerServices, services_of
 
 if TYPE_CHECKING:
     from collections.abc import AsyncIterator, Iterator
@@ -32,8 +33,8 @@ if TYPE_CHECKING:
     from fastapi import FastAPI
     from starlette.types import ASGIApp, Receive, Scope, Send
 
-    from cloud_agent.metrics.background_loops import BackgroundLoopStates
     from cloud_agent.ports.metrics import MetricsQueries
+    from cloud_agent.workers.process_services import BackgroundLoopStates
 
 logger = get_logger(__name__)
 
@@ -171,16 +172,17 @@ def install_metrics(
 
     @asynccontextmanager
     async def lifespan(running: Any) -> AsyncIterator[Any]:
-        async with (
-            application_lifespan(running) as state,
-            serve_metrics(
-                app.state.storage.metrics,
-                app.state.background_loops if deployment_values else None,
+        async with application_lifespan(running) as state:
+            services = services_of(app, ListenerServices)
+            async with serve_metrics(
+                services.storage.metrics,
+                services.background_loops if deployment_values else None,
                 host=host,
                 port=port,
-                certificate_end=getattr(app.state, "certificate_end", None),
-            ),
-        ):
-            yield state
+                certificate_end=(
+                    services.certificate_end if isinstance(services, GitHubRelayServices) else None
+                ),
+            ):
+                yield state
 
     app.router.lifespan_context = lifespan

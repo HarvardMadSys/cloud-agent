@@ -12,6 +12,7 @@ import pytest
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 from tests.support.process_state import forget_applied_profiling_policy, forget_profiling
+from tests.support.services import use_services
 
 from cloud_agent.api import admin_profiling_control, host_profiling
 from cloud_agent.application.profiling_control import ProfilingControlService
@@ -230,7 +231,7 @@ def _control_app(storage: _FakeStorage) -> FastAPI:
     """The real admin router over a fake storage layer."""
     app = FastAPI()
     app.include_router(admin_profiling_control.router)
-    app.state.storage = storage
+    use_services(app, storage=storage)
     return app
 
 
@@ -474,7 +475,7 @@ def test_an_accepted_start_or_stop_wakes_this_processs_policy_loop() -> None:
     storage = _FakeStorage()
     app = _control_app(storage)
     worker = SimpleNamespace(wake=Mock())
-    app.state.profiling_policy_worker = worker
+    use_services(app, profiling_policy_worker=worker)
     with TestClient(app, headers=ADMIN) as client:
         refused = client.post(
             "/admin/agent/profiling-runs",
@@ -603,7 +604,7 @@ def _host_app(storage: _FakeStorage, monkeypatch) -> FastAPI:
     """The real host policy route over the same fake storage."""
     app = FastAPI()
     app.include_router(host_profiling.router)
-    app.state.storage = storage
+    use_services(app, storage=storage)
 
     async def _authenticate() -> dict[str, Any]:
         return {"host": HOST, "status": "online"}

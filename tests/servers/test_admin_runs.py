@@ -12,6 +12,7 @@ from fastapi import FastAPI
 from httpx import ASGITransport, AsyncClient
 from tests.servers.test_owner_revalidation import _Directory
 from tests.support.owners import SESSIONS, use_session_secret
+from tests.support.services import use_services
 from tests.support.trajectories import NOON, attempt, totals, trajectory_of
 from tests.support.usage import END, START
 
@@ -101,6 +102,7 @@ def setup(monkeypatch):
     store.local_accounts = SESSIONS
     owners = _Directory(["agent.use", "agent.admin"])
     app = FastAPI()
+    use_services(app)
     app.include_router(admin_runs.router)
     app.include_router(usage.router)
     app.dependency_overrides[get_storage] = lambda: store

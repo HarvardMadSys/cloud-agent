@@ -90,6 +90,33 @@ def test_a_field_the_message_already_names_is_not_repeated() -> None:
     )
 
 
+@pytest.mark.parametrize(
+    ("message", "left_out"),
+    [
+        ("job_id=ajob_1", True),
+        ("claimed (job_id=ajob_1, host=a)", True),
+        ("'GET /v1/jobs?job_id=ajob_2 HTTP/1.1' 200", False),
+        ("job_id=ajob_12", False),
+        ("job_id=ajob_1-b", False),
+        ("source_job_id=ajob_1", False),
+        ("job_id=", False),
+    ],
+)
+def test_an_id_is_left_out_only_if_the_message_has_that_id(message: str, left_out: bool) -> None:
+    """A name with another value hid it, and the caller of a request writes its query string."""
+    with _text_logger("ids") as (logger, stream):
+        logger.info(message, extra={"job_id": "ajob_1", "attempt_id": 3})
+    fields = "attempt_id=3" if left_out else "job_id=ajob_1 attempt_id=3"
+    assert _line(stream) == f"test_log_text_formatter.ids - INFO - {message} {fields}"
+
+
+def test_fields_follow_a_message_that_ends_with_a_newline() -> None:
+    """uvicorn's message about an unhandled error does."""
+    with _text_logger("newline") as (logger, stream):
+        logger.error("Exception in ASGI application\n", extra={"job_id": "ajob_1"})
+    assert _line(stream).endswith(" - ERROR - Exception in ASGI application job_id=ajob_1")
+
+
 def test_a_record_without_fields_reads_as_it_always_did() -> None:
     with _text_logger("plain") as (logger, stream):
         logger.info("hello %s", "world")

@@ -55,12 +55,12 @@ def client_over(
 class ManagerWire:
     """A client whose requests ``app`` answers, and every exchange between the two."""
 
-    def __init__(self, app: FastAPI) -> None:
+    def __init__(self, app: FastAPI, *, timeout: float = 5.0) -> None:
         self.app = app
         self.exchanges: list[Exchange] = []
         # Not entered: these tests need no lifespan, which would look for Docker.
         self._http = TestClient(app, raise_server_exceptions=False)
-        self.client = client_over(self._forward)
+        self.client = client_over(self._forward, timeout=timeout)
 
     def _forward(self, request: httpx.Request) -> httpx.Response:
         answer = self._http.request(

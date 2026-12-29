@@ -19,7 +19,7 @@ import { listSshServers } from '@/lib/api/sshServers';
 import { getUserProfile } from '@/lib/api/userProfile';
 import { agentConfig, offering } from '@/test/connectionConfig';
 
-import { FirstRunProvider } from '../firstRun';
+import { FirstRunProvider } from './firstRun';
 import { TaskComposer } from './TaskComposer';
 import { RETURN_REFRESH_MS } from './useComposerConfig';
 import { environmentList, globalEnvironment } from '@/test/environments';

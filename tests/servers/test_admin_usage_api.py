@@ -9,6 +9,7 @@ import pytest
 from fastapi import FastAPI  # noqa: TC002 — used in a runtime annotation.
 from httpx import ASGITransport, AsyncClient
 from tests.support.owners import use_session_secret
+from tests.support.services import use_services
 from tests.support.usage import FakeUsageSums, reported_run
 
 from cloud_agent.api import admin_usage
@@ -48,7 +49,9 @@ def full_app():
     with pytest.MonkeyPatch.context() as patch:
         patch.setenv("ADMIN_TOKEN", "admin-usage-test")
         use_session_secret(patch)
-        yield create_app()
+        app = create_app()
+        use_services(app)
+        yield app
 
 
 @pytest.fixture

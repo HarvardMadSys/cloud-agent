@@ -152,7 +152,7 @@ def _run_terminal_turn(
         "context_status": "new",
         "process_generation": 1,
     }
-    supervisor.settle_shared.return_value = {"native_session_id": "native-new"}
+    supervisor.send_step.return_value = {"native_session_id": "native-new"}
     monkeypatch.setattr(shared_live_attempt, "sandbox_manager_from_env", lambda: supervisor)
     monkeypatch.setattr(
         shared_live_attempt,
