@@ -153,7 +153,7 @@ test('the sections are in named groups, and /admin/servers opens Servers', async
   await expect(servers).toHaveAttribute('aria-current', 'page');
   await expect(
     sections(page).getByRole('group', { name: 'Infrastructure' }).getByRole('link'),
-  ).toHaveText(['Servers', 'Sandboxes']);
+  ).toHaveText(['Servers', 'Sandboxes', 'Models']);
   await expect(
     sections(page).getByRole('group', { name: 'Diagnostics' }).getByRole('link'),
   ).toHaveText(['Activity', 'Measurements', 'Database']);

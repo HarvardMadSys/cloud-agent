@@ -20,8 +20,8 @@ from cloud_agent_host.member_setup.install_locks import install_lock
 from cloud_agent_shared.errors import SandboxError
 
 if TYPE_CHECKING:
-    from cloud_agent_host.container.chat_sandbox import ChatSandboxSpec
-    from cloud_agent_host.container.chat_sandbox_members import MemberExecMixin
+    from cloud_agent_host.container.chat_sandbox_models import ChatSandboxSpec
+    from cloud_agent_host.container.sandbox_commands import SandboxCommands
 
 logger = logging.getLogger(__name__)
 
@@ -60,10 +60,10 @@ def trust_env() -> dict[str, str]:
 
 
 def install_github_relay_trust(
-    manager: MemberExecMixin, spec: ChatSandboxSpec, ca_pem: str
+    commands: SandboxCommands, spec: ChatSandboxSpec, ca_pem: str
 ) -> None:
     """Write the relay CA and the bundle into the running container, as root."""
-    result = manager.exec_capture(
+    result = commands.exec_capture(
         spec,
         ["/bin/sh", "-c", _INSTALL, "sh", TRUST_DIR, RELAY_CA_PATH, CA_BUNDLE_PATH],
         workdir="/",
@@ -79,7 +79,7 @@ def install_github_relay_trust(
         )
 
 
-def ensure_github_relay_trust(manager: MemberExecMixin, spec: ChatSandboxSpec) -> dict[str, str]:
+def ensure_github_relay_trust(commands: SandboxCommands, spec: ChatSandboxSpec) -> dict[str, str]:
     """Have the container trust the GitHub relay, and say how a process uses it.
 
     A failed install leaves this process on the image's own roots rather than refusing to
@@ -89,21 +89,21 @@ def ensure_github_relay_trust(manager: MemberExecMixin, spec: ChatSandboxSpec) -
     if ca_pem is None:
         return {}
     key = trust_key(ca_pem)
-    proven = manager.exact.proven.get(spec)
-    if manager.exact.proven.holds_helper(proven, key):
+    proven = commands.exact.proven.get(spec)
+    if commands.exact.proven.holds_helper(proven, key):
         return trust_env()
     with install_lock(spec.container_name):
-        if not manager.exact.proven.holds_helper(proven, key):
+        if not commands.exact.proven.holds_helper(proven, key):
             # After A, B, then A again, A's record would otherwise skip the install while B
             # is in place.
-            manager.exact.proven.forget_helpers(proven, f"{CA_BUNDLE_PATH}@")
+            commands.exact.proven.forget_helpers(proven, f"{CA_BUNDLE_PATH}@")
             try:
-                install_github_relay_trust(manager, spec, ca_pem)
+                install_github_relay_trust(commands, spec, ca_pem)
             except SandboxError as exc:
                 logger.warning(
                     "github_relay_trust_install_failed",
                     extra={"sandbox_id": spec.sandbox_id, "detail": str(exc)[:300]},
                 )
                 return {}
-            manager.exact.proven.note_helper(proven, key)
+            commands.exact.proven.note_helper(proven, key)
     return trust_env()

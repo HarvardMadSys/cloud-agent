@@ -23,6 +23,7 @@ from uuid import uuid4
 import asyncpg
 import httpx
 from tests.support.agent_jobs import SHARED_HOST_CAPABILITIES, shared_claim_attestation
+from tests.support.audit import BY_ADMIN
 from tests.support.db import db_config
 from tests.support.saved_settings import adopt_settings
 from tests.support.ssh_keys import host_key, private_key
@@ -484,7 +485,7 @@ class World:
                 masked_summary="configured",
                 status="verified",
             )
-        await repo.set_sign_in_key("key")
+        await repo.set_sign_in_key("key", **BY_ADMIN)
         self.commands = ComputeCommands(repository=repo, registry=self.registry, secrets=secrets)
         routes = [f"slot-{i}" for i in range(policy["max_hosts"])]
         profiles = {
@@ -557,7 +558,7 @@ class World:
                 **policy,
             },
             profile_snapshots={n: p.model_dump(mode="json") for n, p in profiles.items()},
-            requested_by="admin",
+            **BY_ADMIN,
         )
         self.restart()
 

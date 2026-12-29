@@ -7,6 +7,8 @@ const CATEGORY_NAMES = new Map([
   ['Sign-in provider', 'Accounts'],
   ['Attachments', 'Content'],
   ['Skills', 'Content'],
+  ['Model sign-in', 'Models'],
+  ['Bring your own subscription', 'Models'],
   ['Source control', 'Integrations'],
   ['MCP', 'Integrations'],
   ['Web search', 'Integrations'],
@@ -22,6 +24,7 @@ const CATEGORY_ORDER = [
   'General',
   'Accounts',
   'Content',
+  'Models',
   'Integrations',
   'CloudLab',
   'Sandbox',
@@ -382,16 +385,15 @@ export const HOSTED_CATEGORIES: ReadonlyMap<string, { tab: string; section: stri
   ['Agent versions', { tab: 'versions', section: 'Agent versions' }],
   ['Sandbox', { tab: 'sandbox', section: 'Sandbox' }],
   ['CloudLab', { tab: 'compute', section: 'Compute' }],
-  ['Model sign-in', { tab: 'models', section: 'Models' }],
-  ['Bring your own subscription', { tab: 'models', section: 'Models' }],
 ]);
 
 /**
  * The keys of the tabs the page adds itself, and of the one that stands in for the categories while
- * they load.
+ * they load. `models` was one, and now leads to the Models page (`next.config.js`).
  */
 const PAGE_TABS = new Set([
   'application',
+  'models',
   ...[...HOSTED_CATEGORIES.values()].map(({ tab }) => tab),
 ]);
 

@@ -186,6 +186,7 @@ const NAMES = {
   '/admin/users': 'Users',
   '/admin/hosts': 'Servers',
   '/admin/sandboxes': 'Sandboxes',
+  '/admin/models': 'Models',
   '/admin/database': 'Database',
   '/admin/settings': 'Settings',
 } satisfies Record<AdminPath, string>;

@@ -9,6 +9,7 @@ from uuid import uuid4
 
 import pytest
 from tests.support.admin_sandboxes import member, seed
+from tests.support.audit import BY_ADMIN
 from tests.support.compute_resources import (
     SLOT_CAPACITY,
     autoscale_acquisition,
@@ -102,12 +103,11 @@ async def test_provider_defaults_are_isolated_and_replace_atomically(host_pool_s
     assert await repo.provider_defaults("cloudlab") == {}
 
     saved = {"project": "research", "duration": 12}
-    assert await repo.set_provider_defaults("cloudlab", saved) == saved
-    assert await repo.set_provider_defaults("future-provider", {"region": "test"}) == {
-        "region": "test"
-    }
+    assert await repo.set_provider_defaults("cloudlab", saved, **BY_ADMIN) == saved
+    other = {"network": "test"}
+    assert await repo.set_provider_defaults("chameleon", other, **BY_ADMIN) == other
     assert await repo.provider_defaults("cloudlab") == saved
-    assert await repo.provider_defaults("future-provider") == {"region": "test"}
+    assert await repo.provider_defaults("chameleon") == other
 
 
 async def test_concurrent_request_replay_creates_one_allocation_and_conflicts_on_changed_payload(
@@ -587,7 +587,7 @@ async def test_autoscaling_ownership_committing_before_admin_slot_edit_refuses_w
     host_pool_db, host_pool_store, hosts
 ):
     allocation_id, _, _ = await resource(host_pool_store, hosts, name="slot-admin-race")
-    assert await hosts.set_host_slots_desired(host="slot-admin-race", slots=2) == "ok"
+    assert await hosts.set_host_slots_desired(host="slot-admin-race", slots=2, **BY_ADMIN) == "ok"
 
     slot_task = None
     async with host_pool_db.acquire() as owner:
@@ -603,7 +603,7 @@ async def test_autoscaling_ownership_committing_before_admin_slot_edit_refuses_w
                 allocation_id,
             )
             slot_task = asyncio.create_task(
-                hosts.set_host_slots_desired(host="slot-admin-race", slots=8)
+                hosts.set_host_slots_desired(host="slot-admin-race", slots=8, **BY_ADMIN)
             )
             await wait_until_blocked_by(host_pool_db, blocker_pid)
             await transaction.commit()
@@ -681,7 +681,7 @@ async def test_retirement_blocks_new_claims_binding_registration_and_pin_but_ren
         await _claim(host_pool_store, worker_id="runner", lease_ttl_seconds=90, host="machine")
         is None
     )
-    assert not await hosts.set_active_runner_host(host="machine")
+    assert not await hosts.set_active_runner_host(host="machine", **BY_ADMIN)
     with pytest.raises(ValueError, match="resource_retiring"):
         await repo.prepare_bootstrap_binding(
             node_id=node["id"], host="another", operation_id="late"
@@ -693,9 +693,9 @@ async def test_retirement_blocks_new_claims_binding_registration_and_pin_but_ren
     assert renewal["kind"] == "extend"
     await repo.finish_operation(**fence(renewal), state="succeeded", step="extended")
     assert (await repo.get_allocation(allocation_id))["desired_state"] == "absent"
-    assert not await hosts.set_active_runner_host(host="machine")
+    assert not await hosts.set_active_runner_host(host="machine", **BY_ADMIN)
     await repo.cancel_operation(op["id"])
-    assert await hosts.set_active_runner_host(host="machine")
+    assert await hosts.set_active_runner_host(host="machine", **BY_ADMIN)
 
 
 async def test_a_retirement_that_stopped_its_runners_cannot_reopen_the_host(host_pool_store, hosts):
@@ -716,7 +716,7 @@ async def test_a_retirement_that_stopped_its_runners_cannot_reopen_the_host(host
 
     assert (await repo.get_operation(op["id"]))["state"] == "blocked"
     assert (await repo.get_allocation(allocation_id))["desired_state"] == "absent"
-    assert not await hosts.set_active_runner_host(host="machine")
+    assert not await hosts.set_active_runner_host(host="machine", **BY_ADMIN)
 
 
 async def test_stopped_retained_group_blocks_release_even_with_zero_slots(
@@ -975,17 +975,17 @@ async def test_complete_inventory_and_pin_are_rechecked_at_irreversible_commit(
 ):
     repo = host_pool_store.compute_resources
     allocation_id, _node, _ = await resource(host_pool_store, hosts)
-    assert await hosts.set_active_runner_host(host="machine")
+    assert await hosts.set_active_runner_host(host="machine", **BY_ADMIN)
     op = await operation(repo, allocation_id)
     await repo.begin_retirement(allocation_id=allocation_id, operation_id=op["id"])
     assert not await repo.record_inventory(allocation_id=allocation_id, hosts=[], **fence(op))
     assert await repo.record_inventory(allocation_id=allocation_id, hosts=["machine"], **fence(op))
     impact = await repo.commit_release(allocation_id=allocation_id, **fence(op))
     assert impact["blocked_reasons"] == ["placement_pinned"]
-    await hosts.set_active_runner_host(host=None)
+    await hosts.set_active_runner_host(host=None, **BY_ADMIN)
     committed, pinned = await asyncio.gather(
         repo.commit_release(allocation_id=allocation_id, **fence(op)),
-        hosts.set_active_runner_host(host="machine"),
+        hosts.set_active_runner_host(host="machine", **BY_ADMIN),
     )
     assert committed["release_committed"] and not pinned
     assert (await hosts.get_host(host="machine"))["status"] == "disabled"
@@ -2222,7 +2222,7 @@ async def test_autoscaling_policy_propagates_renewal_only_to_live_owned_allocati
             "renew-route-one": {"id": "renew-route-one"},
             "renew-route-two": {"id": "renew-route-two"},
         },
-        requested_by="admin",
+        **BY_ADMIN,
     )
 
     assert saved["policy"]["renewal_policy"] == renewal
@@ -2447,7 +2447,7 @@ async def test_unchanged_enabled_policy_can_pause_with_unverified_connections(
         expected_revision=0,
         policy=paused_policy,
         profile_snapshots={},
-        requested_by="admin",
+        **BY_ADMIN,
     )
 
     assert saved["policy"]["enabled"] is False
@@ -2463,7 +2463,7 @@ async def test_unchanged_enabled_policy_can_pause_with_unverified_connections(
                 "configuration": {"project": "changed-while-paused"},
             },
             profile_snapshots={"pause-route": {"id": "pause-route"}},
-            requested_by="admin",
+            **BY_ADMIN,
         )
 
 
@@ -2485,7 +2485,7 @@ async def test_autoscale_create_rechecks_connection_health_after_enable(
             masked_summary="configured",
             status="verified",
         )
-    await repo.set_sign_in_key("scale-ssh")
+    await repo.set_sign_in_key("scale-ssh", **BY_ADMIN)
     policy = {
         "enabled": True,
         "min_hosts": 0,
@@ -2504,7 +2504,7 @@ async def test_autoscale_create_rechecks_connection_health_after_enable(
         expected_revision=0,
         policy=policy,
         profile_snapshots={"scale-route": {"id": "scale-route"}},
-        requested_by="admin",
+        **BY_ADMIN,
     )
     # Simulate a legacy/degraded row that predates the update fence.
     async with host_pool_db.acquire() as conn:
@@ -2549,7 +2549,7 @@ async def test_connection_rotation_requires_pause_and_blocked_acquire(
             masked_summary="configured",
             status="verified",
         )
-    await repo.set_sign_in_key("rotate-ssh")
+    await repo.set_sign_in_key("rotate-ssh", **BY_ADMIN)
     policy = {
         "enabled": True,
         "min_hosts": 0,
@@ -2568,7 +2568,7 @@ async def test_connection_rotation_requires_pause_and_blocked_acquire(
         expected_revision=0,
         policy=policy,
         profile_snapshots={"rotate-route": {"id": "rotate-route"}},
-        requested_by="admin",
+        **BY_ADMIN,
     )
     queued = await repo.create_autoscale_allocation_operation(
         expected_revision=1,
@@ -2599,7 +2599,7 @@ async def test_connection_rotation_requires_pause_and_blocked_acquire(
         expected_revision=1,
         policy={**policy, "enabled": False},
         profile_snapshots={},
-        requested_by="admin",
+        **BY_ADMIN,
     )
     # Pausing allows repair only after the pre-submit operation is no longer
     # pending or running, closing the check-to-provider-call rotation window.
@@ -2663,7 +2663,7 @@ async def test_terminal_failed_acquire_history_does_not_block_new_autoscale_crea
                VALUES ('replacement-cloudlab','CloudLab','cloudlab','ciphertext','verified'),
                       ('replacement-ssh','SSH','existing_ssh','ciphertext','verified')"""
         )
-        await repo.set_sign_in_key("replacement-ssh")
+        await repo.set_sign_in_key("replacement-ssh", **BY_ADMIN)
         await conn.execute(
             """UPDATE agent_cloudlab_autoscaling_policy
                SET enabled=TRUE,max_hosts=1,
@@ -3434,7 +3434,7 @@ async def test_host_release_moves_reserved_routes_with_their_stored_profiles(
                VALUES ('pool-cloudlab','CloudLab','cloudlab','ciphertext','verified'),
                       ('pool-ssh','SSH','existing_ssh','ciphertext','verified')"""
         )
-        await repo.set_sign_in_key("pool-ssh")
+        await repo.set_sign_in_key("pool-ssh", **BY_ADMIN)
         await conn.execute(
             """UPDATE agent_cloudlab_autoscaling_policy
                SET enabled=TRUE,min_hosts=0,max_hosts=2,
@@ -3524,7 +3524,7 @@ _RESTORES = ["shared-sandbox-v1"]
 
 async def _archives_on(hosts) -> None:
     configured = await hosts.set_sandbox_archive_settings(
-        expected_revision=0, settings=_MOVE_OUT_ARCHIVES
+        expected_revision=0, settings=_MOVE_OUT_ARCHIVES, **BY_ADMIN
     )
     assert configured is not None and configured["revision"] == 1
 

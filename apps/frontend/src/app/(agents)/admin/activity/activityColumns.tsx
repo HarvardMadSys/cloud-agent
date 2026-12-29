@@ -103,7 +103,7 @@ export function taskColumns(context: AdminRunFilters): ListColumn<AdminConversat
       key: 'result',
       label: 'Result',
       folds: 'phone',
-      width: 'w-[12%] list-narrow:w-[16%]',
+      width: 'w-[14%] list-narrow:w-[16%]',
       cell: (task) => <TaskResult task={task} asked={context.state} />,
     },
     {
