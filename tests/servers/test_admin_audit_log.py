@@ -12,7 +12,7 @@ from httpx import ASGITransport, AsyncClient
 from tests.support.services import use_services
 
 from cloud_agent.api import admin_audit
-from cloud_agent.domain.audit import PEOPLE, actions_in
+from cloud_agent.domain.audit import ACTIONS, PEOPLE, actions_in
 
 ADMIN = {"Authorization": "Bearer test-audit-admin"}
 
@@ -136,6 +136,25 @@ async def test_a_filter_asks_only_for_its_own_actions(audit_api) -> None:
 
 
 @pytest.mark.asyncio
+async def test_changes_can_be_asked_for_without_what_was_only_looked_at(audit_api) -> None:
+    """The Overview lists the newest changes, however many rows of data access came after them."""
+    client, trail, _ = audit_api
+
+    await client.get("/admin/agent/audit-log?kind=change&limit=5", headers=ADMIN)
+    await client.get("/admin/agent/audit-log?kind=change&category=servers", headers=ADMIN)
+    await client.get("/admin/agent/audit-log?kind=change&category=sensitive_access", headers=ADMIN)
+
+    changes, servers, none = (set(call["actions"]) for call in trail.calls)
+    assert changes == {name for name, action in ACTIONS.items() if action.kind == "change"}
+    assert "agent.database.query" not in changes
+    assert "agent.admin_token.shared_use" not in changes
+    assert servers == set(actions_in("servers"))
+    # Two filters that no action meets ask for none, and not for every action.
+    assert none
+    assert not none & set(ACTIONS)
+
+
+@pytest.mark.asyncio
 async def test_a_user_or_a_target_narrows_the_read(audit_api) -> None:
     client, trail, _ = audit_api
 
@@ -243,6 +262,7 @@ async def test_a_bad_filter_or_page_size_is_refused(audit_api) -> None:
     for query in (
         "category=nope",
         "actors=robots",
+        "kind=nope",
         "limit=0",
         "limit=101",
         "before=0",
