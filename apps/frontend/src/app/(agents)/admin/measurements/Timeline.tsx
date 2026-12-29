@@ -69,8 +69,8 @@ function nameClass(row: TimelineRow): string {
 
 function barClass(row: TimelineRow): string {
   if (row.kind === 'gap') return 'text-muted';
-  if (row.problem) return 'bg-status-error';
-  return row.depth ? 'bg-status-info/50' : 'bg-status-info';
+  if (row.problem) return 'bg-status-error-mark';
+  return row.depth ? 'bg-ramp-3' : 'bg-status-info-mark';
 }
 
 function nameTitle(row: TimelineRow): string | undefined {

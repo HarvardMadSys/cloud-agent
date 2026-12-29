@@ -11,14 +11,14 @@ import { inkExpressions, inksUnderAA, splitClass } from './colorTestSupport';
  * arbitrary values and stylesheet rules.
  */
 
-const ANY_INK = /^text-((?:[a-z]+-\d+|muted|foreground|status-[a-z]+)(?:\/.+)?)$/;
+const ANY_INK = /^text-((?:[a-z]+-\d+|muted|foreground|(?:status|hue)-[a-z]+)(?:\/.+)?)$/;
 /** `gray` is zinc in the config. */
 const NEUTRAL = new Set(['gray', 'zinc']);
 
 function tints(classes: string[]): string[] {
   const found = classes.flatMap((name) => {
     const { utility } = splitClass(name);
-    if (/^bg-status-[a-z]+-tint(?:\/.+)?$/.test(utility)) return ['status'];
+    if (/^bg-(?:status|hue)-[a-z]+-tint(?:\/.+)?$/.test(utility)) return ['status'];
     const [, palette] = /^bg-([a-z]+)-\d+(?:\/.+)?$/.exec(utility) ?? [];
     return palette === undefined || NEUTRAL.has(palette) ? [] : [palette];
   });
@@ -27,7 +27,7 @@ function tints(classes: string[]): string[] {
 
 const inksOn = (palettes: string[]) =>
   new RegExp(
-    `^text-((?:(?:${palettes.join('|')})-\\d+|muted|foreground|status-[a-z]+)(?:\\/.+)?)$`,
+    `^text-((?:(?:${palettes.join('|')})-\\d+|muted|foreground|(?:status|hue)-[a-z]+)(?:\\/.+)?)$`,
   );
 
 function underAA(classes: string[]): string[] {
@@ -49,15 +49,13 @@ describe('inks on a tint', () => {
 
   it('keeps every chip on one rule, at AA on every surface', () => {
     for (const [hue, chip] of Object.entries(CHIP)) {
-      const classes = chip.split(' ');
       const ink = CHIP_INK[hue as keyof typeof CHIP_INK];
-      expect(ink.split(' '), hue).toEqual([`text-${hue}-800`, `dark:text-${hue}-300`]);
-      expect(classes, hue).toEqual(expect.arrayContaining([`bg-${hue}-500/15`, ...ink.split(' ')]));
-      expect(underAA(classes), hue).toEqual([]);
+      expect(chip, hue).toBe(`${ink.replace(/^text-/, 'bg-')}-tint ${ink}`);
+      expect(underAA(chip.split(' ')), hue).toEqual([]);
+      // The ink alone, on a surface.
+      expect(inksUnderAA([ink], ANY_INK), hue).toEqual([]);
     }
     expect(Object.keys(CHIP_INK)).toEqual(Object.keys(CHIP));
-    // Slate's 500 at 15% hardly shows on a dark ground.
-    expect(CHIP.slate.split(' ')).toContain('dark:bg-slate-400/20');
   });
 
   it('keeps every tone of the shared badge at AA on every surface', () => {
@@ -93,38 +91,20 @@ describe('inks on a tint', () => {
 });
 
 /**
- * A status word or mark in the Context view, read on the fills its expression sets or, with none,
- * on every surface. Amber and rose text elsewhere still falls short; `STATUS_ELSEWHERE` caps how
- * much.
+ * A status word or mark read on the fills its expression sets or, with none, on every surface.
  */
 const STATUS_INK = /^text-((?:(?:amber|yellow|orange|rose)-\d+|status-[a-z]+)(?:\/.+)?)$/;
-const CONTEXT = 'components/features/agents/context/';
-/** A maximum: lower it when a change fixes some, never raise it. */
-const STATUS_ELSEWHERE = 1;
 
 describe('status words', () => {
-  it('reads every status ink in the Context view at AA on the grounds it is set on, in both themes', () => {
-    const context = inkExpressions(STATUS_INK).filter(({ where }) => where.startsWith(CONTEXT));
-    expect(context.length).toBeGreaterThan(7);
+  it('reads every status ink at AA on the grounds it is set on, in both themes', () => {
+    const words = inkExpressions(STATUS_INK);
+    // An empty pass means a broken walk.
+    expect(words.length).toBeGreaterThan(100);
     expect(
-      context.flatMap(({ where, classes }) =>
+      words.flatMap(({ where, classes }) =>
         inksUnderAA(classes, STATUS_INK).map((failure) => `${where} ${failure}`),
       ),
     ).toEqual([]);
-  });
-
-  it('lets no more status inks outside the Context view fall under AA', () => {
-    const under = new Set(
-      inkExpressions(STATUS_INK)
-        .filter(
-          ({ where, classes }) =>
-            !where.startsWith(CONTEXT) && inksUnderAA(classes, STATUS_INK).length,
-        )
-        .map(({ where }) => where),
-    );
-    // An empty set means a broken walk.
-    expect(under.size).toBeGreaterThan(0);
-    expect(under.size).toBeLessThanOrEqual(STATUS_ELSEWHERE);
   });
 
   it('finds the status words in the Context view that fell short before', () => {

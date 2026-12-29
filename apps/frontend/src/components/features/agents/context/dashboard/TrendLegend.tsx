@@ -7,6 +7,7 @@ import { useLocale } from '@/components/providers';
 import { TERM_CLASS } from '@/components/ui/Term';
 import { formatTokens } from '@/lib/metricFormat';
 import { HATCH } from '@/design/colors/context';
+import { DURATION } from '@/design/colors/context';
 import { labelOf, partOf, swatchOf } from './palette';
 import type { Overlay } from './TrendControls';
 import { gapRuns, windowRuns, type TrendColumn } from './trendModel';
@@ -91,7 +92,7 @@ export function TrendLegend({
         </Entry>
       ))}
       {overlay === 'duration' ? (
-        <Entry mark="h-2 w-2 rounded-sm bg-slate-400 dark:bg-slate-500">
+        <Entry mark={`h-2 w-2 rounded-sm ${DURATION.bg}`}>
           {t('dashboard.trend.durationLegend')}
         </Entry>
       ) : null}

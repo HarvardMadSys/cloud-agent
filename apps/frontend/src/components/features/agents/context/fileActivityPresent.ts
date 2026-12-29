@@ -102,13 +102,13 @@ export function operationChurn({ kind, added, removed }: FileOperationApi): Line
 }
 
 export const KIND_MARK: Record<string, string> = {
-  code: CHIP.sky,
-  data: CHIP.amber,
-  markup: CHIP.violet,
-  image: CHIP.pink,
-  shell: CHIP.emerald,
-  text: CHIP.slate,
-  other: CHIP.slate,
+  code: CHIP.blue,
+  data: CHIP.gold,
+  markup: CHIP.plum,
+  image: CHIP.rose,
+  shell: CHIP.green,
+  text: CHIP.graphite,
+  other: CHIP.graphite,
 };
 
 export function operationKey(operation: FileOperationApi): string {

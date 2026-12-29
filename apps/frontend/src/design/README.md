@@ -29,6 +29,15 @@ and `Badge`, are in `components/ui`.
 | Vermilion, `status-error` | Failed, offline, destructive                                         | Links                |
 | Blue, `focus`             | The focus ring                                                       | Anything else        |
 
+Data has colours of its own, so that a chart never looks like a warning:
+
+| Colours               | Mean                                                                                                                   | List                          |
+| --------------------- | ---------------------------------------------------------------------------------------------------------------------- | ----------------------------- |
+| `context-*`           | Parts of a request: teal the reader, gold the agent, blue its tools, plum what the platform adds, grey the fixed parts | `context.ts`, `trajectory.ts` |
+| `data-*`              | Turns and tokens (blue), CPU (teal), memory (plum), money (gold), leases and idle places (grey)                        | `charts.ts`                   |
+| `ramp-1` to `ramp-7`  | Amounts, from little to much                                                                                           | `charts.ts`                   |
+| `hue-*`, `hue-*-tint` | Kinds told apart by hue: file kinds, kinds of code                                                                     | `chips.ts`, `code.ts`         |
+
 A state has parts. The plain name is the ink of words, and of a dot that pulses. `-mark` is for
 dots, glyphs and bars. `-tint` is the ground under that state's own words. `-line` is for a thin
 amber outline. Colour is never the only sign: a word, a figure or a shape stands beside it.
@@ -37,5 +46,5 @@ amber outline. Colour is never the only sign: a word, a figure or a shape stands
 
 1. Change its light and its dark value in `tokens/colors.css`.
 2. Run `npx vitest run src/design`. The tests measure the contrast of text and marks on every
-   ground.
+   ground, and how far apart neighbours in a chart are, also with red-green colour blindness.
 3. Look at the pages in both themes with `npm run look`.

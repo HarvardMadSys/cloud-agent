@@ -43,14 +43,64 @@ export function contrast(one: Rgb, other: Rgb): number {
   return (lighter + 0.05) / (darker + 0.05);
 }
 
-/** OKLCH hue in degrees. */
-function hue(color: Rgb): number {
-  const [red, green, blue] = color.map(linear);
+type Lab = [number, number, number];
+
+function oklab([red, green, blue]: number[]): Lab {
   const l = Math.cbrt(0.4122214708 * red + 0.5363325363 * green + 0.0514459929 * blue);
   const m = Math.cbrt(0.2119034982 * red + 0.6806995451 * green + 0.1073969566 * blue);
   const s = Math.cbrt(0.0883024619 * red + 0.2817188376 * green + 0.6299787005 * blue);
-  const a = 1.9779984951 * l - 2.428592205 * m + 0.4505937099 * s;
-  const b = 0.0259040371 * l + 0.7827717662 * m - 0.808675766 * s;
+  return [
+    0.2104542553 * l + 0.793617785 * m - 0.0040720468 * s,
+    1.9779984951 * l - 2.428592205 * m + 0.4505937099 * s,
+    0.0259040371 * l + 0.7827717662 * m - 0.808675766 * s,
+  ];
+}
+
+/** Machado, Oliveira and Fernandes (2009), at full strength, on linear light. */
+const RED_GREEN_BLIND = [
+  [
+    [0.152286, 1.052583, -0.204868],
+    [0.114503, 0.786281, 0.099216],
+    [-0.003882, -0.048116, 1.051998],
+  ],
+  [
+    [0.367322, 0.860646, -0.227968],
+    [0.280085, 0.672501, 0.047413],
+    [-0.01182, 0.04294, 0.968881],
+  ],
+];
+
+const apart = (one: number[], other: number[]) => {
+  const [a, b] = [oklab(one), oklab(other)];
+  return 100 * Math.hypot(...a.map((value, index) => value - b[index]));
+};
+
+/** How different two colours look: the OKLab distance times 100. */
+export const distance = (one: Rgb, other: Rgb) => apart(one.map(linear), other.map(linear));
+
+/** The same to a reader with red-green colour blindness, the worse of its two kinds. */
+export function redGreenBlindDistance(one: Rgb, other: Rgb): number {
+  const kinds = RED_GREEN_BLIND.map((matrix) => {
+    const seen = (color: Rgb) => {
+      const light = color.map(linear);
+      return matrix.map((row) =>
+        Math.min(
+          1,
+          Math.max(
+            0,
+            row.reduce((sum, part, index) => sum + part * light[index], 0),
+          ),
+        ),
+      );
+    };
+    return apart(seen(one), seen(other));
+  });
+  return Math.min(...kinds);
+}
+
+/** OKLCH hue in degrees. */
+function hue(color: Rgb): number {
+  const [, a, b] = oklab(color.map(linear));
   return (Math.atan2(b, a) * 180) / Math.PI;
 }
 
@@ -72,11 +122,14 @@ export const STYLESHEET = postcss.parse(GLOBAL_CSS);
 /** The theme's `--ui-<name>` color, or null if it sets none. */
 export function themeColorOrNull(theme: Theme, name: string): Rgb | null {
   const values: string[] = [];
-  STYLESHEET.walkRules(THEME_RULE[theme], (rule) => {
+  STYLESHEET.walkRules((rule) => {
+    if (!rule.selectors.includes(THEME_RULE[theme])) return;
     rule.walkDecls(`--ui-${name}`, (declaration) => {
       values.push(declaration.value);
     });
   });
+  const alias = /^var\(--ui-([\w-]+)\)$/.exec(values.at(-1) ?? '')?.[1];
+  if (alias) return themeColorOrNull(theme, alias);
   const color = values.at(-1)?.split(' ').map(Number) ?? [];
   return color.length === 3 && !color.some(Number.isNaN) ? (color as Rgb) : null;
 }

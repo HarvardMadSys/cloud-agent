@@ -3,6 +3,7 @@
 // A measured reading of a host, with its bar.
 
 import type { CapacityCell } from './capacity';
+import { RESOURCE_FILL } from '@/design/colors/charts';
 
 /**
  * A 0-100 reading as a bar beside its number.
@@ -18,7 +19,7 @@ function Meter({ value, muted }: { value: number; muted: boolean }) {
   return (
     <span aria-hidden className="block h-1 w-16 shrink-0 overflow-hidden rounded-full bg-border">
       <span
-        className={`block h-full rounded-full ${muted ? 'bg-border-strong' : 'bg-muted'}`}
+        className={`block h-full rounded-full ${muted ? 'bg-border-strong' : RESOURCE_FILL.turns}`}
         style={{ width: `${width}%` }}
       />
     </span>

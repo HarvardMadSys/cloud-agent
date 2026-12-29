@@ -1,6 +1,6 @@
 /*
- * The map of the running sandboxes: a cell for each, in a block for each server. Crimson is a turn
- * that runs now and nothing else. The columns are those of the cards on the Servers page.
+ * The map of the running sandboxes: a cell for each, in a block for each server. Blue is a turn
+ * that runs now. The columns are those of the cards on the Servers page.
  */
 /*
  * As tall as two rows of servers with a line of cells each, and the key under them, whatever the
@@ -77,16 +77,16 @@
   height: 20px;
   place-items: center;
   border-radius: 4px;
-  background-color: rgb(var(--ui-border-strong));
+  background-color: rgb(var(--ui-data-idle));
   transition: background-color var(--ui-duration-fast) var(--ui-ease);
 }
 
 .mark[data-kind='executing'] {
-  background-color: rgb(var(--ui-accent));
+  background-color: rgb(var(--ui-data-turns));
 }
 
 .mark[data-kind='busy'] {
-  background-color: rgb(var(--ui-foreground));
+  background-color: rgb(var(--ui-data-in-use));
 }
 
 .mark[data-kind='silent'] {
@@ -98,13 +98,8 @@
   width: 6px;
   height: 6px;
   border-radius: 50%;
-  background-color: #d97706;
+  background-color: rgb(var(--ui-status-warning-mark));
   box-shadow: 0 0 0 2px rgb(var(--ui-surface));
-}
-
-:global(.dark) .incident,
-:global(.dark) .swatch[data-kind='incident'] {
-  background-color: rgb(var(--ui-status-warning));
 }
 
 /* One that the filters leave out stays where it is, in the grey of a line. */
@@ -141,15 +136,15 @@
   height: 8px;
   flex: none;
   border-radius: 2px;
-  background-color: rgb(var(--ui-border-strong));
+  background-color: rgb(var(--ui-data-idle));
 }
 
 .swatch[data-kind='executing'] {
-  background-color: rgb(var(--ui-accent));
+  background-color: rgb(var(--ui-data-turns));
 }
 
 .swatch[data-kind='busy'] {
-  background-color: rgb(var(--ui-foreground));
+  background-color: rgb(var(--ui-data-in-use));
 }
 
 .swatch[data-kind='silent'] {
@@ -159,7 +154,7 @@
 
 .swatch[data-kind='incident'] {
   border-radius: 50%;
-  background-color: #d97706;
+  background-color: rgb(var(--ui-status-warning-mark));
 }
 
 @media (forced-colors: active) {

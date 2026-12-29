@@ -140,10 +140,10 @@ function RowSummary({ row, nowMs }: { row: FileActivityRowApi; nowMs: number }) 
           <span className="sr-only">{warning}</span>
         </span>
       ) : null}
-      <Count value={row.reads} label={t('files.filter.read')} colour={CHIP.slate} />
-      <Count value={row.writes} label={t('files.filter.written')} colour={CHIP.emerald} />
-      <Count value={row.searches} label={t('files.filter.searched')} colour={CHIP.amber} />
-      <Count value={row.images} label={t('files.filter.images')} colour={CHIP.pink} />
+      <Count value={row.reads} label={t('files.filter.read')} colour={CHIP.graphite} />
+      <Count value={row.writes} label={t('files.filter.written')} colour={CHIP.green} />
+      <Count value={row.searches} label={t('files.filter.searched')} colour={CHIP.gold} />
+      <Count value={row.images} label={t('files.filter.images')} colour={CHIP.rose} />
       {churn ? (
         <span
           className="whitespace-nowrap"

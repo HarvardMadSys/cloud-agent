@@ -313,7 +313,7 @@ export default function CapacityChart({
                 strokeWidth={1}
                 strokeDasharray="3 3"
               />
-              <circle cx={selected.x} cy={selected.y} r={3.5} className="fill-accent" />
+              <circle cx={selected.x} cy={selected.y} r={3.5} className="fill-ramp-6" />
             </g>
           )}
         </svg>
@@ -422,12 +422,12 @@ export function ChartOutline({ title, children }: { title: string; children?: Re
 }
 
 function lineClass(stale: boolean): string {
-  return stale ? 'stroke-status-warning/70' : 'stroke-accent';
+  return stale ? 'stroke-status-warning-mark' : 'stroke-data-turns';
 }
 
 /** The wash under a stroked run. Same colour, low enough to read as ground. */
 function areaClass(stale: boolean): string {
-  return stale ? 'fill-status-warning/10' : 'fill-accent/10';
+  return stale ? 'fill-status-warning-tint' : 'fill-ramp-1';
 }
 
 /**

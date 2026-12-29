@@ -4,6 +4,7 @@ import Link from 'next/link';
 import { useState, type PointerEvent, type ReactNode } from 'react';
 
 import { Bone } from '@/components/ui/Bone';
+import { HIGH_FILL, RESOURCE_FILL } from '@/design/colors/charts';
 
 import { serverHref } from '../serverName';
 import { isHigh, ServerDial, type DialPart } from './ServerDial';
@@ -39,12 +40,6 @@ function pointedAt(event: PointerEvent): Pointed {
   };
 }
 
-const SWATCH: Record<DialPart, string> = {
-  turns: 'bg-accent',
-  cpu: 'bg-foreground',
-  memory: 'bg-muted',
-};
-
 /** One figure of the card, with the colour of its ring. */
 function Figure({
   part,
@@ -66,7 +61,7 @@ function Figure({
   children: ReactNode;
 }) {
   const ink = quiet || missing ? 'text-muted' : high ? 'text-status-warning' : 'text-foreground';
-  const swatch = quiet || missing ? 'bg-border-strong' : high ? styles.highSwatch : SWATCH[part];
+  const swatch = quiet || missing ? 'bg-border-strong' : high ? HIGH_FILL : RESOURCE_FILL[part];
   return (
     <div
       data-part={part}

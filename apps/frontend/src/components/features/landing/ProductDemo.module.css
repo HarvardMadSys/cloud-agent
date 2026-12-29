@@ -582,7 +582,11 @@
   overflow: hidden;
   border: 1px solid rgb(var(--ui-border));
   border-radius: 13px;
-  background: linear-gradient(165deg, rgb(55 121 104 / 0.12), rgb(55 121 104 / 0.34));
+  background: linear-gradient(
+    165deg,
+    rgb(var(--ui-context-user) / 0.12),
+    rgb(var(--ui-context-user) / 0.34)
+  );
 }
 
 .companion {
@@ -616,7 +620,7 @@
   justify-content: center;
   border: 1.5px solid rgb(var(--ui-surface));
   border-radius: 999px;
-  color: #fff;
+  color: white;
 }
 
 .portraitBadge[data-area='testing'] {
@@ -822,7 +826,7 @@
   width: 7px;
   height: 7px;
   border-radius: 999px;
-  background: #3b82f6;
+  background: rgb(var(--ui-status-info));
   animation: live 2s ease-in-out infinite;
 }
 
@@ -1581,10 +1585,10 @@ button.tab {
 
 /* The terminal, in a card of its own with its bar, in the app's light and dark colours. */
 .terminalCard {
-  --term-ink: #202124;
-  --term-bad: #b42318;
-  --term-ok: #34766f;
-  --term-dim: #6e7781;
+  --term-ink: rgb(var(--ui-foreground));
+  --term-bad: rgb(var(--ui-status-error));
+  --term-ok: rgb(var(--ui-status-success));
+  --term-dim: rgb(var(--ui-muted));
   display: flex;
   min-height: 0;
   flex: 1;
@@ -1593,16 +1597,8 @@ button.tab {
   margin: 10px;
   border: 1px solid rgb(var(--ui-border));
   border-radius: 10px;
-  background: #fff;
+  background: rgb(var(--ui-terminal));
   box-shadow: var(--ui-shadow-xs);
-}
-
-:global(.dark) .terminalCard {
-  --term-ink: #e5e7eb;
-  --term-bad: #ff7b72;
-  --term-ok: #3fb950;
-  --term-dim: #8b949e;
-  background: #111827;
 }
 
 .terminalBar {

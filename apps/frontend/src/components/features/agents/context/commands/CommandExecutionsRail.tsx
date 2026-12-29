@@ -48,7 +48,7 @@ export function SummaryRail({ page }: { page: ThreadCommandsApi }) {
           value={cumulative ?? t('executions.duration.none')}
           label={t('executions.rail.cumulative')}
           title={t('executions.rail.cumulativeTip')}
-          tone={CHIP_INK.sky}
+          tone={CHIP_INK.blue}
         />
         <CountTile
           value={summary.background.toLocaleString(locale)}
