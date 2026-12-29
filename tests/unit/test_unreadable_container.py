@@ -17,6 +17,7 @@ import pytest
 from httpx import ASGITransport, AsyncClient
 from tests.support.archive_policy import hooked_supervisor
 from tests.support.docker_listing import damaged, failing_inspects
+from tests.support.process_backend import ProcessBackend
 from tests.unit.test_chat_group_network import _NAMESPACE, _group_bridge, _spec, _world
 
 from cloud_agent_host.archive.sandbox_deletion_backup import (
@@ -27,7 +28,7 @@ from cloud_agent_host.container import chat_sandbox_listing as listing
 from cloud_agent_host.container.chat_sandbox import CHAT_NAMESPACE_LABEL, RetainedChatLost
 from cloud_agent_host.container.chat_sandbox_inspect import says_missing
 from cloud_agent_host.container.chat_sandbox_models import ENVIRONMENT_TEST_LABEL
-from cloud_agent_host.container.sandbox import ProcessBackend, SandboxError
+from cloud_agent_host.container.sandbox import SandboxError
 from cloud_agent_host.sandbox_manager import create_app
 from cloud_agent_host.service import host_service
 from cloud_agent_host.supervisor.shared_session_state import SharedMemberManifest

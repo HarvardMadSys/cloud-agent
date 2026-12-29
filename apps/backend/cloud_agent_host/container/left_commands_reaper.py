@@ -16,6 +16,8 @@ A sign-in that the owner has open in the Terminal stays too, whenever it was ope
 it on a terminal, and starts nothing else as a member that way (:func:`open_sign_ins`).
 
 Before a new CLI starts the program can end all that runs in its slot but a sign-in for its chat.
+A restore of the files does the same to a chat whose session is lost, and then has the program look
+once more (``only_look``) without ending anything.
 
 A command outlives a CLI that is killed. Once the CLI has closed, the same program ends whatever it
 left: every process of the member that is not under an exec of the host's.
@@ -51,6 +53,8 @@ class Process(NamedTuple):
     session: int
     #: The device of its controlling terminal; 0 without one.
     terminal: int = 0
+    #: Whether a signal stopped it. It acts on a SIGTERM only once it goes on.
+    stopped: bool = False
 
 
 def read_process(pid: int, uid: int) -> Process | None:
@@ -78,6 +82,7 @@ def read_process(pid: int, uid: int) -> Process | None:
             parent=int(fields[1]),
             session=int(fields[3]),
             terminal=int(fields[4]),
+            stopped=fields[0] == b"T",
         )
     except (IndexError, ValueError) as exc:
         raise RuntimeError(f"cannot parse the state of member process {pid}") from exc
@@ -240,6 +245,8 @@ class Reaper:
                 continue  # Never a later process given the same PID.
             try:
                 os.kill(pid, sig)
+                if now.stopped and sig == signal.SIGTERM:
+                    os.kill(pid, signal.SIGCONT)
             except ProcessLookupError:
                 continue
         return not leftovers
@@ -251,6 +258,10 @@ class Reaper:
                 if self._signal(sig):
                     return
                 time.sleep(0.05)
+        self.look()
+
+    def look(self) -> None:
+        """Raise if something is left over."""
         leftovers = self.leftovers()
         if leftovers:
             sample = ", ".join(f"{pid}:{leftovers[pid].started}" for pid in sorted(leftovers)[:8])
@@ -303,7 +314,11 @@ def main(argv: list[str]) -> int:
             def keep(processes: dict[int, Process]) -> set[int]:
                 return left(processes) | open_sign_ins(processes, resident=resident)
 
-        Reaper(os.getuid(), keep).reap()
+        reaper = Reaper(os.getuid(), keep)
+        if request.get("only_look") is True:
+            reaper.look()
+        else:
+            reaper.reap()
     except (KeyError, OSError, RuntimeError, TypeError, ValueError) as exc:
         print(f"member process reaper failed: {exc}", file=sys.stderr)
         return 45

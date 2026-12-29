@@ -15,6 +15,7 @@ from fastapi import HTTPException
 from fastapi.testclient import TestClient
 from tests.support.archive_policy import hooked_supervisor
 from tests.support.owners import residency_connection
+from tests.support.process_backend import ProcessBackend
 from tests.support.process_state import flush_profiling_sink, forget_profiling
 from tests.support.sandbox_manager_stand_ins import SharedSupervisor, manager_app
 from tests.support.supervisor_stand_ins import StandInManager
@@ -35,7 +36,6 @@ from tests.unit.test_shared_session_supervisor import (
 
 from cloud_agent_host import session_lifecycle
 from cloud_agent_host.container.chat_sandbox_models import RetainedChatLost
-from cloud_agent_host.container.sandbox import ProcessBackend
 from cloud_agent_host.manager_api import calls, shared_sessions
 from cloud_agent_host.manager_api.context import shared_manifest, shared_spec, supervisor_error
 from cloud_agent_host.manager_api.models import SharedSandboxAcquireRequest

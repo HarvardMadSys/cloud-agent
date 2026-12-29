@@ -23,6 +23,7 @@ from cloud_agent_shared.model_connections import (
 from cloud_agent_shared.shared_protocol import (
     CLOSED_REPOSITORIES_CAPABILITY,
     FORK_HELPER_CAPABILITY,
+    LOST_RUN_CLEANUP_CAPABILITY,
     SHARED_SANDBOX_CAPABILITY,
     SHARED_SANDBOX_HELPER_PINS,
     SHARED_SANDBOX_RUNTIME_PINS,
@@ -93,6 +94,7 @@ def _shared_live_host_capabilities(
         FORK_HELPER_CAPABILITY,
         WORKSPACE_COPY_CAPABILITY,
         CLOSED_REPOSITORIES_CAPABILITY,
+        LOST_RUN_CLEANUP_CAPABILITY,
         # Named per runtime: the sandbox manager of this same deployment takes a
         # message into a running turn only through a driver that wires it.
         *steerable,

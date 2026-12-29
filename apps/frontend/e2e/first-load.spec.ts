@@ -1,6 +1,6 @@
 import type { Page } from '@playwright/test';
 import { routeAdmin } from './adminTabFixtures';
-import { firstLoad, part } from './buildParts';
+import { fileList, firstLoad, part } from './buildParts';
 import { expect, test } from './network-change';
 import { NO_SESSION } from './session';
 
@@ -11,13 +11,20 @@ import { NO_SESSION } from './session';
 
 // In bytes, so that a limit can move by less than a kilobyte.
 for (const [name, page, limit] of [
-  ['New task', '/(agents)/page', 335_584],
-  ['a task', '/(agents)/[jobId]/page', 532_499],
+  ['New task', '/(agents)/page', 331_154],
+  ['a task', '/(agents)/[jobId]/page', 528_069],
 ] as const) {
   test(`${name} loads at most ${limit.toLocaleString('en-US')} bytes of scripts first`, () => {
     expect(firstLoad(page)).toBeLessThanOrEqual(limit);
   });
 }
+
+// VS Code's files take some 220 bytes of it, more or less with their names. A build without them
+// has the lower limit, so that what passes there passes with them too.
+const list = process.env.CLOUD_AGENT_BUILD_WITHOUT_VSCODE === '1' ? 4_700 : 5_000;
+test(`the list of files that load later is at most ${list.toLocaleString('en-US')} bytes`, () => {
+  expect(fileList()).toBeLessThanOrEqual(list);
+});
 
 test("a signed-in reader gets the visitors' home page with signing out, not before", async ({
   page,

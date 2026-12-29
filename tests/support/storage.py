@@ -1,31 +1,81 @@
-"""Making an in-memory fake reachable the way the real storage layer is.
+"""Handing a route or a flow the storage it takes, without a database.
 
-Production reaches storage by capability (``storage.host_pool.get_host(...)``),
-while a test fake usually implements several capabilities in one class.
-``AllCapabilities`` resolves every capability name to the fake itself; any other
-missing attribute still raises. The names come from ``cloud_agent.ports``.
+Production reaches storage by capability (``store.host_pool.get_host(...)``).
+:func:`partial_storage` is a ``Storage`` with only the capabilities a test names,
+and :func:`capability_mock` a mock of one of them. An older fake implements
+several capabilities in one class: ``AllCapabilities`` resolves every capability
+name to the fake itself, and any other missing attribute still raises.
 """
 
 from __future__ import annotations
 
-import pathlib
-from typing import Any
+import ast
+from pathlib import Path
+from typing import Any, NamedTuple
+from unittest.mock import create_autospec
 
 from tests.support.fake_projects import FakeProjectsMixin
 from tests.support.owners import CONNECTION_ID, connection_row
 
 from cloud_agent.environments.environments import EnvironmentAccessRevoked
 from cloud_agent.ports.sandbox import TerminalControlRoute
+from cloud_agent.storage import assembly
+from cloud_agent.storage.assembly import Storage
 
-_PORTS = pathlib.Path(__file__).resolve().parents[2] / "apps" / "backend" / "cloud_agent" / "ports"
 
-#: One name per port module. A capability whose mirror port was removed is not
-#: here (see ``tests.support.narrow_fakes``).
-CAPABILITIES = frozenset(p.stem for p in _PORTS.glob("*.py") if p.name != "__init__.py") | {
-    "admin_conversations",
-    "admin_runs",
-    "admin_usage",
-}
+class Assembled(NamedTuple):
+    """How the assembly builds one capability."""
+
+    repository: str
+    #: The port that annotates it, until that port is removed.
+    port: str | None
+
+
+def _read_assembly() -> dict[str, Assembled]:
+    """Read the capabilities from the source, so that importing this module builds no repository."""
+    found: dict[str, Assembled] = {}
+    for node in ast.walk(ast.parse(Path(assembly.__file__).read_text(encoding="utf-8"))):
+        if isinstance(node, ast.AnnAssign):
+            target, port = node.target, ast.unparse(node.annotation)
+        elif isinstance(node, ast.Assign):
+            target, port = node.targets[0], None
+        else:
+            continue
+        if isinstance(target, ast.Attribute) and isinstance(node.value, ast.Call):
+            found[target.attr] = Assembled(ast.unparse(node.value.func), port)
+    return found
+
+
+#: Every capability of ``Storage``, by name.
+ASSEMBLED = _read_assembly()
+
+CAPABILITIES = frozenset(ASSEMBLED)
+
+
+def repository_class(capability: str) -> type:
+    """The class of the repository behind one capability."""
+    return getattr(assembly, ASSEMBLED[capability].repository)
+
+
+def partial_storage(**capabilities: Any) -> Storage:
+    """A ``Storage`` with only these capabilities, each a fake, a mock or a real repository.
+
+    A name the assembly does not have is refused here, and reading a capability the test
+    did not name raises ``AttributeError``.
+    """
+    unknown = sorted(set(capabilities) - CAPABILITIES)
+    assert not unknown, f"the storage assembly has no {unknown}"
+    storage = object.__new__(Storage)
+    vars(storage).update(capabilities)
+    return storage
+
+
+def capability_mock(name: str) -> Any:
+    """A mock of the repository behind one capability.
+
+    It refuses a method the repository does not have, and arguments that method does not take.
+    """
+    return create_autospec(repository_class(name), instance=True)
 
 
 class AllCapabilities(FakeProjectsMixin):
