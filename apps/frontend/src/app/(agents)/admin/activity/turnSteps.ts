@@ -67,6 +67,12 @@ export const pickedOf = ({ since, until }: TurnStep): Picked => ({
 export const isPicked = (step: TurnStep, picked: Picked | null): boolean =>
   picked !== null && step.since < Date.parse(picked.until) && step.until > Date.parse(picked.since);
 
+/** Whether the hours picked are this column, or some of its hours. */
+export const holdsPicked = (step: TurnStep, picked: Picked | null): boolean =>
+  picked !== null &&
+  step.since <= Date.parse(picked.since) &&
+  step.until >= Date.parse(picked.until);
+
 /** The window that the list reads: the hours picked, no further than the period on either side. */
 export function heldTo(filters: AdminRunFilters, picked: Picked | null): AdminRunFilters {
   if (!picked) return filters;

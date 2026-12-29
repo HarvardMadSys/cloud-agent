@@ -548,6 +548,7 @@ describe('when the turns were created', () => {
     render(<ActivityPage />);
     const columns = within(await chart()).getAllByRole('option');
     expect(columns).toHaveLength(29);
+    expect(await chart()).toHaveAccessibleDescription('50 turns, 3 failed');
     expect(vi.mocked(getAdminRunCounts).mock.lastCall![0]).toEqual({
       since: '2026-09-03T08:00:00Z',
       until: '2026-09-10T08:00:00Z',
@@ -614,6 +615,30 @@ describe('when the turns were created', () => {
     expect(screen.getByRole('region', { name: 'By time created' })).toHaveTextContent(
       '5 Sep to 6 Sep UTC · 50 turns · 3 failed',
     );
+  });
+
+  it('counts nothing for hours outside its period', async () => {
+    search.value = `${link}&from=2026-08-05T12:00:00Z&to=2026-08-05T18:00:00Z`;
+    render(<ActivityPage />);
+    await chart();
+    const section = screen.getByRole('region', { name: 'By time created' });
+    expect(section).toHaveTextContent('5 Aug, 12:00 to 18:00 UTC');
+    expect(section).not.toHaveTextContent(/turns ·|No turns/);
+  });
+
+  it('keeps the rows of its newest hours through a Refresh', async () => {
+    search.value = 'level=turns&days=7';
+    render(<ActivityPage />);
+    await findRow('job-1');
+    const latest = () => within(screen.getByRole('listbox')).getAllByRole('option').at(-1)!;
+    await chart();
+    fireEvent.click(latest());
+    await waitFor(() => expect(getAdminRuns).toHaveBeenCalledTimes(2));
+    await findRow('job-1');
+    vi.mocked(getAdminRuns).mockRejectedValueOnce(new APIError('INTERNAL', 'down', 500));
+    fireEvent.click(screen.getByRole('button', { name: 'Refresh' }));
+    await waitFor(() => expect(getAdminRuns).toHaveBeenCalledTimes(3));
+    await findRow('job-1');
   });
 
   it('marks counts that a Refresh could not renew', async () => {

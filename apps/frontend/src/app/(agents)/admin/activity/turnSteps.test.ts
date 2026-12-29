@@ -3,6 +3,7 @@ import { describe, expect, it } from 'vitest';
 import { queryFromSelection, rowsOf, selectionFromQuery, withDays, withPicked } from './filters';
 import {
   heldTo,
+  holdsPicked,
   isPicked,
   pickedOf,
   stepHours,
@@ -10,6 +11,7 @@ import {
   stepName,
   turnSteps,
 } from './turnSteps';
+import { selectionKey } from '../reads/selectionKey';
 
 const DAY = 86_400_000;
 const until = '2026-12-29T14:30:00Z';
@@ -92,6 +94,26 @@ describe('the hours that were pressed', () => {
     expect(isPicked(second, pickedOf(first))).toBe(false);
   });
 
+  it('are kept under the same name while the period moves with now', () => {
+    const hours = pickedOf(turnSteps(week(), 100).at(-1)!);
+    const of = (now: string) =>
+      rowsOf(withPicked(selectionFromQuery('level=turns&days=7', new Date(now)), hours));
+    const [before, after] = [of(until), of(new Date(Date.parse(until) + 60_000).toISOString())];
+    expect(after.filters.until).not.toBe(before.filters.until);
+    expect(selectionKey(after.days, after.filters)).toEqual(
+      selectionKey(before.days, before.filters),
+    );
+    const other = rowsOf(withPicked(selectionFromQuery('level=turns&days=7'), pickedOf(first)));
+    expect(other.days).not.toBe(before.days);
+  });
+
+  it('end with a press on the column that holds them, and not on one of several', () => {
+    const both = { since: pickedOf(first).since, until: pickedOf(second).until };
+    expect(isPicked(first, both)).toBe(true);
+    expect(holdsPicked(first, both)).toBe(false);
+    expect(holdsPicked(first, pickedOf(first))).toBe(true);
+  });
+
   it('stay in the address, keep the other filters and end with the period', () => {
     const now = new Date(until);
     const picked = withPicked(selectionFromQuery('level=turns&days=7&state=failed', now), {
@@ -99,7 +121,7 @@ describe('the hours that were pressed', () => {
     });
     const query = queryFromSelection(picked)!;
     expect(selectionFromQuery(query, now)).toEqual(picked);
-    expect(rowsOf(picked)).toMatchObject({ days: null, filters: { state: 'failed' } });
+    expect(rowsOf(picked)).toMatchObject({ filters: { state: 'failed' } });
     expect(withDays(picked, 30).picked).toBeNull();
     expect(selectionFromQuery('level=turns&from=soon&to=later', now)).toMatchObject({
       picked: null,

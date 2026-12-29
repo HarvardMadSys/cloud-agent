@@ -214,9 +214,12 @@ export const withPicked = (
   picked: Picked | null,
 ): ActivitySelection => ({ ...current, picked });
 
-/** What the rows are read with. Hours are a window of their own, which does not move with now. */
+/**
+ * What the rows are read with. The first and the last hours of a period move with now as it does,
+ * so rows are kept under its length and the hours, where a Refresh and Back find them.
+ */
 export const rowsOf = ({ days, filters, picked }: ActivitySelection) => ({
-  days: picked ? null : days,
+  days: picked && days !== null ? `${days}, ${picked.since} to ${picked.until}` : days,
   filters: heldTo(filters, picked),
 });
 
