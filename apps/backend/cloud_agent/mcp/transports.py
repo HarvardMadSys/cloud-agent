@@ -63,7 +63,7 @@ from cloud_agent.mcp.protocol import (
     request_headers,
     request_meta,
 )
-from cloud_agent.mcp.server_words import credentials_of, redirect_target, refusal_reason
+from cloud_agent.mcp.server_words import credentials_of, redirect_refusal, refusal_reason
 from cloud_agent.mcp.sse import SseDecoder, SseError, SseEvent, SseTooLarge
 from cloud_agent.mcp.tls import shared_tls_context
 from cloud_agent.settings import number_setting
@@ -771,10 +771,8 @@ class StreamableHttpTransport:
                 f"the server has no MCP endpoint at that address ({method})", status=404
             )
         if response.is_redirect:
-            target = redirect_target(response, self._credentials(response.request))
             raise TransportError(
-                f"the server redirects to {target}, and a connection follows no redirect; if that "
-                "is the address of its MCP endpoint, save it in this connection",
+                redirect_refusal(response, self._credentials(response.request)),
                 kind="protocol_incompatible",
                 status=response.status_code,
             )

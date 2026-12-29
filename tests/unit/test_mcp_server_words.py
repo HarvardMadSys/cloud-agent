@@ -105,6 +105,7 @@ async def test_a_body_that_gives_no_reason_leaves_the_status(monkeypatch, conten
         "Correct%2DHorse%2D7",
         "abcdefghij0123456789xyz",
         "the-query-key",
+        "another-key",
     ],
 )
 async def test_a_reason_that_repeats_a_credential_is_left_out(monkeypatch, repeated):
@@ -112,9 +113,19 @@ async def test_a_reason_that_repeats_a_credential_is_left_out(monkeypatch, repea
     said = await _refused(
         monkeypatch,
         lambda body: _reply(body, status=400, error=error),
-        path="/abcdefghij0123456789xyz/mcp?key=the-query-key",
+        path="/abcdefghij0123456789xyz/mcp?key=the-query-key&key=another-key",
     )
     assert said == "the server answered 400 to 'tools/call'"
+
+
+async def test_a_setting_in_the_address_hides_no_reason(monkeypatch):
+    error = {"code": 1, "message": "1 json document over http is too large"}
+    said = await _refused(
+        monkeypatch,
+        lambda body: _reply(body, status=400, error=error),
+        path="/mcp?v=1&format=json&transport=http",
+    )
+    assert "1 json document over http is too large" in said
 
 
 @pytest.mark.parametrize(
@@ -142,10 +153,12 @@ async def test_an_address_that_redirects_is_named_and_not_followed(monkeypatch, 
 
     with pytest.raises(HostError) as caught:
         await _open(monkeypatch, moved)
-    assert str(caught.value) == (
-        f"the server redirects to {named}, and a connection follows no redirect; if that is the "
-        "address of its MCP endpoint, save it in this connection"
-    )
+    said, _, advice = str(caught.value).partition("; ")
+    assert said == f"the server redirects to {named}, and a connection follows no redirect"
+    # Only the owner may decide to give the credential to a host that the server names.
+    same_host = "127.0.0.1" in location or location in ("/mcp/", "/mcp", "")
+    assert ("save it in this connection" in advice) is same_host
+    assert ("that is another host" in advice) is not same_host
     assert set(asked) == {"https://127.0.0.1:9/mcp"}
 
 

@@ -20,21 +20,25 @@ _MAX_ADDRESS_CHARS = 200
 _MAX_READ_CHARS = 4_000
 #: A part of an address may be a key from this length on.
 _KEY_CHARS = 20
+#: A value of a query, and a user name, from this one on.
+_SECRET_CHARS = 8
 _HOST = re.compile(r"[\w.\-\[\]:]+")
 
 
 def credentials_of(request: httpx.Request, names: Collection[str], secret: str | None) -> set[str]:
     """What of ``request`` no error may repeat.
 
-    That is ``secret``, the headers called ``names`` and what the address itself may carry.
+    That is ``secret``, the headers called ``names`` and what the address itself may carry. A
+    short value there, such as ``format=json``, is a setting, and would hide most reasons.
     """
     held = {secret or ""}
     for name in names:
         value = request.headers.get(name, "")
         held |= {value, value.partition(" ")[2]}
-    held |= set(request.url.params.values())
+    named = [value for _, value in request.url.params.multi_items()]
+    held |= {value for value in (*named, request.url.username) if len(value) >= _SECRET_CHARS}
     held |= {part for part in request.url.path.split("/") if len(part) >= _KEY_CHARS}
-    held |= {request.url.username, request.url.password}
+    held.add(request.url.password)
     return {_bare(value) for value in held if value}
 
 
@@ -54,8 +58,24 @@ def refusal_reason(payload: bytes, credentials: set[str]) -> str:
     return ""
 
 
-def redirect_target(response: httpx.Response, credentials: set[str]) -> str:
-    """Where ``response`` redirects to, in words that complete "the server redirects to"."""
+def redirect_refusal(response: httpx.Response, credentials: set[str]) -> str:
+    """Say where ``response`` redirects to, and what its owner can do.
+
+    The server chose the address, so the advice is to use it only where the host stays the same.
+    """
+    target = _redirect_target(response, credentials)
+    said = f"the server redirects to {target}, and a connection follows no redirect"
+    with contextlib.suppress(ValueError, httpx.InvalidURL):
+        asked = response.request.url
+        if asked.join(response.headers.get("location", "")).host == asked.host:
+            return f"{said}; if that is the address of its MCP endpoint, save it in this connection"
+    return (
+        f"{said}; that is another host, which would receive this connection's credential, so its "
+        "owner has to confirm the address with the server's operator first"
+    )
+
+
+def _redirect_target(response: httpx.Response, credentials: set[str]) -> str:
     asked = response.request.url
     try:
         target = asked.join(response.headers.get("location", ""))
