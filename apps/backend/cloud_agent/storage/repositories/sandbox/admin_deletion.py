@@ -864,7 +864,7 @@ class AdminDeletionMixin(SandboxRepositoryBase, SandboxRepository):
                 return False
             if for_cleanup and not group["deletion_cleanup_required"]:
                 # The worker may end before it records the failure, and later attempts only clean up.
-                await self._record_trajectory_event(
+                await self._record_history_event(
                     conn,
                     group=group,
                     event_type="deletion_cleanup_started",
