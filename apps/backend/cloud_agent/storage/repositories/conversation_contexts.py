@@ -39,12 +39,10 @@ from cloud_agent.storage._sql.context_steps import (
     CARRIED_SQL,
     COMPACTIONS_SQL,
     CONTEXT_STEPS_SQL,
-    INPUT_SQL,
-    JOIN_LOG_SQL,
-    OUTPUT_SQL,
 )
 from cloud_agent.storage._sql.rows import load_json
 from cloud_agent.storage._sql.text_sizes import token_estimate_join_sql
+from cloud_agent.storage._sql.trajectory import JOIN_LOG_SQL, OUTPUT_SQL
 
 if TYPE_CHECKING:
     from collections.abc import AsyncIterator, Iterable, Mapping, Sequence
@@ -189,7 +187,7 @@ _LEFT_OUT_SQL: Final = f"""
 
 
 def _side_sql(side: str) -> str:
-    return f"CASE {side} WHEN 'input' THEN {INPUT_SQL} ELSE {OUTPUT_SQL} END"
+    return f"CASE {side} WHEN 'input' THEN opening.value->>'input' ELSE {OUTPUT_SQL} END"
 
 
 _PREVIEWS_SQL: Final = f"""

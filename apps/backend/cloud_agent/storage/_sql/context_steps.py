@@ -17,27 +17,6 @@ COMPACTIONS_SQL: Final = "('compaction_start', 'compact_boundary')"
 #: that was cut before its size was told is not counted.
 _COUNTED: Final = "s.kind = 'answer' AND (s.facts ? 'prompt_tokens' OR s.state = 'done')"
 
-#: The texts of a span, once the records that opened and ended it are joined with
-#: :data:`JOIN_LOG_SQL`. The output of one whose end has none is the text it grew since the last
-#: reset.
-INPUT_SQL: Final = "opening.value->>'input'"
-OUTPUT_SQL: Final = """COALESCE(ending.value->>'output', (
-    SELECT STRING_AGG(piece.text, '' ORDER BY piece.seq) FILTER (WHERE piece.resets = 0)
-    FROM (
-        SELECT r.seq, r.value->>'text' AS text,
-               COUNT(*) FILTER (WHERE r.value ? 'reset') OVER (
-                   ORDER BY r.seq ROWS BETWEEN 1 FOLLOWING AND UNBOUNDED FOLLOWING
-               ) AS resets
-        FROM agent_records r
-        WHERE r.attempt_id = s.attempt_id AND r.no = s.no AND r.record = 'grow'
-              AND r.seq > s.opened AND (s.ended IS NULL OR r.seq < s.ended)
-    ) AS piece
-))"""
-JOIN_LOG_SQL: Final = """
-    LEFT JOIN agent_records opening ON opening.attempt_id = s.attempt_id AND opening.seq = s.opened
-    LEFT JOIN agent_records ending ON ending.attempt_id = s.attempt_id AND ending.seq = s.ended
-"""
-
 _TEXT: Final = """
     s.attempt_id, s.no, s.name, '{side}' AS side, {place} AS place, {category} AS category,
     s.{side}_estimate::bigint AS tokens, s.{side}_chars AS chars,
