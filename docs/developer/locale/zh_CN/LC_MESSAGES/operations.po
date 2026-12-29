@@ -10028,8 +10028,11 @@ msgstr "`outcome`"
 #: ../developer/operations.md
 msgid ""
 "`completed` (the whole answer arrived), `failed` (no answer, an error "
-"status, or an answer that broke off) or `cancelled` (the CLI hung up)"
-msgstr "`completed`（完整的回答已到达）、`failed`（没有回答、错误状态，或回答中途断开）或 `cancelled`（CLI 挂断）"
+"status, an error in the answer, or one that broke off) or `cancelled` "
+"(the CLI hung up)"
+msgstr ""
+"`completed`（完整的回答已到达）、`failed`（没有回答、错误状态、回答中出现错误，或回答中途断开）或 "
+"`cancelled`（CLI 挂断）"
 
 #: ../developer/operations.md
 msgid "`status_code`"

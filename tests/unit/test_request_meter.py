@@ -10,7 +10,7 @@ from cloud_agent_host import request_meter
 from cloud_agent_host.drivers import HarnessTurn
 from cloud_agent_host.model_request_log import RequestLog
 from cloud_agent_host.protocol_translator import PrefixMeter
-from cloud_agent_host.request_meter import MAX_PENDING_RECORDS, MeterRecords, TurnMeter
+from cloud_agent_host.request_meter import MAX_PENDING_PREFIXES, MeterRecords, TurnMeter
 from cloud_agent_shared.request_prefix import RECORD_MARKER, measure, record_line
 
 _BODY = {"system": "be brief", "tools": [{"name": "Read"}], "messages": []}
@@ -65,9 +65,9 @@ def test_text_that_only_looks_like_a_record_stays_diagnostic():
 
 def test_waiting_records_are_bounded():
     records = MeterRecords()
-    for index in range(MAX_PENDING_RECORDS + 5):
+    for index in range(MAX_PENDING_PREFIXES + 5):
         records.feed(_whole(system=str(index)))
-    assert len(records.take()) == MAX_PENDING_RECORDS
+    assert len(records.take()) == MAX_PENDING_PREFIXES
     assert records.take() == []
 
 
@@ -137,3 +137,15 @@ def test_a_turn_that_breaks_off_still_reports_its_last_requests():
     with pytest.raises(RuntimeError, match="the sandbox died"):
         events.extend(turn.lines())
     assert [event.event_type for event in events] == ["model_request"]
+
+
+def test_requests_wait_for_the_turn_however_many_prefixes_came():
+    """A CLI that prints nothing for long leaves its records waiting."""
+    records = MeterRecords()
+    for _ in range(MAX_PENDING_PREFIXES + 5):
+        records.feed(_whole())
+    records.feed(_ended(request_meter.MAX_TURN_REQUESTS + 5))
+    events = TurnMeter().events(records.take())
+    kinds = [event.event_type for event in events]
+    assert kinds.count("model_request") == request_meter.MAX_TURN_REQUESTS
+    assert events[-1].payload["phase"] == "model_requests_cut"

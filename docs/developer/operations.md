@@ -4684,7 +4684,7 @@ forge a record, so nothing acts on them; the request meter entry in
   | Field | Meaning |
   |---|---|
   | `seq` | The request's number, in the order they ended, from 1 for each CLI process. A gap is a record that was lost. A request that was still running when the CLI process ended leaves neither a record nor a gap |
-  | `outcome` | `completed` (the whole answer arrived), `failed` (no answer, an error status, or an answer that broke off) or `cancelled` (the CLI hung up) |
+  | `outcome` | `completed` (the whole answer arrived), `failed` (no answer, an error status, an error in the answer, or one that broke off) or `cancelled` (the CLI hung up) |
   | `status_code` | The provider's HTTP status |
   | `duration_ms`, `first_byte_ms` | From the send to the end, and to the first byte of the answer's body |
   | `mode`, `protocol`, `model` | `passthrough` or `translated`, the API spoken with the provider, and the model named |

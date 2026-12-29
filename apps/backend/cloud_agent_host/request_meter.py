@@ -13,7 +13,7 @@ from __future__ import annotations
 
 import threading
 import time
-from collections import OrderedDict, deque
+from collections import Counter, OrderedDict, deque
 from dataclasses import dataclass
 from typing import Any, Literal
 
@@ -24,9 +24,11 @@ from cloud_agent_shared.request_prefix import MAX_RECORD_BYTES, RECORD_MARKER, r
 #: ``runtimes.events.LIFECYCLE``, which would be a circular import.
 LIFECYCLE = "lifecycle"
 
-MAX_PENDING_RECORDS = 256
+#: Prefix records waiting for the turn to read them. A repeated one says nothing new.
+MAX_PENDING_PREFIXES = 256
 MAX_KNOWN_PREFIXES = 256
 MAX_TURN_PREFIXES = 20
+#: As many requests can wait as a turn keeps, and one more, which makes the turn say so.
 MAX_TURN_REQUESTS = 2000
 #: Said once, in place of the first request past the limit.
 REQUESTS_CUT_PHASE = "model_requests_cut"
@@ -49,6 +51,7 @@ class MeterRecords:
     def __init__(self) -> None:
         self._lock = threading.Lock()
         self._pending: deque[MeterRecord] = deque()
+        self._waiting: Counter[str] = Counter()
         self._known: OrderedDict[str, dict[str, Any]] = OrderedDict()
         #: An unterminated line that may be a record.
         self._partial = ""
@@ -104,7 +107,9 @@ class MeterRecords:
                 self._keep(MeterRecord("prefix", record, mono))
 
     def _keep(self, record: MeterRecord) -> None:
-        if len(self._pending) < MAX_PENDING_RECORDS:
+        most = MAX_TURN_REQUESTS + 1 if record.kind == "request" else MAX_PENDING_PREFIXES
+        if self._waiting[record.kind] < most:
+            self._waiting[record.kind] += 1
             self._pending.append(record)
 
     def take(self) -> list[MeterRecord]:
@@ -112,6 +117,7 @@ class MeterRecords:
         with self._lock:
             records = list(self._pending)
             self._pending.clear()
+            self._waiting.clear()
         return records
 
 

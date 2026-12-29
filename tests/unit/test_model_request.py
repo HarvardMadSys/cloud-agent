@@ -176,3 +176,31 @@ def test_a_cli_that_leaves_after_the_last_event_has_its_whole_answer(body, expec
         request.received(body[index : index + 5])
     request.end("cancelled")
     assert log.read()[0]["outcome"] == expected
+
+
+@pytest.mark.parametrize(
+    ("body", "expected"),
+    [
+        (b"event: message_start\ndata: {}\n\nevent: message_stop\ndata: {}\n\n", "completed"),
+        (b'data: {"type":"response.completed","response":{}}\n\n', "completed"),
+        # Cut at the length asked for, and whole all the same.
+        (b"event: response.incomplete\ndata: {}\n\n", "completed"),
+        (b'data: {"choices":[{"delta":{},"finish_reason":"stop"}]}\n\n', "completed"),
+        (b"data: [DONE]\n\n", "completed"),
+        (b'event: error\ndata: {"error":{"type":"overloaded_error"}}\n\n', "failed"),
+        (b"event: response.failed\ndata: {}\n\n", "failed"),
+        (b'data: {"choices":[{"delta":{"content":"a"},"finish_reason":null}]}\n\n', "failed"),
+        (b'data: {"text":"\\"finish_reason\\":\\"stop\\""}\n\n', "failed"),
+    ],
+)
+def test_a_stream_is_whole_only_with_its_last_event(body, expected):
+    log = _Log()
+    for encoding in ("", "gzip"):
+        request = log.begin("responses", request_bytes=1)
+        headers = {"content-type": "text/event-stream; charset=utf-8", "content-encoding": encoding}
+        request.answered(200, headers.get)
+        for index in range(0, len(body), 5):
+            request.received(body[index : index + 5])
+        request.end("completed")
+    # What a compressed stream says is not read.
+    assert [one["outcome"] for one in log.read()] == [expected, "completed"]

@@ -26,12 +26,14 @@ _ID_BYTES = 4096
 _ANSWER_ID = re.compile(rb'"id"\s*:\s*"([A-Za-z0-9._:-]{1,200})"')
 #: Where the content begins, whose own ids, such as a tool call's, are not the answer's.
 _CONTENT = re.compile(rb'"(?:content|content_block|choices|delta|item|output)"\s*:')
-#: The event that ends each protocol's stream. A CLI may leave once it has read it, ahead of the
-#: end of the body. A text has no line break of its own in JSON, so none can hold a match.
+#: What says that a streamed answer is whole, in each protocol. One without it ended in an error, or
+#: too early, however well its body ended. A text has neither a line break nor a bare quote of its
+#: own in JSON, so none can hold a match.
 _LAST_EVENT = re.compile(
-    rb"\n(?:event: ?(?:message_stop|response\.completed)|data: ?\[DONE\])\r?\n"
+    rb'\n(?:event: ?|data: ?\{"type": ?")(?:message_stop|response\.(?:completed|incomplete))\b'
+    rb'|\ndata: ?\[DONE\]|"finish_reason": ?"'
 )
-#: Longer than any line that :data:`_LAST_EVENT` matches.
+#: Longer than any match of :data:`_LAST_EVENT`.
 _LAST_EVENT_BYTES = 64
 #: The response headers in which providers name a request, for a question to their support.
 _REQUEST_ID_HEADERS = ("request-id", "x-request-id", "x-oai-request-id")
@@ -71,6 +73,7 @@ class ModelRequest:
         self._start = b""
         self._response_bytes = 0
         self._tail = b"\n"
+        self._stream = False
         self._last_event = False
         self._provider_request_id: str | None = None
         self._ended = False
@@ -81,6 +84,8 @@ class ModelRequest:
         """The head of the provider's answer arrived; ``header`` reads one of its headers."""
         self._status = status
         self._encoding = (header("content-encoding") or "").strip().lower()
+        kind = (header("content-type") or "").strip().lower()
+        self._stream = kind.startswith("text/event-stream")
         for name in _REQUEST_ID_HEADERS:
             value = header(name)
             if value and PROVIDER_ID.fullmatch(value):
@@ -105,9 +110,9 @@ class ModelRequest:
         if self._ended:
             return
         self._ended = True
-        if self._last_event and self._tail.endswith((b"\n\n", b"\n\r\n")):
+        if outcome == "cancelled" and self._heard_out():
             outcome = "completed"
-        if outcome == "completed" and (self._status is None or self._status >= 300):
+        if outcome == "completed" and not self._whole():
             outcome = "failed"
         self._log.write(
             {
@@ -125,6 +130,17 @@ class ModelRequest:
                 "provider_request_id": self._provider_request_id,
             }
         )
+
+    def _heard_out(self) -> bool:
+        """Whether the CLI left only after the last event, ahead of the end of the body."""
+        return self._last_event and self._tail.endswith((b"\n\n", b"\n\r\n"))
+
+    def _whole(self) -> bool:
+        """Whether an answer whose body has ended is one; a compressed stream is taken for it."""
+        if self._status is None or self._status >= 300:
+            return False
+        readable = self._encoding in ("", "identity")
+        return self._last_event or not (self._stream and readable)
 
     def _since_start(self, moment: float) -> int:
         return round((moment - self._started) * 1000)
