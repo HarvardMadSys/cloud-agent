@@ -19,25 +19,6 @@ from fastapi import APIRouter, Depends, Header, HTTPException, Request, Response
 from fastapi.responses import JSONResponse
 
 from cloud_agent.api._held_answers import HeldAnswer, RelayedAnswer
-from cloud_agent.api._mcp_relay_callers import (
-    authorize_fence,
-    host_catalogue,
-    read_again,
-    recheck_authorized,
-    recheck_fence,
-    refresh_catalogue_entry,
-    require_relay_store,
-    residency_fence,
-    resolve_live_binding,
-    secret_in_force,
-    with_renewed_token,
-)
-from cloud_agent.api._model_relay_limits import (
-    BODY_DEADLINE_S,
-    RETRY_AFTER_S,
-    RelayBusy,
-    RelayLimits,
-)
 from cloud_agent.api._progress_answer import accepts_event_stream
 from cloud_agent.api.deps import app_http_client, get_storage
 from cloud_agent.domain.agent_memory import MemoryTask
@@ -70,18 +51,38 @@ from cloud_agent.mcp.resources import (
 from cloud_agent.mcp.runtime import get_host as _host
 from cloud_agent.memory import memory_tool
 from cloud_agent.providers import web_search
+from cloud_agent.relays.limits import (
+    BODY_DEADLINE_S,
+    RETRY_AFTER_S,
+    RelayBusy,
+    RelayLimits,
+)
+from cloud_agent.relays.mcp.callers import (
+    authorize_fence,
+    host_catalogue,
+    read_again,
+    recheck_authorized,
+    recheck_fence,
+    refresh_catalogue_entry,
+    require_relay_store,
+    residency_fence,
+    resolve_live_binding,
+    secret_in_force,
+    with_renewed_token,
+)
 from cloud_agent_shared.json_values import count_values
 from cloud_agent_shared.storable_text import encodable_json
 
 if TYPE_CHECKING:
     from collections.abc import AsyncIterator, Awaitable, Callable
 
-    from cloud_agent.api._mcp_relay_callers import Authorized
-    from cloud_agent.api._model_relay_limits import RelaySlot
+    from cloud_agent.relays.limits import RelaySlot
+    from cloud_agent.relays.mcp.callers import Authorized
     from cloud_agent.storage.assembly import Storage
 
 
-logger = get_logger(__name__)
+# The name its log lines have always had.
+logger = get_logger("cloud_agent.api.mcp_relay")
 
 
 router = APIRouter(prefix="/v1/agent/mcp")

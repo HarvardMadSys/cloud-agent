@@ -36,7 +36,11 @@ from starlette.datastructures import Headers
 from starlette.requests import ClientDisconnect
 
 from cloud_agent.api._database_unavailable import RETRY_AFTER_SECONDS
-from cloud_agent.api._github_relay_limits import (
+from cloud_agent.api._held_answers import RelayedAnswer
+from cloud_agent.api.deps import get_agent_app_credentials, get_storage
+from cloud_agent.logging_utils import get_logger
+from cloud_agent.outbound.clients import AddressPolicy, no_cookies, outbound_client
+from cloud_agent.relays.github.limits import (
     CALLER_MAX_REFUSED_PUSHES,
     MAX_IN_FLIGHT,
     MAX_REFUSED_PUSHES,
@@ -45,12 +49,8 @@ from cloud_agent.api._github_relay_limits import (
     RelayLimits,
     RelaySlot,
 )
-from cloud_agent.api._github_relay_records import CreatedPullRequest, PullRequestRecords
-from cloud_agent.api._held_answers import RelayedAnswer
-from cloud_agent.api._relay_pool import limit_idle_connections
-from cloud_agent.api.deps import get_agent_app_credentials, get_storage
-from cloud_agent.logging_utils import get_logger
-from cloud_agent.outbound.clients import AddressPolicy, no_cookies, outbound_client
+from cloud_agent.relays.github.records import CreatedPullRequest, PullRequestRecords
+from cloud_agent.relays.idle_connections import limit_idle_connections
 from cloud_agent.settings import application_name
 from cloud_agent.source_control.github_app import GitHubAppError
 from cloud_agent.source_control.github_relay_policy import (
@@ -129,8 +129,8 @@ _BODY_HEADERS = frozenset(
 
 #: A push of a large repository can take minutes either way.
 _UPSTREAM_TIMEOUT = httpx.Timeout(connect=15.0, read=600.0, write=600.0, pool=15.0)
-#: Connections to GitHub, as many as requests admitted (``api._github_relay_limits``), so none
-#: waits for one. Few idle ones are kept (``_relay_pool``): httpcore 1.0's pool walks every
+#: Connections to GitHub, as many as requests admitted (``relays.github.limits``), so none
+#: waits for one. Few idle ones are kept (``relays.idle_connections``): httpcore 1.0's pool walks every
 #: connection per idle one, and keeping 150 made the next 150 requests take four seconds to
 #: dispatch.
 _UPSTREAM_LIMITS = httpx.Limits(
@@ -183,7 +183,7 @@ _LIMITS = RelayLimits()
 
 
 def get_limits() -> RelayLimits:
-    """Dependency: the process's requests at GitHub (``api._github_relay_limits``)."""
+    """Dependency: the process's requests at GitHub (``relays.github.limits``)."""
     return _LIMITS
 
 
@@ -192,7 +192,7 @@ _RECORDS = PullRequestRecords()
 
 
 def get_records() -> PullRequestRecords:
-    """Dependency: the process's pull requests not recorded yet (``api._github_relay_records``)."""
+    """Dependency: the process's pull requests not recorded yet (``relays.github.records``)."""
     return _RECORDS
 
 

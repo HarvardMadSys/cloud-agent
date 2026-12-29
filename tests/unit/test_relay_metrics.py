@@ -33,12 +33,14 @@ from tests.support.services import started_kind, use_services
 from tests.unit.test_metrics import _loops, _reading, _Source as DeploymentSource
 
 from cloud_agent import app as app_module, metrics
-from cloud_agent.api import github_relay, mcp_relay, model_relay
 from cloud_agent.api.deps import get_storage
 from cloud_agent.bootstrap.background_loops import LoopState
 from cloud_agent.domain.metrics import PoolUsage
 from cloud_agent.metrics import METRICS_PORT
 from cloud_agent.metrics.http import HTTP_DURATION, HTTP_REQUESTS
+from cloud_agent.relays.github import relay as github_relay
+from cloud_agent.relays.mcp import relay as mcp_relay
+from cloud_agent.relays.model import relay as model_relay
 from cloud_agent.tokens import mint_residency_model_token
 
 ROOT = Path(__file__).resolve().parents[2]

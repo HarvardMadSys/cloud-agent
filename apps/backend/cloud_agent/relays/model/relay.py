@@ -33,25 +33,7 @@ from fastapi import APIRouter, Depends, Request
 from fastapi.responses import JSONResponse, Response
 
 from cloud_agent.api._held_answers import RelayedAnswer
-from cloud_agent.api._model_relay_charges import (
-    CUT_REQUESTS_S,
-    PendingCharges,
-    end_tasks,
-    report_unfinished,
-)
-from cloud_agent.api._model_relay_key import check_key, key_refused
-from cloud_agent.api._model_relay_limits import (
-    BODY_DEADLINE_S,
-    MAX_BODY_BYTES,
-    MAX_IN_FLIGHT,
-    RETRY_AFTER_S,
-    ReadFailed,
-    RelayBusy,
-    RelayLimits,
-)
-from cloud_agent.api._relay_pool import limit_idle_connections
 from cloud_agent.api.deps import bearer_token, get_storage
-from cloud_agent.api.services import ModelRelayServices
 from cloud_agent.application.model_connection_check import guard_base_url
 from cloud_agent.application.model_connection_stream import CheckStop
 from cloud_agent.application.model_connections import (
@@ -73,6 +55,24 @@ from cloud_agent.domain.operator_models import (
 )
 from cloud_agent.logging_utils import get_logger
 from cloud_agent.outbound.clients import AddressPolicy, no_cookies, outbound_client
+from cloud_agent.relays.idle_connections import limit_idle_connections
+from cloud_agent.relays.limits import (
+    BODY_DEADLINE_S,
+    MAX_BODY_BYTES,
+    MAX_IN_FLIGHT,
+    RETRY_AFTER_S,
+    ReadFailed,
+    RelayBusy,
+    RelayLimits,
+)
+from cloud_agent.relays.model.charges import (
+    CUT_REQUESTS_S,
+    PendingCharges,
+    end_tasks,
+    report_unfinished,
+)
+from cloud_agent.relays.model.key_checks import check_key, key_refused
+from cloud_agent.relays.model.services import ModelRelayServices
 from cloud_agent.tokens import InvalidAgentToken, SigningKeyMissing, parse_residency_model_token
 from cloud_agent.workers.process_services import services_of
 from cloud_agent_shared import log_context
@@ -83,9 +83,9 @@ if TYPE_CHECKING:
 
     from starlette.types import Scope
 
-    from cloud_agent.api._model_relay_limits import RelaySlot
     from cloud_agent.domain.model_request import ModelRequest
     from cloud_agent.domain.operator_models import ModelPrices, RelayRoute
+    from cloud_agent.relays.limits import RelaySlot
     from cloud_agent.storage.assembly import Storage
 
 logger = get_logger("cloud_agent.model_relay")
@@ -129,8 +129,8 @@ _FORWARDED_HEADERS = frozenset(
 #: An answer can stream for minutes; a stalled connection still ends.
 _UPSTREAM_TIMEOUT = httpx.Timeout(connect=15.0, read=600.0, write=600.0, pool=15.0)
 #: Connections to providers, as many as the requests let in flight at once
-#: (``_model_relay_limits``), so none waits for one. Few idle ones are kept
-#: (``_relay_pool``): httpcore 1.0's pool walks every connection per idle one, and keeping 150
+#: (``relays.limits``), so none waits for one. Few idle ones are kept
+#: (``relays.idle_connections``): httpcore 1.0's pool walks every connection per idle one, and keeping 150
 #: made the next 150 calls take four seconds to dispatch on this one event loop.
 _UPSTREAM_LIMITS = httpx.Limits(
     max_connections=MAX_IN_FLIGHT, max_keepalive_connections=20, keepalive_expiry=5.0

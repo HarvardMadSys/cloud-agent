@@ -4,8 +4,8 @@ The start builds one of the classes below and attaches it to the application, an
 :func:`services_of` reads it. Every field is required, so a service that nobody built fails the
 start, and no route finds it missing later.
 
-A listener whose routes keep more for themselves has a class in ``api/services.py`` that extends
-one of these.
+A listener whose routes keep more for themselves has a class beside them that extends one of these:
+``api/services.py`` and ``relays/model/services.py``.
 """
 
 from __future__ import annotations

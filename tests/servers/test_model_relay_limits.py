@@ -26,9 +26,9 @@ from tests.servers.test_model_relay import (
     _upstream,
 )
 
-from cloud_agent.api import model_relay
-from cloud_agent.api._model_relay_limits import ReadFailed, ReadLane, RelayBusy, RelayLimits
 from cloud_agent.domain.model_request import ModelRequest, read_model_request
+from cloud_agent.relays.limits import ReadFailed, ReadLane, RelayBusy, RelayLimits
+from cloud_agent.relays.model import relay as model_relay
 from cloud_agent.tokens import mint_residency_model_token
 
 if TYPE_CHECKING:

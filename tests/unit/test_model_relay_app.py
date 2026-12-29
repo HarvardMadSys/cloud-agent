@@ -14,14 +14,14 @@ from tests.support.held_upstream import HeldUpstream
 from tests.support.services import started_kind, use_services
 
 from cloud_agent import app as app_module
-from cloud_agent.api import model_relay
-from cloud_agent.api._model_relay_charges import CANCEL_WAIT_S, CUT_REQUESTS_S, LAST_TRY_S
-from cloud_agent.api._model_relay_limits import ReadLane, RelayLimits
 from cloud_agent.bootstrap.lifespan import POOL_CLOSE_S
 from cloud_agent.outbound.addresses import (
     EgressPolicy,
     check_addresses,
 )
+from cloud_agent.relays.limits import ReadLane, RelayLimits
+from cloud_agent.relays.model import relay as model_relay
+from cloud_agent.relays.model.charges import CANCEL_WAIT_S, CUT_REQUESTS_S, LAST_TRY_S
 from cloud_agent.tokens import mint_residency_model_token
 
 pytestmark = pytest.mark.asyncio
