@@ -166,7 +166,9 @@ HOST_SETTINGS: tuple[HostSetting, ...] = (
         ),
         guide="configuration.md#sandbox-manager-runtime-and-reporting",
         unit="MiB",
-        default=1024,
+        # A start holds the checkout and its archive or copy at once, up to twice
+        # ``source_import_max_mib``, and several can start together.
+        default=5120,
         minimum=1,
         maximum=1048576,
         scope="runner",

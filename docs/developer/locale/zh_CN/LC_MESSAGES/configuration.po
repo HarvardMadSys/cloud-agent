@@ -2958,6 +2958,10 @@ msgid "Storage reserve for new sandboxes"
 msgstr "为新沙箱保留的存储"
 
 #: ../developer/configuration.md:1
+msgid "5,120 MiB"
+msgstr "5,120 MiB"
+
+#: ../developer/configuration.md:1
 msgid "1 to 1,048,576 MiB"
 msgstr "1 至 1,048,576 MiB"
 

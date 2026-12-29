@@ -32,6 +32,12 @@ def test_every_setting_names_its_host_variable_and_a_default_inside_its_bounds()
         assert setting.accepts(setting.default)
 
 
+def test_the_storage_reserve_holds_the_largest_repository_of_two_new_chats():
+    """The import keeps the checkout and its archive, or its copy in the sandbox, at once."""
+    defaults = default_values()
+    assert defaults["storage_min_available_mib"] >= 2 * 2 * defaults["source_import_max_mib"]
+
+
 def test_a_host_compose_fallback_is_the_settings_default():
     """A host boots on its compose fallback until its first settings answer.
 
