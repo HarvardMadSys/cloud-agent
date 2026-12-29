@@ -55,7 +55,6 @@ function turn(id: string, turnNo: number, durationMs: number): AgentJobApi {
         context_status: null,
       },
     ],
-    resources: null,
   } as AgentJobApi;
 }
 
@@ -192,7 +191,6 @@ describe('ConversationMetricsProvider', () => {
           {
             ...job.attempt_telemetry[0],
             tool_time_ms: 1_000,
-            tool_calls_truncated: false,
             tool_timing_exact: true,
           },
         ],

@@ -11,7 +11,6 @@ import {
   toDisplayGoal,
   toDisplayState,
 } from './jobState';
-import { toTurnResources } from './resources';
 
 function projectFields(
   job: AgentJobApi,
@@ -107,7 +106,6 @@ export function recordedJob(job: AgentJobApi): AgentJob {
     ...session(job),
     ...(workspacePrUrl ? { workspacePrUrl } : {}),
     ...(typeof job.duration_ms === 'number' ? { durationMs: job.duration_ms } : {}),
-    ...(job.resources ? { resources: toTurnResources(job.resources) } : {}),
     attempts: [],
     events: [],
     diffFiles: [],

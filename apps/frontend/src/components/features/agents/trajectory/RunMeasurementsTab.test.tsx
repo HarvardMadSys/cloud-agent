@@ -6,17 +6,17 @@ import { useState, type ComponentProps } from 'react';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 
 import {
-  getAgentAttemptTelemetry,
+  getAgentAttemptTrajectory,
   getAgentTrajectoryTimings,
-  type AgentAttemptTelemetryApi,
+  type AgentAttemptTrajectoryApi,
   type AgentJobApi,
-  type AttemptResourcesApi,
 } from '@/lib/api/agents';
 import { readAnswered } from '@/lib/api/serverReach';
 import { APIError } from '@/lib/utils/errors';
 import { jobRow } from '@/test/agentJobs';
 import { deferred } from '@/test/deferred';
 import { storedOnClock as record } from '@/test/storedEvents';
+import { attemptTrajectory, observed, span } from '@/test/trajectories';
 import { AgentReadProvider } from '../AgentReadProvider';
 import { ConversationMetricsProvider } from '../job-detail/conversationMetrics';
 import { RunDetails } from './RunDetails';
@@ -27,12 +27,12 @@ import type { StoredEvent } from './trajectorySteps';
 vi.mock('next/navigation', () => ({ useRouter: () => ({ push: vi.fn() }) }));
 vi.mock('@/lib/api/agents', () => ({
   AGENT_TRAJECTORY_TIMING_BATCH_SIZE: 100,
-  getAgentAttemptTelemetry: vi.fn(),
+  getAgentAttemptTrajectory: vi.fn(),
   getAgentJobUsage: () => new Promise(() => {}),
   getAgentTrajectoryTimings: vi.fn(),
 }));
 
-const read = vi.mocked(getAgentAttemptTelemetry);
+const read = vi.mocked(getAgentAttemptTrajectory);
 const timings = vi.mocked(getAgentTrajectoryTimings);
 
 beforeEach(() => {
@@ -41,88 +41,24 @@ beforeEach(() => {
 });
 afterEach(cleanup);
 
-const RESOURCES: AttemptResourcesApi = {
-  cpu_usec: 2_500_000,
-  mem_peak_bytes: 64 * 1024 * 1024,
-  net_rx_bytes: 2048,
-  net_tx_bytes: 1024,
-  mem_avg_bytes: null,
-  io_read_bytes: null,
-  io_write_bytes: null,
-  sample_count: 5,
-  coverage: 0.5,
-  sampler_version: '1',
-  tool_time_ms: 3000,
-  tool_calls: [
-    {
-      call_seq: 1,
-      tool_use_id: 'c1',
-      tool_name: 'Bash',
-      timing_source: 'exact',
-      started_at: null,
-      duration_ms: 3000,
-      sample_count: 3,
-      overlap_n: 1,
-      measured_span_ms: 3000,
-      cpu_usec_exclusive: 1_500_000,
-      cpu_usec_shared: null,
-      mem_peak_exclusive_bytes: 32 * 1024 * 1024,
-      mem_peak_shared_bytes: null,
-      process_count: 1,
-      process_cpu_usec: null,
-      process_mem_peak_bytes: null,
-      process_io_read_bytes: null,
-      process_io_write_bytes: null,
-      process_resources_partial: false,
-    },
-  ],
-  process_observer: 'exec',
-  process_observation_complete: false,
-  process_events_lost: 0,
-  tool_calls_truncated: false,
-  processes_truncated: false,
-  turn_summary: null,
-  processes: [
-    {
-      process_seq: 1,
-      uid: 1000,
-      tgid: 42,
-      ppid: 1,
-      observed_fork: true,
-      observed_exec: true,
-      observed_exit: true,
-      pid: 42,
-      comm: 'make',
-      executable: '/usr/bin/make',
-      started_at: null,
-      started_offset_ms: 100,
-      duration_ms: 2900,
-      cpu_usec: 1_500_000,
-      mem_peak_bytes: null,
-      io_read_bytes: null,
-      io_write_bytes: null,
-      io_rchar_bytes: null,
-      io_wchar_bytes: null,
-      exit_code: 0,
-      tool_call_seqs: [1],
-    },
-  ],
-};
+const MEASURED = [
+  observed({ process_observation_complete: false }),
+  span(1, 'tool', {
+    name: 'Bash',
+    clock: 'exact',
+    duration_ms: 3000,
+    facts: { call_id: 'c1', cpu_usec: 1_500_000, mem_peak_bytes: 32 * 1024 * 1024 },
+  }),
+  span(2, 'process', {
+    name: 'make',
+    parent: 1,
+    duration_ms: 2900,
+    facts: { executable: '/usr/bin/make', pid: 42, exit_code: 0, cpu_usec: 1_500_000 },
+  }),
+];
 
-function telemetry(
-  attempt_id: number,
-  resources: AttemptResourcesApi | null = RESOURCES,
-): AgentAttemptTelemetryApi {
-  return {
-    attempt_id,
-    attempt_no: 1,
-    continuity_mode: null,
-    context_status: null,
-    started_at: null,
-    duration_ms: 10_000,
-    resources,
-  };
-}
+const trajectory = (attemptId: number, spans = MEASURED) =>
+  attemptTrajectory(attemptId, { duration_ms: 10_000, tool_time_ms: 3000, spans });
 
 const calls = (attempt_id: number) => [
   record(1, 'tool_use', { id: 'c1', name: 'Bash', input: { command: 'make' } }, { attempt_id }),
@@ -188,7 +124,6 @@ async function show(ids: number[], shown: Shown = {}) {
         finished_at: null,
         duration_ms: 10_000,
         tool_time_ms: null,
-        tool_calls_truncated: false,
         tool_timing_exact: false,
       })),
     })),
@@ -204,35 +139,23 @@ async function show(ids: number[], shown: Shown = {}) {
 
 const running = (current_attempt_id = 7) => row({ state: 'running', current_attempt_id });
 
-it('shows what was measured of the run, of each call and of each program', async () => {
-  read.mockResolvedValue(telemetry(7));
+it('shows what was measured of each call and of each program', async () => {
+  read.mockResolvedValue(trajectory(7));
   await show([7]);
 
   const table = await screen.findByRole('region', { name: 'Tool call measurements' });
   expect(within(table).getByText('Bash')).toBeInTheDocument();
   expect(within(table).getByText('3s')).toBeInTheDocument();
   expect(within(table).getByText('32MB')).toBeInTheDocument();
-  expect(screen.getByText(/peak memory/)).toBeInTheDocument();
-  expect(screen.getByText(/network/)).toBeInTheDocument();
   expect(screen.getByText(/using tools/)).toBeInTheDocument();
   const programs = screen.getByRole('region', { name: 'Process details' });
   expect(within(programs).getByText('/usr/bin/make')).toBeInTheDocument();
   expect(screen.getByText('Process data is incomplete.')).toBeInTheDocument();
-  // The share that was sampled needs no click here.
-  expect(screen.getByRole('note')).toHaveTextContent('50%');
-});
-
-it('says so when the run made more calls than the host kept', async () => {
-  read.mockResolvedValue(telemetry(7, { ...RESOURCES, tool_calls_truncated: true }));
-  await show([7]);
-
-  expect(
-    await screen.findByText('This run made more calls than are listed here.'),
-  ).toBeInTheDocument();
+  expect(screen.queryByText(/^CPU and memory/)).not.toBeInTheDocument();
 });
 
 it('shows every attempt of a retried run, each with its own figures', async () => {
-  read.mockImplementation(async (_job, attemptId) => telemetry(attemptId));
+  read.mockImplementation(async (_job, attemptId) => trajectory(attemptId));
   await show([7, 9]);
 
   expect(await screen.findAllByRole('region', { name: 'Tool call measurements' })).toHaveLength(2);
@@ -243,7 +166,7 @@ it('shows every attempt of a retried run, each with its own figures', async () =
 });
 
 it('lists the calls while the figures load, and offers to read them again when they cannot be read', async () => {
-  const figures = deferred<AgentAttemptTelemetryApi>();
+  const figures = deferred<AgentAttemptTrajectoryApi>();
   read.mockReturnValueOnce(figures.promise);
   await show([7]);
   expect(screen.getByRole('status')).toHaveTextContent('Loading this run’s details…');
@@ -255,7 +178,7 @@ it('lists the calls while the figures load, and offers to read them again when t
   expect(screen.getByText(/Could not load this run’s details/)).toBeInTheDocument();
   expect(table).toBeInTheDocument();
 
-  read.mockResolvedValue(telemetry(7));
+  read.mockResolvedValue(trajectory(7));
   fireEvent.click(screen.getByRole('button', { name: 'Retry' }));
   expect(await screen.findByText('/usr/bin/make')).toBeInTheDocument();
   expect(screen.queryByText(/Could not load/)).not.toBeInTheDocument();
@@ -268,48 +191,38 @@ it('lists the calls while the server does not answer', async () => {
   expect(screen.getByRole('status')).toHaveTextContent('Loading this run’s details…');
   expect(screen.getByRole('region', { name: 'Tool call measurements' })).toBeInTheDocument();
 
-  read.mockResolvedValue(telemetry(7));
+  read.mockResolvedValue(trajectory(7));
   act(() => readAnswered());
   expect(await screen.findByText('/usr/bin/make')).toBeInTheDocument();
 });
 
 it('keeps the figures it has when they cannot be read again', async () => {
-  read.mockResolvedValueOnce(telemetry(7));
+  read.mockResolvedValueOnce(trajectory(7));
   const update = await show([7], { job: running() });
   read.mockRejectedValueOnce(new APIError('No', 'INTERNAL_ERROR', 500));
 
   await update({ job: row({ revision: 2, current_attempt_id: 7 }) });
   expect(await screen.findByText(/Could not load this run’s details/)).toBeInTheDocument();
-  expect(screen.getByText(/peak memory/)).toBeInTheDocument();
+  expect(screen.getByText('/usr/bin/make')).toBeInTheDocument();
 });
 
 it('refuses the figures of another attempt', async () => {
-  read.mockResolvedValue(telemetry(8));
+  read.mockResolvedValue(trajectory(8));
   await show([7]);
 
   expect(await screen.findByText(/Could not load this run’s details/)).toBeInTheDocument();
 });
 
 it('says what was not measured and that no call was made', async () => {
-  read.mockResolvedValue(telemetry(7, null));
+  read.mockResolvedValue(trajectory(7, []));
   await show([7], { events: [] });
 
-  expect(await screen.findByText('CPU, memory and network were not measured.')).toBeInTheDocument();
+  expect(await screen.findByText('CPU and memory were not measured.')).toBeInTheDocument();
   expect(screen.getByText('No tool calls were recorded.')).toBeInTheDocument();
 });
 
-it('leaves out a figure that was not measured rather than showing zero', async () => {
-  read.mockResolvedValue(
-    telemetry(7, { ...RESOURCES, cpu_usec: null, net_rx_bytes: null, net_tx_bytes: null }),
-  );
-  await show([7]);
-
-  const line = (await screen.findByText(/peak memory/)).closest('p')!;
-  expect(line).toHaveTextContent(/^peak memory 64MB$/);
-});
-
 it('does not say that no call was made when the sandbox measured one', async () => {
-  read.mockResolvedValue(telemetry(7));
+  read.mockResolvedValue(trajectory(7));
   await show([7], { events: [] });
 
   expect(await screen.findByText('/usr/bin/make')).toBeInTheDocument();
@@ -325,15 +238,15 @@ it('reads nothing for a run without an attempt', async () => {
 
 it('lists the attempt the row names when neither the timings nor the events came', async () => {
   timings.mockRejectedValue(new APIError('INTERNAL_ERROR', 'No', 500));
-  read.mockResolvedValue(telemetry(7));
+  read.mockResolvedValue(trajectory(7));
   const job = row({ current_attempt_id: 7 });
   render(panel({ job }, [job]));
-  expect(await screen.findByText(/peak memory/)).toBeInTheDocument();
+  expect(await screen.findByText('/usr/bin/make')).toBeInTheDocument();
   expect(screen.queryByText('This run has no recorded attempts.')).toBeNull();
 });
 
 it('moves the focus to the tab that "Open tab" opens', async () => {
-  read.mockResolvedValue(telemetry(7));
+  read.mockResolvedValue(trajectory(7));
   function Tabs() {
     const [tab, setTab] = useState<RunTab>('overview');
     return (
@@ -352,7 +265,7 @@ it('moves the focus to the tab that "Open tab" opens', async () => {
 });
 
 it('lists an attempt of an earlier turn that stored no event, by its number', async () => {
-  read.mockImplementation(async (_job, attemptId) => telemetry(attemptId));
+  read.mockImplementation(async (_job, attemptId) => trajectory(attemptId));
   await show([41, 43], { events: calls(43) });
 
   expect(await screen.findByRole('heading', { name: 'Attempt 1' })).toBeInTheDocument();
@@ -361,7 +274,7 @@ it('lists an attempt of an earlier turn that stored no event, by its number', as
 });
 
 it('keeps the numbers while the attempts’ timing is read again', async () => {
-  read.mockImplementation(async (_job, attemptId) => telemetry(attemptId));
+  read.mockImplementation(async (_job, attemptId) => trajectory(attemptId));
   const update = await show([41, 43]);
   timings.mockReturnValue(new Promise(() => {}));
 
@@ -371,31 +284,31 @@ it('keeps the numbers while the attempts’ timing is read again', async () => {
 });
 
 it('says of a running attempt that its figures are still to come', async () => {
-  read.mockImplementation(async (_job, attemptId) => telemetry(attemptId, null));
+  read.mockImplementation(async (_job, attemptId) => trajectory(attemptId, []));
   await show([5, 7], { job: running() });
 
-  expect(screen.getByText(/network are reported when the run ends/)).toBeInTheDocument();
+  expect(screen.getByText(/memory are reported when the run ends/)).toBeInTheDocument();
   // The attempt before it has ended.
-  expect(screen.getAllByText('CPU, memory and network were not measured.')).toHaveLength(1);
+  expect(screen.getAllByText('CPU and memory were not measured.')).toHaveLength(1);
 });
 
 it('says nothing is running for a turn that waits for its next attempt', async () => {
-  read.mockResolvedValue(telemetry(7, null));
+  read.mockResolvedValue(trajectory(7, []));
   await show([7], { job: row({ state: 'queued', current_attempt_id: 7 }) });
 
-  expect(screen.getByText('CPU, memory and network were not measured.')).toBeInTheDocument();
+  expect(screen.getByText('CPU and memory were not measured.')).toBeInTheDocument();
 });
 
 it('keeps the opened calls when the run ends, and reads only the attempt that ran again', async () => {
   read.mockImplementation(async (_job, attemptId) =>
-    telemetry(attemptId, attemptId === 7 ? null : RESOURCES),
+    trajectory(attemptId, attemptId === 7 ? [] : MEASURED),
   );
   const update = await show([5, 7], { job: running() });
   const tables = screen.getAllByRole('region', { name: 'Tool call measurements' });
   const call = tables[1].querySelector('details')!;
   call.open = true;
   read.mockClear();
-  const figures = deferred<AgentAttemptTelemetryApi>();
+  const figures = deferred<AgentAttemptTrajectoryApi>();
   read.mockReturnValue(figures.promise);
 
   await update({ job: row({ revision: 2, current_attempt_id: 7 }) });
@@ -404,14 +317,14 @@ it('keeps the opened calls when the run ends, and reads only the attempt that ra
   // The figures of the attempt that had ended stay as they are.
   expect(screen.getAllByText('/usr/bin/make')).toHaveLength(1);
 
-  await act(async () => figures.resolve(telemetry(7)));
+  await act(async () => figures.resolve(trajectory(7)));
   await waitFor(() => expect(screen.getAllByText('/usr/bin/make')).toHaveLength(2));
   expect(call).toBeInTheDocument();
   expect(call.open).toBe(true);
 });
 
 it('does not say that no call was made before the events are read', async () => {
-  read.mockResolvedValue(telemetry(7, null));
+  read.mockResolvedValue(trajectory(7, []));
   const update = await show([7], { events: [], eventsLoading: true });
   expect(screen.queryByText('No tool calls were recorded.')).not.toBeInTheDocument();
   expect(screen.getByText('Loading this run’s details…')).toBeInTheDocument();

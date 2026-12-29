@@ -267,8 +267,8 @@ export const trajectoryEn = english({
   'runDetails.attemptIdEvents.one': 'Attempt ID {id} · {count} event',
   'runDetails.attemptIdEvents.other': 'Attempt ID {id} · {count} events',
   'runDetails.measurementsTitle': 'Run {number} measurements',
-  'runDetails.notMeasured': 'CPU, memory and network were not measured.',
-  'runDetails.measuredAtEnd': 'CPU, memory and network are reported when the run ends.',
+  'runDetails.notMeasured': 'CPU and memory were not measured.',
+  'runDetails.measuredAtEnd': 'CPU and memory are reported when the run ends.',
   'runDetails.eventsUnread':
     'The run’s records could not all be read, so tool calls may be missing here.',
   'runDetails.noToolCalls': 'No tool calls were recorded.',
@@ -287,10 +287,7 @@ export const trajectoryEn = english({
     'The diff shows the task’s current workspace, not only this run’s changes.',
   'runDetails.openDraftPr': 'Open draft pull request',
 
-  'measurements.peakMemory': 'peak memory',
-  'measurements.network': 'network',
   'measurements.notAvailable': 'Not available',
-  'measurements.shared': 'Includes other calls running at the same time; an upper bound.',
   'measurements.accounted': 'Child processes only; peak memory is the largest single process.',
   'measurements.accountedPartial':
     'At least this much; some usage is missing. Child processes only; peak memory is the largest single process.',
@@ -314,11 +311,8 @@ export const trajectoryEn = english({
   'measurements.approximate': 'Approximate duration',
   'measurements.unfinished': 'unfinished',
   'measurements.processesFloor': 'At least this many processes; some data is missing.',
-  'measurements.truncated': 'This run made more calls than are listed here.',
   'measurements.stillRunning': 'still running',
   'measurements.processesIncomplete': 'Process data is incomplete.',
-  'measurements.partialDetail':
-    'Usage covers {percent}% of this run, so the actual usage may be higher.',
   'measurements.processDetails': 'Process details',
   'measurements.loadingAttempt': 'Loading this run’s details…',
   'measurements.attemptUnavailable': 'Could not load this run’s details.',

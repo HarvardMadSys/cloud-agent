@@ -1,6 +1,5 @@
 import type {
   AgentAttemptSummaryApi,
-  AgentAttemptTelemetryApi,
   AgentJobApi,
   AgentThreadApi,
   GoalApi,
@@ -61,11 +60,6 @@ export function attemptSummary(
     duration_ms: null,
     ...fields,
   };
-}
-
-/** An attempt's telemetry read before anything was measured. */
-export function attemptTelemetry(attemptId = 1): AgentAttemptTelemetryApi {
-  return { ...attemptSummary(attemptId), resources: null };
 }
 
 /** An active conversation goal, one round in. */

@@ -10,7 +10,7 @@ import type { TrajectoryStep } from './trajectorySteps';
 import { ToolPayloadTab } from './ToolPayloadTab';
 import { ToolResultTab } from './ToolResultTab';
 import { ToolSummaryTab } from './ToolSummaryTab';
-import { ToolTimingRows, type ToolCallTelemetry } from './ToolTimingTab';
+import { ToolTimingRows } from './ToolTimingTab';
 
 import type { ToolTab } from './trajectoryInspectorTabs';
 
@@ -19,7 +19,7 @@ export function ToolStepDetails({
   tab,
   parent,
   delegatedSteps = [],
-  telemetry,
+  measuredMs = null,
   onSelectStep,
   onSelectTab,
 }: {
@@ -27,7 +27,8 @@ export function ToolStepDetails({
   tab: ToolTab;
   parent?: TrajectoryStep;
   delegatedSteps?: TrajectoryStep[];
-  telemetry?: ToolCallTelemetry | null;
+  /** How long the sandbox measured the call to take. */
+  measuredMs?: number | null;
   onSelectStep?: (key: string) => void;
   onSelectTab: (tab: ToolTab) => void;
 }) {
@@ -36,10 +37,6 @@ export function ToolStepDetails({
     () => step.sourceEvents.filter((event) => event.event_type === 'tool_result'),
     [step.sourceEvents],
   );
-  // A step whose records disagree names no single call, so the attempt's own measurement cannot be
-  // attributed to it either.
-  const exactTiming =
-    !step.ambiguity && telemetry?.timingSource === 'exact' && telemetry.durationMs !== null;
 
   if (tab === 'payload') {
     return (
@@ -60,7 +57,7 @@ export function ToolStepDetails({
   if (tab === 'timing') {
     return (
       <TabPanel idPrefix={idPrefix} tab="timing">
-        <ToolTimingRows step={step} telemetry={telemetry} exactTiming={exactTiming} />
+        <ToolTimingRows step={step} measuredMs={measuredMs} />
       </TabPanel>
     );
   }
@@ -72,8 +69,7 @@ export function ToolStepDetails({
         parent={parent}
         delegatedSteps={delegatedSteps}
         resultEvents={resultEvents}
-        telemetry={telemetry}
-        exactTiming={exactTiming}
+        measuredMs={measuredMs}
         onSelectStep={onSelectStep}
         onSelectTab={onSelectTab}
       />

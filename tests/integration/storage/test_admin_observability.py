@@ -10,17 +10,20 @@ from fastapi import FastAPI
 from httpx import ASGITransport, AsyncClient
 from tests.support.admin_observability import safe_title as _safe_title
 from tests.support.admin_sandboxes import member as _member, seed as _seed_sandbox
-from tests.support.agent_jobs import create_job as _create_job
+from tests.support.agent_jobs import claim_job, create_job as _create_job
 from tests.support.attempt_ledger import seed_attempt as _seed_attempt
 from tests.support.services import use_services
 from tests.support.usage import END, START, job_usage_inputs
 
 from cloud_agent.api import admin_runs
-from cloud_agent.api._job_views import _attempt_resources
+from cloud_agent.api._trajectory_views import trajectory_fields
 from cloud_agent.api.deps import get_storage
 from cloud_agent.domain.cursors import cursor_scope, decode_cursor
+from cloud_agent.domain.execution import ReportedEvent
 from cloud_agent.domain.thread_stats import reduce_attempts
 from cloud_agent.schemas.admin_observability import RunCursor, RunFilters
+from cloud_agent.schemas.resources import WorkerResourcesRequest
+from cloud_agent.schemas.trajectory import AgentAttemptTrajectory
 from cloud_agent.usage.turn_report import summarize_job_rollups
 
 pytestmark = [pytest.mark.dbtest, pytest.mark.asyncio]
@@ -535,40 +538,65 @@ async def test_numeric_projection_matches_owner_accounting_for_blocks_and_attemp
     assert "PRIVATE" not in json.dumps(admin_inputs, default=str)
 
 
-async def test_resources_preserve_measurement_scope_and_never_read_another_jobs_attempt(
-    ledger_db, ledger_store
-):
-    job, attempt = await _seed_attempt(ledger_db, ledger_store)
-    other, other_attempt = await _seed_attempt(ledger_db, ledger_store)
-    async with ledger_db.acquire() as conn:
-        await conn.execute(
-            "INSERT INTO agent_attempt_resources (job_id, attempt_id, sampler_version, coverage, process_observer, process_observation_complete) VALUES ($1, $2, 'shared-member-v1', 0, 'kata-guest', TRUE)",
-            job["id"],
-            attempt,
-        )
-        for seq, timing in ((1, "exact"), (2, "message")):
-            await conn.execute(
-                "INSERT INTO agent_tool_call_resources (attempt_id, call_seq, tool_use_id, tool_name, timing_source, duration_ms, process_count, process_cpu_usec) VALUES ($1, $2, $3, 'Bash', $4, 35, 1, 1200)",
-                attempt,
-                seq,
-                f"tool-{seq}",
-                timing,
-            )
-        await conn.execute(
-            "INSERT INTO agent_process_observations (attempt_id, process_seq, uid, pid, tgid, comm, started_offset_ms, duration_ms, exit_code, observed_exit, tool_call_seqs, cpu_usec, mem_peak_bytes) VALUES ($1, 1, 1000, 42, 42, 'python', 5, 25, 0, TRUE, ARRAY[1], 1200, 4096)",
-            attempt,
-        )
-    queries = ledger_store.admin_runs
-    row = await queries.resources(job["id"], attempt)
-    resources = _attempt_resources(row)
-    assert resources.cpu_usec is None
-    assert resources.coverage == 0
-    assert resources.process_observation_complete is True
-    assert [call.timing_source for call in resources.tool_calls] == ["exact", "message"]
-    assert resources.tool_calls[0].process_cpu_usec == 1200
-    assert resources.tool_calls[0].process_mem_peak_bytes is None
-    assert resources.processes[0].cpu_usec == 1200
-    assert resources.processes[0].mem_peak_bytes == 4096
-    assert await queries.resources(job["id"], other_attempt) is None
-    assert await queries.resources(other["id"], attempt) is None
-    assert _attempt_resources(await queries.resources(other["id"], other_attempt)) is None
+async def test_an_attempts_measurements_keep_their_scope_and_say_nothing_private(ledger_store):
+    """One call that the sandbox measured, one that the host only read, and a process."""
+    job = await _create_job(ledger_store)
+    claim = await claim_job(ledger_store, worker_id="w1", lease_ttl_seconds=60)
+    fence = {"attempt_id": claim["attempt_id"], "lease_generation": claim["lease_generation"]}
+    commands = ledger_store.attempt_commands
+    told = [
+        ("tool_use", {"id": "measured", "name": "Bash", "input": "PRIVATE-INPUT"}),
+        ("tool_result", {"tool_use_id": "measured", "content": "PRIVATE-OUTPUT"}),
+        ("tool_use", {"id": "read", "name": "Bash", "input": "PRIVATE-INPUT"}),
+    ]
+    events = [ReportedEvent(kind, payload, no, START) for no, (kind, payload) in enumerate(told, 1)]
+    assert await commands.append_events(**fence, events=events)
+    measured = {
+        "timing_source": "exact",
+        "started_at": START,
+        "duration_ms": 35,
+        "process_count": 1,
+        "process_cpu_usec": 1200,
+    }
+    process = {
+        "process_seq": 1,
+        "uid": 1000,
+        "pid": 42,
+        "tgid": 42,
+        "comm": "python",
+        "started_offset_ms": 5,
+        "observed_exit": True,
+        "tool_call_seqs": [1],
+        "cpu_usec": 1200,
+        "mem_peak_bytes": 4096,
+    }
+    report = WorkerResourcesRequest.model_validate(
+        {
+            "sampler_version": "shared-member-v1",
+            "process_observer": "kata-guest-ebpf-v1",
+            "process_observation_complete": True,
+            "tool_calls": [
+                {"call_seq": 1, "tool_use_id": "measured", "tool_name": "Bash", **measured},
+                {"call_seq": 2, "tool_use_id": "read", "tool_name": "Bash"},
+            ],
+            "processes": [process],
+        }
+    )
+    assert await commands.record_attempt_resources(**fence, rollup=report.model_dump())
+
+    trajectory = await ledger_store.trajectories.attempt(
+        job_id=job["id"],
+        attempt_id=claim["attempt_id"],
+        kinds=("attempt", "tool", "process"),
+        limit=10,
+    )
+
+    shown = AgentAttemptTrajectory(**trajectory_fields(trajectory))
+    assert "PRIVATE" not in shown.model_dump_json()
+    attempt, first, second, python = shown.spans
+    assert attempt.facts["process_observation_complete"] is True
+    assert (first.clock, first.duration_ms, first.facts["cpu_usec"]) == ("exact", 35, 1200)
+    assert "mem_peak_bytes" not in first.facts, "what was not measured is not a zero"
+    assert (second.clock, "cpu_usec" in second.facts) == ("read", False)
+    assert (python.name, python.parent) == ("python", first.no)
+    assert (python.facts["cpu_usec"], python.facts["mem_peak_bytes"]) == (1200, 4096)

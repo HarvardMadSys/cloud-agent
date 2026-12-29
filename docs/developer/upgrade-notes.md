@@ -1179,7 +1179,12 @@ those from before the update included, newest first: up to about 10,000 events e
 15 seconds, and one attempt per transaction. They take about as much space as the
 events of the same turns, so have that much free before the update. A turn that
 cannot be converted is logged as `agent_trajectory_conversion_failed` and left as it
-is until the control plane starts again. No page reads the tables yet.
+is until the control plane starts again.
+
+The measurements in a run's details, the time its tools took, and the resources of a
+run in Admin read the new tables. For a turn from before the update they stay empty
+until the worker has come to it, and so they do for one that runs during the update
+until it has ended.
 
 ### Hosts report whether their loops work
 
