@@ -7,6 +7,17 @@ import time
 from typing import TYPE_CHECKING, Any, override
 
 from cloud_agent_host.bounded_output import HeldOutput
+from cloud_agent_host.cli_connection import (
+    EMPTY_RUNTIME_MCP_CONFIG,
+    ExactBaseUrl,
+    MessagesBaseUrl,
+    MessagesViaChatUrl,
+    RuntimeConnectionUnsupportedError,
+    RuntimeMCPConfig,
+    SubscriptionBaseUrl,
+    compat_launch,
+    metered_cli_url,
+)
 from cloud_agent_host.container.chat_sandbox_models import CLAUDE_MEMORY_DIR
 from cloud_agent_host.reply_preview import ReplyPreview
 from cloud_agent_host.shortened_record import SHORTENED, ShortenedRecord, shortened_payload
@@ -23,19 +34,7 @@ from cloud_agent_shared.runtime_catalog import CLAUDE_CODE
 from cloud_agent_shared.sandbox_mcp import SANDBOX_TOOLS_LIMIT_S
 from cloud_agent_shared.subscriptions import CLAUDE_SUBSCRIPTION
 
-from ..base import (
-    EMPTY_RUNTIME_MCP_CONFIG,
-    MCP_TOKEN_ENV,
-    AgentRuntime,
-    ExactBaseUrl,
-    MessagesBaseUrl,
-    MessagesViaChatUrl,
-    RuntimeConnectionUnsupportedError,
-    RuntimeMCPConfig,
-    SubscriptionBaseUrl,
-    compat_launch,
-    metered_cli_url,
-)
+from ..base import MCP_TOKEN_ENV, AgentRuntime
 from ..events import (
     ERROR,
     LIFECYCLE,

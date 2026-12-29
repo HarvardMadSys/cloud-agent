@@ -15,16 +15,10 @@ from cloud_agent_host.claimed_job import (
     model_connection_launch,
     require_residency_connection,
 )
+from cloud_agent_host.cli_connection import ExactBaseUrl, RuntimeConnectionUnsupportedError
 from cloud_agent_host.resident_launch_config import resident_launch
 from cloud_agent_host.resident_transport import ResidentLaunch, ResidentTransport
-from cloud_agent_host.runtimes import (
-    ClaudeCodeRuntime,
-    CodexRuntime,
-    ExactBaseUrl,
-    OpencodeRuntime,
-    PiRuntime,
-    RuntimeConnectionUnsupportedError,
-)
+from cloud_agent_host.runtimes import ClaudeCodeRuntime, CodexRuntime, OpencodeRuntime, PiRuntime
 from cloud_agent_shared.contract.manager_start import SharedResidentLaunchConfig
 from cloud_agent_shared.model_connections import (
     ModelConnectionAccess,

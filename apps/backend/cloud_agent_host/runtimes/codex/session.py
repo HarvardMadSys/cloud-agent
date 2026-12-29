@@ -9,6 +9,7 @@ from dataclasses import dataclass, replace
 from typing import TYPE_CHECKING, Any
 
 from cloud_agent_host.bounded_output import HeldOutput
+from cloud_agent_host.cli_connection import ResponsesViaChatUrl, SubscriptionBaseUrl
 from cloud_agent_host.driver_errors import ForkPointTooFar, place_in_history, session_gone
 from cloud_agent_host.drivers import (
     INTERRUPT_REQUEST_PREFIX,
@@ -37,8 +38,6 @@ from cloud_agent_host.runtimes import (
     TOOL_USE,
     USAGE,
     CodexRuntime,
-    ResponsesViaChatUrl,
-    SubscriptionBaseUrl,
     cut_by_runner,
     one_of,
     raw_payload,

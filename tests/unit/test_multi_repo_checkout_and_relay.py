@@ -30,6 +30,7 @@ from cloud_agent.source_control.github_relay_policy import (
 from cloud_agent.tokens import mint_residency_github_token
 from cloud_agent.workers.process_services import GitHubRelayServices
 from cloud_agent_host.claimed_job import ClaimedJob, ClaimedRepository
+from cloud_agent_host.cli_connection import MessagesBaseUrl
 from cloud_agent_host.container.sandbox_files import (
     SHARED_WORKSPACE_PERMISSIONS_SCRIPT,
 )
@@ -37,7 +38,6 @@ from cloud_agent_host.github_relay_env import residency_github_launch
 from cloud_agent_host.launch.github_relay import GitHubRelayFacet
 from cloud_agent_host.platform_instructions import platform_instructions
 from cloud_agent_host.resident_transport import ResidentLaunch
-from cloud_agent_host.runtimes.base import MessagesBaseUrl
 from cloud_agent_host.runtimes.claude.adapter import ClaudeCodeRuntime
 from cloud_agent_host.turn import source_preparation
 from cloud_agent_host.turn.source_preparation import (

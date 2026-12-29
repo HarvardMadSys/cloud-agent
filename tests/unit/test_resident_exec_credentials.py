@@ -9,6 +9,7 @@ import pytest
 from tests.support.model_urls import connection_url
 from tests.unit.test_chat_sandbox import _inspect_payload
 
+from cloud_agent_host.cli_connection import RuntimeMCPConfig
 from cloud_agent_host.container.chat_sandbox import (
     CHAT_STATE_DIR,
     CHAT_WORKDIR,
@@ -21,7 +22,7 @@ from cloud_agent_host.container.chat_sandbox_models import (
     MEMBER_UID_BASE,
 )
 from cloud_agent_host.container.sandbox import ContainerBackend
-from cloud_agent_host.runtimes import RuntimeMCPConfig, get_runtime, registered_runtimes
+from cloud_agent_host.runtimes import get_runtime, registered_runtimes
 from cloud_agent_shared.model_connections import runtime_protocol
 
 

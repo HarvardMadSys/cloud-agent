@@ -120,7 +120,7 @@ modules = [
 [host]
 title = "Host"
 package = "cloud_agent_host"
-max_exceptions = 59
+max_exceptions = 58
 layers = [
     { name = "programs", holds = "The runner and the Sandbox Manager: their commands, routes, claims and turns", modules = [
         "archive_relay", "candidate_check", "claimed_job", "control_plane_answers", "control_plane_client",
@@ -131,7 +131,7 @@ layers = [
     ] },
     { name = "supervisor", holds = "The life of a sandbox group, with its archives and checkpoints", modules = ["archive", "supervisor"] },
     { name = "sessions", holds = "Live CLI sessions, the adapter of each CLI, and what a member gets before and beside its CLI", modules = [
-        "drivers", "environment_preparation", "environment_process", "github_relay_trust", "kept_logins",
+        "cli_connection", "drivers", "environment_preparation", "environment_process", "github_relay_trust", "kept_logins",
         "launch", "launch_record", "member_setup", "model_passthrough", "model_request_log",
         "native_memories", "native_process_input", "platform_instructions", "protocol_translator",
         "resident_launch_config", "resident_probe", "resident_transport", "retained_workspace", "runtimes",
@@ -200,7 +200,6 @@ sessions = [
     # is installed into a member. What each launch is described by moves down.
     # Step 4, the facts of a CLI in the catalog.
     "drivers -> runtimes",
-    "member_setup.compat_helper -> runtimes.base",
     "member_setup.first_launch_warmup -> runtimes",
     "subscription_sign_in -> runtimes",
     # Helpers that two modules share move to one of their own.

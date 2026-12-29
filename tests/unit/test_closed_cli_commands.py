@@ -18,6 +18,7 @@ from tests.unit.test_claude_turn_settlement import _ResidentProcess
 from tests.unit.test_shared_session_supervisor import _launch, _members, _spec
 
 from cloud_agent_host import resident_transport
+from cloud_agent_host.cli_connection import EMPTY_RUNTIME_MCP_CONFIG
 from cloud_agent_host.container.chat_sandbox_models import MEMBER_UID_BASE
 from cloud_agent_host.container.sandbox import SandboxError
 from cloud_agent_host.drivers import LaunchContext
@@ -26,7 +27,7 @@ from cloud_agent_host.resident_transport import (
     ResidentTransport,
     ResidentTransportFactory,
 )
-from cloud_agent_host.runtimes import EMPTY_RUNTIME_MCP_CONFIG, ClaudeCodeRuntime
+from cloud_agent_host.runtimes import ClaudeCodeRuntime
 from cloud_agent_host.runtimes.live import driver_for
 
 if TYPE_CHECKING:

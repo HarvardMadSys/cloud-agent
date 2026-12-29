@@ -7,21 +7,24 @@ from dataclasses import replace
 import pytest
 from tests.support.owners import launch_connection
 
+from cloud_agent_host.cli_connection import (
+    COMPAT_LAUNCHER as LAUNCHER,
+    ExactBaseUrl,
+    MessagesBaseUrl,
+    connection_base_url,
+    meter_launch,
+    metered_cli_url,
+)
 from cloud_agent_host.launch.inference import InferenceFacet
 from cloud_agent_host.model_passthrough import PassthroughBinding
 from cloud_agent_host.resident_transport import ResidentLaunch
 from cloud_agent_host.runtimes import (
     ClaudeCodeRuntime,
     CodexRuntime,
-    ExactBaseUrl,
-    MessagesBaseUrl,
     OpencodeRuntime,
     PiRuntime,
-    connection_base_url,
-    meter_launch,
     meters_direct_plan,
 )
-from cloud_agent_host.runtimes.base import COMPAT_LAUNCHER as LAUNCHER, metered_cli_url
 from cloud_agent_shared.protocol_compat import ORIGIN_PLACEHOLDER
 
 _KEY = "sk-owner-key-0123456789"

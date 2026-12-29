@@ -85,9 +85,9 @@ HOST  cloud_agent_host/
                 sandbox_manager  sandbox_manager_client  sandbox_manager_profiling_policy
                 service  terminal_session  turn
   supervisor    archive  supervisor
-  sessions      drivers  environment_preparation  environment_process  github_relay_trust
-                kept_logins  launch  launch_record  member_setup  model_passthrough
-                model_request_log  native_memories  native_process_input
+  sessions      cli_connection  drivers  environment_preparation  environment_process
+                github_relay_trust  kept_logins  launch  launch_record  member_setup
+                model_passthrough  model_request_log  native_memories  native_process_input
                 platform_instructions  protocol_translator  resident_launch_config
                 resident_probe  resident_transport  retained_workspace  runtimes
                 sandbox_browser  sandbox_incidents  sandbox_mcp  setup  ssh_access

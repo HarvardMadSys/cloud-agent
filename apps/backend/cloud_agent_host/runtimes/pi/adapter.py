@@ -7,6 +7,7 @@ import re
 from typing import TYPE_CHECKING, Any, override
 
 from cloud_agent_host.bounded_output import HeldOutput
+from cloud_agent_host.cli_connection import EMPTY_RUNTIME_MCP_CONFIG, ExactBaseUrl, RuntimeMCPConfig
 from cloud_agent_host.reply_preview import ReplyPreview
 from cloud_agent_host.unreadable_fields import (
     OPTIONAL_LIST,
@@ -17,13 +18,7 @@ from cloud_agent_host.unreadable_fields import (
 from cloud_agent_shared.event_payloads import parsed_cli_line
 from cloud_agent_shared.runtime_catalog import PI
 
-from ..base import (
-    EMPTY_RUNTIME_MCP_CONFIG,
-    AgentRuntime,
-    ExactBaseUrl,
-    RuntimeMCPConfig,
-    merged_mcp_server,
-)
+from ..base import AgentRuntime, merged_mcp_server
 from ..events import (
     CONTEXT_TEXT_CHARS,
     ERROR,
