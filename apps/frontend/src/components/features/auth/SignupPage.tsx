@@ -7,6 +7,7 @@ import { useCallback, useMemo, useState, type FormEvent } from 'react';
 import { FormField } from '@/components/ui/FormField';
 import { useLocale, useT } from '@/components/providers/LocaleProvider';
 import { useSiteConfig } from '@/components/providers/SiteConfigProvider';
+import { Button } from '@/components/ui/Button';
 import { SegmentedControl } from '@/components/ui/SegmentedControl';
 import {
   signupAccount,
@@ -268,13 +269,7 @@ function SignupUnavailable() {
     <AuthFormFrame title={t('account.signup')}>
       <AccountNotice error>{t('signup.optionsFailed')}</AccountNotice>
       <div className="flex flex-wrap items-center justify-center gap-x-4 gap-y-2">
-        <button
-          type="button"
-          className="ui-button ui-button-secondary"
-          onClick={() => window.location.reload()}
-        >
-          {t('common.retry')}
-        </button>
+        <Button onClick={() => window.location.reload()}>{t('common.retry')}</Button>
         <BackToLogin />
       </div>
     </AuthFormFrame>
@@ -416,14 +411,15 @@ function ActiveSignupForm({
           />
         )}
         {!error && problem && <p className="text-xs text-secondary">{t(problem)}</p>}
-        <button
-          className="ui-button ui-button-primary ui-button-held w-full"
+        <Button
+          type="submit"
+          look="primary"
+          className="w-full"
           disabled={!busy && Boolean(problem)}
-          aria-disabled={busy}
-          aria-busy={busy}
+          busy={busy}
         >
           {busy ? t('account.saving') : t('account.signup')}
-        </button>
+        </Button>
       </form>
     </>
   );

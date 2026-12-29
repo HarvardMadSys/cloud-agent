@@ -3,12 +3,12 @@
 from __future__ import annotations
 
 from datetime import UTC, datetime, timedelta
-from typing import Any, Literal, Protocol
+from typing import TYPE_CHECKING, Any, Literal
 
 from fastapi import Depends, HTTPException, Query
 
 from cloud_agent.api._admin_router import admin_router
-from cloud_agent.api.deps import get_storage, require_store
+from cloud_agent.api.deps import get_required_storage
 from cloud_agent.domain.audit import (
     PEOPLE,
     AuditCategory,
@@ -18,7 +18,6 @@ from cloud_agent.domain.audit import (
     actor_token_id,
     audit_action,
 )
-from cloud_agent.ports import AuditLogQueries  # noqa: TC001 — FastAPI resolves this at runtime.
 from cloud_agent.schemas._datetimes import (
     UtcDatetime,  # noqa: TC001 — FastAPI resolves this at runtime.
 )
@@ -30,24 +29,14 @@ from cloud_agent.schemas.audit import (
 )
 from cloud_agent_shared.storable_fields import DbBigint
 
+if TYPE_CHECKING:
+    from cloud_agent.storage.assembly import Storage
+
 MAX_PAGE = 100
 
 FAILURE_WINDOW = timedelta(days=7)
 
 MAX_TEXT = 200
-
-
-class _AdminAuditStorage(Protocol):
-    """The one capability this module reaches the storage layer for."""
-
-    audit_log: AuditLogQueries
-
-
-def get_audit_log_queries(
-    store: _AdminAuditStorage | None = Depends(get_storage),
-) -> AuditLogQueries:
-    """Expose only the audit trail's read to this route."""
-    return require_store(store).audit_log
 
 
 router = admin_router("/admin/agent/audit-log")
@@ -168,7 +157,7 @@ async def list_admin_audit_log(
     ),
     before: DbBigint | None = Query(None, ge=1, description="Return entries older than this id."),
     limit: int = Query(50, ge=1, le=MAX_PAGE),
-    queries: AuditLogQueries = Depends(get_audit_log_queries),
+    store: Storage = Depends(get_required_storage),
 ) -> AdminAuditLogResponse:
     """Return recorded actions, newest first, a page at a time."""
     if (target_type is None) != (target_id is None):
@@ -177,7 +166,7 @@ async def list_admin_audit_log(
         )
     if since is not None and until is not None and since >= until:
         raise HTTPException(status_code=422, detail="since must be before until.")
-    rows = await queries.list_admin_actions(
+    rows = await store.audit_log.list_admin_actions(
         actions=_actions(category, kind),
         actor_types=PEOPLE if actors == "people" else (),
         subject_user_id=user,
@@ -193,7 +182,9 @@ async def list_admin_audit_log(
         limit=limit + 1,
     )
     page = rows[:limit]
-    failures, latest = await queries.write_failures_since(datetime.now(UTC) - FAILURE_WINDOW)
+    failures, latest = await store.audit_log.write_failures_since(
+        datetime.now(UTC) - FAILURE_WINDOW
+    )
     return AdminAuditLogResponse(
         entries=[_entry(row) for row in page],
         next_before=page[-1]["id"] if len(rows) > limit else None,

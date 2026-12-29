@@ -37,7 +37,7 @@ from cloud_agent.application.model_connections import (
     new_connection_id,
 )
 from cloud_agent.application.model_sign_in_secret import secret_headers
-from cloud_agent.crypto.credential_cipher import CredentialCipherError
+from cloud_agent.application.owner_model_connections import OwnerModelConnections
 from cloud_agent.domain.errors import Refused, Unavailable
 from cloud_agent.domain.model_connections import (
     MAX_NAME_CHARS,
@@ -151,10 +151,7 @@ def _verifier_cipher() -> SourceControlCipher:
 
 
 def _unconfigured() -> Unavailable:
-    return Unavailable(
-        "model_connections_unconfigured",
-        "Model connections need the deployment's credential encryption key.",
-    )
+    return Unavailable(*OwnerModelConnections.words.unconfigured)
 
 
 def _ready() -> SignInProvider:
@@ -166,16 +163,8 @@ def _ready() -> SignInProvider:
             "model_sign_in_unavailable",
             "This deployment does not offer signing in at a model provider.",
         )
-    if not model_connections_enabled():
-        raise Refused(
-            "forbidden",
-            "model_connections_disabled",
-            "This deployment has not turned on model connections.",
-        )
-    try:
-        model_connection_cipher()
-    except CredentialCipherError:
-        raise _unconfigured() from None
+    OwnerModelConnections.require_enabled()
+    OwnerModelConnections.cipher()
     return provider
 
 

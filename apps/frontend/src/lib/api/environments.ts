@@ -253,8 +253,17 @@ export const cancelEnvironmentRun = (id: string) =>
   call<EnvironmentRun>(`environment-runs/${id}/cancel`, 'POST');
 export const getWorkspaceEnvironment = (jobId: string, signal?: AbortSignal) =>
   call<EnvironmentBinding>(`jobs/${jobId}/thread/environment`, 'GET', undefined, undefined, signal);
-export const retryWorkspaceEnvironment = (jobId: string) =>
-  call<unknown>(`jobs/${jobId}/thread/environment/retry`, 'POST');
+/** The scripts run before the answer, and an edge proxy gives up a silent request long before. */
+export async function retryWorkspaceEnvironment(jobId: string): Promise<unknown> {
+  const ask = await import('./progressAnswer').then(
+    ({ fetchWithProgress }) =>
+      (path: string, init: RequestInit) =>
+        fetchWithProgress(path, init, () => undefined),
+    () => fetchWithAuth,
+  );
+  const path = `/v1/agent/jobs/${jobId}/thread/environment/retry`;
+  return jsonOrThrow(await ask(path, { method: 'POST', cache: 'no-store' }));
+}
 export const startEnvironmentAction = (jobId: string, actionId: string, key: string) =>
   call<ActionRunView>(
     `jobs/${jobId}/thread/environment/actions/${actionId}/runs`,

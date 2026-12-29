@@ -15,7 +15,7 @@ import { BrowserAccounts } from './BrowserAccounts';
 import { AccountSecurity } from './AccountSecurity';
 import { FirstRunSetup } from './FirstRunSetup';
 import { composerDraftStorageKey } from '@/components/features/agents/composer/useComposerDraft';
-import { sideChatDraftKey } from '@/components/features/agents/conversation/sideChatDraft';
+import { sideChatKeys } from '@/components/features/agents/conversation/sideChatStorage';
 import { expectReady, expectWaiting, held, press } from '@/test/heldRequest';
 import { accountIdentity, phoneAuthOptions } from '@/test/accounts';
 
@@ -82,13 +82,13 @@ function writeDrafts(...userIds: string[]) {
   sessionStorage.clear();
   for (const userId of userIds) {
     localStorage.setItem(composerDraftStorageKey(userId, 'thread'), 'unsent');
-    sessionStorage.setItem(sideChatDraftKey(userId, 'thread', 'side'), 'unsent');
+    sessionStorage.setItem(sideChatKeys(userId, 'thread', 'side').draft, 'unsent');
   }
 }
 const composerDraft = (userId: string) =>
   localStorage.getItem(composerDraftStorageKey(userId, 'thread'));
 const sideChatDraft = (userId: string) =>
-  sessionStorage.getItem(sideChatDraftKey(userId, 'thread', 'side'));
+  sessionStorage.getItem(sideChatKeys(userId, 'thread', 'side').draft);
 beforeEach(() => {
   vi.resetAllMocks();
   vi.mocked(api.getAuthOptions).mockResolvedValue(OPTIONS);
