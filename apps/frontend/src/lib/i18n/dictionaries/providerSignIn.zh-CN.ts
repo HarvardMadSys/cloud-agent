@@ -22,6 +22,8 @@ export const providerSignInZhCN: Record<keyof typeof providerSignInEn, string> =
   'providerSignIn.unavailable': '暂时无法连接登录服务。请几分钟后重试，或用其他方式登录。',
   'providerSignIn.signupClosed':
     '这里没有与你所登录账号关联的账号，且目前无法创建新账号。请用其他方式登录，或联系管理员。',
+  'providerSignIn.notLinkedHere':
+    '这里没有与你所登录账号关联的账号。请先用其他方式登录你在这里的账号，再到“账号”页面关联。',
   'providerSignIn.identityLinked':
     '你登录所用的账号已关联到这里的另一个账号。如要使用那个账号，请退出后再次通过登录服务继续。',
   'providerSignIn.alreadyLinked': '此账号已关联登录服务的一个账号。请先在“账号”页面取消关联。',
@@ -39,6 +41,18 @@ export const providerSignInZhCN: Record<keyof typeof providerSignInEn, string> =
   'providerSignIn.linkContinue': '前往 {name}',
   'providerSignIn.linkStartFailed': '无法开始关联，请重试。',
   'providerSignIn.linkedNotice': '已关联 {name}。现在可以使用 {name} 继续来登录。',
+  'providerSignIn.modelsLabel': '{name} 模型',
+  'providerSignIn.modelsGiven': '使用已关联的账号',
+  'providerSignIn.modelsNeeded': '尚未允许',
+  'providerSignIn.allow': '允许',
+  'providerSignIn.allowName': '允许使用 {name} 的模型',
+  'providerSignIn.allowExplain':
+    '先确认是你本人，然后在 {name} 登录已关联的账号，并允许它在这里运行你的模型。模型将使用该账号的额度。',
+  'providerSignIn.open': '打开账号',
+  'providerSignIn.openName': '打开你的 {name} 账号',
+  'providerSignIn.openExplain':
+    '先确认是你本人。如果这个账号是为你创建的，{name} 会请你填写邮箱并设置密码，之后你也可以在那里登录。',
+  'providerSignIn.openFailed': '无法打开你的账号，请重试。',
   'providerSignIn.unlink': '取消关联',
   'providerSignIn.unlinkName': '取消关联 {name}',
   'providerSignIn.unlinkExplain':

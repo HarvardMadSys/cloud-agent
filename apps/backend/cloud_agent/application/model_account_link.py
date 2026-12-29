@@ -102,7 +102,10 @@ class OwnerLink:
         if await self.held() is None:
             try:
                 made = await self.accounts.link_provider(
-                    account_id=self.account_id, subject=subject, identity_key=identity_key
+                    account_id=self.account_id,
+                    subject=subject,
+                    identity_key=identity_key,
+                    proven=False,
                 )
             except IdentifierTaken:
                 made = False

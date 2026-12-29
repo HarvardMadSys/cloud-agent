@@ -125,7 +125,7 @@ def provider(signing_key, monkeypatch) -> Service:
 async def _owner(app, http: httpx.AsyncClient, email: str) -> str:
     """An approved owner signed in to ``http``, on a deployment where the service is one."""
     _configure(**_MODELS)
-    account_id = await make_account(app.state.storage, email, admission="approved")
+    account_id = await make_account(app.state.services.storage, email, admission="approved")
     signed_in = await http.post("/v1/auth/login", json={"identifier": email, "password": PASSWORD})
     assert signed_in.status_code == 200, signed_in.text
     return account_id
@@ -142,7 +142,9 @@ async def _link(http: httpx.AsyncClient, provider: Service, subject: str) -> htt
 
 async def _served_by(app, provider: Service, account_id: str) -> str:
     """The provider account whose key the owner's one connection holds."""
-    [row] = await app.state.storage.model_connections.list_model_connections(user_id=account_id)
+    [row] = await app.state.services.storage.model_connections.list_model_connections(
+        user_id=account_id
+    )
     return provider.keys[model_connection_cipher().decrypt(row["api_key_ciphertext"])]
 
 
@@ -251,7 +253,9 @@ async def test_a_connection_added_by_hand_keeps_its_key(env, provider):
         )
         assert added.status_code == 201, added.text
         assert (await _link(http, provider, "own-flo")).status_code == 200
-        [row] = await env.state.storage.model_connections.list_model_connections(user_id=account_id)
+        [row] = await env.state.services.storage.model_connections.list_model_connections(
+            user_id=account_id
+        )
         key = model_connection_cipher().decrypt(row["api_key_ciphertext"])
         assert key == "a-key-of-my-own-0123456789"
 
@@ -293,3 +297,22 @@ async def test_two_services_are_kept_apart(env, provider):
         assert (await http.get("/v1/auth/account")).json()["provider_linked"] is False
         started = await http.post("/v1/auth/provider/link", json={"password": PASSWORD})
         assert "scope" not in parse_qs(urlsplit(started.json()["authorization_url"]).query)
+
+
+async def test_an_account_nobody_opened_is_no_way_in(env, pool, provider):
+    """Before the first sign-in with it, giving up the phone would lock the owner out."""
+    async with _browser(env) as http:
+        account_id = await _owner(env, http, "ida@example.org")
+        assert (await http.post(_SET_UP)).status_code == 201
+        accounts = env.state.services.storage.local_accounts
+        await accounts.bind_phone(account_id=account_id, phone="+15550100123")
+        async with pool.acquire() as conn:
+            await conn.execute(
+                "DELETE FROM agent_local_password_credentials WHERE account_id = $1", account_id
+            )
+        remove = {"account_id": account_id, "keep_session_id": None}
+        assert await accounts.remove_phone(**remove) == "last_method"
+
+        assert (await _continue_with(http, provider, "made-1")).json()["outcome"] == "signed_in"
+
+        assert await accounts.remove_phone(**remove) == "removed"

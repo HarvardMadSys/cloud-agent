@@ -15,6 +15,7 @@ from cloud_agent.domain.accounts import IdentifierTaken, keeps_a_way_in
 from cloud_agent.ports.accounts import EmailBinding, LocalAccountRepository, PasswordReset
 from cloud_agent.storage._sql.local_accounts import (
     BUMP_VERSION_SQL,
+    PROVE_PROVIDER_SQL,
     REVOKE_OTHER_SESSIONS_SQL,
     REVOKE_SESSIONS_SQL,
     NotBindable,
@@ -370,10 +371,16 @@ class CredentialsMixin(LocalAccountRepository):
         return await self._bind_once(account_id, "phone", phone, phone, verified_by="code")
 
     @override
-    async def link_provider(self, *, account_id: str, subject: str, identity_key: str) -> bool:
-        return await self._bind_once(
-            account_id, "provider", subject, identity_key, verified_by="provider"
+    async def link_provider(
+        self, *, account_id: str, subject: str, identity_key: str, proven: bool = True
+    ) -> bool:
+        linked = await self._bind_once(
+            account_id, "provider", subject, identity_key, verified_by="provider", proven=proven
         )
+        if linked and proven:
+            async with self._pool.acquire() as conn:
+                await conn.execute(PROVE_PROVIDER_SQL, account_id, identity_key)
+        return linked
 
     async def _bind_once(
         self,
@@ -383,6 +390,7 @@ class CredentialsMixin(LocalAccountRepository):
         normalized: str,
         *,
         verified_by: str,
+        proven: bool = True,
     ) -> bool:
         """Bind an identity the account lacks; whether it now holds exactly this one."""
         try:
@@ -395,13 +403,14 @@ class CredentialsMixin(LocalAccountRepository):
                     return held == normalized
                 await conn.execute(
                     "INSERT INTO agent_local_login_identities "
-                    "(account_id, kind, value, value_normalized, verified_at, verified_by) "
-                    "VALUES ($1, $2, $3, $4, NOW(), $5)",
+                    "(account_id, kind, value, value_normalized, verified_at, verified_by, "
+                    "owner_proven) VALUES ($1, $2, $3, $4, NOW(), $5, $6)",
                     account_id,
                     kind,
                     value,
                     normalized,
                     verified_by,
+                    proven,
                 )
                 await conn.execute(BUMP_VERSION_SQL, account_id)
                 return True
