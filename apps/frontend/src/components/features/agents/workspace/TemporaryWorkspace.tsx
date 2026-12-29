@@ -1,6 +1,7 @@
 'use client';
 
 import { useT } from '@/components/providers';
+import { Button } from '@/components/ui/Button';
 import { downloadAgentWorkspace } from '@/lib/api/agents';
 import { saveFile } from '@/lib/saveFile';
 import { useAction } from '@/lib/useAction';
@@ -41,16 +42,10 @@ export function WorkspaceDownloadButton({ jobId }: { jobId: string }) {
   const { downloading, error, download } = useWorkspaceDownload(jobId);
   return (
     <span className="inline-flex min-w-0 flex-col items-start gap-1">
-      <button
-        type="button"
-        onClick={() => void download()}
-        aria-disabled={downloading}
-        aria-busy={downloading}
-        className="ui-button ui-button-secondary ui-button-held text-[13px]"
-      >
+      <Button size="sm" onClick={() => void download()} busy={downloading}>
         <DownloadIcon size={14} />
         {t(downloading ? 'temporaryWorkspace.downloading' : 'temporaryWorkspace.download')}
-      </button>
+      </Button>
       <DownloadError error={error} />
     </span>
   );

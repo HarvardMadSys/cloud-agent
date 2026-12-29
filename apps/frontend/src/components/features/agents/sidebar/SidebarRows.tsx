@@ -3,6 +3,7 @@ import { DisclosureChevron } from '@/components/ui/DisclosureChevron';
 import Link from 'next/link';
 import { useEffect, useId, useState, type ComponentProps, type HTMLAttributes } from 'react';
 import { useT } from '@/components/providers';
+import { Button } from '@/components/ui/Button';
 import { isActiveConversationState } from '../conversationJob';
 import { ArchiveIcon } from './ArchiveControls';
 import { projectLabel, projectTitle } from './conversations';
@@ -43,15 +44,9 @@ const ProjectFolderMenu = onDemand<MenuProps>(
 function RetryProjectMenu({ retry }: { retry: () => void }) {
   const t = useT();
   return (
-    <button
-      type="button"
-      data-row-action
-      className="ui-button ui-button-secondary"
-      onClick={retry}
-      title={t('common.partFailed')}
-    >
+    <Button data-row-action onClick={retry} title={t('common.partFailed')}>
       {t('common.retry')}
-    </button>
+    </Button>
   );
 }
 
