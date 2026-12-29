@@ -315,10 +315,10 @@ The host package groups its modules by concern. Paths below are relative to
 |---|---|
 | `service/` | The long-lived host service: enrollment, heartbeats, the claim loop, draining, what the host advertises, and starting each turn's child |
 | `turn/` | One claimed turn in its child process: reservation, source preparation, the attempt's stages, and the stream it relays |
-| `container/` | The Docker/Kata boundary: retained chat containers, their models and markers, and the exact-container identity gate |
+| `container/` | The Docker/Kata boundary: retained chat containers, their models and markers, the commands run in them, and the exact-container identity gate |
 | `network/` | The sandbox network: this deployment's host rules, per-group bridges, and the workloads that depend on them |
-| `supervisor/` | The shared-session supervisor: one group's lifecycle, registration and reconciliation, its members and their native sessions |
-| `archive/` | Sandbox archives, restorable checkpoints, verified deletion of stopped sandboxes, and the S3 client whose requests the control plane signs |
+| `supervisor/` | The shared-session supervisor: one group's lifecycle, registration and reconciliation, its members and their native sessions, and the verified deletion of a stopped sandbox |
+| `archive/` | Sandbox archives, restorable checkpoints, the upload a deletion makes, and the S3 client whose requests the control plane signs |
 | `observe/` | The guest observer, member execution windows, tool windows, and Docker resource samples |
 | `member_setup/` | What the trusted host installs into a member before its CLI starts: plugins, MCP helpers, runtimes, trusted files |
 | `launch/`, `runtimes/`, `manager_api/` | Launch facets, the Agent CLI adapters, and the Sandbox Manager's HTTP layer |
@@ -334,11 +334,12 @@ a runner) and the modules several packages share, such as `claimed_job.py`,
 |---|---|
 | `drivers`, `driver_errors`, `harness_event`, `reply_preview`, `unreadable_fields`, `line_guard`, `cli_connection`, `native_process_input` | The Driver, Session and Turn contract, its errors and stream items, what a CLI is connected to, and its stdin |
 | `resident_transport`, `launch_record`, `resident_launch_config`, `resident_probe`, `session_lifecycle` | Live CLI processes in retained containers, and how each is launched and reused |
+| `member_manifest` | What the supervisor and the archives keep of one member |
 | `claimed_job`, `control_plane_client`, `event_sender`, `question_change_signals` | A turn's claim, its worker HTTP calls and its event uploads |
 | `sandbox_manager_client`, `refused_call`, `sandbox_manager_profiling_policy`, `operation_call`, `measurement_delivery` | The runner's client for the Sandbox Manager, the manager's answer when it declines a call, its copy of the profiling policy, and call measurements and their delivery |
 | `runtime_downloads`, `runtime_images`, `runtime_probe`, `runtime_probe_model`, `runtime_qualification` | Agent CLI versions downloaded on demand and their checks, and the Kata proof |
 | `model_passthrough`, `protocol_translator`, `model_request_log`, `request_meter` | The loopback services beside a member's CLI: the request meter and the protocol translator |
-| `subscription_sign_in`, `kept_logins`, `github_relay_env`, `github_relay_trust`, `ssh_access` | A member's vendor sign-in, its way to the GitHub relay, and its SSH servers |
+| `subscription_sign_in`, `kept_logins`, `github_relay_env`, `ssh_access` | A member's vendor sign-in, its way to the GitHub relay, and its SSH servers |
 | `environment_preparation`, `environment_process`, `environment_tests`, `setup`, `action_receipts` | Repository environments: preparation, script processes, tests, the setup script and manual commands |
 | `retained_workspace`, `workspace_git`, `workspace_download`, `upload_import`, `terminal_session` | Workspace files, Git views, downloads, attachments and terminals |
 | `sandbox_browser`, `sandbox_mcp`, `native_memories`, `platform_instructions` | The sandbox's browser and MCP servers, the notes a CLI keeps, and what the platform tells an agent |
