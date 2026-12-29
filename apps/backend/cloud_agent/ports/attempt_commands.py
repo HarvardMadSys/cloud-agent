@@ -234,8 +234,9 @@ class AttemptCommands(Protocol):
         For each expired ``running`` attempt: mark it ``superseded``, append an
         ``attempt_superseded`` control event, then decide the job's fate —
         requeue while attempts remain, ``cancelled`` if cancellation was
-        pending, ``failed`` once ``max_attempts`` is exhausted. Returns a
-        summary per reaped attempt.
+        pending, ``failed`` once ``max_attempts`` is exhausted. A job that
+        settled never runs again: it ends as its host had decided, or fails if
+        the host did not say. Returns a summary per reaped attempt.
 
         Each attempt is reaped in a transaction of its own. One the database
         refuses -- a deadlock against a live writer -- stays expired for the

@@ -20,35 +20,34 @@ function before(ms: number): string {
   return new Date(OBSERVED_MS - ms).toISOString();
 }
 
-const LOAD = 'Load the current sandbox details before changing it.';
-const REFRESH = 'Refresh details before changing this sandbox.';
+const LOAD = 'The sandbox has not been read yet.';
+const REFRESH = 'This was read over 90 seconds ago. Check again before changing it.';
 const ARCHIVING = 'Wait for the S3 archive and container deletion to finish.';
 const DISCARDING = 'Wait for container deletion to finish. No S3 archive is being uploaded.';
 const NOT_RUNNING = 'Only a running idle sandbox can be stopped.';
-const TURNS = 'Wait for all active turns to finish.';
-const OPERATIONS = 'Wait for active workspace operations to finish.';
-const TERMINALS_UNAVAILABLE =
-  'Terminal activity is unavailable. Refresh details to check the host.';
-const TERMINALS_STALE = 'Terminal activity is stale. Refresh details to check the host.';
+const TURNS = 'A turn is running. Wait for it to finish.';
+const OPERATIONS = 'A workspace operation is running. Wait for it to finish.';
+const TERMINALS_UNAVAILABLE = 'Terminal activity is unavailable. Check again to ask the server.';
+const TERMINALS_STALE = 'Terminal activity is stale. Check again to ask the server.';
 const TERMINALS_OPEN = 'Close all open terminals before stopping the sandbox.';
 const NO_CURRENT_CONTAINER = 'The current container identity is unavailable.';
 const NO_RETAINED_CONTAINER = 'The retained container identity is unavailable.';
 const DELETED = 'This sandbox has already been deleted.';
 const STOP_BEFORE_REMOVING =
-  'Wait for the host to confirm a clean stop before removing this sandbox.';
+  'Wait for the server to confirm a clean stop before removing this sandbox.';
 const STOP_BEFORE_DELETING =
-  'Wait for the host to confirm a clean stop before deleting this sandbox.';
+  'Wait for the server to confirm a clean stop before deleting this sandbox.';
 const CHECKPOINT_ONLY = 'Only its checkpoint in S3 holds this sandbox';
-const COLD_HOST_REPORTS = `${CHECKPOINT_ONLY}, and its host host-one still reports: the next message to one of its chats restores it. It can be removed from inventory once that host is offline.`;
-const COLD_HOST_GONE = `${CHECKPOINT_ONLY}, so there is no container to archive. Use Delete without archive: no host holds it, so it is deleted at once.`;
+const COLD_HOST_REPORTS = `${CHECKPOINT_ONLY}, and its server host-one still reports: the next message to one of its tasks restores it. It can be removed from the list once that server is offline.`;
+const COLD_HOST_GONE = `${CHECKPOINT_ONLY}, so there is no container to archive. Use Delete without archive: no server holds it, so it is deleted at once.`;
 const CAN_RESTORE =
-  'Its chats can still continue: their next message can restore this sandbox from its checkpoint. To delete the sandbox, first have its chats deleted. Chats of a closed account do not count, so for a suspended owner, close the account.';
+  'Its tasks can still continue: their next message can restore this sandbox from its checkpoint. To delete the sandbox, first have its tasks deleted. Tasks of a closed account do not count, so for a suspended owner, close the account.';
 const MESSAGE_WAITS =
-  'A message of one of its chats waits to run in this sandbox. To delete the sandbox, first have that message stopped or the chat deleted. Chats of a closed account do not count, so for a suspended owner, close the account.';
+  'A message of one of its tasks waits to run in this sandbox. To delete the sandbox, first have that message stopped or the task deleted. Tasks of a closed account do not count, so for a suspended owner, close the account.';
 const NO_CONTAINER = 'This sandbox has no container to archive. Use Delete without archive.';
-const COLD_WAIT = `${CHECKPOINT_ONLY}, so there is nothing to archive, and it can be deleted only once its host host-one is removed from the pool or has been silent for 30 minutes.`;
-const COLD_WAIT_RESTORES = `${COLD_WAIT} Until then, the next message to one of its chats restores it.`;
-const COLD_WAIT_REMOVABLE = `${COLD_WAIT} Until then, remove it from inventory to hide it.`;
+const COLD_WAIT = `${CHECKPOINT_ONLY}, so there is nothing to archive, and it can be deleted only once its server host-one is removed from the pool or has been silent for 30 minutes.`;
+const COLD_WAIT_RESTORES = `${COLD_WAIT} Until then, the next message to one of its tasks restores it.`;
+const COLD_WAIT_REMOVABLE = `${COLD_WAIT} Until then, remove it from the list to hide it.`;
 
 type Flag =
   | 'forceDelete'

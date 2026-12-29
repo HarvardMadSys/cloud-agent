@@ -19,6 +19,7 @@ import { agentConfig } from '@/test/connectionConfig';
 
 import { TaskComposer } from './TaskComposer';
 import { environmentList } from '@/test/environments';
+import '@/test/composerParts';
 
 // The new-task composer for a reader of Chinese: its own words, not English
 // left beside the translated ones.

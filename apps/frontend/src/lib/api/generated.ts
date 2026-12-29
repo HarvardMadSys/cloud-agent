@@ -780,6 +780,13 @@ export interface ApiSchemas {
     until: string;
     usage: ApiSchemas['AdminUsageAggregate'];
   };
+  /** The provided models' cost of one whole UTC day, up to now for today. */
+  AdminUsageDayCost: {
+    cost_microusd: number;
+    date: string;
+    requests: number;
+    unpriced_requests: number;
+  };
   /** One breakdown row; its key is the complete stored identity. */
   AdminUsageGroup: {
     key?: string | null;
@@ -791,6 +798,7 @@ export interface ApiSchemas {
     first_day: string;
     last_day: string;
     requests: number;
+    unpriced_requests: number;
   };
   /**
    * What the deployment's provided models cost, as the model relay recorded it.
@@ -802,6 +810,7 @@ export interface ApiSchemas {
    * connection is billed by that owner's provider and is not in it.
    */
   AdminUsageProvidedCost: {
+    by_day?: ApiSchemas['AdminUsageDayCost'][];
     by_model?: Record<string, number>;
     by_user?: Record<string, number>;
     cost_microusd: number;
@@ -810,6 +819,7 @@ export interface ApiSchemas {
     last_day: string;
     previous: ApiSchemas['AdminUsagePreviousCost'];
     requests: number;
+    unpriced_requests: number;
   };
   /** One read view's totals, UTC day buckets and two independent breakdowns. */
   AdminUsageResponse: {
@@ -6620,10 +6630,17 @@ export interface ApiSchemas {
     context_status: 'new' | 'live' | 'restored';
     idle_timeout_seconds?: number;
     native_session_id?: string | null;
+    /** How the turn ends if the lease expires before the finish. One that cannot be read is left out; without it, an expired lease fails the turn. */
+    outcome?: ApiSchemas['WorkerSettledOutcome'] | null;
     prompt_lost?: boolean;
     repository_bases?: Record<string, unknown> | null;
     residency_generation: number;
     sandbox_generation: number;
+  };
+  /** How the worker has decided that a turn ends, before its finish says the same. */
+  WorkerSettledOutcome: {
+    detail?: string | null;
+    state: 'succeeded' | 'failed' | 'cancelled';
   };
   /** Protected workspace phase that requires every owner PTY to pause. */
   WorkerTerminalSuspendRequest: {

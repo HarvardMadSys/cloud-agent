@@ -6,7 +6,7 @@ for a lost lease.
 
 from __future__ import annotations
 
-from typing import TYPE_CHECKING, Literal, Protocol
+from typing import TYPE_CHECKING, Literal
 
 from fastapi import APIRouter, Depends, Header
 from pydantic import BaseModel, ConfigDict, Field, model_validator
@@ -25,11 +25,7 @@ from cloud_agent_shared.native_memories import (
 )
 
 if TYPE_CHECKING:
-    from cloud_agent.ports.agent_memory import AgentMemoryRepository
-
-
-class _Storage(Protocol):
-    agent_memory: AgentMemoryRepository
+    from cloud_agent.storage.assembly import Storage
 
 
 class _WorkerNativeMemoryRoute(HostBodyLimitRoute, SensitiveRoute):
@@ -82,7 +78,7 @@ async def worker_import_native_memories(
     job_id: str,
     body: WorkerNativeMemoriesRequest,
     authorization: str | None = Header(None),
-    store: _Storage | None = Depends(get_storage),
+    store: Storage | None = Depends(get_storage),
 ) -> WorkerNativeMemoriesResponse:
     """Import the memories a turn's sandbox notes make into its chat's repository memory."""
     storage = require_store(store)

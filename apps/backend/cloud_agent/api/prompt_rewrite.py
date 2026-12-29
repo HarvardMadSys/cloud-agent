@@ -9,7 +9,7 @@ from __future__ import annotations
 import asyncio
 from dataclasses import replace
 from datetime import UTC, datetime
-from typing import TYPE_CHECKING, Any, Protocol
+from typing import TYPE_CHECKING, Any
 
 from fastapi import APIRouter, Depends, Request, Response
 from fastapi.exceptions import RequestValidationError
@@ -37,7 +37,7 @@ if TYPE_CHECKING:
 
     from fastapi.responses import JSONResponse
 
-    from cloud_agent.ports import ModelConnectionRepository, OperatorModelRepository
+    from cloud_agent.storage.assembly import Storage
 
 
 class _RewriteRoute(SensitiveRoute):
@@ -71,12 +71,7 @@ def get_rewrite_limiter() -> RewriteLimiter:
 _Result = PromptRewriteQuestions | PromptRewritePrompt
 
 
-class _Storage(Protocol):
-    model_connections: ModelConnectionRepository
-    operator_models: OperatorModelRepository
-
-
-async def _record(store: _Storage, use: RewriteUse) -> None:
+async def _record(store: Storage, use: RewriteUse) -> None:
     """Add a provided-model rewrite to its owner's use today, at the model's prices."""
     charge = Charge(
         connection_id=use.connection_id,
@@ -142,7 +137,7 @@ async def rewrite_agent_prompt(
     body: PromptRewriteRequest,
     request: Request,
     user: dict[str, Any] = Depends(require_agent_owner),
-    store: _Storage | None = Depends(get_storage),
+    store: Storage | None = Depends(get_storage),
     limiter: RewriteLimiter = Depends(get_rewrite_limiter),
 ) -> PromptRewriteQuestions | PromptRewritePrompt | Response:
     """Ask clarification questions about a draft, or rewrite it, with the selected model."""

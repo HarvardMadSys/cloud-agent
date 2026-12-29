@@ -18,7 +18,7 @@ from tests.support.model_connections import (
 
 from cloud_agent.application.model_connections import bind_residency_access, new_connection_id
 from cloud_agent.domain.model_connections import ModelConnectionConflict
-from cloud_agent.ports.residency import EndedResidencies
+from cloud_agent.domain.residency import EndedResidencies
 from cloud_agent_shared.model_connections import ModelConnectionAccess
 
 pytestmark = [pytest.mark.dbtest, pytest.mark.asyncio]

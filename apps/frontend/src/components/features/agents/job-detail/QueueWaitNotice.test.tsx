@@ -10,6 +10,8 @@ import { LOCALE_STORAGE_KEY } from '@/lib/i18n/locales';
 import { loadDictionary } from '@/lib/i18n/translate';
 
 import { DeferredQueueStallNotice } from './DeferredQueueStallNotice';
+// Loaded on first use: here before the first test, so that no wait includes it.
+import './QueueStallNotice';
 import { QUEUE_STATUS_POLL_MS, QueueWaitNotice } from './QueueWaitNotice';
 
 vi.mock('@/lib/api/queueStatus', () => ({ getQueueStatus: vi.fn() }));
