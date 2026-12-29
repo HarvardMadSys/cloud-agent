@@ -2,13 +2,17 @@
 import '@testing-library/jest-dom/vitest';
 import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { AuthProvider, useAuth } from '@/components/providers/AuthProvider';
+import { Providers } from '@/app/Providers';
+import { useAuth } from '@/components/providers';
+import { NEUTRAL_SITE_CONFIG } from '@/config/site';
 import { AUTH_EXPIRED_EVENT } from '@/lib/api/client';
 import { endSession, getSessionUser } from '@/lib/api/session';
+import { appQueryClient } from '@/lib/query/appQueryClient';
 import { createAccountResource } from './accountResource';
 import { held } from '@/test/heldRequest';
 
 vi.mock('@/lib/api/session', () => ({ getSessionUser: vi.fn(), endSession: vi.fn() }));
+vi.mock('@/lib/api/accountSelf', () => ({ saveAccountLocale: async () => ({ chosen_at: null }) }));
 
 const load = vi.fn<(signal: AbortSignal) => Promise<string>>();
 const resource = createAccountResource((signal) => load(signal));
@@ -28,9 +32,9 @@ function Consumer() {
 
 async function open() {
   render(
-    <AuthProvider>
+    <Providers siteConfig={NEUTRAL_SITE_CONFIG}>
       <Consumer />
-    </AuthProvider>,
+    </Providers>,
   );
   await waitFor(() => expect(screen.getByTestId('cached')).toHaveTextContent('Alice private data'));
 }
@@ -48,6 +52,7 @@ describe('account cache session lifetime', () => {
     'drops cached data after %s, including when the same account signs back in',
     async (transition) => {
       await open();
+      appQueryClient.setQueryData(['private'], 'Alice private data');
       if (transition === 'sign-out') fireEvent.click(screen.getByText('Sign out'));
       else if (transition === 'expired')
         act(() => window.dispatchEvent(new Event(AUTH_EXPIRED_EVENT)));
@@ -57,6 +62,8 @@ describe('account cache session lifetime', () => {
         fireEvent.click(screen.getByText('Refresh'));
       }
       await waitFor(() => expect(screen.getByTestId('account')).toHaveTextContent('signed-out'));
+      // Already now: signing in clears once more.
+      expect(appQueryClient.getQueryData(['private'])).toBeUndefined();
       load.mockReturnValueOnce(new Promise(() => {}));
       fireEvent.click(screen.getByText('Refresh'));
       await waitFor(() => expect(screen.getByTestId('account')).toHaveTextContent('alice'));
