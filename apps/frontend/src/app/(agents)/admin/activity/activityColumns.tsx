@@ -48,6 +48,27 @@ export function Age({ at }: { at: string }) {
 const taskState = ({ state, latest_turn_state }: AdminConversationMatch) =>
   state === 'idle' ? latest_turn_state : state;
 
+/** The result that a filter asks for, in front of `turn`. One that runs or waits is the latest. */
+const MATCHED: Record<string, string> = {
+  succeeded: 'Successful',
+  failed: 'Failed',
+  cancelled: 'Cancelled',
+};
+
+/** A task's result and, where a filter for another one found the task, the turn that it found. */
+function TaskResult({ task, asked = '' }: { task: AdminConversationMatch; asked?: string }) {
+  return (
+    <>
+      <RunStatus state={taskState(task)} />
+      {MATCHED[asked] && task.latest_turn_state !== asked ? (
+        <RowLine>
+          {MATCHED[asked]} turn <Age at={task.last_matching_turn_at} />
+        </RowLine>
+      ) : null}
+    </>
+  );
+}
+
 /** The columns of Tasks. `context` is the selection that a task's page is opened with. */
 export function taskColumns(context: AdminRunFilters): ListColumn<AdminConversationMatch>[] {
   return [
@@ -65,7 +86,7 @@ export function taskColumns(context: AdminRunFilters): ListColumn<AdminConversat
             {task.deleted_at ? ' · Deleted by user' : task.archived_at ? ' · Archived' : null}
           </RowLine>
           <span className={`mt-1 ${PHONE_LINE}`}>
-            <RunStatus state={taskState(task)} />
+            <TaskResult task={task} asked={context.state} />
           </span>
         </>
       ),
@@ -83,7 +104,7 @@ export function taskColumns(context: AdminRunFilters): ListColumn<AdminConversat
       label: 'Result',
       folds: 'phone',
       width: 'w-[12%] list-narrow:w-[16%]',
-      cell: (task) => <RunStatus state={taskState(task)} />,
+      cell: (task) => <TaskResult task={task} asked={context.state} />,
     },
     {
       key: 'agent',
@@ -183,8 +204,8 @@ export const TURN_COLUMNS: ListColumn<AdminRun>[] = [
     cell: (run) => number(run.tool_calls),
   },
   {
-    key: 'started',
-    label: 'Started',
+    key: 'created',
+    label: 'Created',
     end: true,
     width: 'w-[12%] list-narrow:w-[13%] list-phone:w-[30%]',
     cell: (run) => <Age at={run.created_at} />,
