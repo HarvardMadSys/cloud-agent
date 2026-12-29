@@ -97,6 +97,7 @@ from cloud_agent_host.turn.source_preparation import (
 )
 from cloud_agent_host.turn.startup_requests import (
     SANDBOX_OUT_OF_PROCESSES,
+    SANDBOX_STOPPED,
     SNAPSHOT_LOAD_UNANSWERED,
     HandBack,
     ask_control_plane,
@@ -1259,6 +1260,11 @@ class _SharedLiveAttempt:
         room = SandboxRoom()
         if unadmitted and self.supervisor is not None and from_sandbox(exc):
             room = sandbox_room(self.manager, self.spec)
+        if room.stopped:
+            # The next attempt starts it again.
+            stopped = HandBack(SANDBOX_STOPPED, self._owner_detail(exc, room))
+            stopped.__cause__ = exc
+            return self._hand_back(stopped)
         if room.processes:
             return self._fail_unfinished(exc, self._owner_detail(exc, room))
         self.sandbox_full = True
