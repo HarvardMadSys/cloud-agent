@@ -273,13 +273,7 @@ class FakeGoals:
 
     async def live_turn_id(self, *, thread_id: str, conn: Any | None = None) -> str | None:
         live = self._store.live_turn()
-        if live is not None:
-            # The read succeeded; whether the turn is still live for the *next*
-            # write is the race this models.
-            self._store.settle_live_turn()
-            return str(live["id"])
-        self._store.settle_live_turn()
-        return None
+        return None if live is None else str(live["id"])
 
     async def apply_action(
         self,
@@ -432,7 +426,12 @@ class FakePendingMessages:
     async def settle_queue(
         self, *, thread_id: str, prepared: Any = None, max_queued_turns_per_user: int = 0
     ) -> SettleOutcome:
-        if not self.waiting or self._store.live_turn() is not None:
+        if self._store.live_turn() is not None:
+            # The settlement found a turn live. Whether it still is for the write that follows is
+            # the race this models.
+            self._store.settle_live_turn()
+            return SettleOutcome(live=True)
+        if not self.waiting:
             return SettleOutcome()
         prompt = self.waiting.pop(0)
         self._store.input_seq += 1
@@ -463,10 +462,9 @@ class FakeStore:
         self.input_seq = input_seq
         #: How many automatic-round inserts fail before they are allowed through.
         self.fail_rounds = 0
-        #: The race that used to attach a wait to a job that had already ended:
-        #: the first read that finds a turn live settles it, so the read the
-        #: parking write makes finds nothing to wait for.
-        self.settle_live_turn_after_reads = 0
+        #: Whether the turn that a settlement finds live ends right after it, before the wakeup
+        #: is parked behind it.
+        self.live_turn_ends_next = False
         self.goal_wakeups = FakeWakeups(self)
         self.goals = FakeGoals(self)
         self.conversation_commands = FakeConversationCommands(self)
@@ -494,14 +492,10 @@ class FakeStore:
         )
 
     def settle_live_turn(self) -> None:
-        """Let the turn the last live read found settle, if a race was asked for."""
-        if not self.settle_live_turn_after_reads:
-            return
-        self.settle_live_turn_after_reads -= 1
-        if self.settle_live_turn_after_reads:
-            return
-        live = next((row for row in self.turns if row["state"] in ("queued", "running")), None)
-        if live is not None:
+        """Let the turn that was just found live end, if a race was asked for."""
+        live = self.live_turn()
+        if self.live_turn_ends_next and live is not None:
+            self.live_turn_ends_next = False
             live["state"] = "succeeded"
 
     def rounds(self) -> list[dict[str, Any]]:
@@ -1175,8 +1169,13 @@ async def test_a_stopped_round_is_judged_before_the_message_sent_after_it(
     assert store.queued_rounds() == []
 
 
-async def test_a_wakeup_is_not_parked_behind_a_turn_that_already_finished():
-    """The registration can lose its race, and the loss must not be permanent."""
+@pytest.mark.parametrize(
+    ("waiting", "next_turn"), [([], "goal"), (["also update the changelog"], "human")]
+)
+async def test_a_turn_that_ends_before_the_goal_waits_for_it_is_followed_at_once(
+    waiting: list[str], next_turn: str
+):
+    """The end freed no wakeup, since none waited yet, so nothing would look at the goal again."""
     store = FakeStore(
         goal=goal_row(),
         turns=[
@@ -1185,15 +1184,21 @@ async def test_a_wakeup_is_not_parked_behind_a_turn_that_already_finished():
         ],
         input_seq=2,
     )
+    store.pending_messages.waiting += waiting
     wakeup = store.goal_wakeups.arm(trigger="owner", trigger_ref="resume:2")
-    # The turn is live for the read that chooses it, and finished by the read
-    # the parking write makes.
-    store.settle_live_turn_after_reads = 1
+    store.live_turn_ends_next = True
 
-    assert await _consume(store) in ("wait", "queue_work_round")
+    decided = await _consume(store)
 
+    sent = store.latest_turn()
+    assert sent is not None
+    assert (sent["turn_source"], sent["state"], sent["turn_no"]) == (next_turn, "queued", 3)
     held = store.wakeup(wakeup["id"])
-    assert held["waiting_job_id"] is None, "a wakeup is never parked behind a finished turn"
+    if waiting:
+        # A person's message goes before the goal, which waits behind it.
+        assert (decided, held["waiting_job_id"]) == ("wait", sent["id"])
+    else:
+        assert (decided, held["state"]) == ("queue_work_round", "processed")
 
 
 async def test_a_completion_is_refused_when_a_person_spoke_while_it_was_decided():

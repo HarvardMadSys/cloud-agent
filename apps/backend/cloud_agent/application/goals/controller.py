@@ -47,6 +47,8 @@ logger = logging.getLogger(__name__)
 _OWNER_HAS_SPOKEN = "the owner has spoken since"
 #: How many wakeups one pass consumes at most.
 WAKEUPS_PER_PASS = 8
+#: How often one wakeup is judged again because the turn it was to wait for has ended meanwhile.
+_JUDGE_ROUNDS = 3
 #: How long setting or resuming a goal waits for its first round. The check of the owner's access
 #: to the repository may ask GitHub.
 START_WAIT_S = 5.0
@@ -202,6 +204,18 @@ async def consume_wakeup(
     owners: Any | None = None,
 ) -> str:
     """Judge one goal, write what follows atomically, and return the decision's kind."""
+    for _ in range(_JUDGE_ROUNDS):
+        decided = await _judge(store, wakeup=wakeup, app_credentials=app_credentials, owners=owners)
+        if decided is not None:
+            return decided
+    await _release(store, wakeup, "turns kept ending while it was judged")
+    return "wait"
+
+
+async def _judge(
+    store: Any, *, wakeup: dict[str, Any], app_credentials: Any | None, owners: Any | None
+) -> str | None:
+    """What one look at the chat decides, or ``None`` if a turn ended during it."""
     thread_id = str(wakeup["thread_id"])
     goal = await store.goals.get_goal(thread_id=thread_id)
     stale = _superseded(goal, wakeup)
@@ -219,16 +233,13 @@ async def consume_wakeup(
     settled = await settle_queue(
         store, thread_id=thread_id, owners=owners, app_credentials=app_credentials
     )
-    if settled.job is not None:
-        await _park(store, wakeup=wakeup, job_id=str(settled.job["id"]))
-        return "wait"
     if settled.over_limit:
         return await _wait_for_queue_room(store, wakeup)
-    live = await store.goals.live_turn_id(thread_id=thread_id)
-    if live is not None:
-        await _park(store, wakeup=wakeup, job_id=live)
-        return "wait"
+    if settled.live or settled.job is not None:
+        return await _wait_behind_turn(store, wakeup)
     turn = await store.conversation_queries.latest_turn(thread_id=thread_id)
+    if turn is not None and turn["state"] not in TERMINAL_STATES:
+        return await _wait_behind_turn(store, wakeup)
     context = _context_for(goal, turn, owner_triggered=wakeup["trigger"] == "owner")
     # May reach the network, so it runs before the decision's transaction opens.
     action = await _check_access(store, turn, app_credentials=app_credentials, owners=owners)
@@ -287,21 +298,27 @@ async def _wait_for_queue_room(store: Any, wakeup: dict[str, Any], conn: Any | N
     return "wait"
 
 
-async def _park(store: Any, *, wakeup: dict[str, Any], job_id: str) -> None:
-    """Wait behind a turn, unless it ended since it was read.
+async def _wait_behind_turn(store: Any, wakeup: dict[str, Any]) -> str | None:
+    """Park behind the turn that is queued or running; ``None`` if there is none any more.
 
-    A finish that lands between this read and the write finds nothing parked to
-    release; the reaper's sweep re-arms a wakeup left waiting on a settled turn.
+    Under the chat's lock, which the end of a turn takes too. That end frees the wakeups that
+    wait behind the turn, so one parked after it would wait for an end that has been. The chat is
+    looked at again instead, from the start: a message may wait that goes before the goal.
     """
-    if await store.goals.live_turn_id(thread_id=wakeup["thread_id"]) != job_id:
-        await _release(store, wakeup, "the turn it was waiting for had already ended")
-        return
-    await _release(
-        store,
-        wakeup,
-        "waiting for the turn already in this conversation",
-        waiting_job_id=job_id,
-    )
+    thread_id = wakeup["thread_id"]
+    async with store.goal_wakeups.transaction() as conn:
+        await store.goals.lock_goal_state(thread_id=thread_id, conn=conn)
+        live = await store.goals.live_turn_id(thread_id=thread_id, conn=conn)
+        if live is None:
+            return None
+        await _release(
+            store,
+            wakeup,
+            "waiting for the turn already in this conversation",
+            waiting_job_id=live,
+            conn=conn,
+        )
+    return "wait"
 
 
 def _context_for(

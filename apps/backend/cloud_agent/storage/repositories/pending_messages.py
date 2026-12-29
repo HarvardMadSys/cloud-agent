@@ -1005,7 +1005,7 @@ class PostgresPendingMessageRepository(PendingMessageRepository):
                 thread_id,
             )
             if live is not None:
-                return SettleOutcome()
+                return SettleOutcome(live=True)
             latest = await conn.fetchrow(
                 "SELECT id, state FROM agent_jobs WHERE thread_id = $1 "
                 "ORDER BY turn_no DESC LIMIT 1 FOR NO KEY UPDATE",

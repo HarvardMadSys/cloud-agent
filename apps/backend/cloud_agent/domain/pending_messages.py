@@ -59,12 +59,14 @@ class SettleOutcome:
     """What one settlement did.
 
     ``job`` and ``message_id``: it turned the first message into the next turn. ``head`` and
-    ``parent_job_id``: the message still has to be prepared for that turn. ``over_limit``: its owner
-    has as many queued turns as allowed.
+    ``parent_job_id``: the message still has to be prepared for that turn. ``live``: a turn is
+    queued or running, so nothing was settled. ``over_limit``: its owner has as many queued turns
+    as allowed.
     """
 
     job: JobRow | None = None
     message_id: str | None = None
     head: dict[str, Any] | None = None
     parent_job_id: str | None = None
+    live: bool = False
     over_limit: bool = False
