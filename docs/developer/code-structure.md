@@ -226,9 +226,8 @@ Storage and errors follow four rules:
   `providers/` and `sandbox_manager/` follow the same rule, although storage
   does not import them all.
 - A port stays in `ports/` only if it has several implementations, as
-  `ChangeWakes` and the adapters in `ports/external/` do. The other storage
-  ports each repeat one repository and are to be removed:
-  `tests/unit/test_storage_ports.py` lists them and refuses a new one. A port
+  `ChangeWakes` and the adapters in `ports/external/` do. The storage ports in
+  the table below each repeat one repository and are to be removed. A port
   imports only `domain/`, `schemas/`, `cloud_agent_shared`, other ports and
   libraries, because its callers and its implementations depend on what it
   names.
@@ -236,6 +235,20 @@ Storage and errors follow four rules:
   (`domain/errors.py`), never HTTP errors; `api/errors.py` maps them to a
   status, headers and body. A test refuses FastAPI and Starlette imports in
   `application/` and `domain/`.
+
+These storage ports are left only because other work is changing them or their
+repositories. `tests/unit/test_storage_ports.py` lists them as well and refuses
+a new one.
+
+| Port of | The work that changes it | It can be removed when |
+|---|---|---|
+| `settings`, `compute_resources` | The administrator settings move into one saved configuration | Every administrator setting is saved there |
+| `host_pool` | Administrators are told why a turn waits | The reason is shown |
+| `local_accounts` | The administrator pages show more about an account and how it signs in | The pages show both |
+| `subscription_logins` | The remaining quota of a person's subscription is shown | The quota is shown |
+| `attempt_commands`, `conversation_queries`, `goal_wakeups`, `pending_messages` | The rules for starting a chat's next turn move to one place | They are in one place |
+| `metrics` | Every background queue reports how it stands | The queue figures are reported |
+| `admin_runs`, `admin_usage`, `attempt_summaries`, `command_executions`, `context_queries`, `execution_queries`, `file_activity_queries` | The readers of a run's events move to its spans | Nothing reads the events any more |
 
 A test gives a route or a flow `partial_storage(teams=...)` from
 `tests/support/storage.py`, a `Storage` with only the capabilities it names.

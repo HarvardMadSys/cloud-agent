@@ -43,8 +43,8 @@ PORTS_DIR = PRODUCTION / "ports"
 #: shorter. To fold one, move the port's docstrings onto the repository's methods
 #: and its value types to ``domain/``, take ``Storage`` in the routes and flows
 #: that named it, give each module below storage a small Protocol of its own, name
-#: the class in the assembly, then delete the port and its name here. ``teams``
-#: was the first.
+#: the class in the assembly, then delete the port and its name, here and in the
+#: table of docs/developer/code-structure.md. ``teams`` was the first.
 PORTS_TO_FOLD = {
     "admin_runs",
     "admin_usage",
