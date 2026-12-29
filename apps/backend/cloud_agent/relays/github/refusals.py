@@ -12,14 +12,14 @@ from starlette.datastructures import Headers
 
 from cloud_agent.api._database_unavailable import RETRY_AFTER_SECONDS
 from cloud_agent.api._held_answers import RelayedAnswer
-from cloud_agent.relays.github.limits import RETRY_AFTER_S
+from cloud_agent.relays.limits import RETRY_AFTER_S
 from cloud_agent.settings import application_name
 from cloud_agent.source_control.github_relay_policy import API_HOST, LFS_MEDIA_TYPE
 
 if TYPE_CHECKING:
     from starlette.types import Scope
 
-    from cloud_agent.relays.github.limits import RelayBusy
+    from cloud_agent.relays.limits import RelayBusy
     from cloud_agent.source_control.github_relay_policy import Decision
 
 

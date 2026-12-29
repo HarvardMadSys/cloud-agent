@@ -17,7 +17,6 @@ name it by its name, so that they are asked for with the credential too.
 
 from __future__ import annotations
 
-import asyncio
 import base64
 import binascii
 import hashlib
@@ -34,8 +33,15 @@ from fastapi.responses import Response
 from cloud_agent.api._held_answers import RelayedAnswer
 from cloud_agent.api.deps import get_agent_app_credentials, get_storage
 from cloud_agent.logging_utils import get_logger
-from cloud_agent.outbound.clients import AddressPolicy, no_cookies, outbound_client
-from cloud_agent.relays.github.limits import MAX_IN_FLIGHT, RelayBusy, RelayLimits, RelaySlot
+from cloud_agent.outbound.clients import AddressPolicy
+from cloud_agent.relays.bodies import BodyLate, BodyTooLarge, whole_body
+from cloud_agent.relays.forwarding import (
+    UPSTREAM_TIMEOUT,
+    upstream_answer,
+    upstream_client,
+    upstream_request,
+)
+from cloud_agent.relays.github.limits import GitHubLimits
 from cloud_agent.relays.github.pushes import checked_push_body
 from cloud_agent.relays.github.records import CreatedPullRequest, PullRequestRecords
 from cloud_agent.relays.github.refusals import (
@@ -48,7 +54,9 @@ from cloud_agent.relays.github.refusals import (
     refused_by_policy,
     try_again,
 )
-from cloud_agent.relays.idle_connections import limit_idle_connections
+from cloud_agent.relays.limits import RelayBusy
+from cloud_agent.relays.live_turn import NoRunningTurn, log_for, running_turn, turn_after_wait
+from cloud_agent.relays.placeholder import NotAPlaceholder, Placeholder
 from cloud_agent.settings import application_name
 from cloud_agent.source_control.github_app import GitHubAppError
 from cloud_agent.source_control.github_relay_policy import (
@@ -76,7 +84,6 @@ from cloud_agent.source_control.github_user_token import (
 from cloud_agent.source_control.source_control import SourceControlError
 from cloud_agent.tokens import InvalidAgentToken, SigningKeyMissing, parse_residency_github_token
 from cloud_agent.workers.process_services import GitHubRelayServices, services_of
-from cloud_agent_shared import log_context
 from cloud_agent_shared.json_values import count_values
 from cloud_agent_shared.shared_protocol import is_residency_github_credential
 
@@ -84,6 +91,8 @@ if TYPE_CHECKING:
     from collections.abc import AsyncIterator, Awaitable, Callable, Hashable
 
     from cloud_agent.ports import SourceControlRepository
+    from cloud_agent.relays.limits import RelaySlot
+    from cloud_agent.relays.placeholder import Residency
     from cloud_agent.source_control.github_user_token import LiveUserToken
     from cloud_agent.storage.assembly import Storage
 
@@ -117,15 +126,6 @@ _BODY_HEADERS = frozenset(
     {"content-type", "content-encoding", "content-length", "transfer-encoding"}
 )
 
-#: A push of a large repository can take minutes either way.
-_UPSTREAM_TIMEOUT = httpx.Timeout(connect=15.0, read=600.0, write=600.0, pool=15.0)
-#: Connections to GitHub, as many as requests admitted (``relays.github.limits``), so none
-#: waits for one. Few idle ones are kept (``relays.idle_connections``): httpcore 1.0's pool walks every
-#: connection per idle one, and keeping 150 made the next 150 requests take four seconds to
-#: dispatch.
-_UPSTREAM_LIMITS = httpx.Limits(
-    max_connections=MAX_IN_FLIGHT, max_keepalive_connections=20, keepalive_expiry=5.0
-)
 _MAX_JSON_BODY = 1 << 20
 #: Counted before it is decoded, which costs time for each value. The largest, a request for 100
 #: Git LFS objects, holds about 300.
@@ -138,8 +138,8 @@ _MAX_LFS_ANSWER = 2 << 20
 _PULL_REQUEST_URL = re.compile(
     r"https://github\.com/([A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+)/pull/([0-9]+)"
 )
-#: A checked body that took longer than this to arrive goes on only if its turn is still running.
-_TURN_FRESH_S = 1.0
+#: The credential git and ``gh`` hold in a sandbox.
+_PLACEHOLDER = Placeholder(is_residency_github_credential, parse_residency_github_token)
 #: How long GitHub's acceptance of a token stands, so an endpoint that answers 401 does not
 #: spend the owner's rate limit twice per request.
 _TOKEN_ACCEPTED_S = 60.0
@@ -156,10 +156,10 @@ def get_relay_client(request: Request) -> httpx.AsyncClient:
 
 
 #: A test replaces it through :func:`get_limits`.
-_LIMITS = RelayLimits()
+_LIMITS = GitHubLimits()
 
 
-def get_limits() -> RelayLimits:
+def get_limits() -> GitHubLimits:
     """Dependency: the process's requests at GitHub (``relays.github.limits``)."""
     return _LIMITS
 
@@ -179,19 +179,8 @@ async def close_records() -> None:
 
 
 def relay_client(transport: httpx.AsyncBaseTransport | None = None) -> httpx.AsyncClient:
-    """The client the relay forwards with: a pool of its own, and no cookies.
-
-    It forwards every owner's requests with their tokens: a kept cookie would be sent with
-    another owner's next request. ``transport`` replaces the network in a test.
-    """
-    client = outbound_client(
-        AddressPolicy.CODE_NAMED,
-        transport=transport,
-        limits=_UPSTREAM_LIMITS,
-        timeout=_UPSTREAM_TIMEOUT,
-        cookies=no_cookies(),
-    )
-    return client if transport is not None else limit_idle_connections(client)
+    """The client the relay forwards with, to GitHub's two names and no other address."""
+    return upstream_client(AddressPolicy.CODE_NAMED, transport)
 
 
 def _presented_credential(header: str | None) -> str | None:
@@ -320,32 +309,22 @@ def _named_once(pairs: list[tuple[str, Any]]) -> dict[str, Any]:
     return dict(pairs)
 
 
-class _BodyLate(Exception):
-    """A body the relay holds to check did not all arrive by its deadline."""
-
-
 async def _bounded_json(request: Request) -> tuple[Any, bytes]:
     """The request's JSON document, read up to the bound, and the bytes GitHub is sent.
 
     GitHub is sent the document written out again, so it reads what the relay's checks read.
-    Raises :class:`PushRefused` for a body refused, and :class:`_BodyLate` for one not all
-    arrived by :data:`_JSON_BODY_DEADLINE_S`.
+    Raises :class:`PushRefused` for a body refused, and ``BodyLate`` for one not all arrived by
+    :data:`_JSON_BODY_DEADLINE_S`.
     """
     content_type = request.headers.get("content-type")
     if content_type is not None and not _names_json(content_type):
         raise PushRefused("the request body must be sent as JSON (Content-Type: application/json)")
-    declared = request.headers.get("content-length", "")
-    if declared.isdigit() and int(declared) > _MAX_JSON_BODY:
-        raise PushRefused("the request body is too large")
-    body = bytearray()
     try:
-        async with asyncio.timeout(_JSON_BODY_DEADLINE_S):
-            async for chunk in request.stream():
-                body += chunk
-                if len(body) > _MAX_JSON_BODY:
-                    raise PushRefused("the request body is too large")
-    except TimeoutError:
-        raise _BodyLate from None
+        body = await whole_body(
+            request, None, max_bytes=_MAX_JSON_BODY, deadline_s=_JSON_BODY_DEADLINE_S
+        )
+    except BodyTooLarge:
+        raise PushRefused("the request body is too large") from None
     try:
         text = body.decode("utf-8-sig")
         if count_values(text) > _MAX_JSON_VALUES:
@@ -356,7 +335,7 @@ async def _bounded_json(request: Request) -> tuple[Any, bytes]:
         raise PushRefused("the request body is not JSON") from exc
 
 
-async def _token_refused(http: httpx.AsyncClient | None, token: str) -> bool:
+async def _token_refused(http: httpx.AsyncClient, token: str) -> bool:
     """Whether GitHub refuses the token itself, asked where any live token is accepted.
 
     Some endpoints answer 401 to every user token, so a 401 alone does not say so.
@@ -365,19 +344,15 @@ async def _token_refused(http: httpx.AsyncClient | None, token: str) -> bool:
     accepted = _token_accepted.get(digest)
     if accepted is not None and time.monotonic() - accepted < _TOKEN_ACCEPTED_S:
         return False
-    client = http if http is not None else relay_client()
     try:
-        answer = await client.get(
+        answer = await http.get(
             f"https://{API_HOST}/user",
             headers={"authorization": f"Bearer {token}", "accept": "application/vnd.github+json"},
-            timeout=_UPSTREAM_TIMEOUT,
+            timeout=UPSTREAM_TIMEOUT,
             follow_redirects=False,
         )
     except httpx.HTTPError:
         return False
-    finally:
-        if http is None:
-            await client.aclose()
     if answer.status_code == 401:
         _token_accepted.pop(digest, None)
         return True
@@ -398,8 +373,8 @@ async def relay(
     request: Request,
     store: Storage | None = Depends(get_storage),
     app_credentials: Any = Depends(get_agent_app_credentials),
-    http: httpx.AsyncClient | None = Depends(get_relay_client),
-    limits: RelayLimits = Depends(get_limits),
+    http: httpx.AsyncClient = Depends(get_relay_client),
+    limits: GitHubLimits = Depends(get_limits),
     records: PullRequestRecords = Depends(get_records),
 ) -> Response:
     """Forward one request to GitHub as the conversation's owner, as nobody, or not at all."""
@@ -421,8 +396,8 @@ async def _relayed(
     request: Request,
     store: Storage | None,
     app_credentials: Any,
-    http: httpx.AsyncClient | None,
-    limits: RelayLimits,
+    http: httpx.AsyncClient,
+    limits: GitHubLimits,
     records: PullRequestRecords,
 ) -> Response:
     """GitHub's answer to the request, or the relay's refusal of it."""
@@ -432,44 +407,31 @@ async def _relayed(
     if _unsafe_path(request, host):
         return refusal(host, 400, "Encoded or dot path segments, and fragments, are not relayed.")
 
-    presented = _presented_credential(request.headers.get("authorization"))
-    if presented is not None and not is_residency_github_credential(presented):
-        # The owner's own credential, injected on purpose: as sent.
-        return await _forward_as_sent(
-            request,
-            http,
-            limits,
-            None,
-            host=host,
-            authorization=request.headers.get("authorization"),
-        )
-    if presented is None:
-        # git asks its credential helper only after GitHub says it must.
-        return await _forward_as_sent(request, http, limits, None, host=host, authorization=None)
-
+    authorization = request.headers.get("authorization")
+    presented = _presented_credential(authorization)
     try:
-        residency = parse_residency_github_token(presented)
+        residency = _PLACEHOLDER.residency(presented)
+    except NotAPlaceholder:
+        residency = None
     except InvalidAgentToken:
         return refusal(host, 401, "This GitHub credential is not one this relay issued.")
     except SigningKeyMissing:
         # Not a 401, for which git drops the credential and asks for another.
         return briefly_unavailable(host)
-    key = (residency["thread_id"], residency["residency_generation"])
+    if residency is None:
+        # The owner's own credential, injected on purpose, goes on as sent. A request goes on
+        # without any too: git asks its credential helper only after GitHub says it must.
+        own = authorization if presented is not None else None
+        return await _forward_as_sent(request, http, limits, None, host=host, authorization=own)
     if store is None:
         return refusal(host, 503, "GitHub is unavailable without a configured database.")
-    caller = await store.github_relay.resolve_github_caller(
-        thread_id=residency["thread_id"],
-        residency_generation=residency["residency_generation"],
-    )
-    if caller is None:
+    try:
+        caller = await running_turn(store.github_relay.resolve_github_caller, residency)
+    except NoRunningTurn:
         return refusal(
             host, 401, "This chat has no running turn, so it cannot reach GitHub as its owner."
         )
-    log_context.add(
-        job_id=caller.get("job_id"),
-        attempt_id=caller.get("attempt_id"),
-        thread_id=caller.get("thread_id"),
-    )
+    log_for(caller)
 
     decision = decide(
         host=host,
@@ -484,13 +446,24 @@ async def _relayed(
         _log_refusal(caller, request.method, host)
         return refused_by_policy(host, decision)
     if decision.outcome is Outcome.ANONYMOUS:
-        return await _forward_as_sent(request, http, limits, key, host=host, authorization=None)
+        return await _forward_as_sent(
+            request, http, limits, residency, host=host, authorization=None
+        )
 
     token = await _owner_token(host, caller, store, app_credentials)
     if isinstance(token, Response):
         return token
     return await _forward_as_owner(
-        request, http, store, caller, decision, host, token, limits=limits, key=key, records=records
+        request,
+        http,
+        store,
+        caller,
+        decision,
+        host,
+        token,
+        limits=limits,
+        residency=residency,
+        records=records,
     )
 
 
@@ -570,28 +543,28 @@ def _log_refusal(caller: dict[str, Any], method: str, host: str) -> None:
 
 async def _forward_as_owner(
     request: Request,
-    http: httpx.AsyncClient | None,
+    http: httpx.AsyncClient,
     store: Storage,
     caller: dict[str, Any],
     decision: Decision,
     host: str,
     token: LiveUserToken,
     *,
-    limits: RelayLimits,
-    key: tuple[str, int],
+    limits: GitHubLimits,
+    residency: Residency,
     records: PullRequestRecords,
 ) -> Response:
     # Taken before any of the body is read, so a body held while it arrives counts toward the
     # caller's share.
     try:
-        slot = limits.admit(key)
+        slot = limits.admit(residency)
     except RelayBusy as past:
         return busy(host, past)
     started = time.monotonic()
     try:
         content, refused = await _checked_body(request, caller, decision, host)
-        if refused is None and time.monotonic() - started > _TURN_FRESH_S:
-            refused = await _turn_ended(store, caller, key, host)
+        if refused is None:
+            refused = await _turn_ended(store, caller, residency, host, since=started)
     except BaseException:
         slot.release()
         raise
@@ -634,15 +607,17 @@ async def _forward_as_owner(
 
 
 async def _turn_ended(
-    store: Storage, caller: dict[str, Any], key: tuple[str, int], host: str
+    store: Storage, caller: dict[str, Any], residency: Residency, host: str, *, since: float
 ) -> Response | None:
     """The refusal of a request whose turn is no longer ``caller``'s, or ``None``."""
-    thread_id, residency_generation = key
-    now = await store.github_relay.resolve_github_caller(
-        thread_id=thread_id, residency_generation=residency_generation
-    )
-    if now == caller:
-        return None
+    try:
+        now = await turn_after_wait(
+            store.github_relay.resolve_github_caller, residency, since=since
+        )
+        if now is None or now == caller:
+            return None
+    except NoRunningTurn:
+        pass
     return refusal(
         host,
         401,
@@ -723,7 +698,7 @@ async def _checked_body(
             check_pull_request_head(document, str(decision.repo or caller.get("repo") or ""))
         if decision.inspect_lfs:
             check_lfs_request(document)
-    except _BodyLate:
+    except BodyLate:
         return None, refusal(host, 408, "The request body did not arrive in time.")
     except PushRefused as exc:
         _log_refusal(caller, request.method, host)
@@ -770,8 +745,8 @@ def _created_pull_request(
 
 async def _forward_as_sent(
     request: Request,
-    http: httpx.AsyncClient | None,
-    limits: RelayLimits,
+    http: httpx.AsyncClient,
+    limits: GitHubLimits,
     caller: Hashable | None,
     *,
     host: str,
@@ -787,7 +762,7 @@ async def _forward_as_sent(
 
 async def _forward(
     request: Request,
-    http: httpx.AsyncClient | None,
+    http: httpx.AsyncClient,
     slot: RelaySlot,
     *,
     host: str,
@@ -808,12 +783,11 @@ async def _forward(
     except (httpx.InvalidURL, UnicodeDecodeError):
         slot.release()
         return refusal(host, 400, "This request's path is not one the relay forwards.")
-    client = http if http is not None else relay_client()
-    owned = http is None
     if content is None and request.method not in {"GET", "HEAD"}:
         content = request.stream()
     try:
-        upstream = client.build_request(
+        upstream = upstream_request(
+            http,
             request.method,
             url,
             headers=_upstream_headers(
@@ -823,13 +797,10 @@ async def _forward(
                 answer_read=buffer or read is not None,
             ),
             content=content,
-            timeout=_UPSTREAM_TIMEOUT,
         )
-        answer = await client.send(upstream, stream=True, follow_redirects=False)
+        answer = await upstream_answer(http, upstream)
     except BaseException as exc:
         slot.release()
-        if owned:
-            await client.aclose()
         if isinstance(exc, httpx.HTTPError):
             return refusal(host, 502, "GitHub could not be reached from the relay.")
         raise
@@ -837,8 +808,6 @@ async def _forward(
     async def close() -> None:
         try:
             await answer.aclose()
-            if owned:
-                await client.aclose()
         finally:
             slot.release()
 

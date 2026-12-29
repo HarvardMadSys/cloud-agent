@@ -13,12 +13,8 @@ from typing import TYPE_CHECKING
 from fastapi.responses import Response
 from starlette.requests import ClientDisconnect
 
-from cloud_agent.relays.github.limits import (
-    CALLER_MAX_REFUSED_PUSHES,
-    MAX_REFUSED_PUSHES,
-    RelayBusy,
-    RelayLimits,
-)
+from cloud_agent.relays.github.limits import CHAT_MAX_REFUSED_PUSHES, MAX_REFUSED_PUSHES
+from cloud_agent.relays.limits import RelayBusy, RelayLimits
 from cloud_agent.source_control.github_relay_policy import (
     MAX_PUSH_COMMAND_BYTES,
     PushRefused,
@@ -47,7 +43,9 @@ _REFUSED_PUSH_DEADLINE_S = 600.0
 #: How long it may send nothing meanwhile, as while git packs.
 _REFUSED_PUSH_IDLE_S = 60.0
 #: The refused pushes being read, which no longer count toward the requests at GitHub.
-_REFUSED_PUSHES = RelayLimits(per_caller=CALLER_MAX_REFUSED_PUSHES, total=MAX_REFUSED_PUSHES)
+_REFUSED_PUSHES = RelayLimits(
+    name="GitHub", per_residency=CHAT_MAX_REFUSED_PUSHES, total=MAX_REFUSED_PUSHES
+)
 
 
 class PushRefusal(Response):
