@@ -1298,7 +1298,7 @@ the last line of its output that has a letter or a digit, and a file call's row
 shows its result only when the call failed. A message or a to-do shows its
 inline code in the code font, without the backticks (`inlineCode.tsx`). The
 inspector shows a write or an edit as a diff of up to 200 lines, and a
-command's exit code when the runtime recorded one: Codex's `exit_code`, or the
+command's exit code when the host recorded one, as for Codex and pi, or the
 `Exit code N` line that starts a failed Claude Code result. A command's output
 shows its last 12 lines in the inspector's summary, whose **Result** tab has
 the rest. For a failed command whose result recorded its stderr apart, the
@@ -1970,6 +1970,9 @@ show no note. A command that a subagent started keeps running in the same way,
 but the note does not list it, because its result names no task. Codex,
 OpenCode, Kilo, pi and Grok Build record nothing that tells a command in the
 background from a call whose result was lost, and show none.
+
+The command list of the Context view reads the same records. There an end that
+is recorded in a later turn counts for the command that started the task.
 
 The output file is under `/tmp/claude-<uid>/`, which Claude Code makes
 readable by its member only. The Terminal runs as another user, so the

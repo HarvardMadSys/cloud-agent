@@ -2266,7 +2266,7 @@ export interface ApiSchemas {
     program: string;
     result_event_id?: number | null;
     runtime: string;
-    status: 'running' | 'completed' | 'failed' | 'unknown';
+    status: 'running' | 'completed' | 'failed' | 'stopped' | 'unknown';
     superseded?: boolean;
     tool: string;
     tool_error?: boolean;

@@ -21,7 +21,8 @@ export const commandExecutionsEn = english({
     'Cumulative totals over the executions this read covered, independent of the filters.',
   'executions.rail.settled': 'settled executions',
   'executions.rail.failed': 'failed',
-  'executions.rail.failedTip': 'failed ÷ settled; running and unknown are not in the denominator.',
+  'executions.rail.failedTip':
+    'failed ÷ settled; running, stopped and unknown are not in the denominator.',
   'executions.rail.cumulative': 'cumulative duration',
   'executions.rail.cumulativeTip':
     'The sum of the durations actually available, not the task’s wall time.',
@@ -42,6 +43,7 @@ export const commandExecutionsEn = english({
   'executions.status.running': 'Running',
   'executions.status.completed': 'Completed',
   'executions.status.failed': 'Failed',
+  'executions.status.stopped': 'Stopped',
   'executions.status.unknown': 'Unknown',
   'executions.exit': 'exit {code}',
   'executions.toolError': 'tool error',

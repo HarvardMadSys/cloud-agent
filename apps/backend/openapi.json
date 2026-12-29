@@ -13611,6 +13611,7 @@
               "running",
               "completed",
               "failed",
+              "stopped",
               "unknown"
             ],
             "title": "Status",

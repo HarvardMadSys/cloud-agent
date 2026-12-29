@@ -2557,6 +2557,15 @@ msgstr ""
 " 在两次运行之间自行消耗的用量也不计入。"
 
 #: ../developer/operations.md:1080
+msgid ""
+"OpenCode and Kilo figures include the requests of the subagents that the "
+"main conversation starts. Requests of a subagent's own subagents are not "
+"counted."
+msgstr ""
+"OpenCode 和 Kilo 的数字包含主对话所启动的子 agent 的请"
+"求。子 agent 自己再启动的子 agent 的请求不计入。"
+
+#: ../developer/operations.md:1080
 msgid "The admin Usage page"
 msgstr "管理端 Usage 页面"
 
