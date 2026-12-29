@@ -338,7 +338,7 @@ describe('the admin Overview', () => {
       within(leases)
         .getAllByRole('listitem')
         .map((item) => item.textContent),
-    ).toEqual(['cloudlab-b5h 0m left', 'cloudlab-a147h 12m left']);
+    ).toEqual(['cloudlab-b5 hours left', 'cloudlab-a6 days left']);
     expect(within(servers).getByRole('link', { name: 'Open Servers: Servers' })).toHaveAttribute(
       'href',
       '/admin/servers',

@@ -162,7 +162,7 @@ function Servers({ servers }: { servers: ServerSummary[] }) {
                   title={timeTitle(server.expiresAt)}
                   className="shrink-0 tabular-nums text-muted"
                 >
-                  {leaseLeft(server.expiresAt ?? '')}
+                  {leaseLeft(server.expiresAt ?? '', Date.now())}
                 </time>
               </li>
             ))}

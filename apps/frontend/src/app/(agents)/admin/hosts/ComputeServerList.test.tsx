@@ -7,7 +7,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { ComputeAllocation } from '@/lib/api/compute';
 import { allocationFields, hostFields, nodeAddress } from '@/test/compute';
 
-import ComputeServerList from './ComputeServerList';
+import ComputeServerList, { State } from './ComputeServerList';
 
 afterEach(() => {
   cleanup();
@@ -80,21 +80,38 @@ describe('a server being created', () => {
   });
 });
 
+describe('the dot beside a status', () => {
+  it.each([
+    ['Online', 'bg-status-success'],
+    ['offline', 'bg-status-error'],
+    ['failed', 'bg-status-error'],
+    ['paused', 'bg-status-warning'],
+    ['Released', 'bg-border-strong'],
+  ])('of "%s" is %s', (label, colour) => {
+    const { container } = render(<State label={label} />);
+    expect(container.querySelector('[aria-hidden]')).toHaveClass(colour);
+  });
+});
+
 describe("a server's row", () => {
   const ready = creating({
     state: 'ready',
     name: 'node-b',
     observed_at: '2026-12-20T05:00:00Z',
-    expires_at: new Date(Date.now() + 40 * 60_000).toISOString(),
+    expires_at: new Date(Date.now() + 40.5 * 60_000).toISOString(),
     nodes: [{ ...nodeAddress, id: 'node-1', name: 'node 1', hosts: ['host-b'] }],
   });
 
-  function row(loadOf?: Parameters<typeof ComputeServerList>[0]['loadOf']) {
+  function row(
+    loadOf?: Parameters<typeof ComputeServerList>[0]['loadOf'],
+    expiresAt = ready.expires_at,
+  ) {
+    const server = { ...ready, expires_at: expiresAt };
     render(
       <ComputeServerList
-        allocations={[ready]}
+        allocations={[server]}
         inventory={{
-          allocations: [ready],
+          allocations: [server],
           hosts: [
             {
               ...hostFields,
@@ -120,6 +137,17 @@ describe("a server's row", () => {
     return { columns, cells: within(within(table).getByRole('row', { name: 'node-b' })) };
   }
 
+  it.each([
+    [16.5, '16 days left', false],
+    [2.5, '2 days left', true],
+    [-1, 'Ended', true],
+  ])('says of a lease with %s days to go: %s', (days, text, soon) => {
+    const { cells } = row(undefined, new Date(Date.now() + days * 86_400_000).toISOString());
+    const lease = cells.getByText(text);
+    if (soon) expect(lease).toHaveClass('text-status-warning');
+    else expect(lease).not.toHaveClass('text-status-warning');
+  });
+
   it('reads across the columns the table names', () => {
     const asked: string[][] = [];
     const { columns, cells } = row((hosts) => {
@@ -140,7 +168,7 @@ describe("a server's row", () => {
     expect(cells.getByRole('cell', { name: '12%' })).toBeInTheDocument();
     expect(cells.getByRole('cell', { name: '18%' })).toBeInTheDocument();
     expect(cells.getByRole('cell', { name: '2' })).toBeInTheDocument();
-    expect(cells.getByRole('cell', { name: '40m left' })).toBeInTheDocument();
+    expect(cells.getByRole('cell', { name: '40 minutes left' })).toBeInTheDocument();
     expect(cells.getByRole('link', { name: 'node-b' })).toHaveAttribute(
       'href',
       `/admin/servers/${ready.id}`,

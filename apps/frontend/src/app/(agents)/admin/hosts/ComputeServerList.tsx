@@ -1,6 +1,6 @@
 'use client';
 
-import { StatusText } from '@/components/ui/StatusText';
+import { StatusText, type StatusTone } from '@/components/ui/StatusText';
 import Link from 'next/link';
 import { useState, type ReactNode } from 'react';
 
@@ -15,9 +15,10 @@ import { TableScroll } from '@/components/ui/TableScroll';
 
 import { FILTER_ROW, Meter } from '../console';
 import { Outlined, TableOutline } from '../outlines';
+import { LEASE_SOON_MS, leaseLeft } from '../overview/present';
 import { serverHref } from '../serverName';
 import { timeTitle } from '../shared';
-import { buttonClass, inputClass, remainingTime } from './compute-ui';
+import { buttonClass, inputClass } from './compute-ui';
 import type { LoadCell, ServerLoad } from './serverLoad';
 import {
   allocationHosts,
@@ -30,12 +31,20 @@ import {
 
 export type { ComputeServerGroup } from './serverStatus';
 
-/** A server's status in words, with its dot: green online, grey gone, amber anything between. */
+const TONES: Record<string, StatusTone> = {
+  online: 'success',
+  offline: 'error',
+  failed: 'error',
+  disconnected: 'neutral',
+  'not created': 'neutral',
+  released: 'neutral',
+  disabled: 'neutral',
+};
+
+/** A server's status in words, with its dot: amber for anything between working, down and gone. */
 export function State({ label }: { label: string }) {
-  const ready = label === 'Online' || label === 'online';
-  const inactive = ['Disconnected', 'Not created', 'Released', 'disabled'].includes(label);
   return (
-    <StatusText tone={ready ? 'success' : inactive ? 'neutral' : 'warning'}>
+    <StatusText tone={TONES[label.toLowerCase()] ?? 'warning'}>
       {label.charAt(0).toUpperCase() + label.slice(1)}
     </StatusText>
   );
@@ -69,16 +78,16 @@ function Load({ cell, stale }: { cell: LoadCell | undefined; stale: boolean }) {
 }
 
 function LeaseEnd({ expiresAt }: { expiresAt: string }) {
-  const ending = useLiveClock(() => Date.parse(expiresAt) - Date.now() < 3_600_000);
-  const text = useLiveClock(() => remainingTime(expiresAt).replace(' remaining', ' left'));
+  const soon = useLiveClock(() => Date.parse(expiresAt) - Date.now() < LEASE_SOON_MS);
+  const text = useLiveClock(() => leaseLeft(expiresAt, Date.now()));
   return (
-    <span className={ending ? 'text-status-warning' : ''} title={timeTitle(expiresAt)}>
+    <span className={soon ? 'text-status-warning' : ''} title={timeTitle(expiresAt)}>
       {text}
     </span>
   );
 }
 
-/** When a lease ends, in amber during its last hour; "None" for a server without one. */
+/** When a lease ends, in amber once that is soon; "None" for a server without one. */
 function Lease({ lease }: { lease?: { expiresAt: string; nodes: number } }) {
   if (!lease) return <span className={QUIET}>None</span>;
   return (

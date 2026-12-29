@@ -3,13 +3,13 @@
 
 import type { AdminAuditLogEntry } from '@/lib/api/admin';
 
-import { remainingTime } from '../hosts/compute-ui';
 import type { ServerSummary } from '../hosts/serverStatus';
 import { countOf } from '../shared';
 import { usageQuery } from '../usage/present';
 
-const HOUR_MS = 3_600_000;
-const DAY_MS = 24 * HOUR_MS;
+const MINUTE_MS = 60_000;
+export const HOUR_MS = 60 * MINUTE_MS;
+export const DAY_MS = 24 * HOUR_MS;
 
 export const PENDING_HREF = '/admin/users?status=pending';
 
@@ -18,6 +18,17 @@ export const AUDIT_HREF = '/admin/audit';
 export const USAGE_HREF = '/admin/usage';
 
 export const USAGE_DAYS = 7;
+
+/** A lease that ends within this is called out. */
+export const LEASE_SOON_MS = 3 * DAY_MS;
+
+/** "5 days", "31 hours" or "42 minutes": whole units, and days from two of them. */
+export function spanOf(ms: number): string {
+  if (ms >= 2 * DAY_MS) return countOf(Math.floor(ms / DAY_MS), 'day', 'days');
+  if (ms >= HOUR_MS) return countOf(Math.floor(ms / HOUR_MS), 'hour', 'hours');
+  if (ms >= MINUTE_MS) return countOf(Math.floor(ms / MINUTE_MS), 'minute', 'minutes');
+  return 'less than a minute';
+}
 
 export function waitedFor(since: string, now: number = Date.now()): string {
   const span = Math.max(0, now - Date.parse(since));
@@ -45,9 +56,10 @@ export function usageHref(window: { since: string; until: string }): string {
   return `${USAGE_HREF}?${usageQuery({ since: window.since, until: window.until })}`;
 }
 
-/** "147h 12m left", or "Deadline passed". */
-export function leaseLeft(expiresAt: string): string {
-  return remainingTime(expiresAt).replace(' remaining', ' left');
+/** "5 days left", or "Ended". */
+export function leaseLeft(expiresAt: string, now: number): string {
+  const left = Date.parse(expiresAt) - now;
+  return left > 0 ? `${spanOf(left)} left` : 'Ended';
 }
 
 export function soonestLeases(servers: ServerSummary[], limit: number): ServerSummary[] {

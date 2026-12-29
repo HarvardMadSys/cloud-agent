@@ -25,6 +25,7 @@ import { Section } from '@/components/ui/Section';
 
 import { CheckRow, EMPTY_VALUE, Notice } from '../console';
 import { SUBGROUP_HEADING } from '../settings/settingRows';
+import { leaseLeft } from '../overview/present';
 import { Time, countOf } from '../shared';
 import {
   buttonClass,
@@ -34,7 +35,6 @@ import {
   neverCreated,
   primaryClass,
   Reasons,
-  remainingTime,
   WARNING_TEXT,
 } from './compute-ui';
 import { everyInterval } from './format';
@@ -534,7 +534,7 @@ export default function ComputeResourcePanel({
 
 /** How long the lease still runs, or that there is none to speak of. */
 function leaseValue(allocation: ComputeAllocation): string {
-  if (allocation.expires_at) return remainingTime(allocation.expires_at);
+  if (allocation.expires_at) return leaseLeft(allocation.expires_at, Date.now());
   return allocation.provider_id === 'existing_ssh' ? 'Not managed' : 'Not reported';
 }
 

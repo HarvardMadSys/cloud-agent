@@ -294,13 +294,6 @@ export function elapsedSince(value: string, now: number = Date.now()): string {
 
 const IN_PROGRESS = new Set(['pending', 'running', 'waiting']);
 
-export function remainingTime(value: string): string {
-  const minutes = Math.ceil((new Date(value).getTime() - Date.now()) / 60_000);
-  if (minutes <= 0) return 'Deadline passed';
-  if (minutes < 60) return `${minutes}m remaining`;
-  return `${Math.floor(minutes / 60)}h ${minutes % 60}m remaining`;
-}
-
 const OPERATION_TONES: Record<string, StatusTone> = {
   pending: 'info',
   running: 'info',
