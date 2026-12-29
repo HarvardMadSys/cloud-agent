@@ -21,7 +21,7 @@ export const SCOPES: { value: AdminTokenScope; label: string; description: strin
 ];
 
 export const OUT_OF_REACH =
-  'No token can change accounts, settings or admin tokens, or read accounts, teams, conversations or sandbox trajectories.';
+  'No token can change accounts, settings or admin tokens, or read accounts, teams, conversations or sandbox histories.';
 
 export function scopeLabel(scope: AdminTokenScope): string {
   return SCOPES.find((item) => item.value === scope)?.label ?? scope;

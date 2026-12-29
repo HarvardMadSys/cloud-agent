@@ -54,7 +54,7 @@ vi.mock('@/components/features/agents/useAgentJob', () => ({
     };
   },
 }));
-vi.mock('@/components/features/agents/JobDetail', () => ({
+vi.mock('@/components/features/agents/job-detail/JobDetail', () => ({
   JobDetail: () => <div>Open conversation</div>,
 }));
 import AgentJobPage from './page';

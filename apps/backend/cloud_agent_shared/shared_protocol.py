@@ -4,6 +4,8 @@ from __future__ import annotations
 
 import hashlib
 
+from cloud_agent_shared.runtime_catalog import RUNTIME_CATALOG
+
 #: Advertised by a replica that proved the shared-live contract from its own
 #: facts: its container backend, sandbox manager, image labels and pins, slots
 #: and drivers.
@@ -133,13 +135,10 @@ SHARED_DEPLOYMENT_CAPABILITY_PREFIX = "shared-sandbox-deployment:"
 #: The ``sampler_version`` of a retained member turn, whose container-level
 #: figures are refused.
 SHARED_MEMBER_ACCOUNTING_VERSION = "shared-member-v1"
+#: The version of each CLI in the sandbox image. To change one, change the CLI's
+#: ``image_version`` in the catalog and the image's build argument together.
 SHARED_SANDBOX_RUNTIME_PINS = {
-    "claude-code": "2.1.337",
-    "codex": "0.174.0",
-    "pi": "0.73.1",
-    "opencode": "1.18.9",
-    "kilo": "7.4.17",
-    "grok": "1.0.92",
+    entry.name: entry.image_version for entry in RUNTIME_CATALOG if entry.image_version
 }
 #: The helper that forks a native Claude session. A host replaces the image's by its own
 #: (``FORK_HELPER_CAPABILITY``), so a change of the script alone keeps its version. Asked for
