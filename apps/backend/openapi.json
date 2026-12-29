@@ -1166,12 +1166,17 @@
             "default": false,
             "title": "Tool Timing Exact",
             "type": "boolean"
+          },
+          "whole": {
+            "title": "Whole",
+            "type": "boolean"
           }
         },
         "required": [
           "attempt_id",
           "attempt_no",
           "status",
+          "whole",
           "spans"
         ],
         "title": "AdminAttemptTrajectory",
@@ -5005,12 +5010,17 @@
           "turn_no": {
             "title": "Turn No",
             "type": "integer"
+          },
+          "whole": {
+            "title": "Whole",
+            "type": "boolean"
           }
         },
         "required": [
           "attempt_id",
           "attempt_no",
           "status",
+          "whole",
           "job_id",
           "turn_no",
           "seq",
@@ -5232,12 +5242,17 @@
             "default": false,
             "title": "Tool Timing Exact",
             "type": "boolean"
+          },
+          "whole": {
+            "title": "Whole",
+            "type": "boolean"
           }
         },
         "required": [
           "attempt_id",
           "attempt_no",
           "status",
+          "whole",
           "spans"
         ],
         "title": "AgentAttemptTrajectory",
@@ -11093,12 +11108,17 @@
             "default": false,
             "title": "Tool Timing Exact",
             "type": "boolean"
+          },
+          "whole": {
+            "title": "Whole",
+            "type": "boolean"
           }
         },
         "required": [
           "attempt_id",
           "attempt_no",
-          "status"
+          "status",
+          "whole"
         ],
         "title": "AgentTrajectoryAttemptTiming",
         "type": "object"
@@ -53406,7 +53426,7 @@
     },
     "/v1/agent/jobs/{job_id}/trajectory/stream": {
       "get": {
-        "description": "Stream what a turn's log gains as SSE, resumable via ``Last-Event-ID`` or ``after``.\n\n``record`` is one record of the log and has its place as the event's id. ``attempt`` says how\nan attempt stands (``AgentTrajectoryAttemptTiming``), before the first record of a new one and\nwhenever it changes. ``turn`` says how the turn stands once every record so far was sent, and\nthe stream closes after the one that says the turn has ended.\n\nA stream ends after at most ``OWNER_STREAM_MAX_S`` all the same; the client goes on from its\nlast record. 429 when the account holds too many streams.",
+        "description": "Stream what a turn's log gains as SSE, resumable via ``Last-Event-ID`` or ``after``.\n\n``record`` is one record of the log and has its place as the event's id. ``attempt`` says how\nan attempt stands (``AgentTrajectoryAttemptTiming``), before the first record of a new one and\nwhenever its state changes. No record comes of one that is not ``whole``. ``turn`` says how the turn stands once every record so far was sent, and\nthe stream closes after the one that says the turn has ended.\n\nA stream ends after at most ``OWNER_STREAM_MAX_S`` all the same; the client goes on from its\nlast record. 429 when the account holds too many streams.",
         "operationId": "stream_turn_trajectory_v1_agent_jobs__job_id__trajectory_stream_get",
         "parameters": [
           {
