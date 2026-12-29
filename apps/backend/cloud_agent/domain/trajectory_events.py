@@ -63,8 +63,9 @@ _TOKENS: Final = {
     "cache_write_tokens": ("cache_creation_input_tokens", "cache_write_tokens"),
     "reasoning_tokens": ("reasoning_output_tokens",),
 }
-#: The counts that add up to all the input of a model call, cached or not, by runtime. Of a runtime
-#: that is not here, nobody has checked what it counts.
+#: The counts that add up to all the input of a model call, cached or not, by runtime. A provider
+#: without a cache leaves its counts out. Of a runtime that is not here, nobody has checked what it
+#: counts.
 _PROMPT: Final[Mapping[str, tuple[str, ...]]] = {
     **dict.fromkeys(("codex", "grok"), ("input_tokens",)),
     **dict.fromkeys(
@@ -245,6 +246,7 @@ class EventReader:
                 parent=self._answer(agent, named),
                 agent=agent,
                 facts={"block_id": block_id, "summary": piece.get("summary")},
+                data=_held({"agent_thread_id": piece.get("agent_thread_id")}),
             )
         )
         if text or reset:
@@ -322,8 +324,10 @@ class EventReader:
             for fact, names in _TOKENS.items()
         }
         counts = {fact: count for fact, count in found.items() if count is not None}
-        if self._prompt is not None and all(part in counts for part in self._prompt):
-            counts["prompt_tokens"] = sum(counts[part] for part in self._prompt)
+        # No call has an empty input: 0 is a size that the provider did not tell.
+        prompt = sum(counts.get(part, 0) for part in self._prompt or ())
+        if prompt and "input_tokens" in counts:
+            counts["prompt_tokens"] = prompt
         return counts
 
     def _learn(self, answer: Span, facts: Mapping[str, Any]) -> None:
@@ -425,6 +429,7 @@ class EventReader:
                 "server": payload.get("mcp_server"),
                 "status": status,
                 "input_truncated": payload.get("truncated"),
+                "output_truncated": payload.get("truncated") if over else None,
             },
             data=said.less("output") | _error_of(state, payload) if over else said.else_,
         )
@@ -784,9 +789,10 @@ class EventReader:
         self._stopped = self._stopped or (span.kind == "event" and span.name == OWNER_STOPPED)
 
     def _since(self, span: Span) -> int | None:
-        if self._at is None or span.started_at is None or self._at < span.started_at:
+        """How long ago the span started: 0 if the clock was set back since."""
+        if self._at is None or span.started_at is None:
             return None
-        return int((self._at - span.started_at) / timedelta(milliseconds=1))
+        return max(0, int((self._at - span.started_at) / timedelta(milliseconds=1)))
 
 
 class _Said:

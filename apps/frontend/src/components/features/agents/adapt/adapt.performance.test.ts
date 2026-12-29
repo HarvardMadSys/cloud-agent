@@ -1,51 +1,56 @@
 import { describe, expect, it } from 'vitest';
-import type { AgentJobApi, AgentThreadApi, AgentThreadEventApi } from '@/lib/api/agents';
-import { createDisplayJobAdapter, toDisplayJob } from './jobAdapter';
-import { jobRow, threadFields } from '@/test/agentJobs';
 
-function fixture(turns = 3, eventsPerTurn = 3) {
-  const jobs: AgentJobApi[] = Array.from({ length: turns }, (_, index) =>
-    jobRow({
-      id: `job-${index + 1}`,
-      thread_id: 'thread-1',
-      parent_job_id: index === 0 ? null : `job-${index}`,
-      turn_no: index + 1,
-      repo: 'owner/repo',
-      task_prompt: `Question ${index + 1}`,
-      runtime: 'claude-code',
-      model: 'glm-5.1',
-      base_sha: null,
-      output_branch: 'agent/thread-1',
-      state: index === turns - 1 ? 'running' : 'succeeded',
-      conversation_state: 'running',
-      cancel_requested: false,
-      current_attempt_id: index + 1,
-      attempt_telemetry: [],
-      published_pr_url: null,
-      detail: null,
-      metadata: null,
-      created_at: null,
-      updated_at: null,
-      revision: 1,
-      thread_revision: 1,
-    }),
-  );
-  let payloadReads = 0;
-  const events: AgentThreadEventApi[] = jobs.flatMap((job, index) =>
-    Array.from({ length: eventsPerTurn }, (_, seq) => ({
-      id: index * eventsPerTurn + seq + 1,
-      job_id: job.id,
-      turn_no: index + 1,
-      attempt_id: index + 1,
-      seq,
-      event_type: 'message',
-      created_at: null,
-      get payload() {
-        payloadReads += 1;
-        return { text: `Reply ${index + 1}/${seq}` };
+import type { AgentJobApi, AgentThreadApi } from '@/lib/api/agents';
+import type { ToldSpan, TrajectoryRecord } from '@/lib/trajectory/spans';
+import {
+  NO_TRAJECTORY,
+  withHead,
+  withRead,
+  withRecords,
+  type Trajectory,
+} from '@/lib/trajectory/trajectory';
+import { attemptHead, RUNNING_JOB, threadFields } from '@/test/agentJobs';
+import { attemptLog, call, text, thinking } from '@/test/trajectories';
+
+import { createDisplayJobAdapter, toDisplayJob } from './jobAdapter';
+
+/** A conversation whose last turn runs. `reads` counts how often what a span told is looked at. */
+function conversation(turns: number, spansPerTurn: number) {
+  const jobs: AgentJobApi[] = Array.from({ length: turns }, (_, index) => ({
+    ...RUNNING_JOB,
+    id: `job-${index + 1}`,
+    thread_id: 'thread-1',
+    turn_no: index + 1,
+    task_prompt: `Question ${index + 1}`,
+    state: index === turns - 1 ? 'running' : 'succeeded',
+    current_attempt_id: index + 1,
+  }));
+  let reads = 0;
+  const counted = (span: ToldSpan): ToldSpan => ({
+    ...span,
+    get output() {
+      reads += 1;
+      return span.output;
+    },
+  });
+  const said = (index: number) =>
+    [
+      thinking(`Plan ${index}`),
+      call('Bash', { command: `echo ${index}` }, `${index}`),
+      text(`Reply ${index}`),
+    ][index % 3];
+  const attempts = jobs.map((job, index) => {
+    const log = attemptLog(
+      Array.from({ length: spansPerTurn }, (_, at) => said(at)),
+      {
+        attempt_id: index + 1,
+        job_id: job.id,
+        turn_no: job.turn_no,
+        status: job.state === 'running' ? 'running' : 'finished',
       },
-    })),
-  );
+    );
+    return { ...log, spans: log.spans.map(counted) };
+  });
   const thread: AgentThreadApi = {
     ...threadFields('thread-1'),
     jobs,
@@ -57,50 +62,74 @@ function fixture(turns = 3, eventsPerTurn = 3) {
       created_at: null,
     })),
   };
-  return { jobs, events, thread, payloadReads: () => payloadReads };
+  return {
+    jobs,
+    thread,
+    current: jobs[turns - 1],
+    trajectory: withRead(NO_TRAJECTORY, attempts),
+    reads: () => reads,
+  };
 }
 
-describe('conversation projection reuse', () => {
-  it('does not reread old payloads while the current turn streams in a large conversation', () => {
-    const { jobs, events, thread, payloadReads } = fixture(100);
-    const current = jobs[jobs.length - 1];
-    const ownEvents = events.filter((event) => event.job_id === current.id);
-    const adapt = createDisplayJobAdapter();
-    const first = adapt(current, { thread, threadEvents: events, events: ownEvents });
-    expect(first).toEqual(
-      toDisplayJob(current, { thread, threadEvents: events, events: ownEvents }),
-    );
-    const historical = events.filter((event) => event.job_id !== current.id);
-    // Keep the current turn ordinary so this count measures historical work.
-    const own = ownEvents.map((event) => ({ ...event, payload: event.payload }));
-    const readsBefore = payloadReads();
-    for (let index = 0; index < 5; index += 1) {
-      own.push({
-        ...own[0],
-        id: events.length + index + 1,
-        seq: own.length,
-        payload: { text: `New live reply ${index}` },
-      });
-      const next = adapt(current, {
-        thread,
-        events: [...own],
-        threadEvents: [...historical, ...own],
-      });
+/** `trajectory` with one more record of the running attempt. */
+function grown(
+  trajectory: Trajectory,
+  { id, current_attempt_id }: AgentJobApi,
+  record: object,
+): Trajectory {
+  const attempt = trajectory.get(id)!.at(-1)!;
+  return withRecords(trajectory, id, [
+    { attempt_id: current_attempt_id, seq: attempt.seq + 1, ...record } as TrajectoryRecord,
+  ]);
+}
+
+describe('a conversation of 20,000 spans', () => {
+  const { thread, current, trajectory, reads } = conversation(20, 1000);
+  const adapt = createDisplayJobAdapter();
+  const first = adapt(current, { thread, trajectory });
+
+  it('makes nothing anew but the row of the span that a record is about', () => {
+    expect(first.historyTurns).toHaveLength(19);
+    expect(first.events).toHaveLength(1000);
+    let held = grown(trajectory, current, { record: 'open', no: 1001, kind: 'text' });
+    let shown = adapt(current, { thread, trajectory: held });
+    const before = reads();
+    for (const word of ['One', ' more', ' reply']) {
+      held = grown(held, current, { record: 'grow', no: 1001, text: word });
+      const next = adapt(current, { thread, trajectory: held });
       expect(next.historyTurns).toBe(first.historyTurns);
-      expect(next.events[next.events.length - 1]).toMatchObject({
-        kind: 'message',
-        text: `New live reply ${index}`,
-      });
+      const earlier = new Set(shown.events);
+      expect(next.events.filter((row) => !earlier.has(row))).toEqual([next.events.at(-1)]);
+      shown = next;
     }
-    expect(payloadReads() - readsBefore).toBe(0);
+    expect(shown.events.at(-1)).toMatchObject({ kind: 'message', text: 'One more reply' });
+    // Not one of the spans before it was looked into.
+    expect(reads() - before).toBe(0);
   });
 
-  it('refreshes late historical results, durable messages, forkability and goal metadata', () => {
-    const { jobs, events, thread } = fixture();
-    const current = jobs[2];
+  it('keeps its rows as the turn ends, but for those that say it', () => {
+    const open = grown(trajectory, current, {
+      record: 'open',
+      no: 1001,
+      kind: 'tool',
+      name: 'Bash',
+    });
+    const running = adapt(current, { thread, trajectory: open });
+    const over = withHead(open, { job_id: current.id, turn_no: current.turn_no }, attemptHead(20));
+    const ended = adapt({ ...current, state: 'failed' }, { thread, trajectory: over });
+    const earlier = new Set(running.events);
+    expect(ended.events.filter((row) => !earlier.has(row))).toEqual([
+      expect.objectContaining({ kind: 'tool_use', resultState: 'not_recorded' }),
+    ]);
+  });
+});
+
+describe('the earlier turns of a conversation', () => {
+  it('are made again where a late result, message, state or goal changed them', () => {
+    const { jobs, thread, trajectory, current } = conversation(3, 3);
     const adapt = createDisplayJobAdapter();
-    const before = adapt(current, { thread, threadEvents: events });
-    const changedThread: AgentThreadApi = {
+    const before = adapt(current, { thread, trajectory });
+    const changed: AgentThreadApi = {
       ...thread,
       jobs: [
         {
@@ -115,53 +144,46 @@ describe('conversation projection reuse', () => {
       ],
       messages: [...thread.messages, { ...thread.messages[0], id: 10, content: 'Late message' }],
     };
-    const changedEvents = [
-      ...events,
-      { ...events[0], id: 100, seq: 100, payload: { text: 'Late stored response' } },
-    ];
-    const after = adapt(current, { thread: changedThread, threadEvents: changedEvents });
-    expect(after).toEqual(
-      toDisplayJob(current, { thread: changedThread, threadEvents: changedEvents }),
-    );
-    expect(after.historyTurns?.[0]).not.toBe(before.historyTurns?.[0]);
+    const late = grown(trajectory, jobs[0], {
+      record: 'open',
+      no: 4,
+      kind: 'text',
+      state: 'done',
+      output: 'Late stored response',
+    });
+    const after = adapt(current, { thread: changed, trajectory: late });
+
+    expect(after).toEqual(toDisplayJob(current, { thread: changed, trajectory: late }));
     expect(after.historyTurns?.[1]).toBe(before.historyTurns?.[1]);
+    expect(after.historyTurns?.[0]).not.toBe(before.historyTurns?.[0]);
     expect(after.historyTurns?.[0]).toMatchObject({
       state: 'failed',
       forkable: true,
       goalTurn: { round: 2, reportDetail: 'Needs another round' },
     });
+    expect(after.historyTurns?.[0].messages.at(-1)?.content).toBe('Late message');
     expect(after.historyTurns?.[0].events.at(-1)).toMatchObject({ text: 'Late stored response' });
   });
 
-  it('rebuilds changed historical events even when the job row and messages are unchanged', () => {
-    const { jobs, events, thread } = fixture();
+  it('are made again when only their trajectory changed', () => {
+    const { jobs, thread, trajectory, current } = conversation(3, 3);
     const adapt = createDisplayJobAdapter();
-    const before = adapt(jobs[2], { thread, threadEvents: events });
-    const replaced = events.map((event, index) =>
-      index === 0 ? { ...event, payload: { text: 'Corrected response' } } : event,
-    );
-    const after = adapt(jobs[2], { thread, threadEvents: replaced });
+    const before = adapt(current, { thread, trajectory });
+    const late = grown(trajectory, jobs[0], { record: 'note', no: 2, facts: { exit_code: 0 } });
+    const after = adapt(current, { thread, trajectory: late });
     expect(after.historyTurns?.[0]).not.toBe(before.historyTurns?.[0]);
-    expect(after.historyTurns?.[0].events[0]).toMatchObject({ text: 'Corrected response' });
+    expect(after.historyTurns?.[0].events[1]).toMatchObject({ exitCode: 0 });
     expect(after.historyTurns?.[1]).toBe(before.historyTurns?.[1]);
   });
 
-  it('evicts hidden turns and clears projections when the thread changes', () => {
-    const { jobs, events, thread } = fixture();
+  it('are forgotten once the conversation no longer shows them', () => {
+    const { thread, trajectory, current } = conversation(3, 3);
     const adapt = createDisplayJobAdapter();
-    const before = adapt(jobs[2], { thread, threadEvents: events });
-    const hiddenThread = { ...thread, jobs: thread.jobs.slice(1) };
-    expect(
-      adapt(jobs[2], { thread: hiddenThread, threadEvents: events }).historyTurns,
-    ).toHaveLength(1);
-    const restored = adapt(jobs[2], { thread, threadEvents: events });
+    const before = adapt(current, { thread, trajectory });
+    const hidden = { ...thread, jobs: thread.jobs.slice(1) };
+    expect(adapt(current, { thread: hidden, trajectory }).historyTurns).toHaveLength(1);
+    const restored = adapt(current, { thread, trajectory });
     expect(restored.historyTurns?.[0]).not.toBe(before.historyTurns?.[0]);
     expect(restored.historyTurns?.[1]).toBe(before.historyTurns?.[1]);
-    const otherThread = { ...thread, thread_id: 'thread-2' };
-    const other = adapt(jobs[2], { thread: otherThread, threadEvents: events });
-    expect(other.historyTurns?.[1]).not.toBe(restored.historyTurns?.[1]);
-    expect(
-      createDisplayJobAdapter()(jobs[2], { thread, threadEvents: events }).historyTurns?.[0],
-    ).not.toBe(restored.historyTurns?.[0]);
   });
 });

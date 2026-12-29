@@ -11,6 +11,7 @@ from typing import TYPE_CHECKING, Any
 
 import pytest
 import uvicorn
+from tests.support.process_backend import ProcessBackend
 from tests.unit.test_deploy_readiness import DEPLOYMENT_SHA, _host, _Store
 from tests.unit.test_sandbox_manager_routes import _Supervisor
 
@@ -20,7 +21,6 @@ from cloud_agent.sandbox_manager.sandbox_manager_routing import (
     close_sandbox_manager_clients,
 )
 from cloud_agent.tokens import sandbox_manager_token
-from cloud_agent_host.container.sandbox import ProcessBackend
 from cloud_agent_host.sandbox_manager import create_app
 from cloud_agent_shared.shared_protocol import (
     SHARED_SANDBOX_CAPABILITY,

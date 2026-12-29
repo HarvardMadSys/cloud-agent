@@ -200,18 +200,6 @@ class RunResourceSummary(BaseModel):
     attempts_total: int = 0
 
 
-class AgentAttemptSummary(BaseModel):
-    """Identity, continuity and duration without unselected resource details."""
-
-    attempt_id: int
-    attempt_no: int
-    continuity_mode: Literal["hot", "warm_native"] | None = None
-    context_status: Literal["new", "live", "restored", "lost"] | None = None
-    # When a host claimed the turn, before its container was started.
-    started_at: str | None = None
-    duration_ms: int | None = None
-
-
 class WorkerToolCallResources(BaseModel):
     """One tool call's window, and what the guest observer charged to it.
 

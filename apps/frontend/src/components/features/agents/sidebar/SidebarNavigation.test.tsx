@@ -35,9 +35,8 @@ const api = vi.hoisted(() => ({
   sessions: vi.fn(),
   setArchived: vi.fn(),
   pin: vi.fn(),
-  events: vi.fn(),
+  steps: vi.fn(),
   git: vi.fn(),
-  stream: vi.fn(),
   replace: vi.fn(),
   pathname: '/',
   params: '',
@@ -67,11 +66,9 @@ vi.mock('@/lib/api/agents', async (importOriginal) => ({
   getAgentConfig: api.config,
   getAgentJob: api.get,
   getAgentJobThread: api.thread,
-  listAgentThreadEvents: async () => Promise.reject(new Error('offline')),
-  listAllAgentThreadEvents: api.events,
+  readTrajectoryPage: api.steps,
   getAgentJobGit: api.git,
   getAgentJobGitMetadata: api.git,
-  streamAgentJob: api.stream,
   archiveAgentJob: api.archive,
   deleteAgentSessions: api.deleteSessions,
   restoreAgentJob: api.restore,
@@ -109,6 +106,7 @@ function conversation(id: string, repo = 'owner/repo'): AgentConversationApi {
       repo,
       state: 'succeeded',
       conversation_state: 'idle',
+      current_attempt_id: null,
       task_prompt: 'Follow-up',
       created_at: '2026-09-01T00:00:00Z',
     }),
@@ -160,7 +158,7 @@ beforeEach(() => {
   api.projects.mockImplementation(async () => [project()]);
   api.get.mockRejectedValue(new Error('not a task'));
   api.thread.mockResolvedValue(null);
-  api.events.mockResolvedValue([]);
+  api.steps.mockResolvedValue({ attempts: [], next: null });
   api.git.mockResolvedValue({ available: false });
   api.archive.mockResolvedValue({});
 });
@@ -398,12 +396,10 @@ describe('sidebar navigation interactions', () => {
     const view = render(app());
     expect(api.get).toHaveBeenCalledOnce();
     expect(api.thread).toHaveBeenCalledOnce();
-    expect(api.events).not.toHaveBeenCalled();
     await act(async () => resolveJob(job));
-    expect(api.events).not.toHaveBeenCalled();
     await act(async () => resolveThread(threadOf('Task a', job)));
     await waitFor(() => expect(screen.getByTestId('detail-request-reader')).toHaveTextContent('a'));
-    expect(api.events).toHaveBeenCalledOnce();
+    expect(api.steps).toHaveBeenCalledOnce();
     expect(api.list).toHaveBeenCalledTimes(2);
     expect(api.projects).toHaveBeenCalledOnce();
 
@@ -428,7 +424,7 @@ describe('sidebar navigation interactions', () => {
     await waitFor(() => expect(screen.getByTestId('detail-request-reader')).toHaveTextContent('b'));
     expect(api.get).toHaveBeenCalledTimes(3);
     expect(api.thread).toHaveBeenCalledTimes(2);
-    expect(api.events).toHaveBeenCalledTimes(2);
+    expect(api.steps).toHaveBeenCalledTimes(2);
     expect(api.list).toHaveBeenCalledTimes(6);
     expect(api.projects).toHaveBeenCalledTimes(3);
   });

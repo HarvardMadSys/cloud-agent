@@ -847,15 +847,6 @@ export interface ApiSchemas {
     has_more: boolean;
     records: (ApiSchemas['OpenedView'] | ApiSchemas['GrownView'] | ApiSchemas['NotedView'] | ApiSchemas['EndedView'])[];
   };
-  /** Identity, continuity and duration without unselected resource details. */
-  AgentAttemptSummary: {
-    attempt_id: number;
-    attempt_no: number;
-    context_status?: 'new' | 'live' | 'restored' | 'lost' | null;
-    continuity_mode?: 'hot' | 'warm_native' | null;
-    duration_ms?: number | null;
-    started_at?: string | null;
-  };
   /** An attempt and those of its spans that were asked for, in the order they were opened. */
   AgentAttemptTrajectory: {
     attempt_id: number;
@@ -951,7 +942,6 @@ export interface ApiSchemas {
   AgentForkResponse: {
     archived_at?: string | null;
     attachments?: ApiSchemas['AttachmentRef'][];
-    attempt_telemetry?: ApiSchemas['AgentAttemptSummary'][];
     base_ref?: string | null;
     base_sha?: string | null;
     cancel_requested?: boolean;
@@ -1205,22 +1195,6 @@ export interface ApiSchemas {
     /** What the agent should do. */
     task_prompt: string;
   };
-  /** One normalized event from an agent job's append-only stream. */
-  AgentJobEvent: {
-    attempt_id: number;
-    created_at?: string | null;
-    event_type: string;
-    id: number;
-    payload?: Record<string, unknown> | null;
-    seq: number;
-  };
-  /** A page of events plus the cursor to resume from. */
-  AgentJobEventsResponse: {
-    events: ApiSchemas['AgentJobEvent'][];
-    /** Whether more events may follow. Large events make a page shorter than its limit. */
-    has_more: boolean;
-    next_cursor: number;
-  };
   /** A page of agent jobs. */
   AgentJobListResponse: {
     jobs: ApiSchemas['AgentJobResponse'][];
@@ -1229,7 +1203,6 @@ export interface ApiSchemas {
   AgentJobResponse: {
     archived_at?: string | null;
     attachments?: ApiSchemas['AttachmentRef'][];
-    attempt_telemetry?: ApiSchemas['AgentAttemptSummary'][];
     base_ref?: string | null;
     base_sha?: string | null;
     cancel_requested?: boolean;
@@ -1666,24 +1639,6 @@ export interface ApiSchemas {
     archived_at?: string | null;
     thread_id: string;
   };
-  /** One event, with the turn it belongs to. */
-  AgentThreadEvent: {
-    attempt_id: number;
-    created_at?: string | null;
-    event_type: string;
-    id: number;
-    job_id: string;
-    payload?: Record<string, unknown> | null;
-    seq: number;
-    turn_no?: number;
-  };
-  /** A page of a whole thread's events, plus the cursor to resume from. */
-  AgentThreadEventsResponse: {
-    events: ApiSchemas['AgentThreadEvent'][];
-    /** Whether more events may follow. Large events make a page shorter than its limit. */
-    has_more: boolean;
-    next_cursor: number;
-  };
   /** The conversation a Fork, an Edit & rewind or a side chat was copied from. */
   AgentThreadForkSource: {
     job_id: string;
@@ -1786,31 +1741,6 @@ export interface ApiSchemas {
   AgentThreadTrajectory: {
     attempts: ApiSchemas['AgentAttemptLog'][];
     next: string | null;
-  };
-  /** When an attempt ran, and how long at least one of its tool calls did. */
-  AgentTrajectoryAttemptTiming: {
-    attempt_id: number;
-    attempt_no: number;
-    context_status?: 'new' | 'live' | 'restored' | 'lost' | null;
-    continuity_mode?: 'hot' | 'warm_native' | null;
-    duration_ms?: number | null;
-    started_at?: string | null;
-    status: string;
-    tool_time_ms?: number | null;
-    tool_timing_exact?: boolean;
-  };
-  /** The attempts of one requested turn; a queued one has none yet. */
-  AgentTrajectoryJobTiming: {
-    attempts?: ApiSchemas['AgentTrajectoryAttemptTiming'][];
-    job_id: string;
-  };
-  /** The caller's turns whose times are asked for. */
-  AgentTrajectoryTimingRequest: {
-    job_ids: string[];
-  };
-  /** The turns in the order of the request, each with its attempts oldest first. */
-  AgentTrajectoryTimingResponse: {
-    jobs: ApiSchemas['AgentTrajectoryJobTiming'][];
   };
   /**
    * One safe child in an agent job's read-only workspace browser.

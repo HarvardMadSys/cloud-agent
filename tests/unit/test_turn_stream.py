@@ -13,6 +13,7 @@ from types import SimpleNamespace
 from typing import Any
 
 import pytest
+from cloud_agent.ports.trajectories import OwnTurn
 from tests.support.observers import subscribers
 from tests.support.trajectories import NOON, attempt
 
@@ -87,9 +88,9 @@ class Turn:
             hook()
         return news
 
-    async def attempts(self, job_ids: list[str], *, user_id: str, limit: int) -> dict[str, Any]:
+    async def own_turn(self, job_id: str, *, user_id: str) -> OwnTurn:
         self.attempt_reads += 1
-        return {JOB: [self.attempt]}
+        return OwnTurn([self.attempt], model_connection_id=None, version="1")
 
 
 class Request:

@@ -1,18 +1,17 @@
 // @vitest-environment jsdom
 import { stopAnswer } from '@/test/stopAnswer';
-import { answerQueue } from '@/test/jobDetailPage';
+import { answerQueue, did } from '@/test/jobDetailPage';
 import { trajectoryLink } from '@/test/chatSteps';
 import { displayJob } from '@/test/displayJob';
-import { attemptTrajectory } from '@/test/trajectories';
+import { call } from '@/test/trajectories';
 import '@testing-library/jest-dom/vitest';
 
 import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 
-import { cancelAgentJob, getAgentAttemptTrajectory } from '@/lib/api/agents';
+import { cancelAgentJob } from '@/lib/api/agents';
 import { uploadAttachment } from '@/lib/api/attachments';
 import { JobDetail } from './JobDetail';
-import type { AgentEvent } from './types';
 import { stubMedia } from '@/lib/mediaTestSupport';
 
 answerQueue('job-running', 'running', { mid_turn_input_supported: true });
@@ -103,41 +102,7 @@ it('does not stop the run on an Escape a layer above it claimed, such as a turn 
 
 it('closes the step inspector before an Escape in the empty message box stops the run', async () => {
   stubMedia(() => false);
-  vi.mocked(getAgentAttemptTrajectory).mockResolvedValue(attemptTrajectory());
-  const step: AgentEvent = {
-    kind: 'tool_use',
-    tool: 'Bash',
-    id: 't1',
-    detail: 'pytest -q',
-    input: { command: 'pytest -q' },
-    output: ['2 passed'],
-    resultState: 'received',
-    attemptNo: 1,
-    sourceEventId: 42,
-  };
-  const stored = [
-    {
-      id: 42,
-      job_id: 'job-running',
-      turn_no: 1,
-      attempt_id: 1,
-      seq: 1,
-      event_type: 'tool_use',
-      payload: { id: 't1', name: 'Bash', input: { command: 'pytest -q' } },
-      created_at: null,
-    },
-    {
-      id: 43,
-      job_id: 'job-running',
-      turn_no: 1,
-      attempt_id: 1,
-      seq: 2,
-      event_type: 'tool_result',
-      payload: { tool_use_id: 't1', content: '2 passed', is_error: false },
-      created_at: null,
-    },
-  ];
-  render(<JobDetail job={{ ...job, events: [step] }} events={stored} />);
+  render(<JobDetail {...did(job, [call('Bash', { command: 'pytest -q' }, '2 passed')])} />);
   fireEvent.click(trajectoryLink('Run pytest -q'));
   await screen.findByRole('region', { name: 'Step details' });
 

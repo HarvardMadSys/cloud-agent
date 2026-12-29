@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-from dataclasses import dataclass
 from datetime import UTC, datetime
 from typing import TYPE_CHECKING, Any, Literal, NamedTuple, TypedDict
 
@@ -27,14 +26,6 @@ class ReportedEvent(NamedTuple):
     def now(cls, event_type: str, payload: dict[str, Any] | None) -> ReportedEvent:
         """An event the control plane writes itself, about this moment."""
         return cls(event_type, payload, occurred_at=datetime.now(UTC))
-
-
-@dataclass(frozen=True, slots=True)
-class JobStreamState:
-    """The current turn state and pull-request URL an event stream needs."""
-
-    state: str
-    published_pr_url: str | None
 
 
 #: Where a conversation stands, read from its newest turns.

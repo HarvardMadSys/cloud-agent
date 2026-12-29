@@ -1,4 +1,4 @@
-"""Postgres implementation of the ToolCalls port.
+"""The calls of an owner's conversation that ran commands or worked on files.
 
 The spans of a conversation's calls are picked first. Only then is the log read, by its key, for
 what went into those calls and came out of them. Texts are cut, counted and outlined there, since a
@@ -8,7 +8,7 @@ call can have written or read a whole file.
 from __future__ import annotations
 
 import asyncio
-from typing import TYPE_CHECKING, Any, Final, TypeVar, override
+from typing import TYPE_CHECKING, Any, Final, TypeVar
 
 from cloud_agent.domain.tool_calls import (
     COMMAND_KIND,
@@ -22,7 +22,6 @@ from cloud_agent.domain.tool_calls import (
     TextEdit,
     ToolCall,
 )
-from cloud_agent.ports.tool_calls import ToolCalls
 from cloud_agent.storage._sql.rows import load_json
 from cloud_agent.storage._sql.trajectory import span_of_row
 
@@ -213,23 +212,23 @@ _FILES_SQL: Final = f"""
 """
 
 
-class PostgresToolCalls(ToolCalls):
-    """Reads the calls. The rows are decoded on a thread, since there can be many of them."""
+class PostgresToolCalls:
+    """A conversation is named by one of its turns. None for one that is not the owner's."""
 
     def __init__(self, pool: asyncpg.Pool) -> None:
         """Wrap the pool the control plane already owns."""
         self._pool = pool
 
-    @override
     async def commands(
         self, job_id: str, *, user_id: str, limit: int, chars: int
     ) -> ConversationCalls[CommandCall] | None:
+        """The newest ``limit`` calls that ran a command, each with ``chars`` of the command."""
         return await self._newest(_command_of_row, _COMMANDS_SQL, job_id, user_id, limit, chars)
 
-    @override
     async def outputs(
         self, calls: Sequence[ToolCall], *, user_id: str, chars: int
     ) -> list[CallOutput]:
+        """What each of ``calls`` gave back, up to ``chars`` of it."""
         rows = await self._pool.fetch(
             _OUTPUTS_SQL,
             [call.attempt_id for call in calls],
@@ -239,10 +238,10 @@ class PostgresToolCalls(ToolCalls):
         )
         return [CallOutput(text=row["text"] or "", chars=row["chars"]) for row in rows]
 
-    @override
     async def file_calls(
         self, job_id: str, *, user_id: str, limit: int
     ) -> ConversationCalls[FileCall] | None:
+        """The newest ``limit`` calls that may have worked on files."""
         return await self._newest(_file_call_of_row, _FILES_SQL, job_id, user_id, limit)
 
     async def _newest(

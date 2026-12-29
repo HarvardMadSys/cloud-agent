@@ -1,0 +1,18 @@
+The owner's access ends before the running turn's prompt was admitted.
+
+locks, in order
+  - agent_threads chat-1: no key update
+  - agent_jobs turn-2: no key update
+    agent_notification_changes turn-2 job: no key update
+  - agent_thread_sandbox_memberships chat-1: update
+
+rows
+agent_jobs turn-2: updated
+  cancel_requested: false -> true
+  stop_reason: null -> "This response was stopped because Agent access ended for this account."
+  renewed updated_at, revision
+agent_notification_changes turn-2 job: renewed change_xid, changed_at
+agent_thread_sandbox_memberships chat-1: updated
+  residency_status: "hot" -> "none"
+  renewed residency_last_active_at
+agent_threads chat-1: renewed last_activity_at

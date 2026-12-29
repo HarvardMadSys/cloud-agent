@@ -1,13 +1,12 @@
 // @vitest-environment jsdom
-import { settledTurn } from '@/test/jobDetailPage';
+import { conversationOf, settledTurn } from '@/test/jobDetailPage';
 import '@testing-library/jest-dom/vitest';
 
 import { cleanup, render, screen, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
-import { type AgentJobApi, type AgentThreadApi, type AgentThreadEventApi } from '@/lib/api/agents';
-import { toDisplayJob } from './adapt/jobAdapter';
+import type { AgentJobApi } from '@/lib/api/agents';
+import { call, happened, ownerMessage, text, turnLog, type Told } from '@/test/trajectories';
 import { JobDetail } from './JobDetail';
-import { threadFields } from '@/test/agentJobs';
 
 const NO_REPLY = 'The agent finished without a reply.';
 
@@ -20,81 +19,38 @@ function rawJob(id: string, turn: number, overrides: Partial<AgentJobApi> = {}):
   });
 }
 
-type Recorded = Pick<AgentThreadEventApi, 'event_type' | 'payload'>;
-
-/** What a turn's log records, in order, as the page reads it. */
-function logOf(job: AgentJobApi, records: Recorded[]): AgentThreadEventApi[] {
-  return records.map((record, index) => ({
-    id: job.turn_no! * 100 + index + 1,
-    job_id: job.id,
-    turn_no: job.turn_no!,
-    attempt_id: job.current_attempt_id!,
-    seq: index + 1,
-    created_at: null,
-    ...record,
-  }));
-}
-
-const FINISHED: Recorded = { event_type: 'lifecycle', payload: { phase: 'result' } };
-const ANSWER: Recorded = { event_type: 'message', payload: { text: 'hi' } };
-const CALL: Recorded = {
-  event_type: 'tool_use',
-  payload: { id: 'call-1', name: 'Bash', input: { command: 'echo hi' } },
-};
+const FINISHED = happened('result');
+const ANSWER = text('hi');
+const CALL = call('Bash', { command: 'echo hi' }, 'hi');
 
 interface TurnShape {
   job?: Partial<AgentJobApi>;
-  records?: Recorded[];
-  /** Whether the durable copy holds an answer. */
+  spans?: Told[];
+  /** Whether its stored messages hold the answer. */
   answered?: boolean;
-  /** A message the owner sent into the turn: its stored copy, and its row if logged. */
+  /** A message the owner sent into the turn, which is stored, and in its log too if `logged`. */
   steer?: { text: string; logged: boolean };
 }
 
 function conversation(
   newest: TurnShape,
-  earlier: TurnShape = { records: [ANSWER, FINISHED], answered: true },
+  earlier: TurnShape = { spans: [ANSWER, FINISHED], answered: true },
   openAt: 'earlier' | 'newest' = 'newest',
 ) {
   const shapes = [earlier, newest];
   const jobs = [rawJob('earlier-turn', 1, earlier.job), rawJob('newest-turn', 2, newest.job)];
-  const events = jobs.flatMap((job, index) => {
-    const steer = shapes[index].steer;
-    const logged: Recorded[] = steer?.logged
-      ? [{ event_type: 'user_message', payload: { text: steer.text } }]
-      : [];
-    return logOf(job, [...logged, ...(shapes[index].records ?? [])]);
+  const attempts = shapes.map(({ steer, spans = [] }, index) =>
+    turnLog(jobs[index], steer?.logged ? [ownerMessage(steer.text), ...spans] : spans),
+  );
+  const repliesTo = ({ steer, answered }: TurnShape) => [
+    ...(steer ? [{ role: 'user' as const, content: steer.text, mid_turn: true }] : []),
+    ...(answered ? [{ content: 'hi' }] : []),
+  ];
+  const page = conversationOf(jobs, attempts, {
+    open: jobs[openAt === 'earlier' ? 0 : 1],
+    replies: { 'earlier-turn': repliesTo(earlier), 'newest-turn': repliesTo(newest) },
   });
-  const thread: AgentThreadApi = {
-    ...threadFields('no-reply-thread'),
-    jobs,
-    messages: jobs.flatMap((job, index) => {
-      const question = {
-        id: job.turn_no! * 10,
-        role: 'user' as const,
-        content: job.task_prompt,
-        job_id: job.id,
-        created_at: null,
-      };
-      const steer = shapes[index].steer;
-      const asked = steer
-        ? [question, { ...question, id: question.id + 2, content: steer.text, mid_turn: true }]
-        : [question];
-      if (!shapes[index].answered) return asked;
-      return [
-        ...asked,
-        { ...question, id: question.id + 1, role: 'assistant' as const, content: 'hi' },
-      ];
-    }),
-  };
-  const current = openAt === 'earlier' ? jobs[0] : jobs[1];
-  const own = events.filter((event) => event.job_id === current.id);
-  return {
-    job: toDisplayJob(current, { events: own, thread, threadEvents: events }),
-    events,
-    threadJobs: jobs,
-    userId: 'no-reply-owner',
-  };
+  return { ...page, userId: 'no-reply-owner' };
 }
 
 function turnRegion(name: 'Run 1' | 'Run 2'): HTMLElement {
@@ -110,7 +66,7 @@ afterEach(cleanup);
 
 describe('a turn that completed without a reply', () => {
   it('says so where the newest turn’s reply would be (#1693)', () => {
-    render(<JobDetail {...conversation({ records: [FINISHED] })} />);
+    render(<JobDetail {...conversation({ spans: [FINISHED] })} />);
     const newest = turnRegion('Run 2');
     const notice = within(newest).getByText(NO_REPLY);
     expect(notice).toHaveClass('text-xs', 'text-secondary');
@@ -122,17 +78,17 @@ describe('a turn that completed without a reply', () => {
 
   it('says nothing when the newest turn answered, or only ran tools', () => {
     const { rerender } = render(
-      <JobDetail {...conversation({ records: [ANSWER, FINISHED], answered: true })} />,
+      <JobDetail {...conversation({ spans: [ANSWER, FINISHED], answered: true })} />,
     );
     expect(screen.queryByText(new RegExp(NO_REPLY))).not.toBeInTheDocument();
-    rerender(<JobDetail {...conversation({ records: [CALL, FINISHED] })} />);
+    rerender(<JobDetail {...conversation({ spans: [CALL, FINISHED] })} />);
     expect(screen.queryByText(new RegExp(NO_REPLY))).not.toBeInTheDocument();
   });
 
   it('says nothing for a turn the owner stopped, or whose answer is its pull request', () => {
     const { rerender } = render(
       <JobDetail
-        {...conversation({ job: { state: 'cancelled', cancel_requested: true }, records: [] })}
+        {...conversation({ job: { state: 'cancelled', cancel_requested: true }, spans: [] })}
       />,
     );
     expect(within(turnRegion('Run 2')).getByText('Run stopped')).toBeInTheDocument();
@@ -141,7 +97,7 @@ describe('a turn that completed without a reply', () => {
       <JobDetail
         {...conversation({
           job: { published_pr_url: 'https://github.com/owner/repository/pull/7' },
-          records: [FINISHED],
+          spans: [FINISHED],
         })}
       />,
     );
@@ -151,8 +107,8 @@ describe('a turn that completed without a reply', () => {
   it('says so under an empty follow-up to a turn that opened a pull request', () => {
     const pr = 'https://github.com/owner/repository/pull/7';
     const props = conversation(
-      { records: [FINISHED] },
-      { job: { published_pr_url: pr }, records: [ANSWER, FINISHED], answered: true },
+      { spans: [FINISHED] },
+      { job: { published_pr_url: pr }, spans: [ANSWER, FINISHED], answered: true },
     );
     expect(props.job.prUrl).toBe(pr);
     render(<JobDetail {...props} />);
@@ -161,12 +117,10 @@ describe('a turn that completed without a reply', () => {
   });
 
   it('says so when the only message in the newest turn is one the owner sent into it', () => {
-    // Drawn from its row in the log, or, when the log has none, its stored copy (#1708).
+    // Drawn from the log, or, when the log has none, from its stored copy (#1708).
     for (const logged of [true, false]) {
       render(
-        <JobDetail
-          {...conversation({ records: [FINISHED], steer: { text: 'Hurry up', logged } })}
-        />,
+        <JobDetail {...conversation({ spans: [FINISHED], steer: { text: 'Hurry up', logged } })} />,
       );
       const newest = turnRegion('Run 2');
       expect(within(newest).getAllByText('Hurry up')).toHaveLength(1);
@@ -176,15 +130,14 @@ describe('a turn that completed without a reply', () => {
   });
 
   it('says so when the newest turn’s only reply has no text', () => {
-    const blank: Recorded = { event_type: 'message', payload: { text: ' \n' } };
-    render(<JobDetail {...conversation({ records: [blank, FINISHED] })} />);
+    render(<JobDetail {...conversation({ spans: [text(' \n'), FINISHED] })} />);
     expect(within(turnRegion('Run 2')).getByText(NO_REPLY)).toBeInTheDocument();
   });
 
   it('says so under an earlier turn, which a later one has answered', () => {
     render(
       <JobDetail
-        {...conversation({ records: [ANSWER, FINISHED], answered: true }, { records: [FINISHED] })}
+        {...conversation({ spans: [ANSWER, FINISHED], answered: true }, { spans: [FINISHED] })}
       />,
     );
     expect(within(turnRegion('Run 1')).getByText(NO_REPLY)).toBeInTheDocument();
@@ -195,16 +148,14 @@ describe('a turn that completed without a reply', () => {
     const { rerender } = render(
       <JobDetail
         {...conversation(
-          { records: [ANSWER, FINISHED], answered: true },
-          { records: [FINISHED] },
+          { spans: [ANSWER, FINISHED], answered: true },
+          { spans: [FINISHED] },
           'earlier',
         )}
       />,
     );
     expect(within(turnRegion('Run 1')).getByText(NO_REPLY)).toBeInTheDocument();
-    rerender(
-      <JobDetail {...conversation({ job: { native_state: 'lost' }, records: [FINISHED] })} />,
-    );
+    rerender(<JobDetail {...conversation({ job: { native_state: 'lost' }, spans: [FINISHED] })} />);
     expect(within(turnRegion('Run 2')).getByText(NO_REPLY)).toBeInTheDocument();
   });
 });

@@ -137,7 +137,6 @@ describe('the sign-in on a turn that failed for want of it', () => {
 });
 
 describe('the sign-in a running turn waits for', () => {
-  const at = '2026-12-25T10:00:00Z';
   const RUNNING: AgentJob = {
     ...FAILED,
     state: 'running',
@@ -146,7 +145,15 @@ describe('the sign-in a running turn waits for', () => {
     failureCause: undefined,
     currentAttemptId: 1,
     currentAttemptNo: 1,
-    events: [{ kind: 'lifecycle', text: 'workspace_ready', at, attemptNo: 1 }],
+    events: [
+      {
+        kind: 'lifecycle',
+        text: 'workspace_preparing',
+        at: '2026-12-25T10:00:00Z',
+        endedAt: '2026-12-25T10:00:05Z',
+        attemptNo: 1,
+      },
+    ],
   };
   const WAITING: AgentJob = { ...RUNNING, signInWait: true };
   const pill = () => screen.getByRole('group', { name: 'Run status' });

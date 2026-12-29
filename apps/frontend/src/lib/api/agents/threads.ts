@@ -15,8 +15,6 @@ export type AgentThreadApi = Omit<ApiSchemas['AgentThreadResponse'], 'jobs' | 'm
   messages: AgentThreadMessageApi[];
 };
 
-export type AgentThreadForkSourceApi = ApiSchemas['AgentThreadForkSource'];
-
 /** A count that an agent did not report is null, shown as a dash, never as zero. */
 export type AgentThreadStatsApi = Sent<ApiSchemas['ThreadStats']>;
 

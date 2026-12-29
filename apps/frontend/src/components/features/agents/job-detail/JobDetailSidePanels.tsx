@@ -3,18 +3,11 @@
 import type { TranscriptPresentation } from '../conversation/transcriptPresentation';
 import { useT } from '@/components/providers';
 import type { AgentConfigApi, AgentJobApi } from '@/lib/api/agents';
-import { KEYBOARD_INPUT_SELECTOR, isFreshEscape } from '@/lib/keyboardShortcuts';
+import { useEscape } from '@/components/ui/escapeLayers';
+import { KEYBOARD_INPUT_SELECTOR } from '@/lib/keyboardShortcuts';
 import { SCROLL_AREA } from '@/components/ui/ScrollArea';
-import {
-  memo,
-  useCallback,
-  useEffect,
-  useRef,
-  type CSSProperties,
-  type KeyboardEvent as ReactKeyboardEvent,
-  type ReactNode,
-} from 'react';
-import type { StoredEvent } from '../trajectory/trajectorySteps';
+import { memo, useCallback, useEffect, useRef, type CSSProperties, type ReactNode } from 'react';
+import type { Trajectory } from '@/lib/trajectory/trajectory';
 import { chatSignIn } from '../composer/providedModels';
 import { PANE_SEAM_PX, PaneResizer } from '../PaneResizer';
 import type { RecordedFileSelection } from '../conversation/recordedTurnOutputs';
@@ -88,16 +81,6 @@ function useWorkspaceJob(job: AgentJob): WorkspaceJob {
   ) as WorkspaceJob;
   previous.current = next;
   return next;
-}
-
-/**
- * Whether an Escape in the workspace is the reader's way out of it. A field, a dialog, a menu and
- * a terminal have their own use for it, and a control that already used this one has prevented it.
- */
-function leavesWorkspace(event: ReactKeyboardEvent<HTMLElement>): boolean {
-  if (!isFreshEscape(event)) return false;
-  const target = event.target instanceof Element ? event.target : null;
-  return !target?.closest(`${KEYBOARD_INPUT_SELECTOR}, ${OTHER_DIALOG}, [role="menu"], .xterm`);
 }
 
 function TabPanel({
@@ -322,7 +305,16 @@ function WorkspacePane({
   const t = useT();
   const pane = useRef<HTMLElement>(null);
   const sheet = narrow && open;
-  useSheet(pane, sheet, fullScreen ? onExitFullScreen : onClose);
+  useSheet(pane, sheet);
+  // One layer at a time: full screen, then the pane. A field, a dialog, a menu and a terminal have
+  // their own use for the key.
+  useEscape(open, 'pane', ({ target }) => {
+    const from = target instanceof Element ? target : null;
+    if (!sheet && !pane.current?.contains(from)) return false;
+    if (from?.closest(`${KEYBOARD_INPUT_SELECTOR}, ${OTHER_DIALOG}, [role="menu"], .xterm`))
+      return false;
+    return fullScreen ? onExitFullScreen() : onClose();
+  });
   return (
     <>
       {sheet && !fullScreen ? <SheetScrim onClose={onClose} /> : null}
@@ -337,14 +329,6 @@ function WorkspacePane({
         // In full screen or a sheet a click on text keeps focus in the pane, where its Escape is
         // handled.
         tabIndex={fullScreen || sheet ? -1 : undefined}
-        // Escape closes one layer at a time (full screen, then the pane) and never also reaches the
-        // run's Stop.
-        onKeyDown={(event) => {
-          if (!leavesWorkspace(event)) return;
-          event.preventDefault();
-          if (fullScreen) onExitFullScreen();
-          else onClose();
-        }}
         style={{ '--job-workspace-width': `${width}px` } as CSSProperties}
         // `PaneMotion` draws it opening and closing.
         className={`${open ? 'flex' : 'hidden'} min-h-0 min-w-0 flex-col overflow-hidden bg-white dark:bg-gray-900 ${
@@ -409,9 +393,9 @@ export function JobDetailSidePanels({
   userId,
   presentation,
   config,
-  events,
-  eventsLoading,
-  eventsFailed,
+  trajectory,
+  loading,
+  failed,
   threadJobs,
   lineage = null,
   terminalWorkspaceReady,
@@ -425,10 +409,10 @@ export function JobDetailSidePanels({
   /** The level of Chat, for the side chats too. */
   presentation?: TranscriptPresentation;
   config: AgentConfigApi | null;
-  events: StoredEvent[];
-  /** The page is still reading the events, or could not read them all. */
-  eventsLoading: boolean;
-  eventsFailed: boolean;
+  trajectory: Trajectory;
+  /** The page is still reading the trajectory, or could not read all of it. */
+  loading: boolean;
+  failed: boolean;
   threadJobs: AgentJobApi[];
   /** Where a fork came from: its inherited steps can be inspected too. */
   lineage?: ForkLineage | null;
@@ -563,7 +547,7 @@ export function JobDetailSidePanels({
           <TrajectoryInspector
             selection={inspector}
             steps={inspectorSteps}
-            {...{ events, eventsLoading, eventsFailed }}
+            {...{ trajectory, loading, failed }}
             jobs={threadJobs}
             currentJob={job}
             query={trajectoryQuery}

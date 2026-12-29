@@ -5,7 +5,6 @@ import type { Sent } from '../sent';
 // A missing exit code is unknown, not zero, and a capped read still reports the conversation's true
 // total.
 
-export type CommandStatus = ApiSchemas['CommandExecution']['status'];
 export type CommandFilter = keyof ApiSchemas['CommandCounts'];
 export type CommandSort = 'latest' | 'slowest';
 

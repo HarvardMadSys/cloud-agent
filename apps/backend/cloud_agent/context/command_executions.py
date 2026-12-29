@@ -6,7 +6,7 @@ import asyncio
 from collections import Counter
 from dataclasses import dataclass
 from datetime import UTC, datetime
-from typing import TYPE_CHECKING, Final, Literal
+from typing import TYPE_CHECKING, Final, Literal, Protocol
 
 from pydantic import BaseModel, ConfigDict, Field
 
@@ -22,7 +22,6 @@ if TYPE_CHECKING:
         ConversationCalls,
         ToolCall,
     )
-    from cloud_agent.ports.tool_calls import ToolCalls
 
 CommandFilter = Literal["all", "failed", "slow", "background"]
 CommandSort = Literal["latest", "slowest"]
@@ -230,8 +229,24 @@ class CommandQuery:
     limit: int = DEFAULT_COMMAND_PAGE
 
 
+class CommandCalls(Protocol):
+    """Where the commands of a conversation are read (``storage.repositories.tool_calls``)."""
+
+    async def commands(
+        self, job_id: str, *, user_id: str, limit: int, chars: int
+    ) -> ConversationCalls[CommandCall] | None:
+        """The newest ``limit`` calls that ran a command, each with ``chars`` of the command."""
+        ...
+
+    async def outputs(
+        self, calls: Sequence[ToolCall], *, user_id: str, chars: int
+    ) -> list[CallOutput]:
+        """What each of ``calls`` gave back, up to ``chars`` of it."""
+        ...
+
+
 async def read_command_executions(
-    calls: ToolCalls, job_id: str, *, user_id: str, query: CommandQuery
+    calls: CommandCalls, job_id: str, *, user_id: str, query: CommandQuery
 ) -> CommandExecutions | None:
     """A page of the commands of the owner's conversation, or None if it is not theirs.
 

@@ -45,8 +45,12 @@ export function momentsByAttempt(steps: readonly TrajectoryStep[]): Map<number, 
   return byAttempt;
 }
 
-/** The latest moment at or before `at` of a step other than `key`. */
-function momentBefore(moments: readonly Moment[], at: number, key: string): number | null {
+/** The latest moment at or before `at` of a step that is not among `own`. */
+function momentBefore(
+  moments: readonly Moment[],
+  at: number,
+  own: ReadonlySet<string>,
+): number | null {
   let low = 0;
   let high = moments.length;
   while (low < high) {
@@ -54,26 +58,25 @@ function momentBefore(moments: readonly Moment[], at: number, key: string): numb
     if (moments[middle].at <= at) low = middle + 1;
     else high = middle;
   }
-  // Its own moments may stand there too, and those of an answer are few.
-  while (low > 0 && moments[low - 1].key === key) low -= 1;
+  while (low > 0 && own.has(moments[low - 1].key)) low -= 1;
   return low > 0 ? moments[low - 1].at : null;
 }
 
 function answerClock(step: TrajectoryStep, moments: Map<number, Moment[]>): StepClock | null {
-  // An answer that waits for its calls ends with what it wrote.
-  const written = step.spans.length > 1 ? step.spans.slice(1) : step.spans;
-  const times = written.flatMap(momentsOf);
+  const times = step.spans.flatMap(momentsOf);
   if (times.length === 0) return null;
   const first = Math.min(...times);
   const last = Math.max(...times);
-  const before = momentBefore(moments.get(step.attemptId) ?? [], first, step.key);
+  // An answer without words begins with its first call.
+  const own = new Set([step.key, ...(step.toolKeys ?? [])]);
+  const before = momentBefore(moments.get(step.attemptId) ?? [], first, own);
   const start = before ?? first;
   return {
     start,
     width: last - start,
     durationMs: before === null && last === first ? null : last - start,
     approximate: true,
-    floor: before === null || step.status === 'waiting',
+    floor: before === null || step.spans[0].state === 'open',
   };
 }
 

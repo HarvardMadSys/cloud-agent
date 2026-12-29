@@ -41,8 +41,7 @@ const ENTRIES = [
     target_type: 'setting',
     target_id: 'host_defaults',
     details: {
-      changes: { agent_timeout_s: 7200, terminal_limit: 4 },
-      old_values: { agent_timeout_s: 3600, terminal_limit: 4 },
+      changes: { agent_timeout_s: { previous: 3600, value: 7200 } },
     },
   }),
   entry(2, {
@@ -150,9 +149,9 @@ test.describe('at the width an administrator reads it', () => {
     const changed = page.getByRole('row', { name: /^Turn time limit/ });
     await expect(changed).toContainText('1 h');
     await expect(changed).toContainText('2 h');
-    await expect(page.getByText('"agent_timeout_s": 7200')).toBeHidden();
+    await expect(page.getByText('"value": 7200')).toBeHidden();
     await page.getByText('Raw JSON').click();
-    await expect(page.getByText('"agent_timeout_s": 7200')).toBeVisible();
+    await expect(page.getByText('"value": 7200')).toBeVisible();
 
     const download = page.waitForEvent('download');
     await page.getByRole('button', { name: 'Export CSV' }).click();

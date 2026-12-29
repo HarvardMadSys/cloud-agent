@@ -591,6 +591,23 @@ msgstr ""
 "**Sandbox manager host allowlist**：在此之前，控制平面接受任何主机名。"
 
 #: ../developer/upgrade-notes.md:308
+msgid "Mail settings take only the values they list"
+msgstr "邮件设置只接受列出的值"
+
+#: ../developer/upgrade-notes.md:310
+msgid ""
+"**Email provider** and **SMTP security** in **Admin → Settings → "
+"Accounts** no longer take any text. A wrong value saved earlier stays, "
+"and keeps account mail off as before, until a listed one replaces it. A "
+"value that differs from a listed one only in case or surrounding space "
+"now stands for it: a provider saved as `SMTP`, which kept account mail "
+"off, sends mail after the upgrade."
+msgstr ""
+"**Admin → Settings → Accounts** 中的 **Email provider** 和 **SMTP "
+"security** 不再接受任意文本。以前保存的错误值会保留，并且和以前一样不发送账户邮件，直到换成列出的值为止。只在大小写或首尾空格上与列出的值不同的值，现在视为那个值：保存为 "
+"`SMTP` 的邮件服务商以前会使账户邮件无法发送，升级后会发送邮件。"
+
+#: ../developer/upgrade-notes.md:308
 msgid "Each host has its own sandbox manager credential"
 msgstr "每台主机都有自己的 sandbox manager 凭据"
 
@@ -1673,16 +1690,17 @@ msgstr "从未生效的主机设置已移除"
 #: ../developer/upgrade-notes.md:885
 msgid ""
 "`AGENT_SANDBOX_RUNTIME`, `AGENT_SANDBOX_UID`, `AGENT_SANDBOX_GID`, "
-"`AGENT_SANDBOX_HOME`, `AGENT_SANDBOX_DOCKER`, `AGENT_SANDBOX_EXTRA_ARGS` "
-"and `AGENT_RUNNER_VERSION` were documented for a host, but its Compose "
-"file never passed them on, so they had no effect. Delete these lines from"
-" a host's `.env`. `AGENT_SANDBOX_BACKEND` alone chooses the sandboxes' "
-"runtime, as before."
+"`AGENT_SANDBOX_HOME`, `AGENT_SANDBOX_DOCKER`, `AGENT_SANDBOX_EXTRA_ARGS`,"
+" `AGENT_SANDBOX_ALLOW_UNISOLATED` and `AGENT_RUNNER_VERSION` were "
+"documented for a host, but its Compose file never passed them on, so they"
+" had no effect. Delete these lines from a host's `.env`. "
+"`AGENT_SANDBOX_BACKEND` alone chooses the sandboxes' runtime, as before. "
+"Its value `process`, with which no host could start, is gone."
 msgstr ""
-"`AGENT_SANDBOX_RUNTIME`、`AGENT_SANDBOX_UID`、`AGENT_SANDBOX_GID`、`AGENT_SANDBOX_HOME`、`AGENT_SANDBOX_DOCKER`、`AGENT_SANDBOX_EXTRA_ARGS`"
+"`AGENT_SANDBOX_RUNTIME`、`AGENT_SANDBOX_UID`、`AGENT_SANDBOX_GID`、`AGENT_SANDBOX_HOME`、`AGENT_SANDBOX_DOCKER`、`AGENT_SANDBOX_EXTRA_ARGS`、`AGENT_SANDBOX_ALLOW_UNISOLATED`"
 " 和 `AGENT_RUNNER_VERSION` 曾作为主机设置写在文档里，但主机的 Compose "
 "文件从未把它们传给容器，所以它们没有任何作用。请从主机的 `.env` 中删除这些行。沙箱的运行时和以前一样，只由 "
-"`AGENT_SANDBOX_BACKEND` 决定。"
+"`AGENT_SANDBOX_BACKEND` 决定。它的取值 `process` 已移除，主机用这个值本来就无法启动。"
 
 #: ../developer/upgrade-notes.md:891
 msgid "`AGENT_WEB_VARIANT` is gone"
@@ -2078,13 +2096,33 @@ msgstr ""
 "`AGENT_STORAGE_MIN_AVAILABLE_MIB` 传给 "
 "runner，此前没有传递。与那里的其他值一样，它只在服务器首次上报之前有效。首次上报的 1024 会被视为旧的默认值，不会保存。"
 
+#: ../developer/upgrade-notes.md:1082
+msgid "Attempts name why they went back to the queue"
+msgstr "attempt 会记下自己回到队列的原因"
+
+#: ../developer/upgrade-notes.md:1084
+msgid ""
+"`0193_release_reason` adds `agent_attempts.release_reason`, by which a "
+"claim now counts how often a turn went back to the queue because its "
+"sandbox manager was away. It is empty for every row the database already "
+"holds, and for an attempt that the control plane being replaced still "
+"releases. The reason of those is read from their events, so turns that "
+"wait during the upgrade, or after a rollback, are tried again as before. "
+"The revision changes only the catalog and waits at most five seconds for "
+"the table's lock. The control plane being replaced serves on it. The "
+"downgrade drops the column, and the events keep the reasons."
+msgstr ""
+"`0193_release_reason` 新增 `agent_attempts.release_reason`。认领时，现在按它统计一轮因 sandbox "
+"manager 不可用而回到队列的次数。数据库中已有的行，以及即将被替换的控制平面仍会退回的 "
+"attempt，这一列都为空。它们的原因从各自的事件中读取，因此升级期间或回滚之后仍在等待的轮次，重试方式与以前相同。这个修订只改动系统目录，等待该表的锁最多五秒。即将被替换的控制平面可以在它上面继续提供服务。降级会删除这一列，原因仍保留在事件中。"
+
 #: ../developer/upgrade-notes.md
 msgid "Tables for the trajectories of turns"
 msgstr "用于保存轮次轨迹的表"
 
 #: ../developer/upgrade-notes.md
-msgid "`0193_trajectory` adds `agent_records` and `agent_spans`, both empty. The revision waits at most five seconds for the lock of `agent_attempts`, and the control plane being replaced serves on it. The downgrade drops both tables."
-msgstr "`0193_trajectory` 新增 `agent_records` 和 `agent_spans` 两张空表。该修订等待 `agent_attempts` 的锁最多五秒，被替换的控制平面可以在该修订上继续提供服务。降级会删除这两张表。"
+msgid "`0194_trajectory` adds `agent_records` and `agent_spans`, both empty. The revision waits at most five seconds for the lock of `agent_attempts`, and the control plane being replaced serves on it. The downgrade drops both tables."
+msgstr "`0194_trajectory` 新增 `agent_records` 和 `agent_spans` 两张空表。该修订等待 `agent_attempts` 的锁最多五秒，被替换的控制平面可以在该修订上继续提供服务。降级会删除这两张表。"
 
 #: ../developer/upgrade-notes.md
 msgid "The control plane fills them as turns run, beside the events and the resource reports it stores as before. A worker fills them for the turns that have ended, those from before the update included, newest first: up to about 10,000 events every 15 seconds, and one attempt per transaction. They take about as much space as the events of the same turns, so have that much free before the update. A turn that cannot be read is logged as `agent_trajectory_conversion_failed` and left without rows until the control plane starts again."
@@ -2095,16 +2133,16 @@ msgid "The measurements in a run's details, the time its tools took, and the res
 msgstr "运行详情中的测量数据、工具用时以及 Admin 中一次运行的资源都读取新表。对于更新之前的轮次，在后台任务处理到它之前这些数据是空的；更新期间正在运行的轮次，则要等它结束之后才有。"
 
 #: ../developer/upgrade-notes.md
-msgid "`0195_record_notes_index` indexes the notes in `agent_records`, which a page of a conversation looks up by span. It changes no row. The index is built `CONCURRENTLY`: records go on being written, and the build waits for the transactions already running to finish. When it is interrupted, apply the revision again, which drops the invalid index and builds it anew. The control plane being replaced serves on it, and the downgrade drops the index."
-msgstr "`0195_record_notes_index` 为 `agent_records` 中的 note 建立索引，对话页面按 span 查找它们。它不修改任何行。索引以 `CONCURRENTLY` 方式建立：记录可以继续写入，建立过程会等待已在运行的事务结束。如果中途被打断，请重新应用该修订：它会删除无效的索引并重新建立。被替换的控制平面可以在此修订上运行，降级会删除该索引。"
+msgid "`0196_record_notes_index` indexes the notes in `agent_records`, which a page of a conversation looks up by span. It changes no row. The index is built `CONCURRENTLY`: records go on being written, and the build waits for the transactions already running to finish. When it is interrupted, apply the revision again, which drops the invalid index and builds it anew. The control plane being replaced serves on it, and the downgrade drops the index."
+msgstr "`0196_record_notes_index` 为 `agent_records` 中的 note 建立索引，对话页面按 span 查找它们。它不修改任何行。索引以 `CONCURRENTLY` 方式建立：记录可以继续写入，建立过程会等待已在运行的事务结束。如果中途被打断，请重新应用该修订：它会删除无效的索引并重新建立。被替换的控制平面可以在此修订上运行，降级会删除该索引。"
 
 #: ../developer/upgrade-notes.md
 msgid "Token counts and times come from the trajectories"
 msgstr "token 计数和时间来自轨迹"
 
 #: ../developer/upgrade-notes.md
-msgid "`0194_attempt_totals` adds `agent_attempt_totals`, empty. The revision waits at most five seconds for the lock of `agent_attempts`, and the control plane being replaced serves on it. The downgrade drops the table."
-msgstr "`0194_attempt_totals` 新增空表 `agent_attempt_totals`。该修订等待 `agent_attempts` 的锁最多五秒，被替换的控制平面可以在该修订上继续提供服务。降级会删除这张表。"
+msgid "`0195_attempt_totals` adds `agent_attempt_totals`, empty. The revision waits at most five seconds for the lock of `agent_attempts`, and the control plane being replaced serves on it. The downgrade drops the table."
+msgstr "`0195_attempt_totals` 新增空表 `agent_attempt_totals`。该修订等待 `agent_attempts` 的锁最多五秒，被替换的控制平面可以在该修订上继续提供服务。降级会删除这张表。"
 
 #: ../developer/upgrade-notes.md
 msgid "The token counts on the Usage pages, in Context and in Admin, and a run's times in Admin are now read from the tables of the entry above. The counts of a turn from before the update are missing until the worker has come to it, so the Usage pages show less at first. Some figures of earlier turns change a little: times are those the host read, not those at which the control plane stored an event, and an output of 0 tokens beside a text shows as unknown everywhere."
@@ -2115,12 +2153,24 @@ msgid "`GET /v1/agent/jobs/{id}/usage` and the usage in a run's admin detail nam
 msgstr "`GET /v1/agent/jobs/{id}/usage` 和 Admin 运行详情中的用量把全部输入命名为 `prompt_tokens`，原来是 `normalized_input_tokens`。`GET /v1/agent/jobs/{id}/thread/stats` 只返回轮次数、token、未缓存的输入、缓存命中率和输出速度。"
 
 #: ../developer/upgrade-notes.md
+msgid "Conversations are read from the trajectories"
+msgstr "对话改从轨迹读取"
+
+#: ../developer/upgrade-notes.md
+msgid "The web app reads the steps of a conversation from `agent_records` and `agent_spans`. A turn from before the update shows its prompt and its reply at once, and its steps only once the worker has come to it. A turn that runs during the update shows no live steps, and gets its steps once it is over and the worker has come to it."
+msgstr "Web 应用从 `agent_records` 和 `agent_spans` 读取对话的步骤。更新之前的轮次会立即显示提示和回复，worker 处理到它之后才显示步骤。更新期间正在运行的轮次不显示实时步骤，要等它结束并由 worker 处理之后才有步骤。"
+
+#: ../developer/upgrade-notes.md
+msgid "Pages open from the release before have to be loaded again: the reads they make are gone. These are `GET /v1/agent/jobs/{id}/thread/events`, `GET /v1/agent/jobs/{id}/events`, `GET /v1/agent/jobs/{id}/stream` and `POST /v1/agent/jobs/trajectory-telemetry`, and with them `attempt_telemetry` in a turn's row. An API client reads `GET /v1/agent/jobs/{id}/thread/trajectory`, `GET /v1/agent/jobs/{id}/trajectory/stream` and `GET /v1/agent/jobs/{id}/attempts/{attempt_id}/records` instead ([web app](web-app.md)). A proxy of your own must pass `/api/v1/agent/jobs/<job>/trajectory/stream` unbuffered ([the edge](operations.md#the-edge-and-request-logs))."
+msgstr "用上一版本打开的页面需要重新加载，因为它们使用的读取接口已经移除：`GET /v1/agent/jobs/{id}/thread/events`、`GET /v1/agent/jobs/{id}/events`、`GET /v1/agent/jobs/{id}/stream` 和 `POST /v1/agent/jobs/trajectory-telemetry`，轮次记录中的 `attempt_telemetry` 也一并移除。API 客户端改用 `GET /v1/agent/jobs/{id}/thread/trajectory`、`GET /v1/agent/jobs/{id}/trajectory/stream` 和 `GET /v1/agent/jobs/{id}/attempts/{attempt_id}/records`（见 [Web 应用](web-app.md)）。自己部署的代理必须不经缓冲地转发 `/api/v1/agent/jobs/<job>/trajectory/stream`（见 [edge](operations.md#the-edge-and-request-logs)）。"
+
+#: ../developer/upgrade-notes.md
 msgid "Commands and file activity come from the trajectories"
 msgstr "命令和文件活动来自轨迹"
 
 #: ../developer/upgrade-notes.md
-msgid "The commands and the file activity in Context are read from the tables of `0193_trajectory`. Those of a turn from before the update are missing until the worker has come to it."
-msgstr "Context 中的命令和文件活动从 `0193_trajectory` 的表中读取。更新之前的轮次在 worker 处理到之前，它的命令和文件活动不会出现。"
+msgid "The commands and the file activity in Context are read from the tables of `0194_trajectory`. Those of a turn from before the update are missing until the worker has come to it."
+msgstr "Context 中的命令和文件活动从 `0194_trajectory` 的表中读取。更新之前的轮次在 worker 处理到之前，它的命令和文件活动不会出现。"
 
 #: ../developer/upgrade-notes.md
 msgid "Some rows of earlier turns change. A background command lasts until its work ended, and one that went on after its run reads **Left running**. A command that was stopped reads **Cancelled** and does not count as failed. The commands of agents that speak ACP are listed, and the lines of very long edits are counted."
@@ -2130,7 +2180,8 @@ msgstr "较早轮次的部分行会改变。后台命令的时长算到它的工
 msgid "`GET /v1/agent/jobs/{id}/thread/context/commands` and `GET /v1/agent/jobs/{id}/thread/files/operations` name a call by `span_id`, its attempt and its number there, which was its call and event ids. The coverage of `GET /v1/agent/jobs/{id}/thread/files` counts calls, which were events."
 msgstr "`GET /v1/agent/jobs/{id}/thread/context/commands` 和 `GET /v1/agent/jobs/{id}/thread/files/operations` 用 `span_id` 标识一次调用，即它所属的尝试及其中的编号，以前用的是调用 ID 和事件 ID。`GET /v1/agent/jobs/{id}/thread/files` 的覆盖范围统计的是调用数，以前是事件数。"
 
-#: ../developer/upgrade-notes.md:1051
+
+#: ../developer/upgrade-notes.md
 msgid "Records stored by earlier builds"
 msgstr "早期构建存储的记录"
 
@@ -2140,12 +2191,9 @@ msgid ""
 "Older records still open, with less detail:"
 msgstr "Web 应用只读取当前构建所存储的记录形式。较早的记录仍然可以打开，只是细节少一些："
 
-#: ../developer/upgrade-notes.md:1056
-msgid ""
-"**Trajectories.** A Codex event stored without the mark that names its "
-"protocol shows as a raw step, and a Claude progress counter that a run "
-"kept as a diagnostic shows as a step of its own."
-msgstr "**轨迹**。存储时没有标明协议的 Codex 事件显示为原始步骤；运行中作为诊断信息保留下来的 Claude 进度计数器会单独显示为一个步骤。"
+#: ../developer/upgrade-notes.md
+msgid "**Trajectories.** A Codex event stored without the mark that names its protocol, and a Claude progress counter that a run kept as a diagnostic, are in **Raw** in a run's details and are not steps."
+msgstr "**轨迹**。存储时没有标明协议的 Codex 事件，以及运行当作诊断信息保留下来的 Claude 进度计数器，只在运行详情的 **Raw** 中显示，不算步骤。"
 
 #: ../developer/upgrade-notes.md:1059
 msgid ""

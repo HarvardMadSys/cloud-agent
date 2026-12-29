@@ -1,6 +1,7 @@
 import { type Locator, type Page } from '@playwright/test';
 import { configure, noUnknownCalls } from './fixture';
 import { expect, test } from './network-change';
+import { at, attempt, text } from './turns';
 
 async function outage(page: Page) {
   const edge = (route: Parameters<Parameters<Page['route']>[1]>[0]) =>
@@ -24,19 +25,6 @@ function seen(locator: Locator) {
 }
 
 const SAID = 'I will run the loop and watch its output.';
-
-function runEvent(id: number, eventType: string, payload: Record<string, unknown>) {
-  return {
-    id,
-    attempt_id: 1,
-    seq: id,
-    event_type: eventType,
-    payload,
-    created_at: new Date(Date.now() - 30_000).toISOString(),
-    job_id: 'source',
-    turn_no: 1,
-  };
-}
 
 const OWN_ERRORS = [
   'Could not load tasks',
@@ -98,7 +86,7 @@ test('with a task on screen, an outage dims what the task showed and not its hea
   test.setTimeout(60_000);
   const running = {
     jobs: { source: { state: 'running', conversation_state: 'running', current_attempt_id: 1 } },
-    threadEvents: { source: [runEvent(1, 'message', { text: SAID })] },
+    attempts: [attempt([text(SAID, at(30))])],
   };
   await configure(request, running);
   await page.setViewportSize({ width: 1046, height: 685 });

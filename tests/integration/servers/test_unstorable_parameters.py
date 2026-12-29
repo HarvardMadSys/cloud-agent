@@ -87,7 +87,7 @@ async def http(pool, monkeypatch):
         "/v1/agent/environments/{env}%00",
         "/v1/agent/environments/{env}/versions?before=" + WIDE,
         "/v1/agent/jobs/{job}%00",
-        "/v1/agent/jobs/{job}/events?after=" + WIDE,
+        "/v1/agent/jobs/{job}/thread/trajectory?after=" + WIDE,
         "/v1/agent/skills/" + WIDE,
         "/admin/agent/audit-log?since=" + EARLY,
         "/admin/agent/audit-log?until=" + LATE,

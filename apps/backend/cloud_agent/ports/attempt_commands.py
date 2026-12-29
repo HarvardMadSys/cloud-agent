@@ -147,10 +147,10 @@ class AttemptCommands(Protocol):
         ran. A caller whose turn has been admitted gets ``False`` and the lease
         decides, exactly as it would have.
 
-        The attempt row stays, marked ``aborted``, with a control event saying
-        why: history is append-only, and "this one never started" is exactly
-        the kind of thing an operator later needs to see. It simply does not
-        count — see the retry budget in :meth:`reap_expired`.
+        The attempt row stays, marked ``aborted`` with the reason, and a control
+        event gives it too: history is append-only, and "this one never started"
+        is exactly the kind of thing an operator later needs to see. It simply
+        does not count — see the retry budget in :meth:`reap_expired`.
 
         ``retry_after_seconds`` delays eligibility after transient failures,
         allowing later queued jobs to run while this job's dependency recovers.
@@ -257,9 +257,9 @@ class AttemptCommands(Protocol):
     ) -> int | None:
         """Append one event that happens now, fenced by the live lease.
 
-        Returns the global event id (the SSE ``Last-Event-ID`` cursor), or
-        ``None`` when the caller lost the lease. The row lock on the attempt
-        serializes ``seq`` assignment for the single legitimate writer.
+        Returns the global event id, or ``None`` when the caller lost the lease.
+        The row lock on the attempt serializes ``seq`` assignment for the single
+        legitimate writer.
 
         An append the database aborted as a deadlock's victim is tried again:
         its runner takes a refused append as a lost turn, and marks the chat's

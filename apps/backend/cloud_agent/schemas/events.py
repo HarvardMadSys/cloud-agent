@@ -1,9 +1,9 @@
-"""Owner-visible event streams and bounded worker event ingestion."""
+"""Bounded worker event ingestion."""
 
 from __future__ import annotations
 
 from itertools import pairwise
-from typing import Annotated, Any
+from typing import Any
 
 from pydantic import BaseModel, Field, field_validator, model_validator
 
@@ -13,51 +13,7 @@ from cloud_agent.schemas._host_reports import (
 from cloud_agent_shared.event_payloads import MAX_EVENT_BATCH_EVENTS, encode_event_payload
 from cloud_agent_shared.storable_fields import DbBigint
 
-# An event type is interpolated into the SSE ``event:`` field, where a newline would let a
-# worker inject arbitrary frames into the owner's stream.
 EVENT_TYPE_PATTERN = r"^[a-z][a-z0-9_]{0,63}$"
-
-
-class AgentJobEvent(BaseModel):
-    """One normalized event from an agent job's append-only stream."""
-
-    id: int
-    attempt_id: int
-    seq: int
-    event_type: str
-    payload: dict[str, Any] | None = None
-    created_at: str | None = None
-
-
-class AgentThreadEvent(AgentJobEvent):
-    """One event, with the turn it belongs to."""
-
-    job_id: str
-    turn_no: int = 1
-
-
-_HasMore = Annotated[
-    bool,
-    Field(
-        description="Whether more events may follow. Large events make a page shorter than its limit."
-    ),
-]
-
-
-class AgentThreadEventsResponse(BaseModel):
-    """A page of a whole thread's events, plus the cursor to resume from."""
-
-    events: list[AgentThreadEvent]
-    next_cursor: int
-    has_more: _HasMore
-
-
-class AgentJobEventsResponse(BaseModel):
-    """A page of events plus the cursor to resume from."""
-
-    events: list[AgentJobEvent]
-    next_cursor: int
-    has_more: _HasMore
 
 
 class WorkerEventRequest(BaseModel):

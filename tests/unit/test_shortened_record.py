@@ -12,11 +12,12 @@ import tracemalloc
 
 import pytest
 from tests.support.model_urls import connection_url
+from tests.support.process_backend import ProcessBackend
 from tests.unit.test_live_sessions import _codex_turn
 
 from cloud_agent_host import bounded_output
 from cloud_agent_host.bounded_output import MAX_PROTOCOL_LINE_BYTES, protocol_lines
-from cloud_agent_host.container.sandbox import ProcessBackend, SandboxSpec
+from cloud_agent_host.container.sandbox import SandboxSpec
 from cloud_agent_host.drivers import LaunchContext, TurnInput
 from cloud_agent_host.runtimes import ClaudeCodeRuntime, CodexRuntime
 from cloud_agent_host.runtimes.live import get_driver

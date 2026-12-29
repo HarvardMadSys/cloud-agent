@@ -3,44 +3,45 @@ import '@testing-library/jest-dom/vitest';
 
 import { cleanup, render, screen } from '@testing-library/react';
 import { afterEach, expect, it, vi } from 'vitest';
+
+import type { ToldSpan } from '@/lib/trajectory/spans';
+import { answer, attemptLog, text, thinking } from '@/test/trajectories';
+import { stepsOf } from '@/test/trajectoryHarness';
 import { AssistantStepDetails } from './AssistantStepDetails';
-import { buildTrajectorySteps, type StoredEvent } from './trajectorySteps';
 
 afterEach(cleanup);
 
-function view(usage: Record<string, number>) {
-  const events = [
-    {
-      id: 1,
-      seq: 1,
-      attempt_id: 7,
-      job_id: 'job_1',
-      turn_no: 1,
-      event_type: 'message',
-      created_at: '2026-09-27T10:00:03.000Z',
-      payload: { text: 'hello', usage_id: 'msg_1', usage },
-    },
-  ] as StoredEvent[];
-  return (
-    <AssistantStepDetails
-      step={buildTrajectorySteps(events)[0]}
-      tab="summary"
-      tools={[]}
-      onSelectTab={vi.fn()}
-    />
-  );
+function show(facts: ToldSpan['facts'], parts = [text('hello')]) {
+  const [step] = stepsOf([attemptLog(answer(1, parts, facts))]);
+  render(<AssistantStepDetails {...{ step, tab: 'summary', tools: [], onSelectTab: vi.fn() }} />);
 }
 
+const fact = (name: string) => screen.getByText(name).nextElementSibling;
+
 it('shows what the agent reported for a message, and says so', () => {
-  render(view({ output_tokens: 20 }));
+  show({ output_tokens: 1200, reasoning_tokens: 300 });
+  expect(fact('Output tokens')).toHaveTextContent(/^1,200$/);
+  expect(fact('Reasoning tokens')).toHaveTextContent(/^300$/);
   expect(screen.getByText('Runtime report')).toBeInTheDocument();
-  expect(screen.getByText('20')).toBeInTheDocument();
   // No provider request is ever read: there is nothing to time or price.
   expect(screen.queryByText('Request timing')).toBeNull();
   expect(screen.queryByText(/\$/)).toBeNull();
 });
 
 it('keeps a reported zero as a zero', () => {
-  render(view({ output_tokens: 0 }));
-  expect(screen.getByText('0')).toBeInTheDocument();
+  show({ output_tokens: 0 });
+  expect(fact('Output tokens')).toHaveTextContent(/^0$/);
+});
+
+it('previews every text of an answer, in order', () => {
+  show({}, [text('I will look.'), thinking('Which file?'), text('It is the parser.')]);
+  const preview = screen.getByText('I will look.').parentElement!.parentElement!;
+  expect(preview).toHaveTextContent(/^I will look\.It is the parser\.$/);
+  expect(screen.getByText('1 recorded thinking block')).toBeInTheDocument();
+});
+
+it('previews no text of an answer that has only reasoning', () => {
+  show({}, [thinking('Which file?')]);
+  expect(screen.getByText('1 recorded thinking block')).toBeInTheDocument();
+  expect(screen.queryByText('No message content was recorded.')).toBeNull();
 });

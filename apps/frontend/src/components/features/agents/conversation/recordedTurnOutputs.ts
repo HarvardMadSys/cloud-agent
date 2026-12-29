@@ -1,4 +1,6 @@
-import type { AgentJobApi, AgentJobEventApi, AgentThreadEventApi } from '@/lib/api/agents';
+import type { AgentJobApi } from '@/lib/api/agents';
+import type { ToldSpan } from '@/lib/trajectory/spans';
+import { attemptsOf, type Trajectory } from '@/lib/trajectory/trajectory';
 import { toDiffFileDetails } from '../adapt/diff';
 import { isActiveJobState } from '../conversationJob';
 import { recordedResultUrl } from '../recordedResultUrl';
@@ -29,14 +31,6 @@ type RecordedTurnJob = Pick<
   AgentJobApi,
   'id' | 'state' | 'published_pr_url' | 'current_attempt_id'
 >;
-type RecordedTurnEvent = AgentJobEventApi | AgentThreadEventApi;
-
-interface RecordedOutputsSelector {
-  select(
-    jobs: readonly RecordedTurnJob[],
-    events: readonly RecordedTurnEvent[],
-  ): Map<string, RecordedTurnOutputs | null>;
-}
 
 export function hasSettledTurn(state: AgentJobState | AgentJobApi['state'] | undefined): boolean {
   return state !== undefined && !isActiveJobState(state);
@@ -68,14 +62,13 @@ function hasCompleteHunks(lines: DiffLine[]): boolean {
   return remainingOld === undefined || (remainingOld === 0 && remainingNew === 0);
 }
 
-function recordedFiles(payload: AgentJobEventApi['payload']): RecordedTurnFile[] {
-  const text = payload?.text;
+function recordedFiles({ output: text, facts }: ToldSpan): RecordedTurnFile[] {
   // Native adapters clip diff previews at 4,000 characters, sometimes without a flag, so at that
   // boundary the final file or hunk may be cut. Other runtimes emit a change marker or JSON.
   if (
     typeof text !== 'string' ||
     text.length >= 4000 ||
-    payload?.truncated === true ||
+    facts.output_truncated ||
     !/^diff --git "?a\//.test(text)
   ) {
     return [];
@@ -124,106 +117,41 @@ function recordedFiles(payload: AgentJobEventApi['payload']): RecordedTurnFile[]
   });
 }
 
-function outputsWithFiles(
-  job: RecordedTurnJob,
-  files: RecordedTurnFile[],
-): RecordedTurnOutputs | null {
+const NO_FILES: RecordedTurnFile[] = [];
+const filesOfDiffs = new WeakMap<ToldSpan, RecordedTurnFile[]>();
+
+/** The files of the last diff that the turn's own attempt recorded. */
+function filesOf(job: RecordedTurnJob, trajectory: Trajectory): RecordedTurnFile[] {
+  const diff = attemptsOf(trajectory, job.id)
+    .find((attempt) => attempt.attempt_id === job.current_attempt_id)
+    ?.spans.findLast((span) => span.kind === 'event' && span.name === 'diff');
+  if (!diff) return NO_FILES;
+  const files = filesOfDiffs.get(diff) ?? recordedFiles(diff);
+  filesOfDiffs.set(diff, files);
+  return files;
+}
+
+function outputsOf(job: RecordedTurnJob, trajectory: Trajectory): RecordedTurnOutputs | null {
+  if (!hasSettledTurn(job.state)) return null;
+  const files = filesOf(job, trajectory);
   const prUrl = recordedResultUrl(job.published_pr_url);
   return files.length || prUrl ? { jobId: job.id, files, ...(prUrl ? { prUrl } : {}) } : null;
 }
 
-interface IndexedDiff {
-  event: RecordedTurnEvent;
-  seq: number;
-  order: number;
-}
-
-function latestDiff(
-  a: IndexedDiff | undefined,
-  b: IndexedDiff | undefined,
-): IndexedDiff | undefined {
-  if (!a) return b;
-  if (!b) return a;
-  return b.seq > a.seq || (b.seq === a.seq && b.order < a.order) ? b : a;
-}
-
-interface CachedOutputs {
-  attemptId: RecordedTurnJob['current_attempt_id'];
-  state: RecordedTurnJob['state'];
-  prUrl: RecordedTurnJob['published_pr_url'];
-  latest: RecordedTurnEvent | undefined;
-  outputs: RecordedTurnOutputs | null;
-}
-
 /**
- * One selector belongs to one mounted conversation: historical results are reused while unrelated
- * events stream, and replacing an event object invalidates its parsed diff.
+ * Reads what each of a conversation's turns left. One reader belongs to one page: a turn's outputs
+ * stay the object they were while the rest of the conversation goes on.
  */
-export function createRecordedOutputsSelector(): RecordedOutputsSelector {
-  let cachedOutputs = new Map<string, CachedOutputs>();
-  const parsedFiles = new WeakMap<RecordedTurnEvent, RecordedTurnFile[]>();
-
-  return {
-    select(jobs, events) {
-      const labelled = new Map<string, Map<number, IndexedDiff>>();
-      const unlabelled = new Map<number, IndexedDiff>();
-      for (let order = 0; order < events.length; order += 1) {
-        const event = events[order];
-        if (event.event_type !== 'diff') continue;
-        let attempts = unlabelled;
-        if ('job_id' in event) {
-          const existing = labelled.get(event.job_id);
-          attempts = existing ?? new Map<number, IndexedDiff>();
-          if (!existing) labelled.set(event.job_id, attempts);
-        }
-        const diff = { event, seq: event.seq, order };
-        const previous = attempts.get(event.attempt_id);
-        if (!previous || diff.seq > previous.seq) attempts.set(event.attempt_id, diff);
-      }
-
-      const results = new Map<string, RecordedTurnOutputs | null>();
-      const nextCache = new Map<string, CachedOutputs>();
-      for (const job of jobs) {
-        const settled = hasSettledTurn(job.state);
-        const attemptId = job.current_attempt_id;
-        const latest =
-          settled && attemptId !== null
-            ? latestDiff(labelled.get(job.id)?.get(attemptId), unlabelled.get(attemptId))?.event
-            : undefined;
-        const cached = cachedOutputs.get(job.id);
-        if (
-          cached &&
-          cached.attemptId === attemptId &&
-          cached.state === job.state &&
-          cached.prUrl === job.published_pr_url &&
-          cached.latest === latest
-        ) {
-          nextCache.set(job.id, cached);
-          results.set(job.id, cached.outputs);
-          continue;
-        }
-
-        let outputs: RecordedTurnOutputs | null = null;
-        if (settled) {
-          let files: RecordedTurnFile[] = [];
-          if (latest) {
-            const cachedFiles = parsedFiles.get(latest);
-            files = cachedFiles ?? recordedFiles(latest.payload);
-            if (!cachedFiles) parsedFiles.set(latest, files);
-          }
-          outputs = outputsWithFiles(job, files);
-        }
-        nextCache.set(job.id, {
-          attemptId,
-          state: job.state,
-          prUrl: job.published_pr_url,
-          latest,
-          outputs,
-        });
-        results.set(job.id, outputs);
-      }
-      cachedOutputs = nextCache;
-      return results;
-    },
+export function createRecordedOutputsReader() {
+  let known = new Map<string, RecordedTurnOutputs | null>();
+  return (jobs: readonly RecordedTurnJob[], trajectory: Trajectory) => {
+    const next = jobs.map((job) => {
+      const outputs = outputsOf(job, trajectory);
+      const before = known.get(job.id);
+      const same = before?.files === outputs?.files && before?.prUrl === outputs?.prUrl;
+      return [job.id, before && same ? before : outputs] as const;
+    });
+    known = new Map(next);
+    return known;
   };
 }

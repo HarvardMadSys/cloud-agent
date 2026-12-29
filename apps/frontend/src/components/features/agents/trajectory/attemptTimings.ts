@@ -78,10 +78,7 @@ export function leavesOutRuns(
  * One column summed in ms: null unless every attempt has a value, so a part is never drawn against
  * a whole it does not belong to.
  */
-export function attemptSum(
-  attempts: AttemptTiming[],
-  field: 'durationMs' | 'toolsMs' | 'otherMs',
-): number | null {
+export function attemptSum(attempts: AttemptTiming[], field: TimingField): number | null {
   let sum = 0;
   for (const attempt of attempts) {
     const value = attempt[field];

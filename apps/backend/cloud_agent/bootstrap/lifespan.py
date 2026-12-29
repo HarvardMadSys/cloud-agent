@@ -449,7 +449,7 @@ async def lifespan(  # noqa: PLR0915 complexity baseline, #771
             _spawn(
                 app,
                 "notification_maintenance_task",
-                partial(run_notification_maintenance, storage.notification_maintenance),
+                partial(run_notification_maintenance, storage),
             )
             _spawn(
                 app,
@@ -491,11 +491,7 @@ async def lifespan(  # noqa: PLR0915 complexity baseline, #771
                 "attempt_summaries_task",
                 partial(keep_attempt_summaries, storage.attempt_summaries),
             )
-            _spawn(
-                app,
-                "trajectory_conversion_task",
-                partial(convert_trajectories, storage.trajectory_conversion),
-            )
+            _spawn(app, "trajectory_conversion_task", partial(convert_trajectories, storage))
             _spawn(app, "agent_memory_task", partial(maintain_agent_memories, storage.agent_memory))
             for name, work in account_tasks(
                 storage, mailer=getattr(app.state, "account_mailer", None)

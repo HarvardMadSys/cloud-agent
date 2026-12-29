@@ -106,10 +106,7 @@ it('draws a message sent into the newest turn once, in place, when the turn kept
         midTurn: true,
       },
     ],
-    events: [
-      { kind: 'tool_use', tool: 'Bash', detail: 'ls', attemptNo: 1, sourceEventId: 4 },
-      { kind: 'user_message', text: 'Handle empty input too', attemptNo: 1, sourceEventId: 5 },
-    ],
+    events: [{ kind: 'user_message', text: 'Handle empty input too', attemptNo: 1, spanId: '1:1' }],
   });
   render(<JobDetail job={job} userId="alice" />);
 

@@ -2,6 +2,7 @@
 import { answerQueue } from '@/test/jobDetailPage';
 import { stepToggle, trajectoryLink } from '@/test/chatSteps';
 import { displayJob } from '@/test/displayJob';
+import { attemptLog, call, text } from '@/test/trajectories';
 import '@testing-library/jest-dom/vitest';
 
 import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
@@ -11,8 +12,9 @@ import { getAgentJobFiles, getAgentJobGit } from '@/lib/api/agents';
 
 import { transcriptPresentationDefaultKey } from './conversation/transcriptPresentation';
 import { JobDetail } from './JobDetail';
-import type { AgentThreadEventApi } from '@/lib/api/agents';
-import type { AgentDiffFile, AgentEvent, AgentHistoryTurn, AgentJob } from './types';
+import { NO_TRAJECTORY, withRead } from '@/lib/trajectory/trajectory';
+import { turnRows } from './adapt/turnRows';
+import type { AgentDiffFile, AgentHistoryTurn } from './types';
 import { workspaceDirectory, workspaceEntry, workspaceFile } from '@/test/workspace';
 import { DeferredSubagentConversation } from './conversation/DeferredSubagentConversation';
 
@@ -24,7 +26,7 @@ const drawn = vi.hoisted(() => ({
   workspace: 0,
   links: 0,
   storedSubagentLookups: 0,
-  storedEvents: new Set<unknown>(),
+  storedRows: new Set<unknown>(),
   steps: new Set<unknown>(),
 }));
 
@@ -79,7 +81,7 @@ vi.mock('./conversation/activityOverview', async (importOriginal) => {
   return {
     ...original,
     subagentStartedBy: (...args: Parameters<typeof original.subagentStartedBy>) => {
-      if (drawn.storedEvents.has(args[1])) drawn.storedSubagentLookups += 1;
+      if (drawn.storedRows.has(args[1])) drawn.storedSubagentLookups += 1;
       return original.subagentStartedBy(...args);
     },
   };
@@ -89,53 +91,28 @@ const JOB_ID = 'job-live';
 const THREAD_ID = 'thread-live';
 const OWNER = 'owner';
 
-function command(prefix: string, sourceEventId: number): AgentEvent {
-  return {
-    kind: 'tool_use',
-    tool: 'Bash',
-    detail: `npm test -- ${prefix}`,
-    input: { command: `npm test -- ${prefix}` },
-    sourceEventId,
-    attemptNo: 1,
-    resultState: 'received',
-    output: ['ok'],
-  };
-}
+const command = (name: string) => call('Bash', { command: `npm test -- ${name}` }, 'ok');
 
-function turnEvents(prefix: string, base: number): AgentEvent[] {
-  return [
-    {
-      kind: 'tool_use',
-      tool: 'spawn_agent',
-      id: `${prefix}-agent`,
-      input: { task_name: `Review ${prefix}` },
-      detail: `Review ${prefix}`,
-      sourceEventId: base,
-      attemptNo: 1,
-      resultState: 'received',
-      output: [`{"agent_id":"${prefix}-worker"}`],
-    },
-    command(prefix, base + 1),
-    {
-      kind: 'message',
-      text: `Done with ${prefix}: see [app.ts](file:///workspace/src/app.ts).`,
-      sourceEventId: base + 2,
-      attemptNo: 1,
-    },
-  ];
-}
+const turnSpans = (name: string) => [
+  call('spawn_agent', { task_name: `Review ${name}` }, `{"agent_id":"${name}-worker"}`),
+  command(name),
+  text(`Done with ${name}: see [app.ts](file:///workspace/src/app.ts).`),
+];
 
-// As the display adapter hands them over: stored turns, unchanged rows and the
-// parsed patch keep their identity from one streamed event to the next.
+// As the page hands them over: stored turns, unchanged rows and the parsed patch keep their
+// identity from one streamed record to the next.
 const STORED: AgentHistoryTurn[] = Array.from({ length: 4 }, (_, index) => ({
   jobId: `past-${index}`,
   turnNo: index + 1,
   forkable: false,
   state: 'done',
   messages: [],
-  events: turnEvents(`past-${index}`, index * 10),
+  events: turnRows([attemptLog(turnSpans(`past-${index}`), { attempt_id: index + 1 })]),
 }));
-const CURRENT = turnEvents('current', 100);
+const RUNNING = attemptLog(
+  [...turnSpans('current'), ...[0, 1, 2].map((index) => command(`streamed-${index}`))],
+  { attempt_id: 5, job_id: JOB_ID, turn_no: STORED.length + 1, status: 'running' },
+);
 const LOCKFILE: AgentDiffFile = {
   path: 'package-lock.json',
   add: 4001,
@@ -154,37 +131,43 @@ const SOURCE: AgentDiffFile = {
 const DIFF_FILES = [LOCKFILE.path, SOURCE.path];
 const DIFF_DETAILS = [LOCKFILE, SOURCE];
 
-function conversation(streamed: AgentEvent[] = []): AgentJob {
-  return displayJob({
+/** The page once the running turn's stream has told of `streamed` more commands. */
+function conversation(streamed = 0) {
+  const log = { ...RUNNING, spans: RUNNING.spans.slice(0, 3 + streamed) };
+  const job = displayJob({
     id: JOB_ID,
     threadId: THREAD_ID,
     prompt: 'Keep going',
     state: 'running',
     turnNo: STORED.length + 1,
     historyTurns: STORED,
-    events: [...CURRENT, ...streamed],
+    events: turnRows([log]),
     diffFiles: DIFF_FILES,
     diffFileDetails: DIFF_DETAILS,
   });
+  return { job, trajectory: withRead(NO_TRAJECTORY, [log]) };
 }
 
-function followedUp(): AgentJob {
+/** The page once that turn is over and the next one begins. */
+function followedUp() {
+  const { job, trajectory } = conversation();
   const finished: AgentHistoryTurn = {
     jobId: JOB_ID,
-    turnNo: STORED.length + 1,
+    turnNo: job.turnNo,
     forkable: false,
     state: 'done',
     messages: [],
-    events: CURRENT,
+    events: job.events,
   };
-  return {
-    ...conversation(),
+  const next = {
+    ...job,
     id: 'job-next',
     prompt: 'And then',
-    turnNo: STORED.length + 2,
+    turnNo: job.turnNo + 1,
     historyTurns: [...STORED, finished],
     events: [],
   };
+  return { job: next, trajectory };
 }
 
 function resetCounts() {
@@ -193,19 +176,6 @@ function resetCounts() {
   drawn.links = 0;
   drawn.storedSubagentLookups = 0;
   drawn.steps.clear();
-}
-
-function storedCall(id: number): AgentThreadEventApi {
-  return {
-    id,
-    job_id: JOB_ID,
-    turn_no: STORED.length + 1,
-    attempt_id: 1,
-    seq: id,
-    event_type: 'tool_use',
-    payload: { id: `call-${id}`, name: 'Bash', input: { command: `npm test -- ${id}` } },
-    created_at: null,
-  };
 }
 
 async function retainWorkspace() {
@@ -220,7 +190,7 @@ beforeEach(() => {
   localStorage.clear();
   sessionStorage.clear();
   vi.clearAllMocks();
-  drawn.storedEvents = new Set(STORED.flatMap((turn) => turn.events));
+  drawn.storedRows = new Set(STORED.flatMap((turn) => turn.events));
   answerQueue(JOB_ID, 'running', {
     latest_turn_no: STORED.length + 1,
     mid_turn_input_supported: true,
@@ -240,7 +210,7 @@ afterEach(() => cleanup());
 
 describe('job page rendering work', () => {
   it('draws neither the transcript, the workspace, nor any link again while the owner types', async () => {
-    render(<JobDetail job={conversation()} userId={OWNER} />);
+    render(<JobDetail {...conversation()} userId={OWNER} />);
     await screen.findByLabelText('Model for this run');
     await retainWorkspace();
 
@@ -261,15 +231,13 @@ describe('job page rendering work', () => {
   });
 
   it('leaves the retained workspace and the settled turns undrawn while the current turn streams', async () => {
-    const view = render(<JobDetail job={conversation()} userId={OWNER} />);
+    const view = render(<JobDetail {...conversation()} userId={OWNER} />);
     await screen.findByLabelText('Model for this run');
     await retainWorkspace();
 
     resetCounts();
-    let streamed: AgentEvent[] = [];
-    for (let index = 0; index < 3; index += 1) {
-      streamed = [...streamed, command(`streamed-${index}`, 200 + index)];
-      view.rerender(<JobDetail job={conversation(streamed)} userId={OWNER} />);
+    for (const streamed of [1, 2, 3]) {
+      view.rerender(<JobDetail {...conversation(streamed)} userId={OWNER} />);
     }
 
     expect(stepToggle('Run npm test -- streamed-2')).toBeInTheDocument();
@@ -280,35 +248,29 @@ describe('job page rendering work', () => {
   });
 
   it("draws only a streamed call's own row, not the current turn's settled calls", async () => {
-    let stored = [storedCall(101)];
-    const view = render(<JobDetail job={conversation()} userId={OWNER} events={stored} />);
+    const view = render(<JobDetail {...conversation()} userId={OWNER} />);
     await screen.findByLabelText('Model for this run');
 
     resetCounts();
-    let streamed: AgentEvent[] = [];
-    for (let index = 0; index < 3; index += 1) {
-      streamed = [...streamed, command(`streamed-${index}`, 200 + index)];
-      // Each streamed event also reaches the stored log the inspector reads.
-      stored = [...stored, storedCall(200 + index)];
-      view.rerender(<JobDetail job={conversation(streamed)} userId={OWNER} events={stored} />);
+    for (const streamed of [1, 2, 3]) {
+      view.rerender(<JobDetail {...conversation(streamed)} userId={OWNER} />);
     }
 
     expect(stepToggle('Run npm test -- streamed-2')).toBeInTheDocument();
-    expect(drawn.steps.size).toBe(3);
-    expect([...drawn.steps].every((event) => streamed.includes(event as AgentEvent))).toBe(true);
+    expect([...drawn.steps]).toEqual(conversation(3).job.events.slice(3));
     fireEvent.click(
       trajectoryLink('Run npm test -- current', screen.getByRole('region', { name: 'Run 5' })),
     );
     const inspector = await screen.findByRole('region', { name: 'Step details' });
     await within(inspector).findByRole('button', { name: 'Close details' });
-    expect(inspector).toHaveTextContent('npm test -- 101');
+    expect(inspector).toHaveTextContent('npm test -- current');
   });
 
   it('still opens a subagent from a settled turn after the conversation has moved on', async () => {
     // Compact folds a settled turn's calls.
     localStorage.setItem(transcriptPresentationDefaultKey(OWNER), 'standard');
-    const view = render(<JobDetail job={conversation()} userId={OWNER} />);
-    view.rerender(<JobDetail job={conversation([command('streamed', 200)])} userId={OWNER} />);
+    const view = render(<JobDetail {...conversation()} userId={OWNER} />);
+    view.rerender(<JobDetail {...conversation(1)} userId={OWNER} />);
 
     fireEvent.click(
       within(screen.getByRole('region', { name: 'Run 2' })).getByRole('button', {
@@ -319,7 +281,7 @@ describe('job page rendering work', () => {
   });
 
   it('opens a file named in a settled turn with the workspace as it is now', async () => {
-    render(<JobDetail job={conversation()} userId={OWNER} />);
+    render(<JobDetail {...conversation()} userId={OWNER} />);
     const turn = within(screen.getByRole('region', { name: 'Run 1' }));
 
     fireEvent.click(turn.getByRole('button', { name: 'app.ts' }));
@@ -340,7 +302,7 @@ describe('job page rendering work', () => {
       `agents.workspace.tabs.${OWNER}:${THREAD_ID}`,
       JSON.stringify({ selected: 'files', chats: [], nextNumber: 1 }),
     );
-    render(<JobDetail job={conversation()} userId={OWNER} />);
+    render(<JobDetail {...conversation()} userId={OWNER} />);
 
     fireEvent.click(screen.getByRole('button', { name: 'Open workspace' }));
     await screen.findByLabelText('Workspace files');
@@ -354,7 +316,7 @@ describe('job page rendering work', () => {
   });
 
   it('lets the browser skip only stored turns that were laid out before', async () => {
-    const view = render(<JobDetail job={conversation()} userId={OWNER} />);
+    const view = render(<JobDetail {...conversation()} userId={OWNER} />);
     await screen.findByLabelText('Model for this run');
     const turn = (no: number) => screen.getByRole('region', { name: `Run ${no}` });
     const skippable = (no: number) => turn(no).classList.contains('[content-visibility:auto]');
@@ -366,7 +328,7 @@ describe('job page rendering work', () => {
     expect([1, 2, 3, 4, 5].map(skippable)).toEqual([true, true, true, false, false]);
 
     const newest = turn(4);
-    view.rerender(<JobDetail job={followedUp()} userId={OWNER} />);
+    view.rerender(<JobDetail {...followedUp()} userId={OWNER} />);
     await screen.findByRole('region', { name: 'Run 6' });
 
     expect(turn(4)).toBe(newest);

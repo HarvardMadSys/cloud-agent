@@ -1,9 +1,11 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { loadDictionary, translate, type Translator } from '@/lib/i18n/translate';
-import type { AgentJobApi, AgentJobEventApi } from '@/lib/api/agents';
+import type { AgentJobApi } from '@/lib/api/agents';
+import type { ToldSpan } from '@/lib/trajectory/spans';
 import { RUNNING_JOB } from '@/test/agentJobs';
-import { displayEvents } from '../../adapt/transcriptFold';
+import { attemptLog, told } from '@/test/trajectories';
+import { turnRows } from '../../adapt/turnRows';
 import type { ToolUseEvent } from '../../types';
 import { callFailed } from '../callOutcome';
 import { readStep } from './stepReading';
@@ -12,50 +14,47 @@ const t: Translator = (key, vars) => translate('en', key, vars);
 const DONE: AgentJobApi = { ...RUNNING_JOB, state: 'succeeded', current_attempt_id: 1 };
 const STOPPED: AgentJobApi = { ...DONE, state: 'cancelled', cancel_requested: true };
 
-type Payload = Record<string, unknown>;
+type Fields = Partial<ToldSpan>;
 
-/** One call as its host stores it, folded as Chat folds it. Seconds apart, when it has a result. */
-function call(use: Payload, result?: Payload, job: AgentJobApi = DONE): ToolUseEvent {
-  const stored = (id: number, event_type: string, payload: Payload) =>
-    ({
-      id,
-      attempt_id: 1,
-      seq: id,
-      event_type,
-      payload,
-      created_at: `2026-12-22T10:00:0${id}Z`,
-    }) as AgentJobEventApi;
-  const events = displayEvents(
-    [
-      stored(1, 'tool_use', { id: 'c1', ...use }),
-      ...(result ? [stored(2, 'tool_result', { tool_use_id: 'c1', ...result })] : []),
-    ],
-    job,
-  );
-  const [event] = events;
-  if (event?.kind !== 'tool_use' || events.length !== 1) throw new Error('Not one call');
+/** The row of one call: `use` is what it was made with, and `result` what it came to, if it did. */
+function call(use: Fields, result?: Fields, job: AgentJobApi = DONE): ToolUseEvent {
+  const end: Fields = result ? { duration_ms: 1000, ...result } : { state: 'open' };
+  const status = job.state === 'running' ? 'running' : 'ended';
+  const rows = turnRows([attemptLog([told('tool', { ...use, ...end })], { status })], job);
+  const [event] = rows;
+  if (event?.kind !== 'tool_use' || rows.length !== 1) throw new Error('Not one call');
   return event;
 }
 
-const read = (use: Payload, result?: Payload, job?: AgentJobApi) =>
+const read = (use: Fields, result?: Fields, job?: AgentJobApi) =>
   readStep([call(use, result, job)], t);
 
-/** A Claude Code command that ended with `content`. */
-const bash = (content: string, fields: Payload = {}) =>
-  read({ name: 'Bash', input: { command: 'run' } }, { content, is_error: false, ...fields });
-const failedBash = (content: string) => bash(`Exit code 1\n${content}`, { is_error: true });
+const structured = (structured_output: unknown): Fields => ({ data: { structured_output } });
+const CUT: Fields = { facts: { output_truncated: true } };
+/** What a call that started a background command says, and its span goes on with the command. */
+const IN_BACKGROUND: Fields = {
+  output: 'Command running in background with ID: b1.',
+  state: 'open',
+  facts: { returned_ms: 1000 },
+  ...structured({ stdout: '', backgroundTaskId: 'b1' }),
+};
+
+/** A Claude Code command that ended with `output`. */
+const bash = (output: string, fields: Fields = {}) =>
+  read({ name: 'Bash', input: { command: 'run' } }, { output, ...fields });
+const failedBash = (output: string) => bash(`Exit code 1\n${output}`, { state: 'failed' });
 
 const EDIT = { file_path: '/w/a.ts', old_string: 'one\ntwo', new_string: 'one\n2\nthree' };
-const editCall = (result?: Payload, job?: AgentJobApi) =>
+const editCall = (result?: Fields, job?: AgentJobApi) =>
   call({ name: 'Edit', input: EDIT }, result, job);
-const EDITED = { content: 'The file /w/a.ts has been updated successfully.', is_error: false };
+const EDITED: Fields = { output: 'The file /w/a.ts has been updated successfully.' };
 
 describe('what a command did', () => {
   it('is its own description, with the command in the summary', () => {
     expect(
       read(
         { name: 'Bash', input: { command: 'pytest -v', description: 'Run pytest suite' } },
-        { content: 'ok', is_error: false },
+        { output: 'ok' },
       ),
     ).toEqual({
       title: 'Run pytest suite',
@@ -81,7 +80,8 @@ describe('what a command did', () => {
   });
 
   it('is an ACP agent’s own title, unless that is only a name or the command', () => {
-    const acp = (name: string) => read({ name, kind: 'execute', input: { command: 'pytest -q' } });
+    const acp = (name: string) =>
+      read({ name, data: { kind: 'execute' }, input: { command: 'pytest -q' } });
     expect(acp('Run the tests')).toMatchObject({ title: 'Run the tests', icon: 'command' });
     expect(acp('`pytest -q`').title).toBe('Run pytest -q');
     expect(acp('execute').title).toBe('Run pytest -q');
@@ -137,70 +137,61 @@ describe('how a command came out', () => {
     // Codex, pi and ACP results keep 4,000 characters, and nothing marks the cut.
     const cut = `${'a line\n'.repeat(600)}`.slice(0, 4000);
     expect(bash(cut)).not.toHaveProperty('result');
-    expect(bash('first\nsecond', { truncated: true })).not.toHaveProperty('result');
+    expect(bash('first\nsecond', CUT)).not.toHaveProperty('result');
     expect(
       bash('<persisted-output>\nOutput too large (37KB).\nPreview:\nfoo\n</persisted-output>'),
     ).not.toHaveProperty('result');
   });
 
   it('says that a command was started in the background', () => {
-    expect(
-      bash('Command running in background with ID: b1.', {
-        structured_output: { stdout: '', backgroundTaskId: 'b1' },
-      }).result,
-    ).toBe('Started in the background');
+    expect(read({ name: 'Bash', input: { command: 'sleep 90' } }, IN_BACKGROUND).result).toBe(
+      'Started in the background',
+    );
   });
 
   it.each([
-    ['completed', 'Finished in the background', false],
-    ['failed', 'Failed in the background', true],
-    ['stopped', 'Stopped in the background', false],
-    ['killed', 'Stopped in the background', false],
-  ])('says how a background command recorded as %s ended', (backgroundEnd, result, failed) => {
-    const event = call(
-      { name: 'Bash', input: { command: 'sleep 90' } },
-      {
-        content: 'Command running in background with ID: b1.',
-        is_error: false,
-        structured_output: { stdout: '', backgroundTaskId: 'b1' },
-      },
-    );
-    expect(readStep([{ ...event, backgroundEnd }], t)).toMatchObject({
-      result,
-      failed,
-      running: false,
-    });
-  });
+    ['completed', 'done', 'Finished in the background', false],
+    ['failed', 'failed', 'Failed in the background', true],
+    ['stopped', 'stopped', 'Stopped in the background', false],
+    ['killed', 'stopped', 'Stopped in the background', false],
+  ] as const)(
+    'says how a background command recorded as %s ended',
+    (status, state, result, failed) => {
+      const use = { name: 'Bash', input: { command: 'sleep 90' } };
+      const facts = { returned_ms: 1000, status };
+      expect(read(use, { ...IN_BACKGROUND, state, facts })).toMatchObject({
+        result,
+        failed,
+        running: false,
+      });
+    },
+  );
 
   it('reads each runtime’s own shape', () => {
     // pi stores content blocks as JSON.
     const blocks = (text: string) => JSON.stringify([{ type: 'text', text }]);
     expect(
-      read(
-        { name: 'bash', input: { command: 'pwd' } },
-        { content: blocks('/workspace\n'), is_error: false },
-      ).result,
+      read({ name: 'bash', input: { command: 'pwd' } }, { output: blocks('/workspace\n') }).result,
     ).toBe('/workspace');
     expect(
       read(
         { name: 'bash', input: { command: 'false' } },
-        { content: blocks('(no output)\n\nCommand exited with code 3'), is_error: true },
+        { output: blocks('(no output)\n\nCommand exited with code 3'), state: 'failed' },
       ),
     ).toMatchObject({ result: 'Exit code 3', failed: true });
     // Codex records the exit code apart.
     const codex = { name: 'commandExecution', input: "/bin/bash -lc 'rg x'" };
-    expect(read(codex, { content: '', is_error: true, exit_code: 2 })).toMatchObject({
+    expect(read(codex, { state: 'failed', facts: { exit_code: 2 } })).toMatchObject({
       result: 'Exit code 2',
       failed: true,
     });
-    expect(read(codex, { content: 'a.py\n', is_error: false, exit_code: 0 }).result).toBe('a.py');
+    expect(read(codex, { output: 'a.py\n', facts: { exit_code: 0 } }).result).toBe('a.py');
     // OpenCode and Kilo add their own notes in tags.
     expect(
       read(
         { name: 'bash', input: { command: 'sleep 9' } },
         {
-          content: 'tick\n\n<bash_metadata>\nterminated after 5 ms\n</bash_metadata>',
-          is_error: false,
+          output: 'tick\n\n<bash_metadata>\nterminated after 5 ms\n</bash_metadata>',
         },
       ).result,
     ).toBe('terminated after 5 ms');
@@ -215,8 +206,8 @@ describe('a total the record cannot prove', () => {
 
   it.each([CARGO, PYTEST, GO])('is left out of a cut output starting with %j', (start) => {
     expect(bash(cut(start))).not.toHaveProperty('result');
-    expect(bash(start, { truncated: true })).not.toHaveProperty('result');
-    expect(bash(cut(`Exit code 101\n${start}`), { is_error: true }).result).toBe('Exit code 101');
+    expect(bash(start, CUT)).not.toHaveProperty('result');
+    expect(bash(cut(`Exit code 101\n${start}`), { state: 'failed' }).result).toBe('Exit code 101');
   });
 
   it('is not summed over lines the tool itself left out', () => {
@@ -225,7 +216,7 @@ describe('a total the record cannot prove', () => {
   });
 
   it('still gives the reason a cut output states', () => {
-    expect(bash(cut('Exit code 1\nerror: no space left\n'), { is_error: true }).result).toBe(
+    expect(bash(cut('Exit code 1\nerror: no space left\n'), { state: 'failed' }).result).toBe(
       'error: no space left',
     );
   });
@@ -282,21 +273,21 @@ describe('why a command failed', () => {
       bash(
         '<tool_use_error>Blocked: standalone sleep 90.\nRun it in the background.</tool_use_error>',
         {
-          is_error: true,
+          state: 'failed',
         },
       ),
     ).toMatchObject({ result: 'Blocked: standalone sleep 90.', failed: true });
   });
 
   it('says only that the call failed when nothing else is recorded', () => {
-    expect(bash('', { is_error: true })).toMatchObject({ result: 'Call failed', failed: true });
+    expect(bash('', { state: 'failed' })).toMatchObject({ result: 'Call failed', failed: true });
   });
 });
 
 describe('files', () => {
   it('counts the lines a read returned, in each format', () => {
-    const lines = (use: Payload, content: string, more: Payload = {}) =>
-      read(use, { content, is_error: false, ...more });
+    const lines = (use: Fields, output: string, more: Fields = {}) =>
+      read(use, { output, ...more });
     const claude = { name: 'Read', input: { file_path: '/w/src/app.ts' } };
     expect(
       lines(claude, '     1→a\n     2→\n<system-reminder>\n1: no\n</system-reminder>'),
@@ -307,12 +298,10 @@ describe('files', () => {
       summary: 'Read: /w/src/app.ts',
     });
     const file = { filePath: '/w/src/app.ts', content: 'a', numLines: 1, startLine: 1 };
-    expect(lines(claude, '1\ta', { structured_output: { type: 'text', file } }).result).toBe(
-      '1 line',
+    expect(lines(claude, '1\ta', structured({ type: 'text', file })).result).toBe('1 line');
+    expect(lines(claude, '[]', structured({ type: 'image', file: {} }))).not.toHaveProperty(
+      'result',
     );
-    expect(
-      lines(claude, '[]', { structured_output: { type: 'image', file: {} } }),
-    ).not.toHaveProperty('result');
     // OpenCode and Kilo.
     expect(
       lines(
@@ -328,25 +317,23 @@ describe('files', () => {
     ).toBe('2 lines');
     // An ACP agent's result has no known format.
     expect(
-      lines({ name: 'Read a file', kind: 'read', input: { path: '/w/a.ts' } }, 'a\nb'),
+      lines({ name: 'Read a file', data: { kind: 'read' }, input: { path: '/w/a.ts' } }, 'a\nb'),
     ).toMatchObject({ title: 'Read a.ts', icon: 'read' });
     expect(
-      lines({ name: 'Read a file', kind: 'read', input: { path: '/w/a.ts' } }, 'a\nb'),
+      lines({ name: 'Read a file', data: { kind: 'read' }, input: { path: '/w/a.ts' } }, 'a\nb'),
     ).not.toHaveProperty('result');
   });
 
   it('says a file was created only where the record says it was new', () => {
     const write = { name: 'Write', input: { file_path: '/w/n.md', content: 'a\nb\n' } };
-    const done = { content: 'Done', is_error: false };
-    expect(read(write, { ...done, structured_output: { type: 'create' } })).toMatchObject({
+    const done = { output: 'Done' };
+    expect(read(write, { ...done, ...structured({ type: 'create' }) })).toMatchObject({
       title: 'Create n.md',
       result: '+2',
       icon: 'file',
     });
-    expect(read(write, { ...done, structured_output: { type: 'update' } }).title).toBe(
-      'Write n.md',
-    );
-    expect(read(write, { ...done, content: 'File created successfully at: /w/n.md' }).title).toBe(
+    expect(read(write, { ...done, ...structured({ type: 'update' }) }).title).toBe('Write n.md');
+    expect(read(write, { ...done, output: 'File created successfully at: /w/n.md' }).title).toBe(
       'Create n.md',
     );
     expect(read({ name: 'write', input: { path: 'n.md', content: 'a' } }, done).title).toBe(
@@ -364,7 +351,7 @@ describe('files', () => {
 
   it('reads a patch as the files it changes', () => {
     const patch = (patchText: string) =>
-      read({ name: 'apply_patch', input: { patchText } }, { content: 'Success', is_error: false });
+      read({ name: 'apply_patch', input: { patchText } }, { output: 'Success' });
     expect(patch('*** Begin Patch\n*** Add File: src/n.ts\n+a\n+b\n*** End Patch')).toMatchObject({
       title: 'Create n.ts',
       result: '+2',
@@ -377,10 +364,31 @@ describe('files', () => {
     ).toMatchObject({ title: 'Edit a.ts, b.ts', result: '+1 −1' });
   });
 
+  it('reads a change by Codex the same way', () => {
+    const changed = (...changes: unknown[]) =>
+      read({ name: 'fileChange', input: { changes } }, { output: { status: 'completed' } });
+    const edited = {
+      path: '/workspace/a.ts',
+      kind: { type: 'update', move_path: null },
+      diff: '--- a.ts\n+++ a.ts\n@@ -1,2 +1,3 @@\n one\n--- two\n+2\n+three\n',
+    };
+    const added = { path: '/workspace/n.ts', kind: { type: 'add' }, diff: 'a\nb\n' };
+    const deleted = { path: '/workspace/b.ts', kind: { type: 'delete' }, diff: 'gone\n' };
+    expect(changed(edited)).toMatchObject({
+      title: 'Edit a.ts',
+      result: '+2 −1',
+      icon: 'edit',
+      summary: 'fileChange: /workspace/a.ts',
+    });
+    expect(changed(added)).toMatchObject({ title: 'Create n.ts', result: '+2' });
+    expect(changed(deleted)).toMatchObject({ title: 'Delete b.ts', result: '−1' });
+    expect(changed(edited, added)).toMatchObject({ title: 'Edit a.ts, n.ts', result: '+4 −1' });
+  });
+
   it('gives the reason an edit failed, in place of its lines', () => {
-    const refused = {
-      content: '<tool_use_error>String to replace not found in file.\nString: x</tool_use_error>',
-      is_error: true,
+    const refused: Fields = {
+      output: '<tool_use_error>String to replace not found in file.\nString: x</tool_use_error>',
+      state: 'failed',
     };
     expect(readStep([editCall(refused)], t)).toMatchObject({
       result: 'String to replace not found in file.',
@@ -390,7 +398,7 @@ describe('files', () => {
 });
 
 describe('several edits of one file', () => {
-  const failed = { content: 'String not found.', is_error: true };
+  const failed: Fields = { output: 'String not found.', state: 'failed' };
 
   it('is one step with a count and the sum of the times', () => {
     expect(readStep([editCall(EDITED), editCall(EDITED)], t)).toEqual({
@@ -428,7 +436,7 @@ describe('other tools', () => {
       name: 'AskUserQuestion',
       input: { questions: asked.map((question) => ({ question, options: [{ label: 'Yes' }] })) },
     });
-    const said = (content: string) => ({ content, is_error: false });
+    const said = (output: string) => ({ output });
     expect(read(ask('Go on?'), said('User has answered: "Go on?"="Yes".'))).toMatchObject({
       title: 'Ask “Go on?”',
       result: 'Yes',
@@ -445,23 +453,22 @@ describe('other tools', () => {
 
   it('names a search and what it found', () => {
     const grep = { name: 'Grep', input: { pattern: 'TODO', path: 'src' } };
-    expect(read(grep, { content: 'Found 3 files\na\nb\nc', is_error: false })).toMatchObject({
+    expect(read(grep, { output: 'Found 3 files\na\nb\nc' })).toMatchObject({
       title: 'Search for TODO',
       result: 'Found 3 files',
       icon: 'search',
       summary: 'Grep: TODO in src',
     });
-    const found = (structured_output: Payload) =>
-      read(grep, { content: 'a.ts:1:x', is_error: false, structured_output }).result;
+    const found = (value: unknown) =>
+      read(grep, { output: 'a.ts:1:x', ...structured(value) }).result;
     expect(found({ mode: 'content', numFiles: 0, numLines: 1 })).toBe('1 line');
     expect(found({ mode: 'files_with_matches', numFiles: 2 })).toBe('2 files');
     expect(found({})).toBeUndefined();
   });
 
   it('does not give the part of a search that came back as all it found', () => {
-    const found = (name: string, structured_output: Payload, content = 'a.ts') =>
-      read({ name, input: { pattern: 'x' } }, { content, is_error: false, structured_output })
-        .result;
+    const found = (name: string, value: unknown, output = 'a.ts') =>
+      read({ name, input: { pattern: 'x' } }, { output, ...structured(value) }).result;
     expect(found('Glob', { numFiles: 100, truncated: true })).toBe('First 100 files');
     expect(found('Glob', { numFiles: 100, truncated: false })).toBe('100 files');
     const files = { mode: 'files_with_matches', numFiles: 250, appliedLimit: 250 };
@@ -482,12 +489,12 @@ describe('other tools', () => {
     expect(
       read(
         { name: 'WebFetch', input: { url: 'https://docs.python.org/3/', prompt: 'x' } },
-        { content: '# Python 3 docs\n\nWelcome', is_error: false },
+        { output: '# Python 3 docs\n\nWelcome' },
       ),
     ).toMatchObject({ title: 'Fetch docs.python.org/3', result: 'Python 3 docs', icon: 'web' });
     const search = read(
       { name: 'WebSearch', input: { query: 'pep 668' } },
-      { content: 'Web search results for query: "pep 668"\n\nLinks: []', is_error: false },
+      { output: 'Web search results for query: "pep 668"\n\nLinks: []' },
     );
     expect(search.title).toBe('Search the web for pep 668');
     expect(search).not.toHaveProperty('result');
@@ -496,20 +503,18 @@ describe('other tools', () => {
   it.each([
     [{ name: 'mcp__linear__get_issue' }, 'linear · get_issue'],
     [{ name: 'mcp__session__linear__get_issue' }, 'linear · get_issue'],
-    [{ name: 'session_linear__get_issue', mcp_server: 'session' }, 'linear · get_issue'],
-    [{ name: 'session__linear__get_issue', mcp_server: 'session' }, 'linear · get_issue'],
-    [{ name: 'linear__get_issue', mcp_server: 'session' }, 'linear · get_issue'],
-    [{ name: 'task', mcp_server: 'linear' }, 'linear · task'],
+    [{ name: 'session_linear__get_issue', facts: { server: 'session' } }, 'linear · get_issue'],
+    [{ name: 'session__linear__get_issue', facts: { server: 'session' } }, 'linear · get_issue'],
+    [{ name: 'linear__get_issue', facts: { server: 'session' } }, 'linear · get_issue'],
+    [{ name: 'task', facts: { server: 'linear' } }, 'linear · task'],
   ])('names the server and tool of %j', (use, title) => {
     expect(read({ ...use, input: {} })).toMatchObject({ title, icon: 'mcp' });
   });
 
   it('reads an MCP result’s text and never its JSON', () => {
     const result = (content: unknown) =>
-      read(
-        { name: 'get', mcp_server: 's', input: {} },
-        { content: JSON.stringify(content), is_error: false },
-      ).result;
+      read({ name: 'get', facts: { server: 's' }, input: {} }, { output: JSON.stringify(content) })
+        .result;
     expect(result({ content: [{ type: 'text', text: 'Issue 4\nOpen' }] })).toBe('Issue 4');
     expect(result({ content: [{ type: 'text', text: '{"id":4}' }] })).toBeUndefined();
     expect(result({ id: 4 })).toBeUndefined();
@@ -517,16 +522,15 @@ describe('other tools', () => {
 
   it('names a delegation by its description or its kind', () => {
     const agent = { name: 'Agent', input: { description: 'Audit the API', prompt: 'x' } };
-    expect(read(agent, { content: 'All good.', is_error: false })).toMatchObject({
+    expect(read(agent, { output: 'All good.' })).toMatchObject({
       title: 'Audit the API',
       result: 'All good.',
       icon: 'subagent',
     });
     expect(
       read(agent, {
-        content: 'Async agent launched successfully.',
-        is_error: false,
-        structured_output: { status: 'async_launched' },
+        output: 'Async agent launched successfully.',
+        ...structured({ status: 'async_launched' }),
       }).result,
     ).toBe('Started in the background');
     expect(read({ name: 'spawn_agent', input: { message: 'x' } }).title).toBe('Start subagent');
@@ -535,10 +539,12 @@ describe('other tools', () => {
   it('keeps the recorded words of a tool it does not know', () => {
     expect(read({ name: 'Mystery', input: { a: 1 } }).title).toBe('Mystery');
     expect(read({ name: 'Mystery', input: { description: 'Do it' } }).title).toBe('Do it');
-    expect(read({ name: 'Looking at the plan', kind: 'think', input: {} })).toMatchObject({
-      title: 'Looking at the plan',
-      icon: 'other',
-    });
+    expect(read({ name: 'Looking at the plan', data: { kind: 'think' }, input: {} })).toMatchObject(
+      {
+        title: 'Looking at the plan',
+        icon: 'other',
+      },
+    );
     expect(read({ name: 'ls', input: { path: '/w/src' } }).title).toBe('List src');
   });
 });
@@ -546,20 +552,21 @@ describe('other tools', () => {
 describe('a call with no result of its own', () => {
   const NOTICE = "The user doesn't want to proceed with this tool use.";
   const use = { name: 'Bash', input: { command: 'npm test' } };
-  const cancelled = { content: NOTICE, is_error: true, native_tool_status: 'cancelled' };
+  const cancelled: Fields = {
+    output: NOTICE,
+    state: 'stopped',
+    facts: { status: 'cancelled' },
+    data: { is_error: true },
+  };
 
   it.each([
     ['Running', call(use, undefined, RUNNING_JOB)],
     ['Stopped by you', call(use, undefined, STOPPED)],
     ['Stopped by you', call(use, cancelled, STOPPED)],
     ['Cancelled', call(use, cancelled)],
-    ['Cancelled', { ...call(use), resultState: 'cancelled' as const, output: ['partial'] }],
-    [
-      'Skipped',
-      call(use, { content: 'No changes', is_error: true, native_tool_status: 'skipped' }),
-    ],
+    ['Cancelled', call(use, { output: 'partial', state: 'stopped' })],
+    ['Skipped', call(use, { output: 'No changes', facts: { status: 'skipped' } })],
     ['Result not recorded', call(use)],
-    ['Pairing unknown', { ...call(use), resultState: 'unknown' as const, outputIsError: true }],
   ])('says %s, and is not a failure', (result, event) => {
     expect(readStep([event], t)).toMatchObject({
       result,
@@ -590,11 +597,8 @@ describe('reading a transcript again', () => {
   it('counts tests in the reader’s language, and quotes a runner’s own line', async () => {
     await loadDictionary('zh-CN');
     const chinese: Translator = (key, vars) => translate('zh-CN', key, vars);
-    const result = (content: string) =>
-      readStep(
-        [call({ name: 'Bash', input: { command: 'x' } }, { content, is_error: false })],
-        chinese,
-      ).result;
+    const result = (output: string) =>
+      readStep([call({ name: 'Bash', input: { command: 'x' } }, { output })], chinese).result;
     expect(result('test result: ok. 3 passed; 0 failed; 0 ignored')).toBe('3 个通过');
     expect(result('test result: FAILED. 0 passed; 2 failed; 0 ignored')).toBe('2 个失败');
     expect(result('test result: FAILED. 3 passed; 2 failed; 0 ignored')).toBe('2 个失败，3 个通过');

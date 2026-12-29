@@ -187,7 +187,7 @@ describe('a message sent into a running turn', () => {
   it('reads as the owner speaking, where it arrived', () => {
     render(
       <EventRow
-        event={{ kind: 'user_message', text: 'also check the docs', sourceEventId: 5 }}
+        event={{ kind: 'user_message', text: 'also check the docs', spanId: '1:5' }}
         blockKey="ajob_1:event:5"
       />,
     );
@@ -200,13 +200,13 @@ describe('a message sent into a running turn', () => {
 
 describe('what the agent did, at each level', () => {
   const jobId = 'ajob_1';
-  const thought = (sourceEventId: number, text: string): AgentEvent => ({
+  const thought = (no: number, text: string): AgentEvent => ({
     kind: 'thinking',
     text,
     attemptNo: 1,
-    sourceEventId,
+    spanId: `1:${no}`,
   });
-  const call = (sourceEventId: number, change: Partial<ToolUseEvent>): ToolUseEvent => ({
+  const call = (no: number, change: Partial<ToolUseEvent>): ToolUseEvent => ({
     kind: 'tool_use',
     tool: 'Bash',
     detail: 'npm test',
@@ -214,11 +214,11 @@ describe('what the agent did, at each level', () => {
     output: ['All tests passed'],
     resultState: 'received',
     attemptNo: 1,
-    sourceEventId,
+    spanId: `1:${no}`,
     ...change,
   });
-  const read = (sourceEventId: number, path: string, output = ['Text']) =>
-    call(sourceEventId, { tool: 'Read', detail: path, input: { file_path: path }, output });
+  const read = (no: number, path: string, output = ['Text']) =>
+    call(no, { tool: 'Read', detail: path, input: { file_path: path }, output });
   const WORK: AgentEvent[] = [
     thought(1, 'Inspect the project.'),
     read(2, 'README.md', ['Project overview']),
@@ -226,12 +226,12 @@ describe('what the agent did, at each level', () => {
     read(4, 'src/router.ts', ['Router implementation']),
     call(5, {}),
     thought(6, 'Prepare the answer.'),
-    { kind: 'message', text: 'The change is ready.', attemptNo: 1, sourceEventId: 7 },
+    { kind: 'message', text: 'The change is ready.', attemptNo: 1, spanId: '1:7' },
   ];
   const STEPS = ['Read README.md', 'Read router.ts', 'Run npm test'];
   const expectEveryAnchorOnce = (events: AgentEvent[]) => {
-    for (const { sourceEventId } of events) {
-      expect(anchorCount(`${jobId}:e${sourceEventId}`), `event ${sourceEventId}`).toBe(1);
+    for (const { spanId } of events) {
+      expect(anchorCount(`${jobId}:e${spanId}`), `span ${spanId}`).toBe(1);
     }
   };
 
@@ -273,10 +273,10 @@ describe('what the agent did, at each level', () => {
   it('draws the answer in the same place at every level', () => {
     const props = { events: WORK, jobId, completed: true };
     const { rerender } = render(<EventList {...props} />);
-    const answer = document.querySelector(`[data-block-key="${jobId}:e7"]`);
+    const answer = document.querySelector(`[data-block-key="${jobId}:e1:7"]`);
     for (const presentation of ['detailed', 'compact', 'standard'] as const) {
       rerender(<EventList {...props} presentation={presentation} />);
-      expect(document.querySelector(`[data-block-key="${jobId}:e7"]`)).toBe(answer);
+      expect(document.querySelector(`[data-block-key="${jobId}:e1:7"]`)).toBe(answer);
     }
   });
 
@@ -306,10 +306,10 @@ describe('what the agent did, at each level', () => {
   it('opens the step of any row in Trajectory', () => {
     const inspect = vi.fn();
     render(
-      <EventList events={WORK} jobId={jobId} presentation="detailed" onInspectEvent={inspect} />,
+      <EventList events={WORK} jobId={jobId} presentation="detailed" onInspectCall={inspect} />,
     );
     fireEvent.click(screen.getByRole('button', { name: 'Open in Trajectory: Read router.ts' }));
-    expect(inspect).toHaveBeenCalledWith(WORK[3], jobId);
+    expect(inspect).toHaveBeenCalledWith(WORK[3]);
   });
 
   it('keeps open rows open, and in place, while the turn streams', () => {
@@ -337,22 +337,12 @@ describe('what the agent did, at each level', () => {
     expect(row).toHaveTextContent('All tests passed');
   });
 
-  it('keeps the row of a call whose earlier start backfills', () => {
-    const native = { activityKey: '1:delegate', tool: 'spawn_agent', input: { message: 'Review' } };
-    const { rerender } = render(<EventList events={[call(20, native)]} jobId={jobId} />);
-    const row = document.querySelector(`[data-block-key="${jobId}:activity:1:delegate"]`);
-    expect(row).toBeVisible();
-    rerender(<EventList events={[call(10, native)]} jobId={jobId} />);
-    expect(document.querySelectorAll('[data-block-key]')).toHaveLength(1);
-    expect(document.querySelector('[data-block-key]')).toBe(row);
-  });
-
   it('gives messages to `renderEvent` with their place, between the steps around them', () => {
     const events: AgentEvent[] = [
       read(1, 'main.ts'),
-      { kind: 'message', text: 'The main file is fine.', attemptNo: 1, sourceEventId: 2 },
+      { kind: 'message', text: 'The main file is fine.', attemptNo: 1, spanId: '1:2' },
       read(3, 'docs.md'),
-      { kind: 'user_message', text: 'Check the examples too.', attemptNo: 1, sourceEventId: 4 },
+      { kind: 'user_message', text: 'Check the examples too.', attemptNo: 1, spanId: '1:4' },
       read(5, 'examples.ts'),
     ];
     const renderEvent = vi.fn((event: AgentEvent, _index: number, blockKey: string) => (
@@ -360,8 +350,8 @@ describe('what the agent did, at each level', () => {
     ));
     const { rerender } = render(<EventList {...{ events, jobId, renderEvent }} />);
     expect(renderEvent.mock.calls.map(([, index, blockKey]) => [index, blockKey])).toEqual([
-      [1, 'ajob_1:e2'],
-      [3, 'ajob_1:e4'],
+      [1, 'ajob_1:e1:2'],
+      [3, 'ajob_1:e1:4'],
     ]);
     const message = screen.getByText('The main file is fine.');
     expectBefore(stepRow('Read main.ts'), message);
@@ -387,21 +377,20 @@ describe('what the agent did, at each level', () => {
     render(<EventList events={events} jobId={jobId} presentation="detailed" />);
     expect(stepTitles()).toEqual(['Read a.ts', 'Read b.ts']);
     expect(stepRow('Read a.ts')).toContainElement(
-      document.querySelector<HTMLElement>(`[data-block-key="${jobId}:e2"]`),
+      document.querySelector<HTMLElement>(`[data-block-key="${jobId}:e1:2"]`),
     );
   });
 
   it('folds failed, stopped and unresolved calls in Compact, and says so in their rows', () => {
     const events: AgentEvent[] = [
-      call(1, { resultState: 'failed', outputIsError: true, output: ['Error: boom'] }),
+      call(1, { resultState: 'failed', output: ['Error: boom'] }),
       call(3, { input: { command: 'a' }, resultState: 'cancelled', output: undefined }),
-      call(4, { input: { command: 'b' }, resultState: 'unknown', output: undefined }),
-      call(5, { input: { command: 'c' }, resultState: 'not_recorded', output: undefined }),
-      { kind: 'tool_result', text: 'Nobody asked', isError: false, sourceEventId: 6 },
-      { kind: 'user_message', text: 'Please also check accessibility.', sourceEventId: 8 },
-      { kind: 'lifecycle', text: 'cancelled_by_owner', sourceEventId: 9 },
-      { kind: 'lifecycle', text: 'attempt_superseded', sourceEventId: 10 },
-      { kind: 'message', text: 'The change is ready.', sourceEventId: 11 },
+      call(4, { input: { command: 'b' }, resultState: 'not_recorded', output: undefined }),
+      { kind: 'tool_result', text: 'Nobody asked', resultState: 'received', spanId: '1:6' },
+      { kind: 'user_message', text: 'Please also check accessibility.', spanId: '1:8' },
+      { kind: 'lifecycle', text: 'cancelled_by_owner', spanId: '1:9' },
+      { kind: 'lifecycle', text: 'attempt_superseded', spanId: '1:10' },
+      { kind: 'message', text: 'The change is ready.', spanId: '1:11' },
     ];
     render(<EventList events={events} jobId={jobId} presentation="compact" />);
     // What the owner said, and why the run stopped, stay out of the line.
@@ -409,21 +398,20 @@ describe('what the agent did, at each level', () => {
       expect(screen.getByText(text)).toBeVisible();
     }
     expectEveryAnchorOnce(events);
-    fireEvent.click(workLine('4 steps, 1 failed'));
+    fireEvent.click(workLine('3 steps, 1 failed'));
     expect(stepResult('Run npm test')).toHaveTextContent('Error: boom');
     expect(stepResult('Run a')).toHaveTextContent('Cancelled');
-    expect(stepResult('Run b')).toHaveTextContent('Pairing unknown');
-    expect(stepResult('Run c')).toHaveTextContent('Result not recorded');
+    expect(stepResult('Run b')).toHaveTextContent('Result not recorded');
     expect(screen.getByText('Unmatched tool result')).toBeVisible();
     expectEveryAnchorOnce(events);
   });
 
   it('draws nothing in Compact for work with nothing to say, but its reading places', () => {
     const events: AgentEvent[] = [
-      { kind: 'lifecycle', text: 'started', sourceEventId: 1 },
-      { kind: 'lifecycle', text: 'workspace_ready', sourceEventId: 2 },
+      { kind: 'lifecycle', text: 'started', spanId: '1:1' },
+      { kind: 'lifecycle', text: 'workspace_ready', spanId: '1:2' },
       thought(3, 'A greeting.'),
-      { kind: 'message', text: 'Hello.', attemptNo: 1, sourceEventId: 4 },
+      { kind: 'message', text: 'Hello.', attemptNo: 1, spanId: '1:4' },
     ];
     const { container } = render(
       <EventList events={events} jobId={jobId} completed presentation="compact" />,

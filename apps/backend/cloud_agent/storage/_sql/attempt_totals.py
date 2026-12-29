@@ -44,9 +44,10 @@ _SUMS: Final = {
     for name in TOKEN_COUNTS
     if (total := f"SUM((s.counts->'{name}')::bigint)")
 }
-# Not all the input, if a call did not say its part.
+# Not all the input, if a call did not say its part. One that was cut says that it had none.
 _SUMS["prompt_tokens"] = f"""CASE
-    WHEN COUNT(s.counts) = COUNT(s.counts->'prompt_tokens') THEN {_SUMS["prompt_tokens"]} END"""
+    WHEN BOOL_AND(s.counts ? 'prompt_tokens' OR COALESCE(s.counts->'input_tokens' = '0', FALSE))
+        THEN {_SUMS["prompt_tokens"]} END"""
 # Some CLIs say 0 when the answer they wrote out told no counts.
 _SUMS["output_tokens"] = f"""CASE
     WHEN {_SUMS["output_tokens"]} > 0 OR NOT BOOL_OR(s.kind = 'text')

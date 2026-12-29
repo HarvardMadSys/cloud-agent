@@ -2,7 +2,10 @@
 
 import type { AgentJobApi } from '@/lib/api/agents';
 import { callDuration, endOf, type AttemptLog, type ToldSpan } from '@/lib/trajectory/spans';
-import { spanIdOf } from '../adapt/turnRows';
+import { isOver } from '@/lib/trajectory/trajectory';
+import { startsTask } from '../adapt/backgroundCommands';
+import { readableValue } from '../adapt/events';
+import { isBeingWritten, spanIdOf } from '../adapt/turnRows';
 import { toolKind } from '../conversation/toolSummary';
 import type { AgentEvent, ToolUseEvent } from '../types';
 
@@ -42,6 +45,8 @@ interface Doing {
   note: LiveNote;
   /** When it began, where that is known. */
   since: string | null;
+  /** The most recently started call still running. */
+  call?: ToldSpan;
 }
 
 export interface LiveStatus {
@@ -73,95 +78,115 @@ function settles(span: ToldSpan): boolean {
   return span.agent === null && span.data.settles_turn !== false;
 }
 
+/** What says that the model is asked, beside its work. */
+const ASKS = ['turn_started', 'init', 'api_retry', 'compaction_start'];
+const asks = ({ kind, name }: ToldSpan) => kind === 'event' && ASKS.includes(name ?? '');
+
+/** Whether it says that the sandbox is ready. */
+const isReady = (span: ToldSpan) =>
+  isEvent(span, 'workspace_ready') ||
+  (isEvent(span, 'workspace_preparing') && span.state === 'done');
+
 /** Whether the sandbox is ready or the agent has done something. */
-function begins(span: ToldSpan): boolean {
-  if (isWork(span)) return true;
-  if (isEvent(span, 'workspace_preparing')) return span.state === 'done';
-  return ['workspace_ready', 'turn_started', 'init', 'api_retry'].some((name) =>
-    isEvent(span, name),
-  );
-}
+const begins = (span: ToldSpan) =>
+  isWork(span) || isReady(span) || (asks(span) && span.name !== 'compaction_start');
 
 /** What the agent or one of its subagents wrote or called. */
 function isWork({ kind }: ToldSpan): boolean {
   return kind === 'text' || kind === 'thinking' || kind === 'tool';
 }
 
-const isRunning = ({ kind, state, facts }: ToldSpan) =>
-  kind === 'tool' && state === 'open' && facts.returned_ms === undefined;
+const isRunning = ({ kind, state, data }: ToldSpan) =>
+  kind === 'tool' && state === 'open' && !startsTask(data.structured_output);
 
-const returnedAt = (call: ToldSpan) => endOf({ ...call, duration_ms: callDuration(call) });
+const timeOf = (span: ToldSpan) => Date.parse(span.started_at ?? '');
+
+/** When a span was over. One that was told whole has a single moment. */
+const overAt = (span: ToldSpan) => timeOf(span) + (callDuration(span) ?? 0);
 
 /** When the calls began that have run without a break until now. */
 function callingSince(spans: readonly ToldSpan[], running: ToldSpan): string | null {
-  let since = running.started_at;
+  let first = running;
   for (const span of spans.toReversed()) {
-    if (span.kind !== 'tool' || span.started_at === null || since === null) continue;
-    const overlaps = isRunning(span) || Date.parse(returnedAt(span) ?? '') > Date.parse(since);
-    if (overlaps && Date.parse(span.started_at) < Date.parse(since)) since = span.started_at;
+    if (span.kind !== 'tool' || !(timeOf(span) < timeOf(first))) continue;
+    if (isRunning(span) || overAt(span) > timeOf(first)) first = span;
   }
-  return since;
+  return first.started_at;
 }
 
 /** Since when the model has been waited for: the last thing it wrote, or was given, was whole. */
 function waitingSince(spans: readonly ToldSpan[]): string | null {
-  const ends = spans.flatMap((span) => {
-    if (span.kind === 'tool') return returnedAt(span) ?? [];
-    return span.kind === 'text' || isEvent(span, 'compaction_start') ? (endOf(span) ?? []) : [];
+  const answers = new Map<number, ToldSpan>();
+  let since = -Infinity;
+  for (const span of spans) {
+    if (span.kind === 'answer') answers.set(span.no, span);
+    const isText = span.kind === 'text';
+    if (!isText && span.kind !== 'tool' && !isEvent(span, 'compaction_start')) continue;
+    // Of a text that nothing has ended yet, its answer says when it was whole.
+    const over = isText && span.state === 'open' ? answers.get(span.parent) : span;
+    if (over && overAt(over) > since) since = overAt(over);
+  }
+  return since === -Infinity ? null : new Date(since).toISOString();
+}
+
+/**
+ * The text that an agent is at. OpenCode and Kilo end one long after what the same agent did next,
+ * be it only that it asked the model again.
+ */
+function beingWritten(spans: readonly ToldSpan[]): ToldSpan | undefined {
+  const wentOn = new Set<number | null>();
+  return spans.findLast((span) => {
+    if (wentOn.has(span.agent) || !(isWork(span) || isEvent(span, 'api_retry'))) return false;
+    wentOn.add(span.agent);
+    return span.kind === 'text' && isBeingWritten(span);
   });
-  return ends.reduce<string | null>(
-    (latest, end) => (latest === null || Date.parse(end) > Date.parse(latest) ? end : latest),
-    null,
-  );
 }
 
 /** What is waited for before the agent has done anything. */
 function starting(spans: readonly ToldSpan[], runtime: string): Doing | undefined {
   let resident = false;
   let doing: Doing | undefined;
-  const now = (note: LiveNote, since: string | null) => {
-    if (doing?.note !== note) doing = { note, since };
-  };
   for (const span of spans) {
-    if (span.kind !== 'event') continue;
-    const { name, state, data, started_at: start } = span;
-    if (name === 'started') resident = data.resident_state === 'live';
-    else if (name === 'workspace_ready' || (name === 'workspace_preparing' && state === 'done')) {
+    const since = endOf(span) ?? span.started_at;
+    if (isEvent(span, 'started')) resident = span.data.resident_state === 'live';
+    if (isReady(span)) {
       // A process still running from an earlier turn only takes the prompt.
-      now(resident ? 'Waiting for first response' : 'Starting agent', endOf(span) ?? start);
-    } else if (name === 'subscription_sign_in_waiting') {
+      doing = { note: resident ? 'Waiting for first response' : 'Starting agent', since };
+    }
+    if (isEvent(span, 'subscription_sign_in_waiting')) {
       // The run's state says this wait, and the agent's start is timed from the sign-in.
-      doing = undefined;
-      if (state === 'done') now('Starting agent', endOf(span));
-    } else if (name === 'init' || name === 'api_retry' || name === 'compaction_start') {
-      now('Waiting for first response', endOf(span) ?? start);
-    } else if (
-      name === 'turn_started' &&
-      !(doing?.note === 'Starting agent' && SELF_ANNOUNCING_RUNTIMES.has(runtime))
-    ) {
-      now('Waiting for first response', start);
+      doing = span.state === 'done' ? { note: 'Starting agent', since } : undefined;
+    }
+    if (asks(span) && !isWaitedFor(span, doing, runtime)) {
+      doing = { note: 'Waiting for first response', since };
     }
   }
   return doing;
 }
 
+/** Whether `doing` goes on after something said that the model is asked. */
+function isWaitedFor({ name }: ToldSpan, doing: Doing | undefined, runtime: string): boolean {
+  if (doing?.note === 'Starting agent') {
+    return name === 'turn_started' && SELF_ANNOUNCING_RUNTIMES.has(runtime);
+  }
+  return doing !== undefined && name !== 'compaction_start';
+}
+
 function doingNow(spans: readonly ToldSpan[], runtime: string): Doing | undefined {
   // An error ends whatever went on before it.
   const recent = spans.slice(spans.findLastIndex((span) => isEvent(span, 'error')) + 1);
-  const running = recent.findLast(isRunning);
-  if (running) return { note: 'Running tool call', since: callingSince(recent, running) };
+  const call = recent.findLast(isRunning);
+  if (call) return { note: 'Running tool call', since: callingSince(recent, call), call };
   const last = recent.findLast((span) => isWork(span) || isEvent(span, 'compaction_start'));
   if (last?.state === 'open' && last.kind === 'event') {
     return { note: 'Summarizing the conversation', since: last.started_at };
   }
-  // OpenCode and Kilo end a text long after the calls that follow it.
-  if (last?.state === 'open' && last.kind === 'text') {
-    return { note: 'Receiving LLM response', since: last.started_at };
-  }
+  const text = beingWritten(recent);
+  if (text) return { note: 'Receiving LLM response', since: text.started_at };
   if (!spans.some(isWork)) return starting(recent, runtime);
-  if (recent.length === 0) return undefined;
-  const since = waitingSince(recent) ?? recent.find(isWork)?.started_at ?? null;
-  return { note: 'Waiting for LLM response', since };
+  const goesOn = recent.find(isWork) ?? recent.find(asks);
+  if (!goesOn) return undefined;
+  return { note: 'Waiting for LLM response', since: waitingSince(recent) ?? goesOn.started_at };
 }
 
 const liveTools = new WeakMap<ToldSpan, LiveTool>();
@@ -169,15 +194,10 @@ const liveTools = new WeakMap<ToldSpan, LiveTool>();
 function liveToolOf(span: ToldSpan, call: ToolUseEvent): LiveTool {
   const known = liveTools.get(span);
   if (known?.call === call) return known;
-  const printed = toolKind(call) === 'command' && typeof span.output === 'string';
-  const tool: LiveTool = {
-    call,
-    ...(span.facts.output_truncated
-      ? { outputCut: true }
-      : printed
-        ? { output: (span.output as string).slice(-OUTPUT_TAIL_CHARS) }
-        : {}),
-  };
+  const printed = toolKind(call) === 'command' ? readableValue(span.output) : '';
+  const tool: LiveTool = span.facts.output_truncated
+    ? { call, outputCut: true }
+    : { call, output: printed.slice(-OUTPUT_TAIL_CHARS) || undefined };
   liveTools.set(span, tool);
   return tool;
 }
@@ -190,17 +210,17 @@ export function liveStatusOf(
 ): LiveStatus {
   const { spans } = attempt;
   // Cancellation drains the runtime's stream: what comes late does not make a stopped turn active.
-  if (spans.some(settles)) return { stage: 'settled' };
+  if (isOver(attempt) || spans.some(settles)) return { stage: 'settled' };
   const stage = spans.some(begins) ? 'agent' : 'setup';
   const doing = doingNow(spans, runtime);
   if (!doing) return { stage };
-  const running = doing.note === 'Running tool call' ? spans.findLast(isRunning) : undefined;
-  const id = running && spanIdOf(attempt, running.no);
-  const call = id && rows.findLast((row) => row.spanId === id);
+  const { note, since, call } = doing;
+  const id = call && spanIdOf(attempt, call.no);
+  const row = id && rows.findLast(({ spanId }) => spanId === id);
   return {
     stage,
-    note: doing.note,
-    startedAt: doing.since ?? undefined,
-    tool: running && call && call.kind === 'tool_use' ? liveToolOf(running, call) : undefined,
+    note,
+    startedAt: since ?? undefined,
+    tool: call && row && row.kind === 'tool_use' ? liveToolOf(call, row) : undefined,
   };
 }

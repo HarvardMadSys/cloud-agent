@@ -119,25 +119,36 @@ describe('what the page holds of a conversation', () => {
 });
 
 describe('where the next read begins', () => {
-  const attempts = (...statuses: string[]) =>
+  const attempts = (...told: [status: string, seq?: number][]) =>
     withRead(
       NO_TRAJECTORY,
-      statuses.map((status, index) =>
-        attemptLog([], { attempt_id: index + 1, job_id: `ajob_${index + 1}`, status }),
-      ),
+      told.map(([status, seq = 1], index) => ({
+        ...attemptLog([], { attempt_id: index + 1, job_id: `ajob_${index + 1}`, status }),
+        seq,
+      })),
     );
 
   it('reads the newest attempt again, which can be measured after its end', () => {
-    expect(readThrough(attempts('finished', 'finished', 'finished'))).toBe(2);
+    expect(readThrough(attempts(['finished'], ['finished'], ['finished']))).toBe(2);
   });
 
   it('reads again from the first attempt that was running', () => {
-    expect(readThrough(attempts('finished', 'running', 'finished'))).toBe(1);
+    expect(readThrough(attempts(['finished'], ['running'], ['finished']))).toBe(1);
+  });
+
+  it('reads an attempt whose records have not come, though it is told to be over', () => {
+    expect(
+      readThrough(attempts(['finished'], ['finished'], ['superseded', 0], ['running', 0])),
+    ).toBe(1);
+  });
+
+  it('does not wait for the records of an attempt that has none', () => {
+    expect(readThrough(attempts(['finished', 0], ['finished'], ['finished']))).toBe(2);
   });
 
   it('reads everything where nothing before is over', () => {
     expect(readThrough(NO_TRAJECTORY)).toBe(0);
-    expect(readThrough(attempts('finished'))).toBe(0);
+    expect(readThrough(attempts(['finished']))).toBe(0);
     expect(streamPlace([])).toBe('0.0');
   });
 });

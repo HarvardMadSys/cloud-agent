@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from typing import TYPE_CHECKING, Any, Protocol
+from typing import TYPE_CHECKING, Any
 
 from fastapi import APIRouter, Depends
 
@@ -13,18 +13,14 @@ from cloud_agent.domain.attempt_totals import sum_tokens
 from cloud_agent.usage.turn_report import JobUsageResponse, usage_source
 
 if TYPE_CHECKING:
-    from cloud_agent.ports.trajectories import Trajectories
-
-
-class _UsageStorage(Protocol):
-    trajectories: Trajectories
+    from cloud_agent.storage.assembly import Storage
 
 
 router = APIRouter(prefix="/v1/agent", tags=["agent"])
 
 
 async def job_usage_response(
-    store: _UsageStorage, *, job_id: str, user_id: str
+    store: Storage, *, job_id: str, user_id: str
 ) -> JobUsageResponse | None:
     """An owner's job usage, or ``None`` when the job is not theirs.
 
@@ -44,7 +40,7 @@ async def job_usage_response(
 async def get_job_usage(
     job_id: str,
     user: dict[str, Any] = Depends(require_agent_owner),
-    store: _UsageStorage | None = Depends(get_storage),
+    store: Storage | None = Depends(get_storage),
 ) -> JobUsageResponse:
     """Read what one owned job's agent reported about its model use."""
     job_store = require_store(store)

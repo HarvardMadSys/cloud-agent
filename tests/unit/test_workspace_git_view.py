@@ -10,10 +10,11 @@ from typing import TYPE_CHECKING
 
 import pytest
 from fastapi import HTTPException
+from tests.support.process_backend import ProcessBackend
 
 from cloud_agent_host.container import chat_sandbox_workspace
 from cloud_agent_host.container.chat_sandbox import ChatSandboxManager, ChatSandboxSpec
-from cloud_agent_host.container.sandbox import ContainerBackend, ProcessBackend, SandboxError
+from cloud_agent_host.container.sandbox import ContainerBackend, SandboxError
 from cloud_agent_host.manager_api.workspace_commands import (
     _run_sandbox,
 )

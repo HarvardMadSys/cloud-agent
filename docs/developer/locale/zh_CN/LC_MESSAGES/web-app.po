@@ -4,7 +4,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: HybridInference Cloud Agent \n"
 "Report-Msgid-Bugs-To: \n"
-"POT-Creation-Date: 2026-12-29 00:28+0000\n"
+"POT-Creation-Date: 2026-12-29 15:01+0000\n"
 "PO-Revision-Date: YEAR-MO-DA HO:MI+ZONE\n"
 "Last-Translator: The HybridInference contributors\n"
 "Language: zh_CN\n"
@@ -302,17 +302,19 @@ msgid ""
 " that finishes while a profile is being edited leaves the edits alone. A "
 "kept Integrations answer older than eight minutes hides its links until "
 "it is read again, since the authorization they start is refused after "
-"ten. A new settings page keeps its read with "
-"[`keptRead`](../../apps/frontend/src/lib/query/keptRead.ts) and adds it "
-"to the reads ahead ([`settings-tabs.spec.ts`](../../apps/frontend/e2e"
+"ten. A new settings page declares its read with "
+"[`keptRead`](../../apps/frontend/src/lib/query/keptRead.ts), shows it "
+"with `useRead` ([Shared components](#shared-components)) and adds it to "
+"the reads ahead ([`settings-tabs.spec.ts`](../../apps/frontend/e2e"
 "/settings-tabs.spec.ts))."
 msgstr ""
 "在设置页面之间切换也不用等待 "
 "API。每个页面先显示该账号上次得到的结果，同时在后台重新读取。这些结果保存在浏览器内存中，按读取时的账号区分（[`settingsReads.ts`](../../apps/frontend/src/components/features/settings/settingsReads.ts)），会话结束或更换时会全部清除。打开设置后，等浏览器空闲下来，它会预先读取其他页面打开时所需的内容，每次最多三个请求，这样第一次点击某个页面时也能直接看到内容（[`settingsPreload.ts`](../../apps/frontend/src/components/features/settings/settingsPreload.ts)）。在更改之前发出的读取不会覆盖更改后的结果；编辑个人资料时完成的读取也不会改动正在编辑的内容。Integrations"
 " 保存的结果超过八分钟后，在重新读取之前不显示其中的链接，因为这些链接发起的授权在十分钟后会被拒绝。新增设置页面时，用 "
-"[`keptRead`](../../apps/frontend/src/lib/query/keptRead.ts) "
-"保存它的读取结果，并把它加入预先读取的列表（[`settings-tabs.spec.ts`](../../apps/frontend/e2e"
-"/settings-tabs.spec.ts)）。"
+"[`keptRead`](../../apps/frontend/src/lib/query/keptRead.ts) 声明它的读取，用 "
+"`useRead` 显示结果（[Shared components](#shared-components)），并把它加入预先读取的列表"
+"（[`settings-tabs.spec.ts`](../../apps/frontend/e2e/settings-"
+"tabs.spec.ts)）。"
 
 #: ../developer/web-app.md:152
 msgid ""
@@ -740,39 +742,17 @@ msgstr ""
 "码元。`thread_preview` 标记需要通过单个任务详情读取宽字段的任务。这一页不含等待中的消息：队列要从 `GET "
 "/v1/agent/threads/{thread_id}/messages` 读取。"
 
-#: ../developer/web-app.md:347
-#, python-brace-format
-msgid ""
-"`GET /v1/agent/jobs/{job_id}/thread/events` pages the event log of every "
-"turn of the conversation, `GET /v1/agent/jobs/{job_id}/events` that of "
-"one turn. A page holds at most `limit` events, 500 by default and up to "
-"1,000, and also ends once its payloads pass 4 MiB, so one shorter than "
-"`limit` need not be the last. While `has_more` is true, pass "
-"`next_cursor` as `after` to read on."
-msgstr ""
-"`GET /v1/agent/jobs/{job_id}/thread/events` 分页返回对话中每一轮的事件日志，`GET "
-"/v1/agent/jobs/{job_id}/events` 分页返回一个轮次的事件日志。每页最多 `limit` 个事件，默认 500 "
-"个，最大 1,000；载荷总量超过 4 MiB 时这一页也会结束，所以不足 `limit` 的一页未必是最后一页。只要 `has_more` 为 "
-"true，就把 `next_cursor` 作为 `after` 传入，继续读取。"
+#: ../developer/web-app.md
+msgid "`GET /v1/agent/jobs/{job_id}/thread/trajectory` reads what was done in the conversation, the newest attempts first. An attempt comes with its spans, the oldest first, and their texts: one span for each answer, text, tool call and event. The attempt's processes and its requests to the model's provider are left out. A page holds at most `limit` spans, 1,000 by default and at most, and also ends once its texts pass 4 MiB. While `next` is not null, pass it as `before` to read on. An attempt too large for one page goes on at the top of the next. With `after`, only attempts with a higher id are read."
+msgstr "`GET /v1/agent/jobs/{job_id}/thread/trajectory` 读取对话中做过的事，最新的 attempt 在前。每个 attempt 带有它的 span 和 span 的文本，最早的在前：每个回答、每段文本、每次工具调用和每个事件各是一个 span。attempt 的进程以及它对模型提供方的请求不包括在内。每页最多 `limit` 个 span，默认值和上限都是 1,000；文本总量超过 4 MiB 时这一页也会结束。只要 `next` 不为 null，就把它作为 `before` 传入，继续读取。一页放不下的 attempt 在下一页的开头继续。带上 `after` 时，只读取 id 更大的 attempt。"
 
-#: ../developer/web-app.md:353
-msgid ""
-"An answer is stored as the pieces streamed while it was written and as "
-"the complete message. With `replaced_pieces=false`, `/thread/events` "
-"leaves out the pieces of ended turns that show nothing beside that "
-"message, and `next_cursor` can be an event that was left out. A task's "
-"page opens with this shorter log. When the Trajectory, a step's details "
-"or a run's details open, it reads the log again with every piece, because"
-" **Raw**, the copied records and the downloaded log list them. The pieces"
-" of an answer that never completed are always sent. So are those of an "
-"answer whose message is not in the same page, because each page is drawn "
-"before the next one is read."
-msgstr ""
-"回答会存两份：生成过程中逐段传来的片段，以及完整的消息。带上 `replaced_pieces=false` 时，`/thread/events`"
-" 会略去已结束轮次中被完整消息取代、不再显示任何内容的片段，此时 `next_cursor` "
-"可能是一个被略去的事件。任务页面打开时读取这份较短的日志。打开 Trajectory、步骤详情或运行详情时，页面会重新读取包含全部片段的日志，因为"
-" "
-"**Raw**、复制的记录和下载的日志都会列出它们。没有完成的回答，其片段始终会返回。如果一个回答的完整消息不在同一页，其片段也会返回，因为每一页都会在读取下一页之前显示。"
+#: ../developer/web-app.md
+msgid "`GET /v1/agent/jobs/{job_id}/trajectory/stream` sends what a running turn's log gains, as server-sent events: `attempt` when an attempt begins or stands differently, `record` for each record, and `turn` for the turn's state. A record's event id is its attempt's id and its place in the log, such as `12.40`. The stream goes on after the one named by `after` or `Last-Event-ID`, and ends after the `turn` that says the turn is over."
+msgstr "`GET /v1/agent/jobs/{job_id}/trajectory/stream` 以服务器发送事件的形式发送正在运行的轮次的日志新增的内容：attempt 开始或状态变化时发送 `attempt`，每条记录发送一个 `record`，轮次的状态用 `turn` 发送。记录的事件 id 由 attempt 的 id 和它在日志中的位置组成，例如 `12.40`。事件流从 `after` 或 `Last-Event-ID` 指明的记录之后继续，并在表明轮次已经结束的 `turn` 之后结束。"
+
+#: ../developer/web-app.md
+msgid "`GET /v1/agent/jobs/{job_id}/attempts/{attempt_id}/records` reads an attempt's log as it is stored, at most 1,000 records a page: with `span`, only the records of those spans. While `has_more` is true, pass the last record's `seq` as `after`. **Download log** in the task's menu and **Download** in a run's details save these records, one JSON object a line (`taskLog.ts`). **Raw** and the copied records of a step show its spans, which the page already holds."
+msgstr "`GET /v1/agent/jobs/{job_id}/attempts/{attempt_id}/records` 按存储的样子读取一个 attempt 的日志，每页最多 1,000 条记录；带上 `span` 时，只读取这些 span 的记录。只要 `has_more` 为 true，就把最后一条记录的 `seq` 作为 `after` 传入。任务菜单中的 **Download log** 和运行详情中的 **Download** 保存这些记录，每行一个 JSON 对象（`taskLog.ts`）。**Raw** 和从步骤复制的记录显示的是它的 span，页面已经持有它们。"
 
 #: ../developer/web-app.md:363
 msgid "New task"
@@ -943,8 +923,9 @@ msgid ""
 "composer-picker)). **Improve prompt** and its clarifying questions are "
 "behind **Prompt options**, as in a conversation."
 msgstr ""
-"文本框底部的一行依次是 **+** 菜单、**Prompt options**、一个运行设置按钮和 **Run**。文本框下方另有一行，左侧是项目和它的分支；提供订阅时，右侧是任务使用的账号（[`TaskRow.tsx`](../../apps/frontend/src/components/features/agents/composer/TaskRow.tsx)）。运行设置按钮写明 "
-"agent、模型，以及模型支持时的推理强度（*Claude Code · glm-5.4 · Auto*）。点开后是一个 520px "
+"文本框底部的一行依次是 **+** 菜单、**Prompt options**、一个运行设置按钮和 "
+"**Run**。文本框下方另有一行，左侧是项目和它的分支；提供订阅时，右侧是任务使用的账号（[`TaskRow.tsx`](../../apps/frontend/src/components/features/agents/composer/TaskRow.tsx)）。运行设置按钮写明"
+" agent、模型，以及模型支持时的推理强度（*Claude Code · glm-5.4 · Auto*）。点开后是一个 520px "
 "宽的面板：左侧是 agent 列表，每个 agent "
 "一行；右侧是一个可搜索的模型列表；两者下方的一行用分段按钮选择推理强度。两个列表都没有标题，空间留给模型。窗口较矮时两个列表各自滚动，推理强度那一行始终看得见。在手机上面板占满窗口宽度，agent"
 " "
@@ -966,8 +947,8 @@ msgid ""
 "are a row over the models, the run settings panel needs 302px: 180px for "
 "its models and 122px for its other rows."
 msgstr ""
-"输入框里每个控件的弹出层都按同一条规则打开（`useComposerPlacement`），项目和分支的弹出层则以它们所在的那一行为准：在输入框下方，相距 "
-"8px，与控件的左边缘对齐；如果这样会超出输入框的右边缘或窗口的右边缘，就向左移。弹出层比可用空间高时，在内部滚动。它需要 160px "
+"输入框里每个控件的弹出层都按同一条规则打开（`useComposerPlacement`），项目和分支的弹出层则以它们所在的那一行为准：在输入框下方，相距"
+" 8px，与控件的左边缘对齐；如果这样会超出输入框的右边缘或窗口的右边缘，就向左移。弹出层比可用空间高时，在内部滚动。它需要 160px "
 "的空间，自身高度不足 160px 时只需要自身的高度。在手机上，agent 排成模型上方的一行，运行设置面板需要 302px：模型 "
 "180px，其余各行 122px。"
 
@@ -1158,45 +1139,13 @@ msgstr ""
 " 300 ms "
 "之后才绘制，所以更早读完的任务会从标题直接过渡到对话。在地址到达所打开的任务或转到别处之前，侧边栏标出的是正在打开的那一行，而不是读者离开的那一行。连续点击两行时，第一次点击的页面晚到也不会改变标记，仍标出第二行（`useActiveRowKey.ts`）。"
 
-#: ../developer/web-app.md:570
-msgid ""
-"A task shown before needs no outline. Its page keeps it when the reader "
-"leaves: the turn's row, the conversation, its events and the workspace's "
-"changes. A click on its row, Back and Forward then show it on the first "
-"render, and the page reads what was added since. The copy is found by any"
-" turn of its conversation: if another turn has started meanwhile, the "
-"page shows the copy and goes on to that turn in one step, as after a "
-"follow-up. A running turn's stream opens after that read, from the last "
-"event it returned. The copies belong to the account's read scope and go "
-"with it on sign-out or a change of account. There are at most 20, with at"
-" most 24 million characters in all: the conversations shown last, and "
-"those read ahead. One is dropped when its conversation is deleted, "
-"archived or restored, and when the server answers 404 or 403 for it "
-"(`shownTasks.ts`, `shownTaskState.ts`)."
-msgstr ""
-"之前显示过的任务不需要轮廓。读者离开时，页面会保留这个任务：该轮次的记录、对话、事件和工作区的改动。之后点击它的那一行、后退或前进时，第一次渲染就会显示它，页面随后读取此后新增的内容。用对话的任何一个轮次都能找到副本：如果期间开始了新的轮次，页面会先显示副本，再一步转到新的轮次，与发送后续消息之后一样。正在运行的轮次在这次读取之后才打开事件流，从读取到的最后一个事件继续。这些副本属于账号的读取作用域，退出登录或更换账号时随之清除。最多保留"
-" 20 个对话，总计不超过 2400 万个字符：最近显示的对话，以及预先读取的对话。对话被删除、归档或恢复时，以及服务器对它返回 404 或 "
-"403 时，对应的副本会被丢弃（`shownTasks.ts`、`shownTaskState.ts`）。"
+#: ../developer/web-app.md
+msgid "A task shown before needs no outline. Its page keeps it when the reader leaves: the turn's row, the conversation, its trajectory and the workspace's changes. A click on its row, Back and Forward then show it on the first render, and the page reads what was added since. The copy is found by any turn of its conversation: if another turn has started meanwhile, the page shows the copy and goes on to that turn in one step, as after a follow-up. A running turn's stream opens after that read, from the last record the page holds. The copies belong to the account's read scope and go with it on sign-out or a change of account. There are at most 20, with at most 24 million characters in all: the conversations shown last, and those read ahead. One is dropped when its conversation is deleted, archived or restored, and when the server answers 404 or 403 for it (`shownTasks.ts`, `shownTaskState.ts`)."
+msgstr "之前显示过的任务不需要轮廓。读者离开时，页面会保留这个任务：该轮次的记录、对话、轨迹和工作区的改动。之后点击它的那一行、后退或前进时，第一次渲染就会显示它，页面随后读取此后新增的内容。用对话的任何一个轮次都能找到副本：如果期间开始了新的轮次，页面会先显示副本，再一步转到新的轮次，与发送后续消息之后一样。正在运行的轮次在这次读取之后才打开事件流，从页面持有的最后一条记录继续。这些副本属于账号的读取作用域，退出登录或更换账号时随之清除。最多保留 20 个对话，总计不超过 2400 万个字符：最近显示的对话，以及预先读取的对话。对话被删除、归档或恢复时，以及服务器对它返回 404 或 403 时，对应的副本会被丢弃（`shownTasks.ts`、`shownTaskState.ts`）。"
 
-#: ../developer/web-app.md:583
-msgid ""
-"A first click finds such a copy too. While the task list is shown and the"
-" browser is idle, it reads the 12 conversations with the newest activity,"
-" two at a time with a pause after each, and keeps them as if the reader "
-"had left them. A conversation whose turn has ended since, or that has a "
-"new turn, is read again from where its copy stops. These are plain reads "
-"of the turn's row, the conversation and its events: none marks a "
-"conversation read, wakes its sandbox or opens its stream. The ones read "
-"ahead are the first to be dropped, so they take no room from the tasks "
-"the reader left. A log of more than 4,000 events is left to its page. "
-"Nothing is read ahead while the tab is hidden or the list is collapsed, "
-"or for a reader whose browser asks for little data (`tasksAhead.ts`, "
-"`useTasksAhead.ts`)."
-msgstr ""
-"第一次点击也能找到这样的副本。任务列表显示着且浏览器空闲时，列表会读取最近有活动的 12 "
-"个对话，每次同时读两个，每读完一个稍作停顿，并像读者刚离开它们那样保留下来。如果某个对话的轮次此后已经结束，或者有了新的轮次，就从副本停下的地方继续读取。这些只是对轮次的记录、对话和事件的普通读取：不会把对话标为已读，不会唤醒它的沙箱，也不会打开它的事件流。预先读取的副本最先被丢弃，所以不会占用读者离开过的任务的位置。超过"
-" 4,000 "
-"个事件的日志留给任务自己的页面读取。标签页隐藏时、列表收起时，或者读者的浏览器要求节省流量时，不会预先读取任何内容（`tasksAhead.ts`、`useTasksAhead.ts`）。"
+#: ../developer/web-app.md
+msgid "A first click finds such a copy too. While the task list is shown and the browser is idle, it reads the 12 conversations with the newest activity, two at a time with a pause after each, and keeps them as if the reader had left them. A conversation whose turn has ended since, or that has a new turn, is read again from where its copy stops. These are plain reads of the turn's row, the conversation and its trajectory: none marks a conversation read, wakes its sandbox or opens its stream. The ones read ahead are the first to be dropped, so they take no room from the tasks the reader left. A conversation with more than four pages of steps is left to its page. Nothing is read ahead while the tab is hidden or the list is collapsed, or for a reader whose browser asks for little data (`tasksAhead.ts`, `useTasksAhead.ts`)."
+msgstr "第一次点击也能找到这样的副本。任务列表显示着且浏览器空闲时，列表会读取最近有活动的 12 个对话，每次同时读两个，每读完一个稍作停顿，并像读者刚离开它们那样保留下来。如果某个对话的轮次此后已经结束，或者有了新的轮次，就从副本停下的地方继续读取。这些只是对轮次的记录、对话和轨迹的普通读取：不会把对话标为已读，不会唤醒它的沙箱，也不会打开它的事件流。预先读取的副本最先被丢弃，所以不会占用读者离开过的任务的位置。步骤超过四页的对话留给任务自己的页面读取。标签页隐藏时、列表收起时，或者读者的浏览器要求节省流量时，不会预先读取任何内容（`tasksAhead.ts`、`useTasksAhead.ts`）。"
 
 #: ../developer/web-app.md:595
 msgid ""
@@ -1221,49 +1170,17 @@ msgid ""
 "drawn at once (`laterTurns.ts`)."
 msgstr "长对话打开时位于末尾，所以肯定位于可见区域上方的轮次会在其他轮次之后绘制，从最近的开始，一次一个。在此之前，每个轮次的高度等于浏览器为跳过绘制的轮次假定的高度，所以屏幕上的内容不会移动。如果某个轮次提前接近可见区域，就会立即绘制（`laterTurns.ts`）。"
 
-#: ../developer/web-app.md:609
-msgid ""
-"The click starts the task's reads: its turn and the conversation page it "
-"opens on, and after the turn's row the first page of its events. A mouse "
-"resting on a row for 150 ms or pressed on it reads them ahead. The "
-"keyboard's focus resting for 150 ms, or a finger held for 50 ms, reads "
-"all but the events, because focus stops at every row on its way down the "
-"list and a finger rests before it scrolls. Moving along the list reads "
-"nothing, and the events are read only for the row the reader is still on."
-" On a page that is not a task's, the task's route is asked for as well, "
-"and the new-task page loads the task page's code once it is idle "
-"(`TaskPageAhead.tsx`). A read made ahead answers one opening within 10 "
-"seconds, and a change the owner's change stream reports drops it sooner. "
-"While that stream is not live, as on a deployment without it or while it "
-"reconnects, nothing would drop it, so a read made ahead that has already "
-"answered is not used and the click reads again "
-"(`AgentReadScope.prefetch`, `useRowOpening.ts`)."
-msgstr ""
-"点击会发出任务的读取：它的轮次和打开时所在的对话页，轮次的记录返回后再读取第一页事件。鼠标在某一行上停留 150 ms "
-"或在该行按下，会预先读取它们。键盘焦点停留 150 ms 或手指按住 50 "
-"ms，会读取除事件以外的内容，因为焦点沿列表移动时会在每一行停下，而手指在滚动之前会先停留。沿着列表移动不会读取任何内容，事件也只为读者仍停留的那一行读取。在不是任务的页面上，还会同时请求任务的路由；新任务页面空闲后会加载任务页面的代码（`TaskPageAhead.tsx`）。预先读取的结果只供一次打开使用，期限"
-" 10 "
-"秒；如果所有者的变更流报告了变更，会更早丢弃。变更流未处于实时状态时，比如部署没有变更流，或变更流正在重连，没有什么会丢弃它，所以已经返回的预先读取不会被使用，点击时会重新读取（`AgentReadScope.prefetch`、`useRowOpening.ts`）。"
+#: ../developer/web-app.md
+msgid "The click starts the task's reads: its turn, the conversation page it opens on and the newest page of its trajectory, all at once. A mouse resting on a row for 150 ms or pressed on it reads them ahead, the trajectory only once the turn's row is here and only for the row the reader is still on, because a page of it can be large. The keyboard's focus resting for 150 ms, or a finger held for 50 ms, reads all but the trajectory, because focus stops at every row on its way down the list and a finger rests before it scrolls. Moving along the list reads nothing. On a page that is not a task's, the task's route is asked for as well, and the new-task page loads the task page's code once it is idle (`TaskPageAhead.tsx`). A read made ahead answers one opening within 10 seconds, and a change the owner's change stream reports drops it sooner. While that stream is not live, as on a deployment without it or while it reconnects, nothing would drop it, so a read made ahead that has already answered is not used and the click reads again (`AgentReadScope.prefetch`, `useRowOpening.ts`)."
+msgstr "点击会同时发出任务的各项读取：它的轮次、打开时所在的对话页，以及轨迹中最新的一页。鼠标在某一行上停留 150 ms 或在该行按下，会预先读取它们；其中轨迹要等轮次的记录返回后才读取，并且只为读者仍停留的那一行读取，因为一页轨迹可能很大。键盘焦点停留 150 ms 或手指按住 50 ms，会读取除轨迹以外的内容，因为焦点沿列表移动时会在每一行停下，而手指在滚动之前会先停留。沿着列表移动不会读取任何内容。在不是任务的页面上，还会同时请求任务的路由；新任务页面空闲后会加载任务页面的代码（`TaskPageAhead.tsx`）。预先读取的结果只供一次打开使用，期限 10 秒；如果所有者的变更流报告了变更，会更早丢弃。变更流未处于实时状态时，比如部署没有变更流，或变更流正在重连，没有什么会丢弃它，所以已经返回的预先读取不会被使用，点击时会重新读取（`AgentReadScope.prefetch`、`useRowOpening.ts`）。"
 
-#: ../developer/web-app.md:624
-msgid ""
-"A page that holds nothing of the task asks for the first page of its "
-"events at once, beside the turn's row. A turn's steps and texts stand "
-"over its reply and would push it down if they were drawn later, so the "
-"page waits up to 100 ms for them before it draws the conversation. An "
-"ended turn then shows whole, as a task shown before does, while its "
-"events are read again after the row: a turn that ended between the two "
-"reads may have stored more. That second read is answered with a 304 when "
-"nothing was added. In a log of more than one page, an early page that "
-"came in time is the first page of that read. One that comes later is "
-"drawn when it comes, and that read does not wait for it. For a running "
-"turn the early page is dropped (`earlyEvents.ts`)."
-msgstr ""
-"页面还没有这个任务的任何内容时，会立即请求它的第一页事件，与轮次的记录同时发出。一个轮次的步骤和文本位于它的回复上方，如果稍后才绘制，会把回复往下推，所以页面在绘制对话之前最多等待它们"
-" 100 "
-"ms。已结束的轮次随后会完整显示，与之前显示过的任务一样，同时在轮次的记录返回后再次读取它的事件，因为在两次读取之间结束的轮次可能又存储了事件。没有新增内容时，第二次读取的响应是"
-" "
-"304。如果日志超过一页，提前读取的那一页若及时返回，就作为第二次读取的第一页；若返回较晚，则在返回时绘制，第二次读取不会等待它。对于正在运行的轮次，提前读取的那一页会被丢弃（`earlyEvents.ts`）。"
+#: ../developer/web-app.md
+msgid "The page reads the trajectory beside the turn's row. A turn's steps and texts stand over its reply and would push it down if they were drawn later, so the page waits up to 100 ms for the newest page of them and draws it with the conversation. Older pages are drawn as they come, the newest attempts first (`stepsRead.ts`). Of a task shown before, the page reads only the attempts after the last one it holds whole. When the row tells of more than was read, because the turn ended or began again between the two reads, the page reads those attempts once more."
+msgstr "页面在读取轮次的记录的同时读取轨迹。一个轮次的步骤和文本位于它的回复上方，如果稍后才绘制，会把回复往下推，所以页面最多等待最新的一页步骤 100 ms，并把它和对话一起绘制。更早的各页在返回时绘制，最新的 attempt 在前（`stepsRead.ts`）。对于之前显示过的任务，页面只读取它完整持有的最后一个 attempt 之后的那些。如果轮次的记录所说的比读到的多，因为轮次在两次读取之间结束或重新开始了，页面会再读取一次这些 attempt。"
+
+#: ../developer/web-app.md
+msgid "A running turn's stream opens once all of that is held, so it brings only what is new (`useTurnStream.ts`). The page draws its records together, at most ten times a second (`useTrajectoryLog.ts`), and each adds to its span by the rules that the server follows (`lib/trajectory/`). When the turn is over the page reads the task again. A stream that fails is opened again after a pause that grows to 30 seconds, and the page reads the task again meanwhile. After one refused with a 429 it reads only the turn's row."
+msgstr "页面持有以上全部内容之后，才打开正在运行的轮次的事件流，所以它只带来新的内容（`useTurnStream.ts`）。页面把收到的记录合并绘制，每秒最多十次（`useTrajectoryLog.ts`），每条记录按服务器遵循的规则加到它的 span 上（`lib/trajectory/`）。轮次结束后，页面重新读取任务。事件流失败时会稍后再次打开，间隔逐渐增加到 30 秒，期间页面重新读取任务。如果事件流以 429 被拒绝，页面只读取轮次的记录。"
 
 #: ../developer/web-app.md:635
 msgid "Opening Trajectory and Context"
@@ -1519,20 +1436,9 @@ msgstr ""
 "起只显示占比和标记，没有报告窗口时显示大小，没有报告大小时显示一条横线。页头改为一行时至少留出这么多空间。不足 32.5rem "
 "时没有读数，例如页头保持一行并收窄到 72rem 时。"
 
-#: ../developer/web-app.md:779
-msgid ""
-"The meter reads the usage records in the events the page already holds "
-"and streams (`latestRequest.ts`), so it follows the run with no request "
-"of its own. It stays empty until the whole history has been read once, "
-"also when a read of it failed part-way. It does not read the Context "
-"tab's endpoint, which derives a running attempt's profile again on every "
-"read. The two follow the same rules for each agent, so a change to "
-"`context_profile.py`'s reading of usage also belongs in "
-"`latestRequest.ts`."
-msgstr ""
-"读数取自页面已经持有并持续接收的事件中的用量记录（`latestRequest.ts`），所以它随运行更新，不另外发请求。在完整读取过一次历史之前它保持为空，读取中途失败时也一样。它不读取"
-" Context 标签页的端点，因为那个端点每次读取都会重新推导正在运行的 attempt 的 profile。两者对每种 agent "
-"遵循相同的规则，所以修改 `context_profile.py` 读取用量的方式时，也要修改 `latestRequest.ts`。"
+#: ../developer/web-app.md
+msgid "The meter reads the usage in the trajectory the page already holds and streams (`latestRequest.ts`), so it follows the run with no request of its own. It stays empty until the whole trajectory has been read once, also when a read of it failed part-way. It does not read the Context tab's endpoint, which derives a running attempt's profile again on every read. The two follow the same rules for each agent, so a change to `context_profile.py`'s reading of usage also belongs in `latestRequest.ts`."
+msgstr "读数取自页面已经持有并持续接收的轨迹中的用量（`latestRequest.ts`），所以它随运行更新，不另外发请求。在完整读取过一次轨迹之前它保持为空，读取中途失败时也一样。它不读取 Context 标签页的端点，因为那个端点每次读取都会重新推导正在运行的 attempt 的 profile。两者对每种 agent 遵循相同的规则，所以修改 `context_profile.py` 读取用量的方式时，也要修改 `latestRequest.ts`。"
 
 #: ../developer/web-app.md:787
 msgid "The width of Chat"
@@ -2043,28 +1949,9 @@ msgstr ""
 "的列表后算作新步骤。搜索没有匹配时，位置和跟随状态都保持不变。运行已经结束时，列表打开后停在页面滚动条当时所在的位置；在读者滚动或打开步骤之前，fork"
 " 继承的步骤会加在上方，而不移动滚动位置。"
 
-#: ../developer/web-app.md:1058
-msgid ""
-"The transcript and the rail render from the same turn descriptions "
-"(`conversationTurnNavigation.ts`), so every mark has a body to land on. "
-"`useConversationScroll` makes every write to the transcript's scroll "
-"position, and pauses while another view takes the transcript's place; the"
-" rail and **Back to bottom** only ask it to move, and a **Side chat** tab"
-" uses it too. It finds turns by `data-turn-key` and rows by `data-block-"
-"key`, keyed by job id and the row's durable message or stored event, so a"
-" new kind of row needs a `data-block-key` to serve as an anchor. "
-"`useJobConversation` derives the rail's entries again on every streamed "
-"event, and `sameNavigationEntries` hands the memoized rail its previous "
-"array when no mark changed, so a field added to an entry must be compared"
-" there too."
-msgstr ""
-"对话记录和导轨由同一份轮次描述（`conversationTurnNavigation.ts`）渲染，所以每个标记都有可以落到的正文。对话记录滚动位置的每一次写入都由"
-" `useConversationScroll` 完成；其他视图取代对话记录时，它会暂停。导轨和 **Back to bottom** "
-"只是请求它移动，**Side chat** 标签页也使用它。它通过 `data-turn-key` 查找轮次、通过 `data-block-"
-"key` 查找行，键由任务 ID 加上该行的持久消息或已存储事件组成，所以新增一种行时，需要给它一个 `data-block-key` "
-"作为锚点。`useJobConversation` "
-"在每个流式事件到达时都会重新推导导轨的条目；没有标记变化时，`sameNavigationEntries` 会把上一次的数组交给 memo "
-"化的导轨，所以给条目新增字段时，也必须在那里加入比较。"
+#: ../developer/web-app.md
+msgid "The transcript and the rail render from the same turn descriptions (`conversationTurnNavigation.ts`), so every mark has a body to land on. `useConversationScroll` makes every write to the transcript's scroll position, and pauses while another view takes the transcript's place; the rail and **Back to bottom** only ask it to move, and a **Side chat** tab uses it too. It finds turns by `data-turn-key` and rows by `data-block-key`, keyed by job id and the row's durable message or span, so a new kind of row needs a `data-block-key` to serve as an anchor. `useJobConversation` derives the rail's entries again whenever the trajectory changes, and `sameNavigationEntries` hands the memoized rail its previous array when no mark changed, so a field added to an entry must be compared there too."
+msgstr "对话记录和导轨由同一份轮次描述（`conversationTurnNavigation.ts`）渲染，所以每个标记都有可以落到的正文。对话记录滚动位置的每一次写入都由 `useConversationScroll` 完成；其他视图取代对话记录时，它会暂停。导轨和 **Back to bottom** 只是请求它移动，**Side chat** 标签页也使用它。它通过 `data-turn-key` 查找轮次、通过 `data-block-key` 查找行，键由任务 ID 加上该行的持久消息或 span 组成，所以新增一种行时，需要给它一个 `data-block-key` 作为锚点。`useJobConversation` 在轨迹每次变化时都会重新推导导轨的条目；没有标记变化时，`sameNavigationEntries` 会把上一次的数组交给 memo 化的导轨，所以给条目新增字段时，也必须在那里加入比较。"
 
 #: ../developer/web-app.md:1070
 msgid "Run status in the transcript"
@@ -2076,29 +1963,9 @@ msgid ""
 "one row each (`StatusRows.tsx`, `transcriptStatus.ts`):"
 msgstr "报告运行进度（而非 agent 工作内容）的行，每类只占一行（`StatusRows.tsx`、`transcriptStatus.ts`）："
 
-#: ../developer/web-app.md:1075
-msgid ""
-"Sandbox setup is one row. While the sandbox is prepared it reads "
-"**Setting up sandbox…** with the seconds since a host claimed the run, as"
-" the header's pill counts them, and it settles as **Sandbox ready** with "
-"how long setup took on the same clock once `workspace_ready` or the "
-"agent's `init` arrives. Its tooltip gives the two parts: starting the "
-"container, which ends at the `started` phase, and preparing the "
-"workspace. The claim is the attempt's `started_at` (`claimedAt.tsx`). "
-"Where no claim is known the row counts from the first phase and names the"
-" figure **workspace prepared in**. The time before the claim is the "
-"queue's and shows as **Queued**. The row carries every phase's reading "
-"anchor. **Compact** has it in the line of the work it belongs to. A setup"
-" that never got ready, because it failed or was stopped, keeps one row "
-"per phase at every level, so the step that failed stays visible."
-msgstr ""
-"沙箱准备只占一行。准备期间显示 **Setting up "
-"sandbox…**，以及从主机领取这次运行起经过的秒数，与标题行状态标签的计时一致；收到 `workspace_ready` 或 agent 的"
-" `init` 后，变为 **Sandbox ready**，并按同一个计时显示准备用了多久。悬停提示给出其中的两部分：启动容器（到 "
-"`started` 阶段为止）和准备工作区。领取时间是该 attempt 的 "
-"`started_at`（`claimedAt.tsx`）。不知道领取时间时，这一行从第一个阶段开始计时，并把数字写作 **workspace "
-"prepared in**。领取之前的时间属于排队，显示为 **Queued**。这一行带有每个阶段的阅读锚点。在 **Compact** "
-"中，它收在所属那段工作的一行里。因失败或被停止而没有准备就绪的过程，在每个级别都是每个阶段一行，让失败的那一步保持可见。"
+#: ../developer/web-app.md
+msgid "Sandbox setup is one row. While the sandbox is prepared it reads **Setting up sandbox…** with the seconds since a host claimed the run, as the header's pill counts them, and it settles as **Sandbox ready** with how long setup took on the same clock once `workspace_ready` or the agent's `init` arrives. Its tooltip gives the two parts: starting the container, which ends at the `started` phase, and preparing the workspace. The claim is the attempt's `started_at`. Where no claim is known the row counts from the first phase and names the figure **workspace prepared in**. The time before the claim is the queue's and shows as **Queued**. The row carries every phase's reading anchor. **Compact** has it in the line of the work it belongs to. A setup that never got ready, because it failed or was stopped, keeps one row per phase at every level, so the step that failed stays visible."
+msgstr "沙箱准备只占一行。准备期间显示 **Setting up sandbox…**，以及从主机领取这次运行起经过的秒数，与标题行状态标签的计时一致；收到 `workspace_ready` 或 agent 的 `init` 后，变为 **Sandbox ready**，并按同一个计时显示准备用了多久。悬停提示给出其中的两部分：启动容器（到 `started` 阶段为止）和准备工作区。领取时间是该 attempt 的 `started_at`。不知道领取时间时，这一行从第一个阶段开始计时，并把数字写作 **workspace prepared in**。领取之前的时间属于排队，显示为 **Queued**。这一行带有每个阶段的阅读锚点。在 **Compact** 中，它收在所属那段工作的一行里。因失败或被停止而没有准备就绪的过程，在每个级别都是每个阶段一行，让失败的那一步保持可见。"
 
 #: ../developer/web-app.md:1088
 msgid ""
@@ -2174,46 +2041,13 @@ msgstr ""
 "中，如果正在运行的调用或正在流式输出的回答已经是列表的最后一步，就由那一步自己的行计时，列表不会把它写两遍（`TrajectoryLiveRow.tsx`）。列表只显示一个"
 " subagent 的步骤时，这一行显示在输入框上方。Chat 的最后一行是重试行时，这一行会隐藏，因为重试行已经说明了正在发生什么。"
 
-#: ../developer/web-app.md:1126
-msgid ""
-"Below that line, or with the running call's own row, is a running "
-"command's latest output: its last line that is not empty, cut to the "
-"width, with the lines before it in the tooltip (`LatestOutputLine.tsx`). "
-"It changes at most once every 300 ms. Below the line above the composer "
-"its place is kept for the whole run, so output that appears or ends moves"
-" nothing. In Chat the line has no such place: it is as tall as a step's "
-"row, so the next call's row takes its place and moves nothing. The "
-"Trajectory's own row shows the last three lines in a box of fixed height."
-" Three agents' events carry a command's output while it runs, at most "
-"about five a second for each command. Codex sends each piece "
-"(`item/commandExecution/outputDelta`), and the host joins the pieces "
-"between two events. OpenCode and Kilo send all of the output again with "
-"each piece, so the host skips all but the newest piece between two "
-"events, and it keeps the first 4,000 characters of each. The host stores "
-"what waited within about half a second, also when the command prints "
-"nothing more. Once a command has printed more than fits, the host stores "
-"no more events of its output, and the line says that the output shows "
-"when the command ends (`bridgeToolOutput.ts`). For every other agent the "
-"line has no place, since no stored event carries a call's output before "
-"the call ends."
-msgstr ""
-"这一行下方，或正在运行的调用自己的行里，是正在运行的命令的最新输出：最后一个非空行，按宽度截断，它之前的几行在悬停提示里（`LatestOutputLine.tsx`）。它最多每"
-" 300 毫秒变化一次。输入框上方的那一行下面，它的位置在整个运行期间都保留，所以输出出现或结束都不会移动任何内容。Chat "
-"里的这一行不留这个位置：它与步骤行一样高，下一个调用的行直接占用它的位置，不移动任何内容。Trajectory "
-"自己的那一行在固定高度的方框里显示最后三行。有三种 agent 的事件会在命令运行期间带上它的输出，每条命令每秒最多约五个。Codex "
-"逐段发送（`item/commandExecution/outputDelta`），主机把两个事件之间的各段合并。OpenCode 和 Kilo "
-"每次都重新发送全部输出，所以主机只留下两个事件之间最新的一段，并且每个事件只保留前 4,000 "
-"个字符。等待中的内容在大约半秒内保存，命令之后不再打印任何内容时也一样。命令打印的内容超出后，主机不再保存它的输出事件，这一行会说明输出在命令结束时显示（`bridgeToolOutput.ts`）。其他"
-" agent 没有这一行的位置，因为在调用结束之前，没有已保存的事件带有调用的输出。"
+#: ../developer/web-app.md
+msgid "Below that line, or with the running call's own row, is a running command's latest output: its last line that is not empty, cut to the width, with the lines before it in the tooltip (`LatestOutputLine.tsx`). It changes at most once every 300 ms. Below the line above the composer its place is kept for the whole run, so output that appears or ends moves nothing. In Chat the line has no such place: it is as tall as a step's row, so the next call's row takes its place and moves nothing. The Trajectory's own row shows the last three lines in a box of fixed height. Three agents' events carry a command's output while it runs, at most about five a second for each command. Codex sends each piece (`item/commandExecution/outputDelta`), and the host joins the pieces between two events. OpenCode and Kilo send all of the output again with each piece, so the host skips all but the newest piece between two events, and it keeps the first 4,000 characters of each. The host stores what waited within about half a second, also when the command prints nothing more. Once a command has printed more than fits, the host stores no more events of its output, and the line says that the output shows when the command ends (`liveStatus.ts`). For every other agent the line has no place, since no stored event carries a call's output before the call ends."
+msgstr "这一行下方，或正在运行的调用自己的行里，是正在运行的命令的最新输出：最后一个非空行，按宽度截断，它之前的几行在悬停提示里（`LatestOutputLine.tsx`）。它最多每 300 毫秒变化一次。输入框上方的那一行下面，它的位置在整个运行期间都保留，所以输出出现或结束都不会移动任何内容。Chat 里的这一行不留这个位置：它与步骤行一样高，下一个调用的行直接占用它的位置，不移动任何内容。Trajectory 自己的那一行在固定高度的方框里显示最后三行。有三种 agent 的事件会在命令运行期间带上它的输出，每条命令每秒最多约五个。Codex 逐段发送（`item/commandExecution/outputDelta`），主机把两个事件之间的各段合并。OpenCode 和 Kilo 每次都重新发送全部输出，所以主机只留下两个事件之间最新的一段，并且每个事件只保留前 4,000 个字符。等待中的内容在大约半秒内保存，命令之后不再打印任何内容时也一样。命令打印的内容超出后，主机不再保存它的输出事件，这一行会说明输出在命令结束时显示（`liveStatus.ts`）。其他 agent 没有这一行的位置，因为在调用结束之前，没有已保存的事件带有调用的输出。"
 
-#: ../developer/web-app.md:1145
-msgid ""
-"Between **Sandbox ready** and the agent's first output, the status line "
-"and the header's pill name each step from recorded events, never from a "
-"timer (`agentLiveStatus.ts`):"
-msgstr ""
-"从 **Sandbox ready** 到 agent "
-"的第一条输出，状态行和标题行的状态标签按记录的事件写出每一步，从不靠计时推断（`agentLiveStatus.ts`）："
+#: ../developer/web-app.md
+msgid "Between **Sandbox ready** and the agent's first output, the status line and the header's pill name each step from the attempt's spans, never from a timer (`liveStatus.ts`):"
+msgstr "从 **Sandbox ready** 到 agent 的第一条输出，状态行和标题行的状态标签按 attempt 的 span 写出每一步，从不靠计时推断（`liveStatus.ts`）："
 
 #: ../developer/web-app.md:1149
 msgid ""
@@ -2241,11 +2075,9 @@ msgstr ""
 "的第一段文本、推理或第一次工具调用。状态标签显示 **Awaiting reply**。如果后续轮次的 CLI 进程仍在运行（该 attempt "
 "的 `started` 记录里 `resident_state` 是 `live`），则在 `workspace_ready` 时直接进入这一步。"
 
-#: ../developer/web-app.md:1161
-msgid ""
-"The line gives no prompt size, because no event reports one before the "
-"first response."
-msgstr "这一行不写提示词大小，因为第一个响应之前没有事件报告它。"
+#: ../developer/web-app.md
+msgid "The line gives no prompt size, because nothing reports one before the first response."
+msgstr "这一行不写提示词大小，因为第一个响应之前没有任何内容报告它。"
 
 #: ../developer/web-app.md:1164
 msgid ""
@@ -2382,17 +2214,9 @@ msgstr "第一行，可展开全文"
 msgid "A link to the run's measurements"
 msgstr "指向这次运行测量数据的链接"
 
-#: ../developer/web-app.md:1194
-msgid ""
-"Going up a level only adds: what one level draws is at every level above "
-"it, in the same order. The rows are made once from the turn's events, the"
-" same for every level, and the level then decides how they are drawn "
-"(`steps/chatRows.ts`). Request payloads, process figures, IDs, "
-"diagnostics and each update of the to-do list are in the Trajectory "
-"instead."
-msgstr ""
-"级别升高只会增加内容：一个级别显示的内容，在比它高的每个级别中都按同样的顺序显示。各行由这一轮的事件一次生成，所有级别都相同，之后再由级别决定怎样显示它们（`steps/chatRows.ts`）。请求的"
-" payload、进程数据、各种 ID、诊断信息和待办列表的每次更新都在 Trajectory 中。"
+#: ../developer/web-app.md
+msgid "Going up a level only adds: what one level draws is at every level above it, in the same order. The rows are made once from the turn's spans (`adapt/turnRows.ts`), the same for every level, and the level then decides how they are drawn (`steps/chatRows.ts`). Request payloads, process figures, IDs, diagnostics and each update of the to-do list are in the Trajectory instead."
+msgstr "级别升高只会增加内容：一个级别显示的内容，在比它高的每个级别中都按同样的顺序显示。各行由这一轮的 span 一次生成（`adapt/turnRows.ts`），所有级别都相同，之后再由级别决定怎样显示它们（`steps/chatRows.ts`）。请求的 payload、进程数据、各种 ID、诊断信息和待办列表的每次更新都在 Trajectory 中。"
 
 #: ../developer/web-app.md:1200
 msgid ""
@@ -2502,17 +2326,9 @@ msgstr ""
 "行。那里的按钮显示其余内容，**Open in Trajectory** 在检查器中打开这次调用自己的步骤。**Detailed** "
 "一开始展开所有步骤，其他级别一开始全部收起。在任何级别都可以展开任何一行；读者展开或收起过的行，在级别改变或新步骤到来时保持原样（`steps/rowDisclosure.tsx`）。"
 
-#: ../developer/web-app.md:1258
-msgid ""
-"Reasoning is one line in **Detailed**, which opens in full "
-"(`steps/ReasoningLine.tsx`). The [mark of reasoning](#the-mark-of-"
-"reasoning) stands where a step has its icon. A row carries the reading "
-"anchor of each event it stands for, so a change of level keeps the "
-"reader's place."
-msgstr ""
-"在 **Detailed** "
-"中，推理显示为一行，可以展开全文（`steps/ReasoningLine.tsx`）。步骤显示图标的位置，在这里是[推理标记](#the-"
-"mark-of-reasoning)。每一行都带有它所代表的每个事件的阅读锚点，所以改变级别时，读者的阅读位置不变。"
+#: ../developer/web-app.md
+msgid "Reasoning is one line in **Detailed**, which opens in full (`steps/ReasoningLine.tsx`). The [mark of reasoning](#the-mark-of-reasoning) stands where a step has its icon. A row carries the reading anchor of each span it stands for, so a change of level keeps the reader's place."
+msgstr "在 **Detailed** 中，推理显示为一行，可以展开全文（`steps/ReasoningLine.tsx`）。步骤显示图标的位置，在这里是[推理标记](#the-mark-of-reasoning)。每一行都带有它所代表的每个 span 的阅读锚点，所以改变级别时，读者的阅读位置不变。"
 
 #: ../developer/web-app.md:1263
 msgid ""
@@ -2624,8 +2440,8 @@ msgstr ""
 "把它们记为已取消之前存储的结果仍显示为失败。"
 
 #: ../developer/web-app.md
-msgid "Claude Code also answers an edit that would change nothing, such as an **Edit** whose old and new text are the same, with an error result: `<tool_use_error>No changes to make: …`. The file is already as the agent wanted it, so the call did not fail. The host's Claude adapter records an error result whose text, leading whitespace aside, starts with `<tool_use_error>No changes to make:` with `native_tool_status: skipped`, and the host does not count it among a turn's failed tool calls. The web app reads that recorded status, never the result's words: the call's row in Chat reads **Skipped** in grey, the Trajectory's row says **Skipped** in grey with no red edge, and the **Errors** chip, the `e` key and the overview's red marks pass over it (`trajectoryStepRecords.ts`, `transcriptFold.ts`). In the Context tab's **File activity** such an edit reads **skipped** in grey, and a cancelled call **cancelled**; neither counts as a write or as failed (`file_activity/operations.py`). Claude Code checks for identical strings before it looks for the file, so an edit whose two strings are the same reads as skipped even when its path was wrong. Results stored before the host recorded them as skipped still read as failed."
-msgstr "Claude Code 对不会做任何改动的编辑（例如新旧文本相同的 **Edit**）也返回一个错误结果：`<tool_use_error>No changes to make: …`。文件已经是 agent 想要的样子，所以这次调用并没有失败。host 的 Claude 适配器把文本（忽略开头的空白）以 `<tool_use_error>No changes to make:` 开头的错误结果记上 `native_tool_status: skipped`，host 也不把它计入一轮中失败的工具调用。Web 应用读取这个记录下来的状态，从不读取结果的文字：调用在 Chat 中的行以灰色显示 **Skipped**，Trajectory 中它的行以灰色写着 **Skipped**，没有红色边线；**Errors** 筛选按钮、`e` 键和概览中的红色标记都会跳过它（`trajectoryStepRecords.ts`、`transcriptFold.ts`）。在 Context 标签页的 **File activity** 中，这样的编辑以灰色显示 **skipped**，被取消的调用显示 **cancelled**；两者都不算作写入，也不算失败（`file_activity/operations.py`）。Claude Code 在查找文件之前先检查两个字符串是否相同，所以两个字符串相同的编辑即使路径有误也显示为 skipped。在 host 把它们记为 skipped 之前存储的结果仍显示为失败。"
+msgid "Claude Code also answers an edit that would change nothing, such as an **Edit** whose old and new text are the same, with an error result: `<tool_use_error>No changes to make: …`. The file is already as the agent wanted it, so the call did not fail. The host's Claude adapter records an error result whose text, leading whitespace aside, starts with `<tool_use_error>No changes to make:` with `native_tool_status: skipped`, and the host does not count it among a turn's failed tool calls. The web app reads that recorded status, never the result's words: the call's row in Chat reads **Skipped** in grey, the Trajectory's row says **Skipped** in grey with no red edge, and the **Errors** chip, the `e` key and the overview's red marks pass over it (`turnSteps.ts`, `adapt/turnRows.ts`). In the Context tab's **File activity** such an edit reads **skipped** in grey, and a cancelled call **cancelled**; neither counts as a write or as failed (`file_activity/operations.py`). Claude Code checks for identical strings before it looks for the file, so an edit whose two strings are the same reads as skipped even when its path was wrong. Results stored before the host recorded them as skipped still read as failed."
+msgstr "Claude Code 对不会做任何改动的编辑（例如新旧文本相同的 **Edit**）也返回一个错误结果：`<tool_use_error>No changes to make: …`。文件已经是 agent 想要的样子，所以这次调用并没有失败。host 的 Claude 适配器把文本（忽略开头的空白）以 `<tool_use_error>No changes to make:` 开头的错误结果记上 `native_tool_status: skipped`，host 也不把它计入一轮中失败的工具调用。Web 应用读取这个记录下来的状态，从不读取结果的文字：调用在 Chat 中的行以灰色显示 **Skipped**，Trajectory 中它的行以灰色写着 **Skipped**，没有红色边线；**Errors** 筛选按钮、`e` 键和概览中的红色标记都会跳过它（`turnSteps.ts`、`adapt/turnRows.ts`）。在 Context 标签页的 **File activity** 中，这样的编辑以灰色显示 **skipped**，被取消的调用显示 **cancelled**；两者都不算作写入，也不算失败（`file_activity/operations.py`）。Claude Code 在查找文件之前先检查两个字符串是否相同，所以两个字符串相同的编辑即使路径有误也显示为 skipped。在 host 把它们记为 skipped 之前存储的结果仍显示为失败。"
 
 #: ../developer/web-app.md:1337
 msgid "To-dos and subagents"
@@ -2823,31 +2639,13 @@ msgstr ""
 "标签页打开这些详情，其中的 **Measurements** 一节可以打开该标签页。在 **Detailed** 中，这一行还有 "
 "**Measurements** 链接，可以直接打开该标签页。"
 
-#: ../developer/web-app.md:1439
-msgid ""
-"The tab lists every attempt of the run, one after another: CPU, peak "
-"memory and network, the share of the run that was sampled when that is "
-"not all of it, the time split between tools and other work, the table of "
-"calls and the table of the programs they ran. The attempts and their "
-"numbers come from the attempts' timing (`attemptNumbers.tsx`), because "
-"only the loaded turn's row lists its attempts. An attempt that stored no "
-"event is listed too."
-msgstr "该标签页依次列出这次运行的每次尝试：CPU、峰值内存和网络，没有全程采样时运行中被采样的比例，工具与其他工作之间的时间划分，调用表，以及这些调用所运行程序的表。有哪些尝试以及它们的编号取自各次尝试的计时（`attemptNumbers.tsx`），因为只有页面加载的那一轮的数据行列出自己的尝试。没有存储任何事件的尝试也会列出。"
+#: ../developer/web-app.md
+msgid "The tab lists every attempt of the run, one after another: CPU, peak memory and network, the share of the run that was sampled when that is not all of it, the time split between tools and other work, the table of calls and the table of the programs they ran. The attempts and their calls come from the turn's trajectory. An attempt that recorded nothing is listed too."
+msgstr "该标签页依次列出这次运行的每次尝试：CPU、峰值内存和网络，没有全程采样时运行中被采样的比例，工具与其他工作之间的时间划分，调用表，以及这些调用所运行程序的表。各次尝试和它们的调用取自这一轮的轨迹。没有任何记录的尝试也会列出。"
 
-#: ../developer/web-app.md:1446
-msgid ""
-"The host reports an attempt's figures when it ends. While it runs, the "
-"tab says that they come then, and lists its calls from the events. Only "
-"the attempt that ran is read again when it ends, and what the tab shows "
-"stays while it is read. If an attempt's figures can't be read, the tab "
-"says so with **Retry** and still lists the calls with the times their "
-"records give. It says that no call was recorded only once the turn's "
-"events have been read. A run's token counts are in the **Usage** tab "
-"beside it, and one call's own timing is in its step."
-msgstr ""
-"主机在一次尝试结束时才上报它的数字。运行期间，该标签页说明数字届时给出，并根据事件列出各次调用。结束时只重新读取刚才在运行的那次尝试，读取期间标签页已显示的内容保持不变。如果某次尝试的数字读取不到，该标签页会说明，并提供"
-" **Retry**，同时仍列出各次调用，时间取自它们的记录。只有在读完这一轮的事件之后，它才会说没有记录任何调用。一次运行的 token "
-"数在旁边的 **Usage** 标签页中，单次调用自己的计时在它的步骤里。"
+#: ../developer/web-app.md
+msgid "The host reports an attempt's figures when it ends. While it runs, the tab says that they come then, and lists its calls from the trajectory. Only the attempt that ran is read again when it ends, and what the tab shows stays while it is read. If an attempt's figures can't be read, the tab says so with **Retry** and still lists the calls with the times their records give. It says that no call was recorded only once the turn's trajectory has been read. A run's token counts are in the **Usage** tab beside it, and one call's own timing is in its step."
+msgstr "主机在一次尝试结束时才上报它的数字。运行期间，该标签页说明数字届时给出，并根据轨迹列出各次调用。结束时只重新读取刚才在运行的那次尝试，读取期间标签页已显示的内容保持不变。如果某次尝试的数字读取不到，该标签页会说明，并提供 **Retry**，同时仍列出各次调用，时间取自它们的记录。只有在读完这一轮的轨迹之后，它才会说没有记录任何调用。一次运行的 token 数在旁边的 **Usage** 标签页中，单次调用自己的计时在它的步骤里。"
 
 #: ../developer/web-app.md:1454
 msgid ""
@@ -3018,29 +2816,9 @@ msgstr ""
 "出现的地方出现，在后者不可用时同样不可用，原因也相同，见下一节。再发一条消息也会遇到的失败（例如仓库过大）不提供这些操作。工作区有更改时，卡片上有**查看更改**，标题旁的"
 " (i) 说明它显示的是整个工作区，而不只是这次运行的更改。"
 
-#: ../developer/web-app.md:1534
-msgid ""
-"The card also says what the run left, only from its recorded events: how "
-"many of the agent's edit and write calls succeeded and in which files, "
-"such as **2 edits to wordstats.py were saved.** It names three files and "
-"counts the rest, and leaves out files outside `/workspace`. What a "
-"command changed is in no record, and a command may also have undone an "
-"edit, so the line is in the past tense and the same (i) adds that "
-"commands may have changed files too. An agent whose edits are not "
-"recorded as edit or write calls, such as Codex, gets no such line. "
-"Neither does a workspace that a read found without changes, a task whose "
-"session is lost, since its workspace may be gone, or a run with a later "
-"one, which may have changed the files again. Commands left in the "
-"background are listed in the same card, as [Commands left in the "
-"background](#commands-left-in-the-background) describes. The card says "
-"nothing of what the run did not do, which no record holds."
-msgstr ""
-"卡片还说明这次运行留下了什么，只依据它记录的事件：agent 的编辑和写入调用有多少次成功、改了哪些文件，例如**运行期间保存了 2 "
-"次编辑：wordstats.py**。它列出三个文件，其余只计数，`/workspace` "
-"之外的文件不算在内。命令改了什么没有任何记录，命令也可能撤销了某次编辑，所以这一行只说运行期间保存过，同一个 (i) "
-"还说明命令也可能更改过文件。有些 agent（例如 "
-"Codex）的编辑不会记录为编辑或写入调用，它们的卡片没有这一行。以下情况同样没有这一行：读取工作区时没有发现更改；任务的会话已丢失，因为它的工作区可能已不存在；之后还有别的运行，因为那次运行可能又改了这些文件。留在后台的命令列在同一张卡片里，见[留在后台的命令"
-"](#commands-left-in-the-background)。卡片不说这次运行没做什么，因为没有记录能说明这一点。"
+#: ../developer/web-app.md
+msgid "The card also says what the run left, only from its recorded calls: how many of the agent's edit and write calls succeeded and in which files, such as **2 edits to wordstats.py were saved.** It names three files and counts the rest, and leaves out files outside `/workspace`. What a command changed is in no record, and a command may also have undone an edit, so the line is in the past tense and the same (i) adds that commands may have changed files too. An agent whose edits are not recorded as edit or write calls, such as Codex, gets no such line. Neither does a workspace that a read found without changes, a task whose session is lost, since its workspace may be gone, or a run with a later one, which may have changed the files again. Commands left in the background are listed in the same card, as [Commands left in the background](#commands-left-in-the-background) describes. The card says nothing of what the run did not do, which no record holds."
+msgstr "卡片还说明这次运行留下了什么，只依据它记录的调用：agent 的编辑和写入调用有多少次成功、改了哪些文件，例如**运行期间保存了 2 次编辑：wordstats.py**。它列出三个文件，其余只计数，`/workspace` 之外的文件不算在内。命令改了什么没有任何记录，命令也可能撤销了某次编辑，所以这一行只说运行期间保存过，同一个 (i) 还说明命令也可能更改过文件。有些 agent（例如 Codex）的编辑不会记录为编辑或写入调用，它们的卡片没有这一行。以下情况同样没有这一行：读取工作区时没有发现更改；任务的会话已丢失，因为它的工作区可能已不存在；之后还有别的运行，因为那次运行可能又改了这些文件。留在后台的命令列在同一张卡片里，见[留在后台的命令](#commands-left-in-the-background)。卡片不说这次运行没做什么，因为没有记录能说明这一点。"
 
 #: ../developer/web-app.md:1547
 msgid ""
@@ -3172,33 +2950,9 @@ msgstr ""
 "Fork，或者它的会话还没准备好），消息上不提供这两个控件；没有工作区的任务在任何消息上都不提供。对于屏幕上这一轮，任务菜单里的 Fork "
 "会说明原因。"
 
-#: ../developer/web-app.md:1608
-#, python-brace-format
-msgid ""
-"A task that works in the same sandbox as the task it came from has a "
-"**Shared workspace** badge in its header, whose tooltip names that task; "
-"in a header of one row, or one of 26rem to 56rem, the badge shows only "
-"its icon. A fork copies its source's turns but not their events, so its "
-"Trajectory reads them from the tasks that ran them: `GET "
-"/v1/agent/jobs/{job_id}/thread/events` for the turn it was forked from "
-"(`fork_anchor_job_id`), then up a chain of forks, at most four tasks. The"
-" inherited steps come first, faded, above a divider that says **Forked "
-"from “title” at turn N** and links to that task. If an earlier task in "
-"the chain cannot be read, or the chain is longer than four tasks, the "
-"divider says that the earliest steps are missing. If the read fails, the "
-"divider offers **Retry**, and opening the Trajectory again also reads "
-"again. Run details is offered for the fork's own turns only. Context's "
-"notes on copied runs link to the same task."
-msgstr ""
-"如果一个任务与它所来自的任务在同一个沙箱里工作，它的页头有一个 **Shared workspace** "
-"标记，提示文字写出那个任务；页头只有一行，或者宽度在 26rem 到 56rem 之间时，标记只显示图标。Fork "
-"复制来源的轮次，但不复制它们的事件，所以它的 Trajectory 从运行这些轮次的任务里读取：先对它 Fork "
-"自的那一轮（`fork_anchor_job_id`）读取 `GET "
-"/v1/agent/jobs/{job_id}/thread/events`，再沿 Fork "
-"链向上，最多读四个任务。继承来的步骤排在最前面，显示为浅色，下方有一条分隔线，写着 **Forked from “title” at turn "
-"N**，并链接到那个任务。如果链上更早的某个任务无法读取，或者这条链超过四个任务，分隔线会说明最早的那些步骤缺失。如果读取失败，分隔线提供 "
-"**Retry**，再次打开 Trajectory 也会重新读取。只有 Fork 自己的轮次提供 Run details。Context "
-"中关于复制来的运行的说明也链接到同一个任务。"
+#: ../developer/web-app.md
+msgid "A task that works in the same sandbox as the task it came from has a **Shared workspace** badge in its header, whose tooltip names that task; in a header of one row, or one of 26rem to 56rem, the badge shows only its icon. A fork copies its source's turns but not what was done in them, so its Trajectory reads that from the tasks that ran them: `GET /v1/agent/jobs/{job_id}/thread/trajectory` for the turn it was forked from (`fork_anchor_job_id`), then up a chain of forks, at most four tasks. The inherited steps come first, faded, above a divider that says **Forked from “title” at turn N** and links to that task. If an earlier task in the chain cannot be read, or the chain is longer than four tasks, the divider says that the earliest steps are missing. If the read fails, the divider offers **Retry**, and opening the Trajectory again also reads again. Run details is offered for the fork's own turns only. Context's notes on copied runs link to the same task."
+msgstr "如果一个任务与它所来自的任务在同一个沙箱里工作，它的页头有一个 **Shared workspace** 标记，提示文字写出那个任务；页头只有一行，或者宽度在 26rem 到 56rem 之间时，标记只显示图标。Fork 复制来源的轮次，但不复制其中做过的事，所以它的 Trajectory 从运行这些轮次的任务里读取这些内容：先对它 Fork 自的那一轮（`fork_anchor_job_id`）读取 `GET /v1/agent/jobs/{job_id}/thread/trajectory`，再沿 Fork 链向上，最多读四个任务。继承来的步骤排在最前面，显示为浅色，下方有一条分隔线，写着 **Forked from “title” at turn N**，并链接到那个任务。如果链上更早的某个任务无法读取，或者这条链超过四个任务，分隔线会说明最早的那些步骤缺失。如果读取失败，分隔线提供 **Retry**，再次打开 Trajectory 也会重新读取。只有 Fork 自己的轮次提供 Run details。Context 中关于复制来的运行的说明也链接到同一个任务。"
 
 #: ../developer/web-app.md:1622
 msgid ""
@@ -3462,22 +3216,8 @@ msgid ""
 msgstr "输入框的状态行、Trajectory 中的 **Elapsed**，以及 Context 中 Timing stats 的总数"
 
 #: ../developer/web-app.md
-msgid ""
-"Each attempt's start to its end, summed by `attemptTotal` over `POST "
-"/v1/agent/jobs/trajectory-telemetry`. It covers the turns the page has "
-"loaded. A running attempt counts from the start its turn's row records to"
-" now, once a second, in both places from one value (`liveAttempts.ts`), "
-"and the Trajectory marks it with a pulsing dot. Its tooltip says that "
-"runs are left out while an attempt whose row records no start has not "
-"ended, or while the steps include a turn the page has not loaded. "
-"**Measurements** in a run's details splits each attempt's own time."
-msgstr ""
-"每次尝试从开始到结束的时间，由 `attemptTotal` 根据 `POST /v1/agent/jobs/trajectory-"
-"telemetry` "
-"求和。只包括页面已加载的轮次。正在运行的尝试从该轮记录的开始时间算到现在，每秒更新一次，两处显示的是同一个值（`liveAttempts.ts`），Trajectory"
-" "
-"中还带一个闪动的圆点。有尝试尚未结束而它所在的轮次没有记录开始时间时，或步骤中包含页面尚未加载的轮次时，悬停提示会说明有运行没有计入。运行详情中的"
-" **Measurements** 列出每次尝试自己时间的划分。"
+msgid "Each attempt's start to its end, summed by `attemptTotal` over the attempts of the trajectory (`attemptTimings.ts`), or over the turn's row while its attempts are not read. It covers the turns the page has loaded. A running attempt counts from the start its turn's row records to now, once a second, in both places from one value (`liveAttempts.ts`), and the Trajectory marks it with a pulsing dot. Its tooltip says that runs are left out while an attempt whose row records no start has not ended, or while the steps include a turn the page has not loaded. **Measurements** in a run's details splits each attempt's own time."
+msgstr "每次尝试从开始到结束的时间，由 `attemptTotal` 对轨迹中的各次尝试求和（`attemptTimings.ts`）；还没有读到某一轮的尝试时，取自该轮的记录。只包括页面已加载的轮次。正在运行的尝试从该轮记录的开始时间算到现在，每秒更新一次，两处显示的是同一个值（`liveAttempts.ts`），Trajectory 中还带一个闪动的圆点。有尝试尚未结束而它所在的轮次没有记录开始时间时，或步骤中包含页面尚未加载的轮次时，悬停提示会说明有运行没有计入。运行详情中的 **Measurements** 列出每次尝试自己时间的划分。"
 
 #: ../developer/web-app.md
 msgid "Using tools, other work"
@@ -3512,16 +3252,8 @@ msgid "A tool call's row in the Trajectory, and its details"
 msgstr "Trajectory 中工具调用的行，以及它的详情"
 
 #: ../developer/web-app.md
-msgid ""
-"**Call to result** is the time from the call's stored record to its "
-"result's, and is the one a row shows. **Duration** in the details is the "
-"tool's own run as the sandbox hooks measured it, with **Call to result** "
-"beside it. For a call without that measurement, **Duration** is the time "
-"between the two records."
-msgstr ""
-"**Call to result** 是从调用的存储记录到其结果记录的时间，行中显示的就是它。详情中的 **Duration** "
-"是沙盒钩子测得的工具自身运行时间，旁边列出 **Call to result**。没有这项测量的调用，**Duration** "
-"就是两条记录之间的时间。"
+msgid "**Duration** is the tool's own run as the sandbox hooks measured it, and is the one a row shows. **Call to result** is the time from the call to its result as the host read them from the agent's output, and stands beside **Duration** in the details. For a call without that measurement, **Duration** in the details is the call to its result, and the row's tooltip names it so."
+msgstr "**Duration** 是沙盒钩子测得的工具自身运行时间，行中显示的就是它。**Call to result** 是主机从 agent 的输出中读到调用和读到结果之间的时间，在详情中列在 **Duration** 旁边。没有这项测量的调用，详情中的 **Duration** 就是从调用到结果的时间，行的悬停提示也这样称呼它。"
 
 #: ../developer/web-app.md
 msgid "Timing stats slices"
@@ -3576,36 +3308,16 @@ msgid "The composer's status line"
 msgstr "输入框的状态行"
 
 #: ../developer/web-app.md
-msgid ""
-"The steps of `executionSteps` that start from a tool call's record, from "
-"every turn, loaded or not. Every runtime writes one record per call, so "
-"the count means the same for each."
-msgstr ""
-"`executionSteps` "
-"中以工具调用记录开头的步骤，涵盖每一轮，无论页面是否已加载。每种运行时都为每次调用写一条记录，所以这个数字对每种运行时含义相同。"
+msgid "The tool calls of the trajectory, from every turn, loaded or not. A call is one span on every runtime, so the count means the same for each."
+msgstr "轨迹中的工具调用，涵盖每一轮，无论页面是否已加载。在每种运行时上，一次调用都是一个 span，所以这个数字对每种运行时含义相同。"
 
 #: ../developer/web-app.md
 msgid "The step count in the Trajectory"
 msgstr "Trajectory 中的步骤数"
 
 #: ../developer/web-app.md
-msgid ""
-"`executionSteps` of the trajectory's projection: every step but the "
-"runtime records. A runtime that records a message's identity makes one "
-"step per message, and one that does not makes one per record, so the same"
-" work can give different counts on different runtimes. Each step is on "
-"one of the overview's lanes, **User**, **Assistant**, **Tools** or "
-"**Other**. The rows listed without a number, such as **Sandbox setup**, "
-"are not steps and are not in this count (see [The platform's records in "
-"the Trajectory](#the-platforms-records-in-the-trajectory)). They are not "
-"model requests. The tool-call count is lower than **Tools** when the "
-"Tools lane holds diff records or results whose call was not stored."
-msgstr ""
-"轨迹投影经 `executionSteps` "
-"得到的步骤，即除运行时记录以外的所有步骤。记录了消息标识的运行时每条消息算一步，没有记录的每条记录算一步，所以同样的工作在不同运行时上可能得到不同的步骤数。每个步骤都在概览的某一行上：**User**、**Assistant**、**Tools**"
-" 或 **Other**。没有编号的行，例如 **Sandbox setup**，不是步骤，也不计入这个数（见 [Trajectory "
-"中的平台记录](#the-platforms-records-in-the-trajectory)）。步骤数不是模型请求数。如果 Tools "
-"这一行包含 diff 记录或没有存储调用的结果，工具调用数会比 **Tools** 少。"
+msgid "One for each prompt, answer and tool call, and for each event that `eventStep.ts` counts. A runtime that does not tell its answers apart makes one step for each text and each thought, so the same work can give different counts on different runtimes. Each step is on one of the overview's lanes, **User**, **Assistant**, **Tools** or **Other**. The rows listed without a number, such as **Sandbox setup**, are not steps and are not in this count (see [The platform's records in the Trajectory](#the-platforms-records-in-the-trajectory)). They are not model requests. The tool-call count is lower than **Tools** when the Tools lane holds diffs or results whose call is not known."
+msgstr "每条提示、每个回答和每次工具调用各算一步，`eventStep.ts` 计入的每个事件也算一步。不区分各个回答的运行时，每段文本和每段思考各算一步，所以同样的工作在不同运行时上可能得到不同的步骤数。每个步骤都在概览的某一行上：**User**、**Assistant**、**Tools** 或 **Other**。没有编号的行，例如 **Sandbox setup**，不是步骤，也不计入这个数（见 [Trajectory 中的平台记录](#the-platforms-records-in-the-trajectory)）。步骤数不是模型请求数。如果 Tools 这一行包含 diff 或不知道属于哪次调用的结果，工具调用数会比 **Tools** 少。"
 
 #: ../developer/web-app.md
 msgid "Model requests"
@@ -3702,28 +3414,9 @@ msgstr ""
 "`requestLedger`：请求计量器测得的系统提示词和工具 "
 "schema、平台在运行的提示词外加上的文字（`platform`），以及按类别列出的存储条目。两张卡片显示同一个总数，每个类别的大小与趋势图悬停提示中这次请求的数字相同。没有测量过的部分标为未记录。最新一轮中的请求会随视图的每次读取重新读取，因为它测得的前缀可能在请求列出之后才到；还没有可读内容的请求会在再次显示时重新读取。"
 
-#: ../developer/web-app.md:1734
-msgid ""
-"Token counts are written by `formatTokens` in "
-"[`metricFormat.ts`](../../apps/frontend/src/lib/metricFormat.ts): "
-"uppercase K, M and B, and at most one decimal (`523.3K`, `5.8M`). An "
-"estimate is written the same way: no number carries an approximation or "
-"lower-bound sign. Durations are written by `formatDuration` in the same "
-"file, the size of a file by `formatFileSize`, memory and disk in Admin by"
-" `formatBinaryBytes`, and other counts by `compactCount`. The tool-call "
-"count is taken from the trajectory's projection. While a turn runs it is "
-"counted at most once every 15 seconds, except on the Trajectory tab or "
-"with a step open in the inspector: there the page has built the "
-"projection already, and the count follows each event as the Trajectory's "
-"own does."
-msgstr ""
-"token 数由 [`metricFormat.ts`](../../apps/frontend/src/lib/metricFormat.ts)"
-" 中的 `formatTokens` 格式化：K、M 和 B "
-"大写，最多一位小数（`523.3K`、`5.8M`），估算值的写法相同：任何数字都不带约等号或大于等于号。时长由同一文件中的 "
-"`formatDuration` 格式化，文件大小由 `formatFileSize` 格式化，管理后台的内存和磁盘由 "
-"`formatBinaryBytes` 格式化，其他计数由 `compactCount` 格式化。工具调用次数取自轨迹的投影。轮次运行期间，每 "
-"15 秒最多统计一次；但在 Trajectory 标签页上，或在检查器中打开了某个步骤时，页面已经构建好投影，计数随每个事件更新，与 "
-"Trajectory 自己的计数一致。"
+#: ../developer/web-app.md
+msgid "Token counts are written by `formatTokens` in [`metricFormat.ts`](../../apps/frontend/src/lib/metricFormat.ts): uppercase K, M and B, and at most one decimal (`523.3K`, `5.8M`). An estimate is written the same way: no number carries an approximation or lower-bound sign. Durations are written by `formatDuration` in the same file, the size of a file by `formatFileSize`, memory and disk in Admin by `formatBinaryBytes`, and other counts by `compactCount`. The tool-call count is taken from the trajectory the page holds, and follows a running turn."
+msgstr "token 数由 [`metricFormat.ts`](../../apps/frontend/src/lib/metricFormat.ts) 中的 `formatTokens` 格式化：K、M 和 B 大写，最多一位小数（`523.3K`、`5.8M`），估算值的写法相同：任何数字都不带约等号或大于等于号。时长由同一文件中的 `formatDuration` 格式化，文件大小由 `formatFileSize` 格式化，管理后台的内存和磁盘由 `formatBinaryBytes` 格式化，其他计数由 `compactCount` 格式化。工具调用次数取自页面持有的轨迹，并随正在运行的轮次更新。"
 
 #: ../developer/web-app.md:1746
 msgid ""
@@ -4321,21 +4014,9 @@ msgid ""
 "with its count."
 msgstr "**Some tools encountered errors**：共享 agent 会话的提示，附带错误数。"
 
-#: ../developer/web-app.md:2041
-msgid ""
-"The details of **Sandbox setup** list every stage in the order it was "
-"recorded, with two times. **At** counts from the host claiming the run, "
-"or from the first stage when the claim is not recorded. **Took** is the "
-"time since the stage above it, because most stages are recorded when they"
-" end. The scripts of the task's environment are below the stage that ran "
-"them, each with its result and its own time; a script that ran in an "
-"earlier run keeps both from then. **Raw** has the stored records of all "
-"stages."
-msgstr ""
-"**Sandbox setup** 的详情按记录顺序列出每个阶段，并给出两个时间。**At** "
-"从主机接手这次运行算起；没有记录接手时间时，从第一个阶段算起。**Took** "
-"是距上一个阶段的时间，因为大多数阶段在结束时才记录。任务环境的脚本列在运行它们的阶段下面，各有自己的结果和用时；在先前运行中执行过的脚本保留当时的结果和用时。**Raw**"
-" 有所有阶段的存储记录。"
+#: ../developer/web-app.md
+msgid "The details of **Sandbox setup** list every stage in the order it was recorded, with two times. **At** counts from the host claiming the run, or from the first stage when the claim is not recorded. **Took** is the time since the stage above it, because most stages are recorded when they end. The scripts of the task's environment are below the stage that ran them, each with its result and its own time; a script that ran in an earlier run keeps both from then. **Raw** has the spans of all stages."
+msgstr "**Sandbox setup** 的详情按记录顺序列出每个阶段，并给出两个时间。**At** 从主机接手这次运行算起；没有记录接手时间时，从第一个阶段算起。**Took** 是距上一个阶段的时间，因为大多数阶段在结束时才记录。任务环境的脚本列在运行它们的阶段下面，各有自己的结果和用时；在先前运行中执行过的脚本保留当时的结果和用时。**Raw** 有所有阶段的 span。"
 
 #: ../developer/web-app.md:2049
 msgid ""
@@ -4446,62 +4127,13 @@ msgstr ""
 "[`trajectory-reading.spec.ts`](../../apps/frontend/e2e/trajectory-"
 "reading.spec.ts) 在浏览器中检查：列表会跟随新步骤、停在读者的位置，并在取消筛选时保持位置不变。"
 
-#: ../developer/web-app.md:2103
-msgid ""
-"Outside text fields, dialogs, menus and the workspace, the Trajectory tab"
-" answers to single keys: `j` and `k` select the next and previous listed "
-"step, `]` and `[` the first step of the next and previous run, `e` the "
-"next failed step, `c` copies the selected step's stored records, and `?` "
-"lists the keys. `/` focuses the step search. `f` and then, within a "
-"second and a half, `e`, `t` or `m` turns the **Errors**, **Tools** or "
-"**Assistant** chip on, or off again. `o` opens or folds one to-do's "
-"section: the one with focus, else the selected step's while it is in "
-"view, else the one at the top of the view or the first below it with its "
-"header in view. `O` opens every section, or folds them all when all are "
-"open. `1`, `2` and `3` show Chat, Trajectory and Context, from any of the"
-" three (`singleKeys.ts`). None of them takes a modifier, so the Ctrl and "
-"Command chords keep working, and Escape closes the key list before the "
-"step inspector. **Settings → Keyboard shortcuts** lists them as well, and"
-" its **Single-key shortcuts** switch turns all of them off for the "
-"account in this browser (`singleKeysPreference.ts`). The `?` button still"
-" opens the list, which then says that they are off."
-msgstr ""
-"焦点不在文本框、对话框、菜单和工作区中时，Trajectory 标签页响应单个按键：`j` 和 `k` 选择列表中的下一个和上一个步骤，`]` 和"
-" `[` 选择下一次和上一次运行的第一步，`e` 选择下一个失败的步骤，`c` 复制所选步骤存储的记录，`?` 列出这些按键。`/` "
-"将焦点移到步骤搜索框。先按 `f`，再在一秒半内按 `e`、`t` 或 `m`，可以打开或再次关闭 **Errors**、**Tools** 或 "
-"**Assistant** 筛选。`o` "
-"展开或折叠一个待办事项的节：优先是焦点所在的节，其次是所选步骤的节（仅当它在视图中时），否则是视图顶部的节，或其下方第一个标题在视图中的节。`O`"
-" 展开所有节；如果已全部展开，则全部折叠。`1`、`2` 和 `3` 显示 Chat、Trajectory 和 "
-"Context，在这三个标签页中都可用（`singleKeys.ts`）。这些按键都不带修饰键，所以 Ctrl 和 Command "
-"组合键照常可用；按 Escape 时先关闭按键列表，再关闭步骤检查器。**Settings → Keyboard shortcuts** "
-"也列出了这些按键，其中的 **Single-key shortcuts** "
-"开关可以为该账户在此浏览器中关闭全部这些按键（`singleKeysPreference.ts`）。`?` "
-"按钮仍可打开列表，列表会说明这些按键已关闭。"
+#: ../developer/web-app.md
+msgid "Outside text fields, dialogs, menus and the workspace, the Trajectory tab answers to single keys: `j` and `k` select the next and previous listed step, `]` and `[` the first step of the next and previous run, `e` the next failed step, `c` copies the selected step's spans as JSON, one a line, and `?` lists the keys. `/` focuses the step search. `f` and then, within a second and a half, `e`, `t` or `m` turns the **Errors**, **Tools** or **Assistant** chip on, or off again. `o` opens or folds one to-do's section: the one with focus, else the selected step's while it is in view, else the one at the top of the view or the first below it with its header in view. `O` opens every section, or folds them all when all are open. `1`, `2` and `3` show Chat, Trajectory and Context, from any of the three (`singleKeys.ts`). None of them takes a modifier, so the Ctrl and Command chords keep working, and Escape closes the key list before the step inspector. **Settings → Keyboard shortcuts** lists them as well, and its **Single-key shortcuts** switch turns all of them off for the account in this browser (`singleKeysPreference.ts`). The `?` button still opens the list, which then says that they are off."
+msgstr "焦点不在文本框、对话框、菜单和工作区中时，Trajectory 标签页响应单个按键：`j` 和 `k` 选择列表中的下一个和上一个步骤，`]` 和 `[` 选择下一次和上一次运行的第一步，`e` 选择下一个失败的步骤，`c` 以 JSON 格式复制所选步骤的 span，每行一个，`?` 列出这些按键。`/` 将焦点移到步骤搜索框。先按 `f`，再在一秒半内按 `e`、`t` 或 `m`，可以打开或再次关闭 **Errors**、**Tools** 或 **Assistant** 筛选。`o` 展开或折叠一个待办事项的节：优先是焦点所在的节，其次是所选步骤的节（仅当它在视图中时），否则是视图顶部的节，或其下方第一个标题在视图中的节。`O` 展开所有节；如果已全部展开，则全部折叠。`1`、`2` 和 `3` 显示 Chat、Trajectory 和 Context，在这三个标签页中都可用（`singleKeys.ts`）。这些按键都不带修饰键，所以 Ctrl 和 Command 组合键照常可用；按 Escape 时先关闭按键列表，再关闭步骤检查器。**Settings → Keyboard shortcuts** 也列出了这些按键，其中的 **Single-key shortcuts** 开关可以为该账户在此浏览器中关闭全部这些按键（`singleKeysPreference.ts`）。`?` 按钮仍可打开列表，列表会说明这些按键已关闭。"
 
-#: ../developer/web-app.md:2121
-msgid ""
-"The step open in the inspector is in the page's address as a fragment, "
-"such as `#run-2/step-tool:1:toolu_01`: the run number, then the step's "
-"key without the run's job id. A step's display number changes when "
-"history backfills, so the fragment uses the key. Selecting a step "
-"replaces the fragment without adding a history entry, and closing the "
-"inspector removes it. An address with a step's fragment opens the "
-"Trajectory tab and selects that step once the page has read its run, "
-"unless the reader selects another step first. Once the page has read "
-"every event and no step matches, it removes the fragment and says that "
-"the linked step is not in this task. **Copy link to step** in the "
-"inspector's header copies the address. The path changes to the newest "
-"run's job when a run starts (see [The turn the page shows](#the-turn-the-"
-"page-shows)), and the fragment stays, so a copied link still opens the "
-"step after later runs."
-msgstr ""
-"检查器中打开的步骤会以片段的形式写在页面地址中，例如 `#run-2/step-tool:1:toolu_01`：先是运行编号，然后是去掉该运行 "
-"job id "
-"的步骤键。步骤的显示编号会在补载历史时变化，所以片段使用步骤键。选择步骤时会替换片段，不会新增历史记录条目；关闭检查器时会移除片段。打开带有步骤片段的地址时，页面会打开"
-" Trajectory "
-"标签页，并在读取到该运行后选中这个步骤，除非读者先选择了其他步骤。页面读完所有事件后，如果没有匹配的步骤，就会移除片段，并提示链接指向的步骤不在此任务中。检查器页头的"
-" **Copy link to step** 会复制这个地址。运行开始时，路径会换成最新一次运行的 job（见[页面显示的轮次](#the-"
-"turn-the-page-shows)），片段保持不变，所以复制的链接在之后的运行开始后仍能打开该步骤。"
+#: ../developer/web-app.md
+msgid "The step open in the inspector is in the page's address as a fragment, such as `#run-2/step-12:3`: the run number, then the step's key, which is its attempt's id and the number of its span, or `user` for the run's prompt. A step's display number changes when history backfills, so the fragment uses the key. Selecting a step replaces the fragment without adding a history entry, and closing the inspector removes it. An address with a step's fragment opens the Trajectory tab and selects that step once the page has read its run, unless the reader selects another step first. Once the page has read the whole trajectory and no step matches, it removes the fragment and says that the linked step is not in this task. **Copy link to step** in the inspector's header copies the address. The path changes to the newest run's job when a run starts (see [The turn the page shows](#the-turn-the-page-shows)), and the fragment stays, so a copied link still opens the step after later runs."
+msgstr "检查器中打开的步骤会以片段的形式写在页面地址中，例如 `#run-2/step-12:3`：先是运行编号，然后是步骤键，即它的 attempt 的 id 和 span 的编号，运行的提示则是 `user`。步骤的显示编号会在补载历史时变化，所以片段使用步骤键。选择步骤时会替换片段，不会新增历史记录条目；关闭检查器时会移除片段。打开带有步骤片段的地址时，页面会打开 Trajectory 标签页，并在读取到该运行后选中这个步骤，除非读者先选择了其他步骤。页面读完整个轨迹后，如果没有匹配的步骤，就会移除片段，并提示链接指向的步骤不在此任务中。检查器页头的 **Copy link to step** 会复制这个地址。运行开始时，路径会换成最新一次运行的 job（见[页面显示的轮次](#the-turn-the-page-shows)），片段保持不变，所以复制的链接在之后的运行开始后仍能打开该步骤。"
 
 #: ../developer/web-app.md:2134
 msgid ""
@@ -5588,25 +5220,37 @@ msgstr "按钮"
 
 #: ../developer/web-app.md:2651
 msgid ""
-"Every filled or outlined button takes its look from `ui-button` and one "
-"style class in "
-"[`globals.css`](../../apps/frontend/src/styles/globals.css), never from "
-"fills, borders and corners written by hand:"
+"A button of words is a "
+"[`Button`](../../apps/frontend/src/components/ui/Button.tsx), and a link "
+"that looks like one takes `buttonClass(look, size)` from the same file. "
+"Each look is a set of classes in "
+"[`globals.css`](../../apps/frontend/src/styles/globals.css), never fills,"
+" borders and corners written by hand:"
 msgstr ""
-"每个有填充或边框的按钮都从 `ui-button` 加上 "
+"带文字的按钮都用 "
+"[`Button`](../../apps/frontend/src/components/ui/Button.tsx)；外观像按钮的链接，用同一文件里的"
+" `buttonClass(look, size)`。每种外观都是 "
 "[`globals.css`](../../apps/frontend/src/styles/globals.css) "
-"中的一个样式类得到外观，不手写填充、边框和圆角："
+"中的一组类，不手写填充、边框和圆角："
 
 #: ../developer/web-app.md
-msgid "Class"
+msgid "`look`"
 msgstr ""
+
+#: ../developer/web-app.md
+msgid "Classes"
+msgstr "类"
 
 #: ../developer/web-app.md
 msgid "Use"
+msgstr "用途"
+
+#: ../developer/web-app.md
+msgid "`primary`"
 msgstr ""
 
 #: ../developer/web-app.md
-msgid "`ui-button-primary`"
+msgid "`ui-button ui-button-primary`"
 msgstr ""
 
 #: ../developer/web-app.md
@@ -5616,7 +5260,11 @@ msgid ""
 msgstr "发送、保存或确认的那一个操作：Run、Send、Save、Connect、Approve、Sign in"
 
 #: ../developer/web-app.md
-msgid "`ui-button-secondary`"
+msgid "`secondary`, unless told otherwise"
+msgstr "`secondary`（默认）"
+
+#: ../developer/web-app.md
+msgid "`ui-button ui-button-secondary`"
 msgstr ""
 
 #: ../developer/web-app.md
@@ -5626,7 +5274,11 @@ msgid ""
 msgstr "其他操作，以及打开另一个页面的链接，例如 **Open PR** 或 **Continue in a new task**"
 
 #: ../developer/web-app.md
-msgid "`ui-button-ghost`"
+msgid "`ghost`"
+msgstr ""
+
+#: ../developer/web-app.md
+msgid "`ui-button ui-button-ghost`"
 msgstr ""
 
 #: ../developer/web-app.md
@@ -5634,35 +5286,74 @@ msgid "Cancel, and quiet actions in a row or a toolbar"
 msgstr "Cancel，以及一行或工具栏里不显眼的操作"
 
 #: ../developer/web-app.md
-msgid "`ui-button-danger`"
+msgid "`danger`"
+msgstr ""
+
+#: ../developer/web-app.md
+msgid "`ui-button ui-button-danger`"
 msgstr ""
 
 #: ../developer/web-app.md
 msgid "Confirming something that can't be undone"
 msgstr "确认无法撤销的操作"
 
-#: ../developer/web-app.md:2662
+#: ../developer/web-app.md
+msgid "`quiet`"
+msgstr ""
+
+#: ../developer/web-app.md
+msgid "`ui-button ui-button-ghost ui-button-quiet`"
+msgstr ""
+
+#: ../developer/web-app.md
+msgid "In the row a turn ends with. An icon alone adds `ui-button-quiet-icon`"
+msgstr "轮次结尾的那一行里。只有图标时再加 `ui-button-quiet-icon`"
+
+#: ../developer/web-app.md
+msgid "`link`, which has no `size`"
+msgstr "`link`，没有 `size`"
+
+#: ../developer/web-app.md
+msgid "`ui-link`"
+msgstr ""
+
+#: ../developer/web-app.md
+msgid "An action among words, which looks like a link"
+msgstr "文字中间的操作，看起来像链接"
+
+#: ../developer/web-app.md:2667
 msgid ""
 "A button that only starts something destructive, such as one that opens a"
-" confirmation, is secondary or ghost with `text-status-error`. Inside a "
-"list row or a panel's toolbar, add `ui-button-compact`. In the row a turn"
-" ends with, add `ui-button-quiet` to `ui-button-ghost` (`TURN_ACTION` in "
-"[`TurnActionRow.tsx`](../../apps/frontend/src/components/features/agents/conversation/TurnActionRow.tsx)),"
-" and `ui-button-quiet-icon` for an icon alone. `buttonStyles.test.ts` "
-"fails on a solid fill with light text written by hand."
+" confirmation, is secondary or ghost with `text-status-error`. "
+"`size=\"compact\"` is for a list row or a panel's toolbar, and "
+"`size=\"sm\"` for 13px text."
 msgstr ""
-"只是开始一项破坏性操作的按钮（例如打开确认框的按钮）用 secondary 或 ghost，并加上 `text-status-"
-"error`。在列表的一行或面板的工具栏里，加上 `ui-button-compact`。在轮次结尾的那一行里，在 `ui-button-"
-"ghost` 之外加上 `ui-button-"
-"quiet`（[`TurnActionRow.tsx`](../../apps/frontend/src/components/features/agents/conversation/TurnActionRow.tsx)"
-" 里的 `TURN_ACTION`），只有图标的再加上 `ui-button-quiet-icon`。手写的实色填充加浅色文字会让 "
-"`buttonStyles.test.ts` 失败。"
+"只是开始一项破坏性操作的按钮（例如打开确认框的按钮）用 secondary 或 ghost，再加 `text-status-"
+"error`。`size=\"compact\"` 用于列表行或面板的工具栏，`size=\"sm\"` 用于 13px 的文字。"
 
-#: ../developer/web-app.md:2670
+#: ../developer/web-app.md:2671
+msgid ""
+"`busy` says that what the button sent is on its way: `primary` and "
+"`danger` keep their colour, and the other looks grey. `held` says that "
+"something else has to end first: every look greys. Either way the button "
+"keeps the focus and a press does nothing. `disabled` is for a button that"
+" may not be pressed, such as Save on an empty form."
+msgstr ""
+"`busy` 表示这个按钮发出的请求还没有结束：`primary` 和 `danger` 按钮保持原来的颜色，其他外观的按钮变灰。`held` "
+"表示要先等别的事情结束：所有外观的按钮都变灰。两种情况下按钮都保留焦点，按下不起作用。`disabled` 用于不能按的按钮，例如空表单上的 "
+"Save。"
+
+#: ../developer/web-app.md:2677
+msgid ""
+"Many older buttons still write these classes out. `buttonStyles.test.ts` "
+"fails on a solid fill with light text written by hand."
+msgstr "许多较早的按钮仍然直接写出这些类。手写实色填充加浅色文字会使 `buttonStyles.test.ts` 失败。"
+
+#: ../developer/web-app.md:2680
 msgid "Shared components"
 msgstr "共用组件"
 
-#: ../developer/web-app.md:2672
+#: ../developer/web-app.md:2682
 msgid ""
 "A page is put together from the parts in "
 "[`components/ui`](../../apps/frontend/src/components/ui), so that a "
@@ -5776,6 +5467,34 @@ msgid "Ties the label, hint and error to the control"
 msgstr "把标签、提示和错误与控件关联起来"
 
 #: ../developer/web-app.md
+msgid "A number with its unit"
+msgstr "带单位的数字"
+
+#: ../developer/web-app.md
+msgid "[`AmountField`](../../apps/frontend/src/components/ui/AmountField.tsx)"
+msgstr ""
+
+#: ../developer/web-app.md
+msgid ""
+"Its value stays in the stored unit. The reader picks the unit it is shown"
+" in, and the arrow keys change it by one"
+msgstr "值始终以存储时的单位保存。读者可以选择显示用的单位，方向键每次增减一"
+
+#: ../developer/web-app.md
+msgid "A list of short entries"
+msgstr "由短条目组成的列表"
+
+#: ../developer/web-app.md
+msgid "[`ListField`](../../apps/frontend/src/components/ui/ListField.tsx)"
+msgstr ""
+
+#: ../developer/web-app.md
+msgid ""
+"Enter or a comma adds an entry, and pasted text adds each of its parts. "
+"`ordered` lets an entry be moved"
+msgstr "按 Enter 或逗号添加一个条目，粘贴的文本会逐段添加。加上 `ordered` 后可以移动条目"
+
+#: ../developer/web-app.md
 msgid "A search box"
 msgstr "搜索框"
 
@@ -5808,6 +5527,18 @@ msgid ""
 msgstr "输入内容之前，点击外部会关闭它；`closeOnScrim={false}` 则始终不允许"
 
 #: ../developer/web-app.md
+msgid "One entry of a list, over its page"
+msgstr "在页面上方显示列表中的一个条目"
+
+#: ../developer/web-app.md
+msgid "[`Drawer`](../../apps/frontend/src/components/ui/Drawer.tsx)"
+msgstr ""
+
+#: ../developer/web-app.md
+msgid "A dialog at the window's right edge, which covers a phone"
+msgstr "位于窗口右侧边缘的对话框，在手机上会盖住整个页面"
+
+#: ../developer/web-app.md
 msgid "A question before an action"
 msgstr "操作前的确认"
 
@@ -5822,6 +5553,20 @@ msgid ""
 "The first asks in a dialog, the second in the row it is about. Focus "
 "starts on Cancel"
 msgstr "前者在对话框中询问，后者在相关的那一行里询问。焦点起始于 Cancel"
+
+#: ../developer/web-app.md
+msgid "What Escape closes"
+msgstr "按 Escape 关闭什么"
+
+#: ../developer/web-app.md
+msgid "[`useEscape`](../../apps/frontend/src/components/ui/escapeLayers.ts)"
+msgstr ""
+
+#: ../developer/web-app.md
+msgid ""
+"One press closes one layer. Popups are asked first, then panes, then the "
+"page, which stops the run. `DialogFrame` and the menus are layers already"
+msgstr "每按一次只关闭一层：先是弹出层，然后是侧边面板，最后由页面处理，停止运行。`DialogFrame` 和各种菜单已经接入"
 
 #: ../developer/web-app.md
 msgid "The top of a page"
@@ -6023,6 +5768,20 @@ msgid ""
 msgstr "32px，触摸屏上为 44px。`RowMenu` 放一行中不常用的操作"
 
 #: ../developer/web-app.md
+msgid "A button with words that opens a menu"
+msgstr "打开菜单的文字按钮"
+
+#: ../developer/web-app.md
+msgid "[`MenuButton`](../../apps/frontend/src/components/ui/MenuButton.tsx)"
+msgstr ""
+
+#: ../developer/web-app.md
+msgid ""
+"For the ways to do one thing, such as Export. `note` is a line that holds"
+" for all of them"
+msgstr "用于同一件事的几种做法，例如 Export。`note` 是一行对所有选项都适用的说明"
+
+#: ../developer/web-app.md
 msgid "Copying"
 msgstr "复制"
 
@@ -6076,7 +5835,7 @@ msgstr "图标"
 msgid "[`icons`](../../apps/frontend/src/components/ui/icons.tsx)"
 msgstr ""
 
-#: ../developer/web-app.md:2710
+#: ../developer/web-app.md:2723
 msgid ""
 "Motion comes from [`motion.ts`](../../apps/frontend/src/lib/motion.ts), "
 "and every part keeps still for a reader who asked for less of it. A part "
@@ -6085,23 +5844,126 @@ msgstr ""
 "动效来自 "
 "[`motion.ts`](../../apps/frontend/src/lib/motion.ts)；如果读者要求减少动效，每个部件都保持静止。部件缺少某项功能时，为它增加一个属性，不要复制一份。"
 
-#: ../developer/web-app.md:2714
+#: ../developer/web-app.md:2727
 msgid ""
 "An admin page is an "
 "[`AdminPage`](../../apps/frontend/src/app/(agents)/admin/AdminPage.tsx). "
 "A read of it that failed is a `ReadNotice`, which says so when the page "
 "still shows the answer from before. A list read page by page is a "
 "`CursorList`, or has an `OffsetPager` where the page is an offset into "
-"it. Its filters are kept in the address by `useQueryFilters`."
+"it. Its filters are kept in the address by `useQueryFilters`. Where a row"
+" opens in a drawer, its third argument names the open row, and Back then "
+"closes the drawer."
 msgstr ""
 "管理后台的页面是一个 "
 "[`AdminPage`](../../apps/frontend/src/app/(agents)/admin/AdminPage.tsx)。读取失败时显示"
 " `ReadNotice`；如果页面仍在显示之前的应答，它会说明这一点。逐页读取的列表使用 `CursorList`；按偏移量分页的列表使用 "
-"`OffsetPager`。列表的筛选条件由 `useQueryFilters` 保存在地址中。"
+"`OffsetPager`。列表的筛选条件由 `useQueryFilters` 保存在地址中。如果一行在抽屉中打开，"
+"它的第三个参数给出打开的行，浏览器的后退按钮会关闭抽屉。"
 
-#: ../developer/web-app.md:2719
+#: ../developer/web-app.md:2734
+msgid ""
+"A list that is a page of its own is put together from "
+"[`components/features/admin/list`](../../apps/frontend/src/components/features/admin/list)."
+" `ListHead` is the title with its actions and tabs. Under it a `ListArea`"
+" holds the `ListToolbar` and the `ListTable`:"
+msgstr ""
+"自成一页的列表由 "
+"[`components/features/admin/list`](../../apps/frontend/src/components/features/admin/list)"
+" 中的部件拼成。`ListHead` 是标题以及它的操作和标签页。它下面的 `ListArea` 包含 `ListToolbar` 和 "
+"`ListTable`："
+
+#: ../developer/web-app.md:2739
+msgid ""
+"The toolbar is one line: the search, the views, and at the far end Filter"
+" and Refresh. Whatever else narrows or orders the list is a `ListFilter`,"
+" made by `choiceFilter`, `textFilter` or `linkFilter`. It stands in the "
+"panel behind Filter, applies at once, and is named under the bar while it"
+" applies."
+msgstr ""
+"工具栏只有一行：搜索框、视图，以及最右侧的 Filter 和 Refresh。其他用来缩小列表范围或改变顺序的条件都是 "
+"`ListFilter`，由 `choiceFilter`、`textFilter` 或 `linkFilter` 生成。它们位于 Filter "
+"打开的面板中，选择后立即生效，生效期间显示在工具栏下方。"
+
+#: ../developer/web-app.md:2743
+msgid ""
+"The table has the outline, the failure and the empty list too. While "
+"other rows are read, the ones on screen stay, dimmed. A row opens where "
+"its `RowName` leads, wherever it is pressed: a page, or a `Drawer` whose "
+"entry is in the address."
+msgstr ""
+"表格还负责加载轮廓、读取失败和空列表的显示。读取其他行时，屏幕上的行会变暗但保留在原处。按下一行的任意位置，都会打开该行 `RowName` "
+"指向的内容：一个页面，或者一个 `Drawer`，后者打开的条目会记录在地址中。"
+
+#: ../developer/web-app.md:2747
+msgid ""
+"A column with `folds` goes in a narrower list. The Tailwind variants "
+"`list-narrow` and `list-phone` follow the width of the `ListArea`, not of"
+" the window, because the sidebar can be open, closed or dragged."
+msgstr ""
+"带有 `folds` 的列在较窄的列表中会隐藏。Tailwind 变体 `list-narrow` 和 `list-phone` 依据的是 "
+"`ListArea` 的宽度，而不是窗口的宽度，因为侧边栏可以打开、关闭或拖动。"
+
+#: ../developer/web-app.md:2750
+msgid "`ListStale` stands over rows from an earlier read once a later one failed."
+msgstr "如果后来的一次读取失败，`ListStale` 会显示在先前读取的行上方。"
+
+#: ../developer/web-app.md:2751
+msgid ""
+"`ListWordsProvider` gives the parts their words on a page in the "
+"administrator's language."
+msgstr "在使用管理员语言的页面上，`ListWordsProvider` 为这些部件提供文字。"
+
+#: ../developer/web-app.md:2754
+#: ../developer/web-app.md:2721
+msgid ""
+"Values that an administrator changes use the parts in "
+"[`features/admin/values`](../../apps/frontend/src/components/features/admin/values)."
+" "
+"[`useValueEditor`](../../apps/frontend/src/components/features/admin/values/useValueEditor.ts)"
+" holds the unsaved changes of one editor. It knows a setting by its "
+"document and key, and saves through one function of the type `Save` "
+"([`types.ts`](../../apps/frontend/src/components/features/admin/values/types.ts)),"
+" so it does not know where a value is stored. `SettingRow` is one "
+"setting, whose control can always be edited. `ValueEditing` adds the bar "
+"of unsaved changes, the review before a save, Undo after it, and the "
+"question before the page is left. What a setting needs beside its value, "
+"such as a unit, the names of its choices or what follows from a change, "
+"is a field of `SettingField`."
+msgstr ""
+"管理员修改的值使用 "
+"[`features/admin/values`](../../apps/frontend/src/components/features/admin/values)"
+" "
+"中的部件。[`useValueEditor`](../../apps/frontend/src/components/features/admin/values/useValueEditor.ts)"
+" 保存一个编辑器中尚未保存的修改。它用文档和键来识别一项设置，并通过一个类型为 `Save` "
+"的函数（[`types.ts`](../../apps/frontend/src/components/features/admin/values/types.ts)）保存，因此不知道值存放在哪里。`SettingRow`"
+" 是一项设置，它的控件随时可以编辑。`ValueEditing` "
+"加上未保存修改的浮条、保存前的核对、保存后的撤销，以及离开页面前的询问。一项设置除了值以外需要的内容，例如单位、选项的名称或修改的后果，都是 "
+"`SettingField` 的字段。"
+
+#: ../developer/web-app.md:2720
 msgid "What parts and pages do is shared too:"
 msgstr "组件和页面的行为也是共用的："
+
+#: ../developer/web-app.md
+msgid "What a page reads from the server"
+msgstr "页面从服务器读取的内容"
+
+#: ../developer/web-app.md
+msgid ""
+"[`keptRead`](../../apps/frontend/src/lib/query/keptRead.ts), "
+"[`useRead`](../../apps/frontend/src/components/providers/useRead.ts)"
+msgstr ""
+
+#: ../developer/web-app.md
+msgid ""
+"The first declares a read once. The second shows it: the last answer at "
+"once, a new one behind it, and both the old answer and the error where "
+"that fails. [`reads.json`](../../apps/frontend/src/config/reads.json) "
+"lists the modules that still read in their own way. Do not add to it"
+msgstr ""
+"前者只声明一次读取。后者负责显示：先显示上次的结果，同时在后台重新读取；读取失败时，原来的结果和错误都会显示。[`reads.json`](../../apps/frontend/src/config/reads.json)"
+" 列出仍用自己的方式读取的模块，不要再往里添加"
 
 #: ../developer/web-app.md
 msgid "A button that sends a request"
@@ -6125,18 +5987,23 @@ msgid "A button whose request is out"
 msgstr "请求正在进行的按钮"
 
 #: ../developer/web-app.md
-msgid "`ui-button-held` with `aria-disabled`"
-msgstr "`ui-button-held` 加 `aria-disabled`"
+msgid ""
+"[`Button`](../../apps/frontend/src/components/ui/Button.tsx) with `busy`,"
+" and with `held` while another is out"
+msgstr ""
+"[`Button`](../../apps/frontend/src/components/ui/Button.tsx) 加 "
+"`busy`；等待另一个请求时加 `held`"
 
 #: ../developer/web-app.md
 msgid ""
-"It keeps the focus and can still be pressed: `run` then does nothing, and"
-" a handler that does more checks `busy` first. `SegmentedControl` takes "
-"`held` for the same. `disabled` is for a button that may not be pressed, "
-"such as Save on an empty form"
+"In a list, `busy={busy === row.id} held={busy !== false}`. "
+"`SegmentedControl` takes `held` for the same. A button that still writes "
+"its classes out has `ui-button-held` with `aria-disabled`, and its "
+"handler checks `busy` first"
 msgstr ""
-"焦点保留，按钮仍然可以按：这时 `run` 什么也不做；处理函数如果还做别的事，要先检查 `busy`。`SegmentedControl` 用 "
-"`held` 达到同样的效果。`disabled` 用于当前不允许按的按钮，例如空表单的保存按钮"
+"在列表中写 `busy={busy === row.id} held={busy !== false}`。`SegmentedControl` "
+"也用 `held` 表示同样的状态。仍然直接写类的按钮用 `ui-button-held` 加 `aria-disabled`，它的处理函数先检查"
+" `busy`"
 
 #: ../developer/web-app.md
 msgid "Focus after a row or a button has gone"
@@ -6309,7 +6176,7 @@ msgid ""
 "`exitGhost.tsx` for what has left the page"
 msgstr "`glide.ts` 用于移动的内容，`fade.ts` 用于出现和消失的内容，`exitGhost.tsx` 用于已经离开页面的内容"
 
-#: ../developer/web-app.md:2739
+#: ../developer/web-app.md:2774
 msgid ""
 "Tests beside the parts and in `src/styles` read the source and fail on a "
 "copy made by hand. Each lists the few places that differ on purpose, with"
@@ -6319,11 +6186,11 @@ msgstr ""
 "部件旁边和 `src/styles` "
 "中的测试会读取源码，发现手写的副本就会失败。每个测试都列出少数有意不同的地方及其原因。只有当某个控件确实是另一种东西时，才把它加入列表。"
 
-#: ../developer/web-app.md:2743
+#: ../developer/web-app.md:2778
 msgid "Smaller features"
 msgstr "其他小功能"
 
-#: ../developer/web-app.md:2745
+#: ../developer/web-app.md:2780
 msgid ""
 "**Tooltips**: the icon-only buttons of the task header, the composers and"
 " the sidebar's header show their name in a tooltip, with the shortcut in "
@@ -6344,7 +6211,7 @@ msgstr ""
 "`aria-keyshortcuts` "
 "已经给出了按键（[`Tooltip.tsx`](../../apps/frontend/src/components/ui/Tooltip.tsx)）。"
 
-#: ../developer/web-app.md:2756
+#: ../developer/web-app.md:2791
 msgid ""
 "**Notifications** (**My settings → Notifications**): browser "
 "notifications for agent questions and finished turns, per account, while "
@@ -6353,7 +6220,7 @@ msgstr ""
 "**Notifications**（**My settings → Notifications**）：应用打开期间，针对 agent "
 "提问和已完成轮次的浏览器通知，按账号设置。"
 
-#: ../developer/web-app.md:2758
+#: ../developer/web-app.md:2793
 msgid ""
 "**Plugins** (**+ → Plugins**, before a chat's first task, up to eight): "
 "Claude Code and Codex take `name@marketplace` from a GitHub repository or"
@@ -6365,7 +6232,7 @@ msgstr ""
 "GitHub 仓库或公开 HTTPS marketplace 的 `name@marketplace`；pi、OpenCode 和 Kilo 接受"
 " npm 包名，可固定版本（`@example/plugin@1.2.3`）。安装失败会中止启动，Fork 会继承所选插件。"
 
-#: ../developer/web-app.md:2763
+#: ../developer/web-app.md:2798
 msgid ""
 "**Review**: an independent code-review subagent in a workspace tab, "
 "covering every change since the conversation's original base, told not to"
@@ -6375,7 +6242,7 @@ msgstr ""
 "**Review**：在工作区标签页中启动一个独立的代码审查子 agent，审查对话原始基线以来的所有改动，并要求它不要编辑文件。它需要原生 "
 "Fork，所以不能从已归档的对话或上下文已丢失的对话启动。"
 
-#: ../developer/web-app.md:2767
+#: ../developer/web-app.md:2802
 msgid ""
 "**Watch PR and merge**: a follow-up in which the agent watches checks and"
 " reviews, pushes fixes to the pull request's branch, and merges once the "
@@ -6385,7 +6252,7 @@ msgstr ""
 "**Watch PR and merge**：一条后续消息，agent "
 "在其中关注检查和审查结果，把修复推送到拉取请求的分支，并在最新提交满足必需的检查和审查后合并。它随轮次超时结束。"
 
-#: ../developer/web-app.md:2770
+#: ../developer/web-app.md:2805
 msgid ""
 "**A new version is available**: an open page keeps running the code it "
 "loaded. When the tab is shown, the window is focused, the browser comes "
@@ -6404,7 +6271,7 @@ msgstr ""
 "`AGENT_DEPLOYMENT_SHA` 不同时，页头下方会出现一条提示，提供 "
 "**Reload**。输入框里的文字在输入时就已保存，重新加载后仍在；已添加但还没发送的文件不会保留。渲染时没有版本的页面从不读取。页面显示正在重新连接时，这条提示会等到服务器有应答后再出现。"
 
-#: ../developer/web-app.md:2779
+#: ../developer/web-app.md:2814
 msgid ""
 "**This page is from an earlier version**: when a script or style of the "
 "page cannot be loaded, the page reads `GET /deployment` at once. If the "
@@ -6425,7 +6292,7 @@ msgstr ""
 "rollback)），因此更新后很少有部分加载失败。如果某个部分是因为连接短暂中断而失败，一旦服务器应答并表明运行的是另一个版本，也会显示 "
 "**Reload**。在单独标签页中打开的编辑器，以及没有任务列表的页面，不会显示该提示。"
 
-#: ../developer/web-app.md:2790
+#: ../developer/web-app.md:2825
 msgid ""
 "**Reconnecting**: a deploy or a restart can leave the API unanswered for "
 "a while: the browser gets no response, or the edge answers 502, 503 or "
@@ -6449,7 +6316,7 @@ msgstr ""
 "提示，任务列表和打开的任务的视图在原位变暗。页头和输入框保持原有对比度，页面上的内容不会移动 "
 "([`serverReach.ts`](../../apps/frontend/src/lib/api/serverReach.ts))。服务器给出应答的错误仍显示在出错的位置。"
 
-#: ../developer/web-app.md:2805
+#: ../developer/web-app.md:2840
 msgid ""
 "Watch PR and merge works as the owner through the GitHub relay, with git "
 "and `gh api` REST calls, so the owner needs a GitHub account that may "
@@ -6459,3 +6326,18 @@ msgstr ""
 "Watch PR and merge 以所有者的身份通过 GitHub 中继工作，使用 git 和 `gh api` REST "
 "调用，所以所有者需要一个有权推送到该仓库的 GitHub 账号。中继拒绝 GraphQL，因此 agent "
 "会请所有者把草稿标记为就绪，并且从不合并草稿。"
+
+msgid ""
+"A task whose agent session is lost can still restore its files. The host "
+"first ends everything that the task's agent left running, commands in the"
+" background of its earlier runs included, such as a development server. A"
+" sign-in that is open in the Terminal stays. Until the lost run has ended"
+" on the server, the restore is refused (`files_in_use`) and can be tried "
+"again."
+msgstr ""
+"Agent 会话已丢失的任务仍可以恢复文件。主机会先结束该任务的 Agent 留下的所有进程，包括此前运行留在后台的命令，例如开发服务器。在 "
+"Terminal 中打开的登录会保留。丢失的运行在服务器上结束之前，恢复会被拒绝（`files_in_use`），可以稍后再试。"
+
+msgid "The session is lost and the task's [files are restored](#restoring-files)."
+msgstr "会话已丢失，并且[恢复了该任务的文件](#restoring-files)。"
+

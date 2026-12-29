@@ -1,102 +1,59 @@
 // @vitest-environment jsdom
 import '@testing-library/jest-dom/vitest';
 
-import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
-import { useState } from 'react';
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { cleanup, fireEvent, render, screen, within } from '@testing-library/react';
+import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 
-import {
-  getAgentTrajectoryTimings,
-  type AgentJobApi,
-  type AgentTrajectoryAttemptTimingApi,
-} from '@/lib/api/agents';
-import { attemptSummary } from '@/test/agentJobs';
-import { event as storedEvent } from '@/test/storedEvents';
+import type { AgentJobApi } from '@/lib/api/agents';
+import { NO_TRAJECTORY, withRead } from '@/lib/trajectory/trajectory';
+import { jobRow } from '@/test/agentJobs';
+import { answer, attemptLog, call, text, thinking } from '@/test/trajectories';
+import { Harness } from '@/test/trajectoryHarness';
+import { ConversationMetricsProvider } from '../job-detail/conversationMetrics';
 import { OVERVIEW_EXPANDED_STORAGE_KEY } from './overviewPreference';
 import type { StepFilter } from './trajectoryNavigation';
-import { TrajectoryView } from './TrajectoryView';
-import { buildTrajectorySteps } from './trajectorySteps';
-
-vi.mock('@/lib/api/agents', () => ({
-  AGENT_TRAJECTORY_TIMING_BATCH_SIZE: 100,
-  getAgentTrajectoryTimings: vi.fn(),
-}));
-
-beforeEach(() => {
-  vi.mocked(getAgentTrajectoryTimings)
-    .mockReset()
-    .mockImplementation(async (ids) => ({
-      jobs: ids.map((job_id) => ({ job_id, attempts: job_id === JOB.id ? [TIMED] : [] })),
-    }));
-});
 
 afterEach(() => {
   cleanup();
   localStorage.clear();
 });
 
-const event = (over: Parameters<typeof storedEvent>[0]) =>
-  storedEvent({ job_id: 'job-1', ...over });
+const at = (second: number) => new Date(Date.UTC(2026, 7, 19, 10, 0, second)).toISOString();
 
-const EVENTS = [
-  event({
-    id: 1,
-    event_type: 'tool_use',
-    payload: { id: 't1', name: 'Bash', input: { command: 'cargo build' } },
+const BUILD: Parameters<typeof attemptLog>[0] = [
+  call('Bash', { command: 'cargo build' }, 'Compiling', {
+    started_at: at(0),
+    duration_ms: 15_000,
   }),
-  event({
-    id: 2,
-    event_type: 'tool_result',
-    payload: { tool_use_id: 't1', content: 'Compiling' },
-    created_at: '2026-08-19T10:00:15.000Z',
-  }),
-  event({ id: 3, payload: { text: 'the build passes' }, created_at: '2026-08-19T10:01:00.000Z' }),
+  text('the build passes', { started_at: at(58), duration_ms: 2_000 }),
 ];
 
-const TIMED: AgentTrajectoryAttemptTimingApi = {
-  ...attemptSummary(1, { duration_ms: 106_000 }),
-  status: 'finished',
-  tool_time_ms: 16_000,
-  tool_timing_exact: true,
-};
-
-const JOB = {
-  id: 'job-1',
+const JOB = jobRow({
+  id: 'ajob_1',
   turn_no: 1,
   state: 'succeeded',
   telemetry_attempt_id: 1,
   duration_ms: 106_000,
-  attempt_telemetry: [attemptSummary(1, { duration_ms: 106_000 })],
-} as unknown as AgentJobApi;
+});
 
-const STEPS = buildTrajectorySteps(EVENTS);
-
-function Harness({
-  events = EVENTS,
-  jobs = [JOB],
-}: {
-  events?: typeof EVENTS;
-  jobs?: AgentJobApi[];
-}) {
-  const [filter, setFilter] = useState<StepFilter | null>(null);
+/** The view beside the conversation's times. The build's attempt took 106s, 16s of it in tools. */
+function View({ spans = BUILD, jobs = [JOB] }: { spans?: typeof BUILD; jobs?: AgentJobApi[] }) {
+  const attempts = [
+    attemptLog(spans, { duration_ms: 106_000, tool_time_ms: 16_000, tool_timing_exact: true }),
+  ];
   return (
-    <TrajectoryView
-      events={events}
-      steps={events === EVENTS ? STEPS : buildTrajectorySteps(events)}
+    <ConversationMetricsProvider
       jobs={jobs}
-      query=""
-      onQueryChange={vi.fn()}
-      filter={filter}
-      onFilterChange={setFilter}
-      selectedKey={null}
-      onSelectStep={vi.fn()}
-      onOpenRun={vi.fn()}
-    />
+      trajectory={withRead(NO_TRAJECTORY, attempts)}
+      getSteps={() => []}
+    >
+      <Harness attempts={attempts} rows={[]} jobs={jobs} />
+    </ConversationMetricsProvider>
   );
 }
 
 function renderView() {
-  return render(<Harness />);
+  return render(<View />);
 }
 
 function strip(): HTMLElement {
@@ -120,39 +77,36 @@ describe('the execution overview strip', () => {
     expect(within(strip()).getByText('2 steps')).toBeInTheDocument();
   });
 
-  it('names Elapsed’s parts and what it counts on hover', async () => {
+  it('names Elapsed’s parts and what it counts on hover', () => {
     renderView();
 
     const elapsed = within(strip()).getByText('Elapsed').parentElement!;
-    await waitFor(() =>
-      expect(elapsed.getAttribute('title')).toBe(
-        'Elapsed: 1m 46s\nUsing tools 16s · Other work 1m 30s\n' +
-          'From each run’s start to its end, summed over the runs. ' +
-          'The Trajectory, Context and the status line on the composer all show this number.',
-      ),
+    expect(elapsed.getAttribute('title')).toBe(
+      'Elapsed: 1m 46s\nUsing tools 16s · Other work 1m 30s\n' +
+        'From each run’s start to its end, summed over the runs. ' +
+        'The Trajectory, Context and the status line on the composer all show this number.',
     );
   });
 
-  it('says on hover that the total leaves out an attempt with no recorded time', async () => {
+  it('says on hover that the total leaves out an attempt with no recorded time', () => {
     const untimed = {
       ...JOB,
-      id: 'job-2',
+      id: 'ajob_2',
       turn_no: 2,
       telemetry_attempt_id: null,
       duration_ms: null,
-      attempt_telemetry: [],
-    } as unknown as AgentJobApi;
-    const { rerender } = render(<Harness jobs={[JOB, untimed]} />);
+    };
+    const { rerender } = render(<View jobs={[JOB, untimed]} />);
 
     const elapsed = () => within(strip()).getByText('Elapsed').parentElement!;
     const lines = () => elapsed().getAttribute('title')!.split('\n');
-    await waitFor(() => expect(lines()[1]).toMatch(/^This total leaves out runs/));
+    expect(lines()[1]).toMatch(/^This total leaves out runs/);
     expect(elapsed()).toHaveTextContent('1m 46s');
     expect(lines()[2]).toBe('Using tools 16s · Other work —');
     expect(lines()[3]).toBe('— means not available: some attempt has no usable time for it.');
 
-    rerender(<Harness jobs={[untimed]} />);
-    await waitFor(() => expect(lines()[0]).toBe('Elapsed: —'));
+    rerender(<View jobs={[untimed]} />);
+    expect(lines()[0]).toBe('Elapsed: —');
     expect(lines()[1]).toBe('Not available: no loaded run has a recorded time.');
     expect(elapsed().getAttribute('title')).not.toMatch(/leaves out runs/);
   });
@@ -231,15 +185,9 @@ describe('the open overview in Time', () => {
   });
 
   it('says on a mark that its start is not recorded', () => {
-    const events = [
-      event({ id: 1, event_type: 'thinking', payload: { text: 'plan', usage_id: 'm' } }),
-      event({
-        id: 2,
-        payload: { text: 'done', usage_id: 'm' },
-        created_at: '2026-08-19T10:00:04.000Z',
-      }),
-    ];
-    render(<Harness events={events} />);
+    const [opened, ...said] = answer(1, [thinking('plan'), text('done', { started_at: at(4) })]);
+    const spans = [{ ...opened, started_at: at(0) }, ...said];
+    render(<View spans={spans} />);
     fireEvent.click(screen.getByRole('button', { name: 'Time' }));
 
     const reply = screen.getByRole('button', { name: /^Assistant message/ });

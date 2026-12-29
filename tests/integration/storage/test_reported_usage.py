@@ -186,19 +186,17 @@ async def test_codexs_calls_count_once_each_in_the_turn_they_ran_in(
     assert everyones["summary"] == mine["summary"]
 
 
-async def test_a_call_without_its_cache_counts_leaves_the_input_unknown_on_every_page(
-    job_store,
-) -> None:
+async def test_a_call_whose_provider_tells_of_no_cache_counts_on_every_page(job_store) -> None:
     job = await create_job(job_store)
     await _turn(job_store, job, [_message("msg_1"), _message("msg_2", 80, 0, output=9)])
 
     turn, *pages = await _pages(job_store, owner="user-1", job_id=job["id"])
 
-    assert (turn["runtime"]["prompt_tokens"], turn["runtime"]["output_tokens"]) == (None, 19)
+    assert (turn["runtime"]["prompt_tokens"], turn["runtime"]["output_tokens"]) == (120, 19)
     for page in pages:
         totals = page["summary"]["totals"]
-        assert (totals["tokens_in"], totals["tokens_out"]) == (None, 19)
-        assert page["summary"]["unknown_rows"]["tokens_in"] == 1
+        assert (totals["tokens_in"], totals["tokens_out"]) == (120, 19)
+        assert page["summary"]["unknown_rows"]["tokens_in"] == 0
 
 
 async def test_a_running_turn_counts_what_it_reported_so_far(job_store) -> None:

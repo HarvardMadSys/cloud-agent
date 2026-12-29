@@ -1,6 +1,7 @@
 'use client';
 
 import type { AgentJobApi } from '@/lib/api/agents';
+import type { Trajectory } from '@/lib/trajectory/trajectory';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { OpenPoint } from '../context/ContextSections';
 import type { RecordedFileSelection } from '../conversation/recordedTurnOutputs';
@@ -10,13 +11,8 @@ import {
   type RunTab,
   type StepTab,
 } from '../trajectory/trajectoryInspectorTabs';
-import {
-  buildTrajectorySteps,
-  type StoredEvent,
-  type TrajectoryStep,
-} from '../trajectory/trajectorySteps';
-import { turnContextFromJobs } from '../trajectory/conversationSteps';
-import type { AgentEvent, AgentJob } from '../types';
+import { createStepsReader, type TrajectoryStep } from '../trajectory/trajectorySteps';
+import type { AgentJob, ToolUseEvent } from '../types';
 import { useResizablePane } from '../useResizablePane';
 import { useStepLink } from './useStepLink';
 import { stepOfSpan, type StepFilter } from '../trajectory/trajectoryNavigation';
@@ -26,10 +22,11 @@ import {
   type WorkspaceTab,
 } from '../workspace/useWorkspaceTabs';
 import { opensContext } from '../context/contextPresent';
+import { useEscape } from '@/components/ui/escapeLayers';
 import { isEmptyMessageBoxEscape } from './escapeStopsRun';
 import { OTHER_DIALOG, useWideLayout } from './narrowSheet';
 import { useKeyboardShortcuts } from '@/components/features/settings/keyboardShortcutPreferences';
-import { KEYBOARD_INPUT_SELECTOR, isFreshEscape, matchesShortcut } from '@/lib/keyboardShortcuts';
+import { KEYBOARD_INPUT_SELECTOR, matchesShortcut } from '@/lib/keyboardShortcuts';
 
 export const WORKSPACE_WIDTH_STORAGE_KEY = 'agents.workspace.width';
 const TRANSCRIPT_MIN_WIDTH = 400;
@@ -64,15 +61,15 @@ function useWorkspaceFullScreen(workspaceOpen: boolean) {
 export function useJobDetailPanels({
   job,
   userId,
-  events,
+  trajectory,
   threadJobs,
-  eventsLoading = false,
+  loading = false,
 }: {
   job: AgentJob;
   userId?: string;
-  events: StoredEvent[];
+  trajectory: Trajectory;
   threadJobs: AgentJobApi[];
-  eventsLoading?: boolean;
+  loading?: boolean;
 }) {
   const [shortcuts] = useKeyboardShortcuts(userId);
   const [tab, setTab] = useState<ConversationView>('chat');
@@ -114,32 +111,15 @@ export function useJobDetailPanels({
   const [stepFilter, setStepFilter] = useState<StepFilter | null>(null);
   const [focusJobId, setFocusJobId] = useState<string | null>(null);
   const inspectorTriggerRef = useRef<HTMLElement | null>(null);
-  const trajectoryContext = useMemo(() => {
-    const context = turnContextFromJobs(threadJobs);
-    if (
-      !context.inputs?.some((input) => input.jobId === job.id) &&
-      typeof job.prompt === 'string'
-    ) {
-      context.inputs = [
-        ...(context.inputs ?? []),
-        {
-          jobId: job.id,
-          turnNo: job.turnNo,
-          text: job.prompt,
-          at: job.createdAt ?? null,
-        },
-      ];
-    }
-    return context;
-  }, [threadJobs, job.id, job.prompt, job.turnNo, job.createdAt]);
-  // The projection can be large, so build it only while a reader uses the trajectory or details.
+  const readSteps = useMemo(createStepsReader, []);
+  // There can be many, so they are read only while something shows them.
   const getTrajectorySteps = useMemo(() => {
     let steps: TrajectoryStep[] | undefined;
     return () => {
-      steps ??= buildTrajectorySteps(events, trajectoryContext);
+      steps ??= readSteps(trajectory, threadJobs);
       return steps;
     };
-  }, [events, trajectoryContext]);
+  }, [readSteps, trajectory, threadJobs]);
   const trajectoryBuilt = tab === 'trajectory' || inspector !== null;
   const trajectorySteps = trajectoryBuilt ? getTrajectorySteps() : EMPTY_TRAJECTORY_STEPS;
   const [requestedFile, setRequestedFile] = useState<{ path: string; token: number } | null>(null);
@@ -316,28 +296,11 @@ export function useJobDetailPanels({
     [rememberInspectorTrigger, setWorkspaceOpen, getTrajectorySteps],
   );
 
-  // Every inspectable transcript row holds this action, so it keeps one identity and reads the
-  // latest steps when used.
-  const inspection = useRef({ getTrajectorySteps, selectStep, threadJobs });
-  inspection.current = { getTrajectorySteps, selectStep, threadJobs };
-  const inspectTranscriptEvent = useCallback((event: AgentEvent, eventJobId: string) => {
-    const { getTrajectorySteps, selectStep, threadJobs } = inspection.current;
-    const holds = (candidate: TrajectoryStep) =>
-      candidate.jobId === eventJobId &&
-      (candidate.sourceEvents.some((source) => source.id === event.sourceEventId) ||
-        (event.kind === 'tool_use' &&
-          event.id &&
-          candidate.callId === event.id &&
-          candidate.attemptId ===
-            threadJobs.find((turn) => turn.id === eventJobId)?.current_attempt_id));
-    const steps = getTrajectorySteps();
-    // A call's record is also one of the message that made it, whose step comes first; a chip names
-    // the call, so its own step opens.
-    const step =
-      (event.kind === 'tool_use'
-        ? steps.find((candidate) => candidate.kind === 'tool' && holds(candidate))
-        : undefined) ?? steps.find(holds);
-    if (step) selectStep(step.key);
+  // Every call's row holds this action, so it keeps one identity.
+  const latestSelectStep = useRef(selectStep);
+  latestSelectStep.current = selectStep;
+  const inspectCall = useCallback(({ spanId }: ToolUseEvent) => {
+    if (spanId) latestSelectStep.current(spanId);
   }, []);
 
   const openRun = useCallback(
@@ -374,7 +337,7 @@ export function useJobDetailPanels({
   useStepLink({
     inspector,
     steps: trajectorySteps,
-    complete: trajectoryBuilt && !eventsLoading,
+    complete: trajectoryBuilt && !loading,
     openTrajectory: () => setTab('trajectory'),
     selectStep,
   });
@@ -402,29 +365,14 @@ export function useJobDetailPanels({
     setFocusJobId(null);
   }, [tab]);
 
-  // Escape closes this layer only. Controls that consume Escape themselves keep it, and so does an
-  // element marked `data-keeps-escape`. In the empty message box Escape would stop the run, so this
-  // layer closes first.
-  useEffect(() => {
-    if (!inspector) return undefined;
-    const onKeyDown = (event: KeyboardEvent) => {
-      if (!isFreshEscape(event)) return;
-      const target = event.target instanceof Element ? event.target : null;
-      if (
-        target?.closest(
-          `${KEYBOARD_INPUT_SELECTOR}, ${OTHER_DIALOG}, [role="menu"], [data-keeps-escape], #job-workspace-pane`,
-        ) &&
-        !isEmptyMessageBoxEscape(event)
-      ) {
-        return;
-      }
-      event.preventDefault();
-      event.stopPropagation();
-      closeInspector();
-    };
-    window.addEventListener('keydown', onKeyDown, true);
-    return () => window.removeEventListener('keydown', onKeyDown, true);
-  }, [closeInspector, inspector]);
+  // A field keeps its Escape, except the empty message box, where the key would stop the run.
+  useEscape(inspector !== null, 'pane', (event) => {
+    const target = event.target instanceof Element ? event.target : null;
+    const kept = `${KEYBOARD_INPUT_SELECTOR}, ${OTHER_DIALOG}, [role="menu"], #job-workspace-pane`;
+    if (target?.closest(kept) && !isEmptyMessageBoxEscape(event)) return false;
+    closeInspector();
+    return undefined;
+  });
 
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent) => {
@@ -498,7 +446,7 @@ export function useJobDetailPanels({
     selectStep,
     openContextPoint,
     openContextView,
-    inspectTranscriptEvent,
+    inspectCall,
     openRun,
     openMeasurements,
     selectInspectorTab,

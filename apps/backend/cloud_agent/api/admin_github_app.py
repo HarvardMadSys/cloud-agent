@@ -7,9 +7,10 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING, Protocol
 
-from fastapi import APIRouter, Depends, Request, Response
+from fastapi import Depends, Request
 from pydantic import BaseModel, ConfigDict, Field
 
+from cloud_agent.api._admin_router import admin_router
 from cloud_agent.api.deps import (
     get_client_ip,
     get_storage,
@@ -35,15 +36,7 @@ class _Storage(Protocol):
     audit: AuditRepository
 
 
-def _no_store(response: Response) -> None:
-    response.headers["Cache-Control"] = "no-store"
-
-
-router = APIRouter(
-    prefix="/admin/agent/source-control/github-app",
-    tags=["admin"],
-    dependencies=[Depends(_no_store), Depends(verify_admin_access)],
-)
+router = admin_router("/admin/agent/source-control/github-app", tags=["admin"])
 
 
 class GitHubAppManifestRequest(BaseModel):
@@ -129,10 +122,13 @@ async def finish_github_app_manifest(
 ) -> GitHubAppCreated:
     """Exchange GitHub's code for the App's credentials and save them all at once."""
     storage = require_store(store)
-    created = await finish_manifest(storage, admin_id=admin_id, code=body.code, state=body.state)
+    admin_ip = get_client_ip(request)
+    created = await finish_manifest(
+        storage, admin_id=admin_id, admin_ip=admin_ip, code=body.code, state=body.state
+    )
     await log_admin_action(
         storage,
-        get_client_ip(request),
+        admin_ip,
         "agent.source_control.github_app_created",
         details={
             "revision": created.revision,

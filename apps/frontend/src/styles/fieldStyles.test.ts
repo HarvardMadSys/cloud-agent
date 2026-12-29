@@ -22,6 +22,8 @@ const NOT_FIELDS: Record<string, string[]> = {
   'components/features/agents/mcp/McpCatalogBrowser.tsx': ['mcpAdd.directory.search'],
   // A file's name, in the bar over its editor.
   'components/features/agents/mcp/McpImportStep.tsx': ['mcp.json'],
+  // Names a setting beside its control, which is a switch or a button as often as a field.
+  'components/features/admin/values/SettingRow.tsx': ['{field.label}'],
 };
 
 /** Not a text field, or a search field, which has a look of its own. */
@@ -64,6 +66,11 @@ function classesOf(tag: string, source: string): string {
   return [written, ...constants].join(' ');
 }
 
+/** A size for text that holds on a phone, where Safari zooms on a field under 16px. */
+const SMALL_TYPE =
+  /(?<![\w:-])(?:(?!(?:md|lg|xl|2xl):)[^\s"'`:]+:)*text-(?:xs|sm|\[(?:\d|1[0-5])(?:\.\d+)?px\])/;
+const PHONE_TYPE = 'max-md:[@media(pointer:coarse)]:text-base';
+
 const lineAt = (source: string, at: number) => source.slice(0, at).split('\n').length;
 
 /** The lines of text fields and selects with a border of their own in place of `ui-input`. */
@@ -73,6 +80,18 @@ function handMadeInputs(source: string, allowed: string[] = []): number[] {
       const classes = classesOf(tag, source);
       const byHand = !OTHER_TYPES.test(tag) && BOX.test(classes) && !classes.includes('ui-input');
       return byHand && !allowed.some((part) => classes.includes(part)) ? [lineAt(source, at)] : [];
+    },
+  );
+}
+
+/** The lines of fields to type in whose own text size keeps the phone's 16px from them. */
+function smallOnPhones(source: string): number[] {
+  return openingTags(source, 'input|textarea|PasswordInput|SuggestionInput').flatMap(
+    ({ at, tag }) => {
+      const classes = classesOf(tag, source);
+      const typedIn = !OTHER_TYPES.test(tag) && !/\sreadOnly(?=[\s/>])/.test(tag);
+      const small = SMALL_TYPE.test(classes) && !classes.includes(PHONE_TYPE);
+      return typedIn && small ? [lineAt(source, at)] : [];
     },
   );
 }
@@ -119,12 +138,27 @@ describe('text fields', () => {
     expect(found(handMadeLabels, NOT_FIELDS)).toEqual([]);
   });
 
+  it('leave their text at 16px on a phone', () => {
+    expect(found(smallOnPhones, {})).toEqual([]);
+  });
+
   it('keep the error colour on their border while focused', () => {
     const rules = readFileSync(join(__dirname, 'globals.css'), 'utf8');
     const focus = rules.indexOf('\n  .ui-input:focus-visible {');
     expect(focus).toBeGreaterThan(0);
     // The two selectors weigh the same, so the later one wins.
     expect(rules.indexOf("\n  .ui-input[aria-invalid='true'] {")).toBeGreaterThan(focus);
+  });
+
+  it('finds a field that makes a phone zoom', () => {
+    const field = (classes: string) => smallOnPhones(`<input\n  className="${classes}"\n/>`);
+    for (const small of ['text-xs', 'text-[13px]', 'text-base sm:text-sm', 'focus:text-sm'])
+      expect(field(`ui-input ${small}`), small).toEqual([1]);
+    for (const fine of ['', 'ui-input-code', 'text-base md:text-sm', `text-xs ${PHONE_TYPE}/5`])
+      expect(field(`ui-input ${fine}`), fine).toEqual([]);
+    expect(smallOnPhones("const SMALL = 'text-xs';\n<textarea className={SMALL} />")).toEqual([2]);
+    expect(smallOnPhones('<input readOnly className="text-xs" />')).toEqual([]);
+    expect(smallOnPhones('<input readOnly={busy} className="text-xs" />')).toEqual([1]);
   });
 
   it('finds a field built by hand', () => {

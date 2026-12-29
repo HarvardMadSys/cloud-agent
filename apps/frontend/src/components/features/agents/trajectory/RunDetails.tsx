@@ -201,7 +201,7 @@ export function RunDetails({
   if (tab === 'raw') {
     return (
       <TabPanel idPrefix={idPrefix} tab="raw">
-        <RunRawTab turnNo={turnNo} attempts={attempts} />
+        <RunRawTab {...{ turnNo, attempts, loading, failed }} />
       </TabPanel>
     );
   }

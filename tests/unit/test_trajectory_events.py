@@ -14,7 +14,7 @@ from cloud_agent.domain.bridge_lines import bridge_event
 from cloud_agent.domain.codex_notifications import codex_event
 from cloud_agent.domain.execution import ReportedEvent
 from cloud_agent.domain.trajectory_events import EventReader, named_ids
-from cloud_agent_shared.trajectory.records import Note, read_record, write_record
+from cloud_agent_shared.trajectory.records import Note, Open, read_record, write_record
 from cloud_agent_shared.trajectory.spans import contents, fold
 
 TURNS = sorted((Path(__file__).parents[1] / "fixtures" / "trajectory_events").glob("*.json"))
@@ -236,9 +236,30 @@ def test_other_lines_of_the_bridge_stay_as_they_came(text: str) -> None:
     assert bridge_event({"text": text}) is None
 
 
+def test_a_line_of_the_bridge_tells_of_a_compaction() -> None:
+    event = {"type": "session.compacted", "properties": {"sessionID": "s"}}
+    [compaction] = _read("kilo", ("raw", {"text": json.dumps({"bridge": "event", "event": event})}))
+    assert (compaction["kind"], compaction["name"]) == ("event", "compact_boundary")
+    assert compaction["state"] == "done"
+
+
 def test_a_request_of_codex_stays_as_it_came() -> None:
     notification = {"id": 1, "method": "item/started", "params": {"item": {"type": "webSearch"}}}
     assert codex_event({"protocol": "codex-app-server", "notification": notification}) is None
+
+
+@pytest.mark.parametrize("stages", [("started", "completed"), ("completed",)])
+def test_a_patch_whose_files_the_host_cut_says_so(stages: tuple[str, ...]) -> None:
+    item = {"type": "fileChange", "id": "patch", "changes": [{"path": "a.py"}]}
+    notes = [
+        {"method": f"item/{stage}", "params": {"item": item}, "lists_cut_by_host": True}
+        for stage in stages
+    ]
+    [_answer, call] = _read(
+        "codex",
+        *(("raw", {"protocol": "codex-app-server", "notification": note}) for note in notes),
+    )
+    assert call["facts"]["output_truncated"] is True
 
 
 def test_ids_that_cannot_be_stored_are_not_looked_for() -> None:
@@ -455,6 +476,37 @@ def test_an_agent_told_of_before_its_call_is_one_agent() -> None:
     assert {span["agent"] for span in spans if "agent" in span} == {agent["no"]}
 
 
+def test_a_text_an_agent_is_writing_names_its_thread() -> None:
+    """Of two agents that start at once, only the thread tells whose text it is."""
+    piece = _codex_item(
+        "started", {"type": "agentMessage", "id": "m", "text": ""}, agent_thread_id="t"
+    )
+    events = [_collaboration("started", "s1"), _collaboration("started", "s2"), piece]
+    log = _records("codex", [ReportedEvent(*event, n, NOON) for n, event in enumerate(events, 1)])
+    [text] = [record for _, record in log if isinstance(record, Open) and record.kind == "text"]
+    assert text.data == {"agent_thread_id": "t"}
+
+
+def test_a_call_returns_after_the_clock_was_set_back() -> None:
+    call = {"name": "Bash", "id": "c", "input": {"command": "make"}}
+    returned = {
+        "tool_use_id": "c",
+        "content": "Running in the background",
+        "structured_output": {"backgroundTaskId": "b"},
+    }
+    ended = {"phase": "background_task_ended", "tool_use_id": "c", "status": "completed"}
+    told = [("tool_use", call), ("tool_result", returned), ("lifecycle", ended)]
+    turn = {
+        "runtime": "claude-code",
+        "events": [
+            {"event_type": name, "payload": payload, "at": str(NOON - timedelta(seconds=n))}
+            for n, (name, payload) in enumerate(told)
+        ],
+    }
+    [tool] = _of("tool", spans_of(turn))
+    assert (tool["state"], tool["facts"]["returned_ms"]) == ("done", 0)
+
+
 def test_the_attempts_own_count_says_which_answers_it_covers() -> None:
     """A result of Claude Code counts the answers since the one before it, and more may follow."""
     counts = {"input_tokens": 5, "output_tokens": 1}
@@ -473,7 +525,12 @@ def test_the_attempts_own_count_says_which_answers_it_covers() -> None:
         ],
     }
     attempt, *spans = spans_of(turn)
-    assert attempt["facts"] == {"input_tokens": 18, "output_tokens": 2, "counted_through": 3}
+    assert attempt["facts"] == {
+        "input_tokens": 18,
+        "output_tokens": 2,
+        "prompt_tokens": 18,
+        "counted_through": 3,
+    }
     assert [span["no"] for span in _of("answer", spans)] == [1, 3, 5]
     # So nothing is counted twice, whichever spans are summed.
     assert not any("facts" in span for span in _of("event", spans))
@@ -497,7 +554,11 @@ def test_a_request_has_the_id_of_its_answer_and_is_not_the_answer() -> None:
     ("runtime", "usage", "prompt"),
     [
         ("claude-code", {"input_tokens": 5, "cache_read_tokens": 90, "cache_write_tokens": 3}, 98),
-        ("claude-code", {"input_tokens": 5, "cache_read_tokens": 90}, None),
+        # A provider without a cache says nothing of one.
+        ("claude-code", {"input_tokens": 5, "output_tokens": 2}, 5),
+        ("claude-code", {"cache_read_tokens": 90, "cache_write_tokens": 3}, None),
+        # What pi says of an answer that was cut.
+        ("pi", {"input_tokens": 0, "cache_read_tokens": 0, "cache_write_tokens": 0}, None),
         ("codex", {"input_tokens": 95, "cache_read_tokens": 90}, 95),
         ("muse", {"input_tokens": 95, "cache_read_tokens": 90}, None),
     ],

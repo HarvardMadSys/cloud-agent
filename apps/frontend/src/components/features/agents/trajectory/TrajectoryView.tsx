@@ -272,10 +272,14 @@ export function TrajectoryView({
     scroll.goToEnd();
   }
 
-  const download = useAction((cause) => say(t, failure(cause, 'taskActions.downloadLogFailed')));
-  useEffect(() => {
-    if (download.error) toast.error(download.error);
-  }, [download.error]);
+  const download = useAction();
+  async function downloadLog() {
+    try {
+      await saveTaskLog(jobId, 'task-log.ndjson', t);
+    } catch (cause) {
+      toast.error(say(t, failure(cause, 'taskActions.downloadLogFailed')));
+    }
+  }
 
   if (allSteps.length === 0 && !subagentFilter && !inherited) {
     return (
@@ -339,7 +343,7 @@ export function TrajectoryView({
           subagents={subagents}
           subagentFilter={subagentFilter}
           onSubagentFilterChange={onSubagentFilterChange}
-          onDownload={() => void download.run(() => saveTaskLog(jobId, 'task-log.ndjson', t))}
+          onDownload={() => void download.run(downloadLog)}
           downloading={download.busy}
           onShowKeys={() => setKeysOpen(true)}
         />

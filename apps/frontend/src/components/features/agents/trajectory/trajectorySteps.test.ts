@@ -1,1095 +1,275 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 
-import type { AgentThreadEventApi } from '@/lib/api/agents';
-import { preview } from './trajectory';
-import { buildTrajectorySteps } from './trajectorySteps';
-import { turnContextFromJobs } from './conversationSteps';
+import type { AttemptLog, TrajectoryRecord } from '@/lib/trajectory/spans';
+import {
+  NO_TRAJECTORY,
+  ofTurns,
+  withHead,
+  withRead,
+  withRecords,
+  type Trajectory,
+} from '@/lib/trajectory/trajectory';
+import { jobRow } from '@/test/agentJobs';
+import { attemptLog, call, headOf, text } from '@/test/trajectories';
+import { createStepsReader, type StepTurn, type TrajectoryStep } from './trajectorySteps';
 
-function event(
-  over: Partial<AgentThreadEventApi> & { id: number; job_id: string; turn_no: number },
-): AgentThreadEventApi {
-  return {
-    attempt_id: 1,
-    seq: over.id,
-    event_type: 'message',
-    payload: {},
-    created_at: '2026-08-19T10:00:00.000Z',
-    ...over,
-  } as AgentThreadEventApi;
-}
-
-/** The `raw` payload the host stores for a Codex app-server notification. */
-function codexPayload(notification: Record<string, unknown>) {
-  return { text: JSON.stringify(notification), protocol: 'codex-app-server', notification };
-}
-
-const idle = { isAttemptActive: () => false };
-
-describe('buildTrajectorySteps', () => {
-  it('groups one native message into one assistant step and keeps its tools separate', () => {
-    const steps = buildTrajectorySteps(
-      [
-        event({
-          id: 1,
-          job_id: 'a',
-          turn_no: 1,
-          event_type: 'thinking',
-          payload: { text: 'weighing options', usage_id: 'msg_1' },
-        }),
-        event({
-          id: 2,
-          job_id: 'a',
-          turn_no: 1,
-          event_type: 'tool_use',
-          payload: { id: 't1', name: 'Bash', input: { command: 'ls' }, usage_id: 'msg_1' },
-        }),
-        event({
-          id: 3,
-          job_id: 'a',
-          turn_no: 1,
-          event_type: 'message',
-          payload: { text: 'listing the tree', usage_id: 'msg_1' },
-        }),
-      ],
-      idle,
-    );
-
-    expect(steps.map((step) => step.kind)).toEqual(['assistant', 'tool']);
-    const [assistant, tool] = steps;
-    expect(assistant.nativeMessageId).toBe('msg_1');
-    expect(assistant.blocks?.map((block) => block.type)).toEqual(['thinking', 'text']);
-    expect(tool.parentKey).toBe(assistant.key);
-    expect(assistant.toolKeys).toEqual([tool.key]);
+const row = (turn: number, fields: Partial<StepTurn> = {}): StepTurn =>
+  jobRow({
+    id: `ajob_${turn}`,
+    turn_no: turn,
+    state: 'succeeded',
+    current_attempt_id: turn,
+    task_prompt: `Prompt ${turn}`,
+    created_at: null,
+    ...fields,
   });
 
-  it('keeps a message with no recorded identity as its own step', () => {
-    const steps = buildTrajectorySteps(
-      [
-        event({ id: 1, job_id: 'a', turn_no: 1, payload: { text: 'one' } }),
-        event({ id: 2, job_id: 'a', turn_no: 1, payload: { text: 'two' } }),
-      ],
-      idle,
-    );
+const logOf = (
+  turn: number,
+  spans: Parameters<typeof attemptLog>[0],
+  fields: Partial<AttemptLog> = {},
+) => attemptLog(spans, { job_id: `ajob_${turn}`, turn_no: turn, attempt_id: turn, ...fields });
 
-    expect(steps).toHaveLength(2);
-    expect(steps.every((step) => step.nativeMessageId === undefined)).toBe(true);
-    expect(steps[0].usage?.outputTokens).toBeNull();
-    expect(steps[0].usage?.reasoningTokens).toBeNull();
-  });
+const held = (...logs: AttemptLog[]) => withRead(NO_TRAJECTORY, logs);
+const keys = (steps: TrajectoryStep[]) => steps.map(({ key }) => key);
+const MADE = [text('I will build it.'), call('Bash', { command: 'make' }, 'made')];
+const OPEN = { state: 'open' } as const;
 
-  it('never attributes a tool to a neighbouring message without a recorded identity', () => {
-    const steps = buildTrajectorySteps(
-      [
-        event({ id: 1, job_id: 'a', turn_no: 1, payload: { text: 'before' } }),
-        event({
-          id: 2,
-          job_id: 'a',
-          turn_no: 1,
-          event_type: 'tool_use',
-          payload: { id: 't1', name: 'Bash' },
-        }),
-      ],
-      idle,
-    );
+/** Each step of `steps` as whether it is the object it was among `before`. */
+const kept = (before: TrajectoryStep[], steps: TrajectoryStep[]) =>
+  steps.map((step) => before.includes(step));
 
-    expect(steps[1].parentKey).toBeUndefined();
-  });
-
-  it('pairs a result inside its own attempt and not with a retry of the same call', () => {
-    const steps = buildTrajectorySteps(
-      [
-        event({
-          id: 1,
-          job_id: 'a',
-          turn_no: 1,
-          attempt_id: 1,
-          event_type: 'tool_use',
-          payload: { id: 'dup', name: 'Bash' },
-          created_at: '2026-08-19T10:00:00.000Z',
-        }),
-        event({
-          id: 2,
-          job_id: 'a',
-          turn_no: 1,
-          attempt_id: 2,
-          event_type: 'tool_use',
-          payload: { id: 'dup', name: 'Bash' },
-          created_at: '2026-08-19T10:00:10.000Z',
-        }),
-        event({
-          id: 3,
-          job_id: 'a',
-          turn_no: 1,
-          attempt_id: 2,
-          event_type: 'tool_result',
-          payload: { tool_use_id: 'dup', content: 'second attempt' },
-          created_at: '2026-08-19T10:00:12.000Z',
-        }),
-      ],
-      idle,
-    );
-
-    expect(steps).toHaveLength(2);
-    expect(steps[0].result).toBeUndefined();
-    expect(steps[1].result?.text).toBe('second attempt');
-    expect(steps[1].timing.durationMs).toBe(2000);
-    expect(steps[1].timing.source).toBe('session_timestamps');
-  });
-
-  it('keeps two attempts of one call id apart even in the same job', () => {
-    const steps = buildTrajectorySteps(
-      [
-        event({
-          id: 1,
-          job_id: 'a',
-          turn_no: 1,
-          attempt_id: 7,
-          event_type: 'tool_use',
-          payload: { id: 'x', name: 'Read' },
-        }),
-        event({
-          id: 2,
-          job_id: 'b',
-          turn_no: 2,
-          attempt_id: 7,
-          event_type: 'tool_use',
-          payload: { id: 'x', name: 'Read' },
-        }),
-      ],
-      idle,
-    );
-
-    expect(steps[0].key).not.toBe(steps[1].key);
-    expect(steps.map((step) => step.jobId)).toEqual(['a', 'b']);
-  });
-
-  it('counts a repeated usage once, because one message repeats it per block', () => {
-    const usage = { input_tokens: 10, output_tokens: 100 };
-    const steps = buildTrajectorySteps(
-      [
-        event({
-          id: 1,
-          job_id: 'a',
-          turn_no: 1,
-          event_type: 'thinking',
-          payload: { text: 'hmm', usage_id: 'msg_1', usage },
-        }),
-        event({
-          id: 2,
-          job_id: 'a',
-          turn_no: 1,
-          payload: { text: 'done', usage_id: 'msg_1', usage },
-        }),
-      ],
-      idle,
-    );
-
-    expect(steps).toHaveLength(1);
-    expect(steps[0].usage?.outputTokens).toBe(100);
-  });
-
-  it('groups a pi response by its id and reads the usage event pi reports for it', () => {
-    const response = 'chatcmpl-1';
-    const steps = buildTrajectorySteps(
-      [
-        event({
-          id: 1,
-          job_id: 'a',
-          turn_no: 1,
-          event_type: 'thinking',
-          payload: { text: 'Check the directory.', usage_id: response },
-        }),
-        event({
-          id: 2,
-          job_id: 'a',
-          turn_no: 1,
-          event_type: 'tool_use',
-          payload: { id: 'call-1', name: 'bash', input: { command: 'pwd' }, usage_id: response },
-        }),
-        event({
-          id: 3,
-          job_id: 'a',
-          turn_no: 1,
-          event_type: 'usage',
-          payload: {
-            input_tokens: 10,
-            output_tokens: 1,
-            text: '10 in / 1 out tokens',
-            usage_id: response,
-          },
-        }),
-      ],
-      idle,
-    );
-
-    expect(steps.map((step) => step.kind)).toEqual(['assistant', 'tool']);
-    const [assistant] = steps;
-    expect(assistant.nativeMessageId).toBe(response);
-    expect(assistant.usage?.outputTokens).toBe(1);
-  });
-
-  it('reads reasoning only when a runtime states it, never by subtraction', () => {
-    const [step] = buildTrajectorySteps(
-      [
-        event({
-          id: 1,
-          job_id: 'a',
-          turn_no: 1,
-          payload: {
-            text: 'hi',
-            usage_id: 'm',
-            usage: { output_tokens: 90, reasoning_tokens: 30 },
-          },
-        }),
-      ],
-      idle,
-    );
-
-    expect(step.usage?.reasoningTokens).toBe(30);
-    expect(step.usage?.contentTokens).toBeNull();
-  });
-
-  it('reports a failed call from the error flag or a non-zero exit code', () => {
-    const steps = buildTrajectorySteps(
-      [
-        event({
-          id: 1,
-          job_id: 'a',
-          turn_no: 1,
-          event_type: 'tool_use',
-          payload: { id: 't1', name: 'Bash' },
-        }),
-        event({
-          id: 2,
-          job_id: 'a',
-          turn_no: 1,
-          event_type: 'tool_result',
-          payload: { tool_use_id: 't1', content: 'boom', exit_code: 2 },
-        }),
-      ],
-      idle,
-    );
-
-    expect(steps[0].status).toBe('failed');
-    expect(steps[0].isError).toBe(false);
-    expect(steps[0].result?.isError).toBe(true);
-    expect(steps[0].result?.exitCode).toBe(2);
-  });
-
-  it('separates an empty result from a missing one', () => {
-    const steps = buildTrajectorySteps(
-      [
-        event({
-          id: 1,
-          job_id: 'a',
-          turn_no: 1,
-          event_type: 'tool_use',
-          payload: { id: 't1', name: 'Bash' },
-        }),
-        event({
-          id: 2,
-          job_id: 'a',
-          turn_no: 1,
-          event_type: 'tool_result',
-          payload: { tool_use_id: 't1', content: '' },
-        }),
-        event({
-          id: 3,
-          job_id: 'a',
-          turn_no: 1,
-          event_type: 'tool_use',
-          payload: { id: 't2', name: 'Bash' },
-        }),
-      ],
-      idle,
-    );
-
-    expect(steps[0].status).toBe('completed');
-    expect(steps[0].result?.text).toBe('');
-    expect(steps[1].result).toBeUndefined();
-    expect(steps[1].status).toBe('not_recorded');
-  });
-
-  it('waits for a result only while the matched attempt is still running', () => {
-    const events = [
-      event({
-        id: 1,
-        job_id: 'a',
-        turn_no: 1,
-        attempt_id: 4,
-        event_type: 'tool_use',
-        payload: { id: 't1', name: 'Bash' },
-      }),
-    ];
-    const context = turnContextFromJobs([
-      { id: 'a', state: 'running', current_attempt_id: 4, turn_no: 1 },
-    ]);
-
-    expect(buildTrajectorySteps(events, context)[0].status).toBe('waiting');
-    expect(buildTrajectorySteps(events, idle)[0].status).toBe('not_recorded');
-    expect(
-      buildTrajectorySteps(
-        events,
-        turnContextFromJobs([{ id: 'a', state: 'running', current_attempt_id: 9, turn_no: 1 }]),
-      )[0].status,
-    ).toBe('not_recorded');
-  });
-
-  it('does not keep a call waiting while the turn sits between attempts', () => {
-    const events = [
-      event({
-        id: 1,
-        job_id: 'a',
-        turn_no: 1,
-        attempt_id: 4,
-        event_type: 'tool_use',
-        payload: { id: 't1', name: 'Bash' },
-      }),
-    ];
-
-    // Superseded and not yet replaced: the row names no current attempt, so nothing is in flight.
-    const requeued = turnContextFromJobs([
-      { id: 'a', state: 'queued', current_attempt_id: null, turn_no: 1 },
-    ]);
-    expect(buildTrajectorySteps(events, requeued)[0].status).toBe('not_recorded');
-
-    // A row that does not carry the field at all cannot rule the attempt out.
-    const notStated = turnContextFromJobs([{ id: 'a', state: 'running', turn_no: 1 }]);
-    expect(buildTrajectorySteps(events, notStated)[0].status).toBe('waiting');
-  });
-
-  it('keeps the answering result reachable from the call step', () => {
-    const steps = buildTrajectorySteps(
-      [
-        event({
-          id: 1,
-          job_id: 'a',
-          turn_no: 1,
-          event_type: 'tool_use',
-          payload: { id: 't1', name: 'Bash' },
-        }),
-        event({
-          id: 2,
-          job_id: 'a',
-          turn_no: 1,
-          event_type: 'tool_result',
-          payload: { tool_use_id: 't1', content: 'ok', truncated: true },
-        }),
-      ],
-      idle,
-    );
-
-    expect(steps).toHaveLength(1);
-    expect(steps[0].sourceEvents.map((item) => item.id)).toEqual([1, 2]);
-    expect(steps[0].truncated).toBe(true);
-  });
-
-  it('joins a long command’s output chunks to its call in order, in linear time', () => {
-    // Codex stores one record per output chunk; a build prints tens of
-    // thousands. A second command's chunks arrive in between.
-    const chunks = 50_000;
-    const stored = [
-      event({
-        id: 1,
-        job_id: 'a',
-        turn_no: 1,
-        event_type: 'tool_use',
-        payload: { id: 'build', name: 'Bash' },
-      }),
-      event({
-        id: 2,
-        job_id: 'a',
-        turn_no: 1,
-        event_type: 'tool_use',
-        payload: { id: 'lint', name: 'Bash' },
-      }),
-    ];
-    for (let index = 0; index < chunks; index += 1) {
-      stored.push(
-        event({
-          id: 3 + index,
-          job_id: 'a',
-          turn_no: 1,
-          event_type: 'tool_output',
-          payload: { tool_use_id: index % 10_000 === 7 ? 'lint' : 'build', text: `${index};` },
-        }),
-      );
-    }
-    for (const [offset, call] of ['build', 'lint'].entries()) {
-      stored.push(
-        event({
-          id: 3 + chunks + offset,
-          job_id: 'a',
-          turn_no: 1,
-          event_type: 'tool_result',
-          payload: { tool_use_id: call, content: `${call} done` },
-        }),
-      );
-    }
-
-    // Copying a call's chunks for each new one took seconds at this size, past the time limit.
-    const steps = buildTrajectorySteps(stored, idle);
-
-    for (const call of ['build', 'lint']) {
-      const own = stored.filter((row) => row.payload?.tool_use_id === call);
-      const step = steps.find((candidate) => candidate.callId === call)!;
-      expect(step.sourceEvents.map((row) => row.id)).toEqual([
-        call === 'build' ? 1 : 2,
-        ...own.map((row) => row.id),
-      ]);
-      expect(step.outputPreview).toBe(
-        own
-          .filter((row) => row.event_type === 'tool_output')
-          .map((row) => row.payload?.text)
-          .join(''),
-      );
-      expect(step.result?.text).toBe(`${call} done`);
-    }
-  }, 5_000);
-
-  it('keeps an orphan result instead of dropping it', () => {
-    const steps = buildTrajectorySteps(
-      [
-        event({
-          id: 1,
-          job_id: 'a',
-          turn_no: 1,
-          event_type: 'tool_result',
-          payload: { tool_use_id: 'gone', content: 'output with no call' },
-        }),
-      ],
-      idle,
-    );
-
-    expect(steps).toHaveLength(1);
-    expect(steps[0].kind).toBe('tool');
-    expect(steps[0].label).toBe('Tool result');
-    expect(steps[0].result?.text).toBe('output with no call');
-    expect(steps[0].parentKey).toBeUndefined();
-  });
-
-  it('flags a repeated call id instead of silently overwriting it', () => {
-    const steps = buildTrajectorySteps(
-      [
-        event({
-          id: 1,
-          job_id: 'a',
-          turn_no: 1,
-          event_type: 'tool_use',
-          payload: { id: 't1', name: 'Bash', input: 'first' },
-        }),
-        event({
-          id: 2,
-          job_id: 'a',
-          turn_no: 1,
-          event_type: 'tool_use',
-          payload: { id: 't1', name: 'Bash', input: 'second' },
-        }),
-      ],
-      idle,
-    );
-
-    expect(steps).toHaveLength(1);
-    expect(steps[0].ambiguity).toBe('duplicate_call');
-    expect(steps[0].sourceEvents.map((item) => item.id)).toEqual([1, 2]);
-    expect(steps[0].status).toBe('unknown');
-  });
-
-  it('keeps falsy argument values, which are legal calls', () => {
-    const steps = buildTrajectorySteps(
-      [
-        event({
-          id: 1,
-          job_id: 'a',
-          turn_no: 1,
-          event_type: 'tool_use',
-          payload: { id: 't1', name: 'X', input: false },
-        }),
-        event({
-          id: 2,
-          job_id: 'a',
-          turn_no: 1,
-          event_type: 'tool_use',
-          payload: { id: 't2', name: 'Y', input: 0 },
-        }),
-        event({
-          id: 3,
-          job_id: 'a',
-          turn_no: 1,
-          event_type: 'tool_use',
-          payload: { id: 't3', name: 'Z', input: {} },
-        }),
-        event({
-          id: 4,
-          job_id: 'a',
-          turn_no: 1,
-          event_type: 'tool_use',
-          payload: { id: 't4', name: 'W' },
-        }),
-      ],
-      idle,
-    );
-
-    expect(steps[0].payloadValue).toBe(false);
-    expect(steps[1].payloadValue).toBe(0);
-    expect(steps[2].payloadValue).toEqual({});
-    expect(steps[3].payloadValue).toBeUndefined();
-  });
-
-  it('distinguishes a real zero duration from an unreadable interval', () => {
-    const steps = buildTrajectorySteps(
-      [
-        event({
-          id: 1,
-          job_id: 'a',
-          turn_no: 1,
-          event_type: 'tool_use',
-          payload: { id: 'same', name: 'Bash' },
-          created_at: '2026-08-19T10:00:00.000Z',
-        }),
-        event({
-          id: 2,
-          job_id: 'a',
-          turn_no: 1,
-          event_type: 'tool_result',
-          payload: { tool_use_id: 'same', content: 'ok' },
-          created_at: '2026-08-19T10:00:00.000Z',
-        }),
-        event({
-          id: 3,
-          job_id: 'a',
-          turn_no: 1,
-          event_type: 'tool_use',
-          payload: { id: 'back', name: 'Bash' },
-          created_at: '2026-08-19T10:00:05.000Z',
-        }),
-        event({
-          id: 4,
-          job_id: 'a',
-          turn_no: 1,
-          event_type: 'tool_result',
-          payload: { tool_use_id: 'back', content: 'ok' },
-          created_at: '2026-08-19T10:00:01.000Z',
-        }),
-      ],
-      idle,
-    );
-
-    expect(steps[0].timing.durationMs).toBe(0);
-    expect(steps[1].timing.durationMs).toBeNull();
-  });
-
-  it('keeps unknown event types as selectable steps', () => {
-    const steps = buildTrajectorySteps(
-      [
-        event({
-          id: 1,
-          job_id: 'a',
-          turn_no: 1,
-          event_type: 'lifecycle',
-          payload: { phase: 'workspace_ready' },
-        }),
-        event({
-          id: 2,
-          job_id: 'a',
-          turn_no: 1,
-          event_type: 'raw',
-          payload: { text: '{"weird":true}' },
-        }),
-        event({ id: 3, job_id: 'a', turn_no: 1, event_type: 'mystery', payload: { x: 1 } }),
-      ],
-      idle,
-    );
-
-    expect(steps.map((step) => step.key)).toEqual([
-      'setup:a:1',
-      'event:a:1:1',
-      'event:a:1:2',
-      'event:a:1:3',
-    ]);
-    expect(steps.every((step) => step.kind === 'event')).toBe(true);
-    expect(steps[1].label).toBe('workspace_ready');
-    expect(steps[3].label).toBe('mystery');
-  });
-
-  const piece = (id: number, preview_id: string, delta: string) =>
-    event({
-      id,
-      job_id: 'a',
-      turn_no: 1,
-      event_type: 'raw',
-      payload: { protocol: 'reply-preview', preview_id, delta },
-    });
-
-  it('keeps the one-line preview of a long answer exact as it grows and when rewritten', () => {
-    const words = Array.from({ length: 80 }, (_, index) => `word${index} `);
-    const pieces = words.map((word, index) => piece(index + 1, 'long', word));
-    const growing = buildTrajectorySteps(pieces, { isAttemptActive: () => true });
-
-    expect(growing).toHaveLength(1);
-    expect(growing[0].detail).toBe(preview(words.join('')));
-    expect(growing[0].detail?.endsWith('…')).toBe(true);
-
-    const rewritten = buildTrajectorySteps(
-      [
-        ...pieces,
-        event({
-          id: 81,
-          job_id: 'a',
-          turn_no: 1,
-          event_type: 'raw',
-          payload: { protocol: 'reply-preview', preview_id: 'long', delta: 'Short.', reset: true },
-        }),
-        piece(82, 'long', ' Done.'),
-      ],
-      { isAttemptActive: () => true },
-    );
-    expect(rewritten[0].detail).toBe('Short. Done.');
-  });
-
-  it('shows an answer growing until its complete message takes the step over', () => {
-    const streaming = [
-      event({
-        id: 1,
-        job_id: 'a',
-        turn_no: 1,
-        event_type: 'thinking',
-        payload: { text: 'plan', usage_id: 'msg_1' },
-      }),
-      piece(2, 'msg_1:1', 'Let me '),
-      piece(3, 'msg_1:1', 'look.'),
-    ];
-    const live = buildTrajectorySteps(streaming, { isAttemptActive: () => true });
-
-    expect(live.map((step) => step.kind)).toEqual(['assistant', 'assistant']);
-    expect(live[1]).toMatchObject({ streaming: true, status: 'waiting', detail: 'Let me look.' });
-    expect(live[1].nativeMessageId).toBeUndefined();
-
-    const settled = buildTrajectorySteps(
-      [
-        ...streaming,
-        event({
-          id: 4,
-          job_id: 'a',
-          turn_no: 1,
-          payload: { text: 'Let me look.', usage_id: 'msg_1', preview_id: 'msg_1:1' },
-        }),
-      ],
-      idle,
-    );
-
-    expect(settled).toHaveLength(1);
-    expect(settled[0]).toMatchObject({ status: 'completed', nativeMessageId: 'msg_1' });
-    expect(settled[0].blocks).toEqual([
-      { type: 'thinking', text: 'plan' },
-      { type: 'text', text: 'Let me look.' },
-    ]);
-    expect(settled[0].sourceEvents.map((source) => source.event_type)).toEqual([
-      'thinking',
-      'raw',
-      'raw',
-      'message',
+describe('the steps of a conversation', () => {
+  it('come by turn, whatever order the turns were read in', () => {
+    const trajectory = held(logOf(3, [text('Three.')]), logOf(1, [text('One.')]));
+    const steps = createStepsReader()(trajectory, [row(3), row(1), row(2)]);
+    expect(steps.map(({ turnNo, stepNo, detail }) => [turnNo, stepNo, detail])).toEqual([
+      [1, 1, 'Prompt 1'],
+      [1, 2, 'One.'],
+      // It waits: nobody has taken it yet.
+      [2, 1, 'Prompt 2'],
+      [3, 1, 'Prompt 3'],
+      [3, 2, 'Three.'],
     ]);
   });
 
-  it('keeps a part that completes at settlement where it was written', () => {
-    const steps = buildTrajectorySteps(
-      [
-        piece(1, 'first', 'Let me check.'),
-        event({
-          id: 2,
-          job_id: 'a',
-          turn_no: 1,
-          event_type: 'tool_use',
-          payload: { id: 'call', name: 'bash', input: { command: 'pwd' } },
-        }),
-        piece(3, 'second', 'All done.'),
-        event({
-          id: 4,
-          job_id: 'a',
-          turn_no: 1,
-          payload: { text: 'Let me check.', preview_id: 'first' },
-        }),
-        event({
-          id: 5,
-          job_id: 'a',
-          turn_no: 1,
-          payload: { text: 'All done.', preview_id: 'second' },
-        }),
-      ],
-      idle,
-    );
-
-    expect(
-      steps.map((step) => [step.kind, step.kind === 'tool' ? step.callId : step.detail]),
-    ).toEqual([
-      ['assistant', 'Let me check.'],
-      ['tool', 'call'],
-      ['assistant', 'All done.'],
-    ]);
-    expect(steps.some((step) => step.streaming)).toBe(false);
-  });
-
-  it('adds a piece that arrives after its complete message to that answer', () => {
-    // As an earlier host stored it: after the turn's result, the tail each preview's redactor held
-    // back.
-    const message = (id: number, payload: Record<string, unknown>) =>
-      event({ id, job_id: 'a', turn_no: 1, payload });
-    const answered = [
-      event({
-        id: 1,
-        job_id: 'a',
-        turn_no: 1,
-        event_type: 'thinking',
-        payload: { text: 'plan', usage_id: 'msg_1' },
-      }),
-      piece(2, 'msg_1:0', 'Let me look at the '),
-      message(3, { text: 'Let me look at the code.', usage_id: 'msg_1', preview_id: 'msg_1:0' }),
-      piece(4, 'msg_2:0', 'I am'),
-      message(5, { text: 'I am done.', preview_id: 'msg_2:0' }),
-      event({
-        id: 6,
-        job_id: 'a',
-        turn_no: 1,
-        event_type: 'lifecycle',
-        payload: { phase: 'result' },
-      }),
-    ];
-    const tails = [piece(7, 'msg_1:0', 'a'), piece(8, 'msg_2:0', 'am')];
-    const steps = buildTrajectorySteps([...answered, ...tails], idle);
-
-    const shown = (read: typeof steps) => read.map((step) => [step.kind, step.detail, step.blocks]);
-    expect(shown(steps)).toEqual(shown(buildTrajectorySteps(answered, idle)));
-    expect(steps.map((step) => step.kind)).toEqual(['assistant', 'assistant', 'event']);
-    expect(steps[0].sourceEvents.map((source) => source.id)).toEqual([1, 2, 3, 7]);
-    expect(steps[1].sourceEvents.map((source) => source.id)).toEqual([4, 5, 8]);
-  });
-
-  it('counts hundreds of Codex progress notifications as one inspectable log', () => {
-    const notifications = Array.from({ length: 400 }, (_, index) =>
-      event({
-        id: index + 1,
-        job_id: 'a',
-        turn_no: 1,
-        event_type: 'raw',
-        payload: {
-          ...codexPayload({
-            method: 'item/mcpToolCall/progress',
-            params: { itemId: 'lookup', message: `progress ${index}` },
-          }),
-          ...(index === 399 ? { truncated: true } : {}),
-        },
-      }),
-    );
-    const events = [
-      ...notifications.slice(0, 200),
-      event({ id: 401, job_id: 'a', turn_no: 1, payload: { text: 'Done' } }),
-      ...notifications.slice(200),
-      event({
-        id: 402,
-        job_id: 'a',
-        turn_no: 1,
-        event_type: 'tool_use',
-        payload: { id: 't', name: 'commandExecution', input: 'ls' },
-      }),
-      event({
-        id: 403,
-        job_id: 'a',
-        turn_no: 1,
-        event_type: 'tool_result',
-        payload: { tool_use_id: 't', content: 'README.md' },
-      }),
-    ];
-    const steps = buildTrajectorySteps(events);
-
-    expect(steps.map((step) => step.label)).toEqual([
-      'Runtime records',
-      'Assistant message',
-      'Shell',
-    ]);
-    expect(steps[0].sourceEvents).toEqual(notifications);
-    expect(steps[0].detail).toContain('400 runtime records');
-    expect(steps[0].diagnostic).toBe(true);
-    expect(steps[0].truncated).toBe(true);
-    expect(steps[2].result?.text).toBe('README.md');
-    expect(steps[2].parentKey).toBeUndefined();
-    expect(steps.filter((step) => step.actor === 'assistant')).toHaveLength(1);
-    expect(steps.map((step) => step.stepNo)).toEqual([0, 1, 2]);
-    expect(
-      steps
-        .flatMap((step) => step.sourceEvents)
-        .map((entry) => entry.id)
-        .sort((a, b) => a - b),
-    ).toEqual(events.map((entry) => entry.id).sort((a, b) => a - b));
-  });
-
-  it('keeps protocol log identity stable across backfill and separate across jobs and retries', () => {
-    const notification = (id: number, job_id = 'a', attempt_id = 1) =>
-      event({
-        id,
-        job_id,
-        attempt_id,
-        turn_no: 1,
-        event_type: 'raw',
-        payload: codexPayload({
-          method: 'thread/status/changed',
-          params: { status: { type: 'active' } },
-        }),
-      });
-    const [before] = buildTrajectorySteps([notification(2)]);
-    const steps = buildTrajectorySteps([
-      notification(1),
-      notification(2),
-      notification(3, 'a', 2),
-      notification(4, 'b'),
-    ]);
-
-    expect(steps).toHaveLength(3);
-    expect(steps[0].key).toBe(before.key);
-    expect(steps.map((step) => step.sourceEvents.map((entry) => entry.id))).toEqual([
-      [1, 2],
-      [3],
-      [4],
+  it('hold the turns whose rows were not read, without their prompts', () => {
+    const inherited = logOf(1, MADE, { job_id: 'ajob_of_the_original' });
+    const steps = createStepsReader()(held(logOf(2, [text('Two.')]), inherited), [row(2)]);
+    expect(steps.map(({ jobId, stepNo, kind }) => [jobId, stepNo, kind])).toEqual([
+      ['ajob_of_the_original', 1, 'assistant'],
+      ['ajob_of_the_original', 2, 'tool'],
+      ['ajob_2', 1, 'user'],
+      ['ajob_2', 2, 'assistant'],
     ]);
   });
 
-  it.each([
-    ['thread/started', { thread: { id: 'thread-a' } }],
-    ['item/started', { item: { type: 'agentMessage' } }],
-  ])('groups known progress notification %s', (method, params) => {
-    const [step] = buildTrajectorySteps([
-      event({
-        id: 1,
-        job_id: 'a',
-        turn_no: 1,
-        event_type: 'raw',
-        payload: codexPayload({ method, params }),
-      }),
-    ]);
-    expect(step.diagnostic).toBe(true);
-    expect(step.label).toBe('Runtime records');
-  });
-
-  it.each([
-    ...['plain output from a raw-only runtime', '{"method":"thread/started","params":{}}'].map(
-      (text) => [text, { text }] as const,
-    ),
-    ...[
-      '{"method":"future/notification","params":{}}',
-      '{"method":"item/completed","params":{"item":{"type":"fileChange"}}}',
-      '{"method":"item/agentMessage/delta","id":1,"params":{}}',
-      '{"method":"thread/status/changed","params":{"status":{"type":"error"}}}',
-      '{"method":"item/updated","params":{"item":{"type":"mcpToolCall","error":"Failed"}}}',
-    ].map((line) => [line, codexPayload(JSON.parse(line) as Record<string, unknown>)] as const),
-  ])('keeps warnings, errors and unrecognized raw records visible: %s', (_, payload) => {
-    const source = event({ id: 1, job_id: 'a', turn_no: 1, event_type: 'raw', payload });
-    const [step] = buildTrajectorySteps([source]);
-    expect(step.diagnostic).toBeUndefined();
-    expect(step.sourceEvents).toEqual([source]);
-  });
-
-  it('gives raw protocol warnings and errors readable labels and error status', () => {
-    const steps = buildTrajectorySteps([
-      event({
-        id: 1,
-        job_id: 'a',
-        turn_no: 1,
-        event_type: 'raw',
-        payload: codexPayload({
-          method: 'configWarning',
-          params: { summary: 'Missing bubblewrap' },
-        }),
-      }),
-      event({
-        id: 2,
-        job_id: 'a',
-        turn_no: 1,
-        event_type: 'raw',
-        payload: codexPayload({ method: 'error', params: { message: 'Disconnected' } }),
-      }),
-    ]);
-    expect(steps[0].label).toBe('configWarning');
-    expect(steps[0].detail).toBe('Missing bubblewrap');
-    expect(steps[1].detail).toBe('Disconnected');
-    expect(steps[1].status).toBe('failed');
-    expect(steps[1].isError).toBe(true);
-  });
-
-  it('numbers steps inside a turn and restarts for the next one', () => {
-    const steps = buildTrajectorySteps(
-      [
-        event({ id: 1, job_id: 'a', turn_no: 1, payload: { text: 'first' } }),
-        event({
-          id: 2,
-          job_id: 'a',
-          turn_no: 1,
-          event_type: 'tool_use',
-          payload: { id: 't1', name: 'Bash' },
-        }),
-        event({ id: 3, job_id: 'b', turn_no: 2, payload: { text: 'second' } }),
-      ],
-      idle,
-    );
-
-    expect(steps.map((step) => step.stepNo)).toEqual([1, 2, 1]);
-  });
-
-  it('keeps calls with no recorded id as steps of their own', () => {
-    const steps = buildTrajectorySteps(
-      [
-        event({
-          id: 1,
-          job_id: 'a',
-          turn_no: 1,
-          event_type: 'tool_use',
-          payload: { id: null, name: 'Bash', input: 'pwd' },
-        }),
-        event({
-          id: 2,
-          job_id: 'a',
-          turn_no: 1,
-          event_type: 'tool_use',
-          payload: { id: null, name: 'Read', input: 'README.md' },
-        }),
-      ],
-      idle,
-    );
-
-    expect(steps.map((step) => step.label)).toEqual(['Bash', 'Read']);
-    expect(steps.map((step) => step.payloadValue)).toEqual(['pwd', 'README.md']);
-    expect(steps.map((step) => step.ambiguity)).toEqual([undefined, undefined]);
-    expect(new Set(steps.map((step) => step.key)).size).toBe(2);
-  });
-
-  it('keeps the MCP server a Codex call went to on its step', () => {
-    const [mcp, command] = buildTrajectorySteps(
-      [
-        event({
-          id: 1,
-          job_id: 'a',
-          turn_no: 1,
-          event_type: 'tool_use',
-          payload: { id: 'm', name: 'review__task', input: {}, mcp_server: 'session' },
-        }),
-        event({
-          id: 2,
-          job_id: 'a',
-          turn_no: 1,
-          event_type: 'tool_use',
-          payload: { id: 'c', name: 'Bash', input: 'ls' },
-        }),
-      ],
-      idle,
-    );
-    expect(mcp).toMatchObject({ toolName: 'review__task', mcpServer: 'session' });
-    expect(command).not.toHaveProperty('mcpServer');
-  });
-
-  it('claims no status or duration when one call was answered twice', () => {
-    const steps = buildTrajectorySteps(
-      [
-        event({
-          id: 1,
-          job_id: 'a',
-          turn_no: 1,
-          event_type: 'tool_use',
-          payload: { id: 't1', name: 'Bash' },
-          created_at: '2026-08-19T10:00:00.000Z',
-        }),
-        event({
-          id: 2,
-          job_id: 'a',
-          turn_no: 1,
-          event_type: 'tool_result',
-          payload: { tool_use_id: 't1', content: 'ok', is_error: false },
-          created_at: '2026-08-19T10:00:01.000Z',
-        }),
-        event({
-          id: 3,
-          job_id: 'a',
-          turn_no: 1,
-          event_type: 'tool_result',
-          payload: { tool_use_id: 't1', content: 'failed', is_error: true },
-          created_at: '2026-08-19T10:00:02.000Z',
-        }),
-      ],
-      idle,
-    );
-
-    expect(steps).toHaveLength(1);
-    expect(steps[0].ambiguity).toBe('duplicate_result');
-    expect(steps[0].status).toBe('unknown');
-    expect(steps[0].timing.durationMs).toBeNull();
-    expect(steps[0].timing.source).toBeNull();
-    expect(steps[0].result?.eventIds).toEqual([2, 3]);
-    expect(steps[0].result?.isError).toBe(true);
+  it('are none of a conversation that has not begun', () => {
+    expect(createStepsReader()(NO_TRAJECTORY, [])).toEqual([]);
+    // A turn whose only attempt was taken back has no turn number to stand at.
+    expect(createStepsReader()(new Map([['ajob_1', []]]), [])).toEqual([]);
   });
 });
 
-describe('harness inventory', () => {
-  function init(payload: Record<string, unknown>) {
-    return buildTrajectorySteps(
-      [event({ id: 1, job_id: 'a', turn_no: 1, event_type: 'lifecycle', payload })],
-      idle,
-    )[0];
-  }
-
-  it('projects what the runtime reported about the session it started', () => {
-    const step = init({
-      phase: 'init',
-      model: 'glm-5.1',
-      runtime_version: '2.1.220',
-      harness: {
-        tools: ['Bash', 'Read', 'mcp__relay__search'],
-        mcp_servers: [{ name: 'relay', status: 'connected' }, { name: 'quiet' }],
-        permission_mode: 'bypassPermissions',
-      },
-    });
-
-    expect(step.harness).toEqual({
-      runtimeVersion: '2.1.220',
-      model: 'glm-5.1',
-      permissionMode: 'bypassPermissions',
-      tools: ['Bash', 'Read', 'mcp__relay__search'],
-      toolsTruncated: false,
-      mcpServers: [
-        { name: 'relay', status: 'connected' },
-        { name: 'quiet', status: null },
-      ],
-    });
+describe('reading them again', () => {
+  it('makes nothing anew when nothing changed', () => {
+    const read = createStepsReader();
+    const trajectory = held(logOf(1, MADE), logOf(2, MADE));
+    const before = read(trajectory, [row(1), row(2), row(3)]);
+    // The page gets new row objects from every poll.
+    const polled = [row(1), { ...row(2), title: 'New title' }, row(3)];
+    const after = read(new Map(trajectory), polled);
+    expect(kept(before, after)).toEqual(Array(7).fill(true));
   });
 
-  it('carries no inventory for an event that reported none', () => {
-    expect(
-      init({ phase: 'init', model: 'glm-5.1', runtime_version: '2.1.220' }).harness,
-    ).toBeUndefined();
-    expect(init({ phase: 'init', harness: {} }).harness).toBeUndefined();
+  it('reads no span of a turn that gained nothing', () => {
+    let reads = 0;
+    const first = logOf(1, MADE);
+    const spans = first.spans.map(
+      (span) =>
+        new Proxy(span, {
+          get(target, name) {
+            reads += 1;
+            return Reflect.get(target, name);
+          },
+        }),
+    );
+    const trajectory = held({ ...first, spans }, logOf(2, []));
+    const read = createStepsReader();
+    read(trajectory, [row(1), row(2)]);
+    expect(reads).toBeGreaterThan(0);
+
+    reads = 0;
+    const next = withRead(trajectory, [logOf(2, MADE)]);
+    expect(read(next, [row(1), row(2)])).toHaveLength(6);
+    expect(reads).toBe(0);
   });
 
-  it('refuses a text preview of a report the platform truncated', () => {
-    // The payload bound replaces an oversized value with text.
-    const step = init({
-      phase: 'init',
-      truncated: true,
-      harness: '{"tools": ["Bash"], "permission_mode": "bypassPermissions"}',
-    });
+  it('keeps every step of a running turn that says the same', () => {
+    const read = createStepsReader();
+    const spans = [...MADE, text('It is ma', OPEN)];
+    const trajectory = held(logOf(1, MADE), logOf(2, spans, { status: 'running' }));
+    const rows = [row(1), row(2, { state: 'running' })];
+    const before = read(trajectory, rows);
 
-    expect(step.harness).toBeUndefined();
-    expect(step.truncated).toBe(true);
+    const grow = { record: 'grow', attempt_id: 2, seq: 4, no: 3, text: 'de.' } as const;
+    const after = read(withRecords(trajectory, 'ajob_2', [grow]), rows);
+    expect(keys(after)).toEqual(keys(before));
+    expect(kept(before, after)).toEqual([true, true, true, true, true, true, false]);
+    expect(after.at(-1)!.detail).toBe('It is made.');
   });
 
-  it('keeps only the entries the runtime sent in the stated shape', () => {
-    const step = init({
-      phase: 'init',
-      harness: {
-        tools: ['Bash', 7, null, '', { name: 'Read' }],
-        mcp_servers: [{ status: 'connected' }, 'relay', { name: '   ' }, { name: 'ok' }],
-        permission_mode: '  ',
-      },
-    });
+  it('writes out the arguments of a running turn’s calls once', () => {
+    const read = createStepsReader();
+    const input = { command: 'make' };
+    let trajectory = held(
+      logOf(1, [call('Bash', input, 'made'), text('It', OPEN)], { status: 'running' }),
+    );
+    const written = vi.spyOn(JSON, 'stringify');
+    for (let seq = 3; seq < 9; seq += 1) {
+      read(trajectory, [row(1, { state: 'running' })]);
+      const grow = { record: 'grow', attempt_id: 1, seq, no: 2, text: ' is' } as const;
+      trajectory = withRecords(trajectory, 'ajob_1', [grow]);
+    }
+    expect(written.mock.calls.filter(([value]) => value === input)).toHaveLength(1);
+    written.mockRestore();
+  });
 
-    expect(step.harness?.tools).toEqual(['Bash']);
-    expect(step.harness?.mcpServers).toEqual([{ name: 'ok', status: null }]);
-    expect(step.harness?.permissionMode).toBeNull();
+  it('changes what the end of a turn changes, as its row tells of it', () => {
+    const read = createStepsReader();
+    const trajectory = held(
+      logOf(1, [...MADE, call('Bash', {}, null, OPEN)], { status: 'running' }),
+    );
+    const before = read(trajectory, [row(1, { state: 'running' })]);
+    const after = read(trajectory, [row(1, { state: 'failed' })]);
+    expect(kept(before, after)).toEqual([true, true, true, false]);
+    expect([before.at(-1)!.status, after.at(-1)!.status]).toEqual(['waiting', 'not_recorded']);
+  });
+
+  it('tells a stop from another cancellation, and takes the prompt that the row has now', () => {
+    const read = createStepsReader();
+    const count = { kind: 'event', name: 'error', output: '1 tool call failed' } as const;
+    const trajectory = held(logOf(1, [count]));
+    // A row can name a later attempt, or none once its claim was released.
+    const rows = [
+      {},
+      { cancel_requested: true },
+      { current_attempt_id: 9 },
+      { current_attempt_id: null },
+    ];
+    const outcomes = rows.map(
+      (fields) => read(trajectory, [row(1, { state: 'cancelled', ...fields })]).at(-1)!.labelKey,
+    );
+    expect(outcomes).toEqual(['runCancelled', 'runStopped', 'toolErrors', 'toolErrors']);
+    expect(read(trajectory, [row(1, { task_prompt: 'Edited' })])[0].inputText).toBe('Edited');
+  });
+
+  it('keeps the keys and the objects of later turns when earlier ones are read', () => {
+    const read = createStepsReader();
+    const late = held(logOf(2, MADE));
+    const before = read(late, [row(2)]);
+    const after = read(withRead(late, [logOf(1, MADE)]), [row(1), row(2)]);
+    expect(kept(before, after)).toEqual([false, false, false, true, true, true]);
+  });
+
+  it('forgets a turn that is gone, and makes it again when it comes back', () => {
+    const read = createStepsReader();
+    const both = held(logOf(1, MADE), logOf(2, MADE));
+    const before = read(both, []);
+    expect(keys(read(ofTurns(both, new Set(['ajob_2'])), []))).toEqual(['2:1', '2:2']);
+    expect(kept(before, read(both, []))).toEqual([false, false, true, true]);
+  });
+
+  it('starts a new attempt after the one it replaces, whose steps stay', () => {
+    const read = createStepsReader();
+    const rows = [row(1, { state: 'running' })];
+    const running = held(logOf(1, [...MADE, text('It', OPEN)], { status: 'running' }));
+    const before = read(running, rows);
+    const turn = { job_id: 'ajob_1', turn_no: 1 };
+    const head = headOf(logOf(1, []));
+    const replaced = withHead(running, turn, { ...head, status: 'superseded' });
+    const next = withHead(replaced, turn, {
+      ...head,
+      attempt_id: 8,
+      attempt_no: 2,
+      status: 'running',
+    });
+    const after = read(
+      withRecords(next, 'ajob_1', [
+        { record: 'open', attempt_id: 8, seq: 1, no: 1, kind: 'text', output: 'Again.' },
+      ]),
+      rows,
+    );
+    expect(after.map(({ key, stepNo, status }) => [key, stepNo, status])).toEqual([
+      ['user:ajob_1', 1, 'recorded'],
+      ['1:1', 2, 'completed'],
+      ['1:2', 3, 'completed'],
+      ['1:3', 4, 'recorded'],
+      ['8:1', 5, 'waiting'],
+    ]);
+    expect(kept(before, after)).toEqual([true, true, true, false, false]);
+  });
+});
+
+describe('a turn as it streams', () => {
+  type Told = TrajectoryRecord extends infer One
+    ? One extends TrajectoryRecord
+      ? Omit<One, 'seq' | 'attempt_id'>
+      : never
+    : never;
+
+  /** Every record of a turn that thinks, starts a subagent, is told more and answers. */
+  const TOLD: Told[] = [
+    { record: 'open', no: 0, kind: 'attempt' },
+    { record: 'open', no: 1, kind: 'event', name: 'started', state: 'done' },
+    { record: 'open', no: 2, kind: 'event', name: 'workspace_preparing' },
+    { record: 'end', no: 2 },
+    { record: 'open', no: 3, kind: 'answer' },
+    { record: 'open', no: 4, kind: 'thinking', parent: 3 },
+    { record: 'grow', no: 4, text: 'Where ' },
+    { record: 'grow', no: 4, text: 'is it?' },
+    { record: 'end', no: 4 },
+    { record: 'open', no: 5, kind: 'tool', name: 'Task', parent: 3, input: { prompt: 'Look' } },
+    { record: 'end', no: 3, facts: { output_tokens: 9 } },
+    { record: 'open', no: 6, kind: 'answer', agent: 5 },
+    { record: 'open', no: 7, kind: 'text', parent: 6, agent: 5, output: 'Looking' },
+    { record: 'end', no: 7, output: 'Looking.' },
+    { record: 'end', no: 6 },
+    { record: 'open', no: 8, kind: 'message', state: 'done', input: 'Be quick' },
+    { record: 'end', no: 5, output: 'There.' },
+    { record: 'note', no: 5, window: { started_at: '2026-08-19T10:00:00Z', duration_ms: 9 } },
+    { record: 'open', no: 9, kind: 'event', name: 'api_retry', state: 'done' },
+    { record: 'open', no: 10, kind: 'answer' },
+    { record: 'open', no: 11, kind: 'text', parent: 10 },
+    { record: 'grow', no: 11, text: 'It is thre' },
+    { record: 'grow', no: 11, text: 'It is there.', reset: true },
+    { record: 'end', no: 11 },
+    { record: 'end', no: 10 },
+    { record: 'open', no: 12, kind: 'event', name: 'result', state: 'done' },
+  ];
+
+  it('reads after each record as it does when it is read at once', () => {
+    const read = createStepsReader();
+    const rows = [row(1, { state: 'running' })];
+    let trajectory: Trajectory = held(logOf(1, [], { status: 'running' }));
+    let steps = read(trajectory, rows);
+    TOLD.forEach((told, index) => {
+      const record = { ...told, attempt_id: 1, seq: index + 1 } as TrajectoryRecord;
+      trajectory = withRecords(trajectory, 'ajob_1', [record]);
+      const next = read(trajectory, rows);
+      expect(next).toEqual(createStepsReader()(trajectory, rows));
+      // A record is of one step, and changes at most the answer and the call it belongs to.
+      const changed = steps.filter((step) => !next.includes(step));
+      expect(changed.length, JSON.stringify(told)).toBeLessThanOrEqual(2);
+      steps = next;
+    });
+    expect(steps.filter(({ diagnostic }) => !diagnostic).map(({ detail }) => detail)).toEqual([
+      'Prompt 1',
+      'Where is it?',
+      '{"prompt":"Look"}',
+      'Looking.',
+      'Be quick',
+      'It is there.',
+    ]);
   });
 });

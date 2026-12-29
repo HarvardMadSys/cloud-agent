@@ -15,6 +15,7 @@ import pytest
 from fastapi.testclient import TestClient
 from tests.support.archive_policy import hooked_supervisor
 from tests.support.claims import CLAIM_DEFAULTS
+from tests.support.process_backend import ProcessBackend
 from tests.support.sandbox_manager_stand_ins import RecordingTerminalProcess
 from tests.support.supervisor_stand_ins import (
     StandInManager,
@@ -26,7 +27,7 @@ from tests.unit.test_agent_runner import _JOB, _run_shared_boundary_case
 from cloud_agent_host import kept_logins
 from cloud_agent_host.claimed_job import ClaimedJob
 from cloud_agent_host.container.retained_backend import RetainedChatBackend
-from cloud_agent_host.container.sandbox import ProcessBackend, SandboxError
+from cloud_agent_host.container.sandbox import SandboxError
 from cloud_agent_host.kept_logins import sync_kept_login, take_new_sign_in
 from cloud_agent_host.manager_api.context import supervisor_error
 from cloud_agent_host.resident_transport import ResidentTransportFactory

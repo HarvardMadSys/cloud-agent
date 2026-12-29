@@ -1,0 +1,30 @@
+The owner stops a running turn, which its runner then ends.
+
+locks, in order
+  - agent_threads chat-1: no key update
+  - agent_jobs turn-2: no key update
+  - agent_goal_wakeups #1: no key update
+  - agent_environment_bindings #1: key share
+    agent_notification_changes turn-2 job: no key update
+
+rows
+agent_goal_wakeups #1: updated
+  state: "pending" -> "processed"
+  detail: null -> "the owner stopped the turn"
+  renewed updated_at
+agent_goal_wakeups new: inserted
+  thread_id: "chat-1"
+  goal_id: "goal-1"
+  revision: 1
+  trigger: "finish"
+  trigger_ref: "job:turn-2"
+  state: "pending"
+  attempts: 0
+  now: not_before, created_at, updated_at
+agent_jobs turn-2: updated
+  cancel_requested: false -> true
+  renewed updated_at, revision
+agent_notification_changes turn-2 job: renewed change_xid, changed_at
+agent_threads chat-1: updated
+  queue_paused_reason: null -> "stopped"
+  renewed revision, last_activity_at

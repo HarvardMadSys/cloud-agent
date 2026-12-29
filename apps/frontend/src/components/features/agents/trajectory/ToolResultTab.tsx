@@ -58,7 +58,9 @@ export function ToolResultTab({ step }: { step: TrajectoryStep }) {
   ) : (
     <>
       <ResultState step={step} />
-      {step.status === 'waiting' ? null : <EmptyNote>{t('stepDetails.attemptEnded')}</EmptyNote>}
+      {step.status === 'not_recorded' ? (
+        <EmptyNote>{t('stepDetails.attemptEnded')}</EmptyNote>
+      ) : null}
     </>
   );
 }

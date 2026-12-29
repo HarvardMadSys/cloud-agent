@@ -1,5 +1,6 @@
 // A long conversation's Context data: several runs, a compaction part way, and a measured prefix.
 import type { Page } from '@playwright/test';
+import { answer, attempt, call, text } from './turns';
 
 export const WINDOW = 200_000;
 export const KEYS = [
@@ -327,42 +328,22 @@ function dna(from: number, to: number) {
   };
 }
 
-/** One attempt with its length, so that the runs' Elapsed is known. */
-function telemetry() {
-  const attempt = {
-    attempt_id: 1,
-    attempt_no: 1,
-    status: 'finished',
-    continuity_mode: null,
-    context_status: null,
+/** What the conversation did, with the length that its Elapsed is counted from. */
+export const ATTEMPT = attempt(
+  [
+    answer({ response_id: 'm1' }, { started_at: at(1) }),
+    call('Bash', { command: 'pytest -q' }, '142 passed', { started_at: at(1), duration_ms: 0 }),
+    text('The checkout tests pass.', { started_at: at(1) }),
+  ],
+  {
     duration_ms: Math.round(timing().active_ms * 1.06),
     tool_time_ms: timing().totals.tools,
     tool_timing_exact: true,
-  };
-  return { jobs: [{ job_id: 'source', attempts: [attempt] }] };
-}
-
-/** The task's own events, which its Elapsed is counted for (`configure`'s `threadEvents`). */
-export const EVENTS = [
-  ['tool_use', { id: 'call-1', name: 'Bash', input: { command: 'pytest -q' } }],
-  ['tool_result', { tool_use_id: 'call-1', content: '142 passed' }],
-  ['message', { text: 'The checkout tests pass.', usage_id: 'm1' }],
-].map(([event_type, payload], index) => ({
-  id: index + 1,
-  seq: index + 1,
-  attempt_id: 1,
-  job_id: 'source',
-  turn_no: 1,
-  event_type,
-  payload,
-  created_at: at(1),
-}));
+  },
+);
 
 /** Serves the task `source` as this conversation. */
 export async function routeContext(page: Page, view: Record<string, unknown> = {}) {
-  await page.route('**/api/v1/agent/jobs/trajectory-telemetry', (route) =>
-    route.fulfill({ json: telemetry() }),
-  );
   await page.route('**/api/v1/agent/jobs/source/thread/**', (route) => {
     const url = new URL(route.request().url());
     const path = url.pathname.split('/thread/')[1];

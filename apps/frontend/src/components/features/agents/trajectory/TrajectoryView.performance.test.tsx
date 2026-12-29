@@ -1,12 +1,15 @@
 // @vitest-environment jsdom
 import '@testing-library/jest-dom/vitest';
 
-import { cleanup, fireEvent, render, screen } from '@testing-library/react';
+import { cleanup, render, screen } from '@testing-library/react';
+import { useMemo, useState } from 'react';
 import { afterEach, expect, it, vi } from 'vitest';
 
-import { event } from '@/test/storedEvents';
-import { Harness } from '@/test/trajectoryHarness';
-import type { StoredEvent } from './trajectorySteps';
+import type { ToldSpan } from '@/lib/trajectory/spans';
+import { NO_TRAJECTORY, withRead } from '@/lib/trajectory/trajectory';
+import { attemptLog, call, text } from '@/test/trajectories';
+import { TrajectoryView } from './TrajectoryView';
+import { createStepsReader } from './trajectorySteps';
 
 // The rows an update draws again, counted where every row says who sent it.
 const drawn = vi.hoisted(() => ({ rows: 0 }));
@@ -22,25 +25,37 @@ vi.mock('./SteerBadge', async (importOriginal) => {
 });
 
 const CALLS = 40;
-const settled: StoredEvent[] = Array.from({ length: CALLS }, (_, index) => [
-  event({
-    id: index * 2 + 1,
-    event_type: 'tool_use',
-    payload: { id: `t${index}`, name: 'Bash', input: { command: `make part-${index}` } },
-  }),
-  event({
-    id: index * 2 + 2,
-    event_type: 'tool_result',
-    payload: { tool_use_id: `t${index}`, content: `made part ${index}` },
-  }),
-]).flat();
-const piece = (id: number, delta: string) =>
-  event({
-    id,
-    event_type: 'raw',
-    payload: { protocol: 'reply-preview', preview_id: 'answer', delta },
-  });
-const CONTEXT = { isAttemptActive: () => true, inputs: [] };
+const settled = Array.from({ length: CALLS }, (_, index) =>
+  call('Bash', { command: `make part-${index}` }, `made part ${index}`),
+);
+/** Calls that are over, and an answer as far as it was written: every span is a new object. */
+const writing = (output: string) =>
+  attemptLog([...settled, text(output, { state: 'open' })], { status: 'running' });
+
+interface Shown {
+  said: string;
+  selected?: string;
+  query?: string;
+}
+
+/** The view over the steps of a page, which reads them again as the answer grows. */
+function Page({ said, selected, query = '' }: Shown) {
+  const [read] = useState(createStepsReader);
+  const steps = useMemo(() => read(withRead(NO_TRAJECTORY, [writing(said)]), []), [read, said]);
+  return (
+    <TrajectoryView
+      jobId="ajob_1"
+      steps={steps}
+      query={query}
+      onQueryChange={vi.fn()}
+      filter={null}
+      onFilterChange={vi.fn()}
+      selectedKey={selected ?? null}
+      onSelectStep={vi.fn()}
+      onOpenRun={vi.fn()}
+    />
+  );
+}
 
 /** How many rows `change` draws. */
 function rowsDrawnBy(change: () => void): number {
@@ -49,26 +64,26 @@ function rowsDrawnBy(change: () => void): number {
   return drawn.rows;
 }
 
+const rowOf = (no: ToldSpan['no']) => document.querySelector(`[data-step-key="1:${no}"]`)!;
+
 afterEach(cleanup);
 
 it('draws only the rows that changed, for a streamed piece, a selection and a search', () => {
-  const started = [...settled, piece(1000, 'The parts ')];
-  const view = render(<Harness events={started} context={CONTEXT} />);
+  const view = render(<Page said="The parts " />);
+  const show = (shown: Shown) => () => view.rerender(<Page {...shown} />);
   expect(drawn.rows).toBeGreaterThan(CALLS);
 
-  const streamed = [...started, piece(1001, 'are made')];
+  const said = 'The parts are made';
   // The answer being written.
-  expect(rowsDrawnBy(() => view.rerender(<Harness events={streamed} context={CONTEXT} />))).toBe(1);
-  expect(screen.getByText(/The parts are made/)).toBeInTheDocument();
+  expect(rowsDrawnBy(show({ said }))).toBe(1);
+  expect(screen.getByText(said)).toBeInTheDocument();
 
-  const row = (index: number) => screen.getByText(`make part-${index}`).closest('button')!;
-  fireEvent.click(row(3));
+  show({ said, selected: '1:3' })();
   // The step it leaves and the one it reaches.
-  expect(rowsDrawnBy(() => fireEvent.click(row(4)))).toBe(2);
-  expect(row(4)).toHaveAttribute('aria-current', 'true');
-  expect(row(3)).not.toHaveAttribute('aria-current');
+  expect(rowsDrawnBy(show({ said, selected: '1:4' }))).toBe(2);
+  expect(rowOf(4)).toHaveAttribute('aria-current', 'true');
+  expect(rowOf(3)).not.toHaveAttribute('aria-current');
 
-  const search = screen.getByLabelText('Search steps');
   // The answer, which does not match and fades.
-  expect(rowsDrawnBy(() => fireEvent.change(search, { target: { value: 'make' } }))).toBe(1);
+  expect(rowsDrawnBy(show({ said, selected: '1:4', query: 'make' }))).toBe(1);
 });

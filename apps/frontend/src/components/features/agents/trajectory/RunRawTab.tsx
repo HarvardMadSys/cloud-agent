@@ -1,17 +1,19 @@
 'use client';
 
 import { useT } from '@/components/providers';
+import { ErrorText } from '@/components/ui/ErrorText';
 import { failure, say } from '@/lib/i18n/translate';
 import type { AttemptLog } from '@/lib/trajectory/spans';
 import { useAction } from '@/lib/useAction';
 
-import { DetailSection, EmptyNote, StoredRecords } from './StepDetailParts';
+import { DetailSection, NoneRecorded, StoredRecords, type Reading } from './StepDetailParts';
 import { saveLog } from './taskLog';
 
 export function RunRawTab({
   turnNo,
   attempts,
-}: {
+  ...reading
+}: Reading & {
   turnNo: number;
   attempts: readonly AttemptLog[];
 }) {
@@ -31,15 +33,20 @@ export function RunRawTab({
         </p>
         <button
           type="button"
-          disabled={busy || attempts.length === 0}
+          disabled={attempts.length === 0}
+          aria-disabled={busy || undefined}
           onClick={() => void run(() => saveLog(attempts, `run-${turnNo}-log.ndjson`, t))}
-          className="ui-button ui-button-secondary ui-button-compact"
+          className="ui-button ui-button-secondary ui-button-compact ui-button-held"
         >
-          {t('stepDetails.download')}
+          {t(busy ? 'taskActions.downloadingLog' : 'stepDetails.download')}
         </button>
       </div>
-      {error ? <EmptyNote>{error}</EmptyNote> : null}
-      {count === 0 ? <EmptyNote>{t('runDetails.noRecords')}</EmptyNote> : null}
+      {error ? (
+        <ErrorText role="alert" className="text-[12px]">
+          {error}
+        </ErrorText>
+      ) : null}
+      {count === 0 ? <NoneRecorded note={t('runDetails.noRecords')} {...reading} /> : null}
       {attempts.map(({ attempt_id, attempt_no, spans }) => (
         <DetailSection
           key={attempt_id}

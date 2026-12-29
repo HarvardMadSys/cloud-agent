@@ -1,7 +1,7 @@
 import { cutText } from '@/lib/cutText';
 import { asText } from './payload';
 
-/** How much of a text is read for its line: a long one is not read whole for each piece it gains. */
+/** How much of a text is read for its line, so that a long one is not read again as it grows. */
 const READ = 4_000;
 
 /** A text, or a value as JSON, as a single trimmed line. */

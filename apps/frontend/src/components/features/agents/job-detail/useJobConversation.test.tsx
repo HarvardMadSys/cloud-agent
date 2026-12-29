@@ -21,8 +21,11 @@ const storedTurn = (at: number): AgentHistoryTurn => ({
   messages: [{ id: at, role: 'user', content: `Ask ${at}`, jobId: `turn_${at}` }],
   events: [],
 });
-const said = (id: number): AgentEvent =>
-  ({ kind: 'message', text: `piece ${id}`, sourceEventId: id }) as AgentEvent;
+const said = (id: number): AgentEvent => ({
+  kind: 'message',
+  text: `piece ${id}`,
+  spanId: `1:${id}`,
+});
 
 describe('useJobConversation', () => {
   it('cuts the preview of the newest turn alone when one of its events arrives', () => {

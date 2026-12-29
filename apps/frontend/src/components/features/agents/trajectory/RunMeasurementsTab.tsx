@@ -17,29 +17,7 @@ import {
   useAttemptTrajectory,
   type AttemptTrajectoryRead,
 } from '../measurements/useAttemptTrajectory';
-import { DetailSection, EmptyNote } from './StepDetailParts';
-
-/** How far the page has read what the turn did, which says the calls that were made. */
-interface Reading {
-  loading: boolean;
-  failed: boolean;
-}
-
-function Loading() {
-  const t = useT();
-  return (
-    <p role="status" className="text-[12px] text-secondary">
-      {t('measurements.loadingAttempt')}
-    </p>
-  );
-}
-
-/** Says that something is missing only once all of the turn has been read. */
-function NoneRecorded({ loading, failed, note }: Reading & { note: string }) {
-  const t = useT();
-  if (loading) return <Loading />;
-  return <EmptyNote>{failed ? t('runDetails.recordsUnread') : note}</EmptyNote>;
-}
+import { DetailSection, EmptyNote, Loading, NoneRecorded, type Reading } from './StepDetailParts';
 
 /** Why the calls and programs below have no CPU and memory, unless they were measured. */
 function MissingFigures({
@@ -67,8 +45,8 @@ function MissingFigures({
 }
 
 /**
- * One attempt's calls and programs. The page has the calls, so they are listed while the figures are
- * read, and stay when those are read again at the attempt's end.
+ * One attempt's calls and programs. The page has the calls, so they are listed while the figures
+ * are read, and stay when those are read again at the attempt's end.
  */
 function AttemptFigures({
   jobId,

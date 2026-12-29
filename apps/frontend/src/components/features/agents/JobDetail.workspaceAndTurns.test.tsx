@@ -1,8 +1,8 @@
 // @vitest-environment jsdom
-import '@/test/jobDetailPage';
-
-import { navigation } from '@/test/jobDetailPage';
+import { conversationOf, did, navigation, settledTurn } from '@/test/jobDetailPage';
 import { stepRow, stepToggle } from '@/test/chatSteps';
+import { attemptLog, call, happened, turnLog, type Told } from '@/test/trajectories';
+import { turnRows } from './adapt/turnRows';
 
 import '@testing-library/jest-dom/vitest';
 
@@ -49,19 +49,21 @@ afterEach(() => cleanup());
 
 describe('JobDetail workspace and goals', () => {
   it('loads the terminal without warnings once the current workspace is ready', async () => {
-    const view = render(
-      <JobDetail
-        job={makeJob({
-          attempts: [
-            { no: 1, status: 'superseded' },
-            { no: 2, status: 'live' },
-          ],
-          currentAttemptNo: 2,
-          state: 'queued',
-          events: [{ kind: 'lifecycle', text: 'workspace_ready', attemptNo: 1 }],
-        })}
-      />,
-    );
+    const preparing = (fields = {}) => happened('workspace_preparing', {}, fields);
+    const at = { started_at: '2026-12-29T10:00:00Z', duration_ms: 5_000 };
+    /** A turn whose attempts did `attempts`; the last goes on while the turn runs. */
+    const turn = (attempts: Told[][], state: 'queued' | 'running' = 'running') => {
+      const job = settledTurn('ajob_1', 1, { state, current_attempt_id: attempts.length });
+      const logs = attempts.map((spans, index) =>
+        turnLog(job, spans, {
+          attempt_id: index + 1,
+          attempt_no: index + 1,
+          status: state === 'running' && index === attempts.length - 1 ? 'running' : 'superseded',
+        }),
+      );
+      return <JobDetail {...conversationOf([job], logs)} />;
+    };
+    const view = render(turn([[preparing(at)]], 'queued'));
 
     openWorkspace();
     fireEvent.click(screen.getByRole('tab', { name: 'Terminal' }));
@@ -71,40 +73,11 @@ describe('JobDetail workspace and goals', () => {
     expect(listAgentTerminals).not.toHaveBeenCalled();
     expect(within(terminal).queryByRole('note')).not.toBeInTheDocument();
 
-    view.rerender(
-      <JobDetail
-        job={makeJob({
-          events: [
-            { kind: 'lifecycle', text: 'workspace_ready', attemptNo: 1 },
-            { kind: 'lifecycle', text: 'started', attemptNo: 2 },
-          ],
-          attempts: [
-            { no: 1, status: 'superseded' },
-            { no: 2, status: 'live' },
-          ],
-          currentAttemptNo: 2,
-        })}
-      />,
-    );
+    view.rerender(turn([[preparing(at)], [preparing({ state: 'open' })]]));
     expect(listAgentTerminals).not.toHaveBeenCalled();
 
-    view.rerender(
-      <JobDetail
-        job={makeJob({
-          events: [
-            { kind: 'lifecycle', text: 'workspace_ready', attemptNo: 1 },
-            { kind: 'lifecycle', text: 'started', attemptNo: 2 },
-            { kind: 'lifecycle', text: 'workspace_ready', attemptNo: 2 },
-          ],
-          attempts: [
-            { no: 1, status: 'superseded' },
-            { no: 2, status: 'live' },
-          ],
-          currentAttemptNo: 2,
-        })}
-      />,
-    );
-
+    const ran = call('Bash', { command: 'pytest -q' }, '2 passed');
+    view.rerender(turn([[preparing(at)], [preparing(at), ran]]));
     await waitFor(() => expect(listAgentTerminals).toHaveBeenCalledWith('ajob_1'));
     expect(terminal).not.toHaveTextContent('pytest -q');
     expect(terminal).not.toHaveTextContent('2 passed');
@@ -113,21 +86,7 @@ describe('JobDetail workspace and goals', () => {
     expectReady(within(terminal).getByRole('button', { name: 'New terminal' }));
     expect(listAgentTerminals).toHaveBeenCalledTimes(1);
 
-    view.rerender(
-      <JobDetail
-        job={makeJob({
-          events: [
-            { kind: 'lifecycle', text: 'workspace_ready', attemptNo: 2 },
-            { kind: 'lifecycle', text: 'workspace_preparing', attemptNo: 2 },
-          ],
-          attempts: [
-            { no: 1, status: 'superseded' },
-            { no: 2, status: 'live' },
-          ],
-          currentAttemptNo: 2,
-        })}
-      />,
-    );
+    view.rerender(turn([[preparing(at)], [preparing(at), ran], [preparing({ state: 'open' })]]));
     expect(terminal).toHaveTextContent('Loading terminals…');
     expect(within(terminal).queryByRole('note')).not.toBeInTheDocument();
   });
@@ -518,58 +477,23 @@ describe('JobDetail workspace and goals', () => {
 });
 
 describe('the trajectory tab', () => {
-  const STORED_CALL = [
-    {
-      id: 1,
-      job_id: 'ajob_1',
-      turn_no: 1,
-      attempt_id: 1,
-      seq: 1,
-      event_type: 'tool_use',
-      payload: { id: 't1', name: 'Bash', input: { command: 'pytest -q' } },
-      created_at: '2026-08-19T10:00:00.000Z',
-    },
-    {
-      id: 2,
-      job_id: 'ajob_1',
-      turn_no: 1,
-      attempt_id: 1,
-      seq: 2,
-      event_type: 'tool_result',
-      payload: { tool_use_id: 't1', content: '2 passed' },
-      created_at: '2026-08-19T10:00:05.000Z',
-    },
-  ] as never;
+  const SPANS = [call('Bash', { command: 'pytest -q' }, '2 passed')];
+  const PAGE = did(makeJob(), SPANS);
 
-  it('switches between the reading of the stream and the stream itself', async () => {
-    const job = makeJob({ events: [{ kind: 'message', text: 'the build passes' }] });
-    const stored = [
-      {
-        id: 1,
-        attempt_id: 1,
-        seq: 1,
-        event_type: 'tool_use',
-        payload: { id: 't1', name: 'Bash', input: 'cargo build' },
-        created_at: '2026-08-19T10:00:00.000Z',
-      },
-    ] as never;
-
-    render(<JobDetail job={job} events={stored} />);
-
+  it('switches between Chat and Trajectory', async () => {
+    render(<JobDetail {...PAGE} />);
     expect(screen.queryByLabelText('Search steps')).toBeNull();
 
     fireEvent.click(screen.getByRole('button', { name: 'trajectory' }));
-
     expect(await screen.findByLabelText('Search steps')).toBeInTheDocument();
     expect(screen.getByText('Bash')).toBeInTheDocument();
 
     fireEvent.click(screen.getByRole('button', { name: 'chat' }));
-
     expect(screen.queryByLabelText('Search steps')).toBeNull();
   });
 
   it('keeps one right-hand region: opening the workspace closes the details', async () => {
-    render(<JobDetail job={makeJob()} events={STORED_CALL} />);
+    render(<JobDetail {...PAGE} />);
 
     fireEvent.click(screen.getByRole('button', { name: 'trajectory' }));
     fireEvent.click(await screen.findByText('Bash'));
@@ -589,14 +513,15 @@ describe('the trajectory tab', () => {
   });
 
   it('opens the selected step in the right-hand region, not under the row, and closes it on Escape without also stopping the run', async () => {
-    render(<JobDetail job={makeJob({ state: 'running' })} events={STORED_CALL} />);
+    const turn = settledTurn('ajob_1', 1, { state: 'running', conversation_state: 'running' });
+    render(<JobDetail {...conversationOf([turn], [turnLog(turn, SPANS)])} />);
 
     fireEvent.click(screen.getByRole('button', { name: 'trajectory' }));
     fireEvent.click(await screen.findByText('Bash'));
     await screen.findByRole('button', { name: 'Close details' });
 
     const panel = screen.getByRole('region', { name: 'Step details' });
-    // The turn's User input is step 1; its joined tool call/result is step 2.
+    // The turn's prompt is step 1, and its call step 2.
     expect(await screen.findByText('user')).toBeInTheDocument();
     expect(within(panel).getByText(/Tool · Run 1 · Step 2/)).toBeInTheDocument();
     expect(within(panel).queryByRole('tab', { name: 'Schema' })).toBeNull();
@@ -610,7 +535,7 @@ describe('the trajectory tab', () => {
   });
 
   it('leaves Escape alone while the reader is typing', async () => {
-    render(<JobDetail job={makeJob()} events={STORED_CALL} />);
+    render(<JobDetail {...PAGE} />);
 
     fireEvent.click(screen.getByRole('button', { name: 'trajectory' }));
     fireEvent.click(await screen.findByText('Bash'));
@@ -638,7 +563,7 @@ describe('the trajectory tab', () => {
         },
       ],
     });
-    render(<JobDetail job={job} events={STORED_CALL} threadJobs={[]} />);
+    render(<JobDetail {...did(job, SPANS)} />);
 
     fireEvent.click(
       within(screen.getByLabelText('Run 1')).getByRole('button', { name: 'View execution' }),
@@ -651,7 +576,7 @@ describe('the trajectory tab', () => {
   });
 
   it('closes the details when the reader goes back to the conversation', async () => {
-    render(<JobDetail job={makeJob()} events={STORED_CALL} />);
+    render(<JobDetail {...PAGE} />);
 
     fireEvent.click(screen.getByRole('button', { name: 'trajectory' }));
     fireEvent.click(await screen.findByText('Bash'));
@@ -711,7 +636,7 @@ describe('conversation turn navigation', () => {
         jobId: 'ajob_0',
       },
     ],
-    events: [{ kind: 'message' as const, text: 'Earlier answer', attemptNo: 1, sourceEventId: 11 }],
+    events: [{ kind: 'message' as const, text: 'Earlier answer', attemptNo: 1, spanId: '1:1' }],
   };
 
   function multiTurnJob(overrides: Partial<AgentJob> = {}) {
@@ -768,36 +693,24 @@ describe('conversation turn navigation', () => {
   });
 
   it('renders a stored row that changed without the list growing', () => {
-    // The row count stays the same; only the row's content changes.
-    const withOutput = {
-      ...EARLIER_TURN,
-      events: [
-        {
-          kind: 'tool_use' as const,
-          tool: 'Bash',
-          detail: 'pytest -q',
-          output: ['711 tests passed in the stored turn'],
-          attemptNo: 1,
-          sourceEventId: 11,
-        },
-      ],
+    const running = (output: string | null, state: 'open' | 'done') => {
+      const spans = [call('Bash', { command: 'pytest -q' }, output, { state })];
+      return { ...EARLIER_TURN, events: turnRows([attemptLog(spans)]) };
     };
-    const withoutOutput = {
-      ...withOutput,
-      events: [{ ...withOutput.events[0], output: undefined }],
-    };
+    const withoutOutput = running(null, 'open');
+    const withOutput = running('711 tests passed in the stored turn', 'done');
     showStandardActivity();
     const { rerender } = render(
       <JobDetail job={multiTurnJob({ historyTurns: [withoutOutput] })} userId={READER} />,
     );
     const turn = screen.getByLabelText('Run 1');
-    fireEvent.click(stepToggle(/pytest -q/, turn));
-    const row = stepRow(/pytest -q/, turn);
+    fireEvent.click(stepToggle('Run pytest -q', turn));
+    const row = stepRow('Run pytest -q', turn);
     // Only a call of the running turn is still running.
     expect(within(row).getAllByText('Result not recorded')).not.toHaveLength(0);
 
     rerender(<JobDetail job={multiTurnJob({ historyTurns: [withOutput] })} userId={READER} />);
-    expect(stepToggle(/pytest -q/, turn)).toHaveAttribute('aria-expanded', 'true');
+    expect(stepToggle('Run pytest -q', turn)).toHaveAttribute('aria-expanded', 'true');
     expect(within(row).getByRole('group', { name: 'Result' })).toHaveTextContent(
       '711 tests passed in the stored turn',
     );
@@ -813,7 +726,7 @@ describe('conversation turn navigation', () => {
     );
     expect(turnKeys).toEqual(['ajob_0', 'ajob_1']);
     expect(container.querySelector('[data-block-key="ajob_0:m1"]')).not.toBeNull();
-    expect(container.querySelector('[data-block-key="ajob_0:e11"]')).not.toBeNull();
+    expect(container.querySelector('[data-block-key="ajob_0:e1:1"]')).not.toBeNull();
     expect(container.querySelector('[data-block-key="ajob_1:prompt"]')).not.toBeNull();
 
     const rail = await screen.findByRole('navigation', { name: 'Runs in this task' });

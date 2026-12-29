@@ -3,6 +3,7 @@
 // a step belongs to none. Names and statuses carry over from run to run, since a later run resumes
 // the session, but a run's steps belong to a to-do only once that run says it is on it.
 
+import { endOf } from '@/lib/trajectory/spans';
 import {
   applyTaskPatches,
   applyTaskSnapshot,
@@ -333,16 +334,18 @@ export function failedCount({ steps }: Pick<TodoSection, 'steps'>): number {
   return steps.filter((step) => step.status === 'failed').length;
 }
 
+/** When a step ended, or the last time known of it. */
+function lastTimeOf({ timing, spans: [own], at }: TrajectoryStep): number {
+  return Date.parse(timing.finishedAt ?? (own ? endOf(own) : null) ?? at ?? '');
+}
+
 /**
  * From its first step's recorded start to its last recorded end. Null when the records do not
  * carry both.
  */
 export function sectionDuration({ steps }: Pick<TodoSection, 'steps'>): number | null {
   const start = Date.parse(steps[0].timing.startedAt ?? steps[0].at ?? '');
-  const ends = steps
-    .map((step) => Date.parse(step.timing.finishedAt ?? step.at ?? ''))
-    .filter(Number.isFinite);
-  const end = Math.max(...ends);
+  const end = Math.max(...steps.map(lastTimeOf).filter(Number.isFinite));
   return Number.isFinite(start) && Number.isFinite(end) && end >= start ? end - start : null;
 }
 

@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import asyncio
 from datetime import UTC, datetime
-from typing import TYPE_CHECKING, Final
+from typing import TYPE_CHECKING, Final, Protocol
 
 from cloud_agent.domain.cursors import cursor_scope, page_of
 from cloud_agent.file_activity.models import (
@@ -24,7 +24,6 @@ if TYPE_CHECKING:
     from collections.abc import Iterable
 
     from cloud_agent.domain.tool_calls import ConversationCalls, FileCall
-    from cloud_agent.ports.tool_calls import ToolCalls
 
 DEFAULT_FILE_PAGE: Final = 25
 MAX_FILE_PAGE: Final = 100
@@ -80,8 +79,18 @@ _FILTERS: Final[dict[FilterKey, str]] = {
 }
 
 
+class FileCalls(Protocol):
+    """Where the calls that worked on files are read (``storage.repositories.tool_calls``)."""
+
+    async def file_calls(
+        self, job_id: str, *, user_id: str, limit: int
+    ) -> ConversationCalls[FileCall] | None:
+        """The newest ``limit`` calls that may have worked on files."""
+        ...
+
+
 async def read_file_activity(
-    calls: ToolCalls,
+    calls: FileCalls,
     job_id: str,
     *,
     user_id: str,
@@ -125,7 +134,7 @@ async def read_file_activity(
 
 
 async def read_file_operations(
-    calls: ToolCalls, job_id: str, *, user_id: str, path: str, cursor: str | None, limit: int
+    calls: FileCalls, job_id: str, *, user_id: str, path: str, cursor: str | None, limit: int
 ) -> FileOperationsPage | None:
     """A page of what was done to the file at ``path``, or None as above.
 

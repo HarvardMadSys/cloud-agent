@@ -31,8 +31,7 @@ function owner(thread: string) {
       ),
     shownTasks: createShownTasks(),
     prefetch: vi.fn(),
-    takeEvents: vi.fn(),
-    readEventsEarly: vi.fn(),
+    readTrajectoryPage: vi.fn(),
     invalidate: vi.fn(),
   };
   return { reads, finish: (value: AgentThreadApi) => finish(value) };
@@ -85,8 +84,7 @@ it.each([
       .mockRejectedValueOnce(cause),
     shownTasks: createShownTasks(),
     prefetch: vi.fn(),
-    takeEvents: vi.fn(),
-    readEventsEarly: vi.fn(),
+    readTrajectoryPage: vi.fn(),
     invalidate: vi.fn(),
   };
   const { result } = renderHook(() => {

@@ -11,7 +11,7 @@ import type { AttemptLog } from '@/lib/trajectory/spans';
 import type { Trajectory } from '@/lib/trajectory/trajectory';
 import { jobRow, threadFields } from './agentJobs';
 import { deferred } from './deferred';
-import { attemptLog, text } from './trajectories';
+import { headOf, text, turnLog } from './trajectories';
 
 vi.mock('@/lib/api/client', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@/lib/api/client')>()),
@@ -23,7 +23,7 @@ vi.mock('@/lib/api/agents', async (importOriginal) => ({
   getAgentJobGitMetadata: vi.fn(async () => ({ available: false })),
 }));
 
-/** What a page asks for: a turn's row, its conversation, a page of what was done in it, a stream. */
+/** What a page asks for: a turn's row, its conversation, a page of its steps, its stream. */
 type Part = 'row' | 'thread' | 'steps' | 'stream';
 
 interface Asked {
@@ -60,7 +60,7 @@ export const server = {
 };
 
 let instead: Partial<Record<Part, Answer>> = {};
-let once: { part: Part; answer: Answer }[] = [];
+let once: { part: Part; answer?: Answer }[] = [];
 
 /** Starts a test from a server with nothing on it. */
 export function resetServer(): void {
@@ -86,27 +86,26 @@ export function forgetAsked(): void {
   server.requests = [];
 }
 
-/** From now on the part is answered so. */
-export function answerWith(part: Part, answer: Answer): void {
+/** From now on the part is answered so, or as usual again. */
+export function answerWith(part: Part, answer?: Answer): void {
   instead[part] = answer;
 }
 
-/** The part's next request is answered so. */
-export function answerOnce(part: Part, answer: Answer): void {
+/** The part's next request is answered so, or as usual, and the ones after it as before. */
+export function answerOnce(part: Part, answer?: Answer): void {
   once.push({ part, answer });
 }
 
 /** The server's refusal. Without JSON it is the page of a gateway whose server is down. */
-export const refusal =
-  (status: number, { retryAfter, json = true }: { retryAfter?: number; json?: boolean } = {}) =>
-  (): Response =>
-    new Response(json ? JSON.stringify({ detail: `Refused with ${status}` }) : '<html>', {
-      status,
-      headers: {
-        ...(json ? { 'Content-Type': 'application/json' } : {}),
-        ...(retryAfter === undefined ? {} : { 'Retry-After': String(retryAfter) }),
-      },
-    });
+export function refusal(
+  status: number,
+  { retryAfter, json = true }: { retryAfter?: number; json?: boolean } = {},
+): () => Response {
+  const headers = new Headers(json ? { 'Content-Type': 'application/json' } : {});
+  if (retryAfter !== undefined) headers.set('Retry-After', String(retryAfter));
+  const body = json ? JSON.stringify({ detail: `Refused with ${status}` }) : '<html>';
+  return () => new Response(body, { status, headers });
+}
 
 export const unanswered: Answer = () => new Promise(() => undefined);
 
@@ -146,9 +145,8 @@ export async function tell(...frames: string[]): Promise<void> {
 }
 
 /** The frame that says how an attempt stands. */
-export function attemptFrame({ job_id: _job, turn_no: _turn, seq: _seq, ...log }: AttemptLog) {
-  const { spans: _spans, ...head } = log;
-  return `event: attempt\ndata: ${JSON.stringify(head)}\n\n`;
+export function attemptFrame(log: AttemptLog): string {
+  return `event: attempt\ndata: ${JSON.stringify(headOf(log))}\n\n`;
 }
 
 /** The record that a text was written whole. */
@@ -168,7 +166,9 @@ const byAttempt = (a: AttemptLog, b: AttemptLog) => a.attempt_id - b.attempt_id;
 /** Every text of the conversation that a page holds, in order. */
 export function textsOf(trajectory: Trajectory): string[] {
   const logs = [...trajectory.values()].flat().sort(byAttempt);
-  return logs.flatMap(({ spans }) => spans.flatMap(({ output }) => output ?? []));
+  return logs.flatMap(({ spans }) =>
+    spans.flatMap(({ output }) => (typeof output === 'string' ? output : [])),
+  );
 }
 
 /** The running first turn of a conversation. */
@@ -205,21 +205,30 @@ export function endedTurn(turnNo: number, fields: Partial<AgentJobApi> = {}): Ag
   });
 }
 
+/** A turn of the conversation `thread` that is running. */
+export function runningTurn(turnNo: number, fields: Partial<AgentJobApi> = {}): AgentJobApi {
+  return endedTurn(turnNo, { state: 'running', conversation_state: 'running', ...fields });
+}
+
+/** A turn of the conversation `thread` that no attempt has claimed yet. */
+export function waitingTurn(turnNo: number): AgentJobApi {
+  return endedTurn(turnNo, {
+    state: 'queued',
+    conversation_state: 'queued',
+    current_attempt_id: null,
+  });
+}
+
 /** The log of the turn's current attempt, in which the agent wrote `texts`. */
 export function logOf(
   job: AgentJobApi,
   texts: readonly string[],
-  fields: Partial<AttemptLog> = {},
+  fields?: Partial<AttemptLog>,
 ): AttemptLog {
-  return attemptLog(
+  return turnLog(
+    job,
     texts.map((said) => text(said)),
-    {
-      attempt_id: job.current_attempt_id ?? undefined,
-      job_id: job.id,
-      turn_no: job.turn_no,
-      status: job.state === 'running' ? 'running' : 'finished',
-      ...fields,
-    },
+    fields,
   );
 }
 
@@ -233,17 +242,20 @@ const logsOf = (jobId: string) => server.attempts.filter((log) => log.job_id ===
 /** How the server answers a part. */
 const usual: Record<Part, Answer> = {
   row: ({ jobId }) => server.jobs.find(({ id }) => id === jobId) ?? refusal(404)(),
-  thread: ({ jobId }) => {
+  // Read on from where it was, a conversation has the last two turns of then and those since.
+  thread: ({ jobId, query }) => {
     const threadId = threadOf(jobId);
     if (threadId === undefined) return refusal(404)();
-    const jobs = turnsOf(threadId);
+    const turns = turnsOf(threadId);
+    const { id: newest, turn_no: turnNo } = turns[turns.length - 1];
+    const jobs = turns.filter((job) => job.turn_no >= Number(query.get('after') ?? 0));
     return {
       ...threadFields(threadId),
       jobs,
       messages: server.messages.filter(({ job_id: id }) => jobs.some((job) => job.id === id)),
-      current_job_id: jobs[jobs.length - 1].id,
+      current_job_id: newest,
       next_cursor: null,
-      sync_cursor: 'as-of-now',
+      sync_cursor: String(Math.max(1, turnNo - 1)),
     } satisfies AgentThreadApi;
   },
   steps: ({ jobId, query }) => {
@@ -311,11 +323,15 @@ async function answer(path: string, signal?: AbortSignal | null): Promise<Respon
   const part = rest === undefined ? 'row' : PARTS[rest];
   server.requests.push([part, jobId, search].filter(Boolean).join(' '));
   const index = once.findIndex((next) => next.part === part);
-  const respond = index < 0 ? (instead[part] ?? usual[part]) : once.splice(index, 1)[0].answer;
+  const own = index < 0 ? instead[part] : once.splice(index, 1)[0].answer;
+  const respond = own ?? usual[part];
   const left = new Promise<never>((_, reject) => {
     signal?.addEventListener('abort', () => reject(signal.reason), { once: true });
   });
   signal?.throwIfAborted();
-  const said = await Promise.race([respond({ jobId, query: new URLSearchParams(search), signal }), left]);
+  const said = await Promise.race([
+    respond({ jobId, query: new URLSearchParams(search), signal }),
+    left,
+  ]);
   return said instanceof Response ? said : jsonResponse(said);
 }

@@ -56,8 +56,8 @@ export function spanIdOf(attempt: Pick<AttemptLog, 'attempt_id'>, no: number): s
 }
 
 /**
- * Whether the model may still be writing a text. OpenCode and Kilo say at once that one was cut, and
- * end it only with the turn.
+ * Whether the model may still be writing a text. OpenCode and Kilo say at once that one was cut,
+ * and end it only with the turn.
  */
 export function isBeingWritten({ state, facts }: ToldSpan): boolean {
   return state === 'open' && facts.status === undefined;
@@ -119,7 +119,8 @@ function returned(span: ToldSpan, resultState: CallResult): Partial<ToolUseEvent
   const { data, facts, output, state } = span;
   const words = readableValue(output);
   const started = startsTask(data.structured_output);
-  const ended = started && state !== 'open';
+  // Work whose call returned at no known time stays open, and only its state says that it ended.
+  const end = started ? (facts.status ?? (state === 'open' ? undefined : 'completed')) : undefined;
   return {
     output: words ? words.split('\n') : undefined,
     // Of a call that was stopped, only the runtime's notice of it is an error (`stopNotice.ts`).
@@ -131,8 +132,8 @@ function returned(span: ToldSpan, resultState: CallResult): Partial<ToolUseEvent
     structuredOutput: data.structured_output,
     exitCode: facts.exit_code,
     durationMs: callDuration(span) ?? undefined,
-    backgroundEnd: ended ? (facts.status ?? 'completed') : undefined,
-    backgroundMs: ended ? (span.duration_ms ?? undefined) : undefined,
+    backgroundEnd: end,
+    backgroundMs: end ? (span.duration_ms ?? undefined) : undefined,
   };
 }
 
@@ -175,7 +176,12 @@ const ROWS: Partial<
 
 const made = new WeakMap<object, { standing: string; row: AgentEvent | null }>();
 
-function rowOf(span: ToldSpan, standing: Standing, key: string): AgentEvent | null {
+/** How a span's attempt stands, and the same as the key of the rows made of it. */
+type KeyedStanding = readonly [Standing, key: string];
+
+const keyed = (standing: Standing): KeyedStanding => [standing, Object.values(standing).join()];
+
+function rowOf(span: ToldSpan, [standing, key]: KeyedStanding): AgentEvent | null {
   // What a running call prints is not in its row. It is a new span with the same facts.
   const source = span.kind === 'tool' && span.state === 'open' ? span.facts : span;
   const known = made.get(source);
@@ -234,9 +240,14 @@ function rowsWhere(
   const rows: AgentEvent[] = [];
   for (const attempt of attempts) {
     const standing = standingOf(attempt, turn);
-    const key = Object.values(standing).join();
+    const own = keyed(standing);
+    const over = keyed({ ...standing, live: false });
+    // OpenCode and Kilo end a text only with the turn, so it goes on no longer than its answer.
+    const ended = new Set<number>();
     for (const span of attempt.spans) {
-      const row = draws(span) ? rowOf(span, standing, key) : null;
+      if (span.kind === 'answer' && !isBeingWritten(span)) ended.add(span.no);
+      const hasEnded = span.kind === 'text' && ended.has(span.parent);
+      const row = draws(span) ? rowOf(span, hasEnded ? over : own) : null;
       if (row) add(rows, row);
     }
   }

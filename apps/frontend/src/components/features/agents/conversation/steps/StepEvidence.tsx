@@ -31,7 +31,7 @@ import {
   DIFF_LINES,
   FAILED_OUTPUT_LINES,
   OUTPUT_LINES,
-  type InspectEvent,
+  type InspectCall,
   type StepCall,
 } from './types';
 
@@ -368,15 +368,13 @@ function CallEvidence({
   call: { event, blockKey },
   name,
   heading,
-  jobId,
-  onInspectEvent,
+  onInspectCall,
 }: {
   call: StepCall;
   /** What the call goes by where its button is read alone. */
   name: string;
   heading?: string;
-  jobId: string;
-  onInspectEvent?: InspectEvent;
+  onInspectCall?: InspectCall;
 }) {
   return (
     <div className="group/call relative">
@@ -386,9 +384,7 @@ function CallEvidence({
       <div>
         <CallBody event={event} foldKey={blockKey} />
       </div>
-      {onInspectEvent ? (
-        <TrajectoryLink name={name} onOpen={() => onInspectEvent(event, jobId)} />
-      ) : null}
+      {onInspectCall ? <TrajectoryLink name={name} onOpen={() => onInspectCall(event)} /> : null}
     </div>
   );
 }
@@ -398,16 +394,15 @@ export interface StepEvidenceProps {
   /** The row's key: what it opened is remembered under it. */
   rowKey: string;
   title: string;
-  jobId: string;
-  onInspectEvent?: InspectEvent;
+  onInspectCall?: InspectCall;
 }
 
-function StepEvidenceView({ calls, rowKey, title, jobId, onInspectEvent }: StepEvidenceProps) {
+function StepEvidenceView({ calls, rowKey, title, onInspectCall }: StepEvidenceProps) {
   const t = useT();
   const id = useId();
   const { open, setOpen } = useRowDisclosure(`${rowKey}:edits`, false);
   if (calls.length === 1) {
-    return <CallEvidence call={calls[0]} name={title} {...{ jobId, onInspectEvent }} />;
+    return <CallEvidence call={calls[0]} name={title} onInspectCall={onInspectCall} />;
   }
   // Every call keeps its number. A failed one is what the row's red is about, so it is not folded.
   const numbered = calls.map((call, index) => ({
@@ -425,7 +420,7 @@ function StepEvidenceView({ calls, rowKey, title, jobId, onInspectEvent }: StepE
             <CallEvidence
               key={call.blockKey}
               name={heading}
-              {...{ call, heading, jobId, onInspectEvent }}
+              {...{ call, heading, onInspectCall }}
             />
           ))}
       </div>

@@ -6,7 +6,6 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { LocaleProvider } from '@/components/providers/LocaleProvider';
 import {
-  getAgentTrajectoryTimings,
   getRequestComposition,
   getThreadContextDna,
   getThreadContextTiming,
@@ -20,9 +19,9 @@ import {
 } from '@/lib/api/agents';
 import { LOCALE_STORAGE_KEY } from '@/lib/i18n/locales';
 import { loadDictionary } from '@/lib/i18n/translate';
+import { NO_TRAJECTORY } from '@/lib/trajectory/trajectory';
 import { jobRow } from '@/test/agentJobs';
 import { threadStats } from '@/test/responses';
-import { APIError } from '@/lib/utils/errors';
 import { ConversationMetricsProvider } from '../../job-detail/conversationMetrics';
 import { ContextDashboard } from './ContextDashboard';
 import { advancedInUse, type TrendState } from './TrendControls';
@@ -34,7 +33,6 @@ vi.mock('@/lib/api/agents', async (importOriginal) => ({
   getRequestComposition: vi.fn(),
   getThreadContextTiming: vi.fn(),
   getThreadContextDna: vi.fn(),
-  getAgentTrajectoryTimings: vi.fn(),
 }));
 
 const KEYS = ['user', 'tool_results'];
@@ -208,16 +206,6 @@ const JOBS: AgentJobApi[] = [1, 2].map((turn) =>
     current_attempt_id: turn,
     telemetry_attempt_id: turn,
     duration_ms: 6_000,
-    attempt_telemetry: [
-      {
-        attempt_id: turn,
-        attempt_no: 1,
-        duration_ms: 6_000,
-        continuity_mode: null,
-        context_status: null,
-        started_at: null,
-      },
-    ],
   }),
 );
 
@@ -251,11 +239,7 @@ function Harness({
   );
   if (!jobs) return dashboard;
   return (
-    <ConversationMetricsProvider
-      job={{ state: 'done', conversationState: 'idle' }}
-      jobs={jobs}
-      getSteps={() => []}
-    >
+    <ConversationMetricsProvider jobs={jobs} trajectory={NO_TRAJECTORY} getSteps={() => []}>
       {dashboard}
     </ConversationMetricsProvider>
   );
@@ -288,9 +272,6 @@ function openAdvanced(trend: HTMLElement) {
 
 beforeEach(() => {
   vi.mocked(getThreadContextTiming).mockResolvedValue(TIMING);
-  vi.mocked(getAgentTrajectoryTimings).mockRejectedValue(
-    new APIError('UNKNOWN_ERROR', 'Not found', 405),
-  );
   vi.mocked(getThreadContextDna).mockImplementation(async (_job, from, to) => ({
     requests: Array.from({ length: to - from + 1 }, (_, i) => ({
       index: from + i,
