@@ -3,6 +3,7 @@
 import { ConfirmInline } from '@/components/ui/ConfirmInline';
 import { useRef, useState } from 'react';
 import { useT } from '@/components/providers';
+import { useSignedInAccount } from '@/components/providers/AuthProvider';
 import { useRead } from '@/components/providers/useRead';
 import { RowMenu } from '@/components/ui/RowMenu';
 import { deleteSshServer, rotateSshServerKey, type SshServerApi } from '@/lib/api/sshServers';
@@ -26,6 +27,7 @@ import { StatusText, type StatusTone } from '@/components/ui/StatusText';
 import '@/lib/i18n/dictionaries/sshServers';
 
 const ACTION = 'ui-button ui-button-secondary';
+const UNREAD: { configured: boolean; servers: SshServerApi[] } = { configured: true, servers: [] };
 
 function status(server: SshServerApi): { label: TranslationKey; tone: StatusTone } {
   if (server.status === 'ready') return { label: 'ssh.statusReady', tone: 'success' };
@@ -87,12 +89,14 @@ function Messages({
 /** The SSH connections page of Settings. */
 export function SshServersSection() {
   const t = useT();
+  const account = useSignedInAccount();
   const read = useRead(sshServers, []);
-  const servers = read.data?.servers ?? [];
-  const configured = read.data?.configured ?? true;
+  const { servers, configured } = read.data ?? UNREAD;
   const loading = read.loading || read.refreshing;
   const { busy, error: refused, run, clear } = useAction<string>();
-  const error = refused ?? unreadMessage(t, read.error);
+  /** How many failed reads came before the last action on a server, which takes the error away. */
+  const [passed, setPassed] = useState(0);
+  const error = refused ?? (read.failures > passed ? unreadMessage(t, read.error) : null);
   const [notice, setNotice] = useState<Message | null>(null);
   const [editing, setEditing] = useState<SshServerApi | 'new' | null>(null);
   const [checking, setChecking] = useState<SshServerApi | null>(null);
@@ -108,12 +112,18 @@ export function SshServersSection() {
 
   async function load() {
     const found = await read.refresh();
-    if (found) clear();
+    // What a refused change said goes either way: a read that fails says so itself.
+    clear();
     return found?.servers;
   }
 
+  function act(server: SshServerApi, action: (server: SshServerApi) => Promise<void>) {
+    setPassed(read.failures);
+    void run(() => action(server), server.id);
+  }
+
   const changed = (update: (old: SshServerApi[]) => SshServerApi[]) =>
-    read.replace((old) => ({ ...old, servers: update(old.servers) }));
+    read.replace((old) => ({ ...(old ?? UNREAD), servers: update((old ?? UNREAD).servers) }));
   const replace = (server: SshServerApi) =>
     changed((old) =>
       old.some((row) => row.id === server.id)
@@ -220,7 +230,7 @@ export function SshServersSection() {
                           cancelLabel={t('ssh.cancel')}
                           busy={busy === server.id}
                           held={busy !== false && busy !== server.id}
-                          onConfirm={() => void run(() => remove(server), server.id)}
+                          onConfirm={() => act(server, remove)}
                           onCancel={() => {
                             setConfirming(null);
                             refocus(`manage:${server.id}`);
@@ -254,7 +264,7 @@ export function SshServersSection() {
                             {
                               label: t('ssh.rotate'),
                               disabled: busy !== false,
-                              onSelect: () => void run(() => rotate(server), server.id),
+                              onSelect: () => act(server, rotate),
                             },
                             {
                               label: t('ssh.delete'),
@@ -289,7 +299,11 @@ export function SshServersSection() {
             server={checking}
             onClose={() => setChecking(null)}
             onChanged={replace}
-            refresh={async () => (await load())?.find((row) => row.id === checking.id)}
+            refresh={async () => {
+              // The check has moved the server's revision, also where it failed.
+              sshServers.forget(account);
+              return (await load())?.find((row) => row.id === checking.id);
+            }}
           />
         ) : null}
       </div>

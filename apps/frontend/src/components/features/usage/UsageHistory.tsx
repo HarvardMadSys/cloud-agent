@@ -35,25 +35,29 @@ const DURATION_UNIT: Record<'hours' | 'minutes', TranslationKey> = {
 };
 
 /**
- * Both halves of the range's history; each one fails on its own. `settled` once both have answered
- * or failed for the first time.
+ * Both halves of the range's history; each one fails on its own. The halves of the range before
+ * stay until both of the next have answered or failed, so that the two are always of one range.
+ * `settled` once a range has got that far.
  */
 function useHistory(range: UsageRangePreset) {
-  const tokens = useRead(usageTokens, [range], { keepShown: true });
-  const resources = useRead(usageResources, [range], { keepShown: true });
+  const tokens = useRead(usageTokens, [range]);
+  const resources = useRead(usageResources, [range]);
   const loading = tokens.loading || resources.loading;
-  const [settled, setSettled] = useState(!loading);
-  useEffect(() => {
-    if (!loading) setSettled(true);
-  }, [loading]);
-  const retrying = tokens.refreshing || resources.refreshing;
-  return {
+  const now = {
     tokens: tokens.data,
     resources: resources.data,
     tokenError: tokens.error === null ? null : errorKey(tokens.error),
     resourceError: resources.error === null ? null : errorKey(resources.error),
+  };
+  const [before, setBefore] = useState(loading ? null : now);
+  if (!loading && (before?.tokens !== now.tokens || before.resources !== now.resources)) {
+    setBefore(now);
+  }
+  const retrying = tokens.refreshing || resources.refreshing;
+  return {
+    ...(loading && before ? { ...before, tokenError: null, resourceError: null } : now),
     reading: loading || retrying,
-    settled,
+    settled: before !== null,
     retrying,
     // One outage fails both, and one press reads both again.
     retry: () => {

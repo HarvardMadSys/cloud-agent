@@ -91,24 +91,6 @@ describe('SshServersSection', () => {
     expect(screen.getAllByText('Ready').length).toBeGreaterThan(0);
   });
 
-  it('does not show one added server as the whole list when the others could not be read', async () => {
-    vi.mocked(listSshServers).mockRejectedValue(new Error('SSH servers are unavailable.'));
-    vi.mocked(createSshServer).mockResolvedValue(sshServer());
-    render(<SshServersSection />);
-    await screen.findByRole('alert');
-    fireEvent.click(screen.getByRole('button', { name: 'Add server' }));
-    fireEvent.change(screen.getByRole('textbox', { name: /Name/ }), { target: { value: 'gpu' } });
-    fireEvent.change(screen.getByRole('textbox', { name: /Address/ }), {
-      target: { value: 'gpu.example.org' },
-    });
-    fireEvent.change(screen.getByRole('textbox', { name: /Username/ }), {
-      target: { value: 'ubuntu' },
-    });
-    fireEvent.click(screen.getByRole('button', { name: 'Save' }));
-    await screen.findByRole('dialog', { name: /Check/ });
-    expect(screen.getByText('SSH servers are unavailable.')).toBeInTheDocument();
-  });
-
   it('shows why a check failed and keeps the dialog on the latest revision', async () => {
     const failed = sshServer({ revision: 2, last_check_error: 'refused' });
     vi.mocked(listSshServers)

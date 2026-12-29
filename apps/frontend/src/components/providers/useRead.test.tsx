@@ -2,7 +2,6 @@
 import { act, cleanup, renderHook } from '@testing-library/react';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { clearAccountResources } from '@/components/features/profile/accountResource';
-import { appQueryClient } from '@/lib/query/appQueryClient';
 import { keptRead } from '@/lib/query/keptRead';
 import { held } from '@/test/heldRequest';
 import { useRead } from './useRead';
@@ -10,11 +9,15 @@ import { useRead } from './useRead';
 const session = vi.hoisted(() => ({ account: 'alice' as string | undefined }));
 vi.mock('./AuthProvider', () => ({ useSignedInAccount: () => session.account }));
 
-const load = vi.fn<(part: string) => Promise<string[]>>();
-const rows = keptRead('use-read-test', (_, part: string) => load(part));
+const load = vi.fn<(part: string, until: number) => Promise<string[]>>();
+/** The end of the time asked for tells no two answers apart. */
+const rows = keptRead('use-read-test', (_, part: string, until: number) => load(part, until), {
+  key: (part) => [part],
+});
 
 /** Each read, to be answered when the test chooses. */
 let sent: ReturnType<typeof held<string[]>>[];
+const offline = new Error('offline');
 
 beforeEach(() => {
   session.account = 'alice';
@@ -31,18 +34,32 @@ afterEach(() => {
   load.mockReset();
 });
 
-async function open(part = 'a', options?: { keepShown?: boolean }) {
-  const view = renderHook(({ of }) => useRead(rows, [of], options), { initialProps: { of: part } });
+async function open(part = 'a') {
+  const view = renderHook(({ of, until }) => useRead(rows, [of, until]), {
+    initialProps: { of: part, until: 1 },
+  });
   await act(async () => {});
   return {
     ...view,
     shown: () => view.result.current,
-    ask: async (of: string) => {
-      view.rerender({ of });
+    ask: async (of: string, until = 1) => {
+      view.rerender({ of, until });
       await act(async () => {});
     },
+    /** Reads again. What `refresh` came back with is there once the read has ended. */
+    refresh: async () => {
+      const ended: { answer?: string[] | null } = {};
+      act(() => void view.result.current.refresh().then((answer) => (ended.answer = answer)));
+      await act(async () => {});
+      return ended;
+    },
+    replace: (change: (old: string[] | null) => string[]) =>
+      act(async () => view.result.current.replace(change)),
   };
 }
+
+const without = (row: string) => (old: string[] | null) => (old ?? []).filter((of) => of !== row);
+const and = (row: string) => (old: string[] | null) => [...(old ?? []), row];
 
 it('is loading until the first answer, and shows it at once on the next visit', async () => {
   const first = await open();
@@ -58,7 +75,7 @@ it('is loading until the first answer, and shows it at once on the next visit', 
   expect(next.shown().data).toEqual(['one', 'two']);
 });
 
-it('sends one read for the views open together, and shows both its answer', async () => {
+it('sends one read for the views that open together, and shows both its answer', async () => {
   const views = [await open(), await open()];
   expect(load).toHaveBeenCalledTimes(1);
   await sent[0].answer(['one']);
@@ -68,150 +85,143 @@ it('sends one read for the views open together, and shows both its answer', asyn
 it('keeps the answer and the error while it reads again, until a read answers', async () => {
   const view = await open();
   await sent[0].answer(['one']);
-  const offline = new Error('offline');
   for (const failures of [1, 2]) {
-    let answer: unknown;
-    act(
-      () =>
-        void view
-          .shown()
-          .refresh()
-          .then((found) => (answer = found)),
-    );
-    await act(async () => {});
-    expect(view.shown()).toMatchObject({
-      data: ['one'],
-      error: failures === 1 ? null : offline,
-      refreshing: true,
-    });
+    const ended = await view.refresh();
+    const error = failures === 1 ? null : offline;
+    expect(view.shown()).toMatchObject({ data: ['one'], error, refreshing: true });
     await sent[failures].refuse(offline);
-    expect(answer).toBeNull();
-    expect(view.shown()).toMatchObject({
-      data: ['one'],
-      error: offline,
-      failures,
-      loading: false,
-      refreshing: false,
-    });
+    expect(ended.answer).toBeNull();
+    expect(view.shown()).toMatchObject({ data: ['one'], error: offline, failures });
+    expect(view.shown()).toMatchObject({ loading: false, refreshing: false });
   }
-  let answer: unknown;
-  act(
-    () =>
-      void view
-        .shown()
-        .refresh()
-        .then((found) => (answer = found)),
-  );
-  await act(async () => {});
+  const ended = await view.refresh();
   await sent[3].answer(['two']);
-  expect(answer).toEqual(['two']);
-  expect(view.shown()).toMatchObject({ data: ['two'], error: null });
+  expect(ended.answer).toEqual(['two']);
+  expect(view.shown()).toMatchObject({ data: ['two'], error: null, refreshing: false });
+});
+
+it('leaves the kept answer as it was when a refresh fails, unless it was forgotten', async () => {
+  const first = await open();
+  await sent[0].answer(['one']);
+  await first.refresh();
+  await sent[1].refuse(offline);
+  first.unmount();
+  const second = await open();
+  expect(second.shown()).toMatchObject({ data: ['one'], error: null });
+  await sent[2].answer(['one']);
+
+  rows.forget('alice', 'a', 1);
+  await second.refresh();
+  await sent[3].refuse(offline);
+  expect(second.shown()).toMatchObject({ data: ['one'], error: offline });
+  second.unmount();
+  expect((await open()).shown()).toMatchObject({ data: null, loading: true });
 });
 
 it('does not show the failure of an earlier visit while it reads', async () => {
   const first = await open();
-  await sent[0].refuse(new Error('offline'));
+  await sent[0].refuse(offline);
   expect(first.shown()).toMatchObject({ data: null, loading: false, failures: 1 });
   first.unmount();
   const next = await open();
   expect(next.shown()).toMatchObject({ error: null, loading: true, failures: 0 });
-  await sent[1].refuse(new Error('still offline'));
-  expect(next.shown()).toMatchObject({ error: new Error('still offline'), failures: 1 });
-});
-
-it('shows a failure after the cache has let the read go and begun it anew', async () => {
-  const first = await open();
-  await sent[0].refuse(new Error('offline'));
-  first.unmount();
-  const next = await open();
-  await act(async () => {
-    appQueryClient.removeQueries({ queryKey: rows.keyOf('alice', 'a') });
-    void rows.read('alice', 'a').catch(() => undefined);
-  });
-  await sent.at(-1)!.refuse(new Error('still offline'));
-  expect(next.shown()).toMatchObject({ error: new Error('still offline'), failures: 1 });
+  await sent[1].refuse(offline);
+  expect(next.shown()).toMatchObject({ error: offline, failures: 1 });
 });
 
 it('shows what a change left, not the answer of a read sent before it', async () => {
   const view = await open();
   await sent[0].answer(['one', 'two']);
-  act(() => void view.shown().refresh());
-  await act(async () => {});
-  await act(async () => view.shown().replace((old) => old.filter((row) => row !== 'one')));
-  expect(view.shown().data).toEqual(['two']);
+  const ended = await view.refresh();
+  await view.replace(without('one'));
+  expect(view.shown()).toMatchObject({ data: ['two'], refreshing: false });
   await sent[1].answer(['one', 'two']);
+  expect(ended.answer).toBeNull();
   expect(view.shown().data).toEqual(['two']);
-  await act(async () => view.shown().replace(['three']));
-  expect(view.shown()).toMatchObject({ data: ['three'], refreshing: false });
+  expect(load).toHaveBeenCalledTimes(2);
+  view.unmount();
+  expect((await open()).shown().data).toEqual(['two']);
 });
 
-it('shows a change to rows it could not read again, but not on the next visit', async () => {
+it('changes the kept answer after a failed read too, and leaves the error', async () => {
   const view = await open();
   await sent[0].answer(['one', 'two']);
-  act(() => void view.shown().refresh());
-  await act(async () => {});
-  await sent[1].refuse(new Error('offline'));
-  await act(async () => view.shown().replace((old) => old.filter((row) => row !== 'one')));
-  expect(view.shown()).toMatchObject({ data: ['two'], error: new Error('offline') });
+  await view.refresh();
+  await sent[1].refuse(offline);
+  await view.replace(without('one'));
+  expect(view.shown()).toMatchObject({ data: ['two'], error: offline, failures: 1 });
+  expect(load).toHaveBeenCalledTimes(2);
+  view.unmount();
+  expect((await open()).shown()).toMatchObject({ data: ['two'], error: null });
+});
 
-  // A read sent before a change does not bring the row back.
-  act(() => void view.shown().refresh());
-  await act(async () => {});
-  await act(async () => view.shown().replace((old) => [...old, 'three']));
-  await sent[2].answer(['one', 'two']);
-  expect(view.shown().data).toEqual(['two', 'three']);
+it('shows a change to rows it has not read, but does not keep it for all of them', async () => {
+  const view = await open();
+  await sent[0].refuse(offline);
+  await view.replace(and('new'));
+  expect(view.shown()).toMatchObject({ data: ['new'], error: offline, loading: false });
+  expect(load).toHaveBeenCalledTimes(1);
   view.unmount();
   expect((await open()).shown()).toMatchObject({ data: null, loading: true });
 });
 
-it('reads again after a change to rows it has not read', async () => {
-  const view = await open();
-  await sent[0].refuse(new Error('offline'));
-  await act(async () => view.shown().replace((old) => [...old, 'new']));
-  expect(view.shown()).toMatchObject({ data: null, error: new Error('offline') });
-  await sent[1].answer(['one', 'new']);
-  expect(view.shown()).toMatchObject({ data: ['one', 'new'], error: null });
-});
-
-it('keeps the answer to the arguments before only where it is asked to', async () => {
-  const plain = await open('a');
-  const keeping = await open('a', { keepShown: true });
+it('shows nothing of the arguments before, nor an answer to them that comes late', async () => {
+  const view = await open('a');
   await sent[0].answer(['a']);
-  await plain.ask('b');
-  await keeping.ask('b');
-  expect(plain.shown()).toMatchObject({ data: null, loading: true });
-  expect(keeping.shown()).toMatchObject({ data: ['a'], loading: true });
-
-  // Once these have failed, nothing on screen says it is the answer to others.
-  await sent[1].refuse(new Error('offline'));
-  expect(keeping.shown()).toMatchObject({ data: null, loading: false });
-  await keeping.ask('c');
-  expect(keeping.shown()).toMatchObject({ data: null, error: null, loading: true });
+  await view.refresh();
+  await view.ask('b');
+  expect(view.shown()).toMatchObject({ data: null, loading: true, refreshing: false });
+  await sent[1].answer(['late a']);
+  expect(view.shown()).toMatchObject({ data: null, loading: true });
+  await sent[2].answer(['b']);
+  expect(view.shown().data).toEqual(['b']);
 });
 
-it('shows nothing of an account once another has signed in', async () => {
-  const view = await open('a', { keepShown: true });
+it('takes a change and a refresh of the arguments before for what they are', async () => {
+  const view = await open('a');
+  await sent[0].answer(['a']);
+  const before = view.shown();
+  await view.ask('b');
+  await act(async () => {
+    before.replace(and('more'));
+    void before.refresh();
+  });
+  expect(load.mock.calls.map(([part]) => part)).toEqual(['a', 'b', 'a']);
+  expect(view.shown()).toMatchObject({ data: null, loading: true, refreshing: false });
+  await sent[1].answer(['b']);
+  expect(view.shown().data).toEqual(['b']);
+  await sent[2].refuse(offline);
+  expect(view.shown()).toMatchObject({ data: ['b'], error: null });
+  await view.ask('a');
+  expect(view.shown().data).toEqual(['a', 'more']);
+});
+
+it('reads again with the newest arguments, also where the kept answer is the same', async () => {
+  const view = await open();
+  await sent[0].answer(['one']);
+  await view.ask('a', 2);
+  expect(load).toHaveBeenCalledTimes(1);
+  await view.refresh();
+  expect(load).toHaveBeenLastCalledWith('a', 2);
+});
+
+it('shows nothing of an account once another has signed in, or none is', async () => {
+  const view = await open();
   await sent[0].answer(['of alice']);
   session.account = 'bob';
-  await view.ask('b');
+  await view.ask('a');
   expect(view.shown()).toMatchObject({ data: null, loading: true });
+  await sent[1].answer(['of bob']);
+  session.account = undefined;
   await view.ask('a');
   expect(view.shown()).toMatchObject({ data: null, loading: true });
 });
 
-it('shows nothing once the session has ended', async () => {
-  const view = await open('a', { keepShown: true });
-  await sent[0].answer(['of alice']);
-  act(() => clearAccountResources());
-  expect(view.shown()).toMatchObject({ data: null });
-});
-
-it('keeps an answer as long as its view without an account', async () => {
+it('shows an answer without an account, and does not keep it', async () => {
   session.account = undefined;
   const view = await open();
   await sent[0].answer(['one']);
   expect(view.shown().data).toEqual(['one']);
   view.unmount();
-  const next = await open();
-  expect(next.shown()).toMatchObject({ data: null, loading: true });
+  expect((await open()).shown()).toMatchObject({ data: null, loading: true });
 });

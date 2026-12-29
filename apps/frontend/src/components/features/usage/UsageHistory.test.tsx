@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import '@testing-library/jest-dom/vitest';
-import { cleanup, render, screen } from '@testing-library/react';
+import { cleanup, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { LocaleProvider } from '@/components/providers/LocaleProvider';
 import { clearAccountResources } from '@/components/features/profile/accountResource';
@@ -152,4 +152,58 @@ it('keeps the notice and the focus on Retry while it reads again, until it has t
   await again.tokenRead.answer(tokens('7d', 120_000));
   expect(screen.queryByRole('alert')).toBeNull();
   expect(figures()).toEqual(['120K', '10 h']);
+});
+
+it('shows the figures at once on the next visit after a Retry that failed too', async () => {
+  (await lastWeek()).unmount();
+  for (const read of [getOwnerTokens, getOwnerResources]) {
+    vi.mocked(read).mockRejectedValue(new Error('offline'));
+  }
+  const view = render(page('7d'));
+  const retry = (await screen.findAllByRole('button', { name: 'Retry' }))[0];
+  press(retry);
+  await waitFor(() => expect(getOwnerTokens).toHaveBeenCalledTimes(3));
+  await screen.findAllByRole('alert');
+  view.unmount();
+
+  nextReads();
+  render(page('7d'));
+  expect(figures()).toEqual(['120K', '10 h']);
+});
+
+/** On the last seven days, with only the tokens kept of the last thirty. */
+async function halfOfTheMonth() {
+  const view = await lastWeek();
+  const month = nextReads();
+  view.rerender(page('30d'));
+  await month.tokenRead.answer(tokens('30d', 900_000));
+  await month.resourceRead.refuse(new Error('offline'));
+  const week = nextReads();
+  view.rerender(page('7d'));
+  await week.tokenRead.answer(tokens('7d', 120_000));
+  await week.resourceRead.answer(resources('7d', 10));
+  return view;
+}
+
+it('keeps both figures of the range before when only one of the next is kept', async () => {
+  const view = await halfOfTheMonth();
+  const { tokenRead, resourceRead } = nextReads();
+  view.rerender(page('30d'));
+  expect(figures()).toEqual(['120K', '10 h']);
+  await tokenRead.answer(tokens('30d', 900_000));
+  await resourceRead.answer(resources('30d', 40));
+  expect(figures()).toEqual(['900K', '40 h']);
+});
+
+it('changes both figures to the next range together', async () => {
+  const view = await lastWeek();
+  const { tokenRead, resourceRead } = nextReads();
+  view.rerender(page('30d'));
+  await tokenRead.refuse(new Error('offline'));
+  expect(figures()).toEqual(['120K', '10 h']);
+  // Nothing on screen is of the read that failed yet.
+  expect(screen.queryByRole('alert')).toBeNull();
+  await resourceRead.answer(resources('30d', 40));
+  expect(figures()).toEqual(['—', '40 h']);
+  expect(screen.getByRole('alert')).toBeInTheDocument();
 });
