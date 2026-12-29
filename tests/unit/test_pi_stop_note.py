@@ -53,7 +53,15 @@ def _text(text: str) -> dict[str, Any]:
 
 def _notes(*messages: dict[str, Any]) -> list[str]:
     """What the bridge tells the model once the last turn of a session was stopped."""
-    branch = [{"type": "message", "message": message} for message in messages]
+    return _notes_in([_entry(message) for message in messages])
+
+
+def _entry(message: dict[str, Any]) -> dict[str, Any]:
+    return {"type": "message", "message": message}
+
+
+def _notes_in(branch: list[dict[str, Any]]) -> list[str]:
+    """The notes for a session with these entries, though the command comes twice."""
     ran = subprocess.run(
         [*_RUN, "-e", _HARNESS, _BRIDGE.as_uri(), json.dumps(branch)],
         capture_output=True,
@@ -107,6 +115,17 @@ def test_the_last_try_that_wrote_something_is_quoted():
     assert note.split("\n")[1:] == ["> second try"]
 
     assert _notes(_USER, tries[0], _USER, tries[2]) == [f"{_NOTE}]"]
+
+
+def test_an_answer_that_a_plugin_asked_for_behind_a_note_gets_its_own():
+    """Such a run has no message of the owner's, so the last note is the first thing before it."""
+    noted = {"type": "custom_message", "customType": "cloud-agent-stopped"}
+    asked = {"type": "custom_message", "customType": "a-plugins-own"}
+    before = [_entry(_USER), _entry(_answer("aborted", _text("one"))), noted]
+
+    assert _notes_in([*before, asked]) == []
+    [note] = _notes_in([*before, asked, _entry(_answer("aborted", _text("two")))])
+    assert note.split("\n")[1:] == ["> two"]
 
 
 def test_a_long_answer_keeps_its_beginning_and_its_end():

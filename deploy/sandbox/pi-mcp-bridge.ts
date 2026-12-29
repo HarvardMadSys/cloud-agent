@@ -488,7 +488,10 @@ function noteStop(pi: ExtensionAPI, ctx: ExtensionContext): void {
   let shown = "";
   let brokeOff = false;
   for (const entry of ctx.sessionManager.getBranch().reverse()) {
-    if (entry.type === "custom_message" && entry.customType === STOPPED_MESSAGE) break;
+    if (entry.type === "custom_message" && entry.customType === STOPPED_MESSAGE) {
+      if (!brokeOff) return; // Nothing has come since that note.
+      break; // A plugin had the model asked again, without a message of the owner's.
+    }
     if (entry.type !== "message") continue;
     const message = entry.message;
     if (message.role === "user") break;
