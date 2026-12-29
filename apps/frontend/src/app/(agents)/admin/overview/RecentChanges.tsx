@@ -36,17 +36,21 @@ export function RecentChanges({
       read={read}
       loading={<Outline />}
     >
-      {({ entries }) =>
-        entries.length === 0 ? (
-          <EmptyState className="py-2.5 text-sm leading-5">No changes recorded</EmptyState>
+      {({ entries }) => {
+        // The release before does not know the filter, and sends the reads among them too.
+        const changes = entries.filter(({ kind }) => kind === 'change');
+        return changes.length === 0 ? (
+          <EmptyState className="py-2.5 text-sm leading-5">
+            {entries.length === 0 ? 'No changes recorded' : 'No changes in the newest records'}
+          </EmptyState>
         ) : (
           <ul>
-            {entries.map((entry) => (
+            {changes.map((entry) => (
               <Change key={entry.id} entry={entry} names={names} userId={userId} />
             ))}
           </ul>
-        )
-      }
+        );
+      }}
     </OverviewPart>
   );
 }

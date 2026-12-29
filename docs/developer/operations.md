@@ -50,7 +50,7 @@ Replace every `<...>` placeholder before running a command.
 
 **Admin** opens on the **Overview** (`/admin`), the first admin section.
 
-**Needs attention** has one line for each thing to act on, with one button that
+**Needs attention** has one line for each thing to act on, with a button that
 leads to where it is dealt with. When there is nothing, it says so on one line.
 The lines come in this order: the queue alarm, people who wait for approval,
 what has failed, then warnings.
@@ -69,8 +69,9 @@ what has failed, then warnings.
 | Audit log writes | Some were lost in the last 7 days | Audit log |
 
 More than three servers become one line with their count, and so do more than
-three leases or sandbox deletions. The line for deletions opens their requests in
-the Audit log.
+three leases. Of the sandbox deletions the three oldest have a line each, and
+one line below them counts the rest. When one of the three finishes, the next
+takes its place.
 
 Below it are six figures, each linked to its page: turns running, sandboxes,
 servers online, and the turns, tokens and estimated cost of the last 7 days. A

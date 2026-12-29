@@ -15,7 +15,7 @@ const ROW =
 const BUTTON = `${buttonClass('secondary', 'sm')} min-h-7 shrink-0 px-2.5 py-0 [@media(pointer:coarse)]:min-h-11`;
 
 /**
- * What waits for an administrator, one line each, and the button that leads to it. `items` is null
+ * What waits for an administrator, one line each, and the button that leads to it, if it has one. `items` is null
  * while nothing is known; `unsure` says that some of it could not be read.
  */
 export function Attention({ items, unsure }: { items: AttentionItem[] | null; unsure: boolean }) {
@@ -56,7 +56,6 @@ function LoadingRows({ rows }: { rows: number }) {
 }
 
 function Item({ item }: { item: AttentionItem }) {
-  const name = `${item.action}: ${item.text}`;
   return (
     <li className={ROW}>
       {/* The dot is level with the first line, however many there are. */}
@@ -71,22 +70,27 @@ function Item({ item }: { item: AttentionItem }) {
           ) : null}
         </span>
       </StatusText>
-      {item.external ? (
-        <a
-          href={item.href}
-          target="_blank"
-          rel="noopener noreferrer"
-          hrefLang="en"
-          aria-label={name}
-          className={BUTTON}
-        >
-          {item.action}
-        </a>
-      ) : (
-        <Link href={item.href} prefetch={false} aria-label={name} className={BUTTON}>
-          {item.action}
-        </Link>
-      )}
+      {item.href !== undefined && <Lead item={item} />}
     </li>
+  );
+}
+
+function Lead({ item }: { item: Extract<AttentionItem, { href: string }> }) {
+  const name = `${item.action}: ${item.text}`;
+  return item.external ? (
+    <a
+      href={item.href}
+      target="_blank"
+      rel="noopener noreferrer"
+      hrefLang="en"
+      aria-label={name}
+      className={BUTTON}
+    >
+      {item.action}
+    </a>
+  ) : (
+    <Link href={item.href} prefetch={false} aria-label={name} className={BUTTON}>
+      {item.action}
+    </Link>
   );
 }

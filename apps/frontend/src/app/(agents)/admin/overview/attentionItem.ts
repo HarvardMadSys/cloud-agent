@@ -1,12 +1,18 @@
 import { number } from '../shared';
 
 /** One line of "Needs attention": one thing, said once, and the button that leads to it. */
-export interface AttentionItem {
+export type AttentionItem = Line & (Lead | { action?: never; href?: never; external?: never });
+
+interface Line {
   key: string;
   tone: 'info' | 'warning' | 'error';
   text: string;
   /** What is known beside it, such as whose or since when. */
   detail?: string;
+}
+
+/** Left out of the line that counts the rest of those above it. */
+interface Lead {
   action: 'Review' | 'Open' | 'Set up';
   href: string;
   /** The link leaves the app. */

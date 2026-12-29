@@ -11,14 +11,7 @@ import { queueNoticeText } from '../AdminQueueNotice';
 import { listed } from '../settings/settingSecrets';
 import { number } from '../shared';
 import { namesOf, type AttentionItem } from './attentionItem';
-import {
-  AUDIT_HREF,
-  DELETIONS_HREF,
-  failedTurnsHref,
-  PENDING_HREF,
-  sandboxHref,
-  spanSince,
-} from './present';
+import { AUDIT_HREF, failedTurnsHref, PENDING_HREF, sandboxHref, spanSince } from './present';
 import { checkRow, settingHref } from './security';
 import { serverItems } from './serverAttention';
 import type { OverviewServers } from './servers';
@@ -171,24 +164,12 @@ function setupItems(settings: AgentAdminSettings, queue: AdminQueueStatus | null
   return items;
 }
 
-/** The server names the first few, and past those one line stands for them all. */
+/** The server names the oldest few. A line below them counts the rest, which come up in turn. */
 function deletionItems(
   { count, oldest }: NonNullable<AdminOverview['unfinished_deletions']>,
   now: number,
 ): AttentionItem[] {
-  if (count > oldest.length) {
-    return [
-      {
-        key: 'deletions',
-        tone: 'warning',
-        text: `${number(count)} sandbox deletions have not finished`,
-        detail: `The first was requested ${spanSince(oldest[0]?.requested_at, now)} ago`,
-        action: 'Open',
-        href: DELETIONS_HREF,
-      },
-    ];
-  }
-  return oldest.map(({ sandbox_id: id, requested_at: requested }) => ({
+  const items: AttentionItem[] = oldest.map(({ sandbox_id: id, requested_at: requested }) => ({
     key: `deletion:${id}`,
     tone: 'warning',
     text: 'A sandbox deletion has not finished',
@@ -196,6 +177,15 @@ function deletionItems(
     action: 'Open',
     href: sandboxHref(id),
   }));
+  const more = count - oldest.length;
+  if (more > 0) {
+    items.push({
+      key: 'deletions',
+      tone: 'warning',
+      text: `${number(more)} more sandbox ${more === 1 ? 'deletion has' : 'deletions have'} not finished`,
+    });
+  }
+  return items;
 }
 
 function lostWriteItems({ write_failures: lost }: NonNullable<AttentionReads['audit']>) {

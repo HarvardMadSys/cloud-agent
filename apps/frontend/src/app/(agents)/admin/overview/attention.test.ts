@@ -460,14 +460,16 @@ describe('settings, checks and the audit log', () => {
       ['warning', text, 'asbx_0 · requested 10 days ago', '/admin/sandboxes/asbx_0'],
       ['warning', text, 'asbx_1 · requested 9 hours ago', '/admin/sandboxes/asbx_1'],
     ]);
-    // Past three they are one line, which opens the requests in the Audit log.
+    // Past three the oldest keep their lines, and the rest are counted below them.
     expect(items(240, 9, 8, 7)).toEqual([
-      [
-        'warning',
-        '4 sandbox deletions have not finished',
-        'The first was requested 10 days ago',
-        '/admin/audit?action=agent.sandbox.delete.requested',
-      ],
+      ...items(240, 9, 8),
+      ['warning', '1 more sandbox deletion has not finished', undefined, undefined],
+    ]);
+    expect(items(240, 9, 8, 7, 7).map(([, line]) => line)).toEqual([
+      text,
+      text,
+      text,
+      '2 more sandbox deletions have not finished',
     ]);
   });
 });

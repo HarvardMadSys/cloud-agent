@@ -23,9 +23,6 @@ const ACTIVITY_HREF = '/admin/activity';
 /** Activity asks for a window with every filter, and no turn runs for as long as its longest. */
 export const RUNNING_HREF = `${ACTIVITY_HREF}?level=turns&days=90&state=running`;
 
-/** The Audit log's rows of deletion requests, each with what came of it. */
-export const DELETIONS_HREF = `${AUDIT_HREF}?action=agent.sandbox.delete.requested`;
-
 export const sandboxHref = (id: string) => `${SANDBOXES_HREF}/${encodeURIComponent(id)}`;
 
 export const USAGE_DAYS = 7;

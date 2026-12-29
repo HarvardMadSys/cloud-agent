@@ -407,6 +407,10 @@ describe('the admin Overview', () => {
 });
 
 describe('the Overview while the service is updated', () => {
+  const QUERIED = [9, 8, 7, 6].map((id) =>
+    auditEntry(id, { action: 'agent.database.query', kind: 'access' }),
+  );
+
   it('stands an answer of the release before, and says what it leaves out', async () => {
     const { turns: _turns, unfinished_deletions: _deletions, ...before } = quietOverview();
     vi.mocked(getAdminOverview).mockResolvedValueOnce({
@@ -430,6 +434,18 @@ describe('the Overview while the service is updated', () => {
 
     expect(await screen.findByText('Nothing needs attention')).toBeInTheDocument();
     expect(screen.queryByRole('alert')).toBeNull();
+  });
+
+  it('leaves out what was only read, which the release before sends too', async () => {
+    vi.mocked(listAdminAuditLog).mockResolvedValue(log([...QUERIED, auditEntry(5)]));
+    render(<AdminOverviewPage />);
+    expect(texts(await part('Recent changes'))).toEqual([expect.not.stringContaining('Queried')]);
+  });
+
+  it('does not say that nothing was changed when it was sent only reads', async () => {
+    vi.mocked(listAdminAuditLog).mockResolvedValue(log(QUERIED));
+    render(<AdminOverviewPage />);
+    expect((await part('Recent changes')).textContent).toMatch(/No changes in the newest records$/);
   });
 
   it('does not say that nothing needs attention when it was not sent all of it', async () => {
