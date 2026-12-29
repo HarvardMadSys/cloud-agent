@@ -86,6 +86,7 @@ class PostgresMcpCatalogRepository(McpCatalogRepository):
             current_registry_url = current["registry_url"].rstrip("/")
             if current_registry_url != sync.registry_url:
                 return McpCatalogSave(None, registry_url=current_registry_url)
+            # Nothing reads settings_revision: a CHECK wants it wherever there is an address.
             saved_at = await conn.fetchval(
                 """INSERT INTO agent_mcp_catalog_snapshots
                           (singleton, synced_at, registry_url, settings_revision, generation)
