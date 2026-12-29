@@ -6167,8 +6167,9 @@ export interface ApiSchemas {
     /** Null while the deployment has weather turned off, when the proxy in front estimates no place, when the weather service gave no usable answer, and when a limit on asking it was reached. */
     weather: ApiSchemas['Weather'] | null;
   };
-  /** A measured start and length. */
+  /** A start and a length known better than the times of the records. */
   WindowView: {
+    clock?: 'exact' | 'read';
     duration_ms: number;
     started_at: string;
   };

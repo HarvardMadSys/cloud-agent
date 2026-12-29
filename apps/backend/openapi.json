@@ -35195,8 +35195,17 @@
         "type": "object"
       },
       "WindowView": {
-        "description": "A measured start and length.",
+        "description": "A start and a length known better than the times of the records.",
         "properties": {
+          "clock": {
+            "default": "exact",
+            "enum": [
+              "exact",
+              "read"
+            ],
+            "title": "Clock",
+            "type": "string"
+          },
           "duration_ms": {
             "title": "Duration Ms",
             "type": "integer"
