@@ -202,7 +202,7 @@ function NodeLine({ node, server }: { node: ServerNodeEntry; server: ServerEntry
   );
 }
 
-/** Every machine of a group, each with a dial of its own, in as many columns as there is room for. */
+/** Every machine of a group, each with its own dial, in as many columns as there is room for. */
 function Nodes({ nodes, server }: { nodes: ServerNodeEntry[]; server: ServerEntry }) {
   return (
     <div className="min-w-0 text-[13px] leading-5">

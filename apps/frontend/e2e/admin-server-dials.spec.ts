@@ -68,7 +68,8 @@ test('a group shows the machine under the pointer, and its row opens that machin
   await page.mouse.down();
   await page.mouse.up();
   await expect(page).toHaveURL(/\/admin\/servers\/compute-001$/);
-  await expect(page.getByRole('combobox', { name: 'Node' }).first()).toHaveText('machine-1');
+  // Its page names a machine as the machine reports itself.
+  await expect(page.getByRole('combobox', { name: 'Node' }).first()).toHaveText('compute-001');
 });
 
 test('the cards fit a phone', async ({ page }) => {
