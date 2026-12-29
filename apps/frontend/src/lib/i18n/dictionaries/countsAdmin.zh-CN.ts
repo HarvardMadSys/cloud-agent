@@ -17,8 +17,6 @@ export const countsAdminZhCN: Record<AdminCountKey, string> = {
   'adminAccounts.mail.queued': '正在发送给 {count} 人',
   'adminAccounts.mail.scheduledOne': '已安排发送给 1 人',
   'adminAccounts.mail.scheduled': '已安排发送给 {count} 人',
-  'adminAccounts.mail.whatOne': '公告',
-  'adminAccounts.mail.what': '公告',
   'adminAccounts.mail.cancelTextOne': '1 人将不会收到它。',
   'adminAccounts.mail.cancelText': '{count} 人将不会收到它。',
   'adminAccounts.erase.rowsOne': '已擦除 1 行 Agent 数据。',

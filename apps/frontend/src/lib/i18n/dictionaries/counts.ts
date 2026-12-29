@@ -22,8 +22,6 @@ export const countsEn = {
   'adminAccounts.mail.queued': 'Sending to {count} people',
   'adminAccounts.mail.scheduledOne': 'Scheduled for 1 person',
   'adminAccounts.mail.scheduled': 'Scheduled for {count} people',
-  'adminAccounts.mail.whatOne': 'the announcement',
-  'adminAccounts.mail.what': 'announcements',
   'adminAccounts.mail.cancelTextOne': 'It will not go to 1 person.',
   'adminAccounts.mail.cancelText': 'It will not go to {count} people.',
   'adminAccounts.erase.rowsOne': 'Erased 1 row of Agent data.',

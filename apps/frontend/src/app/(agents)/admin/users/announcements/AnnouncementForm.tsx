@@ -1,9 +1,10 @@
 'use client';
 // Writing an announcement: a ready-made message or one's own, who gets it, and when. The mail
 // beside it follows the typing. What is sent is always the exact message the server has just shown,
-// to a number of people it has just counted, and only once that number was agreed to.
+// to a number of people it has just counted, and only once that number was agreed to. The draft
+// stays while the page is left, and so does the word that an attempt may have gone.
 import Link from 'next/link';
-import { useState, type ReactNode } from 'react';
+import { useRef, useState, type ReactNode } from 'react';
 import toast from 'react-hot-toast';
 import { FIELD_LABEL, FIELD_LAYOUT, FormField } from '@/components/ui/FormField';
 import { RetryNotice } from '@/components/ui/RetryNotice';
@@ -14,13 +15,12 @@ import { useLocale, useT } from '@/components/providers/LocaleProvider';
 import { createMail, previewMail, testMail, type MailMessage } from '@/lib/api/accountAdmin';
 import type { TranslationKey } from '@/lib/i18n/translate';
 import { leaving, useAction } from '@/lib/useAction';
-import { APIError, getErrorMessage } from '@/lib/utils/errors';
+import { APIError, Refusal, getErrorMessage } from '@/lib/utils/errors';
 import { DETAIL_COLUMN, DETAIL_LINK, Notice } from '../../console';
 import { dateTime } from '../../shared';
 import { ADMISSIONS, STATUSES } from './describe';
 import { MailFrame } from './MailFrame';
 import {
-  EMPTY_DRAFT,
   LATEST_MINUTE,
   TEMPLATE_FIELDS,
   WHEN_LATE,
@@ -33,6 +33,7 @@ import {
   type Draft,
   type Kind,
 } from './message';
+import { useDraft, type Written } from './useDraft';
 import { useMailPreview } from './useMailPreview';
 
 const KINDS: { value: Kind; label: TranslationKey }[] = [
@@ -44,6 +45,9 @@ const TIMES: { value: 'now' | 'at'; label: TranslationKey }[] = [
   { value: 'now', label: 'adminAccounts.mail.now' },
   { value: 'at', label: 'adminAccounts.mail.at' },
 ];
+
+/** People come and go while a message is written: at Send there may be nobody left. */
+const NOBODY_NOW = new Refusal('adminAccounts.mail.nobodyNow');
 
 function toggle<T>(list: T[], value: T): T[] {
   return list.includes(value) ? list.filter((item) => item !== value) : [...list, value];
@@ -323,7 +327,7 @@ function Preview({
     <Section
       id="mail-preview"
       title={t('adminAccounts.mail.preview')}
-      className="xl:sticky xl:top-6"
+      className="xl:sticky xl:top-6 xl:row-span-2"
     >
       {shown?.delivery_problem && <Notice error>{shown.delivery_problem}</Notice>}
       {cause !== null && (
@@ -339,11 +343,10 @@ function Preview({
 export function AnnouncementForm({ onSent }: { onSent: () => void }) {
   const { locale, t } = useLocale();
   const counted = useCounted();
-  const [draft, setDraft] = useState(EMPTY_DRAFT);
-  const [atTime, setAtTime] = useState(false);
-  const [when, setWhen] = useState('');
+  const { written, begun, change: rewrite, attempted, setDoubt, forget, startOver } = useDraft();
+  const { draft, atTime, when, doubt } = written;
   const [testSent, setTestSent] = useState(false);
-  const [doubt, setDoubt] = useState(false);
+  const actions = useRef<HTMLDivElement>(null);
   const { busy, error, cause, run, fail, clear } = useAction<'send' | 'test'>();
   const { confirm, confirmation } = useConfirm({ cancelLabel: t('adminAccounts.mail.back') });
   const message = previewable(draft);
@@ -353,12 +356,12 @@ export function AnnouncementForm({ onSent }: { onSent: () => void }) {
   const sendAt = atTime && when ? new Date(when) : null;
 
   const edit: PartProps['onChange'] = (change) => {
-    setDraft((previous) => ({ ...previous, ...change(previous) }));
+    rewrite((previous) => ({ draft: { ...previous.draft, ...change(previous.draft) } }));
     setTestSent(false);
   };
   /** A new time answers what was said about the last one. */
-  const editTime = (change: () => void) => {
-    change();
+  const editTime = (change: Pick<Written, 'atTime'> | Pick<Written, 'when'>) => {
+    rewrite(() => change);
     if (cause === WHEN_PAST || cause === WHEN_LATE) clear();
   };
 
@@ -375,6 +378,9 @@ export function AnnouncementForm({ onSent }: { onSent: () => void }) {
             {subject}
           </span>
           {t(at ? 'adminAccounts.mail.untilThen' : 'adminAccounts.mail.noWayBack')}
+          {doubt && (
+            <span className="mt-2 block text-status-warning">{t('adminAccounts.mail.doubt')}</span>
+          )}
         </>
       ),
       confirmLabel: at
@@ -387,18 +393,19 @@ export function AnnouncementForm({ onSent }: { onSent: () => void }) {
     // The server measures the time when the message is created, so the time spent agreeing counts.
     const refusal = refusalOf(sendAt);
     if (refusal) throw refusal;
+    attempted();
     try {
       return await createMail(asked, sendAt?.toISOString() ?? null);
     } catch (failure) {
+      // A clear no settles this attempt, not one before it.
+      setDoubt(doubt || mayHaveGone(failure));
       if (failure instanceof APIError && failure.code === 'scheduled_in_past') throw WHEN_PAST;
-      setDoubt(mayHaveGone(failure));
       throw failure;
     }
   };
 
   const send = () => {
     setTestSent(false);
-    setDoubt(false);
     const refusal = refusalOf(sendAt);
     if (refusal) return fail(refusal);
     const asked = messageOf(draft);
@@ -406,9 +413,15 @@ export function AnnouncementForm({ onSent }: { onSent: () => void }) {
       // Counted once more: accounts come and go while a message is written.
       const last = await previewMail(asked);
       preview.take(asked, last);
-      if (last.delivery_problem || last.recipient_count === 0) return;
+      if (last.delivery_problem || last.recipient_count === 0) {
+        // Its button is disabled from now on, which would drop the focus out of the form.
+        actions.current?.focus();
+        if (last.delivery_problem) return;
+        throw NOBODY_NOW;
+      }
       if (!(await agreed(last.recipient_count, last.subject))) return;
       const { recipient_count: count } = await create(asked);
+      forget();
       toast.success(
         sendAt
           ? counted('adminAccounts.mail.scheduledOne', 'adminAccounts.mail.scheduled', count)
@@ -422,62 +435,94 @@ export function AnnouncementForm({ onSent }: { onSent: () => void }) {
 
   const test = () => {
     setTestSent(false);
-    setDoubt(false);
     void run(async () => {
       await testMail(messageOf(draft));
       setTestSent(true);
     }, 'test');
   };
 
+  const discard = async () => {
+    const yes = await confirm({
+      title: t('adminAccounts.mail.discardTitle'),
+      children: t(doubt ? 'adminAccounts.mail.doubt' : 'adminAccounts.mail.discardText'),
+      confirmLabel: t('adminAccounts.mail.discard'),
+      danger: true,
+    });
+    if (!yes) return;
+    startOver();
+    clear();
+    setTestSent(false);
+    actions.current?.focus();
+  };
+
   const held = busy !== false;
   return (
-    <div className="grid items-start gap-x-12 gap-y-9 xl:grid-cols-[minmax(0,7fr)_minmax(0,6fr)]">
+    // The preview stands beside the form, or, where that is too narrow, between it and Send.
+    <div className="grid items-start gap-x-12 gap-y-9 xl:grid-cols-[minmax(0,7fr)_minmax(0,6fr)] xl:grid-rows-[auto_1fr]">
       <div className={DETAIL_COLUMN}>
         <MessageRows draft={draft} onChange={edit} disabled={held} />
         <PeopleRows draft={draft} onChange={edit} disabled={held} />
         <TimeRows
           atTime={atTime}
           when={when}
-          onAtTime={(next) => editTime(() => setAtTime(next))}
-          onWhen={(next) => editTime(() => setWhen(next))}
+          onAtTime={(next) => editTime({ atTime: next })}
+          onWhen={(next) => editTime({ when: next })}
           disabled={held}
         />
-        <div className="flex flex-col gap-3">
-          {error && <Notice error>{error}</Notice>}
-          {doubt && (
-            <Notice warning>
-              {t('adminAccounts.mail.doubt')}{' '}
-              <Link href="/admin/users/announcements" className={DETAIL_LINK}>
-                {t('adminAccounts.mail.title')}
-              </Link>
-            </Notice>
-          )}
-          {testSent && <Notice>{t('adminAccounts.mail.testSent')}</Notice>}
-          <div className="flex flex-wrap justify-end gap-2">
-            <button
-              type="button"
-              className="ui-button ui-button-secondary ui-button-held"
-              // What the preview says would refuse this message refuses a test too.
-              disabled={refused}
-              aria-disabled={held}
-              onClick={test}
-            >
-              {t('adminAccounts.mail.test')}
-            </button>
-            <SendButton
-              scheduled={atTime}
-              count={preview.count}
-              disabled={
-                refused || preview.cause !== null || preview.count === 0 || (atTime && !sendAt)
-              }
-              waiting={preview.current === null}
-              busy={held}
-              onSend={send}
-            />
-          </div>
-        </div>
       </div>
       <Preview preview={preview} waitsFor={message ? null : emptyReason(draft)} />
+      <div
+        ref={actions}
+        tabIndex={-1}
+        role="group"
+        aria-label={t('adminAccounts.mail.send')}
+        className="flex flex-col gap-3 outline-none"
+      >
+        {error && <Notice error>{error}</Notice>}
+        {doubt && (
+          <Notice warning>
+            {t('adminAccounts.mail.doubt')} {t('adminAccounts.mail.lookFirst')}{' '}
+            <Link href="/admin/users/announcements" className={DETAIL_LINK}>
+              {t('adminAccounts.mail.title')}
+            </Link>
+          </Notice>
+        )}
+        {testSent && <Notice>{t('adminAccounts.mail.testSent')}</Notice>}
+        <div className="flex flex-wrap justify-end gap-2">
+          {begun && (
+            <button
+              type="button"
+              className="ui-button ui-button-ghost ui-button-held mr-auto"
+              aria-disabled={held}
+              onClick={() => {
+                if (!held) void discard();
+              }}
+            >
+              {t('adminAccounts.mail.discard')}
+            </button>
+          )}
+          <button
+            type="button"
+            className="ui-button ui-button-secondary ui-button-held"
+            // What the preview says would refuse this message refuses a test too.
+            disabled={refused}
+            aria-disabled={held}
+            onClick={test}
+          >
+            {t('adminAccounts.mail.test')}
+          </button>
+          <SendButton
+            scheduled={atTime}
+            count={preview.count}
+            disabled={
+              refused || preview.cause !== null || preview.count === 0 || (atTime && !sendAt)
+            }
+            waiting={preview.current === null}
+            busy={held}
+            onSend={send}
+          />
+        </div>
+      </div>
       {confirmation}
     </div>
   );

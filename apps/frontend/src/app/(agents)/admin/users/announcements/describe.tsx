@@ -41,8 +41,14 @@ function StateWord({ state, className }: { state: MailEntry['status']; className
 
 /** One without a time of its own is stored as scheduled until the next pass takes it. */
 export function MailState({ entry, className }: { entry: MailEntry; className?: string }) {
-  const now = entry.status === 'scheduled' && entry.scheduled_at === null;
-  return <StateWord state={now ? 'sending' : entry.status} className={className} />;
+  const { t } = useLocale();
+  if (entry.status === 'scheduled' && entry.scheduled_at === null)
+    return (
+      <StatusText tone="info" className={className}>
+        {t('adminAccounts.mail.status.waiting')}
+      </StatusText>
+    );
+  return <StateWord state={entry.status} className={className} />;
 }
 
 /** The people of a cancelled message stay stored as pending, and nothing will reach them. */

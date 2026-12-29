@@ -94,6 +94,40 @@ test('an announcement is written, agreed to, and sent once', async ({ page }) =>
   expect(sent).toHaveLength(1);
 });
 
+test('a send without an answer is still said after a look at the list', async ({ page }) => {
+  await announcements(page);
+  await page.route(/\/account-mail$/, (route) =>
+    route.request().method() === 'POST' ? route.fulfill({ status: 502 }) : route.fallback(),
+  );
+  await page.goto('/admin/users/announcements/new');
+  await page.getByLabel('Starts').fill('Thursday at 09:00');
+  await page.getByLabel('Lasts').fill('two hours');
+  await page.getByRole('button', { name: 'Send to 121 people' }).click();
+  await page.getByRole('dialog').getByRole('button', { name: 'Send to 121 people' }).click();
+  const doubt = page.getByText('An earlier attempt may already have been sent.');
+  await doubt.getByRole('link', { name: 'Announcements' }).click();
+  await expect(page).toHaveURL(/\/admin\/users\/announcements$/);
+  await page.getByRole('link', { name: 'New announcement' }).click();
+  await expect(page.getByLabel('Lasts')).toHaveValue('two hours');
+  await expect(doubt).toBeVisible();
+  await page.reload();
+  await expect(page.getByLabel('Starts')).toHaveValue('Thursday at 09:00');
+  await expect(doubt).toBeVisible();
+});
+
+for (const width of [1024, 1440])
+  test(`at ${width} px the mail is seen before Send, or beside it`, async ({ page }) => {
+    await page.setViewportSize({ width, height: 900 });
+    await announcements(page);
+    await page.goto('/admin/users/announcements/new');
+    const send = page.getByRole('button', { name: 'Send to 121 people' });
+    await expect(send).toBeVisible();
+    const mail = (await page.getByTitle('Message preview').boundingBox())!;
+    const button = (await send.boundingBox())!;
+    if (width < 1280) expect(mail.y + mail.height).toBeLessThan(button.y);
+    else expect(mail.x).toBeGreaterThan(button.x + button.width);
+  });
+
 test.describe('on a phone', () => {
   test.use({ hasTouch: true, isMobile: true, viewport: { width: 390, height: 844 } });
 

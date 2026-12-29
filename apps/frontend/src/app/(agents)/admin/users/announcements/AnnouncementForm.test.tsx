@@ -11,11 +11,18 @@ import { APIError } from '@/lib/utils/errors';
 import { expectReady, expectWaiting, held, press } from '@/test/heldRequest';
 import { LanguageMenu } from '@/test/locale';
 import { openAbout } from '../../aboutTestFixtures';
+import { clearAccountDrafts } from '@/components/features/auth/accountDrafts';
+import { keepAnnouncementDraft } from '@/lib/announcementDraft';
 import { AnnouncementForm } from './AnnouncementForm';
 
 // An announcement goes to real people, so these tests are about what must hold before one leaves:
 // it is the message that was shown, to a number that was counted and agreed to, once.
 
+const account = vi.hoisted(() => ({ id: 'lead' }));
+vi.mock('@/components/providers/AuthProvider', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@/components/providers/AuthProvider')>()),
+  useSignedInAccount: () => account.id,
+}));
 vi.mock('react-hot-toast', () => ({ default: { success: vi.fn() } }));
 vi.mock('@/lib/api/accountAdmin', () => ({
   previewMail: vi.fn(),
@@ -80,6 +87,8 @@ afterEach(() => {
   cleanup();
   vi.useRealTimers();
   localStorage.clear();
+  sessionStorage.clear();
+  account.id = 'lead';
 });
 
 describe('sending', () => {
@@ -162,8 +171,11 @@ describe('sending', () => {
     for (const box of screen.getAllByRole('checkbox')) expect(box).toBeDisabled();
     await request.answer(queued(4));
     expect(sent).toHaveBeenCalledOnce();
-    // The message is made: a press before the next page is here must not make a second one.
+    // The message is made: a press before the next page is here must not start a second one.
+    const previews = vi.mocked(admin.previewMail).mock.calls.length;
     fireEvent.click(button('Send to 4 people'));
+    await act(async () => {});
+    expect(admin.previewMail).toHaveBeenCalledTimes(previews);
     expect(button('Send to 4 people')).toHaveAttribute('aria-disabled', 'true');
     expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
     expect(admin.createMail).toHaveBeenCalledOnce();
@@ -178,7 +190,7 @@ describe('sending', () => {
     await question();
     inDialog('Send to 4 people');
     expect(await screen.findByText('The notice template takes 800 bytes.')).toBeInTheDocument();
-    expect(screen.queryByText(/may have been accepted/)).not.toBeInTheDocument();
+    expect(screen.queryByText(/may already have been sent/)).not.toBeInTheDocument();
     expect(sent).not.toHaveBeenCalled();
     expect(screen.getByLabelText('Subject')).toHaveValue('Upgrade');
     fireEvent.click(button('Send to 4 people'));
@@ -186,20 +198,180 @@ describe('sending', () => {
     expect(admin.createMail).toHaveBeenCalledOnce();
   });
 
+  it('says that nobody is left at the last count, and keeps the focus in the form', async () => {
+    await write();
+    vi.mocked(admin.previewMail).mockResolvedValue(answer(0));
+    button('Send to 4 people').focus();
+    fireEvent.click(button('Send to 4 people'));
+    expect(
+      await screen.findByText('Nobody matches this choice any more, so nothing was sent.'),
+    ).toBeInTheDocument();
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+    expect(screen.getByRole('group', { name: 'Send' })).toHaveFocus();
+    expect(admin.createMail).not.toHaveBeenCalled();
+  });
+});
+
+describe('an attempt that ended without a clear answer', () => {
+  const NO_ANSWER = new APIError('NETWORK_ERROR', 'Failed to fetch');
+  const DOUBT = /^An earlier attempt may already have been sent\. Look/;
+  async function attempt(cause: unknown) {
+    vi.mocked(admin.createMail).mockRejectedValueOnce(cause);
+    fireEvent.click(button('Send to 4 people'));
+    await question();
+    inDialog('Send to 4 people');
+    await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
+    await waitFor(() => expectReady(button('Send to 4 people')));
+  }
+  /** Leaves the form and comes back to it. */
+  async function comeBack() {
+    cleanup();
+    render(<AnnouncementForm onSent={vi.fn()} />);
+    await act(async () => {});
+  }
+
   it.each([
-    ['no answer came', new APIError('NETWORK_ERROR', 'Failed to fetch')],
+    ['no answer came', NO_ANSWER],
     ['the server failed', new APIError('SERVER_ERROR', 'HTTP 500: ', 500)],
   ])('points to the list when %s, since it may have gone', async (_, cause) => {
-    vi.mocked(admin.createMail).mockRejectedValue(cause);
+    await write();
+    await attempt(cause);
+    expect(
+      within(screen.getByText(DOUBT)).getByRole('link', { name: 'Announcements' }),
+    ).toHaveAttribute('href', '/admin/users/announcements');
+  });
+
+  it('keeps saying so through Back, a test, a failed count, an edit and a clear refusal', async () => {
+    vi.mocked(admin.testMail).mockResolvedValue({ ok: true });
+    await write();
+    await attempt(NO_ANSWER);
+    fireEvent.click(button('Send to 4 people'));
+    // The question says it too, where the second one is agreed to.
+    expect(
+      within(await question()).getByText('An earlier attempt may already have been sent.'),
+    ).toBeInTheDocument();
+    inDialog('Back');
+    await waitFor(() => expectReady(button('Send to 4 people')));
+    expect(screen.getByText(DOUBT)).toBeInTheDocument();
+    fireEvent.click(button('Send me a test'));
+    expect(await screen.findByText(/A test was sent/)).toBeInTheDocument();
+    expect(screen.getByText(DOUBT)).toBeInTheDocument();
+    vi.mocked(admin.previewMail).mockRejectedValueOnce(new Error('No count'));
+    fireEvent.click(button('Send to 4 people'));
+    expect(await screen.findByText('No count')).toBeInTheDocument();
+    expect(screen.getByText(DOUBT)).toBeInTheDocument();
+    type('Text', 'Other');
+    await waitFor(() => expectReady(button('Send to 4 people')));
+    // This one is known not to have gone; the first is not.
+    await attempt(new APIError('undeliverable_message', 'Too long.', 422));
+    expect(screen.getByText(DOUBT)).toBeInTheDocument();
+  });
+
+  it('is not said of a send under way, nor after one that succeeds', async () => {
+    const request = held<MailEntry>();
+    vi.mocked(admin.createMail).mockReturnValue(request.promise);
     await write();
     fireEvent.click(button('Send to 4 people'));
     await question();
     inDialog('Send to 4 people');
-    const doubt = await screen.findByText(/may have been accepted all the same/);
-    expect(within(doubt).getByRole('link', { name: 'Announcements' })).toHaveAttribute(
-      'href',
-      '/admin/users/announcements',
+    await waitFor(() => expect(admin.createMail).toHaveBeenCalledOnce());
+    expect(screen.queryByText(DOUBT)).not.toBeInTheDocument();
+    await request.answer(queued(4));
+    expect(screen.queryByText(DOUBT)).not.toBeInTheDocument();
+    await comeBack();
+    expect(screen.queryByText(DOUBT)).not.toBeInTheDocument();
+    expect(screen.getByLabelText('Starts')).toHaveValue('');
+  });
+
+  it('is said on coming back when the form was left before the answer', async () => {
+    const request = held<MailEntry>();
+    vi.mocked(admin.createMail).mockReturnValue(request.promise);
+    await write();
+    fireEvent.click(button('Send to 4 people'));
+    await question();
+    inDialog('Send to 4 people');
+    await waitFor(() => expect(admin.createMail).toHaveBeenCalledOnce());
+    await comeBack();
+    expect(screen.getByText(DOUBT)).toBeInTheDocument();
+    expect(screen.getByLabelText('Subject')).toHaveValue('Upgrade');
+  });
+
+  it('comes back with its draft, which is previewed and counted again before it can go', async () => {
+    await write({ at: '2999-01-01T10:00' });
+    vi.mocked(admin.createMail).mockRejectedValueOnce(NO_ANSWER);
+    fireEvent.click(button('Schedule for 4 people'));
+    await question();
+    inDialog('Schedule for 4 people');
+    await screen.findByText(DOUBT);
+    const again = held<MailPreview>();
+    vi.mocked(admin.previewMail).mockClear().mockReturnValue(again.promise);
+    await comeBack();
+    expect(screen.getByLabelText('Subject')).toHaveValue('Upgrade');
+    expect(screen.getByLabelText('Text')).toHaveValue('**Hi**');
+    expect(screen.getByLabelText('Date and time')).toHaveValue('2999-01-01T10:00');
+    expect(screen.getByText(DOUBT)).toBeInTheDocument();
+    press(button('Schedule'));
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+    await waitFor(() =>
+      expect(admin.previewMail).toHaveBeenLastCalledWith(
+        expect.objectContaining({ subject: 'Upgrade', body_markdown: '**Hi**' }),
+      ),
     );
+    await again.answer(answer(7));
+    await waitFor(() => expectReady(button('Schedule for 7 people')));
+  });
+});
+
+describe('the draft', () => {
+  const comeBack = async () => {
+    cleanup();
+    render(<AnnouncementForm onSent={vi.fn()} />);
+    await act(async () => {});
+  };
+
+  it('stays while the page is left, for its account alone', async () => {
+    await write();
+    account.id = 'other';
+    await comeBack();
+    expect(screen.getByLabelText('Starts')).toHaveValue('');
+    account.id = 'lead';
+    await comeBack();
+    expect(screen.getByLabelText('Subject')).toHaveValue('Upgrade');
+  });
+
+  it('is gone once it is sent, or its account has signed out', async () => {
+    vi.mocked(admin.createMail).mockResolvedValue(queued(4));
+    const { sent } = await write();
+    fireEvent.click(button('Send to 4 people'));
+    await question();
+    inDialog('Send to 4 people');
+    await waitFor(() => expect(sent).toHaveBeenCalled());
+    await comeBack();
+    expect(screen.getByLabelText('Starts')).toHaveValue('');
+    type('Starts', 'Monday');
+    cleanup();
+    clearAccountDrafts('lead');
+    await comeBack();
+    expect(screen.getByLabelText('Starts')).toHaveValue('');
+  });
+
+  it('is thrown away only once that is agreed to', async () => {
+    await write();
+    fireEvent.click(button('Discard draft'));
+    await question();
+    inDialog('Back');
+    expect(screen.getByLabelText('Subject')).toHaveValue('Upgrade');
+    fireEvent.click(button('Discard draft'));
+    await question();
+    inDialog('Discard draft');
+    await waitFor(() => expect(screen.getByLabelText('Starts')).toHaveValue(''));
+    expect(screen.queryByRole('button', { name: 'Discard draft' })).not.toBeInTheDocument();
+  });
+
+  it('that an earlier release kept in another shape is left alone', async () => {
+    keepAnnouncementDraft('lead', { draft: { kind: 'custom' }, when: 3 });
+    await comeBack();
+    expect(screen.getByLabelText('Starts')).toHaveValue('');
   });
 });
 
@@ -236,6 +408,39 @@ describe('before anything can be sent', () => {
     await waitFor(() => expect(admin.previewMail).toHaveBeenCalledTimes(2));
     await late.answer(answer(4));
     expectReady(button('Send to 4 people'));
+  });
+
+  it('drops an answer that comes after a later one', async () => {
+    await write();
+    const early = held<MailPreview>();
+    vi.mocked(admin.previewMail).mockClear().mockReturnValue(early.promise);
+    type('Text', 'Early');
+    await waitFor(() => expect(admin.previewMail).toHaveBeenCalledOnce());
+    vi.mocked(admin.previewMail).mockResolvedValue(answer(4, { html: '<p>Late</p>' }));
+    type('Text', 'Late');
+    await waitFor(() => expectReady(button('Send to 4 people')));
+    await early.answer(answer(4, { html: '<p>Early</p>' }));
+    expectReady(button('Send to 4 people'));
+    expect(screen.getByTitle('Message preview')).toHaveAttribute('srcdoc', '<p>Late</p>');
+  });
+
+  it('keeps why this one failed when an earlier one fails after it', async () => {
+    await write();
+    let failEarly = (_cause: Error) => {};
+    vi.mocked(admin.previewMail)
+      .mockClear()
+      .mockReturnValueOnce(
+        new Promise((_resolve, reject) => {
+          failEarly = reject;
+        }),
+      );
+    type('Text', 'Early');
+    await waitFor(() => expect(admin.previewMail).toHaveBeenCalledOnce());
+    vi.mocked(admin.previewMail).mockRejectedValue(new Error('Late failed'));
+    type('Text', 'Late');
+    expect(await screen.findByText('Late failed')).toBeInTheDocument();
+    await act(async () => failEarly(new Error('Early failed')));
+    expect(screen.getByText('Late failed')).toBeInTheDocument();
   });
 
   it('keeps the last mail in view while the next one is drawn, apart from this page', async () => {
@@ -446,7 +651,7 @@ describe('scheduling', () => {
     await question();
     inDialog(name);
     expect(await screen.findByText(PAST)).toBeInTheDocument();
-    expect(screen.queryByText(/may have been accepted/)).not.toBeInTheDocument();
+    expect(screen.queryByText(/may already have been sent/)).not.toBeInTheDocument();
   });
 
   it.each([

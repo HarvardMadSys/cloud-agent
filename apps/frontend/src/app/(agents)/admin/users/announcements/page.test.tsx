@@ -82,8 +82,9 @@ describe('the list of announcements', () => {
   it('says to whom each went, how many they were, and its state', async () => {
     answer([
       about('scheduled'),
-      // Without a time it goes with the next pass, which is not what Scheduled says elsewhere.
-      about('sending', { status: 'scheduled', scheduled_at: null }),
+      // Without a time it waits for the next pass. It can still be cancelled, so it is not Sending.
+      entry({ id: 'mail-waiting', subject: 'About waiting', scheduled_at: null }),
+      about('sending'),
       about('sent', {
         recipient_count: 3,
         target_admissions: ['pending', 'approved', 'rejected'],
@@ -101,6 +102,7 @@ describe('the list of announcements', () => {
       return [cell(row, 1).textContent, cell(row, 2).textContent];
     };
     expect(await said('About scheduled')).toEqual(['Approved users, 1', 'Scheduled']);
+    expect(await said('About waiting')).toEqual(['Approved users, 1', 'Waiting to be sent']);
     expect(await said('About sending')).toEqual(['Approved users, 1', 'Sending']);
     expect(await said('About sent')).toEqual([
       'Approved, waiting, and declined users (active and suspended), 3',
