@@ -362,6 +362,39 @@ async def test_a_host_that_reports_is_not_forced_out_as_gone(
     assert await hosts.remove_host(host=_HOST, force=True, reason=reason) == "ok"
 
 
+async def test_a_host_registered_again_is_not_forced_out_before_its_first_report(
+    host_pool_db: asyncpg.Pool, host_pool_store: Storage, hosts: PostgresHostPoolRepository
+):
+    """Its heartbeat starts over, and its turns run on."""
+    await _enrol(hosts)
+    await host_pool_db.execute(
+        "UPDATE agent_runner_hosts SET last_seen_at=NOW() - INTERVAL '1 day' WHERE host=$1", _HOST
+    )
+    await _start_turn(host_pool_store)
+    again = await _register(hosts, await _issue(hosts, "again"), credential="cred-again")
+    assert again is not None and again["last_heartbeat_at"] is None
+    assert again["slots_used"] == 1
+
+    assert await hosts.remove_host(host=_HOST, force=True, reason="gone") == "still_reporting"
+
+    await host_pool_db.execute(
+        "UPDATE agent_runner_hosts SET last_seen_at=NOW() - make_interval(secs => $2) "
+        "WHERE host=$1",
+        _HOST,
+        RECLAIMED_QUIET_SECONDS + 1,
+    )
+    assert await hosts.remove_host(host=_HOST, force=True, reason="gone") == "ok"
+
+
+async def test_a_host_that_was_prepared_and_never_came_is_removed_at_once(
+    host_pool_db: asyncpg.Pool, hosts: PostgresHostPoolRepository
+):
+    await host_pool_db.execute(
+        f"INSERT INTO agent_runner_hosts(host,status) VALUES ($1,'{HOST_ENROLLING}')", _HOST
+    )
+    assert await hosts.remove_host(host=_HOST, force=True, reason="gone") == "ok"
+
+
 async def test_a_heartbeat_just_before_a_forced_removal_wins(
     host_pool_db: asyncpg.Pool, host_pool_store: Storage, hosts: PostgresHostPoolRepository
 ):

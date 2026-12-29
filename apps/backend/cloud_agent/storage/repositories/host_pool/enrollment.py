@@ -151,6 +151,7 @@ class EnrollmentMixin(HostPoolBase, HostPoolRepository):
                     labels = EXCLUDED.labels,
                     credential_hash = EXCLUDED.credential_hash,
                     last_heartbeat_at = NULL,
+                    last_seen_at = NOW(),
                     capacity_snapshot = NULL,
                     capacity_received_at = NULL,
                     capacity_sampled_at = NULL,

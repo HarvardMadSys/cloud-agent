@@ -234,9 +234,10 @@ function Silent({
     <>
       {late.map((host) => (
         <p key={host.host} className={WARNING_TEXT}>
-          {alone ? 'It' : host.host} last reported {formatAge(host.seconds_since_seen)}, and may be
-          back in a moment. Its turns are waited for. After 10 minutes without a report it can be
-          removed without waiting.
+          {alone ? 'It' : host.host}{' '}
+          {host.last_heartbeat_at === null ? 'registered' : 'last reported'}{' '}
+          {formatAge(host.seconds_since_seen)}, and may be back in a moment. Its turns are waited
+          for. After 10 minutes without a report it can be removed without waiting.
         </p>
       ))}
       {quiet.length > 0 && (

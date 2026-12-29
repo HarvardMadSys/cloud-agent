@@ -302,7 +302,9 @@ class HostAdminMixin(HostPoolBase, HostPoolRepository):
             row = await conn.fetchrow(
                 "SELECT status, slots_used, drain_fence_active, removal_requested_at, "
                 "removal_moves_out, removal_leaves_unmoved, "
-                "last_heartbeat_at >= NOW() - make_interval(secs => $2) AS reporting, "
+                # Registering clears the heartbeat. Without a credential no machine has the name.
+                "credential_hash IS NOT NULL AND COALESCE(last_heartbeat_at, last_seen_at) "
+                ">= NOW() - make_interval(secs => $2) AS reporting, "
                 f"{slots_beside_turns('$1')} AS beside_turns, "
                 f"{CHANGING_NODE_SQL.format(host='$1')} AS changing_node "
                 "FROM agent_runner_hosts WHERE host = $1 FOR UPDATE",
