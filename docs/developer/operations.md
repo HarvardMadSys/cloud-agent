@@ -1151,8 +1151,9 @@ shows:
   records neither. The cost's change is from as many whole UTC days just before
   its own (`provided_cost.previous`): the window before a window that starts
   during a day ends in that day, so comparing with it would count that day on
-  both sides. The page shows the cost, and a cost column in both rankings, only
-  where the relay recorded a request on either set of days.
+  both sides. The page shows the cost, a cost column in both rankings and
+  **Cost** in the chart of days only where the relay recorded a request on
+  either set of days.
 - **Change from the window before.** A percentage (a multiple such as `10×`
   at tenfold), or, when the previous value is below a tenth of the current one,
   the previous value itself (`from 7`), with the change in its tooltip: a

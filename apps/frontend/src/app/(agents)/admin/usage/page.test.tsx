@@ -826,6 +826,7 @@ describe('admin usage page', () => {
       estimated_requests: 0,
       by_user: { 'owner-one': 1_000_000 },
       by_model: { 'model-a': microusd },
+      by_day: [],
       previous: {
         first_day: '2026-08-26',
         last_day: '2026-09-02',
@@ -861,6 +862,48 @@ describe('admin usage page', () => {
     expect(second).toHaveTextContent('—');
   });
 
+  it('draws the estimated cost of each day, where the answer has it', async () => {
+    const provided: AdminUsageProvidedCost = {
+      first_day: '2026-09-03',
+      last_day: '2026-09-04',
+      cost_microusd: 5_004_200,
+      requests: 12,
+      estimated_requests: 0,
+      by_user: {},
+      by_model: {},
+      by_day: [
+        { date: '2026-09-03', cost_microusd: 5_000_000, requests: 9 },
+        { date: '2026-09-04', cost_microusd: 4_200, requests: 3 },
+      ],
+      previous: { first_day: '2026-09-01', last_day: '2026-09-02', cost_microusd: 0, requests: 0 },
+    };
+    answer(usage({ provided_cost: provided }), usage());
+    render(<AdminUsagePageComponent />);
+    await loaded();
+    const chart = (name: string) => within(screen.getByRole('region', { name: `${name} per day` }));
+    fireEvent.click(chart('Turns').getByRole('button', { name: 'Cost' }));
+    const [first, second] = chart('Estimated cost').getAllByRole('link');
+    expect(first).toHaveTextContent('$5.00');
+    expect(first).toHaveAttribute('title', 'Sep 3: $5.00 estimated');
+    expect(second).toHaveTextContent('<$0.01');
+    expect(second).toHaveAttribute('title', 'Sep 4: $0.0042 estimated');
+    expect(
+      chart('Estimated cost').getByText('Sep 4 (whole UTC day) · <$0.01 estimated · 3 requests'),
+    ).toBeInTheDocument();
+
+    // A server older than this page sends the cost without its days.
+    const { by_day: _days, ...older } = provided;
+    answer(usage({ provided_cost: older as AdminUsageProvidedCost }), usage());
+    fireEvent.click(screen.getByRole('button', { name: 'Refresh' }));
+    await waitFor(() => chart('Turns'));
+    expect(chart('Turns').queryByRole('button', { name: 'Cost' })).toBeNull();
+    expect(chart('Turns').getByRole('button', { name: 'Turns' })).toHaveAttribute(
+      'aria-pressed',
+      'true',
+    );
+    expect(headline('Estimated cost')).toHaveTextContent('$5.00');
+  });
+
   it('shows no cost where the deployment recorded no provided-model request', async () => {
     vi.mocked(getAdminUsage).mockResolvedValue(
       usage({
@@ -872,6 +915,7 @@ describe('admin usage page', () => {
           estimated_requests: 0,
           by_user: {},
           by_model: {},
+          by_day: [],
           previous: {
             first_day: '2026-08-26',
             last_day: '2026-09-02',
@@ -885,6 +929,7 @@ describe('admin usage page', () => {
     await loaded();
     expect(screen.queryByText('Estimated cost')).not.toBeInTheDocument();
     expect(screen.queryByText('Est. cost')).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Cost' })).not.toBeInTheDocument();
   });
 
   it('downloads each ranking as CSV, and says when the file holds only the rows shown', async () => {

@@ -70,9 +70,22 @@ function usage(since: string, until: string, previous: boolean) {
         ? {}
         : { [USAGE_USERS[0]]: 21_400_000, [USAGE_USERS[1]]: 12_915_250, [USAGE_USERS[2]]: 4_000 },
       by_model: previous ? {} : { [USAGE_MODELS[0]]: 48_315_250 },
+      by_day: costOfDays(since, until),
       previous: { ...daysBefore(since, until), cost_microusd: 120_000, requests: 3 },
     },
   };
+}
+
+/** 48,315,250 in all, from a day that starts before the window to today. */
+function costOfDays(since: string, until: string) {
+  const first = Date.parse(since.slice(0, 10));
+  const amounts = [7_133_250, 0, 4_000, 9_820_000, 12_458_000, 11_400_000, 7_500_000];
+  const count = (Date.parse(until.slice(0, 10)) - first) / DAY_MS + 1;
+  return Array.from({ length: count }, (_, index) => ({
+    date: iso(first + index * DAY_MS).slice(0, 10),
+    cost_microusd: amounts[index] ?? 0,
+    requests: amounts[index] ? 88 * (index + 1) : 0,
+  }));
 }
 
 function daysBefore(since: string, until: string) {

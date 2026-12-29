@@ -10,16 +10,18 @@ import { notFinal } from './dashboard';
 import { costHint, Headline, showsCost } from './Headline';
 import { RANKINGS, UNDER_FIGURES } from './places';
 import { Ranking, type RankedDimension } from './Ranking';
-import { rankedCosts } from './rows';
+import { costsByDay, rankedCosts } from './rows';
 
 /** The figures of a window that has turns: in all, day by day, and by user and model. */
 export function WindowFigures({
   usage,
+  readAt,
   previous,
   filters,
   onNarrow,
 }: {
   usage: AdminUsage;
+  readAt: number;
   previous: AdminUsage | null;
   filters: AdminUsageFilters;
   onNarrow: (dimension: RankedDimension, key: string) => void;
@@ -38,7 +40,12 @@ export function WindowFigures({
       <div className={UNDER_FIGURES}>
         <NotFinal summary={summary} />
       </div>
-      <DailyChart days={usage.days} filters={filters} />
+      <DailyChart
+        days={usage.days}
+        costs={priced ? costsByDay(cost) : null}
+        readAt={readAt}
+        filters={filters}
+      />
       <div className={RANKINGS}>
         <Ranking
           {...ranking}

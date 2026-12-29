@@ -374,6 +374,25 @@ test.describe('on a phone', () => {
     await expect(days.getByText('12.3M', { exact: true }).first()).toBeHidden();
   });
 
+  test('the cost of each day fits over its bar, and beside the other measures', async ({
+    page,
+  }) => {
+    await routeAdminUsage(page, (answer) => {
+      for (const day of answer.provided_cost.by_day) day.cost_microusd = 1_234_567_890;
+    });
+    await page.setViewportSize({ width: 390, height: 844 });
+    await page.goto('/admin/usage');
+    const measures = page.getByRole('group', { name: 'Chart' });
+    await measures.getByRole('button', { name: 'Cost' }).tap();
+    expect(await measures.evaluate((bar) => bar.scrollWidth - bar.clientWidth)).toBe(0);
+    const days = page.getByRole('region', { name: 'Estimated cost per day' });
+    const [first, second] = [0, 1].map((at) => days.getByText('$1,235', { exact: true }).nth(at));
+    const [left, right] = [(await first.boundingBox())!, (await second.boundingBox())!];
+    expect(left.x + left.width).toBeLessThanOrEqual(right.x);
+    await expect(days.getByText(/ · \$1,234\.57 estimated · /)).toBeVisible();
+    await expectNoSpill(page);
+  });
+
   test('a status fits beside a long name, and the cost stays in the headline', async ({ page }) => {
     await page.goto('/admin/usage');
     await expect(users(page).getByText('Suspended', { exact: true })).toBeVisible();
