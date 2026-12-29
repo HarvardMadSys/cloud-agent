@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import base64
-import binascii
 import contextlib
 import re
 from typing import TYPE_CHECKING
@@ -54,7 +53,7 @@ def credentials_of(request: httpx.Request, names: Collection[str], secret: str |
         scheme, _, rest = value.partition(" ")
         held |= {value, rest}
         if scheme.lower() == "basic":
-            with contextlib.suppress(binascii.Error):
+            with contextlib.suppress(ValueError):
                 pair = base64.b64decode(rest).decode(errors="replace")
                 held |= {pair, pair.partition(":")[2]}
     named = [value for _, value in request.url.params.multi_items()]

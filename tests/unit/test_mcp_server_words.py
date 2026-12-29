@@ -157,6 +157,15 @@ async def test_a_basic_credential_is_known_decoded_too(monkeypatch, echoed):
     assert said == "the server answered 400 to 'tools/call'"
 
 
+@pytest.mark.parametrize("value", ["Basic p\u00e4ss-word", "Basic abc"])
+async def test_a_basic_credential_that_is_not_base64_is_known_as_it_is(value):
+    request = httpx.Request(
+        "POST", "https://a.example/mcp", headers={"authorization": value.encode()}
+    )
+    held = server_words.credentials_of(request, ["Authorization"], None)
+    assert value.partition(" ")[2] in held
+
+
 async def test_a_setting_in_the_address_hides_no_reason(monkeypatch):
     error = {"code": 1, "message": "1 json document over http is too large"}
     said = await _refused(
