@@ -80,9 +80,9 @@ shutdown.
 | `schemas/` | Pydantic request, response, and host/worker wire models | A transport field or validation rule changes |
 | `application/` | Admission, follow-ups, Fork, delivery, reconciliation, and other flows | A use case coordinates several capabilities |
 | `domain/` | Execution state, request identity, and business vocabulary | A rule is independent of persistence and HTTP |
-| `ports/` | Narrow typed capabilities | A caller needs a new operation from an adapter |
+| `ports/` | Contracts with several implementations, and the storage ports still to be removed | Such a contract changes |
 | `storage/assembly.py` | Construction of Postgres repository capabilities | A storage capability is wired into the service |
-| `storage/repositories/` | SQL and transaction/fencing behavior | A durable query or mutation changes |
+| `storage/repositories/` | SQL, transactions and fencing, and the contract of each method in its docstring | A caller needs a new query or mutation, or one changes |
 | `workers/` | Scheduled work and recovery loops | Work continues independently of a request; queue and goal recovery cannot hold up attempt lease recovery |
 | `bootstrap/` | Resources and lifecycle | A component must be constructed, started, or closed |
 | `metrics/` | The private Prometheus listener and what it measures | An operator needs another metric |
@@ -120,20 +120,32 @@ The modules at the top level are `app.py`, `settings.py` and
 
 Storage and errors follow four rules:
 
-- Outside `storage/`, callers import only the storage assembly and type against
-  the capabilities they use, such as `store.host_pool` or
-  `store.pending_messages`. They never import a Postgres repository or reach
-  through the assembly to its pool.
-- A port imports only `domain/`, `schemas/`, `cloud_agent_shared`, other ports
-  and libraries, because its caller and its implementation both depend on what
-  it names. Move a type a new port needs to `domain/` or `schemas/` first.
-- Do not add a port that only repeats its repository's methods. Let the
-  assembly name the repository class, and have each caller declare the narrow
-  Protocol it uses, as `api/config.py` does for model preferences.
+- Routes, application flows and workers take `Storage` from
+  `cloud_agent.storage.assembly` and call `store.<capability>.<method>`, as
+  `api/teams.py` does. The repository's method and its docstring are the
+  contract. Nothing outside `storage/` imports a repository module, names a
+  repository's `Postgres` class or reaches through the assembly to its pool.
+- A package below storage, such as `skills/` or `sandbox_archive/`, never
+  imports `Storage`, because storage imports it. When it needs a few stored
+  operations, it declares a small Protocol of its own and its caller passes the
+  capability, as with `_ArchivePolicySource` in
+  `sandbox_archive/sandbox_archive.py`.
+- A port stays in `ports/` only if it has several implementations, as
+  `ChangeWakes` and the adapters in `ports/external/` do. The other storage
+  ports each repeat one repository and are to be removed:
+  `tests/unit/test_storage_ports.py` lists them and refuses a new one. A port
+  imports only `domain/`, `schemas/`, `cloud_agent_shared`, other ports and
+  libraries, because its callers and its implementations depend on what it
+  names.
 - Application flows raise the domain errors `Refused` and `Unavailable`
   (`domain/errors.py`), never HTTP errors; `api/errors.py` maps them to a
   status, headers and body. A test refuses FastAPI and Starlette imports in
   `application/` and `domain/`.
+
+A test gives a route or a flow `partial_storage(teams=...)` from
+`tests/support/storage.py`, a `Storage` with only the capabilities it names.
+`capability_mock("teams")` is a mock of one capability that refuses a call the
+repository's method would not take.
 
 `mcp/runtime.py` owns MCP sessions: lazy host construction, fenced reaping,
 maintenance and closing. The relay's handlers and bootstrap both call it

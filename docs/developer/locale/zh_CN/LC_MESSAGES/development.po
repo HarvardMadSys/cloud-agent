@@ -178,11 +178,11 @@ msgstr "查询或持久化字段"
 
 #: ../developer/development.md
 msgid ""
-"The relevant `cloud_agent/ports/` interface and `storage/` "
-"implementation, plus an additive revision under "
-"`apps/backend/migrations/versions/` for schema changes."
+"The repository in `cloud_agent/storage/repositories/` that owns the data, "
+"plus an additive revision under `apps/backend/migrations/versions/` for "
+"schema changes."
 msgstr ""
-"对应的 `cloud_agent/ports/` 接口和 `storage/` 实现；如果改了 schema，还要在 "
+"`cloud_agent/storage/repositories/` 中负责该数据的仓储；如果改了 schema，还要在 "
 "`apps/backend/migrations/versions/` 下加一个增量修订。"
 
 #: ../developer/development.md
@@ -313,14 +313,14 @@ msgstr ""
 
 #: ../developer/development.md:91
 msgid ""
-"`ports/` defines capabilities without importing their implementations. "
-"`Depends(get_storage)` returns the `Storage` assembly; type against the "
-"narrow protocol you use and call a capability such as `store.audit`. "
-"Callers outside storage never import `storage/repositories/`."
+"`Depends(get_storage)` returns the `Storage` assembly. Annotate it as "
+"`Storage` and call a capability's method, such as "
+"`store.teams.list_teams(...)`. Callers outside storage never import "
+"`storage/repositories/`, and `ports/` never imports an implementation."
 msgstr ""
-"`ports/` 定义能力，但不导入它们的实现。`Depends(get_storage)` 返回 `Storage` "
-"装配；按你用到的窄协议声明类型，并调用 `store.audit` 这样的能力。存储层之外的调用方从不导入 "
-"`storage/repositories/`。"
+"`Depends(get_storage)` 返回 `Storage` 装配。把参数类型写成 `Storage`，再调用某个能力的方法，例如 "
+"`store.teams.list_teams(...)`。存储层之外的调用方从不导入 `storage/repositories/`，`ports/` "
+"也从不导入实现。"
 
 #: ../developer/development.md:95
 msgid ""
