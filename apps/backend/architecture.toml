@@ -81,7 +81,7 @@ modules = [
 [host]
 title = "Host"
 package = "cloud_agent_host"
-max_exceptions = 8
+max_exceptions = 7
 layers = [
     { name = "programs", holds = "The runner and the Sandbox Manager: their commands, routes, claims and turns", modules = [
         "archive_relay", "candidate_check", "claimed_job", "control_plane_answers", "control_plane_client",
@@ -112,8 +112,8 @@ layers = [
     ] },
     { name = "guard", holds = "The network of a group, and the observers of a sandbox", modules = ["network", "observe"] },
     { name = "engine", holds = "Docker and Kata, the host's network rules, and facts about the host", modules = [
-        "action_receipts", "container", "host_capacity", "memory_room", "network.network_guard",
-        "network.network_guard_helper", "storage_admission", "storage_attestation",
+        "action_receipts", "container", "host_capacity", "local_settings", "memory_room",
+        "network.network_guard", "network.network_guard_helper", "storage_admission", "storage_attestation",
     ] },
     { name = "foundation", holds = "Helpers that need nothing else of the host", modules = [
         "__init__", "atomic_file", "bounded_output", "driver_errors", "error_pages", "github_relay_env",
@@ -129,7 +129,6 @@ programs = [
     # Step 2, `Call`: what the runner and the Sandbox Manager send each other moves to the shared contract.
     "ephemeral_sign_in -> manager_api.models",
     # Step 4, folders for the loose modules, with the values that two of them share moved down.
-    "runtime_downloads -> service.local_settings",
     "service.host_service -> environment_tests",
 ]
 sessions = [

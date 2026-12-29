@@ -27,12 +27,12 @@ from cloud_agent_host.environment_preparation import (
     run_step,
     write_setup_marker,
 )
+from cloud_agent_host.local_settings import container_limits, source_import_max_bytes
 from cloud_agent_host.sandbox_manager_client import (
     SandboxManagerError,
     sandbox_manager_from_env,
 )
 from cloud_agent_host.service.host_capabilities import claim_attestation
-from cloud_agent_host.service.local_settings import container_limits, source_import_max_bytes
 from cloud_agent_host.turn.source_preparation import (
     SANDBOX_GIT_ENV,
     GitSourcePrefetch,

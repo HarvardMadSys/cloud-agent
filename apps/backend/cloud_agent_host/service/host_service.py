@@ -32,6 +32,7 @@ from cloud_agent_host.host_capacity import (
     build_storage_probe,
     capacity_enabled,
 )
+from cloud_agent_host.local_settings import _runner_local_settings, low_storage_error
 from cloud_agent_host.logging_utils import get_logger
 from cloud_agent_host.loops import HostLoops
 from cloud_agent_host.measurement_delivery import DELIVERY_HANDOFF_DRAIN_S
@@ -81,7 +82,6 @@ from cloud_agent_host.service.host_runtime import (
     default_slots,
     requested_slots,
 )
-from cloud_agent_host.service.local_settings import _runner_local_settings, low_storage_error
 from cloud_agent_host.service.measurement_sender import enqueue_delivery
 from cloud_agent_host.service.profiling_policy import ProfilingPolicySync
 from cloud_agent_host.service.retained_sandbox_stop import RetainedSandboxStopWorker

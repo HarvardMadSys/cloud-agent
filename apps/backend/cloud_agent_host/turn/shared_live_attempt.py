@@ -32,6 +32,7 @@ from cloud_agent_host.control_plane_client import ControlPlane, _log_control_fai
 from cloud_agent_host.drivers import DriverError
 from cloud_agent_host.github_relay_env import residency_github_launch
 from cloud_agent_host.launch.facets import ResidentLaunch, launch_secrets
+from cloud_agent_host.local_settings import host_setting, source_import_max_bytes
 from cloud_agent_host.logging_utils import get_logger
 from cloud_agent_host.measurement_delivery import DELIVERY_HANDOFF_DRAIN_S
 from cloud_agent_host.normalized_event import NormalizedEvent
@@ -48,7 +49,6 @@ from cloud_agent_host.service.attempt_lease import (
     send_failure,
     send_finish,
 )
-from cloud_agent_host.service.local_settings import host_setting, source_import_max_bytes
 from cloud_agent_host.service.measurement_sender import enqueue_delivery
 from cloud_agent_host.turn import prepared_workspace
 from cloud_agent_host.turn.acquire_retry import (
