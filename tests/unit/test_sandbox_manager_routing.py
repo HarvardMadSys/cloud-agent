@@ -389,6 +389,8 @@ async def test_a_managers_name_is_held_to_the_address_it_resolves_to(monkeypatch
 
 
 async def test_every_managers_pool_checks_its_connections_and_uses_no_proxy(monkeypatch):
+    # Another test in this process may have left its pool, and a kept pool dials nothing.
+    await sandbox_manager_routing.close_sandbox_manager_clients()
     monkeypatch.setenv("HTTP_PROXY", "http://proxy.example:3128")
     diallers: list[type] = []
     build = manager_address.transport_dialling_with
