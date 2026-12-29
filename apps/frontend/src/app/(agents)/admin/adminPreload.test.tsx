@@ -69,7 +69,7 @@ describe('reading the admin pages ahead', () => {
     preloadAdminPages('admin');
     await vi.waitFor(() => expect(sent).toHaveLength(3));
     expect(await answerAll()).toBeLessThanOrEqual(3);
-    expect(people.last('admin', '')).not.toBeNull();
+    expect(people.last('admin', '', 0)).not.toBeNull();
     expect(auditLog.last('admin', '')).not.toBeNull();
     const { days, filters } = selectionFromQuery('');
     expect(sessions.last('admin', days, filters)).not.toBeNull();

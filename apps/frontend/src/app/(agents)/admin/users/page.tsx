@@ -9,14 +9,14 @@ import { ListTable, type TickedRows } from '@/components/features/admin/list/Lis
 import { ListToolbar } from '@/components/features/admin/list/ListToolbar';
 import { ListWordsProvider } from '@/components/features/admin/list/listWords';
 import { GearIcon } from '@/components/features/settings/icons';
-import { useAuth } from '@/components/providers/AuthProvider';
+import { useAuth, useSignedInAccount } from '@/components/providers/AuthProvider';
 import { useT } from '@/components/providers/LocaleProvider';
 import { Button } from '@/components/ui/Button';
 import type { AccountEntry } from '@/lib/api/accounts';
 import { AdminPage } from '../AdminPage';
 import { useAdminView } from '../adminKept';
 import { LoadMore } from '../CursorList';
-import { people, readPeople, type PeoplePage } from '../reads/users';
+import { people, type PeoplePage } from '../reads/users';
 import { AdminRequired } from '../shared';
 import { useCursorPages, type CursorPages } from '../useCursorPages';
 import { useQueryFilters } from '../useQueryFilters';
@@ -126,9 +126,10 @@ function People() {
   const [density, setDensity] = useDensity();
   const [denied, setDenied] = useState(false);
   const view = queryFromFilters(filters);
+  const reader = useSignedInAccount();
   const list = useCursorPages({
-    first: useAdminView(people, view),
-    next: (offset, _last, signal) => readPeople(view, Number(offset), signal),
+    first: useAdminView(people, view, 0),
+    next: (offset) => people.read(reader, view, Number(offset)),
     merge,
     onDenied: useCallback(() => setDenied(true), []),
   });
