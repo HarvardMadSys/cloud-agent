@@ -11,15 +11,15 @@ import {
 import { useT } from '@/components/providers';
 import { SkillIcon } from '../skills/SkillDialog';
 import { GoalIcon } from '../goal/GoalIcon';
-import { McpSubmenu } from '../mcp/McpSubmenu';
-import { SshSubmenu } from '../ssh/SshSubmenu';
 import type { ComposerSsh } from '../ssh/useComposerSsh';
 import type { McpChoice } from '../mcp/useComposerMcp';
 import { useComposerPlacement } from './composerFrame';
+import { McpSubmenu, SshSubmenu, usePopupPart } from './popupParts';
 import { MENU_HEADING, MENU_ROW, menuRowClass } from '@/components/ui/menuStyles';
 import { Tooltip, type TooltipSide } from '@/components/ui/Tooltip';
 import { usePopupMenu } from '@/components/ui/usePopupMenu';
 import { ForwardIcon, PlusIcon } from '@/components/ui/icons';
+import { MCP_LOGO } from '@/components/ui/mcpLogo';
 import {
   COMPOSER_POPOVER_SURFACE,
   COMPOSER_MENU_DETAIL,
@@ -54,7 +54,7 @@ function RowIcon({ children }: { children: ReactNode }) {
 
 const MCP_ICON = (
   <RowIcon>
-    <path d="M9 3v4m6-4v4M5 7h14v5a7 7 0 0 1-14 0V7Zm7 12v2" />
+    <path {...MCP_LOGO} />
   </RowIcon>
 );
 const PLUGIN_ICON = (
@@ -116,6 +116,15 @@ function MenuRow({
       {chevron ? <ForwardIcon size={14} className="text-muted" /> : null}
     </button>
   );
+}
+
+/** Whether the open submenu still waits for its code or for its list. */
+function useSubmenuLoads(
+  submenu: 'mcp' | 'ssh' | null,
+  lists: Record<'mcp' | 'ssh', { loading: boolean } | undefined>,
+): boolean {
+  const arrived = { mcp: usePopupPart(McpSubmenu), ssh: usePopupPart(SshSubmenu) };
+  return submenu !== null && (!arrived[submenu] || Boolean(lists[submenu]?.loading));
 }
 
 export function ComposerPlusMenu({
@@ -191,7 +200,7 @@ export function ComposerPlusMenu({
     placement: useComposerPlacement(MENU_PLACEMENT),
   });
   useSubmenuReturn(submenu, { mcp: mcpTrigger, ssh: sshTrigger }, () => setSubmenu(null));
-  useSubmenuFocus(menu, submenu, Boolean(submenu && { mcp, ssh }[submenu]?.loading));
+  useSubmenuFocus(menu, submenu, useSubmenuLoads(submenu, { mcp, ssh }));
 
   /** A submenu holds fields and switches, which a menu may not. */
   const role = submenu ? 'dialog' : 'menu';

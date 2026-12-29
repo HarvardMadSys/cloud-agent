@@ -54,6 +54,7 @@ import { deleteAttachment, uploadAttachment, type AttachmentApi } from '@/lib/ap
 import { jobRow, threadFields } from '@/test/agentJobs';
 import { expectReady, expectWaiting, press } from '@/test/heldRequest';
 import { gitStatus } from '@/test/workspace';
+import { loadPopupParts } from '@/test/popupParts';
 
 vi.mock('@/lib/api/attachments', () => ({
   uploadAttachment: vi.fn(),
@@ -126,6 +127,8 @@ let waiting: PendingMessageApi[];
 const userId = 'side-test-user';
 /** The tab a test's side chat opens in, where the test names none of its own. */
 const sideTab: SideChatTab = { id: 'side-chat-1', number: 1 };
+
+beforeAll(loadPopupParts);
 
 beforeEach(() => {
   vi.resetAllMocks();

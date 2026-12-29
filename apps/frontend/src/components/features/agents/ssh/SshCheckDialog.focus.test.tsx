@@ -61,6 +61,7 @@ it('keeps focus on Confirm and test login while the login is tried, and once it 
   press(confirm);
   expect(confirm).toHaveTextContent('Logging in…');
   expectWaiting(confirm, verifySshServer);
+  expect(confirm).toHaveAttribute('aria-busy', 'true');
 
   await verifying.refuse(new Error('The login was refused.'));
   expect(await screen.findByRole('alert')).toHaveTextContent('The login was refused.');
@@ -83,6 +84,7 @@ it('keeps focus on Test the new key while the new key is tried', async () => {
   const test = screen.getByRole('button', { name: 'Test the new key' });
   press(test);
   expectWaiting(test, verifySshServer);
+  expect(test).toHaveAttribute('aria-busy', 'true');
 
   await verifying.refuse(new Error('The new key was refused.'));
   await waitFor(() => expect(test).toHaveAttribute('aria-disabled', 'false'));

@@ -11,6 +11,7 @@ import httpx
 import pytest
 
 from cloud_agent import settings
+from cloud_agent.accounts.delivery import DeliveryMailer
 from cloud_agent.app import create_app, create_mcp_app
 from cloud_agent.settings import SettingsEncryptionError
 from cloud_agent.task_titles import fallback_title
@@ -129,6 +130,21 @@ async def test_synchronization_polls_from_last_successfully_adopted_revision(mon
 def test_invalid_numeric_values_are_refused_without_echo(value):
     with pytest.raises(ValueError, match="Invalid value for"):
         settings.encode_changes({"max_attempts": value})
+
+
+def test_a_text_over_its_limit_is_refused_with_the_limit():
+    """The Terms of Service take a text of ordinary length; most settings are shorter."""
+    terms = "You agree to use the service responsibly. " * 1000
+    assert settings.encode_changes({"accounts.terms_text": terms})
+    with pytest.raises(ValueError, match="use at most 50,000 characters"):
+        settings.encode_changes({"accounts.terms_text": terms * 2})
+    with pytest.raises(ValueError, match="use at most 4,096 characters"):
+        settings.encode_changes({"site.app_name": "x" * 4097})
+    limits = {
+        key: settings.SETTINGS_BY_KEY[key].definition().get("maximum_length")
+        for key in ("accounts.terms_text", "site.app_name", "max_attempts")
+    }
+    assert limits == {"accounts.terms_text": 50_000, "site.app_name": 4096, "max_attempts": None}
 
 
 def test_merged_validation_refuses_inconsistent_limits():
@@ -726,6 +742,98 @@ def test_a_secret_names_only_settings_that_exist_and_the_editor_is_told():
         "accounts.smtp_security",
     ]
     assert "sent_to" not in definitions["accounts.smtp_host"]
+
+
+@pytest.mark.parametrize(
+    ("key", "value"),
+    [
+        ("accounts.email_provider", "smpt"),
+        ("accounts.email_provider", "TENCENT_SES"),
+        ("accounts.smtp_security", "startls"),
+        ("accounts.smtp_security", "ssl"),
+        ("accounts.smtp_security", ""),
+    ],
+)
+def test_a_mistyped_mail_provider_or_security_is_not_saved(key, value):
+    """Saved, it would stop all account mail: its reader finds no transport to use."""
+    with pytest.raises(settings.InvalidSetting) as refused:
+        settings.encode_changes({key: value})
+    assert refused.value.key == key
+
+
+@pytest.mark.parametrize(
+    ("key", "value"),
+    [("accounts.email_provider", "smpt"), ("accounts.smtp_security", "startls")],
+)
+def test_a_mistyped_mail_setting_saved_earlier_sends_nothing_until_it_is_replaced(
+    caplog, key, value
+):
+    """The default would send account mail, and the SMTP password, in a way nobody chose."""
+    ready = {
+        **_saved_smtp(),
+        **settings.encode_changes({"accounts.smtp_from": "no-reply@example.edu"}),
+    }
+    settings.apply_settings(1, ready)
+    assert DeliveryMailer().configured
+    stored = {**ready, key: value}
+    caplog.set_level(logging.WARNING, logger=settings.__name__)
+
+    settings.apply_settings(2, stored)
+
+    assert not DeliveryMailer().configured
+    assert settings.settings_response(2, stored)["values"][key] == value
+    [logged] = _warnings(caplog)
+    assert key in logged and value not in logged
+    # Another setting still saves, and the default repairs this one.
+    settings.validate_settings_update(
+        stored, {**stored, **settings.encode_changes({"max_attempts": 3})}
+    )
+    entered = settings.encode_changes({key: None, "accounts.smtp_password": "test-smtp-password"})
+    settings.validate_settings_update(stored, {**stored, **entered})
+    settings.apply_settings(3, {**stored, **entered})
+    assert DeliveryMailer().configured
+
+
+@pytest.mark.parametrize(
+    ("key", "value", "meant"),
+    [
+        ("accounts.email_provider", " tencent_ses ", "tencent_ses"),
+        ("accounts.email_provider", "", "smtp"),
+        ("accounts.smtp_security", "TLS", "tls"),
+        ("accounts.smtp_security", "None", "none"),
+        ("accounts.smtp_security", "", "starttls"),
+    ],
+)
+def test_a_saved_mail_setting_its_reader_took_stays_in_use(caplog, key, value, meant):
+    stored = {**_saved_smtp(), key: value}
+    caplog.set_level(logging.WARNING, logger=settings.__name__)
+    settings.apply_settings(1, stored)
+    assert settings.text_setting(key) == meant
+    assert _warnings(caplog) == []
+    # Saving it as the choice it stands for moves the SMTP password nowhere.
+    settings.validate_settings_update(stored, {**stored, **settings.encode_changes({key: meant})})
+
+
+@pytest.mark.parametrize(
+    "definition",
+    [definition for definition in settings.SETTINGS if definition.choices],
+    ids=lambda definition: definition.key,
+)
+def test_a_saved_choice_may_differ_in_case_and_space_but_a_new_one_may_not(definition):
+    assert definition.validate("", saved=True) == definition.default
+    for choice in definition.choices:
+        for text in (f" {choice} ", choice.swapcase()):
+            assert definition.validate(text, saved=True) == choice
+            with pytest.raises(settings.InvalidSetting):
+                definition.validate(text)
+
+
+def test_a_first_start_takes_a_mail_setting_in_any_case_and_refuses_a_mistyped_one(monkeypatch):
+    monkeypatch.setenv("AGENT_SMTP_SECURITY", "TLS")
+    assert settings.initial_settings()["accounts.smtp_security"] == "tls"
+    monkeypatch.setenv("AGENT_SMTP_SECURITY", "startls")
+    with pytest.raises(ValueError, match=r"Invalid initial configuration for SMTP security"):
+        settings.initial_settings()
 
 
 async def test_public_site_settings_expose_only_display_allowlist():

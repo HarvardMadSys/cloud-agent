@@ -305,6 +305,7 @@ describe('the accounts on this browser', () => {
     // Until this page has gone, a second press switches nothing.
     await act(async () => {});
     expectWaiting(button, api.switchAccount);
+    expect(button).toHaveAttribute('aria-busy', 'true');
     await act(async () => window.dispatchEvent(new Event('pageshow')));
     expectReady(button);
   });
@@ -469,9 +470,10 @@ describe('account security', () => {
     expect(screen.queryByRole('link')).toBeNull();
     expect(screen.queryByText('Accounts on this browser')).toBeNull();
   });
-  it('confirms a phone-only account with a code to its own number', async () => {
+  it('confirms an account without a password with a code to its own number', async () => {
     vi.mocked(self.getOwnAccount).mockResolvedValue({
       ...IDENTITY,
+      login_name: 'me',
       email: null,
       email_verified: false,
       has_password: false,

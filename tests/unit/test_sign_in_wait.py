@@ -15,6 +15,7 @@ import pytest
 from fastapi.testclient import TestClient
 from tests.support.archive_policy import hooked_supervisor
 from tests.support.claims import CLAIM_DEFAULTS
+from tests.support.process_backend import ProcessBackend
 from tests.support.sandbox_manager_stand_ins import RecordingTerminalProcess
 from tests.support.supervisor_stand_ins import (
     StandInManager,
@@ -26,7 +27,7 @@ from tests.unit.test_agent_runner import _JOB, _run_shared_boundary_case
 from cloud_agent_host import control_plane_client, kept_logins
 from cloud_agent_host.claimed_job import ClaimedJob
 from cloud_agent_host.container.retained_backend import RetainedChatBackend
-from cloud_agent_host.container.sandbox import ProcessBackend, SandboxError
+from cloud_agent_host.container.sandbox import SandboxError
 from cloud_agent_host.kept_logins import sync_kept_login, take_new_sign_in
 from cloud_agent_host.manager_api.context import supervisor_error
 from cloud_agent_host.resident_transport import ResidentTransportFactory
@@ -37,6 +38,7 @@ from cloud_agent_host.session_lifecycle import SessionBusy, SessionLeaseLost
 from cloud_agent_host.subscription_sign_in import SubscriptionSignInRequired, required_vendor
 from cloud_agent_host.supervisor import member_sign_ins
 from cloud_agent_host.turn import shared_live_attempt, sign_in_wait
+from cloud_agent_shared.contract.manager_members import ACTIVATION_UNKNOWN
 from cloud_agent_shared.kept_logins import (
     KEPT_LOGIN_MARKER,
     KEPT_LOGIN_NEW,
@@ -675,7 +677,7 @@ def test_an_unknown_chat_or_an_old_lease_is_a_lost_lease(manager) -> None:
         manager.supervisor.sign_in_wait("athr_gone", "lease")
     with pytest.raises(SandboxManagerError) as refused:
         manager.client.sign_in_wait("athr_gone", token="lease")
-    assert (refused.value.status_code, refused.value.conflict) == (409, "activation_unknown")
+    assert (refused.value.status_code, refused.value.refusal) == (409, ACTIVATION_UNKNOWN)
 
 
 def test_the_refusal_says_the_count_and_is_told_apart_from_any_other() -> None:
@@ -760,8 +762,8 @@ class _LiveChat:
                 return {**found, "context_status": found["context_status"] or "live"}
 
             supervisor.ensure_shared_resident.side_effect = answer
-            supervisor.settle_shared.side_effect = lambda thread, **kwargs: {
-                **manager.client.settle_shared(thread, **kwargs),
+            supervisor.send_step.side_effect = lambda *step: {
+                **manager.client.send_step(*step),
                 "native_session_id": "native-existing",
             }
 

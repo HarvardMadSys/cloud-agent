@@ -4,8 +4,8 @@ import { useId } from 'react';
 
 import { useT } from '@/components/providers';
 
-import { useChecklistOnPage, useFirstRun } from '../firstRun';
-import { GettingStartedStepList, SkipControl, useSkip } from '../GettingStartedSteps';
+import { useChecklistOnPage, useFirstRun } from './firstRun';
+import { GettingStartedStepList, SkipControl, useSkip } from './GettingStartedSteps';
 
 export function GettingStartedChecklist() {
   const t = useT();

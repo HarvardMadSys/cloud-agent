@@ -2,9 +2,8 @@
 
 In production a turn runs inside its chat group's retained container
 (:class:`~cloud_agent_host.container.retained_backend.RetainedChatBackend`), and
-:class:`ContainerBackend` configures and attests those containers; :class:`ProcessBackend` is a test
-seam that cannot claim a job. A backend takes an argv and hands back a line stream; it does not know
-what an agent is.
+:class:`ContainerBackend` configures and attests those containers. A backend takes an argv and hands
+back a line stream; it does not know what an agent is.
 """
 
 from __future__ import annotations
@@ -28,7 +27,7 @@ from cloud_agent_host.bounded_output import (
 )
 from cloud_agent_host.container.docker_engine import DockerEngine, engine_from_env
 from cloud_agent_host.logging_utils import get_logger
-from cloud_agent_host.request_prefixes import PrefixRecords
+from cloud_agent_host.request_meter import MeterRecord, MeterRecords
 from cloud_agent_host.runtime_images import DownloadedVersions
 from cloud_agent_shared.egress import SandboxNetwork, network_from_env
 from cloud_agent_shared.errors import SandboxError
@@ -114,6 +113,20 @@ def _split_menu(menu: str, default: str) -> list[str]:
     if default and default not in offered:
         offered.insert(0, default)
     return offered
+
+
+def runtime_menus(labels: dict[str, Any]) -> dict[str, list[str]]:
+    """The CLI versions a sandbox image's labels say it holds, by runtime, default first.
+
+    A container has the labels of the image it was made from. A runtime with no list of versions
+    has its default alone.
+    """
+    menus = _labelled(labels, RUNTIME_VERSION_LABEL_PREFIX, RUNTIME_VERSION_MENU_LABEL_SUFFIX)
+    defaults = _labelled(labels, RUNTIME_VERSION_LABEL_PREFIX, RUNTIME_VERSION_LABEL_SUFFIX)
+    return {
+        runtime_id: _split_menu(menus.get(runtime_id, ""), default)
+        for runtime_id, default in defaults.items()
+    }
 
 
 def _bounded_menu(menu: list[str], own: int, needed: Collection[str]) -> list[str]:
@@ -213,17 +226,17 @@ class SandboxProcess(ABC):
         """Return whatever the agent wrote to stderr."""
 
     #: The member request meter's records, split from stderr by ``sieve_stderr``.
-    _prefix_records: PrefixRecords | None = None
+    _meter_records: MeterRecords | None = None
 
     def sieve_stderr(self, chunk: str) -> str:
         """Take the member request meter's records out of one stderr chunk, returning the rest."""
-        if self._prefix_records is None:
-            self._prefix_records = PrefixRecords()
-        return self._prefix_records.feed(chunk)
+        if self._meter_records is None:
+            self._meter_records = MeterRecords()
+        return self._meter_records.feed(chunk)
 
-    def request_prefixes(self) -> list[dict[str, Any]]:
+    def meter_records(self) -> list[MeterRecord]:
         """The request-meter records read from stderr since the last call."""
-        records = self._prefix_records
+        records = self._meter_records
         return records.take() if records is not None else []
 
     def write_line(self, text: str) -> None:
@@ -317,7 +330,7 @@ class SandboxBackend(ABC):
         return {}
 
 
-# ── process: no isolation ──────────────────────────────────────────────
+# ── a plain child process ──────────────────────────────────────────────
 
 
 class _PopenProcess(SandboxProcess):
@@ -385,50 +398,6 @@ class _PopenProcess(SandboxProcess):
         if self._stderr_thread is not None and self._process.poll() is not None:
             self._stderr_thread.join(timeout=5)
         return self._stderr_tail.text()
-
-
-class ProcessBackend(SandboxBackend):
-    """Unisolated subprocess backend, a unit-test seam that cannot claim a runnable job."""
-
-    name = "process"
-
-    def __init__(self, *, acknowledged_unsafe: bool = False) -> None:
-        self._acknowledged = acknowledged_unsafe
-
-    def preflight(self) -> None:
-        """Refuse to run unisolated unless explicitly acknowledged."""
-        if not self._acknowledged:
-            raise SandboxError(
-                "the 'process' sandbox backend provides no isolation: the agent "
-                "runs as the runner's own user, which means it can read the "
-                "host and clone credentials out of /proc and act as the trusted "
-                "runner. Set AGENT_SANDBOX_ALLOW_UNISOLATED=1 to accept that "
-                "(only valid single-tenant, where an ephemeral VM is the real "
-                "boundary), or use AGENT_SANDBOX_BACKEND=container."
-            )
-
-    def base_env(self) -> dict[str, str]:
-        """The host's essentials: the agent runs on this host."""
-        return {
-            key: os.environ[key]
-            for key in ("PATH", "HOME", "LANG", "LC_ALL", "TERM", "TMPDIR")
-            if key in os.environ
-        }
-
-    def spawn(self, spec: SandboxSpec) -> SandboxProcess:
-        """Start the agent directly on this host."""
-        with ReadyThread("sandbox-stderr") as stderr_thread:
-            process = subprocess.Popen(
-                spec.argv,
-                cwd=spec.workdir,
-                env=spec.env,
-                stdin=subprocess.PIPE if spec.live_input else subprocess.DEVNULL,
-                stdout=subprocess.PIPE,
-                stderr=subprocess.PIPE,
-                text=True,
-                bufsize=1,
-            )
-            return _PopenProcess(process, stderr_thread=stderr_thread)
 
 
 # ── container: docker / kata ───────────────────────────────────────────
@@ -641,16 +610,10 @@ class ContainerBackend(SandboxBackend):
             stamp["sandbox_image_digest"] = info["Id"]
         labels = (info.get("Config") or {}).get("Labels") or {}
         if isinstance(labels, dict):
-            versions = _labelled(labels, RUNTIME_VERSION_LABEL_PREFIX, RUNTIME_VERSION_LABEL_SUFFIX)
-            menus = _labelled(
-                labels, RUNTIME_VERSION_LABEL_PREFIX, RUNTIME_VERSION_MENU_LABEL_SUFFIX
+            stamp["runtime_versions"] = _labelled(
+                labels, RUNTIME_VERSION_LABEL_PREFIX, RUNTIME_VERSION_LABEL_SUFFIX
             )
-            stamp["runtime_versions"] = versions
-            stamp["runtime_versions_available"] = {
-                runtime_id: _split_menu(menus[runtime_id], default)
-                for runtime_id, default in versions.items()
-                if runtime_id in menus
-            }
+            stamp["runtime_versions_available"] = runtime_menus(labels)
             stamp["helper_versions"] = _labelled(
                 labels, HELPER_VERSION_LABEL_PREFIX, RUNTIME_VERSION_LABEL_SUFFIX
             )
@@ -891,20 +854,15 @@ def build_backend_from_env(
     *,
     with_network: bool = True,
     keep_network_helper: bool = False,
-) -> SandboxBackend:
+) -> ContainerBackend:
     """Construct the backend the ``AGENT_SANDBOX_*`` settings describe (ENVIRONMENT.md).
 
-    ``AGENT_SANDBOX_BACKEND`` is ``kata`` by default, ``container`` for a shared kernel, or
-    ``process``, a non-claimable test seam. Only the candidate check, which runs no group, passes
-    ``with_network=False``.
+    ``AGENT_SANDBOX_BACKEND`` is ``kata`` by default, or ``container`` for a shared kernel. Only the
+    candidate check, which runs no group, passes ``with_network=False``.
     """
     source = env if env is not None else dict(os.environ)
     choice = (source.get("AGENT_SANDBOX_BACKEND") or "kata").strip().lower()
 
-    if choice == "process":
-        return ProcessBackend(
-            acknowledged_unsafe=source.get("AGENT_SANDBOX_ALLOW_UNISOLATED", "") not in ("", "0")
-        )
     if choice in ("container", "docker", "kata"):
         image = (source.get("AGENT_SANDBOX_IMAGE") or "").strip()
         if not image:
@@ -924,6 +882,4 @@ def build_backend_from_env(
             sandbox_namespace=namespace,
             keep_network_helper=keep_network_helper,
         )
-    raise SandboxError(
-        f"unknown AGENT_SANDBOX_BACKEND {choice!r}; expected process, container or kata"
-    )
+    raise SandboxError(f"unknown AGENT_SANDBOX_BACKEND {choice!r}; expected container or kata")

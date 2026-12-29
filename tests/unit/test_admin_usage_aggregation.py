@@ -108,12 +108,14 @@ def test_input_is_cache_inclusive_only_where_the_agent_establishes_it():
         job(runtime="codex", usage=[attempt(input_tokens=100, cache_read_tokens=80)]),
         terminal=True,
     )
-    unverified = summarize_runtime_job(job(runtime="opencode"), terminal=True)
+    steps = summarize_runtime_job(job(runtime="opencode"), terminal=True)
+    unverified = summarize_runtime_job(job(runtime="muse"), terminal=True)
     partial = summarize_runtime_job(
         job(runtime="claude-code", usage=[attempt(cache_write_tokens=None)]), terminal=True
     )
-    # Claude Code reports uncached input, cache reads and cache writes apart.
+    # Claude Code and OpenCode report uncached input, cache reads and cache writes apart.
     assert claude.totals is not None and claude.totals.tokens_in == 100
+    assert steps.totals is not None and steps.totals.tokens_in == 100
     # Codex input already includes its cache hits.
     assert codex.totals is not None and codex.totals.tokens_in == 100
     # An agent whose convention is not verified, or a missing cache counter,

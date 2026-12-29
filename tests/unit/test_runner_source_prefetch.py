@@ -26,6 +26,7 @@ from cloud_agent_host.sandbox_manager_client import SandboxManagerError
 from cloud_agent_host.turn import group_reservation, shared_live_attempt, source_preparation
 from cloud_agent_host.turn.source_preparation import RepositoryNotFetched, WorktreeError
 from cloud_agent_shared.environment import BoundEnvironment
+from cloud_agent_shared.git.source_cancellation import check_source_stop
 from cloud_agent_shared.secret_redaction import SecretRedactor
 
 if TYPE_CHECKING:
@@ -47,15 +48,16 @@ class Source:
         self.workdirs: list[str] = []
         self.archives: list[Any] = []
         self.limits: list[int] = []
+        self.checkout_limits: list[int | None] = []
 
-    def prepare_worktree(self, *, workdir: str, stop=None, **_kwargs: Any) -> str:
+    def prepare_worktree(self, *, workdir: str, stop=None, max_bytes=None, **_kwargs: Any) -> str:
         self.workdirs.append(workdir)
+        self.checkout_limits.append(max_bytes)
         self.started.set()
         deadline = time.monotonic() + 5
         while not self.release.wait(0.01):
             assert time.monotonic() < deadline, "the test never let the clone finish"
-            if stop is not None and stop.is_set():
-                raise WorktreeError("source clone was abandoned")
+            check_source_stop(stop)
         if self.error is not None:
             raise self.error
         return _BASE
@@ -149,7 +151,7 @@ def _run_turn(
         "context_status": "live" if has_context else "new",
         "process_generation": 1,
     }
-    supervisor.settle_shared.return_value = {"native_session_id": "native-1"}
+    supervisor.send_step.return_value = {"native_session_id": "native-1"}
     monkeypatch.setattr(shared_live_attempt, "sandbox_manager_from_env", lambda: supervisor)
     monkeypatch.setattr(
         shared_live_attempt,
@@ -306,6 +308,26 @@ def test_a_follow_up_clones_nothing(monkeypatch):
     assert turn.result == 0
     assert source.workdirs == []
     assert turn.imported == []
+
+
+def test_a_stop_ends_a_follow_up_that_fetches_its_base_again(monkeypatch):
+    source = Source(hold=True)
+    heart = SimpleNamespace(cancel_requested=False, lease_lost=False, ttl=120.0)
+
+    def owner_stops() -> None:
+        source.started.wait(5)
+        heart.cancel_requested = True
+
+    def configure(_manager: Mock, _supervisor: Mock) -> None:
+        monkeypatch.setattr(shared_live_attempt, "_resident_base_ready", lambda *_args: False)
+        threading.Thread(target=owner_stops, daemon=True).start()
+
+    turn = _run_turn(monkeypatch, source, has_context=True, heart=heart, configure=configure)
+
+    assert turn.result == 0
+    assert turn.finish.call_args.args[:2] == ("cancelled", "cancelled by owner")
+    assert turn.supervisor.abandon_shared.call_args.kwargs["lost"] is False
+    assert source.checkout_limits == [64 * 1024 * 1024]
 
 
 def test_a_discarded_source_cannot_be_imported(monkeypatch):

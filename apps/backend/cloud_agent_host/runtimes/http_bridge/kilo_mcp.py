@@ -10,12 +10,19 @@ from cloud_agent_host.container.sandbox import SandboxError
 from cloud_agent_host.member_setup.tree_copy import has_root_marker, staged_tree
 
 if TYPE_CHECKING:
-    from cloud_agent_host.container.chat_sandbox import ChatSandboxManager, ChatSandboxSpec
+    from cloud_agent_host.container.chat_sandbox_models import ChatSandboxSpec
+    from cloud_agent_host.container.sandbox_commands import SandboxCommands
 
-KILO_MCP_PATCH_SHA256 = "1ea8a24628c39800cce5e592bd272cc8bb358f2b8ea07f92f2b96beef8bb2657"
-#: The one Kilo version whose MCP isolation patch was reviewed. A literal on purpose:
-#: bumping the shared pin fails ``tests/unit/test_kilo_mcp.py`` until this follows it.
+#: The digest of the MCP isolation patch reviewed for each Kilo version. A pin bump adds an entry
+#: here and never replaces one: a chat keeps the version its container was made with, and is
+#: refused without its entry.
+KILO_MCP_BUILDS = {
+    "7.4.17": "1ea8a24628c39800cce5e592bd272cc8bb358f2b8ea07f92f2b96beef8bb2657",
+}
+#: The version today's sandbox image holds. A literal on purpose: bumping the shared pin fails
+#: ``tests/unit/test_kilo_mcp.py`` until this follows it.
 KILO_MCP_VERSION = "7.4.17"
+KILO_MCP_PATCH_SHA256 = KILO_MCP_BUILDS[KILO_MCP_VERSION]
 
 _ACTIVATE = r"""
 import os
@@ -63,41 +70,45 @@ def _marker(version: str) -> str:
 
 
 def ensure_kilo_runtime_once(
-    manager: ChatSandboxManager, spec: ChatSandboxSpec, version: str
+    commands: SandboxCommands, spec: ChatSandboxSpec, version: str
 ) -> None:
     """Run :func:`ensure_kilo_runtime` under the chat's install lock, once per container.
 
     Only root can change the marker or the executables it vouches for, so once found it
-    holds for the container's life. The digest is a constant, so the path is the key.
+    holds for the container's life. The digest is a constant of the version, so the path is the key.
     """
     install_once(
-        manager, spec, _marker(version), lambda: ensure_kilo_runtime(manager, spec, version)
+        commands, spec, _marker(version), lambda: ensure_kilo_runtime(commands, spec, version)
     )
 
 
-def ensure_kilo_runtime(manager: ChatSandboxManager, spec: ChatSandboxSpec, version: str) -> None:
+def ensure_kilo_runtime(commands: SandboxCommands, spec: ChatSandboxSpec, version: str) -> None:
     """Install the patched same-version binary without touching member sessions.
 
     New images carry it. Into a retained container Docker copies only immutable
     executables from a stopped, networkless container of the deployment's image. The
-    caller serializes this with other trusted runtime preparation.
+    caller serializes this with other trusted runtime preparation. The image holds only
+    its own version, so a chat on an earlier one runs only the reviewed build it has.
     """
-    if version != KILO_MCP_VERSION:
+    reviewed = KILO_MCP_BUILDS.get(version)
+    if reviewed is None:
         raise SandboxError("Kilo runtime version has no reviewed MCP isolation build")
     prefix = f"/opt/runtimes/kilo/{version}"
-    if has_root_marker(manager, spec, _marker(version), KILO_MCP_PATCH_SHA256):
+    if has_root_marker(commands, spec, _marker(version), reviewed):
         return
+    if version != KILO_MCP_VERSION:
+        raise SandboxError(f"this chat's Kilo {version} lacks its reviewed MCP isolation patch")
     stage = f"/opt/runtimes/kilo/.mcp-install-{secrets.token_hex(8)}"
     with staged_tree(
-        manager,
+        commands,
         spec,
-        image=lambda: manager.backend.image,
+        image=lambda: commands.backend.image,
         source=prefix,
         stage=stage,
         what="the deployment's Kilo runtime",
         copy_timeout_s=120,
     ):
-        installed = manager.exec_capture(
+        installed = commands.exec_capture(
             spec,
             [
                 "/usr/bin/python3",
@@ -106,7 +117,7 @@ def ensure_kilo_runtime(manager: ChatSandboxManager, spec: ChatSandboxSpec, vers
                 _ACTIVATE,
                 f"{stage}/{version}",
                 prefix,
-                KILO_MCP_PATCH_SHA256,
+                reviewed,
             ],
             workdir="/",
             timeout_s=30,

@@ -26,17 +26,18 @@ from typing import TYPE_CHECKING
 
 from cloud_agent_host.container.chat_sandbox_models import MCP_RUNNER_UID_BASE, MCP_SERVICE_UID
 from cloud_agent_host.container.sandbox import SandboxError
+from cloud_agent_host.member_setup.mcp_helpers import GATEWAY, install_sandbox_mcp_once
 from cloud_agent_host.sandbox_incidents import MEMBER_CREDENTIALS
 
 if TYPE_CHECKING:
     from collections.abc import Mapping
 
-    from cloud_agent_host.container.chat_sandbox import ChatSandboxManager, ChatSandboxSpec
+    from cloud_agent_host.container.chat_sandbox_models import ChatSandboxSpec
+    from cloud_agent_host.container.sandbox_commands import SandboxCommands
     from cloud_agent_shared.sandbox_mcp import SandboxMcpServer
 
 logger = logging.getLogger(__name__)
 
-GATEWAY = "/usr/local/bin/cloud-agent-mcp"
 STEP_TIMEOUT_S = 30
 ROOT_UID = 0
 
@@ -84,7 +85,7 @@ class _StepFailed(Exception):
 
 
 def _step(
-    manager: ChatSandboxManager,
+    commands: SandboxCommands,
     spec: ChatSandboxSpec,
     step: str,
     argv: list[str],
@@ -92,14 +93,14 @@ def _step(
     input_bytes: bytes | None = None,
 ) -> None:
     try:
-        result = manager.exec_capture(
+        result = commands.exec_capture(
             spec,
             [GATEWAY, *argv],
             workdir="/",
             timeout_s=STEP_TIMEOUT_S,
             input_bytes=input_bytes,
             user_uid=uid,
-            user_gid=0 if uid == ROOT_UID else manager.backend.gid,
+            user_gid=0 if uid == ROOT_UID else commands.backend.gid,
         )
     except SandboxError as exc:
         raise _StepFailed(step, None, str(exc)) from exc
@@ -108,16 +109,16 @@ def _step(
         raise _StepFailed(step, result.returncode, detail)
 
 
-def _install_program(manager: ChatSandboxManager, spec: ChatSandboxSpec) -> None:
+def _install_program(commands: SandboxCommands, spec: ChatSandboxSpec) -> None:
     """Put this host's gateway and runner into the container, whose image can be an older one."""
     try:
-        manager.ensure_sandbox_mcp(spec)
+        install_sandbox_mcp_once(commands, spec)
     except SandboxError as exc:
         raise _StepFailed("program", None, str(exc)) from exc
 
 
 def admit_sandbox_mcp(
-    manager: ChatSandboxManager,
+    commands: SandboxCommands,
     spec: ChatSandboxSpec,
     *,
     slot_id: int,
@@ -154,22 +155,22 @@ def admit_sandbox_mcp(
         )
     admitted = False
     try:
-        _step(manager, spec, "admission", ["admit", str(slot_id)], ROOT_UID, document)
+        _step(commands, spec, "admission", ["admit", str(slot_id)], ROOT_UID, document)
         if not servers:
             with _known_clean_lock:
                 _known_clean.add(key)
             return False
         admitted = True
-        _install_program(manager, spec)
+        _install_program(commands, spec)
         # The gateway first: no server the runner starts can then take its fixed address.
-        _step(manager, spec, "gateway", ["service", "start"], MCP_SERVICE_UID)
+        _step(commands, spec, "gateway", ["service", "start"], MCP_SERVICE_UID)
         uid = MCP_RUNNER_UID_BASE + slot_id
         # The runner's private directory is the only place a secret value goes.
         secrets = runner_secrets(servers, environment or {})
-        _step(manager, spec, "server runner", ["runner", "start", str(slot_id)], uid, secrets)
+        _step(commands, spec, "server runner", ["runner", "start", str(slot_id)], uid, secrets)
     except _StepFailed as exc:
         logger.warning("sandbox MCP for %s slot %s: %s", spec.container_name, slot_id, exc)
         if admitted:
-            admit_sandbox_mcp(manager, spec, slot_id=slot_id, credential=credential, servers=())
+            admit_sandbox_mcp(commands, spec, slot_id=slot_id, credential=credential, servers=())
         return False
     return True

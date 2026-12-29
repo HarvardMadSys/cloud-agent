@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import asyncio
 import base64
 import dataclasses
 import hashlib
@@ -18,6 +19,7 @@ from tests.support.owners import account_record
 
 from cloud_agent import settings
 from cloud_agent.application import account_security, sign_in_provider as flow
+from cloud_agent.application.model_sign_in import NoAnswer
 from cloud_agent.domain.errors import Refused, Unavailable
 from cloud_agent.domain.sign_in_provider import (
     IdentityProvider,
@@ -193,6 +195,29 @@ async def test_a_client_error_is_the_provider_declining_the_code(provider, statu
         await identify(provider)
     assert refused.value.type == "provider_sign_in_refused"
     assert provider.fetches("/jwks") == 0
+
+
+async def test_an_account_the_provider_does_not_let_in_is_told_apart_from_a_declined_code(
+    provider, caplog
+):
+    caplog.set_level("INFO", logger=flow.logger.name)
+    provider.token_status = 403
+    provider.token_body = {"detail": {"error": {"type": "account_unavailable"}}}
+    with pytest.raises(Refused) as refused:
+        await identify(provider)
+    assert refused.value.type == "provider_account_unavailable"
+    assert [getattr(record, "refusal", None) for record in caplog.records] == [
+        "provider_account_unavailable"
+    ]
+
+
+@pytest.mark.parametrize("body", [{"detail": "Forbidden"}, b"<html>blocked</html>", {"error": []}])
+async def test_a_403_that_does_not_name_the_account_is_a_declined_code(provider, body):
+    provider.token_status = 403
+    provider.token_body = body
+    with pytest.raises(Refused) as refused:
+        await identify(provider)
+    assert refused.value.type == "provider_sign_in_refused"
 
 
 @pytest.mark.parametrize(
@@ -397,6 +422,128 @@ async def test_keys_that_cannot_be_read_are_an_outage(provider, status, body):
     with pytest.raises(Unavailable) as down:
         await identify(provider)
     assert down.value.type == "provider_sign_in_unavailable"
+
+
+def _unreachable_keys(provider: Provider, monkeypatch) -> None:
+    answers = provider.handler
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        if request.url.path.endswith("/jwks"):
+            raise httpx.ConnectTimeout("no answer")
+        return answers(request)
+
+    monkeypatch.setattr(provider, "handler", handler)
+
+
+@pytest.mark.parametrize("status", [None, 429, 502])
+async def test_kept_keys_serve_for_an_hour_while_the_provider_cannot_be_asked(
+    provider, monkeypatch, status
+):
+    clock = Clock()
+    keys = flow.ProviderKeys(clock=clock)
+    await identify(provider, keys)
+    if status is None:
+        _unreachable_keys(provider, monkeypatch)
+    else:
+        provider.keys_status = status
+    clock.now += flow.KEYS_OUTAGE_S - 1
+    assert await identify(provider, keys) == "user-42"
+    clock.now += 1
+    with pytest.raises(Unavailable):
+        await identify(provider, keys)
+
+
+def _answer_keys(provider: Provider, status: int, body: Any) -> None:
+    provider.keys_status = status
+    provider.keys_body = body
+
+
+@pytest.mark.parametrize(
+    ("status", "body"),
+    [(200, {"keys": []}), (404, {}), (200, {"keys": [], "padding": "x" * (64 * 1024)})],
+)
+async def test_an_answer_without_keys_drops_the_kept_ones(provider, status, body):
+    """The provider withdrew them: an outage that follows does not bring them back."""
+    clock = Clock()
+    keys = flow.ProviderKeys(clock=clock)
+    await identify(provider, keys)
+    _answer_keys(provider, status, body)
+    clock.now += flow.KEYS_TTL_S
+    with pytest.raises(Unavailable):
+        await identify(provider, keys)
+    _answer_keys(provider, 502, None)
+    with pytest.raises(Unavailable):
+        await identify(provider, keys)
+
+
+async def test_a_key_missing_from_the_new_ones_is_refused_in_an_outage_too(provider):
+    clock = Clock()
+    keys = flow.ProviderKeys(clock=clock)
+    old = token(provider.key)
+    await identify(provider, keys)
+    provider.key = _other_key()
+    provider.kid = "key-2"
+    provider.token_body = {"access_token": old}
+    clock.now += flow.KEYS_TTL_S
+    with pytest.raises(Refused):
+        await identify(provider, keys)
+    _answer_keys(provider, 502, None)
+    clock.now += flow.KEYS_TTL_S
+    with pytest.raises(Unavailable):
+        await identify(provider, keys)
+
+
+async def test_a_keys_address_that_is_no_longer_allowed_is_no_outage(provider):
+    clock = Clock()
+    keys = flow.ProviderKeys(clock=clock)
+    await identify(provider, keys)
+    clock.now += flow.KEYS_TTL_S
+
+    async def private(_host: str, _port: int) -> list[str]:
+        return ["10.0.0.8"]
+
+    with pytest.raises(Unavailable):
+        await keys.key(PROVIDER, "key-1", resolve=private, transport=provider.transport)
+
+
+async def test_sign_ins_in_an_outage_share_one_failed_fetch(provider, monkeypatch):
+    clock = Clock()
+    keys = flow.ProviderKeys(clock=clock)
+    await identify(provider, keys)
+    clock.now += flow.KEYS_TTL_S
+    asked = 0
+    both_wait = asyncio.Event()
+
+    async def no_answer(*_args: Any, **_kwargs: Any) -> tuple[int, Any]:
+        nonlocal asked
+        asked += 1
+        await both_wait.wait()
+        raise NoAnswer
+
+    monkeypatch.setattr(flow, "bounded_request", no_answer)
+    signing_in = [asyncio.create_task(keys.key(PROVIDER, "key-1")) for _ in range(2)]
+    for _ in range(5):
+        await asyncio.sleep(0)
+    both_wait.set()
+    first, second = await asyncio.gather(*signing_in)
+    assert first is second
+    clock.now += flow.KEYS_REFETCH_S - 1
+    await keys.key(PROVIDER, "key-1")
+    assert asked == 1
+    clock.now += 1
+    await keys.key(PROVIDER, "key-1")
+    assert asked == 2
+
+
+async def test_an_outage_does_not_accept_a_key_that_was_never_kept(provider):
+    clock = Clock()
+    keys = flow.ProviderKeys(clock=clock)
+    await identify(provider, keys)
+    provider.keys_status = 502
+    provider.token_body = {"access_token": token(provider.key, kid="made-up")}
+    clock.now += flow.KEYS_TTL_S
+    with pytest.raises(Unavailable):
+        await identify(provider, keys)
 
 
 # ── The state ────────────────────────────────────────────────────────────

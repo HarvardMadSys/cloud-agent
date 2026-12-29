@@ -356,7 +356,7 @@ def test_a_turn_whose_events_cannot_be_recorded_fails_instead_of_settling(monkey
     finish.assert_called_once()
     assert finish.call_args.args[0] == "failed"
     assert finish.call_args.args[1].endswith(": the control plane did not answer")
-    supervisor.settle_shared.assert_not_called()
+    supervisor.send_step.assert_not_called()
     control.settle_chat_sandbox.assert_not_called()
     assert control.abandon_chat_sandbox.call_args.kwargs["lost"] is True
     assert clock.now <= control_plane_client._EVENT_RETRY_BUDGET_S + _LEASE_TTL_S

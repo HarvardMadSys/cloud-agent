@@ -97,12 +97,18 @@ def test_upload_api_uses_saved_limit_before_writing(saved_settings):
     ("changes", "staged", "content", "message"),
     [
         ({"attachments.max_file_bytes": 4}, {"files": 0, "bytes": 0}, b"hello", "4 bytes"),
-        ({"attachments.max_files": 1}, {"files": 1, "bytes": 0}, b"hi", "at most 1"),
+        ({"attachments.max_files": 1}, {"files": 5, "bytes": 0}, b"hi", "waiting to be sent"),
         (
             {"attachments.max_file_bytes": 4, "attachments.max_total_bytes": 6},
-            {"files": 1, "bytes": 4},
+            {"files": 1, "bytes": 28},
             b"bye",
-            "6 bytes",
+            "waiting to be sent",
+        ),
+        (
+            {"attachments.max_files": 1, "attachments.staged_retention_hours": 1},
+            {"files": 5, "bytes": 0},
+            b"hi",
+            "deleted after 1 hour.",
         ),
     ],
 )

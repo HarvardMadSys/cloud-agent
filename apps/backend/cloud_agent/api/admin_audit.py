@@ -5,9 +5,10 @@ from __future__ import annotations
 from datetime import UTC, datetime, timedelta
 from typing import Any, Literal, Protocol
 
-from fastapi import APIRouter, Depends, HTTPException, Query, Response
+from fastapi import Depends, HTTPException, Query
 
-from cloud_agent.api.deps import get_storage, require_store, verify_admin_access
+from cloud_agent.api._admin_router import admin_router
+from cloud_agent.api.deps import get_storage, require_store
 from cloud_agent.domain.audit import (
     PEOPLE,
     AuditCategory,
@@ -48,15 +49,7 @@ def get_audit_log_queries(
     return require_store(store).audit_log
 
 
-def _no_store(response: Response) -> None:
-    """Who did what is current-state information; never serve it from a cache."""
-    response.headers["Cache-Control"] = "no-store"
-
-
-router = APIRouter(
-    prefix="/admin/agent/audit-log",
-    dependencies=[Depends(_no_store), Depends(verify_admin_access)],
-)
+router = admin_router("/admin/agent/audit-log")
 
 
 def _text(value: str | None) -> str | None:

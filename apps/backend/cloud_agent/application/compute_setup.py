@@ -506,9 +506,8 @@ class AutomaticComputeSetup:
     async def _save_request(self, request: AutomaticDeploymentSetup, commit: str) -> None:
         """Save the request as the next run's defaults, while its SSH key still exists."""
         try:
-            await self.repository.set_provider_defaults(
-                "automatic_setup",
-                {"request": request.model_dump(mode="json"), "source_commit": commit},
+            await self.repository.save_setup_request(
+                {"request": request.model_dump(mode="json"), "source_commit": commit}
             )
         except StorageConflict as exc:
             if exc.code is not ConflictCode.RECORD_NOT_FOUND:

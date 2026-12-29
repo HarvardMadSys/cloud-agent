@@ -115,7 +115,7 @@ export function ScriptsTab({
                 ) : null}
                 <textarea
                   {...control}
-                  className="ui-input min-h-24 w-full font-mono text-xs"
+                  className="ui-input ui-input-code min-h-24 w-full"
                   value={value[key] ?? ''}
                   spellCheck={false}
                   onChange={(e) => change({ ...value, [key]: e.target.value })}

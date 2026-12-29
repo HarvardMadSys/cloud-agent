@@ -169,19 +169,6 @@ export function accountPlanName(account: string, tier: string | null | undefined
   return name.toLowerCase().includes(account.toLowerCase()) ? name : `${account} ${name}`;
 }
 
-/** Quiet cooldown label ("Limit reached · Resets in 48m") when a snapshot is actively limited. */
-export function formatCooldownLabel(
-  snapshot: SubscriptionSnapshot | null | undefined,
-  t: Translator,
-  locale: Locale = 'en',
-  nowMs: number = Date.now(),
-): string | null {
-  const win = activeCooldownWindow(snapshot, nowMs);
-  if (!win) return null;
-  const reset = formatQuotaReset(win.resets_at, nowMs, t, locale);
-  return reset ? t('subscription.cooldownTag', { reset }) : null;
-}
-
 /**
  * Concise composer notice for a subscription plan: null while healthy, warning when a window is
  * `<= 20%` left or `warning`, and error when a window is actively limited with a future reset.

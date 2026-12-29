@@ -15,6 +15,7 @@ from fastapi import HTTPException
 from fastapi.testclient import TestClient
 from tests.support.archive_policy import hooked_supervisor
 from tests.support.owners import residency_connection
+from tests.support.process_backend import ProcessBackend
 from tests.support.process_state import flush_profiling_sink, forget_profiling
 from tests.support.sandbox_manager_stand_ins import SharedSupervisor, manager_app
 from tests.support.supervisor_stand_ins import StandInManager
@@ -35,7 +36,6 @@ from tests.unit.test_shared_session_supervisor import (
 
 from cloud_agent_host import control_plane_client, session_lifecycle
 from cloud_agent_host.container.chat_sandbox_models import RetainedChatLost
-from cloud_agent_host.container.sandbox import ProcessBackend
 from cloud_agent_host.manager_api import calls, shared_sessions
 from cloud_agent_host.manager_api.context import shared_manifest, shared_spec, supervisor_error
 from cloud_agent_host.manager_api.models import SharedSandboxAcquireRequest
@@ -174,7 +174,7 @@ def test_another_owners_turn_is_a_conflict_that_lasts():
     with pytest.raises(SessionBusy, match="already has an active turn") as refused:
         _acquire(supervisor)
 
-    assert session_lifecycle.conflict_kind(refused.value) == "busy"
+    assert session_lifecycle.conflict_refusal(refused.value).code == "busy"
 
 
 @pytest.mark.asyncio
@@ -511,7 +511,7 @@ def test_a_repeats_conflict_waits_share_one_deadline(monkeypatch, wait_until, re
 
     assert clock.now == pytest.approx(refused_at)
     # A transition waited out is a conflict that lasts: it is not asked again.
-    assert session_lifecycle.conflict_kind(refused.value) == "busy"
+    assert session_lifecycle.conflict_refusal(refused.value).code == "busy"
     # It got as far as the activation wait, and did nothing to the container.
     assert refused.value.container_action == "none"
     assert group.members["athr_source"].lease_token is None
@@ -945,7 +945,7 @@ def real_sandbox_manager(monkeypatch):
             try:
                 lease = acquire(*args, **kwargs)
             except (SessionBusy, SessionLeaseLost) as exc:
-                request["refused"] = session_lifecycle.conflict_kind(exc)
+                request["refused"] = session_lifecycle.conflict_refusal(exc).code
                 raise
             else:
                 request["container_action"] = lease.container_action

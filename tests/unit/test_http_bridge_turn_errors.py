@@ -9,6 +9,7 @@ import copy
 import json
 import runpy
 import threading
+import time
 from pathlib import Path
 from types import SimpleNamespace
 from typing import Any
@@ -65,17 +66,23 @@ class Server:
                 raise BRIDGE["BridgeError"](f"POST {path} returned 400: busy")
             return None
         if method == "GET":
-            return copy.deepcopy(self.history)
+            history = copy.deepcopy(self.history)
+            for message in history:
+                message["info"].setdefault("time", {"created": time.time() * 1000})
+            return history
         self.requested.append(" ".join([method, *names]))
         if method == "DELETE":
             self.history = [m for m in self.history if m["info"]["id"] != names[1]]
         elif method == "PATCH":
             [message] = [m for m in self.history if m["info"]["id"] == names[1]]
-            message["parts"] = [payload if p["id"] == names[3] else p for p in message["parts"]]
+            parts = {**{part["id"]: part for part in message["parts"]}, names[3]: payload}
+            message["parts"] = [parts[part_id] for part_id in sorted(parts)]
         elif names == ["message"]:
             assert payload["noReply"] is True
             [message] = [m for m in self.history if m["info"]["id"] == payload["messageID"]]
-            message["parts"] += payload["parts"]
+            for part in payload["parts"]:
+                last = max((p.get("id", "") for p in message["parts"]), default="")
+                message["parts"].append({"id": f"{last}-1", **part})
         elif names == ["prompt_async"]:
             self.asked = payload
         return None
@@ -516,10 +523,13 @@ def test_prompts_sent_since_then_are_joined_too():
 
 
 def _stop(server: Server, *history: dict[str, Any]) -> None:
-    """Stop the active turn, which leaves ``history``."""
+    """Stop the active turn, which leaves ``history``. All up to its last answer is older."""
     server.status("busy")
     server.begin_compaction()
     server.history = list(history)
+    answered = [i for i, m in enumerate(history) if BRIDGE["_finished"](m["info"])]
+    for message in history[: max(answered, default=-1) + 1]:
+        message["info"].setdefault("time", {"created": 0})
     turn_id = server.bridge._turn_id
     server.bridge.command({"id": "stop", "type": "interrupt", "turn_id": turn_id})
     server.aborted()
@@ -556,14 +566,89 @@ def test_a_stopped_prompt_keeps_its_note_when_it_joins_an_earlier_one():
     assert _texts(server.history)[1] == ["the long one", note, "a short one", note, "again"]
 
 
-def test_a_stop_adds_no_note_where_the_next_prompt_is_not_joined():
+def test_a_stopped_prompt_has_its_note_where_the_next_one_is_not_joined():
+    """The server sends the stopped prompt and the next one as two messages, or as one."""
+    note = BRIDGE["STOPPED_NOTE"]
     for server, history in (
         (Server("kilo"), _left_in_a_compaction()),
         (Server(), _left_in_a_compaction(overflow=False)),
-        (Server(), _left_in_a_compaction()[:2]),
+        (Server(), _left_in_a_compaction()[:3]),
     ):
-        _stop(server, *copy.deepcopy(history))
-        assert server.history == history
+        _stop(server, *history)
+        assert _texts(server.history)[1] == ["the long one", note]
+
+
+def test_a_stop_adds_no_note_behind_an_answer():
+    """The turn ended by itself just before the Stop, or the server summarized after it."""
+    now = {"created": time.time() * 1000 + 60_000}
+    answer = _reply("m-2", "m-1", "stop", time=now)
+    request = _asked_to_compact("m-3")
+    stopped = _reply("m-4", "m-3", summary=True, error={"name": "MessageAbortedError"})
+    made = _reply("m-4", "m-3", "stop", summary=True, time=now)
+    for runtime in ("opencode", "kilo"):
+        for after in ([], [request, stopped], [request, made]):
+            history = copy.deepcopy([_user("m-1", "first"), answer, *after])
+            server = Server(runtime)
+            _stop(server, *history)
+            assert _texts(server.history) == _texts(history)
+
+
+@pytest.mark.parametrize("runtime", ["opencode", "kilo"])
+@pytest.mark.parametrize("synthetic", [True, False], ids=["go on", "repeated"])
+def test_what_the_server_asks_again_after_an_answer_gets_the_note(runtime, synthetic):
+    """The model sees that message behind the summary, and no answer to it."""
+    again = _user("m-5", "do this")
+    again["parts"][0]["synthetic"] = synthetic
+    server = Server(runtime)
+    now = {"created": time.time() * 1000}
+    server.history = [
+        _user("m-1", "do this"),
+        _reply("m-2", "m-1", "stop"),
+        _asked_to_compact("m-3", overflow=True),
+        _reply("m-4", "m-3", "stop", summary=True, time=now),
+        again,
+        _reply("m-6", "m-5", "tool-calls"),
+    ]
+    server.status("busy")
+    interrupt = {"id": "stop", "type": "interrupt", "turn_id": server.bridge._turn_id}
+    server.bridge.command(interrupt)
+    server.aborted()
+
+    note = BRIDGE["STOPPED_NOTE"]
+    texts = _texts(server.history)
+    assert (texts[0], texts[-1]) == (["do this"], ["do this", note])
+    history = [*server.history, _user("m-9", "next")]
+    assert BRIDGE["fork_payload"](history, 1, 2) == {"messageID": "m-9"}
+
+
+@pytest.mark.parametrize("runtime", ["opencode", "kilo"])
+def test_a_stop_behind_a_summary_is_noted_after_the_request_to_go_on(runtime):
+    """The summary hides the prompt, and the request would undo a note that comes before it."""
+    words = {**_user("m-5", "", "first")["parts"][1], "synthetic": True}
+    go_on = _user("m-5", BRIDGE["GO_ON_WORKING"]["text"])
+    go_on["parts"] = [{**go_on["parts"][0], "synthetic": True}, words]
+    history = [
+        _user("m-1", "first"),
+        *_tool_steps("m-1"),
+        _asked_to_compact("m-3"),
+        _reply("m-4", "m-3", "stop", summary=True),
+        go_on,
+        _reply("m-6", "m-5", "tool-calls"),
+    ]
+    server = Server(runtime)
+    server.history = history
+    server.status("busy")
+    interrupt = {"id": "stop", "type": "interrupt", "turn_id": server.bridge._turn_id}
+    server.bridge.command(interrupt)
+    server.aborted()
+
+    note = BRIDGE["STOPPED_NOTE"]
+    texts = _texts(server.history)
+    assert texts[0] == ["first"]
+    assert texts[-1] == [BRIDGE["GO_ON_WORKING"]["text"], "first", note]
+    # The request is no turn, with its note or without.
+    history = [*server.history, _user("m-9", "next")]
+    assert BRIDGE["fork_payload"](history, 1, 2) == {"messageID": "m-9"}
 
 
 def test_joined_prompts_still_count_as_turns_for_a_fork():

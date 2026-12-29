@@ -266,36 +266,42 @@ for (const width of [1100, 404]) {
       route.fulfill({ json: { accounts: [OWNER_ACCOUNT] } }),
     );
     await page.goto('/admin/audit');
-    const rows = page.getByRole('rowgroup');
-    const byToken = rows.filter({ hasText: 'Paused new work on gpu-node-a' });
-    await expect(byToken).toContainText('Admin token · deploy-bot');
+    const row = (text: string) => page.getByRole('row').filter({ hasText: text });
+    const byToken = row('Paused new work on gpu-node-a');
+    // The column goes on a phone, and a line under the row's name takes its place.
+    const actor = (of: typeof byToken) =>
+      width < 700 ? of.getByRole('rowheader') : of.getByRole('cell').first();
+    await expect(actor(byToken)).toContainText('deploy-bot');
+    await expect(actor(byToken)).toContainText('Admin token, owned by');
     const owner = { name: 'Grace Example grace@example.test' };
-    await expect(byToken.getByRole('link', owner)).toHaveAttribute(
+    await expect(actor(byToken).getByRole('link', owner)).toHaveAttribute(
       'href',
       `/admin/users/${OWNER.account_id}`,
     );
-    const shared = rows.filter({ hasText: 'Used the shared recovery token' });
-    await expect(shared.getByText('No person attached')).toBeVisible();
-    for (const row of [byToken, shared]) {
-      const actor = row.getByRole('rowheader').locator(':scope > span').first();
-      expect(await actor.evaluate((element) => element.scrollWidth <= element.clientWidth)).toBe(
+    const shared = row('Used the shared recovery token');
+    await expect(actor(shared).getByText('No person attached')).toBeVisible();
+    for (const cell of [actor(byToken), actor(shared)])
+      expect(await cell.evaluate((element) => element.scrollWidth <= element.clientWidth)).toBe(
         true,
       );
-    }
     await noSidewaysScroll(page);
     await page.screenshot({ path: testInfo.outputPath('audit.png'), fullPage: true });
 
-    const wraps = (row: typeof byToken) =>
-      row.locator('dl').evaluate((element) => element.scrollWidth <= element.clientWidth);
+    const drawer = page.getByRole('dialog');
+    const facts = drawer.locator('dl');
+    const wraps = () => facts.evaluate((element) => element.scrollWidth <= element.clientWidth);
     await byToken.getByRole('button', { name: /Paused new work/ }).click();
-    await expect(byToken.locator('dl').getByRole('link', owner)).toHaveAttribute(
+    await expect(facts.getByRole('link', owner)).toHaveAttribute(
       'href',
       `/admin/users/${OWNER.account_id}`,
     );
-    expect(await wraps(byToken)).toBe(true);
+    expect(await wraps()).toBe(true);
+    await page.keyboard.press('Escape');
+    await expect(drawer).toBeHidden();
     await shared.getByRole('button', { name: /Used the shared recovery token/ }).click();
-    await expect(shared).toContainText('No person is attached: anyone holding');
-    expect(await wraps(shared)).toBe(true);
+    await expect(facts).toContainText('No person attached');
+    await expect(facts).toContainText('Anyone holding the deployment’s ADMIN_TOKEN');
+    expect(await wraps()).toBe(true);
     await noSidewaysScroll(page);
     await page.screenshot({ path: testInfo.outputPath('audit-details.png'), fullPage: true });
   });

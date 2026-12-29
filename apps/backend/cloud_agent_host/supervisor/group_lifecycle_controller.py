@@ -110,6 +110,16 @@ class StoppedFinal:
     members: tuple[SharedMemberManifest, ...]
 
 
+@dataclass(frozen=True)
+class GuardPass:
+    """What one check of the host's rules found and did."""
+
+    #: The groups it stopped whose final archive is complete.
+    stopped: list[SharedSessionDescriptor]
+    #: What the host could not show: its rules, or with those in place, which sandboxes run.
+    unproven: Literal["host_rules", "running_sandboxes"] | None = None
+
+
 class GroupLifecycleController:
     """Own the start, stop and final archive of each group, one transition at a time."""
 
@@ -120,6 +130,8 @@ class GroupLifecycleController:
         self._idle_host_rules = IdleHostRules(state.manager)
         #: The finals of the groups a shutdown stopped, not uploaded yet.
         self._shutdown_finals: builtins.list[StoppedFinal] = []
+        #: Called before a stopped sandbox starts, to free memory for it (``MemoryRelief``).
+        self.make_room: Callable[[float | None], None] = lambda _wait_until: None
 
     @property
     def state(self) -> SharedSessionState:
@@ -485,6 +497,8 @@ class GroupLifecycleController:
         is started only while a member still holds ``activation_owner``'s lease: one a stop
         cleared would restart the group under the label that stop's checkpoint names.
         """
+        if not group.inspection.running:
+            self.make_room(wait_until)
         with self._state.lock:
             self._state.wait_for_start_locked(group, retry_failed=True, wait_until=wait_until)
             hold, members, expected_container_id = self._admit_start_locked(
@@ -638,6 +652,7 @@ class GroupLifecycleController:
         reason: StopReason = "idle",
         member_activation_generations: dict[str, int] | None = None,
         require_expired_deadline: bool = False,
+        idle_deadline: float | None = None,
         defer_archive: bool = False,
         hand_off: Callable[[StoppedFinal], None] | None = None,
         leave_owed: bool = False,
@@ -647,7 +662,9 @@ class GroupLifecycleController:
         ``stopping`` is an admission barrier across the blocking transport and Docker calls: a
         new activation could otherwise start the container just before the stale stop does.
         ``require_expired_deadline``: activity may have refreshed the deadline since the sweep
-        selected its candidates.
+        selected its candidates. ``idle_deadline``: the one the caller saw, before it elapsed;
+        a group used since then has another. A group to which a request is being admitted is not
+        idle.
 
         With ``hand_off``, a clean stop of a running group gives it the final archive as a
         :class:`StoppedFinal` still holding this stop. Raising
@@ -685,6 +702,12 @@ class GroupLifecycleController:
                 and (group.idle_deadline is None or group.idle_deadline > self._state.clock())
             ):
                 raise SessionBusy("shared sandbox group inactivity deadline has not elapsed")
+            if reason == "idle" and self._state.is_admitting_locked(group):
+                raise SessionBusy("a request is being admitted to the shared sandbox group")
+            if idle_deadline is not None and (
+                group.idle_deadline != idle_deadline or group.history.running
+            ):
+                raise SessionBusy("shared sandbox group was used since it was found idle")
             check = self._state.begin_lifecycle_check_locked(group)
         try:
             stopped = self._stop_checked_group(
@@ -1297,7 +1320,7 @@ class GroupLifecycleController:
             for group in self._state.groups.values()
         ]
 
-    def guard_network(self) -> builtins.list[SharedSessionDescriptor]:
+    def guard_network(self) -> GuardPass:
         """Fail-stop every running workload when the host cannot prove its rules.
 
         Discovery is host-wide, including environment runs and groups not yet reconciled.
@@ -1306,11 +1329,10 @@ class GroupLifecycleController:
         with self._state.lock:
             workloads = workloads_with_known(inventory, self._known_groups_locked())
         if not workloads and inventory.complete and not inventory.unresolved_container_ids:
-            self._idle_host_rules.renew()
-            return []
+            return GuardPass([], None if self._idle_host_rules.renew() else "host_rules")
         failure = host_rule_failure(self._manager, workloads)
         if failure is None:
-            return []
+            return GuardPass([], None if inventory.complete else "running_sandboxes")
         inventory = merge_guarded_inventories(
             inventory,
             running_guarded_workloads(self._manager),
@@ -1395,7 +1417,7 @@ class GroupLifecycleController:
                         "detail": _archive_failure_diagnostic("fail_stop_final", exc).render(),
                     },
                 )
-        return stopped
+        return GuardPass(stopped, "host_rules")
 
 
 def _may_run_locked(group: _Group) -> bool:

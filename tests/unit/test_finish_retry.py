@@ -8,6 +8,7 @@ ran out.
 from __future__ import annotations
 
 import signal
+import time
 from typing import TYPE_CHECKING, Any
 from unittest.mock import Mock
 
@@ -29,6 +30,12 @@ from cloud_agent_host.service.attempt_lease import HEARTBEAT_INTERVAL_S, Heartbe
 from cloud_agent_host.turn import run_failure, shared_live_attempt
 from cloud_agent_host.turn.group_reservation import GroupRefused
 from cloud_agent_host.turn.startup_requests import ask_control_plane
+from cloud_agent_shared.contract.manager_members import (
+    ABANDON,
+    SETTLE,
+    SharedAbandonRequest,
+    SharedSettleRequest,
+)
 
 if TYPE_CHECKING:
     from collections.abc import Callable
@@ -301,7 +308,7 @@ def test_a_complete_answer_is_not_called_unfinished(monkeypatch):
     _virtual_clock(monkeypatch)
 
     def configure(_control: Any, supervisor: Any, _finish: Any) -> None:
-        supervisor.settle_shared.side_effect = slow
+        supervisor.send_step.side_effect = slow
 
     _result, _control, _supervisor, finish = _run_shared_boundary_case(
         monkeypatch, 0, None, "claude-code", configure=configure, heart=lease_heart()
@@ -316,7 +323,7 @@ def test_a_finished_answer_waits_for_a_busy_sandbox_manager(monkeypatch, busy_s)
     clock = _virtual_clock(monkeypatch)
 
     def configure(_control: Any, supervisor: Any, _finish: Any) -> None:
-        settled = supervisor.settle_shared.return_value
+        settled = supervisor.send_step.return_value
 
         def settle(*_args: Any, **_kwargs: Any) -> Any:
             if clock.now >= busy_s:
@@ -324,7 +331,7 @@ def test_a_finished_answer_waits_for_a_busy_sandbox_manager(monkeypatch, busy_s)
             clock.now += 10
             raise SandboxManagerError(503, "did not answer in time", timed_out=True)
 
-        supervisor.settle_shared.side_effect = settle
+        supervisor.send_step.side_effect = settle
 
     _result, _control, _supervisor, finish = _run_shared_boundary_case(
         monkeypatch, 0, None, "claude-code", configure=configure, heart=lease_heart()
@@ -335,18 +342,56 @@ def test_a_finished_answer_waits_for_a_busy_sandbox_manager(monkeypatch, busy_s)
     assert clock.now < _LEASE_TTL_S + 30
 
 
+_SETTLED = SharedSettleRequest(token="lease", job_id="ajob_1", context_status="live")
+
+
+def _settle(supervisor: Any, *, heart: Any) -> Any:
+    return attempt_lease._retry_lifecycle_receipt(
+        "settle", "ajob_1", supervisor, SETTLE, "athr_1", _SETTLED, heart=heart
+    )
+
+
 @pytest.mark.parametrize("lost", [True, False])
 def test_a_settlement_is_not_repeated_without_the_lease_or_the_session(monkeypatch, lost):
     _virtual_clock(monkeypatch)
     failure = SandboxManagerError(503, "sandbox manager is unavailable", timed_out=lost)
-    settle = Mock(side_effect=failure)
+    supervisor = Mock(**{"send_step.side_effect": failure})
 
     with pytest.raises(LeaseLost if lost else SandboxManagerError):
+        _settle(supervisor, heart=lease_heart(lease_lost=lost))
+
+    assert supervisor.send_step.call_count == (1 if lost else 3)
+    assert supervisor.send_step.call_args.args == (SETTLE, "athr_1", _SETTLED)
+
+
+def test_a_call_that_may_not_be_repeated_is_not_sent_at_all():
+    supervisor, request = Mock(), SharedAbandonRequest(token="lease")
+
+    with pytest.raises(ValueError, match="abandon may not be repeated"):
         attempt_lease._retry_lifecycle_receipt(
-            "settle", "ajob_1", settle, heart=lease_heart(lease_lost=lost)
+            "abandon", "ajob_1", supervisor, ABANDON, "athr_1", request, heart=lease_heart()
         )
 
-    assert settle.call_count == (1 if lost else 3)
+    assert supervisor.mock_calls == []
+
+
+@pytest.mark.parametrize("status", [409, 503])
+def test_receipt_retry_is_bounded_and_does_not_retry_rejected_fences(monkeypatch, status):
+    sleep = Mock()
+    monkeypatch.setattr(time, "sleep", sleep)
+    error = SandboxManagerError(status, "rejected")
+    supervisor = Mock(**{"send_step.side_effect": error})
+    with pytest.raises(SandboxManagerError):
+        _settle(supervisor, heart=Mock(lease_lost=0))
+    assert supervisor.send_step.call_count == (3 if status == 503 else 1)
+    assert sleep.call_count == (2 if status == 503 else 0)
+
+
+def test_control_lease_rejection_never_retries_settlement():
+    supervisor = Mock(**{"send_step.side_effect": LeaseLost("superseded")})
+    with pytest.raises(LeaseLost):
+        _settle(supervisor, heart=Mock(lease_lost=0))
+    supervisor.send_step.assert_called_once()
 
 
 def _proxy_answer(status: int, **headers: str) -> httpx.HTTPStatusError:
@@ -422,12 +467,12 @@ def test_a_rate_limit_past_the_end_gets_a_last_try_before_it(monkeypatch):
 def test_a_refusal_of_the_sandbox_manager_is_no_proxys(monkeypatch, status):
     """No proxy stands in front of it, so there these are answers like any other."""
     _virtual_clock(monkeypatch)
-    settle = Mock(side_effect=SandboxManagerError(status, "refused"))
+    supervisor = Mock(**{"send_step.side_effect": SandboxManagerError(status, "refused")})
 
     with pytest.raises(SandboxManagerError):
-        attempt_lease._retry_lifecycle_receipt("settle", "ajob_1", settle, heart=lease_heart())
+        _settle(supervisor, heart=lease_heart())
 
-    settle.assert_called_once()
+    supervisor.send_step.assert_called_once()
 
 
 def test_a_startup_request_a_proxy_refused_is_sent_again(monkeypatch):

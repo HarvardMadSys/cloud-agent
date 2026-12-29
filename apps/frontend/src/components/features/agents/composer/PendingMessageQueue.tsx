@@ -402,7 +402,7 @@ export function PendingMessageQueue({
     <section
       aria-label={t('queue.region')}
       data-testid="pending-message-queue"
-      className="mb-2 overflow-hidden [container-type:inline-size] rounded-xl border border-gray-200/80 bg-white shadow-[0_8px_24px_-20px_rgba(17,24,39,0.35)] dark:border-white/10 dark:bg-gray-900"
+      className="mb-2 overflow-hidden [container-type:inline-size] rounded-xl border border-gray-200/80 bg-surface shadow-[0_8px_24px_-20px_rgba(17,24,39,0.35)] dark:border-white/10"
     >
       {queue.refreshError && (
         <RetryNotice
@@ -505,7 +505,7 @@ export function PendingMessageQueue({
                       event.preventDefault();
                       void settle(message, editor.draft);
                     }}
-                    className="w-full resize-none rounded-md border border-gray-200 bg-white px-2 py-1.5 text-xs leading-5 text-gray-900 focus:border-focus focus:outline-none focus:ring-1 focus:ring-focus dark:border-white/10 dark:bg-gray-950 dark:text-gray-50"
+                    className="w-full resize-none rounded-md border border-gray-200 bg-white px-2 py-1.5 text-xs leading-5 text-gray-900 max-md:[@media(pointer:coarse)]:text-base/5 focus:border-focus focus:outline-none focus:ring-1 focus:ring-focus dark:border-white/10 dark:bg-gray-950 dark:text-gray-50"
                   />
                   <div className="mt-1.5 flex items-center gap-1.5">
                     <span className="min-w-0 flex-1 truncate text-[12px] text-secondary">
