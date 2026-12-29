@@ -691,6 +691,30 @@ test.describe('on a phone', () => {
     ).toBeLessThanOrEqual(0);
   });
 
+  test('every link and Copy on the page of one user are touch-sized', async ({ page }) => {
+    await asAdministrator(page, []);
+    const other = { id: '01OTHER', label: 'ed@example.test', is_admin: false };
+    await page.route('**/api/v1/admin/accounts/01APPLICANT', (route) =>
+      route.fulfill({ json: { ...applicant, same_name: { total: 1, accounts: [other] } } }),
+    );
+    await page.route('**/api/v1/admin/accounts/01APPLICANT/credentials', (route) =>
+      route.fulfill({ json: { credentials: [] } }),
+    );
+    await page.goto('/admin/users/01APPLICANT');
+    const main = page.locator('#agents-workspace');
+    for (const target of [
+      main.getByRole('link', { name: 'ed@example.test' }),
+      main.getByRole('link', { name: 'Activity' }),
+      main.getByRole('link', { name: 'Audit log' }),
+      main.getByRole('button', { name: 'Copy the account ID' }),
+    ]) {
+      const box = (await target.boundingBox())!;
+      expect(box.height).toBeGreaterThanOrEqual(44);
+      expect(box.width).toBeGreaterThanOrEqual(44);
+      expect(box.x + box.width).toBeLessThanOrEqual(390);
+    }
+  });
+
   test('a long name leaves Change access beside it, whole', async ({ page }) => {
     await asAdministrator(page, []);
     const long = { ...lead, identity: { ...lead.identity, user_name: 'Averylongname'.repeat(5) } };
@@ -895,4 +919,44 @@ test('people who wait are gone through and decided one after another', async ({ 
   await expect(title('Person u002')).toBeVisible();
   await expect(page.getByRole('button', { name: 'Change access' })).toBeVisible();
   await expect(page.getByRole('button', { name: 'Approve access' })).toHaveCount(0);
+});
+
+test('what is not saved outlives a decision, and leaving it asks first', async ({ page }) => {
+  const sent = await deciding(page, 3);
+  await page.goto('/admin/users?status=pending');
+  await page.getByRole('link', { name: 'Person u001', exact: true }).click();
+  await expect(page.getByText('1 of 3 waiting')).toBeVisible();
+  const note = page.getByLabel('Administrator note (never shown to the account)');
+  await note.fill('Met at the workshop');
+  await page.getByRole('button', { name: 'Approve access' }).click();
+  await page
+    .getByRole('dialog', { name: 'Approve access' })
+    .getByRole('button', { name: 'Approve access' })
+    .click();
+  const title = (name: string) => page.getByRole('heading', { level: 1, name });
+  await expect(page.getByText('2 more waiting')).toBeVisible();
+  await expect(title('Person u001')).toBeFocused();
+  await expect(note).toHaveValue('Met at the workshop');
+  expect(sent).toEqual(['u001 approve']);
+
+  // By a link, and by the browser's Back.
+  const question = page.getByRole('dialog', { name: 'Leave without saving?' });
+  const next = page.getByRole('link', { name: 'Next person waiting' });
+  await next.click();
+  await expect(question).toContainText('Not saved: Notes.');
+  // Enter presses Stay, which has the focus.
+  await page.keyboard.press('Enter');
+  await expect(question).toHaveCount(0);
+  await expect(next).toBeFocused();
+  await page.evaluate(() => window.history.back());
+  await expect(question).toBeVisible();
+  await question.getByRole('button', { name: 'Stay' }).click();
+  await expect(page).toHaveURL(/\/admin\/users\/u001\?/);
+  await expect(note).toHaveValue('Met at the workshop');
+
+  await next.click();
+  await question.getByRole('button', { name: 'Leave', exact: true }).click();
+  await expect(title('Person u002')).toBeFocused();
+  await expect(page.getByText('1 of 2 waiting')).toBeVisible();
+  await expect(note).toHaveValue('');
 });
