@@ -220,8 +220,10 @@ async def test_a_fork_of_an_earlier_turn_copies_the_files_that_turn_left(
     forked = store.jobs[response.json()["id"]]
     assert forked["turn_no"] == 1
     assert forked["fork_source_job_id"] == first_id
-    # No run was cut short, so the agent's history is taken as it is.
-    assert sandbox_manager.native_turns == [(1, None)]
+    # The host compares Claude's history with the chat, though no run was cut short.
+    [(turn_no, numbered)] = sandbox_manager.native_turns
+    assert turn_no == 1
+    assert numbered is not None
     assert sandbox_manager.copies == [{"sandbox_id": "asbx_own", "start_seq": 1, "point": point}]
     assert response.json()["fork_files"] == files
     assert second["thread_id"] == first["thread_id"]

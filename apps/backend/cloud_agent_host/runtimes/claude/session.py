@@ -184,6 +184,9 @@ Replay = tuple[str, list[PendingInput]]
 
 #: Begins the id of a request that withdraws a message, and the message's own id follows.
 _WITHDRAW = "withdraw-"
+#: How the UUID of a message sent into a running turn begins. Claude keeps the UUID in its history,
+#: where ``claude-session-fork``, which has the same constant, knows the message by it.
+SENT_INTO_TURN = "5e17da7e-1a7e-"
 
 
 def _echoed_messages(written: list[PendingInput], echo: str) -> list[PendingInput]:
@@ -1083,7 +1086,7 @@ class ClaudeCodeLiveSession(HarnessSession[ClaudeCodeRuntime]):
         if self._process is None or not self.process_alive():
             raise DriverError("Claude resident process is not alive")
         # A new id each time: a message that came back to the queue may be sent again.
-        sent_as = str(uuid.uuid4())
+        sent_as = SENT_INTO_TURN + str(uuid.uuid4())[len(SENT_INTO_TURN) :]
         self.sent_messages[sent_as] = pending.message_id
         self._write_line(
             self.runtime.user_message_line(pending.text, message_id=sent_as), activation=turn
@@ -1160,7 +1163,8 @@ class ClaudeCodeLiveSession(HarnessSession[ClaudeCodeRuntime]):
         """Stop the turn Claude opens by itself for ``unread``, the messages it read too late.
 
         It belongs to nobody: it is interrupted and read to its end. Its messages go as the
-        platform's next turns, so the native history holds them twice, once unanswered.
+        platform's next turns, so the native history holds them twice, once unanswered. A Fork
+        does not count that one (:data:`SENT_INTO_TURN`).
 
         When the end of such a turn may still come, the process is retired and the next turn
         resumes the session in a new one. Otherwise that end would settle the next turn, and

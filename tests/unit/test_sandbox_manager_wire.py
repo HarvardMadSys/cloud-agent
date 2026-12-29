@@ -236,3 +236,16 @@ async def test_a_fork_without_its_recorded_container_is_never_sent(fork_bodies, 
         await _materialize(operation)
 
     assert not fork_bodies
+
+
+@pytest.mark.parametrize(
+    ("runtime", "count"),
+    [("claude-code", 1), ("opencode", 1), ("kilo", 1), ("codex", None), ("pi", None)],
+)
+async def test_the_fork_sends_the_count_for_the_histories_that_can_differ(
+    fork_bodies, runtime, count
+):
+    """Without an interrupted run, only the history of an agent that may hold more is counted."""
+    await _materialize({**_FORK_OPERATION, "runtime_id": runtime})
+
+    assert SharedForkRequest.model_validate(fork_bodies[0]).latest_native_turn_no == count

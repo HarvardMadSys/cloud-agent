@@ -381,8 +381,9 @@ async def _end_given_up_fork(
         )
 
 
-#: The agents whose own histories the host always counts before it forks one.
-_COUNTED_RUNTIMES = frozenset({"opencode", "kilo"})
+#: The agents whose own histories the host always counts before it forks one. Claude's can hold a
+#: message twice that was sent into a run (``discard_unanswered_turn`` in the host's session).
+_COUNTED_RUNTIMES = frozenset({"claude-code", "opencode", "kilo"})
 
 
 def _prompts_to_count(operation: dict[str, Any]) -> int | None:
