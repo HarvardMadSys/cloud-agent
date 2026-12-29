@@ -182,7 +182,7 @@ Not part of the refactor; each is its own small pull request, decided by the own
 | D1 `IntegrationsView` to `settings/` | Step 1, first move |
 | D2 `features/team/` renamed `people/` | Dropped: only a name |
 | D3 `PaneResizer`, D4 `useResizablePane` to `ui` | Dropped: they are in the task layer, and all their users are above it |
-| D5 `relativeTime` out of the usage page | With the 23 files that move when a step edits them |
+| D5 `relativeTime` out of the usage page | Step 1, second move, with `usagePresent.ts` |
 | D6 Keyboard preferences to a shared module | Step 1, second move |
 | D7 `settings/icons.tsx` to a shared module | Dropped: two users outside settings |
 | D8 One store for the account preferences | Done (`lib/storedSetting.ts`) |
