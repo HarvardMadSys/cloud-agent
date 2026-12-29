@@ -16,6 +16,7 @@ from tests.integration.servers.test_goal_stop import (
 )
 from tests.integration.servers.test_pending_message_queue import api as api
 
+from cloud_agent.application.detached_work import finish_detached_work
 from cloud_agent.goals.controller import consume_wakeup
 from cloud_agent.settings import number_setting
 
@@ -36,6 +37,7 @@ async def _round_handed_back(api: Api, write: str, *, looked_at: bool) -> str:
     stopped = patch("cloud_agent.api.jobs.start_goal", AsyncMock())
     with nullcontext() if looked_at else stopped:
         await _write_goal(api, job["thread_id"], write)
+    await finish_detached_work(10)
     assert await api.store.attempt_commands.release_claim(
         job_id=held["id"],
         attempt_id=claim["attempt_id"],

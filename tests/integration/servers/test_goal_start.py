@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import asyncio
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Any
 
 import pytest
 from tests.integration.servers.test_pending_message_queue import api as api
@@ -24,15 +24,19 @@ def write(request: pytest.FixtureRequest) -> str:
     return request.param
 
 
-async def _ask(api: Api, thread_id: str, write: str) -> None:
+async def _write(api: Api, thread_id: str, write: str) -> dict[str, Any]:
     url = f"/v1/agent/threads/{thread_id}/goal"
     if write == "resume":
         response = await api.client.post(f"{url}/resume")
     else:
         response = await api.client.put(url, json={"goal": {"objective": "the tests pass"}})
     assert response.status_code == 200, response.text
-    goal = response.json()["goal"]
-    assert goal["state"] == "active"
+    goal: dict[str, Any] = response.json()["goal"]
+    return goal
+
+
+async def _ask(api: Api, thread_id: str, write: str) -> None:
+    assert (await _write(api, thread_id, write))["state"] == "active"
 
 
 async def _idle_chat(api: Api, write: str) -> str:
@@ -103,9 +107,60 @@ async def test_a_slow_access_check_does_not_hold_the_answer(
     monkeypatch.setattr(controller, "_check_access", slow)
     monkeypatch.setattr(controller, "START_WAIT_S", 0.05)
 
-    await asyncio.wait_for(_ask(api, thread_id, write), timeout=10)
-    assert await _waiting_rounds(api, thread_id) == 0
-    answered.set()
-    await finish_detached_work(10)
+    try:
+        await asyncio.wait_for(_ask(api, thread_id, write), timeout=10)
+        assert await _waiting_rounds(api, thread_id) == 0
+    finally:
+        answered.set()
+        await finish_detached_work(10)
 
+    assert await _waiting_rounds(api, thread_id) == 1
+
+
+async def test_the_answer_says_that_the_goal_cannot_start(api: Api, write: str) -> None:
+    """The page shows the goal as this answer and its next read have it."""
+    thread_id = await _idle_chat(api, write)
+    archived = await api.client.post(
+        "/v1/agent/sessions/archive", json={"thread_ids": [thread_id], "archived": True}
+    )
+    assert archived.status_code == 200, archived.text
+
+    goal = await _write(api, thread_id, write)
+
+    assert (goal["state"], goal["pause_reason"]) == ("paused", "archived")
+    assert await _waiting_rounds(api, thread_id) == 0
+
+
+async def test_writes_in_quick_succession_share_one_start(
+    api: Api, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    thread_id = await _idle_chat(api, "resume")
+    may_look, real = asyncio.Event(), controller.run_goal_wakeups
+    at_once: list[int] = []
+    looking = 0
+
+    async def look(**kwargs: object) -> int:
+        nonlocal looking
+        looking += 1
+        at_once.append(looking)
+        try:
+            await may_look.wait()
+            return await real(**kwargs)  # type: ignore[arg-type]
+        finally:
+            looking -= 1
+
+    monkeypatch.setattr(controller, "run_goal_wakeups", look)
+    monkeypatch.setattr(controller, "START_WAIT_S", 0.05)
+    try:
+        for _ in range(3):
+            await _write(api, thread_id, "resume")
+            paused = await api.client.post(f"/v1/agent/threads/{thread_id}/goal/pause")
+            assert paused.status_code == 200, paused.text
+        await _write(api, thread_id, "resume")
+    finally:
+        may_look.set()
+        await finish_detached_work(10)
+
+    # The first look, and one more for all that was written during it.
+    assert at_once == [1, 1]
     assert await _waiting_rounds(api, thread_id) == 1
