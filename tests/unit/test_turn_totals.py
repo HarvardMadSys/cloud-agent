@@ -44,6 +44,9 @@ def test_an_attempt_that_told_nothing_changes_no_sum() -> None:
 def test_all_the_input_is_unknown_if_one_attempt_did_not_say_its_part() -> None:
     attempts = [_ran(prompt_tokens=100, input_tokens=20), _ran(input_tokens=5, output_tokens=1)]
     assert sum_tokens(attempts) == TokenCounts(input_tokens=25, output_tokens=1)
+    # An attempt that was cut says that it had none.
+    cut = _ran(input_tokens=0, output_tokens=0)
+    assert sum_tokens([attempts[0], cut]).prompt_tokens == 100
 
 
 def test_a_rate_is_over_the_attempts_of_which_both_the_output_and_the_time_are_known() -> None:
@@ -99,6 +102,12 @@ def test_a_conversation_adds_up_the_attempts_of_every_turn() -> None:
 def test_the_cached_part_is_told_only_where_the_counts_say_it(told, uncached, ratio) -> None:
     stats = thread_stats([[_ran(**told)]])
     assert (stats.uncached_input_tokens, stats.cache_hit_ratio) == (uncached, ratio)
+
+
+def test_the_cached_part_is_unknown_if_one_attempt_did_not_say_its_part() -> None:
+    told = _ran(prompt_tokens=1000, cache_read_tokens=800)
+    stats = thread_stats([[told], [_ran(prompt_tokens=1000)]])
+    assert (stats.uncached_input_tokens, stats.cache_hit_ratio) == (None, None)
 
 
 def test_a_turn_says_where_its_time_went() -> None:
