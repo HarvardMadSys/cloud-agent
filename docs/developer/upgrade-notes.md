@@ -1105,6 +1105,25 @@ running to finish. When it is interrupted, apply the revision again, which drops
 invalid index and builds it anew. The control plane being replaced serves on it, and
 the downgrade drops the index.
 
+### The Context view reads the trajectories
+
+`0196_context_totals` adds the sizes of texts to `agent_spans` and what each
+attempt's requests carried to `agent_attempt_totals`. It waits at most five seconds
+for each table, and it marks the newest record of every attempt, so that the worker
+converts the attempts again, the newest first. The control plane being replaced
+serves on it. The downgrade drops the columns.
+
+Until the worker has come to an attempt, its texts count for nothing in Context and
+in Context insights. The sizes that its model reported are there at once.
+`agent_attempt_context_profiles` is no longer read or written, and a later revision
+drops it. The addresses of a request and of a carried text have changed, so pages
+that are open during the update have to be loaded again before they show either.
+
+Some figures of earlier turns change. A model request is one answer of the agent, so
+a report that was repeated no longer counts as a second request, and an answer that
+was cut before its size was told is not counted. A request's own answer is no longer
+among what it carried. The time of a request goes up to the start of the next one.
+
 ### Token counts and times come from the trajectories
 
 `0194_attempt_totals` adds `agent_attempt_totals`, empty. The revision waits at most

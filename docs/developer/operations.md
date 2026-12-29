@@ -1034,11 +1034,8 @@ once, a retry's attempt counts as its own report, and a Fork's copied history is
 not counted again. A turn that reported nothing shows as pending, then
 unavailable, never as zero.
 
-The control plane builds the context profile behind Context insights within about
-15 seconds of an attempt's end, so that opening the page does not wait for it.
-After a release that changes how it is made, it builds the profiles again, the
-newest attempts first and up to 10,000 events in 15 seconds. Context insights
-opened before that is done fills in as it asks again.
+Context insights reads the same tables. What an attempt's requests carried is among
+its totals, so no step is needed before the page can be opened.
 
 | Agent | What it reports | Input total |
 |---|---|---|

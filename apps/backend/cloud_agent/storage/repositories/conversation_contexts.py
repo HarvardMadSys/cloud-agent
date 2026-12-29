@@ -75,20 +75,16 @@ _CONVERSATION_SQL: Final = f"""
     ORDER BY j.turn_no, j.id, a.attempt_no, a.id
 """
 
-#: The requests of the attempts ``$1``.
+#: The requests of the attempts ``$1``. The end of an attempt is looked up for its last one alone.
 _REQUESTS_SQL: Final = f"""
     SELECT r.attempt_id, r.no, r.place, r.compactions, r.carried, s.started_at AS at, s.facts,
            GREATEST(0, COALESCE(
-               LEAD(s.started) OVER (PARTITION BY r.attempt_id ORDER BY r.place), s.over
-           ) - s.started) AS step_ms
+               LEAD({STARTED_SQL}) OVER (PARTITION BY r.attempt_id ORDER BY r.place),
+               (SELECT MAX({STARTED_SQL} + COALESCE(duration_ms, 0)) FROM agent_spans
+                WHERE attempt_id = r.attempt_id AND kind NOT IN ('process', 'stage'))
+           ) - {STARTED_SQL}) AS step_ms
     FROM ({CARRIED_SQL.format(spans="s.attempt_id = ANY($1::bigint[])")}) AS r
-    JOIN (
-        SELECT attempt_id, no, kind, started_at, facts, {STARTED_SQL} AS started,
-               MAX({STARTED_SQL} + COALESCE(duration_ms, 0))
-                   FILTER (WHERE kind NOT IN ('process', 'stage'))
-                   OVER (PARTITION BY attempt_id) AS over
-        FROM agent_spans WHERE attempt_id = ANY($1::bigint[])
-    ) AS s ON s.attempt_id = r.attempt_id AND s.no = r.no
+    JOIN agent_spans s ON s.attempt_id = r.attempt_id AND s.no = r.no
 """
 
 
