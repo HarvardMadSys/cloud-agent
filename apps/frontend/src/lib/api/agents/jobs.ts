@@ -46,7 +46,7 @@ export type CreateAgentJobRequest = ApiSchemas['AgentJobCreate'];
 export const GOAL_REFUSALS = { goal_unsupported: 'goal.agentUnsupported' } as const;
 
 export async function getAgentJob(jobId: string): Promise<AgentJobApi> {
-  return requestJson(`/v1/agent/jobs/${encodeURIComponent(jobId)}?include_resources=false`);
+  return requestJson(`/v1/agent/jobs/${encodeURIComponent(jobId)}`);
 }
 
 /**

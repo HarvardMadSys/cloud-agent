@@ -16,12 +16,13 @@ import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-li
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import type { AgentAccessApi } from '@/lib/api/session';
+import type { AgentJobUsageApi } from '@/lib/api/agents';
 import type {
-  AgentAttemptTelemetryApi,
-  AgentJobUsageApi,
-  AttemptResourcesApi,
-} from '@/lib/api/agents';
-import type { AdminRun, AdminRunDetail, TurnResourceSummaryApi } from '@/lib/api/adminRuns';
+  AdminAttemptTrajectory,
+  AdminRun,
+  AdminRunDetail,
+  TurnResourceSummaryApi,
+} from '@/lib/api/adminRuns';
 import { APIError } from '@/lib/utils/errors';
 import { inTimeZone } from '@/test/timeZone';
 
@@ -42,7 +43,7 @@ vi.mock('next/navigation', () => ({
 }));
 vi.mock('@/lib/api/adminRuns', () => ({
   getAdminRun: vi.fn(),
-  getAdminAttemptResources: vi.fn(),
+  getAdminAttemptTrajectory: vi.fn(),
 }));
 // The Startup line reads the measurement surface, a different client. Mocked
 // for the same reason the run client is: jsdom has no control plane to answer,
@@ -57,12 +58,13 @@ vi.mock('@/lib/api/adminMeasurements', () => ({
   getMeasurement: measurements.getMeasurement,
 }));
 
-import { getAdminRun, getAdminAttemptResources } from '@/lib/api/adminRuns';
+import { getAdminRun, getAdminAttemptTrajectory } from '@/lib/api/adminRuns';
 import { listMeasurements } from '@/lib/api/adminMeasurements';
 import { lookupAccounts } from '@/lib/api/accountLookup';
 import type { AccountEntry } from '@/lib/api/accounts';
 import { deferred } from '@/test/deferred';
 import { jobUsage } from '@/test/responses';
+import { attemptTrajectory, observed, span } from '@/test/trajectories';
 import { openAbout } from '../aboutTestFixtures';
 import AdminRunPage from './[jobId]/page';
 
@@ -145,96 +147,39 @@ function attemptsDetail(): AdminRunDetail {
   });
 }
 
-/**
- * The real response shape: the turn summary is one of the attempt's resources,
- * not a sibling of them. Overrides replace entries inside `resources`, so a
- * case cannot accidentally exercise a shape the server never sends.
- */
-function resources(override: Partial<AttemptResourcesApi> = {}): AgentAttemptTelemetryApi {
+/** Two calls, the first with a process that is still at work, after the observer lost events. */
+function trajectory(fields: Partial<AdminAttemptTrajectory> = {}): AdminAttemptTrajectory {
   return {
-    attempt_id: 10,
-    attempt_no: 1,
-    continuity_mode: 'hot',
-    context_status: 'live',
-    started_at: null,
-    duration_ms: 120000,
-    resources: {
-      turn_summary: turnSummary(),
-      ...override,
-      // Deliberately stale numeric values with coverage zero: these must not
-      // become whole-sandbox readings merely because the fields are populated.
-      cpu_usec: 999000000,
-      mem_peak_bytes: 999000000,
-      mem_avg_bytes: null,
-      io_read_bytes: 0,
-      io_write_bytes: 0,
-      net_rx_bytes: null,
-      net_tx_bytes: null,
-      sample_count: 0,
-      coverage: 0,
-      sampler_version: 'shared-member-v1',
-      process_observer: 'ebpf-v1',
-      process_observation_complete: false,
-      process_events_lost: 2,
-      tool_calls: [
-        {
-          call_seq: 1,
-          tool_use_id: 'tool-1',
-          tool_name: 'Bash',
-          timing_source: 'exact',
-          started_at: null,
-          duration_ms: 400,
-          sample_count: 0,
-          overlap_n: 1,
-          measured_span_ms: null,
-          cpu_usec_exclusive: null,
-          cpu_usec_shared: null,
-          mem_peak_exclusive_bytes: null,
-          mem_peak_shared_bytes: null,
-          process_count: 1,
-          process_cpu_usec: 200000,
-          process_mem_peak_bytes: 1024,
-          process_io_read_bytes: null,
-          process_io_write_bytes: 0,
+    ...attemptTrajectory(10, { duration_ms: 120_000 }),
+    spans: [
+      observed({ process_observer: 'ebpf-v1', process_events_lost: 2 }),
+      span(1, 'tool', {
+        name: 'Bash',
+        clock: 'exact',
+        duration_ms: 400,
+        facts: {
+          call_id: 'tool-1',
+          cpu_usec: 200_000,
+          mem_peak_bytes: 1024,
+          io_write_bytes: 0,
           process_resources_partial: true,
         },
-        {
-          call_seq: 2,
-          tool_use_id: 'tool-2',
-          tool_name: 'Read',
-          timing_source: 'message',
-          started_at: null,
-          duration_ms: 500,
-          sample_count: 0,
-          overlap_n: 1,
-          measured_span_ms: null,
-          cpu_usec_exclusive: null,
-          cpu_usec_shared: null,
-          mem_peak_exclusive_bytes: null,
-          mem_peak_shared_bytes: null,
-          process_count: 0,
-          process_cpu_usec: null,
-          process_mem_peak_bytes: null,
-          process_io_read_bytes: null,
-          process_io_write_bytes: null,
-          process_resources_partial: false,
-        },
-      ],
-      tool_time_ms: null,
-      tool_calls_truncated: false,
-      processes: [],
-      processes_truncated: false,
-    },
+      }),
+      span(2, 'tool', { name: 'Read', duration_ms: 500, facts: { call_id: 'tool-2' } }),
+      span(3, 'process', { name: 'make', parent: 1, state: 'left', facts: { pid: 412 } }),
+      span(4, 'process', { name: 'sh', facts: { pid: 415, exit_code: 0 } }),
+    ],
+    member_window: memberWindow(),
+    ...fields,
   };
 }
 
 /** One attempt's whole-turn member execution window. */
-function turnSummary(overrides: Partial<TurnResourceSummaryApi> = {}): TurnResourceSummaryApi {
+function memberWindow(overrides: Partial<TurnResourceSummaryApi> = {}): TurnResourceSummaryApi {
   return {
     measurement_id: '00000000-0000-4000-8000-000000000001',
     state: 'final',
     source: 'kata-guest-member-window-v1',
-    received_at: '2026-09-10T08:02:00Z',
     window: {
       duration_ms: 130_000,
       observed_through_ms: 130_000,
@@ -275,7 +220,7 @@ beforeEach(() => {
   // these API doubles so one test's one-shot response cannot reach the next.
   for (const read of [
     getAdminRun,
-    getAdminAttemptResources,
+    getAdminAttemptTrajectory,
     listMeasurements,
     measurements.getMeasurement,
   ]) {
@@ -285,7 +230,7 @@ beforeEach(() => {
   auth.id = 'admin-1';
   route.jobId = 'job-1';
   vi.mocked(getAdminRun).mockResolvedValue(detail());
-  vi.mocked(getAdminAttemptResources).mockResolvedValue(resources());
+  vi.mocked(getAdminAttemptTrajectory).mockResolvedValue(trajectory());
   // The header's Startup line reads the latest run's startup sample. Its default
   // answer here is "nothing stored", which is what a turn has while measurement
   // is off.
@@ -372,15 +317,14 @@ describe('admin run observation', () => {
     expect(screen.queryByText(/Restarted/)).not.toBeInTheDocument();
     expect(screen.queryByRole('combobox')).not.toBeInTheDocument();
 
-    // Zero-coverage totals stay unavailable; timing provenance and incomplete
-    // process evidence are exposed.
+    // Timing provenance and incomplete process evidence are exposed.
     await screen.findByText('Exact · hooks');
     expect(screen.getByText('Approximate · messages')).toBeInTheDocument();
     expect(screen.getByText('200ms')).toBeInTheDocument();
     expect(screen.getByText('0 B')).toBeInTheDocument();
-    expect(screen.getByText(/whole-sandbox totals were not collected/)).toBeInTheDocument();
-    expect(screen.queryByText('16m 39s')).not.toBeInTheDocument();
-    expect(screen.getByText(/2 events lost/)).toBeInTheDocument();
+    expect(screen.getByText(/ebpf-v1 · Incomplete · 2 events lost/)).toBeInTheDocument();
+    expect(screen.getByText('Call 1 · Incomplete')).toBeInTheDocument();
+    expect(screen.getByText('Call 2')).toBeInTheDocument();
     expect(openAbout('Tool calls')).toHaveTextContent(/peak of its largest single process/);
 
     // A concise resource summary with independent missing values.
@@ -406,6 +350,40 @@ describe('admin run observation', () => {
     expect(screen.queryByText(/Startup measurement/)).not.toBeInTheDocument();
   });
 
+  it('lists the processes with the calls they started during and how they exited', async () => {
+    render(<AdminRunPage />);
+    fireEvent.click(await screen.findByText('Processes (2 recorded)'));
+    const table = within(screen.getByRole('region', { name: 'Processes table' }));
+    const cells = (name: string) =>
+      within(table.getByRole('rowheader', { name }).closest('tr')!)
+        .getAllByRole('cell')
+        .map((cell) => cell.textContent);
+    const unmeasured = ['Unavailable', 'Unavailable', 'Unavailable / Unavailable'];
+    expect(cells('make')).toEqual(['412', '1', ...unmeasured, 'Not observed']);
+    expect(cells('sh')).toEqual(['415', 'Unattributed', ...unmeasured, '0']);
+  });
+
+  it('says what was not measured of a turn', async () => {
+    vi.mocked(getAdminAttemptTrajectory).mockResolvedValue(
+      trajectory({ spans: [], member_window: null }),
+    );
+    render(<AdminRunPage />);
+    expect(
+      await screen.findByText('Resource measurements are unavailable for this turn.'),
+    ).toBeVisible();
+    cleanup();
+
+    vi.mocked(getAdminAttemptTrajectory).mockResolvedValue(
+      trajectory({ spans: [span(1, 'tool')], member_window: null }),
+    );
+    render(<AdminRunPage />);
+    expect(
+      await screen.findByText('No resource measurements were recorded for this turn.'),
+    ).toBeVisible();
+    expect(screen.getByText('Process observation unavailable.')).toBeVisible();
+    expect(screen.getByText('Call 1')).toBeVisible();
+  });
+
   it('reads the latest run, including one that starts after a refresh', async () => {
     const initial = attemptsDetail();
     const newest = {
@@ -429,7 +407,7 @@ describe('admin run observation', () => {
     render(<AdminRunPage />);
     await screen.findByText('host-b');
     await waitFor(() =>
-      expect(getAdminAttemptResources).toHaveBeenLastCalledWith(
+      expect(getAdminAttemptTrajectory).toHaveBeenLastCalledWith(
         'job-1',
         20,
         expect.any(AbortSignal),
@@ -438,7 +416,7 @@ describe('admin run observation', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Refresh turn' }));
     await screen.findByText('host-c');
     await waitFor(() =>
-      expect(getAdminAttemptResources).toHaveBeenLastCalledWith(
+      expect(getAdminAttemptTrajectory).toHaveBeenLastCalledWith(
         'job-1',
         30,
         expect.any(AbortSignal),
@@ -505,11 +483,11 @@ describe('admin run observation', () => {
   });
 
   it('allows a failed resource read to retry and revokes access if that read receives 403', async () => {
-    vi.mocked(getAdminAttemptResources).mockRejectedValueOnce(new Error('Resource read failed'));
+    vi.mocked(getAdminAttemptTrajectory).mockRejectedValueOnce(new Error('Resource read failed'));
     render(<AdminRunPage />);
     await screen.findByText('Inspect parser');
     await screen.findByText('Resource read failed');
-    vi.mocked(getAdminAttemptResources).mockRejectedValueOnce(
+    vi.mocked(getAdminAttemptTrajectory).mockRejectedValueOnce(
       new APIError('FORBIDDEN', 'Admin permission revoked', 403),
     );
     fireEvent.click(screen.getByRole('button', { name: 'Retry' }));
@@ -520,8 +498,8 @@ describe('admin run observation', () => {
 
   it('says in one line that a turn restarted and keeps its summaries whole', async () => {
     vi.mocked(getAdminRun).mockResolvedValue(attemptsDetail());
-    const pending = deferred<Awaited<ReturnType<typeof getAdminAttemptResources>>>();
-    vi.mocked(getAdminAttemptResources).mockReturnValueOnce(pending.promise);
+    const pending = deferred<Awaited<ReturnType<typeof getAdminAttemptTrajectory>>>();
+    vi.mocked(getAdminAttemptTrajectory).mockReturnValueOnce(pending.promise);
     render(<AdminRunPage />);
     await screen.findByText('host-b');
     const note = screen.getByText(
@@ -543,7 +521,7 @@ describe('admin run observation', () => {
         name: 'Input tokens 20,374',
       }),
     ).toBeVisible();
-    await waitFor(() => expect(getAdminAttemptResources).toHaveBeenCalled());
+    await waitFor(() => expect(getAdminAttemptTrajectory).toHaveBeenCalled());
     expect(screen.queryByRole('combobox')).not.toBeInTheDocument();
   });
 
@@ -657,11 +635,11 @@ describe('admin run observation', () => {
 
   it('shows nothing of a turn after navigating to another, whose reads it sends', async () => {
     vi.mocked(getAdminRun).mockResolvedValueOnce(attemptsDetail());
-    const pending = deferred<Awaited<ReturnType<typeof getAdminAttemptResources>>>();
-    vi.mocked(getAdminAttemptResources).mockReturnValueOnce(pending.promise);
+    const pending = deferred<Awaited<ReturnType<typeof getAdminAttemptTrajectory>>>();
+    vi.mocked(getAdminAttemptTrajectory).mockReturnValueOnce(pending.promise);
     const view = render(<AdminRunPage />);
     await screen.findByText('host-b');
-    await waitFor(() => expect(getAdminAttemptResources).toHaveBeenCalled());
+    await waitFor(() => expect(getAdminAttemptTrajectory).toHaveBeenCalled());
 
     route.jobId = 'job-2';
     vi.mocked(getAdminRun).mockResolvedValueOnce(
@@ -675,7 +653,7 @@ describe('admin run observation', () => {
     expect(screen.queryByText('host-b')).not.toBeInTheDocument();
     expect(screen.queryByText(/Restarted/)).not.toBeInTheDocument();
     await waitFor(() =>
-      expect(getAdminAttemptResources).toHaveBeenLastCalledWith(
+      expect(getAdminAttemptTrajectory).toHaveBeenLastCalledWith(
         'job-2',
         40,
         expect.any(AbortSignal),

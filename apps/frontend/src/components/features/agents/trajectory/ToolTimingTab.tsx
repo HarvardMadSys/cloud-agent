@@ -8,19 +8,6 @@ import { Fact, Facts } from '@/components/ui/Facts';
 import { recordedAt } from './StepDetailParts';
 import type { TrajectoryStep } from './trajectorySteps';
 
-/** The sandbox's own measurement of one call, when the attempt recorded it. */
-export interface ToolCallTelemetry {
-  timingSource: 'exact' | 'message';
-  durationMs: number | null;
-}
-
-type TimingProps = {
-  step: TrajectoryStep;
-  telemetry?: ToolCallTelemetry | null;
-  /** The attempt's own measurement applies to this step and replaces its records' interval. */
-  exactTiming: boolean;
-};
-
 /**
  * The interval between the call's stored records, which the step list shows,
  * beside the sandbox's own measurement of the same call.
@@ -43,7 +30,7 @@ function CallToResult({ step }: { step: TrajectoryStep }) {
 }
 
 /** Where the call's time comes from, with an (i) for the sources that need a word. */
-function TimingSource({ step, exactTiming }: Omit<TimingProps, 'telemetry'>) {
+function TimingSource({ step, exactTiming }: { step: TrajectoryStep; exactTiming: boolean }) {
   const t = useT();
   const label = t('stepDetails.timingSource');
   const note = exactTiming
@@ -76,8 +63,16 @@ function TimingSource({ step, exactTiming }: Omit<TimingProps, 'telemetry'>) {
 }
 
 /** The call's start, duration, finish and timing source. */
-export function ToolTimingRows({ step, telemetry, exactTiming }: TimingProps) {
+export function ToolTimingRows({
+  step,
+  measuredMs,
+}: {
+  step: TrajectoryStep;
+  /** The sandbox's own measurement of the call, which replaces its records' interval. */
+  measuredMs: number | null;
+}) {
   const t = useT();
+  const exactTiming = measuredMs !== null;
   return (
     <Facts look="small">
       <Fact
@@ -91,7 +86,7 @@ export function ToolTimingRows({ step, telemetry, exactTiming }: TimingProps) {
         tone={step.timing.durationMs === null && !exactTiming ? 'muted' : 'default'}
       >
         {exactTiming
-          ? formatDuration(telemetry?.durationMs)
+          ? formatDuration(measuredMs)
           : step.timing.durationMs === null
             ? t('stepDetails.notRecorded')
             : formatDuration(step.timing.durationMs)}

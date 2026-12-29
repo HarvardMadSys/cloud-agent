@@ -3,12 +3,13 @@ import { stopAnswer } from '@/test/stopAnswer';
 import { answerQueue } from '@/test/jobDetailPage';
 import { trajectoryLink } from '@/test/chatSteps';
 import { displayJob } from '@/test/displayJob';
+import { attemptTrajectory } from '@/test/trajectories';
 import '@testing-library/jest-dom/vitest';
 
 import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 
-import { cancelAgentJob, getAgentAttemptTelemetry } from '@/lib/api/agents';
+import { cancelAgentJob, getAgentAttemptTrajectory } from '@/lib/api/agents';
 import { uploadAttachment } from '@/lib/api/attachments';
 import { JobDetail } from './JobDetail';
 import type { AgentEvent } from './types';
@@ -102,15 +103,7 @@ it('does not stop the run on an Escape a layer above it claimed, such as a turn 
 
 it('closes the step inspector before an Escape in the empty message box stops the run', async () => {
   stubMedia(() => false);
-  vi.mocked(getAgentAttemptTelemetry).mockResolvedValue({
-    attempt_id: 1,
-    attempt_no: 1,
-    continuity_mode: null,
-    context_status: null,
-    started_at: null,
-    duration_ms: null,
-    resources: null,
-  });
+  vi.mocked(getAgentAttemptTrajectory).mockResolvedValue(attemptTrajectory());
   const step: AgentEvent = {
     kind: 'tool_use',
     tool: 'Bash',

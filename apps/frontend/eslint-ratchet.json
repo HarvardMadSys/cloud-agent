@@ -32,6 +32,7 @@
         "src/app/(agents)/admin/measurements/present.ts",
         "src/components/features/agents/environment/EnvironmentDialog.tsx",
         "src/components/features/agents/environment/EnvironmentPicker.tsx",
+        "src/components/features/agents/trajectory/TrajectoryInspector.tsx",
         "src/components/features/teams/JoinTeamView.tsx",
         "src/lib/api/client.ts",
         "src/lib/workspaceLink.ts"
@@ -54,7 +55,6 @@
         "src/components/features/agents/composer/ComposerPlusMenu.tsx",
         "src/components/features/agents/sidebar/AccountMenu.tsx",
         "src/components/features/agents/trajectory/AssistantStepDetails.tsx",
-        "src/components/features/agents/trajectory/TrajectoryInspector.tsx",
         "src/lib/api/agents/events.ts"
       ],
       "rules": { "complexity": ["error", 21] }

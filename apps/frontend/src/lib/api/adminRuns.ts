@@ -1,5 +1,5 @@
 import type {
-  AgentAttemptTelemetryApi,
+  AgentAttemptTrajectoryApi,
   AgentJobApiState,
   AgentJobUsageApi,
   RunResourceSummaryApi,
@@ -63,6 +63,10 @@ export type AdminRunDetail = Omit<Sent<ApiSchemas['AdminRunDetail']>, 'run' | 'u
   usage: AgentJobUsageApi;
 };
 
+/** `member_window`: what the sandbox measured of all the attempt's processes together. */
+export type AdminAttemptTrajectory = AgentAttemptTrajectoryApi &
+  Pick<Sent<ApiSchemas['AdminAttemptTrajectory']>, 'member_window'>;
+
 function runPath(jobId: string): string {
   return `${RUNS}/${encodeURIComponent(jobId)}`;
 }
@@ -78,10 +82,11 @@ export function getAdminRun(jobId: string, signal?: AbortSignal): Promise<AdminR
   return getJson(runPath(jobId), signal);
 }
 
-export function getAdminAttemptResources(
+/** The spans of the attempt itself, its tool calls and its processes. */
+export function getAdminAttemptTrajectory(
   jobId: string,
   attemptId: number,
   signal?: AbortSignal,
-): Promise<AgentAttemptTelemetryApi> {
-  return getJson(`${runPath(jobId)}/attempts/${attemptId}/resources`, signal);
+): Promise<AdminAttemptTrajectory> {
+  return getJson(`${runPath(jobId)}/attempts/${attemptId}/trajectory`, signal);
 }

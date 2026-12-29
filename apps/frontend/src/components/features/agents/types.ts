@@ -216,63 +216,6 @@ export interface AgentDiffFile {
   symlink?: true;
 }
 
-/** What one tool call consumed, as far as the turn's readings can say. */
-export interface ToolCallResources {
-  toolUseId: string;
-  /** `exact`: the sandbox's own hooks marked the window; `message`: the platform's events. */
-  timingSource: 'exact' | 'message';
-  durationMs: number | null;
-  /** Fewer than two readings means the two counters below were not measured. */
-  sampleCount: number;
-  cpuUsec: number | null;
-  memPeakBytes: number | null;
-  /** Whether the two counters above are this call's alone. */
-  exclusive: boolean;
-  processCount: number;
-  /**
-   * What the processes this call alone started consumed, accounted by the
-   * guest kernel as each exited: a sum for CPU, the largest process for the
-   * peak. Null when none did, or the kernel does not account that counter.
-   */
-  processCpuUsec: number | null;
-  processMemPeakBytes: number | null;
-  /** A process this call may own was left out, so those numbers are floors. */
-  processResourcesPartial: boolean;
-}
-
-export interface ProcessObservation {
-  processSeq: number;
-  pid: number;
-  comm: string;
-  executable: string | null;
-  startedOffsetMs: number;
-  durationMs: number | null;
-  exitCode: number | null;
-  toolCallSeqs: number[];
-  /** Exit-time accounting for the Linux process group; null until it exited. */
-  cpuUsec: number | null;
-  memPeakBytes: number | null;
-  ioReadBytes: number | null;
-  ioWriteBytes: number | null;
-}
-
-export interface TurnResources {
-  cpuUsec: number | null;
-  memPeakBytes: number | null;
-  netRxBytes: number | null;
-  netTxBytes: number | null;
-  /** Share of the turn actually sampled; below 1 the numbers are floors. */
-  coverage: number;
-  /** The union of the calls' windows, never their sum. Null where never measured. */
-  toolTimeMs: number | null;
-  toolCalls: ToolCallResources[];
-  /** The turn issued more calls than `toolCalls` carries. */
-  toolCallsTruncated: boolean;
-  processObserver?: string | null;
-  processObservationComplete?: boolean;
-  processes?: ProcessObservation[];
-}
-
 export interface AgentGoal {
   objective: string;
   state: 'active' | 'paused' | 'complete';
