@@ -450,8 +450,16 @@ async def test_the_migration_starts_without_exceptions_and_its_downgrade_drops_t
     owner = await _owner(upgrade_store)
     downgrade_to(config, "0164_running_turns_index")
     apply_migrations(config, "0165_account_running_turns")
-    assert (await upgrade_store.local_accounts.get_account(owner)).max_running_turns is None
-    await _set_cap(upgrade_store, owner, 7)
+    # The repository reads columns later revisions add, so the old schema is read directly.
+    conn = await asyncpg.connect(**config)
+    try:
+        cap = "SELECT max_running_turns FROM agent_local_accounts WHERE id = $1"
+        assert await conn.fetchval(cap, owner) is None
+        await conn.execute(
+            "UPDATE agent_local_accounts SET max_running_turns = 7 WHERE id = $1", owner
+        )
+    finally:
+        await conn.close()
     downgrade_to(config, "0164_running_turns_index")
     apply_migrations(config, "head")
     assert (await upgrade_store.local_accounts.get_account(owner)).max_running_turns is None
