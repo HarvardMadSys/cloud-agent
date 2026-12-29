@@ -12,7 +12,7 @@ vi.mock('@/lib/api/adminSettings', () => ({
   }),
 }));
 
-import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import type { AgentAccessApi } from '@/lib/api/session';
@@ -53,12 +53,17 @@ const measurements = vi.hoisted(() => ({
   listMeasurements: vi.fn(),
   getMeasurement: vi.fn(),
 }));
+vi.mock('@/lib/api/adminConversations', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@/lib/api/adminConversations')>()),
+  getAdminConversation: vi.fn(),
+}));
 vi.mock('@/lib/api/adminMeasurements', () => ({
   listMeasurements: measurements.listMeasurements,
   getMeasurement: measurements.getMeasurement,
 }));
 
 import { getAdminRun, getAdminAttemptTrajectory } from '@/lib/api/adminRuns';
+import { getAdminConversation, type AdminConversationDetail } from '@/lib/api/adminConversations';
 import { listMeasurements } from '@/lib/api/adminMeasurements';
 import { lookupAccounts } from '@/lib/api/accountLookup';
 import type { AccountEntry } from '@/lib/api/accounts';
@@ -214,6 +219,15 @@ function memberWindow(overrides: Partial<TurnResourceSummaryApi> = {}): TurnReso
   };
 }
 
+/** A task of these turns, given newest first as the server does. */
+function taskOf(ids: string[], total = ids.length, cursor: string | null = null) {
+  return {
+    conversation: { thread_id: 'thread-1', turn_count: total },
+    turns: ids.map((id, at) => ({ id, turn_no: total - at })),
+    next_cursor: cursor,
+  } as unknown as AdminConversationDetail;
+}
+
 beforeEach(() => {
   vi.clearAllMocks();
   // An assertion can fail before a queued response is consumed. Reset only
@@ -221,6 +235,7 @@ beforeEach(() => {
   for (const read of [
     getAdminRun,
     getAdminAttemptTrajectory,
+    getAdminConversation,
     listMeasurements,
     measurements.getMeasurement,
   ]) {
@@ -231,6 +246,7 @@ beforeEach(() => {
   route.jobId = 'job-1';
   vi.mocked(getAdminRun).mockResolvedValue(detail());
   vi.mocked(getAdminAttemptTrajectory).mockResolvedValue(trajectory());
+  vi.mocked(getAdminConversation).mockResolvedValue(taskOf(['job-1']));
   // The header's Startup line reads the latest run's startup sample. Its default
   // answer here is "nothing stored", which is what a turn has while measurement
   // is off.
@@ -311,7 +327,7 @@ describe('admin run observation', () => {
     expect(value('Started')).toHaveTextContent('Sep 10, 2026, 8:00:00 AM UTC');
     expect(value('Finished')).toHaveTextContent('Sep 10, 2026, 8:02:00 AM UTC');
     // The turn names its session as the admin list does.
-    expect(value('Session')).toHaveTextContent('thread-1');
+    expect(value('Task')).toHaveTextContent('thread-1');
     // A turn that ran once has no runs to tell apart.
     expect(screen.queryByText(/attempt/i)).not.toBeInTheDocument();
     expect(screen.queryByText(/Restarted/)).not.toBeInTheDocument();
@@ -322,14 +338,13 @@ describe('admin run observation', () => {
     expect(screen.getByText('Approximate · messages')).toBeInTheDocument();
     expect(screen.getByText('200ms')).toBeInTheDocument();
     expect(screen.getByText('0 B')).toBeInTheDocument();
-    expect(screen.getByText(/ebpf-v1 · Incomplete · 2 events lost/)).toBeInTheDocument();
+    expect(screen.getByText(/not observed · 2 events lost; values may be/)).toBeInTheDocument();
     expect(screen.getByText('Call 1 · Incomplete')).toBeInTheDocument();
     expect(screen.getByText('Call 2')).toBeInTheDocument();
     expect(openAbout('Tool calls')).toHaveTextContent(/peak of its largest single process/);
 
     // A concise resource summary with independent missing values.
-    const panel = await screen.findByRole('group', { name: 'Resource summary' });
-    expect(within(panel).getByText('Agent and tools')).toBeVisible();
+    const panel = await screen.findByRole('region', { name: 'Agent and tools' });
     expect(within(panel).getByText('CPU usage (avg)').parentElement).toHaveTextContent('30.8%');
     expect(within(panel).getByText('Peak memory (sampled)').parentElement).toHaveTextContent(
       '1.2 GiB',
@@ -352,7 +367,7 @@ describe('admin run observation', () => {
 
   it('lists the processes with the calls they started during and how they exited', async () => {
     render(<AdminRunPage />);
-    fireEvent.click(await screen.findByText('Processes (2 recorded)'));
+    fireEvent.click(await screen.findByText('2 recorded'));
     const table = within(screen.getByRole('region', { name: 'Processes table' }));
     const cells = (name: string) =>
       within(table.getByRole('rowheader', { name }).closest('tr')!)
@@ -368,9 +383,7 @@ describe('admin run observation', () => {
       trajectory({ spans: [], member_window: null }),
     );
     render(<AdminRunPage />);
-    expect(
-      await screen.findByText('Resource measurements are unavailable for this turn.'),
-    ).toBeVisible();
+    expect(await screen.findByText('Nothing was measured for this turn.')).toBeVisible();
     cleanup();
 
     vi.mocked(getAdminAttemptTrajectory).mockResolvedValue(
@@ -380,7 +393,7 @@ describe('admin run observation', () => {
     expect(
       await screen.findByText('No resource measurements were recorded for this turn.'),
     ).toBeVisible();
-    expect(screen.getByText('Process observation unavailable.')).toBeVisible();
+    expect(screen.getByText('Process observation unavailable')).toBeVisible();
     expect(screen.getByText('Call 1')).toBeVisible();
   });
 
@@ -429,15 +442,17 @@ describe('admin run observation', () => {
     ).toBeVisible();
   });
 
-  it('heads a turn with its number, its session title linked under it, and gives its ID once', async () => {
+  it('heads a turn with its number, its task’s title as the way back, and gives its ID once', async () => {
     render(<AdminRunPage />);
     // Until the turn is read, the page is named for what it is.
-    expect(screen.getByRole('heading', { level: 1, name: 'Turn details' })).toBeInTheDocument();
+    expect(screen.getByRole('heading', { level: 1, name: 'Turn' })).toBeInTheDocument();
     expect(await screen.findByRole('heading', { level: 1, name: 'Turn 2' })).toBeInTheDocument();
     expect(screen.getByRole('link', { name: 'Inspect parser' })).toHaveAttribute(
       'href',
       expect.stringMatching(/^\/admin\/sessions\/thread-1/),
     );
+    // The way back has one line for it; under the heading it is whole.
+    expect(screen.getByText('Inspect parser', { selector: 'p' })).toBeInTheDocument();
     expect(screen.getAllByText('job-1')).toHaveLength(1);
     expect(screen.getByRole('button', { name: 'Copy turn ID' })).toBeInTheDocument();
     cleanup();
@@ -453,7 +468,7 @@ describe('admin run observation', () => {
     );
     render(<AdminRunPage />);
     expect(await screen.findByText('Waiting to start')).toBeInTheDocument();
-    expect(screen.getByText('queued')).toBeInTheDocument();
+    expect(screen.getByText('Waiting')).toBeInTheDocument();
     expect(screen.queryByText('Server', { selector: 'dt' })).not.toBeInTheDocument();
     expect(screen.queryByText('Started', { selector: 'dt' })).not.toBeInTheDocument();
   });
@@ -462,16 +477,16 @@ describe('admin run observation', () => {
     vi.mocked(getAdminRun).mockResolvedValue(detail({ usage: usage() }));
 
     render(<AdminRunPage />);
-    await screen.findByRole('heading', { name: 'Token usage' });
-    const totals = within(screen.getByRole('table', { name: 'Token usage totals' }));
-    expect(
-      totals.getByRole('row', { name: 'Cost (USD) Billed by the owner’s provider' }),
-    ).toBeVisible();
+    await screen.findByRole('region', { name: 'Tokens' });
+    const tokens = within(screen.getByRole('region', { name: 'Tokens' }));
+    expect(tokens.getByText('Cost').nextElementSibling).toHaveTextContent(
+      'Billed by the owner’s provider',
+    );
   });
 
   it('removes retained metadata when a run refresh receives 403', async () => {
     render(<AdminRunPage />);
-    await screen.findByText('Inspect parser');
+    await screen.findByRole('link', { name: 'Inspect parser' });
     vi.mocked(getAdminRun).mockRejectedValueOnce(
       new APIError('FORBIDDEN', 'Admin permission revoked', 403),
     );
@@ -485,7 +500,7 @@ describe('admin run observation', () => {
   it('allows a failed resource read to retry and revokes access if that read receives 403', async () => {
     vi.mocked(getAdminAttemptTrajectory).mockRejectedValueOnce(new Error('Resource read failed'));
     render(<AdminRunPage />);
-    await screen.findByText('Inspect parser');
+    await screen.findByRole('link', { name: 'Inspect parser' });
     await screen.findByText('Resource read failed');
     vi.mocked(getAdminAttemptTrajectory).mockRejectedValueOnce(
       new APIError('FORBIDDEN', 'Admin permission revoked', 403),
@@ -509,18 +524,16 @@ describe('admin run observation', () => {
     // Which sections cover which runs is on hover, not another paragraph.
     expect(note).toHaveAttribute(
       'title',
-      'Resources and startup show the latest run; turn statistics and token usage cover every run.',
+      'Tool calls, their resources and startup show the latest run; the other figures and tokens cover every run.',
     );
     expect(screen.queryByRole('button', { name: /Previous attempts/ })).not.toBeInTheDocument();
     // Both summary sections describe the entire turn, every run included.
     expect(getAdminRun).toHaveBeenCalledTimes(1);
     expect(screen.getByText('27m 47s')).toBeVisible();
-    expect(screen.getByText('257 tok/s')).toBeVisible();
+    expect(screen.getByText('257')).toBeVisible();
     expect(
-      within(screen.getByRole('table', { name: 'Token usage totals' })).getByRole('row', {
-        name: 'Input tokens 20,374',
-      }),
-    ).toBeVisible();
+      within(screen.getByRole('region', { name: 'Tokens' })).getByText('Input').nextElementSibling,
+    ).toHaveTextContent('20,374');
     await waitFor(() => expect(getAdminAttemptTrajectory).toHaveBeenCalled());
     expect(screen.queryByRole('combobox')).not.toBeInTheDocument();
   });
@@ -533,7 +546,7 @@ describe('admin run observation', () => {
       }),
     );
     render(<AdminRunPage />);
-    const failure = within(await screen.findByRole('region', { name: 'Why it failed' }));
+    const failure = within(await screen.findByRole('group', { name: 'Why it failed' }));
     expect(
       failure.getByText(
         'The agent’s own server process stopped answering or failed during the turn.',
@@ -552,35 +565,30 @@ describe('admin run observation', () => {
       }),
     );
     render(<AdminRunPage />);
-    const failure = within(await screen.findByRole('region', { name: 'Why it failed' }));
+    const failure = within(await screen.findByRole('group', { name: 'Why it failed' }));
     expect(
       failure.getByText(
         'The agent exited before it finished the turn. It exited with code 137: the system killed it, often for running out of memory.',
       ),
     ).toBeVisible();
-    fireEvent.click(failure.getByRole('button', { name: 'More information' }));
-    expect(screen.getByRole('dialog', { name: 'More information' })).toHaveTextContent(
+    fireEvent.click(failure.getByRole('button', { name: 'About the failure' }));
+    expect(screen.getByRole('dialog', { name: 'About the failure' })).toHaveTextContent(
       'The failure message and the agent’s last output are not shown here',
     );
     // Nothing measured reads as one line each, not a column of gaps.
-    const statistics = within(screen.getByRole('region', { name: 'Turn statistics' }));
     expect(
-      statistics.getByText(
-        'Unavailable: the turn recorded no agent activity to estimate them from.',
-      ),
+      screen.getByText('The turn recorded no agent activity to estimate its other figures from.'),
     ).toBeVisible();
-    expect(statistics.queryByText('Unavailable')).not.toBeInTheDocument();
-    const tokens = within(screen.getByRole('region', { name: 'Token usage' }));
-    expect(
-      tokens.getByText('Unavailable: the agent reported no token usage for this turn.'),
-    ).toBeVisible();
-    expect(screen.queryByRole('table', { name: 'Token usage totals' })).not.toBeInTheDocument();
+    expect(screen.queryByText('Model time')).not.toBeInTheDocument();
+    const tokens = within(screen.getByRole('region', { name: 'Tokens' }));
+    expect(tokens.getByText('The agent reported no token usage for this turn.')).toBeVisible();
+    expect(tokens.queryByText('Input')).not.toBeInTheDocument();
   });
 
   it('has no failure section for a turn that did not fail', async () => {
     render(<AdminRunPage />);
-    await screen.findByText('Inspect parser');
-    expect(screen.queryByRole('region', { name: 'Why it failed' })).not.toBeInTheDocument();
+    await screen.findByRole('link', { name: 'Inspect parser' });
+    expect(screen.queryByRole('group', { name: 'Why it failed' })).not.toBeInTheDocument();
   });
 
   it('links the user, server and sandbox, naming the server as the Servers page does', async () => {
@@ -659,5 +667,149 @@ describe('admin run observation', () => {
         expect.any(AbortSignal),
       ),
     );
+  });
+
+  it('says which turn of the task it is, and steps to the ones beside it', async () => {
+    vi.mocked(getAdminConversation).mockResolvedValue(taskOf(['job-3', 'job-1', 'job-0']));
+    render(<AdminRunPage />);
+    const steps = within(await screen.findByRole('navigation', { name: 'Turns of this task' }));
+    expect(steps.getByText('2 of 3')).toBeVisible();
+    expect(steps.getByRole('link', { name: 'Previous turn' })).toHaveAttribute(
+      'href',
+      '/admin/runs/job-0',
+    );
+    expect(steps.getByRole('link', { name: 'Next turn' })).toHaveAttribute(
+      'href',
+      '/admin/runs/job-3',
+    );
+    cleanup();
+    // The newest one has none after it, and a task of one turn has no steps at all.
+    vi.mocked(getAdminConversation).mockResolvedValue(taskOf(['job-1', 'job-0']));
+    render(<AdminRunPage />);
+    await screen.findByText('2 of 2');
+    expect(screen.queryByRole('link', { name: 'Next turn' })).not.toBeInTheDocument();
+    cleanup();
+    vi.mocked(getAdminConversation).mockResolvedValue(taskOf(['job-1']));
+    render(<AdminRunPage />);
+    await screen.findByText('host-a');
+    await waitFor(() => expect(screen.queryByText('1 of 1')).not.toBeInTheDocument());
+  });
+
+  it('finds the place of a turn past the first page of its task', async () => {
+    vi.mocked(getAdminConversation).mockImplementation(async (_, params) =>
+      params?.limit
+        ? taskOf(['job-3', 'job-2', 'job-1', 'job-0'], 60)
+        : taskOf(['job-3', 'job-2'], 60, 'older'),
+    );
+    render(<AdminRunPage />);
+    expect(await screen.findByText('58 of 60')).toBeVisible();
+    expect(screen.getByRole('link', { name: 'Previous turn' })).toHaveAttribute(
+      'href',
+      '/admin/runs/job-0',
+    );
+  });
+
+  it('counts by the last answer of the task, not by an older one with more turns', async () => {
+    const ids = (from: number, to: number) =>
+      Array.from({ length: from - to + 1 }, (_, at) => `job-${from - at}`);
+    let newest = 60;
+    vi.mocked(getAdminConversation).mockImplementation(async (_, params) =>
+      params?.limit
+        ? taskOf(ids(newest, 1), newest)
+        : taskOf(ids(newest, newest - 49), newest, 'older'),
+    );
+    const open = (jobId: string) => {
+      cleanup();
+      route.jobId = jobId;
+      vi.mocked(getAdminRun).mockResolvedValue(detail({ run: run({ id: jobId }) }));
+      render(<AdminRunPage />);
+    };
+    open('job-5');
+    expect(await screen.findByText('5 of 60')).toBeVisible();
+    newest = 62;
+    open('job-60');
+    expect(await screen.findByText('60 of 62')).toBeVisible();
+    expect(screen.getByRole('link', { name: 'Next turn' })).toHaveAttribute(
+      'href',
+      '/admin/runs/job-61',
+    );
+    newest = 63;
+    fireEvent.click(screen.getByRole('button', { name: 'Refresh turn' }));
+    expect(await screen.findByText('60 of 63')).toBeVisible();
+  });
+
+  it('has no steps where the turns before it are not in the answer', async () => {
+    const ids = Array.from({ length: 200 }, (_, at) => `job-${250 - at}`);
+    vi.mocked(getAdminConversation).mockImplementation(async (_, params) =>
+      taskOf(ids.slice(0, params?.limit ?? 50), 250, 'older'),
+    );
+    route.jobId = 'job-51';
+    render(<AdminRunPage />);
+    await screen.findByText('host-a');
+    await waitFor(() => expect(getAdminConversation).toHaveBeenCalledTimes(2));
+    await act(async () => {});
+    expect(screen.queryByRole('navigation', { name: 'Turns of this task' })).toBeNull();
+    cleanup();
+    route.jobId = 'job-52';
+    render(<AdminRunPage />);
+    expect(await screen.findByText('52 of 250')).toBeVisible();
+    expect(screen.getByRole('link', { name: 'Previous turn' })).toHaveAttribute(
+      'href',
+      '/admin/runs/job-51',
+    );
+  });
+
+  it('follows a turn until it ends, but not in a hidden tab', async () => {
+    vi.useFakeTimers();
+    const hidden = vi.spyOn(document, 'hidden', 'get').mockReturnValue(false);
+    const pass = (ms: number) => act(() => vi.advanceTimersByTimeAsync(ms));
+    try {
+      const running = attemptsDetail();
+      running.run.state = 'running';
+      vi.mocked(getAdminRun).mockResolvedValue(running);
+      render(<AdminRunPage />);
+      await pass(0);
+      expect(screen.getByText('So far')).toBeInTheDocument();
+      expect(getAdminRun).toHaveBeenCalledTimes(1);
+      await pass(5_000);
+      expect(getAdminRun).toHaveBeenCalledTimes(2);
+
+      hidden.mockReturnValue(true);
+      act(() => void document.dispatchEvent(new Event('visibilitychange')));
+      await pass(60_000);
+      expect(getAdminRun).toHaveBeenCalledTimes(2);
+
+      const resources = vi.mocked(getAdminAttemptTrajectory).mock.calls.length;
+      vi.mocked(getAdminRun).mockResolvedValue(attemptsDetail());
+      hidden.mockReturnValue(false);
+      act(() => void document.dispatchEvent(new Event('visibilitychange')));
+      await pass(0);
+      expect(screen.queryByText('So far')).not.toBeInTheDocument();
+      expect(screen.getByText('With startup')).toBeInTheDocument();
+      // What it used is read once more, with its end.
+      expect(getAdminAttemptTrajectory).toHaveBeenCalledTimes(resources + 1);
+      const asked = vi.mocked(getAdminRun).mock.calls.length;
+      await pass(60_000);
+      expect(getAdminRun).toHaveBeenCalledTimes(asked);
+    } finally {
+      hidden.mockRestore();
+      vi.useRealTimers();
+    }
+  });
+
+  it('says so when a running turn can no longer be read', async () => {
+    vi.useFakeTimers();
+    try {
+      const running = attemptsDetail();
+      running.run.state = 'running';
+      vi.mocked(getAdminRun).mockResolvedValueOnce(running).mockRejectedValue(new Error('Offline'));
+      render(<AdminRunPage />);
+      await act(() => vi.advanceTimersByTimeAsync(0));
+      await act(() => vi.advanceTimersByTimeAsync(5_000));
+      expect(screen.getByText(/Offline/)).toBeInTheDocument();
+      expect(screen.getByText('So far')).toBeInTheDocument();
+    } finally {
+      vi.useRealTimers();
+    }
   });
 });

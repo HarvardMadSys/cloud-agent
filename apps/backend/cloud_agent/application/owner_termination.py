@@ -24,6 +24,7 @@ from cloud_agent.application.residency import close_released_residencies
 from cloud_agent.domain.accounts import permissions_for
 from cloud_agent.domain.host_pool import HOST_DISABLED
 from cloud_agent.logging_utils import get_logger
+from cloud_agent_shared.log_context import bind
 
 if TYPE_CHECKING:
     from cloud_agent.ports.accounts import TerminationAttempt
@@ -135,8 +136,9 @@ async def _end_terminals(
     cleaning = asyncio.Semaphore(GROUP_CLEANUP_CONCURRENCY)
 
     async def end_one(group: dict[str, Any]) -> bool:
-        async with cleaning:
-            return await _end_group_terminals(storage, group, token, open_for)
+        with bind(sandbox_id=group.get("sandbox_id")):
+            async with cleaning:
+                return await _end_group_terminals(storage, group, token, open_for)
 
     # A task group, so no cleanup outlives the attempt and its termination lock.
     async with asyncio.TaskGroup() as tasks:

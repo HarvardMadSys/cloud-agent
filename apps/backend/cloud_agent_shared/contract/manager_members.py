@@ -6,7 +6,7 @@ from typing import Annotated, Any, Final, Literal
 
 from pydantic import BaseModel, Field, model_validator
 
-from cloud_agent_shared.contract.call import NOT_FOUND, UNAVAILABLE, Call, Done, Refusal
+from cloud_agent_shared.contract.call import INVALID, NOT_FOUND, UNAVAILABLE, Call, Done, Refusal
 from cloud_agent_shared.kept_logins import DIGEST_PATTERN
 from cloud_agent_shared.sandbox_manager_wire import (  # noqa: TC001 — Pydantic resolves the types.
     ContextStatus,
@@ -30,8 +30,6 @@ CONFLICTS: Final = (TRANSITION, BUSY, CHANGED, LEASE_LOST, ACTIVATION_UNKNOWN, D
 GONE: Final = Refusal("gone", 410)
 #: The sandbox could not be made from its checkpoint, which still holds the chat.
 RESTORE_FAILED: Final = Refusal("restore_failed", 424)
-#: The manager takes the request's type and not its value.
-INVALID: Final = Refusal("invalid", 422)
 
 _STEP_REFUSALS: Final = (*CONFLICTS, GONE, UNAVAILABLE)
 
