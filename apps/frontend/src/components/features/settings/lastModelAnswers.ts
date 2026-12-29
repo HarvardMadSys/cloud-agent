@@ -3,32 +3,27 @@
 // read for: a session change empties it, and a connection that changes in this tab or another drops
 // both answers, so none from before a change is shown after it.
 
-import type { KeptModelOffer, ModelConnectionList } from '@/lib/api/modelConnections';
+import { listKeptModels, type ModelConnectionList } from '@/lib/api/modelConnections';
 import { appQueryClient } from '@/lib/query/appQueryClient';
+import { keptRead } from '@/lib/query/keptRead';
 import { onModelConnectionsChanged } from '../agents/composer/modelConnectionEvents';
 
-interface Answers {
-  'model-connections': ModelConnectionList;
-  'kept-models': KeptModelOffer[];
-}
+export const keptModels = keptRead('kept-models', (signal) => listKeptModels(signal));
+
+/** The list has rules of its own for a change (`useConnectionList.ts`). */
+const CONNECTIONS = 'model-connections';
 
 /** How often a connection has changed: an answer to a read sent before a change is out of date. */
 let changes = 0;
 export const modelConnectionChanges = () => changes;
 
-export function lastModelAnswer<K extends keyof Answers>(
-  read: K,
-  account: string | undefined,
-): Answers[K] | null {
-  return account ? (appQueryClient.getQueryData<Answers[K]>([read, account]) ?? null) : null;
+export function lastConnections(account: string | undefined): ModelConnectionList | null {
+  if (!account) return null;
+  return appQueryClient.getQueryData<ModelConnectionList>([CONNECTIONS, account]) ?? null;
 }
 
-export function keepModelAnswer<K extends keyof Answers>(
-  read: K,
-  account: string | undefined,
-  answer: Answers[K],
-) {
-  if (account) appQueryClient.setQueryData<Answers[K]>([read, account], answer);
+export function keepConnections(account: string | undefined, answer: ModelConnectionList) {
+  if (account) appQueryClient.setQueryData<ModelConnectionList>([CONNECTIONS, account], answer);
 }
 
 // For as long as the app is open: no view that reads these may be mounted when one changes. Added
@@ -36,7 +31,7 @@ export function keepModelAnswer<K extends keyof Answers>(
 if (typeof window !== 'undefined') {
   onModelConnectionsChanged(() => {
     changes += 1;
-    appQueryClient.removeQueries({ queryKey: ['model-connections'] });
-    appQueryClient.removeQueries({ queryKey: ['kept-models'] });
+    appQueryClient.removeQueries({ queryKey: [CONNECTIONS] });
+    keptModels.forgetAll();
   });
 }

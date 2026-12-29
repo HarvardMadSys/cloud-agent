@@ -9,8 +9,8 @@ The fixture lives under ``tests/`` and is therefore outside the gate's own
 ``files = ["cloud_agent"]`` scope; it can never make the real gate red.
 
 A positive control is checked the same way: the repository classes the
-assembly names directly, because their mirror ports were removed, must still
-satisfy the narrow Protocols their callers declare.
+assembly names must satisfy the Protocols that some callers declare for
+themselves.
 """
 
 from __future__ import annotations
