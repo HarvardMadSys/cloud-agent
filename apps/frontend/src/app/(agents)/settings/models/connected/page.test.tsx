@@ -7,7 +7,7 @@ import { rememberReturn } from '@/components/features/agents/githubReturn';
 import { LocaleProvider } from '@/components/providers/LocaleProvider';
 import { loadDictionary } from '@/lib/i18n/translate';
 import { APIError } from '@/lib/utils/errors';
-import { setModelSetup } from '@/components/features/settings/modelSetup';
+import { setModelSetup } from '@/components/features/agents/models/modelSetup';
 import { LanguageMenu } from '@/test/locale';
 import ModelSignInCallbackPage from './page';
 
@@ -23,11 +23,11 @@ vi.mock('@/lib/api/modelSetup', () => ({
   SETUP_RUNNING: 'running',
   createModelAccount: vi.fn(),
 }));
-vi.mock('@/components/features/agents/composer/modelConnectionEvents', () => ({
+vi.mock('@/lib/api/modelConnectionEvents', () => ({
   announceModelConnectionsChanged: vi.fn(),
 }));
 
-import { announceModelConnectionsChanged } from '@/components/features/agents/composer/modelConnectionEvents';
+import { announceModelConnectionsChanged } from '@/lib/api/modelConnectionEvents';
 import { finishModelSignIn } from '@/lib/api/modelSetup';
 
 const finish = finishModelSignIn as unknown as ReturnType<typeof vi.fn>;

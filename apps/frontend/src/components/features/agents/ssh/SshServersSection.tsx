@@ -14,7 +14,7 @@ import { ERROR_MESSAGES, getErrorMessage } from '@/lib/utils/errors';
 import { SshCheckDialog } from './SshCheckDialog';
 import { SshServerDialog } from './SshServerDialog';
 import { SettingsPage } from '@/components/ui/SettingsPage';
-import { sshServers } from '@/components/features/agents/settingsReads';
+import { sshServers } from '@/components/features/agents/accountReads';
 import {
   SettingsGroup,
   SettingsLoading,

@@ -2,8 +2,8 @@ import { createModelAccount, SETUP_RUNNING, type SetupProgress } from '@/lib/api
 import { listModelConnections, type ModelSignInResult } from '@/lib/api/modelConnections';
 import { failure } from '@/lib/i18n/translate';
 import { APIError } from '@/lib/utils/errors';
-import { announceModelConnectionsChanged } from '../agents/composer/modelConnectionEvents';
-import { accountSession } from '../profile/accountResource';
+import { announceModelConnectionsChanged } from '@/lib/api/modelConnectionEvents';
+import { accountSession } from '@/components/features/profile/accountResource';
 import { setModelSetup, type ModelSetup } from './modelSetup';
 
 /** How long the finished setup is shown before it goes. */
