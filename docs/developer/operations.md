@@ -267,7 +267,7 @@ administrator API and audit trail, and keeps the token only in page memory.
 
 `ADMIN_TOKEN` belongs to no person, so the Audit log can only say that the
 shared recovery token acted. Give automation a named admin token instead
-(**Admin → Settings → Admin tokens**), which has an owner, a scope and an
+(**Admin → Security**), which has an owner, a scope and an
 expiry ([Admin tokens](local-accounts.md#admin-tokens)). Every use of
 `ADMIN_TOKEN` is recorded, once per client per hour, and sent to the
 alert webhook when one is set. A client is its address, and behind a proxy or

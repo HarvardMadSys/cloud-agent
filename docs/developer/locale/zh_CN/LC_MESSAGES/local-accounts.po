@@ -342,7 +342,7 @@ msgstr "具名令牌"
 
 #: ../developer/local-accounts.md:135
 msgid ""
-"An administrator creates one in **Admin → Settings → Admin tokens** with "
+"An administrator creates one in **Admin → Security** with "
 "a name, a purpose, a scope and an expiry, and owns it. The secret is "
 "shown once, with a copy button; the database keeps only its HMAC, keyed "
 "from `AGENT_LOCAL_SESSION_SECRET` as sessions are, so rotating that "
@@ -350,7 +350,7 @@ msgid ""
 "`caat1.` followed by 43 URL-safe characters (256 random bits), and the "
 "committed-credentials test and memory redaction recognize the prefix."
 msgstr ""
-"管理员在 **Admin → Settings → Admin tokens** "
+"管理员在 **Admin → Security** "
 "中创建令牌，填写名称、用途、范围和到期时间，并成为它的所有者。密钥只显示一次，旁边有复制按钮；数据库只保存它的 HMAC，与会话一样以 "
 "`AGENT_LOCAL_SESSION_SECRET` 派生的密钥计算，所以轮换这个密钥会让所有具名令牌失效，就像让所有会话失效一样。令牌是 "
 "`caat1.` 加上 43 个 URL 安全字符（256 个随机位），已提交凭据检查和记忆脱敏都能识别这个前缀。"
@@ -1836,14 +1836,15 @@ msgstr "`GET /v1/admin/accounts`"
 
 #: ../developer/local-accounts.md
 msgid ""
-"Search (`q`) and filter (`status`, `account_status`, `team`, `sort`), "
+"Search (`q`) and filter (`status`, `account_status`, `team`, `admin`, `sort`), "
 "with counts per state and per pair of states "
 "(`admission:revoked,status:active`). Each account has its teams and "
-"`last_active_at`; an application waiting for review also has `same_name`,"
+"`last_active_at`; `admin_by_setting` says that the setting makes it an "
+"administrator; an application waiting for review also has `same_name`,"
 " the number of other accounts with its name and the first three of them"
 msgstr ""
-"搜索（`q`）和筛选（`status`、`account_status`、`team`、`sort`），并返回各状态及各状态组合（`admission:revoked,status:active`）的计数。每个账号附带其所属团队和"
-" `last_active_at`；等待审核的申请还带有 `same_name`：使用同一名称的其他账号数量，以及其中的前三个"
+"搜索（`q`）和筛选（`status`、`account_status`、`team`、`admin`、`sort`），并返回各状态及各状态组合（`admission:revoked,status:active`）的计数。每个账号附带其所属团队和"
+" `last_active_at`；`admin_by_setting` 表示该账号由设置指定为管理员；等待审核的申请还带有 `same_name`：使用同一名称的其他账号数量，以及其中的前三个"
 
 #: ../developer/local-accounts.md
 #, python-brace-format

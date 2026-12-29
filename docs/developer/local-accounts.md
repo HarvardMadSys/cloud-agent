@@ -132,7 +132,7 @@ The admin API (`/admin/agent/*` and `/v1/admin/*`) admits three credentials:
 
 ### Named tokens
 
-An administrator creates one in **Admin → Settings → Admin tokens** with a
+An administrator creates one in **Admin → Security** with a
 name, a purpose, a scope and an expiry, and owns it. The secret is shown once,
 with a copy button; the database keeps only its HMAC, keyed from
 `AGENT_LOCAL_SESSION_SECRET` as sessions are, so rotating that secret ends
@@ -679,7 +679,7 @@ repeating a password or token.
 | `POST /v1/auth/setup/admin` | First-run setup |
 | `GET /v1/session/me`, `POST /v1/session/logout` | The account (`id`, `agent_access`, `email`, `waitlist`, `identity`, `is_local_admin`); sign the browser's active account out |
 | `GET`/`POST /v1/waitlist` | A verified account's application. Submitting again while pending changes nothing |
-| `GET /v1/admin/accounts` | Search (`q`) and filter (`status`, `account_status`, `team`, `admin`, `sort`), with counts per state and per pair of states (`admission:revoked,status:active`). Each account has its teams and `last_active_at`; an application waiting for review also has `same_name`, the number of other accounts with its name and the first three of them |
+| `GET /v1/admin/accounts` | Search (`q`) and filter (`status`, `account_status`, `team`, `admin`, `sort`), with counts per state and per pair of states (`admission:revoked,status:active`). Each account has its teams and `last_active_at`; `admin_by_setting` says that the setting makes it an administrator; an application waiting for review also has `same_name`, the number of other accounts with its name and the first three of them |
 | `GET /v1/admin/accounts/{id}` | One account as the list shows it, for its page; 404 `not_found` for an id no account has |
 | `PATCH /v1/admin/accounts/{id}` | `approve`, `reject`, `revoke`, `suspend`, `restore`, `grant_admin`, `revoke_admin`, `delete` (**Close account** in the console) or `resume` (**Reopen account**), at `expected_version`. Approval and rejection are mailed |
 | `PATCH /v1/admin/accounts/{id}/running-turns` | The account's own [limit on running turns](operations.md#running-turns-per-user), at `expected_version`: `{mode: "default"}` follows the setting, `{mode: "unlimited"}` sets no limit, and `{mode: "limited", limit}` sets a number. Each account read answers it as `running_turns`, with the setting as `default_limit` (`null` for no limit) |
