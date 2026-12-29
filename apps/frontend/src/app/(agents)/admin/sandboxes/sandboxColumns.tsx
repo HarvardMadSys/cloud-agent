@@ -51,11 +51,14 @@ function SortedBy({ row, sort }: { row: SandboxObservation; sort: SandboxSortKey
 /** The columns of the Sandboxes list. */
 export function sandboxColumns({
   servers,
+  silent,
   sort,
   removed,
   onAsk,
 }: {
   servers: Map<string, ServerName>;
+  /** The hosts that have stopped answering, and how long ago. */
+  silent: ReadonlyMap<string, string>;
   sort: SandboxSortKey;
   /** Rows that were removed from the list stand beside others. */
   removed: boolean;
@@ -87,7 +90,7 @@ export function sandboxColumns({
           </RowLine>
           <span className={`mt-1 ${PHONE_LINE}`}>
             {state(row)}
-            <SilentServer observation={row} apart />
+            <SilentServer observation={row} silent={silent} apart />
           </span>
         </>
       ),
@@ -110,7 +113,7 @@ export function sandboxColumns({
       cell: (row) => (
         <>
           <HostName host={row.sandbox.host} server={servers.get(row.sandbox.host)} />
-          <SilentServer observation={row} />
+          <SilentServer observation={row} silent={silent} />
         </>
       ),
     },

@@ -84,11 +84,11 @@ function useStill(servers: Map<string, MapServer>): MapServer[] {
   return [...order, ...added].flatMap((host) => servers.get(host) ?? []);
 }
 
-/** `value` and all it has been: what is there because it is chosen stays once it is let go of. */
-function useChosen<T>(value: T): ReadonlySet<T> {
-  const [seen, setSeen] = useState<ReadonlySet<T>>(() => new Set([value]));
-  if (seen.has(value)) return seen;
-  const next = new Set(seen).add(value);
+/** `values` and all that they have been: a button that was there stays, with the focus on it. */
+function useSeen<T>(values: T[]): ReadonlySet<T> {
+  const [seen, setSeen] = useState<ReadonlySet<T>>(() => new Set(values));
+  if (values.every((value) => seen.has(value))) return seen;
+  const next = new Set([...seen, ...values]);
   setSeen(next);
   return next;
 }
@@ -166,7 +166,7 @@ function MapOf({
   const names = useMemo(() => new Map(hosts.map(({ value, label }) => [value, label])), [hosts]);
   // A cell is too small for a finger, which presses the whole block instead.
   const finger = useTouchScreen() || narrow;
-  const opened = useChosen(chosen);
+  const opened = useSeen([chosen]);
   const shown = servers.filter(({ host }, at) => all || at < columns * ROWS || opened.has(host));
   const lines = all || servers.length <= columns ? LINES : 1;
 
@@ -411,26 +411,29 @@ function Key({
     }
     return counts;
   };
-  const [drawn, counts] = [countKinds(running), countKinds(counted)];
-  const chosen = useChosen(activity);
-  const always = ['executing', 'idle'];
+  const counts = countKinds(counted);
+  const shown = useSeen(['executing', 'idle', activity, ...countKinds(running).keys()]);
   return (
-    <div role="group" aria-label="Activity" className="-mx-2 mt-3 flex flex-wrap gap-0.5">
-      {ACTIVITIES.filter(
-        ({ value }) =>
-          value !== 'all' && (drawn.has(value) || always.includes(value) || chosen.has(value)),
-      ).map(({ value, label }) => (
-        <FilterChip
-          key={value}
-          pressed={value === activity}
-          count={counts.get(value) ?? 0}
-          onClick={() => onFilter({ activity: value === activity ? 'all' : value })}
-          className={value === 'incident' ? styles.apart : ''}
-        >
-          <span aria-hidden data-kind={value} className={`mr-1 ${styles.swatch}`} />
-          {label}
-        </FilterChip>
-      ))}
+    // On one line, which scrolls where it is too long, so that the map keeps its height.
+    <div
+      role="group"
+      aria-label="Activity"
+      className="-mx-3 -mb-1 mt-2 flex gap-0.5 overflow-x-auto px-1 py-1 [scrollbar-width:none]"
+    >
+      {ACTIVITIES.filter(({ value }) => value !== 'all' && shown.has(value)).map(
+        ({ value, label }) => (
+          <FilterChip
+            key={value}
+            pressed={value === activity}
+            count={counts.get(value) ?? 0}
+            onClick={() => onFilter({ activity: value === activity ? 'all' : value })}
+            className={`shrink-0 ${value === 'incident' ? styles.apart : ''}`}
+          >
+            <span aria-hidden data-kind={value} className={`mr-1 ${styles.swatch}`} />
+            {label}
+          </FilterChip>
+        ),
+      )}
     </div>
   );
 }

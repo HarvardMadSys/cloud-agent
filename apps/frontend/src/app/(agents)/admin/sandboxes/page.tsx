@@ -17,6 +17,7 @@ import { FINE_PRINT } from '../console';
 import { useServerNames } from '../serverNames';
 import { AdminRequired, countOf, Time } from '../shared';
 import { useQueryFilters } from '../useQueryFilters';
+import { useFailure } from '../useFailure';
 import {
   DEFAULT_SANDBOX_FILTERS,
   inView,
@@ -207,7 +208,7 @@ function useRows(
     const names = { host: (id: string) => servers.get(id)?.name, owner };
     return selectSandboxes(all, { search, host, activity: 'all' }, sort, names);
   }, [rows, all, search, host, activity, sort, servers, owner]);
-  return { all, rows, ofAnyKind };
+  return { all, rows, ofAnyKind, silent };
 }
 
 /** Which list the filters turn to. Search, server and activity only narrow it. */
@@ -251,14 +252,22 @@ function Sandboxes({ onDenied }: { onDenied: () => void }) {
     removed !== 'hidden',
     onDenied,
   );
+  const failure = useFailure(error, loading);
   const servers = useServerNames();
-  const { all, rows, ofAnyKind } = useRows(snapshot, filters, servers);
+  const { all, rows, ofAnyKind, silent: silentHosts } = useRows(snapshot, filters, servers);
   const fleet = useFleet(filters, { snapshot, error }, onDenied);
   const ticks = useTicks(snapshot && rows, loading, listName(filters));
   const { ask, open, close, returnFocus } = useAsk();
   const columns = useMemo(
-    () => sandboxColumns({ servers, sort: sort.key, removed: removed === 'too', onAsk: open }),
-    [servers, sort.key, removed, open],
+    () =>
+      sandboxColumns({
+        servers,
+        silent: silentHosts,
+        sort: sort.key,
+        removed: removed === 'too',
+        onAsk: open,
+      }),
+    [servers, silentHosts, sort.key, removed, open],
   );
   const old: OldRead[] = [...fleet.old];
   if (snapshot && error !== null)
@@ -302,7 +311,7 @@ function Sandboxes({ onDenied }: { onDenied: () => void }) {
       <OldReads reads={old} busy={loading} onRetry={reload} />
       <MapOfRunning
         read={snapshot && { all, rows, ofAnyKind }}
-        failed={error !== null}
+        failed={failure !== null}
         filters={filters}
         silent={silent}
         hosts={serverChoices}
