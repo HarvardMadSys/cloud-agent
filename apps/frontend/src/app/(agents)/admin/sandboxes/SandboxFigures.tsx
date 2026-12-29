@@ -29,7 +29,7 @@ function expiredCount(deadlines: number[], nowMs: number) {
 }
 
 /** The totals, reduced again only when a reading becomes too old to count. */
-function useSummary(running: SandboxObservation[]) {
+function useSummary(running: SandboxObservation[], silent: ReadonlyMap<string, string>) {
   const deadlines = useMemo(
     () =>
       running
@@ -48,14 +48,15 @@ function useSummary(running: SandboxObservation[]) {
     return (nowMs: number) => {
       const expired = expiredCount(deadlines, nowMs);
       if (!held || held.expired !== expired)
-        held = { expired, summary: summarizeSandboxes(running, nowMs) };
+        held = { expired, summary: summarizeSandboxes(running, nowMs, silent) };
       return held.summary;
     };
-  }, [running, deadlines]);
+  }, [running, deadlines, silent]);
   return useLiveClock(read);
 }
 
 const NONE: SandboxObservation[] = [];
+const NONE_SILENT: ReadonlyMap<string, string> = new Map();
 
 /** With three digits at least, so that a large total keeps its unit beside it on a narrow page. */
 function shortened(value: string): string {
@@ -68,8 +69,15 @@ function shortened(value: string): string {
  * The running sandboxes in five figures, whatever the list under them shows. Those removed from the
  * list are left out. Until they are read each figure is a dash, with its note's line kept.
  */
-export function SandboxFigures({ running }: { running: SandboxObservation[] | null }) {
-  const summary = useSummary(running ?? NONE);
+export function SandboxFigures({
+  running,
+  silent = NONE_SILENT,
+}: {
+  running: SandboxObservation[] | null;
+  /** The hosts that have stopped answering. */
+  silent?: ReadonlyMap<string, string>;
+}) {
+  const summary = useSummary(running ?? NONE, silent);
   const count = summary.sandboxCount;
   /** `3.4 cores`, the unit apart, and the whole amount on hover where the figure is shortened. */
   const amount = (text: string, covered: number) => {

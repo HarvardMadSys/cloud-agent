@@ -26,9 +26,11 @@ import { fakePollTimers } from '@/test/pollTimers';
 import AdminSandboxesPage from './page';
 
 const auth = vi.hoisted(() => ({ id: 'admin-one' }));
+const router = vi.hoisted(() => ({ push: vi.fn() }));
 vi.mock('next/navigation', async (importOriginal) => ({
   ...(await importOriginal<typeof import('next/navigation')>()),
   useSearchParams: () => new URLSearchParams(window.location.search),
+  useRouter: () => router,
 }));
 vi.mock('@/lib/api/adminSettings', () => ({
   getAgentAdminSettings: async () => ({
@@ -131,6 +133,138 @@ afterEach(() => {
   vi.useRealTimers();
 });
 
+describe('the map of the running sandboxes', () => {
+  const map = () => screen.getByRole('region', { name: 'By server' });
+  const key = (name: RegExp) =>
+    within(within(map()).getByRole('group', { name: 'Activity' })).getByRole('button', { name });
+  const cells = () => [...map().querySelectorAll<HTMLAnchorElement>('a[data-id]')];
+  const lit = () => cells().flatMap((one) => ('off' in one.dataset ? [] : [one.dataset.id]));
+  const rows = [
+    adminSandbox('turn', { active_attempt_count: 1 }),
+    adminSandbox('idle', { last_incident: 'agent_restarted' }),
+    adminSandbox('far', { host: 'host-two', active_operation_count: 1 }),
+  ];
+
+  it('has a cell for each, and filters the list by its key and its servers', async () => {
+    await open(rows);
+    expect(cells().map(({ dataset }) => dataset.id)).toEqual(['idle', 'turn', 'far']);
+    expect(map()).toHaveTextContent('host-one1 running, 1 idle');
+    expect(key(/^Running a turn/)).toHaveTextContent('Running a turn 1');
+    expect(within(map()).queryByRole('button', { name: /^Silent/ })).toBeNull();
+
+    fireEvent.click(key(/^In use/));
+    expect(titles()).toEqual(['Task far']);
+    expect(lit()).toEqual(['far']);
+    expect(window.location.search).toBe('?activity=busy');
+    fireEvent.click(key(/^In use/));
+
+    const server = within(map()).getByRole('button', { name: 'host-one' });
+    fireEvent.click(server);
+    expect(server).toHaveAttribute('aria-pressed', 'true');
+    expect(lit()).toEqual(['idle', 'turn']);
+    fireEvent.click(server);
+    expect(lit()).toHaveLength(3);
+    fireEvent.click(key(/^Incident/));
+    expect(titles()).toEqual(['Task idle']);
+  });
+
+  it('opens the sandbox of a cell, and ticks it instead while rows are ticked', async () => {
+    await open(rows);
+    fireEvent.click(cells()[0]);
+    expect(router.push).toHaveBeenCalledWith('/admin/sandboxes/idle');
+    tick('Select Task turn');
+    fireEvent.click(cells()[0]);
+    expect(router.push).toHaveBeenCalledTimes(1);
+    expect(screen.getByRole('checkbox', { name: 'Select Task idle' })).toBeChecked();
+    expect(cells().filter(({ dataset }) => 'ringed' in dataset)).toHaveLength(2);
+  });
+
+  it('reads out the cell under the mouse', async () => {
+    await open(rows);
+    fireEvent.pointerOver(cells()[0]);
+    expect(map()).toHaveTextContent(
+      'Task idle · Idle 1m · Does not stop by itself · Incident: agent restarted',
+    );
+    fireEvent.pointerLeave(cells()[0].closest('[class*=blocks]')!);
+    expect(map()).not.toHaveTextContent('Does not stop by itself');
+  });
+
+  it('claims nothing of a silent server but how long it has been', async () => {
+    const heard = new Date(Date.parse(observedAt) - 42 * 60_000).toISOString();
+    await open([
+      adminSandbox('mute', { host_last_heartbeat_at: heard }),
+      adminSandbox('one', { host: 'host-two' }),
+    ]);
+    expect(map()).toHaveTextContent('host-oneSilent 42m');
+    expect(key(/^Silent/)).toHaveTextContent('Silent 1');
+    expect(key(/^Idle/)).toHaveTextContent('Idle 1');
+    expect(figure('Running')).toBe('Running21 idle');
+    fireEvent.click(key(/^Idle/));
+    expect(titles()).toEqual(['Task one']);
+  });
+
+  it('does not call servers silent for the time since a list was read', async () => {
+    fakePollTimers();
+    await open([adminSandbox('one')]);
+    expect(key(/^Idle/)).toHaveTextContent('Idle 1');
+    list.mockRejectedValue(new APIError('SERVER_ERROR', 'boom', 500));
+    await act(async () => vi.advanceTimersByTimeAsync(300_000));
+    expect(key(/^Idle/)).toHaveTextContent('Idle 1');
+    expect(figure('Running')).toBe('Running11 idle');
+  });
+
+  it('counts in its key what each choice leaves, and keeps one that is let go of', async () => {
+    window.history.replaceState(null, '', '/admin/sandboxes?host=host-two&activity=silent');
+    await open(rows);
+    expect(key(/^Running a turn/)).toHaveTextContent('Running a turn 0');
+    expect(key(/^In use/)).toHaveTextContent('In use 1');
+    fireEvent.click(key(/^Silent/));
+    expect(key(/^Silent/)).toHaveAttribute('aria-pressed', 'false');
+  });
+
+  it('ticks no cell whose row is not in the list', async () => {
+    await open(rows);
+    fireEvent.click(within(map()).getByRole('button', { name: 'host-one' }));
+    tick('Select Task turn');
+    const far = cells().find(({ dataset }) => dataset.id === 'far')!;
+    fireEvent.click(far);
+    expect(router.push).not.toHaveBeenCalled();
+    expect('ringed' in far.dataset).toBe(false);
+  });
+
+  it('keeps a server past the first ones once it was chosen', async () => {
+    const many = Array.from({ length: 10 }, (_, at) => adminSandbox(`${at}`, { host: `h-${at}` }));
+    await open(many);
+    const servers = () => within(map()).getAllByRole('button', { name: /^h-/ });
+    const names = servers().map(({ dataset }) => dataset.server);
+    cleanup();
+    const folded = many.find(({ host }) => !names.includes(host))!.host;
+    window.history.replaceState(null, '', `/admin/sandboxes?host=${folded}`);
+    await open(many);
+    const chosen = within(map()).getByRole('button', { name: folded });
+    chosen.focus();
+    fireEvent.click(chosen);
+    expect(chosen).toHaveAttribute('aria-pressed', 'false');
+    expect(chosen).toHaveFocus();
+  });
+
+  it('focuses the first server that Show all adds', async () => {
+    await open(
+      Array.from({ length: 10 }, (_, at) => adminSandbox(`${at}`, { host: `host-${at}` })),
+    );
+    const before = within(map()).getAllByRole('button', { name: /^host-/ });
+    fireEvent.click(within(map()).getByRole('button', { name: 'Show all 10 servers' }));
+    expect(within(map()).getAllByRole('button', { name: /^host-/ })).toHaveLength(10);
+    expect(document.activeElement).toHaveAttribute('data-server', `host-${before.length}`);
+  });
+
+  it('is there for the running ones alone, and says so when there are none', async () => {
+    await open([adminSandbox('gone', { state: 'stopped' })]);
+    expect(map()).toHaveTextContent('No server has a sandbox running.');
+    expect(cells()).toHaveLength(0);
+  });
+});
+
 describe('the list of sandboxes', () => {
   it('names each server and links to it, and each task to its sandbox', async () => {
     vi.mocked(getComputeServers).mockResolvedValue({
@@ -180,8 +314,8 @@ describe('the list of sandboxes', () => {
     vi.setSystemTime(new Date('2026-10-11T10:00:00Z'));
     await open([
       adminSandbox('fresh'),
-      adminSandbox('silent', { host_last_heartbeat_at: '2026-10-10T09:18:00Z' }),
-      adminSandbox('never', { host_last_heartbeat_at: null }),
+      adminSandbox('silent', { host: 'host-two', host_last_heartbeat_at: '2026-10-10T09:18:00Z' }),
+      adminSandbox('never', { host: 'host-three', host_last_heartbeat_at: null }),
     ]);
     expect(row('Task silent')).toHaveTextContent('Silent 42m');
     // On a phone, where the server's column folds, the line stands under the state.
@@ -190,9 +324,24 @@ describe('the list of sandboxes', () => {
     expect(row('Task fresh')).not.toHaveTextContent('Silent');
     await act(async () => vi.advanceTimersByTimeAsync(20_000));
     expect(row('Task fresh')).not.toHaveTextContent('Silent');
+    // Without another answer nobody knows whether it is silent, and the rows say what the map says.
     list.mockRejectedValue(new APIError('SERVER_ERROR', 'boom', 500));
-    await act(async () => vi.advanceTimersByTimeAsync(72_000));
-    expect(row('Task fresh')).toHaveTextContent('Silent');
+    await act(async () => vi.advanceTimersByTimeAsync(300_000));
+    expect(row('Task fresh')).not.toHaveTextContent('Silent');
+    expect(screen.getByRole('button', { name: /^Silent/ })).toHaveTextContent('Silent 2');
+    expect(row('Task silent')).toHaveTextContent('Silent 47m');
+  });
+
+  it('keeps the map away while a list that failed is asked for again', async () => {
+    fakePollTimers();
+    list.mockRejectedValue(new APIError('SERVER_ERROR', 'boom', 500));
+    render(<AdminSandboxesPage />);
+    await act(async () => vi.advanceTimersByTimeAsync(1_000));
+    const region = () => screen.queryByRole('region', { name: 'By server' });
+    expect(region()).toBeNull();
+    list.mockImplementation(() => new Promise(() => {}));
+    await act(async () => vi.advanceTimersByTimeAsync(31_000));
+    expect(region()).toBeNull();
   });
 
   it('says so of a sandbox that has stopped or is lost too, but not of a deleted one', async () => {
@@ -235,20 +384,30 @@ describe('the list of sandboxes', () => {
   it('counts the time that later pages took in the age of the first', async () => {
     fakePollTimers();
     const rest = deferred<Answer>();
+    // 85 of the 90 seconds before its page was read.
+    const quiet = '2026-10-10T09:58:35Z';
     list
-      .mockResolvedValueOnce(page([adminSandbox('one')], 'next'))
+      .mockResolvedValueOnce(page([adminSandbox('one', { host_last_heartbeat_at: quiet })], 'next'))
       .mockReturnValueOnce(rest.promise);
     await open();
     await act(async () => vi.advanceTimersByTimeAsync(100_000));
     const later = '2026-10-10T10:01:40Z';
     await act(async () =>
       rest.resolve({
-        ...page([adminSandbox('two', { host_last_heartbeat_at: later })]),
+        ...page([adminSandbox('two', { host: 'host-two', host_last_heartbeat_at: later })]),
         observed_at: later,
       }),
     );
     expect(row('Task one')).toHaveTextContent('Silent');
     expect(row('Task two')).not.toHaveTextContent('Silent');
+  });
+
+  it('goes by the latest answer that any row of a server tells of', async () => {
+    await open([
+      adminSandbox('new'),
+      adminSandbox('old', { host_last_heartbeat_at: '2026-10-10T09:18:00Z' }),
+    ]);
+    expect(row('Task old')).not.toHaveTextContent('Silent');
   });
 
   it('is shown once every page is read, not before', async () => {
@@ -522,7 +681,7 @@ describe('the views and filters', () => {
     expect(titles()).toEqual(['Task a', 'Task b']);
     choose('Activity', 'Idle');
     expect(titles()).toEqual(['Task b']);
-    expect(screen.getByText('1 of 4 sandboxes')).toBeInTheDocument();
+    expect(screen.getByText('1 of 4 sandboxes', { selector: '[role=status]' })).toBeInTheDocument();
     fireEvent.change(screen.getByRole('searchbox', { name: 'Search sandboxes' }), {
       target: { value: 'nothing such' },
     });

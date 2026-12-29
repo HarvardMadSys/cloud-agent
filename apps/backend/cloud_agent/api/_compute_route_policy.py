@@ -26,7 +26,8 @@ _STORAGE_ERRORS: dict[ConflictCode, str] = {
         "release it first."
     ),
     ConflictCode.DEPLOYMENT_PROFILE_PENDING: (
-        "This setup is still being prepared; finish it, or start a new setup, first."
+        "This setup is still being prepared; under Server setup, try again or prepare with "
+        "other settings first."
     ),
     ConflictCode.DEPLOYMENT_PROFILE_REMOVED: "This server setup was removed; choose another one.",
     ConflictCode.CONNECTION_IN_USE: (
@@ -35,8 +36,8 @@ _STORAGE_ERRORS: dict[ConflictCode, str] = {
     ),
     ConflictCode.SETUP_CONNECTION_IN_USE: (
         "Server setup's saved settings reach the control-plane machine with this "
-        "SSH key, for a setup still being prepared and for the next run; run "
-        "Configure automatically with another key first."
+        "SSH key, for a setup still being prepared and for the next run; "
+        "prepare again with another key first."
     ),
     ConflictCode.DEFAULTS_CONNECTION_IN_USE: (
         "Every server signs in with this SSH key; choose another under SSH key in "

@@ -8,12 +8,8 @@ import {
   type RemovedFilter,
   type SandboxFilters,
 } from './filters';
-import {
-  defaultSortDirection,
-  SORT_OPTIONS,
-  type SandboxActivityFilter,
-  type SandboxSort,
-} from './inventory';
+import { defaultSortDirection, SORT_OPTIONS, type SandboxSort } from './inventory';
+import { ACTIVITIES, type SandboxActivityFilter } from './sandboxKinds';
 
 /**
  * The Server filter's choices: each host by its server's name, sorted by what it
@@ -73,11 +69,7 @@ export function sandboxListFilters(
       label: 'Activity',
       value: activity,
       initial: 'all',
-      options: [
-        { value: 'all', label: 'Any activity' },
-        { value: 'executing', label: 'Running a turn' },
-        { value: 'idle', label: 'Idle' },
-      ],
+      options: ACTIVITIES,
       onChange: (next) => change({ activity: next }),
     }),
     choiceFilter({
