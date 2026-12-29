@@ -220,7 +220,9 @@ export function leaveGhost(element: HTMLElement, options: GhostOptions = {}): vo
     try {
       const leaving = panel ? from.transform : `${from.transform} scale(0.98)`;
       exitCopy(ghost, from, { opacity: 0, transform: leaving });
-      if (panel) playExit(panel, { transform: 'scale(1)' }, { transform: 'scale(0.98)' });
+      // A drawer goes back over the edge it came from.
+      const away = panel?.matches('.ui-drawer-panel') ? 'translateX(24px)' : 'scale(0.98)';
+      if (panel) playExit(panel, { transform: 'scale(1)' }, { transform: away });
     } catch {
       ghost.remove();
     }

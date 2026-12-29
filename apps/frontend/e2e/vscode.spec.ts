@@ -11,6 +11,11 @@ test.afterEach(noUnknownCalls);
 
 test.setTimeout(90_000);
 
+/** For a test that opens the editor, which a build may be without (`next.config.js`). */
+function needsEditor() {
+  test.skip(process.env.CLOUD_AGENT_BUILD_WITHOUT_VSCODE === '1', 'This build is without VS Code');
+}
+
 async function offer(page: Page, extensions: string[] = []) {
   await page.route('**/api/v1/agent/config', async (route) => {
     const response = await route.fetch();
@@ -69,6 +74,7 @@ test('says that it is off to a reader who has the address', async ({ page }) => 
 test('opens the workspace, saves to it, and asks before saving over the agent', async ({
   page,
 }, info) => {
+  needsEditor();
   const refusals: string[] = [];
   page.on('console', (message) => {
     if (/Content.Security.Policy|Refused to/i.test(message.text())) refusals.push(message.text());
@@ -120,6 +126,7 @@ test('opens the workspace, saves to it, and asks before saving over the agent', 
 });
 
 test('opens the chat’s terminal and ends it with the page', async ({ page, request }, info) => {
+  needsEditor();
   await offer(page);
   // By the service and not a route: a route holds what a closing page sends.
   const entries = [{ name: 'README.md', path: 'README.md', kind: 'file', size: 7 }];
@@ -180,6 +187,7 @@ test('installs an allowed extension, keeps it, and gives it the workspace but no
   request,
   baseURL,
 }, info) => {
+  needsEditor();
   // What a page asks for as it reloads goes past `serve`, to the service.
   await configure(request, { files: {} });
   const files = new Map([
@@ -229,6 +237,7 @@ test('installs an allowed extension, keeps it, and gives it the workspace but no
 test('starts with the extensions that come with it, and recommends the others', async ({
   page,
 }) => {
+  needsEditor();
   const files = new Map([['probe.txt', '']]);
   await offer(page, ['esbenp.prettier-vscode']);
   await serve(page, files);
@@ -251,6 +260,7 @@ test('starts with the extensions that come with it, and recommends the others', 
 });
 
 test('has no extensions where an administrator allows none', async ({ page }) => {
+  needsEditor();
   await offer(page);
   await serve(page, new Map([['README.md', '# Demo']]));
   await page.goto('/vscode/source');

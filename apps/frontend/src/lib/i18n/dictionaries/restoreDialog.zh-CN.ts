@@ -22,6 +22,7 @@ export const restoreDialogZhCN: Record<keyof typeof restoreDialogEn, string> = {
   'restore.aboutOpen': '仍在运行的程序可能会继续使用它已打开的文件。',
   'restore.aboutAgents': '共用这些文件的 Agent 会在下一次运行时得到告知。',
   'restore.failed': '无法恢复文件。',
+  'restore.inUse': '未恢复任何文件：服务器上仍有使用这些文件的运行尚未结束。请稍后再试。',
   'restore.comparing': '正在比较文件…',
   'restore.compareFailed': '无法比较文件。',
   'restore.nothing': '文件已经是当时的样子。',

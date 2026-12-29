@@ -1,6 +1,6 @@
 'use client';
 
-import { Fragment, useId, useRef, useState, type ReactNode } from 'react';
+import { Fragment, useId, useRef, useState, type ReactNode, type RefObject } from 'react';
 import {
   MENU_ACTIONS,
   MENU_DIVIDER,
@@ -25,6 +25,51 @@ export interface RowMenuItem {
   disabled?: boolean;
   /** Set off by a rule above it. */
   separated?: boolean;
+}
+
+/** The rows of a menu of actions. Choosing one closes the menu and refocuses its button. */
+export function MenuItems({
+  items,
+  trigger,
+  onChosen,
+}: {
+  items: RowMenuItem[];
+  trigger: RefObject<HTMLButtonElement>;
+  onChosen: () => void;
+}) {
+  return (
+    <>
+      {items.map((item) => (
+        <Fragment key={item.label}>
+          {item.separated ? <div role="separator" className={MENU_DIVIDER} /> : null}
+          <button
+            type="button"
+            role="menuitem"
+            tabIndex={-1}
+            aria-label={item.name}
+            title={item.title}
+            disabled={item.disabled}
+            className={
+              item.disabled
+                ? menuRowClass({ disabled: true })
+                : item.destructive
+                  ? MENU_ROW_DESTRUCTIVE
+                  : MENU_ROW
+            }
+            onClick={() => {
+              if (!trigger.current) return;
+              onChosen();
+              trigger.current.focus();
+              item.onSelect(trigger.current);
+            }}
+          >
+            {item.icon}
+            {item.label}
+          </button>
+        </Fragment>
+      ))}
+    </>
+  );
 }
 
 /** A row's less frequent actions behind one "more" button. Choosing one refocuses the button. */
@@ -95,35 +140,7 @@ export function RowMenu({
           className={`${MENU_ACTIONS} ${MENU_POSITIONED}`}
           onKeyDown={popup.onKeyDown}
         >
-          {items.map((item) => (
-            <Fragment key={item.label}>
-              {item.separated ? <div role="separator" className={MENU_DIVIDER} /> : null}
-              <button
-                type="button"
-                role="menuitem"
-                tabIndex={-1}
-                aria-label={item.name}
-                title={item.title}
-                disabled={item.disabled}
-                className={
-                  item.disabled
-                    ? menuRowClass({ disabled: true })
-                    : item.destructive
-                      ? MENU_ROW_DESTRUCTIVE
-                      : MENU_ROW
-                }
-                onClick={() => {
-                  if (!trigger.current) return;
-                  setOpen(false);
-                  trigger.current.focus();
-                  item.onSelect(trigger.current);
-                }}
-              >
-                {item.icon}
-                {item.label}
-              </button>
-            </Fragment>
-          ))}
+          <MenuItems items={items} trigger={trigger} onChosen={() => setOpen(false)} />
         </div>
       ) : null}
     </>

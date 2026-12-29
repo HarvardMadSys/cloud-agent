@@ -44,19 +44,100 @@ user's whole task.
 Never name a new field a bare `generation`: say what it counts, as in
 `sandbox_generation` or `residency_generation`.
 
+## The layers
+
+A module imports only from its own layer and the layers below it, and the
+packages of one layer do not import each other in a circle. Imports inside
+functions and for types count too.
+[`apps/backend/architecture.toml`](../../apps/backend/architecture.toml) names
+the layers and lists the imports that still break these rules.
+`tests/unit/test_layers.py` refuses a new one, and an exception that is no
+longer needed, so the list only gets shorter. After a change to a layer, run
+`uv run python scripts/render_layers.py`, which writes this picture and table.
+In the picture, `container` stands for the modules of `container/` that no other
+layer names.
+
+<!-- layers:begin: generated, edit apps/backend/architecture.toml instead -->
+
+```text
+CONTROL PLANE  cloud_agent/
+  programs      app  bootstrap
+  routes        api  metrics  workers
+  application   application  deployment  goals
+  adapters      providers  sandbox_manager  storage
+  capabilities  accounts  attachments  context  environments  file_activity  insights  mcp
+                measurement  memory  profile  profiling  sandbox_archive  skills
+                source_control  usage
+  ports         ports
+  schemas       schemas
+  domain        domain  task_titles
+  foundation    crypto  logging_utils  setting_definition  settings  tokens
+
+HOST  cloud_agent_host/
+  programs      archive_relay  candidate_check  claimed_job  control_plane_client
+                environment_tests  ephemeral_sign_in  event_sender  manager_api
+                question_change_signals  runner  runtime_downloads  runtime_probe
+                runtime_probe_model  runtime_qualification  sandbox_incident_routes
+                sandbox_manager  sandbox_manager_client  sandbox_manager_profiling_policy
+                service  terminal_session  turn
+  supervisor    archive  supervisor
+  sessions      drivers  environment_preparation  environment_process  github_relay_trust
+                kept_logins  launch  member_setup  model_passthrough  model_request_log
+                native_memories  native_process_input  platform_instructions
+                protocol_translator  resident_launch_config  resident_probe
+                resident_transport  retained_workspace  runtimes  sandbox_browser
+                sandbox_incidents  sandbox_mcp  setup  ssh_access  subscription_sign_in
+                upload_import  workspace_download  workspace_git  workspace_history
+  sandbox       container.chat_sandbox  container.chat_sandbox_create
+                container.chat_sandbox_exec  container.chat_sandbox_listing
+                container.chat_sandbox_markers  container.chat_sandbox_members
+                container.chat_sandbox_observation  container.chat_sandbox_terminal
+                container.chat_sandbox_workspace  container.chat_sandbox_writers
+                container.retained_backend
+  guard         network  observe
+  engine        action_receipts  container  host_capacity  memory_room  runtime_images
+                storage_admission  storage_attestation
+  foundation    atomic_file  bounded_output  driver_errors  github_relay_env  guest_json
+                harness_event  line_guard  logging_utils  measurement_delivery  operation_call
+                project_repositories  request_meter  session_lifecycle  shared_client
+                shortened_record  stream_deltas  stream_redaction
+```
+
+| Program | Layer | What it holds |
+|---|---|---|
+| Control plane | `programs` | The listeners, and what starts and stops with a process |
+| Control plane | `routes` | HTTP routes, background loops and the metrics listener |
+| Control plane | `application` | Flows: use cases that need several of the layers below |
+| Control plane | `adapters` | Access to PostgreSQL, to hosts and to outside providers |
+| Control plane | `capabilities` | The rules and services of one feature each |
+| Control plane | `ports` | Interfaces that a layer above implements |
+| Control plane | `schemas` | The wire models of the API, the hosts and the workers |
+| Control plane | `domain` | Rules and vocabulary, without I/O |
+| Control plane | `foundation` | Settings, encryption, tokens and logging |
+| Host | `programs` | The runner and the Sandbox Manager: their commands, routes, claims and turns |
+| Host | `supervisor` | The life of a sandbox group, with its archives and checkpoints |
+| Host | `sessions` | Live CLI sessions, the adapter of each CLI, and what a member gets before and beside its CLI |
+| Host | `sandbox` | The container of one group: its members, files, terminals and markers |
+| Host | `guard` | The network guard, and the observers of a sandbox |
+| Host | `engine` | Docker and Kata, and facts about the host |
+| Host | `foundation` | Helpers that need nothing else of the host |
+
+<!-- layers:end -->
+
 ## Follow a control-plane request
 
 ```mermaid
 flowchart TD
     App[app.py: listener and route assembly] --> API[api/: HTTP adapters]
     API --> Flows[application/ and services: orchestration]
-    API --> Ports[ports/: capability contracts]
-    Flows --> Ports
+    API --> Assembly[storage/assembly.py: every stored capability]
+    Flows --> Assembly
     Flows --> Domain[domain/: rules and vocabulary]
     Bootstrap[bootstrap/: resource and lifecycle assembly] --> Workers[workers/: background loops]
     Workers --> Flows
-    Bootstrap --> Storage[storage/: Postgres implementations]
-    Storage --> Ports
+    Workers --> Assembly
+    Bootstrap --> Assembly
+    Assembly --> Storage[storage/repositories/: SQL and transactions]
     Storage --> Domain
 ```
 
@@ -80,9 +161,9 @@ shutdown.
 | `schemas/` | Pydantic request, response, and host/worker wire models | A transport field or validation rule changes |
 | `application/` | Admission, follow-ups, Fork, delivery, reconciliation, and other flows | A use case coordinates several capabilities |
 | `domain/` | Execution state, request identity, and business vocabulary | A rule is independent of persistence and HTTP |
-| `ports/` | Narrow typed capabilities | A caller needs a new operation from an adapter |
+| `ports/` | Contracts with several implementations, and the storage ports still to be removed | Such a contract changes |
 | `storage/assembly.py` | Construction of Postgres repository capabilities | A storage capability is wired into the service |
-| `storage/repositories/` | SQL and transaction/fencing behavior | A durable query or mutation changes |
+| `storage/repositories/` | SQL, transactions and fencing, and the contract of each method in its docstring | A caller needs a new query or mutation, or one changes |
 | `workers/` | Scheduled work and recovery loops | Work continues independently of a request; queue and goal recovery cannot hold up attempt lease recovery |
 | `bootstrap/` | Resources and lifecycle | A component must be constructed, started, or closed |
 | `metrics/` | The private Prometheus listener and what it measures | An operator needs another metric |
@@ -120,20 +201,34 @@ The modules at the top level are `app.py`, `settings.py` and
 
 Storage and errors follow four rules:
 
-- Outside `storage/`, callers import only the storage assembly and type against
-  the capabilities they use, such as `store.host_pool` or
-  `store.pending_messages`. They never import a Postgres repository or reach
-  through the assembly to its pool.
-- A port imports only `domain/`, `schemas/`, `cloud_agent_shared`, other ports
-  and libraries, because its caller and its implementation both depend on what
-  it names. Move a type a new port needs to `domain/` or `schemas/` first.
-- Do not add a port that only repeats its repository's methods. Let the
-  assembly name the repository class, and have each caller declare the narrow
-  Protocol it uses, as `api/config.py` does for model preferences.
+- Routes, application flows and workers take `Storage` from
+  `cloud_agent.storage.assembly` and call `store.<capability>.<method>`, as
+  `api/teams.py` does. The repository's method and its docstring are the
+  contract. Nothing outside `storage/` imports a repository module, names a
+  repository's `Postgres` class or reaches through the assembly to its pool.
+- A package below storage, such as `skills/` or `sandbox_archive/`, never
+  imports `Storage`, because storage imports it. When it needs a few stored
+  operations, it declares a small Protocol of its own and its caller passes the
+  capability, as with `_ArchivePolicySource` in
+  `sandbox_archive/sandbox_archive.py`. `insights/`, `mcp/`, `measurement/`,
+  `providers/` and `sandbox_manager/` follow the same rule, although storage
+  does not import them all.
+- A port stays in `ports/` only if it has several implementations, as
+  `ChangeWakes` and the adapters in `ports/external/` do. The other storage
+  ports each repeat one repository and are to be removed:
+  `tests/unit/test_storage_ports.py` lists them and refuses a new one. A port
+  imports only `domain/`, `schemas/`, `cloud_agent_shared`, other ports and
+  libraries, because its callers and its implementations depend on what it
+  names.
 - Application flows raise the domain errors `Refused` and `Unavailable`
   (`domain/errors.py`), never HTTP errors; `api/errors.py` maps them to a
   status, headers and body. A test refuses FastAPI and Starlette imports in
   `application/` and `domain/`.
+
+A test gives a route or a flow `partial_storage(teams=...)` from
+`tests/support/storage.py`, a `Storage` with only the capabilities it names.
+`capability_mock("teams")` is a mock of one capability that refuses a call the
+repository's method would not take.
 
 `mcp/runtime.py` owns MCP sessions: lazy host construction, fenced reaping,
 maintenance and closing. The relay's handlers and bootstrap both call it
