@@ -7,6 +7,10 @@ import { NimboArt, type ReactionMood } from './NimboArt';
 import { NIMBO_PROPS } from './props';
 import { reactionArt } from './reactionArt';
 import { ReactionFace, ReactionMarks } from './ReactionFaces';
+// Loaded on first use: here before the first test, so that no wait includes it.
+import './props/flower';
+import './props/nightcap';
+import './props/papers';
 
 afterEach(cleanup);
 
