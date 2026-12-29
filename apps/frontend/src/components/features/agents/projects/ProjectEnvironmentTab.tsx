@@ -91,7 +91,7 @@ export function ProjectEnvironmentTab({
                 {(control) => (
                   <textarea
                     {...control}
-                    className="ui-input min-h-24 w-full font-mono text-xs"
+                    className="ui-input ui-input-code min-h-24 w-full"
                     value={value[key] ?? ''}
                     spellCheck={false}
                     onChange={(event) => onChangeValue({ ...value, [key]: event.target.value })}

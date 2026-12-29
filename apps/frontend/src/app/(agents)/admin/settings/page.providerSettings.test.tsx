@@ -5,6 +5,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { getAgentAdminSettings } from '@/lib/api/adminSettings';
 import { chooseOption } from '@/components/ui/__tests__/select';
+import { saveBar } from '@/components/features/admin/values/editingTestHelpers';
 import AdminSettingsPage from './page';
 import { settingsRead } from './settingsRead';
 import { accountProviderSnapshot } from './settingsTestFixtures';
@@ -88,7 +89,6 @@ describe('settings search over provider settings', () => {
     vi.mocked(getAgentAdminSettings).mockResolvedValue(accountProviderSnapshot());
     render(<AdminSettingsPage />);
     await settingsRead();
-    fireEvent.click(screen.getByRole('button', { name: 'Edit Account email settings' }));
     chooseOption(screen.getByRole('combobox', { name: 'Email provider' }), 'Tencent SES');
 
     expect(searchResults('SMTP host')).toEqual([]);
@@ -101,11 +101,8 @@ describe('settings search over provider settings', () => {
     await waitFor(() => expect(field('accounts.tencent_secret_key')).toHaveFocus());
 
     // The unsaved choice is withdrawn: a link to a credential opens the provider instead.
-    fireEvent.click(screen.getByRole('button', { name: 'Cancel editing Account email' }));
+    fireEvent.click(within(saveBar()).getByRole('button', { name: 'Discard' }));
     expect(searchResults('SecretKey')).toEqual([]);
-    await waitFor(() =>
-      expect(screen.getByRole('button', { name: 'Edit Account email settings' })).toHaveFocus(),
-    );
     window.location.hash = '#application-setting-accounts.tencent_secret_key';
     await waitFor(() => expect(field('accounts.email_provider')).toHaveFocus());
     expect(field('accounts.tencent_secret_key')).toBeNull();

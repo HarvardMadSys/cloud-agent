@@ -17,7 +17,7 @@ import { APIError } from '@/lib/utils/errors';
 import { EnvironmentManager } from './EnvironmentManager';
 import { chooseOption, optionNames } from '@/components/ui/__tests__/select';
 import { agentConfig } from '@/test/connectionConfig';
-import { expectWaiting, held, press } from '@/test/heldRequest';
+import { expectReady, expectWaiting, held, press } from '@/test/heldRequest';
 import { setBrowserLocale } from '@/test/browserLocale';
 import {
   globalEnvironment,
@@ -126,6 +126,43 @@ it('says a failed read that came with no words of its own, instead of loading fo
   vi.mocked(listEnvironments).mockRejectedValue(new APIError('UNKNOWN_ERROR', '', 500));
   render(<EnvironmentManager />);
   expect(await screen.findByRole('alert')).toHaveTextContent('common.failed');
+});
+
+it('offers Retry when the list cannot be read, then works as if it had been', async () => {
+  vi.mocked(listEnvironments).mockRejectedValueOnce(new Error('offline'));
+  render(<EnvironmentManager />);
+  const retry = await screen.findByRole('button', { name: 'Retry' });
+  expect(screen.getByRole('button', { name: 'environment.new' })).toBeDisabled();
+  press(retry);
+  expect(await screen.findByText('org/web')).toBeInTheDocument();
+  expect(screen.queryByRole('alert')).toBeNull();
+  expect(screen.getByRole('button', { name: 'environment.new' })).toBeEnabled();
+  expect(screen.getByRole('heading', { level: 1 })).toHaveFocus();
+});
+
+it('keeps focus on Retry while the list is read, and when it still cannot be', async () => {
+  vi.mocked(listEnvironments).mockRejectedValueOnce(new Error('offline'));
+  render(<EnvironmentManager />);
+  const retry = await screen.findByRole('button', { name: 'Retry' });
+  const again = held<Awaited<ReturnType<typeof listEnvironments>>>();
+  vi.mocked(listEnvironments).mockReturnValueOnce(again.promise);
+  press(retry);
+  expectWaiting(retry, listEnvironments, 2);
+  await again.refuse(new Error('offline'));
+  expectReady(retry);
+  expect(retry).toHaveFocus();
+});
+
+it('reads the list again on Retry after a change that went through, and changes nothing twice', async () => {
+  vi.mocked(setEnvironmentDefault).mockResolvedValue(undefined as never);
+  render(<EnvironmentManager />);
+  const row = (await screen.findByText('Integration')).closest('li')!;
+  fireEvent.click(within(row).getByRole('button', { name: 'environment.manageItem' }));
+  vi.mocked(listEnvironments).mockRejectedValueOnce(new Error('offline'));
+  fireEvent.click(screen.getByRole('menuitem', { name: 'environment.makeDefault' }));
+  press(await screen.findByRole('button', { name: 'Retry' }));
+  await waitFor(() => expect(screen.queryByRole('alert')).toBeNull());
+  expect(setEnvironmentDefault).toHaveBeenCalledTimes(1);
 });
 
 it('opens the shared editor for global variables, an environment, or a new one', async () => {

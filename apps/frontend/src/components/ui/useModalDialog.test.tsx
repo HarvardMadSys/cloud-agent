@@ -81,6 +81,39 @@ describe('shared modal ownership', () => {
     },
   );
 
+  it('keeps from the page an Escape that drops a word being composed', () => {
+    const page = vi.fn();
+    render(
+      <Modal title="Name" onClose={vi.fn()}>
+        <input aria-label="Name" />
+      </Modal>,
+    );
+    window.addEventListener('keydown', page);
+    fireEvent.keyDown(screen.getByRole('textbox'), { key: 'Escape', isComposing: true });
+    window.removeEventListener('keydown', page);
+    expect(page).not.toHaveBeenCalled();
+  });
+
+  it('leaves an outer dialog open when a popup in the inner one has the Escape', () => {
+    const [outer, inner] = [vi.fn(), vi.fn()];
+    const dialogs = (nested: boolean) => (
+      <Modal title="Outer" onClose={outer}>
+        {nested && (
+          <Modal title="Inner" onClose={inner}>
+            <div data-modal-popup="owner">
+              <button>Choice</button>
+            </div>
+          </Modal>
+        )}
+      </Modal>
+    );
+    const { rerender } = render(dialogs(false));
+    rerender(dialogs(true));
+    fireEvent.keyDown(screen.getByRole('button', { name: 'Choice' }), { key: 'Escape' });
+    expect(inner).not.toHaveBeenCalled();
+    expect(outer).not.toHaveBeenCalled();
+  });
+
   it('restores nested isolation, focus, and the original inert and overflow values', () => {
     function Nested() {
       const [parent, setParent] = useState(false);

@@ -20,7 +20,8 @@ if TYPE_CHECKING:
     from cloud_agent_shared.secret_redaction import SecretRedactor
 
 #: Normalized event kinds, in lockstep with ``agent_job_events.event_type`` and the
-#: frontend's ``types.ts``; anything else is reported as ``raw``.
+#: frontend's ``types.ts``; anything else is reported as ``raw``. The request meter adds
+#: ``cloud_agent_shared.model_request.MODEL_REQUEST``, which no CLI reports.
 THINKING = "thinking"
 MESSAGE = "message"
 TOOL_USE = "tool_use"
