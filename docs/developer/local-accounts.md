@@ -425,13 +425,16 @@ The provider implements the contract in the design:
 
 - an authorization page that sends `code` and `state` back to the redirect;
 - a token URL that takes `{code, code_verifier, client_id, redirect_uri}` as
-  JSON and answers `{access_token}`;
+  JSON and answers `{access_token}`, or 403 with
+  `{"detail": {"error": {"type": "account_unavailable"}}}` when the person's
+  account there may not sign in;
 - an RS256 token carrying `iss` (the issuer), `aud` (the client id), `sub`,
   `iat` and `exp`, signed with a key of at least 2048 bits that the keys URL
   publishes as a JWKS.
 
 The keys are kept for five minutes and fetched again for an unknown key id at
-most every 30 seconds. The token is checked once and never stored. The token
+most every 30 seconds. While the keys URL cannot be reached or answers with an
+outage, keys fetched in the last hour are still used. The token is checked once and never stored. The token
 and keys URLs are dialled under the address rules model connections are checked
 with, without following redirects. A HybridInference Gateway implements this
 contract: set `IDENTITY_ISSUER`, `IDENTITY_JWT_PRIVATE_KEY` and

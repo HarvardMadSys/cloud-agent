@@ -14,6 +14,7 @@ an email or any other attribute.
 from __future__ import annotations
 
 import asyncio
+import contextlib
 import hashlib
 import time
 from dataclasses import dataclass
@@ -76,6 +77,10 @@ LINKS_PER_HOUR = 5
 #: unknown kid.
 KEYS_TTL_S = 300.0
 KEYS_REFETCH_S = 30.0
+#: How old the kept keys may be when they stand in for a fetch that failed.
+KEYS_OUTAGE_S = 3600.0
+#: Answers that mean the provider could not serve a request now, not that it declined it.
+_BUSY = (408, 429)
 #: Seconds of clock difference allowed with the provider on ``iat`` and ``exp``.
 LEEWAY_S = 60
 
@@ -164,6 +169,14 @@ def _refused(provider: IdentityProvider) -> Refused:
         "invalid",
         "provider_sign_in_refused",
         f"{provider.name} did not confirm who you are. Start again.",
+    )
+
+
+def _account_unavailable(provider: IdentityProvider) -> Refused:
+    return Refused(
+        "forbidden",
+        "provider_account_unavailable",
+        f"{provider.name} does not let your account there sign in. Ask {provider.name} about it.",
     )
 
 
@@ -266,6 +279,13 @@ async def _request(
         raise _down(provider) from None
 
 
+def _error_type(answer: Any) -> Any:
+    """The ``detail.error.type`` of a provider's refusal, or ``None``."""
+    for name in ("detail", "error", "type"):
+        answer = answer.get(name) if isinstance(answer, dict) else None
+    return answer
+
+
 async def exchange_code(
     provider: IdentityProvider,
     *,
@@ -277,8 +297,9 @@ async def exchange_code(
 ) -> str:
     """The identity token the provider issues for this code and verifier.
 
-    A 4xx is the provider declining this code (``Refused``); any other answer
-    that carries no token is an outage (``Unavailable``).
+    A 4xx is the provider declining this code, or the person's account there
+    (``Refused``); any other answer that carries no token is an outage
+    (``Unavailable``).
     """
     if not code or len(code) > _MAX_CODE_CHARS:
         raise _refused(provider)
@@ -295,11 +316,13 @@ async def exchange_code(
         resolve=resolve,
         transport=transport,
     )
-    if 400 <= status < 500 and status not in (408, 429):
+    if 400 <= status < 500 and status not in _BUSY:
         logger.info(
             "agent_provider_sign_in_refused",
             extra={"event": "agent_provider_sign_in_refused", "http_status": status},
         )
+        if status == 403 and _error_type(answer) == "account_unavailable":
+            raise _account_unavailable(provider)
         raise _refused(provider)
     token = answer.get("access_token") if isinstance(answer, dict) else None
     if status != 200 or not isinstance(token, str) or not 0 < len(token) <= _MAX_TOKEN_CHARS:
@@ -343,7 +366,8 @@ class ProviderKeys:
     """The provider's published keys, kept :data:`KEYS_TTL_S` seconds.
 
     An unknown kid fetches them again, so a rotation is seen at once, but at most once
-    every :data:`KEYS_REFETCH_S` seconds.
+    every :data:`KEYS_REFETCH_S` seconds. Older keys, up to :data:`KEYS_OUTAGE_S`, serve
+    while the provider cannot be asked for them, never once it has answered.
     """
 
     def __init__(self, *, clock: Callable[[], float] = time.monotonic) -> None:
@@ -373,7 +397,7 @@ class ProviderKeys:
                 if held is None or (
                     kid not in held.keys and self._clock() - held.fetched_at >= KEYS_REFETCH_S
                 ):
-                    held = await self._fetch(provider, resolve=resolve, transport=transport)
+                    held = await self._fetch(provider, kid, resolve=resolve, transport=transport)
         key = held.keys.get(kid)
         if key is None:
             logger.info(
@@ -386,19 +410,32 @@ class ProviderKeys:
     async def _fetch(
         self,
         provider: IdentityProvider,
+        kid: str,
         *,
         resolve: Callable[[str, int], Awaitable[Iterable[str]]] | None,
         transport: httpx.AsyncBaseTransport | None,
     ) -> _KeySet:
-        status, answer = await _request(
-            provider, "GET", provider.jwks_url, resolve=resolve, transport=transport
-        )
+        status: int | None = None
+        answer = None
+        with contextlib.suppress(NoAnswer):
+            status, answer = await bounded_request(
+                "GET", provider.jwks_url, resolve=resolve, transport=transport
+            )
         keys = public_keys(answer) if status == 200 else {}
         if not keys:
             logger.warning(
                 "agent_provider_sign_in_keys_failed",
                 extra={"event": "agent_provider_sign_in_keys_failed", "http_status": status},
             )
+            held = self._held
+            if (
+                (status is None or status >= 500 or status in _BUSY)
+                and held is not None
+                and held.url == provider.jwks_url
+                and kid in held.keys
+                and self._clock() - held.fetched_at < KEYS_OUTAGE_S
+            ):
+                return held
             raise _down(provider)
         held = _KeySet(provider.jwks_url, self._clock(), keys)
         self._held = held

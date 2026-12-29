@@ -195,6 +195,23 @@ async def test_a_client_error_is_the_provider_declining_the_code(provider, statu
     assert provider.fetches("/jwks") == 0
 
 
+async def test_an_account_the_provider_does_not_let_in_is_told_apart_from_a_declined_code(provider):
+    provider.token_status = 403
+    provider.token_body = {"detail": {"error": {"type": "account_unavailable"}}}
+    with pytest.raises(Refused) as refused:
+        await identify(provider)
+    assert refused.value.type == "provider_account_unavailable"
+
+
+@pytest.mark.parametrize("body", [{"detail": "Forbidden"}, b"<html>blocked</html>", {"error": []}])
+async def test_a_403_that_does_not_name_the_account_is_a_declined_code(provider, body):
+    provider.token_status = 403
+    provider.token_body = body
+    with pytest.raises(Refused) as refused:
+        await identify(provider)
+    assert refused.value.type == "provider_sign_in_refused"
+
+
 @pytest.mark.parametrize(
     ("status", "body"),
     [
@@ -397,6 +414,64 @@ async def test_keys_that_cannot_be_read_are_an_outage(provider, status, body):
     with pytest.raises(Unavailable) as down:
         await identify(provider)
     assert down.value.type == "provider_sign_in_unavailable"
+
+
+def _unreachable_keys(provider: Provider, monkeypatch) -> None:
+    answers = provider.handler
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        if request.url.path.endswith("/jwks"):
+            raise httpx.ConnectTimeout("no answer")
+        return answers(request)
+
+    monkeypatch.setattr(provider, "handler", handler)
+
+
+@pytest.mark.parametrize("status", [None, 429, 502])
+async def test_kept_keys_serve_for_an_hour_while_the_provider_cannot_be_asked(
+    provider, monkeypatch, status
+):
+    clock = Clock()
+    keys = flow.ProviderKeys(clock=clock)
+    await identify(provider, keys)
+    if status is None:
+        _unreachable_keys(provider, monkeypatch)
+    else:
+        provider.keys_status = status
+    clock.now += flow.KEYS_OUTAGE_S - 1
+    assert await identify(provider, keys) == "user-42"
+    clock.now += 1
+    with pytest.raises(Unavailable):
+        await identify(provider, keys)
+
+
+@pytest.mark.parametrize(("status", "body"), [(200, {"keys": []}), (404, {}), (200, None)])
+async def test_kept_keys_do_not_outlast_an_answer_without_them(provider, status, body):
+    """The provider withdrew the key: a token it signed is refused, whatever was kept."""
+    clock = Clock()
+    keys = flow.ProviderKeys(clock=clock)
+    old = token(provider.key)
+    await identify(provider, keys)
+    provider.keys_status = status
+    provider.keys_body = body
+    if body is None:  # the next key alone
+        provider.key = _other_key()
+        provider.kid = "key-2"
+    provider.token_body = {"access_token": old}
+    clock.now += flow.KEYS_TTL_S
+    with pytest.raises((Refused, Unavailable)):
+        await identify(provider, keys)
+
+
+async def test_an_outage_does_not_accept_a_key_that_was_never_kept(provider):
+    clock = Clock()
+    keys = flow.ProviderKeys(clock=clock)
+    await identify(provider, keys)
+    provider.keys_status = 502
+    provider.token_body = {"access_token": token(provider.key, kid="made-up")}
+    clock.now += flow.KEYS_TTL_S
+    with pytest.raises(Unavailable):
+        await identify(provider, keys)
 
 
 # ── The state ────────────────────────────────────────────────────────────
