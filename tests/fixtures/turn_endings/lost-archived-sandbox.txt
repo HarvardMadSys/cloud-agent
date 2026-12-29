@@ -8,7 +8,7 @@ locks, in order
   - agent_jobs turn-2: no key update
     agent_notification_changes turn-2 job: no key update
   - agent_environment_bindings #1: key share
-  - agent_admin_audit_log #1: key share
+  - agent_admin_audit_log agent.sandbox.delete.requested: key share
 
 rows
 agent_admin_audit_outcomes new: inserted

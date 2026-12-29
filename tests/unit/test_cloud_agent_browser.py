@@ -138,14 +138,11 @@ def test_every_runtime_launch_starts_the_service(runtime_id):
             events.append(("exec", argv, kwargs["user_uid"], kwargs.get("user_gid")))
             or subprocess.CompletedProcess(argv, 0, b"", b"")
         ),
-        ensure_downloaded_runtime=lambda *args: events.append(("runtime",)),
-        ensure_mcp_helpers=lambda *args: events.append(("helpers",)),
-        ensure_kilo_mcp_runtime=lambda *args: events.append(("kilo",)),
-        ensure_codex_mcp_policy=lambda *args: events.append(("codex",)),
         # A direct plan's member starts behind its request meter, which the
-        # host installs (found in place here).
+        # host installs (found in place here, as are its CLI and helpers).
         exact=HELPER_IN_PLACE,
     )
+    manager.commands = manager
     spec = ChatSandboxSpec(
         thread_id="athr_owner",
         sandbox_id="asbx_group",

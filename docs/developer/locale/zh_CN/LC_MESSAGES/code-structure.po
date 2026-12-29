@@ -341,8 +341,9 @@ msgid ""
 "sign-up or sign-in. Host and sandbox reports have NUL and "
 "surrogates replaced instead. The same check also refuses a person's JSON body holding more "
 "than 10,000 keys and list items in all, before FastAPI validates it. "
-"`bootstrap/lifespan.py` builds the resources and starts and stops "
-"background work; route modules own no startup or shutdown."
+"`bootstrap/lifespan.py` builds the resources, and starts and stops the "
+"background loops that `bootstrap/loops.py` lists; route modules own no "
+"startup or shutdown."
 msgstr ""
 "`app.py` 挂载四个监听器（所有者和管理员 API、仅 MCP 监听器、GitHub 中继和模型中继），并安装共享的响应和异常策略。在 "
 "API 和 MCP 监听器上，`api/_parameters.py` 会在任何路由运行之前，以 422 拒绝 Postgres "
@@ -350,7 +351,8 @@ msgstr ""
 "NUL、孤立代理项或非有限数值（`NaN`，或会被读成无穷大的 "
 "`1e999`）。这里的发送者是所有者、管理员，或注册、登录等账号路由上的任何人。主机和沙箱的上报则改为替换其中的 NUL 和代理项。同一检查还会在 "
 "FastAPI 校验之前，拒绝由人发送、合计含有超过 10,000 个键和列表项的 JSON "
-"请求体。`bootstrap/lifespan.py` 构建资源，并启动和停止后台任务；路由模块不负责启动或关闭。"
+"请求体。`bootstrap/lifespan.py` 构建资源，并启动和停止 `bootstrap/loops.py` "
+"列出的后台循环；路由模块不负责启动或关闭。"
 
 #: ../developer/code-structure.md
 msgid "Directory or module"
@@ -1170,9 +1172,20 @@ msgid "Sandbox incidents, and refusing new sandboxes when storage is short"
 msgstr "沙箱异常事件，以及存储空间不足时拒绝新沙箱"
 
 #: ../developer/code-structure.md
+msgid "`loops`"
+msgstr ""
+
+#: ../developer/code-structure.md
+msgid ""
+"When each background loop of the Sandbox Manager last succeeded, and what"
+" is logged while one fails"
+msgstr "Sandbox Manager 的每个后台循环上次成功的时间，以及循环失败期间记录哪些日志"
+
+#: ../developer/code-structure.md
 msgid ""
 "`stream_deltas`, `stream_redaction`, `bounded_output`, "
-"`shortened_record`, `guest_json`, `atomic_file`, `logging_utils`"
+"`shortened_record`, `error_pages`, `guest_json`, `atomic_file`, "
+"`logging_utils`"
 msgstr ""
 
 #: ../developer/code-structure.md
@@ -1303,25 +1316,35 @@ msgstr "`container/chat_sandbox_models.py` 存放保留容器的规格、检查�
 
 #: ../developer/code-structure.md:190
 msgid ""
+"`container/sandbox_commands.py` composes the `docker exec` commands of a "
+"sandbox and runs the ones that end by themselves. Its `SandboxCommands` is what"
+" an installer or a launch step takes, as the manager's `commands`, and it "
+"shares the manager's one `ExactContainer`."
+msgstr ""
+"`container/sandbox_commands.py` 组成沙箱的 `docker exec` 命令，并运行其中会自行结束的命令。它的 "
+"`SandboxCommands` 就是安装程序或启动步骤所接收的对象，即管理器的 `commands`，并与管理器共用同一个 "
+"`ExactContainer`。"
+
+#: ../developer/code-structure.md:194
+msgid ""
 "`container/chat_sandbox.py` manages retained groups and their members. "
-"Its `ChatSandboxManager` is assembled from one mixin per concern: "
-"container creation (`chat_sandbox_create.py`), member execs and processes"
-" (`chat_sandbox_members.py`), workspace and home files "
+"Its `ChatSandboxManager` holds those commands, and is otherwise assembled "
+"from one mixin per concern: container creation (`chat_sandbox_create.py`), "
+"member processes (`chat_sandbox_members.py`), workspace and home files "
 "(`chat_sandbox_workspace.py`), the guest observer "
 "(`chat_sandbox_observation.py`) and archive markers "
 "(`chat_sandbox_markers.py`). `chat_sandbox_listing.py` lists the host's "
 "containers, and names the ones Docker cannot read instead of leaving them"
 " out or failing. Terminals and the retained backend are in "
-"`chat_sandbox_terminal.py` and `retained_backend.py`. A test pins the "
-"manager's method set."
+"`chat_sandbox_terminal.py` and `retained_backend.py`."
 msgstr ""
-"`container/chat_sandbox.py` 管理保留沙箱组及其成员。它的 `ChatSandboxManager` 由每个关注点一个的"
-" mixin 组装而成：创建容器（`chat_sandbox_create.py`）、成员的 exec "
-"和进程（`chat_sandbox_members.py`）、工作区和 home "
+"`container/chat_sandbox.py` 管理保留沙箱组及其成员。它的 `ChatSandboxManager` 持有这些命令，"
+"其余部分由每个关注点一个的 mixin 组装而成：创建容器（`chat_sandbox_create.py`）、成员的"
+"进程（`chat_sandbox_members.py`）、工作区和 home "
 "文件（`chat_sandbox_workspace.py`）、guest "
 "观察器（`chat_sandbox_observation.py`）以及归档标记（`chat_sandbox_markers.py`）。`chat_sandbox_listing.py` "
 "列出主机上的容器，并指出 Docker 无法读取的容器，而不是漏掉它们或整体失败。终端和保留后端在"
-" `chat_sandbox_terminal.py` 和 `retained_backend.py` 中。有测试固定了这个管理器的方法集合。"
+" `chat_sandbox_terminal.py` 和 `retained_backend.py` 中。"
 
 #: ../developer/code-structure.md:199
 msgid ""
@@ -1523,16 +1546,21 @@ msgstr ""
 msgid ""
 "Callers import `cloud_agent_host.runtimes`, which exports the public "
 "dialect API; sessions, `live` and the `member` modules build on "
-"`drivers.py`, so import them by module name. Discovery facts (runtime "
-"IDs, MCP support, reasoning efforts) live in "
-"`cloud_agent_shared/runtime_catalog.py`, so the control plane advertises "
-"them without loading host adapters. Version pins are in "
-"`cloud_agent_shared/shared_protocol.py` and the image files."
+"`drivers.py`, so import them by module name. Each CLI has one entry in "
+"`cloud_agent_shared/runtime_catalog.py`, with every fact that the control"
+" plane or the host asks for, such as the API it speaks, its reasoning "
+"efforts, whether it reports on goals and its version in the image, which "
+"the image's build arguments repeat. Other code asks the entry and does "
+"not compare runtime ids. "
+"[`test_agent_cli_names.py`](../../tests/unit/test_agent_cli_names.py) "
+"lists the files that still name a CLI, and why."
 msgstr ""
 "调用方导入 `cloud_agent_host.runtimes`，它导出公开的方言 API；会话、`live` 和 `member` 模块建立在"
-" `drivers.py` 之上，所以要按模块名导入。发现信息（运行时 ID、MCP 支持、推理强度）位于 "
-"`cloud_agent_shared/runtime_catalog.py`，控制平面无需加载主机适配器就能对外声明它们。版本固定值在 "
-"`cloud_agent_shared/shared_protocol.py` 和镜像文件中。"
+" `drivers.py` 之上，所以要按模块名导入。每个 CLI 在 "
+"`cloud_agent_shared/runtime_catalog.py` 中有一个条目，写明控制平面或主机需要的每一项信息，例如它使用的 "
+"API、推理强度、能否报告目标进度，以及它在镜像中的版本（镜像的构建参数写有同样的版本）。其他代码查询这个条目，不比较运行时 "
+"ID。[`test_agent_cli_names.py`](../../tests/unit/test_agent_cli_names.py) "
+"列出仍然写有 CLI 名称的文件及其原因。"
 
 #: ../developer/code-structure.md:305
 msgid "Shared contracts"
@@ -1569,14 +1597,17 @@ msgid "The sandbox network's rules, and the SSH servers a group may reach"
 msgstr "沙箱网络的规则，以及沙箱组可以访问的 SSH 服务器"
 
 #: ../developer/code-structure.md
-msgid "`host_settings`, `host_capacity`, `owner_requests`, `sandbox_manager_wire`"
+msgid ""
+"`host_settings`, `host_capacity`, `host_loops`, `owner_requests`, "
+"`sandbox_manager_wire`"
 msgstr ""
 
 #: ../developer/code-structure.md
 msgid ""
-"Host settings and capacity, how many owners' requests a host takes at "
-"once, and a group's identity as the Sandbox Manager's callers send it"
-msgstr "主机设置和容量、一台主机同时处理多少个所有者的请求，以及 Sandbox Manager 的调用方发送的沙箱组身份"
+"Host settings and capacity, the names of a host's loops, how many owners'"
+" requests a host takes at once, and a group's identity as the Sandbox "
+"Manager's callers send it"
+msgstr "主机设置和容量、主机各循环的名称、一台主机同时处理多少个所有者的请求，以及 Sandbox Manager 的调用方发送的沙箱组身份"
 
 #: ../developer/code-structure.md
 msgid "`environment`, `environment_snapshots`, `plugins`, `sandbox_mcp`"
@@ -1666,12 +1697,14 @@ msgid ""
 msgstr "分支名、源码归档的构建器，以及临时工作区的首次提交"
 
 #: ../developer/code-structure.md
-msgid "`errors`, `logging_utils`"
+msgid "`errors`, `logging_utils`, `log_context`"
 msgstr ""
 
 #: ../developer/code-structure.md
-msgid "The error both sides raise, and the log formats"
-msgstr "两边都会抛出的错误，以及日志格式"
+msgid ""
+"The error both sides raise, the one logging setup with its formats, and "
+"the ids of the work under way on each log line"
+msgstr "两边都会抛出的错误，唯一一份日志设置及其格式，以及每行日志上当前工作的 id"
 
 #: ../developer/code-structure.md:254
 msgid "Shared operation profiling"
