@@ -5,7 +5,7 @@ import { getAgentConfig, type AgentConfigApi, type AgentConfigRead } from '@/lib
 import { usePoll } from '@/lib/usePoll';
 import { forgetComposerConfig, keepComposerConfig, keptComposerConfig } from './keptComposerConfig';
 import { reposIncomplete, withKnownRepos } from './repositoryChoice';
-import { onModelConnectionsChanged } from './modelConnectionEvents';
+import { onModelConnectionsChanged } from '@/lib/api/modelConnectionEvents';
 import { REPOSITORIES_RECHECK_MS, REPOSITORIES_RECHECKS_FAILED } from '../sourceControlRecovery';
 
 /**

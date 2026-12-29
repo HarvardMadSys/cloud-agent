@@ -3,7 +3,7 @@
 import { useT } from '@/components/providers';
 import { useTouchScreen } from '@/lib/touchScreen';
 import { useApplePlatform } from '@/lib/keyboardShortcutPreferences';
-import { connectionAgentName } from '@/components/features/settings/modelConnectionDisplay';
+import { connectionAgentName } from '@/components/features/agents/models/modelConnectionDisplay';
 import type { SelectedSkillApi } from '@/lib/api/skills';
 import { chordLabel } from '@/lib/keyboardShortcuts';
 import {
@@ -67,7 +67,7 @@ import { SkillSelectionDialog } from './LazyPanels';
 import { ContinueInNewTask, SandboxAsleepNote } from './TaskContinuity';
 import type { useJobComposerSettings } from './useJobComposerSettings';
 import { useCommandReason, useModelCommand } from './useJobCommandActions';
-import { effortOverride } from '../composer/effort';
+import { effortOverride } from '@/components/features/agents/models/effort';
 import { sameSkills } from '../composer/messageChoices';
 import { EffortPicker } from '../composer/EffortPicker';
 import { DeferredPromptRewrite } from '../composer/DeferredPromptRewrite';

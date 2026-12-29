@@ -7,7 +7,7 @@ import Link from 'next/link';
 import { useT } from '@/components/providers';
 import { DialogFrame } from '@/components/ui/DialogFrame';
 import { KeyCaps } from '@/components/ui/KeyCaps';
-import { SETTINGS_PATHS } from '@/lib/navigation';
+import { SETTINGS_PATHS } from '@/lib/appPaths';
 import { TRAJECTORY_KEYS } from '@/lib/keyboardShortcuts';
 
 function KeysPanel({ singleKeys, onClose }: { singleKeys: boolean; onClose: () => void }) {

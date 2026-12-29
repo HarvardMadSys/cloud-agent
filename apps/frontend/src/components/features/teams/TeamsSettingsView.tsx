@@ -15,7 +15,7 @@ import {
 import { Badge } from '@/components/ui/Badge';
 import { StatusText } from '@/components/ui/StatusText';
 import { SettingsPage } from '@/components/ui/SettingsPage';
-import { ownTeams } from '@/components/features/agents/settingsReads';
+import { ownTeams } from '@/components/features/agents/accountReads';
 import { Button } from '@/components/ui/Button';
 import { createTeam, newRequestKey, type Team } from '@/lib/api/teams';
 import { useAction } from '@/lib/useAction';

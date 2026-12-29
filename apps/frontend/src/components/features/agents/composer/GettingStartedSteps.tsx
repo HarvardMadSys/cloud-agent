@@ -19,7 +19,7 @@ import {
 import { useT } from '@/components/providers';
 import { useSiteConfig } from '@/components/providers/SiteConfigProvider';
 import { leaving as gone } from '@/lib/useAction';
-import { ModelConnectionsLink } from '@/components/features/settings/ModelConnectionsLink';
+import { ModelConnectionsLink } from '@/components/features/agents/models/ModelConnectionsLink';
 import { CheckIcon } from '@/components/ui/icons';
 
 import { NEW_TASK_PROMPT_ID, useFirstRun, type FirstRunStepId } from './firstRun';

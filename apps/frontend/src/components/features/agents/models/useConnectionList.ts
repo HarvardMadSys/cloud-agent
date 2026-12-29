@@ -10,11 +10,11 @@ import {
   type ModelConnectionList,
 } from '@/lib/api/modelConnections';
 import { APIError } from '@/lib/utils/errors';
-import { accountSession } from '../profile/accountResource';
+import { accountSession } from '@/components/features/profile/accountResource';
 import {
   announceModelConnectionsChanged,
   onModelConnectionsChanged,
-} from '../agents/composer/modelConnectionEvents';
+} from '@/lib/api/modelConnectionEvents';
 import { ConnectionOps, type Operate, type Settlement } from './connectionOps';
 import { keepConnections, lastConnections, modelConnectionChanges } from './lastModelAnswers';
 
