@@ -1,14 +1,13 @@
 'use client';
 // Going through the people who wait for a decision, from one's page to the next one's.
-import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { useEffect, useRef } from 'react';
 import { focusLost } from '@/components/features/admin/list/listFocus';
 import { useT } from '@/components/providers/LocaleProvider';
-import { BackIcon, ForwardIcon } from '@/components/ui/icons';
 import type { AccountEntry } from '@/lib/api/accounts';
 import { useAdminView } from '../adminKept';
 import { people } from '../reads/users';
+import { StepLink } from '../StepLink';
 import { useAdminRead } from '../useAdminRead';
 import { accountPage } from './accountStates';
 import { toDecide } from './decisions';
@@ -99,36 +98,16 @@ export function useWaiting(
   };
 }
 
-function Step({ to, back, from }: { to: string | null; back: boolean; from: string }) {
-  const t = useT();
-  const label = t(back ? 'adminAccounts.waiting.previous' : 'adminAccounts.waiting.next');
-  const Icon = back ? BackIcon : ForwardIcon;
-  const icon = <Icon size={16} aria-hidden />;
-  if (!to)
-    return (
-      <span aria-hidden className="ui-icon-button pointer-events-none opacity-40">
-        {icon}
-      </span>
-    );
-  return (
-    <Link
-      href={accountPage({ id: to }, from)}
-      aria-label={label}
-      title={label}
-      onClick={() => {
-        opened = to;
-      }}
-      className="ui-icon-button ui-button-ghost"
-    >
-      {icon}
-    </Link>
-  );
-}
-
 /** `1 of 3 waiting`, with the way to the person before and after. */
 export function WaitingSteps({ place, from }: { place: Waiting['place']; from: string }) {
   const t = useT();
   if (!place) return null;
+  const to = (id: string | null) => ({
+    href: id && accountPage({ id }, from),
+    onClick: () => {
+      opened = id;
+    },
+  });
   return (
     <nav
       aria-label={t('adminAccounts.waiting.label')}
@@ -137,8 +116,8 @@ export function WaitingSteps({ place, from }: { place: Waiting['place']; from: s
       <span className="px-1 text-[13px] tabular-nums text-muted max-[480px]:mr-auto max-[480px]:pl-0">
         {t('adminAccounts.waiting.place', { at: place.at, total: place.total })}
       </span>
-      <Step back to={place.previous} from={from} />
-      <Step back={false} to={place.next} from={from} />
+      <StepLink back label={t('adminAccounts.waiting.previous')} {...to(place.previous)} />
+      <StepLink label={t('adminAccounts.waiting.next')} {...to(place.next)} />
     </nav>
   );
 }

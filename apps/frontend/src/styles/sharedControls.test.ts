@@ -63,7 +63,7 @@ const RULES: { name: string; use: string; pattern: RegExp; allowed: Record<strin
     use: 'components/ui/IconButton',
     pattern: /\bui-icon-button\b/,
     allowed: {
-      'app/(agents)/admin/runs/TurnSteps.tsx': 'links to the turns beside one',
+      'app/(agents)/admin/StepLink.tsx': 'a link to the one before or after',
       'components/ui/IconButton.tsx': 'the button',
       'components/ui/PageHeader.tsx': 'finds one among a page’s actions',
       'components/features/agents/composer/ConversationComposer.tsx': 'Send, filled',

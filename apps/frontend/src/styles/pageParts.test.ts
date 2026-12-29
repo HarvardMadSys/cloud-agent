@@ -62,7 +62,6 @@ const ALLOWED: Record<keyof typeof PARTS, Record<string, string>> = {
   },
   facts: {
     'app/(agents)/admin/settings/ReviewChangesDialog.tsx': 'a value before and after a change',
-    'app/(agents)/admin/users/ConnectedCredentials.tsx': 'two short figures under a credential',
     'app/(agents)/admin/hosts/SshKeyFacts.tsx': 'a key and a list of keys, each under its label',
     'components/features/agents/trajectory/OverviewStrip.tsx':
       'one figure, whose label only a screen reader needs',
