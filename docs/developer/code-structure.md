@@ -152,8 +152,8 @@ administrator, or anyone on an account route such as sign-up or sign-in.
 Host and sandbox reports have NUL and surrogates replaced instead. The same
 check also refuses a person's JSON body holding more than 10,000 keys and list
 items in all, before FastAPI validates it. `bootstrap/lifespan.py` builds the
-resources and starts and stops background work; route modules own no startup or
-shutdown.
+resources, and starts and stops the background loops that `bootstrap/loops.py`
+lists; route modules own no startup or shutdown.
 
 | Directory or module | Owns | Put a change here when |
 |---|---|---|
