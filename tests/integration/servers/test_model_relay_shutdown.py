@@ -18,10 +18,10 @@ from tests.servers.test_model_relay import _Caller, _OpenStream, _placeholder, _
 from tests.support.db import db_config
 
 from cloud_agent import settings
-from cloud_agent.api import model_relay
 from cloud_agent.api.deps import get_storage
 from cloud_agent.app import create_model_relay_app
 from cloud_agent.bootstrap import lifespan
+from cloud_agent.relays.model import relay as model_relay
 from cloud_agent.storage.assembly import Storage
 
 if TYPE_CHECKING:

@@ -353,8 +353,8 @@ msgid ""
 "`bootstrap/lifespan.py` builds the resources, and starts and stops the "
 "background loops that `bootstrap/loops.py` lists; route modules own no "
 "startup or shutdown. What routes share in memory is a field of their "
-"listener's class in `workers/process_services.py` or `api/services.py`, "
-"and a route reads it with `services_of`. A field that nobody fills stops "
+"listener's class in `workers/process_services.py`, `api/services.py` or "
+"`relays/model/services.py`, and a route reads it with `services_of`. A field that nobody fills stops "
 "the listener from starting."
 msgstr ""
 "`app.py` 挂载四个监听器（所有者和管理员 API、仅 MCP 监听器、GitHub 中继和模型中继），并安装共享的响应和异常策略。在 "
@@ -365,7 +365,8 @@ msgstr ""
 "FastAPI 校验之前，拒绝由人发送、合计含有超过 10,000 个键和列表项的 JSON "
 "请求体。`bootstrap/lifespan.py` 构建资源，并启动和停止 `bootstrap/loops.py` "
 "列出的后台循环；路由模块不负责启动或关闭。各路由在内存中共享的内容，是其监听器在 "
-"`workers/process_services.py` 或 `api/services.py` 中对应类的字段，路由用 "
+"`workers/process_services.py`、`api/services.py` 或 "
+"`relays/model/services.py` 中对应类的字段，路由用 "
 "`services_of` 读取。有字段未填写时，监听器无法启动。"
 
 #: ../developer/code-structure.md
@@ -391,6 +392,20 @@ msgstr "HTTP 解析、依赖注入、授权入口、响应映射"
 #: ../developer/code-structure.md
 msgid "The request or response behavior changes"
 msgstr "请求或响应的行为要变"
+
+#: ../developer/code-structure.md
+msgid "`relays/`"
+msgstr ""
+
+#: ../developer/code-structure.md
+msgid ""
+"The three relays that a sandbox reaches, one package each, and the parts "
+"they share"
+msgstr "沙箱访问的三个中继，每个一个包，以及它们共用的部分"
+
+#: ../developer/code-structure.md
+msgid "What a sandbox may reach, or how, changes"
+msgstr "沙箱可以访问的内容或访问方式要变"
 
 #: ../developer/code-structure.md
 msgid "`schemas/`"

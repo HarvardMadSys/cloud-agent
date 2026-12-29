@@ -20,7 +20,7 @@ import uvicorn
 from tests.servers import test_github_relay as relay_tests
 from tests.servers.test_github_relay_real_git import _serving
 
-from cloud_agent.api import github_relay
+from cloud_agent.relays.github import relay as github_relay
 
 _secret = relay_tests._secret  # the fixture that sets the signing key
 

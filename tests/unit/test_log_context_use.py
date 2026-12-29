@@ -199,13 +199,14 @@ def _dependencies(dependant: Dependant) -> Iterator[Callable[..., object]]:
 
 @pytest.fixture(scope="module")
 def names_work() -> Callable[[Callable[..., object]], bool]:
-    """Whether a function of the API calls ``add``, itself or through another.
+    """Whether a function of the API or a relay calls ``add``, itself or through another.
 
     By name, so a function that does not is found, and which ids another adds is not checked.
     """
     calls: dict[str, set[str]] = {}
     adding: set[str] = set()
-    for path in sorted((BACKEND / "cloud_agent/api").glob("*.py")):
+    routes = BACKEND / "cloud_agent"
+    for path in sorted([*(routes / "api").glob("*.py"), *(routes / "relays").rglob("*.py")]):
         tree = ast.parse(path.read_text())
         adds = {id(node) for node in _mentions(tree, "add")}
         for function in ast.walk(tree):
