@@ -80,7 +80,7 @@ async def read_thread_trajectory(
     Each attempt comes with its spans and their texts, up to ``limit`` spans in a page. Processes
     and the requests to a model's provider are left out; an attempt's own read has them.
     """
-    page = await require_store(store).trajectories.history(
+    page = await require_store(store).trajectories.page(
         job_id=job_id,
         user_id=user["user_id"],
         after=after,
