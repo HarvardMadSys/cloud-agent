@@ -100,7 +100,7 @@ function Row({
         <div className="min-w-0 text-sm leading-5 [overflow-wrap:anywhere]">
           <Link
             href={serverHref(removedServerId(server))}
-            className="ui-focus-ring rounded-sm font-medium underline-offset-2 hover:text-accent hover:underline"
+            className="ui-focus-ring rounded-sm font-medium underline-offset-2 hover:text-accent hover:underline [@media(pointer:coarse)]:inline-flex [@media(pointer:coarse)]:min-h-11 [@media(pointer:coarse)]:items-center"
           >
             {name}
           </Link>{' '}

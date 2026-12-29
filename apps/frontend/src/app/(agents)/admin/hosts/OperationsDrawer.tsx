@@ -100,7 +100,7 @@ function Item({
             {server ? (
               <Link
                 href={serverHref(server.id)}
-                className="ui-focus-ring rounded-sm underline-offset-2 hover:text-accent hover:underline"
+                className="ui-focus-ring relative rounded-sm underline-offset-2 hover:text-accent hover:underline [@media(pointer:coarse)]:after:absolute [@media(pointer:coarse)]:after:inset-x-0 [@media(pointer:coarse)]:after:-inset-y-3.5 [@media(pointer:coarse)]:after:content-['']"
               >
                 {title}
               </Link>
