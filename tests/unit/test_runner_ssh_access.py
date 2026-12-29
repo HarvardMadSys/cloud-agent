@@ -111,7 +111,7 @@ def _run(monkeypatch, job: ClaimedJob) -> Mock:
         "context_status": "new",
         "process_generation": 1,
     }
-    supervisor.settle_shared.return_value = {"native_session_id": "native-new"}
+    supervisor.send_step.return_value = {"native_session_id": "native-new"}
     supervisor.sync_ssh_access.return_value = {"newest": True, "revision": 5}
     monkeypatch.setattr(shared_live_attempt, "sandbox_manager_from_env", lambda: supervisor)
     monkeypatch.setattr(

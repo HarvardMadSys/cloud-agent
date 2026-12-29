@@ -206,12 +206,25 @@ const nextConfig = {
   async headers() {
     return [{ source: '/:path*', headers: SECURITY_HEADERS }];
   },
-  // Where the Usage page was. Not a page that calls `redirect()`: that one moves the reader in the
-  // browser, and a section the link names is then not scrolled to. Temporary, so that no browser
-  // keeps it for good.
+  // Where the Usage page, the mail to accounts and Activity's lists were. Not a page that calls
+  // `redirect()`: that one moves the reader in the browser, and a section the link names is then
+  // not scrolled to. Temporary, so that no browser keeps it for good. The query goes along.
   async redirects() {
     return [
       { source: '/settings/usage', destination: '/usage', permanent: false },
+      {
+        source: '/admin/users/mail',
+        destination: '/admin/users/announcements',
+        permanent: false,
+      },
+      { source: '/admin/sessions', destination: '/admin/activity', permanent: false },
+      { source: '/admin/conversations', destination: '/admin/activity', permanent: false },
+      {
+        source: '/admin/activity',
+        has: [{ type: 'query', key: 'level', value: 'sandboxes' }],
+        destination: '/admin/sandboxes',
+        permanent: false,
+      },
       // A tab of the settings until it got a page.
       {
         source: '/admin/settings',

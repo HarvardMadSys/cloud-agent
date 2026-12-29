@@ -10,7 +10,7 @@ import { auditLog } from './reads/audit';
 import { samples } from './reads/measurements';
 import { people } from './reads/users';
 import { preloadAdminPages } from './adminPreload';
-import { selectionFromQuery } from './conversations/filters';
+import { selectionFromQuery } from './activity/filters';
 import { EMPTY_SELECTION, sampleFilters } from './measurements/selection';
 import { CHANGES_SETTLED_MS, usePreloadedAdminPages } from './usePreloadedAdminPages';
 

@@ -260,8 +260,13 @@ class SandboxRepository(Protocol):
         ttl_seconds: float = 300,
         for_cleanup: bool = False,
         cleanup_archive_key: str | None = None,
+        cleanup_status: int | None = None,
     ) -> bool:
-        """Extend an unexpired exact worker claim before bounded host cleanup."""
+        """Extend an unexpired exact worker claim before bounded host cleanup.
+
+        ``cleanup_status`` is the host's answer that the first cleanup of a request follows. It is
+        kept in the sandbox's events.
+        """
         ...
 
     async def set_admin_archived(
@@ -705,6 +710,7 @@ class SandboxRepository(Protocol):
         lost: bool,
         detail: str | None,
         idle_timeout_seconds: float,
+        unused_start_seq: int | None = None,
         checkpoint_valid: bool | None = None,
         interrupted: bool = False,
         native_session_id: str | None = None,
@@ -723,6 +729,11 @@ class SandboxRepository(Protocol):
 
         ``checkpoint_valid`` is what a failed restore found out about the stored checkpoint:
         whether it is what its record says, or ``None`` when it did not get that far.
+
+        ``unused_start_seq`` is the reservation's ``start_seq`` when its host's sandbox manager
+        was never asked to start anything under it. The count is taken back, unless another request
+        counted a start since: otherwise no checkpoint would ever name it, and the chat could not
+        leave its host.
         """
         ...
 

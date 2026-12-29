@@ -93,6 +93,7 @@ export function changeValue(
   const definition = definitions.find((item) => item.key === field);
   if (definition && typeof value === 'number') return formatSettingValue(definition, value);
   if (typeof value === 'string') return value === '' ? 'Empty' : value;
-  if (typeof value === 'number' || typeof value === 'boolean') return String(value);
+  if (typeof value === 'boolean') return value ? 'On' : 'Off';
+  if (typeof value === 'number') return String(value);
   return JSON.stringify(value);
 }

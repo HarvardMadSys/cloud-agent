@@ -11,6 +11,7 @@ from urllib.parse import parse_qs, urlparse
 import httpx
 import pytest
 from fastapi import FastAPI
+from tests.support.services import use_services
 
 from cloud_agent.api import source_control
 from cloud_agent.api._owner_auth import require_agent_owner
@@ -31,6 +32,7 @@ _OWNER = "user-owner"
 
 def _app(store: Storage, gitlab: GitLabOAuthClient) -> FastAPI:
     app = FastAPI()
+    use_services(app)
     app.include_router(source_control.router)
     app.dependency_overrides[require_agent_owner] = lambda: {"user_id": _OWNER}
     app.dependency_overrides[get_storage] = lambda: store

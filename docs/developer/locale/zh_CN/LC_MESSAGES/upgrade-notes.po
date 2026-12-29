@@ -2062,6 +2062,19 @@ msgid ""
 "turns themselves are not affected."
 msgstr "先更新控制平面，再更新各主机。旧版控制平面会拒绝已更新主机的资源报告，因此在这期间结束的轮次不会留下工具调用的时间和资源，也不会留下进程记录。轮次本身不受影响。"
 
+#: ../developer/upgrade-notes.md:1065
+msgid "Sign-ups through the sign-in provider have their own limits"
+msgstr "通过登录提供方注册有单独的限制"
+
+#: ../developer/upgrade-notes.md:1067
+msgid ""
+"New accounts made through the sign-in provider no longer count against "
+"the limits of email and phone sign-up, but against **Sign-ups through the"
+" sign-in provider per address**: 50 an hour and 100 a day. The defaults "
+"assume a provider that limits who gets an account there. If anyone can "
+"make one, lower both under **Admin → Settings**."
+msgstr "通过登录提供方新建的账号不再计入邮箱和手机号注册的限制，而是计入**Sign-ups through the sign-in provider per address**：每小时 50 个，每天 100 个。这两个默认值假定提供方会限制谁能获得那里的账号。如果任何人都能在那里创建账号，请在**Admin → Settings**中调低这两个值。"
+
 #: ../developer/upgrade-notes.md:1060
 msgid "Servers keep 5 GiB free for new sandboxes"
 msgstr "服务器为新沙箱保留 5 GiB 空闲空间"
@@ -2115,6 +2128,14 @@ msgstr ""
 "`0193_release_reason` 新增 `agent_attempts.release_reason`。认领时，现在按它统计一轮因 sandbox "
 "manager 不可用而回到队列的次数。数据库中已有的行，以及即将被替换的控制平面仍会退回的 "
 "attempt，这一列都为空。它们的原因从各自的事件中读取，因此升级期间或回滚之后仍在等待的轮次，重试方式与以前相同。这个修订只改动系统目录，等待该表的锁最多五秒。即将被替换的控制平面可以在它上面继续提供服务。降级会删除这一列，原因仍保留在事件中。"
+
+#: ../developer/upgrade-notes.md
+msgid "Tables for the trajectories of turns"
+msgstr "用于保存轮次轨迹的表"
+
+#: ../developer/upgrade-notes.md
+msgid "`0194_trajectory` adds `agent_records` and `agent_spans`, both empty. Nothing writes them in this release. The revision waits at most five seconds for the lock of `agent_attempts`, and the control plane being replaced serves on it. The downgrade drops both tables."
+msgstr "`0194_trajectory` 新增 `agent_records` 和 `agent_spans` 两张空表。本版本中没有代码写入它们。该修订等待 `agent_attempts` 的锁最多五秒，被替换的控制平面可以在该修订上继续提供服务。降级会删除这两张表。"
 
 #: ../developer/upgrade-notes.md:1051
 msgid "Records stored by earlier builds"

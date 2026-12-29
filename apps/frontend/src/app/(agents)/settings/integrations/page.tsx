@@ -2,7 +2,7 @@
 
 import { Suspense } from 'react';
 import { useSearchParams } from 'next/navigation';
-import { IntegrationsView } from '@/components/features/agents/IntegrationsView';
+import { IntegrationsView } from '@/components/features/settings/IntegrationsView';
 
 function IntegrationsPageContent() {
   const params = useSearchParams();

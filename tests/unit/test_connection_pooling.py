@@ -64,7 +64,7 @@ async def test_the_lifespan_owns_its_pools(monkeypatch) -> None:
     url = "https://api.github.example/repos"
 
     async with lifespan(app, background=False):
-        shared = app.state.http
+        shared = app.state.services.http
         assert not shared.is_closed
         # What the client does with every answer it receives.
         shared.cookies.extract_cookies(
@@ -494,7 +494,8 @@ async def test_reaper_retires_completed_host_removals(monkeypatch) -> None:
         SimpleNamespace(
             reap_offline_hosts=AsyncMock(return_value=[]),
             finish_host_removals=AsyncMock(return_value=["gone"]),
-        )
+        ),
+        Mock(),
     )
     retirement.assert_called_once_with(["gone"])
     sweep.assert_called_once_with()

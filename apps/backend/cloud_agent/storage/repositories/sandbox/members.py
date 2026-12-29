@@ -157,6 +157,7 @@ async def _interrupt_turn(
             detail,
             thread_id,
             None,
+            None,
         )
         # Kept where the turn's end cannot replace it: the runner may die before it reports one, and
         # a later Fork has to know. It follows the reason of a turn that the platform stopped.
@@ -659,6 +660,7 @@ class MemberLifecycleMixin(SandboxRepositoryBase, SandboxRepository):
         lost: bool,
         detail: str | None,
         idle_timeout_seconds: float,
+        unused_start_seq: int | None = None,
         checkpoint_valid: bool | None = None,
         interrupted: bool = False,
         native_session_id: str | None = None,
@@ -722,6 +724,7 @@ class MemberLifecycleMixin(SandboxRepositoryBase, SandboxRepository):
                 detail,
                 thread_id,
                 checkpoint_valid,
+                unused_start_seq,
             )
             if group_state == "lost" and not lost:
                 # Its checkpoint is invalid, so the queued turns behind this one can never run.
