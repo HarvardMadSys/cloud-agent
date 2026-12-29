@@ -6,9 +6,13 @@ routes were one shared ``Call`` each, as ``test_manager_snapshot_wire`` does for
 
 from __future__ import annotations
 
+import contextlib
 import json
+import logging
+from types import SimpleNamespace
 from typing import TYPE_CHECKING, Any
 
+import httpx
 import pytest
 from tests.support.manager_members import MemberSupervisor
 from tests.support.manager_pushes import (
@@ -23,13 +27,14 @@ from tests.support.manager_pushes import (
     list_everything,
 )
 from tests.support.manager_snapshots import snapshot_manager
-from tests.support.manager_wire import TOKEN, Exchange, ManagerWire
+from tests.support.manager_wire import TOKEN, Exchange, ManagerWire, client_over
 from tests.support.process_state import forget_applied_profiling_policy, forget_profiling
 from tests.support.sandbox_manager_stand_ins import manager_app, session_descriptor
 
 from cloud_agent_host.container.sandbox import SandboxError
 from cloud_agent_host.sandbox_manager_client import SandboxManagerError
 from cloud_agent_host.sandbox_manager_profiling_policy import applied_state
+from cloud_agent_host.service import host_service
 from cloud_agent_shared.host_settings import SANDBOX_MANAGER_SETTING_KEYS, default_values
 from cloud_agent_shared.sandbox_archive_settings import SandboxArchivePolicyError
 
@@ -282,6 +287,40 @@ def test_the_inventory(wire):
         b'"aside":[%s]}' % (_group(incidents=_compact([INCIDENT])), _compact(ASIDE))
     )
     assert rows == json.loads(exchange.answer)["sandboxes"]
+
+
+def test_a_row_that_breaks_its_type_costs_only_its_own_sandbox_the_observation(wire, caplog):
+    """A listing refused as one would leave the whole host unobserved until that row changed."""
+    _deliver_archive_policy(wire)
+    list_everything(wire.app)
+    wire.client.list()
+    good = json.loads(wire.last().answer)["sandboxes"][0]
+    secret = "a-value-to-keep"
+    bad = {
+        **good,
+        "sandbox_id": "asbx_bad",
+        "generation": secret,
+        "members": [{**good["members"][0], "resident_state": secret}],
+    }
+    del bad["container_id"]
+    client = client_over(lambda _: httpx.Response(200, json={"sandboxes": [bad, good]}))
+
+    with caplog.at_level(logging.WARNING, logger="cloud_agent_host.runner"):
+        assert client.list() == [good]
+        held = SimpleNamespace(client=lambda: contextlib.nullcontext(client))
+        rows = host_service._retained_sandbox_heartbeat_rows(held)
+
+    assert rows is not None
+    assert [(row["sandbox_id"], len(row["incidents"])) for row in rows] == [("asbx_shared", 1)]
+    dropped = caplog.records[0]
+    assert dropped.message == "sandbox_inventory_row_dropped"
+    assert vars(dropped)["sandbox_id"] == "asbx_bad"
+    assert vars(dropped)["wrong"] == [
+        "generation:int_parsing",
+        "container_id:missing",
+        "members.0.resident_state:literal_error",
+    ]
+    assert secret not in str([vars(record) for record in caplog.records])
 
 
 def test_an_inventory_of_nothing(wire):

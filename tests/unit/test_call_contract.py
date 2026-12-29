@@ -267,7 +267,7 @@ def test_an_answer_of_another_shape_is_refused_without_quoting_it(call):
     assert raised.value.message.endswith("returned invalid data")
     # What a log prints of the error leaves the validation's own text out.
     assert raised.value.__cause__ is None
-    assert raised.value.__suppress_context__
+    assert raised.value.__suppress_context__ or raised.value.__context__ is None
 
 
 @every_call
