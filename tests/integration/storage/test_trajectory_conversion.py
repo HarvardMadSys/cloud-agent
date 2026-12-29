@@ -126,6 +126,24 @@ async def test_what_the_sandbox_measured_is_on_the_calls_and_processes(job_store
     assert uncalled.parent == ATTEMPT and "calls" not in uncalled.facts
 
 
+async def test_a_reported_call_that_no_event_names_is_kept_with_the_attempt(
+    job_store, job_pool
+) -> None:
+    fence = await _fence(job_store)
+    commands = job_store.attempt_commands
+    await commands.append_events(
+        **fence, events=[ReportedEvent("message", {"text": "Hi."}, 1, NOON)]
+    )
+    report = _report([_call(1, "gone", started_at=NOON, duration_ms=4)], [])
+
+    assert await commands.record_attempt_resources(**fence, rollup=report)
+
+    log, _ = await _log(job_pool, fence["attempt_id"])
+    [call] = log[-1][1].data["resources"]["unplaced_calls"]
+    assert (call["tool_use_id"], call["duration_ms"]) == ("gone", 4)
+    assert call["started_at"] == NOON.isoformat()
+
+
 async def test_of_two_reports_the_later_counts(job_store, job_pool) -> None:
     fence = await _fence(job_store)
     commands = job_store.attempt_commands

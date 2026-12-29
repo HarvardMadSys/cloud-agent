@@ -56,15 +56,20 @@ def resource_records(
     """
     if not any(report.get(name) not in (None, []) for name in _MEASURED):
         return []
+    reported = report.get("tool_calls") or ()
+    numbers = _numbers(reported, calls)
     of_attempt = _rest(report, *_COUNTS, "tool_calls", "processes")
+    unplaced = [_plain(call) for call in reported if call["call_seq"] not in numbers]
+    if unplaced:
+        of_attempt["unplaced_calls"] = unplaced
     records: list[Record] = [
         Note(no=ATTEMPT, facts=_known(report, _COUNTS), data={REPORT: of_attempt})
     ]
-    numbers = _numbers(report.get("tool_calls") or (), calls)
-    for call in report.get("tool_calls") or ():
-        no = numbers.get(call["call_seq"])
-        if no is not None:
-            records.append(_of_call(no, call))
+    records.extend(
+        _of_call(numbers[call["call_seq"]], call)
+        for call in reported
+        if call["call_seq"] in numbers
+    )
     records.extend(
         _of_process(no, process, numbers)
         for no, process in enumerate(report.get("processes") or (), last_no + 1)
@@ -121,6 +126,13 @@ def _of_process(no: int, process: Mapping[str, Any], numbers: Mapping[int, int])
         facts=_known(process, _FACTS_OF_A_PROCESS)
         | ({"calls": during} if during and not alone else {}),
         data=_rest(process, *_PLACED_OF_A_PROCESS),
+    )
+
+
+def _plain(call: Mapping[str, Any]) -> dict[str, Any]:
+    started_at = known_time(call.get("started_at"))
+    return _rest(call, "started_at") | (
+        {} if started_at is None else {"started_at": started_at.isoformat()}
     )
 
 
