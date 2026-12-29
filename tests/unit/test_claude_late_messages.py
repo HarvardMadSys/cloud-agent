@@ -15,6 +15,8 @@ from typing import TYPE_CHECKING, Any
 import pytest
 from tests.unit.test_claude_turn_settlement import (
     _INIT,
+    _INTERRUPTED,
+    _RESULT,
     _call,
     _read,
     _turn,
@@ -22,7 +24,7 @@ from tests.unit.test_claude_turn_settlement import (
 )
 from tests.unit.test_native_fork_helpers import _claude_script
 
-from cloud_agent_host.runtimes.claude.session import SENT_INTO_TURN
+from cloud_agent_host.runtimes.claude.late_messages import SENT_AGAIN, SENT_INTO_TURN
 
 if TYPE_CHECKING:
     from pathlib import Path
@@ -64,7 +66,36 @@ def test_a_message_sent_into_a_turn_has_an_id_that_a_fork_knows(resident, monkey
         assert sent_as.startswith(SENT_INTO_TURN)
         assert str(uuid.UUID(sent_as)) == sent_as
         assert uuid.UUID(sent_as).version == 4
-    assert _claude_script(monkeypatch)["SENT_INTO_TURN"] == SENT_INTO_TURN
+    script = _claude_script(monkeypatch)
+    assert (script["SENT_INTO_TURN"], script["SENT_AGAIN"]) == (SENT_INTO_TURN, SENT_AGAIN)
+
+
+def test_a_message_that_is_sent_again_is_linked_to_the_one_read_too_late(resident):  # noqa: F811
+    def uuids() -> list[str]:
+        sent = [json.loads(line) for line in resident.process.sent]
+        return [line["uuid"] for line in sent if line["type"] == "user"]
+
+    turn = _turn(resident, "build it")
+    resident.process.emit(_INIT, _read("build it"), _call("toolu_1", "make"))
+    events = turn.iter_events()
+    next(event for event in events if event.event_type == "tool_use")
+    for text in ("continue", "and test it"):
+        assert turn.inject(text, message_id=f"apmsg_{text}").accepted
+    first, second = uuids()[1:]
+    resident.process.emit(_RESULT, _INIT, _read("continue\nand test it"), _RESULT, _INTERRUPTED)
+    list(events)
+
+    # The owner's own prompt ends with none of them, and the last one was sent again before.
+    for prompt in ("Notes.\n\ncontinue", "commit", "and test it ", "continue"):
+        turn = _turn(resident, prompt)
+        resident.process.emit(_INIT, _read(prompt), _RESULT)
+        list(turn.iter_events())
+    again, own, also, repeated = uuids()[3:]
+    assert again == SENT_AGAIN + first.removeprefix(SENT_INTO_TURN)
+    assert also == SENT_AGAIN + second.removeprefix(SENT_INTO_TURN)
+    assert str(uuid.UUID(again)) == again
+    assert not own.startswith(SENT_AGAIN)
+    assert not repeated.startswith(SENT_AGAIN)
 
 
 @pytest.mark.parametrize("copied", [False, True])
@@ -151,9 +182,45 @@ def test_a_late_message_answered_within_the_turn_does_not_end_it(monkeypatch):
     assert _claude_script(monkeypatch)["assistant_anchor"](history, 1) == "assistant-agent"
 
 
+def _finished(text: str = "Tested in the turn.") -> dict[str, Any]:
+    record = _record("assistant", "assistant-late", text)
+    record["message"]["stop_reason"] = "end_turn"
+    return record
+
+
+@pytest.mark.parametrize("forks", [0, 1, 2])
+def test_a_prompt_marked_as_sent_again_ends_the_turn_at_its_message(monkeypatch, tmp_path, forks):
+    """Claude may have ended its answer to the message before the host's Stop came."""
+    history = [
+        *_HISTORY[:3],
+        _finished(),
+        _record("user", f"{SENT_AGAIN}{_LATE.removeprefix(SENT_INTO_TURN)}", "Notes. also test it"),
+        *_HISTORY[6:],
+    ]
+    for _ in range(forks):
+        written = _forked(monkeypatch, tmp_path, history, 3).splitlines()
+        history = [json.loads(line) for line in written]
+    anchor = _claude_script(monkeypatch)["assistant_anchor"]
+    assert [anchor(history, turn) for turn in (1, 2, 3)] == [
+        history[at]["uuid"] for at in (1, 5, 7)
+    ]
+
+
+def test_an_owner_who_repeats_a_word_does_not_shorten_the_turn_before(monkeypatch):
+    """The first one was read and answered in the turn, which a background agent held open."""
+    history = [*_HISTORY[:3], _finished(), _record("user", "user-2", "also test it")]
+    assert _claude_script(monkeypatch)["assistant_anchor"](history, 1) == "assistant-late"
+
+    # The prompt is another message, sent again, whose text is the same by chance.
+    history[-1]["uuid"] = f"{SENT_AGAIN}4bbb-8bbb-bbbbbbbbbbbb"
+    assert _claude_script(monkeypatch)["assistant_anchor"](history, 1) == "assistant-late"
+
+
 @pytest.mark.parametrize("before", ["", "Notes of the platform.\n\n"])
-def test_a_late_message_that_was_sent_again_ends_the_turn_without_a_stop(monkeypatch, before):
-    """Claude may have ended its answer to it before the host's Stop came."""
+def test_a_message_sent_again_in_a_new_process_is_known_by_its_unfinished_answer(
+    monkeypatch, before
+):
+    """The new process has no memory of the message, so its prompt has no mark."""
     anchor = _claude_script(monkeypatch)["assistant_anchor"]
     history = [*_HISTORY[:4], _record("user", "sent-again", f"{before}also test it")]
     assert anchor(history, 1) == "assistant-1"

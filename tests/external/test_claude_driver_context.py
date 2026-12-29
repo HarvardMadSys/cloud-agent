@@ -353,7 +353,9 @@ def test_a_message_read_after_the_answer_does_not_move_a_fork(native_driver, mon
     assert turn.inject("Also test it.", message_id="apmsg_late").accepted
     taken = [event for event in events if event.event_type == "user_message"]
     assert taken == [], "Claude read the message in time"
-    if source.retire_after_turn:
+    # The host keeps a process whose own turn it could stop, and so knows the message again.
+    kept = not source.retire_after_turn
+    if not kept:
         source_id = source.runtime.session_id
         source.close()
         source = open_session(source_id)
@@ -370,6 +372,25 @@ def test_a_message_read_after_the_answer_does_not_move_a_fork(native_driver, mon
         if helper["_is_platform_user"](entry)
     ]
     assert prompts == ["Build it.", "Also test it.", "Commit."]
+
+    def linked(history):
+        """The message read too late, and the prompt it was sent again as if that has its mark."""
+        ends = [
+            helper["_marked"](entry, helper[mark])
+            for entry in history
+            for mark in ("SENT_INTO_TURN", "SENT_AGAIN")
+        ]
+        return [end for end in ends if end is not None]
+
+    assert len(linked(entries)) == 1 + kept
+    fork = helper["fork_session"](
+        source_id, directory=workdir, up_to_message_id=helper["assistant_anchor"](entries, 3)
+    )
+    helper["keep_late_messages"](fork.session_id, directory=workdir)
+    child = helper["_session_entries"](fork.session_id, directory=workdir)
+    assert len(linked(child)) == 1 + kept
+    assert len(set(linked(child))) == len(set(linked(entries))) == 1
+    assert set(linked(child)) != set(linked(entries))
 
 
 def test_a_fork_finds_its_turn_beside_commands_claude_does_not_run(native_driver, monkeypatch):

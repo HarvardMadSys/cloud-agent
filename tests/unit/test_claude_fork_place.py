@@ -20,7 +20,7 @@ from cloud_agent_host.manager_api.models import (
 )
 from cloud_agent_host.resident_transport import ResidentTransportFactory
 from cloud_agent_host.runtimes.claude import member as claude_member
-from cloud_agent_host.runtimes.claude.session import SENT_INTO_TURN
+from cloud_agent_host.runtimes.claude.late_messages import SENT_INTO_TURN
 from cloud_agent_host.supervisor.workspace_copy import CopyRequest
 from cloud_agent_shared.fork_prompt import WHITESPACE, fork_prompt
 
@@ -157,11 +157,36 @@ def test_the_database_trims_what_python_does():
     }
 
 
-@pytest.mark.parametrize("numbers", [(3, 2, 0, 0), (2, 2, 0, 5), (1, 3, 1, 0), (9, 9, 0, 9)])
+@pytest.mark.parametrize("numbers", [(2, 1, 0, 0), (0, 1, 0, 0), (3, 2, 0, 0), (1, 3, 1, 0)])
 def test_numbers_that_do_not_fit_are_a_refusal(script, numbers):
     entries = _history(_answered("go on"), _answered("build it"))
     prompt = script["Prompt"](5, fork_prompt("go on", 1, 1).sha256, *numbers)
-    assert script["place_of_prompt"](entries, prompt) in (None, 1)
+    assert script["place_of_prompt"](entries, prompt) is None
+
+
+class _Counted(str):
+    """A text that counts the characters copied out of it."""
+
+    def __getitem__(self, key: Any) -> str:
+        part = super().__getitem__(key)
+        self.copied = getattr(self, "copied", 0) + len(part)
+        return part
+
+
+@pytest.mark.parametrize(
+    "text",
+    ["/a" + " a" * 5000, "/log" + "  line\n12:00" * 2000, "/" + " /b  /" * 2000],
+    ids=["single spaces", "a pasted log", "slashes"],
+)
+@pytest.mark.parametrize("asked", ["the same", "a shorter one", "another"])
+def test_a_long_prompt_is_copied_a_few_times_only(script, text, asked):
+    """Not once for each space in it: the host gives the helper a minute for the whole chat."""
+    sought = {"the same": text, "a shorter one": f"/a {text[-3000:]}", "another": "/b" * 4000}
+    prompt = script["Prompt"](*fork_prompt(sought[asked], 1, 1))
+    assert prompt.is_in(_user(text)) == (asked == "the same")
+    counted = _Counted(text)
+    list(prompt._ends(counted))
+    assert counted.copied <= 5 * len(text)
 
 
 def test_unicode_line_separators_do_not_break_a_record(script, monkeypatch, tmp_path):

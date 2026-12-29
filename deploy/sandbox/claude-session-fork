@@ -170,15 +170,24 @@ def _is_command_output(content: object) -> bool:
     return isinstance(content, str) and content.startswith("<local-command-stdout>")
 
 
-#: How the UUID of a message begins that the host sent into a running turn. The host's
-#: ``runtimes/claude/session.py`` has the same constant.
+#: How the UUID of a message begins that the host sent into a running turn, and that of a prompt
+#: which is such a message, sent again. The rest of the two is the same. The host's
+#: ``runtimes/claude/late_messages.py`` has the same constants.
 SENT_INTO_TURN = "5e17da7e-1a7e-"
+SENT_AGAIN = "5e17da7e-1a7f-"
 
 
-def _forked_from(entry: dict[str, Any]) -> str:
-    """The UUID that a forked record had in the session it was copied from."""
+def _marked(entry: dict[str, Any], mark: str) -> str | None:
+    """The rest of the UUID of this user record if it begins with ``mark``.
+
+    A forked record has it in what names the record that it was copied from.
+    """
+    if entry.get("type") != "user":
+        return None
     origin = entry.get("forkedFrom")
-    return str(origin.get("messageUuid")) if isinstance(origin, dict) else ""
+    copied = origin.get("messageUuid") if isinstance(origin, dict) else None
+    known = (str(uid) for uid in (entry.get("uuid"), copied))
+    return next((uid[len(mark) :] for uid in known if uid.startswith(mark)), None)
 
 
 def _is_late_message(entry: dict[str, Any]) -> bool:
@@ -188,10 +197,7 @@ def _is_late_message(entry: dict[str, Any]) -> bool:
     again as its next turn, or shows it in the turn that was stopped, so this record has no
     number. A message that is read in time is no user record.
     """
-    return entry.get("type") == "user" and (
-        str(entry.get("uuid")).startswith(SENT_INTO_TURN)
-        or _forked_from(entry).startswith(SENT_INTO_TURN)
-    )
+    return _marked(entry, SENT_INTO_TURN) is not None
 
 
 def _is_refused_command(entry: dict[str, Any]) -> bool:
@@ -246,7 +252,7 @@ def _prompt_texts(entry: dict[str, Any]) -> list[str]:
     if command is None:
         return [content.strip()]
     args = _COMMAND_ARGS.search(content)
-    names = [command[1], _ALIASES.get(command[1], command[1])]
+    names = [name for name in (command[1], _ALIASES.get(command[1])) if name]
     return [f"{name} {args[1] if args else ''}".strip() for name in names]
 
 
@@ -280,11 +286,13 @@ class Prompt(NamedTuple):
             yield text[-self.length :]
         if "/" not in text:
             return
+        # Nothing is copied before the place fits: a prompt can hold 100,000 spaces.
+        word = 0
         for space in re.finditer(r"\s+", text):
             start = space.start() - (self.length - 1 - (len(text) - space.end()))
-            name = text[max(start, 0) : space.start()]
-            if start >= 0 and name.startswith("/") and name.split() == [name] and space[0] != " ":
-                yield f"{name} {text[space.end() :]}"
+            first, word = word, space.end()
+            if space[0] != " " and first <= start < space.start() and text[start] == "/":
+                yield f"{text[start : space.start()]} {text[space.end() :]}"
 
 
 #: How this program ends when the history does not tell where the turn is.
@@ -347,10 +355,31 @@ def place_of_prompt(entries: list[dict[str, Any]], prompt: Prompt) -> int | None
     return equal[found - 1]
 
 
-def _was_sent_again(late: list[str], prompt: list[str]) -> bool:
-    """Whether ``prompt`` is the late message, with or without what the platform puts before it."""
+def _is_interrupted(entries: list[dict[str, Any]]) -> bool:
     return any(
-        text and (after == text or after.endswith(f"\n{text}")) for text in late for after in prompt
+        entry.get("type") == "user"
+        and _is_interrupt(entry, (entry.get("message") or {}).get("content"))
+        for entry in entries
+    )
+
+
+def _was_sent_again(late: list[dict[str, Any]], prompt: dict[str, Any]) -> bool:
+    """Whether ``prompt`` is the late message that ``late`` begins with; its answer follows it.
+
+    The host marks such a prompt, but not in a process that it had to start anew. There the
+    text tells, unless Claude ended its answer: the owner may write the same word twice.
+    """
+    own = _marked(prompt, SENT_AGAIN)
+    if own is not None:
+        return own == _marked(late[0], SENT_INTO_TURN)
+    answers = [entry["message"] for entry in late if entry.get("type") == "assistant"]
+    if answers and answers[-1].get("stop_reason") not in (None, "tool_use"):
+        return False
+    # The platform may have put notes before it.
+    return any(
+        text and (sent == text or sent.endswith(f"\n{text}"))
+        for text in _prompt_texts(late[0])
+        for sent in _prompt_texts(prompt)
     )
 
 
@@ -361,13 +390,11 @@ def _end_of_turn(entries: list[dict[str, Any]], start: int, end: int) -> int:
     next prompt. While background agents hold a turn open, Claude answers such a message within
     the turn.
     """
-    following_texts = _prompt_texts(entries[end]) if end < len(entries) else []
     late = [index for index in range(start, end) if _is_late_message(entries[index])]
     for index, following in zip(late, [*late, end][1:], strict=True):
-        if _was_sent_again(_prompt_texts(entries[index]), following_texts) or any(
-            entry.get("type") == "user"
-            and _is_interrupt(entry, (entry.get("message") or {}).get("content"))
-            for entry in entries[index:following]
+        records = entries[index:following]
+        if _is_interrupted(records) or (
+            end < len(entries) and _was_sent_again(records, entries[end])
         ):
             return index
     return end
@@ -401,7 +428,7 @@ def assistant_anchor(entries: list[dict[str, Any]], place: int) -> str:
 
 
 def keep_late_messages(session_id: str, directory: str) -> None:
-    """Give the late messages of a new fork UUIDs that a Fork of it knows them by.
+    """Give the late messages of a new fork, and the prompts they were sent again as, their marks.
 
     The SDK gives every record a new UUID and names only the one it had before.
     """
@@ -410,11 +437,14 @@ def keep_late_messages(session_id: str, directory: str) -> None:
         return
     content = Path(path).read_text(encoding="utf-8")
     renamed: dict[str, str] = {}
-    for line in filter(None, content.split("\n")):
+    ends: dict[str, str] = {}
+    for line in filter(str.strip, content.split("\n")):
         entry = json.loads(line)
-        if isinstance(entry, dict) and _is_late_message(entry):
-            old = str(entry["uuid"])
-            renamed[old] = SENT_INTO_TURN + old[len(SENT_INTO_TURN) :]
+        for mark in (SENT_INTO_TURN, SENT_AGAIN) if isinstance(entry, dict) else ():
+            if (end := _marked(entry, mark)) is not None:
+                old = str(entry["uuid"])
+                # One end for the message and for the prompt that is the same one.
+                renamed[old] = mark + ends.setdefault(end, old[len(mark) :])
     if not renamed:
         return
     for old, new in renamed.items():
