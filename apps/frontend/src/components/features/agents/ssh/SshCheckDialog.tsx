@@ -2,10 +2,11 @@
 
 import { useState } from 'react';
 import { useT } from '@/components/providers';
+import { Button } from '@/components/ui/Button';
 import { scanSshServer, verifySshServer, type SshServerApi } from '@/lib/api/sshServers';
 import { useAction } from '@/lib/useAction';
 import { DialogFrame } from '@/components/ui/DialogFrame';
-import { BUTTON, PRIMARY, WAITING } from './sshStyles';
+import { BUTTON, WAITING } from './sshStyles';
 import { ErrorText } from '@/components/ui/ErrorText';
 import { CopyButton } from '@/components/ui/CopyButton';
 
@@ -123,18 +124,18 @@ export function SshCheckDialog({
 
         {pinnedRotation && server.host_key ? (
           <div className="flex justify-end">
-            <button
-              type="button"
-              aria-disabled={busy !== false}
+            <Button
+              look="primary"
+              busy={busy === 'verify'}
+              held={busy !== false}
               onClick={() =>
                 void take('verify', () =>
                   verifySshServer(server, server.host_key?.fingerprint ?? ''),
                 )
               }
-              className={`${PRIMARY} ${WAITING}`}
             >
               {busy === 'verify' ? t('ssh.verifying') : t('ssh.testNewKey')}
-            </button>
+            </Button>
           </div>
         ) : (
           <>
@@ -176,15 +177,15 @@ export function SshCheckDialog({
                   ))}
                 </fieldset>
                 <div className="mt-4 flex justify-end">
-                  <button
-                    type="button"
+                  <Button
+                    look="primary"
                     disabled={!fingerprint}
-                    aria-disabled={busy !== false}
+                    busy={busy === 'verify'}
+                    held={busy !== false}
                     onClick={() => void take('verify', () => verifySshServer(server, fingerprint))}
-                    className={`${PRIMARY} ${WAITING}`}
                   >
                     {busy === 'verify' ? t('ssh.verifying') : t('ssh.verify')}
-                  </button>
+                  </Button>
                 </div>
               </section>
             ) : null}

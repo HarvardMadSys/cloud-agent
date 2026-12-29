@@ -53,13 +53,15 @@ class FakeSettings:
         self.revision = 1
         self.values: dict[str, Any] = settings.encode_changes({"web_base_url": _WEB})
         self.writes: list[dict[str, Any]] = []
+        #: Who each update was recorded as.
+        self.authors: list[tuple[str, str]] = []
 
-    async def update_settings(self, changes, *, expected_revision=None):
-        previous = deepcopy(self.values)
+    async def update_settings(self, changes, *, actor_id, admin_ip, expected_revision=None):
         self.values.update(changes)
         self.writes.append(dict(changes))
+        self.authors.append((actor_id, admin_ip))
         self.revision += 1
-        return self.revision, deepcopy(self.values), previous
+        return self.revision, deepcopy(self.values)
 
 
 class FakeAudit:
@@ -290,6 +292,8 @@ async def test_finish_saves_every_credential_in_one_write_and_answers_none(githu
     assert settings.setting_env("AGENT_GITHUB_APP_PRIVATE_KEY") == _PEM.strip() + "\n"
     assert settings.setting_env("AGENT_GITHUB_APP_CLIENT_SECRET") == _CLIENT_SECRET
 
+    # The saved settings are recorded with the save, in the same name.
+    assert store.settings.authors == [("admin-1", "127.0.0.1")]
     (audit,) = store.audit.calls
     assert audit["action"] == "agent.source_control.github_app_created"
     assert audit["details"]["app_id"] == 4436561
@@ -374,7 +378,7 @@ async def test_a_save_that_fails_after_the_conversion_names_the_app_to_delete(gi
     store = _Store()
     started = await _start(store)
 
-    async def refuse(changes, *, expected_revision=None):
+    async def refuse(changes, **_saving):
         raise settings.SettingsEncryptionError("no key")
 
     monkeypatch.setattr(store.settings, "update_settings", refuse)

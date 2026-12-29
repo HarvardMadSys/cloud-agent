@@ -496,7 +496,7 @@ class FakeHostPoolStore(AllCapabilities):
             "rows": self.history.get(host, []),
         }
 
-    async def set_runtime_version(self, *, runtime: str, version: str | None) -> bool:
+    async def set_runtime_version(self, *, runtime: str, version: str | None, **_by) -> bool:
         if version is None:
             self.runtime_versions.pop(runtime, None)
             return True

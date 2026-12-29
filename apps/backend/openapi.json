@@ -42296,7 +42296,7 @@
             }
           },
           {
-            "description": "Why `force` ends them: `gone` for a host that has not reported for 10 minutes, `now` while its removal is under way, `deployment` while a deployment holds it. 409 refuses it when that does not hold. Without a reason, one of the first two must.",
+            "description": "Why `force` ends them: `gone` for a host that has neither registered nor reported for 10 minutes, `now` while its removal is under way, `deployment` while a deployment holds it. 409 refuses it when that does not hold. Without a reason, one of the first two must.",
             "in": "query",
             "name": "reason",
             "required": false,
@@ -42314,7 +42314,7 @@
                   "type": "null"
                 }
               ],
-              "description": "Why `force` ends them: `gone` for a host that has not reported for 10 minutes, `now` while its removal is under way, `deployment` while a deployment holds it. 409 refuses it when that does not hold. Without a reason, one of the first two must.",
+              "description": "Why `force` ends them: `gone` for a host that has neither registered nor reported for 10 minutes, `now` while its removal is under way, `deployment` while a deployment holds it. 409 refuses it when that does not hold. Without a reason, one of the first two must.",
               "title": "Reason"
             }
           },
@@ -44157,7 +44157,7 @@
         "summary": "Read Settings"
       },
       "put": {
-        "description": "Validate and atomically persist the submitted settings, recording safe changes.",
+        "description": "Validate the submitted settings, then persist and record them in one transaction.",
         "operationId": "update_settings_admin_agent_settings_put",
         "parameters": [
           {

@@ -879,6 +879,14 @@ describe('AgentsLayout mobile task list', () => {
     expect(toggle()).toHaveAttribute('aria-expanded', 'true');
   });
 
+  it('keeps the task list open when Escape ends a word typed with an input method', () => {
+    renderLayout();
+    fireEvent.click(toggle());
+    const search = screen.getByRole('textbox', { name: 'Task search' });
+    fireEvent.keyDown(search.parentElement!, { key: 'Escape', isComposing: true });
+    expect(toggle()).toHaveAttribute('aria-expanded', 'true');
+  });
+
   it('keeps the task list open when a descendant has handled Escape', () => {
     renderLayout();
     fireEvent.click(toggle());
