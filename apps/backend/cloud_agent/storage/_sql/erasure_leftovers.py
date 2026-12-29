@@ -89,6 +89,16 @@ _HELD_SQL = """(
           WHERE m.sandbox_id = g.id AND a.host_id IS NOT NULL
 ) AS held(host)"""
 
+#: Host ``g.host`` deleted sandbox ``g`` or proved holding no container of it, or its machine is
+#: gone. A sandbox that lives in its checkpoint, or that records no container, is also deleted
+#: without asking a host that was removed or is silent; the event then says why nobody was asked.
+#: ``{before}`` limits when.
+_DELETED_THERE_SQL = f"""(g.deletion_state = {DeletionState.DELETED.sql} AND EXISTS (
+    SELECT 1 FROM agent_sandbox_events e
+    WHERE e.sandbox_id = g.id AND e.event_type = 'deletion_completed'
+      AND NOT e.details ?| ARRAY['checkpoint_only', 'never_created', 'host_gone'] {{before}}
+))"""
+
 #: The servers a move left with a copy of a host that one of the account's sandboxes was on. A
 #: sandbox deleted there before the move began is not in the copy.
 _COPIES_SQL = f"""
@@ -96,10 +106,8 @@ SELECT DISTINCT copy.name FROM agent_sandboxes g
 CROSS JOIN LATERAL {_HELD_SQL}
 JOIN {COPIED_SERVERS_SQL} copy ON copy.host = held.host
 WHERE g.user_id = $1
-  AND NOT (held.host = g.host AND g.deletion_state = {DeletionState.DELETED.sql} AND EXISTS (
-      SELECT 1 FROM agent_sandbox_events e
-      WHERE e.sandbox_id = g.id AND e.event_type = 'deletion_completed'
-        AND e.created_at < copy.since))
+  AND NOT (held.host = g.host
+           AND {_DELETED_THERE_SQL.format(before="AND e.created_at < copy.since")})
   AND NOT {_CLEARED_SQL.format(before="answer.at < copy.since AND")}
 ORDER BY copy.name
 """
@@ -115,11 +123,7 @@ SELECT held.host, g.id, g.container_name, g.generation,
 FROM agent_sandboxes g
 CROSS JOIN LATERAL {_HELD_SQL}
 WHERE g.user_id = $1
-  AND NOT (held.host = g.host AND g.deletion_state = {DeletionState.DELETED.sql}
-           AND (g.deletion_container_id IS NOT NULL
-                OR EXISTS (SELECT 1 FROM agent_sandbox_events e
-                           WHERE e.sandbox_id = g.id AND e.event_type = 'deletion_completed'
-                             AND e.details->>'container_absent' = 'true')))
+  AND NOT (held.host = g.host AND {_DELETED_THERE_SQL.format(before="")})
   AND (held.host = g.host AND g.deletion_state <> {DeletionState.DELETED.sql}
        OR NOT ({_MACHINE_GONE} OR {_CLEARED}))
 ORDER BY held.host, g.id

@@ -448,7 +448,7 @@ async def lifespan(  # noqa: PLR0915 complexity baseline, #771
             _spawn(
                 app,
                 "notification_maintenance_task",
-                partial(run_notification_maintenance, storage.notification_maintenance),
+                partial(run_notification_maintenance, storage),
             )
             _spawn(
                 app,

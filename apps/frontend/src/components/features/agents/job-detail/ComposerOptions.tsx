@@ -1,6 +1,6 @@
 'use client';
 
-import { useCallback, useEffect, useId, useRef, useState, type ReactNode } from 'react';
+import { useCallback, useId, useRef, useState, type ReactNode } from 'react';
 import { useT } from '@/components/providers';
 import { useAnchoredPopover } from '@/components/ui/anchoredPopover';
 import { MENU_POSITIONED } from '@/components/ui/menuStyles';
@@ -9,7 +9,7 @@ import { SCROLL_AREA } from '@/components/ui/ScrollArea';
 import { useDismissOutside } from '@/components/ui/useDismissOutside';
 import { AroundChange } from '@/lib/aroundChange';
 import { leaveGhost } from '@/lib/exitGhost';
-import { isComposingText, isFreshEscape } from '@/lib/keyboardShortcuts';
+import { useEscape } from '@/components/ui/escapeLayers';
 import { useComposerPlacement } from '../composer/composerFrame';
 import { iconButtonSize, iconButtonTone } from '../composer/composerMenuStyles';
 import { isEmptyMessageBoxEscape, isPageEscape } from './escapeStopsRun';
@@ -109,25 +109,18 @@ export function ComposerOptionsPanel({
   // Beside the box rather than over it: the draft can have focus, and keeps it, while this is open.
   useDismissOutside(open && !forced, [panel, trigger], dismiss, { focus: false });
   // An Escape is the panel's from its own parts, and where it would otherwise stop the run: with
-  // nothing focused, as after a click in Safari, or in the empty message box. Heard on the
-  // document, so what has focus takes its own first and the page, which listens on the window,
-  // comes after. While work holds the panel open, one pressed in it is taken and closes nothing.
-  useEffect(() => {
-    if (!open) return;
-    function onKeyDown(event: KeyboardEvent) {
-      const within = [panel, trigger].some((part) => part.current?.contains(event.target as Node));
-      const fromPanel = within && isFreshEscape(event) && !isComposingText(event);
-      // The composer can be out of view with the panel still open in it.
-      const fromPage = !forced && isPageEscape(event) && !panel.current?.closest('[hidden]');
-      if (!fromPanel && !fromPage) return;
-      event.preventDefault();
-      if (forced) return;
-      dismiss();
-      if (!isEmptyMessageBoxEscape(event)) trigger.current?.focus();
-    }
-    document.addEventListener('keydown', onKeyDown);
-    return () => document.removeEventListener('keydown', onKeyDown);
-  }, [open, forced, trigger, dismiss]);
+  // nothing focused, as after a click in Safari, or in the empty message box. While work holds the
+  // panel open, one pressed in it is taken and closes nothing.
+  useEscape(open, 'pane', (event) => {
+    const within = [panel, trigger].some((part) => part.current?.contains(event.target as Node));
+    // The composer can be out of view with the panel still open in it.
+    const fromPage = !forced && isPageEscape(event) && !panel.current?.closest('[hidden]');
+    if (!within && !fromPage) return false;
+    if (forced) return undefined;
+    dismiss();
+    if (!isEmptyMessageBoxEscape(event)) trigger.current?.focus();
+    return undefined;
+  });
 
   return (
     <div

@@ -271,13 +271,15 @@ def test_the_helper_archive_is_deterministic_and_runs_on_the_image_interpreter(t
     assert "cloud_agent_host/protocol_translator.py" in names
     assert "cloud_agent_shared/protocol_compat/LICENSE.hybridinference" in names
     assert "cloud_agent_shared/protocol_compat/NOTICE.md" in names
-    # Of the host package only the translator and the passthrough.
+    # Of the host package only the two services and the log of their requests.
     assert [n for n in names if n.startswith("cloud_agent_host/")] == [
         "cloud_agent_host/__init__.py",
         "cloud_agent_host/model_passthrough.py",
+        "cloud_agent_host/model_request_log.py",
         "cloud_agent_host/protocol_translator.py",
     ]
     assert "cloud_agent_shared/request_prefix.py" in names
+    assert "cloud_agent_shared/model_request.py" in names
     archived = {
         name.removesuffix(".py").removesuffix("/__init__").replace("/", ".")
         for name in names

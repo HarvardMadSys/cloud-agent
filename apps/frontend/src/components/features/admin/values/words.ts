@@ -1,0 +1,142 @@
+import { amountInWords } from '@/lib/amounts';
+import { cachedRelativeTimeFormat } from '@/lib/intlCache';
+
+import type { Change, Saved, SettingField, SettingValue, ValueRef } from './types';
+
+/** One name for a value among all documents. */
+export const idOf = ({ document, host, key }: ValueRef) => [document, host ?? '', key].join('/');
+
+export function sameValue(first: SettingValue, second: SettingValue): boolean {
+  if (Array.isArray(first) && Array.isArray(second)) {
+    return first.length === second.length && first.every((entry, at) => entry === second[at]);
+  }
+  return Object.is(first, second);
+}
+
+const isEmpty = (value: SettingValue) =>
+  value === '' || (Array.isArray(value) && value.length === 0);
+
+/** `value` as the info icon and the review write it: `4 hours`, `On`, `No limit`, `Not set`. */
+export function valueInWords(field: SettingField, value: SettingValue): string {
+  if (field.kind === 'secret') return value ? 'Set' : 'Not set';
+  if (typeof value === 'boolean') return value ? 'On' : 'Off';
+  if (isEmpty(value)) return 'Not set';
+  if (typeof value === 'number') {
+    return value === 0 && field.zero ? field.zero : amountInWords(value, field.unit);
+  }
+  if (Array.isArray(value)) return value.join(', ');
+  return field.choices?.find((choice) => choice.value === value)?.label ?? value;
+}
+
+const lowerFirst = (words: string) => words.charAt(0).toLowerCase() + words.slice(1);
+
+/** The same inside a line, where only what the administrator wrote keeps its capitals. */
+export function valueInLine(field: SettingField, value: SettingValue): string {
+  const words = valueInWords(field, value);
+  const ours =
+    typeof value === 'boolean' || isEmpty(value) || (value === 0 && field.zero !== undefined);
+  return ours ? lowerFirst(words) : words;
+}
+
+/** What `to: null` leaves the setting at. */
+export const valueWithout = (field: SettingField, { everyServer }: Saved): SettingValue =>
+  field.kind === 'secret' ? false : (everyServer ?? field.default);
+
+/** Whether `draft` differs from what is saved. */
+export function isChange(field: SettingField, saved: Saved, draft: SettingValue | null): boolean {
+  if (field.kind === 'secret') return draft === null ? saved.value === true : draft !== '';
+  // On a server, giving up its own value counts even where the two are the same now.
+  if (draft === null && saved.everyServer !== undefined) return true;
+  return !sameValue(draft ?? valueWithout(field, saved), saved.value);
+}
+
+/** The line under a name: `Default 2 hours`, where the value differs and the default says much. */
+export function defaultInLine(field: SettingField, value: SettingValue): string | null {
+  if (field.kind === 'secret' || field.kind === 'list' || field.kind === 'longText') return null;
+  if (isEmpty(field.default) || sameValue(value, field.default)) return null;
+  return `Default ${valueInLine(field, field.default)}`;
+}
+
+function limits(field: SettingField): [lowest: string | null, highest: string | null] {
+  const words = (value: number | undefined) =>
+    value === undefined ? null : amountInWords(value, field.unit);
+  if (field.kind === 'number') return [words(field.minimum), words(field.maximum)];
+  const count = (value: number | undefined, what: string) =>
+    value === undefined ? null : `${value.toLocaleString('en-US')} ${what}`;
+  return [
+    count(field.minimumBytes, 'bytes'),
+    // Every text has a limit; only a long one comes near it.
+    count(field.kind === 'longText' ? field.maximumLength : undefined, 'characters'),
+  ];
+}
+
+/** `1 minute to 1 day`, `At least 32 bytes`, or null where anything is allowed. */
+export function allowedInWords(field: SettingField): string | null {
+  const [lowest, highest] = limits(field);
+  if (lowest && highest) return `${lowest} to ${highest}`;
+  if (lowest) return `At least ${lowest}`;
+  return highest && `At most ${highest}`;
+}
+
+function numberRefusal(field: SettingField, value: number): string | null {
+  if (Number.isNaN(value)) return 'Enter a number.';
+  const { minimum = Number.NEGATIVE_INFINITY, maximum = Number.POSITIVE_INFINITY } = field;
+  if (value < minimum || value > maximum) {
+    const [lowest, highest] = limits(field);
+    if (lowest && highest) return `Between ${lowest} and ${highest}.`;
+    return `${allowedInWords(field)}.`;
+  }
+  return field.integer && !Number.isInteger(value) ? 'Enter a whole number.' : null;
+}
+
+/** Why the limits of `field` refuse `value`, said while it is typed. */
+export function refusalOf(field: SettingField, value: SettingValue | null): string | null {
+  if (typeof value === 'number') return numberRefusal(field, value);
+  if (typeof value !== 'string' || !value) return null;
+  const { minimumBytes = 0, maximumLength = Number.POSITIVE_INFINITY } = field;
+  if (new TextEncoder().encode(value).length < minimumBytes) {
+    return `At least ${minimumBytes.toLocaleString('en-US')} bytes.`;
+  }
+  // In code points, as the server counts.
+  return [...value].length > maximumLength
+    ? `At most ${maximumLength.toLocaleString('en-US')} characters.`
+    : null;
+}
+
+/** Whether the consequence of `field` follows from `change`. */
+export function hasConsequence(field: SettingField, { from, to }: Change, after: SettingValue) {
+  const when = field.consequence?.when;
+  if (!when) return false;
+  if (when === 'lowered') return typeof from === 'number' && Number(after) < from;
+  // Secrets say only whether they were set, and a new one is another one.
+  if (when === 'changed') {
+    return field.kind === 'secret'
+      ? from === true && to !== null
+      : !isEmpty(from) && !isEmpty(after);
+  }
+  return sameValue(when.to, after);
+}
+
+/** `Applies to new turns`. */
+export const appliesInWords = (field: SettingField) =>
+  field.appliesTo ? `Applies to ${lowerFirst(field.appliesTo)}` : null;
+
+/** `1 setting`, `3 changes`. */
+export const countOf = (count: number, one: string) => `${count} ${one}${count === 1 ? '' : 's'}`;
+
+const AGO: [Intl.RelativeTimeFormatUnit, seconds: number][] = [
+  ['day', 86_400],
+  ['hour', 3600],
+  ['minute', 60],
+];
+
+/** `2 minutes ago`. */
+export function agoInWords(at: string, now = Date.now()): string {
+  const seconds = (now - Date.parse(at)) / 1000;
+  const [unit, size] = AGO.find(([, least]) => seconds >= least) ?? [];
+  if (!unit || !size) return 'just now';
+  return cachedRelativeTimeFormat('en', 'always', { numeric: 'always' }).format(
+    -Math.floor(seconds / size),
+    unit,
+  );
+}

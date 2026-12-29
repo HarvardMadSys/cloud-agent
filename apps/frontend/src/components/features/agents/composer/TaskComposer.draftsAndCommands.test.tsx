@@ -18,6 +18,7 @@ const navigation = vi.hoisted(() => ({ push: vi.fn() }));
 const account = vi.hoisted(() => ({ id: undefined as string | undefined }));
 vi.mock('@/components/providers/AuthProvider', () => ({
   useAuth: () => ({ state: { user: account.id ? { id: account.id } : null } }),
+  useSignedInAccount: () => account.id,
 }));
 beforeEach(() => {
   account.id = undefined;
@@ -84,6 +85,7 @@ vi.mock('@/lib/api/agents', () => ({
 import { chooseIn, chosen } from '@/test/runSettings';
 
 import { environmentList, globalEnvironment } from '@/test/environments';
+import '@/test/composerParts';
 vi.mock('../githubAccess', () => ({ githubAccessUrl: vi.fn(), leaveFor: vi.fn() }));
 
 function config(overrides: Partial<AgentConfigApi> = {}): AgentConfigApi {

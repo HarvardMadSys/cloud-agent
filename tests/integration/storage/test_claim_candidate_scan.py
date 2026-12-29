@@ -1,4 +1,4 @@
-"""A claim reads the retained sandbox of the turn it hands out, and no other."""
+"""A claim reads only the sandbox, the attempts and the events that it needs."""
 
 from __future__ import annotations
 
@@ -7,7 +7,12 @@ from typing import Any
 
 import asyncpg
 import pytest
-from tests.support.agent_jobs import claim_job as _claim
+from tests.support.agent_jobs import (
+    as_released_by,
+    claim_job as _claim,
+    create_job,
+    expire_attempt,
+)
 from tests.support.db import db_config
 
 from cloud_agent.storage.assembly import Storage
@@ -117,3 +122,64 @@ async def test_a_claim_reads_no_sandbox_of_the_turns_it_passes(job_store, job_po
     ]
     assert reads, "the claim no longer reads any conversation's pull request"
     assert max(reads) <= 1, f"the claim read the pull requests of {max(reads)} conversations"
+
+
+@pytest.mark.parametrize(("release", "read"), [("this", 0), ("earlier", 1)])
+async def test_a_claim_does_not_read_the_events_of_a_long_turn(job_store, job_pool, release, read):
+    """It counts the turn's returns on its attempts, and looks up only a reason missing there."""
+    turn = await create_job(job_store)
+    long = await _claim(job_store, worker_id="w1", lease_ttl_seconds=60)
+    assert long is not None
+    await job_pool.execute(
+        "INSERT INTO agent_job_events (job_id, attempt_id, seq, event_type, payload) "
+        "SELECT $1, $2, g, 'raw', '{}' FROM generate_series(1, 2000) g",
+        turn["id"],
+        long["attempt_id"],
+    )
+    await expire_attempt(job_pool, job_store, long["attempt_id"])
+    assert await job_store.attempt_commands.reap_expired()
+    returned = await _claim(job_store, worker_id="w1", lease_ttl_seconds=60)
+    assert returned is not None
+    assert await job_store.attempt_commands.release_claim(
+        job_id=turn["id"], attempt_id=returned["attempt_id"], reason="sandbox_manager_unavailable"
+    )
+    await as_released_by(job_pool, returned["attempt_id"], release)
+    await job_pool.execute("ANALYZE agent_attempts, agent_job_events")
+
+    captured: list[Any] = []
+
+    async def capture_queries(conn: asyncpg.Connection) -> None:
+        conn.add_query_logger(captured.append)
+
+    claim_pool = await asyncpg.create_pool(
+        **db_config(), min_size=1, max_size=1, init=capture_queries
+    )
+    try:
+        claimed = await _claim(Storage(claim_pool), worker_id="w1", lease_ttl_seconds=60)
+    finally:
+        await claim_pool.close()
+    assert claimed is not None and claimed["unserved_attempts"] == 1
+
+    (statement,) = [item for item in captured if "INSERT INTO agent_attempts" in item.query]
+    async with job_pool.acquire() as conn:
+        transaction = conn.transaction()
+        await transaction.start()
+        try:
+            # Run again as sent, once the attempt it made has given up its number.
+            await conn.execute(
+                "UPDATE agent_attempts SET attempt_no = 100 WHERE id = $1", claimed["attempt_id"]
+            )
+            # The table holds little but this turn, so its size would decide the plan.
+            await conn.execute("SET LOCAL enable_seqscan = off")
+            plan = await conn.fetchval(
+                f"EXPLAIN (ANALYZE, FORMAT JSON) {statement.query}", *statement.args
+            )
+        finally:
+            await transaction.rollback()
+    events = [
+        (node["Actual Rows"] + node.get("Rows Removed by Filter", 0)) * node["Actual Loops"]
+        for node in _plan_nodes(json.loads(plan)[0]["Plan"])
+        if node.get("Relation Name") == "agent_job_events"
+    ]
+    # Once for the count and once for the time.
+    assert events == [read, read]

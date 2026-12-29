@@ -2,10 +2,17 @@
 
 from __future__ import annotations
 
+import itertools
 from typing import TYPE_CHECKING, Any
 
 import pytest
-from tests.support.agent_jobs import claim_job, reserve_shared_chat, shared_claim_attestation
+from tests.support.agent_jobs import (
+    as_released_by,
+    claim_job,
+    expire_attempt,
+    reserve_shared_chat,
+    shared_claim_attestation,
+)
 from tests.support.follow_ups import append_follow_up
 from tests.support.sandbox_restores import (
     RESTORE_HOST,
@@ -209,52 +216,83 @@ async def test_a_stopped_turn_whose_reservation_was_not_answered_ends_cancelled(
     assert chat is not None and chat["context_status"] == "new"
 
 
-async def test_a_claim_says_how_often_its_sandbox_manager_was_away(job_pool, job_store: Storage):
+async def _release(store: Storage, claim: dict, reason: str) -> None:
+    assert await store.attempt_commands.release_claim(
+        job_id=claim["id"],
+        attempt_id=claim["attempt_id"],
+        lease_generation=claim["lease_generation"],
+        reason=reason,
+    )
+
+
+async def _age(pool, claim: dict, by: str) -> None:
+    """Move every end of the turn's attempts so far ``by`` into the past."""
+    await pool.execute(
+        "UPDATE agent_attempts SET finished_at = finished_at - $2::text::interval "
+        "WHERE job_id = $1",
+        claim["id"],
+        by,
+    )
+
+
+@pytest.mark.parametrize(
+    "releases",
+    [
+        pytest.param(("this",), id="released-by-this-release"),
+        pytest.param(("earlier",), id="released-by-an-earlier-one"),
+        pytest.param(("earlier", "this"), id="released-before-and-after-the-upgrade"),
+        pytest.param(("this", "earlier"), id="released-after-a-rollback"),
+    ],
+)
+async def test_a_claim_says_how_often_its_sandbox_manager_was_away(
+    job_pool, job_store: Storage, releases
+):
     """And since when, by which the host decides that the turn has waited long enough."""
+    by = itertools.cycle(releases)
     _job, claim, _group = await reserve_shared_chat(job_store)
     assert (claim["unserved_attempts"], claim["unserved_seconds"]) == (0, 0)
 
-    for reason, before in (
-        ("sandbox_manager_unavailable", 1),
-        ("control_plane_unavailable", 1),
-        ("sandbox_manager_unavailable", 2),
+    for reason, before, seconds in (
+        ("sandbox_manager_unavailable", 1, 240),
+        ("control_plane_unavailable", 1, 480),
+        ("sandbox_manager_unavailable", 2, 720),
+        ("sandbox_manager_unavailable", 3, 960),
     ):
-        assert await job_store.attempt_commands.release_claim(
-            job_id=claim["id"],
-            attempt_id=claim["attempt_id"],
-            lease_generation=claim["lease_generation"],
-            reason=reason,
-        )
-        async with job_pool.acquire() as conn:
-            await conn.execute(
-                "UPDATE agent_job_events SET created_at = created_at - interval '4 minutes' "
-                "WHERE job_id = $1",
-                claim["id"],
-            )
-        claim = await _claim(job_store)
-        assert claim["unserved_attempts"] == before
-
-    assert claim["unserved_seconds"] == pytest.approx(720, abs=30)
-
-    async with job_pool.acquire() as conn:
-        await conn.execute(
-            "UPDATE agent_job_events SET created_at = created_at - interval '1 hour' "
-            "WHERE job_id = $1",
-            claim["id"],
-        )
-    for before, seconds in ((3, 0), (4, 240)):  # a new absence, an hour after the last one
-        assert await job_store.attempt_commands.release_claim(
-            job_id=claim["id"],
-            attempt_id=claim["attempt_id"],
-            lease_generation=claim["lease_generation"],
-            reason="sandbox_manager_unavailable",
-        )
+        await _release(job_store, claim, reason)
+        await as_released_by(job_pool, claim["attempt_id"], next(by))
+        await _age(job_pool, claim, "4 minutes")
         claim = await _claim(job_store)
         assert claim["unserved_attempts"] == before
         assert claim["unserved_seconds"] == pytest.approx(seconds, abs=30)
-        async with job_pool.acquire() as conn:
-            await conn.execute(
-                "UPDATE agent_job_events SET created_at = created_at - interval '4 minutes' "
-                "WHERE job_id = $1",
-                claim["id"],
-            )
+
+    await _age(job_pool, claim, "1 hour")
+    # A new absence, an hour after the last one.
+    for before, seconds in ((4, 0), (5, 240)):
+        await _release(job_store, claim, "sandbox_manager_unavailable")
+        await as_released_by(job_pool, claim["attempt_id"], next(by))
+        claim = await _claim(job_store)
+        assert claim["unserved_attempts"] == before
+        assert claim["unserved_seconds"] == pytest.approx(seconds, abs=30)
+        await _age(job_pool, claim, "4 minutes")
+
+
+async def test_attempts_that_ended_otherwise_are_no_returns(job_pool, job_store: Storage):
+    """An expired lease, and a hand-back that left no reason at all."""
+    _job, claim, _group = await reserve_shared_chat(job_store)
+    await _release(job_store, claim, "sandbox_manager_unavailable")
+    await job_pool.execute(
+        "UPDATE agent_attempts SET release_reason = NULL WHERE job_id = $1", claim["id"]
+    )
+    await job_pool.execute(
+        "DELETE FROM agent_job_events WHERE job_id = $1 AND event_type = 'attempt_aborted'",
+        claim["id"],
+    )
+    claim = await _claim(job_store)
+    assert (claim["unserved_attempts"], claim["unserved_seconds"]) == (0, 0)
+
+    await expire_attempt(job_pool, job_store, claim["attempt_id"])
+    assert [action["action"] for action in await job_store.attempt_commands.reap_expired()] == [
+        "queued"
+    ]
+    claim = await _claim(job_store)
+    assert (claim["unserved_attempts"], claim["unserved_seconds"]) == (0, 0)

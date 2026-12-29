@@ -73,7 +73,7 @@ class HandoffOutcome:
 
 _FAILURES = {
     TARGET_ENDED: (
-        "Send now was not delivered because the target turn ended before taking the message."
+        "The target turn ended before it was known whether it took the message sent now."
     ),
     CLAIM_TIMEOUT: (
         "Send now was not delivered because the target turn did not acquire "

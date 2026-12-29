@@ -13,6 +13,7 @@ import httpx
 import pytest
 from tests.support.agent_jobs import create_job
 from tests.support.archive_policy import hooked_supervisor
+from tests.support.audit import BY_ADMIN
 from tests.support.follow_ups import append_follow_up
 from tests.support.host_pool import archive_settings
 from tests.support.local_accounts import LOCAL_SECRET, act, finish_termination, make_account
@@ -432,6 +433,7 @@ async def test_deleting_a_lost_sandbox_frees_the_bucket_its_checkpoint_is_in(
         return await job_store.host_pool.set_sandbox_archive_settings(
             expected_revision=settings["revision"],
             settings=archive_settings(s3_uri="s3://example-archives/cloud-agent/sandbox"),
+            **BY_ADMIN,
         )
 
     # An administrator could still let the chat be restored from it.

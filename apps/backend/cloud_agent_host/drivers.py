@@ -32,7 +32,7 @@ from cloud_agent_host.driver_errors import (
 from cloud_agent_host.harness_event import LINE, HarnessEvent
 from cloud_agent_host.line_guard import events_or_raw_line
 from cloud_agent_host.native_process_input import NativeProcessInput
-from cloud_agent_host.request_prefixes import TurnPrefixes
+from cloud_agent_host.request_meter import MeterRecord, TurnMeter
 from cloud_agent_host.runtimes import (
     EMPTY_RUNTIME_MCP_CONFIG,
     ERROR,
@@ -396,6 +396,7 @@ class HarnessTurn(Generic[_RuntimeT]):
         #: Held from when a line is read until all its events have gone to whoever reads
         #: :meth:`lines`.
         self._line_lock = threading.Lock()
+        self._turn_meter = TurnMeter()
 
     def remember_question(
         self,
@@ -545,22 +546,26 @@ class HarnessTurn(Generic[_RuntimeT]):
     def lines(self) -> Iterator[HarnessEvent]:
         """Yield this turn's events up to its boundary, for the sandbox manager.
 
-        Ahead of each line's events, the prefixes the member's request meter measured since
-        the line before: a record is written as its request is sent, before any answer.
+        Ahead of each line's events, what the member's request meter recorded since the line
+        before: a prefix as its request is sent, before any answer, and each request as it ends.
         """
-        prefixes = TurnPrefixes()
         yield from self.opening_events()
         try:
             for line in self.raw_lines():
                 with self._line_lock:
-                    yield from prefixes.events(self.request_prefixes())
+                    yield from self.metered_events()
                     yield from self.events_for_line(line)
                     yield from self._events_due()
         except Exception:
             with self._line_lock:
+                yield from self.metered_events()
                 yield from self.flush_events()
             raise
-        yield from prefixes.events(self.request_prefixes())
+        yield from self.metered_events()
+
+    def metered_events(self) -> list[HarnessEvent]:
+        """What the member's request meter recorded since the last call, as this turn's events."""
+        return self._turn_meter.events(self.meter_records())
 
     def overdue_events(self, caught_up: Callable[[], bool]) -> list[HarnessEvent]:
         """The updates that a limit on their number held back and whose time has come.
@@ -638,9 +643,9 @@ class HarnessTurn(Generic[_RuntimeT]):
         """Whatever the harness wrote to stderr, once it has exited."""
         return self._process.stderr_text()
 
-    def request_prefixes(self) -> list[dict[str, Any]]:
+    def meter_records(self) -> list[MeterRecord]:
         """The member request meter's records this turn's process read since the last call."""
-        return self._process.request_prefixes()
+        return self._process.meter_records()
 
     def interrupt(self) -> None:
         """Stop this turn now."""

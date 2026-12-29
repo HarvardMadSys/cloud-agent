@@ -3,34 +3,24 @@
 from __future__ import annotations
 
 import asyncio
-from typing import Protocol
+from typing import TYPE_CHECKING
 
 from cloud_agent.workers.periodic import Pass, run_every
 
-
-class MarkerMaintenance(Protocol):
-    """Bounded retention of change markers, and their repair after a restore."""
-
-    async def adopt_restored_markers(self) -> bool:
-        """Stamp markers from another database cluster anew; whether none is left."""
-        ...
-
-    async def prune_notification_changes(self, *, limit: int = 500) -> int:
-        """Delete at most the requested number of expired markers and return the count."""
-        ...
-
+if TYPE_CHECKING:
+    from cloud_agent.storage.assembly import Storage
 
 BATCH_SIZE = 500
 INTERVAL_S = 60.0
 
 
-async def _adopt_restored_markers(maintenance: MarkerMaintenance) -> None:
+async def _adopt_restored_markers(store: Storage) -> None:
     """Adopt a restored database's markers now, and again each interval until none is left."""
     left = True
 
     async def adopt() -> None:
         nonlocal left
-        left = not await maintenance.adopt_restored_markers()
+        left = not await store.notification_maintenance.adopt_restored_markers()
 
     # Longer than its four statements may take, so that Postgres names the one that was too slow.
     adoption = Pass(
@@ -43,7 +33,7 @@ async def _adopt_restored_markers(maintenance: MarkerMaintenance) -> None:
         await asyncio.sleep(INTERVAL_S)
 
 
-async def run_notification_maintenance(maintenance: MarkerMaintenance) -> None:
+async def run_notification_maintenance(store: Storage) -> None:
     """Drain expired markers within each periodic pass's deadline.
 
     The adoption runs in a task of its own, so its failures say nothing about the pruning, which is
@@ -51,11 +41,12 @@ async def run_notification_maintenance(maintenance: MarkerMaintenance) -> None:
     """
 
     async def drain() -> None:
-        while await maintenance.prune_notification_changes(limit=BATCH_SIZE) >= BATCH_SIZE:
+        prune = store.notification_maintenance.prune_notification_changes
+        while await prune(limit=BATCH_SIZE) >= BATCH_SIZE:
             pass
 
     async with asyncio.TaskGroup() as beside:
-        beside.create_task(_adopt_restored_markers(maintenance))
+        beside.create_task(_adopt_restored_markers(store))
         await run_every(
             INTERVAL_S,
             Pass(

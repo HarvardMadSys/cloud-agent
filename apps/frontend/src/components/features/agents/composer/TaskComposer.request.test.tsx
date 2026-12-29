@@ -19,6 +19,7 @@ import { chooseIn } from '@/test/runSettings';
 
 import { TaskComposer } from './TaskComposer';
 import { environmentList, globalEnvironment, savedEnvironment } from '@/test/environments';
+import '@/test/composerParts';
 
 // The exact create request, byte for byte, for each kind of choice the composer holds, so that a
 // change in a value, a key or the keys' order fails.
@@ -27,6 +28,7 @@ const navigation = vi.hoisted(() => ({ push: vi.fn() }));
 vi.mock('next/navigation', () => ({ useRouter: () => navigation, usePathname: () => '/' }));
 vi.mock('@/components/providers/AuthProvider', () => ({
   useAuth: () => ({ state: { user: { id: 'alice' } } }),
+  useSignedInAccount: () => 'alice',
 }));
 vi.mock('@/lib/api/agents', () => ({
   createAgentJob: vi.fn(),

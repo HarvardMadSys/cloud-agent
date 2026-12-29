@@ -79,7 +79,6 @@ def test_the_candidate_is_built_without_a_deployment_network(monkeypatch):
         return _backend()
 
     monkeypatch.setattr(candidate_check, "build_backend_from_env", build)
-    monkeypatch.setattr(candidate_check, "ContainerBackend", Mock)
     monkeypatch.setenv("AGENT_SANDBOX_NAMESPACE", "freeinference-cloud-agent-sandbox-prod")
     candidate_check.main()
     assert built["with_network"] is False

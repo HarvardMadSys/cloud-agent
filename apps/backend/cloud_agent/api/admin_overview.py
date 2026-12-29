@@ -5,10 +5,11 @@ from __future__ import annotations
 from datetime import UTC, datetime, timedelta
 from typing import TYPE_CHECKING, Protocol
 
-from fastapi import APIRouter, Depends, Response
+from fastapi import Depends
 
+from cloud_agent.api._admin_router import admin_router
 from cloud_agent.api.admin_audit import _entry as audit_entry
-from cloud_agent.api.deps import get_storage, require_store, verify_admin_access
+from cloud_agent.api.deps import get_storage, require_store
 from cloud_agent.api.owner_usage import usage_error
 from cloud_agent.domain.audit import PEOPLE, SENSITIVE_ACTIONS
 from cloud_agent.logging_utils import get_logger
@@ -50,15 +51,7 @@ def _overview_storage(store: _OverviewStorage | None = Depends(get_storage)) -> 
     return require_store(store)
 
 
-def _no_store(response: Response) -> None:
-    """Counts and who did what are current-state information; never cache them."""
-    response.headers["Cache-Control"] = "no-store"
-
-
-router = APIRouter(
-    prefix="/admin/agent/overview",
-    dependencies=[Depends(_no_store), Depends(verify_admin_access)],
-)
+router = admin_router("/admin/agent/overview")
 
 
 @router.get("", response_model=AdminOverview)
