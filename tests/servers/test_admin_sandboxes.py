@@ -14,7 +14,7 @@ from tests.support.usage import END, START
 from cloud_agent.accounts.config import LOCAL_SESSION_COOKIE
 from cloud_agent.api import admin_sandboxes
 from cloud_agent.api.deps import get_storage
-from cloud_agent.domain.cursors import encode_cursor
+from cloud_agent.domain.cursors import cursor_scope, encode_cursor
 from cloud_agent.sandbox_manager import sandbox_manager_routing
 from cloud_agent.sandbox_manager.sandbox_manager_client import (
     SandboxManagerClient,
@@ -24,9 +24,9 @@ from cloud_agent.sandbox_manager.sandbox_manager_routing import SandboxManagerUr
 from cloud_agent.schemas.admin_sandbox_inventory import SandboxInventoryCursor, inventory_scope
 from cloud_agent.schemas.admin_sandboxes import (
     SandboxCursor,
-    SandboxTrajectoryCursor,
+    SandboxHistoryCursor,
     sandbox_cursor_scope,
-    sandbox_trajectory_cursor_scope,
+    sandbox_history_cursor_scope,
 )
 from cloud_agent_shared.sandbox_archive_settings import SandboxArchivePolicy
 
@@ -103,7 +103,7 @@ def setup(run_setup):  # noqa: F811 — imported pytest fixture
                 "total_count": 1,
             }
         ),
-        trajectory=AsyncMock(
+        history=AsyncMock(
             return_value={
                 "sandbox": sandbox()
                 | {
@@ -330,16 +330,16 @@ async def test_listing_is_cross_owner_content_free_and_not_cached(setup, browser
     )
 
 
-async def test_trajectory_is_scoped_paginated_content_free_and_retains_tombstone(setup):
+async def test_history_is_scoped_paginated_content_free_and_retains_tombstone(setup):
     app, queries, _ = setup
-    parsed = SandboxTrajectoryCursor(
-        scope=sandbox_trajectory_cursor_scope("asbx_other"),
+    parsed = SandboxHistoryCursor(
+        scope=sandbox_history_cursor_scope("asbx_other"),
         snapshot_id=12,
         before_id=9,
     )
     async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
         response = await client.get(
-            f"{PREFIX}/asbx_other/trajectory",
+            f"{PREFIX}/asbx_other/history",
             headers=ADMIN,
             params={"cursor": encode_cursor(parsed), "limit": 25},
         )
@@ -355,27 +355,47 @@ async def test_trajectory_is_scoped_paginated_content_free_and_retains_tombstone
     assert body["member_history_truncated"] is False
     assert body["events"][0]["event_type"] == "deletion_state_changed"
     assert "PRIVATE" not in response.text
-    queries.trajectory.assert_awaited_once_with("asbx_other", cursor=parsed, limit=25)
+    queries.history.assert_awaited_once_with("asbx_other", cursor=parsed, limit=25)
 
-    queries.trajectory.return_value = None
+    queries.history.return_value = None
     async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
-        missing = await client.get(f"{PREFIX}/missing/trajectory", headers=ADMIN)
+        missing = await client.get(f"{PREFIX}/missing/history", headers=ADMIN)
     assert missing.status_code == 404
 
 
-async def test_trajectory_rejects_a_cursor_for_another_sandbox(setup):
+async def test_a_page_opened_before_the_history_had_its_name_reads_on(setup):
+    """It asks the former address, with a cursor that names the history as it was called then."""
     app, queries, _ = setup
-    parsed = SandboxTrajectoryCursor(
-        scope=sandbox_trajectory_cursor_scope("different"), snapshot_id=2, before_id=1
+    parsed = SandboxHistoryCursor(
+        scope=cursor_scope(["sandbox-trajectory", "asbx_other"]), snapshot_id=12, before_id=9
+    )
+    query = {"cursor": encode_cursor(parsed), "limit": 25}
+    async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
+        former, current = [
+            await client.get(f"{PREFIX}/asbx_other/{name}", headers=ADMIN, params=query)
+            for name in ("trajectory", "history")
+        ]
+        refused = await client.get(f"{PREFIX}/asbx_other/trajectory")
+    assert former.status_code == current.status_code == 200
+    assert former.headers["cache-control"] == "no-store"
+    assert former.json() == current.json()
+    assert queries.history.await_args_list == [call("asbx_other", cursor=parsed, limit=25)] * 2
+    assert refused.status_code == 401
+
+
+async def test_history_rejects_a_cursor_for_another_sandbox(setup):
+    app, queries, _ = setup
+    parsed = SandboxHistoryCursor(
+        scope=sandbox_history_cursor_scope("different"), snapshot_id=2, before_id=1
     )
     async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
         response = await client.get(
-            f"{PREFIX}/asbx_other/trajectory",
+            f"{PREFIX}/asbx_other/history",
             headers=ADMIN,
             params={"cursor": encode_cursor(parsed)},
         )
     assert response.status_code == 422
-    queries.trajectory.assert_not_awaited()
+    queries.history.assert_not_awaited()
 
 
 async def test_all_lifecycle_filter_and_cursor_are_scoped(setup):

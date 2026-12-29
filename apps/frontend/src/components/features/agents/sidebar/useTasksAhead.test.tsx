@@ -5,7 +5,7 @@ import type { SidebarConversation } from './useConversationList';
 import { useTasksAhead } from './useTasksAhead';
 
 const ahead = vi.hoisted(() => ({ want: vi.fn(), stop: vi.fn() }));
-vi.mock('../tasksAhead', () => ({ createTasksAhead: () => ahead }));
+vi.mock('./tasksAhead', () => ({ createTasksAhead: () => ahead }));
 
 const rows = new Map<string, SidebarConversation>();
 function list(shown = true) {

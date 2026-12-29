@@ -321,7 +321,7 @@ def _run_new_chat(
         "context_status": "new",
         "process_generation": 1,
     }
-    supervisor.settle_shared.return_value = {"native_session_id": "native-new"}
+    supervisor.send_step.return_value = {"native_session_id": "native-new"}
     monkeypatch.setattr(shared_live_attempt, "sandbox_manager_from_env", lambda: supervisor)
     stream = Mock(return_value=shared_live_attempt._TurnOutcome(0, "", [], None, None))
     monkeypatch.setattr(shared_live_attempt, "_stream_shared_agent_turn", stream)
