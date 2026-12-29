@@ -15,7 +15,7 @@ import pytest
 
 from cloud_agent_host.bounded_output import OutputLimitExceeded
 from cloud_agent_host.container.chat_sandbox import CHAT_WORKDIR
-from cloud_agent_host.container.chat_sandbox_members import EXEC_CAPTURE_LIMIT_BYTES
+from cloud_agent_host.container.sandbox_commands import EXEC_CAPTURE_LIMIT_BYTES
 from cloud_agent_host.retained_workspace import (
     _IMAGES_PROGRAM,
     _READ_PROGRAM,

@@ -25,6 +25,7 @@ from cloud_agent_host.drivers import (
 )
 from cloud_agent_host.native_process_input import NativeProcessInput
 from cloud_agent_host.resident_transport import ResidentLaunch, ResidentTransportFactory
+from cloud_agent_host.runtimes import member_launch
 from cloud_agent_host.supervisor.member_sessions import MemberSessions
 from cloud_agent_shared.shared_protocol import INPUT_PROCESS_GONE, INPUT_REFUSED, INPUT_TURN_ENDED
 
@@ -720,7 +721,7 @@ def test_failed_transport_write_consumes_an_ambiguous_answer_without_reoffering_
     ],
 )
 def test_retained_http_launch_refreshes_the_trusted_bridge_without_mcp(
-    runtime_id, has_mcp, requires_helpers
+    monkeypatch, runtime_id, has_mcp, requires_helpers
 ):
     events = []
     process = object()
@@ -734,12 +735,15 @@ def test_retained_http_launch_refreshes_the_trusted_bridge_without_mcp(
         reap_member_processes=lambda spec, **kwargs: events.append(("reap", spec)),
         # The sandbox's shared browser service, started before every CLI.
         exec_capture=lambda spec, argv, **kwargs: subprocess.CompletedProcess(argv, 0, b"", b""),
-        ensure_mcp_helpers=lambda spec, runtime: events.append(("helpers", spec, runtime)),
-        ensure_kilo_mcp_runtime=lambda spec, version: events.append(("kilo", spec, version)),
-        ensure_codex_mcp_policy=lambda spec, base_url: events.append(("policy", spec, base_url)),
         spawn=spawn,
         await_member_launch=lambda spec, **kwargs: None,
         exact=HELPER_IN_PLACE,
+    )
+    manager.commands = manager
+    monkeypatch.setattr(
+        member_launch,
+        "install_mcp_helpers_once",
+        lambda _commands, spec, runtime: events.append(("helpers", spec, runtime)),
     )
     spec = ChatSandboxSpec(
         thread_id="athr_retained",

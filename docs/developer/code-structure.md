@@ -93,7 +93,7 @@ HOST  cloud_agent_host/
                 container.chat_sandbox_markers  container.chat_sandbox_members
                 container.chat_sandbox_observation  container.chat_sandbox_terminal
                 container.chat_sandbox_workspace  container.chat_sandbox_writers
-                container.retained_backend
+                container.retained_backend  container.sandbox_commands
   guard         network  observe
   engine        action_receipts  container  host_capacity  memory_room  runtime_images
                 storage_admission  storage_attestation
@@ -356,17 +356,20 @@ stored in neither.
 
 - `container/chat_sandbox_models.py` holds retained-container specs,
   inspection and status values, ownership labels and identity bounds.
+- `container/sandbox_commands.py` composes the `docker exec` commands of a
+  sandbox and runs the ones that end by themselves. Its `SandboxCommands` is what an
+  installer or a launch step takes, as the manager's `commands`, and it shares
+  the manager's one `ExactContainer`.
 - `container/chat_sandbox.py` manages retained groups and their members. Its
-  `ChatSandboxManager` is assembled from one mixin per concern: container
-  creation (`chat_sandbox_create.py`), member execs and processes
-  (`chat_sandbox_members.py`), workspace and home files
+  `ChatSandboxManager` holds those commands, and is otherwise assembled from
+  one mixin per concern: container creation (`chat_sandbox_create.py`), member
+  processes (`chat_sandbox_members.py`), workspace and home files
   (`chat_sandbox_workspace.py`), the guest observer
   (`chat_sandbox_observation.py`) and archive markers
   (`chat_sandbox_markers.py`). `chat_sandbox_listing.py` lists the host's
   containers, and names the ones Docker cannot read instead of leaving them
   out or failing. Terminals and the retained backend are in
-  `chat_sandbox_terminal.py` and `retained_backend.py`. A test pins the
-  manager's method set.
+  `chat_sandbox_terminal.py` and `retained_backend.py`.
 - `network/chat_sandbox_network.py` owns group bridges, relay membership, Kata
   guest routes, and network proof and release, through a narrow container
   protocol. Exact container identity, bounded exec and fail-stop operations
