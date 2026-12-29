@@ -6,8 +6,8 @@ import asyncio
 import json
 import socket
 from types import SimpleNamespace
-from typing import Any
-from unittest.mock import AsyncMock
+from typing import TYPE_CHECKING, Any
+from unittest.mock import AsyncMock, MagicMock
 
 import httpcore
 import httpx
@@ -17,6 +17,9 @@ from cloud_agent import settings
 from cloud_agent.deployment import operational_health as health
 from cloud_agent.mcp.net_policy import UncheckedTarget
 from cloud_agent.tokens import ENV_SIGNING_SECRET
+
+if TYPE_CHECKING:
+    from collections.abc import AsyncIterator
 
 _PUBLIC = "93.184.216.34"
 
@@ -203,7 +206,8 @@ async def test_monitor_reports_unconfigured_execution_at_once_then_alerts(monkey
 async def test_delivery_has_no_user_data_and_no_redirects(monkeypatch):
     monkeypatch.setenv(health.ENV_ALERT_WEBHOOK, "https://alerts.example.invalid/secret")
     _resolving(monkeypatch, _PUBLIC)
-    post = AsyncMock(return_value=SimpleNamespace(raise_for_status=lambda: None))
+    stream = MagicMock()
+    stream.return_value.__aenter__.return_value = SimpleNamespace(raise_for_status=lambda: None)
 
     class Client:
         def __init__(self, **kwargs):
@@ -214,15 +218,15 @@ async def test_delivery_has_no_user_data_and_no_redirects(monkeypatch):
             assert kwargs == {}
 
         async def __aenter__(self):
-            return SimpleNamespace(post=post)
+            return SimpleNamespace(stream=stream)
 
         async def __aexit__(self, *args):
             return None
 
     monkeypatch.setattr(health.httpx, "AsyncClient", Client)
     await health.deliver_alert("queued_without_host", {"queued": 2})
-    assert post.call_args.args == ("https://alerts.example.invalid/secret",)
-    assert set(post.call_args.kwargs["json"]) == {"text", "event", "deployment_sha", "queue"}
+    assert stream.call_args.args == ("POST", "https://alerts.example.invalid/secret")
+    assert set(stream.call_args.kwargs["json"]) == {"text", "event", "deployment_sha", "queue"}
 
 
 @pytest.mark.parametrize(
@@ -353,6 +357,23 @@ async def test_a_test_alert_says_what_came_back(monkeypatch, answer, delivered, 
     body = json.loads(request.content)
     assert (request.method, body["event"]) == ("POST", "test_alert")
     assert body["text"] == "Cloud Agent: test alert. Alerts of this deployment arrive here."
+
+
+class _EndlessBody(httpx.AsyncByteStream):
+    async def __aiter__(self) -> AsyncIterator[bytes]:
+        while True:
+            yield b"."
+            await asyncio.sleep(0)
+
+
+async def test_an_alert_does_not_wait_for_the_end_of_the_answer(monkeypatch):
+    """The status says whether it was taken; a body without an end would also fill memory."""
+    _receiver(monkeypatch, httpx.Response(200, stream=_EndlessBody()))
+    monkeypatch.setattr(health, "WEBHOOK_TIMEOUT_S", 0.2)
+
+    result = await health.send_test_alert()
+
+    assert result.message == "Delivered: the receiver answered 200 OK."
 
 
 async def test_a_test_alert_never_reaches_a_private_address(monkeypatch):

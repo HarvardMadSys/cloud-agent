@@ -294,17 +294,22 @@ def _status_words(status: int) -> str:
 
 
 async def _post(payload: dict[str, object]) -> httpx.Response | None:
-    """Post to the operator's webhook, raising unless it takes the message; ``None`` without one."""
+    """Post to the operator's webhook, raising unless it takes the message; ``None`` without one.
+
+    Only the status says so. The body is not read: a receiver may never end it.
+    """
     url = (setting_env(ENV_ALERT_WEBHOOK) or "").strip()
     if not url:
         return None
     endpoint = await guard_webhook(url)
-    async with httpx.AsyncClient(
-        timeout=WEBHOOK_TIMEOUT_S,
-        follow_redirects=False,
-        transport=pinned_transport(verify=shared_tls_context()),
-    ) as client:
-        response = await client.post(endpoint.url, json=payload)
+    async with (
+        httpx.AsyncClient(
+            timeout=WEBHOOK_TIMEOUT_S,
+            follow_redirects=False,
+            transport=pinned_transport(verify=shared_tls_context()),
+        ) as client,
+        client.stream("POST", endpoint.url, json=payload) as response,
+    ):
         response.raise_for_status()
         return response
 
