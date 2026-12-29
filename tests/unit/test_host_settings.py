@@ -51,7 +51,7 @@ def test_a_host_compose_fallback_is_the_settings_default():
         for env, value in re.findall(r"\$\{(AGENT_\w+):-(\d+)\}", _HOST_COMPOSE.read_text())
         if env in defaults
     ]
-    assert "AGENT_TIMEOUT_S" in {env for env, _ in fallbacks}
+    assert {"AGENT_TIMEOUT_S", "AGENT_STORAGE_MIN_AVAILABLE_MIB"} <= {env for env, _ in fallbacks}
     assert [(env, value) for env, value in fallbacks if value != defaults[env]] == []
 
 
