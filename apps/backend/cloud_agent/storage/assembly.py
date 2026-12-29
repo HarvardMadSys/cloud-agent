@@ -60,6 +60,7 @@ from cloud_agent.storage.repositories import (
     PostgresSubscriptionModelRepository,
     PostgresTeamAdminQueries,
     PostgresTeamRepository,
+    PostgresTrajectoryConversion,
     PostgresUserProfileRepository,
     PostgresWebSearchRepository,
     PostgresWorkInsightsRepository,
@@ -166,6 +167,7 @@ class Storage:
         )
         self.attempt_commands: AttemptCommands = PostgresAttemptCommands(pool, wakes)
         self.attempt_summaries: AttemptSummaries = PostgresAttemptSummaryRepository(pool)
+        self.trajectory_conversion = PostgresTrajectoryConversion(pool)
         self._admin_access(pool)
         self.compute_resources: ComputeResourceRepository = PostgresComputeResourceRepository(pool)
         self._conversations(pool)

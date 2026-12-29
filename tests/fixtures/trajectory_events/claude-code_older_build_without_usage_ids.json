@@ -1,0 +1,16 @@
+{
+  "why": "A turn stored by an old build: no usage ids, no usage events, no block lengths, one event without a time and two model calls.",
+  "runtime": "claude-code",
+  "events": [
+    {"event_type": "tool_use", "payload": {"name": "Bash", "id": "a", "input": {"command": "pwd"}, "usage": {"input_tokens": 10, "output_tokens": 1}}, "at": "2026-12-29T12:00:00Z"},
+    {"event_type": "tool_result", "payload": {"tool_use_id": "a", "is_error": false, "content": "/workspace"}, "at": "2026-12-29T12:00:02Z"},
+    {"event_type": "message", "payload": {"text": "It is /workspace.", "usage": {"input_tokens": 20, "output_tokens": 30}}, "at": null}
+  ],
+  "spans": [
+    {"no": 0, "kind": "attempt", "state": "open"},
+    {"no": 1, "kind": "answer", "state": "done", "started_at": "2026-12-29T12:00:00+00:00", "facts": {"input_tokens": 10, "output_tokens": 1, "prompt_tokens": 10}},
+    {"no": 2, "kind": "tool", "name": "Bash", "parent": 1, "state": "done", "started_at": "2026-12-29T12:00:00+00:00", "duration_ms": 2000, "facts": {"call_id": "a"}, "output": "/workspace"},
+    {"no": 3, "kind": "answer", "state": "open", "facts": {"input_tokens": 20, "output_tokens": 30, "prompt_tokens": 20}},
+    {"no": 4, "kind": "text", "parent": 3, "state": "done", "output": "It is /workspace."}
+  ]
+}

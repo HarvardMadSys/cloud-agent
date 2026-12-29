@@ -80,7 +80,7 @@ def enforce_activation_boundary(
                 baseline=activation_processes,
                 started_too=commands_left is CommandsLeft.ALL,
             )
-        manager.normalize_member_files(
+        manager.files.normalize_member_files(
             group.spec,
             slot_id=slot_id,
             user_uid=MEMBER_UID_BASE + slot_id,
