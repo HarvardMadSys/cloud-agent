@@ -302,17 +302,19 @@ msgid ""
 " that finishes while a profile is being edited leaves the edits alone. A "
 "kept Integrations answer older than eight minutes hides its links until "
 "it is read again, since the authorization they start is refused after "
-"ten. A new settings page keeps its read with "
-"[`keptRead`](../../apps/frontend/src/lib/query/keptRead.ts) and adds it "
-"to the reads ahead ([`settings-tabs.spec.ts`](../../apps/frontend/e2e"
+"ten. A new settings page declares its read with "
+"[`keptRead`](../../apps/frontend/src/lib/query/keptRead.ts), shows it "
+"with `useRead` ([Shared components](#shared-components)) and adds it to "
+"the reads ahead ([`settings-tabs.spec.ts`](../../apps/frontend/e2e"
 "/settings-tabs.spec.ts))."
 msgstr ""
 "在设置页面之间切换也不用等待 "
 "API。每个页面先显示该账号上次得到的结果，同时在后台重新读取。这些结果保存在浏览器内存中，按读取时的账号区分（[`settingsReads.ts`](../../apps/frontend/src/components/features/settings/settingsReads.ts)），会话结束或更换时会全部清除。打开设置后，等浏览器空闲下来，它会预先读取其他页面打开时所需的内容，每次最多三个请求，这样第一次点击某个页面时也能直接看到内容（[`settingsPreload.ts`](../../apps/frontend/src/components/features/settings/settingsPreload.ts)）。在更改之前发出的读取不会覆盖更改后的结果；编辑个人资料时完成的读取也不会改动正在编辑的内容。Integrations"
 " 保存的结果超过八分钟后，在重新读取之前不显示其中的链接，因为这些链接发起的授权在十分钟后会被拒绝。新增设置页面时，用 "
-"[`keptRead`](../../apps/frontend/src/lib/query/keptRead.ts) "
-"保存它的读取结果，并把它加入预先读取的列表（[`settings-tabs.spec.ts`](../../apps/frontend/e2e"
-"/settings-tabs.spec.ts)）。"
+"[`keptRead`](../../apps/frontend/src/lib/query/keptRead.ts) 声明它的读取，用 "
+"`useRead` 显示结果（[Shared components](#shared-components)），并把它加入预先读取的列表"
+"（[`settings-tabs.spec.ts`](../../apps/frontend/e2e/settings-"
+"tabs.spec.ts)）。"
 
 #: ../developer/web-app.md:152
 msgid ""
@@ -5882,6 +5884,34 @@ msgid "Ties the label, hint and error to the control"
 msgstr "把标签、提示和错误与控件关联起来"
 
 #: ../developer/web-app.md
+msgid "A number with its unit"
+msgstr "带单位的数字"
+
+#: ../developer/web-app.md
+msgid "[`AmountField`](../../apps/frontend/src/components/ui/AmountField.tsx)"
+msgstr ""
+
+#: ../developer/web-app.md
+msgid ""
+"Its value stays in the stored unit. The reader picks the unit it is shown"
+" in, and the arrow keys change it by one"
+msgstr "值始终以存储时的单位保存。读者可以选择显示用的单位，方向键每次增减一"
+
+#: ../developer/web-app.md
+msgid "A list of short entries"
+msgstr "由短条目组成的列表"
+
+#: ../developer/web-app.md
+msgid "[`ListField`](../../apps/frontend/src/components/ui/ListField.tsx)"
+msgstr ""
+
+#: ../developer/web-app.md
+msgid ""
+"Enter or a comma adds an entry, and pasted text adds each of its parts. "
+"`ordered` lets an entry be moved"
+msgstr "按 Enter 或逗号添加一个条目，粘贴的文本会逐段添加。加上 `ordered` 后可以移动条目"
+
+#: ../developer/web-app.md
 msgid "A search box"
 msgstr "搜索框"
 
@@ -6219,9 +6249,55 @@ msgstr ""
 " `ReadNotice`；如果页面仍在显示之前的应答，它会说明这一点。逐页读取的列表使用 `CursorList`；按偏移量分页的列表使用 "
 "`OffsetPager`。列表的筛选条件由 `useQueryFilters` 保存在地址中。"
 
+#: ../developer/web-app.md:2721
+msgid ""
+"Values that an administrator changes use the parts in "
+"[`features/admin/values`](../../apps/frontend/src/components/features/admin/values)."
+" "
+"[`useValueEditor`](../../apps/frontend/src/components/features/admin/values/useValueEditor.ts)"
+" holds the unsaved changes of one editor. It knows a setting by its "
+"document and key, and saves through one function of the type `Save` "
+"([`types.ts`](../../apps/frontend/src/components/features/admin/values/types.ts)),"
+" so it does not know where a value is stored. `SettingRow` is one "
+"setting, whose control can always be edited. `ValueEditing` adds the bar "
+"of unsaved changes, the review before a save, Undo after it, and the "
+"question before the page is left. What a setting needs beside its value, "
+"such as a unit, the names of its choices or what follows from a change, "
+"is a field of `SettingField`."
+msgstr ""
+"管理员修改的值使用 "
+"[`features/admin/values`](../../apps/frontend/src/components/features/admin/values)"
+" "
+"中的部件。[`useValueEditor`](../../apps/frontend/src/components/features/admin/values/useValueEditor.ts)"
+" 保存一个编辑器中尚未保存的修改。它用文档和键来识别一项设置，并通过一个类型为 `Save` "
+"的函数（[`types.ts`](../../apps/frontend/src/components/features/admin/values/types.ts)）保存，因此不知道值存放在哪里。`SettingRow`"
+" 是一项设置，它的控件随时可以编辑。`ValueEditing` "
+"加上未保存修改的浮条、保存前的核对、保存后的撤销，以及离开页面前的询问。一项设置除了值以外需要的内容，例如单位、选项的名称或修改的后果，都是 "
+"`SettingField` 的字段。"
+
 #: ../developer/web-app.md:2720
 msgid "What parts and pages do is shared too:"
 msgstr "组件和页面的行为也是共用的："
+
+#: ../developer/web-app.md
+msgid "What a page reads from the server"
+msgstr "页面从服务器读取的内容"
+
+#: ../developer/web-app.md
+msgid ""
+"[`keptRead`](../../apps/frontend/src/lib/query/keptRead.ts), "
+"[`useRead`](../../apps/frontend/src/components/providers/useRead.ts)"
+msgstr ""
+
+#: ../developer/web-app.md
+msgid ""
+"The first declares a read once. The second shows it: the last answer at "
+"once, a new one behind it, and both the old answer and the error where "
+"that fails. [`reads.json`](../../apps/frontend/src/config/reads.json) "
+"lists the modules that still read in their own way. Do not add to it"
+msgstr ""
+"前者只声明一次读取。后者负责显示：先显示上次的结果，同时在后台重新读取；读取失败时，原来的结果和错误都会显示。[`reads.json`](../../apps/frontend/src/config/reads.json)"
+" 列出仍用自己的方式读取的模块，不要再往里添加"
 
 #: ../developer/web-app.md
 msgid "A button that sends a request"
@@ -6598,3 +6674,4 @@ msgstr ""
 
 msgid "The session is lost and the task's [files are restored](#restoring-files)."
 msgstr "会话已丢失，并且[恢复了该任务的文件](#restoring-files)。"
+
