@@ -515,9 +515,10 @@ class HostPoolRepository(Protocol):
         A compute node's placeholder row has none until its machine enrolls:
         it is waiting for a machine, not missing heartbeats.
 
-        ``COALESCE(last_heartbeat_at, first_seen_at)`` so a machine that
-        registered and then never came up ages out of ``enrolling`` too,
-        instead of sitting there looking like it is mid-setup forever.
+        Silence counts from the last heartbeat or, without one, from the last
+        registration, so a machine that registered and then never came up ages
+        out of ``enrolling`` too, instead of sitting there looking like it is
+        mid-setup forever.
 
         **``draining`` is not a candidate, and that is the point.** Were it
         one, an operator's drain would undo itself: this pass would move

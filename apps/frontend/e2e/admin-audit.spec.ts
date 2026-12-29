@@ -312,6 +312,8 @@ test.describe('at the width an administrator reads it', () => {
     await expect(page.getByRole('dialog', { name: 'Changed Turn time limit' })).toBeVisible();
     const alone = asked.find((url) => url.searchParams.get('limit') === '1');
     expect(alone?.searchParams.get('before')).toBe('4');
+    // The entry is read by itself, and may be there before the row that the focus goes back to.
+    await expect(page.locator('[data-row="3"]')).toBeAttached();
     await page.keyboard.press('Escape');
     await expect(page.getByRole('button', { name: 'Settings', exact: true })).toHaveAttribute(
       'aria-pressed',
@@ -320,6 +322,27 @@ test.describe('at the width an administrator reads it', () => {
     await expect(page.getByRole('button', { name: 'Remove the filter By' })).toBeVisible();
     await expect(page).toHaveURL(/\?category=settings&actor=lead$/);
     await expect(page.getByRole('button', { name: 'Changed Turn time limit' })).toBeFocused();
+  });
+
+  test('an entry closed before its list has come leaves the focus on the heading', async ({
+    page,
+  }) => {
+    await asAdministrator(page, []);
+    let release = () => {};
+    const held = new Promise<void>((resolve) => (release = resolve));
+    await page.route('**/api/admin/agent/audit-log?*', async (route) => {
+      if (new URL(route.request().url()).searchParams.get('limit') !== '1') await held;
+      await route.fallback();
+    });
+    await page.goto('/admin/audit?category=settings&entry=3');
+    await expect(page.getByRole('dialog', { name: 'Changed Turn time limit' })).toBeVisible();
+    await expect(page.locator('[data-row]')).toHaveCount(0);
+    await page.keyboard.press('Escape');
+    const heading = page.getByRole('heading', { name: 'Audit log', level: 1 });
+    await expect(heading).toBeFocused();
+    release();
+    await expect(page.getByRole('button', { name: 'Changed Turn time limit' })).toBeVisible();
+    await expect(heading).toBeFocused();
   });
 
   test('Clear filters ends the hold on one account too, and Back returns to it', async ({

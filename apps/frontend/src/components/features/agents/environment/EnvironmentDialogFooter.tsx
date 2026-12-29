@@ -58,16 +58,10 @@ export function EnvironmentDialogFooter({
       {confirmingClose ? (
         <>
           <p className="mr-auto text-sm text-foreground">{t('environment.discardConfirm')}</p>
-          <button
-            type="button"
-            className="ui-button ui-button-secondary"
-            onClick={() => setConfirmingClose(false)}
-          >
-            {t('environment.keepEditing')}
-          </button>
-          <button type="button" className="ui-button ui-button-primary" onClick={onClose}>
+          <Button onClick={() => setConfirmingClose(false)}>{t('environment.keepEditing')}</Button>
+          <Button look="primary" onClick={onClose}>
             {t('environment.discard')}
-          </button>
+          </Button>
         </>
       ) : (
         <>
@@ -84,15 +78,13 @@ export function EnvironmentDialogFooter({
                   : ''}
           </StatusLine>
           {global ? null : (
-            <button
+            <Button
               ref={testButton}
-              type="button"
-              aria-disabled={busy !== false || testing}
-              className="ui-button ui-button-secondary ui-button-held"
+              held={busy !== false || testing}
               onClick={() => !testing && void saveAndTest()}
             >
               {t(dirty || isNew ? 'environment.saveAndTest' : 'environment.runTest')}
-            </button>
+            </Button>
           )}
           {/* Marked, not disabled, with nothing to save: it keeps focus once saved. */}
           {readOnly ? null : (
