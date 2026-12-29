@@ -1,4 +1,4 @@
-"""Every ``/admin`` path is behind ``verify_admin_access``, by construction."""
+"""Every administrator route is behind ``verify_admin_access`` and answers ``no-store``."""
 
 from __future__ import annotations
 
@@ -6,11 +6,26 @@ import re
 from typing import Any
 
 import pytest
-from fastapi import APIRouter, Depends, FastAPI
+from fastapi import APIRouter, Depends, FastAPI, Response
+from fastapi.dependencies.utils import get_typed_return_annotation
 from fastapi.routing import APIRoute
 from httpx import ASGITransport, AsyncClient
 
+from cloud_agent.api._admin_router import admin_router
+from cloud_agent.api._sensitive_routes import SensitiveRoute, never_cached
 from cloud_agent.api.deps import verify_admin_access
+
+#: Whose routers do not carry the guard, each route does: a write there refuses a body that is
+#: not JSON before it asks who sent it.
+GUARDED_PER_ROUTE = ("/v1/admin/accounts", "/v1/admin/account-mail")
+
+#: Whose handlers return a ``Response`` of their own, which no dependency can mark: each sets
+#: ``no-store`` itself (test_admin_database.py, test_admin_database_backup.py).
+OWN_RESPONSES = {
+    "/admin/agent/pgadmin",
+    "/admin/agent/pgadmin/{path:path}",
+    "/admin/agent/database-backup",
+}
 
 
 def _flatten(routes: list[Any]) -> list[Any]:
@@ -28,23 +43,36 @@ def _flatten(routes: list[Any]) -> list[Any]:
     return resolved
 
 
-def _has_admin_gate(route: Any) -> bool:
-    """Require the real guard callable, including inherited dependencies."""
+def _depends_on(route: Any, wanted: Any) -> bool:
+    """Require the real callable, including inherited dependencies."""
     stack = list(getattr(route.dependant, "dependencies", []))
     while stack:
         current = stack.pop()
-        if current.call is verify_admin_access:
+        if current.call is wanted:
             return True
         stack.extend(getattr(current, "dependencies", None) or [])
     return False
 
 
+def _has_admin_gate(route: Any) -> bool:
+    return _depends_on(route, verify_admin_access)
+
+
+def _returns_own_response(route: Any) -> bool:
+    returned = get_typed_return_annotation(route.endpoint)
+    return isinstance(returned, type) and issubclass(returned, Response)
+
+
+def _is_under(path: str, *prefixes: str) -> bool:
+    return any(path == prefix or path.startswith(f"{prefix}/") for prefix in prefixes)
+
+
 def _is_admin_path(path: str) -> bool:
-    return path == "/admin" or path.startswith("/admin/")
+    return _is_under(path, "/admin", "/v1/admin")
 
 
 def _admin_routes(app: FastAPI) -> list[Any]:
-    """Every served route whose path is under ``/admin``."""
+    """Every served route whose path is an administrator's."""
     return [route for route in _flatten(app.routes) if _is_admin_path(route.path)]
 
 
@@ -59,7 +87,7 @@ def served_app():
 
 
 def test_every_admin_route_authenticates_the_admin_gate(served_app):
-    """A route under ``/admin`` without the gate is a finding, not a style note."""
+    """An administrator route without the gate is a finding, not a style note."""
     routes = _admin_routes(served_app)
     paths = {route.path for route in routes}
     assert paths, "the /admin routers are not mounted, or the walk cannot see them"
@@ -72,15 +100,59 @@ def test_every_admin_route_authenticates_the_admin_gate(served_app):
         "/admin/agent/overview/security-checks",
         "/admin/agent/usage",
         "/admin/agent/conversations",
+        "/v1/admin/accounts",
+        "/v1/admin/account-mail",
     ):
         assert expected in paths, f"{expected} is no longer served; the admin UI calls it"
     unguarded = [
         f"{sorted(route.methods)} {route.path}" for route in routes if not _has_admin_gate(route)
     ]
     assert not unguarded, (
-        "these /admin routes do not authenticate verify_admin_access — add it "
-        f"to the router's dependencies so the next route inherits it: {unguarded}"
+        "these administrator routes do not authenticate verify_admin_access; put them "
+        f"on an admin_router() so the next route inherits it: {unguarded}"
     )
+
+
+def test_every_admin_route_answers_no_store(served_app):
+    """What an administrator reads is current and private: no cache may keep it."""
+    routes = [
+        route
+        for route in _admin_routes(served_app)
+        if not isinstance(route.original_route, SensitiveRoute)
+    ]
+    cacheable = {route.path for route in routes if not _depends_on(route, never_cached)}
+    assert not cacheable, f"put these on an admin_router(): {sorted(cacheable)}"
+    own = {route.path for route in routes if _returns_own_response(route)}
+    assert own == OWN_RESPONSES, (
+        "a handler that returns its own Response must set no-store on it, have a test for "
+        "that, and be listed in OWN_RESPONSES"
+    )
+
+
+async def test_an_admin_router_guards_and_marks_a_new_route():
+    """A route that names neither inherits both, and a refusal comes before the handler."""
+    router = admin_router("/admin/probe")
+    sensitive = admin_router("/admin/sensitive", route_class=SensitiveRoute)
+    seen: list[str] = []
+
+    @router.get("")
+    @sensitive.get("")
+    async def probe() -> dict[str, bool]:
+        seen.append("ran")
+        return {"ok": True}
+
+    app = FastAPI()
+    app.include_router(router)
+    app.include_router(sensitive)
+    async with AsyncClient(transport=ASGITransport(app=app), base_url="https://test") as client:
+        for path in ("/admin/probe", "/admin/sensitive"):
+            assert (await client.get(path)).status_code == 401
+        assert seen == []
+        app.dependency_overrides[verify_admin_access] = lambda: "admin-1"
+        for path in ("/admin/probe", "/admin/sensitive"):
+            answer = await client.get(path)
+            assert answer.json() == {"ok": True}
+            assert answer.headers.get_list("cache-control") == ["no-store"]
 
 
 def _included_routers(routes: list[Any]) -> list[Any]:
@@ -104,6 +176,7 @@ def test_admin_routers_guard_future_routes(served_app):
             for context in route.effective_candidates()
             if isinstance(getattr(context, "original_route", None), APIRoute)
             and _is_admin_path(context.path)
+            and not _is_under(context.path, *GUARDED_PER_ROUTE)
         ]
         dependencies = [*route.include_context.dependencies, *route.original_router.dependencies]
         if not any(dependency.dependency is verify_admin_access for dependency in dependencies):
@@ -123,7 +196,7 @@ async def test_every_admin_refusal_is_kept_out_of_caches(served_app, monkeypatch
         for route in routes:
             method = sorted(route.methods)[0]
             path = re.sub(r"\{[^}]+\}", "x", route.path)
-            response = await client.request(method, path)
+            response = await client.request(method, path, json={})
             if response.status_code != 401 or response.headers.get("cache-control") != "no-store":
                 cacheable.append(f"{method} {route.path} -> {response.status_code}")
     assert not cacheable, f"these admin refusals can be stored by an intermediary: {cacheable}"
