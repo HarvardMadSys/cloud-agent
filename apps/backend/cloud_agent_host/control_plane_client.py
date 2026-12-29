@@ -5,6 +5,7 @@ from __future__ import annotations
 import base64
 import json
 import math
+import random
 import threading
 import time
 from typing import TYPE_CHECKING, Any
@@ -52,6 +53,10 @@ _RETRY_FIRST_DELAY_S = 1.0
 _RETRY_MAX_DELAY_S = 8.0
 #: The longest ``Retry-After`` of a 429 that is waited out.
 _RATE_LIMIT_MAX_WAIT_S = 30.0
+#: How long before the end of its time a request gets its last try, when a 429 asks to wait past it.
+_LAST_TRY_LEAD_S = 5.0
+#: How often a pause between two tries looks for a reason to end.
+_PAUSE_POLL_S = 0.1
 _JSON_CONTENT = {"Content-Type": "application/json"}
 #: The control plane's uvicorn closes a connection after five idle seconds, and a
 #: request sent as it closes is lost: this side lets go a second earlier.
@@ -151,6 +156,17 @@ def _rate_limit_wait(exc: Exception) -> float:
     return min(retry_after_seconds(exc.response) or 0.0, _RATE_LIMIT_MAX_WAIT_S)
 
 
+def pause_unless(seconds: float, stopped: Callable[[], bool]) -> bool:
+    """Sleep ``seconds``, or less if ``stopped`` turns true; whether it stayed false."""
+    deadline = time.monotonic() + seconds
+    while not stopped():
+        remaining = deadline - time.monotonic()
+        if remaining <= 0:
+            return True
+        time.sleep(min(remaining, _PAUSE_POLL_S))
+    return False
+
+
 def _sleep(delay: float, _exc: Exception) -> bool:
     time.sleep(delay)
     return True
@@ -165,12 +181,15 @@ def retry_with_backoff[Answer](
     give_up_at: Callable[[], float],
     give_up: Callable[[Exception], bool] = lambda _exc: False,
     pause: Callable[[float, Exception], bool] = _sleep,
+    spread: bool = False,
 ) -> Answer:
     """Call until it succeeds, backing off between tries, or raise why it did not.
 
     A transport failure, or an answer whose status is in ``statuses``, is retried;
     any other answer is raised at once. A 429 is waited out for as long as its
-    ``Retry-After`` asks, when that is longer. ``give_up_at`` is read at the first retried
+    ``Retry-After`` asks, when that is longer; one that asks for more than is left gets
+    a last try shortly before the end. ``spread`` shortens each backoff at random, and
+    adds it to what a 429 asks for. ``give_up_at`` is read at the first retried
     failure, and no wait runs past the time it returns. ``give_up`` is asked about
     each retried failure, and ``pause`` waits between tries: either may raise its
     own error, and ``give_up`` returning ``True`` or ``pause`` returning ``False``
@@ -188,9 +207,14 @@ def retry_with_backoff[Answer](
                 raise
             if deadline is None:
                 deadline = give_up_at()
-            wait = max(delay, _rate_limit_wait(exc))
-            if time.monotonic() + wait > deadline:
-                raise
+            backoff = delay * random.uniform(0.5, 1.0) if spread else delay
+            asked = _rate_limit_wait(exc)
+            wait = asked + backoff if spread and asked else max(asked, backoff)
+            left = deadline - time.monotonic()
+            if wait > left:
+                wait = left - _LAST_TRY_LEAD_S
+                if not asked or wait <= 0:
+                    raise
             _log_control_failure(operation, job_id, exc)
             if not pause(wait, exc):
                 raise
@@ -399,8 +423,7 @@ class ControlPlane:
             return time_left() <= 0
 
         def pause(delay: float, _exc: Exception) -> bool:
-            time.sleep(max(0.0, min(delay, lease_left(), time_left())))
-            return True
+            return pause_unless(min(delay, lease_left(), time_left()), stopped)
 
         try:
             retry_with_backoff(

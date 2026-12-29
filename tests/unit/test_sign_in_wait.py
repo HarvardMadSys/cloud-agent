@@ -23,7 +23,7 @@ from tests.support.supervisor_stand_ins import (
 )
 from tests.unit.test_agent_runner import _JOB, _run_shared_boundary_case
 
-from cloud_agent_host import kept_logins
+from cloud_agent_host import control_plane_client, kept_logins
 from cloud_agent_host.claimed_job import ClaimedJob
 from cloud_agent_host.container.retained_backend import RetainedChatBackend
 from cloud_agent_host.container.sandbox import ProcessBackend, SandboxError
@@ -90,7 +90,7 @@ class _Host:
         self.answers: list[Exception] = []
         self.heart = SimpleNamespace(cancel_requested=False, lease_lost=False, ttl=90)
         clock = SimpleNamespace(monotonic=lambda: self.now, sleep=self.sleep)
-        for module in (shared_live_attempt, sign_in_wait, attempt_lease):
+        for module in (shared_live_attempt, sign_in_wait, attempt_lease, control_plane_client):
             monkeypatch.setattr(module, "time", clock)
         monkeypatch.setattr(shared_live_attempt, "require_residency_connection", lambda *_: None)
 

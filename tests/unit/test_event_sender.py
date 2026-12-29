@@ -35,8 +35,10 @@ class _Plane:
     def __call__(self, request: httpx.Request) -> httpx.Response:
         endpoint = request.url.path.removeprefix("/v1/agent/worker/jobs/ajob_1/")
         self.requests.append((endpoint, json.loads(request.content) if request.content else None))
-        status = self.answer(request)
-        return httpx.Response(status or 201, json={})
+        answer = self.answer(request)
+        return (
+            answer if isinstance(answer, httpx.Response) else httpx.Response(answer or 201, json={})
+        )
 
     def endpoints(self) -> list[str]:
         return [endpoint for endpoint, _body in self.requests]
@@ -317,6 +319,19 @@ def test_an_upload_a_proxy_refused_is_sent_again(monkeypatch, status):
         control.close()
 
     assert plane.uploads() == [[1], [1]]
+
+
+def test_a_sender_that_stops_does_not_sit_out_a_long_rate_limit(monkeypatch):
+    clock = _virtual_clock(monkeypatch)
+    plane = _Plane(lambda _request: httpx.Response(429, headers={"Retry-After": "30"}))
+    control = _control(plane)
+    try:
+        with pytest.raises(httpx.HTTPStatusError):
+            control._upload([event_json("message", {"text": "a"}, 1)], lambda: clock.now >= 1)
+    finally:
+        control.close()
+
+    assert clock.now < 2
 
 
 _LEASE_S = 120.0
