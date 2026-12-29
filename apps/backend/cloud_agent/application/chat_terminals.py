@@ -38,7 +38,7 @@ if TYPE_CHECKING:
     from collections.abc import Awaitable, Callable
 
     from cloud_agent.domain.execution import JobRow
-    from cloud_agent.ports.sandbox import TerminalControlRoute
+    from cloud_agent.domain.sandbox_group import TerminalControlRoute
     from cloud_agent.sandbox_manager.sandbox_manager_client import SandboxManagerClient
     from cloud_agent.storage.assembly import Storage
 

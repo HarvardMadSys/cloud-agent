@@ -100,7 +100,6 @@ if TYPE_CHECKING:
         LocalAccountRepository,
         ModelConnectionRepository,
         PendingMessageRepository,
-        SandboxRepository,
         SettingsRepository,
         SourceControlRepository,
         SubscriptionLoginRepository,
@@ -152,7 +151,7 @@ class Storage:
         self.command_executions: CommandExecutionQueries = PostgresCommandExecutionQueries(pool)
         self.profiling_control = PostgresProfilingControlRepository(pool)
         self.residency = PostgresResidencyRepository(pool)
-        self.sandbox: SandboxRepository = PostgresSandboxRepository(pool, wakes)
+        self.sandbox = PostgresSandboxRepository(pool, wakes)
         self.sandbox_incidents = PostgresSandboxIncidentRepository(pool, wakes)
         self.session_fork = PostgresSessionForkRepository(pool)
         self._configuration(pool)
