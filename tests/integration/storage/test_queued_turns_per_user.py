@@ -41,8 +41,8 @@ def limit_queued_turns(monkeypatch):
     read = settings.get_setting
 
     def save(limit: int) -> None:
-        def get_setting(key: str, fallback: Any = None) -> Any:
-            return limit if key == "turns.max_queued_per_user" else read(key, fallback)
+        def get_setting(key: str) -> Any:
+            return limit if key == "turns.max_queued_per_user" else read(key)
 
         monkeypatch.setattr(settings, "get_setting", get_setting)
 

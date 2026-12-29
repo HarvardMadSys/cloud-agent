@@ -448,7 +448,7 @@ async def test_push_batches_states_and_delivers_healthy_hosts_during_a_stalled_p
             assert by_host[self.host] == 1
             try:
                 if self.host == "h0":
-                    await asyncio.sleep(10)
+                    await asyncio.sleep(3600)
                 await asyncio.sleep(0.001)
                 delivered.append(chat)
             finally:
@@ -458,8 +458,9 @@ async def test_push_batches_states_and_delivers_healthy_hosts_during_a_stalled_p
     monkeypatch.setattr(app, "sandbox_manager_for_host", lambda group: Client(group["host"]))
     monkeypatch.setattr(app, "_PUSH_BATCH_SIZE", 8)
     monkeypatch.setattr(app, "_PUSH_CONCURRENCY", 3)
-    monkeypatch.setattr(app, "_PUSH_GROUP_TIMEOUT_S", 0.05)
-    async with asyncio.timeout(1):
+    # Longer than a busy machine holds up a push that is not stalled.
+    monkeypatch.setattr(app, "_PUSH_GROUP_TIMEOUT_S", 2)
+    async with asyncio.timeout(30):
         await app.push_ssh_access(SimpleNamespace(ssh_servers=Repository()), server_id="server")
 
     assert set(delivered) == {f"t{i}" for i in range(20) if i % 4}

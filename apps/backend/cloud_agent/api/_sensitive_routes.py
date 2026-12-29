@@ -4,7 +4,10 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING, Any, ClassVar
 
-from fastapi import HTTPException
+from fastapi import (
+    HTTPException,
+    Response,
+)
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
 from fastapi.routing import APIRoute
@@ -15,7 +18,7 @@ from cloud_agent_shared.storable_text import encodable_json
 if TYPE_CHECKING:
     from collections.abc import Callable, Coroutine, Mapping, Sequence
 
-    from fastapi import Request, Response
+    from fastapi import Request
 
 #: Bounds, so that an answer never grows with the body it refused.
 MAX_LISTED_ERRORS = 100
@@ -80,6 +83,11 @@ def no_store(response: Response) -> Response:
     kept = "no-transform" in response.headers.get("Cache-Control", "")
     response.headers["Cache-Control"] = "no-store, no-transform" if kept else "no-store"
     return response
+
+
+async def never_cached(response: Response) -> None:
+    """Router dependency: keep every answer out of caches. Async, so it takes no pool thread."""
+    no_store(response)
 
 
 def no_store_exception(exc: HTTPException) -> HTTPException:

@@ -23,6 +23,7 @@ import pytest
 from fastapi import HTTPException
 from httpx import ASGITransport, AsyncClient
 from tests.support.owners import launch_connection
+from tests.support.process_backend import ProcessBackend
 from tests.support.sandbox_checkpoints import checkpoint
 from tests.support.sandbox_manager_stand_ins import (
     ArchiveController,
@@ -51,7 +52,6 @@ from cloud_agent_host.container.chat_sandbox_models import (
 from cloud_agent_host.container.retained_backend import RetainedChatBackend
 from cloud_agent_host.container.sandbox import (
     ContainerBackend,
-    ProcessBackend,
     SandboxError,
     SandboxSpec,
     TerminalProcess,

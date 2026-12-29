@@ -855,6 +855,7 @@ async def test_retained_mutations_honor_thread_fence_even_through_a_settled_turn
         job["state"] = "succeeded"
         _attach_shared_workspace(store, job_id)
         store.thread_workspace_readiness[job["thread_id"]] = False
+        store.thread_files_readiness[job["thread_id"]] = False
 
         saved = await client.put(
             f"/v1/agent/jobs/{job_id}/files?path=README.md",
