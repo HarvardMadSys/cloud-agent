@@ -135,14 +135,18 @@ Complexity and size limits only ratchet down (#771):
   request, not the repository. Create no other top-level folder under
   `docs/`: tools that default elsewhere, such as the superpowers plugin's
   `docs/superpowers/`, must write to these folders instead.
-- The product has not been released. Until the first release there is no
-  previous release to support: hosts and the control plane are deployed
-  together, behind the exact-SHA readiness fence, and no code is kept for an
-  older release. Compute hosts the control plane installed (managed servers and
-  attached SSH servers) follow it: the new control plane rolls them forward
-  ([Compute resources](docs/developer/operations-compute.md)).
-- After the first release, mark code kept for an older release with a comment,
-  `COMPAT(remove-after=YYYY-MM-DD): <what makes it removable>`.
+- The control plane and its hosts are deployed from one commit, but not at the
+  same moment. Production is live, and a host finishes its turns before the new
+  control plane rolls it forward
+  ([Compute resources](docs/developer/operations-compute.md)). So a change to
+  what they send each other works for one release in both directions: an older
+  host with a newer control plane, and the reverse. Add a field or a route
+  first, and remove the old one in a later release. The same holds for a
+  migration, since the older control plane can still run while it is applied.
+  The runner and the Sandbox Manager of one host are replaced together and
+  need no such care.
+- Keep no other code for an older release. Mark what you do keep with a
+  comment, `COMPAT(remove-after=YYYY-MM-DD): <what makes it removable>`.
   `tests/unit/test_compat_markers.py` fails after that date: remove the code,
   or move the date and give the reason it must stay.
 
