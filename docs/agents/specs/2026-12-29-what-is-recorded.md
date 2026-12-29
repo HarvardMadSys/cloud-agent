@@ -78,6 +78,7 @@ with log_context.bind(sandbox_id=group.sandbox_id):
 - **The names are those the log lines already have**, so a search that works today still works.
 - **The list is closed**, and the type checker holds callers to it. There is no text in it and no owner.
 - **The line's own id wins, then the context's, then the process's.** `None` adds nothing and hides nothing.
+- **If a given id differs from the one held, the held ids that are not given again are dropped**, because they belong to other work. A missing id is acceptable, a wrong one is not. This holds wherever ids are joined: in `bind`, `add` and `bind_process`, for the process's ids with the context's, and for the context's with a line's own.
 - **It is for logs only.** The trajectory and the tables have ids as columns, which their writers pass and the database checks. No code reads the context to decide anything.
 
 A filter on the process's log handler adds the ids, so no call changes. The `asyncio` logger is left out: it reports a lost task when the garbage collector finds it, in whichever context that happens.

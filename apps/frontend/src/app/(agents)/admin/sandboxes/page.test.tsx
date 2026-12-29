@@ -477,12 +477,13 @@ describe('running sandbox inventory', () => {
     expect(screen.queryByText('Loading running sandboxes…')).not.toBeInTheDocument();
   });
 
-  it('links each sandbox to its encoded admin trajectory route', async () => {
+  it('links each sandbox to its encoded admin history route', async () => {
     vi.mocked(getAdminSandboxes).mockResolvedValue(page([sandbox({ id: 'sandbox/one' })]));
     render(<AdminSandboxesPage />);
-    expect(
-      await screen.findByRole('link', { name: 'View trajectory for Fix login' }),
-    ).toHaveAttribute('href', '/admin/sandboxes/sandbox%2Fone');
+    expect(await screen.findByRole('link', { name: 'View history for Fix login' })).toHaveAttribute(
+      'href',
+      '/admin/sandboxes/sandbox%2Fone',
+    );
   });
 
   it('opens each sandbox’s details from its title and keeps session and host links explicit', async () => {

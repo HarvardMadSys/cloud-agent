@@ -17,11 +17,11 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import {
   deleteAdminSandbox,
-  getAdminSandboxTrajectory,
+  getAdminSandboxHistory,
   type AdminSandbox,
   type AdminSandboxDetail,
-  type AdminSandboxTrajectory,
-  type AdminSandboxTrajectoryEvent,
+  type AdminSandboxHistory,
+  type AdminSandboxHistoryEvent,
 } from '@/lib/api/adminSandboxes';
 import type { AgentAccessApi } from '@/lib/api/session';
 import { APIError } from '@/lib/utils/errors';
@@ -49,7 +49,7 @@ vi.mock('next/navigation', () => ({
 }));
 vi.mock('@/lib/api/adminSandboxes', () => ({
   deleteAdminSandbox: vi.fn(),
-  getAdminSandboxTrajectory: vi.fn(),
+  getAdminSandboxHistory: vi.fn(),
 }));
 
 import { deferred } from '@/test/deferred';
@@ -57,7 +57,7 @@ import { fakePollTimers } from '@/test/pollTimers';
 import { setPageHidden } from '@/test/pageVisibility';
 import { ADMIN_UNANSWERED_CHANGE_MS } from '../../adminReads';
 import { changeUnderWay } from '../../changeUnderWay';
-import AdminSandboxTrajectoryPage from './page';
+import AdminSandboxHistoryPage from './page';
 
 const observedAt = '2026-10-10T10:00:00Z';
 
@@ -107,8 +107,8 @@ function event(
   id: number,
   eventType: string,
   createdAt: string,
-  overrides: Partial<AdminSandboxTrajectoryEvent> = {},
-): AdminSandboxTrajectoryEvent {
+  overrides: Partial<AdminSandboxHistoryEvent> = {},
+): AdminSandboxHistoryEvent {
   return {
     id,
     generation: 4,
@@ -123,7 +123,7 @@ function event(
   };
 }
 
-function trajectory(overrides: Partial<AdminSandboxTrajectory> = {}): AdminSandboxTrajectory {
+function history(overrides: Partial<AdminSandboxHistory> = {}): AdminSandboxHistory {
   return {
     sandbox: sandbox(),
     members: [
@@ -167,7 +167,7 @@ function pendingDetail(): AdminSandboxDetail {
       deletion_state: 'pending',
       deletion_requested_at: '2026-10-10T10:01:00Z',
     }),
-    members: trajectory().members,
+    members: history().members,
     observed_at: '2026-10-10T10:01:00Z',
     deletion_attempts: [],
     latest_checkpoint: null,
@@ -182,7 +182,7 @@ beforeEach(() => {
   auth.id = 'admin-one';
   auth.access = { allowed: true, permissions: ['agent.use', 'agent.admin'] };
   navigation.sandboxId = 'sandbox/one';
-  vi.mocked(getAdminSandboxTrajectory).mockResolvedValue(trajectory());
+  vi.mocked(getAdminSandboxHistory).mockResolvedValue(history());
   vi.mocked(deleteAdminSandbox).mockResolvedValue(pendingDetail());
   confirm = answerConfirmations();
 });
@@ -218,18 +218,18 @@ function deleteWithoutArchive(control: HTMLElement) {
   );
 }
 
-describe('admin sandbox trajectory', () => {
+describe('admin sandbox history', () => {
   it('renders lifecycle events chronologically with states, sources, timestamps, and details, and the bounded member history', async () => {
-    vi.mocked(getAdminSandboxTrajectory).mockResolvedValue(
-      trajectory({
+    vi.mocked(getAdminSandboxHistory).mockResolvedValue(
+      history({
         member_history_count: 300,
         member_history_truncated: true,
       }),
     );
-    render(<AdminSandboxTrajectoryPage />);
+    render(<AdminSandboxHistoryPage />);
 
     expect(await screen.findByRole('heading', { name: 'Fix login' })).toBeInTheDocument();
-    expect(getAdminSandboxTrajectory).toHaveBeenCalledWith(
+    expect(getAdminSandboxHistory).toHaveBeenCalledWith(
       'sandbox/one',
       { limit: 200 },
       expect.any(AbortSignal),
@@ -243,7 +243,7 @@ describe('admin sandbox trajectory', () => {
       'Showing 1 of 300 historical member sessions',
     );
 
-    const list = screen.getByRole('list', { name: 'Sandbox trajectory' });
+    const list = screen.getByRole('list', { name: 'Sandbox history' });
     const rows = within(list).getAllByRole('listitem');
     expect(rows).toHaveLength(2);
     expect(rows[0]).toHaveTextContent('Sandbox created');
@@ -261,9 +261,19 @@ describe('admin sandbox trajectory', () => {
     );
   });
 
+  it('is found by a link to the section that names its former id', async () => {
+    vi.mocked(getAdminSandboxHistory).mockResolvedValue(history());
+    render(<AdminSandboxHistoryPage />);
+
+    const section = await screen.findByRole('region', { name: 'History' });
+    expect(within(section).getByRole('list', { name: 'Sandbox history' })).toBeInTheDocument();
+    expect(document.getElementById('sandbox-history-heading')).toHaveTextContent('History');
+    expect(document.getElementById('sandbox-trajectory-heading')).toBe(section);
+  });
+
   it('prints when the sandbox was created and last active in local time and in UTC, with no hover needed', async () => {
-    vi.mocked(getAdminSandboxTrajectory).mockResolvedValue(trajectory());
-    render(<AdminSandboxTrajectoryPage />);
+    vi.mocked(getAdminSandboxHistory).mockResolvedValue(history());
+    render(<AdminSandboxHistoryPage />);
 
     const created = (await screen.findByText('Created', { selector: 'dt' })).nextElementSibling;
     expect(created).toHaveTextContent('Oct 10, 2026, 5:00:00 AM EDT');
@@ -274,8 +284,8 @@ describe('admin sandbox trajectory', () => {
   });
 
   it('shows the latest restorable checkpoint, or none', async () => {
-    vi.mocked(getAdminSandboxTrajectory).mockResolvedValue(
-      trajectory({
+    vi.mocked(getAdminSandboxHistory).mockResolvedValue(
+      history({
         latest_checkpoint: {
           id: 'c'.repeat(32),
           generation: 1,
@@ -289,7 +299,7 @@ describe('admin sandbox trajectory', () => {
         },
       }),
     );
-    render(<AdminSandboxTrajectoryPage />);
+    render(<AdminSandboxHistoryPage />);
 
     const label = await screen.findByText('Latest checkpoint');
     expect(label.nextElementSibling).toHaveTextContent('12 MiB');
@@ -297,8 +307,8 @@ describe('admin sandbox trajectory', () => {
     expect(label.nextElementSibling).toHaveTextContent('Oct 10, 2026, 9:05:00 AM UTC');
     cleanup();
 
-    vi.mocked(getAdminSandboxTrajectory).mockResolvedValue(trajectory());
-    render(<AdminSandboxTrajectoryPage />);
+    vi.mocked(getAdminSandboxHistory).mockResolvedValue(history());
+    render(<AdminSandboxHistoryPage />);
     expect((await screen.findByText('Latest checkpoint')).nextElementSibling).toHaveTextContent(
       'None',
     );
@@ -307,8 +317,8 @@ describe('admin sandbox trajectory', () => {
   it('renders a deleted tombstone and its final lifecycle event on direct access', async () => {
     // The receipt's numbers are English, as the page is, whatever the browser's language.
     setBrowserNumberLocale('de-DE');
-    vi.mocked(getAdminSandboxTrajectory).mockResolvedValue(
-      trajectory({
+    vi.mocked(getAdminSandboxHistory).mockResolvedValue(
+      history({
         sandbox: sandbox({
           state: 'lost',
           container_id: null,
@@ -328,7 +338,7 @@ describe('admin sandbox trajectory', () => {
         ],
       }),
     );
-    render(<AdminSandboxTrajectoryPage />);
+    render(<AdminSandboxHistoryPage />);
 
     expect(await screen.findByText(deletedNote)).toBeInTheDocument();
     expect(screen.getByText('s3://sandbox-archives/sandbox-one.tar.gz')).toHaveProperty(
@@ -337,14 +347,14 @@ describe('admin sandbox trajectory', () => {
     );
     expect(screen.getByText(/Archive size: 12,345 bytes/)).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Sandbox deleted' })).toBeDisabled();
-    const timeline = screen.getByRole('list', { name: 'Sandbox trajectory' });
+    const timeline = screen.getByRole('list', { name: 'Sandbox history' });
     expect(within(timeline).getByText('Deleted')).toBeInTheDocument();
   });
-  it('loads and merges another trajectory page without duplicating events', async () => {
-    vi.mocked(getAdminSandboxTrajectory)
-      .mockResolvedValueOnce(trajectory({ next_cursor: 'next+page' }))
+  it('loads and merges another history page without duplicating events', async () => {
+    vi.mocked(getAdminSandboxHistory)
+      .mockResolvedValueOnce(history({ next_cursor: 'next+page' }))
       .mockResolvedValueOnce(
-        trajectory({
+        history({
           events: [
             event(1, 'sandbox.created', '2026-10-10T09:00:00Z'),
             event(3, 'sandbox.started', '2026-10-10T09:01:00Z', {
@@ -355,17 +365,17 @@ describe('admin sandbox trajectory', () => {
           next_cursor: null,
         }),
       );
-    render(<AdminSandboxTrajectoryPage />);
+    render(<AdminSandboxHistoryPage />);
 
     fireEvent.click(await screen.findByRole('button', { name: 'Show more events' }));
-    await waitFor(() => expect(getAdminSandboxTrajectory).toHaveBeenCalledTimes(2));
-    expect(getAdminSandboxTrajectory).toHaveBeenLastCalledWith(
+    await waitFor(() => expect(getAdminSandboxHistory).toHaveBeenCalledTimes(2));
+    expect(getAdminSandboxHistory).toHaveBeenLastCalledWith(
       'sandbox/one',
       { limit: 200, cursor: 'next+page' },
       expect.any(AbortSignal),
     );
 
-    const rows = within(screen.getByRole('list', { name: 'Sandbox trajectory' })).getAllByRole(
+    const rows = within(screen.getByRole('list', { name: 'Sandbox history' })).getAllByRole(
       'listitem',
     );
     expect(rows).toHaveLength(3);
@@ -379,22 +389,22 @@ describe('admin sandbox trajectory', () => {
 
   it('does not let stale pagination overwrite a newer deletion tombstone', async () => {
     fakePollTimers();
-    let resolveOlder!: (value: AdminSandboxTrajectory) => void;
-    const olderPage = new Promise<AdminSandboxTrajectory>((resolve) => {
+    let resolveOlder!: (value: AdminSandboxHistory) => void;
+    const olderPage = new Promise<AdminSandboxHistory>((resolve) => {
       resolveOlder = resolve;
     });
-    const pending = trajectory({
+    const pending = history({
       sandbox: sandbox({
         deletion_state: 'pending',
         deletion_requested_at: '2026-10-10T10:01:00Z',
       }),
       next_cursor: 'older-events',
     });
-    vi.mocked(getAdminSandboxTrajectory)
+    vi.mocked(getAdminSandboxHistory)
       .mockResolvedValueOnce(pending)
       .mockReturnValueOnce(olderPage)
       .mockResolvedValueOnce(
-        trajectory({
+        history({
           sandbox: sandbox({
             state: 'lost',
             container_id: null,
@@ -412,16 +422,16 @@ describe('admin sandbox trajectory', () => {
           ],
         }),
       );
-    render(<AdminSandboxTrajectoryPage />);
+    render(<AdminSandboxHistoryPage />);
 
     fireEvent.click(await screen.findByRole('button', { name: 'Show more events' }));
-    await waitFor(() => expect(getAdminSandboxTrajectory).toHaveBeenCalledTimes(2));
+    await waitFor(() => expect(getAdminSandboxHistory).toHaveBeenCalledTimes(2));
     await act(async () => vi.advanceTimersByTimeAsync(3_000));
     expect(await screen.findByText(deletedNote)).toBeInTheDocument();
 
     await act(async () => {
       resolveOlder(
-        trajectory({
+        history({
           sandbox: pending.sandbox,
           events: [event(1, 'sandbox.created', '2026-10-10T09:00:00Z')],
           next_cursor: null,
@@ -436,12 +446,12 @@ describe('admin sandbox trajectory', () => {
     expect(screen.getByRole('button', { name: 'Sandbox deleted' })).toBeDisabled();
   });
 
-  it('deletes only a stopped sandbox and retains the completed trajectory', async () => {
+  it('deletes only a stopped sandbox and retains the completed history', async () => {
     fakePollTimers();
-    vi.mocked(getAdminSandboxTrajectory)
-      .mockResolvedValueOnce(trajectory())
+    vi.mocked(getAdminSandboxHistory)
+      .mockResolvedValueOnce(history())
       .mockResolvedValueOnce(
-        trajectory({
+        history({
           sandbox: sandbox({
             state: 'lost',
             container_id: null,
@@ -461,7 +471,7 @@ describe('admin sandbox trajectory', () => {
           ],
         }),
       );
-    render(<AdminSandboxTrajectoryPage />);
+    render(<AdminSandboxHistoryPage />);
 
     fireEvent.click(await screen.findByRole('button', { name: 'Archive to S3 and delete' }));
     await act(async () => {});
@@ -492,31 +502,31 @@ describe('admin sandbox trajectory', () => {
     );
     expect(screen.getByText('s3://sandbox-archives/sandbox-one.tar.gz')).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Sandbox deleted' })).toBeDisabled();
-    const timeline = screen.getByRole('list', { name: 'Sandbox trajectory' });
+    const timeline = screen.getByRole('list', { name: 'Sandbox history' });
     expect(within(timeline).getByText('Deleted')).toBeInTheDocument();
   });
 
   it('skips the deletion-status poll while the page is hidden', async () => {
     fakePollTimers();
-    render(<AdminSandboxTrajectoryPage />);
+    render(<AdminSandboxHistoryPage />);
     fireEvent.click(await screen.findByRole('button', { name: 'Archive to S3 and delete' }));
     await screen.findByText(/Archiving to S3\./);
-    const reads = vi.mocked(getAdminSandboxTrajectory).mock.calls.length;
+    const reads = vi.mocked(getAdminSandboxHistory).mock.calls.length;
     setPageHidden(true);
 
     await act(async () => vi.advanceTimersByTimeAsync(60_000));
-    expect(getAdminSandboxTrajectory).toHaveBeenCalledTimes(reads);
+    expect(getAdminSandboxHistory).toHaveBeenCalledTimes(reads);
     await act(async () => setPageHidden(false));
-    expect(getAdminSandboxTrajectory).toHaveBeenCalledTimes(reads + 1);
+    expect(getAdminSandboxHistory).toHaveBeenCalledTimes(reads + 1);
     // That answer says the deletion is over.
     await act(async () => vi.advanceTimersByTimeAsync(3_000));
-    expect(getAdminSandboxTrajectory).toHaveBeenCalledTimes(reads + 1);
+    expect(getAdminSandboxHistory).toHaveBeenCalledTimes(reads + 1);
   });
 
   it('shows a verified archive receipt while container deletion waits to retry', async () => {
     const archiveKey = 's3://sandbox-archives/sandbox-one.tar.gz';
-    vi.mocked(getAdminSandboxTrajectory).mockResolvedValue(
-      trajectory({
+    vi.mocked(getAdminSandboxHistory).mockResolvedValue(
+      history({
         sandbox: sandbox({
           deletion_state: 'archived',
           deletion_requested_at: '2026-10-10T10:01:00Z',
@@ -527,7 +537,7 @@ describe('admin sandbox trajectory', () => {
         }),
       }),
     );
-    render(<AdminSandboxTrajectoryPage />);
+    render(<AdminSandboxHistoryPage />);
 
     expect(await screen.findByText(/Archive verified in S3/)).toHaveTextContent(
       /Waiting for the host to delete the container/,
@@ -548,8 +558,8 @@ describe('admin sandbox trajectory', () => {
   ] as const)(
     'says that the retries of a deletion stopped, not that it goes on (%o)',
     async (deletion) => {
-      vi.mocked(getAdminSandboxTrajectory).mockResolvedValue(
-        trajectory({
+      vi.mocked(getAdminSandboxHistory).mockResolvedValue(
+        history({
           sandbox: sandbox({
             ...deletion,
             deletion_requested_at: '2026-10-10T10:01:00Z',
@@ -558,7 +568,7 @@ describe('admin sandbox trajectory', () => {
           }),
         }),
       );
-      render(<AdminSandboxTrajectoryPage />);
+      render(<AdminSandboxHistoryPage />);
 
       expect(await screen.findByRole('alert')).toHaveTextContent(
         'Automatic deletion retries stopped. Resume deletion to continue the same request.',
@@ -571,7 +581,7 @@ describe('admin sandbox trajectory', () => {
   );
 
   it('asks for the phrase before deleting without an archive, and sends nothing until then', async () => {
-    render(<AdminSandboxTrajectoryPage />);
+    render(<AdminSandboxHistoryPage />);
     const control = await screen.findByRole('button', { name: 'Delete without archive' });
     expect(control).toHaveClass('ui-button-danger');
     expect(screen.getByRole('button', { name: 'Archive to S3 and delete' })).toHaveClass(
@@ -598,7 +608,7 @@ describe('admin sandbox trajectory', () => {
 
   it('sends nothing after a no', async () => {
     confirm.stop();
-    render(<AdminSandboxTrajectoryPage />);
+    render(<AdminSandboxHistoryPage />);
     fireEvent.click(await screen.findByRole('button', { name: 'Archive to S3 and delete' }));
     await screen.findByRole('dialog', { name: 'Archive and delete 1 sandbox' });
     expect(screen.getByRole('button', { name: 'Cancel' })).toHaveFocus();
@@ -610,7 +620,7 @@ describe('admin sandbox trajectory', () => {
 
   it('sends one request after a yes', async () => {
     confirm.stop();
-    render(<AdminSandboxTrajectoryPage />);
+    render(<AdminSandboxHistoryPage />);
     fireEvent.click(await screen.findByRole('button', { name: 'Archive to S3 and delete' }));
     await screen.findByRole('dialog', { name: 'Archive and delete 1 sandbox' });
     expect(deleteAdminSandbox).not.toHaveBeenCalled();
@@ -621,7 +631,7 @@ describe('admin sandbox trajectory', () => {
 
   it('keeps the typed phrase when the confirmation is declined', async () => {
     confirm.mockReturnValue(false);
-    render(<AdminSandboxTrajectoryPage />);
+    render(<AdminSandboxHistoryPage />);
     deleteWithoutArchive(await screen.findByRole('button', { name: 'Delete without archive' }));
     await waitFor(() => expect(confirm).toHaveBeenCalledOnce());
     // Nothing was sent, so the panel and what was typed stay for another try.
@@ -660,7 +670,7 @@ describe('admin sandbox trajectory', () => {
       latest_checkpoint: null,
       terminal_activity_error: null,
     });
-    render(<AdminSandboxTrajectoryPage />);
+    render(<AdminSandboxHistoryPage />);
 
     deleteWithoutArchive(await screen.findByRole('button', { name: 'Delete without archive' }));
     await act(async () => {});
@@ -691,8 +701,8 @@ describe('admin sandbox trajectory', () => {
     ['is waiting to retry', null],
     ['ran out of retries', '2026-10-10T10:00:00Z'],
   ])('gives up the archive of a request that %s', async (_name, exhaustedAt) => {
-    vi.mocked(getAdminSandboxTrajectory).mockResolvedValue(
-      trajectory({
+    vi.mocked(getAdminSandboxHistory).mockResolvedValue(
+      history({
         sandbox: sandbox({
           deletion_state: 'pending',
           deletion_requested_at: '2026-10-10T09:59:30Z',
@@ -704,7 +714,7 @@ describe('admin sandbox trajectory', () => {
     vi.mocked(deleteAdminSandbox).mockRejectedValue(
       new Error('The sandbox is being archived to S3 now.'),
     );
-    render(<AdminSandboxTrajectoryPage />);
+    render(<AdminSandboxHistoryPage />);
 
     deleteWithoutArchive(await screen.findByRole('button', { name: 'Delete without archive' }));
     await act(async () => {});
@@ -715,8 +725,8 @@ describe('admin sandbox trajectory', () => {
   });
 
   it('allows a safely failed archive request to be confirmed and retried', async () => {
-    vi.mocked(getAdminSandboxTrajectory).mockResolvedValue(
-      trajectory({
+    vi.mocked(getAdminSandboxHistory).mockResolvedValue(
+      history({
         sandbox: sandbox({
           deletion_state: 'failed',
           deletion_requested_at: '2026-10-10T10:01:00Z',
@@ -724,7 +734,7 @@ describe('admin sandbox trajectory', () => {
         }),
       }),
     );
-    render(<AdminSandboxTrajectoryPage />);
+    render(<AdminSandboxHistoryPage />);
 
     expect(await screen.findByRole('alert')).toHaveTextContent(
       'Deletion failed: S3 upload failed.',
@@ -749,10 +759,10 @@ describe('admin sandbox trajectory', () => {
   it.each([false, true])(
     'verifies a stale running record before deletion (discard=%s)',
     async (discard) => {
-      vi.mocked(getAdminSandboxTrajectory).mockResolvedValue(
-        trajectory({ sandbox: sandbox({ state: 'running' }) }),
+      vi.mocked(getAdminSandboxHistory).mockResolvedValue(
+        history({ sandbox: sandbox({ state: 'running' }) }),
       );
-      render(<AdminSandboxTrajectoryPage />);
+      render(<AdminSandboxHistoryPage />);
 
       const control = await screen.findByRole('button', {
         name: discard ? 'Delete without archive' : 'Verify stopped and force delete',
@@ -777,10 +787,10 @@ describe('admin sandbox trajectory', () => {
   );
 
   it('does not force-delete a running sandbox that still has active work', async () => {
-    vi.mocked(getAdminSandboxTrajectory).mockResolvedValue(
-      trajectory({ sandbox: sandbox({ state: 'running', active_attempt_count: 1 }) }),
+    vi.mocked(getAdminSandboxHistory).mockResolvedValue(
+      history({ sandbox: sandbox({ state: 'running', active_attempt_count: 1 }) }),
     );
-    render(<AdminSandboxTrajectoryPage />);
+    render(<AdminSandboxHistoryPage />);
     expect(
       await screen.findByRole('button', { name: 'Verify stopped and force delete' }),
     ).toBeDisabled();
@@ -791,10 +801,8 @@ describe('admin sandbox trajectory', () => {
   it.each([[{ container_id: null }, 'The retained container identity is unavailable.']] as const)(
     'blocks deletion for unsafe stopped state %j',
     async (overrides, reason) => {
-      vi.mocked(getAdminSandboxTrajectory).mockResolvedValue(
-        trajectory({ sandbox: sandbox(overrides) }),
-      );
-      render(<AdminSandboxTrajectoryPage />);
+      vi.mocked(getAdminSandboxHistory).mockResolvedValue(history({ sandbox: sandbox(overrides) }));
+      render(<AdminSandboxHistoryPage />);
 
       expect(
         await screen.findByRole('button', { name: 'Archive to S3 and delete' }),
@@ -807,37 +815,35 @@ describe('admin sandbox trajectory', () => {
   it('reads the sandbox again behind what it shows once a change under way has ended', async () => {
     vi.useFakeTimers({ shouldAdvanceTime: true });
     const end = changeUnderWay();
-    vi.mocked(getAdminSandboxTrajectory).mockResolvedValueOnce(trajectory());
-    render(<AdminSandboxTrajectoryPage />);
+    vi.mocked(getAdminSandboxHistory).mockResolvedValueOnce(history());
+    render(<AdminSandboxHistoryPage />);
     // A read waits for the change only so long.
     await act(() => vi.advanceTimersByTimeAsync(ADMIN_UNANSWERED_CHANGE_MS));
     await screen.findByText('Main session');
-    const again = deferred<AdminSandboxTrajectory>();
-    vi.mocked(getAdminSandboxTrajectory).mockReturnValueOnce(again.promise);
+    const again = deferred<AdminSandboxHistory>();
+    vi.mocked(getAdminSandboxHistory).mockReturnValueOnce(again.promise);
     await act(async () => end());
-    expect(getAdminSandboxTrajectory).toHaveBeenCalledTimes(2);
+    expect(getAdminSandboxHistory).toHaveBeenCalledTimes(2);
     expect(screen.getByText('Main session')).toBeInTheDocument();
     await act(async () =>
-      again.resolve(trajectory({ sandbox: sandbox({ title: 'Renamed meanwhile' }) })),
+      again.resolve(history({ sandbox: sandbox({ title: 'Renamed meanwhile' }) })),
     );
     expect(screen.getAllByText('Renamed meanwhile').length).toBeGreaterThan(0);
   });
 
   it('says that a kept sandbox is old when it cannot be read again, not when only a later page cannot', async () => {
-    vi.mocked(getAdminSandboxTrajectory).mockResolvedValueOnce(
-      trajectory({ next_cursor: 'next+page' }),
-    );
-    const visit = render(<AdminSandboxTrajectoryPage />);
+    vi.mocked(getAdminSandboxHistory).mockResolvedValueOnce(history({ next_cursor: 'next+page' }));
+    const visit = render(<AdminSandboxHistoryPage />);
     await screen.findByText('Main session');
     const out = new Error('Out of reach');
-    vi.mocked(getAdminSandboxTrajectory).mockRejectedValueOnce(out);
+    vi.mocked(getAdminSandboxHistory).mockRejectedValueOnce(out);
     fireEvent.click(await screen.findByRole('button', { name: 'Show more events' }));
     const alert = await screen.findByText(/Out of reach/);
     expect(alert).not.toHaveTextContent('previous read');
     visit.unmount();
 
-    vi.mocked(getAdminSandboxTrajectory).mockRejectedValueOnce(out);
-    render(<AdminSandboxTrajectoryPage />);
+    vi.mocked(getAdminSandboxHistory).mockRejectedValueOnce(out);
+    render(<AdminSandboxHistoryPage />);
     expect(
       await screen.findByText('Out of reach. What follows is from the previous read.'),
     ).toBeInTheDocument();
@@ -845,49 +851,49 @@ describe('admin sandbox trajectory', () => {
   });
 
   it('keeps the later events it has when a read again is retried', async () => {
-    const early = trajectory({
+    const early = history({
       events: [event(1, 'created', '2026-10-10T09:00:00Z')],
       next_cursor: 'next+page',
     });
-    vi.mocked(getAdminSandboxTrajectory).mockResolvedValueOnce(early);
-    const visit = render(<AdminSandboxTrajectoryPage />);
+    vi.mocked(getAdminSandboxHistory).mockResolvedValueOnce(early);
+    const visit = render(<AdminSandboxHistoryPage />);
     await screen.findByText('Main session');
     visit.unmount();
 
-    vi.mocked(getAdminSandboxTrajectory)
+    vi.mocked(getAdminSandboxHistory)
       .mockRejectedValueOnce(new Error('Out of reach'))
       .mockResolvedValueOnce(
-        trajectory({ events: [event(2, 'started', '2026-10-10T09:01:00Z')], next_cursor: null }),
+        history({ events: [event(2, 'started', '2026-10-10T09:01:00Z')], next_cursor: null }),
       )
       .mockResolvedValueOnce(early);
-    render(<AdminSandboxTrajectoryPage />);
+    render(<AdminSandboxHistoryPage />);
     await screen.findByText(/previous read/);
     fireEvent.click(screen.getByRole('button', { name: 'Show more events' }));
     expect(await screen.findByText('Started')).toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: 'Retry' }));
     await waitFor(() => expect(screen.queryByRole('alert')).not.toBeInTheDocument());
-    await waitFor(() => expect(getAdminSandboxTrajectory).toHaveBeenCalledTimes(4));
+    await waitFor(() => expect(getAdminSandboxHistory).toHaveBeenCalledTimes(4));
     expect(screen.getByText('Created', { selector: 'h3' })).toBeInTheDocument();
     expect(screen.getByText('Started')).toBeInTheDocument();
   });
 
   it('no longer calls a sandbox old once its deletion has been polled', async () => {
-    const pending = trajectory({
+    const pending = history({
       sandbox: sandbox({ deletion_state: 'pending', deletion_requested_at: observedAt }),
       next_cursor: 'next+page',
     });
     const out = new Error('Out of reach');
-    vi.mocked(getAdminSandboxTrajectory).mockResolvedValueOnce(pending);
-    const visit = render(<AdminSandboxTrajectoryPage />);
+    vi.mocked(getAdminSandboxHistory).mockResolvedValueOnce(pending);
+    const visit = render(<AdminSandboxHistoryPage />);
     await screen.findByText('Main session');
     visit.unmount();
 
     fakePollTimers();
-    vi.mocked(getAdminSandboxTrajectory)
+    vi.mocked(getAdminSandboxHistory)
       .mockRejectedValueOnce(out)
       .mockResolvedValueOnce(pending)
       .mockRejectedValueOnce(out);
-    render(<AdminSandboxTrajectoryPage />);
+    render(<AdminSandboxHistoryPage />);
     await screen.findByText('Out of reach. What follows is from the previous read.');
     await act(async () => vi.advanceTimersByTimeAsync(3_000));
     expect(screen.queryByText(/Out of reach/)).not.toBeInTheDocument();
@@ -895,11 +901,11 @@ describe('admin sandbox trajectory', () => {
     expect(await screen.findByText('Out of reach')).toBeInTheDocument();
   });
 
-  it('clears trajectory data when the server rejects current admin access', async () => {
-    vi.mocked(getAdminSandboxTrajectory).mockRejectedValue(
+  it('clears history data when the server rejects current admin access', async () => {
+    vi.mocked(getAdminSandboxHistory).mockRejectedValue(
       new APIError('FORBIDDEN', 'Admin access required', 403),
     );
-    render(<AdminSandboxTrajectoryPage />);
+    render(<AdminSandboxHistoryPage />);
     expect(
       await screen.findByRole('heading', { name: 'Admin access required' }),
     ).toBeInTheDocument();
@@ -913,9 +919,9 @@ describe('admin sandbox trajectory', () => {
       deletion_discard: true,
       deleted_at: '2026-10-10T10:01:00Z',
     });
-    vi.mocked(getAdminSandboxTrajectory)
+    vi.mocked(getAdminSandboxHistory)
       .mockResolvedValueOnce(
-        trajectory({
+        history({
           sandbox: sandbox({
             state: 'cold',
             stop_requested_at: null,
@@ -924,7 +930,7 @@ describe('admin sandbox trajectory', () => {
           }),
         }),
       )
-      .mockResolvedValue(trajectory({ sandbox: deleted }));
+      .mockResolvedValue(history({ sandbox: deleted }));
     vi.mocked(deleteAdminSandbox).mockResolvedValue({
       sandbox: deleted,
       members: [],
@@ -933,7 +939,7 @@ describe('admin sandbox trajectory', () => {
       latest_checkpoint: null,
       terminal_activity_error: null,
     });
-    render(<AdminSandboxTrajectoryPage />);
+    render(<AdminSandboxHistoryPage />);
 
     const discard = await screen.findByRole('button', { name: 'Delete without archive' });
     expect(discard).toBeEnabled();
@@ -956,16 +962,16 @@ describe('admin sandbox trajectory', () => {
       true,
     );
     expect(await screen.findByText(/^Sandbox deleted without an S3 archive/)).toBeInTheDocument();
-    expect(getAdminSandboxTrajectory).toHaveBeenCalledTimes(2);
+    expect(getAdminSandboxHistory).toHaveBeenCalledTimes(2);
   });
 
   it('explains that a cold sandbox whose host still reports waits for its next message', async () => {
-    vi.mocked(getAdminSandboxTrajectory).mockResolvedValue(
-      trajectory({
+    vi.mocked(getAdminSandboxHistory).mockResolvedValue(
+      history({
         sandbox: sandbox({ state: 'cold', stop_requested_at: null, host_status: 'online' }),
       }),
     );
-    render(<AdminSandboxTrajectoryPage />);
+    render(<AdminSandboxHistoryPage />);
 
     expect(await screen.findByRole('button', { name: 'Delete without archive' })).toBeDisabled();
     expect(screen.getByRole('button', { name: 'Archive to S3 and delete' })).toBeDisabled();

@@ -1,15 +1,6 @@
-import { useEffect, useState } from 'react';
-import { onDemand } from '@/lib/onDemand';
-import { whenIdle } from '@/lib/whenIdle';
+import { onceIdle } from '@/lib/onDemand';
 
-const Notice = onDemand(
-  () => import('./NewVersionNotice').then((module) => module.NewVersionNotice),
-  () => null,
+/** Loaded well before a deployment can take its script away. */
+export const DeferredNewVersionNotice = onceIdle(() =>
+  import('./NewVersionNotice').then((module) => module.NewVersionNotice),
 );
-
-/** Loaded once the page has opened, and so well before a deployment can take its script away. */
-export function DeferredNewVersionNotice() {
-  const [idle, setIdle] = useState(false);
-  useEffect(() => whenIdle(() => setIdle(true)), []);
-  return idle ? <Notice /> : null;
-}

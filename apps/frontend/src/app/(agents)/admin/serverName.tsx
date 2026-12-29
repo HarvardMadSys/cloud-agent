@@ -14,6 +14,15 @@ export function serverHref(id: string, tab: ServerTab = 'overview'): string {
   return tab === 'overview' ? page : `${page}/${tab}`;
 }
 
+/** The `id` of a page's address; one that is typed wrong names no server. */
+export function serverId(part: string): string {
+  try {
+    return decodeURIComponent(part);
+  } catch {
+    return part;
+  }
+}
+
 /** The physical server name the host reported, else its host ID. */
 export function serverName(host: string, reported?: unknown): string {
   return typeof reported === 'string' && reported.trim() ? reported.trim() : host;

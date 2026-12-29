@@ -3075,6 +3075,153 @@
         "title": "AdminSandboxDetail",
         "type": "object"
       },
+      "AdminSandboxHistoryEvent": {
+        "description": "One content-free retained-sandbox lifecycle observation.",
+        "properties": {
+          "actor_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Actor Id"
+          },
+          "created_at": {
+            "format": "date-time",
+            "title": "Created At",
+            "type": "string"
+          },
+          "details": {
+            "additionalProperties": true,
+            "title": "Details",
+            "type": "object"
+          },
+          "event_type": {
+            "title": "Event Type",
+            "type": "string"
+          },
+          "from_state": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "From State"
+          },
+          "generation": {
+            "minimum": 1.0,
+            "title": "Generation",
+            "type": "integer"
+          },
+          "id": {
+            "title": "Id",
+            "type": "integer"
+          },
+          "source": {
+            "enum": [
+              "system",
+              "admin",
+              "host"
+            ],
+            "title": "Source",
+            "type": "string"
+          },
+          "to_state": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "To State"
+          }
+        },
+        "required": [
+          "id",
+          "generation",
+          "event_type",
+          "source",
+          "created_at"
+        ],
+        "title": "AdminSandboxHistoryEvent",
+        "type": "object"
+      },
+      "AdminSandboxHistoryPage": {
+        "description": "Current tombstone and bounded membership context beside a stable event page.",
+        "properties": {
+          "events": {
+            "items": {
+              "$ref": "#/components/schemas/AdminSandboxHistoryEvent"
+            },
+            "title": "Events",
+            "type": "array"
+          },
+          "latest_checkpoint": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/AdminSandboxCheckpoint"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "member_history_count": {
+            "minimum": 0.0,
+            "title": "Member History Count",
+            "type": "integer"
+          },
+          "member_history_truncated": {
+            "title": "Member History Truncated",
+            "type": "boolean"
+          },
+          "members": {
+            "items": {
+              "$ref": "#/components/schemas/AdminSandboxMember"
+            },
+            "maxItems": 128,
+            "title": "Members",
+            "type": "array"
+          },
+          "next_cursor": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Next Cursor"
+          },
+          "observed_at": {
+            "format": "date-time",
+            "title": "Observed At",
+            "type": "string"
+          },
+          "sandbox": {
+            "$ref": "#/components/schemas/AdminSandbox"
+          }
+        },
+        "required": [
+          "sandbox",
+          "members",
+          "member_history_count",
+          "member_history_truncated",
+          "events",
+          "observed_at"
+        ],
+        "title": "AdminSandboxHistoryPage",
+        "type": "object"
+      },
       "AdminSandboxHostObservation": {
         "description": "One host heartbeat change, shared by all its sandbox rows.",
         "properties": {
@@ -3534,153 +3681,6 @@
           "last_activity_at"
         ],
         "title": "AdminSandboxStopRequest",
-        "type": "object"
-      },
-      "AdminSandboxTrajectoryEvent": {
-        "description": "One content-free retained-sandbox lifecycle observation.",
-        "properties": {
-          "actor_id": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Actor Id"
-          },
-          "created_at": {
-            "format": "date-time",
-            "title": "Created At",
-            "type": "string"
-          },
-          "details": {
-            "additionalProperties": true,
-            "title": "Details",
-            "type": "object"
-          },
-          "event_type": {
-            "title": "Event Type",
-            "type": "string"
-          },
-          "from_state": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "From State"
-          },
-          "generation": {
-            "minimum": 1.0,
-            "title": "Generation",
-            "type": "integer"
-          },
-          "id": {
-            "title": "Id",
-            "type": "integer"
-          },
-          "source": {
-            "enum": [
-              "system",
-              "admin",
-              "host"
-            ],
-            "title": "Source",
-            "type": "string"
-          },
-          "to_state": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "To State"
-          }
-        },
-        "required": [
-          "id",
-          "generation",
-          "event_type",
-          "source",
-          "created_at"
-        ],
-        "title": "AdminSandboxTrajectoryEvent",
-        "type": "object"
-      },
-      "AdminSandboxTrajectoryPage": {
-        "description": "Current tombstone and bounded membership context beside a stable event page.",
-        "properties": {
-          "events": {
-            "items": {
-              "$ref": "#/components/schemas/AdminSandboxTrajectoryEvent"
-            },
-            "title": "Events",
-            "type": "array"
-          },
-          "latest_checkpoint": {
-            "anyOf": [
-              {
-                "$ref": "#/components/schemas/AdminSandboxCheckpoint"
-              },
-              {
-                "type": "null"
-              }
-            ]
-          },
-          "member_history_count": {
-            "minimum": 0.0,
-            "title": "Member History Count",
-            "type": "integer"
-          },
-          "member_history_truncated": {
-            "title": "Member History Truncated",
-            "type": "boolean"
-          },
-          "members": {
-            "items": {
-              "$ref": "#/components/schemas/AdminSandboxMember"
-            },
-            "maxItems": 128,
-            "title": "Members",
-            "type": "array"
-          },
-          "next_cursor": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Next Cursor"
-          },
-          "observed_at": {
-            "format": "date-time",
-            "title": "Observed At",
-            "type": "string"
-          },
-          "sandbox": {
-            "$ref": "#/components/schemas/AdminSandbox"
-          }
-        },
-        "required": [
-          "sandbox",
-          "members",
-          "member_history_count",
-          "member_history_truncated",
-          "events",
-          "observed_at"
-        ],
-        "title": "AdminSandboxTrajectoryPage",
         "type": "object"
       },
       "AdminSecurityChecks": {
@@ -43588,6 +43588,91 @@
         "summary": "Delete Admin Sandbox"
       }
     },
+    "/admin/agent/sandboxes/{sandbox_id}/history": {
+      "get": {
+        "description": "Read one sandbox's newest-first lifecycle without private session content.",
+        "operationId": "get_admin_sandbox_history_admin_agent_sandboxes__sandbox_id__history_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "sandbox_id",
+            "required": true,
+            "schema": {
+              "title": "Sandbox Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "cursor",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maxLength": 2048,
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Cursor"
+            }
+          },
+          {
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "default": 100,
+              "maximum": 200,
+              "minimum": 1,
+              "title": "Limit",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AdminSandboxHistoryPage"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Get Admin Sandbox History"
+      }
+    },
     "/admin/agent/sandboxes/{sandbox_id}/restore": {
       "post": {
         "description": "Return a removed sandbox to inventory without changing its lifecycle.",
@@ -43784,91 +43869,6 @@
           }
         },
         "summary": "Stop Admin Sandbox"
-      }
-    },
-    "/admin/agent/sandboxes/{sandbox_id}/trajectory": {
-      "get": {
-        "description": "Read one sandbox's newest-first lifecycle without private session content.",
-        "operationId": "get_admin_sandbox_trajectory_admin_agent_sandboxes__sandbox_id__trajectory_get",
-        "parameters": [
-          {
-            "in": "path",
-            "name": "sandbox_id",
-            "required": true,
-            "schema": {
-              "title": "Sandbox Id",
-              "type": "string"
-            }
-          },
-          {
-            "in": "query",
-            "name": "cursor",
-            "required": false,
-            "schema": {
-              "anyOf": [
-                {
-                  "maxLength": 2048,
-                  "type": "string"
-                },
-                {
-                  "type": "null"
-                }
-              ],
-              "title": "Cursor"
-            }
-          },
-          {
-            "in": "query",
-            "name": "limit",
-            "required": false,
-            "schema": {
-              "default": 100,
-              "maximum": 200,
-              "minimum": 1,
-              "title": "Limit",
-              "type": "integer"
-            }
-          },
-          {
-            "in": "header",
-            "name": "authorization",
-            "required": false,
-            "schema": {
-              "anyOf": [
-                {
-                  "type": "string"
-                },
-                {
-                  "type": "null"
-                }
-              ],
-              "title": "Authorization"
-            }
-          }
-        ],
-        "responses": {
-          "200": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/AdminSandboxTrajectoryPage"
-                }
-              }
-            },
-            "description": "Successful Response"
-          },
-          "422": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
-                }
-              }
-            },
-            "description": "Validation Error"
-          }
-        },
-        "summary": "Get Admin Sandbox Trajectory"
       }
     },
     "/admin/agent/servers": {
