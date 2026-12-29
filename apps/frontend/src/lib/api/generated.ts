@@ -2381,7 +2381,12 @@ export interface ApiSchemas {
     truncated?: boolean;
     turn_no: number;
   };
-  /** A server: its provider resource, lifecycle policy and what an administrator may do. */
+  /**
+   * A server: its provider resource, lifecycle policy and what an administrator may do.
+   *
+   * ``extendable_from`` is sent where the provider extends a lease only near its end. An extension
+   * asked for earlier waits until then.
+   */
   ComputeAllocation: {
     allowed_actions: ('remove' | 'policy' | 'extend' | 'retire' | 'rotate')[];
     blocked_reasons: ApiSchemas['ComputeBlockedReason'][];
@@ -2391,6 +2396,7 @@ export interface ApiSchemas {
     desired_state: 'present' | 'absent';
     expiration_known: boolean;
     expires_at: string | null;
+    extendable_from?: string;
     external_id: string | null;
     id: string;
     management_mode: 'observe' | 'manage';
@@ -2492,6 +2498,11 @@ export interface ApiSchemas {
   ComputeDeploymentProfileResponse: {
     profile: ApiSchemas['ComputeProfileName'];
   };
+  /** The lease end that an extension asks for; ``asked_by`` is null for an automatic renewal. */
+  ComputeExtension: {
+    asked_by: ApiSchemas['ComputeOperationActor'] | null;
+    target_expires_at: string;
+  };
   /** One input of a provider's server or account form; only the options it sets are sent. */
   ComputeField: {
     advanced?: boolean;
@@ -2531,13 +2542,18 @@ export interface ApiSchemas {
     port: number | null;
     username: string | null;
   };
-  /** The progress of one resource operation, without its private inputs. */
+  /**
+   * The progress of one resource operation, without its private inputs.
+   *
+   * Only an extension of a lease sends ``extension``.
+   */
   ComputeOperation: {
     allocation_id: string | null;
     allowed_actions: ('retry' | 'cancel' | 'resolve' | 'confirm_absent')[];
     blocked_reasons: ApiSchemas['ComputeBlockedReason'][];
     cancel_acknowledgement: 'source_ended_copy_kept' | 'source_silent_copy_kept' | null;
     created_at: string;
+    extension?: ApiSchemas['ComputeExtension'];
     id: string;
     kind: string;
     message: string;
@@ -2549,6 +2565,12 @@ export interface ApiSchemas {
   };
   /** An explicit action whose current state is checked under the operation lock. */
   ComputeOperationAction: Record<string, never>;
+  /** The administrator who asked for an operation. */
+  ComputeOperationActor: {
+    actor_account_id: string | null;
+    actor_id: string;
+    actor_type: 'admin' | 'named_token' | 'break_glass' | 'service' | 'system' | 'user' | 'anonymous';
+  };
   /** Recent operations, or the ones of one request. */
   ComputeOperationList: {
     operations: ApiSchemas['ComputeOperation'][];

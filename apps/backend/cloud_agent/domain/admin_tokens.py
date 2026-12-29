@@ -8,7 +8,7 @@ from __future__ import annotations
 
 from typing import Literal
 
-from cloud_agent.domain.audit import NAMED_TOKEN_ACTOR
+from cloud_agent.domain.audit import NAMED_TOKEN_ACTOR, ActorType, actor_account_id
 
 AdminTokenScope = Literal["read", "deploy", "servers"]
 
@@ -125,6 +125,22 @@ def is_administrator(actor: str | None) -> bool:
     return actor == SHARED_ADMIN_TOKEN_ACTOR or (actor or "").startswith(
         ("admin:", NAMED_TOKEN_ACTOR)
     )
+
+
+def administrator(actor: str | None) -> dict[str, str | None] | None:
+    """An administrator's id, type and account; ``None`` where the control plane itself asked."""
+    if actor is None or not is_administrator(actor):
+        return None
+    actor_type: ActorType = "admin"
+    if actor == SHARED_ADMIN_TOKEN_ACTOR:
+        actor_type = "break_glass"
+    elif is_named_token(actor):
+        actor_type = "named_token"
+    return {
+        "actor_id": actor,
+        "actor_type": actor_type,
+        "actor_account_id": actor_account_id(actor),
+    }
 
 
 def is_named_token(actor: str) -> bool:
