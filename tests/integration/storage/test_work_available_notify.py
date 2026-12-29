@@ -18,6 +18,7 @@ from tests.support.agent_jobs import (
     create_job as _create_job,
     reserve_retained_chat as _reserve_retained_chat,
 )
+from tests.support.audit import BY_ADMIN
 from tests.support.db import db_config
 from tests.support.follow_ups import append_follow_up
 
@@ -102,7 +103,7 @@ async def test_a_new_chat_names_the_pinned_host_while_new_chats_are_pinned(job_s
         host="runner-b", credential_hash="runner-b-credential-hash", slots_total=4
     )
     await job_store.host_pool.record_host_heartbeat(host="runner-b")
-    assert await job_store.host_pool.set_active_runner_host(host="runner-b")
+    assert await job_store.host_pool.set_active_runner_host(host="runner-b", **BY_ADMIN)
     heard = await _listen()
     try:
         job = await _create_job(job_store)
@@ -113,7 +114,7 @@ async def test_a_new_chat_names_the_pinned_host_while_new_chats_are_pinned(job_s
         )
         assert await heard.next() == "runner-a", "a retained chat's turn runs where its group is"
 
-        assert await job_store.host_pool.set_active_runner_host(host=None)
+        assert await job_store.host_pool.set_active_runner_host(host=None, **BY_ADMIN)
         async with job_pool.acquire() as conn:
             await conn.execute("UPDATE agent_jobs SET state = 'cancelled' WHERE id = $1", job["id"])
         assert await heard.next() == f":{job['id']}", "unpinned, any host may take it"

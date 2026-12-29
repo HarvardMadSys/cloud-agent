@@ -12,6 +12,7 @@ from typing import Any, NamedTuple
 from unittest.mock import AsyncMock
 
 import pytest
+from tests.support.audit import BY_ADMIN
 from tests.support.change_wakes import RecordedWakes
 from tests.unit.test_autoscaling_archive_policy import (
     _Connection as _AutoscalingConnection,
@@ -214,12 +215,12 @@ async def test_the_admin_write_fails_over_a_policy_it_cannot_read(stored: _Store
         fetchval=AsyncMock(),
     )
     write = PostgresHostPoolRepository(_pool(connection)).set_sandbox_archive_settings(
-        expected_revision=_POLICY.revision, settings=_SETTINGS
+        expected_revision=_POLICY.revision, settings=_SETTINGS, **BY_ADMIN
     )
 
     if stored.readable:
         # The same request again: the stored key opened, and matches it.
-        assert (await write)["_changed"] is False
+        assert (await write)["revision"] == _POLICY.revision
     else:
         with pytest.raises(SandboxArchivePolicyError):
             await write

@@ -5,6 +5,7 @@ from __future__ import annotations
 import json
 from typing import TYPE_CHECKING, override
 
+from cloud_agent.domain.audited_changes import audited_changes
 from cloud_agent.domain.host_pool import (
     HOST_DISABLED,
     HOST_DRAINING,
@@ -14,6 +15,7 @@ from cloud_agent.domain.host_pool import (
     transition_allowed,
 )
 from cloud_agent.ports.host_pool import HostPoolRepository
+from cloud_agent.storage._sql.admin_audit import insert_audit_row
 from cloud_agent.storage._sql.compute_admission import (
     host_compute_admission,
     lock_compute_entry,
@@ -181,11 +183,13 @@ class HostAdminMixin(HostPoolBase, HostPoolRepository):
             return "ok", current_epoch
 
     @override
-    async def set_host_slots_desired(self, *, host: str, slots: int | None) -> str:
+    async def set_host_slots_desired(
+        self, *, host: str, slots: int | None, actor_id: str, admin_ip: str
+    ) -> str:
         async with self._pool.acquire() as conn, conn.transaction():
             await lock_compute_entry(conn)
             current = await conn.fetchrow(
-                """SELECT h.host,
+                """SELECT h.slots_desired, h.slots_total,
                           EXISTS (
                               SELECT 1 FROM agent_compute_nodes n
                               JOIN agent_cloudlab_autoscaling_members m
@@ -204,30 +208,51 @@ class HostAdminMixin(HostPoolBase, HostPoolRepository):
                 host,
                 slots,
             )
+            await insert_audit_row(
+                conn,
+                action="agent.runner_host.set_slots",
+                actor_id=actor_id,
+                admin_ip=admin_ip,
+                details={
+                    "host": host,
+                    "old_slots": current["slots_desired"],
+                    "new_slots": slots,
+                    "reported": current["slots_total"],
+                },
+            )
         return "ok"
 
     @override
     async def set_runner_host_settings(
-        self, *, host: str, changes: Mapping[str, int | None]
-    ) -> dict[str, Any] | None:
+        self, *, host: str, changes: Mapping[str, int | None], actor_id: str, admin_ip: str
+    ) -> bool:
         async with self._pool.acquire() as conn, conn.transaction():
             current = await conn.fetchrow(
                 "SELECT settings_desired FROM agent_runner_hosts WHERE host = $1 FOR UPDATE",
                 host,
             )
             if current is None:
-                return None
+                return False
             previous = dict(load_json(current["settings_desired"]) or {})
+            values = _changed_settings(previous, changes)
             await conn.execute(
                 "UPDATE agent_runner_hosts SET settings_desired = $2::jsonb, "
                 "settings_import_excluded = ARRAY(SELECT DISTINCT key FROM "
                 "unnest(settings_import_excluded || $3::text[]) AS touched(key)) "
                 "WHERE host = $1",
                 host,
-                json.dumps(_changed_settings(previous, changes)),
+                json.dumps(values),
                 list(changes),
             )
-        return previous
+            if values != previous:
+                await insert_audit_row(
+                    conn,
+                    action="agent.runner_host.set_settings",
+                    actor_id=actor_id,
+                    admin_ip=admin_ip,
+                    details={"host": host, "changes": audited_changes(previous, values)},
+                )
+        return True
 
     @staticmethod
     async def _remove_now(conn: Any, host: str, *, changing_node: bool) -> None:
@@ -434,10 +459,14 @@ class HostAdminMixin(HostPoolBase, HostPoolRepository):
         return {row["host"]: row["silent_by_plan"] for row in rows}
 
     @override
-    async def set_active_runner_host(self, *, host: str | None) -> bool:
+    async def set_active_runner_host(
+        self, *, host: str | None, actor_id: str, admin_ip: str
+    ) -> bool:
         async with self._pool.acquire() as conn, conn.transaction():
             await lock_runner_policy(conn, exclusive=True)
-            await conn.execute("SELECT active_host FROM agent_runner_policy WHERE id FOR UPDATE")
+            previous = await conn.fetchval(
+                "SELECT active_host FROM agent_runner_policy WHERE id FOR UPDATE"
+            )
             await lock_compute_topology(conn)
             # Locked, or a concurrent removal could leave the queue pinned to a gone host.
             if host is not None:
@@ -457,6 +486,13 @@ class HostAdminMixin(HostPoolBase, HostPoolRepository):
                 SET active_host = EXCLUDED.active_host, updated_at = NOW()
                 """,
                 host,
+            )
+            await insert_audit_row(
+                conn,
+                action="agent.runner_host.set_active",
+                actor_id=actor_id,
+                admin_ip=admin_ip,
+                details={"old_host": previous, "new_host": host},
             )
             return True
 
