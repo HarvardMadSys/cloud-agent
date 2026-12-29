@@ -43,7 +43,13 @@ const listed = (teams: Team[], id: string | null) => teams.find((team) => team.i
 function Teams() {
   const t = useT();
   const { locale } = useLocale();
-  const { data, error, outdated, refreshing, refresh, changed } = useTeamRead(ownTeams, []);
+  const page = useRef<HTMLDivElement>(null);
+  const heading = useRef<HTMLHeadingElement>(null);
+  // Retry holds focus while it reads, and goes once something has been read.
+  const refocus = useRefocus(page, heading);
+  const { data, error, outdated, refreshing, retry, changed } = useTeamRead(ownTeams, [], () =>
+    refocus([]),
+  );
   const teams = outdated ? null : (data?.teams ?? null);
   const requests = data?.requests ?? [];
   const [openTeamId, setOpenTeamId] = useState(() => onlyOne(teams ?? []));
@@ -58,19 +64,11 @@ function Teams() {
   const [creating, setCreating] = useState(false);
   const createButton = useRef<HTMLButtonElement>(null);
   const createFormId = useId();
-  const page = useRef<HTMLDivElement>(null);
-  const heading = useRef<HTMLHeadingElement>(null);
-  // Retry holds focus while it reads, and goes once it has.
-  const refocus = useRefocus(page, heading);
 
   /** The one team there is opens by itself again, also where the answer is the same. */
-  const opened = (answer: typeof data) => {
+  const show = async (read: ReturnType<typeof changed>) => {
+    const answer = await read;
     if (answer) setOpenTeamId((open) => listed(answer.teams, open) ?? onlyOne(answer.teams));
-    return answer;
-  };
-  const reread = async () => void opened(await changed());
-  const retry = async () => {
-    if (opened(await refresh())) refocus([]);
   };
 
   const pending = requests.filter((request) => request.state === 'pending');
@@ -105,7 +103,7 @@ function Teams() {
                 setCreating(false);
                 createButton.current?.focus();
                 setOpenTeamId(team.id);
-                void reread();
+                void show(changed());
               }}
             />
           ) : null}
@@ -135,7 +133,7 @@ function Teams() {
             className="mt-10 text-sm"
             message={t('teams.loadFailed')}
             busy={refreshing}
-            onRetry={() => void retry()}
+            onRetry={() => void show(retry())}
           />
         ) : null}
         {teams === null ? (
@@ -186,7 +184,7 @@ function Teams() {
                     <div id={`team-${team.id}`} data-disclosure-body="" className="pb-10">
                       <TeamDetails
                         team={team}
-                        onChanged={() => void reread()}
+                        onChanged={() => void show(changed())}
                         onRetried={() => refocus(`team:${team.id}`)}
                       />
                     </div>

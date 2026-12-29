@@ -88,6 +88,14 @@ async function opened() {
   await screen.findByRole('region', { name: 'Members' });
   return view;
 }
+/** Sends the form that creates the team "Data". */
+function createData() {
+  press(screen.getByRole('button', { name: 'New team' }));
+  // The new team's name comes first on the page, above that of the open one.
+  const [name] = screen.getAllByRole('textbox', { name: 'Team name' });
+  fireEvent.change(name, { target: { value: 'Data' } });
+  fireEvent.submit(name.closest('form')!);
+}
 
 beforeEach(() => {
   clearAccountResources();
@@ -142,11 +150,7 @@ it('drops the teams from before one was created when they cannot be read again',
   const view = await opened();
   vi.mocked(createTeam).mockResolvedValue(team('Data'));
   const read = nextTeams();
-  press(screen.getByRole('button', { name: 'New team' }));
-  // The new team's name comes first on the page, above that of the open one.
-  const [name] = screen.getAllByRole('textbox', { name: 'Team name' });
-  fireEvent.change(name, { target: { value: 'Data' } });
-  fireEvent.submit(name.closest('form')!);
+  createData();
   await waitFor(() => expect(listTeams).toHaveBeenCalledTimes(2));
   expect(row('Platform')).toBeInTheDocument();
   await read.refuse(offline);
@@ -226,4 +230,45 @@ it('keeps the sole team closed when the read behind it answers, and opens it aft
   expect(row('Platform')).toHaveAttribute('aria-expanded', 'false');
   press(retry());
   await waitFor(() => expect(row('Platform')).toHaveAttribute('aria-expanded', 'true'));
+});
+
+it('shows nothing read in a role from before once that role has come back', async () => {
+  // Read as a member first, then as the owner: the older answer is kept beside the newer one.
+  vi.mocked(listTeams).mockResolvedValue([team('Platform', { role: 'member' })]);
+  vi.mocked(listMembers).mockResolvedValue([alice, member('Stale')]);
+  (await opened()).unmount();
+  vi.mocked(listTeams).mockResolvedValue([team('Platform')]);
+  vi.mocked(listMembers).mockResolvedValue([alice, member('Fresh')]);
+  await opened();
+  await waitFor(() => expect(members()).toHaveTextContent('Fresh'));
+
+  vi.mocked(listTeams).mockResolvedValue([team('Platform', { role: 'member' })]);
+  vi.mocked(transferOwnership).mockResolvedValue({} as never);
+  fireEvent.click(screen.getByRole('button', { name: 'More actions for Fresh' }));
+  fireEvent.click(screen.getByRole('menuitem', { name: 'Make owner' }));
+  const read = nextMembers();
+  const confirm = await screen.findByRole('alertdialog');
+  fireEvent.click(within(confirm).getByRole('button', { name: 'Make owner' }));
+  await screen.findByRole('button', { name: 'Leave team' });
+  expect(members()).toHaveTextContent('Fresh');
+  await read.refuse(offline);
+  expect(members()).toBeNull();
+});
+
+it('gives focus to the heading when a change was made while Retry read', async () => {
+  vi.mocked(listTeams).mockRejectedValueOnce(offline);
+  render(<TeamsSettingsView />);
+  await screen.findByRole('alert');
+  const dropped = nextTeams();
+  press(retry());
+  // The change leaves focus where it was, on Retry.
+  const after = nextTeams();
+  vi.mocked(createTeam).mockResolvedValue(team('Data'));
+  createData();
+  await waitFor(() => expect(listTeams).toHaveBeenCalledTimes(3));
+  retry().focus();
+  await dropped.answer([team('Platform')]);
+  expect(retry()).toHaveFocus();
+  await after.answer([team('Platform'), team('Data')]);
+  expect(screen.getByRole('heading', { name: 'Teams' })).toHaveFocus();
 });

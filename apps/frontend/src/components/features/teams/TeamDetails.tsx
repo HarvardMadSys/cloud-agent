@@ -5,6 +5,7 @@ import { CopyButton } from '@/components/ui/CopyButton';
 import { ErrorText } from '@/components/ui/ErrorText';
 import { useEffect, useId, useRef, useState, type ReactNode } from 'react';
 import { useLocale, useT } from '@/components/providers';
+import { useSignedInAccount } from '@/components/providers/AuthProvider';
 import { SettingsGroup, SettingsRow, SettingsSection } from '@/components/features/settings/layout';
 import { manages, teamDetails } from '@/components/features/settings/settingsReads';
 import { Badge } from '@/components/ui/Badge';
@@ -80,8 +81,13 @@ function Problems({ error, children }: { error: string | null; children: ReactNo
 }
 
 /** A team's details, null where they may not be shown. */
-function useDetails(team: Team, onRefused: () => void) {
-  const read = useTeamRead(teamDetails, [team.id, manages(team)]);
+function useDetails(team: Team, onRefused: () => void, onRetried: () => void) {
+  const account = useSignedInAccount();
+  const manager = manages(team);
+  const read = useTeamRead(teamDetails, [team.id, manager], onRetried);
+  // The reader has one role at a time: what was read in the other is older than this, and is not to
+  // take its place when the role changes back.
+  useEffect(() => teamDetails.forget(account, team.id, !manager), [account, team.id, manager]);
   const refused = refuses(read.error);
   // A team read as another role shows what was read before, until its answer.
   const [last, setLast] = useState(read.data);
@@ -115,7 +121,7 @@ export function TeamDetails({
   const t = useT();
   const owner = team.role === 'owner';
   const manager = manages(team);
-  const { read, details } = useDetails(team, onChanged);
+  const { read, details } = useDetails(team, onChanged, onRetried);
   const { busy, error, run: send } = useAction((cause) => teamErrorMessage(t, cause));
   const [confirming, setConfirming] = useState<Confirming>(null);
   const [newLink, setNewLink] = useState<CreatedLink | null>(null);
@@ -150,16 +156,13 @@ export function TeamDetails({
       }
     });
 
-  const retry = async () => {
-    if (await read.refresh()) onRetried();
-  };
   const unread =
     read.error !== null ? (
       <RetryNotice
         className="text-sm"
         message={t('teams.loadFailed')}
         busy={read.refreshing}
-        onRetry={() => void retry()}
+        onRetry={() => void read.retry()}
       />
     ) : null;
   const problems = <Problems error={error}>{unread}</Problems>;
