@@ -133,6 +133,158 @@ def test_events_reach_the_control_plane_without_a_drain(monkeypatch):
     assert plane.uploads() == [[1]]
 
 
+# ── events that nothing waits for ─────────────────────────────────────
+
+
+def test_a_quiet_event_goes_with_the_next_event_and_brings_no_upload_of_its_own():
+    plane = _Plane()
+    control = _control(plane)
+    try:
+        for index in range(3):
+            control.append_quietly(_event(index, "stage"))
+        control.flush()  # a turn does this before its prompt: it neither sends nor waits
+        assert plane.requests == []
+        control.append_event(_event(3))
+        control.flush()
+        control.append_quietly(_event(4, "stage"))
+        control.flush()
+    finally:
+        control.close()
+
+    assert plane.uploads() == [[1, 2, 3, 4]]
+    assert [event["event_type"] for event in plane.events()] == ["stage"] * 3 + ["message"]
+
+
+def test_a_quiet_event_that_nothing_takes_along_goes_by_itself(monkeypatch):
+    """So the stage in which a process dies is known, if it was in it for a while."""
+    monkeypatch.setattr(event_sender, "_EVENT_QUIET_S", 0.05)
+    stored = threading.Event()
+    plane = _Plane(lambda _request: stored.set())
+    control = _control(plane)
+    try:
+        control.append_quietly(_event(0, "stage"))
+        assert stored.wait(_WAIT_S)
+        stored.clear()
+        control.append_quietly(_event(1, "stage"))
+        assert stored.wait(_WAIT_S)
+    finally:
+        control.close()
+
+    assert plane.uploads() == [[1], [2]]
+
+
+@pytest.mark.parametrize("ending", ["finish", "release_turn"])
+def test_a_write_that_ends_the_attempt_delivers_the_quiet_events_first(ending):
+    plane = _Plane()
+    control = _control(plane)
+    try:
+        control.append_quietly(_event(0, "stage"))
+        if ending == "finish":
+            control.finish("failed", "no sandbox")
+        else:
+            control.release_turn("host_restarting")
+    finally:
+        control.close()
+
+    assert plane.endpoints()[0] == "events:batch"
+    assert len(plane.endpoints()) == 2
+    assert plane.uploads() == [[1]]
+
+
+def test_a_quiet_event_leaves_a_failure_for_the_next_append():
+    answers = iter([422])
+    plane = _Plane(lambda _request: next(answers, None))
+    control = _control(plane)
+    try:
+        control.append_event(_event(0))
+        _given_up(control)
+        control.append_quietly(_event(1, "stage"))
+        with pytest.raises(httpx.HTTPStatusError):
+            control.append_event(_event(2))
+        control.flush()
+    finally:
+        control.close()
+
+    assert plane.uploads() == [[1], [2, 3]]
+
+
+def test_a_refused_upload_of_quiet_events_alone_fails_nothing(monkeypatch):
+    monkeypatch.setattr(event_sender, "_EVENT_QUIET_S", 0.01)
+    answers = iter([422])
+    refused = threading.Event()
+
+    def answer(_request: httpx.Request) -> int | None:
+        refused.set()
+        return next(answers, None)
+
+    plane = _Plane(answer)
+    control = _control(plane)
+    try:
+        control.append_quietly(_event(0, "stage"))
+        assert refused.wait(_WAIT_S)
+        control.append_event(_event(1))
+        control.flush()
+    finally:
+        control.close()
+
+    assert plane.uploads() == [[1], [2]]
+
+
+def test_a_lease_that_an_upload_of_quiet_events_finds_lost_is_lost(monkeypatch):
+    monkeypatch.setattr(event_sender, "_EVENT_QUIET_S", 0.01)
+    plane = _Plane(lambda _request: 409)
+    control = _control(plane)
+    try:
+        control.append_quietly(_event(0, "stage"))
+        _given_up(control)
+        assert control.lease_lost is True
+        control.append_quietly(_event(1, "stage"))
+        with pytest.raises(LeaseLost):
+            control.append_event(_event(2))
+    finally:
+        control.close()
+
+    assert plane.uploads() == [[1]]
+
+
+def test_a_quiet_event_without_room_is_dropped_and_takes_no_number(monkeypatch):
+    monkeypatch.setattr(event_sender, "_EVENT_QUEUE_MAX_EVENTS", 1)
+    held = _Held()
+    plane = _Plane(held)
+    control = _control(plane)
+    try:
+        control.append_event(_event(0))
+        assert held.arrived.wait(_WAIT_S)
+        control.append_event(_event(1))
+        control.append_quietly(_event(2, "stage"))
+        held.release.set()
+        control.flush()
+        control.append_event(_event(3))
+        control.flush()
+    finally:
+        control.close()
+
+    assert [event["event_seq"] for event in plane.events()] == [1, 2, 3]
+    assert [event["event_type"] for event in plane.events()] == ["message"] * 3
+
+
+def test_an_append_waits_for_room_that_quiet_events_take(monkeypatch):
+    monkeypatch.setattr(event_sender, "_EVENT_QUEUE_MAX_EVENTS", 1)
+    plane = _Plane()
+    control = _control(plane)
+    try:
+        control.append_quietly(_event(0, "stage"))
+        control.append_event(_event(1))
+        control.flush()
+    finally:
+        control.close()
+
+    assert [event["event_seq"] for event in plane.events()] == [1, 2]
+
+
+# ── how much one upload holds ─────────────────────────────────────────
+
+
 def _held_back(*events: NormalizedEvent) -> _Plane:
     """Upload ``events`` queued behind one upload held on the wire, and return the wire."""
     held = _Held()

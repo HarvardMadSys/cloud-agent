@@ -324,8 +324,9 @@ class ControlPlane:
         """
         with self._appending:
             for row in self._streams.rows(event, self._redactor, self._secret_values):
-                # A number is taken only by an event that is queued.
-                self._event_seq += self._events.put_quietly(_event_json(row, self._event_seq + 1))
+                # Only an event that is queued takes a number.
+                if self._events.put_quietly(_event_json(row, self._event_seq + 1)):
+                    self._event_seq += 1
 
     def _queue(self, rows: list[Row]) -> None:
         """Number and queue ``rows``, already masked; the caller holds ``_appending``."""
