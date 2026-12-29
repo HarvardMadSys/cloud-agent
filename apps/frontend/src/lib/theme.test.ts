@@ -1,8 +1,10 @@
 // @vitest-environment jsdom
 import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { read } from '@/styles/colorTestSupport';
 import {
   DARK_CLASS,
   DEFAULT_THEME_PREFERENCE,
+  THEME_COLORS,
   THEME_STORAGE_KEY,
   applyTheme,
   isThemePreference,
@@ -83,6 +85,31 @@ describe('applyTheme', () => {
     applyTheme('light');
     expect(root.classList.contains(DARK_CLASS)).toBe(false);
     expect(root.style.colorScheme).toBe('light');
+  });
+});
+
+describe("the colour of the browser's own bars", () => {
+  const bars = () =>
+    [...document.querySelectorAll('meta[name="theme-color"]')].map((tag) =>
+      tag.getAttribute('content'),
+    );
+  beforeEach(() => document.head.replaceChildren());
+
+  it("is each theme's surface", () => {
+    const surfaces = [...read('styles/tokens.css').matchAll(/--ui-surface: (\d+) (\d+) (\d+);/g)];
+    const hex = surfaces.map(
+      ([, ...rgb]) => `#${rgb.map((part) => Number(part).toString(16).padStart(2, '0')).join('')}`,
+    );
+    expect(hex).toEqual([THEME_COLORS.light, THEME_COLORS.dark]);
+  });
+
+  it('is set before React runs, and follows a change of theme with the one tag', () => {
+    window.localStorage.setItem(THEME_STORAGE_KEY, 'dark');
+    // eslint-disable-next-line no-eval
+    eval(themeBootScript());
+    expect(bars()).toEqual([THEME_COLORS.dark]);
+    applyTheme('light');
+    expect(bars()).toEqual([THEME_COLORS.light]);
   });
 });
 

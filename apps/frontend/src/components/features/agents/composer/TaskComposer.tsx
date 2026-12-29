@@ -1,14 +1,6 @@
 'use client';
 
-import {
-  useCallback,
-  useEffect,
-  useId,
-  useReducer,
-  useRef,
-  useState,
-  type CSSProperties,
-} from 'react';
+import { useCallback, useEffect, useReducer, useRef, useState, type CSSProperties } from 'react';
 import type { AgentConfigApi, AgentPluginInputApi } from '@/lib/api/agents';
 import { isFirstVisit, useFirstRun } from './firstRun';
 import { GettingStartedChecklist } from './GettingStartedChecklist';
@@ -47,7 +39,7 @@ import { NewTaskDialogs } from './NewTaskDialogs';
 import { NewTaskFrame, NewTaskHeading } from './NewTaskHeading';
 import { NewTaskNotices } from './NewTaskNotices';
 import { NewTaskPrompt } from './NewTaskPrompt';
-import { NewTaskStatus } from './NewTaskStatus';
+import { NewTaskStatus, useKeyboardHintId } from './NewTaskStatus';
 import { NimboOnBox } from './nimbo/NimboOnBox';
 import { DeferredSourceControlNotice } from './DeferredSourceControlNotice';
 import { selectableRepos, sourceControlState } from './repositoryChoice';
@@ -277,7 +269,7 @@ function TaskComposerContent({ initialRepo, userId }: { initialRepo?: string; us
   // A repository the opening link asked for that this account cannot use.
   const [unavailableRepo, setUnavailableRepo] = useState<string | null>(null);
   const { busy: refreshing, run: runRefresh } = useAction();
-  const keyboardHintId = useId();
+  const keyboardHintId = useKeyboardHintId();
   const firstRun = useFirstRun();
   const branchChoice = useBranchChoice(draft);
   const { branch, branchOptionsRepo } = branchChoice;

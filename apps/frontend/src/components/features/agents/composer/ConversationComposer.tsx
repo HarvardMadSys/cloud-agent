@@ -97,7 +97,7 @@ export function ComposerSendButton({
 
 function KeyHint({ keys }: { keys: string }) {
   return (
-    // A touch screen has no Enter key, and a narrow composer gives the hint way first.
+    // Enter breaks the line on a touch screen, and a narrow composer gives the hint way first.
     <span
       aria-hidden="true"
       data-composer-optional

@@ -4,7 +4,7 @@ export const composerEn = {
   'composer.queue': 'Queue',
   'composer.queueHint': 'Send after the current run finishes',
   'composer.steer': 'Steer now',
-  'composer.steerHint': 'Redirect the agent now: it reads this before its next tool call — {keys}',
+  'composer.steerHint': 'Redirect the agent now: it reads this before its next tool call',
   'composer.options': 'Prompt options',
   'composer.followUp': 'Add a follow-up',
   'composer.followUpPlaceholder': 'Add a message for the agent, / for commands',
