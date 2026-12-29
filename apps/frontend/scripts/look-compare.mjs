@@ -1,10 +1,13 @@
 // `npm run look:compare -- <before> <after> [--allow <change>]...`: what differs between two
 // folders that `npm run look` wrote. It exits with 1 when something does that is not allowed.
 import { spawnSync } from 'node:child_process';
-import { readdirSync, readFileSync } from 'node:fs';
+import { existsSync, readdirSync, readFileSync, realpathSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { parseArgs } from 'node:util';
+
+/** `npm run look` writes it to the folder when every screen has been opened. */
+export const FINISHED = 'finished';
 
 const ATTRIBUTE = / ([^\s=]+)=("(?:[^"\\]|\\.)*")/g;
 
@@ -16,10 +19,20 @@ function element(line) {
   );
 }
 
+/** How deep in the page a line is: the elements around it. */
+const depth = (line) => line.search(/\S/);
+
 /** What became of an element between two lines, one text for each change. */
 function changesOf(before, after) {
   const [a, b] = [element(before), element(after)];
-  if (!a || !b || a.tag !== b.tag) return [`${before.trim()} became ${after.trim()}`];
+  const same = a && b ? a.tag === b.tag : before.trim() === after.trim();
+  if (!same) return [`${before.trim()} became ${after.trim()}`];
+  const further = depth(after) - depth(before);
+  const moved = `${a ? `<${a.tag}>` : after.trim()} moved ${Math.abs(further)} ${further > 0 ? 'in' : 'out'}`;
+  return [...(further ? [moved] : []), ...(a ? attributeChanges(a, b) : [])];
+}
+
+function attributeChanges(a, b) {
   const names = new Set([...a.attributes.keys(), ...b.attributes.keys()]);
   return [...names].flatMap((name) => {
     const [was, is] = [a.attributes.get(name), b.attributes.get(name)];
@@ -109,7 +122,9 @@ async function pixels(before, after) {
 export async function compareLooks(before, after, allowed = []) {
   const [a, b] = [before, after].map((folder) => {
     const files = readdirSync(folder).filter((file) => /\.(html|png)$/.test(file));
-    if (files.length === 0) throw new Error(`${folder} holds no look.`);
+    // A screen that failed is missing from the folder, and may be missing from both.
+    if (!existsSync(path.join(folder, FINISHED)))
+      throw new Error(`${folder} holds no finished look.`);
     return files.sort();
   });
   const missing = [
@@ -153,7 +168,7 @@ const listed = (changes) =>
     .sort(([, a], [, b]) => b.length - a.length)
     .map(([change, places]) => `${places.length} × ${change}\n    first in ${places[0]}`);
 
-if (process.argv[1] === fileURLToPath(import.meta.url)) {
+if (process.argv[1] && realpathSync(process.argv[1]) === fileURLToPath(import.meta.url)) {
   const { values, positionals } = parseArgs({
     allowPositionals: true,
     options: { allow: { type: 'string', multiple: true, default: [] } },

@@ -1,10 +1,12 @@
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { spawnSync } from 'node:child_process';
+import { mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { fileURLToPath } from 'node:url';
 import sharp from 'sharp';
 import { afterEach, beforeEach, expect, it } from 'vitest';
 
-import { compareLooks } from './look-compare.mjs';
+import { compareLooks, FINISHED } from './look-compare.mjs';
 
 let root;
 beforeEach(() => {
@@ -15,7 +17,8 @@ afterEach(() => rmSync(root, { recursive: true, force: true }));
 function look(name, files) {
   const folder = join(root, name);
   mkdirSync(folder);
-  for (const [file, content] of Object.entries(files)) writeFileSync(join(folder, file), content);
+  for (const [file, content] of Object.entries({ ...files, [FINISHED]: '' }))
+    writeFileSync(join(folder, file), content);
   return folder;
 }
 const button = (attributes) => `<main>\n <button ${attributes}>\n  "Save"\n`;
@@ -64,12 +67,43 @@ it('does not allow a class that goes along with an allowed one', async () => {
   expect([...changes.keys()]).toEqual(['class: -flex -ui-button']);
 });
 
-it('says which page only one look has, and refuses a folder without any', async () => {
+it('says which element moved out of another, although its line reads the same', async () => {
+  const before = look('before', { 'a.html': '<main>\n <button>\n  "Save"\n  <svg>\n   <path>\n' });
+  const after = look('after', { 'a.html': '<main>\n <button>\n  "Save"\n <svg>\n  <path>\n' });
+  const { changes } = await compareLooks(before, after);
+  expect([...changes]).toEqual([
+    ['<svg> moved 1 out', ['a.html:4']],
+    ['<path> moved 1 out', ['a.html:5']],
+  ]);
+});
+
+it('shows a space that went from beside an element', async () => {
+  const before = look('before', { 'a.html': '<button>\n <svg>\n " Save"\n' });
+  const after = look('after', { 'a.html': '<button>\n <svg>\n "Save"\n' });
+  const { changes } = await compareLooks(before, after);
+  expect([...changes.keys()]).toEqual(['" Save" became "Save"']);
+});
+
+it('compares when it is run through a link', () => {
+  const before = look('before', { 'a.html': button('class="a"') });
+  const after = look('after', { 'a.html': button('class="b"') });
+  const link = join(root, 'compare.mjs');
+  symlinkSync(fileURLToPath(new URL('look-compare.mjs', import.meta.url)), link);
+  const { status, stdout } = spawnSync(process.execPath, [link, before, after], {
+    encoding: 'utf8',
+  });
+  expect(stdout).toContain('class: -a +b');
+  expect(status).toBe(1);
+});
+
+it('says which page only one look has, and refuses one that did not finish', async () => {
   const before = look('before', { 'a.html': '<main>\n', 'gone.html': '<main>\n' });
   const after = look('after', { 'a.html': '<main>\n' });
   const { missing } = await compareLooks(before, after);
   expect(missing).toEqual([`gone.html is only in ${before}`]);
-  await expect(compareLooks(before, look('empty', {}))).rejects.toThrow('holds no look');
+  // The same screen failed in both, so that neither says it is missing.
+  rmSync(join(before, FINISHED));
+  await expect(compareLooks(before, after)).rejects.toThrow('holds no finished look');
 });
 
 it('finds a change of colour in a picture, however faint, but not a few faint pixels', async () => {

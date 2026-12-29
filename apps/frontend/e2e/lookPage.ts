@@ -9,15 +9,21 @@ export const RUNNING_AGE = /\d+s old/;
 /**
  * The page's elements, one to a line: attributes in order, classes in order and what a reader has
  * chosen or typed, which attributes do not say. An id React made up counts the components drawn
- * before it, so it is left out; so are scripts and styles.
+ * before it, so ids are numbered as they appear. Scripts and styles are left out.
  */
 export function html(page: Page) {
   return page.evaluate((age) => {
     const lines: string[] = [];
+    const ids = new Map<string, number>();
+    const numbered = (id: string) => {
+      if (!ids.has(id)) ids.set(id, ids.size + 1);
+      return `_r_${ids.get(id)}_`;
+    };
     const write = (node: Node, depth: number) => {
       const indent = ' '.repeat(depth);
       if (node instanceof Text) {
-        const text = node.data.trim().replace(age, 's old');
+        // A space beside an element shows; how many there are does not.
+        const text = node.data.replace(/^\s+|\s+$/g, ' ').replace(age, 's old');
         if (text) lines.push(indent + JSON.stringify(text));
         return;
       }
@@ -34,7 +40,7 @@ export function html(page: Page) {
       if (node === document.activeElement && node !== document.body) attributes.set('focused', '');
       const written = [...attributes]
         .sort(([a], [b]) => (a < b ? -1 : 1))
-        .map(([name, value]) => ` ${name}=${JSON.stringify(value.replace(/_r_\w+?_/g, '_r_'))}`);
+        .map(([name, value]) => ` ${name}=${JSON.stringify(value.replace(/_r_\w+?_/g, numbered))}`);
       lines.push(`${indent}<${node.localName}${written.join('')}>`);
       for (const child of node.childNodes) write(child, depth + 1);
     };
@@ -94,27 +100,30 @@ const OPENERS = '[aria-haspopup]:not([aria-haspopup="false"]), [role="combobox"]
 
 /**
  * The controls in `within` that open a menu, a dialog or a list, by name. The rows of a list have
- * the same ones, so those of its first row stand for all.
+ * the same ones, so the first in each place of a row stands for all.
  */
 export async function openers(within: Locator): Promise<Opener[]> {
   const all = within.locator(OPENERS);
-  const found = await all.evaluateAll((nodes) => {
-    const kinds = new Set<string>();
+  const found = await all.evaluateAll((nodes, selector) => {
+    const known = new Map<Element, Set<string>>();
     return nodes.flatMap((node, index) => {
       const { left, right } = node.getBoundingClientRect();
       // A phone's task list waits beside the page.
       if (!node.checkVisibility({ visibilityProperty: true }) || right <= 0 || left >= innerWidth)
         return [];
       if (node.matches(':disabled, [aria-disabled="true"], [inert] *')) return [];
-      const list = node.closest('tr, li, [role="row"], [role="listitem"]')?.parentElement;
-      const kind = `${node.localName} ${node.className}`;
-      if (list) {
+      const row = node.closest('tr, li, [role="row"], [role="listitem"]');
+      if (row?.parentElement) {
+        const kinds = known.get(row.parentElement) ?? new Set();
+        known.set(row.parentElement, kinds);
+        const place = [...row.querySelectorAll(selector)].indexOf(node);
+        const kind = `${place} ${node.localName} ${node.className}`;
         if (kinds.has(kind)) return [];
         kinds.add(kind);
       }
       const name = node.getAttribute('aria-label') ?? node.textContent ?? '';
       return [{ index, name }];
     });
-  });
+  }, OPENERS);
   return found.map(({ index, name }) => ({ name, control: all.nth(index) }));
 }

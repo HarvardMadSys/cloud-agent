@@ -269,12 +269,14 @@ for (const look of LOOKS) {
         }
         for (const names of (look.name === 'phone' ? screen.phone : screen.press) ?? []) {
           await open();
+          let shown = before;
           for (const [step, name] of names.entries()) {
             const named = { name, exact: true };
             const control = page.getByRole(step ? 'menuitem' : 'button', named);
-            // What the step before opened goes on loading behind this one's.
-            if (step) await settled(page, requests);
             await control.or(page.getByRole('tab', named)).first().click();
+            const now = unfocused(await settled(page, requests));
+            expect(now !== shown, `"${name}" of "${names.join(', ')}" does something`).toBe(true);
+            shown = now;
           }
           await take(...names);
         }
