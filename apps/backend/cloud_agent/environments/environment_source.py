@@ -51,9 +51,9 @@ def _unavailable() -> Unavailable:
 
 async def _read(repo: str, suffix: str, credentials: Any, *, accept: str) -> bytes:
     """GitHub's whole answer, up to 2 MiB; raises :class:`_Refused` for one not a success."""
+    from cloud_agent.domain.source_control import github_api_url_is_usable
     from cloud_agent.settings import text_setting
     from cloud_agent.source_control.github_app import GITHUB_API
-    from cloud_agent.source_control.source_control import github_api_url_is_usable
 
     api_base = text_setting("github_api_url") or GITHUB_API
     if not github_api_url_is_usable(api_base):

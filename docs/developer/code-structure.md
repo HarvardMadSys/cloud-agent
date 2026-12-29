@@ -70,7 +70,7 @@ CONTROL PLANE  cloud_agent/
                 source_control  usage
   ports         ports
   schemas       schemas
-  domain        domain  task_titles
+  domain        domain  settings_pages  task_titles
   foundation    crypto  logging_utils  setting_definition  settings  tokens
 
 HOST  cloud_agent_host/
@@ -194,14 +194,15 @@ call:
 | `profiling/` | Which deployment's operation-profiling settings this process controls |
 | `sandbox_archive/` | Sandbox deletion archives in S3, the encrypted access key, and signing hosts' archive requests |
 | `sandbox_manager/` | The client for hosts' Sandbox Managers, its routing and its pools |
+| `settings_pages/` | Every administrator setting, declared on the Settings page that shows it, one module for each page |
 | `skills/` | User-owned, versioned instructions for conversations |
 | `source_control/` | GitHub App and user credentials, repository access, and the GitHub relay's policy |
 | `usage/` | What agents reported about their model calls, and its sums |
 
-The modules at the top level are `app.py`, `settings.py` and
-`setting_definition.py` (the saved admin settings and their rules), `tokens.py`
-(the capability tokens this control plane signs), `task_titles.py` and
-`logging_utils.py`.
+The modules at the top level are `app.py`, `settings.py` (the saved values of
+the administrator settings), `setting_definition.py` (what declares one),
+`tokens.py` (the capability tokens this control plane signs), `task_titles.py`
+and `logging_utils.py`.
 
 Storage and errors follow four rules:
 
@@ -255,6 +256,7 @@ Import each model from the module that owns it, such as
 | `compute`, `operator_models`, `model_connections` | Servers and provider accounts, the models a deployment provides, and what a check found of a connection's model |
 | `prompt_rewrite` | Draft rewriting |
 | `weather` | The weather the mascot shows |
+| `configuration` | The admin Settings pages: every setting's place, rules and words |
 | `archive_settings`, `archive_requests`, `audit`, `config` | Archive settings, the archive requests the control plane signs for hosts, admin audit, and advertised configuration |
 | `runtime_upgrades` | Agent CLI updates started from Admin → Agents |
 | `integrations`, `mcp`, `session` | Source control, MCP selection, identity, and user preferences |
