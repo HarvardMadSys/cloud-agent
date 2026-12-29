@@ -18,7 +18,6 @@ from cloud_agent.domain.execution import (
 )
 
 CLAIMS = "repositories/attempt_commands/claims.py"
-LIFECYCLE = "repositories/attempt_commands/lifecycle.py"
 LEDGER = "_sql/turn_ledger.py"
 TERMINAL = frozenset(TERMINAL_STATES)
 #: The reaper's job writes test no state; it skips a terminal job first.
@@ -34,7 +33,7 @@ SITES = (
     ("_sql/conversation_ends.py", "delete_conversations", {QUEUED}, {CANCELLED}),
     ("repositories/owner_work.py", "end_owner_work", {QUEUED}, {CANCELLED}),
     # ``request_cancel`` cancels a queued turn; a running one is only flagged.
-    (LIFECYCLE, "request_cancel", {QUEUED}, {CANCELLED}),
+    (LEDGER, "_stop_in_queue", {QUEUED}, {CANCELLED}),
     # The claim selects a claimable, that is queued, turn.
     (CLAIMS, "_start_attempt", {QUEUED}, {RUNNING}),
     # ``WHERE ... state = 'running'``: back to the queue, or cancelled.

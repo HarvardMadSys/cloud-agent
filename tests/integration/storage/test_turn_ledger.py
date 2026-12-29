@@ -17,6 +17,7 @@ from cloud_agent.storage._sql.turn_ledger import (
     Finished,
     HandedBack,
     LeaseExpired,
+    StoppedInQueue,
     end_attempt,
     end_turns,
     running_turn,
@@ -24,7 +25,9 @@ from cloud_agent.storage._sql.turn_ledger import (
 from cloud_agent_shared.sandbox_restore import CHECKPOINT_INVALID_RELEASE_REASON
 
 if TYPE_CHECKING:
-    from collections.abc import Awaitable, Callable
+    from collections.abc import Awaitable, Callable, Sequence
+
+    from cloud_agent.storage._sql.jobs import ChangedTurn
 
 _TURN = ("cancel_requested", "stop_reason", "detail", "settled_outcome")
 
@@ -48,13 +51,26 @@ async def _ends(scene: _Scene, end: Callable[[Any], Awaitable[Ended | None]]) ->
     before = await _states(scene)
     async with scene.pool.acquire() as conn, conn.transaction():
         ended = await end(conn)
-    after = await _states(scene)
-    said = {} if ended is None else {turn.job_id: turn for turn in ended.turns}
-    assert ended is None or len(said) == len(ended.turns)
-    assert {job_id: (turn.thread_id, turn.state) for job_id, turn in said.items()} == {
-        job_id: row for job_id, row in after.items() if row != before[job_id]
-    }
+    await _assert_changed(scene, before, () if ended is None else ended.turns)
     return ended
+
+
+async def _assert_changed(
+    scene: _Scene, before: dict[str, tuple[str, str]], turns: Sequence[ChangedTurn]
+) -> None:
+    said = {turn.job_id: (turn.thread_id, turn.state) for turn in turns}
+    assert len(said) == len(turns)
+    after = await _states(scene)
+    assert said == {job_id: row for job_id, row in after.items() if row != before[job_id]}
+
+
+async def _ends_queued(scene: _Scene, cause: StoppedInQueue) -> dict[str, str]:
+    """End queued turns, compare what is said with the rows, and return the states by turn."""
+    before = await _states(scene)
+    async with scene.pool.acquire() as conn, conn.transaction():
+        turns = await end_turns(conn, cause)
+    await _assert_changed(scene, before, turns)
+    return {turn.job_id: turn.state for turn in turns}
 
 
 async def _two_behind(scene: _Scene) -> list[str]:
@@ -241,3 +257,19 @@ async def test_a_wakeup_that_waited_for_an_expired_turn_can_be_claimed_at_once(
     await scene.expire()
     await scene.reap("failed")
     assert [free["id"] for free in await wakeups.claim_wakeups(thread_id=scene.chat)] == [wakeup_id]
+
+
+# -- turns that wait in the queue ---------------------------------------------
+
+
+@pytest.mark.parametrize("lost", [False, True])
+async def test_a_stop_in_the_queue_names_the_turns_behind_it_that_cannot_run(
+    scene: _Scene, lost: bool
+) -> None:
+    await scene.later_turn()
+    behind = await _two_behind(scene)
+    if lost:
+        await scene.sandbox_lost()
+    stopped = scene.turn["id"]
+    ended = await _ends_queued(scene, StoppedInQueue(stopped, scene.chat))
+    assert ended == {stopped: "cancelled"} | (dict.fromkeys(behind, "failed") if lost else {})
