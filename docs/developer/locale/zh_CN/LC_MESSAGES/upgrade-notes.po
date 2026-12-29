@@ -2378,8 +2378,8 @@ msgstr ""
 "之间失联，这一轮会按这一列保存的主机决定结束；以前它会失败。数据库中已有的行，这一列都为空。主机和控制平面可以按任意顺序更新。上一个版本的主机不发送结果，上一个版本的控制平面不读取结果，所以只要其中一方是旧版本，这样的轮次仍会像以前一样失败。这个修订只改动系统目录，等待该表的锁最多五秒。即将被替换的控制平面可以在它上面继续提供服务。降级会删除这一列。"
 
 #: ../developer/upgrade-notes.md
-msgid "`0202_record_notes_index` indexes the notes in `agent_records`, which a page of a conversation looks up by span. It changes no row. The index is built `CONCURRENTLY`: records go on being written, and the build waits for the transactions already running to finish. When it is interrupted, apply the revision again, which drops the invalid index and builds it anew. The control plane being replaced serves on it, and the downgrade drops the index."
-msgstr "`0202_record_notes_index` 为 `agent_records` 中的 note 建立索引，对话页面按 span 查找它们。它不修改任何行。索引以 `CONCURRENTLY` 方式建立：记录可以继续写入，建立过程会等待已在运行的事务结束。如果中途被打断，请重新应用该修订：它会删除无效的索引并重新建立。被替换的控制平面可以在此修订上运行，降级会删除该索引。"
+msgid "`0203_record_notes_index` indexes the notes in `agent_records`, which a page of a conversation looks up by span. It changes no row. The index is built `CONCURRENTLY`: records go on being written, and the build waits for the transactions already running to finish. When it is interrupted, apply the revision again, which drops the invalid index and builds it anew. The control plane being replaced serves on it, and the downgrade drops the index."
+msgstr "`0203_record_notes_index` 为 `agent_records` 中的 note 建立索引，对话页面按 span 查找它们。它不修改任何行。索引以 `CONCURRENTLY` 方式建立：记录可以继续写入，建立过程会等待已在运行的事务结束。如果中途被打断，请重新应用该修订：它会删除无效的索引并重新建立。被替换的控制平面可以在此修订上运行，降级会删除该索引。"
 
 #: ../developer/upgrade-notes.md
 msgid "Token counts and times come from the trajectories"
