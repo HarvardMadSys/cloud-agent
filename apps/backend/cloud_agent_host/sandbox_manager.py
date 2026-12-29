@@ -34,7 +34,11 @@ from cloud_agent_host.archive.sandbox_deletion_backup import (
 )
 from cloud_agent_host.archive.sandbox_initial_uploads import INITIAL_UPLOAD_DIRNAME
 from cloud_agent_host.container.chat_sandbox import ChatSandboxManager
-from cloud_agent_host.container.sandbox import ContainerBackend, build_backend_from_env
+from cloud_agent_host.container.sandbox import (
+    KATA_RUNTIME,
+    ContainerBackend,
+    build_backend_from_env,
+)
 from cloud_agent_host.environment_preparation import EnvironmentPreparation
 from cloud_agent_host.ephemeral_sign_in import EphemeralSignInManager
 from cloud_agent_host.logging_utils import configure_process_logging, get_logger
@@ -60,6 +64,7 @@ from cloud_agent_host.manager_api.terminal_manager import _TerminalManager
 from cloud_agent_host.manager_api.terminals import TerminalRoutes
 from cloud_agent_host.manager_api.turns import TurnRoutes
 from cloud_agent_host.manager_api.workspaces import WorkspaceRoutes
+from cloud_agent_host.memory_room import MemoryProbe
 from cloud_agent_host.observe.sandbox_resources import SandboxResourceCollector
 from cloud_agent_host.sandbox_incident_routes import IncidentRoutes, sandbox_incidents_for
 from cloud_agent_host.supervisor.group_archive_policy import ControllerArchivePolicy
@@ -196,6 +201,7 @@ def _shared_supervisor(
             retained_manager,
             idle_timeout_s=idle_timeout_s,
             archive_policy=ControllerArchivePolicy(archive_controller),
+            memory=MemoryProbe(kata=retained_manager.backend.runtime == KATA_RUNTIME),
         )
     if archive_controller is not None and injected.archive_policy != ControllerArchivePolicy(
         archive_controller

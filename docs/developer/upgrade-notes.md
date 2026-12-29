@@ -1070,6 +1070,23 @@ address**: 50 an hour and 100 a day. The defaults assume a provider that limits 
 gets an account there. If anyone can make one, lower both under
 **Admin → Settings**.
 
+### Servers keep 5 GiB free for new sandboxes
+
+The default of **Storage reserve for new sandboxes** rises from 1024 to 5120 MiB.
+Once a server runs this release, it takes no new chats while its sandbox storage
+has less than that free, unless a value was saved for it or for all servers.
+Chats whose sandbox it already holds go on. The Servers page gives the reason on
+its row, and it logs `agent_host_storage_low`.
+
+Before upgrading, look at the **Storage** column of the Servers page. On a server
+with less free space, delete the images of earlier releases, or save a lower
+reserve in the
+[sandbox settings](configuration.md#sandbox-settings-from-the-admin-pages), for
+that server or for all. Host Compose now also passes
+`AGENT_STORAGE_MIN_AVAILABLE_MIB` to the runner, which it did not before. Like the
+other values there, it counts until the server's first report. A first report of
+1024 is taken for the old default and not saved.
+
 ### Records stored by earlier builds
 
 The web app reads only the forms of records that current builds store. Older

@@ -160,7 +160,7 @@ it('says that no server has storage for a new sandbox', async () => {
   renderNotice(true);
   const notice = await screen.findByRole('status');
   expect(notice).toHaveAttribute('data-stall', 'storage_low');
-  expect(notice).toHaveTextContent('short of storage for a new sandbox');
+  expect(notice).toHaveTextContent('short of storage or memory for a new sandbox');
 });
 
 it('says in Chinese that the server has no room', async () => {

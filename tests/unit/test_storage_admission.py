@@ -131,7 +131,7 @@ def test_a_host_with_low_storage_goes_on_claiming_and_says_what_it_leaves_out(se
     now: list[str | None] = [None]
 
     def measure(*, minimum_mib: float) -> str | None:
-        assert minimum_mib == 1024
+        assert minimum_mib == 5120
         return now[0]
 
     monkeypatch.setattr(local_settings, "new_sandbox_storage_error", measure)
