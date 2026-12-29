@@ -28,7 +28,9 @@ import {
 } from '@/lib/api/adminTeams';
 import { APIError } from '@/lib/utils/errors';
 
-vi.mock('next/navigation', () => ({ useParams: () => ({ teamId: 'ateam_1' }) }));
+vi.mock('next/navigation', () => ({
+  useParams: () => ({ teamId: 'ateam_1' }),
+}));
 vi.mock('@/lib/api/adminTeams', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@/lib/api/adminTeams')>()),
   getAdminTeam: vi.fn(),
@@ -40,7 +42,12 @@ import AdminTeamPage from './page';
 const AT = '2026-10-15T12:00:00Z';
 
 function person(user_id: string, display_name = '', email: string | null = null): AdminTeamPerson {
-  return { user_id, display_name, email, avatar_data_url: 'data:image/svg+xml,<svg/>' };
+  return {
+    user_id,
+    display_name,
+    email,
+    avatar_data_url: 'data:image/svg+xml,<svg/>',
+  };
 }
 
 function event(id: number, overrides: Partial<AdminTeamAuditEvent> = {}): AdminTeamAuditEvent {
@@ -97,7 +104,13 @@ function detail(): AdminTeamDetail {
       },
     ],
     join_requests: [
-      { ...person('dave', 'Dave'), id: 'atjr_1', state: 'pending', created_at: AT, expires_at: AT },
+      {
+        ...person('dave', 'Dave'),
+        id: 'atjr_1',
+        state: 'pending',
+        created_at: AT,
+        expires_at: AT,
+      },
     ],
     invitations: { open: 1, expired: 2, claimed: 3, revoked: 0 },
     departed_member_count: 1,
@@ -110,7 +123,13 @@ function account(id: string, name: string | null, email: string | null = null): 
     id,
     email,
     status: 'active',
-    identity: { email, login_name: null, phone: null, user_name: name, label: email ?? id },
+    identity: {
+      email,
+      login_name: null,
+      phone: null,
+      user_name: name,
+      label: email ?? id,
+    },
   } as AccountEntry;
 }
 
@@ -127,7 +146,10 @@ beforeEach(() => {
   });
 });
 
-afterEach(() => cleanup());
+afterEach(() => {
+  cleanup();
+  vi.useRealTimers();
+});
 
 describe('Admin → Teams → one team', () => {
   it('shows members past and present, waiting requests, links and history', async () => {
@@ -136,7 +158,10 @@ describe('Admin → Teams → one team', () => {
       .mockResolvedValueOnce({
         events: [
           event(9),
-          event(8, { action: 'join_approved', target_user: person('bob', '', 'bob@example.com') }),
+          event(8, {
+            action: 'join_approved',
+            target_user: person('bob', '', 'bob@example.com'),
+          }),
         ],
         next_before: 8,
       })
@@ -171,7 +196,9 @@ describe('Admin → Teams → one team', () => {
     // page: bob, with no profile name, by his email; carol, with neither, as
     // Unnamed user and her id.
     expect(
-      await within(rows[0]).findByRole('link', { name: 'Alice alice@example.com' }),
+      await within(rows[0]).findByRole('link', {
+        name: 'Alice alice@example.com',
+      }),
     ).toHaveAttribute('href', '/admin/users/alice');
     expect(within(rows[1]).getByRole('link', { name: 'bob@example.com' })).toHaveAttribute(
       'href',
@@ -233,8 +260,14 @@ describe('Admin → Teams → one team', () => {
   });
 
   it('says how many departures it lists of all the team has had', async () => {
-    vi.mocked(getAdminTeam).mockResolvedValue({ ...detail(), departed_member_count: 120 });
-    vi.mocked(listAdminTeamAudit).mockResolvedValue({ events: [], next_before: null });
+    vi.mocked(getAdminTeam).mockResolvedValue({
+      ...detail(),
+      departed_member_count: 120,
+    });
+    vi.mocked(listAdminTeamAudit).mockResolvedValue({
+      events: [],
+      next_before: null,
+    });
 
     render(<AdminTeamPage />);
 
@@ -251,11 +284,16 @@ describe('Admin → Teams → one team', () => {
       ...team,
       team: { ...team.team, pending_request_count: 60 },
     });
-    vi.mocked(listAdminTeamAudit).mockResolvedValue({ events: [], next_before: null });
+    vi.mocked(listAdminTeamAudit).mockResolvedValue({
+      events: [],
+      next_before: null,
+    });
 
     render(<AdminTeamPage />);
 
-    const requests = await screen.findByRole('region', { name: 'Waiting to join (60)' });
+    const requests = await screen.findByRole('region', {
+      name: 'Waiting to join (60)',
+    });
     expect(requests).toHaveTextContent('Dave');
     expect(requests).toHaveTextContent('Showing the oldest 1 of 60.');
   });
@@ -272,7 +310,10 @@ describe('Admin → Teams → one team', () => {
         departed,
       ],
     });
-    vi.mocked(listAdminTeamAudit).mockResolvedValue({ events: [], next_before: null });
+    vi.mocked(listAdminTeamAudit).mockResolvedValue({
+      events: [],
+      next_before: null,
+    });
 
     render(<AdminTeamPage />);
 
@@ -311,7 +352,10 @@ describe('Admin → Teams → one team', () => {
         member.role === 'owner' ? { ...member, standing: 'deleted' } : member,
       ),
     });
-    vi.mocked(listAdminTeamAudit).mockResolvedValue({ events: [], next_before: null });
+    vi.mocked(listAdminTeamAudit).mockResolvedValue({
+      events: [],
+      next_before: null,
+    });
 
     render(<AdminTeamPage />);
 
@@ -332,7 +376,12 @@ describe('Admin → Teams → one team', () => {
     const [owner, admin, departed] = team.members;
     vi.mocked(getAdminTeam).mockResolvedValue({
       ...team,
-      team: { ...team.team, owner_standing: 'suspended', member_count: 3, admin_count: 2 },
+      team: {
+        ...team.team,
+        owner_standing: 'suspended',
+        member_count: 3,
+        admin_count: 2,
+      },
       members: [
         { ...owner, standing: 'suspended' },
         // The server could not read bob's account: he may still run the team.
@@ -348,7 +397,10 @@ describe('Admin → Teams → one team', () => {
         departed,
       ],
     });
-    vi.mocked(listAdminTeamAudit).mockResolvedValue({ events: [], next_before: null });
+    vi.mocked(listAdminTeamAudit).mockResolvedValue({
+      events: [],
+      next_before: null,
+    });
 
     render(<AdminTeamPage />);
 
@@ -362,7 +414,10 @@ describe('Admin → Teams → one team', () => {
       ...team,
       team: { ...team.team, owner_standing: null },
     });
-    vi.mocked(listAdminTeamAudit).mockResolvedValue({ events: [], next_before: null });
+    vi.mocked(listAdminTeamAudit).mockResolvedValue({
+      events: [],
+      next_before: null,
+    });
 
     render(<AdminTeamPage />);
 
@@ -372,16 +427,20 @@ describe('Admin → Teams → one team', () => {
       expect(screen.queryByText(label)).toBeNull();
   });
 
-  it('keeps what it shows when Refresh fails, and says so', async () => {
+  it('keeps what it shows when Refresh fails, and says from when it is', async () => {
+    vi.useFakeTimers({ toFake: ['Date'], now: new Date(2026, 11, 20, 9, 12) });
     vi.mocked(getAdminTeam).mockResolvedValue(detail());
-    vi.mocked(listAdminTeamAudit).mockResolvedValue({ events: [event(9)], next_before: null });
+    vi.mocked(listAdminTeamAudit).mockResolvedValue({
+      events: [event(9)],
+      next_before: null,
+    });
     render(<AdminTeamPage />);
     await screen.findByRole('region', { name: 'Members (2)' });
+    vi.setSystemTime(new Date(2026, 11, 20, 9, 30));
     vi.mocked(getAdminTeam).mockRejectedValueOnce(new Error('Out of reach'));
     fireEvent.click(screen.getByRole('button', { name: 'Refresh' }));
-    expect(
-      await screen.findByText('Out of reach. What follows is from the previous read.'),
-    ).toBeInTheDocument();
+    expect(await screen.findByText('Could not refresh. Showing 09:12.')).toBeInTheDocument();
+    expect(screen.getByText('Out of reach')).toBeInTheDocument();
     expect(screen.getByRole('region', { name: 'Members (2)' })).toBeInTheDocument();
   });
 
@@ -389,9 +448,17 @@ describe('Admin → Teams → one team', () => {
     const team = detail();
     vi.mocked(getAdminTeam).mockResolvedValue({
       ...team,
-      team: { ...team.team, state: 'deleted', deleted_at: AT, owner_standing: 'deleted' },
+      team: {
+        ...team.team,
+        state: 'deleted',
+        deleted_at: AT,
+        owner_standing: 'deleted',
+      },
     });
-    vi.mocked(listAdminTeamAudit).mockResolvedValue({ events: [], next_before: null });
+    vi.mocked(listAdminTeamAudit).mockResolvedValue({
+      events: [],
+      next_before: null,
+    });
     render(<AdminTeamPage />);
     expect(await screen.findByText(/^Deleted/)).toHaveTextContent(/^Deleted 15 Oct/);
     expect(screen.queryByRole('link', { name: 'Show in People' })).toBeNull();
@@ -402,7 +469,10 @@ describe('Admin → Teams → one team', () => {
     await loadDictionary('zh-CN');
     localStorage.setItem(LOCALE_STORAGE_KEY, 'zh-CN');
     vi.mocked(getAdminTeam).mockResolvedValue(detail());
-    vi.mocked(listAdminTeamAudit).mockResolvedValue({ events: [event(9)], next_before: null });
+    vi.mocked(listAdminTeamAudit).mockResolvedValue({
+      events: [event(9)],
+      next_before: null,
+    });
     render(
       <LocaleProvider>
         <AdminTeamPage />

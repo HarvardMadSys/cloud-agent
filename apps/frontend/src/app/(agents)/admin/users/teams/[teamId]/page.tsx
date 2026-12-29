@@ -5,7 +5,7 @@
 import Link from 'next/link';
 import { useParams } from 'next/navigation';
 import { useCallback, useMemo, useState } from 'react';
-import { ListArea } from '@/components/features/admin/list/ListHead';
+import { ListArea, ListStale } from '@/components/features/admin/list/ListHead';
 import { ListTable, RowLine, type ListColumn } from '@/components/features/admin/list/ListTable';
 import { PHONE_LINE } from '@/components/features/admin/list/listFolds';
 import { ListWordsProvider } from '@/components/features/admin/list/listWords';
@@ -40,7 +40,7 @@ import { useCursorPages, type CursorPages } from '../../../useCursorPages';
 import { ListedTime } from '../../ListedTime';
 import { useMoreWords, useUsersListWords } from '../../listWords';
 import { describeTeamEvent } from '../describe';
-import { cannotAct, OwnerNotice, OwnerStanding, Standing } from '../standing';
+import { cannotAct, NAME_TARGET, OwnerNotice, OwnerStanding, Standing } from '../standing';
 
 const ROLES: Record<AdminTeamMember['role'], TranslationKey> = {
   owner: 'adminTeams.role.owner',
@@ -86,7 +86,9 @@ function memberColumns(t: Translator): ListColumn<AdminTeamMember>[] {
       label: t('adminTeams.user'),
       cell: (member) => (
         <>
-          <Person person={member} withState={member.state !== 'active'} />
+          <span className={NAME_TARGET}>
+            <Person person={member} withState={member.state !== 'active'} />
+          </span>
           <RowLine className={PHONE_LINE}>
             {t(ROLES[member.role])} · {t('adminTeams.joined')}{' '}
             <ListedTime value={member.joined_at} />
@@ -159,7 +161,10 @@ function Members({ detail }: { detail: AdminTeamDetail }) {
       </ListArea>
       {gone > departed.length && (
         <p className={`pt-2 ${FINE_PRINT}`}>
-          {t('adminTeams.departedShown', { shown: departed.length, count: gone })}
+          {t('adminTeams.departedShown', {
+            shown: departed.length,
+            count: gone,
+          })}
         </p>
       )}
     </Section>
@@ -179,7 +184,7 @@ function JoinRequests({ detail }: { detail: AdminTeamDetail }) {
       {requests.length ? (
         <ul>
           {requests.map((request) => (
-            <li key={request.id} className={ROW}>
+            <li key={request.id} className={`${ROW} ${NAME_TARGET}`}>
               <Person person={request} />
               <span className="text-muted">
                 {t('adminTeams.asked')} <ListedTime value={request.created_at} /> ·{' '}
@@ -193,7 +198,10 @@ function JoinRequests({ detail }: { detail: AdminTeamDetail }) {
       )}
       {requests.length > 0 && waiting > requests.length && (
         <p className={`pt-2 ${FINE_PRINT}`}>
-          {t('adminTeams.requestsShown', { shown: requests.length, count: waiting })}
+          {t('adminTeams.requestsShown', {
+            shown: requests.length,
+            count: waiting,
+          })}
         </p>
       )}
     </Section>
@@ -210,7 +218,7 @@ function eventColumns(t: Translator): ListColumn<AdminTeamAuditEvent>[] {
       cell: (event) => (
         <>
           {describeTeamEvent(event, t)}
-          <span className={`mt-1 ${PHONE_LINE}`}>
+          <span className={`mt-1 [@media(pointer:coarse)]:mt-3 ${NAME_TARGET} ${PHONE_LINE}`}>
             <Person person={event.actor} />
           </span>
         </>
@@ -278,7 +286,7 @@ function TeamFacts({ detail: { team, invitations } }: { detail: AdminTeamDetail 
   return (
     <Facts look="columns" label={t('adminTeams.summary')}>
       <Fact label={t('adminTeams.owner')}>
-        <span className="flex flex-wrap items-center gap-x-3 gap-y-1">
+        <span className={`flex min-w-0 flex-wrap items-center gap-x-3 gap-y-1 ${NAME_TARGET}`}>
           <Person person={team.owner} withState={team.state !== 'active'} />
           <OwnerStanding team={team} />
         </span>
@@ -314,7 +322,10 @@ export default function AdminTeamPage() {
       const older = await listAdminTeamAudit(teamId, before, signal);
       return { ...last, events: older.events, next_cursor: older.next_before };
     },
-    merge: (previous, older) => ({ ...older, events: [...previous.events, ...older.events] }),
+    merge: (previous, older) => ({
+      ...older,
+      events: [...previous.events, ...older.events],
+    }),
     onDenied: useCallback(() => setDenied(true), []),
   });
   const { page, loading, reading, error, stale, retry, reload } = list;
@@ -323,35 +334,45 @@ export default function AdminTeamPage() {
   const missing = detail === null;
   return (
     <AdminPage section="users" translated>
-      <PageHeader
-        back={<BackLink href="/admin/users/teams">{t('adminAccounts.view.teams')}</BackLink>}
-        title={detail?.team.name ?? t(missing ? 'adminTeams.notFound' : 'adminTeams.team')}
-        actions={
-          <RefreshButton label={t('adminAccounts.refresh')} busy={reading} onClick={reload} />
-        }
-      >
-        <DetailLines states={detail && <TeamState team={detail.team} />} id={teamId} />
-      </PageHeader>
-      {detail && <OwnerNotice detail={detail} />}
-      <ReadNotice translated error={error} stale={stale} onRetry={retry} />
-      {missing && <EmptyState>{t('adminTeams.missing')}</EmptyState>}
-      <Outlined
-        name="admin:team"
-        loading={loading}
-        label={t('adminAccounts.list.loading', { what: t('adminTeams.what.team') })}
-        outline={<GroupOutline rows={6} />}
-      >
-        {page && detail && (
-          <ListWordsProvider value={words}>
+      <ListWordsProvider value={words}>
+        <PageHeader
+          back={<BackLink href="/admin/users/teams">{t('adminAccounts.view.teams')}</BackLink>}
+          title={detail?.team.name ?? t(missing ? 'adminTeams.notFound' : 'adminTeams.team')}
+          actions={
+            <RefreshButton label={t('adminAccounts.refresh')} busy={reading} onClick={reload} />
+          }
+        >
+          <DetailLines
+            // Its line is there before it is read, so that nothing moves for it.
+            states={detail ? <TeamState team={detail.team} /> : missing ? null : <>&nbsp;</>}
+            id={teamId}
+          />
+        </PageHeader>
+        {detail && <OwnerNotice detail={detail} />}
+        {stale && page && error !== null ? (
+          <ListStale readAt={page.read_at} reason={error} onRetry={retry} />
+        ) : (
+          <ReadNotice translated error={error} onRetry={retry} />
+        )}
+        {missing && <EmptyState>{t('adminTeams.missing')}</EmptyState>}
+        <Outlined
+          name="admin:team"
+          loading={loading}
+          label={t('adminAccounts.list.loading', {
+            what: t('adminTeams.what.team'),
+          })}
+          outline={<GroupOutline rows={6} />}
+        >
+          {page && detail && (
             <div className={DETAIL_COLUMN}>
               <TeamFacts detail={detail} />
               <Members detail={detail} />
               <JoinRequests detail={detail} />
               <History page={page} list={list} />
             </div>
-          </ListWordsProvider>
-        )}
-      </Outlined>
+          )}
+        </Outlined>
+      </ListWordsProvider>
     </AdminPage>
   );
 }

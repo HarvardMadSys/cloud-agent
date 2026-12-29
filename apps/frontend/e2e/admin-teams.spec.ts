@@ -33,6 +33,14 @@ const TEAMS = [
     member_count: 128,
   }),
 ];
+/** Without a name, the server gives the email in its place. */
+const LONG_MAIL =
+  'administrator-of-the-shared-computing-cluster@department.university.example.test';
+TEAMS.push(
+  team('ateam_mail', 'Cluster', {
+    owner: { ...person('01LONG', LONG_MAIL), email: LONG_MAIL },
+  }),
+);
 const member = (id: string, name: string, role: string, change = {}) => ({
   ...person(id, name),
   role,
@@ -79,7 +87,9 @@ async function teams(page: Page) {
       json: {
         team: found,
         members: [
-          member(owner.user_id, owner.display_name, 'owner', { standing: owner_standing }),
+          member(owner.user_id, owner.display_name, 'owner', {
+            standing: owner_standing,
+          }),
           member('01GIL', 'Gil Arden', 'member'),
           member('01HANA', 'Hana Moss', 'member', {
             state: 'removed',
@@ -116,6 +126,7 @@ test('a search and a view stay in the address, also on Back from a team', async 
   await page
     .getByRole('row', { name: /Archive/ })
     .getByText('Nov')
+    .last()
     .click({ force: true });
   await expect(page.getByRole('heading', { name: 'Archive' })).toBeVisible();
   await expect(page.getByText('The owner’s account is suspended.')).toBeVisible();
@@ -123,8 +134,33 @@ test('a search and a view stay in the address, also on Back from a team', async 
   await expect(page.getByRole('searchbox', { name: 'Search teams' })).toHaveValue('arch');
 });
 
+test('a team keeps its line of states and its ID in place while it is read', async ({ page }) => {
+  await teams(page);
+  let answer = () => {};
+  const held = new Promise<void>((resolve) => {
+    answer = resolve;
+  });
+  await page.route(/api\/admin\/agent\/teams\/ateam_storage/, async (route) => {
+    await held;
+    await route.fallback();
+  });
+  await page.goto('/admin/users/teams/ateam_storage');
+  const id = page.getByText('ateam_storage', { exact: true });
+  const before = await id.boundingBox();
+  answer();
+  await expect(page.getByRole('heading', { name: 'Storage' })).toBeVisible();
+  await expect(
+    page.locator('#agents-workspace').getByText('Active', { exact: true }),
+  ).toBeVisible();
+  expect(await id.boundingBox()).toEqual(before);
+});
+
 test.describe('on a phone', () => {
-  test.use({ hasTouch: true, isMobile: true, viewport: { width: 390, height: 844 } });
+  test.use({
+    hasTouch: true,
+    isMobile: true,
+    viewport: { width: 390, height: 844 },
+  });
 
   test('the list and a team fit, and every button is large enough for a finger', async ({
     page,
@@ -133,6 +169,7 @@ test.describe('on a phone', () => {
     for (const [path, ready] of [
       ['/admin/users/teams', 'Archive'],
       ['/admin/users/teams/ateam_archive', 'Open the owner’s account'],
+      ['/admin/users/teams/ateam_mail', 'Show in People'],
     ]) {
       await page.goto(path);
       const main = page.locator('#agents-workspace');
@@ -152,5 +189,19 @@ test.describe('on a phone', () => {
     const row = page.getByRole('row', { name: /Archive/ });
     await expect(row.getByText('June Pell').first()).toBeVisible();
     await expect(row.getByText('Suspended').first()).toBeVisible();
+    await expect(row.getByText(/^Admins 0 · Created 8 Nov/)).toBeVisible();
+    // A press anywhere in the 44px around a name opens what it names, also where two are close.
+    const names = page.getByRole('table', { name: 'Teams' }).locator('tbody a:visible');
+    const missed = await names.evaluateAll((links) =>
+      links
+        .filter((link) => {
+          link.scrollIntoView({ block: 'center' });
+          const { x, y, height } = link.getClientRects()[0];
+          const hit = [1, height - 1].map((at) => document.elementFromPoint(x + 4, y + at));
+          return height < 44 || hit.some((element) => !link.contains(element));
+        })
+        .map((link) => link.textContent),
+    );
+    expect(missed).toEqual([]);
   });
 });

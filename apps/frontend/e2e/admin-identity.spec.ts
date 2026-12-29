@@ -1,4 +1,5 @@
 import { type Page } from '@playwright/test';
+import { settled } from './motion';
 import { expect, test } from './network-change';
 import { asUsageAdministrator, USAGE_USERS } from './adminUsageFixtures';
 
@@ -184,6 +185,30 @@ test.describe('at the width an administrator reads it', () => {
     await expect(card).toBeVisible();
     await page.keyboard.press('Shift+Tab');
     await expect(card).toBeHidden();
+  });
+
+  test('the card opens over the drawer of an entry, and Escape closes the card alone', async ({
+    page,
+  }) => {
+    await asAdministrator(page);
+    await page.goto('/admin/audit');
+    await page.getByRole('row').nth(1).getByRole('button').first().click();
+    const drawer = page.getByRole('dialog');
+    const name = drawer.getByRole('link', { name: 'Ada Example ada@example.test' }).first();
+    await name.focus();
+    const card = page.getByRole('group', { name: 'About Ada Example' });
+    await expect(card).toBeVisible();
+    await settled(drawer);
+    const placed = await cardPlacement(page);
+    expect(placed.onTop).toBe(true);
+    expect(placed.right).toBeLessThanOrEqual(1100);
+
+    await page.keyboard.press('Escape');
+    await expect(card).toBeHidden();
+    await expect(drawer).toBeVisible();
+    await expect(name).toBeFocused();
+    await page.keyboard.press('Escape');
+    await expect(drawer).toBeHidden();
   });
 
   test('a card in the Usage ranking covers the names of the rows under it', async ({ page }) => {

@@ -222,3 +222,12 @@ describe("a page in the administrator's language", () => {
     );
   });
 });
+
+describe('for a viewer whose time is UTC', () => {
+  inTimeZone('UTC');
+
+  it('prints the one time once', () => {
+    render(<TimeWithUtc value={NOON} />);
+    expect(screen.getAllByText(/Dec 10, 2026, 12:00:00\sPM UTC/)).toHaveLength(1);
+  });
+});

@@ -5,7 +5,12 @@
 import Link from 'next/link';
 import { Suspense, useCallback, useMemo, useState } from 'react';
 import { ListArea, ListHead, ListStale } from '@/components/features/admin/list/ListHead';
-import { ListTable, RowName, type ListColumn } from '@/components/features/admin/list/ListTable';
+import {
+  ListTable,
+  RowLine,
+  RowName,
+  type ListColumn,
+} from '@/components/features/admin/list/ListTable';
 import { ListToolbar } from '@/components/features/admin/list/ListToolbar';
 import { PHONE_LINE } from '@/components/features/admin/list/listFolds';
 import { ListWordsProvider } from '@/components/features/admin/list/listWords';
@@ -29,7 +34,7 @@ import { useQueryFilters } from '../../useQueryFilters';
 import { ListedTime } from '../ListedTime';
 import { useMoreWords, useUsersListWords } from '../listWords';
 import { useUsersTabs } from '../UsersTabs';
-import { OwnerStanding } from './standing';
+import { NAME_TARGET, OwnerStanding } from './standing';
 
 /** Each view, what its rows are called and what it says when it has none. */
 const STATES: {
@@ -83,7 +88,7 @@ function Owner({ team }: { team: AdminTeamSummary }) {
   const t = useT();
   const { owner } = team;
   return (
-    <span className="flex flex-wrap items-center gap-x-3 gap-y-1">
+    <span className={`flex min-w-0 flex-wrap items-center gap-x-3 gap-y-1 ${NAME_TARGET}`}>
       <AccountName
         id={owner.user_id}
         recorded={personName(owner) ?? owner.email}
@@ -105,7 +110,7 @@ function MemberCount({ team: { id, name, member_count: count } }: { team: AdminT
         count,
         team: name,
       })}
-      className="ui-focus-ring rounded text-foreground hover:underline [@media(pointer:coarse)]:-m-3 [@media(pointer:coarse)]:p-3"
+      className="ui-focus-ring rounded text-foreground hover:underline [@media(pointer:coarse)]:-m-4 [@media(pointer:coarse)]:p-4"
     >
       {count}
     </Link>
@@ -131,14 +136,23 @@ function columnsOf(t: Translator): ListColumn<AdminTeamSummary>[] {
             </RowName>
             {team.state === 'deleted' && <StatusText>{t('adminTeams.view.deleted')}</StatusText>}
           </span>
-          <span className={`mt-1 ${PHONE_LINE}`}>
+          <span className={`mt-1 [@media(pointer:coarse)]:mt-6 ${PHONE_LINE}`}>
             <Owner team={team} />
           </span>
           {team.pending_request_count > 0 && (
             <span className={`mt-1 text-xs text-secondary ${PHONE_LINE}`}>
-              {t('adminTeams.waitingCount', { count: team.pending_request_count })}
+              {t('adminTeams.waitingCount', {
+                count: team.pending_request_count,
+              })}
             </span>
           )}
+          <RowLine className="hidden tabular-nums list-narrow:block">
+            {t('adminTeams.admins')} {team.admin_count}
+            <span className="hidden list-phone:inline">
+              {' · '}
+              {t('adminTeams.created')} <ListedTime value={team.created_at} />
+            </span>
+          </RowLine>
         </>
       ),
       bones: ['w-28'],
@@ -180,9 +194,9 @@ function columnsOf(t: Translator): ListColumn<AdminTeamSummary>[] {
     {
       key: 'created',
       label: t('adminTeams.created'),
-      folds: 'narrow',
+      folds: 'phone',
       end: true,
-      width: 'w-[15%]',
+      width: 'w-[15%] list-narrow:w-[19%]',
       cell: (team) => (
         <span className="text-muted">
           <ListedTime value={team.created_at} />
@@ -205,7 +219,10 @@ function Teams() {
       const next = await listAdminTeams({ q, state, before }, signal);
       return { ...last, teams: next.teams, next_cursor: next.next_before };
     },
-    merge: (previous, next) => ({ ...next, teams: [...previous.teams, ...next.teams] }),
+    merge: (previous, next) => ({
+      ...next,
+      teams: [...previous.teams, ...next.teams],
+    }),
     onDenied: useCallback(() => setDenied(true), []),
   });
   const { page, reading, error, stale, retry, reload } = list;
@@ -227,7 +244,10 @@ function Teams() {
               maxLength: 256,
             }}
             views={{
-              items: STATES.map(({ value, label }) => ({ value, label: t(label) })),
+              items: STATES.map(({ value, label }) => ({
+                value,
+                label: t(label),
+              })),
               current: state,
               onChange: (next) => setFilters((current) => ({ ...current, state: next })),
             }}
