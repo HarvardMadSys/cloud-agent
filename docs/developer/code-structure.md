@@ -57,6 +57,10 @@ longer needed, so the list only gets shorter. After a change to a layer, run
 In the picture, `container` stands for the modules of `container/` that no other
 layer names.
 
+Only `outbound/` builds an HTTP client or opens a connection to an outside
+address. The same file lists the modules that still open their own, and
+`tests/unit/test_outbound_connections.py` refuses a new one.
+
 <!-- layers:begin: generated, edit apps/backend/architecture.toml instead -->
 
 ```text
@@ -190,6 +194,7 @@ call:
 | `insights/` | Work insights for the home page, from the owner's own requests |
 | `measurement/` | The operation measurements: taking in hosts' reports, finding each one's root operation, and storing them with the control plane's own |
 | `memory/` | Durable memories, the memory tools, and memories made from an agent's own notes |
+| `outbound/` | The HTTP clients for addresses outside the deployment, and the check and the pinned dial of an address that a person names |
 | `profile/` | An owner's display name, picture, avatar and model preference |
 | `profiling/` | Which deployment's operation-profiling settings this process controls |
 | `sandbox_archive/` | Sandbox deletion archives in S3, the encrypted access key, and signing hosts' archive requests |

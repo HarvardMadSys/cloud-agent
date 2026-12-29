@@ -96,6 +96,25 @@ foundation = [
     "settings -> ports.settings (types)",
 ]
 
+# Only `outbound` builds an HTTP client or opens a connection to an outside address, so that who names
+# the address is always said. The modules below open their own, for the reason above each. This list
+# only gets shorter too, and `tests/unit/test_outbound_connections.py` holds the rule.
+[control_plane.own_connections]
+max_exceptions = 6
+modules = [
+    # Our own Sandbox Managers. They are no outside address: their names come from the rows of the
+    # hosts, they may be private, and `sandbox_manager.manager_address` has the rule for them.
+    "sandbox_manager.sandbox_manager_client",
+    "sandbox_manager.sandbox_manager_routing",
+    # SMTP to the administrator's mail server, which is no HTTP.
+    "accounts.mail",
+    # One TCP connection to an owner's server, at the public IPv4 address checked just before.
+    "application.ssh_servers",
+    # The AWS SDK and the Sigstore library, which bring their own HTTP clients.
+    "sandbox_archive.sandbox_archive",
+    "providers.compute.sandbox_provenance",
+]
+
 # The design has one more rule for the host: only `sandbox` and `guard` import the container
 # modules of `engine`. It is not held yet, because more than a hundred pairs of modules break it.
 # Nearly all of them import `container.sandbox` or `container.chat_sandbox_models`, so the rule can
