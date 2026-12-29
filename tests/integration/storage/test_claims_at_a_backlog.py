@@ -13,6 +13,7 @@ from typing import TYPE_CHECKING, Any
 import pytest
 from tests.support.agent_jobs import create_job
 from tests.support.goal_wakeups import arm_test_wakeup
+from tests.support.plans import rows_handled
 
 from cloud_agent.storage.assembly import Storage
 
@@ -97,14 +98,6 @@ async def _chats(conn: Any, prefix: str, *, turns: str, wakeups: str) -> None:
     )
 
 
-def _rows_handled(plan: dict[str, Any]) -> int:
-    """The most rows that one step of ``plan`` went over in all its runs."""
-    each_run = plan["Actual Rows"] + sum(
-        plan.get(f"Rows Removed by {what}", 0) for what in ("Filter", "Join Filter")
-    )
-    return max(each_run * plan["Actual Loops"], *map(_rows_handled, plan.get("Plans", [])), 0)
-
-
 async def _claim_at_a_backlog(
     pool: asyncpg.Pool,
     claim: Callable[[Storage], Awaitable[Any]],
@@ -136,7 +129,7 @@ async def _claim_at_a_backlog(
             f"EXPLAIN (ANALYZE, FORMAT JSON) {statement.query}", *statement.args
         )
         await filling.rollback()
-    return claimed, _rows_handled(json.loads(plan)[0]["Plan"])
+    return claimed, rows_handled(json.loads(plan)[0]["Plan"])
 
 
 @pytest.mark.usefixtures("new_table_files")

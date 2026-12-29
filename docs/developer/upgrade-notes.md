@@ -224,6 +224,16 @@ removed containers, sandbox incidents, environment actions and Forks. It
 changes no row, is built and run again in the same way, and the control plane
 being replaced serves on it. The downgrade drops the five.
 
+### Work that was given up is counted through indexes
+
+`0199_given_up_indexes` adds five small indexes, which the metrics of the
+[background queues](deployment-reliability.md#background-queues) read. Each holds
+only the rows of work that was given up. It changes no row. Every index is built
+`CONCURRENTLY`: writes go on, and each build waits for the transactions already
+running to finish. When it is interrupted, apply the revision again, which drops
+an invalid index and builds it anew. The control plane being replaced serves on
+this revision, and the downgrade drops the five.
+
 ### Imported notes wait for their owner's approval
 
 `0161_pending_native_memories` lets a memory's status be `pending`: a memory

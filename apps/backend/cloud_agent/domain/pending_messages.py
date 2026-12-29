@@ -28,6 +28,11 @@ QUEUE_PAUSED_FAILED = "failed"
 #: The conversation was archived with messages still waiting.
 QUEUE_PAUSED_ARCHIVED = "archived"
 
+#: How long a process that claimed a message sent now keeps it from the others. Longer than a
+#: sandbox manager request (30 s), so a second process never replays while the host can still
+#: accept the first.
+HAND_OVER_LEASE_S = 60.0
+
 #: The longest refusal kept on a held message; the column enforces the same.
 MAX_PENDING_ERROR_CHARS = 2000
 

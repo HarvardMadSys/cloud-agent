@@ -268,6 +268,35 @@ groups:
             error of each pass. Requests are still served, so do not restart the control
             plane before you have read it.
 
+  - name: cloud-agent-background-queues
+    rules:
+      # These values have a read of their own, so they can be missing while CloudAgentQueueMetricsMissing is silent.
+      - alert: CloudAgentBackgroundQueueMetricsMissing
+        expr: up{job="cloud-agent"} == 1 unless on (job, instance) cloud_agent_background_queue_waiting
+        for: 10m
+        labels:
+          severity: warning
+        annotations:
+          summary: The control plane answers scrapes without the values of the background queues
+          description: >-
+            CloudAgentBackgroundQueueStuck cannot fire. The read of these values fails or takes
+            longer than 3 seconds: look for background_queues_read_failed in the control plane's log.
+
+      # Due work is normally taken within seconds, and within 15 minutes in the slowest queues. One long piece of work,
+      # such as the archive of a large sandbox, holds up the rest of its queue: raise the hour if yours take longer. Work
+      # that something else held back can show a long age when it is let go, and 10 minutes let a pass take it.
+      - alert: CloudAgentBackgroundQueueStuck
+        expr: max by (job, queue) (cloud_agent_background_queue_oldest_due_age_seconds) > 3600
+        for: 10m
+        labels:
+          severity: warning
+        annotations:
+          summary: "Work in the queue {{ $labels.queue }} has been due for {{ $value | humanizeDuration }}"
+          description: >-
+            Nothing takes it. Check the background loop of this queue, or for environment_runs
+            and snapshot_deletions that a host is online and has free slots, and look for errors
+            in the control plane's log.
+
   - name: cloud-agent-certificates
     rules:
       # 30 days before the end, as the relay's own log. The certificate lasts 397 days and nothing renews it. The value

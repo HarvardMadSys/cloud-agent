@@ -11,8 +11,10 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING, Any, override
 
+from cloud_agent.domain.metrics import BackgroundQueue
 from cloud_agent.ports.accounts import AccountBroadcasts
 from cloud_agent.storage._sql.local_accounts import write_audit
+from cloud_agent.storage._sql.queue_figures import queue_figures_sql
 
 if TYPE_CHECKING:
     from datetime import datetime
@@ -36,6 +38,25 @@ UPDATE agent_local_broadcasts SET claimed_at = NOW()
 WHERE id = $1 AND claim_token = $2 AND status = 'sending'
 RETURNING 1
 """
+
+_TIME_TO_SEND_SQL = "(status = 'scheduled' AND (scheduled_at IS NULL OR scheduled_at <= NOW()))"
+_SENDER_GONE_SQL = f"(status = 'sending' AND claimed_at < NOW() - INTERVAL '{STALE_CLAIM}')"
+
+#: Another process always takes over a claim, so only an announcement that was over and reached
+#: nobody was given up.
+BROADCAST_FIGURES_SQL = queue_figures_sql(
+    BackgroundQueue.ANNOUNCEMENTS,
+    f"""
+    SELECT CASE WHEN {_TIME_TO_SEND_SQL} THEN COALESCE(scheduled_at, created_at)
+                WHEN {_SENDER_GONE_SQL} THEN claimed_at + INTERVAL '{STALE_CLAIM}'
+           END AS due_since,
+           FALSE AS given_up
+    FROM agent_local_broadcasts
+    WHERE status IN ('scheduled', 'sending') AND (status = 'scheduled' OR {_SENDER_GONE_SQL})
+    UNION ALL
+    SELECT NULL, TRUE FROM agent_local_broadcasts WHERE status = 'failed'
+    """,
+)
 
 #: Of the broadcast ``b``, with what became of its recipients so far.
 _ROW = """
@@ -240,8 +261,8 @@ class BroadcastsMixin(AccountBroadcasts):
                 SET status = 'sending', claimed_at = NOW(), claim_token = gen_random_uuid()::text
                 WHERE id = (
                     SELECT id FROM agent_local_broadcasts
-                    WHERE (status = 'scheduled' AND (scheduled_at IS NULL OR scheduled_at <= NOW()))
-                       OR (status = 'sending' AND claimed_at < NOW() - INTERVAL '{STALE_CLAIM}')
+                    WHERE {_TIME_TO_SEND_SQL}
+                       OR {_SENDER_GONE_SQL}
                     ORDER BY coalesce(scheduled_at, created_at), id
                     FOR UPDATE SKIP LOCKED LIMIT 1
                 )

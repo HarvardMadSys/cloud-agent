@@ -60,7 +60,7 @@ logger = get_logger("cloud_agent.api.routes")
 _UNANSWERED = "The chat's sandbox did not answer, so the Fork was ended. Try again."
 
 #: What the owner reads, also on a new Fork, until the host has confirmed that such a Fork is over
-#: or the reaper has failed it. The times are the reaper's: `_STALL_S` of its repository, or what
+#: or the reaper has failed it. The times are the reaper's: `STALL_S` of `fork_queue`, or what
 #: is left of the lease below, which is longer for a chat with plugins.
 _GIVEN_UP = (
     "The chat's sandbox did not answer, so the Fork was given up. New messages and Forks of this "
