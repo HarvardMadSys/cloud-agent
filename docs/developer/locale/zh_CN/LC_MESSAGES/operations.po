@@ -11559,6 +11559,14 @@ msgstr ""
 " `run failed` 记录原因，其中包含阶段和任务 ID，已知的 Secrets 已遮盖。专为所有者编写的原因保留原文，例如 agent "
 "需要登录，或仓库超过导入上限。"
 
+#: ../developer/operations.md:5469
+msgid ""
+"A sandbox that did not start, or that ended before the agent had the "
+"message, fails the message only on the third attempt. Until then the "
+"message returns to the queue (`sandbox_stopped`), and the next attempt "
+"starts the sandbox again."
+msgstr "如果沙箱没有启动，或者在代理收到消息之前就终止了，消息到第三次尝试才会失败。在此之前，消息返回队列（`sandbox_stopped`），下一次尝试会重新启动沙箱。"
+
 #: ../developer/operations.md:5483
 msgid ""
 "Two causes have a reason of their own. After a failed start the runner "
