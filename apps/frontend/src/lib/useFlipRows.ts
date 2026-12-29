@@ -4,13 +4,8 @@ import { useLayoutEffect, type RefObject } from 'react';
 import { inInertCopy, isInertCopy } from '@/lib/exitGhost';
 import { placeIn, translationOf, type PlaceIn } from '@/lib/geometry';
 import { arriveInPlace, leaveAsCopy } from '@/lib/inPlace';
-import {
-  fadeAllowed,
-  motionAllowed,
-  UI_DURATION_SMOOTH_MS,
-  UI_SHIFT_SM_PX,
-  UI_SPRING_SMOOTH,
-} from '@/lib/motion';
+import { fadeAllowed, motionAllowed, UI_SHIFT_SM_PX } from '@/lib/motion';
+import { playSlide } from '@/lib/slide';
 
 /**
  * Rows of a list that change place slide to where they now are, in place of
@@ -270,10 +265,7 @@ export function useFlipRows(list: RefObject<HTMLElement | null>, enabled = true)
 
     const slide = (element: HTMLElement, from: number) => {
       sliding.get(element)?.cancel();
-      const animation = element.animate(
-        [{ transform: `translateY(${from}px)` }, { transform: 'translateY(0)' }],
-        { duration: UI_DURATION_SMOOTH_MS, easing: UI_SPRING_SMOOTH, fill: 'none' },
-      );
+      const animation = playSlide(element, { y: from });
       sliding.set(element, animation);
       const done = () => {
         if (sliding.get(element) === animation) sliding.delete(element);
