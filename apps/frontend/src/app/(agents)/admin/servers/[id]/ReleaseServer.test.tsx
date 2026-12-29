@@ -7,12 +7,18 @@ import * as api from '@/lib/api/compute';
 import type { ComputeAllocation, RetirementImpact } from '@/lib/api/compute';
 import { APIError } from '@/lib/utils/errors';
 import { typeServerName } from '@/test/compute';
+import { deferred } from '@/test/deferred';
 
+import { emptyAdminAnswers } from '../../adminKept';
 import { operation } from '../../hosts/computeTestFixtures';
 import { managed } from '../poolTestFixtures';
 import { ReleaseServer } from './ReleaseServer';
 
 vi.mock('@/lib/api/compute', { spy: true });
+vi.mock('@/components/providers/AuthProvider', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@/components/providers/AuthProvider')>()),
+  useSignedInAccount: () => 'admin',
+}));
 
 const read = vi.mocked(api.getRetirementImpact);
 const retire = vi.mocked(api.retireComputeAllocation);
@@ -34,7 +40,12 @@ function impact(over: Partial<RetirementImpact> = {}): RetirementImpact {
 }
 
 function open(over: Partial<ComputeAllocation> = {}) {
-  const calls = { onOperation: vi.fn(), onHistory: vi.fn(), onClose: vi.fn() };
+  const calls = {
+    onOperation: vi.fn(),
+    onHistory: vi.fn(),
+    onDenied: vi.fn(),
+    onClose: vi.fn(),
+  };
   const allocation = managed(over);
   render(
     <ReleaseServer allocation={allocation} source="CloudLab" sandboxes={2} turns={1} {...calls} />,
@@ -49,7 +60,10 @@ beforeEach(() => {
   retire.mockReset();
   operations.mockReset().mockResolvedValue({ operations: [] });
 });
-afterEach(cleanup);
+afterEach(() => {
+  cleanup();
+  emptyAdminAnswers();
+});
 
 describe('the release of a server', () => {
   it('lists what is on it and releases what was read, once its name is typed', async () => {
@@ -68,6 +82,27 @@ describe('the release of a server', () => {
       request_id: expect.any(String),
       expected_revision: 7,
     });
+  });
+
+  it('waits for a new answer when it is opened again, also when that read fails', async () => {
+    open();
+    await waitFor(() => expect(button()).toBeEnabled());
+    cleanup();
+
+    const again = deferred<RetirementImpact>();
+    read.mockReturnValue(again.promise);
+    open();
+    await waitFor(() => expect(read).toHaveBeenCalledTimes(2));
+    expect(button()).toBeDisabled();
+    again.reject(new Error('No answer'));
+    expect(await screen.findByText('No answer')).toBeInTheDocument();
+    expect(button()).toBeDisabled();
+  });
+
+  it('leaves the page when the account may no longer administer', async () => {
+    read.mockRejectedValue(new APIError('forbidden', 'Forbidden', 403));
+    const { onDenied } = open();
+    await waitFor(() => expect(onDenied).toHaveBeenCalled());
   });
 
   it('says what it waits for, and is not offered when the control plane refuses it', async () => {

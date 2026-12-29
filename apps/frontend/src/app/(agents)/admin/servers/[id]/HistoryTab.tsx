@@ -3,6 +3,7 @@
 import { useState } from 'react';
 
 import { useAuth } from '@/components/providers';
+import { useSignedInAccount } from '@/components/providers/AuthProvider';
 import { DATA_TABLE, DATA_TD, DATA_TD_BUTTON, DATA_TH, NUMERIC } from '@/components/ui/dataTable';
 import { EmptyState } from '@/components/ui/EmptyState';
 import { Section } from '@/components/ui/Section';
@@ -20,7 +21,6 @@ import { CursorList } from '../../CursorList';
 import { ServerActivity } from '../../hosts/ServerOperations';
 import type { ServerInventory } from '../../hosts/useServerInventory';
 import {
-  readServerHistory,
   serverHistory,
   type HistoryTarget,
   type ServerHistoryPage,
@@ -58,11 +58,12 @@ export function HistoryTab({
   onDenied: () => void;
   onShowOperation: (id: string) => void;
 }) {
+  const account = useSignedInAccount();
   const targets = targetsOf(server);
   const list = useCursorPages<ServerHistoryPage>({
-    first: useAdminView(serverHistory, targets),
+    first: useAdminView(serverHistory, targets, null),
     refreshKey,
-    next: (before, _last, signal) => readServerHistory(targets, Number(before), signal),
+    next: (before) => serverHistory.read(account, targets, Number(before)),
     merge,
     onDenied,
   });

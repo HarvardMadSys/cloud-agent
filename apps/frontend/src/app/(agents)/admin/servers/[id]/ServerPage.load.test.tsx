@@ -270,7 +270,7 @@ describe('capacity panel', () => {
     // box-b is the first to report; the choice made at open still stands.
     mocked.history.mockClear();
     answerPool(pool([onBox('box-a', 'epoch-a', false), onBox('box-b', 'epoch-b', true)]));
-    await vi.advanceTimersByTimeAsync(30_000);
+    await act(async () => vi.advanceTimersByTimeAsync(30_000));
 
     expect(mocked.history).toHaveBeenCalledWith('box-a', '1h', expect.anything());
     expect(mocked.history).not.toHaveBeenCalledWith('box-b', '1h', expect.anything());
@@ -465,7 +465,7 @@ describe('polling and actions', () => {
         onBoxAt('box-b', '2026-09-11T12:34:30Z', 22),
       ]),
     );
-    await vi.advanceTimersByTimeAsync(30_000);
+    await act(async () => vi.advanceTimersByTimeAsync(30_000));
 
     expect(screen.getByLabelText('Curve source')).toHaveTextContent('box-a');
     expect(mocked.history).toHaveBeenCalledWith('box-a', '1h', expect.anything());
