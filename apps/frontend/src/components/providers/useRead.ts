@@ -104,7 +104,9 @@ export function useRead<T, A extends readonly unknown[]>(
     visit.last += 1;
     show((old) => ({ data: change(old.data), refreshing: false }));
     const kept = resource.last(account, ...args);
-    if (kept !== null) resource.keep(account, change(kept), ...args);
+    // Either way a read under way is let go of, and whoever else waits for it gets a newer answer.
+    if (kept === null) resource.forget(account, ...args);
+    else resource.keep(account, change(kept), ...args);
   };
 
   const loading = data === null && error === null;
