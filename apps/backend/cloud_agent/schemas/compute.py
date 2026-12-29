@@ -113,6 +113,13 @@ class ChameleonDefaults(ComputeRequest):
         return value
 
 
+#: The saved form of each provider that has one; its own defaults apply until it is saved.
+PROVIDER_DEFAULTS: dict[str, type[ChameleonDefaults | CloudLabDefaults]] = {
+    "chameleon": ChameleonDefaults,
+    "cloudlab": CloudLabDefaults,
+}
+
+
 class RenewalPolicy(ComputeRequest):
     """Independent resource deadlines, in seconds.
 

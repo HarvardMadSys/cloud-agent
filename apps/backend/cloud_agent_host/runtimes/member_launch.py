@@ -10,6 +10,8 @@ from __future__ import annotations
 from typing import TYPE_CHECKING, ClassVar
 
 from cloud_agent_host.drivers import DriverError
+from cloud_agent_host.member_setup.mcp_helpers import install_mcp_helpers_once
+from cloud_agent_host.member_setup.runtime_install import ensure_downloaded_runtime_once
 from cloud_agent_host.platform_instructions import platform_instructions
 
 if TYPE_CHECKING:
@@ -74,11 +76,11 @@ class MemberLaunch:
         The MCP helpers replace the ones a retained container's image shipped.
         """
         if runtime.runtime_version:
-            context.manager.ensure_downloaded_runtime(
-                context.spec, runtime.runtime_id, runtime.runtime_version
+            ensure_downloaded_runtime_once(
+                context.commands, context.spec, runtime.runtime_id, runtime.runtime_version
             )
         if runtime.mcp_server_ids or self.always_uses_mcp_helpers:
-            context.manager.ensure_mcp_helpers(context.spec, runtime.runtime_id)
+            install_mcp_helpers_once(context.commands, context.spec, runtime.runtime_id)
 
     def install_plugins(
         self,

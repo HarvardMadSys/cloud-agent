@@ -93,14 +93,14 @@ HOST  cloud_agent_host/
                 container.chat_sandbox_markers  container.chat_sandbox_members
                 container.chat_sandbox_observation  container.chat_sandbox_terminal
                 container.chat_sandbox_workspace  container.chat_sandbox_writers
-                container.retained_backend
+                container.retained_backend  container.sandbox_commands
   guard         network  observe
   engine        action_receipts  container  host_capacity  memory_room  runtime_images
                 storage_admission  storage_attestation
-  foundation    atomic_file  bounded_output  driver_errors  github_relay_env  guest_json
-                harness_event  line_guard  logging_utils  measurement_delivery  operation_call
-                project_repositories  request_meter  session_lifecycle  shared_client
-                shortened_record  stream_deltas  stream_redaction
+  foundation    atomic_file  bounded_output  driver_errors  error_pages  github_relay_env
+                guest_json  harness_event  line_guard  logging_utils  measurement_delivery
+                operation_call  project_repositories  request_meter  session_lifecycle
+                shared_client  shortened_record  stream_deltas  stream_redaction
 ```
 
 | Program | Layer | What it holds |
@@ -298,7 +298,7 @@ a runner) and the modules several packages share, such as `claimed_job.py`,
 | `retained_workspace`, `workspace_git`, `workspace_download`, `upload_import`, `terminal_session` | Workspace files, Git views, downloads, attachments and terminals |
 | `sandbox_browser`, `sandbox_mcp`, `native_memories`, `platform_instructions` | The sandbox's browser and MCP servers, the notes a CLI keeps, and what the platform tells an agent |
 | `sandbox_incidents`, `sandbox_incident_routes`, `storage_admission` | Sandbox incidents, and refusing new sandboxes when storage is short |
-| `stream_deltas`, `stream_redaction`, `bounded_output`, `shortened_record`, `guest_json`, `atomic_file`, `logging_utils` | Merging and masking streamed text, bounded reads of what a sandbox writes, durable files and logging |
+| `stream_deltas`, `stream_redaction`, `bounded_output`, `shortened_record`, `error_pages`, `guest_json`, `atomic_file`, `logging_utils` | Merging and masking streamed text, bounded reads of what a sandbox writes, durable files and logging |
 
 `sandbox_manager.py` builds the Sandbox Manager's app: it starts and stops the
 app's dependencies in order, and binds the route classes in `manager_api/` to
@@ -356,17 +356,20 @@ stored in neither.
 
 - `container/chat_sandbox_models.py` holds retained-container specs,
   inspection and status values, ownership labels and identity bounds.
+- `container/sandbox_commands.py` composes the `docker exec` commands of a
+  sandbox and runs the ones that end by themselves. Its `SandboxCommands` is what an
+  installer or a launch step takes, as the manager's `commands`, and it shares
+  the manager's one `ExactContainer`.
 - `container/chat_sandbox.py` manages retained groups and their members. Its
-  `ChatSandboxManager` is assembled from one mixin per concern: container
-  creation (`chat_sandbox_create.py`), member execs and processes
-  (`chat_sandbox_members.py`), workspace and home files
+  `ChatSandboxManager` holds those commands, and is otherwise assembled from
+  one mixin per concern: container creation (`chat_sandbox_create.py`), member
+  processes (`chat_sandbox_members.py`), workspace and home files
   (`chat_sandbox_workspace.py`), the guest observer
   (`chat_sandbox_observation.py`) and archive markers
   (`chat_sandbox_markers.py`). `chat_sandbox_listing.py` lists the host's
   containers, and names the ones Docker cannot read instead of leaving them
   out or failing. Terminals and the retained backend are in
-  `chat_sandbox_terminal.py` and `retained_backend.py`. A test pins the
-  manager's method set.
+  `chat_sandbox_terminal.py` and `retained_backend.py`.
 - `network/chat_sandbox_network.py` owns group bridges, relay membership, Kata
   guest routes, and network proof and release, through a narrow container
   protocol. Exact container identity, bounded exec and fail-stop operations

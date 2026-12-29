@@ -21,7 +21,7 @@
 [control_plane]
 title = "Control plane"
 package = "cloud_agent"
-max_exceptions = 38
+max_exceptions = 39
 layers = [
     { name = "programs", holds = "The listeners, and what starts and stops with a process", modules = ["__init__", "app", "bootstrap"] },
     { name = "routes", holds = "HTTP routes, background loops and the metrics listener", modules = ["api", "metrics", "workers"] },
@@ -96,6 +96,8 @@ foundation = [
     "settings -> domain.subscriptions",
     # Step 1, definitions of loops: `settings` runs its own refresh loop, which records each pass.
     "settings -> domain.loop_passes",
+    # A save and its record are one transaction, so the registry tells storage what to record.
+    "settings -> domain.audited_changes",
     # Step 4, ports: the registry declares the small Protocol it needs from storage.
     "settings -> ports.settings (types)",
 ]
@@ -107,7 +109,7 @@ foundation = [
 [host]
 title = "Host"
 package = "cloud_agent_host"
-max_exceptions = 85
+max_exceptions = 81
 layers = [
     { name = "programs", holds = "The runner and the Sandbox Manager: their commands, routes, claims and turns", modules = [
         "archive_relay", "candidate_check", "claimed_job", "control_plane_client", "environment_tests",
@@ -130,6 +132,7 @@ layers = [
         "container.chat_sandbox_listing", "container.chat_sandbox_markers", "container.chat_sandbox_members",
         "container.chat_sandbox_observation", "container.chat_sandbox_terminal",
         "container.chat_sandbox_workspace", "container.chat_sandbox_writers", "container.retained_backend",
+        "container.sandbox_commands",
     ] },
     { name = "guard", holds = "The network guard, and the observers of a sandbox", modules = ["network", "observe"] },
     { name = "engine", holds = "Docker and Kata, and facts about the host", modules = [
@@ -137,8 +140,8 @@ layers = [
         "storage_attestation",
     ] },
     { name = "foundation", holds = "Helpers that need nothing else of the host", modules = [
-        "__init__", "atomic_file", "bounded_output", "driver_errors", "github_relay_env", "guest_json",
-        "harness_event", "line_guard", "logging_utils", "measurement_delivery", "operation_call",
+        "__init__", "atomic_file", "bounded_output", "driver_errors", "error_pages", "github_relay_env",
+        "guest_json", "harness_event", "line_guard", "logging_utils", "measurement_delivery", "operation_call",
         "project_repositories", "request_meter", "session_lifecycle", "shared_client", "shortened_record",
         "stream_deltas", "stream_redaction",
     ] },
@@ -215,15 +218,11 @@ sandbox = [
     "container.chat_sandbox -> archive.sandbox_checkpoints",
     "container.chat_sandbox -> environment_process",
     "container.chat_sandbox -> member_setup.first_launch_warmup",
-    "container.chat_sandbox -> member_setup.mcp_helpers",
-    "container.chat_sandbox -> member_setup.runtime_install",
-    "container.chat_sandbox -> runtimes.http_bridge.kilo_mcp",
     "container.chat_sandbox_create -> archive.sandbox_checkpoints",
     "container.chat_sandbox_create -> environment_process",
     "container.chat_sandbox_exec -> github_relay_trust",
     "container.chat_sandbox_exec -> member_setup.install_locks",
     "container.chat_sandbox_members -> member_setup.member_preparation",
-    "container.chat_sandbox_members -> runtimes.codex.mcp",
     "container.chat_sandbox_observation -> member_setup.member_preparation",
     "container.chat_sandbox_terminal -> environment_process",
     "container.chat_sandbox_writers -> environment_process",

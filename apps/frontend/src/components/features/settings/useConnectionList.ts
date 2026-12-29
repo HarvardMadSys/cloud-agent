@@ -16,7 +16,7 @@ import {
   onModelConnectionsChanged,
 } from '../agents/composer/modelConnectionEvents';
 import { ConnectionOps, type Operate, type Settlement } from './connectionOps';
-import { keepModelAnswer, lastModelAnswer, modelConnectionChanges } from './lastModelAnswers';
+import { keepConnections, lastConnections, modelConnectionChanges } from './lastModelAnswers';
 
 interface Listed {
   data: ModelConnectionList | null;
@@ -77,7 +77,7 @@ export function useConnectionList(account: string | undefined) {
   const [session] = useState(accountSession);
   const signedIn = useCallback(() => session === accountSession(), [session]);
   const [list, setList] = useState<Listed>(() => ({
-    data: lastModelAnswer('model-connections', account),
+    data: lastConnections(account),
     standing: 'old',
   }));
   const [failed, setFailed] = useState(false);
@@ -237,8 +237,7 @@ export function useConnectionList(account: string | undefined) {
 
   // The next visit starts from what this one shows, saves included.
   useEffect(() => {
-    if (list.data && list.standing === 'read')
-      keepModelAnswer('model-connections', account, list.data);
+    if (list.data && list.standing === 'read') keepConnections(account, list.data);
   }, [account, list]);
 
   /**

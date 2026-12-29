@@ -149,6 +149,14 @@ def _claude_script(
     internal = ModuleType("claude_agent_sdk._internal")
     sessions = ModuleType("claude_agent_sdk._internal.sessions")
     sessions._resolve_session_file_path = lambda *_args, **_kwargs: None  # type: ignore[attr-defined]
+    mutations = ModuleType("claude_agent_sdk._internal.session_mutations")
+    # As the SDK's own, which also splits at the separators that only Unicode knows.
+    mutations._parse_fork_transcript = lambda content, _id: (  # type: ignore[attr-defined]
+        [json.loads(line) for line in content.decode().splitlines()],
+        [],
+    )
+    internal.session_mutations = mutations  # type: ignore[attr-defined]
+    monkeypatch.setitem(sys.modules, mutations.__name__, mutations)
     monkeypatch.setitem(sys.modules, "claude_agent_sdk", sdk)
     monkeypatch.setitem(sys.modules, "claude_agent_sdk._internal", internal)
     monkeypatch.setitem(sys.modules, "claude_agent_sdk._internal.sessions", sessions)

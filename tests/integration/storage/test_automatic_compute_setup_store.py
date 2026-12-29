@@ -215,8 +215,7 @@ async def test_a_finished_setup_stays_finished_after_one_of_its_slots_is_removed
         await _save_profile(repo, "first-slot"),
         await _save_profile(repo, "second-slot", slot=1),
     ]
-    await repo.set_provider_defaults(
-        "automatic_setup",
+    await repo.save_setup_request(
         {"request": {"request_id": _REQUEST, "slots": 2}, "source_commit": commit},
     )
     assert (await setup.read_status())["pending_request_id"] == _REQUEST
