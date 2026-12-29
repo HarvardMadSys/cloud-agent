@@ -26,7 +26,7 @@ from cloud_agent_host.container.census_channel import CensusChannels
 from cloud_agent_host.container.chat_sandbox_create import ContainerCreationMixin
 from cloud_agent_host.container.chat_sandbox_exec import network_proof
 from cloud_agent_host.container.chat_sandbox_inspect import says_missing
-from cloud_agent_host.container.chat_sandbox_listing import SandboxLister, SandboxListing
+from cloud_agent_host.container.chat_sandbox_listing import SandboxLister
 from cloud_agent_host.container.chat_sandbox_members import MemberExecMixin
 from cloud_agent_host.container.chat_sandbox_models import (
     CHAT_CHECKPOINT_LABEL,
@@ -46,6 +46,7 @@ from cloud_agent_host.container.chat_sandbox_models import (
     RetainedChatLost,
     SandboxActionFacts,
     SandboxImageReplaced,
+    SandboxListing,
     checkpoint_image_reference,
 )
 from cloud_agent_host.container.chat_sandbox_observation import GuestObserverMixin

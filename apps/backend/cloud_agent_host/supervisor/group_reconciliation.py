@@ -47,7 +47,7 @@ from cloud_agent_host.supervisor.shared_session_state import (
 if TYPE_CHECKING:
     import builtins
 
-    from cloud_agent_host.container.chat_sandbox_listing import SandboxListing, UnreadableSandbox
+    from cloud_agent_host.container.chat_sandbox_models import SandboxListing, UnreadableSandbox
     from cloud_agent_host.drivers import DialectRuntime
     from cloud_agent_host.member_manifest import SharedMemberManifest
     from cloud_agent_host.resident_transport import (

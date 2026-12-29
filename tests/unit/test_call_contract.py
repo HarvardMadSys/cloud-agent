@@ -39,7 +39,7 @@ from tests.support.process_state import forget_applied_profiling_policy
 from cloud_agent_host.archive.sandbox_archive_runtime import SandboxArchiveController
 from cloud_agent_host.archive.sandbox_checkpoints import SandboxCheckpointCapture
 from cloud_agent_host.container.chat_sandbox import ChatSandboxManager
-from cloud_agent_host.container.chat_sandbox_listing import UnreadableSandbox
+from cloud_agent_host.container.chat_sandbox_models import UnreadableSandbox
 from cloud_agent_host.container.sandbox import ContainerBackend, SandboxError
 from cloud_agent_host.launch.facets import ResidentLaunch
 from cloud_agent_host.manager_api.routing import bind, served_call, serves, streams
