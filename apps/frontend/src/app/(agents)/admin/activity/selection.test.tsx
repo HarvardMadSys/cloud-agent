@@ -39,6 +39,7 @@ vi.mock('@/lib/api/adminConversations', async (importOriginal) => ({
 vi.mock('@/lib/api/adminRuns', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@/lib/api/adminRuns')>()),
   getAdminRuns: vi.fn(),
+  getAdminRunCounts: vi.fn(() => new Promise(() => {})),
 }));
 
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';

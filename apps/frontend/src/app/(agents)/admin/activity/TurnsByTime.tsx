@@ -1,0 +1,249 @@
+'use client';
+
+import { useCallback, useState, type KeyboardEvent } from 'react';
+
+import { Button } from '@/components/ui/Button';
+import { Section } from '@/components/ui/Section';
+import type { AdminRunCounts } from '@/lib/api/adminRuns';
+
+import { useAdminView } from '../adminKept';
+import { turnCounts } from '../reads/activity';
+import { number } from '../shared';
+import { useAdminRead } from '../useAdminRead';
+import type { ActivitySelection } from './filters';
+import styles from './turnsByTime.module.css';
+import {
+  isPicked,
+  pickedOf,
+  stepHours,
+  stepLabels,
+  stepName,
+  turnSteps,
+  type Picked,
+  type TurnStep,
+} from './turnSteps';
+
+/** Under this width the plot is a phone's: lower, and with columns that a finger can press. */
+const NARROW_PX = 560;
+const PLOT_PX = { wide: 128, narrow: 108 };
+const COLUMN_PX = { wide: 7, narrow: 24 };
+const NO_STEPS: TurnStep[] = [];
+/** Room under the baseline while hardly anything failed, for the word beside it. */
+const LEAST_BELOW_PX = 24;
+
+/** How wide the plot is, null until it is drawn. */
+function useWidth() {
+  const [width, setWidth] = useState<number | null>(null);
+  const watch = useCallback((element: HTMLDivElement | null) => {
+    if (!element) return;
+    const measure = () => setWidth(element.clientWidth || 1000);
+    measure();
+    if (typeof ResizeObserver === 'undefined') return;
+    const observer = new ResizeObserver(measure);
+    observer.observe(element);
+    return () => observer.disconnect();
+  }, []);
+  return { width, watch };
+}
+
+/**
+ * When the turns of the list were created, and how many of them failed. Its days and hours are in
+ * UTC, as those of Usage are. It keeps its period, and all of the results, whatever is picked.
+ */
+export function TurnsByTime({
+  view: { days, filters, picked, error },
+  refreshKey,
+  onPick,
+  onDenied,
+}: {
+  view: ActivitySelection;
+  refreshKey: number;
+  onPick: (picked: Picked | null) => void;
+  onDenied: () => void;
+}) {
+  const { state: _state, limit: _limit, ...held } = filters;
+  const read = useAdminRead(
+    useAdminView(turnCounts, days, { ...held, step_hours: stepHours(filters) }),
+    refreshKey,
+    onDenied,
+    error === null,
+  );
+  const { width, watch } = useWidth();
+  const size = width !== null && width < NARROW_PX ? 'narrow' : 'wide';
+  const [at, setAt] = useState<number | null>(null);
+  const steps =
+    read.data && width !== null
+      ? turnSteps(read.data, Math.max(1, Math.floor(width / COLUMN_PX[size])))
+      : NO_STEPS;
+  const step = steps[at ?? -1] ?? steps.find((one) => isPicked(one, picked)) ?? null;
+  if (error !== null) return null;
+  return (
+    <Section title="By time created" className="relative">
+      <Reading step={step} counts={read.data} />
+      <div className={styles.plot}>
+        <div ref={watch} className={styles.area} style={{ height: PLOT_PX[size] }}>
+          {steps.length ? (
+            <Columns
+              steps={steps}
+              height={PLOT_PX[size]}
+              at={at !== null && at < steps.length ? at : null}
+              picked={picked}
+              onPoint={setAt}
+              onPick={onPick}
+            />
+          ) : null}
+          {!read.data && read.error !== null ? (
+            <p className="flex h-full items-center justify-center gap-2 text-[13px] text-secondary">
+              The times could not be read.
+              <Button look="secondary" size="sm" onClick={read.retry}>
+                Try again
+              </Button>
+            </p>
+          ) : null}
+        </div>
+        <div aria-hidden className={styles.dates}>
+          {stepLabels(steps, width ?? 0).map(({ index, text }) => (
+            <span key={index} style={{ left: `${(index / steps.length) * 100}%` }}>
+              {text}
+            </span>
+          ))}
+        </div>
+      </div>
+    </Section>
+  );
+}
+
+const turnWords = (turns: number) => `${number(turns)} ${turns === 1 ? 'turn' : 'turns'}`;
+const failedWords = (failed: number) => (failed === 0 ? 'none failed' : `${number(failed)} failed`);
+
+/** The column pointed at, else the picked one, else all of them. */
+function Reading({ step, counts }: { step: TurnStep | null; counts: AdminRunCounts | null }) {
+  const sum = (key: 'turns' | 'failed') =>
+    (counts?.counts ?? []).reduce((total, one) => total + one[key], 0);
+  const { turns, failed } = step ?? { turns: sum('turns'), failed: sum('failed') };
+  return (
+    <p aria-hidden className={styles.reading}>
+      {step ? (
+        <>
+          <span className="text-foreground">{stepName(step)}</span> UTC ·{' '}
+        </>
+      ) : null}
+      {counts ? (
+        <>
+          <span className="text-foreground">{turns === 0 ? 'No turns' : turnWords(turns)}</span>
+          {turns > 0 ? (
+            <>
+              {' · '}
+              {failed > 0 ? <span className={styles.swatch} /> : null}
+              {failedWords(failed)}
+            </>
+          ) : null}
+        </>
+      ) : null}
+    </p>
+  );
+}
+
+const said = (step: TurnStep) =>
+  `${stepName(step)} UTC, ${turnWords(step.turns)}, ${failedWords(step.failed)}`;
+
+/** Where an arrow, Home or End goes from a column. */
+function moved(key: string, from: number, last: number): number | null {
+  if (key === 'ArrowLeft') return Math.max(0, from - 1);
+  if (key === 'ArrowRight') return Math.min(last, from + 1);
+  if (key === 'Home') return 0;
+  return key === 'End' ? last : null;
+}
+
+/** One scale both ways: what did not fail above the baseline, and what failed below it. */
+function Columns({
+  steps,
+  height,
+  at,
+  picked,
+  onPoint,
+  onPick,
+}: {
+  steps: TurnStep[];
+  height: number;
+  at: number | null;
+  picked: Picked | null;
+  onPoint: (index: number | null) => void;
+  onPick: (picked: Picked | null) => void;
+}) {
+  const peak = Math.max(1, ...steps.map((step) => step.turns - step.failed));
+  const worst = Math.max(0, ...steps.map((step) => step.failed));
+  const below = Math.max(LEAST_BELOW_PX, ((height - 1) * worst) / (peak + worst));
+  const above = height - 1 - below;
+  const scale = Math.min(above / peak, below / Math.max(1, worst));
+  const long = (turns: number) => (turns === 0 ? 0 : Math.max(2, turns * scale));
+  const any = steps.some((step) => step.turns > 0);
+  const chosen = steps.findIndex((step) => isPicked(step, picked));
+
+  const pick = (step: TurnStep) => onPick(isPicked(step, picked) ? null : pickedOf(step));
+  function press(event: KeyboardEvent) {
+    const from = at ?? (chosen < 0 ? steps.length - 1 : chosen);
+    if (event.key === 'Enter' || event.key === ' ') pick(steps[from]);
+    else {
+      const next = moved(event.key, from, steps.length - 1);
+      if (next === null) return;
+      onPoint(next);
+    }
+    event.preventDefault();
+  }
+
+  return (
+    <>
+      {any ? (
+        <span
+          aria-hidden
+          className={styles.scale}
+          style={{ top: Math.max(0, above - peak * scale) }}
+        >
+          {number(peak)}
+        </span>
+      ) : null}
+      {worst > 0 ? (
+        <span aria-hidden className={`${styles.scale} ${styles.below}`} style={{ top: above + 5 }}>
+          Failed
+        </span>
+      ) : null}
+      <div
+        role="listbox"
+        aria-label="Turns by time created"
+        aria-activedescendant={at === null ? undefined : `turns-${at}`}
+        tabIndex={0}
+        data-picked={chosen >= 0 || undefined}
+        className={`ui-focus-ring ${styles.columns}`}
+        onKeyDown={press}
+        onFocus={() => {
+          if (at === null) onPoint(chosen < 0 ? steps.length - 1 : chosen);
+        }}
+        onBlur={() => onPoint(null)}
+        onPointerLeave={() => onPoint(null)}
+      >
+        {steps.map((step, index) => (
+          <div
+            key={step.since}
+            id={`turns-${index}`}
+            role="option"
+            aria-selected={isPicked(step, picked)}
+            aria-label={said(step)}
+            data-at={index === at || undefined}
+            data-partial={step.partial || undefined}
+            className={styles.column}
+            onPointerEnter={({ pointerType }) => {
+              if (pointerType === 'mouse') onPoint(index);
+            }}
+            onClick={() => pick(step)}
+          >
+            <div className={styles.above} style={{ height: above + 1 }}>
+              <span className={styles.bar} style={{ height: long(step.turns - step.failed) }} />
+            </div>
+            <span className={styles.failed} style={{ height: long(step.failed) }} />
+          </div>
+        ))}
+      </div>
+    </>
+  );
+}

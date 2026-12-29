@@ -128,6 +128,20 @@ async function asAdministrator(page: Page) {
   await page.route('**/api/admin/agent/conversations?*', (route) =>
     route.fulfill({ json: sessions(new URL(route.request().url()).searchParams.get('user_id')) }),
   );
+  await page.route('**/api/admin/agent/runs/counts?*', (route) => {
+    const query = new URL(route.request().url()).searchParams;
+    return route.fulfill({
+      json: {
+        since: query.get('since'),
+        until: query.get('until'),
+        step_hours: Number(query.get('step_hours')),
+        counts: [
+          { since: '2026-12-16T12:00:00Z', turns: 40, failed: 9 },
+          { since: '2026-12-18T00:00:00Z', turns: 12, failed: 0 },
+        ],
+      },
+    });
+  });
   await page.route('**/api/v1/admin/accounts?*', (route) => {
     const q = new URL(route.request().url()).searchParams.get('q')?.toLowerCase() ?? '';
     const found = accounts.filter((account) =>
@@ -503,4 +517,74 @@ test('the Sandboxes sort and its direction wrap to the next row together', async
   const sort = await top('combobox', 'Sort sandboxes');
   expect(sort).toBeGreaterThan(await top('searchbox', 'Search sandboxes'));
   expect(await top('button', 'Sort descending')).toBe(sort);
+});
+
+const WEEK = `since=${iso(now - 7 * 86_400_000)}&until=${iso(now)}`;
+
+/** Answers the turns of whatever window is asked for, and keeps what was asked. */
+async function serveTurns(page: Page) {
+  const asked: URLSearchParams[] = [];
+  await page.route('**/api/admin/agent/runs?*', (route) => {
+    const query = new URL(route.request().url()).searchParams;
+    asked.push(query);
+    return route.fulfill({
+      json: {
+        runs: [run],
+        next_cursor: null,
+        since: query.get('since'),
+        until: query.get('until'),
+      },
+    });
+  });
+  return asked;
+}
+
+test('hours pressed in the chart hold the turns, and an address keeps them', async ({ page }) => {
+  const asked = await serveTurns(page);
+  await page.goto(`/admin/activity?level=turns&${WEEK}`);
+  const column = page.getByRole('option', {
+    name: '16 Dec, 12:00 to 18:00 UTC, 40 turns, 9 failed',
+  });
+  await column.click();
+  await expect(column).toHaveAttribute('aria-selected', 'true');
+  await expect.poll(() => asked.at(-1)!.get('since')).toBe('2026-12-16T12:00:00.000Z');
+  expect(asked.at(-1)!.get('until')).toBe('2026-12-16T18:00:00.000Z');
+  await page.reload();
+  await expect(column).toHaveAttribute('aria-selected', 'true');
+  await page.getByRole('button', { name: /^Remove .*Created/i }).click();
+  await expect(column).toHaveAttribute('aria-selected', 'false');
+  await expect.poll(() => asked.at(-1)!.get('since')).toBe(iso(now - 7 * 86_400_000));
+});
+
+test('nothing moves as the counts arrive', async ({ page }) => {
+  await serveTurns(page);
+  const { promise: held, resolve: answer } = Promise.withResolvers<void>();
+  await page.route('**/api/admin/agent/runs/counts?*', async (route) => {
+    await held;
+    return route.fallback();
+  });
+  await page.goto(`/admin/activity?level=turns&${WEEK}`);
+  const table = page.getByRole('table', { name: 'Turns' });
+  await expect(table.getByRole('rowheader')).toHaveCount(1);
+  const before = (await table.boundingBox())!.y;
+  answer();
+  await expect(page.getByRole('option').first()).toBeVisible();
+  expect((await table.boundingBox())!.y).toBe(before);
+});
+
+test.describe('the chart on a phone', () => {
+  test.use({ viewport: { width: 390, height: 760 }, isMobile: true, hasTouch: true });
+
+  test('has columns that a finger can press, and no sideways scroll', async ({ page }) => {
+    await serveTurns(page);
+    await page.goto(`/admin/activity?level=turns&${WEEK}`);
+    const columns = page.getByRole('option');
+    await expect(columns).toHaveCount(14);
+    const { width, height } = (await columns.nth(5).boundingBox())!;
+    expect(width).toBeGreaterThanOrEqual(24);
+    expect(height).toBeGreaterThanOrEqual(44);
+    await columns.nth(6).tap();
+    await expect(columns.nth(6)).toHaveAttribute('aria-selected', 'true');
+    expect(await sideways(page)).toBe(0);
+  });
 });

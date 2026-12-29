@@ -2,7 +2,9 @@ import { getAdminConversation, getAdminConversations } from '@/lib/api/adminConv
 import {
   getAdminAttemptResources,
   getAdminRun,
+  getAdminRunCounts,
   getAdminRuns,
+  type AdminRunCountFilters,
   type AdminRunFilters,
 } from '@/lib/api/adminRuns';
 
@@ -24,6 +26,12 @@ export const turns = adminKept(
     const page = await getAdminRuns(filters, signal);
     return { ...page, read_at: Date.now() };
   },
+  selectionKey,
+);
+export const turnCounts = adminKept(
+  'turn-counts',
+  (signal, _days: number | null, filters: AdminRunCountFilters) =>
+    getAdminRunCounts(filters, signal),
   selectionKey,
 );
 export const session = adminKept('session', (signal, id: string, filters: AdminRunFilters) =>

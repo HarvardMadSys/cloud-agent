@@ -1,5 +1,7 @@
 import type { AdminRunFilters } from '@/lib/api/adminRuns';
 
+import { heldTo, type Picked } from './turnSteps';
+
 const KEYS = ['user_id', 'model', 'runtime', 'repo', 'state', 'host'] as const;
 
 function windowError(since: string | null, until: string | null, required: boolean) {
@@ -106,6 +108,8 @@ export interface ActivitySelection {
   level: ActivityLevel;
   days: number | null;
   filters: AdminRunFilters;
+  /** The hours of the period that were pressed in the chart, which the rows are held to. */
+  picked: Picked | null;
   /** Why the query cannot be read; the page shows it instead of rows. */
   error: string | null;
 }
@@ -116,6 +120,16 @@ export interface ActivitySelection {
  */
 export function selectionFromQuery(query: string, now: Date = new Date()): ActivitySelection {
   const params = new URLSearchParams(query);
+  const [from, to] = ['from', 'to'].map((key) => Date.parse(params.get(key) ?? ''));
+  // Hours that cannot be read leave the whole period.
+  const picked =
+    from < to ? { since: new Date(from).toISOString(), until: new Date(to).toISOString() } : null;
+  params.delete('from');
+  params.delete('to');
+  return { ...periodFromQuery(params, now), picked };
+}
+
+function periodFromQuery(params: URLSearchParams, now: Date): Omit<ActivitySelection, 'picked'> {
   const level = LEVEL_KEYS.find((key) => key === params.get('level')) ?? 'sessions';
   const unfinished =
     UNFINISHED.includes(params.get('state')) && !params.has('since') && !params.has('until');
@@ -156,6 +170,7 @@ export function queryFromSelection({
   level,
   days,
   filters,
+  picked,
   error,
 }: ActivitySelection): string | null {
   if (error) return null;
@@ -170,6 +185,10 @@ export function queryFromSelection({
     params.set('days', String(days));
   }
   for (const key of chosen) params.set(key, String(filters[key]));
+  if (picked) {
+    params.set('from', picked.since);
+    params.set('to', picked.until);
+  }
   return params.toString();
 }
 
@@ -180,8 +199,8 @@ export const unfiltered = (level: ActivityLevel): ActivitySelection => ({
 });
 
 /** Whether anything but the default window leaves rows out. */
-export const isNarrowed = ({ days, filters }: ActivitySelection): boolean =>
-  days !== DEFAULT_DAYS || KEYS.some((key) => filters[key]);
+export const isNarrowed = ({ days, filters, picked }: ActivitySelection): boolean =>
+  days !== DEFAULT_DAYS || picked !== null || KEYS.some((key) => filters[key]);
 
 /** The selection with other filters and the same window. A broken link ends with the change. */
 export const withFilters = (
@@ -189,10 +208,23 @@ export const withFilters = (
   change: Partial<AdminRunFilters>,
 ): ActivitySelection => ({ ...current, error: null, filters: { ...current.filters, ...change } });
 
+/** The selection held to some hours of its period, or to all of it. */
+export const withPicked = (
+  current: ActivitySelection,
+  picked: Picked | null,
+): ActivitySelection => ({ ...current, picked });
+
+/** What the rows are read with. Hours are a window of their own, which does not move with now. */
+export const rowsOf = ({ days, filters, picked }: ActivitySelection) => ({
+  days: picked ? null : days,
+  filters: heldTo(filters, picked),
+});
+
 /** The selection over the last so many days, with the same filters. */
 export const withDays = (current: ActivitySelection, days: number): ActivitySelection => ({
   ...current,
   days,
+  picked: null,
   error: null,
   filters: windowFilters(days, current.filters),
 });
