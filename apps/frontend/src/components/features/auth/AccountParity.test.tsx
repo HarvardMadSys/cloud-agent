@@ -305,6 +305,7 @@ describe('the accounts on this browser', () => {
     // Until this page has gone, a second press switches nothing.
     await act(async () => {});
     expectWaiting(button, api.switchAccount);
+    expect(button).toHaveAttribute('aria-busy', 'true');
     await act(async () => window.dispatchEvent(new Event('pageshow')));
     expectReady(button);
   });

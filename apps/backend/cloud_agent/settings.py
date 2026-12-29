@@ -17,6 +17,7 @@ from typing import TYPE_CHECKING, Any
 from cloud_agent.accounts.settings_registry import ACCOUNT_SETTINGS
 from cloud_agent.crypto.credential_cipher import CredentialCipher, CredentialCipherError
 from cloud_agent.crypto.domain_cipher import settings_root_key
+from cloud_agent.domain.audited_changes import audited_changes
 from cloud_agent.domain.loop_passes import pass_recorder
 from cloud_agent.domain.model_sign_in import MODEL_SIGN_IN_SETTINGS
 from cloud_agent.domain.sign_in_provider import SIGN_IN_PROVIDER_SETTINGS
@@ -734,7 +735,7 @@ SETTINGS: tuple[Setting, ...] = (
         "MCP",
         False,
         env="AGENT_MCP_ALLOW_PRIVATE_TARGETS",
-        description="Allow MCP servers on private addresses. Takes effect for new MCP transports after restarting the MCP listener.",
+        description="Allow MCP servers on private addresses. Turning it off ends open sessions with them.",
     ),
     Setting(
         "mcp_allow_plain_http",
@@ -742,7 +743,7 @@ SETTINGS: tuple[Setting, ...] = (
         "MCP",
         False,
         env="AGENT_MCP_ALLOW_PLAIN_HTTP",
-        description="Allow unencrypted HTTP MCP connections. Takes effect for new MCP transports after restarting the MCP listener.",
+        description="Allow unencrypted HTTP MCP connections. Turning it off ends the open ones.",
     ),
     Setting(
         "streams.max_per_user",
@@ -824,8 +825,8 @@ def _decode(
     A value this registry no longer accepts falls back to its default, and a stored pair out of
     order to both defaults, rather than refusing every setting at once. Two are kept: a key short of
     a newer minimum length, whose default is no key at all, and one marked
-    ``keep_refused_saved_value``, whose default is another destination. ``changed`` keys stay
-    strict. Decryption failures and unencrypted secrets always raise.
+    ``keep_refused_saved_value``, whose default is another destination or transport. ``changed``
+    keys stay strict. Decryption failures and unencrypted secrets always raise.
     """
     values: dict[str, SettingValue] = {}
     for setting in SETTINGS:
@@ -921,6 +922,18 @@ def validate_settings_update(previous: Mapping[str, Any], encoded: Mapping[str, 
             )
     for setting in SETTINGS:
         _refuse_moving_secret(setting, before, after, changed)
+
+
+def recorded_changes(
+    previous: Mapping[str, Any], encoded: Mapping[str, Any]
+) -> dict[str, dict[str, Any]]:
+    """What the audit record says of an update; a setting nobody saved reads as its default."""
+    return audited_changes(
+        previous,
+        encoded,
+        unset={setting.key: setting.default for setting in SETTINGS if not setting.secret},
+        secrets={setting.key for setting in SETTINGS if setting.secret},
+    )
 
 
 def _refuse_moving_secret(
@@ -1117,7 +1130,7 @@ def setup_status(values: Mapping[str, SettingValue]) -> dict[str, Any]:
     }
 
 
-def get_setting(key: str, fallback: SettingValue | None = None) -> SettingValue:
+def get_setting(key: str) -> SettingValue:
     """Read the current snapshot, or a pre-startup/test default."""
     setting = SETTINGS_BY_KEY[key]
     with _lock:
@@ -1133,12 +1146,12 @@ def get_setting(key: str, fallback: SettingValue | None = None) -> SettingValue:
             if setting.kind == "boolean":
                 return raw.lower() in {"true", "1", "yes"}
             return raw
-    return setting.default if fallback is None else fallback
+    return setting.default
 
 
-def integer_setting(key: str, fallback: int | None = None) -> int:
+def integer_setting(key: str) -> int:
     """Read an integer setting."""
-    return int(get_setting(key, fallback))
+    return int(get_setting(key))
 
 
 def number_setting(key: str) -> float:
@@ -1146,9 +1159,9 @@ def number_setting(key: str) -> float:
     return float(get_setting(key))
 
 
-def text_setting(key: str, fallback: str | None = None) -> str:
+def text_setting(key: str) -> str:
     """Read a text setting."""
-    return str(get_setting(key, fallback))
+    return str(get_setting(key))
 
 
 def boolean_setting(key: str) -> bool:

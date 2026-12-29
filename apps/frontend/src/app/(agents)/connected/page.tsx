@@ -9,6 +9,7 @@ import { finishConnection, type ConnectOutcome } from '@/components/features/age
 import { connectUrl, leaveFor } from '@/components/features/agents/githubAccess';
 import { callbackAlreadyUsed, takeReturnPath } from '@/components/features/agents/githubReturn';
 import { useT } from '@/components/providers';
+import { Button } from '@/components/ui/Button';
 import type { AgentIntegrationProvider } from '@/lib/api/agents';
 import { describeProviderAuthorizationFailure } from '@/lib/authorizationOutcome';
 import { say } from '@/lib/i18n/translate';
@@ -46,14 +47,9 @@ function ConnectAgain({
     });
   return (
     <>
-      <button
-        type="button"
-        aria-disabled={Boolean(busy)}
-        onClick={() => void again()}
-        className="ui-button ui-button-primary ui-button-held"
-      >
+      <Button look="primary" busy={busy} onClick={() => void again()}>
         {label}
-      </button>
+      </Button>
       {children}
       {error ? (
         <ErrorText role="alert" className="w-full text-[13px] leading-5">

@@ -1,6 +1,6 @@
 import { type Page } from '@playwright/test';
 import { configure, emit } from './fixture';
-import { settled } from './motion';
+import { playbackRate, settled } from './motion';
 import { expect, test } from './network-change';
 
 // A task that is pinned travels to the pinned rows, and the rows it leaves
@@ -209,4 +209,83 @@ test('a click on a row that the open task’s row slides over opens the row unde
   await page.mouse.click(at.x, at.y);
   await expect(page).toHaveURL(/\/other$/);
   await expect(page.getByRole('heading', { level: 1, name: 'Other conversation' })).toBeVisible();
+});
+
+/** A menu on one frame: how far it is from its button, and whether it is drawn over the page. */
+interface Seen {
+  gap: number;
+  side: number;
+  inFront: boolean;
+  focused: boolean;
+}
+
+test('a row’s menu stays open at its button while another task passes the row', async ({
+  page,
+  request,
+}) => {
+  const at = (minutes: number) => new Date(Date.now() - minutes * 60_000).toISOString();
+  await configure(request, {
+    jobs: {
+      passed: { title: 'Passed conversation', updated_at: at(1) },
+      source: { updated_at: at(2) },
+      other: { updated_at: at(3) },
+      riser: { title: 'Rising conversation', updated_at: at(4) },
+    },
+  });
+  await page.goto('/source');
+  const sidebar = page.locator('#agents-sidebar');
+  const row = sidebar.getByRole('link', { name: 'Passed conversation', exact: true });
+  const riser = sidebar.getByRole('link', { name: 'Rising conversation', exact: true });
+  await expect(riser).toBeVisible();
+  await settled(sidebar);
+  await row.hover();
+  const more = row.locator('..').getByRole('button', { name: /^More actions for/ });
+  await more.click();
+  const menu = page.getByRole('menu');
+  await expect(menu).toBeVisible();
+  await page.keyboard.press('ArrowDown');
+  const item = menu.getByRole('menuitem').nth(1);
+  await expect(item).toBeFocused();
+  await settled(page.locator('body'));
+  const before = (await row.boundingBox())!;
+  expect((await riser.boundingBox())!.y).toBeGreaterThan(before.y);
+
+  // React moves the row that is passed, not the one that rises. Seen on every frame of its slide.
+  await playbackRate(page, 0.25);
+  await more.evaluate((button) => {
+    const panel = document.querySelector('[role="menu"]:not([data-exit-ghost])')!;
+    const seen: Seen[] = [];
+    Object.assign(window, { seen });
+    const look = () => {
+      const [from, to] = [button.getBoundingClientRect(), panel.getBoundingClientRect()];
+      const middle = [to.left + to.width / 2, to.top + to.height / 2] as const;
+      seen.push({
+        gap: to.top - from.bottom,
+        side: to.left - from.left,
+        inFront: panel.contains(document.elementFromPoint(...middle)),
+        focused: panel.contains(document.activeElement),
+      });
+      requestAnimationFrame(look);
+    };
+    requestAnimationFrame(look);
+  });
+  // The page reads the list again when a task joins it, here at the end.
+  const late = { title: 'Late conversation', updated_at: at(9) };
+  await configure(request, { jobs: { riser: { updated_at: at(0) }, late } });
+  const change = { id: 'riser', thread_id: 'thread-riser', revision: 2, state: 'running' };
+  await emit(request, { job: 'riser', changes: [{ event: 'job', data: change }] });
+  await expect
+    .poll(async () => (await riser.boundingBox())!.y < (await row.boundingBox())!.y)
+    .toBe(true);
+  await playbackRate(page, 1);
+  await settled(page.locator('body'));
+  const seen = await page.evaluate(() => (window as unknown as { seen: Seen[] }).seen);
+  expect(seen.length).toBeGreaterThan(20);
+  const strayed = seen.filter(
+    // It is placed on whole pixels, 4 px under the button.
+    ({ gap, side, inFront, focused }) =>
+      Math.abs(gap - 4) > 1 || Math.abs(side) > 1 || !inFront || !focused,
+  );
+  expect(strayed).toEqual([]);
+  await expect(item).toBeFocused();
 });

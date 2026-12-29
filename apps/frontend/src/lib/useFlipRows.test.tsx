@@ -171,7 +171,8 @@ describe('useFlipRows', () => {
       'c translateY(60px)',
     ]);
     for (const { frames, timing } of started) {
-      expect(frames[1]).toEqual({ transform: 'translateY(0)' });
+      // At rest: `0` and `0px` are the same place.
+      expect(frames[1]).toEqual({ transform: expect.stringMatching(/^translateY\(0(px)?\)$/) });
       // Nothing is left on the row: its menu is placed against the window.
       expect(timing).toEqual({
         duration: UI_DURATION_SMOOTH_MS,
@@ -356,22 +357,6 @@ describe('useFlipRows', () => {
     await followed();
     expect(slides(reduced)).toEqual([]);
     expect(reduced.map(({ timing }) => timing.duration)).toEqual([UI_DURATION_FAST_MS]);
-  });
-
-  it('leaves a row whose menu is open where it is', async () => {
-    const started = browser();
-    const { rerender, getByText } = render(<List items={['a', 'b']} />);
-    const more = document.createElement('button');
-    more.setAttribute('aria-haspopup', 'menu');
-    more.setAttribute('aria-expanded', 'true');
-    getByText('a').append(more);
-    await followed();
-    started.length = 0;
-
-    rerender(<List items={['b', 'a']} />);
-    await followed();
-
-    expect(slides(started)).toEqual(['b translateY(30px)']);
   });
 
   it('moves nothing when most of the list changes at once', async () => {

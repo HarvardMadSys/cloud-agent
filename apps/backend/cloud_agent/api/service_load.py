@@ -7,10 +7,11 @@ from __future__ import annotations
 
 from typing import Any, Protocol
 
-from fastapi import APIRouter, Depends, Response
+from fastapi import APIRouter, Depends
 from pydantic import BaseModel, ConfigDict, Field
 
 from cloud_agent.api._owner_auth import require_agent_owner
+from cloud_agent.api._sensitive_routes import never_cached
 from cloud_agent.api.deps import get_storage
 from cloud_agent.application.service_load import ServiceLoad, ServiceLoadReader
 from cloud_agent.ports import HostPoolRepository  # noqa: TC001 — FastAPI reads the annotation.
@@ -44,12 +45,7 @@ def get_service_load_reader() -> ServiceLoadReader:
     return _READER
 
 
-def _no_store(response: Response) -> None:
-    """A kept answer would show load that has passed."""
-    response.headers["Cache-Control"] = "no-store"
-
-
-router = APIRouter(prefix="/v1/agent", tags=["jobs"], dependencies=[Depends(_no_store)])
+router = APIRouter(prefix="/v1/agent", tags=["jobs"], dependencies=[Depends(never_cached)])
 
 
 @router.get("/service-load", response_model=ServiceLoadResponse)

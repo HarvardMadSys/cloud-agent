@@ -591,6 +591,23 @@ msgstr ""
 "**Sandbox manager host allowlist**：在此之前，控制平面接受任何主机名。"
 
 #: ../developer/upgrade-notes.md:308
+msgid "Mail settings take only the values they list"
+msgstr "邮件设置只接受列出的值"
+
+#: ../developer/upgrade-notes.md:310
+msgid ""
+"**Email provider** and **SMTP security** in **Admin → Settings → "
+"Accounts** no longer take any text. A wrong value saved earlier stays, "
+"and keeps account mail off as before, until a listed one replaces it. A "
+"value that differs from a listed one only in case or surrounding space "
+"now stands for it: a provider saved as `SMTP`, which kept account mail "
+"off, sends mail after the upgrade."
+msgstr ""
+"**Admin → Settings → Accounts** 中的 **Email provider** 和 **SMTP "
+"security** 不再接受任意文本。以前保存的错误值会保留，并且和以前一样不发送账户邮件，直到换成列出的值为止。只在大小写或首尾空格上与列出的值不同的值，现在视为那个值：保存为 "
+"`SMTP` 的邮件服务商以前会使账户邮件无法发送，升级后会发送邮件。"
+
+#: ../developer/upgrade-notes.md:308
 msgid "Each host has its own sandbox manager credential"
 msgstr "每台主机都有自己的 sandbox manager 凭据"
 
@@ -1673,16 +1690,17 @@ msgstr "从未生效的主机设置已移除"
 #: ../developer/upgrade-notes.md:885
 msgid ""
 "`AGENT_SANDBOX_RUNTIME`, `AGENT_SANDBOX_UID`, `AGENT_SANDBOX_GID`, "
-"`AGENT_SANDBOX_HOME`, `AGENT_SANDBOX_DOCKER`, `AGENT_SANDBOX_EXTRA_ARGS` "
-"and `AGENT_RUNNER_VERSION` were documented for a host, but its Compose "
-"file never passed them on, so they had no effect. Delete these lines from"
-" a host's `.env`. `AGENT_SANDBOX_BACKEND` alone chooses the sandboxes' "
-"runtime, as before."
+"`AGENT_SANDBOX_HOME`, `AGENT_SANDBOX_DOCKER`, `AGENT_SANDBOX_EXTRA_ARGS`,"
+" `AGENT_SANDBOX_ALLOW_UNISOLATED` and `AGENT_RUNNER_VERSION` were "
+"documented for a host, but its Compose file never passed them on, so they"
+" had no effect. Delete these lines from a host's `.env`. "
+"`AGENT_SANDBOX_BACKEND` alone chooses the sandboxes' runtime, as before. "
+"Its value `process`, with which no host could start, is gone."
 msgstr ""
-"`AGENT_SANDBOX_RUNTIME`、`AGENT_SANDBOX_UID`、`AGENT_SANDBOX_GID`、`AGENT_SANDBOX_HOME`、`AGENT_SANDBOX_DOCKER`、`AGENT_SANDBOX_EXTRA_ARGS`"
+"`AGENT_SANDBOX_RUNTIME`、`AGENT_SANDBOX_UID`、`AGENT_SANDBOX_GID`、`AGENT_SANDBOX_HOME`、`AGENT_SANDBOX_DOCKER`、`AGENT_SANDBOX_EXTRA_ARGS`、`AGENT_SANDBOX_ALLOW_UNISOLATED`"
 " 和 `AGENT_RUNNER_VERSION` 曾作为主机设置写在文档里，但主机的 Compose "
 "文件从未把它们传给容器，所以它们没有任何作用。请从主机的 `.env` 中删除这些行。沙箱的运行时和以前一样，只由 "
-"`AGENT_SANDBOX_BACKEND` 决定。"
+"`AGENT_SANDBOX_BACKEND` 决定。它的取值 `process` 已移除，主机用这个值本来就无法启动。"
 
 #: ../developer/upgrade-notes.md:891
 msgid "`AGENT_WEB_VARIANT` is gone"
@@ -2078,13 +2096,33 @@ msgstr ""
 "`AGENT_STORAGE_MIN_AVAILABLE_MIB` 传给 "
 "runner，此前没有传递。与那里的其他值一样，它只在服务器首次上报之前有效。首次上报的 1024 会被视为旧的默认值，不会保存。"
 
+#: ../developer/upgrade-notes.md:1082
+msgid "Attempts name why they went back to the queue"
+msgstr "attempt 会记下自己回到队列的原因"
+
+#: ../developer/upgrade-notes.md:1084
+msgid ""
+"`0193_release_reason` adds `agent_attempts.release_reason`, by which a "
+"claim now counts how often a turn went back to the queue because its "
+"sandbox manager was away. It is empty for every row the database already "
+"holds, and for an attempt that the control plane being replaced still "
+"releases. The reason of those is read from their events, so turns that "
+"wait during the upgrade, or after a rollback, are tried again as before. "
+"The revision changes only the catalog and waits at most five seconds for "
+"the table's lock. The control plane being replaced serves on it. The "
+"downgrade drops the column, and the events keep the reasons."
+msgstr ""
+"`0193_release_reason` 新增 `agent_attempts.release_reason`。认领时，现在按它统计一轮因 sandbox "
+"manager 不可用而回到队列的次数。数据库中已有的行，以及即将被替换的控制平面仍会退回的 "
+"attempt，这一列都为空。它们的原因从各自的事件中读取，因此升级期间或回滚之后仍在等待的轮次，重试方式与以前相同。这个修订只改动系统目录，等待该表的锁最多五秒。即将被替换的控制平面可以在它上面继续提供服务。降级会删除这一列，原因仍保留在事件中。"
+
 #: ../developer/upgrade-notes.md
 msgid "Tables for the trajectories of turns"
 msgstr "用于保存轮次轨迹的表"
 
 #: ../developer/upgrade-notes.md
-msgid "`0193_trajectory` adds `agent_records` and `agent_spans`, both empty. The revision waits at most five seconds for the lock of `agent_attempts`, and the control plane being replaced serves on it. The downgrade drops both tables."
-msgstr "`0193_trajectory` 新增 `agent_records` 和 `agent_spans` 两张空表。该修订等待 `agent_attempts` 的锁最多五秒，被替换的控制平面可以在该修订上继续提供服务。降级会删除这两张表。"
+msgid "`0194_trajectory` adds `agent_records` and `agent_spans`, both empty. The revision waits at most five seconds for the lock of `agent_attempts`, and the control plane being replaced serves on it. The downgrade drops both tables."
+msgstr "`0194_trajectory` 新增 `agent_records` 和 `agent_spans` 两张空表。该修订等待 `agent_attempts` 的锁最多五秒，被替换的控制平面可以在该修订上继续提供服务。降级会删除这两张表。"
 
 #: ../developer/upgrade-notes.md
 msgid "The control plane fills them as turns run, beside the events and the resource reports it stores as before. A worker fills them for the turns that have ended, those from before the update included, newest first: up to about 10,000 events every 15 seconds, and one attempt per transaction. They take about as much space as the events of the same turns, so have that much free before the update. A turn that cannot be read is logged as `agent_trajectory_conversion_failed` and left without rows until the control plane starts again."
@@ -2103,8 +2141,8 @@ msgid "Token counts and times come from the trajectories"
 msgstr "token 计数和时间来自轨迹"
 
 #: ../developer/upgrade-notes.md
-msgid "`0194_attempt_totals` adds `agent_attempt_totals`, empty. The revision waits at most five seconds for the lock of `agent_attempts`, and the control plane being replaced serves on it. The downgrade drops the table."
-msgstr "`0194_attempt_totals` 新增空表 `agent_attempt_totals`。该修订等待 `agent_attempts` 的锁最多五秒，被替换的控制平面可以在该修订上继续提供服务。降级会删除这张表。"
+msgid "`0195_attempt_totals` adds `agent_attempt_totals`, empty. The revision waits at most five seconds for the lock of `agent_attempts`, and the control plane being replaced serves on it. The downgrade drops the table."
+msgstr "`0195_attempt_totals` 新增空表 `agent_attempt_totals`。该修订等待 `agent_attempts` 的锁最多五秒，被替换的控制平面可以在该修订上继续提供服务。降级会删除这张表。"
 
 #: ../developer/upgrade-notes.md
 msgid "The token counts on the Usage pages, in Context and in Admin, and a run's times in Admin are now read from the tables of the entry above. The counts of a turn from before the update are missing until the worker has come to it, so the Usage pages show less at first. Some figures of earlier turns change a little: times are those the host read, not those at which the control plane stored an event, and an output of 0 tokens beside a text shows as unknown everywhere."

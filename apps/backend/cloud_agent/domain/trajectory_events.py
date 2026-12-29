@@ -429,6 +429,7 @@ class EventReader:
                 "server": payload.get("mcp_server"),
                 "status": status,
                 "input_truncated": payload.get("truncated"),
+                "output_truncated": payload.get("truncated") if over else None,
             },
             data=said.less("output") | _error_of(state, payload) if over else said.else_,
         )

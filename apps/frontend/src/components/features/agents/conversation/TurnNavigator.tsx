@@ -8,6 +8,7 @@ import { memo, useCallback, useEffect, useId, useRef, useState, type CSSProperti
 import { ExitGhost } from '@/lib/exitGhost';
 import { useT } from '@/components/providers';
 import { SCROLL_AREA } from '@/components/ui/ScrollArea';
+import { useEscape } from '@/components/ui/escapeLayers';
 
 import type { ConversationTurnNavigationEntry } from './conversationTurnNavigation';
 import { stepTarget } from '@/components/ui/listKeys';
@@ -209,16 +210,7 @@ function TurnRailRail({
 
   // Escape closes a preview wherever focus is, since a hovered mark never takes focus, and claims
   // the key so that it does not also stop the running task. A panel that has taken it closes alone.
-  useEffect(() => {
-    if (previewKey === null) return undefined;
-    const onKeyDown = (event: KeyboardEvent) => {
-      if (event.key !== 'Escape' || event.defaultPrevented) return;
-      event.preventDefault();
-      setPreviewKey(null);
-    };
-    document.addEventListener('keydown', onKeyDown);
-    return () => document.removeEventListener('keydown', onKeyDown);
-  }, [previewKey]);
+  useEscape(previewKey !== null, 'preview', () => setPreviewKey(null));
 
   if (entries.length < 2) return null;
 

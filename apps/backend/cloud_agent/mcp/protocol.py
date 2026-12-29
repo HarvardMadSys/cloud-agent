@@ -22,6 +22,7 @@ from cloud_agent.mcp.jsonrpc import (
     MessageTooLarge,
 )
 from cloud_agent.mcp.models import (
+    HANDSHAKE_PROTOCOL_VERSIONS,
     PREFERRED_PROTOCOL_VERSION,
     SUPPORTED_PROTOCOL_VERSIONS,
     Capability,
@@ -212,6 +213,10 @@ class ProtocolError(RuntimeError):
     """Raised when a version cannot be agreed or a reply is malformed."""
 
 
+class HandshakeOnly(ProtocolError):
+    """Raised for a server whose every revision that we implement opens with ``initialize``."""
+
+
 class ProtocolTransport(Protocol):
     """One connection to a server, as the protocol layer needs it."""
 
@@ -225,17 +230,26 @@ class ProtocolTransport(Protocol):
 
 
 def negotiate_version(server_supported: Iterable[str]) -> str:
-    """Choose the newest revision both sides implement, or refuse."""
+    """Choose the newest revision both sides implement, or refuse.
+
+    Raises :class:`HandshakeOnly` where ``initialize`` can still agree one.
+    """
     offered = {str(version) for version in server_supported if version}
     for candidate in SUPPORTED_PROTOCOL_VERSIONS:
         if candidate in offered:
             return candidate
-    supported = ", ".join(SUPPORTED_PROTOCOL_VERSIONS)
     seen = ", ".join(sorted(offered)) or "nothing"
+    if offered & set(HANDSHAKE_PROTOCOL_VERSIONS):
+        raise HandshakeOnly(f"this server speaks {seen}, which open with initialize")
     raise ProtocolError(
         f"this server speaks {seen}, which this platform does not implement. "
-        f"Supported: {supported}."
+        f"Supported: {_implemented()}."
     )
+
+
+def _implemented() -> str:
+    """Every revision this platform implements, for a message."""
+    return ", ".join(dict.fromkeys((*SUPPORTED_PROTOCOL_VERSIONS, *HANDSHAKE_PROTOCOL_VERSIONS)))
 
 
 @dataclass(frozen=True)
@@ -261,7 +275,9 @@ def _agreed(version: str, server_info: Any, capabilities: Any) -> Handshake:
 def initialize_params() -> dict[str, Any]:
     """What the handshake era's first request says of this client."""
     return {
-        "protocolVersion": PREFERRED_PROTOCOL_VERSION,
+        # Not the preferred revision, which has no handshake: a server that agrees to whatever
+        # it is asked for would then agree to one that ``initialize`` cannot open.
+        "protocolVersion": HANDSHAKE_PROTOCOL_VERSIONS[0],
         # None. A server asks for the roots it was offered on a stream of its own, which the
         # platform does not open, and then may keep every call waiting for the answer.
         "capabilities": {},
@@ -275,12 +291,13 @@ async def initialize(transport: ProtocolTransport) -> Handshake:
     if not isinstance(result, Mapping):
         raise ProtocolError("the server's initialize reply is not an object")
     agreed = str(result.get("protocolVersion") or "")
-    if agreed not in SUPPORTED_PROTOCOL_VERSIONS:
-        raise ProtocolError(
-            f"the server chose protocol version {agreed!r}, which this platform does not implement"
-        )
     if agreed == PREFERRED_PROTOCOL_VERSION:
         raise ProtocolError(f"the server agreed to {agreed}, which has no handshake to agree to")
+    if agreed not in HANDSHAKE_PROTOCOL_VERSIONS:
+        raise ProtocolError(
+            f"the server chose protocol version {agreed!r}, which this platform does not "
+            f"implement. Supported: {_implemented()}."
+        )
     return _agreed(agreed, result.get("serverInfo"), result.get("capabilities"))
 
 

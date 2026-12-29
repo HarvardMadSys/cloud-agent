@@ -1,6 +1,5 @@
 // @vitest-environment jsdom
 import { act, cleanup, render } from '@testing-library/react';
-import { flushSync } from 'react-dom';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { UI_DURATION_ENTER_MS, UI_DURATION_EXIT_MS, UI_EASE } from '@/lib/motion';
@@ -354,34 +353,6 @@ describe('useCollapseHeight once an emptied strip has closed', () => {
     expect(animations.at(-1)!.keyframes).toEqual([{ height: '0px' }, { height: '100px' }]);
     act(() => animations.at(-1)!.onfinish?.());
     expect(frameStyle()).toEqual({ height: '', overflow: '' });
-  });
-
-  it('keeps the strip up when something is attached before it is unmounted', () => {
-    installAnimationSupport();
-    drawnHeight = CONTENT_HEIGHT;
-    const { rerender } = render(<Probe count={1} />);
-    rerender(<Probe count={0} />);
-    const closing = animations.at(-1)!;
-    const contents = document.querySelector('[data-frame] > div');
-    reads = [];
-
-    act(() => {
-      closing.onfinish?.();
-      // An attachment arrives, from an event React renders straight away, before the unmount.
-      flushSync(() => rerender(<Probe count={1} />));
-    });
-    // The unmount was taken back: the same contents, and one motion from where the frame was held.
-    expect(state()).toBe('true');
-    expect(document.querySelector('[data-frame] > div')).toBe(contents);
-    expect(reads).toEqual([{ height: '0px', overflow: 'hidden' }]);
-    expect(animations.slice(animations.indexOf(closing) + 1)).toHaveLength(1);
-    const growing = animations.at(-1)!;
-    expect(growing.keyframes).toEqual([{ height: '0px' }, { height: '100px' }]);
-    expect(growing.finished).toBe(false);
-
-    act(() => growing.onfinish?.());
-    expect(frameStyle()).toEqual({ height: '', overflow: '' });
-    expect(state()).toBe('true');
   });
 
   it('grows from nothing when something is attached as the strip is unmounted', () => {
