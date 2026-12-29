@@ -434,7 +434,7 @@ The containers of sandboxes are not among them.
 
 ## Sandbox archive storage
 
-**Archive to S3 and delete** writes to the bucket and region of the
+**Archive and delete** writes to the bucket and region of the
 **Sandbox archives** policy ([Sandbox archives](#sandbox-archives)), so it is
 available only while that policy is enabled. While it is disabled, an
 administrator can only discard a sandbox, and a deleted chat's sandbox is retired
@@ -2816,7 +2816,7 @@ works on them. Every agent that shares the files is told in its next prompt.
 The **Sandbox archives** card under **Admin → Settings → Sandbox** stores the
 deployment-wide archive policy. When enabled, it captures an initial and a final
 lifecycle archive of each sandbox under `s3://<bucket>/cloud-agent/sandbox`, and
-**Archive to S3 and delete** uses the same bucket
+**Archive and delete** uses the same bucket
 ([Sandbox archive storage](#sandbox-archive-storage)). The prefix is fixed; the
 bucket defaults to `freeinference`.
 

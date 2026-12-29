@@ -72,6 +72,7 @@ export function blockedReason(
 
 const NEW_ENTRY = 'It returns when its server reports it running or new work resumes.';
 
+/** What Delete without archive loses is said in red over its typed phrase, and not here too. */
 function discardedMany(items: ReviewedSandbox[]): string {
   const sandboxes = items.flatMap((item) => (item.detail ? [item.detail.sandbox] : []));
   const absent = sandboxes.filter(withoutContainer);
@@ -79,9 +80,7 @@ function discardedMany(items: ReviewedSandbox[]): string {
   const cold = sandboxes.filter(
     (sandbox) => sandbox.state === 'cold' && !withoutContainer(sandbox),
   ).length;
-  const parts = [
-    'Workspace files and agent session history on the server are destroyed without an S3 archive and cannot be restored. The agent’s sessions cannot be resumed. Chat history remains.',
-  ];
+  const parts = ['The agent’s sessions cannot be resumed. Chat history remains.'];
   if (cold)
     parts.push(
       `${cold} of them exist only as a checkpoint in S3: they are deleted at once. The files saved in it are lost to their tasks, the tasks cannot continue, and their queued messages fail. The checkpoints stay in S3 under the bucket’s lifecycle rules.`,

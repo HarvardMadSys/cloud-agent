@@ -60,9 +60,15 @@ const QUESTIONS: Record<SandboxAction, (sandboxes: string) => string> = {
   discard: (sandboxes) => `Delete ${sandboxes} without archive?`,
 };
 
-/** The title of the dialog that asks before `kind` is applied to `count` sandboxes. */
-export function sandboxQuestion(kind: SandboxAction, count: number): string {
-  return QUESTIONS[kind](count === 1 ? 'this sandbox' : `${count} sandboxes`);
+/**
+ * The title of the dialog that asks before `kind` is applied to `count` of the `selected`
+ * sandboxes, the others being left alone.
+ */
+export function sandboxQuestion(kind: SandboxAction, count: number, selected: number): string {
+  if (selected === 1) return QUESTIONS[kind]('this sandbox');
+  return QUESTIONS[kind](
+    count === selected ? `${count} sandboxes` : `${count} of ${selected} selected sandboxes`,
+  );
 }
 
 /** The phrase typed before deleting `count` sandboxes without an archive. */

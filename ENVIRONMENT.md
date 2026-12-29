@@ -374,7 +374,7 @@ secrets are encrypted and never shown again. See
 
 ### Sandbox archives
 
-Automatic lifecycle archives and **Archive to S3 and delete** share one policy,
+Automatic lifecycle archives and **Archive and delete** share one policy,
 set only in **Admin → Settings → Sandbox**; no environment variable sets it or
 its destination. Archives go to `s3://<bucket>/cloud-agent/sandbox`, and the
 bucket defaults to `freeinference`. The policy holds the bucket, region, upload

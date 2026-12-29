@@ -114,7 +114,10 @@ function Question({
           items={review.map((item) => {
             const blocked = blockedReason(item, kind, nowMs);
             const tasks = item.detail?.sandbox.member_count ?? 0;
-            return { ...item, text: blocked ?? `Ready, ${countOf(tasks, 'task', 'tasks')}` };
+            const text = blocked
+              ? `${STATUS_WORDS.skipped}: ${blocked}`
+              : `Ready, ${countOf(tasks, 'task', 'tasks')}`;
+            return { ...item, text };
           })}
         />
       ) : (
@@ -301,7 +304,10 @@ export function SandboxActionDialog({
   const { review, results, applying } = sent;
   const [typed, setTyped] = useState('');
   const nowMs = useLiveClock();
-  const eligible = (review ?? []).filter((item) => blockedReason(item, kind, nowMs) === null);
+  /** Those a yes was given for. They stay the ones named, however old their reading grows. */
+  const [confirmed, setConfirmed] = useState<ReviewedSandbox[] | null>(null);
+  const eligible =
+    confirmed ?? (review ?? []).filter((item) => blockedReason(item, kind, nowMs) === null);
   const owners = useOwners(eligible);
   const ready = isReady(kind, eligible.length, typed);
 
@@ -311,6 +317,7 @@ export function SandboxActionDialog({
     // One may have grown too old since this was drawn. The next draw then says so.
     const now = performance.now();
     if (eligible.some((item) => blockedReason(item, kind, now) !== null)) return;
+    setConfirmed(eligible);
     const outcome = await sent.apply(eligible);
     if (!outcome?.some(wasAccepted)) return;
     onDone(outcome);
@@ -321,6 +328,7 @@ export function SandboxActionDialog({
 
   function checkAgain() {
     setTyped('');
+    setConfirmed(null);
     sent.again();
   }
 
@@ -328,7 +336,11 @@ export function SandboxActionDialog({
   return (
     <DialogFrame
       size={several ? 'lg' : 'md'}
-      title={resume ? 'Resume the deletion?' : sandboxQuestion(kind, targets.length)}
+      title={
+        resume
+          ? 'Resume the deletion?'
+          : sandboxQuestion(kind, review ? eligible.length : targets.length, targets.length)
+      }
       closeLabel="Close"
       closeButton={false}
       busy={applying}

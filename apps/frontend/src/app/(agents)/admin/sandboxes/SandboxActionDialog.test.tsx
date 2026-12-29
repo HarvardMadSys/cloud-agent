@@ -240,7 +240,9 @@ describe('the question about one sandbox', () => {
   it('says why a sandbox cannot be changed, and offers a new look in the place of a yes', async () => {
     answer(() => ({ active_attempt_count: 1 }));
     await open(asking('delete', ['one']));
-    expect(screen.getByRole('status')).toHaveTextContent('Wait for all active turns to finish.');
+    expect(screen.getByRole('status')).toHaveTextContent(
+      'A turn is running. Wait for it to finish.',
+    );
     expect(yes()).toBeNull();
     answer(() => ({ generation: 5 }));
     fireEvent.click(screen.getByRole('button', { name: 'Check again' }));
@@ -375,10 +377,14 @@ describe('several sandboxes at once', () => {
       return detail(id, { state: 'stopping' });
     });
     await open(asking('stop', ['accepted', 'failed', 'busy']));
-    expect(screen.getByRole('dialog', { name: 'Stop 3 sandboxes?' })).toHaveTextContent(
+    expect(
+      screen.getByRole('dialog', { name: 'Stop 2 of 3 selected sandboxes?' }),
+    ).toHaveTextContent(
       '2 sandboxes with 4 tasks. 1 other selected sandbox is left alone, for the reason under it.',
     );
-    expect(lines('Sandboxes')).toHaveTextContent('Wait for all active turns to finish.');
+    expect(lines('Sandboxes')).toHaveTextContent(
+      'Left alone: A turn is running. Wait for it to finish.',
+    );
     expect(yes()).toHaveTextContent('Stop 2 idle sandboxes owned by owner-one');
     sayYesTwice();
     expect(await screen.findByText('1 of 3 sandboxes accepted.')).toBeInTheDocument();
@@ -387,7 +393,7 @@ describe('several sandboxes at once', () => {
     expect(results.map((line) => line.textContent)).toEqual([
       'Task accepted acceptedAccepted: Stop requested. Waiting for the server.',
       'Task failed failedFailed: Sandbox activity changed',
-      'Task busy busyLeft alone: Wait for all active turns to finish.',
+      'Task busy busyLeft alone: A turn is running. Wait for it to finish.',
     ]);
     expect(onDone).toHaveBeenCalledOnce();
     expect(
@@ -398,6 +404,37 @@ describe('several sandboxes at once', () => {
     expect(yes()).toBeNull();
     fireEvent.click(screen.getByRole('button', { name: 'Close' }));
     expect(onClose).toHaveBeenCalledOnce();
+  });
+
+  it('counts in its title those that will be changed, and keeps to them while it sends', async () => {
+    answer((id) => ({ state: 'stopped', active_attempt_count: id.startsWith('busy') ? 2 : 0 }));
+    const title = () => screen.getByRole('dialog').getAttribute('aria-labelledby')!;
+    const heading = () => document.getElementById(title())!.textContent;
+    await open(asking('delete', ['busy-1', 'busy-2']));
+    expect(heading()).toBe('Archive and delete 0 of 2 selected sandboxes?');
+    expect(lines('Sandboxes')).toHaveTextContent('Left alone: 2 turns are running.');
+    expect(yes()).toBeNull();
+    cleanup();
+
+    vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval', 'setTimeout', 'clearTimeout'] });
+    try {
+      const sent = deferred<AdminSandboxDetail>();
+      vi.mocked(deleteAdminSandbox).mockReturnValue(sent.promise);
+      render(dialog(asking('delete', ['one', 'two'])));
+      expect(heading()).toBe('Archive and delete 2 sandboxes?');
+      await act(async () => {});
+      expect(heading()).toBe('Archive and delete 2 sandboxes?');
+      fireEvent.click(yes()!);
+      // The readings are too old for a new question by now, but this one was answered.
+      vi.mocked(performance.now).mockReturnValue(100_000);
+      await act(async () => vi.advanceTimersByTimeAsync(2_000));
+      expect(heading()).toBe('Archive and delete 2 sandboxes?');
+      expect(yes()).toHaveTextContent('Archive and delete 2 sandboxes owned by owner-one');
+      await act(async () => sent.resolve(detail('one', { deletion_state: 'pending' })));
+      expect(screen.getByText('2 of 2 sandboxes accepted.')).toBeInTheDocument();
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it('never takes in a sandbox that was left alone when it was read', async () => {
@@ -436,7 +473,14 @@ describe('several sandboxes at once', () => {
       return detail(id, { state: 'lost', deletion_state: 'deleted', container_id });
     });
     await open(asking('discard', ['gone', 'answering', 'never', 'running']));
-    const shown = screen.getByRole('dialog', { name: 'Delete 4 sandboxes without archive?' });
+    const shown = screen.getByRole('dialog', {
+      name: 'Delete 3 of 4 selected sandboxes without archive?',
+    });
+    // What is lost is said once, in red.
+    expect(shown.textContent?.match(/cannot be re(stored|covered)/g)).toHaveLength(1);
+    expect(shown).toHaveTextContent(
+      'The agent’s sessions cannot be resumed. Chat history remains.',
+    );
     expect(shown).toHaveTextContent('1 of them exist only as a checkpoint in S3');
     expect(shown).toHaveTextContent(
       '1 of them have no container, and their tasks cannot continue.',

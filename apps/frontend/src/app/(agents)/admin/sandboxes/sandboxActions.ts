@@ -185,13 +185,17 @@ export function reviewBlockedReason(
 
 /** What keeps a sandbox from being idle: active turns first, then workspace operations. */
 export function idleBlockedReason(sandbox: AdminSandbox | undefined): string | null {
-  return sandbox
-    ? sandbox.active_attempt_count > 0
-      ? 'Wait for all active turns to finish.'
-      : sandbox.active_operation_count > 0
-        ? 'Wait for active workspace operations to finish.'
-        : null
-    : null;
+  if (!sandbox) return null;
+  const { active_attempt_count: turns, active_operation_count: operations } = sandbox;
+  if (turns > 0)
+    return turns === 1
+      ? 'A turn is running. Wait for it to finish.'
+      : `${turns} turns are running. Wait for them to finish.`;
+  if (operations > 0)
+    return operations === 1
+      ? 'A workspace operation is running. Wait for it to finish.'
+      : `${operations} workspace operations are running. Wait for them to finish.`;
+  return null;
 }
 
 /**
