@@ -21,7 +21,10 @@ from tests.support.agent_jobs import (
 )
 
 from cloud_agent_shared.sandbox_archive_keys import checkpoint_object_key
-from cloud_agent_shared.shared_protocol import SHARED_SANDBOX_CAPABILITY
+from cloud_agent_shared.shared_protocol import (
+    SHARED_SANDBOX_CAPABILITY,
+    SHARED_SANDBOX_RUNTIME_PINS,
+)
 
 if TYPE_CHECKING:
     from cloud_agent.storage.assembly import Storage
@@ -65,6 +68,7 @@ async def enrol_host(store: Storage, host: str, capabilities: list[str]) -> None
         host=host,
         credential_hash=f"{host}-hash",
         capabilities=capabilities,
+        runtime_versions=dict(SHARED_SANDBOX_RUNTIME_PINS),
         sandbox_image_digest=BASE,
         sandbox_archive_settings_applied_revision=1,
     )

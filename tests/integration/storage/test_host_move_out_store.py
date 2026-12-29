@@ -307,6 +307,62 @@ async def test_removing_a_host_of_stopped_groups_no_other_restores_needs_consent
     assert (await _state(job_pool))["state"] == "cold"
 
 
+@pytest.mark.parametrize(
+    ("change", "refusal"),
+    [
+        (
+            "UPDATE agent_runner_policy SET sandbox_archive_settings = sandbox_archive_settings "
+            """|| '{"checkpoints_enabled": false}'""",
+            "checkpoints_off",
+        ),
+        (
+            "UPDATE agent_runner_policy SET sandbox_archive_settings = sandbox_archive_settings "
+            """|| '{"enabled": false}'""",
+            "checkpoints_off",
+        ),
+        (
+            "UPDATE agent_runner_hosts SET sandbox_archive_settings_applied_revision = 0 "
+            "WHERE host = 'runner-a'",
+            "settings_not_applied",
+        ),
+    ],
+    ids=["checkpoints off", "archives off", "settings not applied"],
+)
+async def test_a_removal_names_why_running_groups_cannot_move(
+    job_pool, job_store: Storage, change, refusal
+):
+    _, group = await _settled_stopped_group(job_pool, job_store)
+    await _running(job_pool, group["sandbox_id"])
+    await _host(job_store, "runner-c", _RESTORE_HOST)
+    await job_pool.execute(change)
+
+    assert await job_store.host_pool.remove_host(host="runner-a") == refusal
+    assert (await job_store.host_pool.get_host(host="runner-a"))["enrolled"]
+
+    assert await job_store.host_pool.remove_host(host="runner-a", allow_unmoved=True) == "ok"
+
+
+async def test_removing_the_last_host_that_restores_waiting_groups_needs_consent(
+    job_pool, job_store: Storage
+):
+    """Their chats left a host removed before, and this one has no sandbox of its own."""
+    await _covered(job_pool, job_store)
+    await _host(job_store, "runner-c", _RESTORE_HOST)
+    assert await job_store.host_pool.remove_host(host="runner-a") == "ok"
+    assert (await _state(job_pool))["state"] == "cold"
+
+    # The host it left does not take it back.
+    await _host(job_store, "runner-a", _RESTORE_HOST)
+    assert await job_store.host_pool.remove_host(host="runner-c") == "no_move_target"
+    assert await job_store.host_pool.remove_host(host="runner-a") == "ok"
+    await _host(job_store, "runner-d", _RESTORE_HOST)
+    assert await job_store.host_pool.remove_host(host="runner-c") == "ok"
+
+    # A host without the runtime of the sandbox loses it nothing.
+    await job_pool.execute("UPDATE agent_sandboxes SET execution_profile = 'untrusted-kata-v1'")
+    assert await job_store.host_pool.remove_host(host="runner-d") == "ok"
+
+
 async def test_a_host_without_the_sandbox_runtime_is_no_target(job_pool, job_store: Storage):
     await _covered(job_pool, job_store)
     await _host(job_store, "runner-c", _RESTORE_HOST)

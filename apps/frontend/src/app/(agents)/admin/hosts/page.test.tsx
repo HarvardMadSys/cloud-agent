@@ -549,10 +549,15 @@ describe('AdminHostsPage', () => {
     await waitFor(() => expect(mocked.remove).toHaveBeenCalledWith('runner-a', false, true));
   });
 
-  it('says why sandboxes that never move would stay, and removes only on yes', async () => {
-    mocked.remove.mockRejectedValueOnce(
-      new APIError('cannot_move', 'Some sandboxes have no checkpoint', 409),
-    );
+  it.each([
+    [
+      'cannot_move',
+      /a checkpoint failed or the server fell silent while they ran, so they cannot move/,
+    ],
+    ['checkpoints_off', /Checkpoints are off, .* Turn them on first/],
+    ['settings_not_applied', /has not applied the latest checkpoint settings yet, .* Try again/],
+  ])('says why sandboxes would stay (%s), and removes only on yes', async (code, reason) => {
+    mocked.remove.mockRejectedValueOnce(new APIError(code, 'They cannot move', 409));
     mocked.remove.mockResolvedValueOnce(pool([]));
     const confirm = answerConfirmations();
     renderPage();
@@ -560,9 +565,7 @@ describe('AdminHostsPage', () => {
     fireEvent.click(await screen.findByRole('button', { name: 'Remove from pool' }));
 
     await waitFor(() => expect(mocked.remove).toHaveBeenCalledWith('runner-a', false, true));
-    expect(confirm.mock.calls[0][0]).toMatch(
-      /a checkpoint failed or the server fell silent while they ran, so they cannot move/,
-    );
+    expect(confirm.mock.calls[0][0]).toMatch(reason);
   });
 
   it('shows the sandboxes a moving removal cannot move', async () => {

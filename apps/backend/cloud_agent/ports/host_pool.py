@@ -416,7 +416,8 @@ class HostPoolRepository(Protocol):
         """Take a host out of the pool, moving its groups out first when they can.
 
         Returns ``"ok"``, ``"unknown"``, ``"fenced"``, ``"moving_out"``,
-        ``"draining"``, ``"no_move_target"``, ``"cannot_move"`` or ``"busy"``.
+        ``"draining"``, ``"no_move_target"``,
+        ``"checkpoints_off"``, ``"settings_not_applied"``, ``"cannot_move"`` or ``"busy"``.
 
         A stopped group its checkpoint covers moves on revocation. When other
         groups can move -- checkpoints work, another host would restore them,
@@ -433,9 +434,12 @@ class HostPoolRepository(Protocol):
 
         A removal that would leave groups bound to the host needs
         ``allow_unmoved``: ``"no_move_target"`` when groups could move but no
-        host or checkpoint is there to take them, also when their checkpoints
-        cover them already (no host restores a group it still has the container
-        of, so enrolling this one again is no help), ``"cannot_move"`` when some
+        other host is there to take them, also when their checkpoints cover them
+        already (no host restores a group it still has the container of, so
+        enrolling this one again is no help) or when they left another host and
+        this is the last that could restore them; ``"checkpoints_off"`` when
+        archives or checkpoints are; ``"settings_not_applied"`` while this host
+        still works with older archive settings; ``"cannot_move"`` when some
         never can (``UNMOVABLE_GROUP_SQL``: a stopped group whose checkpoint
         failed, say) or cannot stop now, as on a silent host. With it, whatever
         can move still moves first; then a host still running turns or

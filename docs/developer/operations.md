@@ -3134,7 +3134,8 @@ another host can pull by digest. For a chat that has run no turn since the Fork
 that made it, a checkpoint that records no settled turn is enough, and a chat marked
 lost needs no record. Other groups stay bound to the removed host and
 continue only if it is enrolled again; the admin sandbox page shows which is
-which. **Remove** asks first when no other host can restore the covered groups now.
+which. **Remove** asks first when no other host can restore the covered groups now,
+and when groups that left another host would lose the last host that can.
 Add another host before you remove the last one, also when that one is dead: its
 chats then go on from their checkpoints. A host never takes back a group it left,
 so chats that wait after the only host was removed and enrolled again go on by
