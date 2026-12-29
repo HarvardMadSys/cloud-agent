@@ -12,7 +12,7 @@ import type { AttentionItem } from './attentionItem';
 
 const ROW =
   'flex min-h-[3.0625rem] items-center gap-3 border-b border-border/60 py-2 text-sm leading-5 max-sm:items-start';
-const BUTTON = `${buttonClass('secondary', 'sm')} min-h-7 shrink-0 px-2.5 py-0 [@media(pointer:coarse)]:min-h-11`;
+const BUTTON = `${buttonClass('secondary', 'sm')} shrink-0 px-2.5 py-0 [@media(pointer:fine)]:min-h-7`;
 
 /**
  * What waits for an administrator, one line each, and the button that leads to it, if it has one. `items` is null
