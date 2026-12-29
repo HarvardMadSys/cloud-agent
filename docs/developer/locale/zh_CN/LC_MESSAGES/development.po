@@ -4,7 +4,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: HybridInference Cloud Agent \n"
 "Report-Msgid-Bugs-To: \n"
-"POT-Creation-Date: 2026-12-29 15:10+0000\n"
+"POT-Creation-Date: 2026-12-29 15:29+0000\n"
 "PO-Revision-Date: YEAR-MO-DA HO:MI+ZONE\n"
 "Last-Translator: The HybridInference contributors\n"
 "Language: zh_CN\n"
@@ -737,9 +737,13 @@ msgstr "登录前的页面、空列表、加载失败的页面，以及只能从
 
 #: ../developer/development.md:264
 msgid ""
-"what is below the window, 1800 pixels high, in the pictures; the HTML has"
-" all of the page;"
-msgstr "图片中窗口（高 1800 像素）以下的部分；HTML 包含整个页面；"
+"a change that is only in a stylesheet, where the pictures do not reach: "
+"below the window, which is 1800 pixels high, or out of view in a pane "
+"that scrolls. The HTML has the elements and classes there, but not their "
+"styles;"
+msgstr ""
+"只改了样式表、而图片又拍不到的变化：在窗口（高 1800 像素）以下，或在可滚动面板的可见范围之外。HTML 包含那里的元素和 "
+"class，但不包含它们的样式；"
 
 #: ../developer/development.md:266
 msgid ""

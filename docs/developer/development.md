@@ -269,8 +269,9 @@ The comparison does not see:
 
 - signed-out pages, empty lists, pages that failed to load, and what opens only
   from inside a dialog;
-- what is below the window, 1800 pixels high, in the pictures; the HTML has all
-  of the page;
+- a change that is only in a stylesheet, where the pictures do not reach: below
+  the window, which is 1800 pixels high, or out of view in a pane that scrolls.
+  The HTML has the elements and classes there, but not their styles;
 - up to 200 pixels of a picture that are off by at most 16 of 255, because the
   browser draws a dotted underline in one of two ways;
 - the menus of a list's other rows: only the first control in each place of a

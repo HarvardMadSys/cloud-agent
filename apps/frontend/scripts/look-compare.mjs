@@ -125,6 +125,7 @@ export async function compareLooks(before, after, allowed = []) {
     // A screen that failed is missing from the folder, and may be missing from both.
     if (!existsSync(path.join(folder, FINISHED)))
       throw new Error(`${folder} holds no finished look.`);
+    if (files.length === 0) throw new Error(`${folder} holds no pages.`);
     return files.sort();
   });
   const missing = [

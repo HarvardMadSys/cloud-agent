@@ -17,7 +17,11 @@ const app = path.dirname(path.dirname(fileURLToPath(import.meta.url)));
 
 /** What a build is made of. A file taken away changes the folder it was in. */
 const sources = () => [
-  ...['src', 'package-lock.json', 'next.config.js', 'postcss.config.js', 'tailwind.config.ts'],
+  ...['src', 'package.json', 'package-lock.json', 'tsconfig.json'],
+  ...['next.config.js', 'postcss.config.js', 'tailwind.config.ts'],
+  ...readdirSync(path.join(app, 'scripts'))
+    .filter((file) => file.endsWith('-loader.js'))
+    .map((file) => path.join('scripts', file)),
   ...readdirSync(path.join(app, 'src'), { recursive: true }).map((file) => path.join('src', file)),
 ];
 if (process.env.CLOUD_AGENT_E2E_SKIP_BUILD === '1') {

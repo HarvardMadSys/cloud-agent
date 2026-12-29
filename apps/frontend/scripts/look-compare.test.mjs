@@ -106,6 +106,12 @@ it('says which page only one look has, and refuses one that did not finish', asy
   await expect(compareLooks(before, after)).rejects.toThrow('holds no finished look');
 });
 
+it('refuses two finished looks without a page', async () => {
+  await expect(compareLooks(look('before', {}), look('after', {}))).rejects.toThrow(
+    'holds no pages',
+  );
+});
+
 it('finds a change of colour in a picture, however faint, but not a few faint pixels', async () => {
   const picture = (shades) =>
     sharp(Buffer.from(shades), { raw: { width: 20, height: 20, channels: 1 } })
