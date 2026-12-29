@@ -75,7 +75,7 @@ describe('AdminServersPage', () => {
     );
     expect(screen.queryByLabelText('Claude Code')).not.toBeInTheDocument();
     expect(screen.queryByText('Harness version')).not.toBeInTheDocument();
-    expect(screen.queryByLabelText('Turn time limit for all servers')).not.toBeInTheDocument();
+    expect(screen.queryByLabelText('Longest turn for all servers')).not.toBeInTheDocument();
     expect(
       location.compareDocumentPosition(server) & Node.DOCUMENT_POSITION_FOLLOWING,
     ).toBeTruthy();

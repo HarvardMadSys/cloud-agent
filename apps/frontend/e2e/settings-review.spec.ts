@@ -7,7 +7,7 @@ const ALIAS = 'https://agent.example.org';
 
 const TURN_LIMIT = {
   key: 'agent_timeout_s',
-  label: 'Turn time limit',
+  label: 'Longest turn',
   env: 'AGENT_TIMEOUT_S',
   description: 'How long one turn may run.',
   unit: 'seconds',
@@ -56,7 +56,7 @@ test.beforeEach(async ({ page }) => {
           {
             key: 'web_base_url',
             category: 'Sign-in',
-            label: 'Web app URL',
+            label: 'Web address',
             kind: 'string',
             default: '',
             secret: false,
@@ -95,7 +95,7 @@ for (const width of [1100, 404]) {
     await page.goto('/admin/settings?tab=sandbox');
     const form = sessionResources(page);
     await expect(form.getByText('Deployment default (1 h)')).toBeVisible();
-    const limit = page.getByRole('spinbutton', { name: 'Turn time limit for all servers' });
+    const limit = page.getByRole('spinbutton', { name: 'Longest turn for all servers' });
     await expect(limit).toHaveCount(0);
 
     const edit = page.getByRole('button', { name: 'Edit Session resources' });
@@ -108,7 +108,7 @@ for (const width of [1100, 404]) {
 
     const dialog = page.getByRole('dialog', { name: 'Review changes' });
     await expect(dialog).toBeVisible();
-    await expect(dialog.getByText('Turn time limit', { exact: true })).toBeVisible();
+    await expect(dialog.getByText('Longest turn', { exact: true })).toBeVisible();
     await expect(dialog.getByText('Deployment default (1 h)')).toBeVisible();
     await expect(dialog.getByText('2 h', { exact: true })).toBeVisible();
     await expect(dialog.getByRole('button', { name: 'Back to editing' })).toBeFocused();
@@ -133,21 +133,21 @@ for (const width of [1100, 404]) {
   });
 }
 
-test('the Web app URL warns when it names another origin, and still saves', async ({
+test('the web address warns when it names another origin, and still saves', async ({
   page,
 }, testInfo) => {
   await page.setViewportSize({ width: 1100, height: 760 });
   await page.goto('/admin/settings?tab=general');
   const served = new URL(page.url()).origin;
   const warning = (url: string) =>
-    `This console is open at ${served}, but the Web app URL is ${url}. Sign-in callbacks and ` +
-    `links in emails are built from the Web app URL. If ${url} is not another address of ` +
+    `This console is open at ${served}, but the web address is ${url}. Sign-in callbacks and ` +
+    `links in emails are built from the web address. If ${url} is not another address of ` +
     'this app, change it.';
   await expect(page.getByText(/^This console is open at/)).toHaveText(warning(ALIAS));
-  await expect(page.getByText('Web app URL', { exact: true })).toBeVisible();
+  await expect(page.getByText('Web address', { exact: true })).toBeVisible();
   await page.screenshot({ path: testInfo.outputPath('warning.png') });
 
-  const field = page.getByRole('textbox', { name: 'Web app URL' });
+  const field = page.getByRole('textbox', { name: 'Web address' });
   await expect(field).toHaveAccessibleDescription(/This console is open at/);
   const other = 'https://other.example.org';
   await field.fill(other);
@@ -172,12 +172,12 @@ for (const width of [1100, 404])
   }, testInfo) => {
     await page.setViewportSize({ width, height: 760 });
     await page.goto('/admin/settings?tab=general');
-    await page.getByRole('textbox', { name: 'Web app URL' }).fill('https://other.example.org');
+    await page.getByRole('textbox', { name: 'Web address' }).fill('https://other.example.org');
     const unsaved = page.getByRole('region', { name: 'Unsaved changes' });
     await expect(unsaved.getByRole('button', { name: 'Review' })).toBeInViewport({ ratio: 1 });
     await page.getByRole('tab', { name: 'Sandbox' }).click();
     await page.getByRole('button', { name: 'Edit Session resources' }).click();
-    await page.getByRole('spinbutton', { name: 'Turn time limit for all servers' }).fill('2');
+    await page.getByRole('spinbutton', { name: 'Longest turn for all servers' }).fill('2');
     const review = page.getByRole('button', { name: 'Review Session resources changes' });
     await expect(review).toBeInViewport({ ratio: 1 });
     await settled(unsaved);

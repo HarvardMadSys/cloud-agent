@@ -5,12 +5,12 @@ import { expect, test } from './network-change';
 type Field = [key: string, category: string, label: string, kind: string, value: unknown];
 
 const FIELDS: Field[] = [
-  ['log_level', 'Operations', 'Control-plane log level', 'string', 'INFO'],
-  ['queue_alert_after_s', 'Operations', 'Queue alert age (seconds)', 'integer', 600],
-  ['goals.arm_after_seconds', 'Goals', 'Goal activation delay (seconds)', 'integer', 60],
-  ['pgadmin_url', 'Database tools', 'Private pgAdmin URL', 'string', ''],
-  ['trust_proxy_headers', 'Security', 'Trust forwarded client addresses', 'boolean', false],
-  ['session_cookie_secure', 'Security', 'Require HTTPS session cookies', 'boolean', true],
+  ['log_level', 'Operations', 'Level', 'string', 'INFO'],
+  ['queue_alert_after_s', 'Operations', 'Alert when a turn waits', 'integer', 600],
+  ['goals.arm_after_seconds', 'Goals', 'Start after', 'integer', 60],
+  ['pgadmin_url', 'Database tools', 'pgAdmin, private address', 'string', ''],
+  ['trust_proxy_headers', 'Security', 'Trust client addresses from the proxy', 'boolean', false],
+  ['session_cookie_secure', 'Security', 'HTTPS only', 'boolean', true],
 ];
 
 test.beforeEach(async ({ page }) => {
@@ -89,7 +89,9 @@ for (const width of [1440, 390]) {
     await page.getByRole('searchbox', { name: 'Search settings' }).fill('queue alert');
     await page
       .getByRole('region', { name: 'Settings search results' })
-      .getByRole('button', { name: 'Open Queue alert age (seconds) in Operations · Advanced' })
+      .getByRole('button', {
+        name: 'Open Alert when a turn waits in Operations · Alert timing · Advanced',
+      })
       .click();
     await expect(setting(page, 'queue_alert_after_s')).toBeFocused();
     await expect(setting(page, 'queue_alert_after_s')).toBeInViewport();

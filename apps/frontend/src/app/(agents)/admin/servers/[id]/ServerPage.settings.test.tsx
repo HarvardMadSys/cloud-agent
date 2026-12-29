@@ -25,7 +25,7 @@ describe('runtime settings', () => {
     {
       key: 'agent_timeout_s',
       env: 'AGENT_TIMEOUT_S',
-      label: 'Turn time limit',
+      label: 'Longest turn',
       description: 'How long one agent turn may run before the host stops it.',
       unit: 'seconds',
       default: 3600,
@@ -87,10 +87,8 @@ describe('runtime settings', () => {
       'href',
       '/admin/settings?tab=sandbox',
     );
-    expect(screen.queryByLabelText('Turn time limit for all servers')).not.toBeInTheDocument();
-    const timeout = within(panel)
-      .getByRole('rowheader', { name: 'Turn time limit' })
-      .closest('tr')!;
+    expect(screen.queryByLabelText('Longest turn for all servers')).not.toBeInTheDocument();
+    const timeout = within(panel).getByRole('rowheader', { name: 'Longest turn' }).closest('tr')!;
     expect(within(timeout).getByText('2 h')).toBeInTheDocument();
     expect(within(timeout).getByText('set for all servers')).toBeInTheDocument();
     const sessions = within(panel)
@@ -116,7 +114,7 @@ describe('runtime settings', () => {
     const cpuDefinition = {
       key: 'sandbox_cpu_millicores',
       env: 'AGENT_SANDBOX_CPU_MILLICORES',
-      label: 'Container CPU',
+      label: 'CPU',
       description: 'CPU limit for new sandboxes. Existing sandboxes keep their limit.',
       unit: 'millicores',
       default: 2000,
@@ -140,9 +138,9 @@ describe('runtime settings', () => {
     openServer('runner-a', 'settings');
 
     const panel = await screen.findByRole('region', { name: 'Sandbox settings for runner-a' });
-    const input = within(panel).getByLabelText('Container CPU for runner-a');
+    const input = within(panel).getByLabelText('CPU for runner-a');
     expect(input).toHaveAttribute('placeholder', '4');
-    expect(within(panel).getByLabelText(/^Container CPU .* unit$/)).toHaveTextContent(/^vCPU$/);
+    expect(within(panel).getByLabelText(/^CPU .* unit$/)).toHaveTextContent(/^vCPU$/);
     expect(within(panel).getByText('2 vCPU')).toBeInTheDocument();
     fireEvent.change(input, { target: { value: '1.25' } });
     fireEvent.submit(input.closest('form')!);
@@ -164,22 +162,17 @@ describe('runtime settings', () => {
     expect(
       await within(panel).findByText('set for all servers · applying 4 vCPU'),
     ).toBeInTheDocument();
-    expect(within(panel).getByLabelText('Container CPU for runner-a')).toHaveAttribute(
-      'placeholder',
-      '4',
-    );
+    expect(within(panel).getByLabelText('CPU for runner-a')).toHaveAttribute('placeholder', '4');
   });
 
   it('offers the deployment default after reset even when the host reports an old environment value', async () => {
     answerPool(settingsPool([settingsHost({ settings_local: { agent_timeout_s: 999 } })]));
     openServer('runner-a', 'settings');
     const panel = await screen.findByRole('region', { name: 'Sandbox settings for runner-a' });
-    const input = within(panel).getByLabelText('Turn time limit for runner-a');
+    const input = within(panel).getByLabelText('Longest turn for runner-a');
     expect(input).toHaveAttribute('placeholder', '1');
-    expect(within(panel).getByLabelText(/^Turn time limit .* unit$/)).toHaveTextContent(/^h$/);
-    const timeout = within(panel)
-      .getByRole('rowheader', { name: 'Turn time limit' })
-      .closest('tr')!;
+    expect(within(panel).getByLabelText(/^Longest turn .* unit$/)).toHaveTextContent(/^h$/);
+    const timeout = within(panel).getByRole('rowheader', { name: 'Longest turn' }).closest('tr')!;
     expect(within(timeout).getByText('deployment default')).toBeInTheDocument();
     expect(within(timeout).queryByText(/applying/)).not.toBeInTheDocument();
   });

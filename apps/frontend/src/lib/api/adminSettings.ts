@@ -10,12 +10,16 @@ export type AdminSettingValue = string | number | boolean;
 export interface AdminSettingDefinition {
   key: string;
   label: string;
+  /** The name the admin pages showed before, which the search still finds. */
+  former_label?: string;
   description: string;
   /** `page.md#section`. */
   guide?: string;
   category: string;
   kind: 'string' | 'boolean' | 'integer' | 'number';
   default: AdminSettingValue;
+  /** The unit an amount is stored in; a plain count has none. */
+  unit?: string;
   minimum?: number;
   maximum?: number;
   choices?: string[];
