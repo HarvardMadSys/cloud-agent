@@ -17,6 +17,7 @@ from tests.support.usage import job_usage_inputs
 
 from cloud_agent.domain import thread_stats
 from cloud_agent.domain.attempt_rollup_state import RECENT_RESPONSES
+from cloud_agent.domain.execution import ReportedEvent
 from cloud_agent.domain.thread_stats import AttemptStatsRollup, reduce_attempts, summarize_thread
 from cloud_agent.storage._sql import attempt_rollups
 from cloud_agent.storage._sql.attempt_rollups import STATE_REWRITE_EVENTS
@@ -118,7 +119,7 @@ async def _retry(pool, job: dict[str, Any], fence: dict[str, int]) -> dict[str, 
     return {"attempt_id": attempt_id, "lease_generation": 1}
 
 
-async def _appended(store: Storage, fence: dict[str, int], events: list[tuple]) -> None:
+async def _appended(store: Storage, fence: dict[str, int], events: list[ReportedEvent]) -> None:
     assert await store.attempt_commands.append_events(**fence, events=events) is not None
 
 
@@ -187,7 +188,7 @@ async def test_resumed_reads_equal_the_full_reduction_through_the_batch_path(job
             batch = []
             for _ in range(rng.randrange(1, 9)):
                 client_seq += 1
-                batch.append((*turn.event(), client_seq))
+                batch.append(ReportedEvent(*turn.event(), client_seq))
             if rng.random() < 0.25:
                 rng.shuffle(batch)
             if held is None and rng.random() < 0.15:
@@ -238,9 +239,9 @@ async def _stored_sequences(pool, attempt_id: int) -> tuple[int, int | None]:
     return row["event_seq"], row["state_seq"]
 
 
-def _calls(first: int, count: int, *, client_seq: int) -> list[tuple]:
+def _calls(first: int, count: int, *, client_seq: int) -> list[ReportedEvent]:
     """``count`` model calls, each a thought and a tool call reporting its usage, and a result."""
-    events: list[tuple] = []
+    events: list[ReportedEvent] = []
     for call in range(first, first + count):
         usage = {"input_tokens": 5, "cache_read_input_tokens": 20_000 + call, "output_tokens": 50}
         for event_type, payload in (
@@ -249,7 +250,7 @@ def _calls(first: int, count: int, *, client_seq: int) -> list[tuple]:
             ("tool_result", {"tool_use_id": f"toolu_{call}", "is_error": False}),
         ):
             client_seq += 1
-            events.append((event_type, payload, client_seq))
+            events.append(ReportedEvent(event_type, payload, client_seq))
     return events
 
 
@@ -308,7 +309,11 @@ async def test_a_folded_call_reporting_again_is_reduced_from_the_first_event(job
 
     # The first call, long folded into the stored totals, reports more output:
     # the read resumes, meets it, and reduces every event again.
-    late = [("usage", {"usage": {"output_tokens": 900}, "usage_id": "msg_0"}, 3 * calls + 1)]
+    late = [
+        ReportedEvent(
+            "usage", {"usage": {"output_tokens": 900}, "usage_id": "msg_0"}, 3 * calls + 1
+        )
+    ]
     await _appended(job_store, fence, late)
     read = await _rows_read(counts, lambda: _usage_holds(measured, job_pool, job))
     assert read == 1 + (3 * calls + 1)
@@ -363,8 +368,8 @@ async def test_a_state_that_failed_is_cleared_when_the_rebuild_leaves_none(
     # more calls open than a state keeps.
     monkeypatch.setattr(thread_stats, "MAX_OPEN_TOOLS", 0)
     late = [
-        ("usage", {"usage": {"output_tokens": 900}, "usage_id": "msg_0"}, 301),
-        ("tool_use", {"id": "toolu_open"}, 302),
+        ReportedEvent("usage", {"usage": {"output_tokens": 900}, "usage_id": "msg_0"}, 301),
+        ReportedEvent("tool_use", {"id": "toolu_open"}, 302),
     ]
     await _appended(job_store, fence, late)
     with caplog.at_level(logging.DEBUG, logger=attempt_rollups.__name__):
@@ -379,7 +384,7 @@ async def test_a_state_that_failed_is_cleared_when_the_rebuild_leaves_none(
 
     # With no state left, the next read reduces from the first event once,
     # instead of resuming into the same call and starting over again.
-    await _appended(job_store, fence, [("thinking", {"text": "..."}, 303)])
+    await _appended(job_store, fence, [ReportedEvent("thinking", {"text": "..."}, 303)])
     assert await _rows_read(counts, lambda: _usage_holds(measured, job_pool, job)) == 303
 
 

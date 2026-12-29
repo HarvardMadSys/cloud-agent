@@ -5,6 +5,7 @@ from __future__ import annotations
 import contextlib
 import queue
 import time
+from datetime import datetime
 from typing import TYPE_CHECKING, Any, NamedTuple
 
 import httpx
@@ -12,6 +13,7 @@ import httpx
 from cloud_agent_host import question_change_signals
 from cloud_agent_host.bounded_output import OutputPump, TextTail
 from cloud_agent_host.claimed_job import ClaimedJob, LeaseLost
+from cloud_agent_host.error_pages import without_page, without_page_in
 from cloud_agent_host.logging_utils import get_logger
 from cloud_agent_host.runtimes import SERVER_FAILED_PREFIX, NormalizedEvent, cut_once_masked
 from cloud_agent_host.sandbox_manager_client import (
@@ -164,6 +166,21 @@ _TURN_RESOURCES_KEYS = (
 )
 
 
+def _event_as_read(
+    event_type: str, payload: dict[str, Any], frame: dict[str, Any]
+) -> NormalizedEvent:
+    """The event of ``frame``, at the time the sandbox manager read it from the CLI.
+
+    A time that cannot be read is not known, and never costs the event: the control plane refuses
+    a whole upload for one time without a zone.
+    """
+    try:
+        occurred_at = datetime.fromisoformat(frame["occurred_at"])
+    except (LookupError, TypeError, ValueError):
+        return NormalizedEvent(event_type, payload, None)
+    return NormalizedEvent(event_type, payload, occurred_at if occurred_at.tzinfo else None)
+
+
 def _reportable_turn_resources(payload: Any) -> dict[str, Any] | None:
     """The snapshot to post; ``None`` for a turn nobody measured, never an empty one."""
     if (
@@ -281,7 +298,7 @@ class _TurnRelay:
             return None
         if kind == "error":
             self._result_frame = frame
-            detail = str(frame.get("detail") or "shared turn failed")
+            detail = without_page(str(frame.get("detail") or "shared turn failed"))
             if frame.get("session_gone") is True:
                 self._agent_error = ""
                 self._sandbox_error = self._control.redactor.head(detail, 900)
@@ -309,7 +326,9 @@ class _TurnRelay:
         if self._on_saved_session is not None and frame.get("saved_session_id"):
             self._on_saved_session(str(frame["saved_session_id"]))
         event_type = str(frame.get("event_type") or "")
-        payload = _relayed_payload(self._control, frame.get("payload"))
+        # Before the cut, which could take the page's title.
+        reported = without_page_in(event_type, frame.get("payload"))
+        payload = _relayed_payload(self._control, reported)
         # A call stopped on purpose, or an edit with nothing to change, did not fail.
         if (
             event_type == "tool_result"
@@ -323,7 +342,7 @@ class _TurnRelay:
             if text:
                 self._agent_error = text
         if event_type:
-            self._control.append_event(NormalizedEvent(event_type, payload))
+            self._control.append_event(_event_as_read(event_type, payload, frame))
 
     def _outcome_of_result(self) -> _TurnOutcome:
         """The outcome of a stream that is over, by its result frame."""

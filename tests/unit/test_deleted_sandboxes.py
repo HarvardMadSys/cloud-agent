@@ -17,6 +17,7 @@ from typing import TYPE_CHECKING
 import httpx
 import pytest
 from tests.support.archive_policy import hooked_supervisor
+from tests.support.process_backend import ProcessBackend
 from tests.support.supervisor_stand_ins import StandInManager
 
 from cloud_agent_host.archive.deleted_sandboxes import DeletedSandboxes
@@ -26,7 +27,7 @@ from cloud_agent_host.archive.sandbox_deletion_backup import (
 )
 from cloud_agent_host.container.chat_sandbox import ChatSandboxSpec, RetainedChatLost
 from cloud_agent_host.container.chat_sandbox_models import SandboxRestoreFailed
-from cloud_agent_host.container.sandbox import ProcessBackend, SandboxError
+from cloud_agent_host.container.sandbox import SandboxError
 from cloud_agent_host.sandbox_manager import create_app
 from cloud_agent_host.session_lifecycle import SessionLeaseLost
 from cloud_agent_host.supervisor.shared_session_state import SharedMemberManifest

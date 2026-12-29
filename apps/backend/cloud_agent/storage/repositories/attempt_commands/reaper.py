@@ -14,6 +14,7 @@ from cloud_agent.domain.execution import (
     FAILED,
     QUEUED,
     TERMINAL_STATES,
+    ReportedEvent,
 )
 from cloud_agent.ports.attempt_commands import AttemptCommands
 from cloud_agent.storage._sql.events import insert_events
@@ -214,15 +215,8 @@ async def _write_outcome(conn: Any, job_id: str, outcome: _Outcome) -> None:
             outcome.detail,
         )
     elif outcome.action == QUEUED:
-        # The next attempt answers for itself: an abandoned attempt's report is no evidence
-        # about the retry.
         await conn.execute(
-            "UPDATE agent_jobs SET state = 'queued', "
-            "goal_report_parse = NULL, goal_report_outcome = NULL, "
-            "goal_report_reason = NULL, goal_report_detail = NULL, "
-            "updated_at = NOW() "
-            "WHERE id = $1",
-            job_id,
+            "UPDATE agent_jobs SET state = 'queued', updated_at = NOW() WHERE id = $1", job_id
         )
         await conn.execute(HAND_OVER_AGAIN_SQL, job_id)
 
@@ -284,7 +278,7 @@ class ReaperMixin(AttemptCommandsBase, AttemptCommands):
             conn,
             job_id=job_id,
             attempt_id=attempt_id,
-            events=[(EVENT_ATTEMPT_SUPERSEDED, superseded, None)],
+            events=[ReportedEvent.now(EVENT_ATTEMPT_SUPERSEDED, superseded)],
         )
         lapsed = await _end_lapsed_restore(conn, row, _lapsed_turn(row))
         lapsed, cleanup_residency = await _end_member_turn(conn, row, lapsed)

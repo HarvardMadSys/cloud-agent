@@ -131,7 +131,7 @@ class _AcpProcess:
     def stderr_text(self) -> str:
         return ""
 
-    def request_prefixes(self) -> list[dict]:
+    def meter_records(self) -> list[Any]:
         return []
 
     def methods(self) -> list[str]:
@@ -399,6 +399,18 @@ def test_a_session_picked_up_by_load_drops_the_history_it_replays(tmp_path) -> N
 
     assert process.methods() == ["initialize", "session/load", "session/prompt"]
     assert messages == ["New answer."]
+
+
+def test_a_refusal_names_the_page_it_quotes_by_its_title(tmp_path) -> None:
+    page = "<!DOCTYPE html><html><head><title>520: unknown error</title></head></html>"
+    error = {"code": -32603, "message": f"API error (status 520): {page}"}
+    process = _AcpProcess(_initialized(), _answer("session-new-2", error=error))
+    session, _ = _session(process, tmp_path, agent="grok")
+
+    with pytest.raises(DriverError) as refused:
+        session.ensure_started(model=_MODEL, reasoning_effort=None)
+
+    assert str(refused.value).endswith("API error (status 520): 520: unknown error")
 
 
 def test_an_agent_that_cannot_pick_its_session_up_is_refused(tmp_path) -> None:

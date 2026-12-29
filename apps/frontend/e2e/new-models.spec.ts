@@ -220,7 +220,7 @@ test('a keyboard opens the panel, adds a model, and goes on to the next', async 
 test('rows out of view stay new until they are scrolled into view', async ({ page }) => {
   await page.setViewportSize(LAPTOP);
   // Enough that the list never shows the middle one from either end, however tall it is.
-  const many = [...'abcdefghijk'].map((letter) => `kept-${letter}`);
+  const many = [...'abcdefghijklm'].map((letter) => `kept-${letter}`);
   // Registered last, so it answers before the one every test shares.
   await page.route('**/api/v1/agent/model-connections/kept-models', (route) =>
     route.fulfill({
@@ -246,12 +246,12 @@ test('rows out of view stay new until they are scrolled into view', async ({ pag
   const panel = page.getByRole('dialog', { name: CHIP });
   const section = panel.getByRole('region', { name: 'New models' });
   await expect(
-    section.getByRole('button', { name: 'Add kept-k', exact: true }),
+    section.getByRole('button', { name: 'Add kept-m', exact: true }),
   ).not.toBeInViewport();
   await panel.getByRole('button', { name: /^\d+ new models available$/ }).click();
   await expect(section.getByRole('button', { name: 'Add kept-a', exact: true })).toBeInViewport();
   await expect.poll(remembered).toContain('kept-a');
-  expect(await remembered()).not.toContain('kept-k');
+  expect(await remembered()).not.toContain('kept-m');
   await expect(chip.locator('[data-new-models]')).toHaveCount(1);
 
   // A jump to the end passes rows it never shows: those stay new.
@@ -260,7 +260,7 @@ test('rows out of view stay new until they are scrolled into view', async ({ pag
     list.scrollTop = list.scrollHeight;
   });
   await page.waitForTimeout(200);
-  expect(await remembered()).toContain('kept-k');
+  expect(await remembered()).toContain('kept-m');
   expect(await remembered()).not.toContain('kept-f');
   await expect(chip.locator('[data-new-models]')).toHaveCount(1);
   await seeEach(page, many);

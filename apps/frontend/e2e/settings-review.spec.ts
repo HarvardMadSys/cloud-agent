@@ -1,5 +1,6 @@
 import { type Page } from '@playwright/test';
 import { noUnknownCalls } from './fixture';
+import { settled } from './motion';
 import { expect, test } from './network-change';
 
 const ALIAS = 'https://agent.example.org';
@@ -146,18 +147,17 @@ test('the Web app URL warns when it names another origin, and still saves', asyn
   await expect(page.getByText('Web app URL', { exact: true })).toBeVisible();
   await page.screenshot({ path: testInfo.outputPath('warning.png') });
 
-  await page.getByRole('button', { name: 'Edit Public addresses settings' }).click();
   const field = page.getByRole('textbox', { name: 'Web app URL' });
   await expect(field).toHaveAccessibleDescription(/This console is open at/);
   const other = 'https://other.example.org';
   await field.fill(other);
   await expect(page.getByText(/^This console is open at/)).toHaveText(warning(other));
-  await page.getByRole('button', { name: 'Review Public addresses changes' }).click();
+  await page.getByRole('button', { name: 'Review', exact: true }).click();
 
-  const dialog = page.getByRole('dialog', { name: 'Review changes' });
+  const dialog = page.getByRole('dialog', { name: 'Review 1 change' });
   await expect(dialog.getByText(warning(other))).toBeVisible();
   await page.screenshot({ path: testInfo.outputPath('warning-review.png') });
-  await dialog.getByRole('button', { name: 'Apply changes' }).click();
+  await dialog.getByRole('button', { name: 'Save' }).click();
   await expect(dialog).toBeHidden();
   expect(saved).toEqual([{ settings: { web_base_url: other }, expected_revision: 1 }]);
   // By its id: the closed dialog's fading copy repeats the sentence for a moment.
@@ -165,3 +165,23 @@ test('the Web app URL warns when it names another origin, and still saves', asyn
     warning(other),
   );
 });
+
+for (const width of [1100, 404])
+  test(`the bar of a card stands over the one of the page at ${width}px`, async ({
+    page,
+  }, testInfo) => {
+    await page.setViewportSize({ width, height: 760 });
+    await page.goto('/admin/settings?tab=general');
+    await page.getByRole('textbox', { name: 'Web app URL' }).fill('https://other.example.org');
+    const unsaved = page.getByRole('region', { name: 'Unsaved changes' });
+    await expect(unsaved.getByRole('button', { name: 'Review' })).toBeInViewport({ ratio: 1 });
+    await page.getByRole('tab', { name: 'Sandbox' }).click();
+    await page.getByRole('button', { name: 'Edit Session resources' }).click();
+    await page.getByRole('spinbutton', { name: 'Turn time limit for all servers' }).fill('2');
+    const review = page.getByRole('button', { name: 'Review Session resources changes' });
+    await expect(review).toBeInViewport({ ratio: 1 });
+    await settled(unsaved);
+    const [card, bar] = [(await review.boundingBox())!, (await unsaved.boundingBox())!];
+    expect(card.y + card.height).toBeLessThanOrEqual(bar.y);
+    await page.screenshot({ path: testInfo.outputPath('two-bars.png') });
+  });

@@ -10,6 +10,8 @@ from __future__ import annotations
 from typing import TYPE_CHECKING, ClassVar
 
 from cloud_agent_host.drivers import DriverError
+from cloud_agent_host.member_setup.mcp_helpers import install_mcp_helpers_once
+from cloud_agent_host.member_setup.runtime_install import ensure_downloaded_runtime_once
 from cloud_agent_host.platform_instructions import platform_instructions
 
 if TYPE_CHECKING:
@@ -19,6 +21,8 @@ if TYPE_CHECKING:
     from cloud_agent_host.launch.runtime import RuntimeFacet
     from cloud_agent_host.member_setup.member_preparation import MemberPreparation
     from cloud_agent_host.resident_transport import ResidentLaunch, ResidentTransport
+    from cloud_agent_shared.fork_prompt import ForkPrompt
+    from cloud_agent_shared.interrupted_runs import NumberedTurns
 
 
 class MemberLaunch:
@@ -72,11 +76,11 @@ class MemberLaunch:
         The MCP helpers replace the ones a retained container's image shipped.
         """
         if runtime.runtime_version:
-            context.manager.ensure_downloaded_runtime(
-                context.spec, runtime.runtime_id, runtime.runtime_version
+            ensure_downloaded_runtime_once(
+                context.commands, context.spec, runtime.runtime_id, runtime.runtime_version
             )
         if runtime.mcp_server_ids or self.always_uses_mcp_helpers:
-            context.manager.ensure_mcp_helpers(context.spec, runtime.runtime_id)
+            install_mcp_helpers_once(context.commands, context.spec, runtime.runtime_id)
 
     def install_plugins(
         self,
@@ -157,13 +161,15 @@ class MemberLaunch:
         operation_id: str,
         source_id: str,
         source_native_turn_no: int,
-        latest_native_turn_no: int | None,
+        numbered: NumberedTurns | None,
+        prompt: ForkPrompt | None,
         baseline: set[str] | None,
     ) -> str:
         """Ask the CLI for the fork's child session; return its id. By default, the live session.
 
-        ``latest_native_turn_no`` is how many prompts the source's history has to hold, or None
-        if the control plane does not ask for the count.
+        ``numbered`` is what the source's history is compared with to find the turn, or None if the
+        control plane does not ask for it. ``prompt`` is the turn's, for an agent whose history is
+        searched for it.
         """
         fork = getattr(source.session, "fork_native", None)
         if fork is None:
@@ -173,7 +179,7 @@ class MemberLaunch:
                 source_session_id=source_id,
                 operation_id=operation_id,
                 source_native_turn_no=source_native_turn_no,
-                latest_native_turn_no=latest_native_turn_no,
+                numbered=numbered,
             )
             or ""
         )

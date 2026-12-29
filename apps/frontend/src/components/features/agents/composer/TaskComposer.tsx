@@ -1,6 +1,14 @@
 'use client';
 
-import { useCallback, useEffect, useId, useRef, useState, type CSSProperties } from 'react';
+import {
+  useCallback,
+  useEffect,
+  useId,
+  useReducer,
+  useRef,
+  useState,
+  type CSSProperties,
+} from 'react';
 import type { AgentConfigApi, AgentPluginInputApi } from '@/lib/api/agents';
 import { isFirstVisit, useFirstRun } from '../firstRun';
 import { GettingStartedChecklist } from './GettingStartedChecklist';
@@ -46,10 +54,10 @@ import { selectableRepos, sourceControlState } from './repositoryChoice';
 import { runReadiness } from './runReadiness';
 import { useRoomUnderBox } from './roomUnderBox';
 import { ComposerModeNotices } from './SubscriptionMode';
-import { taskAccountLayout } from './taskAccountLayout';
 import { DeferredPreTaskSignIn } from '../workspace/DeferredPreTaskSignIn';
 import type { PreTaskSignInTarget } from '../workspace/PreTaskSignInDialog';
 import { taskBoxClass, TaskControlsOutline } from './taskBox';
+import { TaskRow } from './TaskRow';
 import { useFocusOnArrival } from './useFocusOnArrival';
 import { useGitHubTrip } from './useGitHubTrip';
 import { useNewTaskConfig } from './useNewTaskConfig';
@@ -59,7 +67,8 @@ import { useTypedTask } from './useTypedTask';
 import { useComposerMode } from './useComposerMode';
 import { useComposerModel } from './useComposerModel';
 import { useEnvironmentStatus } from './useEnvironmentStatus';
-import { EnvironmentPicker, type EnvironmentSelection } from '../environment/EnvironmentPicker';
+import { EnvironmentPicker } from '../environment/EnvironmentPicker';
+import type { EnvironmentSelection } from '../environment/useEnvironmentChoice';
 import { useStartModel } from './useStartModel';
 import { UserAvatar } from './UserAvatar';
 import { DeferredHomeInsights } from './DeferredHomeInsights';
@@ -104,6 +113,8 @@ function ComposerEnvironmentSlot({
   namedProjects,
   availableRepos,
   open,
+  reread,
+  onOpen,
   onClose,
   onChange,
   onStatusChange,
@@ -115,6 +126,8 @@ function ComposerEnvironmentSlot({
   namedProjects: readonly NamedProjectApi[];
   availableRepos: string[];
   open: boolean;
+  reread: number;
+  onOpen: () => void;
   onClose: () => void;
   onChange: (selection: EnvironmentSelection | null) => void;
   onStatusChange: (status: ReturnType<typeof useEnvironmentStatus>[0]) => void;
@@ -142,6 +155,8 @@ function ComposerEnvironmentSlot({
       repo={temporary ? '' : repo}
       temporary={temporary}
       open={open}
+      reread={reread}
+      onOpen={onOpen}
       onClose={onClose}
       onChange={onChange}
       onStatusChange={onStatusChange}
@@ -258,6 +273,7 @@ function TaskComposerContent({ initialRepo, userId }: { initialRepo?: string; us
     null,
   );
   const [environmentOpen, setEnvironmentOpen] = useState(false);
+  const [environmentReread, rereadEnvironments] = useReducer((count: number) => count + 1, 0);
   const environmentSummary = useEnvironmentSummary();
   const [repoPickerOpen, setRepoPickerOpen] = useState(false);
   // Enter with no repository opens the picker; the choice then hands the caret back to the task.
@@ -392,6 +408,7 @@ function TaskComposerContent({ initialRepo, userId }: { initialRepo?: string; us
     setGoalHint,
     setSubmitting,
     setError,
+    rereadEnvironments,
     t,
   });
   const goalCommand = useGoalCommand({
@@ -508,18 +525,6 @@ function TaskComposerContent({ initialRepo, userId }: { initialRepo?: string; us
     </>
   );
 
-  const layout = taskAccountLayout(
-    {
-      config,
-      modes,
-      model: composerModel,
-      onSignIn: openPlanSignIn,
-      onOpenModels: () => setSettingsOpen(true),
-    },
-    projectControls,
-    loading,
-  );
-
   return (
     <NewTaskFrame room={room}>
       <NewTaskHeading
@@ -604,13 +609,15 @@ function TaskComposerContent({ initialRepo, userId }: { initialRepo?: string; us
                 namedProjects={namedProjects}
                 availableRepos={selectableRepos(config)}
                 open={environmentOpen}
+                reread={environmentReread}
+                onOpen={() => setEnvironmentOpen(true)}
                 onClose={() => setEnvironmentOpen(false)}
                 onChange={setEnvironmentSelection}
                 onStatusChange={setEnvironmentStatus}
                 onSummaryChange={environmentSummary.onChange}
               />
               <div className="p-2">
-                <div className={layout.toolbarClass}>
+                <div className="flex min-w-0 items-center gap-0.5">
                   <ComposerPlusMenu
                     toolbar
                     tooltipSide="below"
@@ -647,8 +654,7 @@ function TaskComposerContent({ initialRepo, userId }: { initialRepo?: string; us
                       focusDraft={() => taskBox.current?.focus()}
                     />
                   </ComposerOptionsPanel>
-                  {layout.project}
-                  <div className={layout.modelClass}>
+                  <div className="ui-task-model flex min-w-0 flex-1 items-center justify-end">
                     <TaskRunSettings
                       open={settingsOpen}
                       onOpenChange={setSettingsOpen}
@@ -671,7 +677,15 @@ function TaskComposerContent({ initialRepo, userId }: { initialRepo?: string; us
         </ComposerFrame.Provider>
       </div>
 
-      {layout.footer}
+      <TaskRow
+        loading={loading}
+        project={projectControls}
+        config={config}
+        modes={modes}
+        model={composerModel}
+        onSignIn={openPlanSignIn}
+        onOpenModels={() => setSettingsOpen(true)}
+      />
 
       <NewTaskStatus
         pluginsBlocked={pluginsBlocked}

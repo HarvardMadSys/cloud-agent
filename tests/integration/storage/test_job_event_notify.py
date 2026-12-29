@@ -22,6 +22,7 @@ from tests.support.change_wakes import RecordedWakes
 from tests.support.db import db_config
 from tests.support.observers import held_notifications
 
+from cloud_agent.domain.execution import ReportedEvent
 from cloud_agent.ports.change_wakes import (
     JOB_EVENTS_CHANNEL,
     OWNER_CHANGES_CHANNEL,
@@ -147,7 +148,10 @@ async def test_state_changes_notify_at_commit_and_stored_events_after_it(job_sto
         assert await job_store.attempt_commands.append_events(
             attempt_id=claim["attempt_id"],
             lease_generation=claim["lease_generation"],
-            events=[("message", {"text": "one"}, 1), ("tool_use", {"name": "ls"}, 2)],
+            events=[
+                ReportedEvent("message", {"text": "one"}, 1),
+                ReportedEvent("tool_use", {"name": "ls"}, 2),
+            ],
         )
         assert await heard.next() == job["id"]
         assert await _nothing_heard_since(heard, job_pool), "one notification per transaction"
@@ -196,9 +200,9 @@ async def test_an_upload_commits_without_notifying_anyone(job_store, job_pool):
             attempt_id=claim["attempt_id"],
             lease_generation=claim["lease_generation"],
             events=[
-                ("raw", {"protocol": "reply-preview", "delta": "Look"}, 1),
-                (*_TOOL_CALL, 2),
-                (*_ANSWER, 3),
+                ReportedEvent("raw", {"protocol": "reply-preview", "delta": "Look"}, 1),
+                ReportedEvent(*_TOOL_CALL, 2),
+                ReportedEvent(*_ANSWER, 3),
             ],
         )
 
@@ -252,7 +256,7 @@ async def test_a_stored_event_wakes_this_process_at_once_and_another_through_its
             assert await writer.attempt_commands.append_events(
                 attempt_id=claim["attempt_id"],
                 lease_generation=claim["lease_generation"],
-                events=[(*_TOOL_CALL, 1), (*_ANSWER, 2)],
+                events=[ReportedEvent(*_TOOL_CALL, 1), ReportedEvent(*_ANSWER, 2)],
             )
             owned = [
                 (job["user_id"], "usage", job["id"]),
@@ -298,21 +302,26 @@ async def test_every_writer_of_an_event_wakes_its_job_once_it_has_committed(job_
     )
     assert (wakes.job_events, wakes.owner_changes) == ([job["id"]], []), "no usage, no usage wake"
     wakes.clear()
-    assert await store.attempt_commands.append_events(**fence, events=[(*_TOOL_CALL, 1)])
+    assert await store.attempt_commands.append_events(
+        **fence, events=[ReportedEvent(*_TOOL_CALL, 1)]
+    )
     assert wakes.job_events == [job["id"]]
     assert wakes.owner_changes == [OwnerChange(job["user_id"], "usage", job["id"])]
     wakes.clear()
     # An answer moved the conversation; a child agent's reply does not.
-    assert await store.attempt_commands.append_events(**fence, events=[(*_ANSWER, 2)])
+    assert await store.attempt_commands.append_events(**fence, events=[ReportedEvent(*_ANSWER, 2)])
     assert wakes.job_events == [job["id"]]
     assert wakes.owner_changes == [OwnerChange(job["user_id"], "thread", job["thread_id"])]
     wakes.clear()
     child = ("message", {"text": "From the child agent.", "parent_tool_use_id": "toolu_1"})
-    assert await store.attempt_commands.append_events(**fence, events=[(*child, 3)])
+    assert await store.attempt_commands.append_events(**fence, events=[ReportedEvent(*child, 3)])
     assert (wakes.job_events, wakes.owner_changes) == ([job["id"]], [])
     wakes.clear()
     stale = {**fence, "lease_generation": fence["lease_generation"] + 1}
-    assert await store.attempt_commands.append_events(**stale, events=[(*_TOOL_CALL, 4)]) is None
+    assert (
+        await store.attempt_commands.append_events(**stale, events=[ReportedEvent(*_TOOL_CALL, 4)])
+        is None
+    )
     assert (wakes.job_events, wakes.owner_changes) == ([], []), "nothing stored, nobody woken"
 
     # A claim handed back before its turn began: the control event it stores.

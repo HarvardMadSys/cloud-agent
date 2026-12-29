@@ -24,6 +24,7 @@ from tests.support.db import db_config
 
 from cloud_agent.api import changes
 from cloud_agent.api._job_views import mid_turn_input_supported
+from cloud_agent.domain.execution import ReportedEvent
 from cloud_agent.domain.goals import GoalAction
 from cloud_agent.domain.pending_messages import QUEUE_PAUSED_STOPPED
 from cloud_agent.schemas.goals import GoalInput
@@ -183,7 +184,7 @@ async def _running_turn(store) -> tuple[str, str, Callable[[], Awaitable[None]]]
 
     async def answer() -> None:
         assert await store.attempt_commands.append_events(
-            **fence, events=[("message", {"text": "Still working"}, next(sequence))]
+            **fence, events=[ReportedEvent("message", {"text": "Still working"}, next(sequence))]
         )
 
     return job["user_id"], job["thread_id"], answer

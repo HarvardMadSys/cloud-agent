@@ -451,7 +451,6 @@ FAMILIES: tuple[Family, ...] = (
         "setting; changing the boundary is a design change.",
         names=(
             "AGENT_SANDBOX_BACKEND",
-            "AGENT_SANDBOX_ALLOW_UNISOLATED",
             "AGENT_SANDBOX_IMAGE",
             "AGENT_SANDBOX_NAMESPACE",
             "AGENT_EGRESS_CHAT_NETWORK_POOL",
@@ -636,9 +635,6 @@ FAMILIES: tuple[Family, ...] = (
             "COMPOSE_PROJECT_NAME",
             "PATH",
             "HOME",
-            "LANG",
-            "LC_ALL",
-            "TERM",
             "TMPDIR",
             "HOSTNAME",
             "DOCKER_HOST",
@@ -711,6 +707,7 @@ FAMILIES: tuple[Family, ...] = (
             "CLOUD_AGENT_E2E_WORKERS",
             "CLOUD_AGENT_E2E_SKIP_BUILD",
             "CLOUD_AGENT_BUILD_SKIP_CHECKS",
+            "CLOUD_AGENT_BUILD_WITHOUT_VSCODE",
             "CI",
             "CI_LOG_DIR",
             "DEPLOY_PEER_JOB",
@@ -816,8 +813,8 @@ ENVIRONMENT_COPIES: dict[tuple[str, str], str] = {
         "the ssh client, minus SSH_AUTH_SOCK so no agent is forwarded"
     ),
     (
-        "apps/backend/cloud_agent_host/container/chat_sandbox_members.py",
-        "MemberExecMixin.exec_client_env",
+        "apps/backend/cloud_agent_host/container/sandbox_commands.py",
+        "SandboxCommands.exec_client_env",
     ): ("the Docker CLI's own configuration; sandbox values are added only by name"),
     ("apps/backend/cloud_agent_host/container/exact_container.py", "ExactContainer.run_bytes"): (
         "a Docker CLI call, configured by the host's Docker client variables"

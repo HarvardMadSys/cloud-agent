@@ -2,14 +2,15 @@
 
 import type { RefObject } from 'react';
 import { useT } from '@/components/providers';
+import { Button } from '@/components/ui/Button';
 import { Disclosing } from '@/components/ui/Disclosing';
 import { Select } from '@/components/ui/Select';
 import { importEnvironmentVariables, previewEnvironmentImport } from '@/lib/api/environments';
 import type { EnvironmentConfig, EnvironmentTeam, VariableEdit } from '@/lib/api/environments';
-import type { Action } from '@/lib/useAction';
 import { ArrowIcon } from './EnvironmentActions';
 import { variableCount } from './EnvironmentStatus';
 import { kindOptions, VariableEditor } from './VariableEditor';
+import type { EnvironmentRequest, Perform } from './environmentRequest';
 import { ErrorText } from '@/components/ui/ErrorText';
 import { Callout } from '@/components/ui/Callout';
 
@@ -42,7 +43,7 @@ export function VariablesTab({
   team: EnvironmentTeam | null;
   variables: VariableEdit[];
   changeVariables: (next: VariableEdit[]) => void;
-  busy: boolean;
+  busy: EnvironmentRequest | boolean;
   /** The button that opens and closes the import, which keeps focus once it is done. */
   importToggle: RefObject<HTMLButtonElement>;
   importing: boolean;
@@ -54,7 +55,7 @@ export function VariablesTab({
   save: () => Promise<EnvironmentConfig>;
   ensureSaved: () => Promise<EnvironmentConfig>;
   adopt: (next: EnvironmentConfig) => void;
-  perform: Action<never>['run'];
+  perform: Perform;
 }) {
   const t = useT();
   return (
@@ -87,7 +88,7 @@ export function VariablesTab({
           <div data-disclosure-body="" className="space-y-3 border-t border-border p-3">
             <textarea
               aria-label={t('environment.dotenv')}
-              className="ui-input min-h-28 w-full font-mono text-xs"
+              className="ui-input ui-input-code min-h-28 w-full"
               placeholder={'API_URL=https://example.com\nAPI_TOKEN=…'}
               value={dotenv}
               autoComplete="off"
@@ -137,7 +138,7 @@ export function VariablesTab({
               <button
                 type="button"
                 disabled={!dotenv.trim()}
-                aria-disabled={busy}
+                aria-disabled={busy !== false}
                 className="ui-button ui-button-secondary ui-button-held"
                 onClick={() =>
                   void perform(async () => {
@@ -155,11 +156,11 @@ export function VariablesTab({
                 {t('environment.previewImport')}
               </button>
               {preview ? (
-                <button
-                  type="button"
+                <Button
+                  look="primary"
                   disabled={preview.variables.some((item) => item.secret && !item.secret_allowed)}
-                  aria-disabled={busy}
-                  className="ui-button ui-button-primary ui-button-held"
+                  busy={busy === 'import'}
+                  held={busy !== false}
                   onClick={() =>
                     void perform(async () => {
                       const current = await ensureSaved();
@@ -179,11 +180,11 @@ export function VariablesTab({
                       setPreview(null);
                       setImporting(false);
                       importToggle.current?.focus();
-                    })
+                    }, 'import')
                   }
                 >
                   {variableCount(t, preview.variables.length, 'import')}
-                </button>
+                </Button>
               ) : null}
             </div>
           </div>

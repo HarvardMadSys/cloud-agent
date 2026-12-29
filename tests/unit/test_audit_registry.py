@@ -24,6 +24,7 @@ from cloud_agent.domain.audit import (
     actor_account_id,
     attribute,
 )
+from cloud_agent.schemas.compute import PROVIDER_DEFAULTS
 
 ROOT = Path(__file__).resolve().parents[2]
 BACKEND = ROOT / "apps" / "backend" / "cloud_agent"
@@ -59,6 +60,8 @@ _COMPUTED = {
     ("storage/repositories/account_policy.py", "write_audit"),  # record_account_audit(action=...)
     ("storage/repositories/audit.py", "insert_audit_row"),  # record_admin_action(action=...)
     ("api/deps.py", "record_admin_action"),  # log_admin_action(action=...)
+    # f"agent.compute.{provider_id}_defaults.set", for each of PROVIDER_DEFAULTS
+    ("storage/repositories/compute/profiles.py", "insert_audit_row"),
     # _audit(request, store, actor, "<name>", ...), see _provided_model_actions
     ("api/admin_operator_models.py", "log_admin_action"),
 }
@@ -142,6 +145,8 @@ def test_every_action_a_writer_names_is_known_and_declared() -> None:
     compute = _compute_actions()
     assert compute, "admin_compute writes no audit row any more?"
     assert sorted(compute - set(ACTIONS)) == []
+    defaults = {f"agent.compute.{provider}_defaults.set" for provider in PROVIDER_DEFAULTS}
+    assert sorted(defaults - set(ACTIONS)) == []
     accounts = {f"agent.local_account.{name}" for name in get_args(AdminAction)}
     assert sorted(accounts - set(ACTIONS)) == []
     provided = _provided_model_actions()

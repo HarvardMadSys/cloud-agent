@@ -74,13 +74,11 @@ class FakeProjectsMixin:
         )
         return rows
 
-    async def get_named_project(
-        self, *, user_id: str, project_id: str, include_deleted: bool = False
-    ) -> dict[str, Any] | None:
+    async def get_named_project(self, *, user_id: str, project_id: str) -> dict[str, Any] | None:
         row = self._named_projects_map().get(project_id)
         if row is None or row["user_id"] != user_id:
             return None
-        if not include_deleted and row["deleted_at"] is not None:
+        if row["deleted_at"] is not None:
             return None
         return self._project_view(row)
 
@@ -194,9 +192,6 @@ class FakeProjectsMixin:
             "affected_conversations": affected,
             "released_residencies": [],
         }
-
-    async def list_thread_repositories(self, *, thread_id: str) -> list[dict[str, Any]]:
-        return [dict(item) for item in self._thread_repos_map().get(thread_id, [])]
 
     async def record_thread_repository_bases(
         self,

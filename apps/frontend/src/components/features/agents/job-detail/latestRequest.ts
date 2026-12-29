@@ -135,7 +135,7 @@ function requestOf(event: StoredEvent): Request | null {
   if (isDelegated(payload)) return null;
   if (CLAUDE_BLOCKS.has(event.event_type)) return claudeRequest(payload);
   if (event.event_type === 'usage') {
-    // Codex's input already holds its cache; pi's does not.
+    // Codex's input already holds its cache; that of pi, OpenCode and Kilo does not.
     if (codexCall(event)) return codexInput(payload.input_tokens, payload.context_window);
     return splitInput(payload.input_tokens, payload.cache_read_tokens, payload.cache_write_tokens);
   }
@@ -144,7 +144,7 @@ function requestOf(event: StoredEvent): Request | null {
 
 /**
  * The size a Claude Code request reported only as its answer ended, for a request whose blocks are
- * held without one (`_claude_size` on the server).
+ * held without one (`_claude_end` on the server).
  */
 function lateRequest(events: readonly StoredEvent[], index: number): Request | null {
   const event = events[index];
@@ -179,9 +179,12 @@ function isResent(events: readonly StoredEvent[], index: number): boolean {
     );
 }
 
+/** What can arrive while an answer streams without ending it. */
+const BESIDE_AN_ANSWER = new Set(['raw', 'model_request']);
+
 /**
- * Whether the Claude Code answer whose block is at `index` still streams: only its own blocks and
- * raw records follow. Its size may come with its end (`_streaming` on the server).
+ * Whether the Claude Code answer whose block is at `index` still streams: only its own blocks, and
+ * what can arrive beside them, follow. Its size may come with its end (`_streaming` on the server).
  */
 function isStreaming(events: readonly StoredEvent[], index: number): boolean {
   const block = events[index];
@@ -189,7 +192,7 @@ function isStreaming(events: readonly StoredEvent[], index: number): boolean {
   const answer = asRecord(block.payload).usage_id;
   return events.slice(index + 1).every((event) => {
     const payload = asRecord(event.payload);
-    if (event.event_type === 'raw' || isDelegated(payload)) return true;
+    if (BESIDE_AN_ANSWER.has(event.event_type) || isDelegated(payload)) return true;
     if (scopeOf(event) !== scopeOf(block)) return true;
     return CLAUDE_BLOCKS.has(event.event_type) && payload.usage_id === answer;
   });

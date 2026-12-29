@@ -12,6 +12,10 @@ from typing import TYPE_CHECKING, Any
 import httpx
 
 from cloud_agent_host.claimed_job import LeaseLost
+from cloud_agent_host.control_plane_answers import (
+    NotTheControlPlane,
+    raise_for_another_refusal,
+)
 from cloud_agent_host.event_sender import OrderedSender
 from cloud_agent_host.logging_utils import get_logger
 from cloud_agent_host.measurement_delivery import DELIVERY_TIMEOUT_S
@@ -58,19 +62,35 @@ _CONTROL_PLANE_LIMITS = httpx.Limits(
 logger = get_logger(__name__)
 
 
+def worker_client(**kwargs: Any) -> httpx.Client:
+    """The client of a turn or a run, to which a proxy's refusal is an outage and not an end.
+
+    A 401, 403 or 404 is read whole to tell whose it is, also when the answer is streamed.
+    """
+    return keepalive_client(event_hooks={"response": [raise_for_another_refusal]}, **kwargs)
+
+
 def keepalive_client(**kwargs: Any) -> httpx.Client:
     """A client for the host's control-plane calls that keeps its connection."""
     return SharedClient(limits=_CONTROL_PLANE_LIMITS, **kwargs)
 
 
-def _event_json(event_type: str, payload: Any, event_seq: int) -> bytes:
+def _event_json(row: Row, event_seq: int) -> bytes:
     r"""One event, already redacted, as an upload carries it.
 
     It is flattened to the depth the control plane stores, and half a surrogate pair
     (which UTF-8 cannot encode) or a NUL (which the control plane cannot store, and the
     encoder escapes as ``\u0000``) is replaced, only when its text shows it must be.
     """
-    body = {"event_type": event_type, "payload": payload, "event_seq": event_seq}
+    payload = row.payload
+    body = {
+        "event_type": row.event_type,
+        "payload": payload,
+        "event_seq": event_seq,
+        "occurred_at": (
+            None if row.occurred_at is None else row.occurred_at.isoformat(timespec="microseconds")
+        ),
+    }
     try:
         text = _upload_json(body)
         if "\\u0000" not in text and not needs_flattening(payload, text):
@@ -112,7 +132,11 @@ def _answers_stop(response: httpx.Response) -> bool:
 
 def _log_control_failure(operation: str, job_id: str, exc: Exception) -> None:
     """Log a control call's failure, without tokens or response bodies."""
-    status = exc.response.status_code if isinstance(exc, httpx.HTTPStatusError) else None
+    status: int | None = None
+    if isinstance(exc, httpx.HTTPStatusError):
+        status = exc.response.status_code
+    elif isinstance(exc, NotTheControlPlane):
+        status = exc.status_code
     logger.warning(
         "agent_control_failure operation=%s job_id=%s error_type=%s status_code=%s",
         operation,
@@ -190,9 +214,7 @@ class ControlPlane:
     ) -> None:
         """A client for one attempt, holding ``token`` and masking ``secrets`` in every upload."""
         self._base = base_url.rstrip("/")
-        self._client = keepalive_client(
-            timeout=timeout, headers={"Authorization": f"Bearer {token}"}
-        )
+        self._client = worker_client(timeout=timeout, headers={"Authorization": f"Bearer {token}"})
         # One attempt, one counter. The number makes an upload idempotent server-side.
         self._event_seq = 0
         self._secret_values: dict[str, str] = merged_secrets(secrets or {})
@@ -269,7 +291,8 @@ class ControlPlane:
     def record_measurement(self, job_id: str, body: dict[str, Any]) -> tuple[int, dict[str, Any]]:
         """Post one measurement and return its status and body.
 
-        Nothing is raised on a non-2xx: a 409 here is a measurement conflict, not a lost lease.
+        Nothing is raised on the control plane's own non-2xx: a 409 here is a measurement
+        conflict, not a lost lease. A proxy's refusal is raised, and sent again like an outage.
         """
         response = self._client.post(
             f"{self._base}/v1/agent/worker/jobs/{job_id}/measurements",
@@ -295,9 +318,9 @@ class ControlPlane:
 
     def _queue(self, rows: list[Row]) -> None:
         """Number and queue ``rows``, already masked; the caller holds ``_appending``."""
-        for event_type, payload in rows:
+        for row in rows:
             self._event_seq += 1
-            self._events.put(_event_json(event_type, payload, self._event_seq))
+            self._events.put(_event_json(row, self._event_seq))
 
     def flush(self) -> None:
         """Wait until every queued event is stored, or raise what made the sender give up."""
@@ -676,9 +699,10 @@ class ControlPlane:
     ) -> dict[str, Any]:
         """Release a failed activation without claiming context continuity.
 
-        ``interrupted``, with ``lost``, says that the agent can go on from its saved session. An
-        older control plane does not read it and gives the chat up. ``native_session_id`` names that
-        session for a chat no turn of which has settled.
+        ``interrupted`` says that the agent can go on from its saved session. An older control plane
+        does not read it and gives the chat up. ``native_session_id`` names that session for a chat
+        no turn of which has settled. Without ``lost``, no prompt was sent, and whether the turn was
+        admitted is not known.
         The control plane refuses the whole release for a longer reason than its limit.
         """
         return self._post(

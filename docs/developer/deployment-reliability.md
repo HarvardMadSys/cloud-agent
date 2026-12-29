@@ -78,6 +78,25 @@ pins. If it fails, the old readiness marker and runners stay in place. The new
 runners, relays and sandbox manager must still pass their live checks before
 `mark-ready`; a later failure uses the recorded-generation recovery path.
 
+Before a source deployment builds the new host images, `sandbox_host.sh prepare`
+gives each image that a serving runner or sandbox manager runs a second name,
+`<project>-serving:<image id>`, and `activate` removes it once the new containers
+pass their readiness check. The serving containers start helpers from their own image. Docker's
+containerd image store can [forget an image whose name a build takes
+over](https://github.com/moby/moby/issues/48907), and the sandbox manager's
+[network check](operations.md#the-sandbox-network) would then fail and stop every
+running sandbox. If `prepare` cannot keep an image, it stops before it builds. If
+Docker has already lost the image, it warns and goes on, because replacing the
+containers repairs that.
+
+A source deployment that builds the sandbox image holds the image it replaces in
+the same way, as `<sandbox repository>:<project>-serving-<short image id>`. Until
+`activate`, the host starts each new chat from the image it read when it started.
+An update that fails before `activate` leaves the images held, and the next update
+that passes its readiness check releases them. Docker refuses to remove an image
+that a container uses, so the image of an existing chat stays until an update after
+its container is gone.
+
 The stop signal drains the host service: it stops claiming and waits for each
 turn child to finish its turn, without forwarding the signal to the children. A
 turn that only [waits for its owner to sign
@@ -162,7 +181,7 @@ minutes old:
 | `queued_without_host` | Waiting work has no enrolled, fresh, compatible host, accounting for retained ownership and the new-chat placement pin. A turn of a `cold` sandbox counts any Host that restores, but not the Host it left while that one still holds its container. |
 | `queue_not_starting` | Old queue heads remain, not counting those in `storage_low`, and no job is running, even if host heartbeats look healthy. |
 | `queued_for_server_update` | Some of the waiting turns can only run on a host that is online and takes no turn until it is updated, because it refuses its new sandbox manager credential. `update_outstanding` counts them. The log and the notice in Admin name the hosts. Other hosts go on. |
-| `queued_without_storage` | Some of the waiting turns need a new sandbox, for a new chat or a restore, and every host that could run them is below its [storage reserve](operations.md#how-full-is-the-sandbox-storage). `storage_low` counts them. Turns of sandboxes those hosts hold go on. |
+| `queued_without_storage` | Some of the waiting turns need a new sandbox, for a new chat or a restore, and every host that could run them is below its [storage reserve](operations.md#how-full-is-the-sandbox-storage) or [short of memory](operations.md#when-a-server-runs-short-of-memory). `storage_low` counts them. Turns of sandboxes those hosts hold go on. |
 | `sandbox_restore_failing` | Restores of at least one `cold` sandbox that a turn waits for have failed three times or more. `restore_failing` counts these sandboxes. The queue goes on; see [Restores on another host](operations.md#restoring-a-removed-hosts-sandboxes). |
 | `queue_health_unavailable` | Repeated database observations failed. |
 | `queue_recovered` | A reported problem cleared. |

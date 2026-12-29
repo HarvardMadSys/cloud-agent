@@ -86,7 +86,7 @@ class _ResidentProcess:
     def stderr_text(self) -> str:
         return ""
 
-    def request_prefixes(self) -> list[dict]:
+    def meter_records(self) -> list[Any]:
         """No request meter runs beside this stand-in."""
         return []
 

@@ -101,7 +101,8 @@ _BASE_ENV = "\n".join(
 def _up(tmp_path: Path, dotenv: str) -> str:
     """Run `up` with a recording docker; return every argv it received.
 
-    The fake docker fails the first `compose` call on purpose. Everything under
+    The fake docker serves no containers yet and fails the next `compose` call,
+    the build of the host services, on purpose. Everything under
     test here — reading the pins, and handing them to `docker build` — happens
     before that, and stopping there skips the bring-up's five-second settle.
     """
@@ -120,6 +121,7 @@ def _up(tmp_path: Path, dotenv: str) -> str:
         '  printf "/var/lib/docker\\n"\n'
         "  exit 0\n"
         "fi\n"
+        'case "$*" in *" ps -q runner sandbox-manager") exit 0 ;; esac\n'
         'if [ "$1" = compose ]; then\n'
         '  printf "compose-env image=%s\\n" "${AGENT_SANDBOX_IMAGE:-}" >> "$DOCKER_LOG"\n'
         "  exit 1\n"

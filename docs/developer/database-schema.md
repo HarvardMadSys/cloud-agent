@@ -198,7 +198,7 @@ passwords as Argon2id hashes.
 | Table | What a row is | Created in |
 |---|---|---|
 | `agent_local_accounts` | One account: its status, administrator flag, locale, how many wrong verification codes it has entered in its life (`0155_email_code_failures`), its own cap on running turns (`max_running_turns`, `0165_account_running_turns`: `NULL` follows the deployment's setting, `0` is no limit), and the `version` its edits bump. Deletion marks it `deleted`, and erasure scrubs it to a tombstone. | `baseline/accounts.py` |
-| `agent_local_login_identities` | One way to sign in to an account: an email, a login name, a phone number or a link to the deployment's sign-in provider. An identifier belongs to one account, and an account has at most one of each kind. A provider link also keeps the email the provider last named (`provider_email`, `0192_provider_email.py`). | `baseline/accounts.py` |
+| `agent_local_login_identities` | One way to sign in to an account: an email, a login name, a phone number or a link to the deployment's sign-in provider. An identifier belongs to one account, and an account has at most one of each kind. A provider link also keeps the email the provider last named (`provider_email`, `0194_provider_email.py`). | `baseline/accounts.py` |
 | `agent_local_password_credentials` | An account's password hash, if it has a password. | `baseline/accounts.py` |
 | `agent_local_admissions` | An account's waiting-list application and the latest decision on it. An account without one has no access. | `baseline/accounts.py` |
 | `agent_local_auth_tokens` | One emailed single-use link: verify an email, reset a password or bind a new email. A verification link also keeps the keyed hash of the six-digit code its mail shows, which is spent with it, and how many times the code was checked. | `baseline/accounts.py` |
@@ -256,8 +256,8 @@ are deleted, and its turns, attempts, events and transcript stay.
 | `agent_threads` | One conversation of one owner: its repository (`repo`) or named project (`project_id`, added in `0185_multi_repo_projects.py`, mutually exclusive with `repo`; both null for a temporary workspace), title, execution profile and environment binding, its archive, pin and delete stamps, the state of its goal and of its queue of pending messages, and the time of its latest activity, which two partial indexes keep in the conversation list's order. A side chat names the conversation it was opened beside (`side_chat_of`, added in `0160_side_chat_threads.py`); the owner's lists leave it out, and that conversation's archive and delete take it along. | `baseline/conversations.py` |
 | `agent_thread_repositories` | One repository frozen on a named-project conversation when it was created (and copied by Fork): its `repo`, `mount_path`, `ordinal` and the `base_sha` checked out on its first turn, so later edits to the project affect new conversations only. | `0185_multi_repo_projects.py` |
 | `agent_jobs` | One turn: its prompt, runtime, model and `turn_no`, its state (`queued`, `running`, then `succeeded`, `failed` or `cancelled`) and its current attempt. A goal's rounds are turns too, and a Fork copies its source's turns as finished ones. | `baseline/conversations.py` |
-| `agent_attempts` | One run of a turn on one host: the worker holding its lease, `lease_generation` and `lease_expires_at`, the context it ran with, and how it ended: `finished`, `superseded` once its lease lapsed, or `aborted` before the agent started. | `baseline/conversations.py` |
-| `agent_job_events` | One event an attempt reported (thinking, a message, a tool call or its result, a diff, usage, an error) or a control event the store added, numbered per attempt. Append-only. | `baseline/conversations.py` |
+| `agent_attempts` | One run of a turn on one host: the worker holding its lease, `lease_generation` and `lease_expires_at`, the context it ran with, the control plane's release when the attempt was claimed (`deployment_sha`), and how it ended: `finished`, `superseded` once its lease lapsed, or `aborted` before the agent started, with the reason in `release_reason`. An attempt aborted before `0193_release_reason.py`, or by an older control plane after it, has it only in its `attempt_aborted` event. | `baseline/conversations.py` |
+| `agent_job_events` | One event an attempt reported (thinking, a message, a tool call or its result, a diff, usage, an error), a request to its model provider (`model_request`), or a control event the store added, numbered per attempt. `occurred_at` is when it happened, by the clock of whoever recorded it, and `created_at` when its row was stored. Append-only. | `baseline/conversations.py` |
 | `agent_thread_messages` | One message of the transcript: a turn's prompt, an assistant answer mirrored from its event, or a message sent into a running turn (`mid_turn`). Append-only. | `baseline/conversations.py` |
 | `agent_pending_messages` | One message the owner wrote that waits behind the running turn: `queued`, `held` while it is edited or cannot be sent, or `sending`. It is deleted when it becomes the next turn or is sent into the running one. | `baseline/conversations.py` |
 | `agent_spent_message_keys` | The `Idempotency-Key` of a message that a running turn took (`job_id`) or that its owner deleted, so that a repeated send does not make the message again. A message that becomes the next turn hands its key to `agent_jobs`. | `0177_spent_message_keys.py` |
@@ -283,10 +283,17 @@ told yet. An `incident.files_restored` row is no incident: the control plane
 writes it when the owner puts the files back, so that every agent of the group
 is told the same way.
 
+What an agent does has its times from one clock per turn, so they can be compared
+to each other: an event of the agent has `occurred_at`, and a tool call or a process
+has `started_at` with `duration_ms`. Events the platform writes itself have the
+writer's own time. An empty time is one that is not known, as for every turn that
+ran before `0192_trajectory_times.py`. Times from two machines agree only as well
+as those machines' clocks.
+
 | Table | What a row is | Created in |
 |---|---|---|
 | `agent_attempt_resources` | What an attempt's container used, sampled: CPU, memory, disk and network totals with their coverage, and the cumulative summary of its turn. | `baseline/conversations.py` |
-| `agent_tool_call_resources` | One tool call of an attempt: how long it took and the resources attributed to it, alone or shared with the calls that overlapped it. Replaced on every report. | `baseline/conversations.py` |
+| `agent_tool_call_resources` | One tool call of an attempt: when it began, how long it took and the resources attributed to it, alone or shared with the calls that overlapped it. Replaced on every report. | `baseline/conversations.py` |
 | `agent_process_observations` | One process seen in an attempt's container during its turn: its ids, command, timing, exit code and resources, and the tool calls it served. It holds no arguments or environment. Replaced on every report. | `baseline/conversations.py` |
 | `agent_attempt_context_profiles` | An attempt's context use for the conversation's Context view: requests, peak and latest prompt tokens, the context window and compactions. | `baseline/conversations.py` |
 | `agent_attempt_thread_stats` | An attempt's usage rollup behind the conversation's stats, with the reduction state it reached, so a later read reduces only newer events. | `baseline/conversations.py` |
@@ -435,7 +442,7 @@ conversation's rules take their `policy_revision` from the sequence
 | `agent_mcp_oauth_flows` | One OAuth sign-in for a connection, valid for 15 minutes and keyed by the hash of its `state`, with the encrypted PKCE verifier and client secret. Disconnecting the connection, or changing what it reaches, deletes it. | `baseline/connections.py` |
 | `agent_mcp_capabilities` | A connection's latest discovery: its tools, resources, resource templates and prompts. | `baseline/connections.py` |
 | `agent_mcp_thread_bindings` | One conversation's use of one connection: its alias, whether it is on, and the rule for each tool, resource and prompt. A Fork copies its source's rows. | `baseline/connections.py` |
-| `agent_mcp_catalog_snapshots` | The cached MCP registry directory that Admin settings name, refreshed hourly by default and saved only if the settings did not change meanwhile: when, from which registry and under which settings revision it was saved. Its servers are the rows of `agent_mcp_catalog_entries`. | `baseline/connections.py` |
+| `agent_mcp_catalog_snapshots` | The cached MCP registry directory that Admin settings name, refreshed hourly by default and saved only if that address did not change meanwhile and no newer scan saved first: when, from which registry and under which settings revision it was saved. Its servers are the rows of `agent_mcp_catalog_entries`. | `baseline/connections.py` |
 | `agent_mcp_catalog_entries` | One server of the cached MCP directory, numbered by its place in it. A save replaces every row in the transaction that updates the snapshot. | `0150_mcp_catalog_entry_rows.py` |
 
 ### Model connections

@@ -642,6 +642,73 @@ pull_published_sandbox_image() {
   docker pull "$SANDBOX_IMAGE"
 }
 
+# The serving containers start helpers from their own image by its id, the sandbox
+# manager's network check among them, and that check failing stops every running
+# sandbox. Docker's containerd image store can forget an image whose name a build
+# takes over (moby/moby#48907), so a second name holds it until `activate` has
+# replaced the containers.
+keep_serving_images() {
+  local ids_text id image problem
+  ids_text="$(compose ps -q runner sandbox-manager)" \
+    || die "could not list the serving containers; refusing to build over their images"
+  while read -r id; do
+    [[ -n "$id" ]] || continue
+    image="$(docker container inspect --format '{{.Image}}' "$id")" \
+      || die "could not read the image of serving container ${id}; refusing to build over it"
+    if ! problem="$(docker image inspect --format '{{.Id}}' "$image" 2>&1)"; then
+      [[ "$problem" == *"No such image"* ]] \
+        || die "could not look up ${image}, which container ${id} runs; refusing to build over it: ${problem}"
+      # An update must still go through: it is what ends this.
+      warn "Docker no longer has ${image}, which container ${id} runs: its sandbox network check will fail and stop the running sandboxes"
+      continue
+    fi
+    docker tag "$image" "${COMPOSE_PROJECT}-serving:${image#sha256:}" \
+      || die "could not keep ${image}, which container ${id} runs; refusing to build over it"
+  done <<< "$ids_text"
+}
+
+# Holds the sandbox image that the build below takes the name of, for the same
+# reason: until `activate` this host starts each new chat from the image it read
+# when it started. A chat is pinned to `<repository>@sha256:...`, which Docker finds
+# only while a name in that same repository is left. The image goes by its current
+# name, so an update that is run again also holds what the failed one built.
+keep_serving_sandbox_image() {
+  local image id repository="$SANDBOX_IMAGE"
+  if ! image="$(docker image inspect --format '{{.Id}}' "$SANDBOX_IMAGE" 2>&1)"; then
+    # A new host has none yet.
+    [[ "$image" == *"No such image"* ]] && return 0
+    die "could not look up the sandbox image ${SANDBOX_IMAGE}; refusing to build over it: ${image}"
+  fi
+  # A colon before the last slash is a registry's port.
+  [[ "${repository##*/}" != *:* ]] || repository="${repository%:*}"
+  id="${image#sha256:}"
+  docker tag "$image" "${repository}:${COMPOSE_PROJECT}-serving-${id:0:12}" \
+    || die "could not keep the sandbox image ${SANDBOX_IMAGE}; refusing to build over it"
+}
+
+# Gives back what the two functions above held, for an earlier update that failed
+# too. Docker refuses to remove the last name of an image that a container uses, so
+# the sandbox image of a chat that is still here stays until an update after the
+# chat's container is gone.
+release_serving_images() {
+  local names_text name problem
+  names_text="$(docker image ls --format '{{.Repository}}:{{.Tag}}')" || names_text=""
+  while read -r name; do
+    case "$name" in
+      "${COMPOSE_PROJECT}-serving:"*) ;;
+      *":${COMPOSE_PROJECT}-serving-"*) ;;
+      *) continue ;;
+    esac
+    if ! problem="$(docker image rm "$name" 2>&1 >/dev/null)"; then
+      if [[ "$problem" == *"is using its referenced image"* ]]; then
+        log "keeping ${name}: a sandbox still uses it"
+      else
+        warn "could not remove ${name}; the next update tries again: ${problem}"
+      fi
+    fi
+  done <<< "$names_text"
+}
+
 # Everything a rollout does while the generation it replaces is still serving,
 # so a deployer can put something between the two halves.
 cmd_prepare() {
@@ -664,6 +731,7 @@ cmd_prepare() {
   elif [[ "${SANDBOX_IMAGE_PULL:-false}" == "true" ]]; then
     pull_published_sandbox_image
   else
+    keep_serving_sandbox_image
     log "building the sandbox image (${SANDBOX_IMAGE})"
     # Buildx otherwise attaches an attestation that changes on every build. With
     # the containerd image store that moves the image's identity, so an
@@ -681,6 +749,7 @@ cmd_prepare() {
     log "pulling host release images"
     compose pull
   else
+    keep_serving_images
     log "building host services"
     AGENT_SANDBOX_IMAGE="$SANDBOX_IMAGE" \
       compose build --provenance=false
@@ -751,6 +820,8 @@ cmd_activate() {
      the probe output above). Fix the reported tunnel, sandbox manager, retained-storage
      or shared-live attestation error, then re-run 'check'."
   fi
+  # Not before the check: until it passes, someone may put the old images back.
+  release_serving_images
   if [[ "${DEFER_SHARED_READY_MARKER:-0}" != "1" ]]; then
     printf '%s\n' "${AGENT_DEPLOYMENT_SHA}" > .deployed-sha \
       || die "could not record shared-live target ${AGENT_DEPLOYMENT_SHA} in .deployed-sha"

@@ -25,7 +25,9 @@ export interface DemoView {
 /** How long the finished task stays on screen before the next example. */
 export const HOLD_MS = 5200;
 const FADE_MS = 340;
-const SETTLE_MS = 360;
+export const SETTLE_MS = 360;
+/** How long the page's first example waits before it plays. */
+export const FIRST_PLAY_MS = 700;
 
 const STOP = Symbol('stopped');
 const sleep = (ms: number) => new Promise<void>((resolve) => window.setTimeout(resolve, ms));
@@ -165,7 +167,8 @@ function createPlayer(
     autoplay,
     play,
     choose,
-    replay: () => (calm ? choose(example) : autoplay(example)),
+    // Without motion nothing plays on by itself, so each press shows the next example.
+    replay: () => (calm ? choose((example + 1) % EXAMPLES.length) : autoplay(example)),
     stop: () => void ++generation.current,
   };
 }
@@ -180,7 +183,7 @@ export function useDemoPlayer(calm: boolean) {
     if (calm) {
       void player.choose(0);
     } else {
-      void player.autoplay(0, { fade: false, delay: 700 });
+      void player.autoplay(0, { fade: false, delay: FIRST_PLAY_MS });
     }
     return player.stop;
   }, [player, calm]);

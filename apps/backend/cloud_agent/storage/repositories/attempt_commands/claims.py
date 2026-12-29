@@ -19,6 +19,7 @@ from cloud_agent.domain.execution import (
     QUEUED,
     RUNNING,
     ClaimRow,
+    ReportedEvent,
 )
 from cloud_agent.domain.execution_profiles import (
     KATA_RUNTIME,
@@ -50,6 +51,7 @@ from cloud_agent.storage._sql.jobs import (
     fail_discontinuous_follow_ups,
     fail_unrunnable_follow_ups,
     lock_conversation_by_job,
+    release_reason_sql,
     runnable_queued_turn,
 )
 from cloud_agent.storage._sql.pending_messages import HAND_OVER_AGAIN_SQL
@@ -89,6 +91,11 @@ if TYPE_CHECKING:
 #: The longest pause between two hand-backs for an absent sandbox manager that belong to one
 #: absence, in seconds: the longest wait a host asks for, four minutes, and a claim that then fails.
 _UNSERVED_RUN_GAP_S = 600.0
+#: When turn ``$1`` was handed back for the reason ``$14``.
+_UNSERVED_SQL = f"""
+    SELECT a.finished_at AS at FROM agent_attempts a
+    WHERE a.job_id = $1 AND a.status = '{ATTEMPT_ABORTED}' AND {release_reason_sql("a")} = $14
+"""
 #: How long a claim waits for its turn's conversation at one ask, in milliseconds. The claim
 #: holds the turn by then, out of the lock order, so it waits only briefly.
 CLAIM_CONVERSATION_WAIT_MS = 200
@@ -355,6 +362,8 @@ class _ClaimAttestation(NamedTuple):
     serves_followups: bool
     #: Whether its host has no room for another container.
     storage_low: bool
+    #: The release this control plane runs, or None where it was not deployed as one.
+    deployment_sha: str | None
 
 
 def _parse_attestation(
@@ -387,6 +396,7 @@ def _parse_attestation(
         ),
         serves_followups=compatible_shared_sandbox_followup_attested(attestation),
         storage_low=attestation.get("storage_low") is True,
+        deployment_sha=expected_deployment_sha,
     )
 
 
@@ -730,27 +740,23 @@ async def _start_attempt(
         runtime_version = thread_sandbox.get("runtime_version")
         attempt_image_digest = thread_sandbox.get("sandbox_image_digest")
     attempt = await conn.fetchrow(
-        """
+        f"""
         INSERT INTO agent_attempts
             (job_id, thread_id, attempt_no, lease_owner, lease_generation,
              lease_expires_at, base_sha, host_id,
              sandbox_runtime, sandbox_image_digest, runtime_version,
-             host_kernel, guest_kernel)
+             host_kernel, guest_kernel, deployment_sha)
         VALUES ($1, $13, $2, $3, $4, clock_timestamp() + make_interval(secs => $5), $6, $7,
-                $8, $9, $10, $11, $12)
+                $8, $9, $10, $11, $12, $16)
         RETURNING id, attempt_no, lease_generation,
                   sandbox_runtime, sandbox_image_digest, runtime_version,
-                  (SELECT COUNT(*) FROM agent_job_events e
-                   WHERE e.job_id = $1 AND e.event_type = $14
-                     AND e.payload->>'reason' = $15) AS unserved_attempts,
+                  (SELECT COUNT(*) FROM ({_UNSERVED_SQL}) backs) AS unserved_attempts,
                   -- Since the first of those that followed each other closely: after a longer
                   -- pause, this claim's included, the manager has answered in between.
                   (SELECT EXTRACT(EPOCH FROM MAX(at) - MAX(at) FILTER (WHERE first))
                    FROM (SELECT at, COALESCE(at - LAG(at) OVER (ORDER BY at)
-                                             > make_interval(secs => $16), TRUE) AS first
-                         FROM (SELECT e.created_at AS at FROM agent_job_events e
-                               WHERE e.job_id = $1 AND e.event_type = $14
-                                 AND e.payload->>'reason' = $15
+                                             > make_interval(secs => $15), TRUE) AS first
+                         FROM ({_UNSERVED_SQL}
                                UNION ALL SELECT clock_timestamp()) backs) runs
                   )::float8 AS unserved_seconds
         """,
@@ -767,9 +773,9 @@ async def _start_attempt(
         attestation.host_kernel,
         attestation.guest_kernel,
         job_row["thread_id"],
-        EVENT_ATTEMPT_ABORTED,
         SANDBOX_MANAGER_UNAVAILABLE,
         _UNSERVED_RUN_GAP_S,
+        attestation.deployment_sha,
     )
     await conn.execute(
         "UPDATE agent_jobs SET state = 'running', current_attempt_id = $2, "
@@ -965,7 +971,7 @@ class ClaimsMixin(AttemptCommandsBase, AttemptCommands):
             released_row = await conn.fetchrow(
                 """
                 UPDATE agent_attempts
-                SET status = $2, finished_at = NOW()
+                SET status = $2, release_reason = $3, finished_at = NOW()
                 WHERE id = $1
                   AND NOT EXISTS (
                         SELECT 1 FROM agent_thread_sandbox_memberships m
@@ -975,6 +981,7 @@ class ClaimsMixin(AttemptCommandsBase, AttemptCommands):
                 """,
                 attempt_id,
                 ATTEMPT_ABORTED,
+                reason,
             )
             if released_row is None:
                 return False
@@ -989,7 +996,7 @@ class ClaimsMixin(AttemptCommandsBase, AttemptCommands):
                 conn,
                 job_id=released,
                 attempt_id=attempt_id,
-                events=[(EVENT_ATTEMPT_ABORTED, {"reason": reason}, None)],
+                events=[ReportedEvent.now(EVENT_ATTEMPT_ABORTED, {"reason": reason})],
             )
             # Fenced on this attempt still being current. A cancelled owner gets `cancelled`:
             # nothing would ever move a `queued` row with `cancel_requested` again.
@@ -1000,12 +1007,6 @@ class ClaimsMixin(AttemptCommandsBase, AttemptCommands):
                     terminal_resume_pending = cancel_requested,
                     detail = CASE WHEN cancel_requested THEN COALESCE(stop_reason, detail)
                                   ELSE detail END,
-                    -- A cancelled turn keeps what it reported; the next attempt of a
-                    -- queued one has to give its own.
-                    goal_report_parse = CASE WHEN cancel_requested
-                                             THEN goal_report_parse END,
-                    goal_report_outcome = CASE WHEN cancel_requested
-                                               THEN goal_report_outcome END,
                     current_attempt_id = NULL,
                     claim_retry_at = CASE WHEN cancel_requested OR $3::double precision = 0 THEN NULL
                                          ELSE clock_timestamp() + make_interval(secs => $3) END,

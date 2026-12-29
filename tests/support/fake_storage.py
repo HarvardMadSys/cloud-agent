@@ -6,7 +6,7 @@ The store's concurrency semantics are pinned by the ``dbtest`` suite.
 from __future__ import annotations
 
 from datetime import UTC, datetime
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 from tests.support.job_reads import read_job, stream_events
 from tests.support.narrow_fakes import newest_turn_preferences
@@ -24,7 +24,7 @@ from cloud_agent.domain.conversation_refusals import (
     SessionArchived,
     TurnAlreadyWaiting,
 )
-from cloud_agent.domain.execution import JobStreamState
+from cloud_agent.domain.execution import JobStreamState, ReportedEvent
 from cloud_agent.domain.pending_messages import SettleOutcome
 from cloud_agent.domain.thread_stats import summarize_thread
 from cloud_agent.goals.models import GoalConflict
@@ -33,6 +33,9 @@ from cloud_agent.ports.attempt_commands import AppendedEvents
 from cloud_agent.ports.session_fork import ForkRefused
 from cloud_agent.storage.repositories.goals import _pause_detail
 from cloud_agent_shared.shared_protocol import CLOSED_REPOSITORIES_CAPABILITY
+
+if TYPE_CHECKING:
+    from collections.abc import Sequence
 
 _OWNER = "user-owner"
 _OTHER = "user-other"
@@ -365,6 +368,7 @@ class FakeStorage(EmptySkillLibrary, EmptyAttachments, NoAccounts, AllCapabiliti
         self.live_fence: tuple[int, int] | None = None
         self.terminal_readiness: dict[int, bool] = {}
         self.thread_workspace_readiness: dict[str, bool] = {}
+        self.thread_files_readiness: dict[str, bool] = {}
         #: What every host advertises, as one of this release does.
         self.advertised_capabilities = {CLOSED_REPOSITORIES_CAPABILITY}
         self.workspace_start_fences: list[str] = []
@@ -1156,6 +1160,10 @@ class FakeStorage(EmptySkillLibrary, EmptyAttachments, NoAccounts, AllCapabiliti
                 turn["thread_id"] == source["thread_id"] and turn["state"] == "succeeded"
                 for turn in self.jobs.values()
             ),
+            "prompt_nth": 1,
+            "prompt_of": 1,
+            "prompt_interrupted_to": 0,
+            "prompt_interrupted_after": 0,
             "source_activation_generation": sandbox.get("activation_generation", 1),
             "resident_slot_id": sandbox.get("resident_slot_id", 0),
             "target_thread_id": f"athr_fork_{self._next_job:04d}",
@@ -1712,6 +1720,9 @@ class FakeStorage(EmptySkillLibrary, EmptyAttachments, NoAccounts, AllCapabiliti
     async def thread_workspace_ready(self, *, thread_id: str) -> bool:
         return self.thread_workspace_readiness.get(thread_id, True)
 
+    async def thread_files_ready(self, *, thread_id: str) -> bool:
+        return self.thread_files_readiness.get(thread_id, True)
+
     async def fence_workspace_start(
         self, *, thread_id: str, host: str, generation: int
     ) -> tuple[str, int | None] | None:
@@ -1872,16 +1883,19 @@ class FakeStorage(EmptySkillLibrary, EmptyAttachments, NoAccounts, AllCapabiliti
         *,
         attempt_id: int,
         lease_generation: int,
-        events: list[tuple[str, dict[str, Any] | None, int | None]],
+        events: Sequence[ReportedEvent],
     ) -> AppendedEvents | None:
         # Mirror the store: one fence for the batch, each event as a single append stores it.
         if not self._fenced(attempt_id, lease_generation):
             return None
         fence = {"attempt_id": attempt_id, "lease_generation": lease_generation}
         stored = []
-        for event_type, payload, event_seq in events:
+        for event in events:
             event_id = await self.append_event(
-                **fence, event_type=event_type, payload=payload, event_seq=event_seq
+                **fence,
+                event_type=event.event_type,
+                payload=event.payload,
+                event_seq=event.event_seq,
             )
             assert event_id is not None
             stored.append(event_id)

@@ -888,6 +888,29 @@ async def test_a_finished_round_commits_its_report_and_its_wakeup(job_store, job
     assert (wakeup["trigger"], wakeup["trigger_ref"]) == ("finish", f"job:{round_job['id']}")
 
 
+async def test_only_a_turn_that_ends_can_have_a_report(job_store, job_pool):
+    """A turn that goes back to the queue would carry it into its next attempt."""
+    job, first, goal = await _live_goal_job(job_store)
+    await _finish(job_pool, first)
+    round_job = await _round(job_store, job=job, goal=goal)
+    claimed = await _claim_round(job_store)
+
+    with pytest.raises(ValueError, match="cannot have a goal report"):
+        await job_store.attempt_commands.transition(
+            job_id=round_job["id"],
+            attempt_id=claimed["attempt_id"],
+            lease_generation=claimed["lease_generation"],
+            from_states=("running",),
+            to_state="queued",
+            goal_envelope=GoalReportEnvelope(
+                parse_result="valid", outcome="complete", reason="done", detail=None
+            ),
+        )
+
+    saved = await job_store.conversation_queries.get_job(round_job["id"])
+    assert (saved["state"], saved["goal_report_parse"]) == ("running", None)
+
+
 async def test_a_report_is_fenced_to_the_live_lease(job_store, job_pool):
     """Only the attempt holding the lease may relabel what a turn reported."""
     job, first, goal = await _live_goal_job(job_store)

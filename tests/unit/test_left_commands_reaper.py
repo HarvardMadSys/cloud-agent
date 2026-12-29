@@ -19,10 +19,24 @@ import pytest
 
 from cloud_agent_host.container import left_commands_reaper as reaper
 from cloud_agent_host.container.chat_sandbox import ChatSandboxManager
-from cloud_agent_host.container.chat_sandbox_members import left_commands_reaper_source
-from cloud_agent_host.container.chat_sandbox_models import MEMBER_UID_BASE, ChatSandboxSpec
+from cloud_agent_host.container.chat_sandbox_members import (
+    MemberExecMixin,
+    left_commands_reaper_source,
+)
+from cloud_agent_host.container.chat_sandbox_models import (
+    BROWSER_SERVICE_UID,
+    MCP_RUNNER_UID_BASE,
+    MCP_SERVICE_UID,
+    MEMBER_UID_BASE,
+    SIGN_IN_ENV,
+    ChatSandboxSpec,
+)
 from cloud_agent_host.container.left_commands_reaper import Process
-from cloud_agent_host.container.sandbox import ContainerBackend, SandboxError
+from cloud_agent_host.container.sandbox import SANDBOX_UID, ContainerBackend, SandboxError
+from cloud_agent_host.environment_process import ACTION_UIDS, ENVIRONMENT_UIDS
+from cloud_agent_host.member_setup import member_preparation
+from cloud_agent_host.subscription_sign_in import member_login_dir
+from cloud_agent_shared.host_settings import MAX_RESIDENT_SLOTS
 
 _INIT = 1
 #: What the kernel shows as the parent of an exec of the host's.
@@ -364,8 +378,10 @@ def test_the_program_reaps_nothing_on_a_request_it_cannot_read(monkeypatch, requ
 
 def test_a_process_tells_the_environment_it_was_started_with():
     with subprocess.Popen(
-        ["/bin/sh", "-c", "echo; exec sleep 60"],
+        # Wait on stdin, with no exec: mid-exec, /proc/<pid>/environ reads as empty.
+        ["/bin/sh", "-c", "echo; read _"],
         env={"PATH": os.environ["PATH"], "SIGN_IN": "/logins/one"},
+        stdin=subprocess.PIPE,
         stdout=subprocess.PIPE,
     ) as process:
         try:
@@ -375,6 +391,25 @@ def test_a_process_tells_the_environment_it_was_started_with():
         finally:
             process.kill()
     assert not reaper.has_environment(process.pid, "SIGN_IN=/logins/one"), "it has ended"
+
+
+@pytest.mark.parametrize(
+    ("reads", "found"),
+    [
+        ([b"", b"", b"PATH=/bin\0SIGN_IN=/logins/one\0"], True),
+        ([b"", b"PATH=/bin\0SIGN_IN=/logins/two\0"], False),
+        ([b""] * reaper.ENVIRONMENT_READS, False),
+    ],
+)
+def test_an_environment_that_an_exec_hides_is_read_again(monkeypatch, reads, found):
+    """A sign-in whose program is just starting would otherwise end as an earlier chat's."""
+    left = list(reads)
+    pauses: list[float] = []
+    monkeypatch.setattr(reaper.time, "sleep", pauses.append)
+    monkeypatch.setattr(reaper, "open", lambda _path, _mode: io.BytesIO(left.pop(0)), raising=False)
+    assert reaper.has_environment(30, "SIGN_IN=/logins/one") is found
+    assert left == []
+    assert pauses == [0.01] * (len(reads) - 1), "reads in a row could all fall in one exec"
 
 
 def test_before_a_new_cli_only_an_open_sign_in_and_the_launch_itself_stay(monkeypatch):
@@ -387,8 +422,9 @@ def test_before_a_new_cli_only_an_open_sign_in_and_the_launch_itself_stay(monkey
     # One for a chat that was deleted while it signed in, and that held the slot before.
     earlier_chats = {20: Process(200, _OUTSIDE, 20, _TERMINAL), 21: Process(210, 20, 20, _TERMINAL)}
     table = {**_RESIDENT, **left, **sign_in, **runner, **agents_terminal, **earlier_chats}
+    environments: dict[str, list[bytes]] = {}
     monkeypatch.setattr(
-        reaper, "has_environment", lambda pid, entry: (pid, entry) == (30, "SIGN_IN=/logins/this")
+        reaper, "open", lambda path, _mode: io.BytesIO(environments[path].pop(0)), raising=False
     )
     kept: list[set[int]] = []
     monkeypatch.setattr(
@@ -399,6 +435,11 @@ def test_before_a_new_cli_only_an_open_sign_in_and_the_launch_itself_stay(monkey
     body = b'{"cli_closed": false, "cli_starts": true, "sign_in": "SIGN_IN=/logins/this"}'
     # In an exec of its own the program's parent is outside the sandbox.
     for parent in (runner[_RUNNER], None):
+        # Only what has a terminal is read. This chat's sign-in is in an exec at first.
+        environments |= {
+            "/proc/30/environ": [b"", b"SIGN_IN=/logins/this\0"],
+            "/proc/20/environ": [b"SIGN_IN=/logins/earlier\0"],
+        }
         monkeypatch.setattr(reaper, "read_process", lambda _pid, _uid, found=parent: found)
         monkeypatch.setattr(reaper.sys, "stdin", SimpleNamespace(buffer=io.BytesIO(body)))
         assert reaper.main(["-c", "11001"]) == 0
@@ -518,7 +559,7 @@ def test_the_host_sends_the_reaper_to_an_isolated_interpreter(monkeypatch):
         calls.append((list(argv), kwargs))
         return answer
 
-    monkeypatch.setattr(manager, "exec_capture", exec_capture)
+    monkeypatch.setattr(manager.commands, "exec_capture", exec_capture)
 
     def reap() -> None:
         manager.reap_member_processes_leaving_commands(
@@ -574,3 +615,71 @@ def test_the_host_sends_the_reaper_to_an_isolated_interpreter(monkeypatch):
     answer.returncode, answer.stderr = 45, b"member processes survived cleanup: 77:770"
     with pytest.raises(SandboxError, match="77:770"):
         reap()
+
+
+@pytest.mark.parametrize("only_look", [False, True])
+def test_a_lost_member_keeps_only_its_open_sign_in(monkeypatch, only_look):
+    """Its CLI may have outlived its close, and is then an exec of the host's like any other."""
+    sent: list[dict] = []
+
+    class Manager(MemberExecMixin):
+        def __init__(self) -> None:
+            pass
+
+    monkeypatch.setattr(
+        member_preparation,
+        "run_member_steps",
+        lambda _manager, _spec, step, **who: sent.append({**who, **json.loads(step.input_bytes)}),
+    )
+    login = member_login_dir(2, "athr_lost")
+    uid = MEMBER_UID_BASE + 2
+    Manager().reap_lost_member(
+        SimpleNamespace(resident_slot_capacity=4),
+        slot_id=2,
+        user_uid=uid,
+        user_gid=10001,
+        login_dir=login,
+        only_look=only_look,
+    )
+    [request] = sent
+    assert (request.pop("user_uid"), request.pop("user_gid")) == (uid, 10001)
+
+    survivor = {10: Process(100, _OUTSIDE, 10), 11: Process(110, 10, 11)}
+    left = {50: Process(500, _INIT, 50)}
+    sign_in = {30: Process(300, _OUTSIDE, 30, _TERMINAL), 31: Process(310, 30, 30, _TERMINAL)}
+    kept: list[tuple[str, set[int]]] = []
+    monkeypatch.setattr(
+        reaper,
+        "Reaper",
+        lambda _uid, keep: SimpleNamespace(
+            reap=lambda: kept.append(("reap", keep({**survivor, **left, **sign_in}))),
+            look=lambda: kept.append(("look", keep({**survivor, **left, **sign_in}))),
+        ),
+    )
+    monkeypatch.setattr(reaper, "read_process", lambda _pid, _uid: None)
+    monkeypatch.setattr(
+        reaper,
+        "open",
+        lambda _path, _mode: io.BytesIO(f"{SIGN_IN_ENV}={login}\0".encode()),
+        raising=False,
+    )
+    body = io.BytesIO(json.dumps(request).encode())
+    monkeypatch.setattr(reaper.sys, "stdin", SimpleNamespace(buffer=body))
+    assert reaper.main(["-c", "11001"]) == 0
+    assert kept == [("look" if only_look else "reap", {*sign_in})]
+
+
+def test_no_other_chat_and_no_terminal_runs_as_a_member():
+    """The reaper sees one UID, so ending all of a member's processes reaches no one else's."""
+    members = [MEMBER_UID_BASE + slot for slot in range(MAX_RESIDENT_SLOTS)]
+    assert len({*members}) == MAX_RESIDENT_SLOTS
+    # A terminal is the sandbox's user, or with an environment one of its or an action's.
+    others = {
+        SANDBOX_UID,
+        BROWSER_SERVICE_UID,
+        MCP_SERVICE_UID,
+        *(MCP_RUNNER_UID_BASE + slot for slot in range(MAX_RESIDENT_SLOTS)),
+        *ENVIRONMENT_UIDS,
+        *ACTION_UIDS,
+    }
+    assert others.isdisjoint(members)

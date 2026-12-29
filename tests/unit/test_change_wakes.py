@@ -11,6 +11,7 @@ import pytest
 from tests.support.change_wakes import RecordedWakes
 from tests.support.observers import held_notifications
 
+from cloud_agent.domain.execution import ReportedEvent
 from cloud_agent.ports.change_wakes import (
     JOB_EVENTS_CHANNEL,
     OWNER_CHANGES_CHANNEL,
@@ -225,7 +226,9 @@ async def test_an_append_whose_job_cannot_be_read_is_refused_and_wakes_nobody(mo
 
     with pytest.raises(RuntimeError, match="has no job"):
         await commands.append_events(
-            attempt_id=7, lease_generation=1, events=(("message", {"text": "hi"}, None),)
+            attempt_id=7,
+            lease_generation=1,
+            events=(ReportedEvent("message", {"text": "hi"}, None),),
         )
     assert not connection.committed
     assert wakes.job_events == [] and wakes.owner_changes == []

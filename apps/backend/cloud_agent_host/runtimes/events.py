@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 from dataclasses import dataclass, field
+from datetime import UTC, datetime
 from typing import TYPE_CHECKING, Any
 
 from cloud_agent_shared.event_payloads import (
@@ -19,7 +20,8 @@ if TYPE_CHECKING:
     from cloud_agent_shared.secret_redaction import SecretRedactor
 
 #: Normalized event kinds, in lockstep with ``agent_job_events.event_type`` and the
-#: frontend's ``types.ts``; anything else is reported as ``raw``.
+#: frontend's ``types.ts``; anything else is reported as ``raw``. The request meter adds
+#: ``cloud_agent_shared.model_request.MODEL_REQUEST``, which no CLI reports.
 THINKING = "thinking"
 MESSAGE = "message"
 TOOL_USE = "tool_use"
@@ -136,6 +138,11 @@ class NormalizedEvent:
 
     event_type: str
     payload: dict[str, Any] = field(default_factory=dict)
+    #: When it happened: now, unless whoever read it from the CLI says when that was, or None that
+    #: it is not known. Two events that say the same are equal whenever they happened.
+    occurred_at: datetime | None = field(
+        default_factory=lambda: datetime.now(UTC), compare=False, repr=False
+    )
 
     def __post_init__(self) -> None:
         object.__setattr__(self, "payload", bound_event_payload(self.payload))

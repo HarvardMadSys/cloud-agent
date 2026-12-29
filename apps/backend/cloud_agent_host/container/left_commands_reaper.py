@@ -16,6 +16,8 @@ A sign-in that the owner has open in the Terminal stays too, whenever it was ope
 it on a terminal, and starts nothing else as a member that way (:func:`open_sign_ins`).
 
 Before a new CLI starts the program can end all that runs in its slot but a sign-in for its chat.
+A restore of the files does the same to a chat whose session is lost, and then has the program look
+once more (``only_look``) without ending anything.
 
 A command outlives a CLI that is killed. Once the CLI has closed, the same program ends whatever it
 left: every process of the member that is not under an exec of the host's.
@@ -36,6 +38,8 @@ if TYPE_CHECKING:
 
 MAX_PROCESSES = 4096
 MAX_REQUEST_BYTES = 2_000_000
+#: How often an empty environment is read, 10 ms apart, before it counts as one.
+ENVIRONMENT_READS = 20
 
 #: A process: its PID and start time, which a later process given the same PID does not share.
 Identity = tuple[int, int]
@@ -49,6 +53,8 @@ class Process(NamedTuple):
     session: int
     #: The device of its controlling terminal; 0 without one.
     terminal: int = 0
+    #: Whether a signal stopped it. It acts on a SIGTERM only once it goes on.
+    stopped: bool = False
 
 
 def read_process(pid: int, uid: int) -> Process | None:
@@ -76,6 +82,7 @@ def read_process(pid: int, uid: int) -> Process | None:
             parent=int(fields[1]),
             session=int(fields[3]),
             terminal=int(fields[4]),
+            stopped=fields[0] == b"T",
         )
     except (IndexError, ValueError) as exc:
         raise RuntimeError(f"cannot parse the state of member process {pid}") from exc
@@ -135,12 +142,22 @@ def open_sign_ins(processes: dict[int, Process], *, resident: set[Identity]) -> 
 
 
 def has_environment(pid: int, entry: str) -> bool:
-    """Whether process ``pid`` was started with ``entry`` (``NAME=value``) in its environment."""
-    try:
-        with open(f"/proc/{pid}/environ", "rb") as handle:
-            return entry.encode() in handle.read().split(b"\0")
-    except OSError:
-        return False
+    """Whether process ``pid`` was started with ``entry`` (``NAME=value``) in its environment.
+
+    The kernel shows an empty environment while a process is in an exec, so an empty one is read
+    again. One that stays empty has no entry.
+    """
+    for read in range(ENVIRONMENT_READS):
+        if read:
+            time.sleep(0.01)
+        try:
+            with open(f"/proc/{pid}/environ", "rb") as handle:
+                environment = handle.read()
+        except OSError:
+            return False
+        if environment:
+            return entry.encode() in environment.split(b"\0")
+    return False
 
 
 def kept_by_census(processes: dict[int, Process], *, baseline: set[Identity]) -> set[int]:
@@ -228,6 +245,8 @@ class Reaper:
                 continue  # Never a later process given the same PID.
             try:
                 os.kill(pid, sig)
+                if now.stopped and sig == signal.SIGTERM:
+                    os.kill(pid, signal.SIGCONT)
             except ProcessLookupError:
                 continue
         return not leftovers
@@ -239,6 +258,10 @@ class Reaper:
                 if self._signal(sig):
                     return
                 time.sleep(0.05)
+        self.look()
+
+    def look(self) -> None:
+        """Raise if something is left over."""
         leftovers = self.leftovers()
         if leftovers:
             sample = ", ".join(f"{pid}:{leftovers[pid].started}" for pid in sorted(leftovers)[:8])
@@ -269,7 +292,9 @@ def main(argv: list[str]) -> int:
                 others = {
                     (pid, process.started)
                     for pid, process in processes.items()
-                    if process.parent == 0 and not has_environment(pid, sign_in)
+                    if process.parent == 0
+                    and process.terminal != 0
+                    and not has_environment(pid, sign_in)
                 }
                 return runner | open_sign_ins(processes, resident=others)
 
@@ -289,7 +314,11 @@ def main(argv: list[str]) -> int:
             def keep(processes: dict[int, Process]) -> set[int]:
                 return left(processes) | open_sign_ins(processes, resident=resident)
 
-        Reaper(os.getuid(), keep).reap()
+        reaper = Reaper(os.getuid(), keep)
+        if request.get("only_look") is True:
+            reaper.look()
+        else:
+            reaper.reap()
     except (KeyError, OSError, RuntimeError, TypeError, ValueError) as exc:
         print(f"member process reaper failed: {exc}", file=sys.stderr)
         return 45

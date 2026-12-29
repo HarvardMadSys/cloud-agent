@@ -8,7 +8,7 @@ from __future__ import annotations
 
 import json
 from dataclasses import dataclass
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any, NamedTuple
 
 from cloud_agent_host.stream_deltas import ENDED_STREAM, STREAM, with_delta
 from cloud_agent_shared.event_payloads import parsed_cli_line
@@ -16,11 +16,18 @@ from cloud_agent_shared.secret_redaction import SecretRedactor
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Mapping
+    from datetime import datetime
 
     from cloud_agent_host.runtimes import NormalizedEvent
 
-#: One row to store: its event type and its payload, already masked.
-Row = tuple[str, dict[str, Any]]
+
+class Row(NamedTuple):
+    """One event to store, its payload already masked."""
+
+    event_type: str
+    payload: dict[str, Any]
+    #: Of the event it came from: for held-back text, the last one that added to it.
+    occurred_at: datetime | None
 
 
 @dataclass
@@ -77,7 +84,7 @@ class StreamRedactors:
         if isinstance(preview_id, str):
             # Its complete message is here: a held-back tail would show as another answer.
             self._streams.pop(("preview", preview_id), None)
-        return [*self._end(ended), (event.event_type, masked)]
+        return [*self._end(ended), Row(event.event_type, masked, event.occurred_at)]
 
     def drain(self) -> list[Row]:
         """What every open stream still holds back, at the attempt's end."""
@@ -96,9 +103,13 @@ class StreamRedactors:
             self._streams[key] = _Stream(SecretRedactor(secrets))
         stream = self._streams[key]
         around = {name: value for name, value in masked.items() if name not in {"delta", "reset"}}
-        stream.row = lambda piece: (event.event_type, {**around, "delta": piece})
+        stream.row = lambda piece: Row(
+            event.event_type, {**around, "delta": piece}, event.occurred_at
+        )
         piece = stream.redactor.feed(payload["delta"])
-        return [(event.event_type, {**masked, "delta": piece})] if piece or reset else []
+        if not (piece or reset):
+            return []
+        return [Row(event.event_type, {**masked, "delta": piece}, event.occurred_at)]
 
     def _delta(
         self,
@@ -112,7 +123,7 @@ class StreamRedactors:
         native = _native_row(event, mark)
         if native is None:
             # The payload bound cut a record that is not mostly its piece: masked as any row is.
-            return [*self._end(mark["item"]), (event.event_type, masked)]
+            return [*self._end(mark["item"]), Row(event.event_type, masked, event.occurred_at)]
         value, piece = native
         stream = self._streams.setdefault(
             ("delta", mark["item"], mark["channel"]), _Stream(SecretRedactor(secrets))
@@ -126,7 +137,8 @@ class StreamRedactors:
             record = with_delta(around, mark["path"], piece)
             text = json.dumps(record, ensure_ascii=False, separators=(",", ":"))
             native_copy = {"notification": record} if "notification" in masked else {}
-            return event.event_type, {**masked, "text": redactor.text(text), **native_copy}
+            stored = {**masked, "text": redactor.text(text), **native_copy}
+            return Row(event.event_type, stored, event.occurred_at)
 
         stream.row = row
         safe = stream.redactor.feed(piece)

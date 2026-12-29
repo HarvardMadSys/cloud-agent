@@ -13,6 +13,7 @@ from types import SimpleNamespace
 
 import pytest
 from fastapi import HTTPException
+from tests.support.process_backend import ProcessBackend
 
 from cloud_agent_host import bounded_output
 from cloud_agent_host.bounded_output import (
@@ -34,12 +35,7 @@ from cloud_agent_host.container.chat_sandbox import (
 )
 from cloud_agent_host.container.chat_sandbox_models import MemberProcessReceiptMissing
 from cloud_agent_host.container.retained_backend import RetainedChatBackend
-from cloud_agent_host.container.sandbox import (
-    ContainerBackend,
-    ProcessBackend,
-    SandboxError,
-    SandboxSpec,
-)
+from cloud_agent_host.container.sandbox import ContainerBackend, SandboxError, SandboxSpec
 from cloud_agent_host.manager_api.workspace_commands import _run_sandbox
 
 
@@ -56,9 +52,9 @@ def test_bounded_command_cleanup_preserves_a_running_sibling(monkeypatch, tmp_pa
         manager.exact, "require", lambda _spec: SimpleNamespace(running=True, container_id="test")
     )
     monkeypatch.setattr(manager, "require_network", lambda *_args, **_kw: None)
-    monkeypatch.setattr(manager, "build_exec_command", lambda _spec, argv, **_kw: argv)
+    monkeypatch.setattr(manager.commands, "build_exec_command", lambda _spec, argv, **_kw: argv)
     monkeypatch.setattr(
-        manager,
+        manager.commands,
         "exec_capture",
         lambda _spec, argv, **kw: subprocess.run(
             argv, capture_output=True, timeout=kw["timeout_s"], check=False
@@ -110,9 +106,9 @@ def _local_receipt_manager(monkeypatch, tmp_path):
     monkeypatch.setattr(
         manager.exact, "require", lambda _spec: SimpleNamespace(running=True, container_id="test")
     )
-    monkeypatch.setattr(manager, "build_exec_command", lambda _spec, argv, **_kw: argv)
+    monkeypatch.setattr(manager.commands, "build_exec_command", lambda _spec, argv, **_kw: argv)
     monkeypatch.setattr(
-        manager,
+        manager.commands,
         "exec_capture",
         lambda _spec, argv, **kw: subprocess.run(
             argv, capture_output=True, timeout=kw["timeout_s"], check=False

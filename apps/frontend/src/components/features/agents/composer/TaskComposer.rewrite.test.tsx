@@ -18,11 +18,13 @@ import { deferred } from '@/test/deferred';
 
 import { TaskComposer } from './TaskComposer';
 import { environmentList } from '@/test/environments';
+import '@/test/composerParts';
 
 const navigation = vi.hoisted(() => ({ push: vi.fn() }));
 vi.mock('next/navigation', () => ({ useRouter: () => navigation, usePathname: () => '/' }));
 vi.mock('@/components/providers/AuthProvider', () => ({
   useAuth: () => ({ state: { user: { id: 'alice' } } }),
+  useSignedInAccount: () => 'alice',
 }));
 vi.mock('@/lib/api/agents', () => ({
   createAgentJob: vi.fn(),

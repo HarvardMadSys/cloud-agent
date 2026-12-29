@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+from datetime import datetime
 from types import SimpleNamespace
 from typing import Any
 
@@ -55,6 +56,7 @@ def test_a_line_without_an_event_takes_no_frame_and_still_ends_the_failure():
     frames = _frames(_FailedTurn(*events))
 
     assert [frame["kind"] for frame in frames] == ["event", "result"]
+    assert datetime.fromisoformat(frames[0].pop("occurred_at")).tzinfo is not None
     assert frames[0] == {"kind": "event", "event_type": "message", "payload": {"text": "hi"}}
     assert _relay(frames).tail == "".join(printed)
 

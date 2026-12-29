@@ -18,6 +18,7 @@ import { AroundChange } from '@/lib/aroundChange';
 import { playFadeIn } from '@/lib/fade';
 import { drawnNow, leaveItself, type Drawn, type Leaving } from '@/lib/leaveItself';
 import { fadeAllowed, motionAllowed, UI_DURATION_SNAPPY_MS, UI_SPRING_SMOOTH } from '@/lib/motion';
+import { playSlide } from '@/lib/slide';
 
 /** Marks the frame while its copies are drawn in its place (`globals.css`). */
 const MORPHING = 'data-morphing';
@@ -131,12 +132,7 @@ class ComposerMorphController {
     const by = from - textTop(part);
     const { position, display } = getComputedStyle(part);
     if (Math.abs(by) < 1 || display === 'none' || position === 'absolute') return;
-    this.track(
-      part.animate([{ transform: `translateY(${by}px)` }, { transform: 'translateY(0)' }], {
-        duration: UI_DURATION_SNAPPY_MS,
-        easing: UI_SPRING_SMOOTH,
-      }),
-    );
+    this.track(playSlide(part, { y: by }, { pace: 'short' }));
   }
 
   private moveEdge(from: number, box: DOMRect) {
@@ -221,13 +217,7 @@ export function ComposerMorph({
     if (!element) return undefined;
     const morph = new ComposerMorphController(element);
     controller.current = morph;
-    const settle = (event: Event) => {
-      if (event.target instanceof Element && event.target.closest('[aria-haspopup]'))
-        morph.settle();
-    };
-    element.addEventListener('click', settle, true);
     return () => {
-      element.removeEventListener('click', settle, true);
       morph.stop();
       controller.current = null;
     };

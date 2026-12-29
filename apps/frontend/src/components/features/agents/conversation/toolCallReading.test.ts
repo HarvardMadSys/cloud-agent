@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 
 import { translate, type Translator } from '@/lib/i18n/translate';
+import edits from '../../../../../../../tests/fixtures/edit_line_counts.json';
 import {
   changeDiff,
   lastLines,
@@ -233,6 +234,16 @@ describe('changes', () => {
     // The same call with other arguments is read again.
     const edited = { ...call, input: JSON.stringify({ file_path: 'b.ts', content: 'x' }) };
     expect(change(readToolCall(edited)).path).toBe('b.ts');
+  });
+
+  it.each(edits.cases)('counts the lines of an edit as Files does: $name', (edit) => {
+    const reading = change(
+      readToolCall({
+        tool: 'Edit',
+        input: { file_path: 'a.ts', old_string: edit.old, new_string: edit.new },
+      }),
+    );
+    expect(changeDiff(reading)).toMatchObject({ added: edit.added, removed: edit.removed });
   });
 
   it('draws a very large edit as removed then added, without matching', () => {

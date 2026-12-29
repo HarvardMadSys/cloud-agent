@@ -9,7 +9,7 @@ from __future__ import annotations
 
 from typing import Any, Protocol
 
-from fastapi import APIRouter, Depends, HTTPException, Path, Request, Response
+from fastapi import Depends, HTTPException, Path, Request
 
 from cloud_agent.accounts.tokens import (
     admin_token_hash,
@@ -17,6 +17,7 @@ from cloud_agent.accounts.tokens import (
     new_account_id,
     new_admin_token,
 )
+from cloud_agent.api._admin_router import admin_router
 from cloud_agent.api.deps import (
     get_client_ip,
     get_owner_directory,
@@ -51,16 +52,7 @@ def get_admin_tokens(store: _Storage | None = Depends(get_storage)) -> AdminToke
     return require_store(store).admin_tokens
 
 
-def _no_store(response: Response) -> None:
-    """A token list is current-state information; never serve it from a cache."""
-    response.headers["Cache-Control"] = "no-store"
-
-
-router = APIRouter(
-    prefix="/admin/agent/admin-tokens",
-    tags=["admin-tokens"],
-    dependencies=[Depends(_no_store), Depends(verify_admin_access)],
-)
+router = admin_router("/admin/agent/admin-tokens", tags=["admin-tokens"])
 
 
 async def _is_admin(owners: Any, account_id: str) -> bool | None:

@@ -84,6 +84,26 @@ async def expire_attempt(pool, store: Storage, attempt_id: int) -> None:
         )
 
 
+async def as_released_by(pool, attempt_id: int, release: str) -> None:
+    """Leave of a released attempt's reason only what a control plane of that release wrote.
+
+    An ``earlier`` one wrote it to the event alone. For ``this`` one, the event is given another
+    reason, so that a reader of the event is found out.
+    """
+    if release == "earlier":
+        changed = await pool.fetchval(
+            "UPDATE agent_attempts SET release_reason = NULL WHERE id = $1 RETURNING TRUE",
+            attempt_id,
+        )
+    else:
+        changed = await pool.fetchval(
+            """UPDATE agent_job_events SET payload = '{"reason": "read_from_the_event"}'
+            WHERE attempt_id = $1 AND event_type = 'attempt_aborted' RETURNING TRUE""",
+            attempt_id,
+        )
+    assert changed
+
+
 def shared_claim_attestation() -> dict[str, object]:
     """Return the exact process-local fence required for shared work."""
     return {
@@ -105,6 +125,7 @@ async def claim_job(
     host: str = "runner-a",
     host_credential_hash: str | object = _DEFAULT_CLAIM_VALUE,
     claim_attestation: dict[str, object] | object = _DEFAULT_CLAIM_VALUE,
+    expected_deployment_sha: str | None = None,
     max_running_turns_per_user: int = 0,
     running_turn_exceptions: bool = False,
 ) -> dict | None:
@@ -139,6 +160,7 @@ async def claim_job(
         host=host,
         host_credential_hash=credential,
         claim_attestation=attestation,
+        expected_deployment_sha=expected_deployment_sha,
         max_running_turns_per_user=max_running_turns_per_user,
         running_turn_exceptions=running_turn_exceptions,
     )

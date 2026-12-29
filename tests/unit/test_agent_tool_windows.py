@@ -8,6 +8,7 @@ worker schema refuses one that does.
 from __future__ import annotations
 
 import pytest
+from tests.support.turn_clock import MIDNIGHT
 
 from cloud_agent.schemas.resources import (
     WorkerProcessObservation,
@@ -36,13 +37,14 @@ def test_every_call_is_a_row_with_its_timing_and_no_sampled_number():
         ToolWindow("b", "Read", opened_mono=5.0, closed_mono=5.1),
         ToolWindow("c", "Bash", opened_mono=6.0),
     ]
-    rows = tool_call_rows(windows)
+    rows = tool_call_rows(windows, clock=MIDNIGHT)
     assert rows == [
         {
             "call_seq": 1,
             "tool_use_id": "a",
             "tool_name": "Bash",
             "timing_source": "message",
+            "started_at": "2026-01-01T00:00:00.500000+00:00",
             "duration_ms": 4000,
         },
         {
@@ -50,6 +52,7 @@ def test_every_call_is_a_row_with_its_timing_and_no_sampled_number():
             "tool_use_id": "b",
             "tool_name": "Read",
             "timing_source": "message",
+            "started_at": "2026-01-01T00:00:05.000000+00:00",
             "duration_ms": 100,
         },
         {
@@ -57,6 +60,7 @@ def test_every_call_is_a_row_with_its_timing_and_no_sampled_number():
             "tool_use_id": "c",
             "tool_name": "Bash",
             "timing_source": "message",
+            "started_at": "2026-01-01T00:00:06.000000+00:00",
             "duration_ms": None,
         },
     ]
@@ -539,7 +543,7 @@ def test_an_unmarked_call_is_reported_as_such():
     tracker = ToolWindowTracker()
     tracker.observe("tool_use", {"id": "t1", "name": "Bash"}, mono=1.0)
     tracker.observe("tool_result", {"tool_use_id": "t1"}, mono=1.5)
-    (row,) = tool_call_rows(tracker.windows())
+    (row,) = tool_call_rows(tracker.windows(), clock=MIDNIGHT)
     assert row["timing_source"] == "message"
 
     report = tracker.apply_marks([])
@@ -595,7 +599,9 @@ def test_exact_marks_narrow_parallel_calls_to_what_actually_ran():
     first, second = tracker.windows()
 
     assert first.closed_mono is not None and first.closed_mono <= second.opened_mono
-    assert all(row["timing_source"] == "exact" for row in tool_call_rows([first, second]))
+    assert all(
+        row["timing_source"] == "exact" for row in tool_call_rows([first, second], clock=MIDNIGHT)
+    )
 
 
 # --- the mark file -----------------------------------------------------------

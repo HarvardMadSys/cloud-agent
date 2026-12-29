@@ -16,15 +16,17 @@ from cloud_agent_shared.subscriptions import SIGN_IN_WAITING, SIGNED_IN
 if TYPE_CHECKING:
     from collections.abc import Sequence
 
+    from cloud_agent.domain.execution import ReportedEvent
+
 
 async def append_attempt_events(
     conn: Any,
     *,
     attempt_id: int,
     lease_generation: int,
-    events: Sequence[tuple[str, dict[str, Any] | None, int | None]],
+    events: Sequence[ReportedEvent],
 ) -> list[int] | None:
-    """Append ``(event_type, payload, event_seq)`` events in order, fenced by the live lease.
+    """Append events in order, fenced by the live lease.
 
     Returns their ids in the order given, or ``None`` when the attempt no
     longer holds its lease, and then writes nothing. A number the attempt
@@ -39,7 +41,8 @@ async def append_attempt_events(
         return None
     stored = await insert_events(conn, job_id=job_id, attempt_id=attempt_id, events=events)
     event_ids = [event_id for event_id, _ in stored]
-    for (event_type, payload, _), (event_id, landed) in zip(events, stored, strict=True):
+    for event, (event_id, landed) in zip(events, stored, strict=True):
+        event_type, payload = event.event_type, event.payload
         await _set_phase(conn, attempt_id, event_type, payload)
         if landed:
             await _set_sign_in_wait(conn, attempt_id, job_id, event_type, payload)

@@ -63,7 +63,7 @@ class ScriptedProcess:
     def stderr_text(self) -> str:
         return ""
 
-    def request_prefixes(self) -> list[dict[str, Any]]:
+    def meter_records(self) -> list[Any]:
         return []
 
 

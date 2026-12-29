@@ -134,6 +134,7 @@ function measuredCall(durationMs: number) {
     tool_use_id: 't1',
     tool_name: 'Bash',
     timing_source: 'exact',
+    started_at: null,
     duration_ms: durationMs,
     sample_count: 0,
     overlap_n: 1,

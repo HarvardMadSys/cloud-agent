@@ -7,6 +7,9 @@ from typing import Annotated, Any
 
 from pydantic import BaseModel, Field, field_validator, model_validator
 
+from cloud_agent.schemas._host_reports import (
+    ReportedTime,  # noqa: TC001 — Pydantic resolves annotations at runtime.
+)
 from cloud_agent_shared.event_payloads import MAX_EVENT_BATCH_EVENTS, encode_event_payload
 from cloud_agent_shared.storable_fields import DbBigint
 
@@ -79,6 +82,9 @@ class WorkerBatchEvent(WorkerEventRequest):
         ...,
         ge=1,
         description="The worker's own number for this event; a replayed one is stored once.",
+    )
+    occurred_at: ReportedTime | None = Field(
+        None, description="When it happened, by the worker's clock."
     )
 
 

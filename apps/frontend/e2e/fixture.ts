@@ -164,3 +164,6 @@ export async function openTrajectory(page: Page) {
     .getByRole('button', { name: 'trajectory' })
     .click();
 }
+
+/** The row under New task's box: its project, and the account the task uses. */
+export const taskRow = (page: Page) => page.locator('.ui-task-row');

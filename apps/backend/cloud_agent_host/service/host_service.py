@@ -20,6 +20,7 @@ import httpx
 
 from cloud_agent_host.claimed_job import ClaimedJob, ClaimUnreachable
 from cloud_agent_host.container.sandbox import (
+    KATA_RUNTIME,
     ContainerBackend,
     SandboxBackend,
     SandboxError,
@@ -34,6 +35,12 @@ from cloud_agent_host.host_capacity import (
 )
 from cloud_agent_host.logging_utils import get_logger
 from cloud_agent_host.measurement_delivery import DELIVERY_HANDOFF_DRAIN_S
+from cloud_agent_host.memory_room import (
+    MemoryProbe,
+    MemoryRoom,
+    new_sandbox_memory_error,
+    no_new_sandbox,
+)
 from cloud_agent_host.runtime_downloads import (
     DEFAULT_DOWNLOAD_NETWORK,
     ENV_RUNTIME_DOWNLOAD_NETWORK,
@@ -434,9 +441,12 @@ class _HostStatus:
     stamp: dict[str, Any]
     #: Held across beats, so an unreachable control plane changes nothing.
     limit: int
+    #: Reads how much memory is left for sandboxes.
+    memory: MemoryProbe = field(default_factory=lambda: MemoryProbe(kata=False))
     qualification_error: str = ""
-    #: Why this host takes no turn that needs a new sandbox, as last measured.
-    new_sandbox_error: str = ""
+    #: Why the storage has no room for a new sandbox, and which memory has none, as last measured.
+    storage_error: str = ""
+    memory_short: MemoryRoom | None = None
     #: Why this host claims nothing while its sandbox manager is away, or ``""``.
     sandbox_manager_error: str = ""
     #: When the reading of the storage began that has not ended yet, by the monotonic clock.
@@ -444,6 +454,13 @@ class _HostStatus:
     #: Whether a reading has ended. The first beat waits for one, so any beat before that tells
     #: of a hang.
     storage_read: bool = False
+
+    @property
+    def new_sandbox_error(self) -> str:
+        """Why this host takes no turn that needs a new sandbox, or ``""``."""
+        room = self.memory_short
+        memory_error = "" if room is None else new_sandbox_memory_error(room)
+        return " ".join(filter(None, (self.storage_error, memory_error)))
 
     def image_error(self) -> str:
         """Why this host claims nothing while its sandbox image could not be read, or ``""``."""
@@ -573,28 +590,32 @@ def _runtime_downloads(
     return downloads
 
 
-def _measure_storage(
-    status: _HostStatus, identity: HostIdentity, settings: RuntimeSettings
-) -> bool:
+def _measure_room(status: _HostStatus, identity: HostIdentity, settings: RuntimeSettings) -> bool:
     """Record whether a new sandbox has room here, and return whether that changed.
 
     Asked before the claim: a new chat that is claimed and then declined comes back first
     in the queue, and its launch failures would pause the claims of this host's own chats.
     """
+    storage_before, memory_before = bool(status.storage_error), status.memory_short is not None
+    status.memory_short = no_new_sandbox(status.memory, status.memory_short)
     status.reading_storage_since = time.monotonic()
     error = ""
     try:
         error = low_storage_error(settings.turn_settings()) or ""
     finally:
-        changed = bool(error) != bool(status.new_sandbox_error)
         # Before the reading counts as ended: a beat in between would report no reason at all.
-        status.new_sandbox_error = error
+        status.storage_error = error
         status.storage_read = True
         status.reading_storage_since = None
-    if changed:
-        event = "agent_host_storage_low" if error else "agent_host_storage_recovered"
-        logger.warning(event, extra={"event": event, "host": identity.host, "detail": error})
-    return changed
+    for kind, before, now in (
+        ("storage", storage_before, bool(status.storage_error)),
+        ("memory", memory_before, status.memory_short is not None),
+    ):
+        if now != before:
+            event = f"agent_host_{kind}_{'low' if now else 'recovered'}"
+            detail = status.new_sandbox_error
+            logger.warning(event, extra={"event": event, "host": identity.host, "detail": detail})
+    return bool(status.new_sandbox_error) != (storage_before or memory_before)
 
 
 def _host_heartbeat(
@@ -725,7 +746,7 @@ def _start_services(
     # The first beat replaces what the control plane last read of this host. On a thread, since
     # a file system that hangs must not keep the host from saying so.
     first_reading = threading.Thread(
-        target=_measure_storage,
+        target=_measure_room,
         args=(status, identity, runtime_settings),
         daemon=True,
         name="agent-first-storage-reading",
@@ -793,7 +814,7 @@ class _ClaimLoop:
             self._follow_requested_limit()
             # Also while this host claims nothing, so that the state it reports ends with
             # the shortage.
-            if _measure_storage(self.status, self.identity, self.runtime_settings):
+            if _measure_room(self.status, self.identity, self.runtime_settings):
                 self.pool.wake()
             if self._waited_before_claiming():
                 continue
@@ -1044,7 +1065,11 @@ def run_forever(
         capabilities=_environment_host_capabilities(backend, stamp),
     )
 
-    status = _HostStatus(stamp=stamp, limit=host_default)
+    status = _HostStatus(
+        stamp=stamp,
+        limit=host_default,
+        memory=MemoryProbe(kata=getattr(backend, "runtime", None) == KATA_RUNTIME),
+    )
     spare, turns = _turn_pool(config, qualification, spawn_turn)
     environment_tests = (
         EnvironmentTestWorker(base_url, backend, on_idle=turns.slot_freed)

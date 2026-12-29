@@ -2,7 +2,8 @@ import type { RefObject } from 'react';
 import { AroundChange } from '@/lib/aroundChange';
 import { inInertCopy } from '@/lib/exitGhost';
 import { playFadeIn } from '@/lib/fade';
-import { fadeAllowed, motionAllowed, UI_DURATION_SNAPPY_MS, UI_SPRING_SNAPPY } from '@/lib/motion';
+import { fadeAllowed, motionAllowed } from '@/lib/motion';
+import { playSlide } from '@/lib/slide';
 
 const BAR = 'data-active-row-bar';
 
@@ -62,13 +63,7 @@ function slideFrom(list: HTMLElement, from: Place) {
   const to = bar.getBoundingClientRect();
   if (!from.height || !to.height) return;
   const { top } = inView(from, bar, list);
-  bar.animate(
-    [
-      { transform: `translateY(${top - to.top}px) scaleY(${from.height / to.height})` },
-      { transform: 'translateY(0) scaleY(1)' },
-    ],
-    { duration: UI_DURATION_SNAPPY_MS, easing: UI_SPRING_SNAPPY },
-  );
+  playSlide(bar, { y: top - to.top, scaleY: from.height / to.height }, { pace: 'snappy' });
 }
 
 interface ActiveRowSlideProps {

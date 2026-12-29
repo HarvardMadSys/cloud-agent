@@ -73,6 +73,7 @@ jobs:
       web_lint: ${{ steps.affected.outputs.web_lint }}
       web_format: ${{ steps.affected.outputs.web_format }}
       web_build: ${{ steps.affected.outputs.web_build }}
+      web_vscode: ${{ steps.affected.outputs.web_vscode }}
       web_changed: ${{ steps.affected.outputs.web_changed }}
       web_lint_files: ${{ steps.affected.outputs.web_lint_files }}
       web_format_files: ${{ steps.affected.outputs.web_format_files }}
@@ -246,11 +247,11 @@ jobs:
 
       # Inside the jobs selected above, what a pull request's changes can
       # affect: which default-tier test files, web unit tests and linted files,
-      # and whether `Web builds` runs. The rules are in scripts/ci_affected.py,
-      # and this step prints each choice with its reason. Only a pull request
-      # narrows: pushes and dispatches run everything selected above, since
-      # publication gates on a full run. So does a pull request that changes CI
-      # itself or whose diff cannot be read.
+      # and whether `Web builds` runs, and with VS Code. The rules are in
+      # scripts/ci_affected.py, and this step prints each choice with its
+      # reason. Only a pull request narrows: pushes and dispatches run
+      # everything selected above, since publication gates on a full run. So
+      # does a pull request that changes CI itself or whose diff cannot be read.
       - name: Select what a pull request's changes can affect
         id: affected
         env:
@@ -556,6 +557,19 @@ jobs:
             --junitxml="${RUNNER_TEMP}/host-release.xml"
           uv run python scripts/ci_tests_ran.py "${RUNNER_TEMP}/host-release.xml"
 
+      # On the Docker version of Ubuntu's own package, which forgets an image
+      # whose name a build takes over.
+      - name: An update keeps the images its serving containers run
+        timeout-minutes: 8
+        env:
+          AGENT_HOST_NODE_TEST_IMAGE: alpine:3.20
+        run: |
+          set -euo pipefail
+          docker pull "${AGENT_HOST_NODE_TEST_IMAGE}"
+          uv run pytest -q -m external tests/external/test_update_keeps_serving_images.py \
+            --junitxml="${RUNNER_TEMP}/serving-images.xml"
+          uv run python scripts/ci_tests_ran.py "${RUNNER_TEMP}/serving-images.xml"
+
       # `config` renders a tunnel with no way out without complaint, and on a
       # host it restarts forever. Start the tunnels as the shipped Compose file
       # wires them.
@@ -620,12 +634,14 @@ jobs:
 
   # The `dbtest` tier, which `test` deselects. It needs a real Postgres because
   # what it pins lives in SQL: `FOR UPDATE SKIP LOCKED` and lease_generation
-  # fencing. Sharded like `test`, each shard with its own Postgres.
+  # fencing. Sharded like `test`, each shard with its own Postgres. Hosted on
+  # every event, like the Docker checks: Docker on the pool's machines has stopped
+  # starting containers more than once, and the job then waits until its limit.
   test-db:
     name: Tests (Postgres, ${{ matrix.shard }}/2)
     needs: changes
     if: needs.changes.outputs.backend == 'true'
-    runs-on: ${{ fromJSON(needs.changes.outputs.general) }}
+    runs-on: [ubuntu-24.04]
     timeout-minutes: 30
     strategy:
       fail-fast: false
@@ -1005,6 +1021,9 @@ jobs:
       # builds here skip them (next.config.js). On four CPUs that took a
       # build from 100s to 62s.
       CLOUD_AGENT_BUILD_SKIP_CHECKS: '1'
+      # A pull request that cannot affect VS Code builds without it, and skips
+      # the browser tests that open it (`changes`). Every other run has both.
+      CLOUD_AGENT_BUILD_WITHOUT_VSCODE: ${{ needs.changes.outputs.web_vscode == 'false' && '1' || '' }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:

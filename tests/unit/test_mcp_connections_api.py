@@ -234,6 +234,8 @@ class FakeStore(AllCapabilities):
         if kwargs.get("bump_epoch"):
             row["authorization_epoch"] += 1
         row["credential_version"] += 1
+        if kwargs.get("clear_refresh"):
+            row["oauth_generation"] = int(row.get("oauth_generation") or 0) + 1
         if kwargs.get("reset_status"):
             row.update(status="draft", error_kind="none", error_detail=None, last_checked_at=None)
         return True

@@ -19,11 +19,13 @@ import { composerDraftStorageKey } from './useComposerDraft';
 import { agentConfig, undeclaredEfforts } from '@/test/connectionConfig';
 import { chooseIn, chosen, composerChoices, composerControl } from '@/test/runSettings';
 import { environmentList } from '@/test/environments';
+import '@/test/composerParts';
 
 const navigation = vi.hoisted(() => ({ push: vi.fn() }));
 vi.mock('next/navigation', () => ({ useRouter: () => navigation, usePathname: () => '/' }));
 vi.mock('@/components/providers/AuthProvider', () => ({
   useAuth: () => ({ state: { user: { id: 'alice' } } }),
+  useSignedInAccount: () => 'alice',
 }));
 vi.mock('@/lib/api/agents', () => ({
   createAgentJob: vi.fn(),
@@ -478,6 +480,9 @@ describe('TaskComposer own-subscription mode', () => {
     ]);
     expect(modelSections()).toEqual([[OWN, 'sonnet-5']]);
     expect(screen.queryByRole('button', { name: /^Task account/ })).toBeNull();
+    // The project stays under the box, as where plans are offered.
+    const box = document.querySelector('.ui-composer')!;
+    expect(box).not.toContainElement(screen.getByRole('button', { name: /^Project:/ }));
     expect(screen.queryByText(/your own plan|Your Claude plan/)).toBeNull();
     expect(getSubscriptionState).not.toHaveBeenCalled();
   });
