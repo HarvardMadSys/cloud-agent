@@ -1,6 +1,6 @@
 'use client';
 
-import { useCallback, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import toast from 'react-hot-toast';
 
 import { showActionToast } from '@/components/ui/ActionToast';
@@ -91,13 +91,17 @@ function failureOf(outcome: Awaited<ReturnType<Save>>, fields: Unsaved[]): strin
   return '';
 }
 
+/** The message that offers discarded changes back. */
+const DISCARDED = 'settings-discarded';
+
 /** Says that `sent` was saved, with the way back. */
 function sayItIsSaved(sent: Unsaved[], save: Save) {
   const message = `${countOf(sent.length, 'setting')} saved`;
   const back = sent.flatMap((unsaved) => takenBack(unsaved) ?? []);
-  const lost = sent.filter((unsaved) => !takenBack(unsaved)).map(({ field }) => field.label);
   const id = 'settings-saved';
-  if (!back.length) {
+  // Not without a secret that is lost: a server that was changed with its password goes back only
+  // with the password.
+  if (back.length < sent.length) {
     toast.success(message, { id });
     return;
   }
@@ -105,8 +109,7 @@ function sayItIsSaved(sent: Unsaved[], save: Save) {
     try {
       const outcome = await save(back, '');
       if ('saved' in outcome) {
-        const except = lost.length ? `, except ${lost.join(', ')}` : '';
-        toast.success(`Changed back${except}`, { id });
+        toast.success('Changed back', { id });
       } else toast.error(`Not changed back. ${failureOf(outcome, sent)}`, { id });
     } catch (cause) {
       toast.error(`Not changed back. ${getErrorMessage(cause)}`, { id });
@@ -214,9 +217,13 @@ export function useValueEditor(options: ValueEditorOptions) {
       const saved = latest.current.options.savedOf(field);
       // The field of a secret stays open while it is empty.
       const keep = isChange(field, saved, to) || (field.kind === 'secret' && to === '');
-      setDrafts((all) =>
-        keep ? { ...all, [id]: { from: all[id]?.from ?? saved.value, to } } : without(all, [id]),
-      );
+      setDrafts((all) => {
+        if (!keep) return without(all, [id]);
+        const draft = all[id];
+        // One that somebody else has saved meanwhile is no change, and this starts from theirs.
+        const { from } = draft && isChange(field, saved, draft.to) ? draft : { from: saved.value };
+        return { ...all, [id]: { from, to } };
+      });
       answered(id);
     },
     [answered],
@@ -246,11 +253,14 @@ export function useValueEditor(options: ValueEditorOptions) {
     setConflicts({});
     clear();
     showActionToast({
-      id: 'settings-discarded',
+      id: DISCARDED,
       message: `${countOf(count, 'change')} discarded`,
       action: { label: 'Undo', run: () => setDrafts((all) => ({ ...held, ...all })) },
     });
   };
+
+  // Undo would bring them back to an editor that is gone.
+  useEffect(() => () => toast.remove(DISCARDED), []);
 
   /** Opens the review, or goes to the first value that keeps it closed. */
   const review = () => {
@@ -261,6 +271,7 @@ export function useValueEditor(options: ValueEditorOptions) {
     }
     // What was refused last may be accepted now, such as an address that could not be reached.
     setRefused({});
+    clear();
     setReviewing(true);
   };
 
