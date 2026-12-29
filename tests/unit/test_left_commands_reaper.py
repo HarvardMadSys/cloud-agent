@@ -19,10 +19,24 @@ import pytest
 
 from cloud_agent_host.container import left_commands_reaper as reaper
 from cloud_agent_host.container.chat_sandbox import ChatSandboxManager
-from cloud_agent_host.container.chat_sandbox_members import left_commands_reaper_source
-from cloud_agent_host.container.chat_sandbox_models import MEMBER_UID_BASE, ChatSandboxSpec
+from cloud_agent_host.container.chat_sandbox_members import (
+    MemberExecMixin,
+    left_commands_reaper_source,
+)
+from cloud_agent_host.container.chat_sandbox_models import (
+    BROWSER_SERVICE_UID,
+    MCP_RUNNER_UID_BASE,
+    MCP_SERVICE_UID,
+    MEMBER_UID_BASE,
+    SIGN_IN_ENV,
+    ChatSandboxSpec,
+)
 from cloud_agent_host.container.left_commands_reaper import Process
-from cloud_agent_host.container.sandbox import ContainerBackend, SandboxError
+from cloud_agent_host.container.sandbox import SANDBOX_UID, ContainerBackend, SandboxError
+from cloud_agent_host.environment_process import ACTION_UIDS, ENVIRONMENT_UIDS
+from cloud_agent_host.member_setup import member_preparation
+from cloud_agent_host.subscription_sign_in import member_login_dir
+from cloud_agent_shared.host_settings import MAX_RESIDENT_SLOTS
 
 _INIT = 1
 #: What the kernel shows as the parent of an exec of the host's.
@@ -601,3 +615,71 @@ def test_the_host_sends_the_reaper_to_an_isolated_interpreter(monkeypatch):
     answer.returncode, answer.stderr = 45, b"member processes survived cleanup: 77:770"
     with pytest.raises(SandboxError, match="77:770"):
         reap()
+
+
+@pytest.mark.parametrize("only_look", [False, True])
+def test_a_lost_member_keeps_only_its_open_sign_in(monkeypatch, only_look):
+    """Its CLI may have outlived its close, and is then an exec of the host's like any other."""
+    sent: list[dict] = []
+
+    class Manager(MemberExecMixin):
+        def __init__(self) -> None:
+            pass
+
+    monkeypatch.setattr(
+        member_preparation,
+        "run_member_steps",
+        lambda _manager, _spec, step, **who: sent.append({**who, **json.loads(step.input_bytes)}),
+    )
+    login = member_login_dir(2, "athr_lost")
+    uid = MEMBER_UID_BASE + 2
+    Manager().reap_lost_member(
+        SimpleNamespace(resident_slot_capacity=4),
+        slot_id=2,
+        user_uid=uid,
+        user_gid=10001,
+        login_dir=login,
+        only_look=only_look,
+    )
+    [request] = sent
+    assert (request.pop("user_uid"), request.pop("user_gid")) == (uid, 10001)
+
+    survivor = {10: Process(100, _OUTSIDE, 10), 11: Process(110, 10, 11)}
+    left = {50: Process(500, _INIT, 50)}
+    sign_in = {30: Process(300, _OUTSIDE, 30, _TERMINAL), 31: Process(310, 30, 30, _TERMINAL)}
+    kept: list[tuple[str, set[int]]] = []
+    monkeypatch.setattr(
+        reaper,
+        "Reaper",
+        lambda _uid, keep: SimpleNamespace(
+            reap=lambda: kept.append(("reap", keep({**survivor, **left, **sign_in}))),
+            look=lambda: kept.append(("look", keep({**survivor, **left, **sign_in}))),
+        ),
+    )
+    monkeypatch.setattr(reaper, "read_process", lambda _pid, _uid: None)
+    monkeypatch.setattr(
+        reaper,
+        "open",
+        lambda _path, _mode: io.BytesIO(f"{SIGN_IN_ENV}={login}\0".encode()),
+        raising=False,
+    )
+    body = io.BytesIO(json.dumps(request).encode())
+    monkeypatch.setattr(reaper.sys, "stdin", SimpleNamespace(buffer=body))
+    assert reaper.main(["-c", "11001"]) == 0
+    assert kept == [("look" if only_look else "reap", {*sign_in})]
+
+
+def test_no_other_chat_and_no_terminal_runs_as_a_member():
+    """The reaper sees one UID, so ending all of a member's processes reaches no one else's."""
+    members = [MEMBER_UID_BASE + slot for slot in range(MAX_RESIDENT_SLOTS)]
+    assert len({*members}) == MAX_RESIDENT_SLOTS
+    # A terminal is the sandbox's user, or with an environment one of its or an action's.
+    others = {
+        SANDBOX_UID,
+        BROWSER_SERVICE_UID,
+        MCP_SERVICE_UID,
+        *(MCP_RUNNER_UID_BASE + slot for slot in range(MAX_RESIDENT_SLOTS)),
+        *ENVIRONMENT_UIDS,
+        *ACTION_UIDS,
+    }
+    assert others.isdisjoint(members)

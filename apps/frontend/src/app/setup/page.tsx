@@ -22,7 +22,7 @@ export default function SetupPage() {
   };
 
   return (
-    <main className="mx-auto w-full max-w-3xl px-4 py-6 sm:px-5">
+    <main className={`mx-auto w-full px-4 py-6 sm:px-5 ${token ? 'max-w-5xl' : 'max-w-3xl'}`}>
       <PageHeader
         title="Administrator setup"
         description="Use the recovery token supplied when this service was deployed."

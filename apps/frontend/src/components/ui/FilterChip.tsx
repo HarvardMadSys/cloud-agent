@@ -12,6 +12,7 @@ import { IconButton } from './IconButton';
 
 const SIZES = {
   sm: 'min-h-7 gap-1 rounded-md px-2 text-xs',
+  bar: 'min-h-8 gap-1.5 rounded-md px-2.5 text-[13px]',
   md: 'min-h-9 gap-1.5 rounded-lg px-2.5 text-sm',
 };
 
@@ -31,7 +32,10 @@ export function FilterChip({
   pressed: boolean;
   /** How many rows it leaves, beside its name. */
   count?: ReactNode;
-  /** `sm` over a list in a pane, `md` beside a page's fields. Both are 44px under a finger. */
+  /**
+   * `sm` over a list in a pane, `bar` in the bar of one of the console's lists, `md` beside a
+   * page's fields. All are 44px under a finger.
+   */
   size?: keyof typeof SIZES;
 }) {
   return (

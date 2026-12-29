@@ -35,6 +35,9 @@ class Transport:
     def renew_secret(self, secret):
         self.secrets.append(secret)
 
+    async def refused_by_policy(self):
+        return False
+
     async def terminate(self):
         pass
 

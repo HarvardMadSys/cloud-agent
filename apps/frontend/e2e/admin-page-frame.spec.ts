@@ -156,15 +156,11 @@ for (const width of [390, 1280])
         await expect(panel.getByText(answered).first()).toBeVisible();
         await expectOneScroller(page);
       });
-    test('the bar that reviews changed settings is as wide as the page', async ({ page }) => {
+    test('the bar of unsaved settings fits the window', async ({ page }) => {
       await routeLongSettings(page);
       await page.goto('/admin/settings?tab=accounts');
-      await page
-        .getByRole('button', { name: /^Edit / })
-        .first()
-        .click();
       await page.getByRole('textbox', { name: 'Accounts setting 0' }).fill(`${WIDE}2`);
-      const review = page.getByRole('button', { name: /^Review .* changes$/ });
+      const review = page.getByRole('button', { name: 'Review', exact: true });
       await expect(review).toBeEnabled();
       await expect(review).toBeInViewport({ ratio: 1 });
       await expect(page.getByText('1 unsaved change')).toBeInViewport({ ratio: 1 });

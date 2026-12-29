@@ -70,6 +70,19 @@ async def test_what_a_later_operation_made_up_for_ages_out(host_pool_db, host_po
     assert await _older(host_pool_store) == set()
 
 
+@pytest.mark.parametrize("kind", ["upgrade", "rotate"])
+async def test_a_success_counts_although_a_newer_one_of_its_kind_stopped(
+    host_pool_db, host_pool_store, kind
+):
+    allocation_id, _, _ = await resource(host_pool_store, name="maple")
+    await _add(host_pool_db, allocation_id, "extend", "failed", minutes_ago=90)
+    await _add(host_pool_db, allocation_id, kind, "succeeded", minutes_ago=60)
+    last = await _add(host_pool_db, allocation_id, kind, "failed", minutes_ago=30)
+    await _inspect_another_server(host_pool_db, host_pool_store)
+
+    assert await _older(host_pool_store) == {last}
+
+
 async def test_what_stopped_on_a_server_that_is_gone_ages_out(host_pool_db, host_pool_store):
     allocation_id, _, _ = await resource(host_pool_store, name="maple")
     await _add(host_pool_db, allocation_id, "extend", "failed", minutes_ago=60)

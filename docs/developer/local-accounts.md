@@ -449,9 +449,9 @@ A link is stored as the issuer and the subject together, so changing the
 issuer setting orphans every link: their owners sign in another way and link
 again. The review of an Issuer change says how many accounts it unlinks, how
 many of them are administrators and whether you are one, and how many sign in
-only with the provider and so cannot sign in to link again. **Apply changes**
-waits for that count; if the count fails, the review says so and the change can
-still be applied. Clearing the issuer
+only with the provider and so cannot sign in to link again. **Save** waits for
+that count; if the count fails, the review says so and the change can still be
+saved. Clearing the issuer
 unlinks nothing: provider sign-in is off until it is set, and links made at the
 same issuer match again. The sign-in history records these sign-ins with the method `provider`
 and the identifier `provider:<subject>`.

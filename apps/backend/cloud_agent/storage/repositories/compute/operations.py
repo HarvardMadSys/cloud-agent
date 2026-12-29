@@ -251,7 +251,7 @@ class OperationsMixin(ComputeRepositoryBase, ComputeResourceRepository):
                        OR id IN (
                       SELECT id FROM newest stopped
                       WHERE state IN ('failed','blocked') AND NOT EXISTS (
-                          SELECT 1 FROM newest later
+                          SELECT 1 FROM agent_compute_operations later
                           WHERE later.allocation_id=stopped.allocation_id
                             AND later.created_at>stopped.created_at
                             AND later.kind IN ('rotate','upgrade') AND later.state='succeeded'))

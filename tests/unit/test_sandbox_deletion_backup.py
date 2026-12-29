@@ -19,6 +19,7 @@ from types import SimpleNamespace
 import httpx
 import pytest
 from tests.support.archive_policy import hooked_supervisor
+from tests.support.process_backend import ProcessBackend
 
 from cloud_agent_host.action_receipts import ActionReceipts
 from cloud_agent_host.archive import sandbox_deletion_backup as deletion_backup
@@ -33,7 +34,7 @@ from cloud_agent_host.container.chat_sandbox import (
     ChatSandboxSpec,
     ChatSandboxStatus,
 )
-from cloud_agent_host.container.sandbox import ProcessBackend, SandboxError
+from cloud_agent_host.container.sandbox import SandboxError
 from cloud_agent_host.sandbox_manager import create_app
 from cloud_agent_host.session_lifecycle import SessionBusy, SessionLeaseLost
 from cloud_agent_host.supervisor import group_lifecycle
