@@ -271,7 +271,11 @@ def _copied_paths(dockerfile: Path) -> set[str]:
             continue
         arguments = [word for word in shlex.split(line)[1:] if not word.startswith("--")]
         for source in arguments[:-1]:
-            if not source.startswith("/"):
+            if "*" in source:
+                matched = {str(p.relative_to(REPO_ROOT)) for p in REPO_ROOT.glob(source)}
+                assert matched, f"{dockerfile.name} copies {source}, which matches nothing"
+                sources |= matched
+            elif not source.startswith("/"):
                 sources.add(source.rstrip("/"))
     return sources
 

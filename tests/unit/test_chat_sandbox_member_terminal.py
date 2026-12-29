@@ -12,11 +12,8 @@ from types import SimpleNamespace
 import pytest
 from tests.unit.test_chat_sandbox import _inspect_payload, _spec
 
-from cloud_agent_host.container.chat_sandbox import (
-    MEMBER_TMPFS_ROOT,
-    MEMBER_UID_BASE,
-    ChatSandboxManager,
-)
+from cloud_agent_host.container.chat_sandbox import ChatSandboxManager
+from cloud_agent_host.container.chat_sandbox_models import MEMBER_TMPFS_ROOT, MEMBER_UID_BASE
 from cloud_agent_host.container.sandbox import ContainerBackend, SandboxError
 
 
@@ -44,7 +41,7 @@ def test_a_member_terminal_runs_its_one_command_as_that_member(monkeypatch):
         lambda argv, **_kwargs: popen_calls.append(list(argv)) or Process(),
     )
 
-    terminal = manager.spawn_terminal(
+    terminal = manager.terminals.spawn(
         spec, rows=24, cols=80, argv=["codex", "login", "--device-auth"], member_slot=2
     )
     assert terminal.wait() == 0
@@ -58,8 +55,8 @@ def test_a_member_terminal_runs_its_one_command_as_that_member(monkeypatch):
     assert pidfile.startswith(f"{MEMBER_TMPFS_ROOT}/2/terminal-")
     for refused in (
         {"argv": None, "member_slot": 2},
-        {"argv": ["sh"], "member_slot": 2, "user_uid": 31000},
+        {"argv": ["sh"], "member_slot": 2, "user": object()},
         {"argv": ["sh"], "member_slot": spec.resident_slot_capacity},
     ):
         with pytest.raises(SandboxError):
-            manager.spawn_terminal(spec, rows=24, cols=80, **refused)
+            manager.terminals.spawn(spec, rows=24, cols=80, **refused)

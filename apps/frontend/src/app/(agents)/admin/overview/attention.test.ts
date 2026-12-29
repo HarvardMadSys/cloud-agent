@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 
 import type { AdminQueueStatus } from '@/lib/api/queueStatus';
 import type { AgentAdminSettings } from '@/lib/api/adminSettings';
-import type { ComputeAllocation, ComputeServerSnapshot } from '@/lib/api/compute';
+import type { ComputeAllocation, ComputeOperation, ComputeServerSnapshot } from '@/lib/api/compute';
 import {
   allocation,
   OVERVIEW_NOW as NOW,
@@ -15,6 +15,7 @@ import { runnerHost } from '@/test/runnerHost';
 import { runnerPool } from '@/test/runnerPool';
 
 import { attentionItems, type AttentionReads } from './attention';
+import { leaseNeedsAttention, leaseOutlook } from './serverAttention';
 import { overviewServers } from './servers';
 
 const MINUTE = 60_000;
@@ -67,6 +68,7 @@ const queue = (alarm: string, counts: Record<string, number> = {}): AdminQueueSt
   alarm,
   queue: counts,
   servers_to_update: [],
+  removed_servers: [],
   checked_at: iso(NOW),
 });
 
@@ -116,15 +118,15 @@ describe('what needs attention', () => {
       NOW,
     );
     expect(items.map(({ text, action, href }) => [text, action, href])).toEqual([
-      ['Turns are not starting', 'Open', '/admin/hosts'],
+      ['Turns are not starting', 'Open', '/admin/servers'],
       ['1 person is waiting for approval', 'Review', '/admin/users?status=pending'],
-      ['Server maple is offline', 'Open', '/admin/hosts?server=maple'],
+      ['Server maple is offline', 'Open', '/admin/servers/maple'],
       [
         '4 turns failed in the last 24 hours',
         'Open',
         `/admin/activity?level=turns&since=${encodeURIComponent(iso(NOW - DAY))}&until=${encodeURIComponent(iso(NOW))}&state=failed`,
       ],
-      ['Lease of elm ends in 2 days', 'Open', '/admin/hosts?server=elm'],
+      ['Lease of elm ends in 2 days', 'Open', '/admin/servers/elm/lease'],
       ['No alert webhook', 'Set up', '/admin/settings#application-setting-alert_webhook_url'],
       ['1 action is missing from the audit log', 'Open', '/admin/audit'],
     ]);
@@ -220,7 +222,7 @@ describe('servers that need attention', () => {
     ]);
   });
 
-  it('opens the list for a server that has no page of its own', () => {
+  it('opens the page of a server that was added by hand', () => {
     const inventory: ComputeServerSnapshot = {
       allocations: [],
       hosts: [serverHost('lab-box', 'offline')],
@@ -232,7 +234,7 @@ describe('servers that need attention', () => {
       { ...UNREAD, servers: overviewServers(inventory, { pool, readAtMs: 0 }) },
       NOW,
     );
-    expect(item.href).toBe('/admin/hosts');
+    expect(item.href).toBe('/admin/servers/lab-box');
   });
 });
 
@@ -327,6 +329,25 @@ describe('leases that need attention', () => {
     expect(said({ servers: elm(automatic), operations: [refusal(ends)] })).toEqual(refused);
     const asked = refusal(ends, { request_id: 'asked-by-hand', state: 'blocked' });
     expect(said({ servers: elm(), operations: [asked] })).toEqual(refused);
+  });
+
+  it('says what becomes of a lease, and calls it out by the same rule', () => {
+    const outlook = (over: Partial<ComputeAllocation>, ...asked: ComputeOperation[]) =>
+      leaseOutlook(elm(over).list[0], asked, NOW);
+    expect(outlook({})).toBe('ends');
+    expect(outlook(automatic)).toBe('renews');
+    expect(outlook(automatic, refusal(ends))).toBe('refused');
+    expect(outlook({ ...automatic, desired_state: 'absent' }, refusal(ends))).toBe('released');
+    const doubt = (over: Partial<ComputeOperation>) => outlook(automatic, refusal(ends, over));
+    expect(doubt({ state: 'unknown' })).toBe('unclear');
+    expect(doubt({ state: 'running', updated_at: iso(NOW - 2 * DAY) })).toBe('unclear');
+    expect(doubt({ state: 'running', updated_at: iso(NOW - MINUTE) })).toBe('renews');
+    expect(doubt({ state: 'succeeded' })).toBe('renews');
+    expect(outlook({ ...automatic, expires_at: iso(NOW - MINUTE) })).toBe('unclear');
+    expect(leaseNeedsAttention('ends', 3 * DAY)).toBe(true);
+    expect(leaseNeedsAttention('ends', 4 * DAY)).toBe(false);
+    expect(leaseNeedsAttention('refused', 9 * DAY)).toBe(true);
+    expect(leaseNeedsAttention('renews', HOUR)).toBe(false);
   });
 
   it('says that a renewal may not have finished', () => {
@@ -439,6 +460,9 @@ describe('settings, checks and the audit log', () => {
       /^error: It is not known whether turns are starting/,
     );
     expect(said({ queue: queue('queued_for_server_update') })[0]).toMatch(
+      /^error: Some turns are not starting/,
+    );
+    expect(said({ queue: queue('queued_for_removed_host') })[0]).toMatch(
       /^error: Some turns are not starting/,
     );
   });

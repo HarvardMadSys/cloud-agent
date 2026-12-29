@@ -2,9 +2,11 @@
 
 import { useT } from '@/components/providers';
 import { getQueueStatus, type OwnerQueueStatus } from '@/lib/api/queueStatus';
-import { Callout } from '@/components/ui/Callout';
 import { pollWhileVisible } from '@/lib/visiblePolling';
-import { useEffect, useState, type ReactNode } from 'react';
+import { useEffect, useState } from 'react';
+import { DeferredQueueStallNotice } from './DeferredQueueStallNotice';
+import type { QueueStall } from './QueueStallNotice';
+import { WaitingLine } from './WaitingLine';
 
 /** The server answers from a 15 s look. */
 export const QUEUE_STATUS_POLL_MS = 30_000;
@@ -13,6 +15,7 @@ const NOTHING_KNOWN: OwnerQueueStatus = {
   stalled: null,
   at_running_turn_cap: false,
   waits_for_server_update: false,
+  waits_for_removed_server: false,
   waits_for_disk_space: false,
   waits_for_sandbox_storage: false,
   sandbox_restore_failed: false,
@@ -36,32 +39,13 @@ function useQueueStatus(jobId: string, waiting: boolean): OwnerQueueStatus {
   return last.jobId === jobId ? last.status : NOTHING_KNOWN;
 }
 
-const STALL_TEXT = {
-  execution_unconfigured: 'jobPage.queueStall.executionUnconfigured',
-  queued_without_host: 'jobPage.queueStall.noHost',
-  server_update: 'jobPage.queueStall.serverUpdate',
-  queue_not_starting: 'jobPage.queueStall.notStarting',
-  disk_full: 'jobPage.queueStall.diskFull',
-  storage_low: 'jobPage.queueStall.storageLow',
-  restore_failed: 'jobPage.queueStall.restoreFailed',
-} as const;
-
-function stallOf(status: OwnerQueueStatus): keyof typeof STALL_TEXT | null {
+function stallOf(status: OwnerQueueStatus): QueueStall | null {
+  if (status.waits_for_removed_server) return 'server_removed';
   if (status.waits_for_server_update) return 'server_update';
   if (status.stalled) return status.stalled;
   if (status.waits_for_sandbox_storage) return 'storage_low';
   if (status.sandbox_restore_failed) return 'restore_failed';
   return status.waits_for_disk_space ? 'disk_full' : null;
-}
-
-/** What a turn no host has taken yet is waiting for. */
-export function WaitingLine({ children }: { children: ReactNode }) {
-  return (
-    <div className="flex items-center gap-2 py-1 text-[13px] text-secondary">
-      <span className="h-2 w-2 animate-pulse rounded-full bg-gray-400 dark:bg-gray-600" />
-      {children}
-    </div>
-  );
 }
 
 /**
@@ -73,19 +57,12 @@ export function QueueWaitNotice({ jobId, waiting }: { jobId: string; waiting: bo
   const status = useQueueStatus(jobId, waiting);
   const stall = stallOf(status);
   if (!waiting) return null;
-  if (!stall) {
-    return (
-      <WaitingLine>
-        {t(status.at_running_turn_cap ? 'jobPage.waitingForOwnTasks' : 'jobPage.waitingToStart')}
-      </WaitingLine>
-    );
-  }
+  // A new task would wait too while nothing starts, and while the owner is at their own limit.
+  const elsewhere = !status.stalled && !status.at_running_turn_cap;
+  if (stall) return <DeferredQueueStallNotice stall={stall} elsewhere={elsewhere} />;
   return (
-    <Callout role="status" data-stall={stall} className="my-1 flex items-start gap-2 text-[13px]">
-      <span className="mt-1.5 h-2 w-2 shrink-0 rounded-full bg-amber-500" />
-      <span>
-        <span className="font-medium">{t('jobPage.queueStall.title')}</span> {t(STALL_TEXT[stall])}
-      </span>
-    </Callout>
+    <WaitingLine>
+      {t(status.at_running_turn_cap ? 'jobPage.waitingForOwnTasks' : 'jobPage.waitingToStart')}
+    </WaitingLine>
   );
 }

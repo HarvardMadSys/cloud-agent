@@ -8,7 +8,7 @@ import { KEYBOARD_INPUT_SELECTOR } from '@/lib/keyboardShortcuts';
 import { SCROLL_AREA } from '@/components/ui/ScrollArea';
 import { memo, useCallback, useEffect, useRef, type CSSProperties, type ReactNode } from 'react';
 import type { StoredEvent } from '../trajectory/trajectorySteps';
-import { chatSignIn } from '../composer/providedModels';
+import { chatSignIn } from '@/components/features/agents/models/providedModels';
 import { PANE_SEAM_PX, PaneResizer } from '../PaneResizer';
 import type { RecordedFileSelection } from '../conversation/recordedTurnOutputs';
 import type { AgentJob } from '../types';
@@ -347,8 +347,8 @@ function WorkspacePane({
           // notices, which may open from inside. A sheet takes the default width: the dragged one
           // is sized against the conversation.
           fullScreen
-            ? 'fixed inset-0 z-40 outline-none'
-            : 'h-full outline-none lg:w-[var(--job-workspace-width)] lg:shrink-0 max-lg:fixed max-lg:inset-y-0 max-lg:right-0 max-lg:z-40 max-lg:w-[min(35rem,calc(100vw-3rem))] max-lg:border-l max-lg:border-border max-lg:shadow-2xl max-sm:w-full'
+            ? 'fixed inset-x-0 bottom-view-b top-view-t z-40 pb-safe-b pl-safe-l pr-safe-r pt-safe-t outline-none'
+            : 'h-full outline-none lg:w-[var(--job-workspace-width)] lg:shrink-0 max-lg:fixed max-lg:bottom-view-b max-lg:right-0 max-lg:top-view-t max-lg:h-auto max-lg:pb-safe-b max-lg:pr-safe-r max-lg:pt-safe-t max-lg:z-40 max-lg:w-[min(35rem,calc(100vw-3rem))] max-lg:border-l max-lg:border-border max-lg:shadow-2xl max-sm:w-full'
         }`}
       >
         {children}
@@ -390,7 +390,7 @@ function InspectorPane({
         style={{ '--job-inspector-width': `${width}px` } as CSSProperties}
         className={`${
           open ? 'flex' : 'hidden'
-        } h-full min-h-0 min-w-0 flex-col overflow-hidden border-l border-gray-200 bg-surface outline-none dark:border-white/10 lg:w-[var(--job-inspector-width)] lg:shrink-0 max-lg:fixed max-lg:inset-y-0 max-lg:right-0 max-lg:z-40 max-lg:w-[min(25rem,calc(100vw-3rem))] max-lg:shadow-2xl max-sm:w-full`}
+        } h-full min-h-0 min-w-0 flex-col overflow-hidden border-l border-gray-200 bg-surface outline-none dark:border-white/10 lg:w-[var(--job-inspector-width)] lg:shrink-0 max-lg:fixed max-lg:bottom-view-b max-lg:right-0 max-lg:top-view-t max-lg:h-auto max-lg:pb-safe-b max-lg:pr-safe-r max-lg:pt-safe-t max-lg:z-40 max-lg:w-[min(25rem,calc(100vw-3rem))] max-lg:shadow-2xl max-sm:w-full`}
       >
         {children}
       </aside>

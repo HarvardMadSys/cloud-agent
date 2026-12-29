@@ -117,7 +117,6 @@ function useCardState(onFocus: boolean) {
 
 const TRIGGER =
   'ui-focus-ring flex min-w-0 items-baseline gap-1.5 overflow-hidden rounded-sm text-left';
-
 /**
  * The way in for touch, where a name only follows its link. Where keyboard focus on the name opens
  * the card already, Tab passes the initial by.

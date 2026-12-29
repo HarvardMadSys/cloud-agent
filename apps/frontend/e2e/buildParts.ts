@@ -57,24 +57,39 @@ export function part(name: string, importer = ''): string[] {
   return [...new Set(files)];
 }
 
-/** Keeps the scripts of `names` from arriving until `release`. `refuse` fails those asked for. */
-export async function holdParts(page: Page, names: string[]) {
-  const files = names.flatMap((name) => part(name));
+/** Keeps the scripts that `waits` names from arriving until `release`. `refuse` fails them. */
+async function holdScripts(page: Page, waits: (url: string) => boolean) {
   let release = () => {};
   const held = new Promise<void>((resolve) => (release = resolve));
   let refused = false;
+  let caught = 0;
   let turnedAway = () => {};
   const refusal = new Promise<void>((resolve) => (turnedAway = resolve));
   await page.route('**/_next/static/chunks/**', async (route) => {
-    if (!files.some((file) => route.request().url().endsWith(file))) return route.fallback();
+    if (!waits(decodeURIComponent(route.request().url()))) return route.fallback();
     if (refused) {
       turnedAway();
       return route.abort('internetdisconnected');
     }
+    caught += 1;
     await held;
     return route.fallback();
   });
   // `refusal` resolves once a download has been refused. A page downloads parts by itself once
   // it is idle, which on a busy machine can come after a test has lifted the refusal.
-  return { release, refuse: (next: boolean) => (refused = next), refusal };
+  return { release, refuse: (next: boolean) => (refused = next), refusal, caught: () => caught };
+}
+
+export function holdParts(page: Page, names: string[]) {
+  const files = names.flatMap((name) => part(name));
+  return holdScripts(page, (url) => files.some((file) => url.endsWith(file)));
+}
+
+/** What Next downloads with every page of the app, for what stands in its place. */
+const STAND_INS = ['/error', '/global-error', '/not-found', '/(agents)/error'];
+
+/** Holds every script that `opened` does not ask for as it opens. */
+export function holdTheRest(page: Page, opened: string) {
+  const files = [opened, ...STAND_INS].flatMap(scripts);
+  return holdScripts(page, (url) => !files.some((file) => url.endsWith(file)));
 }

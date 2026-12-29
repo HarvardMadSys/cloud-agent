@@ -73,7 +73,7 @@ async def test_it_serves_its_own_chats_past_new_ones(job_pool, job_store: Storag
 async def test_it_restores_no_chat(job_pool, job_store: Storage):
     job, _ = await covered(job_pool, job_store)
     message = await _message(job_pool, job)
-    assert await job_store.host_pool.remove_host(host="runner-a") == "ok"
+    assert await job_store.host_pool.remove_host(host="runner-a", allow_unmoved=True) == "ok"
     await enrol_host(job_store, "runner-c", RESTORE_HOST)
 
     assert await claim_on_host(job_store, "runner-c", RESTORE_HOST, storage_low=True) is None
@@ -129,7 +129,7 @@ async def test_only_turns_that_need_a_new_sandbox_wait_for_storage(job_pool, job
 async def test_a_restore_waits_for_storage_too(job_pool, job_store: Storage):
     job, _ = await covered(job_pool, job_store)
     message = await _message(job_pool, job)
-    assert await job_store.host_pool.remove_host(host="runner-a") == "ok"
+    assert await job_store.host_pool.remove_host(host="runner-a", allow_unmoved=True) == "ok"
     await enrol_host(job_store, "runner-c", RESTORE_HOST)
     await _beat(job_store, "runner-c", new_sandbox_error=LOW)
     await job_pool.execute(

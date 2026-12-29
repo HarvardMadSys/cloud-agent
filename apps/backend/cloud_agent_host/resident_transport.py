@@ -22,11 +22,10 @@ from typing import TYPE_CHECKING, Generic, TypeVar
 from cloud_agent_host.container.chat_sandbox import (
     CHAT_STATE_DIR,
     CHAT_WORKDIR,
-    MEMBER_TMPFS_ROOT,
-    MEMBER_UID_BASE,
     ChatSandboxManager,
     ChatSandboxSpec,
 )
+from cloud_agent_host.container.chat_sandbox_models import MEMBER_TMPFS_ROOT, MEMBER_UID_BASE
 from cloud_agent_host.container.sandbox import (
     SANDBOX_PATH,
     SandboxError,

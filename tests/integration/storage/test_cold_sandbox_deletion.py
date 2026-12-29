@@ -14,6 +14,7 @@ from tests.support.sandbox_restores import (
     claim_on_host as _claim,
     covered as _covered,
     enrol_host as _host,
+    register_again as _register_again,
 )
 
 from cloud_agent.domain.host_pool import SILENT_HOST_HANDOVER_SECONDS
@@ -46,7 +47,7 @@ async def _cold(pool, store: Storage) -> dict[str, Any]:
         pool, parent_job_id=job["id"], user_id="user-1", prompt="continue"
     )
     assert follow_up is not None
-    assert await store.host_pool.remove_host(host="runner-a") == "ok"
+    assert await store.host_pool.remove_host(host="runner-a", allow_unmoved=True) == "ok"
     await _host(store, "runner-c", _RESTORE_HOST)
     group = await _group(pool)
     assert (group["state"], group["host"], group["container_id"]) == (
@@ -251,6 +252,22 @@ async def test_a_cold_sandbox_waits_while_its_host_may_still_report(job_pool, jo
     await _silence(job_pool, "runner-a", SILENT_HOST_HANDOVER_SECONDS + 60)
     assert await _delete(job_store, await _group(job_pool)) == "accepted"
     await _assert_deleted(job_pool, job_store, follow_up)
+
+
+async def test_a_cold_sandbox_waits_for_a_host_that_registered_again(job_pool, job_store: Storage):
+    """It has sent no heartbeat yet, and still has the container the group left there."""
+    follow_up = await _cold(job_pool, job_store)
+    await _register_again(job_pool, job_store, "runner-a")
+
+    assert await _delete(job_store, await _group(job_pool)) == "host_present"
+    await _assert_untouched(job_pool, job_store, follow_up)
+
+    await job_pool.execute(
+        "UPDATE agent_runner_hosts SET last_seen_at = NOW() - make_interval(secs => $1) "
+        "WHERE host = 'runner-a'",
+        SILENT_HOST_HANDOVER_SECONDS + 60,
+    )
+    assert await _delete(job_store, await _group(job_pool)) == "accepted"
 
 
 async def test_a_failed_restore_is_tried_again_elsewhere_when_its_host_went_silent(

@@ -1,6 +1,6 @@
 import type { AgentPluginInputApi } from '@/lib/api/agents';
 import { readDraftPlugins } from '@/lib/pluginConfiguration';
-import type { ComposerMode } from './providedModels';
+import type { ComposerMode } from '@/components/features/agents/models/providedModels';
 import { updateStoredComposerDraft } from './useComposerDraft';
 
 /** What New task keeps of an unsent task between visits. */

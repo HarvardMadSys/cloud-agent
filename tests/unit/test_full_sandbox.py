@@ -23,10 +23,10 @@ from tests.unit.test_agent_runner import _probe_then_replace, _run_shared_bounda
 from tests.unit.test_shared_session_supervisor import _Manager
 from tests.unit.test_shared_session_supervisor_archive_worker import _groups, _idle_groups
 
-from cloud_agent_host.container import chat_sandbox_members, chat_sandbox_terminal
+from cloud_agent_host.container import chat_sandbox_members, sandbox_terminals
 from cloud_agent_host.container.chat_sandbox_models import ChatSandboxStatus, SandboxNotRunning
-from cloud_agent_host.container.chat_sandbox_terminal import _RetainedTerminalProcess
 from cloud_agent_host.container.sandbox import SandboxError
+from cloud_agent_host.container.sandbox_terminals import _RetainedTerminalProcess
 from cloud_agent_host.sandbox_manager_client import SandboxManagerError
 from cloud_agent_host.session_lifecycle import SessionBusy
 from cloud_agent_host.turn import run_failure, sandbox_room, shared_live_attempt
@@ -426,18 +426,18 @@ def test_a_terminal_is_paused_and_closed_in_a_sandbox_without_a_process_left(
     tmp_path: Any, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     # On a busy machine a process can take seconds to be run for its end.
-    monkeypatch.setattr(chat_sandbox_terminal, "_HANGUP_GRACE_S", 60.0)
+    monkeypatch.setattr(sandbox_terminals, "_HANGUP_GRACE_S", 60.0)
     shell = _sleeper()
     pidfile = tmp_path / "terminal.pid"
     pidfile.write_text(f"{shell.pid}\n")
-    manager = SimpleNamespace(
+    commands = SimpleNamespace(
         exec_capture=lambda _spec, argv, **_kwargs: _in_a_full_sandbox(argv),
         backend=SimpleNamespace(gid=os.getgid()),
     )
     read_end, write_end = os.pipe()
     terminal = _RetainedTerminalProcess(
         shell,
-        manager=manager,  # type: ignore[arg-type]
+        commands=commands,  # type: ignore[arg-type]
         spec=SimpleNamespace(),  # type: ignore[arg-type]
         pidfile=str(pidfile),
         input_fd=write_end,

@@ -1,6 +1,7 @@
 import { useLayoutEffect, useRef, type RefObject } from 'react';
 import { useT } from '@/components/providers';
 import { About } from '@/components/ui/About';
+import { Button } from '@/components/ui/Button';
 import { Callout } from '@/components/ui/Callout';
 import { ErrorText } from '@/components/ui/ErrorText';
 import { usePhaseLabel } from './EnvironmentStatus';
@@ -41,24 +42,14 @@ export function FailedPreparation({
         {t('environment.failedStep', { phase: label(phase) })}
       </ErrorText>
       <div ref={actions} className="flex flex-wrap items-center gap-2">
-        <button
-          type="button"
-          className="ui-button ui-button-secondary ui-button-held"
-          aria-disabled={busy}
-          onClick={onRetry}
-        >
+        <Button held={busy} onClick={onRetry}>
           {t('environment.retryPreparation')}
-        </button>
+        </Button>
         {starting ? (
           <span className="inline-flex items-center gap-1">
-            <button
-              type="button"
-              className="ui-button ui-button-ghost ui-button-held"
-              aria-disabled={busy || skipArmed}
-              onClick={() => skipArmed || onSkip()}
-            >
+            <Button look="ghost" held={busy || skipArmed} onClick={() => skipArmed || onSkip()}>
               {t('environment.skipStart')}
-            </button>
+            </Button>
             <About name={t('environment.skipStart')}>{t('environment.skipHint')}</About>
           </span>
         ) : null}

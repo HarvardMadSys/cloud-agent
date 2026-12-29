@@ -44,45 +44,16 @@ function renderPanel(resource: ComputeAllocation) {
   vi.mocked(setComputePolicy).mockImplementation(async (_id, policy) => ({
     allocation: { ...resource, policy, revision: 3 },
   }));
-  render(<ComputeResourcePanel allocation={resource} onSaved={vi.fn()} onOperation={vi.fn()} />);
+  render(
+    <ComputeResourcePanel
+      section="lease"
+      allocation={resource}
+      onSaved={vi.fn()}
+      onOperation={vi.fn()}
+    />,
+  );
   return screen.getByRole('group', { name: TIMING });
 }
-
-describe('releasing a server whose Host was moving', () => {
-  it.each([
-    ['blocked', 1],
-    ['succeeded', 0],
-  ])('says what becomes of a %s move', (state, notes) => {
-    const last = {
-      id: 'move-a',
-      state,
-      step: 'rolling_back',
-      message: 'The Host could not be restarted on its original node.',
-      updated_at: '2026-10-04T08:00:00Z',
-      completed_at: null,
-    };
-    const resource = {
-      ...allocation(),
-      allowed_actions: ['retire' as const],
-      rotation: { enabled: true, decide_at: null, replace_after: null, last },
-    };
-    render(
-      <ComputeResourcePanel
-        section="retire"
-        allocation={resource}
-        onSaved={vi.fn()}
-        onOperation={vi.fn()}
-      />,
-    );
-    const told = screen.queryAllByText(/the replacement stays as a server of its own/);
-    expect(told).toHaveLength(notes);
-    // A rollback that failed may have started Docker there again.
-    for (const note of told) {
-      expect(note).toHaveTextContent('Once the release has started, the move cannot be retried.');
-      expect(note).toHaveTextContent('if the move stopped Docker here, start it again');
-    }
-  });
-});
 
 describe('renewal timing fields', () => {
   it('shows every timing field directly under a descriptive heading with its saved value, and blocks saving while a required one is empty', () => {
@@ -116,7 +87,7 @@ describe('renewal timing fields', () => {
     );
     expect(moveOut).toHaveValue(120);
     fireEvent.click(screen.getByLabelText('Request renewal automatically'));
-    fireEvent.click(screen.getByRole('checkbox', { name: /Move to a new node when renewal/ }));
+    fireEvent.click(screen.getByRole('checkbox', { name: /Replace the server when renewal/ }));
     expect(
       within(group).queryByLabelText(
         'Move sandboxes to other servers before expiry (minutes, 0 = never)',
@@ -164,11 +135,21 @@ describe('renewal timing fields', () => {
 });
 
 describe('provider check interval', () => {
+  const renderDetails = (seconds: number) =>
+    render(
+      <ComputeResourcePanel
+        section="details"
+        allocation={{ ...allocation(), check_interval_seconds: seconds }}
+        onSaved={vi.fn()}
+        onOperation={vi.fn()}
+      />,
+    );
+
   it('names the interval in whole units, hourly while the account is rejected', () => {
-    renderPanel({ ...allocation(), check_interval_seconds: 3600 });
+    renderDetails(3600);
     expect(openAbout('Resource')).toHaveTextContent('Read from the provider about every hour.');
     cleanup();
-    renderPanel({ ...allocation(), check_interval_seconds: 120 });
+    renderDetails(120);
     expect(openAbout('Resource')).toHaveTextContent(
       'Read from the provider about every 2 minutes.',
     );

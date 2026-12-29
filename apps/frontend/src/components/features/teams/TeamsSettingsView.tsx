@@ -11,11 +11,11 @@ import {
   SettingsLoading,
   SettingsRow,
   SettingsSection,
-} from '@/components/features/settings/layout';
+} from '@/components/ui/SettingsRows';
 import { Badge } from '@/components/ui/Badge';
 import { StatusText } from '@/components/ui/StatusText';
-import { SettingsPage } from '@/components/features/settings/SettingsPage';
-import { ownTeams } from '@/components/features/settings/settingsReads';
+import { SettingsPage } from '@/components/ui/SettingsPage';
+import { ownTeams } from '@/components/features/agents/accountReads';
 import { Button } from '@/components/ui/Button';
 import { createTeam, newRequestKey, type Team } from '@/lib/api/teams';
 import { useAction } from '@/lib/useAction';

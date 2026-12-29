@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useRef, useState } from 'react';
 
-import { announceModelConnectionsChanged } from '@/components/features/agents/composer/modelConnectionEvents';
+import { announceModelConnectionsChanged } from '@/lib/api/modelConnectionEvents';
 import { useSignedInAccount } from '@/components/providers/AuthProvider';
 import type {
   OperatorModelConnection,

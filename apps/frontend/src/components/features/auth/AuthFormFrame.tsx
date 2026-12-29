@@ -1,7 +1,7 @@
 'use client';
 
 import type { ReactNode } from 'react';
-import { useDocumentTitle } from '@/components/DocumentTitle';
+import { useDocumentTitle } from '@/components/ui/DocumentTitle';
 import { PublicPageFrame } from '@/components/PublicPageFrame';
 import '@/lib/i18n/dictionaries/accountParity';
 

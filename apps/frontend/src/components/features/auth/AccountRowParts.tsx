@@ -8,7 +8,7 @@ import { isComposingText } from '@/lib/keyboardShortcuts';
 import { useAction } from '@/lib/useAction';
 import { APIError } from '@/lib/utils/errors';
 import { StatusLine } from '@/components/ui/ErrorText';
-import { SettingsRow } from '@/components/features/settings/layout';
+import { SettingsRow } from '@/components/ui/SettingsRows';
 import { Button } from '@/components/ui/Button';
 import { PasswordInput } from './PasswordInput';
 import { PhoneCodeFields } from './PhoneCodeFields';

@@ -1431,9 +1431,12 @@ msgid ""
 "waits at most five seconds for each lock and fails without a change when "
 "it cannot get one; apply it again. The control plane being replaced "
 "serves on it until its replacement does, but still makes copies in that "
-"time. Once it is stopped, run the revision's statement again to delete "
-"those too; it can be run any number of times:"
-msgstr "该修订只锁定它删除的行，而没有任何请求需要这些行。它等待每个锁最多五秒，拿不到时会失败且不做任何改动，重新执行即可。即将被替换的控制平面在被替换之前可以在它上面继续服务，但这段时间里仍会生成副本。旧的控制平面停止后，请再执行一次该修订的语句，把这些副本也删除；它可以执行任意多次："
+"time. [`0198_drop_unused_tables`](#two-unused-tables-and-four-unused-"
+"columns-are-dropped) deletes those with the table."
+msgstr ""
+"该修订只锁定它删除的行，而没有任何请求需要这些行。它等待每个锁最多五秒，拿不到时会失败且不做任何改动，重新执行即可。即将被替换的控制平面在被替换之前可以在它上面继续服务，但这段时间里仍会生成副本。[`0198_drop_unused_tables"
+"`](#two-unused-tables-and-four-unused-columns-are-dropped) "
+"会把这些副本连同整张表一起删除。"
 
 #: ../developer/upgrade-notes.md:752
 msgid "Database backups made before the upgrade still hold the copies."
@@ -2102,6 +2105,71 @@ msgid ""
 "make one, lower both under **Admin → Settings**."
 msgstr "通过登录提供方新建的账号不再计入邮箱和手机号注册的限制，而是计入**Sign-ups through the sign-in provider per address**：每小时 50 个，每天 100 个。这两个默认值假定提供方会限制谁能获得那里的账号。如果任何人都能在那里创建账号，请在**Admin → Settings**中调低这两个值。"
 
+#: ../developer/upgrade-notes.md:1063
+msgid "Two unused tables and four unused columns are dropped"
+msgstr "删除两张不再使用的表和四个不再使用的列"
+
+#: ../developer/upgrade-notes.md:1065
+msgid "`0198_drop_unused_tables` drops what nothing reads:"
+msgstr "`0198_drop_unused_tables` 删除没有任何代码读取的内容："
+
+#: ../developer/upgrade-notes.md:1067
+msgid ""
+"`agent_native_session_edges`, one row for each Fork made by a control "
+"plane built before commit `3318658e5`. `agent_session_forks` still says "
+"from which native session each Fork came;"
+msgstr ""
+"`agent_native_session_edges`：在提交 `3318658e5` 之前构建的控制平面每创建一次 Fork 就写入一行。每个"
+" Fork 来自哪个原生会话仍记录在 `agent_session_forks` 中；"
+
+#: ../developer/upgrade-notes.md:1070
+msgid ""
+"`agent_model_connection_scan_keys`, which held the [copies of owners' "
+"model keys](#copies-of-owners-model-keys-are-deleted);"
+msgstr ""
+"`agent_model_connection_scan_keys`：保存过[所有者的模型密钥副本](#copies-of-owners-"
+"model-keys-are-deleted)；"
+
+#: ../developer/upgrade-notes.md:1072
+msgid ""
+"`goal_repair_round`, `goal_report_evidence` and `goal_report_digest` of "
+"`agent_jobs`, and `slot_policy` of `agent_cloudlab_autoscaling_policy`."
+msgstr ""
+"`agent_jobs` 的 `goal_repair_round`、`goal_report_evidence` 和 "
+"`goal_report_digest` 列，以及 `agent_cloudlab_autoscaling_policy` 的 "
+"`slot_policy` 列。"
+
+#: ../developer/upgrade-notes.md:1075
+msgid ""
+"The rows and values are deleted for good. The downgrade puts the tables "
+"and the columns back, empty."
+msgstr "这些行和值会被永久删除。降级会恢复这些表和列，但它们是空的。"
+
+#: ../developer/upgrade-notes.md:1078
+msgid ""
+"A control plane built before commit `3318658e5` still writes to them, so "
+"it cannot serve on this revision. When replacing one, stop its writers "
+"before applying the revision, as [applying migrations that are not "
+"backwards-compatible](operations.md#applying-migrations-that-are-not-"
+"backwards-compatible) describes. A later one serves on it until its "
+"replacement does. Right after the revision, the first read of the "
+"autoscaling settings can fail, about once in each process, and works when"
+" repeated. An autoscaling pass reads them, and so do the Admin pages when"
+" they show the settings, save them, or list the saved setups."
+msgstr ""
+"在提交 `3318658e5` "
+"之前构建的控制平面仍会写入它们，因此无法在此修订版上提供服务。替换这样的控制平面时，请先停止它的写入方，再应用此修订版，步骤见[应用不向后兼容的迁移](operations.md"
+"#applying-migrations-that-are-not-backwards-"
+"compatible)。更新的控制平面在被替换之前可以在此修订版上继续提供服务。此修订版刚应用后，第一次读取自动扩缩设置可能会失败，每个进程大约一次，重试即可。自动扩缩检查会读取这些设置，管理页面在显示或保存这些设置以及列出已保存的配置时也会读取。"
+
+#: ../developer/upgrade-notes.md:1086
+msgid ""
+"The revision changes only the catalog and locks one table in use at a "
+"time. It waits at most five seconds for each lock. When it cannot get one"
+" it fails, and what it dropped until then stays dropped; the running "
+"control plane serves in that state too. Apply it again to drop the rest."
+msgstr "此修订版只修改系统目录，每次只锁定一张正在使用的表，获取每个锁最多等待五秒。拿不到锁时它会失败，此前已删除的内容不会恢复；正在运行的控制平面在这种状态下也能继续服务。重新应用即可删除剩下的部分。"
+
 #: ../developer/upgrade-notes.md:1060
 msgid "Servers keep 5 GiB free for new sandboxes"
 msgstr "服务器为新沙箱保留 5 GiB 空闲空间"
@@ -2167,6 +2235,43 @@ msgstr "`0194_trajectory` 新增 `agent_records` 和 `agent_spans` 两张空表�
 #: ../developer/upgrade-notes.md
 msgid "The control plane fills them as turns run, beside the events and the resource reports it stores as before. A worker fills them for the turns that have ended, those from before the update included, newest first: up to about 10,000 events every 15 seconds, and one attempt per transaction. They take about as much space as the events of the same turns, so have that much free before the update. A turn that cannot be converted is logged as `agent_trajectory_conversion_failed` and left as it is until the control plane starts again. No page reads the tables yet."
 msgstr "控制平面会在轮次运行时写入这两张表，同时照常存储事件和资源报告。对于已经结束的轮次（包括更新之前的轮次），由一个后台任务从最新的开始写入：每 15 秒最多约 10,000 个事件，每个 attempt 一个事务。它们占用的空间与同一批轮次的事件大致相同，因此更新前请预留这么多空间。无法转换的轮次会以 `agent_trajectory_conversion_failed` 记入日志，在控制平面重新启动之前保持原样。目前还没有页面读取这两张表。"
+
+#: ../developer/upgrade-notes.md:1118
+msgid "Hosts report whether their loops work"
+msgstr "主机上报各循环是否正常"
+
+#: ../developer/upgrade-notes.md:1120
+msgid ""
+"`0197_host_loops` adds the column `agent_runner_hosts.host_loops`, empty "
+"at first. It rewrites no row and waits at most five seconds for the "
+"table's lock. The control plane being replaced serves on it. The "
+"downgrade drops the column, and the next heartbeats fill it again after "
+"another upgrade."
+msgstr ""
+"`0197_host_loops` 新增列 "
+"`agent_runner_hosts.host_loops`，最初为空。它不改写任何行，等待表锁最多五秒。被替换的控制平面可以在该修订上继续提供服务。降级会删除这一列；再次升级后，随后的心跳会重新填入数据。"
+
+#: ../developer/upgrade-notes.md:1125
+msgid ""
+"Update the control plane and the hosts in either order. An older control "
+"plane ignores the report, and an older host sends none, so its loops are "
+"missing from the [metrics](deployment-reliability.md#the-loops-of-a-host)"
+" until it is updated."
+msgstr ""
+"控制平面和主机的更新顺序不限。旧版控制平面会忽略上报的内容；旧版主机不上报，所以在更新之前，[指标](deployment-"
+"reliability.md#the-loops-of-a-host)中没有它的循环。"
+
+#: ../developer/upgrade-notes.md:1129
+msgid ""
+"Copy the two new sample alerts, `CloudAgentHostSilent` and "
+"`CloudAgentHostLoopFailing`, from `deploy/monitoring/prometheus-"
+"alerts.yml`. If a host goes back to a release without the report, its "
+"stored times stay and grow old, and the second alert fires. Clear them on"
+" the control plane's database:"
+msgstr ""
+"请从 `deploy/monitoring/prometheus-alerts.yml` 复制两条新的示例告警 "
+"`CloudAgentHostSilent` 和 "
+"`CloudAgentHostLoopFailing`。如果主机退回到不上报循环的版本，已保存的时间会留下并逐渐变旧，第二条告警随之触发。请在控制平面的数据库上清除它们："
 
 #: ../developer/upgrade-notes.md:1051
 msgid "Records stored by earlier builds"
