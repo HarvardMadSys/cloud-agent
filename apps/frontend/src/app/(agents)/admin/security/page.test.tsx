@@ -264,15 +264,13 @@ describe('Admin → Security', () => {
 
   it('says before which day a grant was that is older than the records it read', async () => {
     accounts.mockResolvedValue(page([person('ada', 'Ada Marsh'), person('ben', 'Ben Holt')]));
-    audit.mockImplementation(async ({ action } = {}) =>
-      action === 'agent.local_account.grant_admin'
-        ? {
-            ...granted(
-              { target_id: 'ada', created_at: '2025-11-09T12:00:00Z' },
-              { target_id: 'gone', created_at: '2025-02-01T12:00:00Z' },
-            ),
-            next_before: 7,
-          }
+    const newest = granted(
+      { target_id: 'ada', created_at: '2025-11-09T12:00:00Z' },
+      { target_id: 'gone', created_at: '2025-02-01T12:00:00Z' },
+    );
+    audit.mockImplementation(async (query) =>
+      query?.action === 'agent.local_account.grant_admin'
+        ? { ...newest, next_before: 7 }
         : granted(),
     );
     render(<AdminSecurityPage />);
