@@ -8,6 +8,7 @@ from types import SimpleNamespace
 import pytest
 from fastapi import FastAPI
 from httpx import ASGITransport, AsyncClient
+from tests.support.services import use_services
 
 from cloud_agent.api import admin_accounts
 from cloud_agent.domain.accounts import AccountRecord
@@ -53,7 +54,7 @@ async def lookup(monkeypatch):
         _record("01USER", email="user@example.edu"),
     )
     app = FastAPI()
-    app.state.storage = SimpleNamespace(local_accounts=accounts)
+    use_services(app, storage=SimpleNamespace(local_accounts=accounts))
     app.include_router(admin_accounts.router)
     async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
         yield client, accounts

@@ -18,6 +18,7 @@ from tests.support.jobs import (
     _thread_of,
     store as store,
 )
+from tests.support.services import use_services
 
 from cloud_agent.accounts.agent_access import AgentAccess
 from cloud_agent.api._owner_auth import authenticate_agent_owner
@@ -179,9 +180,9 @@ async def test_a_small_owner_read_is_not_kept(client, store, monkeypatch, path):
 
 @pytest.mark.parametrize("path", ["config", "projects", "skills", "skills/1"])
 async def test_the_refusal_of_a_small_owner_read_is_not_kept(path):
-    async with AsyncClient(
-        transport=ASGITransport(app=create_app()), base_url="https://test"
-    ) as anonymous:
+    app = create_app()
+    use_services(app)
+    async with AsyncClient(transport=ASGITransport(app=app), base_url="https://test") as anonymous:
         refused = await anonymous.get(f"/v1/agent/{path}")
     assert refused.status_code == 401, refused.text
     assert refused.headers["cache-control"] == "no-store"
