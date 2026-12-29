@@ -42,7 +42,8 @@ export function signInLabel(account: AccountEntry, t?: Translator): string {
 }
 
 /**
- * The account in a heading or a control's name: how it signs in; else its own name; else Unnamed user with its id.
+ * The account in a heading or a control's name: how it signs in; else its own name;
+ * else Unnamed user with its id.
  */
 export function accountLabel(account: AccountEntry, t: Translator): string {
   const label = signInLabel(account, t);
