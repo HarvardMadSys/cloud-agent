@@ -781,7 +781,7 @@ msgstr ""
 "存：`application`、`servers`（所有服务器的设置，以及用于新沙箱的服务器）和"
 " `server`（单台服务器自己的设置和同时运行的轮次数，需带上 `host`）。每个文"
 "档都在 `reviewed_revision` 中写明审阅改动时所依据的修订号；如果某项设置是依"
-"据另一个修订号审阅的，则在 `reviewed` 中写明，例如 `{"slots": 9}`。`note` "
+"据另一个修订号审阅的，则在 `reviewed` 中写明，例如 `{\"slots\": 9}`。`note` "
 "会作为原因记录下来："
 
 #: ../developer/operations.md:209
@@ -12438,7 +12438,6 @@ msgid ""
 "that names it; conversations already bound keep their fixed "
 "configuration."
 msgstr "**移除**。移除团队环境会清除每个成员指向它的默认设置；已经绑定的对话保留其固定的配置。"
-<<<<<<< HEAD
 
 #: ../developer/operations.md:5040
 msgid ""
@@ -12463,5 +12462,3 @@ msgstr ""
 "`model_account_permission_needed`，所有者可在 **Account settings** "
 "中允许。还有两个请求会发往服务商，位于账号创建地址之下：`/link` 把所有者的 handle 绑定到其刚登录的账号，`/open` "
 "返回所有者打开由设置创建的账号的地址。关联之前的用量留在原来的账号上。"
-=======
->>>>>>> origin/dev
