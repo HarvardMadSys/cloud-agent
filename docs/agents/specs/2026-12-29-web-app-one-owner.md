@@ -1,7 +1,7 @@
 # One owner for each thing: a plan for the web app
 
 - **Date**: 2026-12-29. **Status**: accepted by the panel of six on 2026-12-29. Step 0 is in progress.
-- **Follows**: [the plan of 20 December](2026-12-20-frontend-refactor.md), whose Wave D this replaces.
+- **Follows**: [the plan of 20 December](2026-12-20-frontend-refactor.md), whose Wave D this replaces ([what became of it](#wave-d-of-the-earlier-plan)).
 - **Evidence**: measured on `dev` at da634cb4a7 by a panel of six. Where a number is a guess, the text says so.
 
 ## Decision
@@ -21,14 +21,14 @@ What makes it expensive to change is that one job has many owners:
 
 The plan gives each of these one owner and deletes the others. Everything else is housekeeping that makes this safe or keeps it so. It is about 50 pull requests (a guess).
 
-**Did it work?** One measure is watched: how many fixes have to change product files in more than one folder. It was 37% of 99 fixes on 1 to 19 December, 74% of 159 on 20 to 23 December and 50% of 82 since. It is measured again over 80 fixes after step 3, and only below 35% counts as a gain.
+**Did it work?** One measure is watched: how many fixes have to change product files in more than one folder. It was 37% of 99 fixes on 1 to 19 December, 74% of 159 on 20 to 23 December and 50% of 82 since. It is measured again over 80 fixes after step 3, and only below 35% counts as a gain. A file keeps the folder it had at da634cb4a7, so that the moves of step 1 do not change the count. The measure swings and 80 fixes are few, so it is read beside the number that each step has to lower.
 
 ## Rules
 
 1. **Nothing a user sees changes**, except in a pull request that says so in its title. A bug found on the way is fixed apart, with a test that failed before.
 2. **A move or a split takes its state with it.** No function takes a setter or a request ref from its caller (53 do today). The splits of December moved code and left the state: `SideChat` went from 606 to 1,015 lines with the same hooks.
 3. **The old way goes in the same pull request as the new one**, for the files it covers.
-4. **A pull request changes what the code does or what its tests claim, never both.** A script that renames a path or a class renames it in the tests too, and a new part brings its own test. A bug fix brings the test that failed before, and a test of deleted code goes with it. React 19 is one pull request with its types and tests, and gives a reason for each changed assertion.
+4. **A pull request changes what the code does or what its tests claim, never both.** A script that renames a path or a class renames it in the tests too, and a new part brings its own test. A bug fix brings the test that failed before, and a test of deleted code goes with it. React 19 gives a reason for each changed assertion.
 5. **One number per step has to fall.** If two pull requests in a row do not lower it, the step stops.
 6. **At most 40 product files changed by hand in a pull request.** A script's change may be larger if equal HTML or equal built scripts prove it, and a move is proven by the type check and the full suite. The script is in the pull request, so that a conflict is solved by running it again. No stacked branches.
 7. **One owner per folder at a time.** The order in a shared folder is Layers, Loading, Data, Elements, then step 3. A track that is ready may take a free folder early, and the sweep's script runs there again afterwards. Each lint rule keeps its exceptions in a file of its own, since one shared list was edited in 21% of web merges.
@@ -80,7 +80,7 @@ const { data, error, failures, loading, refreshing, stale, refresh, replace } =
   useRead(resource, [range], { keepShown: true });
 ```
 
-A resource is declared once with `keptRead`, which stays on react-query. The hook shows the last answer at once, reads again, keeps the answer when that fails, and clears at sign-out. A save calls `replace` or marks the resource outdated. It lives in `components/providers`, because it needs the signed-in account. Tried on two real pages, all 128 of their tests pass unchanged and the pages lose 70 lines.
+A resource is declared once with `keptRead`, which stays on react-query. The hook shows the last answer at once, reads again, keeps the answer when that fails, and clears at sign-out. A save calls `replace` or marks the resource outdated. It lives in `components/providers`, because it needs the signed-in account. That folder is in the platform layer, beside the query cache, so every part may use it. Tried on two real pages, all 128 of their tests pass unchanged and the pages lose 70 lines.
 
 Of the 121 hand-written reads, 90 are in open folders: 55 fit `useRead`, 12 need the hook for paged lists, and 23 fit neither (session, terminals, images, the event log). 8 of the 55 poll, and the hook must let a poll fail quietly before they move. Lint allows the read functions of `lib/api` only in resource files, with a list of 122 files that shrinks, 82 of them in open folders.
 
@@ -114,7 +114,8 @@ Loading is mostly fine: a page's scripts are our own code in small pieces. The b
 
 | # | Pull request | Checked by |
 |---|---|---|
-| 0.1 | Unit tests and types use React 19.2, as the browser does (Next ships it; the tests run 18.3). About 20 tests in 13 files fail and 55 product files need a type change, mostly for refs that may be null | The suite |
+| 0.1 | Unit tests run React 19.2, as the browser does (Next ships it; the tests run 18.3). About 20 tests in 13 files fail. The React 18 types stay for now, so no product file changes | The suite |
+| 0.1b | The React 19 types, once the closed folders are open. They change about 55 product files by hand, mostly for refs that may be null, and the compiler accepts them only together: the one exception to rule 6 | The type check |
 | 0.2 | `npm run look`: 29 screens and 114 opened menus and dialogs as HTML with sorted classes, and as pictures. The first version takes 22 seconds in the light look on a finished build, and some of the menus repeat. Errors, a running turn and signed-out pages follow. Today no test sees styling: of 24 removed classes none was caught | Two runs of one commit agree |
 | 0.3 | The order of imports and its test | It lists exactly today's 160 |
 | 0.4 | `globals.css` (2,744 lines) becomes imports of one file per subject, in the same order. Waits for the admin branch `admin-value-rows`, which adds rules to it | The same built CSS |
@@ -123,7 +124,7 @@ Loading is mostly fine: a page's scripts are our own code in small pieces. The b
 
 ### 1. Put things where they belong
 
-The files that cause most wrong-way imports move by script in three pull requests: the task page out of the shared root, the settings rows and stored choices, and one folder for models. A fourth moves `Providers` to `app/`. Each is made from the newest `dev` and merged within the hour, after the admin branch `admin-sidebar-on-demand`. In closed folders the script changes import lines only. These four take wrong-way imports from 160 to 76. The other 23 files on the list move when a step edits them anyway, which leaves 47, and 31 of those wait for records and spans.
+The files that cause most wrong-way imports move by script in three pull requests: the task page out of the shared root, the settings rows and stored choices, and one folder for models. A fourth moves the component `Providers`, which puts the providers together, to `app/`, and passes in what sign-out has to clear. The providers themselves stay in the platform layer. Each is made from the newest `dev` and merged within the hour, after the admin branch `admin-sidebar-on-demand`. In closed folders the script changes import lines only. These four take wrong-way imports from 160 to 76. The other 23 files on the list move when a step edits them anyway, which leaves 47, and 31 of those wait for records and spans. The import cycle through 30 of the 44 folders, which the layers record found, is no number to lower: after 115 wrong-way imports are gone it still has 26 folders.
 
 ### 2. Four tracks at once
 
@@ -151,7 +152,7 @@ Readers of the turn's events, one `ScrollKeeper` under Chat and the Trajectory, 
 
 Not part of the refactor; each is its own small pull request, decided by the owner:
 
-- Colours close to a token take its shade (182 places outside trajectory and context, admin included).
+- Colours close to a token take its shade (182 places outside trajectory and context). Those in admin wait for its redesign.
 - The phone's task list slides out as it slides in.
 - The info popover enters as menus do, with their corners and shadow.
 - With less motion asked for, popups and dialogs fade out as they fade in.
@@ -173,3 +174,16 @@ Not part of the refactor; each is its own small pull request, decided by the own
 | Names for the type sizes | 151 files for a fault that came up once and is held by a test |
 | VS Code as a bundle of its own | It needs caches in CI and the image, and moves the build rules rather than deleting them |
 | Deleting tests broadly | More than half of the faults that tests catch are caught by one file |
+
+## Wave D of the earlier plan
+
+| Item | Now |
+|---|---|
+| D1 `IntegrationsView` to `settings/` | Step 1, first move |
+| D2 `features/team/` renamed `people/` | Dropped: only a name |
+| D3 `PaneResizer`, D4 `useResizablePane` to `ui` | Dropped: they are in the task layer, and all their users are above it |
+| D5 `relativeTime` out of the usage page | With the 23 files that move when a step edits them |
+| D6 Keyboard preferences to a shared module | Step 1, second move |
+| D7 `settings/icons.tsx` to a shared module | Dropped: two users outside settings |
+| D8 One store for the account preferences | Done (`lib/storedSetting.ts`) |
+| D9 Model connections in one folder, phase 4c of the November plan | Step 1, third move, for what several parts share. The settings page keeps its own files |
