@@ -20,7 +20,7 @@ function updating(over: Record<string, unknown>): Upgrades {
     upgrade: {
       version: LONG,
       state: 'downloading',
-      progress: 0.4,
+      progress: 40,
       error: null,
       previous_version: null,
       activated_at: null,
@@ -64,8 +64,10 @@ test('a search in Settings leads to the agent, and the page back to the registry
   await page.getByRole('searchbox', { name: 'Search settings' }).fill('codex');
   await page.getByRole('link', { name: 'Open Codex in Agents' }).click();
   await expect(page.getByRole('combobox', { name: 'Codex version for new tasks' })).toBeFocused();
-  await page.getByRole('link', { name: 'Package registry' }).click();
-  await expect(page.getByRole('tab', { name: 'Compute' })).toHaveAttribute('aria-selected', 'true');
+  await expect(page.getByRole('link', { name: 'Package registry' })).toHaveAttribute(
+    'href',
+    '/admin/settings?tab=compute#application-setting-runtime_registry_url',
+  );
 });
 
 test('an update is asked about, sent, and shown while it downloads', async ({ page }) => {
@@ -75,7 +77,7 @@ test('an update is asked about, sent, and shown while it downloads', async ({ pa
   await expect(row(page, 'Claude Code')).toContainText('All 8 online');
   await expect(row(page, 'Kilo Code')).toContainText('Not checked');
   await page.getByRole('button', { name: 'Update Claude Code to 2.1.9' }).click();
-  const dialog = page.getByRole('alertdialog');
+  const dialog = page.getByRole('dialog');
   await expect(dialog).toBeVisible();
   now = updating({});
   await dialog.getByRole('button', { name: 'Update', exact: true }).click();

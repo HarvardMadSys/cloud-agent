@@ -48,10 +48,13 @@ const WIDTH = BODY[0].length;
 export default function DinoProgress({
   progress,
   label,
+  title = label,
   name = label,
 }: {
   progress: number;
   label: string;
+  /** The label in full, where the bar is too short for it. */
+  title?: string;
   /** What a screen reader calls it, where the label leaves something to the place it is in. */
   name?: string;
 }) {
@@ -59,7 +62,7 @@ export default function DinoProgress({
   return (
     <div className="min-w-0">
       <div className="flex items-baseline justify-between gap-2 text-xs leading-4 text-secondary">
-        <span className="min-w-0 truncate" title={label}>
+        <span className="min-w-0 truncate" title={title}>
           {label}
         </span>
         <span className="shrink-0 tabular-nums">{value}%</span>

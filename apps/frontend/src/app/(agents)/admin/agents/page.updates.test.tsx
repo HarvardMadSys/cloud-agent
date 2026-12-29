@@ -329,7 +329,7 @@ it('says beside the newest version why it is unknown, and what npm says of the p
     expect.stringMatching(/^OpenCode/),
     expect.stringMatching(/^Kilo Code/),
   ]);
-  expect(rows[0]).toHaveTextContent('Could not check');
+  expect(rows[0]).toHaveTextContent('Not known');
   expect(openAbout('the newest Codex')).toHaveTextContent(
     'Could not check for a newer version: could not reach the npm registry: ConnectError',
   );

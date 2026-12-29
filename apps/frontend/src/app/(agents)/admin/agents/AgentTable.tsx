@@ -23,6 +23,8 @@ import {
 const WIDE_COLUMN = 'hidden [@container(min-width:640px)]:table-column';
 const WIDE_CELL = 'hidden [@container(min-width:640px)]:table-cell';
 const NARROW = '[@container(min-width:640px)]:hidden';
+/** A phone's columns keep their words whole with less between them. */
+const CELL = `${DATA_TD} [@container(max-width:639.98px)]:px-2`;
 const ACTION =
   'ui-button whitespace-nowrap px-2.5 text-[13px] [@media(pointer:fine)]:min-h-7 disabled:cursor-not-allowed';
 
@@ -31,11 +33,11 @@ const isDownloading = ({ update }: Agent) => update?.upgrade?.state === 'downloa
 function Columns() {
   return (
     <colgroup>
-      <col className="[@container(min-width:640px)]:w-[20%]" />
-      <col className="w-[8.75rem] [@container(min-width:640px)]:w-[25%] [@container(min-width:900px)]:w-[31%]" />
-      <col className={`${WIDE_COLUMN} w-[22%] [@container(min-width:900px)]:w-[19%]`} />
-      <col className={WIDE_COLUMN} />
-      <col className="w-[5.25rem] [@container(min-width:640px)]:w-32 [@container(min-width:900px)]:w-56" />
+      <col />
+      <col className="w-[46%] [@container(min-width:640px)]:w-[27%] [@container(min-width:900px)]:w-[29%]" />
+      <col className={`${WIDE_COLUMN} w-[21%]`} />
+      <col className={`${WIDE_COLUMN} w-[18%] [@container(min-width:900px)]:w-[14%]`} />
+      <col className="w-[24%] [@container(min-width:640px)]:w-[15%] [@container(min-width:900px)]:w-[17%]" />
     </colgroup>
   );
 }
@@ -96,15 +98,17 @@ export function AgentTableOutline() {
   );
 }
 
-function Download({ agent }: { agent: Agent }) {
+function Download({ agent, brief = false }: { agent: Agent; brief?: boolean }) {
   const upgrade = agent.update?.upgrade;
   if (!upgrade) return null;
   const servers = agent.servers.length;
-  const where = servers === 1 ? '1 server' : `${servers} servers`;
+  const installing = `Installing ${upgrade.version}`;
+  const label = `${installing} on ${servers === 1 ? '1 server' : `${servers} servers`}`;
   return (
     <DinoProgress
       progress={upgrade.progress}
-      label={`Installing ${upgrade.version} on ${where}`}
+      label={brief ? installing : label}
+      title={label}
       name={`Installing ${agentName(agent.runtime)} ${upgrade.version}`}
     />
   );
@@ -117,7 +121,7 @@ function Newest({ agent, reading }: { agent: Agent; reading: boolean }) {
     return reading ? (
       <Bone className="h-2.5 w-12" />
     ) : (
-      <span className="text-muted">Not checked</span>
+      <span className="whitespace-nowrap text-muted">Not checked</span>
     );
   }
   const notes = releaseNotes(agent);
@@ -126,7 +130,7 @@ function Newest({ agent, reading }: { agent: Agent; reading: boolean }) {
       <span
         className={`min-w-0 break-words tabular-nums ${update.update_available ? '' : 'text-muted'}`}
       >
-        {update.latest_version ?? 'Could not check'}
+        {update.latest_version ?? <span className="whitespace-nowrap">Not known</span>}
       </span>
       {notes.length > 0 && (
         <About name={`the newest ${agentName(runtime)}`}>
@@ -183,9 +187,12 @@ function Actions({
           onClick={() => onAsk({ runtime, to: back.to ?? '', how: 'return' })}
           className={`${ACTION} ui-button-ghost`}
         >
-          Go back
-          <span className="hidden min-w-0 truncate [@container(min-width:900px)]:inline">
-            to {before}
+          <span className="min-w-0 truncate">
+            Go back
+            {/* Beside Update there is no room for it. */}
+            {!version && (
+              <span className="hidden [@container(min-width:900px)]:inline"> to {before}</span>
+            )}
           </span>
         </button>
       )}
@@ -239,13 +246,13 @@ function AgentRows({
   const noted = failure !== null || warnings.length > 0;
   const downloading = isDownloading(agent);
   // What is said of an agent stands over its hairline.
-  const cell = `${DATA_TD} ${
+  const cell = `${CELL} ${
     noted ? '!border-b-0' : downloading ? '[@container(max-width:639.98px)]:!border-b-0' : ''
   }`;
   return (
     <>
       <tr className={DATA_ROW}>
-        <th scope="row" className={`${cell} pl-0 font-medium`}>
+        <th scope="row" className={`${cell} !pl-0 font-medium`}>
           <span className="block min-w-0 break-words">{name}</span>
           {!downloading && (
             <AgentServers agent={agent} className={`${NARROW} text-xs font-normal`} />
@@ -264,18 +271,19 @@ function AgentRows({
           />
         </td>
         <td className={`${cell} ${WIDE_CELL} ${downloading ? '!py-1' : ''}`}>
-          {downloading ? <Download agent={agent} /> : <AgentServers agent={agent} />}
+          {downloading ? <Download agent={agent} brief /> : <AgentServers agent={agent} />}
         </td>
         <td className={`${cell} ${WIDE_CELL}`}>
           <Newest agent={agent} reading={reading} />
         </td>
-        <td className={`${cell} pr-0`}>
+        <td className={`${cell} !pr-0`}>
           <Actions agent={agent} waiting={waiting} onAsk={onAsk} />
         </td>
       </tr>
       {(noted || downloading) && (
         <tr className={`[&:last-child>*]:border-b-0 ${noted ? '' : NARROW}`}>
-          <td colSpan={5} className={`${DATA_TD} px-0 pt-0 text-xs leading-5`}>
+          {/* A phone has three columns, and a cell over more of them would make more. */}
+          <td colSpan={3} className={`${DATA_TD} !px-0 !pt-0 text-xs leading-5`}>
             <div className="space-y-1">
               {downloading && (
                 <div className={NARROW}>
@@ -294,6 +302,7 @@ function AgentRows({
               ))}
             </div>
           </td>
+          <td colSpan={2} className={`${DATA_TD} ${WIDE_CELL}`} />
         </tr>
       )}
     </>

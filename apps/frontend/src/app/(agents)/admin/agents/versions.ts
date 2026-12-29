@@ -167,9 +167,11 @@ export function releaseNotes({ update, releases }: Agent): string[] {
 }
 
 /** On how many of the online servers new tasks get what is saved. */
-export function reach({ servers, runtime, saved }: Agent): { text: string; whole: boolean } {
+export function reach(agent: Agent): { text: string; whole: boolean } {
+  const { servers, runtime, saved } = agent;
   const online = servers.filter(({ host }) => host.status === 'online');
   if (online.length === 0) return { text: 'None online', whole: false };
+  if (isRelease(agent) && saved === '') return { text: 'Not in use', whole: true };
   const holding = online.filter(({ host }) =>
     saved === ''
       ? host.runtime_versions?.[runtime]
