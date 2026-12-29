@@ -9,8 +9,9 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING, Any, Protocol, TypeVar
 
-from fastapi import APIRouter, Depends, HTTPException, Query, Request, Response
+from fastapi import Depends, HTTPException, Query, Request
 
+from cloud_agent.api._admin_router import admin_router
 from cloud_agent.api.deps import (
     get_client_ip,
     get_storage,
@@ -66,13 +67,7 @@ class _AdminHostsStorage(Protocol):
     host_pool: HostPoolRepository
 
 
-def _no_store(response: Response) -> None:
-    """Keep an operator's live view of the pool out of every cache on the way."""
-    response.headers["Cache-Control"] = "no-store"
-
-
-# The guard is on the router, so a route added here cannot ship without one.
-router = APIRouter(prefix="/admin", dependencies=[Depends(_no_store), Depends(verify_admin_access)])
+router = admin_router("/admin")
 
 _Result = TypeVar("_Result")
 

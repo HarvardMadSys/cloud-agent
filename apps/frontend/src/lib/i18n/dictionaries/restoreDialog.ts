@@ -25,6 +25,8 @@ export const restoreDialogEn = english({
   'restore.aboutOpen': 'A program that stays open may keep using the files it has open.',
   'restore.aboutAgents': 'The agents that share these files are told about it in their next run.',
   'restore.failed': 'Could not restore the files.',
+  'restore.inUse':
+    'Nothing was restored: a run on these files has not ended on the server yet. Try again in a moment.',
   'restore.comparing': 'Comparing the files…',
   'restore.compareFailed': 'Could not compare the files.',
   'restore.nothing': 'The files are already as they were.',

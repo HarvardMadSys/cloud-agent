@@ -83,6 +83,9 @@ imports inside functions and `TYPE_CHECKING` blocks:
 - In the shared package, only `cloud_agent_shared/git/` (Git subprocesses and
   archives) and the operation-profiling collector may import process, network
   or background-thread modules. The tests list each exemption.
+- Each module imports only from its own layer and the layers below it, and the
+  packages of one layer do not import each other in a circle
+  ([the layers](code-structure.md#the-layers)).
 - HTTP adapters call application flows and the storage capabilities they need.
   Bootstrap, application flows, workers and domain modules never import route
   modules. Application flows and domain rules never import FastAPI or
@@ -192,6 +195,11 @@ node scripts/check-runtime-site-config.mjs
 `CLOUD_AGENT_BUILD_SKIP_CHECKS=1` it skips both. CI and `make ci-frontend` set
 it for the builds these checks make, since they lint and type-check
 separately; a release image and a plain `npm run build` keep both.
+
+VS Code takes more than half of a build's time.
+`CLOUD_AGENT_BUILD_WITHOUT_VSCODE=1` leaves it out, and `/vscode/<task>` then
+says that the page could not be displayed. `npm run test:browser` with the same
+setting skips the tests that open the editor.
 
 Browser recovery tests run the production Next.js build in Chromium:
 
@@ -313,7 +321,13 @@ import a changed module, directly or through other modules
 (`apps/frontend/scripts/affected-unit-tests.mjs`), and ESLint and Prettier
 check only the changed files their ignore files do not name. `Web builds` is
 skipped when the web app's changes are only unit tests, Markdown, the ESLint
-ratchets or the OpenAPI snapshot. TypeScript always checks the whole program.
+ratchets or the OpenAPI snapshot. It builds without VS Code, and skips the
+browser tests that open it, unless the change is to VS Code's own files, the
+package manifest or lock, the build's configuration files and loaders, or the
+Content-Security-Policy. What those tests alone would catch therefore shows on
+`dev`, after the merge. A push, an image and a run started by hand always have
+VS Code.
+TypeScript always checks the whole program.
 
 Everything runs whenever these rules cannot tell what a change affects: for a
 push to `dev` or `main`, a manual dispatch, a change to CI itself (the
