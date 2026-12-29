@@ -223,6 +223,10 @@ for (const [name, width, columns] of [
       expect(shown.filter((text) => text && text !== 'Actions')).toEqual(columns);
       const table = page.getByRole('table', { name: 'Sandboxes' });
       await expect(table.getByText('Idle').filter({ visible: true })).toHaveCount(2);
+      const silent = name === 'phone' ? 'Server silent 42m' : 'Silent 42m';
+      await expect(table.getByText(silent, { exact: true }).filter({ visible: true })).toHaveCount(
+        1,
+      );
       const within = () =>
         page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth);
       expect(await within()).toBe(true);

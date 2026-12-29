@@ -628,6 +628,10 @@ describe('its deletion', () => {
         screen.queryByText(/Archiving to S3|Deleting|Waiting for the server/),
       ).not.toBeInTheDocument();
       expect(menuItems()).toContain('Resume deletion');
+      fireEvent.click(screen.getByRole('button', { name: 'Resume deletion' }));
+      expect(await screen.findByRole('dialog')).toHaveTextContent(
+        /Resume the existing deletion request for sandbox sandbox\/one/,
+      );
     },
   );
 

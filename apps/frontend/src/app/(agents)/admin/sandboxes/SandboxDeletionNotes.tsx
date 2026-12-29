@@ -1,4 +1,5 @@
 import type { AdminSandbox, AdminSandboxDetail } from '@/lib/api/adminSandboxes';
+import { Button } from '@/components/ui/Button';
 import { Section } from '@/components/ui/Section';
 
 import { Notice } from '../console';
@@ -11,9 +12,12 @@ import { number, Time } from '../shared';
 export function SandboxDeletionNotes({
   sandbox,
   deletionComplete,
+  onResume,
 }: {
   sandbox: AdminSandbox;
   deletionComplete: boolean;
+  /** Asks whether a deletion whose retries stopped goes on. */
+  onResume: () => void;
 }) {
   const retryError =
     sandbox.deletion_state !== 'failed' && !sandbox.deletion_retry_exhausted_at
@@ -47,9 +51,14 @@ export function SandboxDeletionNotes({
         </Notice>
       )}
       {sandbox.deletion_retry_exhausted_at && (
-        <Notice error>
-          Automatic deletion retries stopped. Resume deletion to continue the same request.
-        </Notice>
+        <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
+          <Notice error>
+            Automatic deletion retries stopped. Resume deletion to continue the same request.
+          </Notice>
+          <Button size="sm" onClick={onResume}>
+            Resume deletion
+          </Button>
+        </div>
       )}
       {sandbox.deletion_state === 'failed' && (
         <Notice error>

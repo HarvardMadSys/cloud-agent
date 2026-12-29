@@ -85,7 +85,10 @@ export function sandboxColumns({
               {agentName(row.sandbox.runtime_id)}
             </span>
           </RowLine>
-          <span className={`mt-1 ${PHONE_LINE}`}>{state(row)}</span>
+          <span className={`mt-1 ${PHONE_LINE}`}>
+            {state(row)}
+            <SilentServer observation={row} apart />
+          </span>
         </>
       ),
     },

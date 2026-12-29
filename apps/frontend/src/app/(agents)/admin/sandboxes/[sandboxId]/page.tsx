@@ -153,6 +153,13 @@ function StateNotes({
       <SandboxDeletionNotes
         sandbox={sandbox}
         deletionComplete={sandbox.deletion_state === 'deleted'}
+        onResume={() =>
+          onAsk({
+            kind: 'delete',
+            targets: [{ id: sandbox.id, title: sandbox.title ?? null }],
+            resume: true,
+          })
+        }
       />
     </>
   );

@@ -184,6 +184,8 @@ describe('the list of sandboxes', () => {
       adminSandbox('never', { host_last_heartbeat_at: null }),
     ]);
     expect(row('Task silent')).toHaveTextContent('Silent 42m');
+    // On a phone, where the server's column folds, the line stands under the state.
+    expect(row('Task silent')).toHaveTextContent('Server silent 42m');
     expect(row('Task never')).toHaveTextContent('Silent');
     expect(row('Task fresh')).not.toHaveTextContent('Silent');
     await act(async () => vi.advanceTimersByTimeAsync(20_000));

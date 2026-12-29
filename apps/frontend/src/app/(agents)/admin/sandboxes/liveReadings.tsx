@@ -33,12 +33,19 @@ export function silentFor(observation: SandboxObservation, nowMs: number): numbe
   return silent > STALE_HEARTBEAT_MS ? silent : null;
 }
 
-/** Under the server's name, once it has stopped answering. */
-export function SilentServer({ observation }: { observation: SandboxObservation }) {
+/** Once the server has stopped answering: under its name, or `apart` from it on a phone. */
+export function SilentServer({
+  observation,
+  apart = false,
+}: {
+  observation: SandboxObservation;
+  apart?: boolean;
+}) {
   const line = useLiveClock((nowMs) => {
     const silent = silentFor(observation, nowMs);
     if (silent === null) return null;
-    return Number.isFinite(silent) ? `Silent ${shortAge(silent / 1000)}` : 'Silent';
+    const word = apart ? 'Server silent' : 'Silent';
+    return Number.isFinite(silent) ? `${word} ${shortAge(silent / 1000)}` : word;
   });
   return line ? <RowLine className="!text-status-warning">{line}</RowLine> : null;
 }
