@@ -824,8 +824,8 @@ def _decode(
     A value this registry no longer accepts falls back to its default, and a stored pair out of
     order to both defaults, rather than refusing every setting at once. Two are kept: a key short of
     a newer minimum length, whose default is no key at all, and one marked
-    ``keep_refused_saved_value``, whose default is another destination. ``changed`` keys stay
-    strict. Decryption failures and unencrypted secrets always raise.
+    ``keep_refused_saved_value``, whose default is another destination or transport. ``changed``
+    keys stay strict. Decryption failures and unencrypted secrets always raise.
     """
     values: dict[str, SettingValue] = {}
     for setting in SETTINGS:

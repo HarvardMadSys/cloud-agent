@@ -1,0 +1,28 @@
+The owner deletes a project with its chats, one of which has a queued turn.
+
+locks, in order
+  - agent_projects #1: no key update
+  - agent_threads chat-1: no key update
+  - agent_notification_changes chat-1 thread: no key update
+    agent_recent_requests #1: update
+  - agent_environment_bindings #1: key share
+    agent_jobs turn-1: no key update
+    agent_notification_changes turn-1 job: no key update
+
+rows
+agent_jobs turn-1: updated
+  state: "queued" -> "cancelled"
+  cancel_requested: false -> true
+  terminal_resume_pending: false -> true
+  renewed updated_at, revision
+agent_notification_changes chat-1 thread: renewed change_xid, changed_at
+agent_notification_changes turn-1 job: updated
+  terminal: false -> true
+  renewed change_xid, changed_at
+agent_projects #1: updated
+  deleted_at: null -> now
+  renewed revision, updated_at
+agent_recent_requests #1: deleted
+agent_threads chat-1: updated
+  deleted_at: null -> now
+  renewed revision, last_activity_at
