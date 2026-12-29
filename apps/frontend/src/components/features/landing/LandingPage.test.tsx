@@ -101,8 +101,8 @@ describe('the signed-out home page', () => {
     expect(hero).toHaveTextContent('No setup, and no machine to keep running.');
     expect(screen.getAllByRole('heading', { level: 2 }).map((h) => h.textContent)).toEqual([
       'Free sandboxes.Free LLM inference.',
-      'Eight agents.One workspace.',
       'Learn to get morefrom your agents.',
+      'Eight agents.One workspace.',
       'Work from anywhere.It’s all in the cloud.',
       'One memory,shared across agents.',
       'What’s next on your list?',
