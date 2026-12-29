@@ -19,9 +19,13 @@ export function useTopLayerEscape(
   open: boolean,
   close: () => void,
   triggerRef: RefObject<HTMLElement | null>,
+  /** Where the focus goes then, if not to the trigger. The popup is still on the page. */
+  refocus?: () => void,
 ) {
   const closeRef = useRef(close);
   closeRef.current = close;
+  const refocusRef = useRef(refocus);
+  refocusRef.current = refocus;
   useEffect(() => {
     if (!open) return;
     const token = { trigger: triggerRef };
@@ -32,7 +36,8 @@ export function useTopLayerEscape(
       event.preventDefault();
       event.stopImmediatePropagation();
       closeRef.current();
-      triggerRef.current?.focus();
+      if (refocusRef.current) refocusRef.current();
+      else triggerRef.current?.focus();
     }
     window.addEventListener('keydown', onKeyDown, true);
     return () => {

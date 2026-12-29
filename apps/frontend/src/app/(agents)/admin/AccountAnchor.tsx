@@ -11,10 +11,10 @@ import {
   type PointerEvent,
   type ReactNode,
   type Ref,
-  type RefObject,
 } from 'react';
 import { useAnchoredPopover } from '@/components/ui/anchoredPopover';
 import { useDismissOutside } from '@/components/ui/useDismissOutside';
+import { useTopLayerEscape } from '@/components/ui/useTopLayerEscape';
 import type { Translator } from '@/lib/i18n/translate';
 import { AccountCard, Initial, SameNameMark, type SameName, type Shown } from './AccountCard';
 
@@ -29,33 +29,6 @@ type Opener = 'hover' | 'focus' | 'click';
 
 /** The card on screen; opening another closes it. */
 let shownCard: (() => void) | null = null;
-
-/**
- * Not `useTopLayerEscape`, which gives the trigger focus: closing a card that hover opened leaves
- * focus where it is.
- */
-function useCardEscape(
-  open: boolean,
-  close: () => void,
-  card: RefObject<HTMLElement | null>,
-  returnFocus: () => void,
-) {
-  useEffect(() => {
-    if (!open) return;
-    const onKey = (event: globalThis.KeyboardEvent) => {
-      if (event.key !== 'Escape') return;
-      // The same key does not also close a dialog or clear a search.
-      event.preventDefault();
-      event.stopPropagation();
-      // Focus in the card would go with it, so it returns to the name.
-      const inCard = !!card.current?.contains(document.activeElement);
-      close();
-      if (inCard) returnFocus();
-    };
-    document.addEventListener('keydown', onKey, true);
-    return () => document.removeEventListener('keydown', onKey, true);
-  }, [open, close, card, returnFocus]);
-}
 
 function useCardState() {
   const [open, setOpen] = useState(false);
@@ -88,7 +61,10 @@ function useCardState() {
     trigger.current?.focus();
   }, []);
   useDismissOutside(open, [wrapper], close);
-  useCardEscape(open, close, card, returnFocus);
+  useTopLayerEscape(open, close, trigger, () => {
+    // Focus in the card would go with it. Closing a card that hover opened moves no focus.
+    if (card.current?.contains(document.activeElement)) returnFocus();
+  });
   useEffect(
     () => () => {
       window.clearTimeout(timer.current);
