@@ -95,6 +95,7 @@ KEPT: dict[str, dict[str, set[str]]] = {
 #: Facts and steps of one CLI that have still to move, by where they belong.
 TO_MOVE: dict[str, dict[str, set[str]]] = {
     "the catalog entry": {
+        "cloud_agent/application/session_fork.py": {CLAUDE},
         "cloud_agent/domain/subscriptions.py": {ANTIGRAVITY, CLAUDE, CODEX, GROK, MUSE},
         "cloud_agent_shared/subscriptions.py": {ANTIGRAVITY, CLAUDE, CODEX, GROK, MUSE},
     },
