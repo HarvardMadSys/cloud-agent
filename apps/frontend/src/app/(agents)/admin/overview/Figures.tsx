@@ -1,129 +1,137 @@
 'use client';
 
-// The Overview's headline figures, one strip: each is a count an area below
-// shows, and opens the page that area opens.
-
-import { Stat, StatStrip } from '@/components/ui/StatStrip';
-import Link from 'next/link';
 import type { ReactNode } from 'react';
 
-import type {
-  AdminOverview,
-  AdminOverviewTopUsers,
-  AdminSecurityChecks,
-} from '@/lib/api/adminOverview';
+import { Bone } from '@/components/ui/Bone';
+import { Stat, StatStrip } from '@/components/ui/StatStrip';
+import type { AdminOverview } from '@/lib/api/adminOverview';
+import type { AdminUsageProvidedCost } from '@/lib/api/adminUsage';
 import { compactCount } from '@/lib/metricFormat';
+import { formatUsd } from '@/lib/money';
 
 import { EMPTY_VALUE } from '../console';
-import type { ServerSummary } from '../hosts/serverStatus';
+import { SERVERS_HREF } from '../serverName';
 import { number } from '../shared';
 import { reportedTokens } from '../usage/dashboard';
-import { SECURITY_ID } from './attention';
-import { SERVERS_HREF } from '../serverName';
-import type { AreaRead } from './OverviewSection';
-import { failedTurnsHref, isOnline, PENDING_HREF, USAGE_DAYS, usageHref } from './present';
-
-const FIGURE_LINK =
-  'ui-focus-ring rounded-sm underline decoration-border-strong decoration-1 underline-offset-4 hover:decoration-foreground';
+import { costHint } from '../usage/Headline';
+import { isIdle } from '../sandboxes/inventory';
+import { isOnline, RUNNING_HREF, SANDBOXES_HREF, USAGE_DAYS, usageHref } from './present';
+import type { OverviewServer } from './servers';
+import type { OverviewReads, PartRead } from './useOverview';
 
 interface Shown {
-  value: string;
+  value: ReactNode;
   unit?: string;
-  href: string;
-  /** The exact figure, when the value is shortened. */
+  note: string;
   title?: string;
 }
 
-/** One figure: a link to where it is acted on, or a dash while its read is coming or failed. */
+const NO_READING = {
+  value: <span className={EMPTY_VALUE}>—</span>,
+  note: 'No reading',
+};
+
+/** One figure and the list behind it. Its place is the same while its read is still coming. */
 function Figure<T>({
   label,
-  note,
+  href,
   read,
   children,
 }: {
   label: string;
-  note?: string;
-  read: AreaRead<T>;
+  href: string;
+  read: PartRead<T>;
   children: (data: T) => Shown;
 }) {
-  if (read.data === null) {
-    return (
-      <Stat
-        label={label}
-        value={<span className={EMPTY_VALUE}>—</span>}
-        note={read.error ? 'Could not load' : 'Loading…'}
-      />
-    );
-  }
-  const shown = children(read.data);
-  const name = `${label}: ${[shown.value, shown.unit].filter(Boolean).join(' ')}`;
-  const value: ReactNode = shown.href.startsWith('#') ? (
-    <a href={shown.href} aria-label={name} title={shown.title} className={FIGURE_LINK}>
-      {shown.value}
-    </a>
-  ) : (
-    <Link
-      href={shown.href}
-      prefetch={false}
-      aria-label={name}
-      title={shown.title}
-      className={FIGURE_LINK}
-    >
-      {shown.value}
-    </Link>
+  if (read.data !== null) return <Stat label={label} href={href} {...children(read.data)} />;
+  if (read.error !== null) return <Stat label={label} {...NO_READING} />;
+  return (
+    <Stat
+      label={label}
+      value={
+        <span className="flex h-7 items-center">
+          <Bone className="h-5 w-16" />
+        </span>
+      }
+      note={
+        <span className="flex h-5 items-center">
+          <Bone className="h-3 w-20" />
+        </span>
+      }
+    />
   );
-  return <Stat label={label} value={value} unit={shown.unit} note={note} />;
 }
 
-export function Figures({
-  overview,
-  servers,
-  topUsers,
-  security,
-}: {
-  overview: AreaRead<AdminOverview>;
-  servers: AreaRead<ServerSummary[]>;
-  topUsers: AreaRead<AdminOverviewTopUsers>;
-  security: AreaRead<AdminSecurityChecks>;
-}) {
-  const week = `Last ${USAGE_DAYS} days`;
+/** "1 paused, 1 offline". */
+function serversNote(servers: OverviewServer[]): string {
+  if (servers.length === 0) return 'None added';
+  const others = new Map<string, number>();
+  for (const server of servers) {
+    if (isOnline(server)) continue;
+    const status = server.status.replace(/ · .*/, '').toLowerCase();
+    others.set(status, (others.get(status) ?? 0) + 1);
+  }
+  if (others.size === 0) return servers.length === 1 ? 'Online' : 'All online';
+  return [...others].map(([status, count]) => `${number(count)} ${status}`).join(', ');
+}
+
+function turnsNow(
+  { running, waiting }: NonNullable<AdminOverview['turns']>,
+  atOnce: number | null,
+): Shown {
+  return {
+    value: number(running),
+    unit: atOnce === null ? undefined : `of ${number(atOnce)}`,
+    note: waiting === 0 ? 'None waiting' : `${number(waiting)} waiting`,
+  };
+}
+
+const WEEK = `Last ${USAGE_DAYS} days`;
+
+function costOf(cost: AdminUsageProvidedCost | null): Shown {
+  if (cost === null) return NO_READING;
+  return { value: formatUsd(cost.cost_microusd), title: costHint(cost), note: WEEK };
+}
+
+export function Figures({ label, reads }: { label?: string; reads: OverviewReads }) {
+  const { overview, servers, sandboxes, week } = reads;
+  const usage = usageHref(week.data?.filters ?? null);
   return (
-    <StatStrip label="Headline figures">
-      <Figure label="Waiting for approval" read={overview}>
-        {(data) => ({ value: number(data.pending_applications.count), href: PENDING_HREF })}
+    <StatStrip label={label}>
+      <Figure label="Turns running" href={RUNNING_HREF} read={overview}>
+        {({ turns }) => (turns ? turnsNow(turns, servers.data?.turnsAtOnce ?? null) : NO_READING)}
       </Figure>
-      <Figure label="Failed turns" note="Last 24 hours" read={overview}>
-        {(data) => ({
-          value: number(data.failed_turns.count),
-          href: failedTurnsHref(data.failed_turns),
-        })}
-      </Figure>
-      <Figure label="Servers online" read={servers}>
-        {(data) => ({
-          value: number(data.filter(isOnline).length),
-          unit: `of ${number(data.length)}`,
-          href: SERVERS_HREF,
-        })}
-      </Figure>
-      <Figure label="Turns" note={week} read={topUsers}>
-        {(data) => ({ value: number(data.summary.run_count), href: usageHref(data) })}
-      </Figure>
-      <Figure label="Tokens" note={week} read={topUsers}>
-        {(data) => {
-          const tokens = reportedTokens(data.summary);
+      <Figure label="Sandboxes" href={SANDBOXES_HREF} read={sandboxes}>
+        {({ sandboxes: rows }) => {
+          const idle = rows.filter(({ sandbox }) => isIdle(sandbox)).length;
           return {
-            value: compactCount(tokens),
-            href: usageHref(data),
-            title: tokens === null ? 'No usage reported yet' : `${number(tokens)} tokens`,
+            value: number(rows.length),
+            note: idle === 0 ? 'None idle' : `${number(idle)} idle`,
           };
         }}
       </Figure>
-      <Figure label="Security checks passed" read={security}>
-        {(data) => ({
-          value: number(data.checks.filter((check) => check.status === 'passed').length),
-          unit: `of ${number(data.checks.length)}`,
-          href: `#${SECURITY_ID}`,
+      <Figure label="Servers online" href={SERVERS_HREF} read={servers}>
+        {({ list }) => ({
+          value: number(list.filter(isOnline).length),
+          unit: `of ${number(list.length)}`,
+          note: serversNote(list),
         })}
+      </Figure>
+      <Figure label="Turns" href={usage} read={week}>
+        {({ usage: { summary } }) => ({ value: number(summary.run_count), note: WEEK })}
+      </Figure>
+      <Figure label="Tokens" href={usage} read={week}>
+        {({ usage: { summary } }) => {
+          const tokens = reportedTokens(summary);
+          return {
+            value: compactCount(tokens),
+            title: tokens === null ? 'No usage reported yet' : `${number(tokens)} tokens`,
+            note: WEEK,
+          };
+        }}
+      </Figure>
+      <Figure label="Estimated cost" href={usage} read={week}>
+        {({ usage: { provided_cost: cost } }) => costOf(cost)}
       </Figure>
     </StatStrip>
   );

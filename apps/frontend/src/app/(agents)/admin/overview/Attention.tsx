@@ -1,84 +1,97 @@
 'use client';
 
-// The Overview's first block: one line for each thing that needs an
-// administrator, with a link to where it is resolved, or one line saying that
-// nothing does. It is the only block on the page that uses colour.
-
-import { StatusText } from '@/components/ui/StatusText';
 import Link from 'next/link';
 
-import type { AdminOverview, AdminSecurityChecks } from '@/lib/api/adminOverview';
-import { EmptyState } from '@/components/ui/EmptyState';
-import { LoadingLine } from '@/components/ui/LoadingLine';
+import { Bone } from '@/components/ui/Bone';
+import { buttonClass } from '@/components/ui/Button';
+import { CheckIcon } from '@/components/ui/icons';
 import { Section } from '@/components/ui/Section';
+import { StatusText } from '@/components/ui/StatusText';
 
-import { DETAIL_LINK, FINE_PRINT } from '../console';
-import type { ServerSummary } from '../hosts/serverStatus';
-import { attentionItems, type AttentionItem } from './attention';
-import { type AreaRead } from './OverviewSection';
+import type { AttentionItem } from './attentionItem';
 
-const HEADING_ID = 'overview-attention';
+const ROW =
+  'flex min-h-[3.0625rem] items-center gap-3 border-b border-border/60 py-2 text-sm leading-5 max-sm:items-start';
+const SIZE = 'shrink-0 px-2.5 py-0 [@media(pointer:fine)]:min-h-7';
+const BUTTON = `${buttonClass('secondary', 'sm')} ${SIZE}`;
 
-interface Reads {
-  overview: AreaRead<AdminOverview>;
-  servers: AreaRead<ServerSummary[]>;
-  security: AreaRead<AdminSecurityChecks>;
-}
-
-/** What each read is called in the line that says it could not be checked. */
-const CHECKED: [keyof Reads, string][] = [
-  ['overview', 'applications and failed turns'],
-  ['servers', 'servers'],
-  ['security', 'security checks'],
-];
-
-export function Attention(reads: Reads) {
-  const items = attentionItems({
-    overview: reads.overview.data,
-    servers: reads.servers.data,
-    security: reads.security.data,
-  });
-  const waiting = CHECKED.filter(([key]) => reads[key].data === null && !reads[key].error);
-  const unread = CHECKED.filter(([key]) => reads[key].data === null && reads[key].error);
+/**
+ * What waits for an administrator, one line each, and the button that leads to it, if it has one.
+ * `items` is null while nothing is known; `unsure` says that some of it could not be read.
+ */
+export function Attention({ items, unsure }: { items: AttentionItem[] | null; unsure: boolean }) {
   return (
-    <Section id={HEADING_ID} title="Needs attention">
-      {items.length > 0 ? (
-        <ul>
+    <Section title="Needs attention">
+      {items === null ? (
+        <LoadingRows rows={3} />
+      ) : items.length > 0 ? (
+        <ul className="-mt-2">
           {items.map((item) => (
             <Item key={item.key} item={item} />
           ))}
         </ul>
-      ) : waiting.length > 0 ? (
-        <LoadingLine className="text-sm leading-6">Loading…</LoadingLine>
-      ) : unread.length === 0 ? (
-        <EmptyState className="text-sm leading-6">Nothing needs attention.</EmptyState>
-      ) : null}
-      {unread.length > 0 && (
-        <p className={`${FINE_PRINT} ${items.length > 0 ? 'mt-2' : ''}`}>
-          Not checked, because the read failed: {unread.map(([, name]) => name).join(', ')}.
+      ) : unsure ? (
+        <p className="-mt-2 py-3.5 text-sm leading-5 text-secondary">
+          Not everything could be checked
+        </p>
+      ) : (
+        <p className="-mt-2 flex min-h-[3.0625rem] items-center gap-2 text-sm leading-5 text-secondary">
+          <CheckIcon className="h-4 w-4 text-status-success" />
+          Nothing needs attention
         </p>
       )}
     </Section>
   );
 }
 
-function Item({ item }: { item: AttentionItem }) {
-  const name = `${item.action}: ${item.area}`;
-  const link = `shrink-0 max-sm:pl-3.5 ${DETAIL_LINK}`;
+function LoadingRows({ rows }: { rows: number }) {
   return (
-    <li className="flex flex-wrap items-baseline gap-x-6 gap-y-0.5 border-b border-border/60 py-2.5 text-sm leading-5 last:border-b-0">
-      <span className="min-w-0 flex-1 basis-full break-words text-foreground sm:basis-64">
-        <StatusText tone={item.tone}>{item.text}</StatusText>
-      </span>
-      {item.href.startsWith('#') ? (
-        <a href={item.href} aria-label={name} className={link}>
-          {item.action}
-        </a>
-      ) : (
-        <Link href={item.href} prefetch={false} aria-label={name} className={link}>
-          {item.action}
-        </Link>
-      )}
+    <div className="-mt-2">
+      {Array.from({ length: rows }, (_, row) => (
+        <div key={row} className={ROW}>
+          <Bone className="h-2.5 w-56 max-w-full" />
+        </div>
+      ))}
+    </div>
+  );
+}
+
+function Item({ item }: { item: AttentionItem }) {
+  return (
+    <li className={ROW}>
+      {/* The dot is level with the first line, however many there are. */}
+      <StatusText
+        tone={item.tone}
+        className="min-w-0 flex-1 [&>:first-child]:mt-[7px] [&>:first-child]:self-start"
+      >
+        <span className="min-w-0 break-words text-foreground">
+          {item.text}
+          {item.detail ? (
+            <span className="ml-2 text-muted max-sm:ml-0 max-sm:block">{item.detail}</span>
+          ) : null}
+        </span>
+      </StatusText>
+      {item.href !== undefined && <Lead item={item} />}
     </li>
+  );
+}
+
+function Lead({ item }: { item: Extract<AttentionItem, { href: string }> }) {
+  const name = [item.action, item.text, item.opens].filter(Boolean).join(': ');
+  return item.external ? (
+    <a
+      href={item.href}
+      target="_blank"
+      rel="noopener noreferrer"
+      hrefLang="en"
+      aria-label={name}
+      className={BUTTON}
+    >
+      {item.action}
+    </a>
+  ) : (
+    <Link href={item.href} prefetch={false} aria-label={name} className={BUTTON}>
+      {item.action}
+    </Link>
   );
 }
