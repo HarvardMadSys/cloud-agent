@@ -292,7 +292,8 @@ for (const [name, width, columns] of [
     test('the list and the page fit, and no value is lost where a column folds', async ({
       page,
     }) => {
-      const fleet = { rows: [row('a', { host_last_heartbeat_at: at(2520) }), row('b')] };
+      const quiet = { host: 'quiet', host_last_heartbeat_at: at(2520) };
+      const fleet = { rows: [row('a', quiet), row('b')] };
       await serve(page, fleet);
       await page.goto('/admin/sandboxes');
       await expect(page.getByRole('link', { name: 'Task a' })).toBeVisible();
