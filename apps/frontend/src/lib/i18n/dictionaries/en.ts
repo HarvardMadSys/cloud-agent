@@ -40,6 +40,7 @@ import { mcpAddEn } from './mcpAdd';
 import { mcpServiceEn } from './mcpService';
 import { messageQueueEn } from './messageQueue';
 import { forkBlockedEn } from './forkBlocked';
+import { queueStallEn } from './queueStall';
 import { restoreEn } from './restore';
 import { forkDialogEn } from './forkDialog';
 import { sideChatsEn } from './sideChats';
@@ -97,6 +98,7 @@ export const en = {
   ...mcpServiceEn,
   ...messageQueueEn,
   ...forkBlockedEn,
+  ...queueStallEn,
   ...restoreEn,
   ...forkDialogEn,
   ...forkRefusedEn,

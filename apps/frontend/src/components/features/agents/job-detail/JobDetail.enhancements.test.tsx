@@ -4,6 +4,7 @@ import { deferred } from '@/test/deferred';
 import { stepRow, stepTitles, stepToggle } from '@/test/chatSteps';
 import { displayJob } from '@/test/displayJob';
 import { offering, undeclaredEfforts, waitingBody } from '@/test/connectionConfig';
+import '@/test/panelsLoaded';
 import '@testing-library/jest-dom/vitest';
 
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';

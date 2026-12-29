@@ -37,7 +37,7 @@ vi.mock('@/components/providers', () => ({
   },
   useLocale: () => ({ locale: 'zh-CN' }),
 }));
-vi.mock('@/components/DocumentTitle', () => ({ useDocumentTitle: () => {} }));
+vi.mock('@/components/ui/DocumentTitle', () => ({ useDocumentTitle: () => {} }));
 vi.mock('@/lib/api/agents', () => ({ getAgentConfig: vi.fn() }));
 vi.mock('@/lib/api/environments', () => ({
   copyEnvironment: vi.fn(),

@@ -2,15 +2,19 @@
 
 import { DisclosureChevron } from '@/components/ui/DisclosureChevron';
 import { useId, type ReactNode } from 'react';
-import { effortList } from '@/components/features/agents/composer/effort';
+import { effortList } from '@/components/features/agents/models/effort';
 import { useT } from '@/components/providers';
 import type { ModelEffortOfferApi } from '@/lib/api/agents/config';
 import type { ModelStatus } from '@/lib/api/modelConnections';
 import type { Translator } from '@/lib/i18n/translate';
 import { Fact, Facts } from '@/components/ui/Facts';
-import { SettingsGroup, SettingsRow } from './layout';
+import { SettingsGroup, SettingsRow } from '@/components/ui/SettingsRows';
 import { StatusText } from '@/components/ui/StatusText';
-import { agentLines, connectionAgentNames, unavailableLines } from './modelConnectionDisplay';
+import {
+  agentLines,
+  connectionAgentNames,
+  unavailableLines,
+} from '@/components/features/agents/models/modelConnectionDisplay';
 import { IconButton } from '@/components/ui/IconButton';
 
 /** Agents offered the same: the same levels, or Auto alone for the same kind of reason. */

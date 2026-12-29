@@ -52,7 +52,7 @@ describe('adminSectionAt', () => {
     for (const [pathname, key, label] of [
       ['/admin', 'overview', 'Overview'],
       ['/admin/users/teams/team_1', 'users', 'Users'],
-      ['/admin/hosts', 'servers', 'Servers'],
+      ['/admin/servers', 'servers', 'Servers'],
       ['/admin/servers', 'servers', 'Servers'],
       ['/admin/conversations/thread_1', 'activity', 'Activity'],
       ['/admin/runs/job_1', 'activity', 'Activity'],

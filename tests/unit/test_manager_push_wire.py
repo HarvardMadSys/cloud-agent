@@ -32,9 +32,11 @@ from tests.support.process_state import forget_applied_profiling_policy, forget_
 from tests.support.sandbox_manager_stand_ins import manager_app, session_descriptor
 
 from cloud_agent_host.container.sandbox import SandboxError
-from cloud_agent_host.sandbox_manager_client import SandboxManagerError
+from cloud_agent_host.sandbox_manager_client import HostObservation, SandboxManagerError
 from cloud_agent_host.sandbox_manager_profiling_policy import applied_state
 from cloud_agent_host.service import host_service
+from cloud_agent_shared.contract.manager_host import Inventory
+from cloud_agent_shared.host_loops import SANDBOX_MANAGER_LOOPS
 from cloud_agent_shared.host_settings import SANDBOX_MANAGER_SETTING_KEYS, default_values
 from cloud_agent_shared.sandbox_archive_settings import SandboxArchivePolicyError
 
@@ -50,6 +52,10 @@ JSON_ONLY = {"content-type": "application/json"}
 
 def _compact(value: object) -> bytes:
     return json.dumps(value, separators=(",", ":")).encode()
+
+
+#: What a manager whose loops have had no pass says of them.
+_NO_PASS_YET = _compact(dict.fromkeys(SANDBOX_MANAGER_LOOPS))
 
 
 @pytest.fixture(autouse=True)
@@ -284,7 +290,8 @@ def test_the_inventory(wire):
     assert exchange.answer == (
         b'{"sandboxes":[%s],"unreadable":[{"container_id":"container-odd","name":"chat-odd",'
         b'"sandbox_id":"asbx_odd","generation":"two","reason":"its generation is no number"}],'
-        b'"aside":[%s]}' % (_group(incidents=_compact([INCIDENT])), _compact(ASIDE))
+        b'"aside":[%s],"loops":%s}'
+        % (_group(incidents=_compact([INCIDENT])), _compact(ASIDE), _NO_PASS_YET)
     )
     assert rows == json.loads(exchange.answer)["sandboxes"]
 
@@ -323,12 +330,49 @@ def test_a_row_that_breaks_its_type_costs_only_its_own_sandbox_the_observation(w
     assert secret not in str([vars(record) for record in caplog.records])
 
 
+@pytest.mark.parametrize(
+    ("sent", "read"),
+    [
+        ({}, {}),
+        (
+            {
+                "loops": {
+                    "idle_sweep": 3,
+                    "lost_turns": None,
+                    "a_later_loop": 1,
+                    "run_recorder": "1",
+                }
+            },
+            {"idle_sweep": 3, "lost_turns": None},
+        ),
+        ({"loops": ["idle_sweep"]}, {}),
+    ],
+    ids=["an earlier release", "a later release", "no report"],
+)
+def test_the_loops_of_a_manager_that_is_a_release_apart(wire, sent, read):
+    """They never cost the host the rows of its sandboxes."""
+    _deliver_archive_policy(wire)
+    list_everything(wire.app)
+    rows = wire.client.list()
+    assert len(rows) == 1
+    answer = json.loads(wire.last().answer)
+    del answer["loops"]
+    answer.update(sent)
+
+    client = client_over(lambda _: httpx.Response(200, json=answer))
+
+    assert client.observe() == HostObservation(rows, read)
+    assert Inventory.model_validate(answer).loops == read
+
+
 def test_an_inventory_of_nothing(wire):
     _deliver_archive_policy(wire)
     wire.app.state.context.supervisor.inventory = lambda **_: ([], ())
 
     assert wire.client.list() == []
-    assert wire.last().answer == b'{"sandboxes":[],"unreadable":[],"aside":[]}'
+    assert wire.last().answer == (
+        b'{"sandboxes":[],"unreadable":[],"aside":[],"loops":%s}' % _NO_PASS_YET
+    )
 
 
 def test_an_inventory_that_docker_did_not_answer(wire):
@@ -356,7 +400,8 @@ def test_the_inventory_that_the_control_plane_reads_for_one_chat(wire):
     answer = read(thread_id="athr_child")
     assert answer.status_code == 200
     assert answer.content == (
-        b'{"sandboxes":[%s],"unreadable":[],"aside":[]}' % _group(incidents=b"[]")
+        b'{"sandboxes":[%s],"unreadable":[],"aside":[],"loops":%s}'
+        % (_group(incidents=b"[]"), _NO_PASS_YET)
     )
     unknown = read(thread_id="athr_other")
     assert (unknown.status_code, unknown.content) == (503, b'{"detail":"unknown member"}')

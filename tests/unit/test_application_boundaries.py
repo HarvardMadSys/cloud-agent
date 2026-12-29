@@ -151,7 +151,6 @@ PORT_IMPORT_EXCEPTIONS = {
     ("ports/context_queries.py", "cloud_agent.context.context_dna"),
     ("ports/context_queries.py", "cloud_agent.context.context_insights"),
     ("ports/context_queries.py", "cloud_agent.context.context_request"),
-    ("ports/owner_usage.py", "cloud_agent.usage.owner_usage"),
 }
 
 

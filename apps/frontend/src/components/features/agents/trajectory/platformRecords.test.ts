@@ -4,7 +4,7 @@ import { translate, type Translator } from '@/lib/i18n/translate';
 import type { AttemptLog, ToldSpan } from '@/lib/api/agents/spans';
 import { NO_TRAJECTORY, withRead } from '@/lib/trajectory/trajectory';
 import { jobRow } from '@/test/agentJobs';
-import { attemptLog, call, happened, text } from '@/test/trajectories';
+import { attemptLog, call, happened, text, told } from '@/test/trajectories';
 import { stageSpans, stageTimes } from './sandboxSetup';
 import { nextError } from './trajectoryNavigation';
 import { createStepsReader, type StepTurn } from './trajectorySteps';
@@ -128,6 +128,36 @@ describe('the sandbox setup', () => {
     [{ temporary: true }, 'Empty workspace ready'],
   ])('says how the workspace came to be: %j', (data, label) => {
     expect(stagesOf([stage('checked_out', 5, { data })])).toEqual([label]);
+  });
+
+  describe('with the stages of the startup', () => {
+    const STARTUP = [
+      told('stage', { name: 'startup', started_at: at(0), duration_ms: 9_500 }),
+      told('stage', { name: 'reserve', parent: 1, started_at: at(0), duration_ms: 400 }),
+    ];
+    const DISPATCH = told('stage', { name: 'prompt_dispatch', parent: 1, started_at: at(9) });
+    // The first of them open before the attempt's first milestone, the last after it.
+    const log = attemptLog([...STARTUP, ...SETUP, DISPATCH, ANSWER]);
+
+    it('is the same row, in the same place, with the same time', () => {
+      const [read, plain] = [
+        [...STARTUP, ...SETUP, DISPATCH, ANSWER],
+        [...SETUP, ANSWER],
+      ].map((spans) =>
+        listedSteps(build(spans)).map(({ stepNo, label, at: time }) => [stepNo, label, time]),
+      );
+      expect(read).toEqual(plain);
+    });
+
+    it('holds their spans with its own, in the order of the log', () => {
+      const [setup] = listedSteps(ofAttempts([log]));
+      expect(setup.spans).toEqual(log.spans.slice(0, 8));
+      expect(setup.setup?.stages).toHaveLength(6);
+    });
+
+    it('is no row of an attempt that got no further than them', () => {
+      expect(build(STARTUP)).toEqual([]);
+    });
   });
 
   it('gives a script no time when it did not run in this run', () => {

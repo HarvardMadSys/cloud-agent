@@ -1,0 +1,83 @@
+The lease of a turn with a reserved sandbox expires after its owner's access ended.
+
+locks, in order
+  - agent_attempts turn-2-attempt-1: update
+    agent_jobs turn-2: no key update
+    agent_threads chat-1: no key update
+  - agent_admin_sandbox_changes asbx_restore sandbox: no key update
+    agent_sandboxes asbx_restore: no key update
+    agent_thread_sandbox_memberships chat-1: no key update
+  - agent_runner_hosts runner-a: key share
+  - agent_notification_changes turn-2 job: no key update
+  - agent_runner_hosts runner-a: no key update
+
+rows
+agent_admin_sandbox_changes asbx_restore sandbox: renewed change_xid, changed_at
+agent_attempt_totals turn-2-attempt-1: inserted
+  attempt_id: turn-2-attempt-1
+  tool_calls: 0
+  failed_tool_calls: 0
+  untimed_tool_calls: 0
+  tools_ms: 0
+  tools_exact: false
+  recorded_ms: 0
+agent_attempts turn-2-attempt-1: updated
+  status: "running" -> "superseded"
+  finished_at: null -> now
+  context_status: null -> "lost"
+agent_job_events new: inserted
+  job_id: "turn-2"
+  attempt_id: turn-2-attempt-1
+  seq: 1
+  event_type: "attempt_superseded"
+  payload: {"reason": "lease_expired", "attempt_no": 1}
+  now: created_at, occurred_at
+agent_jobs turn-2: updated
+  state: "running" -> "cancelled"
+  terminal_resume_pending: false -> true
+  detail: null -> "This response was stopped because Agent access ended for this account. The agent did not end its turn properly, so this chat cannot go on. Start a new task."
+  renewed updated_at, revision
+agent_notification_changes turn-2 job: updated
+  terminal: false -> true
+  renewed change_xid, changed_at
+agent_records turn-2-attempt-1 1: inserted
+  attempt_id: turn-2-attempt-1
+  seq: 1
+  no: 1
+  record: "open"
+  value: {"data": {"reason": "lease_expired", "attempt_no": 1}, "kind": "event", "name": "attempt_superseded", "state": "done"}
+  now: at, stored_at
+agent_runner_hosts runner-a: updated
+  slots_used: 1 -> 0
+agent_sandbox_events new: inserted
+  sandbox_id: "asbx_restore"
+  generation: 1
+  event_type: "state_changed"
+  from_state: "running"
+  to_state: "stopping"
+  source: "system"
+  details: {}
+  now: created_at
+agent_sandboxes asbx_restore: updated
+  state: "running" -> "stopping"
+  renewed last_activity_at, updated_at
+agent_spans turn-2-attempt-1 1: inserted
+  attempt_id: turn-2-attempt-1
+  no: 1
+  kind: "event"
+  name: "attempt_superseded"
+  parent: 0
+  state: "done"
+  clock: "read"
+  facts: {}
+  opened: 1
+  ended: 1
+  now: started_at
+agent_thread_sandbox_memberships chat-1: updated
+  native_state: "ready" -> "lost"
+  context_status: "restored" -> "lost"
+  resident_state: "live" -> "lost"
+  active_attempt_id: turn-2-attempt-1 -> null
+  last_error: null -> "retained activation lease expired"
+  renewed updated_at
+agent_threads chat-1: renewed last_activity_at

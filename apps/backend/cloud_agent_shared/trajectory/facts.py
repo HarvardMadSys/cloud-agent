@@ -142,6 +142,13 @@ FACTS: Final[Mapping[str, Check]] = {
     "uid": is_count,
     "calls": _spans,
     "executable": is_name,
+    # The startup of a turn. ``startup_path`` is what it had to do for a running agent, from
+    # ``new_group`` to ``reuse_live``, and the others what it did to the container, the agent's
+    # process and the workspace.
+    "startup_path": is_name,
+    "container_action": is_name,
+    "resident_action": is_name,
+    "workspace_action": is_name,
     # What the sandbox's kernel counted of a process, or of those that a tool call started.
     "cpu_usec": is_count,
     "mem_peak_bytes": is_count,

@@ -13,7 +13,7 @@ import { announceSession } from '@/lib/auth/sessionSync';
 import { failure, say, type Message, type TranslationKey } from '@/lib/i18n/translate';
 import { APIError } from '@/lib/utils/errors';
 import { callbackAlreadyUsed, markCallbackUsed, rememberReturn } from '../agents/githubReturn';
-import { SETTINGS_PATHS } from '../settings/navigation';
+import { SETTINGS_PATHS } from '@/lib/appPaths';
 import { AccountFrame, AccountNotice, BackToLogin } from './AccountFrame';
 import { leaveCallback, linkedAddress, takeProviderTrip, type ProviderTrip } from './providerTrip';
 import '@/lib/i18n/dictionaries/providerSignIn';

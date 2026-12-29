@@ -1,28 +1,26 @@
-"""Postgres implementation of the named admin tokens port.
+"""Named admin tokens, and the record of the shared token's uses.
 
 A token is stored by the keyed hash of its secret, never the secret. Creating or revoking
 one fails, and rolls back, when its audit row cannot be written
-(:class:`~cloud_agent.ports.admin_tokens.AdminTokenAuditFailed`).
+(:class:`~cloud_agent.domain.admin_tokens.AdminTokenAuditFailed`).
 """
 
 from __future__ import annotations
 
-from typing import TYPE_CHECKING, Any, override
+from typing import TYPE_CHECKING, Any
 
 import asyncpg
 
-from cloud_agent.domain.admin_tokens import SHARED_ADMIN_TOKEN_ACTOR
-from cloud_agent.ports.admin_tokens import (
+from cloud_agent.domain.admin_tokens import (
+    SHARED_ADMIN_TOKEN_ACTOR,
     AdminTokenAuditFailed,
     AdminTokenNameTaken,
-    AdminTokenRepository,
+    SharedUseRecord,
 )
 from cloud_agent.storage._sql.admin_audit import insert_audit_row
 
 if TYPE_CHECKING:
     from datetime import datetime
-
-    from cloud_agent.ports.admin_tokens import SharedUseRecord
 
 #: Every column a reader is given, with the owner's name and the database's clock.
 _SELECT = """
@@ -86,14 +84,13 @@ SELECT pg_advisory_xact_lock(
 """
 
 
-class PostgresAdminTokenRepository(AdminTokenRepository):
+class PostgresAdminTokenRepository:
     """Named admin tokens, and the record of the shared token's uses."""
 
     def __init__(self, pool: asyncpg.Pool) -> None:
         """Wrap the pool the control plane already owns."""
         self._pool = pool
 
-    @override
     async def create_token(
         self,
         *,
@@ -108,6 +105,19 @@ class PostgresAdminTokenRepository(AdminTokenRepository):
         actor_id: str,
         admin_ip: str,
     ) -> dict[str, Any]:
+        """Store a new token and its ``agent.admin_token.create`` audit row together.
+
+        ``key_fingerprint`` is the fingerprint of the key ``token_hash`` was
+        made with (:func:`cloud_agent.accounts.tokens.admin_token_key_fingerprint`).
+
+        Returns:
+            The token as :meth:`list_tokens` reads it.
+
+        Raises:
+            AdminTokenNameTaken: An unrevoked token already has the name.
+            AdminTokenAuditFailed: The audit row could not be written; no token
+                was stored.
+        """
         async with self._pool.acquire() as conn, conn.transaction():
             try:
                 await conn.execute(
@@ -144,18 +154,38 @@ class PostgresAdminTokenRepository(AdminTokenRepository):
                 raise AdminTokenAuditFailed("agent.admin_token.create")
         return dict(row)
 
-    @override
     async def list_tokens(self) -> list[dict[str, Any]]:
+        """Every token, newest first, revoked and expired ones included.
+
+        Returns:
+            Rows with ``id``, ``name``, ``purpose``, ``scope``,
+            ``owner_account_id``, ``owner_label`` (the owner's name as the
+            Audit log gives it), ``owner_deleted``, ``key_fingerprint``,
+            ``created_at``, ``created_by``, ``expires_at``, ``revoked_at``,
+            ``revoked_by``, ``last_used_at``, ``last_used_ip`` and ``now``
+            (the database's clock, which expiry is measured by).
+        """
         async with self._pool.acquire() as conn:
             rows = await conn.fetch(
                 f"{_SELECT} ORDER BY t.created_at DESC, t.id DESC LIMIT $1", LIST_LIMIT
             )
         return [dict(row) for row in rows]
 
-    @override
     async def revoke_token(
         self, *, token_id: str, actor_id: str, admin_ip: str
     ) -> dict[str, Any] | None:
+        """Revoke a token, with its ``agent.admin_token.revoke`` audit row.
+
+        A token already revoked is returned as it is, and nothing is recorded.
+
+        Returns:
+            The token as :meth:`list_tokens` reads it, or ``None`` when there
+            is no such token.
+
+        Raises:
+            AdminTokenAuditFailed: The audit row could not be written; the
+                token was not revoked.
+        """
         async with self._pool.acquire() as conn, conn.transaction():
             revoked = await conn.fetchval(_REVOKE_SQL, token_id, actor_id)
             row = await conn.fetchrow(f"{_SELECT} WHERE t.id = $1", token_id)
@@ -174,18 +204,27 @@ class PostgresAdminTokenRepository(AdminTokenRepository):
                     raise AdminTokenAuditFailed("agent.admin_token.revoke")
         return dict(row)
 
-    @override
     async def token_by_hash(self, token_hash: bytes) -> dict[str, Any] | None:
+        """The token a presented secret names, revoked or expired, or ``None``.
+
+        Returns:
+            ``id``, ``name``, ``scope``, ``owner_account_id``, ``expires_at``,
+            ``revoked_at``, ``last_used_at``, ``last_used_ip`` and ``now``.
+        """
         async with self._pool.acquire() as conn:
             row = await conn.fetchrow(_BY_HASH_SQL, token_hash)
         return dict(row) if row is not None else None
 
-    @override
     async def note_token_use(self, *, token_id: str, address: str, since: datetime) -> None:
+        """Record that the token was used from ``address``.
+
+        Written only when the last use recorded is older than ``since`` or came
+        from another address, so a script that polls does not write a row on
+        every request.
+        """
         async with self._pool.acquire() as conn:
             await conn.execute(_USE_SQL, token_id, address, since)
 
-    @override
     async def record_shared_token_use(
         self,
         *,
@@ -194,6 +233,22 @@ class PostgresAdminTokenRepository(AdminTokenRepository):
         details: dict[str, Any],
         window_s: int,
     ) -> SharedUseRecord | None:
+        """Record a use of the shared ``ADMIN_TOKEN``, once per client per window.
+
+        A client is its address, or, for an address that is no one client's
+        own (a proxy's, a tunnel's or none), its address and
+        ``user_agent_hash``, which the row's details then carry. Writes an
+        ``agent.admin_token.shared_use`` audit row unless one for the same
+        client was written in the last ``window_s`` seconds; the check and the
+        write hold a lock on that client, so two control planes never both
+        write one.
+
+        Returns:
+            ``"recorded"`` for a new row, ``"covered"`` when a recent row
+            already records the use, and ``None`` when the row could not be
+            written: the failure is logged and counted, and the next use should
+            try again.
+        """
         if user_agent_hash is not None:
             details = {**details, "user_agent_hash": user_agent_hash}
         async with self._pool.acquire() as conn, conn.transaction():

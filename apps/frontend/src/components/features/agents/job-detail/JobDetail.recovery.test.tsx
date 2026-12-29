@@ -3,10 +3,10 @@ import { answerQueue } from '@/test/jobDetailPage';
 import { displayJob } from '@/test/displayJob';
 import '@testing-library/jest-dom/vitest';
 
-import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 
-import { forkAgentJob, readTrajectory } from '@/lib/api/agents';
+import { forkAgentJob, readTrajectory, setAgentGoal } from '@/lib/api/agents';
 import { submitThreadMessage } from '@/lib/api/pendingMessages';
 import { listSkills } from '@/lib/api/skills';
 import { JobDetail } from './JobDetail';
@@ -104,6 +104,22 @@ describe('the card of a stopped run', () => {
       ),
     );
     expect(box()).toHaveValue('my unsent draft');
+  });
+
+  it('leaves a goal in the box, and says nothing of it, while Resume is on its way', async () => {
+    render(<JobDetail userId="alice" job={stoppedRun()} />);
+    const resume = within(card()).getByRole('button', { name: 'Resume' });
+    await waitFor(() => expect(resume).not.toHaveAttribute('aria-disabled'));
+    fireEvent.change(box(), { target: { value: '/goal Ship it' } });
+    // In one tick, before the box is drawn as waiting.
+    await act(async () => {
+      fireEvent.click(resume);
+      fireEvent.keyDown(box(), { key: 'Enter' });
+    });
+    expect(submitThreadMessage).toHaveBeenCalledOnce();
+    expect(setAgentGoal).not.toHaveBeenCalled();
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+    expect(box()).toHaveValue('/goal Ship it');
   });
 
   it('Retry sends the run’s message again', async () => {

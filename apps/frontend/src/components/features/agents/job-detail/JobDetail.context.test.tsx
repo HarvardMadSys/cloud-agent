@@ -3,6 +3,7 @@ import { answerQueue } from '@/test/jobDetailPage';
 import { commandsPage } from '@/test/contextCalls';
 import { displayJob } from '@/test/displayJob';
 import { jobUsage } from '@/test/responses';
+import '@/test/panelsLoaded';
 import '@testing-library/jest-dom/vitest';
 
 import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';

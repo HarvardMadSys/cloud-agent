@@ -18,12 +18,14 @@ export const messageQueueEn = english({
   'queue.paused.archived': 'Paused: archived',
   'queue.resume': 'Continue',
   'queue.resumeLabel': 'Continue sending queued messages',
+  'queue.next': 'Next:',
   'queue.edit': 'Edit',
   'queue.editLabel': 'Edit queued message',
   'queue.delete': 'Delete',
   'queue.deleteLabel': 'Delete queued message',
   'queue.sendNow': 'Add to this run',
   'queue.sendNowLabel': 'Add to this run now',
+  'queue.sendNowShort': 'Send now',
   'queue.sendNowFiles':
     'A message with files starts a run of its own; it cannot join the run in progress.',
   'queue.sendNowSkills':
@@ -40,7 +42,8 @@ export const messageQueueEn = english({
   'queue.save': 'Save',
   'queue.saving': 'Saving…',
   'queue.cancelEdit': 'Cancel',
-  'queue.editHint': 'Held while you edit; nothing behind it is sent · ⏎ save · Esc cancel',
+  'queue.editHint': 'Held while you edit; nothing behind it is sent',
+  'queue.editKeys': '⏎ save · Esc cancel',
   'queue.emptyPrompt': 'A queued message cannot be empty.',
   'queue.sessionReset':
     '/clear, /new and /reset do not work in a task. To start over, open New task.',

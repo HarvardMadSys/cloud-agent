@@ -66,6 +66,23 @@ class AdminRunList(BaseModel):
     next_cursor: str | None = None
 
 
+class AdminRunCount(BaseModel):
+    """The turns created within one step."""
+
+    since: datetime = Field(description="When the step starts, also where the window starts later.")
+    turns: int = Field(ge=1, description="Every turn created in it, whatever became of it.")
+    failed: int = Field(ge=0)
+
+
+class AdminRunCounts(BaseModel):
+    """How many turns were created in each step of a window, oldest first, without empty steps."""
+
+    since: datetime
+    until: datetime
+    step_hours: int
+    counts: list[AdminRunCount]
+
+
 class AdminAttempt(BaseModel):
     """The execution identity needed to scope events and resource measurements."""
 
@@ -127,6 +144,17 @@ class RunCursor(BaseModel):
     until: AwareDatetime
     created_at: AwareDatetime
     job_id: str = Field(min_length=1, max_length=256)
+
+
+#: How many steps a window may have, which is more than a chart has room for.
+MAX_RUN_STEPS = 400
+
+
+def check_run_steps(*, since: datetime, until: datetime, step_hours: int) -> None:
+    """Refuse a step so short that the answer would be long."""
+    # A window that starts within a step touches one more than its length holds.
+    if (until - since) / timedelta(hours=step_hours) > MAX_RUN_STEPS - 1:
+        raise ValueError(f"Use a longer step: a window has at most {MAX_RUN_STEPS} steps.")
 
 
 class CreationWindowCursor(Protocol):

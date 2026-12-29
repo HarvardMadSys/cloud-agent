@@ -3,13 +3,13 @@
 from __future__ import annotations
 
 from datetime import UTC, datetime, timedelta
-from typing import TYPE_CHECKING, Protocol
+from typing import TYPE_CHECKING
 
 from fastapi import Depends
 
 from cloud_agent.api._admin_router import admin_router
 from cloud_agent.api.admin_audit import _entry as audit_entry
-from cloud_agent.api.deps import get_storage, require_store, verify_admin_access
+from cloud_agent.api.deps import get_required_storage, verify_admin_access
 from cloud_agent.api.owner_usage import usage_error
 from cloud_agent.domain.admin_tokens import is_named_token
 from cloud_agent.domain.audit import PEOPLE, SENSITIVE_ACTIONS
@@ -28,8 +28,7 @@ from cloud_agent.schemas.admin_overview import (
 from cloud_agent.usage.admin_usage import DEFAULT_USAGE_WINDOW_DAYS, ranked_breakdown
 
 if TYPE_CHECKING:
-    from cloud_agent.ports import AuditLogQueries
-    from cloud_agent.ports.admin_queries import AdminOverviewQueries, AdminUsageQueries
+    from cloud_agent.storage.assembly import Storage
 
 logger = get_logger(__name__)
 
@@ -47,26 +46,13 @@ TOP_USERS_WINDOW = timedelta(days=DEFAULT_USAGE_WINDOW_DAYS)
 TOP_USERS = 5
 
 
-class _OverviewStorage(Protocol):
-    """The capabilities this module reaches the storage layer for."""
-
-    admin_overview: AdminOverviewQueries
-    admin_usage: AdminUsageQueries
-    audit_log: AuditLogQueries
-
-
-def _overview_storage(store: _OverviewStorage | None = Depends(get_storage)) -> _OverviewStorage:
-    """The storage layer, or 503."""
-    return require_store(store)
-
-
 router = admin_router("/admin/agent/overview")
 
 
 @router.get("", response_model=AdminOverview)
 async def get_admin_overview(
     actor: str = Depends(verify_admin_access),
-    store: _OverviewStorage = Depends(_overview_storage),
+    store: Storage = Depends(get_required_storage),
 ) -> AdminOverview:
     """Who waits for approval, what runs now, what failed in 24 hours and what stands open.
 
@@ -114,7 +100,7 @@ async def get_admin_overview(
 # The page of the release before asks this. Step Z1 of the admin redesign removes it.
 @router.get("/top-users", response_model=OverviewTopUsers, deprecated=True)
 async def get_overview_top_users(
-    store: _OverviewStorage = Depends(_overview_storage),
+    store: Storage = Depends(get_required_storage),
 ) -> OverviewTopUsers:
     """The accounts with the most reported tokens over the last 7 days, as Usage lists them."""
     until = datetime.now(UTC)

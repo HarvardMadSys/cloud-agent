@@ -179,7 +179,7 @@ async def control_chain(monkeypatch, tmp_path, db) -> AsyncIterator[_ControlChai
 
     # The policy loop, as the lifespan drives it, without its wait.
     service = ProfilingControlService(
-        control=store.profiling_control,
+        store=store,
         deployment=profiling_control_deployment(),
     )
     worker = ProfilingPolicyWorker(service=service)

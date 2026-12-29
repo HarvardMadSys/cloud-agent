@@ -372,7 +372,7 @@ def take_new_sign_in(
     This holds no lease and may run during a turn. ``None`` when the chat holds no sign-in that was
     not sent yet.
     """
-    from cloud_agent_host.container.chat_sandbox import MEMBER_UID_BASE
+    from cloud_agent_host.container.chat_sandbox_models import MEMBER_UID_BASE
 
     with state.lock:
         group, member = state.member(thread_id)
@@ -412,7 +412,7 @@ def leased_kept_login(
     The file is read and the marker written outside the lock: the lease keeps every other turn off
     the member meanwhile.
     """
-    from cloud_agent_host.container.chat_sandbox import MEMBER_UID_BASE
+    from cloud_agent_host.container.chat_sandbox_models import MEMBER_UID_BASE
 
     with state.lock:
         group, member = state.leased_member(thread_id, token)

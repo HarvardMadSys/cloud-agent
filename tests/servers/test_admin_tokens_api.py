@@ -20,7 +20,7 @@ from cloud_agent.accounts.tokens import (
     admin_token_key_fingerprint,
 )
 from cloud_agent.api import admin_tokens
-from cloud_agent.ports.admin_tokens import AdminTokenAuditFailed, AdminTokenNameTaken
+from cloud_agent.domain.admin_tokens import AdminTokenAuditFailed, AdminTokenNameTaken
 
 pytestmark = pytest.mark.asyncio
 

@@ -7,8 +7,9 @@ import { getErrorMessage } from '@/lib/utils/errors';
 
 import { useEffect, useState, type RefObject } from 'react';
 import { useT } from '@/components/providers';
+import { Button } from '@/components/ui/Button';
 import { listSkills, type SelectedSkillApi, type SkillSummaryApi } from '@/lib/api/skills';
-import { SkillErrorMessage, SKILL_BUTTON } from './SkillDialog';
+import { SkillErrorMessage } from './SkillDialog';
 import { SkillSelectionFrame } from './SkillSelectionFrame';
 
 export function SkillSelectionDialog({
@@ -82,13 +83,9 @@ export function SkillSelectionDialog({
       {error ? (
         <>
           <SkillErrorMessage message={error} />
-          <button
-            type="button"
-            onClick={() => setRetry((value) => value + 1)}
-            className={`${SKILL_BUTTON} mt-3`}
-          >
+          <Button onClick={() => setRetry((value) => value + 1)} className="mt-3">
             {t('skills.tryAgain')}
-          </button>
+          </Button>
         </>
       ) : (
         <div className="divide-y divide-gray-100 dark:divide-white/5">

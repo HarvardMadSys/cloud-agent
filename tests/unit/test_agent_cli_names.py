@@ -12,9 +12,13 @@ A name in a file that is named after the same CLI does not count either. The sca
 it does not see a name that code builds from parts.
 
 A name that is not listed fails. The lists only get shorter: take an entry out when its file no
-longer names the CLI, and add none for a new CLI. An entry that is no longer needed fails only in a
-branch that changes its file. Two branches that are each right could otherwise break ``dev``
-together, when one takes out the last name and the other brings the list.
+longer names the CLI, and add none for a new CLI, with one exception. A CLI that the sandbox image
+carries (``image_version`` in its entry) is added to ``deploy/host/sandbox_host.sh``, which refuses
+a host's override of its version, and to that file's entry in ``KEPT``.
+
+An entry that is no longer needed fails only in a branch that changes its file. Two branches that
+are each right could otherwise break ``dev`` together, when one takes out the last name and the
+other brings the list.
 """
 
 from __future__ import annotations
@@ -88,8 +92,14 @@ KEPT: dict[str, dict[str, set[str]]] = {
         "cloud_agent/schemas/jobs.py": {CLAUDE},
         "cloud_agent_host/environment_tests.py": {CLAUDE},
     },
-    "pins the image's program that forks a Claude Code session": {
+    "names the image's program that forks a Claude Code session": {
         "cloud_agent_shared/shared_protocol.py": {CLAUDE},
+        "deploy/host/Dockerfile.agent-runner": {CLAUDE},
+    },
+    # An artifact deployment has neither the catalog nor the image's Dockerfile at hand.
+    # ``test_runtime_version_pins.py`` holds the list equal to both.
+    "refuses an override of each version in the image": {
+        "deploy/host/sandbox_host.sh": {CLAUDE, CODEX, GROK, KILO, OPENCODE, PI},
     },
     "runs one CLI as a check": {
         "deploy/local/smoke.py": {CODEX},
@@ -118,12 +128,6 @@ TO_MOVE: dict[str, dict[str, set[str]]] = {
         "cloud_agent_host/resident_transport.py": {CODEX, KILO, OPENCODE},
         "cloud_agent_host/runtimes/__init__.py": {CLAUDE, CODEX, GROK, KILO, OPENCODE, PI},
         "cloud_agent_host/subscription_sign_in.py": {ANTIGRAVITY, CLAUDE, GROK, MUSE},
-    },
-    "a list that is read from the catalog or the image": {
-        "deploy/host/Dockerfile.agent-runner": {CLAUDE, KILO, OPENCODE, PI},
-        "deploy/host/sandbox_host.sh": {CLAUDE, CODEX, GROK, KILO, OPENCODE, PI},
-        "deploy/release/build_host_bundle.py": {CLAUDE, CODEX, KILO, OPENCODE, PI},
-        "deploy/release/smoke.py": {CLAUDE, CODEX, GROK, KILO, OPENCODE, PI},
     },
 }
 

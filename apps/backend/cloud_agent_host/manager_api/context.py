@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import asyncio
 import contextlib
+import json
 import secrets
 import threading
 import time
@@ -37,8 +38,10 @@ from cloud_agent_host.session_lifecycle import (
     CONTAINER_ACTION_HEADER,
     LISTED_MODELS_HEADER,
     MANAGER_NOT_READY,
+    MAX_STAGES_HEADER_CHARS,
     OWNER_READABLE_HEADER,
     SIGN_IN_REQUIRED_HEADER,
+    STAGES_HEADER,
     SessionBusy,
     SessionLeaseLost,
     conflict_refusal,
@@ -64,6 +67,7 @@ if TYPE_CHECKING:
     from cloud_agent_host.container.chat_sandbox import ChatSandboxManager
     from cloud_agent_host.container.retained_backend import RetainedChatBackend
     from cloud_agent_host.ephemeral_sign_in import EphemeralSignInManager
+    from cloud_agent_host.loops import HostLoops
     from cloud_agent_host.manager_api.calls import (
         _CommandSlots,
         _EndpointLifecycleCalls,
@@ -76,6 +80,7 @@ if TYPE_CHECKING:
     from cloud_agent_host.supervisor.shared_session_supervisor import SharedChatSessionSupervisor
     from cloud_agent_shared.owner_requests import WorkspaceGate
     from cloud_agent_shared.sandbox_manager_wire import SharedMember
+    from cloud_agent_shared.trajectory.stages import StageLog
 
 logger = get_logger("cloud_agent_host.sandbox_manager")
 
@@ -207,6 +212,21 @@ def supervised(
         raise supervisor_error(
             exc, safe_detail=None if safe_detail is None else safe_detail(exc)
         ) from exc
+
+
+@contextlib.contextmanager
+def with_stages(stages: StageLog) -> Iterator[None]:
+    """Have the answer to a call that failed tell the stages it had, as its result would."""
+    try:
+        yield
+    except HTTPException as refused:
+        told = stages.told()
+        # What does not fit goes from the end: a stage comes after the one it was inside.
+        while len(encoded := json.dumps(told, separators=(",", ":"))) > MAX_STAGES_HEADER_CHARS:
+            told.pop()
+        if told:
+            refused.headers = {**(refused.headers or {}), STAGES_HEADER: encoded}
+        raise
 
 
 def terminal_error_detail(
@@ -349,6 +369,7 @@ class ManagerContext:
 
     supervisor: SharedChatSessionSupervisor
     supervisor_start: SupervisorStart
+    loops: HostLoops
     archive_controller: SandboxArchiveController | None
     retained_manager: ChatSandboxManager | None
     terminals: _TerminalManager

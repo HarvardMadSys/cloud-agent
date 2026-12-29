@@ -1,0 +1,22 @@
+'use client';
+
+import Link from 'next/link';
+import type { ReactNode } from 'react';
+import { MODEL_CONNECTIONS_HREF, requestModelConnections } from '@/lib/appPaths';
+
+/**
+ * Opens the connections section on a Models page already drawn as well as on one it navigates to.
+ */
+export function ModelConnectionsLink({
+  className,
+  children,
+}: {
+  className?: string;
+  children: ReactNode;
+}) {
+  return (
+    <Link href={MODEL_CONNECTIONS_HREF} onClick={requestModelConnections} className={className}>
+      {children}
+    </Link>
+  );
+}

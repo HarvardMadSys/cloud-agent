@@ -17,6 +17,7 @@ from fastapi.testclient import TestClient
 from tests.unit.test_host_pool_api import ADMIN, FakeHostPoolStore, _build_app
 
 from cloud_agent.api import admin_hosts
+from cloud_agent_host.sandbox_manager_client import HostObservation
 from cloud_agent_host.service import enrollment, host_service, incident_relay
 from cloud_agent_shared.sandbox_archive_keys import checkpoint_object_key
 from cloud_agent_shared.sandbox_incidents import INCIDENTS_ACCEPTED
@@ -140,8 +141,8 @@ def _beat_rows(monkeypatch: pytest.MonkeyPatch, listing: list[dict[str, Any]]) -
     """What the host's beat lists of these groups, built by the host itself."""
 
     class Listing:
-        def list(self) -> list[dict[str, Any]]:
-            return [dict(row) for row in listing]
+        def observe(self) -> HostObservation:
+            return HostObservation([dict(row) for row in listing], {})
 
         def confirm_incidents(self, confirmed: dict[str, list[str]]) -> None:
             pass

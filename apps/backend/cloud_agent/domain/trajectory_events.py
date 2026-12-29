@@ -11,7 +11,7 @@ from __future__ import annotations
 
 import json
 import re
-from datetime import timedelta
+from datetime import datetime, timedelta
 from itertools import pairwise
 from typing import TYPE_CHECKING, Any, Final, Literal
 
@@ -31,10 +31,10 @@ from cloud_agent_shared.subscriptions import SIGN_IN_WAITING, SIGNED_IN
 from cloud_agent_shared.trajectory.facts import is_count, is_integer, is_name
 from cloud_agent_shared.trajectory.records import ATTEMPT, End, Grow, Note, Open, known_time
 from cloud_agent_shared.trajectory.spans import Span, apply
+from cloud_agent_shared.trajectory.stages import MAX_STAGES, STAGE_NAMES, STARTUP, STARTUP_FACTS
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Iterable, Mapping
-    from datetime import datetime
 
     from cloud_agent.domain.execution import ReportedEvent
     from cloud_agent_shared.trajectory.facts import Kind
@@ -671,6 +671,70 @@ class EventReader:
             data=_Said(payload, "model", "outcome", "duration_ms", *facts).else_,
         )
 
+    # ── the startup ───────────────────────────────────────────────────────
+
+    def _stage(self, event_type: str, payload: Mapping[str, Any]) -> None:
+        """What ran inside a stage of the turn's startup, that it ended, and what began then."""
+        del event_type
+        told, held = payload.get("stages"), payload.get("facts")
+        self._stages_within(payload.get("within"), told if isinstance(told, list) else [])
+        ended = self._open_stage(payload.get("ended"))
+        if ended is not None:
+            state = self._ending({"status": payload.get("state")})
+            self._end_stage(ended, state, held if isinstance(held, dict) else {})
+        if is_name(payload.get("began")):
+            self._open_a_stage(payload["began"], parent=self._startup())
+
+    def _end_stage(self, ended: Span, state: Ending, facts: Mapping[str, Any]) -> None:
+        """End a stage. What is still under way as the startup ends, ends with it."""
+        under_way = [span for span in self._running.values() if span.kind == "stage"]
+        for span in reversed(under_way) if ended.name == STARTUP else ():
+            if span.no != ended.no:
+                self._write(End(no=span.no, at=self._at, state=state))
+        known = _held({name: facts.get(name) for name in STARTUP_FACTS})
+        self._write(End(no=ended.no, at=self._at, state=state, facts=known))
+
+    def _stages_within(self, name: object, told: list[Any]) -> None:
+        """Those that were timed on their own, each after the one it was inside."""
+        around = self._open_stage(name)
+        outer = around.no if around is not None else self._startup()
+        #: By its place in ``told``.
+        numbers: dict[int, int] = {}
+        for place, stage in enumerate(told[:MAX_STAGES]):
+            if not isinstance(stage, dict):
+                continue
+            began, length = _moment(stage.get("started_at")), stage.get("duration_ms")
+            if not is_name(stage.get("name")) or began is None or not is_count(length):
+                continue
+            inside = stage.get("within")
+            numbers[place] = self._open_a_stage(
+                stage["name"],
+                at=began,
+                parent=numbers.get(inside, outer) if is_count(inside) else outer,
+                state=self._failed() if stage.get("state") == "failed" else "done",
+                duration_ms=min(length, _LONGEST_MS),
+            )
+
+    def _open_a_stage(self, name: str, **fields: Any) -> int:
+        """Open a stage. A name that is not known, of a newer host, is only noted beside it."""
+        if name in STAGE_NAMES:
+            return self._open("stage", name=name, **fields)
+        return self._open("stage", data={"name": name}, **fields)
+
+    def _open_stage(self, name: object) -> Span | None:
+        """The open stage that ``name`` says, which has none if the name is not known."""
+        if not is_name(name):
+            return None
+        known = name if name in STAGE_NAMES else None
+        for span in reversed(self._running.values()):
+            if span.kind == "stage" and span.name == known:
+                return span
+        return None
+
+    def _startup(self) -> int:
+        startup = self._open_stage(STARTUP)
+        return startup.no if startup is not None else ATTEMPT
+
     def _message(self, event_type: str, payload: Mapping[str, Any]) -> None:
         """A message the owner sent into the turn."""
         del event_type
@@ -894,6 +958,13 @@ def _stored_as_told(
     return bridge_event(payload) if runtime is None or runtime in _TEXTS_AT_THE_END else None
 
 
+def _moment(told: object) -> datetime | None:
+    try:
+        return known_time(datetime.fromisoformat(told)) if isinstance(told, str) else None
+    except ValueError:
+        return None
+
+
 def _held(facts: Mapping[str, Any]) -> dict[str, Any]:
     return {name: value for name, value in facts.items() if value is not None}
 
@@ -963,5 +1034,6 @@ _READERS: Final[dict[str, Callable[[EventReader, str, Mapping[str, Any]], None]]
     "error": EventReader._error,
     "user_message": EventReader._message,
     "model_request": EventReader._request,
+    "stage": EventReader._stage,
     "raw": EventReader._raw,
 }

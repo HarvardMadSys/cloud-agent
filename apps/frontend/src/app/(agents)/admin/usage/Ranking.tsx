@@ -3,7 +3,7 @@
 import { StatusText } from '@/components/ui/StatusText';
 import Link from 'next/link';
 
-import { formatShare } from '@/components/features/usage/usagePresent';
+import { formatShare } from '@/lib/api/usagePresent';
 import type {
   AdminUsageAccount,
   AdminUsageAggregate,
@@ -263,7 +263,7 @@ function RowName({
 }
 
 const ROW_LINK =
-  'relative z-10 rounded p-0.5 text-muted opacity-0 transition-opacity hover:text-foreground focus-visible:opacity-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus group-hover:opacity-100';
+  'relative z-10 rounded p-0.5 text-muted opacity-0 transition-opacity hover:text-foreground focus-visible:opacity-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus group-hover:opacity-100 [@media(pointer:coarse)]:opacity-100';
 
 function RowLinks({ name, activity }: { name: string; activity: string | null }) {
   return (

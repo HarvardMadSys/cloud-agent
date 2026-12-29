@@ -1,4 +1,4 @@
-"""Postgres implementation of the Admin profiling-control port.
+"""The Admin-owned lifecycle of an operation-measurement experiment.
 
 A Stop is a configuration change: it moves the revision and records the tombstone, and reaches
 into no work that already started. It never touches the run's configured ``expires_at``, which
@@ -9,7 +9,7 @@ Start whose response was lost is answered again rather than refused on the revis
 from __future__ import annotations
 
 import json
-from typing import TYPE_CHECKING, Any, override
+from typing import TYPE_CHECKING, Any
 
 from cloud_agent.domain.profiling_control import (
     CONTROL_OUTCOME_APPLIED,
@@ -26,7 +26,6 @@ from cloud_agent.domain.profiling_control import (
     TERMINAL_LIFECYCLES,
     ControlCommandResult,
 )
-from cloud_agent.ports.profiling_control import ProfilingControl
 
 if TYPE_CHECKING:
     from collections.abc import Mapping
@@ -35,20 +34,44 @@ if TYPE_CHECKING:
     import asyncpg
 
 
-class PostgresProfilingControlRepository(ProfilingControl):
-    """The deployment control row and its command log."""
+class PostgresProfilingControlRepository:
+    """The persisted Admin control state for operation measurement.
+
+    One capability, because what it owns is read and written together:
+
+    * The control row: a per-deployment singleton naming the run that is in force, a monotonically
+      increasing ``revision``, and the tombstone of the last stop. A Start or a Stop changes this
+      row, and ``revision`` is the order those changes happened in.
+    * The command log: one row per accepted Start or Stop, keyed by the administrator's request
+      id. A command whose response was lost is retried with the same id and the same action, and
+      is answered with the run that was already created rather than a second experiment.
+
+    Two orders must not be confused. ``config_version`` on the run manifest says which immutable
+    experiment this is, and never changes for a given run. ``revision`` says which configuration
+    was applied last: it advances on every Start and every Stop, including a Stop of an experiment
+    that had already expired, and a host compares against it, so a delayed answer cannot undo a
+    newer one. Nothing here renews, so there is no renewal sequence.
+
+    There is no per-process state. Sync is allowed to lag, the page reports the configuration
+    rather than a consensus, and a process that has not caught up keeps selecting until the
+    experiment's own deadline.
+    """
 
     def __init__(self, pool: asyncpg.Pool) -> None:
         """Wrap the pool the control plane already owns."""
         self._pool = pool
 
-    @override
     async def get_control_state(self, *, deployment: str) -> dict[str, Any] | None:
+        """Return the deployment's control row, or ``None`` when none exists.
+
+        ``None`` is not "off": it means this deployment has never been
+        commanded, which is what the Admin surface reports as "not configured"
+        rather than inventing an off state for a row that was never written.
+        """
         async with self._pool.acquire() as conn:
             row = await conn.fetchrow(_CONTROL_SQL, deployment)
         return None if row is None else dict(row)
 
-    @override
     async def start_run(
         self,
         *,
@@ -60,6 +83,7 @@ class PostgresProfilingControlRepository(ProfilingControl):
         actor_id: str | None,
         now: datetime,
     ) -> ControlCommandResult:
+        """Create the experiment, move the control row and record the command."""
         async with self._pool.acquire() as conn, conn.transaction():
             answered = await _begin_command(
                 conn,
@@ -135,7 +159,6 @@ class PostgresProfilingControlRepository(ProfilingControl):
                 run_id=str(run["run_id"]),
             )
 
-    @override
     async def stop_run(
         self,
         *,
@@ -147,6 +170,7 @@ class PostgresProfilingControlRepository(ProfilingControl):
         now: datetime,
         reason: str,
     ) -> ControlCommandResult:
+        """Stop the named run, or explain why it is not the run to stop."""
         async with self._pool.acquire() as conn, conn.transaction():
             answered = await _begin_command(
                 conn,
@@ -224,10 +248,10 @@ class PostgresProfilingControlRepository(ProfilingControl):
                 reason=reason,
             )
 
-    @override
     async def expire_run(
         self, *, deployment: str, run_id: str, now: datetime
     ) -> ControlCommandResult:
+        """Land the terminal state of a run whose deadline has passed."""
         async with self._pool.acquire() as conn, conn.transaction():
             control = await _lock_control(conn, deployment=deployment)
             if control is None:
@@ -290,8 +314,8 @@ class PostgresProfilingControlRepository(ProfilingControl):
                 reason="expired",
             )
 
-    @override
     async def count_stored_measurements(self, *, run_id: str) -> int:
+        """Return how many frozen records this experiment actually stored."""
         async with self._pool.acquire() as conn:
             return int(
                 await conn.fetchval(
@@ -304,8 +328,8 @@ class PostgresProfilingControlRepository(ProfilingControl):
                 or 0
             )
 
-    @override
     async def get_run(self, *, run_id: str) -> dict[str, Any] | None:
+        """Return one experiment manifest with its lifecycle, or ``None``."""
         async with self._pool.acquire() as conn:
             row = await conn.fetchrow(
                 f"SELECT {_RUN_COLUMNS} FROM agent_operation_profiling_runs WHERE run_id = $1",

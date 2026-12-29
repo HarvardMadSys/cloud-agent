@@ -20,6 +20,7 @@ from cloud_agent_host.manager_api.context import (
     supervised,
     supervisor_error,
     terminal_error_detail,
+    with_stages,
     workspace_error_detail,
 )
 from cloud_agent_host.manager_api.models import (  # noqa: TC001 — FastAPI resolves the request models.
@@ -80,14 +81,17 @@ from cloud_agent_shared.contract.manager_members import (
     SignInWait,
 )
 from cloud_agent_shared.fork_prompt import ForkPrompt
+from cloud_agent_shared.host_loops import SANDBOX_MANAGER_LOOPS
 from cloud_agent_shared.interrupted_runs import NumberedTurns
 from cloud_agent_shared.kept_logins import encode_login
 from cloud_agent_shared.log_context import carry
 from cloud_agent_shared.sandbox_manager_wire import member_manifest
 from cloud_agent_shared.secret_redaction import merged_secrets
+from cloud_agent_shared.trajectory.stages import StageLog
 
 if TYPE_CHECKING:
     from cloud_agent_host.manager_api.context import ManagerContext
+    from cloud_agent_host.supervisor.shared_session_state import SharedSessionLease
     from cloud_agent_host.supervisor.shared_session_supervisor import SharedChatSessionSupervisor
 
 logger = get_logger("cloud_agent_host.sandbox_manager")
@@ -109,14 +113,32 @@ class SharedSessionRoutes:
     async def acquire_shared_chat_sandbox(
         self, thread_id: str, body: SharedSandboxAcquireRequest, request: Request
     ) -> dict[str, Any]:
-        """Lease one member while preserving sibling concurrency."""
+        """Lease one member while preserving sibling concurrency.
+
+        The answer also says which ``startup_stages`` this had, and so does a refusal.
+        """
+        stages = StageLog()
+        with with_stages(stages):
+            lease = await self._acquire(thread_id, body, stages)
+        if await request.is_disconnected():
+            # The runner stopped waiting, and never asks again for the same attempt. Kept, the
+            # lease would hold the chat busy and its container running.
+            logger.warning("shared_acquire_unanswered thread_id=%s owner=%s", thread_id, body.owner)
+            await self._context.endpoint_calls.run_on(
+                None, self._context.supervisor.release_unanswered, thread_id, lease.token
+            )
+        return {**asdict(lease), "startup_stages": stages.told()}
+
+    async def _acquire(
+        self, thread_id: str, body: SharedSandboxAcquireRequest, stages: StageLog
+    ) -> SharedSessionLease:
         # A caller's budget runs while its call is queued, so its wait is counted from here.
         arrived = time.monotonic()
         owner = self._context.require_shared_supervisor()
         # Loading an image waits for the archive service's one capture slot.
         loads_image = body.restore is not None or body.environment_snapshot is not None
         try:
-            lease = await self._context.endpoint_calls.run_on(
+            return await self._context.endpoint_calls.run_on(
                 self._context.archive_pool if loads_image else self._context.container_pool,
                 self._acquiring.tracked(thread_id, owner.acquire),
                 shared_spec(body),
@@ -135,6 +157,7 @@ class SharedSessionRoutes:
                     if body.conflict_wait_s is None
                     else arrived + min(body.conflict_wait_s, CONFLICT_WAIT_S)
                 ),
+                stages=stages,
             )
         except (SandboxError, ValueError) as exc:
             if isinstance(exc, (SessionBusy, SessionLeaseLost)):
@@ -150,14 +173,6 @@ class SharedSessionRoutes:
                     str(exc)[:300],
                 )
             raise supervisor_error(exc) from exc
-        if await request.is_disconnected():
-            # The runner stopped waiting, and never asks again for the same attempt. Kept, the
-            # lease would hold the chat busy and its container running.
-            logger.warning("shared_acquire_unanswered thread_id=%s owner=%s", thread_id, body.owner)
-            await self._context.endpoint_calls.run_on(
-                None, owner.release_unanswered, thread_id, lease.token
-            )
-        return asdict(lease)
 
     @route("POST", "/shared-sandboxes/{thread_id}/register")
     async def register_shared_chat_sandbox(
@@ -205,7 +220,10 @@ class SharedSessionRoutes:
         """Open or reuse one member's resident process.
 
         A probe's answer also carries ``launch_secrets``, what its turn masks for that process.
+        Every answer says which ``startup_stages`` this had, also that to a call that failed,
+        except for a runtime's own refusal and an unexpected error.
         """
+        stages = StageLog()
 
         def ensure(owner: SharedChatSessionSupervisor) -> dict[str, Any]:
             descriptor = owner.ensure_resident(
@@ -214,19 +232,21 @@ class SharedSessionRoutes:
                 resident_launch(thread_id, body.launch),
                 profiling=body.profiling,
                 borrow_only=body.borrow_only,
+                stages=stages,
             )
-            answer = asdict(descriptor)
+            answer = {**asdict(descriptor), "startup_stages": stages.told()}
             if body.borrow_only:
                 answer["launch_secrets"] = owner.borrowed_secrets(thread_id, body.token)
             return answer
 
-        return await self._context.supervisor_call(
-            ensure,
-            DriverError,
-            SandboxError,
-            ValueError,
-            executor=self._context.container_pool,
-        )
+        with with_stages(stages):
+            return await self._context.supervisor_call(
+                ensure,
+                DriverError,
+                SandboxError,
+                ValueError,
+                executor=self._context.container_pool,
+            )
 
     @serves(POINT_BEFORE_RUN)
     async def shared_restore_point(
@@ -614,4 +634,5 @@ class SharedSessionRoutes:
             sandboxes=[_listed(row) for row in rows],
             unreadable=[UnreadableContainer.model_construct(**asdict(item)) for item in unreadable],
             aside=[AsideContainer.model_construct(**item) for item in aside],
+            loops=self._context.loops.report(SANDBOX_MANAGER_LOOPS),
         )

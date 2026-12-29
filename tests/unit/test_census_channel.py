@@ -47,7 +47,8 @@ from tests.unit.test_chat_sandbox import _spec
 from cloud_agent_host import sandbox_manager
 from cloud_agent_host.container import census_channel
 from cloud_agent_host.container.census_channel import MIN_REQUEST_TIMEOUT_S, CensusChannels
-from cloud_agent_host.container.chat_sandbox import MEMBER_UID_BASE, ChatSandboxManager
+from cloud_agent_host.container.chat_sandbox import ChatSandboxManager
+from cloud_agent_host.container.chat_sandbox_models import MEMBER_UID_BASE
 from cloud_agent_host.container.sandbox import KATA_RUNTIME, ContainerBackend, SandboxError
 from cloud_agent_host.observe.guest_observer import GuestObservation, GuestObserverCursor
 from cloud_agent_host.observe.member_resources import (

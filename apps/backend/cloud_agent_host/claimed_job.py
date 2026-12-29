@@ -90,6 +90,8 @@ class ClaimedJob:
     unserved_s: float = 0.0
     #: Whether the control plane shows the owner a turn that waits for their sign-in.
     waits_for_sign_in: bool = False
+    #: Whether the control plane reads the ``stage`` events of a startup.
+    reads_stages: bool = False
 
     @classmethod
     def from_response(cls, body: dict[str, Any]) -> ClaimedJob:
@@ -148,6 +150,7 @@ class ClaimedJob:
             unserved_attempts=body.get("unserved_attempts") or 0,
             unserved_s=body.get("unserved_seconds") or 0.0,
             waits_for_sign_in=body.get("waits_for_sign_in") is True,
+            reads_stages=body.get("reads_stages") is True,
         )
 
     @property
