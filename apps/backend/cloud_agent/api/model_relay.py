@@ -76,6 +76,7 @@ from cloud_agent.logging_utils import get_logger
 from cloud_agent.mcp.transports import pinned_transport
 from cloud_agent.ports.operator_models import ChargeOutcomeUnknown
 from cloud_agent.tokens import InvalidAgentToken, SigningKeyMissing, parse_residency_model_token
+from cloud_agent_shared import log_context
 from cloud_agent_shared.shared_protocol import is_residency_model_credential
 
 if TYPE_CHECKING:
@@ -610,6 +611,11 @@ async def _admit(
     resolved_at = time.monotonic()
     try:
         caller = await _running_turn(store, residency)
+        log_context.add(
+            job_id=caller.get("job_id"),
+            attempt_id=caller.get("attempt_id"),
+            thread_id=caller.get("thread_id"),
+        )
         connection = _live_connection(caller)
         route = relay_route(str(connection["base_url"]), request.method, raw_path)
         if route is None:

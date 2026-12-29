@@ -17,6 +17,7 @@ from cloud_agent.workers.terminal_replay import (
     ReplayCursor,
     _reconcile_settled_terminals,
 )
+from cloud_agent_shared.log_context import bind
 
 if TYPE_CHECKING:
     from collections.abc import Awaitable, Callable
@@ -94,27 +95,34 @@ async def _cleanup_reaped_shared_residencies(
     limit = asyncio.Semaphore(RESIDENCY_CLEANUP_CONCURRENCY)
 
     async def cleanup_one(action: dict[str, Any], cleanup: Any) -> None:
-        async with limit:
-            try:
-                async with asyncio.timeout(RESIDENCY_CLEANUP_TIMEOUT_S):
-                    sandbox_manager = await sandbox_manager_for_job(store, str(action["job_id"]))
-                    if sandbox_manager is not None:
-                        await sandbox_manager.shared_residency_lost(
-                            str(cleanup["thread_id"]),
-                            generation=int(cleanup["generation"]),
+        with bind(
+            job_id=action.get("job_id"),
+            attempt_id=action.get("attempt_id"),
+            thread_id=cleanup.get("thread_id"),
+        ):
+            async with limit:
+                try:
+                    async with asyncio.timeout(RESIDENCY_CLEANUP_TIMEOUT_S):
+                        sandbox_manager = await sandbox_manager_for_job(
+                            store, str(action["job_id"])
                         )
-            except Exception:
-                # The residency generation is already closed, so the host's next
-                # heartbeat retries this.
-                logger.warning(
-                    "agent_reaped_shared_residency_cleanup_failed",
-                    extra={
-                        "event": "agent_reaped_shared_residency_cleanup_failed",
-                        "thread_id": cleanup["thread_id"],
-                        "generation": cleanup["generation"],
-                    },
-                    exc_info=True,
-                )
+                        if sandbox_manager is not None:
+                            await sandbox_manager.shared_residency_lost(
+                                str(cleanup["thread_id"]),
+                                generation=int(cleanup["generation"]),
+                            )
+                except Exception:
+                    # The residency generation is already closed, so the host's next
+                    # heartbeat retries this.
+                    logger.warning(
+                        "agent_reaped_shared_residency_cleanup_failed",
+                        extra={
+                            "event": "agent_reaped_shared_residency_cleanup_failed",
+                            "thread_id": cleanup["thread_id"],
+                            "generation": cleanup["generation"],
+                        },
+                        exc_info=True,
+                    )
 
     await asyncio.gather(*(cleanup_one(action, cleanup) for action, cleanup in cleanups))
 
@@ -206,26 +214,29 @@ async def _reconcile_stalled_session_forks(store: Storage) -> None:
     recovered: list[str] = []
     cleaned: list[str] = []
     for operation in stalled:
-        operation_id = str(operation["id"])
-        # A failed operation is never returned again, so one's error must not
-        # leave the processes of the ones after it running.
-        try:
-            if operation.get("recovery_action") == "finalize":
-                if await store.session_fork.finalize_session_fork(operation_id=operation_id):
-                    recovered.append(operation_id)
+        with bind(
+            job_id=operation.get("source_job_id"), thread_id=operation.get("source_thread_id")
+        ):
+            operation_id = str(operation["id"])
+            # A failed operation is never returned again, so one's error must not
+            # leave the processes of the ones after it running.
+            try:
+                if operation.get("recovery_action") == "finalize":
+                    if await store.session_fork.finalize_session_fork(operation_id=operation_id):
+                        recovered.append(operation_id)
+                    continue
+                await _cleanup_failed_session_fork(store.host_pool, operation)
+            except Exception:
+                logger.warning(
+                    "agent_session_fork_reconcile_failed",
+                    extra={
+                        "event": "agent_session_fork_reconcile_failed",
+                        "operation_id": operation_id,
+                    },
+                    exc_info=True,
+                )
                 continue
-            await _cleanup_failed_session_fork(store.host_pool, operation)
-        except Exception:
-            logger.warning(
-                "agent_session_fork_reconcile_failed",
-                extra={
-                    "event": "agent_session_fork_reconcile_failed",
-                    "operation_id": operation_id,
-                },
-                exc_info=True,
-            )
-            continue
-        cleaned.append(operation_id)
+            cleaned.append(operation_id)
     logger.warning(
         "agent_session_forks_reconciled",
         extra={

@@ -83,6 +83,7 @@ from cloud_agent.source_control.github_user_token import (
 from cloud_agent.source_control.source_control import SourceControlError
 from cloud_agent.tokens import InvalidAgentToken, SigningKeyMissing, parse_residency_github_token
 from cloud_agent.workers.stop_notice import STOP_NOTICE, ProcessStopping
+from cloud_agent_shared import log_context
 from cloud_agent_shared.json_values import count_values
 from cloud_agent_shared.shared_protocol import is_residency_github_credential
 
@@ -691,6 +692,11 @@ async def _relayed(
         return _refusal(
             host, 401, "This chat has no running turn, so it cannot reach GitHub as its owner."
         )
+    log_context.add(
+        job_id=caller.get("job_id"),
+        attempt_id=caller.get("attempt_id"),
+        thread_id=caller.get("thread_id"),
+    )
 
     decision = decide(
         host=host,
