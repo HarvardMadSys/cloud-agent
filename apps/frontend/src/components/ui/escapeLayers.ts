@@ -48,10 +48,9 @@ export function pushLayer(layer: Layer): () => void {
   };
 }
 
-/** Whether the top popup was opened from `element`, a dialog that then leaves it its keys. */
+/** Whether a popup opened from `element` is open, a dialog that then leaves it its keys. */
 export function popupOpenIn(element: HTMLElement): boolean {
-  const top = open.filter(({ level }) => level === 'popup').at(-1);
-  return element.contains(top?.trigger?.current ?? null);
+  return open.some(({ trigger }) => trigger?.current && element.contains(trigger.current));
 }
 
 /** While `active`, an Escape that no layer above takes goes to `take`. */
