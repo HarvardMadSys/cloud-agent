@@ -191,7 +191,7 @@ export function JobDetailHeader({
               )}
             </SubagentsSlot>
             <StopSlot live={isLiveRunState(run)} stopping={stopping} onStop={onStop} />
-            {/* A header below 42rem draws the to-dos' toggle before Stop (`globals.css`). */}
+            {/* A header below 42rem draws the to-dos' toggle before Stop (`task-header.css`). */}
             <TodosSlot
               shown={activity.todosShown}
               empty={!activity.hasTodos}
