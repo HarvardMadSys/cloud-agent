@@ -29,6 +29,14 @@ class Done(BaseModel):
     ok: bool
 
 
+class Lines(BaseModel):
+    """The answer of a call that its receiver writes line by line while it works.
+
+    What a line holds has no type: ``tests/unit/test_manager_turn_wire.py`` gives both sides the
+    same recorded lines, and a check on reading would change what becomes of an incomplete one.
+    """
+
+
 class Facts(BaseModel):
     """What a refusal tells its caller besides its code: each field in the header its alias names.
 

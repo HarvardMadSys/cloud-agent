@@ -1,13 +1,20 @@
-"""What a turn asks its host's Sandbox Manager to start: a member's group, and its agent's CLI."""
+"""What a turn asks its host's Sandbox Manager to start: a group, the agent's CLI, and its prompt."""
 
 from __future__ import annotations
 
 import json
 from typing import Annotated, Any, Final, Literal, Self
 
-from pydantic import BaseModel, BeforeValidator, ConfigDict, Field, PlainSerializer
+from pydantic import (
+    BaseModel,
+    BeforeValidator,
+    ConfigDict,
+    Field,
+    NonNegativeInt,
+    PlainSerializer,
+)
 
-from cloud_agent_shared.contract.call import INVALID, UNAVAILABLE, Call, Facts, Refusal
+from cloud_agent_shared.contract.call import INVALID, UNAVAILABLE, Call, Facts, Lines, Refusal
 from cloud_agent_shared.contract.manager_members import (
     CONFLICTS,
     GONE,
@@ -267,6 +274,16 @@ class OpenResident(MemberState):
     launch_secrets: dict[str, str] | None = Field(None, repr=False)
 
 
+class SharedTurnRequest(SharedLeaseRequest):
+    """One prompt delivered to an already-owned resident process."""
+
+    prompt: str = Field(..., min_length=1, max_length=2_000_000)
+    #: ``ClaimedJob.prompt_lead``.
+    prompt_lead: tuple[NonNegativeInt, NonNegativeInt] = (0, 0)
+    model: str = Field(..., min_length=1, max_length=256)
+    reasoning_effort: str | None = Field(None, max_length=64)
+
+
 ACQUIRE: Final = Call(
     "POST",
     "/shared-sandboxes/{thread_id}/acquire",
@@ -289,5 +306,17 @@ OPEN_RESIDENT: Final = Call(
     # One whose plugins are installed first is given longer by its caller.
     timeout_s=180,
     # A turn that gets no answer fails or goes back to the queue.
+    repeatable=False,
+)
+RUN_TURN: Final = Call(
+    "POST",
+    "/shared-sandboxes/{thread_id}/turn",
+    request=SharedTurnRequest,
+    # The last one says how the turn ended.
+    answer=Lines,
+    refusals=(*CONFLICTS, GONE, INVALID, UNAVAILABLE),
+    # Its caller waits longer for each line: an agent can be silent for as long as its turn may run.
+    timeout_s=180,
+    # The prompt may have reached the agent.
     repeatable=False,
 )

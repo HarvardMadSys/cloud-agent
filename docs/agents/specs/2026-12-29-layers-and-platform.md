@@ -159,18 +159,38 @@ A failure of `advance` is logged and left to the sweep. It never becomes the ans
 ```python
 SETTLE = Call(
     "POST", "/v1/agent/worker/jobs/{job_id}/sandbox/settle",
-    request=SettleRequest, answer=ThreadSandbox, refusal=Refusal,
+    request=SettleRequest, answer=ThreadSandbox, refusals=(...),
     timeout_s=10, repeatable=True,
 )
 ```
 
-A call also says the largest answer to read and whether it may start the container. The rules:
+A call does not say the largest answer to read or whether it may start the container, since no caller acts on either yet. The rules:
 
 - The caller says how long to repeat it. A settlement is repeated while the lease holds. A repeatable route answers a repeat with what the first try stored. A test sends each one twice.
 - The host's client masks secrets in what it sends to the control plane. A call that must not be masked says so with the reason. Calls to the Sandbox Manager are never masked, since that would corrupt prompts and launch credentials.
 - A refusal has a code and an optional sentence, and never repeats a value of the request.
 - The receiver validates and the sender does not.
 - Between the control plane and hosts, a change is additive for one release in both directions, because hosts finish their turns and roll forward after the control plane. A receiver ignores unknown fields, and an unknown code is read as `unknown`. The runner and the Sandbox Manager are replaced together and need no such care.
+
+Of the runner's 27 requests to the Sandbox Manager, 21 are declared, in `cloud_agent_shared/contract/`:
+
+| Declared | Module |
+|---|---|
+| The turn, the acquire of a member, the start of its agent's CLI | `manager_start` |
+| A member's ten other steps: settle, abandon, interrupt, wait for a sign-in, kept login, native memories, point before the run, forgotten installation, lost residency, idle stop | `manager_members` |
+| The host's settings, archive policy and profiling policy, stored incidents, inventory | `manager_host` |
+| Installation snapshots: capture, list, delete | `manager_snapshots` |
+
+The turn is answered with a stream. Its lines have no shared type: both sides are tested with the same recorded ones, and a check on reading would change what becomes of an incomplete line. It is never repeatable.
+
+Six are not declared:
+
+| Request | Why not |
+|---|---|
+| `archive-initial`, `archive-initial/status` | Whether the initial archive stays is one of the [open decisions](#open-decisions) |
+| `environment/prepare`, `ssh-access` | The control plane sends both too, so they become calls with its other workspace requests, in step 3 |
+| `environment/cancel` | It belongs to `environment/prepare`. It is also a POST whose value is in the query, where a call puts it in the body |
+| `/health` | The control plane and the host's update script read it too. The runner reads one field, and takes an answer that it cannot read for a manager that serves |
 
 ### Opening a chat's workspace
 

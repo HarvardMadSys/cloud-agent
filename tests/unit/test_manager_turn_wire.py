@@ -1,7 +1,8 @@
 """What the runner and the Sandbox Manager send each other for a member's turn, its stream included.
 
 Recorded from the code before this route was a shared ``Call``, over HTTP on a port, since a turn's
-answer is read while the turn runs.
+answer is read while the turn runs. A line has no type that both sides import: they are given the
+same recorded ones here.
 """
 
 from __future__ import annotations
@@ -292,7 +293,9 @@ class Refused(NamedTuple):
 
     failure: Exception
     status: int
-    #: The answer's headers besides its content type.
+    #: Its code; ``None`` for a failure that is no refusal of the call.
+    code: str | None
+    #: The answer's headers besides its content type and the code.
     told: Mapping[str, str] = MappingProxyType({})
     owner_readable: bool = False
     detail: str | None = None
@@ -302,7 +305,7 @@ READABLE = {"x-sandbox-owner-readable": "1"}
 
 
 def _conflicted(failure: Exception, code: str) -> Refused:
-    return Refused(failure, 409, {"x-sandbox-conflict": code, **READABLE}, owner_readable=True)
+    return Refused(failure, 409, code, READABLE, owner_readable=True)
 
 
 REFUSALS = {
@@ -310,19 +313,22 @@ REFUSALS = {
     "transition": _conflicted(SessionInTransition("a check runs"), "transition"),
     "lease lost": _conflicted(SessionLeaseLost("the lease is stale"), "lease_lost"),
     "activation unknown": _conflicted(ActivationUnknown(), "activation_unknown"),
-    "gone": Refused(RetainedChatLost("the chat is gone"), 410, READABLE, owner_readable=True),
+    "gone": Refused(
+        RetainedChatLost("the chat is gone"), 410, "gone", READABLE, owner_readable=True
+    ),
     "session gone": Refused(
-        NativeSessionGone("the session is gone"), 410, READABLE, owner_readable=True
+        NativeSessionGone("the session is gone"), 410, "gone", READABLE, owner_readable=True
     ),
-    "value": Refused(ValueError("no such model"), 422),
+    "value": Refused(ValueError("no such model"), 422, "invalid"),
     "effort": Refused(
-        RuntimeEffortUnsupportedError("no such effort"), 422, READABLE, owner_readable=True
+        RuntimeEffortUnsupportedError("no such effort"), 422, None, READABLE, owner_readable=True
     ),
-    "sandbox": Refused(SandboxError("x" * 400), 503, detail="x" * 300),
-    "driver": Refused(DriverError("the CLI exited"), 503),
+    "sandbox": Refused(SandboxError("x" * 400), 503, "unavailable", detail="x" * 300),
+    "driver": Refused(DriverError("the CLI exited"), 503, "unavailable"),
     "unexpected": Refused(
         RuntimeError("unexpected"),
         500,
+        None,
         detail=(
             "sandbox manager failed unexpectedly "
             "(RuntimeError in POST /shared-sandboxes/{thread_id}/turn)"
@@ -341,12 +347,17 @@ def test_a_turn_that_is_refused(wire, supervisor, expected):
     exchange = _answered(wire)
     assert exchange.status == expected.status
     assert json.loads(exchange.answer) == {"detail": detail}
-    assert exchange.answered_as == {"content-type": "application/json", **expected.told}
+    named = {} if expected.code is None else {"x-refusal": expected.code}
+    assert exchange.answered_as == {"content-type": "application/json", **named, **expected.told}
 
     assert (refusal.status_code, refusal.message) == (expected.status, detail)
     assert refusal.owner_readable is expected.owner_readable
     assert (refusal.timed_out, refusal.not_served) == (False, False)
-    assert (refusal.refusal, refusal.facts) == (None, None)
+    assert (refusal.refusal and refusal.refusal.code) == expected.code
+    # No turn says what it did to the container.
+    assert (refusal.facts and vars(refusal.facts)) == (
+        {"container_action": None} if expected.status == 409 else None
+    )
 
 
 @pytest.mark.parametrize(

@@ -15,7 +15,7 @@ from pydantic import ValidationError
 
 from cloud_agent_host.bounded_output import MAX_PROTOCOL_LINE_BYTES, protocol_lines
 from cloud_agent_host.logging_utils import get_logger
-from cloud_agent_host.manager_api.models import SharedTurnRequest, SharedUnusedRequest
+from cloud_agent_host.manager_api.models import SharedUnusedRequest
 from cloud_agent_host.session_lifecycle import (
     CONFLICT_HEADER,
     CONFLICTS,
@@ -27,7 +27,7 @@ from cloud_agent_host.session_lifecycle import (
 )
 from cloud_agent_host.shared_client import SharedClient
 from cloud_agent_shared import log_context
-from cloud_agent_shared.contract.call import REFUSAL_HEADER, NoFields
+from cloud_agent_shared.contract.call import REFUSAL_HEADER, Lines, NoFields
 from cloud_agent_shared.contract.manager_host import (
     APPLY_ARCHIVE_SETTINGS,
     APPLY_HOST_SETTINGS,
@@ -71,9 +71,11 @@ from cloud_agent_shared.contract.manager_snapshots import (
 from cloud_agent_shared.contract.manager_start import (
     ACQUIRE,
     OPEN_RESIDENT,
+    RUN_TURN,
     SharedResidentLaunchConfig,
     SharedResidentLaunchRequest,
     SharedSandboxAcquireRequest,
+    SharedTurnRequest,
 )
 from cloud_agent_shared.environment import environment_payload
 from cloud_agent_shared.errors import SandboxError
@@ -226,6 +228,25 @@ def _conflict(response: httpx.Response) -> str | None:
 def _owner_readable(response: httpx.Response) -> bool:
     """Whether an error answer's detail is written for the chat's owner."""
     return response.headers.get(OWNER_READABLE_HEADER) == "1"
+
+
+def _error_of(
+    response: httpx.Response, refused: str, call: Call[Any, Any] | None
+) -> SandboxManagerError:
+    """The error that an answer to ``call`` is, once its body has been read."""
+    code = response.headers.get(REFUSAL_HEADER)
+    refusal = None if call is None else call.refusal(response.status_code, code)
+    told = None if refusal is None else refusal.facts
+    always = None if call is None else call.refusal_facts
+    return SandboxManagerError(
+        response.status_code,
+        _error_detail(response, refused),
+        conflict=_conflict(response),
+        owner_readable=_owner_readable(response),
+        refusal=refusal,
+        facts=None if told is None else told.read(response.headers),
+        call_facts=None if always is None else always.read(response.headers),
+    )
 
 
 def _body(model: BaseModel) -> dict[str, Any]:
@@ -429,22 +450,7 @@ class SandboxManagerClient:
         except httpx.HTTPError as exc:
             raise SandboxManagerError(503, f"{service} is unavailable") from exc
         if response.is_error:
-            code = response.headers.get(REFUSAL_HEADER)
-            refusal = None if call is None else call.refusal(response.status_code, code)
-            told = None if refusal is None else refusal.facts
-            raise SandboxManagerError(
-                response.status_code,
-                _error_detail(response, refused),
-                conflict=_conflict(response),
-                owner_readable=_owner_readable(response),
-                refusal=refusal,
-                facts=None if told is None else told.read(response.headers),
-                call_facts=(
-                    None
-                    if call is None or call.refusal_facts is None
-                    else call.refusal_facts.read(response.headers)
-                ),
-            )
+            raise _error_of(response, refused, call)
         try:
             body = response.json()
         except ValueError as exc:
@@ -499,6 +505,38 @@ class SandboxManagerClient:
             service=service,
             call=call,
         )
+
+    def _open[Request: BaseModel](
+        self,
+        call: Call[Request, Lines],
+        request: Request,
+        *,
+        timeout: httpx.Timeout,
+        service: str,
+        refused: str,
+        **path_values: str,
+    ) -> httpx.Response:
+        """Send ``request`` as ``call`` says; its answer, whose lines the caller has yet to read.
+
+        An error never says ``timed_out``. It would keep the error from being ``not_served``, and
+        the owner of the turn would read another message.
+        """
+        try:
+            response = self._client.send(
+                self._client.build_request(
+                    call.method,
+                    f"{self._base_url}{call.url_path(**path_values)}",
+                    json=call.body(request),
+                    timeout=timeout,
+                ),
+                stream=True,
+            )
+        except httpx.HTTPError as exc:
+            raise SandboxManagerError(503, f"{service} is unavailable") from exc
+        if response.is_error:
+            response.read()
+            raise _error_of(response, refused, call)
+        return response
 
     def send_step[Request: BaseModel, Answer: BaseModel](
         self,
@@ -789,35 +827,24 @@ class SandboxManagerClient:
         read_timeout_s: float,
     ) -> SharedTurnStream:
         """Start one resident turn and return its framed response stream."""
-        path = f"/shared-sandboxes/{quote(thread_id, safe='')}/turn"
+        timeout = httpx.Timeout(RUN_TURN.timeout_s)
         # A CLI may be silent throughout model thinking or a tool call; the runner's own
         # execution and interrupt budget bounds that wait.
-        stream_timeout = httpx.Timeout(self._client.timeout)
-        stream_timeout.read = read_timeout_s
-        try:
-            request = self._client.build_request(
-                "POST",
-                f"{self._base_url}{path}",
-                json=_body(
-                    SharedTurnRequest.model_construct(
-                        token=token,
-                        prompt=prompt,
-                        prompt_lead=prompt_lead,
-                        model=model,
-                        reasoning_effort=reasoning_effort,
-                    )
-                ),
-                timeout=stream_timeout,
-            )
-            response = self._client.send(request, stream=True)
-        except httpx.HTTPError as exc:
-            raise SandboxManagerError(503, "shared Session Supervisor is unavailable") from exc
-        if response.is_error:
-            response.read()
-            detail = _error_detail(response, "shared Session Supervisor rejected the turn")
-            status_code = response.status_code
-            response.close()
-            raise SandboxManagerError(status_code, detail, owner_readable=_owner_readable(response))
+        timeout.read = read_timeout_s
+        response = self._open(
+            RUN_TURN,
+            SharedTurnRequest.model_construct(
+                token=token,
+                prompt=prompt,
+                prompt_lead=prompt_lead,
+                model=model,
+                reasoning_effort=reasoning_effort,
+            ),
+            timeout=timeout,
+            service=_SUPERVISOR,
+            refused=f"{_SUPERVISOR} rejected the turn",
+            thread_id=thread_id,
+        )
         return SharedTurnStream(response)
 
     def interrupt_shared(self, thread_id: str, *, token: str) -> None:

@@ -4,14 +4,13 @@ from __future__ import annotations
 
 from typing import Annotated
 
-from pydantic import BaseModel, ConfigDict, Field, NonNegativeInt
+from pydantic import BaseModel, ConfigDict, Field
 
 from cloud_agent_host.archive.sandbox_archive_presigned import (
     MAX_SIGNED_EXPIRES_S,
     MAX_SIGNED_OPERATIONS,
 )
 from cloud_agent_host.member_setup.history_program import RESTORE_POINT
-from cloud_agent_shared.contract.manager_members import SharedLeaseRequest
 from cloud_agent_shared.contract.manager_start import (
     SharedResidentLaunchConfig,
     SharedSandboxIdentityRequest,
@@ -210,16 +209,6 @@ class SandboxArchiveUploadRequest(SandboxArchiveCommitRequest):
     parts: list[SandboxArchivePartRequest] = Field(
         ..., min_length=1, max_length=MAX_SIGNED_OPERATIONS
     )
-
-
-class SharedTurnRequest(SharedLeaseRequest):
-    """One prompt delivered to an already-owned resident process."""
-
-    prompt: str = Field(..., min_length=1, max_length=2_000_000)
-    #: ``ClaimedJob.prompt_lead``.
-    prompt_lead: tuple[NonNegativeInt, NonNegativeInt] = (0, 0)
-    model: str = Field(..., min_length=1, max_length=256)
-    reasoning_effort: str | None = Field(None, max_length=64)
 
 
 class SharedNewSignInRequest(BaseModel):
