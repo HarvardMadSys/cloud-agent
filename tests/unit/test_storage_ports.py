@@ -99,7 +99,6 @@ PORTS_TO_FOLD = {
     "subscription_logins",
     "subscription_models",
     "team_admin",
-    "web_search",
 }
 
 #: Ports that stay, because storage is one of several implementations: the

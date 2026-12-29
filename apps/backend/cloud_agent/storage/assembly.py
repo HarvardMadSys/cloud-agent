@@ -128,7 +128,6 @@ if TYPE_CHECKING:
         SubscriptionLoginRepository,
         SubscriptionModelRepository,
         TeamAdminQueries,
-        WebSearchRepository,
     )
     from cloud_agent.ports.admin_queries import (
         AdminConversationQueries,
@@ -206,7 +205,7 @@ class Storage:
         self.user_profile = PostgresUserProfileRepository(pool)
         self.teams = PostgresTeamRepository(pool)
         self.team_admin: TeamAdminQueries = PostgresTeamAdminQueries(pool)
-        self.web_search: WebSearchRepository = PostgresWebSearchRepository(pool)
+        self.web_search = PostgresWebSearchRepository(pool)
         self.local_accounts: LocalAccountRepository = PostgresLocalAccountRepository(pool)
         self.owner_work: OwnerWorkTermination = PostgresOwnerWorkRepository(pool)
 
