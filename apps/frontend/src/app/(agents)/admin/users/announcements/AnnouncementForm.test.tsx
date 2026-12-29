@@ -605,6 +605,7 @@ describe('the draft', () => {
     fireEvent.click(button('Discard draft'));
     await question();
     inDialog('Back');
+    await act(async () => {});
     expect(screen.getByLabelText('Subject')).toHaveValue('Upgrade');
     fireEvent.click(button('Discard draft'));
     await question();
