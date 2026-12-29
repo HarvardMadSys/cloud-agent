@@ -368,6 +368,7 @@ class FakeStorage(EmptySkillLibrary, EmptyAttachments, NoAccounts, AllCapabiliti
         self.live_fence: tuple[int, int] | None = None
         self.terminal_readiness: dict[int, bool] = {}
         self.thread_workspace_readiness: dict[str, bool] = {}
+        self.thread_files_readiness: dict[str, bool] = {}
         #: What every host advertises, as one of this release does.
         self.advertised_capabilities = {CLOSED_REPOSITORIES_CAPABILITY}
         self.workspace_start_fences: list[str] = []
@@ -1718,6 +1719,9 @@ class FakeStorage(EmptySkillLibrary, EmptyAttachments, NoAccounts, AllCapabiliti
 
     async def thread_workspace_ready(self, *, thread_id: str) -> bool:
         return self.thread_workspace_readiness.get(thread_id, True)
+
+    async def thread_files_ready(self, *, thread_id: str) -> bool:
+        return self.thread_files_readiness.get(thread_id, True)
 
     async def fence_workspace_start(
         self, *, thread_id: str, host: str, generation: int
