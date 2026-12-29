@@ -4,6 +4,9 @@ Each CLI's knowledge lives in one package: ``adapter`` builds its resident live 
 and normalizes its events, ``session`` speaks its live protocol, ``member`` defines its
 launch steps, and ``cli`` lists it for ``registry``, which finds the packages by itself.
 ``http_bridge`` serves OpenCode and Kilo, ``acp`` Grok Build, Muse Code and Antigravity.
+Every package here must have a ``cli`` module, or the host does not start. Code that several
+CLIs share is therefore in a module of this directory, such as ``context_snapshot``, and not in
+a package of its own.
 
 This module exports the dialect layer only. The sessions, ``live``, ``member_launch`` and
 the ``member`` and ``cli`` modules build on :mod:`cloud_agent_host.drivers`, which imports this API,

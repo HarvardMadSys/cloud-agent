@@ -265,7 +265,7 @@ class AgentRuntime:
     def first_party(cls, base_url: str) -> bool:
         """Whether ``base_url`` is on the CLI's ``vendor_host``."""
         host = (urlsplit(base_url).hostname or "").lower()
-        return bool(cls.vendor_host) and host == cls.vendor_host
+        return bool(host) and host == cls.vendor_host.lower()
 
     def _check_effort(self, effort: str | None) -> str | None:
         """Return ``effort`` (``None`` is Auto), refusing a level this runtime never declared."""
