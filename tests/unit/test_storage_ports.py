@@ -84,7 +84,6 @@ PORTS_TO_FOLD = {
     "projects",
     "residency",
     "sandbox",
-    "sandbox_incidents",
     "session_fork",
     "settings",
     "skills",

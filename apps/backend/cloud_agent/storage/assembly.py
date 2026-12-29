@@ -133,7 +133,6 @@ if TYPE_CHECKING:
     from cloud_agent.ports.environment_snapshots import EnvironmentSnapshotRepository
     from cloud_agent.ports.environments import EnvironmentRepository
     from cloud_agent.ports.metrics import MetricsQueries
-    from cloud_agent.ports.sandbox_incidents import SandboxIncidentRepository
 
 
 class Storage:
@@ -180,9 +179,7 @@ class Storage:
         self.profiling_control = PostgresProfilingControlRepository(pool)
         self.residency: ResidencyRepository = PostgresResidencyRepository(pool)
         self.sandbox: SandboxRepository = PostgresSandboxRepository(pool, wakes)
-        self.sandbox_incidents: SandboxIncidentRepository = PostgresSandboxIncidentRepository(
-            pool, wakes
-        )
+        self.sandbox_incidents = PostgresSandboxIncidentRepository(pool, wakes)
         self.session_fork: SessionForkRepository = PostgresSessionForkRepository(pool)
         self.settings: SettingsRepository = PostgresSettingsRepository(pool)
         self.skills: SkillRepository = PostgresSkillRepository(pool)
