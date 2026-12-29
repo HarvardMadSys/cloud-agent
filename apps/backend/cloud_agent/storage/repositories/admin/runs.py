@@ -15,6 +15,7 @@ from cloud_agent.ports.admin_queries import AdminRunQueries
 from cloud_agent.schemas.admin_observability import AdminRun, AdminRunList, RunCursor, RunFilters
 from cloud_agent.schemas.resources import AttemptResources, ProcessObservation, ToolCallResources
 from cloud_agent.storage._sql.admin_workplace import ADMIN_WORKPLACE_SQL, works_in_sql
+from cloud_agent.storage._sql.attempt_rollups import stored_step_sql, usage_event
 from cloud_agent.storage._sql.rows import load_json
 from cloud_agent.storage._sql.server_names import server_name_sql
 from cloud_agent.storage.repositories.admin._common import filter_values, read_view
@@ -250,7 +251,8 @@ class PostgresAdminRunQueries(AdminRunQueries):
                                THEN encode(sha256(convert_to(e.payload->>'tool_use_id', 'UTF8')), 'hex')
                            END,
                            'has_text', COALESCE(e.payload->>'text', '') ~ '[^[:space:]]'
-                       ) AS payload
+                       ) AS payload,
+                       {stored_step_sql("$1")} AS step_line
                 FROM agent_job_events e
                 WHERE e.job_id = $1 ORDER BY e.attempt_id, e.seq
                 """,
@@ -259,7 +261,7 @@ class PostgresAdminRunQueries(AdminRunQueries):
         return {
             "job_ids": [job_id],
             "attempts": [dict(row) for row in attempts],
-            "events": [{**dict(row), "payload": load_json(row["payload"])} for row in rows],
+            "events": [usage_event(row) for row in rows],
         }
 
     @override

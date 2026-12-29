@@ -2314,7 +2314,7 @@ msgstr ""
 #: ../developer/operations.md:1030
 msgid ""
 "Each attempt's events are reduced into an `agent_attempt_thread_stats` "
-"rollup (reducer version 3), stored with the state of its reduction, so a "
+"rollup (reducer version 4), stored with the state of its reduction, so a "
 "later read reduces only the events after it: the usage a run's usage line"
 " is pushed after each model call does not read the turn again. A repeated"
 " report counts once, a retry's attempt counts as its own report, and a "
@@ -2322,7 +2322,7 @@ msgid ""
 "shows as pending, then unavailable, never as zero."
 msgstr ""
 "每个 attempt 的事件归并为 `agent_attempt_thread_stats` 汇总（归并器版本 "
-"3），并与归并的状态一起保存，之后的读取只归并该状态之后的事件：每次模型调用后推送给运行用量行的用量不会再把整个轮次读一遍。重复的报告只计一次，重试的"
+"4），并与归并的状态一起保存，之后的读取只归并该状态之后的事件：每次模型调用后推送给运行用量行的用量不会再把整个轮次读一遍。重复的报告只计一次，重试的"
 " attempt 算作它自己的报告，Fork 复制过来的历史不会重复计算。没有报告任何数据的轮次显示为待定，之后显示为不可用，永远不会显示为零。"
 
 #: ../developer/operations.md:1038
@@ -2430,25 +2430,29 @@ msgid "None"
 msgstr "无"
 
 #: ../developer/operations.md
-msgid "OpenCode, Kilo"
-msgstr "OpenCode、Kilo"
+msgid "OpenCode (1.18.9), Kilo (7.4.17)"
+msgstr ""
+"OpenCode（1.18.9）、Kilo（7.4.17）"
 
 #: ../developer/operations.md
-msgid "No verified counter shape; any counter they emit is shown as reported"
-msgstr "没有经过验证的计数器格式；它们发出的任何计数器都按上报值显示"
-
-#: ../developer/operations.md
-msgid "Unknown"
-msgstr "未知"
+msgid ""
+"Per model request, a compaction's and a subagent's included: uncached "
+"input, cache reads, cache writes, output, reasoning"
+msgstr ""
+"每次模型请求报告一次，压缩和子 agent 的请求也包括在内：未缓存输入、缓"
+"存读取、缓存写入、输出、推理"
 
 #: ../developer/operations.md:1055
 msgid ""
-"Codex, Grok Build and Antigravity report reasoning tokens, which are part"
-" of the output and shown beside it. No agent reports a cost or a request "
-"count, so those are always null."
+"Codex, Grok Build, Antigravity, OpenCode and Kilo report reasoning "
+"tokens, which are part of the output and shown beside it. OpenCode and "
+"Kilo count them beside their output, so the platform adds the two. No "
+"agent reports a cost or a request count, so those are always null."
 msgstr ""
-"Codex、Grok Build 和 Antigravity 报告推理 token，它们属于输出的一部分，显示在输出旁边。没有任何 agent "
-"报告费用或请求次数，所以这两项始终为空。"
+"Codex、Grok Build、Antigravity、OpenCode "
+"和 Kilo 报告推理 token，它们属于输出的一部分，显示在输出旁边。O"
+"penCode 和 Kilo 把推理与输出分开计数，因此平台把两者相加。没有"
+"任何 agent 报告费用或请求次数，所以这两项始终为空。"
 
 #: ../developer/operations.md:1058
 msgid ""
@@ -2484,6 +2488,19 @@ msgid ""
 "pi reports no usage for the model call that writes a compaction's "
 "summary, so that call is not counted."
 msgstr "pi 不报告生成压缩摘要的那次模型调用的用量，所以这次调用不计入。"
+
+#: ../developer/operations.md:1077
+msgid ""
+"OpenCode reports no usage for the short request that names a new "
+"conversation, so that request is not counted. Turns from before the "
+"platform counted the requests of OpenCode and Kilo hold the counts of the"
+" main conversation, which are read from their events. They hold none of "
+"their subagents' requests, so those are missing from their totals."
+msgstr ""
+"OpenCode 不报告为新对话命名的那次简短请求的用量，所以这次请求不计入"
+"。在平台开始统计 OpenCode 和 Kilo 的请求之前运行的轮次，保存"
+"了主对话的计数，平台从这些轮次的事件中读取。它们没有保存子 agent 的请"
+"求，所以总数中缺少这部分。"
 
 #: ../developer/operations.md:1076
 msgid ""
@@ -3539,11 +3556,30 @@ msgid ""
 "version. A flag only a newer CLI knows goes by the version the turn is "
 "stamped with (`LaunchContext.runtime_version`): Claude Code is given "
 "`--system-prompt-snapshot` from 2.1.267, and 2.1.220, which exits on it "
-"as an unknown option, is not."
+"as an unknown option, is not. The labels of the chat's own container say "
+"which versions its image holds. A move of the chat to another server keeps "
+"them. Two things need more:"
 msgstr ""
 "镜像升级到新版本后，保留的对话仍然使用它开始时的 agent CLI，因此每次发布的适配器也要能启动之前固定过的每个版本。只有较新 CLI "
 "才认识的参数，要按该轮次记录的版本（`LaunchContext.runtime_version`）决定是否传入：Claude Code 从 "
-"2.1.267 起会收到 `--system-prompt-snapshot`，而 2.1.220 遇到这个未知选项会直接退出，因此不会收到它。"
+"2.1.267 起会收到 `--system-prompt-snapshot`，而 2.1.220 遇到这个未知选项会直接退出，因此不会收到它。对话自己的容器标签记录了它的镜像包含哪些版本，对话迁移到另一台服务器时标签会保留。有两件事还需要更多条件："
+
+#: ../developer/operations.md:1590
+msgid ""
+"[Forking the chat, and sending a message into a running turn](#fork-"
+"compatibility-and-turn-ordering), work only while the host still offers the "
+"chat's version, in its image or downloaded."
+msgstr ""
+"[分叉对话，以及向正在运行的轮次发送消息](#fork-compatibility-and-turn-ordering)：只有主机仍然提供该对话的版本（在镜像中或已下载）时才可用。"
+
+#: ../developer/operations.md:1593
+msgid ""
+"Kilo runs only with its reviewed isolation patch. A new version adds its "
+"patch's digest to `KILO_MCP_BUILDS` and leaves the earlier ones there. If "
+"the patch of one version changes, a chat takes the new build at its next "
+"turn, which it can do only until the image moves to another version."
+msgstr ""
+"Kilo 只有带着经过审查的隔离补丁才会运行。新版本把它的补丁摘要加入 `KILO_MCP_BUILDS`，并保留之前的摘要。如果某个版本的补丁有改动，对话会在下一轮换上新的构建，但只有在镜像换到另一个版本之前才能做到。"
 
 #: ../developer/operations.md:1587
 msgid ""
@@ -7565,6 +7601,10 @@ msgid "it reported the prompt as a finished item, before it calls the model"
 msgstr "它把提示词报告为已完成的条目之后，这在它调用模型之前"
 
 #: ../developer/operations.md
+msgid "OpenCode, Kilo"
+msgstr "OpenCode、Kilo"
+
+#: ../developer/operations.md
 msgid "it opened its first answer, before it calls the model"
 msgstr "它开始第一条回答之后，这在它调用模型之前"
 
@@ -11540,6 +11580,14 @@ msgstr ""
 " `run failed` 记录原因，其中包含阶段和任务 ID，已知的 Secrets 已遮盖。专为所有者编写的原因保留原文，例如 agent "
 "需要登录，或仓库超过导入上限。"
 
+#: ../developer/operations.md:5469
+msgid ""
+"A sandbox that did not start, or that ended before the agent had the "
+"message, fails the message only on the third attempt. Until then the "
+"message returns to the queue (`sandbox_stopped`), and the next attempt "
+"starts the sandbox again."
+msgstr "如果沙箱没有启动，或者在代理收到消息之前就终止了，消息到第三次尝试才会失败。在此之前，消息返回队列（`sandbox_stopped`），下一次尝试会重新启动沙箱。"
+
 #: ../developer/operations.md:5483
 msgid ""
 "Two causes have a reason of their own. After a failed start the runner "
@@ -11707,4 +11755,3 @@ msgid ""
 "that names it; conversations already bound keep their fixed "
 "configuration."
 msgstr "**移除**。移除团队环境会清除每个成员指向它的默认设置；已经绑定的对话保留其固定的配置。"
-

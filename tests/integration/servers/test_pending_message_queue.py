@@ -1510,6 +1510,7 @@ async def test_files_a_waiting_message_holds_leave_the_allowance_for_new_ones(
     api: Api, monkeypatch
 ):
     """The staging limits are for files not sent yet; what an owner keeps counts them all."""
+    monkeypatch.setattr(attachment_storage, "_STAGED_MESSAGES", 1)
     monkeypatch.setattr(attachment_storage, "attachment_max_files", lambda: 2)
     monkeypatch.setattr(attachment_storage, "attachment_max_total_bytes", lambda: 10)
     monkeypatch.setattr(attachment_storage, "attachment_max_user_bytes", lambda: 25)
@@ -1517,7 +1518,7 @@ async def test_files_a_waiting_message_holds_leave_the_allowance_for_new_ones(
     thread_id = job["thread_id"]
     await api.start(job)
     held = [await _stage(api, f"held-{n}.txt", b"x" * 5) for n in range(2)]
-    with pytest.raises(AttachmentError, match="at most 2 files"):
+    with pytest.raises(AttachmentError, match="waiting to be sent"):
         await _stage(api, "third.txt")
     sent = await api.send(thread_id, "read these", attachment_ids=[row["id"] for row in held])
     assert sent.status_code == 201, sent.text
@@ -1532,7 +1533,7 @@ async def test_files_a_waiting_message_holds_leave_the_allowance_for_new_ones(
     # A discarded message's files are staged again, until its owner deletes them.
     deleted = await api.delete(thread_id, sent.json()["pending"])
     assert deleted.status_code == 200, deleted.text
-    with pytest.raises(AttachmentError, match="at most 2 files"):
+    with pytest.raises(AttachmentError, match="waiting to be sent"):
         await _stage(api, "corrected.txt")
     for row in held:
         assert (await api.client.delete(f"/v1/agent/uploads/{row['id']}")).status_code == 204

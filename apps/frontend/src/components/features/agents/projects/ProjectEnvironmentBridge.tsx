@@ -7,7 +7,7 @@ import {
   getNamedProjectEnvironment,
   type NamedProjectApi,
 } from '@/lib/api/projects';
-import type { EnvironmentSelection } from '../environment/EnvironmentPicker';
+import type { EnvironmentSelection } from '../environment/useEnvironmentChoice';
 import { DeferredProjectDialog } from './DeferredProjectDialog';
 
 /**
