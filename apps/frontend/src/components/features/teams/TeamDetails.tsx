@@ -68,11 +68,11 @@ type MemberAction = 'remove' | 'transfer' | 'promote' | 'demote';
 
 type Confirming = { kind: MemberAction; userId: string } | { kind: 'leave' | 'delete' } | null;
 
-/** Why the last change failed, and that the details under it could not be read again. */
+/** Why the last change failed, and that the details could not be read again. */
 function Problems({ error, children }: { error: string | null; children: ReactNode }) {
   if (!error && !children) return null;
   return (
-    <div className="mb-4 space-y-3">
+    <div className="mb-4 space-y-3 last:mb-0">
       {error ? (
         <ErrorText role="alert" className="text-[13px] leading-5">
           {error}
@@ -101,8 +101,8 @@ export function TeamDetails({
   const [loadFailed, setLoadFailed] = useState(false);
   const [reading, setReading] = useState(true);
   const [reload, setReload] = useState(0);
-  /** A change made here has gone through since the details on screen were read. */
-  const outdated = useRef(false);
+  /** How many changes made here have gone through, and how many the details on screen show. */
+  const changes = useRef({ made: 0, shown: 0 });
   const { busy, error, run: send } = useAction((cause) => teamErrorMessage(t, cause));
   const [confirming, setConfirming] = useState<Confirming>(null);
   const [newLink, setNewLink] = useState<CreatedLink | null>(null);
@@ -112,11 +112,12 @@ export function TeamDetails({
 
   useEffect(() => {
     let current = true;
+    const { made } = changes.current;
     setReading(true);
     void (reload === 0 ? teamDetails.read : teamDetails.reread)(account, team.id, manager)
       .then((answer) => {
         if (!current) return;
-        outdated.current = false;
+        changes.current.shown = made;
         setLoadFailed(false);
         setDetails(answer);
       })
@@ -125,7 +126,7 @@ export function TeamDetails({
         setLoadFailed(true);
         const refused =
           cause instanceof APIError && (cause.code === 'forbidden' || cause.code === 'not_found');
-        if (refused || outdated.current) setDetails(UNREAD);
+        if (refused || changes.current.shown < changes.current.made) setDetails(UNREAD);
         // The role or membership this team was opened with is out of date: re-read the list, since
         // a retry here would ask again as that role.
         if (refused) onChanged();
@@ -153,7 +154,7 @@ export function TeamDetails({
         await action();
         // Also where this team has been closed meanwhile, and nothing here reads it again.
         teamDetails.forget(account, team.id, manager);
-        outdated.current = true;
+        changes.current.made += 1;
         if (!ownRoleChanged) setReload((value) => value + 1);
       } catch (cause) {
         // A refusal can mean the page is stale; show what is true now.
@@ -166,23 +167,23 @@ export function TeamDetails({
       }
     });
 
-  const unread = loadFailed && (
+  const unread = loadFailed ? (
     <RetryNotice
       className="text-sm"
       message={t('teams.loadFailed')}
       busy={reading}
       onRetry={() => setReload((v) => v + 1)}
     />
-  );
+  ) : null;
+  const problems = <Problems error={error}>{unread}</Problems>;
   if (members === null) {
-    return (
-      unread || <LoadingLine className="text-[13px] leading-5">{t('teams.loading')}</LoadingLine>
-    );
+    if (error || unread) return problems;
+    return <LoadingLine className="text-[13px] leading-5">{t('teams.loading')}</LoadingLine>;
   }
 
   return (
     <div aria-busy={busy}>
-      <Problems error={error}>{unread}</Problems>
+      {problems}
 
       <SettingsSection title={t('teams.members.title')} className="!mt-0">
         <SettingsGroup as="ul" rows={members.map((member) => member.user_id)}>

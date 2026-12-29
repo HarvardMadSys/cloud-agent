@@ -213,6 +213,22 @@ describe('TeamsSettingsView', () => {
     expect(screen.getByRole('region', { name: 'Members' })).toBeVisible();
   });
 
+  it('says why a change was refused also when the team may no longer be read', async () => {
+    vi.mocked(listJoinRequests).mockResolvedValue([bobAsks]);
+    vi.mocked(decideJoinRequest).mockRejectedValue(
+      new APIError('forbidden', 'Only a team’s admins may answer requests.', 403),
+    );
+    view();
+    const approve = await screen.findByRole('button', { name: 'Approve' });
+    vi.mocked(listMembers).mockRejectedValue(new APIError('not_found', 'No such team.', 404));
+    // Until the list of teams is read again, which closes the team.
+    vi.mocked(listTeams).mockReturnValue(new Promise(() => undefined));
+    fireEvent.click(approve);
+    await screen.findByText('Teams could not be loaded.');
+    expect(screen.queryByRole('region', { name: 'Members' })).not.toBeInTheDocument();
+    expect(screen.getAllByRole('alert')).toHaveLength(2);
+  });
+
   it('does not show a team as it was before a change that went through', async () => {
     vi.mocked(listJoinRequests).mockResolvedValue([bobAsks]);
     vi.mocked(decideJoinRequest).mockResolvedValue(undefined as never);
