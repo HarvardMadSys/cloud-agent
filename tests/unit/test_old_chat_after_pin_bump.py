@@ -88,7 +88,6 @@ class _Host:
         stat = self.guest_bin / "stat"
         stat.write_text('#!/bin/sh\necho "0:$(PATH=/usr/bin:/bin stat -c %a "$3")"\n')
         stat.chmod(0o755)
-        monkeypatch.setattr(self.manager, "exec_capture", self._in_the_guest)
         monkeypatch.setattr(self.manager.commands, "exec_capture", self._in_the_guest)
         monkeypatch.setattr(member_launch, "install_mcp_helpers_once", lambda *_args: None)
 

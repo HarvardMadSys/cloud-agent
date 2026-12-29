@@ -26,7 +26,6 @@ def guest(monkeypatch):
         execs.append((list(argv), kwargs.get("user_uid")))
         return subprocess.CompletedProcess(argv, 0, b"", b"")
 
-    monkeypatch.setattr(manager, "exec_capture", capture)
     monkeypatch.setattr(manager.commands, "exec_capture", capture)
     monkeypatch.setattr(manager.exact, "require", lambda _spec: manager.exact.proven.get(_spec))
 

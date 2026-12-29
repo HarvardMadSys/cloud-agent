@@ -114,7 +114,7 @@ class ChatSandboxManager(
     def __init__(self, backend: ContainerBackend) -> None:
         self.backend = backend
         self.exact = ExactContainer(backend, state_roots=(CHAT_WORKDIR, CHAT_STATE_DIR))
-        super().__init__(SandboxCommands(self.exact))
+        self.commands = SandboxCommands(self.exact)
         self._network_lifecycle = ChatSandboxNetwork(self)
         # One observer critical section per container: fork siblings admit turns concurrently.
         self._guest_observers = GuestObserverLocks()

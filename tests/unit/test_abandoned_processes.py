@@ -23,7 +23,6 @@ from cloud_agent_host import runtime_downloads, runtime_probe
 from cloud_agent_host.bounded_output import ReadyThread
 from cloud_agent_host.container import census_channel, chat_sandbox_members
 from cloud_agent_host.container.chat_sandbox import ChatSandboxManager
-from cloud_agent_host.container.chat_sandbox_members import MemberExecMixin
 from cloud_agent_host.container.chat_sandbox_models import (
     ACTIVATION_TMPFS,
     MEMBER_TMPFS_ROOT,
@@ -86,8 +85,8 @@ class _Container:
             docker_binary=str(client), uid=os.getuid(), gid=os.getgid(), runtime=None
         )
         exact: Any = SimpleNamespace(backend=self.manager.backend)
-        MemberExecMixin.__init__(self.manager, SandboxCommands(exact))
-        self.manager.exec_capture = self._exec_capture
+        self.manager.commands = SandboxCommands(exact)
+        self.manager.commands.exec_capture = self._exec_capture
 
     def _exec_capture(
         self, spec: Any, argv: list[str], *, workdir: str, timeout_s: float, **user: Any

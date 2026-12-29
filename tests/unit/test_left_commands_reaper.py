@@ -545,7 +545,7 @@ def test_the_host_sends_the_reaper_to_an_isolated_interpreter(monkeypatch):
         calls.append((list(argv), kwargs))
         return answer
 
-    monkeypatch.setattr(manager, "exec_capture", exec_capture)
+    monkeypatch.setattr(manager.commands, "exec_capture", exec_capture)
 
     def reap() -> None:
         manager.reap_member_processes_leaving_commands(

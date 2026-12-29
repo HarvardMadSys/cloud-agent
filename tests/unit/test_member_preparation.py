@@ -673,7 +673,7 @@ def _manager(guest: _Guest) -> ChatSandboxManager:
     # So was this host's member loopback service, which a direct plan's CLI
     # starts behind: once found, a launch spends no exec on it.
     manager.exact.proven.note_helper(proven, helper_key())
-    manager.exec_capture = manager.commands.exec_capture = guest.exec_capture
+    manager.commands.exec_capture = guest.exec_capture
     manager.spawn = lambda *_a, **_kw: guest.events.append(("spawn", None, None))
     manager.await_member_launch = lambda *_a, **_kw: None
     # And each program of this host that a launch installs as root.
@@ -841,7 +841,7 @@ def test_the_browser_and_the_revoke_run_beside_the_members_queue(driver):
         together.wait()
         return recorded(spec, argv, **kwargs)
 
-    manager.exec_capture = manager.commands.exec_capture = meet
+    manager.commands.exec_capture = meet
 
     ResidentTransportFactory(manager).open(_SPEC, _launch("claude-code"))
 
@@ -864,7 +864,7 @@ def test_a_launch_that_fails_leaves_no_step_running(driver):
             failed.set()
         return result
 
-    manager.exec_capture = manager.commands.exec_capture = late_revoke
+    manager.commands.exec_capture = late_revoke
 
     with pytest.raises(DriverError, match="codex member state could not be prepared"):
         ResidentTransportFactory(manager).open(_SPEC, _launch("codex"))
@@ -995,7 +995,7 @@ def test_the_hooks_reach_the_members_own_settings_through_the_queue(driver):
             captured.extend(json.loads(kwargs["env"][REQUEST_ENV]))
         return recorded(spec, argv, **kwargs)
 
-    manager.exec_capture = capture
+    manager.commands.exec_capture = capture
 
     ResidentTransportFactory(manager).open(_SPEC, _launch("claude-code"))
 

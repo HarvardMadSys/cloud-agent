@@ -44,7 +44,7 @@ from cloud_agent_host.member_setup import member_preparation
 if TYPE_CHECKING:
     import builtins
     import threading
-    from collections.abc import Iterator
+    from collections.abc import Callable, Iterator
 
     from cloud_agent_host.container.sandbox_commands import SandboxCommands
     from cloud_agent_host.member_setup.member_preparation import MemberPreparation
@@ -93,16 +93,39 @@ class MemberExecMixin(GuestRootExec):
     """Run bounded execs as a chat's members and fence their processes."""
 
     backend: ContainerBackend
+    commands: SandboxCommands
 
-    def __init__(self, commands: SandboxCommands) -> None:
-        self.commands = commands
-        # For the callers and the parts that still hold the whole manager, until they take the
-        # commands themselves.
-        self.build_exec_command = commands.build_exec_command
-        self.exec_client_env = commands.exec_client_env
-        self.exec_capture = commands.exec_capture
-        self.pipe_member_exec = commands.pipe_member_exec
-        self.process_count = commands.process_count
+    # For the callers and the parts that still hold the whole manager, until they take the commands
+    # themselves.
+
+    @property
+    def build_exec_command(self) -> Callable[..., builtins.list[str]]:
+        """:meth:`.SandboxCommands.build_exec_command`."""
+        return self.commands.build_exec_command
+
+    @property
+    def exec_client_env(self) -> Callable[..., dict[str, str]]:
+        """:meth:`.SandboxCommands.exec_client_env`."""
+        return self.commands.exec_client_env
+
+    @property
+    def exec_capture(self) -> Callable[..., subprocess.CompletedProcess[bytes]]:
+        """:meth:`.SandboxCommands.exec_capture`."""
+        return self.commands.exec_capture
+
+    @property
+    def pipe_member_exec(
+        self,
+    ) -> Callable[
+        ..., tuple[subprocess.CompletedProcess[bytes], subprocess.CompletedProcess[bytes]]
+    ]:
+        """:meth:`.SandboxCommands.pipe_member_exec`."""
+        return self.commands.pipe_member_exec
+
+    @property
+    def process_count(self) -> Callable[..., int | None]:
+        """:meth:`.SandboxCommands.process_count`."""
+        return self.commands.process_count
 
     def spawn(
         self,

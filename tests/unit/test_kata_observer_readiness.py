@@ -264,7 +264,7 @@ def test_readiness_requires_events_and_member_isolation_and_cleans_up(monkeypatc
         )
 
     monkeypatch.setattr(manager.exact, "run", run)
-    monkeypatch.setattr(manager, "exec_capture", capture)
+    monkeypatch.setattr(manager.commands, "exec_capture", capture)
     monkeypatch.setattr(manager, "_kata_privileged_exec", privileged)
     # `marker_transport` is a race the probe now retries; the suite does not
     # need to sit out the interval to see the verdict.
@@ -556,7 +556,7 @@ def _probe_stubs(monkeypatch, manager, *, cursor, observations):
         return SimpleNamespace(returncode=0, stdout=b"freeinference-tool-mark-v1\n", stderr=b"")
 
     monkeypatch.setattr(manager.exact, "run", run)
-    monkeypatch.setattr(manager, "exec_capture", capture)
+    monkeypatch.setattr(manager.commands, "exec_capture", capture)
     monkeypatch.setattr(
         manager,
         "_kata_privileged_exec",
