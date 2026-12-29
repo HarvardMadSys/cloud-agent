@@ -14,8 +14,9 @@ import asyncpg
 from cloud_agent.domain.accounts import (
     AccountRecord,
     IdentifierTaken,
-    gives_up_provider_link,
+    ProviderLinkTaken,
     keeps_a_way_in,
+    keeps_provider_link,
 )
 from cloud_agent.ports.accounts import EmailBinding, LocalAccountRepository, PasswordReset
 from cloud_agent.storage._sql.local_accounts import (
@@ -27,6 +28,7 @@ from cloud_agent.storage._sql.local_accounts import (
     locked_account,
     write_audit,
 )
+from cloud_agent.storage._sql.local_erasure import has_work
 from cloud_agent.storage._sql.subscription_logins import forget_every_login
 
 if TYPE_CHECKING:
@@ -111,6 +113,17 @@ WHERE kind = 'provider' AND value_normalized = $1
 """
 
 
+#: Whether the owner closed the account. The two times are those of one transaction, so a closing
+#: by an administrator, before or after, does not match.
+_SELF_CLOSED_SQL = """
+SELECT EXISTS (
+    SELECT 1 FROM agent_admin_audit_log l
+    JOIN agent_local_accounts a ON a.id = l.target_user_id AND a.deleted_at = l.created_at
+    WHERE l.target_user_id = $1 AND l.action = 'agent.local_account.self_delete'
+)
+"""
+
+
 async def _release_provider(
     conn: Any, holder: AccountRecord, identity_key: str, *, to: str
 ) -> None:
@@ -120,14 +133,18 @@ async def _release_provider(
     """
     if holder.provider_key != identity_key:
         return
-    self_closed = await conn.fetchval(
-        "SELECT self_closed FROM agent_local_accounts WHERE id = $1", holder.id
+    kept = keeps_provider_link(
+        holder,
+        self_closed=await conn.fetchval(_SELF_CLOSED_SQL, holder.id),
+        has_work=await has_work(conn, holder.id),
     )
-    if not gives_up_provider_link(holder, self_closed=self_closed):
-        raise IdentifierTaken
+    if kept is not None:
+        raise ProviderLinkTaken(kept)
     await conn.execute(
-        "DELETE FROM agent_local_login_identities WHERE account_id = $1 AND kind = 'provider'",
+        "DELETE FROM agent_local_login_identities "
+        "WHERE account_id = $1 AND kind = 'provider' AND value_normalized = $2",
         holder.id,
+        identity_key,
     )
     await conn.execute(BUMP_VERSION_SQL, holder.id)
     await write_audit(
@@ -427,7 +444,7 @@ class CredentialsMixin(LocalAccountRepository):
         """Bind an identity the account lacks; whether it now holds exactly this one.
 
         A provider link comes over from an account its owner closed, where
-        :func:`gives_up_provider_link` allows it. The table's unique key decides between two
+        :func:`keeps_provider_link` allows it. The table's unique key decides between two
         accounts binding the same identity at once.
         """
         try:

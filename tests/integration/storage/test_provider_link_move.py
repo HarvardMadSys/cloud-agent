@@ -8,9 +8,11 @@ from typing import Any
 import pytest
 import pytest_asyncio
 from tests.support.local_accounts import LOCAL_SECRET, act, finish_termination, make_account
+from tests.support.teams import new_team
 
 from cloud_agent.accounts import config
-from cloud_agent.domain.accounts import AccountTransitionRefused, IdentifierTaken
+from cloud_agent.domain.accounts import AccountTransitionRefused, ProviderLinkTaken
+from cloud_agent.storage._sql.local_erasure import _NO_WORK_TABLES, owner_tables
 from cloud_agent.storage.assembly import Storage
 
 pytestmark = [pytest.mark.dbtest, pytest.mark.asyncio]
@@ -47,6 +49,12 @@ async def _link(storage: Storage, account_id: str) -> bool:
     )
 
 
+async def _kept(storage: Storage, account_id: str) -> str:
+    with pytest.raises(ProviderLinkTaken) as refused:
+        await _link(storage, account_id)
+    return refused.value.reason
+
+
 async def _linked_to(pool: Any) -> list[str]:
     async with pool.acquire() as conn:
         rows = await conn.fetch(
@@ -58,8 +66,7 @@ async def _linked_to(pool: Any) -> list[str]:
 async def test_the_link_leaves_the_account_its_owner_closed(storage, pool):
     holder = await _holder(storage)
     account_id = await make_account(storage, "ada@example.org")
-    with pytest.raises(IdentifierTaken):
-        await _link(storage, account_id)
+    assert await _kept(storage, account_id) == "until_deleted"
     await _close(storage, holder)
     before = await storage.local_accounts.get_account(holder)
     assert await _link(storage, account_id)
@@ -98,9 +105,52 @@ async def test_what_an_administrator_ended_keeps_its_link(storage, pool, ending)
             await act(storage, holder, "resume")
         await act(storage, holder, "delete")
     account_id = await make_account(storage, "ada@example.org")
-    with pytest.raises(IdentifierTaken):
-        await _link(storage, account_id)
+    assert await _kept(storage, account_id) == "out_of_use"
     assert await _linked_to(pool) == [holder]
+
+
+async def _chat(storage: Storage, pool: Any, owner: str) -> None:
+    job = await storage.conversation_commands.create_job(
+        user_id=owner,
+        repo="org/app",
+        task_prompt="p",
+        runtime="codex",
+        model="m",
+        environment_selection={},
+    )
+    async with pool.acquire() as conn:
+        await conn.execute("UPDATE agent_jobs SET state = 'cancelled' WHERE id = $1", job["id"])
+
+
+async def _team(storage: Storage, _pool: Any, owner: str) -> None:
+    await new_team(storage, owner)
+
+
+@pytest.mark.parametrize("make", [_chat, _team])
+async def test_an_account_with_work_keeps_its_link_and_can_be_reopened(storage, pool, make):
+    """Without the link nobody could reach the work again, not even after a restore."""
+    holder = await _holder(storage)
+    await make(storage, pool, holder)
+    account_id = await make_account(storage, "ada@example.org")
+    assert await _kept(storage, account_id) == "in_use"
+    await _close(storage, holder)
+    assert await _kept(storage, account_id) == "out_of_use"
+    await finish_termination(storage, holder)
+    await act(storage, holder, "resume")
+    restored = await storage.local_accounts.get_account(holder)
+    assert restored is not None
+    assert (restored.status, restored.provider_key) == ("active", _KEY)
+
+
+async def test_a_name_and_settings_are_no_work(storage, pool):
+    holder = await _holder(storage)
+    async with pool.acquire() as conn:
+        await conn.execute(
+            "INSERT INTO agent_user_profiles (user_id, first_name) VALUES ($1, 'Ada')", holder
+        )
+        assert await owner_tables(conn) >= _NO_WORK_TABLES
+    await _close(storage, holder)
+    assert await _link(storage, await make_account(storage, "ada@example.org"))
 
 
 async def test_a_refused_move_changes_nothing(storage, pool):

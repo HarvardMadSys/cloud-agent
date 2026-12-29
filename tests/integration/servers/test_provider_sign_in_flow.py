@@ -29,6 +29,7 @@ from httpx import ASGITransport, AsyncClient
 from tests.support.local_accounts import (
     LOCAL_SECRET,
     PASSWORD,
+    act,
     make_account,
 )
 
@@ -565,3 +566,21 @@ async def test_an_owner_who_continued_first_deletes_that_account_and_links_the_r
     async with _browser(env) as http:
         returning = await _continue_with(http, provider, "gateway-eve")
         assert returning.json()["session"]["id"] == account_id
+
+
+async def test_the_refusal_of_a_closed_account_s_link_names_who_can_help(env, provider):
+    await make_account(env.state.storage, "eve@example.org")
+    async with _browser(env) as http:
+        extra = (await _continue_with(http, provider, "gateway-eve")).json()["session"]["id"]
+        await act(env.state.storage, extra, "delete")
+        await http.post(
+            "/v1/auth/login", json={"identifier": "eve@example.org", "password": PASSWORD}
+        )
+        started = await http.post("/v1/auth/provider/link", json={"password": PASSWORD})
+        refused = await _finish(
+            http, *provider.authorize(started.json()["authorization_url"], "gateway-eve")
+        )
+    assert refused.status_code == 409
+    error = refused.json()["detail"]["error"]
+    assert error["type"] == "provider_identity_out_of_use"
+    assert "An administrator can restore it, or erase it" in error["message"]

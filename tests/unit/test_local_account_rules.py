@@ -12,8 +12,8 @@ from cloud_agent.domain.accounts import (
     AccountTransitionRefused,
     WaitlistNotResubmittable,
     account_standing,
-    gives_up_provider_link,
     keeps_a_way_in,
+    keeps_provider_link,
     may_sign_in,
     permissions_for,
     plan_admin_action,
@@ -231,32 +231,46 @@ _CLOSED_WITH_PROVIDER = {
 }
 
 
+_SELF_REVIEW = f"self:{_account().id}"
+
+
 @pytest.mark.parametrize(
-    ("changes", "self_closed", "gives_up"),
+    ("changes", "self_closed", "has_work", "kept"),
     [
-        ({}, True, True),
-        (
-            {"admission_status": "revoked", "reviewed_by": "self:01J0000000000000000000000A"},
-            True,
-            True,
-        ),
-        ({}, False, False),
-        ({"status": "active"}, True, False),
-        ({"status": "suspended"}, True, False),
-        ({"admission_status": "revoked", "reviewed_by": "admin:other"}, True, False),
-        ({"admission_status": "rejected", "reviewed_by": "admin:other"}, True, False),
+        ({}, True, False, None),
+        ({"admission_status": "revoked", "reviewed_by": _SELF_REVIEW}, True, False, None),
+        ({}, False, False, "out_of_use"),
+        ({}, True, True, "out_of_use"),
+        ({"status": "suspended"}, True, False, "out_of_use"),
+        ({"admission_status": "revoked", "reviewed_by": "admin:o"}, True, False, "out_of_use"),
+        ({"admission_status": "rejected", "reviewed_by": "admin:o"}, True, False, "out_of_use"),
         # Applying again keeps who reviewed last.
-        ({"admission_status": "pending", "reviewed_by": "admin:other"}, True, False),
-        ({"email": "person@example.org"}, True, False),
-        ({"login_name": "person"}, True, False),
-        ({"phone": "+8613800138000"}, True, False),
+        ({"admission_status": "pending", "reviewed_by": "admin:o"}, True, False, "out_of_use"),
+        ({"email": "person@example.org"}, True, False, "out_of_use"),
+        ({"login_name": "person"}, True, False, "out_of_use"),
+        ({"phone": "+8613800138000"}, True, False, "out_of_use"),
+        ({"status": "active"}, False, False, "until_deleted"),
+        (
+            {"status": "active", "admission_status": "approved", "reviewed_by": "admin:o"},
+            False,
+            False,
+            "until_deleted",
+        ),
+        ({"status": "active"}, False, True, "in_use"),
+        ({"status": "active", "phone": "+8613800138000"}, False, False, "in_use"),
+        (
+            {"status": "active", "admission_status": "revoked", "reviewed_by": "admin:o"},
+            False,
+            False,
+            "in_use",
+        ),
     ],
 )
-def test_only_an_account_its_owner_closed_gives_its_provider_link_up(
-    changes, self_closed, gives_up
+def test_only_an_empty_account_its_owner_closed_lets_its_provider_link_go(
+    changes, self_closed, has_work, kept
 ):
     record = _account(**{**_CLOSED_WITH_PROVIDER, **changes})
-    assert gives_up_provider_link(record, self_closed=self_closed) is gives_up
+    assert keeps_provider_link(record, self_closed=self_closed, has_work=has_work) == kept
 
 
 def test_a_closed_account_with_no_way_in_left_is_not_reopened():

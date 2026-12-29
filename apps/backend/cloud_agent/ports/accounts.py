@@ -586,13 +586,13 @@ class LocalAccountRepository(AccountBroadcasts, AccountTeams, Protocol):
 
         As a phone binding, linking never replaces or merges: an account linked
         to another provider account keeps it (``False``), and so does one that
-        is not active. An account the same person closed gives its link up,
-        unless it has another identifier or an administrator took part in
-        closing it (``domain.accounts.gives_up_provider_link``).
+        is not active. An account the same person closed gives its link up
+        where ``domain.accounts.keeps_provider_link`` allows it.
 
         Raises:
-            IdentifierTaken: Another account is linked to the provider account
-                and keeps it.
+            ProviderLinkTaken: Another account is linked to the provider
+                account and keeps it.
+            IdentifierTaken: Another account was linked to it meanwhile.
         """
         ...
 

@@ -25,7 +25,11 @@ export const providerSignInEn = english({
   'providerSignIn.signupClosed':
     'No account here is linked to the account you signed in with, and new accounts cannot be created right now. Sign in another way, or ask an administrator.',
   'providerSignIn.identityLinked':
-    'The account you signed in with is already linked to another account here. To use that account, sign out and continue with the provider again. To link it to this one instead, unlink it there or delete that account first.',
+    'The account you signed in with is already linked to another account here. To use that account, sign out and continue with the provider again. To link it to this one instead, delete that account first.',
+  'providerSignIn.identityInUse':
+    'The account you signed in with is already linked to another account here. To link it to this one instead, unlink it there first. If that account has no other way to sign in, add one before you unlink.',
+  'providerSignIn.identityOutOfUse':
+    'The account you signed in with is linked to an account here that is closed or suspended. An administrator can restore that account, or erase it so that you can link to this one.',
   'providerSignIn.alreadyLinked':
     'This account is already linked to an account at the sign-in provider. Unlink it on your Account page first.',
   'providerSignIn.accountChanged': 'Your account changed while this was in progress. Start again.',

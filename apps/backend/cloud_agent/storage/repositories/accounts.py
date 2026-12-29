@@ -762,9 +762,6 @@ class PostgresLocalAccountRepository(
                 raise AccountVersionConflict(current.version)
             edit = plan_self_deletion(current)
             await self._write_edit(conn, current, edit, actor_id=f"self:{account_id}")
-            await conn.execute(
-                "UPDATE agent_local_accounts SET self_closed = TRUE WHERE id = $1", account_id
-            )
             await self._open_termination(conn, current, edit, "delete")
             await write_audit(
                 conn,
@@ -893,7 +890,7 @@ class PostgresLocalAccountRepository(
         await conn.execute(
             "UPDATE agent_local_accounts SET status = $2, is_admin = $3, "
             "deleted_at = CASE WHEN $2 = 'deleted' THEN coalesce(deleted_at, NOW()) END, "
-            "self_closed = FALSE, version = version + 1, updated_at = NOW() WHERE id = $1",
+            "version = version + 1, updated_at = NOW() WHERE id = $1",
             current.id,
             edit.account_status,
             edit.is_admin,

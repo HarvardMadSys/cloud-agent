@@ -149,6 +149,29 @@ async def owner_tables(conn: Any) -> set[str]:
     return {row["table_name"] for row in rows if not row["table_name"].startswith(_SKIP_PREFIX)}
 
 
+#: Tables whose rows an account has without having made anything: its name and picture, what its
+#: pages were told, and settings and requests that serve only its own next steps.
+_NO_WORK_TABLES = {
+    "agent_memory_settings",
+    "agent_notification_change_floors",
+    "agent_notification_changes",
+    "agent_oauth_states",
+    "agent_user_profiles",
+}
+
+
+async def has_work(conn: Any, account_id: str) -> bool:
+    """Whether the account holds anything its owner would miss, as a conversation or a team.
+
+    A table added later counts until it is listed in :data:`_NO_WORK_TABLES`.
+    """
+    tables = sorted(await owner_tables(conn) - _NO_WORK_TABLES)
+    rows = " OR ".join(
+        f"EXISTS (SELECT 1 FROM {_quote(table)} WHERE user_id = $1)" for table in tables
+    )
+    return bool(await conn.fetchval(f"SELECT {rows}", account_id))
+
+
 async def _delete(
     conn: Any, walk: _Walk, table: str, where: str, args: list[Any], path: tuple[str, ...]
 ) -> None:

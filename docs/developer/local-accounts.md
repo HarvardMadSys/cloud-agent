@@ -403,9 +403,16 @@ flow with PKCE ([design](../agents/specs/2026-12-06-provider-sign-in.md)).
   Continue answers `account_deleted` until an administrator erases the account;
   erasing frees the provider account to make a new one. Someone who made a
   second account by mistake can delete it and then link the provider from the
-  first: the link moves if the owner closed the account, it has no email, login
-  name or phone, and no administrator had rejected or revoked it. The account it
-  leaves can no longer be reopened, since nothing signs in to it.
+  first. The link moves if the owner closed the account, it has no email, login
+  name or phone, no administrator had rejected or revoked it, and it holds no
+  work: no conversation, connection, skill or team, only a profile and settings.
+  Such an empty account can no longer be reopened, since nothing signs in to it.
+  Any other closed account keeps its link and can be restored.
+- **Linking a provider account that another account holds** is refused with the
+  way out: `provider_identity_linked` (delete that account first),
+  `provider_identity_in_use` (unlink it there first) or
+  `provider_identity_out_of_use` (that account is closed or suspended, and an
+  administrator can restore or erase it).
 - **An account that signs in only with the provider** confirms its own changes
   (a first password, an email, a phone number, deletion) by having signed in
   within the last ten minutes. Otherwise its owner signs out, continues with the provider
