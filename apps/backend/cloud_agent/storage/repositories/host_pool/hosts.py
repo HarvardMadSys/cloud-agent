@@ -26,6 +26,7 @@ from cloud_agent.storage._sql.host_slots import slots_beside_turns
 from cloud_agent.storage._sql.hosts import (
     CHANGING_NODE_SQL,
     COVERED_GROUP_SQL,
+    HOST_HEARD_AT_SQL,
     HOST_RETAINED_GROUP,
     SILENT_BY_PLAN_SQL,
     cancel_enroll_tokens,
@@ -336,8 +337,9 @@ class HostAdminMixin(HostPoolBase, HostPoolRepository):
             row = await conn.fetchrow(
                 "SELECT status, slots_used, drain_fence_active, removal_requested_at, "
                 "removal_moves_out, removal_leaves_unmoved, "
-                # Registering clears the heartbeat. Without a credential no machine has the name.
-                "credential_hash IS NOT NULL AND COALESCE(last_heartbeat_at, last_seen_at) "
+                # Without a credential no machine has the name.
+                "credential_hash IS NOT NULL "
+                f"AND {HOST_HEARD_AT_SQL.format(host='agent_runner_hosts')} "
                 ">= NOW() - make_interval(secs => $2) AS reporting, "
                 f"{slots_beside_turns('$1')} AS beside_turns, "
                 f"{CHANGING_NODE_SQL.format(host='$1')} AS changing_node "
@@ -480,7 +482,7 @@ class HostAdminMixin(HostPoolBase, HostPoolRepository):
                 SET status = '{HOST_OFFLINE}'
                 WHERE credential_hash IS NOT NULL
                   AND status IN ('{HOST_ENROLLING}', '{HOST_ONLINE}')
-                  AND COALESCE(last_heartbeat_at, first_seen_at)
+                  AND {HOST_HEARD_AT_SQL.format(host="agent_runner_hosts")}
                       < NOW() - make_interval(secs => $1)
                 RETURNING host
                 """,

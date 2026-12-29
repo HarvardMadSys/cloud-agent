@@ -460,3 +460,21 @@ async def test_a_host_is_taken_from_a_deployment_only_while_it_holds_it(
     assert await hosts.remove_host(host=_HOST) == "fenced"
     assert await hosts.remove_host(host=_HOST, force=True) == "still_reporting"
     assert await hosts.remove_host(host=_HOST, force=True, reason="deployment") == "ok"
+
+
+async def test_the_reaper_waits_for_the_first_heartbeat_after_registering_again(
+    host_pool_db: asyncpg.Pool, hosts: PostgresHostPoolRepository
+):
+    await _enrol(hosts)
+    await host_pool_db.execute(
+        "UPDATE agent_runner_hosts SET first_seen_at=NOW() - INTERVAL '1 day' WHERE host=$1", _HOST
+    )
+    assert await _register(hosts, await _issue(hosts, "again"), credential="cred-again")
+
+    assert await hosts.reap_offline_hosts(interval_seconds=30, missed_intervals=3) == []
+
+    await host_pool_db.execute(
+        "UPDATE agent_runner_hosts SET last_seen_at=NOW() - INTERVAL '2 minutes' WHERE host=$1",
+        _HOST,
+    )
+    assert await hosts.reap_offline_hosts(interval_seconds=30, missed_intervals=3) == [_HOST]

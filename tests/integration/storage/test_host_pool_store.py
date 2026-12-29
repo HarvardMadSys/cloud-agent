@@ -633,7 +633,7 @@ async def test_the_reaper_marks_only_silent_enrolled_hosts_offline(
     await hosts.register_host(host="never-came-up", credential_hash=hash_secret("cred"))
     async with host_pool_db.acquire() as conn:
         await conn.execute(
-            "UPDATE agent_runner_hosts SET first_seen_at = NOW() - INTERVAL '1 hour' "
+            "UPDATE agent_runner_hosts SET last_seen_at = NOW() - INTERVAL '1 hour' "
             "WHERE host = 'never-came-up'"
         )
     await _enrol(host_pool_store, "disabled", hosts=hosts)
