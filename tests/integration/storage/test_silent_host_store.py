@@ -2,10 +2,12 @@
 
 from __future__ import annotations
 
+import asyncio
 from typing import TYPE_CHECKING
 
 import pytest
 from tests.support.agent_jobs import shared_claim_attestation as _shared_claim_attestation
+from tests.support.db import wait_for_lock_wait
 from tests.support.follow_ups import append_follow_up
 from tests.support.sandbox_restores import (
     ARCHIVE_HOST as _ARCHIVE_HOST,
@@ -159,3 +161,24 @@ async def test_a_turn_a_host_claimed_before_going_silent_keeps_its_group(
 
     assert await _claim(job_store, "runner-c", _RESTORE_HOST) is None
     assert (await _state(job_pool))["state"] == "stopped"
+
+
+async def test_silent_hosts_are_taken_offline_in_the_order_a_save_locks_them(
+    job_pool, job_store: Storage
+):
+    """A save of two servers locks them by name, and must not wait for what waits for it."""
+    for host in ("runner-z", "runner-a"):
+        await _host(job_store, host, _RESTORE_HOST)
+        await _silent_for(job_pool, 600, host)
+
+    async with job_pool.acquire() as conn, conn.transaction():
+        await conn.execute("SELECT 1 FROM agent_runner_hosts WHERE host = 'runner-a' FOR UPDATE")
+        reaping = asyncio.create_task(
+            job_store.host_pool.reap_offline_hosts(interval_seconds=15, missed_intervals=3)
+        )
+        await wait_for_lock_wait(job_pool, "status = 'offline'")
+        await conn.execute(
+            "SELECT 1 FROM agent_runner_hosts WHERE host = 'runner-z' FOR UPDATE NOWAIT"
+        )
+
+    assert set(await reaping) == {"runner-a", "runner-z"}

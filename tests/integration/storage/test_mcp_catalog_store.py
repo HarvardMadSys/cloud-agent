@@ -13,6 +13,7 @@ import pytest
 from tests.support.db import assert_pool_idle
 
 from cloud_agent.mcp.catalog import McpCatalog
+from cloud_agent.settings import SETTINGS_BY_KEY
 from cloud_agent.storage.repositories.mcp_catalog import PostgresMcpCatalogRepository
 
 pytestmark = [pytest.mark.dbtest, pytest.mark.asyncio]
@@ -222,6 +223,20 @@ async def test_a_scan_is_discarded_by_a_save_of_the_registry_address(mcp_pool):
         assert stored is not None
         names = [name async for batch in stored.batches for _, name, _, _ in batch]
     assert names == ["com.example/server-0"]
+
+
+@pytest.mark.parametrize("stored", ['"values" - $1', "jsonb_set(\"values\", ARRAY[$1], 'null')"])
+async def test_a_registry_address_returned_to_its_default_is_read_as_that(mcp_pool, stored):
+    """The save removes the value from the row, which the scan reads in SQL."""
+    default = SETTINGS_BY_KEY["mcp_registry_url"].default
+    await _store(mcp_pool, [_entry(0)])
+    await mcp_pool.execute(f'UPDATE agent_settings SET "values" = {stored}', "mcp_registry_url")
+
+    repository = PostgresMcpCatalogRepository(mcp_pool)
+    sync = await repository.begin_mcp_catalog_sync()
+    assert sync.registry_url == default
+    saved = await repository.save_mcp_catalog([[json.dumps(_entry(1))]], sync)
+    assert (saved.saved_at is not None, saved.registry_url) == (True, default)
 
 
 async def test_an_interrupted_scan_reads_on_after_a_save_of_another_setting(mcp_pool):

@@ -6,6 +6,7 @@ import json
 from typing import TYPE_CHECKING, override
 
 from cloud_agent.domain.audited_changes import audited_changes
+from cloud_agent.domain.configuration import Edit
 from cloud_agent.domain.errors import Refused
 from cloud_agent.domain.sandbox_group import DeletionState, GroupState
 from cloud_agent.ports.host_pool import HostPoolRepository
@@ -15,10 +16,12 @@ from cloud_agent.sandbox_archive.sandbox_archive_credentials import (
     stored_archive_policy,
 )
 from cloud_agent.storage._sql.admin_audit import insert_audit_row
+from cloud_agent.storage._sql.configuration import save_documents
+from cloud_agent.storage._sql.documents import ServersDocument
 from cloud_agent.storage._sql.hosts import CONTINUABLE_GROUP_SQL
 from cloud_agent.storage._sql.rows import load_json
 from cloud_agent.storage._sql.runner_policy import archive_settings, lock_runner_policy
-from cloud_agent.storage.repositories.host_pool._common import HostPoolBase, _changed_settings
+from cloud_agent.storage.repositories.host_pool._common import HostPoolBase
 from cloud_agent_shared.sandbox_archive_settings import SandboxArchivePolicy
 
 if TYPE_CHECKING:
@@ -133,44 +136,11 @@ class SettingsMixin(HostPoolBase, HostPoolRepository):
         self, *, changes: Mapping[str, int | None], actor_id: str, admin_ip: str
     ) -> None:
         async with self._pool.acquire() as conn, conn.transaction():
-            await lock_runner_policy(conn, exclusive=True)
-            stored = await conn.fetchval(
-                "SELECT host_settings FROM agent_runner_policy WHERE id FOR UPDATE"
-            )
-            previous = dict(load_json(stored) or {})
-            values = _changed_settings(previous, changes)
-            changed = audited_changes(previous, values)
-            if not changed:
-                return
-            # Upsert for the same reason the pin and the version selection are
-            # one: against a database whose singleton row is missing, a bare
-            # UPDATE touches nothing and still reports success.
-            revision = await conn.fetchval(
-                """
-                INSERT INTO agent_runner_policy
-                    (id, host_settings, host_settings_import_excluded, host_settings_revision)
-                VALUES (TRUE, $1::jsonb, $2::text[], 1)
-                ON CONFLICT (id) DO UPDATE
-                SET host_settings = EXCLUDED.host_settings,
-                    host_settings_revision = agent_runner_policy.host_settings_revision + 1,
-                    host_settings_import_excluded = ARRAY(
-                        SELECT DISTINCT key FROM unnest(
-                            agent_runner_policy.host_settings_import_excluded ||
-                            EXCLUDED.host_settings_import_excluded
-                        ) AS touched(key)
-                    ),
-                    updated_at = NOW()
-                RETURNING host_settings_revision
-                """,
-                json.dumps(values),
-                list(changed),
-            )
-            await insert_audit_row(
+            await save_documents(
                 conn,
-                action="agent.host_settings.set",
+                [ServersDocument(Edit("servers", changes))],
                 actor_id=actor_id,
                 admin_ip=admin_ip,
-                details={"revision": revision, "changes": changed},
             )
 
     @override

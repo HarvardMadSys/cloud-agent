@@ -189,10 +189,32 @@ Entering the same value again is enough.
 The API is `GET /admin/agent/settings` and `PUT /admin/agent/settings` with a
 partial body such as `{"settings": {"max_attempts": 3}}`. Add
 `"expected_revision"` with the `revision` you read to have the write refused with
-409 if someone saved in the meantime. The editor always sends it. After a 409 it
-reads the settings again and, unless one of your own changes was made elsewhere
-too, saves at the new revision. Writes appear
-in the Audit log.
+409 if someone changed one of the same settings in the meantime. The editor always
+sends it. After a 409 it reads the settings again and, unless one of your own
+changes was made elsewhere too, saves at the new revision. `null` returns a setting
+to its default and removes the saved value. Writes appear in the Audit log.
+
+`PUT /admin/agent/configuration` saves changes to several documents together, or
+none of them: `application`, `servers` (the settings of every server and the
+server for new sandboxes) and `server` (one server's own settings and its turns
+at once, with `host`). Each names in `reviewed_revision` the revision its changes
+were reviewed against, and in `reviewed` that of each setting that was reviewed
+at another one, such as `{"slots": 9}`. `note` is recorded as the reason:
+
+```json
+{"note": "Builds ran out of memory",
+ "documents": [
+   {"document": "servers", "reviewed_revision": 7, "changes": {"sandbox_memory_mib": 8192}}]}
+```
+
+Two administrators who changed different settings both succeed. A setting that
+somebody else changed since the review is answered with
+`409 configuration_changed`, its value, who changed it and when. The audit
+records of the revisions in between say so; where one is missing, every setting
+that was reviewed before it is a conflict. `422 settings_refused` names every
+setting that cannot be saved. Nothing is saved in either case.
+`503 settings_saved_not_loaded` means that the changes are saved, and that the
+process that answered cannot decrypt a saved secret.
 
 Listeners pick up saved changes every five seconds; a setting's summary says so
 when a change waits for more than that. The web server reads the public

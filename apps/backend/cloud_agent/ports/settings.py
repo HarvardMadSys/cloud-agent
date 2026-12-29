@@ -33,8 +33,14 @@ class SettingsRepository(Protocol):
         that changes nothing keeps the revision and records nothing, and a
         first save of a default records nothing either.
 
-        With ``expected_revision``, raise ``SettingsRevisionConflict`` unless
-        the stored settings are still at that revision. The check holds the row
-        lock, so two updates reviewed against one revision cannot both apply.
+        ``None`` returns a setting to its default and removes the stored value.
+
+        With ``expected_revision``, raise ``SettingsRevisionConflict`` where
+        somebody else changed one of these settings since that revision, as
+        ``Storage.configuration`` tells it. The check holds the row lock, so
+        of two updates of one setting reviewed against one revision only the
+        first applies.
+
+        Raises ``InvalidSetting`` for a value the others refuse.
         """
         ...
