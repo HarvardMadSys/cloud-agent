@@ -17,7 +17,7 @@ from typing import TYPE_CHECKING, Any
 
 import pytest
 
-from cloud_agent_host.container import chat_sandbox, chat_sandbox_members
+from cloud_agent_host.container import chat_sandbox_members, sandbox_terminals
 from cloud_agent_host.container.chat_sandbox import ChatSandboxManager, ChatSandboxSpec
 from cloud_agent_host.container.chat_sandbox_models import (
     ACTIVATION_TMPFS,
@@ -553,7 +553,7 @@ class _Sandbox:
         exact = self.manager.exact
         monkeypatch.setattr(exact, "exec_target", lambda *_args, **_kwargs: (self.current, None))
         monkeypatch.setattr(exact, "require", lambda _spec: self.current)
-        for module in (chat_sandbox, chat_sandbox_members):
+        for module in (chat_sandbox_members, sandbox_terminals):
             monkeypatch.setattr(
                 module, "spawn_target", lambda _manager, _spec, env, **_kwargs: (self.current, env)
             )
