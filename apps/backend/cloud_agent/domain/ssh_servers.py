@@ -5,6 +5,8 @@ from __future__ import annotations
 import re
 from typing import Literal
 
+from cloud_agent.domain.errors import Refused
+
 #: An owner's note to the agent.
 MAX_DESCRIPTION_CHARS = 200
 MAX_ADDRESS_CHARS = 253
@@ -49,13 +51,22 @@ def require_host_name(name: str) -> str:
     return name
 
 
-class SshServerConflict(Exception):
+class SshServerConflict(Refused):
     """Another of the owner's servers already has this name."""
 
+    def __init__(self, name: str) -> None:
+        super().__init__(
+            "conflict", "ssh_server_name_taken", f"You already have a server named {name}."
+        )
 
-class SshServerUnavailable(Exception):
+
+class SshServerUnavailable(Refused):
     """A chat asked for servers that are not the owner's ready servers."""
 
     def __init__(self, server_ids: list[str]) -> None:
-        super().__init__(", ".join(server_ids))
+        super().__init__(
+            "invalid",
+            "ssh_server_unavailable",
+            "Only servers that passed their check can be selected.",
+        )
         self.server_ids = server_ids

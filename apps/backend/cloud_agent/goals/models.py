@@ -11,6 +11,7 @@ from typing import Literal
 
 from pydantic import BaseModel
 
+from cloud_agent.domain.errors import Refused
 from cloud_agent.domain.goals import GoalPauseReason  # noqa: TC001 - Pydantic model field.
 from cloud_agent_shared.runtime_catalog import runtimes_with
 
@@ -35,8 +36,15 @@ class GoalLimits(BaseModel):
     max_objective_chars: int = MAX_OBJECTIVE_CHARS
 
 
-class GoalConflict(ValueError):
+class GoalConflict(Refused):
     """A write made against a revision the goal has already moved past."""
+
+    def __init__(self) -> None:
+        super().__init__(
+            "conflict",
+            "goal_revision_conflict",
+            "This goal changed while you were editing it. Reload and try again.",
+        )
 
 
 class GoalView(BaseModel):

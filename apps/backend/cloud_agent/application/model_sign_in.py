@@ -95,8 +95,17 @@ SETUP_SECONDS = 420
 SETUP_CLAIM_SECONDS = 600
 
 
-class SignInLimitReached(Exception):
+class SignInLimitReached(Refused):
     """The owner started :data:`STARTS_PER_HOUR` sign-ins in the last hour; none was issued."""
+
+    def __init__(self) -> None:
+        super().__init__(
+            "limited",
+            "model_sign_in_rate_limited",
+            "You started signing in too many times in the last hour. "
+            "Try again later, or add the connection by hand.",
+            retry_after_seconds=3600,
+        )
 
 
 class SignInStorage(Protocol):

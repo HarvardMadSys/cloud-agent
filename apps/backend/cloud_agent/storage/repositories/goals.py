@@ -169,7 +169,7 @@ class PostgresGoalRepository(GoalRepository):
                 return None
             revision = int(current["goal_revision"] or 0)
             if expected_revision is not None and expected_revision != revision:
-                raise GoalConflict("This goal changed since you read it. Reload and try again.")
+                raise GoalConflict
             if await conn.fetchval(
                 ROUND_AS_WRITTEN_SQL,
                 thread_id,
@@ -305,7 +305,7 @@ class PostgresGoalRepository(GoalRepository):
                     user_id,
                 )
                 if current is not None and expected_revision != int(current["goal_revision"] or 0):
-                    raise GoalConflict("This goal changed since you read it. Reload and try again.")
+                    raise GoalConflict
             cleared = await conn.fetchval(
                 """
                 UPDATE agent_threads
