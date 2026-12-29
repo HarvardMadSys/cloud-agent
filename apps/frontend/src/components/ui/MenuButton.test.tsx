@@ -46,4 +46,18 @@ describe('a button with a menu', () => {
     fireEvent.keyDown(button, { key: 'ArrowDown' });
     expect(screen.queryByRole('menu')).not.toBeInTheDocument();
   });
+
+  it('closes its menu when it becomes busy, and has the focus again', () => {
+    const items = [{ label: 'CSV', onSelect: vi.fn() }];
+    const { rerender } = render(<MenuButton label="Export" items={items} />);
+    const button = screen.getByRole('button', { name: 'Export' });
+    fireEvent.click(button);
+    screen.getByRole('menuitem', { name: 'CSV' }).focus();
+    rerender(<MenuButton label="Export" items={items} busy />);
+    expect(screen.queryByRole('menu')).not.toBeInTheDocument();
+    expect(button).toHaveFocus();
+    // It does not open by itself once it is free.
+    rerender(<MenuButton label="Export" items={items} />);
+    expect(screen.queryByRole('menu')).not.toBeInTheDocument();
+  });
 });

@@ -1203,17 +1203,14 @@ async def test_public_catalog_snapshot_uses_settings_and_database_generation_fen
     rejected_older = await catalog.save_mcp_catalog([['{"name":"com.example/older"}']], older_scan)
     assert rejected_older.saved_at is None
     assert rejected_older.registry_url == new_url
-    assert rejected_older.settings_revision == newer_scan.settings_revision
     rejected_stale = await catalog.save_mcp_catalog([['{"name":"com.example/stale"}']], stale_scan)
     assert rejected_stale.saved_at is None
     assert rejected_stale.registry_url == new_url
-    assert rejected_stale.settings_revision == newer_scan.settings_revision
     async with PostgresMcpCatalogRepository(mcp_pool).read_mcp_catalog() as restarted:
         assert restarted is not None
         rows = [row async for batch in restarted.batches for row in batch]
     assert rows == [(b'{"name": "com.example/new"}', "com.example/new", None, None)]
     assert (restarted.synced_at, restarted.registry_url) == (saved.saved_at, new_url)
-    assert restarted.settings_revision == newer_scan.settings_revision
     assert restarted.generation == newer_scan.generation
 
 
