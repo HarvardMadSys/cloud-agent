@@ -90,12 +90,14 @@ export function TurnFacts({
     ]);
   }
   // Of every run of the turn; the resources below are the latest one's.
-  const used = runResourceCells(run.resource_summary);
-  facts.push(
-    ['CPU used', <Used key="cpu" cell={used.cpu} />],
-    ['Peak memory', <Used key="memory" cell={used.memory} />],
-    ['Measured', <Used key="measured" cell={used.state} />],
-  );
+  if (run.resource_summary) {
+    const used = runResourceCells(run.resource_summary);
+    facts.push(
+      ['CPU used', <Used key="cpu" cell={used.cpu} />],
+      ['Peak memory', <Used key="memory" cell={used.memory} />],
+      ['Measured', <Used key="measured" cell={used.state} />],
+    );
+  }
   facts.push([
     'Task',
     taskHref && run.thread_id ? (

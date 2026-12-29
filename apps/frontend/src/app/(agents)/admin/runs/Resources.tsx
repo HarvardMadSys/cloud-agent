@@ -133,7 +133,12 @@ function Aside({ warning = false, children }: { warning?: boolean; children: Rea
 
 type Tool = NonNullable<AttemptResourcesApi['tool_calls']>[number];
 
-const FIGURE = { folds: 'phone', end: true, width: 'w-[13%]', bones: ['w-10'] } as const;
+const FIGURE = {
+  folds: 'phone',
+  end: true,
+  width: 'w-[13%] list-narrow:w-[14%]',
+  bones: ['w-10'],
+} as const;
 
 const TOOL_COLUMNS: ListColumn<Tool>[] = [
   {
@@ -273,7 +278,7 @@ function Processes({
   const figure = `${DATA_TD} ${NUMERIC} whitespace-nowrap`;
   return (
     <Disclosure
-      className="border-b border-border/60"
+      className="border-y border-border/60"
       row
       summary={
         <>
@@ -283,7 +288,7 @@ function Processes({
           </span>
         </>
       }
-      summaryClassName={`py-2.5 ${SECTION_HEADING}`}
+      summaryClassName={`!px-0 py-2.5 ${SECTION_HEADING}`}
     >
       <div className="pb-3">
         {processes.length ? (
