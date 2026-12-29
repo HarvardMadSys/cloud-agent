@@ -2690,7 +2690,7 @@ def test_claude_fork_flushes_the_source_before_reading_its_historical_boundary(m
     monkeypatch.setattr(factory, "_read_fork_journal", lambda *_args: None)
     monkeypatch.setattr(factory, "_write_fork_journal", lambda *_args: None)
 
-    def fork_claude(_manager, spec, source_id, launch, source_native_turn_no, _latest):
+    def fork_claude(_manager, spec, source_id, launch, source_native_turn_no, *_told):
         assert lifecycle == ["flush"]
         assert spec == _spec()
         assert launch == source_launch
@@ -2939,7 +2939,7 @@ def test_native_fork_tracks_activity_but_does_not_lock_a_sibling_operation(
 
     def native_forker(spec, source_transport, operation_id, target_launch, *turn_nos):
         assert source_transport.native_session_id == "native-source"
-        assert (operation_id, turn_nos) == ("fork-one", (1, NumberedTurns(3)))
+        assert (operation_id, turn_nos) == ("fork-one", (1, NumberedTurns(3), None))
         assert target_launch.plugins == source_transport.launch.plugins
         token, peer = supervisor.operation_opened("athr_peer")
         assert peer.operation_count == 1
@@ -3114,7 +3114,7 @@ async def test_sandbox_manager_fork_materializes_reserved_target_and_replays_sta
         assert refused.status_code == 409, refused.text
         assert "slot is already occupied" in refused.json()["detail"]
 
-    assert fork_calls == [("fork-reserved-target", 1, NumberedTurns(3, 0, 2))]
+    assert fork_calls == [("fork-reserved-target", 1, NumberedTurns(3, 0, 2), None)]
     assert first.json()["target_native_session_id"] == "native-child"
     assert retried.json()["target_native_session_id"] == "native-child"
     assert retried.json()["target_residency_generation"] == 11

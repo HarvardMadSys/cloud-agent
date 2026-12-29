@@ -24,6 +24,7 @@ import cloud_agent_host.runtimes.claude.session as claude_session
 from cloud_agent_host.container.sandbox import SandboxSpec
 from cloud_agent_host.runtimes import ERROR, ClaudeCodeRuntime
 from cloud_agent_host.runtimes.live import driver_for
+from cloud_agent_shared.fork_prompt import fork_prompt
 
 pytestmark = pytest.mark.external
 MODEL = "deepseek-v4-flash"
@@ -332,3 +333,72 @@ def test_closed_native_source_forks_at_the_selected_settled_reply(
     assert source_result.status == "completed"
     assert source.runtime.session_id == source_id
     assert_source_history(gateway.requests[-1], expected)
+
+
+def test_a_message_read_after_the_answer_does_not_move_a_fork(native_driver, monkeypatch):
+    """Claude keeps the id that a message was sent with, by which the helper knows it."""
+    pytest.importorskip("claude_agent_sdk")
+    _gateway, open_session, config = native_driver
+    monkeypatch.setenv("CLAUDE_CONFIG_DIR", str(config))
+    workdir = str(config.parent / "workspace")
+    helper = runpy.run_path(
+        str(Path(__file__).resolve().parents[2] / "deploy/sandbox/claude-session-fork"),
+        run_name="test_claude_session_fork",
+    )
+    source = open_session()
+    turn = source.start_turn(drivers.TurnInput(prompt="Build it.", model=MODEL))
+    # As if a tool ran, whose end the host has not read. Claude has no tool and answers at once.
+    turn._open_tool_uses.add("toolu_ended")
+    events = turn.iter_events()
+    next(event for event in events if "init" in json.dumps(event.payload, default=str))
+    assert turn.inject("Also test it.", message_id="apmsg_late").accepted
+    taken = [event for event in events if event.event_type == "user_message"]
+    assert taken == [], "Claude read the message in time"
+    if source.retire_after_turn:
+        source_id = source.runtime.session_id
+        source.close()
+        source = open_session(source_id)
+    _turn(source, "Also test it.")
+    _turn(source, "Commit.")
+    source_id = source.runtime.session_id
+    source.close()
+
+    entries = helper["_session_entries"](source_id, directory=workdir)
+    assert sum(map(helper["_is_late_message"], entries)) == 1
+    prompts = [
+        entry["message"]["content"][0]["text"]
+        for entry in entries
+        if helper["_is_platform_user"](entry)
+    ]
+    assert prompts == ["Build it.", "Also test it.", "Commit."]
+
+
+def test_a_fork_finds_its_turn_beside_commands_claude_does_not_run(native_driver, monkeypatch):
+    """Claude writes the prompt of such a command, but not as a user's message."""
+    pytest.importorskip("claude_agent_sdk")
+    _gateway, open_session, config = native_driver
+    monkeypatch.setenv("CLAUDE_CONFIG_DIR", str(config))
+    helper = runpy.run_path(
+        str(Path(__file__).resolve().parents[2] / "deploy/sandbox/claude-session-fork"),
+        run_name="test_claude_session_fork",
+    )
+    source = open_session()
+    sent = ["Build it.", "/status", "Test it.", "/help", "/status", "Commit.", "/status"]
+    for prompt in sent:
+        _turn(source, prompt)
+    source_id = source.runtime.session_id
+    source.close()
+
+    entries = helper["_session_entries"](source_id, directory=str(config.parent / "workspace"))
+    held = [entry for entry in entries if helper["_is_platform_user"](entry)]
+    assert [helper["_prompt_texts"](entry) for entry in held] == [[prompt] for prompt in sent]
+    ends = {}
+    for number, prompt in enumerate(sent, start=1):
+        if not prompt.startswith("/"):
+            asked = helper["Prompt"](*fork_prompt(prompt, 1, 1))
+            place = helper["place_of_prompt"](entries, asked)
+            assert place == number
+            ends[number] = helper["assistant_anchor"](entries, place)
+    order = [entry["uuid"] for entry in entries]
+    assert order.index(ends[1]) < order.index(held[1]["uuid"]) < order.index(held[2]["uuid"])
+    assert order.index(ends[3]) < order.index(held[3]["uuid"]) < order.index(ends[6])
