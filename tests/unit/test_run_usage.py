@@ -73,11 +73,11 @@ def test_an_input_of_zero_beside_the_cache_is_a_count():
     assert _prompt("claude-code", _call({"input_tokens": 100}, usage_id="response"), whole) == 230
 
 
-@pytest.mark.parametrize("runtime", ["claude-code", "muse"])
-def test_all_the_input_is_unknown_without_its_cache_or_for_an_unchecked_runtime(runtime):
+@pytest.mark.parametrize(("runtime", "prompt"), [("claude-code", 300), ("muse", None)])
+def test_all_the_input_is_what_is_told_of_it_and_unknown_for_an_unchecked_runtime(runtime, prompt):
     call = _call({"input_tokens": 100, "cache_read_tokens": 200})
     tokens = reported_tokens(runtime, [call])
-    assert (tokens.prompt_tokens, tokens.input_tokens) == (None, 100)
+    assert (tokens.prompt_tokens, tokens.input_tokens) == (prompt, 100)
 
 
 @pytest.mark.parametrize("runtime", ["claude-code", "codex"])
