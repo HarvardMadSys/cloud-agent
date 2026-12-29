@@ -6,7 +6,7 @@ import type { AgentJobApiState } from '@/lib/api/agents';
 
 import { useAccountNames } from '../accountNames';
 import { useServerNames } from '../serverNames';
-import { agentName } from '../settings/AgentVersions';
+import { agentName } from '../agents/agentNames';
 import type { ActivityLevel } from './filters';
 
 const RESULTS: { value: AgentJobApiState | ''; label: string }[] = [

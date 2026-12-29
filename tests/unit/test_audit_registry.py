@@ -25,6 +25,7 @@ from cloud_agent.domain.audit import (
     attribute,
 )
 from cloud_agent.schemas.compute import PROVIDER_DEFAULTS
+from cloud_agent.storage._sql.documents import DOCUMENTS
 
 ROOT = Path(__file__).resolve().parents[2]
 BACKEND = ROOT / "apps" / "backend" / "cloud_agent"
@@ -66,6 +67,7 @@ _COMPUTED = {
     ("storage/repositories/compute/profiles.py", "insert_audit_row"),  # _save_default(action=...)
     # _audit(request, store, actor, "<name>", ...), see _provided_model_actions
     ("api/admin_operator_models.py", "log_admin_action"),
+    ("storage/_sql/configuration.py", "insert_audit_row"),  # the ``actions`` of each document
 }
 
 
@@ -154,6 +156,8 @@ def test_every_action_a_writer_names_is_known_and_declared() -> None:
     provided = _provided_model_actions()
     assert len(provided) == 6, "admin_operator_models writes a different set of actions?"
     assert sorted(provided - set(ACTIONS)) == []
+    saves = {action for document in DOCUMENTS.values() for action in document.actions}
+    assert sorted(saves - set(ACTIONS)) == []
 
 
 def test_reads_and_checks_are_not_audited() -> None:

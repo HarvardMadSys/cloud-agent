@@ -11,7 +11,7 @@ from pydantic import BaseModel
 
 from cloud_agent_host.refused_call import Refused
 from cloud_agent_host.session_lifecycle import CONFLICT_HEADER
-from cloud_agent_shared.contract.call import REFUSAL_HEADER, Call, Lines, NoFields
+from cloud_agent_shared.contract.call import REFUSAL_HEADER, Call, Lines, NoFields, Refusal
 
 if TYPE_CHECKING:
     from collections.abc import Awaitable, Callable, Iterator
@@ -26,10 +26,27 @@ _ROUTE_ATTRIBUTE = "__sandbox_manager_route__"
 _CALL_ATTRIBUTE = "__sandbox_manager_call__"
 
 
-def route(method: str, path: str) -> Callable[[_Endpoint], _Endpoint]:
-    """Declare that the decorated method answers ``method`` requests for ``path``."""
+def route(
+    method: str, path: str, *, refusals: tuple[Refusal, ...] = ()
+) -> Callable[[_Endpoint], _Endpoint]:
+    """Declare that the decorated method answers ``method`` requests for ``path``.
+
+    A :class:`Refused` that it raises is named to the caller if it is one of ``refusals``.
+    """
 
     def declare(endpoint: _Endpoint) -> _Endpoint:
+        if refusals:
+
+            @functools.wraps(endpoint)
+            async def answer(*args: Any, **kwargs: Any) -> Any:
+                try:
+                    return await endpoint(*args, **kwargs)
+                except Refused as exc:
+                    if exc.refusal in refusals:
+                        exc.headers = {**(exc.headers or {}), REFUSAL_HEADER: exc.refusal.code}
+                    raise
+
+            return route(method, path)(answer)  # type: ignore[return-value]
         setattr(endpoint, _ROUTE_ATTRIBUTE, (method, path))
         return endpoint
 

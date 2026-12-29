@@ -56,7 +56,7 @@
   max-width: 100%;
 }
 
-/* A phone's header has no width for all three, so the badge can take a third line there. */
+/* Beside a wide sidebar there is no width for all three, so the badge can take a third line. */
 @container conversation-header (width < 26rem) {
   .agent-conversation-header[data-rows='two'] .agent-conversation-details {
     flex-wrap: wrap;
@@ -206,7 +206,7 @@
 }
 
 /*
- * A phone's header, or one beside the sidebar on a tablet: Stop is its square alone, the to-dos'
+ * A header beside the sidebar on a tablet: Stop is its square alone, the to-dos'
  * toggle is left to the line on the message box, and Changes takes no room before the turn has
  * changed a file and then leads the row beside the subagents, so that it moves nothing after it
  * (`HeaderControls.tsx`).
@@ -248,6 +248,25 @@
 @container conversation-header (width < 22rem) {
   .agent-conversation-meter,
   .agent-conversation-slot[data-shown='false'] {
+    display: none;
+  }
+}
+
+/*
+ * A phone's window has one bar, the shell's. What a page puts in it (`phoneBar.tsx`) takes the place
+ * of the app's name and the account, and its way back that of the task list's button.
+ */
+@media theme('phone') {
+  .app-bar:has(> [data-page-bar]:not(:empty)) {
+    @apply border-b border-border pr-[max(0.25rem,var(--ui-safe-right))];
+  }
+
+  .app-bar > [data-page-bar]:not(:empty) {
+    display: flex;
+  }
+
+  .app-bar > [data-page-bar]:not(:empty) ~ .app-bar-own,
+  .app-bar:has([data-bar-back]) #agents-sidebar-toggle {
     display: none;
   }
 }

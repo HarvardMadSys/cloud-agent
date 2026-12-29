@@ -17,6 +17,11 @@ import {
 export type ChartMeasure = UsageMetric | 'cost';
 
 export interface ChartDay {
+  /** `Sep 23`, and whether only a part of it counts. */
+  name: string;
+  turns: number;
+  /** Requests that the cost of the day leaves out. */
+  unpriced?: number;
   /** Null where it is unknown, not zero: the turns reported nothing, or no request has a price. */
   value: number | null;
   partial: boolean;
@@ -35,23 +40,25 @@ function reportedDay(day: AdminUsageDay, metric: UsageMetric): ChartDay {
   const reported = metricValue(day.usage, metric);
   const value = reported === null && day.usage.run_count > 0 ? null : (reported ?? 0);
   const short = compactCount(value);
+  const name = `${shortDay(day.date)}${isPartialDay(day) ? ' (part of the day)' : ''}`;
   return {
+    name,
+    turns: day.usage.run_count,
     value,
     partial: isPartialDay(day),
     full: metric === 'turns' && value !== null ? number(value) : short,
     short,
     exact: reported === null ? null : number(reported),
-    reading: reportedReading(day, metric, value),
+    reading: `${name} · ${reportedReading(day, metric, value)}`,
   };
 }
 
 function reportedReading(day: AdminUsageDay, metric: UsageMetric, value: number | null): string {
-  const name = `${shortDay(day.date)}${isPartialDay(day) ? ' (part of the day)' : ''}`;
-  if (day.usage.run_count === 0) return `${name} · no turns`;
+  if (day.usage.run_count === 0) return 'no turns';
   const turns = count(day.usage.run_count, 'turn');
-  if (metric === 'turns') return `${name} · ${turns}`;
-  if (value === null) return `${name} · ${turns}, no usage reported yet`;
-  return `${name} · ${compactCount(value)} · ${turns}`;
+  if (metric === 'turns') return turns;
+  if (value === null) return `${turns}, no usage reported yet`;
+  return `${compactCount(value)} · ${turns}`;
 }
 
 const HALF_A_CENT = 5_000;
@@ -70,10 +77,14 @@ function costDay(day: AdminUsageDay, costs: Map<string, AdminUsageDayCost>, read
   const name = `${shortDay(day.date)}${partial ? ' (part of the day)' : whole}`;
   if (hasNoPrice(recorded)) {
     const reading = `${name} · ${count(requests, 'request')}, no price`;
-    return { value: null, partial, full: '—', short: '—', exact: null, reading };
+    const turns = day.usage.run_count;
+    return { name, turns, value: null, partial, full: '—', short: '—', exact: null, reading };
   }
   const without = unpriced ? `, ${number(unpriced)} with no price` : '';
   return {
+    name,
+    turns: day.usage.run_count,
+    unpriced: unpriced || undefined,
     value: cost,
     partial,
     full: dollars(cost),
@@ -90,6 +101,8 @@ const utcDay = (time: number) => new Date(time).toISOString().slice(0, 10);
 
 /** Of a day to come there is nothing to say. */
 const dayToCome = (day: AdminUsageDay): ChartDay => ({
+  name: shortDay(day.date),
+  turns: 0,
   value: 0,
   partial: false,
   full: '',
@@ -119,4 +132,43 @@ export function chartDays(
     const until = new Date(Math.min(Date.parse(day.until), readAt)).toISOString();
     return reportedDay({ ...day, until }, measure);
   });
+}
+
+/** One day of all turns, with what one user or model had of it. */
+export interface PartDay {
+  /** Of the day's bar, from none to all of it. Null where the part is not known. */
+  share: number | null;
+  /** `Sep 23 · 61 of 168 turns`. */
+  reading: string;
+  /** Both in full, for the tooltip. */
+  exact: string | null;
+}
+
+export function partDay(
+  whole: ChartDay,
+  part: ChartDay | undefined,
+  measure: ChartMeasure,
+): PartDay {
+  // Of a day on which nobody had anything there is no part to tell.
+  if (whole.turns === 0 && whole.value === 0 && !part?.value)
+    return { share: null, exact: null, reading: whole.reading };
+  // Without the part of a day, what is told is of all turns, and says so.
+  if (!part) return { share: null, exact: null, reading: `All turns, ${whole.reading}` };
+  const turns = `${number(part.turns)} of ${count(Math.max(part.turns, whole.turns), 'turn')}`;
+  if (part.value === null || whole.value === null) {
+    const unknown = `${whole.name} · ${turns}, no usage reported yet`;
+    return { share: null, exact: null, reading: measure === 'cost' ? part.reading : unknown };
+  }
+  // The two are read one after the other, so the later one can have a turn more.
+  const all = part.value > whole.value ? part : whole;
+  const share = whole.value > 0 ? Math.min(1, part.value / whole.value) : null;
+  const exact = `${part.exact} of ${all.exact}`;
+  const amount = `${part.short} of ${all.short}`;
+  const told = {
+    turns,
+    cost: `${amount} estimated${part.unpriced ? `, ${count(part.unpriced, 'request')} with no price` : ''}`,
+    tokens_in: `${amount} · ${turns}`,
+    tokens_out: `${amount} · ${turns}`,
+  }[measure];
+  return { share, exact, reading: `${whole.name} · ${told}` };
 }

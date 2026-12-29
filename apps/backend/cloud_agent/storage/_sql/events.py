@@ -6,7 +6,6 @@ import json
 from operator import itemgetter
 from typing import TYPE_CHECKING
 
-from cloud_agent.storage._sql.ledger import usage_summary_sql
 from cloud_agent.storage._sql.pending_messages import remove_pending_message
 from cloud_agent.storage._sql.trajectory_events import record_events
 from cloud_agent_shared.event_payloads import EncodedEventPayload, subagent_owned
@@ -18,18 +17,13 @@ if TYPE_CHECKING:
 
     from cloud_agent.domain.execution import ReportedEvent
 
-#: Stores the usage projection beside the payload, so usage reads never open the
-#: payload again. The parameters are cast because an ``INSERT … SELECT`` does not
-#: type them from the target columns. A ``client_seq`` the attempt already
-#: stored inserts nothing and returns no id.
-_INSERT_EVENT_SQL = f"""
+#: A ``client_seq`` the attempt already stored inserts nothing and returns no id.
+_INSERT_EVENT_SQL = """
     INSERT INTO agent_job_events
-        (job_id, attempt_id, seq, event_type, payload, client_seq, occurred_at, usage_summary)
-    SELECT $1::text, $2::bigint,
-           (SELECT COALESCE(MAX(seq), 0) + 1 FROM agent_job_events WHERE attempt_id = $2::bigint),
-           $3::text, event.payload, $5::bigint, $6::timestamptz,
-           {usage_summary_sql("event.payload")}
-    FROM (SELECT $4::jsonb AS payload) AS event
+        (job_id, attempt_id, seq, event_type, payload, client_seq, occurred_at)
+    VALUES ($1, $2,
+            (SELECT COALESCE(MAX(seq), 0) + 1 FROM agent_job_events WHERE attempt_id = $2),
+            $3, $4, $5, $6)
     ON CONFLICT (attempt_id, client_seq) WHERE client_seq IS NOT NULL DO NOTHING
     RETURNING id
 """
@@ -42,17 +36,17 @@ _INSERT_EVENT_SQL = f"""
 #: are drawn in. There is no conflict clause: the caller holds the attempt's row
 #: lock, so ``stored`` is all there is, and a conflict fails the batch (which
 #: the runner sends again whole) rather than leave an event without an id.
-_INSERT_EVENTS_SQL = f"""
+_INSERT_EVENTS_SQL = """
     WITH stored AS (
         SELECT id, client_seq FROM agent_job_events
         WHERE attempt_id = $2::bigint AND client_seq = ANY($5::bigint[])
     ),
     inserted AS (
         INSERT INTO agent_job_events
-            (job_id, attempt_id, seq, event_type, payload, client_seq, occurred_at, usage_summary)
+            (job_id, attempt_id, seq, event_type, payload, client_seq, occurred_at)
         SELECT $1::text, $2::bigint, newest.seq + row_number() OVER (ORDER BY event.ord),
                event.event_type, event.payload, event.client_seq,
-               event.occurred_at, {usage_summary_sql("event.payload")}
+               event.occurred_at
         FROM unnest($3::text[], $4::jsonb[], $5::bigint[], $6::timestamptz[])
                  WITH ORDINALITY AS event(event_type, payload, client_seq, occurred_at, ord),
              (SELECT COALESCE(MAX(seq), 0) AS seq FROM agent_job_events
@@ -204,6 +198,11 @@ _BUMP_CONVERSATION_SQL = f"""
     FROM conversation
     WHERE t.id = conversation.thread_id
 """
+
+
+def carries_model_usage(event_type: str, payload: dict[str, Any] | None) -> bool:
+    """Whether an event tells the tokens of a model call."""
+    return event_type == "usage" or isinstance((payload or {}).get("usage"), dict)
 
 
 def mirrors_answer(event_type: str, payload: dict[str, Any] | None) -> bool:

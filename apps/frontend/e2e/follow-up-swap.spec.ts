@@ -131,7 +131,6 @@ async function answerTimings(page: Page, claims: Record<string, string>) {
         started_at: claims[job_id],
         duration_ms: 60_000,
         tool_time_ms: 0,
-        tool_calls_truncated: false,
         tool_timing_exact: true,
       };
       return { job_id, attempts: [attempt] };

@@ -174,9 +174,7 @@ const RULES: { name: string; use: string; pattern: RegExp; allowed: Record<strin
     use: 'AppliedFilter in components/ui/FilterChip',
     pattern:
       /<(IconButton|[Bb]utton)\b(?:(?!<\/\1>)[\s\S])*?[Ff]ilter(?!\()(?:(?!<\/\1>)[\s\S])*?<CloseIcon/,
-    allowed: {
-      'app/(agents)/admin/database/DatabaseExplorer.tsx': 'a condition of a query, with its fields',
-    },
+    allowed: {},
   },
   {
     name: 'the touch size a control already has',

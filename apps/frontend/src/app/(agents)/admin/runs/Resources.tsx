@@ -8,7 +8,17 @@ import { ListTable, RowLine, type ListColumn } from '@/components/features/admin
 import { Disclosure } from '@/components/ui/Disclosure';
 
 import { formatBinaryBytes, formatCpu, formatDuration } from '@/lib/metricFormat';
-import type { AgentAttemptTelemetryApi, AttemptResourcesApi } from '@/lib/api/agents';
+import type { TurnResourceSummaryApi } from '@/lib/api/adminRuns';
+import type { Span } from '@/lib/api/agents/spans';
+import {
+  callDuration,
+  callPlaces,
+  isMeasured,
+  processObservation,
+  sawExit,
+  spansOfKind,
+  type ProcessObservation,
+} from '@/lib/trajectory/spans';
 import { LoadingLine } from '@/components/ui/LoadingLine';
 import { SECTION_HEADING, Section } from '@/components/ui/Section';
 import { Fact, Facts } from '@/components/ui/Facts';
@@ -17,7 +27,7 @@ import { TableScroll } from '@/components/ui/TableScroll';
 
 import { ReadNotice } from '../ReadNotice';
 import { useAdminView } from '../adminKept';
-import { attemptResources } from '../reads/activity';
+import { attemptTrajectory } from '../reads/activity';
 import { turnSummaryRows } from './presentTurnResources';
 import { EMPTY_VALUE, FINE_PRINT } from '../console';
 import { CAVEAT, SECTION_TEXT } from './detail';
@@ -30,11 +40,6 @@ const UNAVAILABLE = 'Unavailable';
 function Figure({ value }: { value: string | null }) {
   return value === null ? <span className={EMPTY_VALUE}>{UNAVAILABLE}</span> : value;
 }
-
-const TIMING: Record<string, string> = {
-  exact: 'Exact · hooks',
-  message: 'Approximate · messages',
-};
 
 export function Resources({
   jobId,
@@ -52,38 +57,45 @@ export function Resources({
   tokens: ReactNode;
 }) {
   const {
-    data: telemetry,
+    data: attempt,
     error,
     loading,
     stale,
     retry,
-  } = useAdminRead(useAdminView(attemptResources, jobId, attemptId), refreshKey, onAccessDenied);
+  } = useAdminRead(useAdminView(attemptTrajectory, jobId, attemptId), refreshKey, onAccessDenied);
 
-  const resources = telemetry?.resources;
+  const calls = spansOfKind(attempt?.spans ?? [], 'tool');
+  const observation = attempt ? processObservation(attempt) : null;
+  const measured = Boolean(attempt?.member_window || observation || calls.length);
   return (
     <>
       <div className="grid gap-x-12 gap-y-9 lg:grid-cols-2">
         {tokens}
-        <WholeSandbox resources={resources}>
+        <AgentAndTools summary={attempt?.member_window ?? null}>
           <ReadNotice error={error} stale={stale} what="figures" onRetry={retry} className="mb-4" />
-          {loading && !telemetry ? <LoadingLine>Loading measurements…</LoadingLine> : null}
-          {telemetry && !resources ? (
-            <p className={SECTION_TEXT}>Nothing was measured for this turn.</p>
+          {loading && !attempt ? <LoadingLine>Loading measurements…</LoadingLine> : null}
+          {attempt && !attempt.member_window ? (
+            <p className={SECTION_TEXT}>
+              {measured
+                ? 'No resource measurements were recorded for this turn.'
+                : 'Nothing was measured for this turn.'}
+            </p>
           ) : null}
-        </WholeSandbox>
+        </AgentAndTools>
       </div>
-      {telemetry && resources ? (
-        <>
-          <TurnResourceSummary telemetry={telemetry} />
-          <ToolCalls resources={resources} />
-        </>
+      {attempt && measured ? (
+        <ToolCalls
+          calls={calls}
+          processes={spansOfKind(attempt.spans, 'process')}
+          observation={observation}
+        />
       ) : null}
     </>
   );
 }
 
 /** The process events the observer lost, after its state, when it lost any. */
-function eventsLost(count: number | null | undefined): string {
+function eventsLost({ eventsLost: count }: ProcessObservation): string {
   return count ? ` · ${countOf(count, 'event', 'events')} lost` : '';
 }
 
@@ -93,16 +105,23 @@ const COLLECTION: Record<string, string> = {
 };
 
 /** What the agent and its tools used, with caveats attached to their values. */
-function TurnResourceSummary({ telemetry }: { telemetry: AgentAttemptTelemetryApi }) {
-  const summary = telemetry.resources?.turn_summary ?? null;
+function AgentAndTools({
+  summary,
+  children,
+}: {
+  summary: TurnResourceSummaryApi | null;
+  /** What stands over the figures, or in their place. */
+  children: ReactNode;
+}) {
   return (
     <Section
       id="agent-and-tools-heading"
       title="Agent and tools"
       actions={summary ? <Aside>{COLLECTION[summary.state]}</Aside> : null}
     >
+      {children}
       {summary ? (
-        <Facts look="columns" label="Agent and tools">
+        <Facts label="Agent and tools">
           {turnSummaryRows(summary).map((row) => (
             <Fact
               key={row.label}
@@ -114,9 +133,7 @@ function TurnResourceSummary({ telemetry }: { telemetry: AgentAttemptTelemetryAp
             </Fact>
           ))}
         </Facts>
-      ) : (
-        <p className={SECTION_TEXT}>No resource measurements were recorded for this turn.</p>
-      )}
+      ) : null}
     </Section>
   );
 }
@@ -131,7 +148,11 @@ function Aside({ warning = false, children }: { warning?: boolean; children: Rea
   );
 }
 
-type Tool = NonNullable<AttemptResourcesApi['tool_calls']>[number];
+/** A call and its place among the attempt's calls, by which the processes name it. */
+interface PlacedCall {
+  call: Span;
+  place: number;
+}
 
 const FIGURE = {
   folds: 'phone',
@@ -140,25 +161,25 @@ const FIGURE = {
   bones: ['w-10'],
 } as const;
 
-const TOOL_COLUMNS: ListColumn<Tool>[] = [
+const TOOL_COLUMNS: ListColumn<PlacedCall>[] = [
   {
     key: 'tool',
     label: 'Tool',
-    cell: (tool) => (
+    cell: ({ call, place }) => (
       <>
-        <span className="font-medium">{tool.tool_name || 'Tool'}</span>
+        <span className="font-medium">{call.name || 'Tool'}</span>
         <RowLine>
-          Call {tool.call_seq}
-          {tool.process_resources_partial ? ' · Incomplete' : ''}
+          Call {place}
+          {call.facts.process_resources_partial ? ' · Incomplete' : ''}
         </RowLine>
         <RowLine className="truncate font-mono">
-          <span title={tool.tool_use_id}>{tool.tool_use_id}</span>
+          <span title={call.facts.call_id}>{call.facts.call_id}</span>
         </RowLine>
         <RowLine className={PHONE_LINE}>
-          CPU <Figure value={formatCpu(tool.process_cpu_usec)} /> · memory{' '}
-          <Figure value={formatBinaryBytes(tool.process_mem_peak_bytes)} /> · read{' '}
-          <Figure value={formatBinaryBytes(tool.process_io_read_bytes)} /> · written{' '}
-          <Figure value={formatBinaryBytes(tool.process_io_write_bytes)} />
+          CPU <Figure value={formatCpu(call.facts.cpu_usec)} /> · memory{' '}
+          <Figure value={formatBinaryBytes(call.facts.mem_peak_bytes)} /> · read{' '}
+          <Figure value={formatBinaryBytes(call.facts.io_read_bytes)} /> · written{' '}
+          <Figure value={formatBinaryBytes(call.facts.io_write_bytes)} />
         </RowLine>
       </>
     ),
@@ -168,12 +189,10 @@ const TOOL_COLUMNS: ListColumn<Tool>[] = [
     label: 'Time',
     end: true,
     width: 'w-[17%] list-phone:w-[36%]',
-    cell: (tool) => (
+    cell: ({ call }) => (
       <>
-        <Figure value={formatDuration(tool.duration_ms)} />
-        <RowLine>
-          <Figure value={TIMING[tool.timing_source] ?? null} />
-        </RowLine>
+        <Figure value={formatDuration(callDuration(call))} />
+        <RowLine>{isMeasured(call) ? 'Exact · hooks' : 'Approximate · messages'}</RowLine>
       </>
     ),
   },
@@ -181,57 +200,62 @@ const TOOL_COLUMNS: ListColumn<Tool>[] = [
     ...FIGURE,
     key: 'cpu',
     label: 'CPU time',
-    cell: (tool) => <Figure value={formatCpu(tool.process_cpu_usec)} />,
+    cell: ({ call }) => <Figure value={formatCpu(call.facts.cpu_usec)} />,
   },
   {
     ...FIGURE,
     key: 'memory',
     label: 'Most memory',
     width: 'w-[16%]',
-    cell: (tool) => <Figure value={formatBinaryBytes(tool.process_mem_peak_bytes)} />,
+    cell: ({ call }) => <Figure value={formatBinaryBytes(call.facts.mem_peak_bytes)} />,
   },
   {
     ...FIGURE,
     key: 'read',
     label: 'Read',
-    cell: (tool) => <Figure value={formatBinaryBytes(tool.process_io_read_bytes)} />,
+    cell: ({ call }) => <Figure value={formatBinaryBytes(call.facts.io_read_bytes)} />,
   },
   {
     ...FIGURE,
     key: 'written',
     label: 'Written',
-    cell: (tool) => <Figure value={formatBinaryBytes(tool.process_io_write_bytes)} />,
+    cell: ({ call }) => <Figure value={formatBinaryBytes(call.facts.io_write_bytes)} />,
   },
 ];
 
-const toolKey = (tool: Tool) => String(tool.call_seq);
+const placeOf = ({ place }: PlacedCall) => String(place);
 
 /** How much of the turn's processes was seen, and by what. */
-function Observed({ resources }: { resources: AttemptResourcesApi }) {
-  if (!resources.process_observer) return <Aside>Process observation unavailable</Aside>;
-  const partial =
-    !resources.process_observation_complete ||
-    Boolean(resources.processes_truncated) ||
-    (resources.process_events_lost ?? 0) > 0;
+function Observed({ observation }: { observation: ProcessObservation | null }) {
+  if (!observation) return <Aside>Process observation unavailable</Aside>;
+  const { observer, complete } = observation;
   return (
-    <Aside warning={partial}>
-      <span title={`Process observer: ${resources.process_observer}`}>
-        {partial
-          ? `Some processes were not observed${eventsLost(resources.process_events_lost)}; values may be lower bounds`
-          : 'All processes observed'}
+    <Aside warning={!complete}>
+      <span title={`Process observer: ${observer}`}>
+        {complete
+          ? 'All processes observed'
+          : `Some processes were not observed${eventsLost(observation)}; values may be lower bounds`}
       </span>
     </Aside>
   );
 }
 
 /** The calls, and every process they and the agent started, folded. */
-function ToolCalls({ resources }: { resources: AttemptResourcesApi }) {
+function ToolCalls({
+  calls,
+  processes,
+  observation,
+}: {
+  calls: Span[];
+  processes: Span[];
+  observation: ProcessObservation | null;
+}) {
   return (
     <Section
       id="tool-calls-heading"
       title="Tool calls"
       about="CPU and I/O cover the processes a tool call started that have exited. Memory is the peak of its largest single process, not of all of them together."
-      actions={<Observed resources={resources} />}
+      actions={<Observed observation={observation} />}
       ruled={false}
     >
       <ListArea>
@@ -240,19 +264,13 @@ function ToolCalls({ resources }: { resources: AttemptResourcesApi }) {
           label="Tool calls"
           what="tool calls"
           columns={TOOL_COLUMNS}
-          rows={resources.tool_calls ?? []}
-          rowKey={toolKey}
+          rows={calls.map((call, index) => ({ call, place: index + 1 }))}
+          rowKey={placeOf}
           loading={false}
           empty="No tool resource measurements recorded."
         />
       </ListArea>
-      {resources.tool_calls_truncated && (
-        <p className={`mt-2 ${CAVEAT}`}>Tool records are truncated; this is not a complete list.</p>
-      )}
-      <Processes
-        processes={resources.processes ?? []}
-        truncated={Boolean(resources.processes_truncated)}
-      />
+      <Processes processes={processes} calls={calls} truncated={observation?.truncated === true} />
     </Section>
   );
 }
@@ -270,9 +288,12 @@ const PROCESS_NUMERIC = new Set(['PID', 'CPU', 'Peak memory', 'Read / write']);
 
 function Processes({
   processes,
+  calls,
   truncated,
 }: {
-  processes: NonNullable<AttemptResourcesApi['processes']>;
+  processes: Span[];
+  /** The attempt's calls, which the table names by their places. */
+  calls: Span[];
   truncated: boolean;
 }) {
   const figure = `${DATA_TD} ${NUMERIC} whitespace-nowrap`;
@@ -309,32 +330,32 @@ function Processes({
               </thead>
               <tbody>
                 {processes.map((process) => (
-                  <tr key={process.process_seq} className={DATA_ROW}>
+                  <tr key={process.no} className={DATA_ROW}>
                     <th
                       scope="row"
                       className={`${DATA_TD} min-w-28 max-w-48 break-all text-left font-normal`}
                     >
-                      {process.comm || 'Unknown'}
+                      {process.name || 'Unknown'}
                     </th>
-                    <td className={figure}>{process.pid}</td>
+                    <td className={figure}>{process.facts.pid}</td>
                     <td className={DATA_TD}>
-                      {process.tool_call_seqs.join(', ') || (
+                      {callPlaces(process, calls).join(', ') || (
                         <span className={EMPTY_VALUE}>Unattributed</span>
                       )}
                     </td>
                     <td className={figure}>
-                      <Figure value={formatCpu(process.cpu_usec)} />
+                      <Figure value={formatCpu(process.facts.cpu_usec)} />
                     </td>
                     <td className={figure}>
-                      <Figure value={formatBinaryBytes(process.mem_peak_bytes)} />
+                      <Figure value={formatBinaryBytes(process.facts.mem_peak_bytes)} />
                     </td>
                     <td className={figure}>
-                      <Figure value={formatBinaryBytes(process.io_read_bytes)} /> /{' '}
-                      <Figure value={formatBinaryBytes(process.io_write_bytes)} />
+                      <Figure value={formatBinaryBytes(process.facts.io_read_bytes)} /> /{' '}
+                      <Figure value={formatBinaryBytes(process.facts.io_write_bytes)} />
                     </td>
                     <td className={DATA_TD}>
-                      {process.observed_exit ? (
-                        (process.exit_code ?? UNAVAILABLE)
+                      {sawExit(process) ? (
+                        (process.facts.exit_code ?? UNAVAILABLE)
                       ) : (
                         <span className={EMPTY_VALUE}>Not observed</span>
                       )}
@@ -350,50 +371,5 @@ function Processes({
         {truncated && <p className={`mt-2 ${CAVEAT}`}>Process records are truncated.</p>}
       </div>
     </Disclosure>
-  );
-}
-
-/** What the sampler read for the whole sandbox while the turn ran. */
-function WholeSandbox({
-  resources,
-  children,
-}: {
-  resources: AttemptResourcesApi | null | undefined;
-  /** What stands over the figures, or in their place. */
-  children: ReactNode;
-}) {
-  const sampled = resources && resources.coverage > 0 && resources.sample_count > 0;
-  return (
-    <Section
-      id="whole-sandbox-heading"
-      title="Whole sandbox"
-      actions={
-        sampled ? (
-          <Aside warning={resources.coverage < 0.9}>
-            <span title={countOf(resources.sample_count, 'sample', 'samples')}>
-              {Math.round(resources.coverage * 100)}% of the turn measured
-            </span>
-          </Aside>
-        ) : null
-      }
-    >
-      {children}
-      {sampled ? (
-        <Facts label="Whole sandbox">
-          {[
-            ['CPU time', formatCpu(resources.cpu_usec)],
-            ['Most memory', formatBinaryBytes(resources.mem_peak_bytes)],
-            ['Read', formatBinaryBytes(resources.io_read_bytes)],
-            ['Written', formatBinaryBytes(resources.io_write_bytes)],
-          ].map(([label, value]) => (
-            <Fact key={label} label={label} tone={value ? 'default' : 'muted'}>
-              {value ?? UNAVAILABLE}
-            </Fact>
-          ))}
-        </Facts>
-      ) : resources ? (
-        <p className={SECTION_TEXT}>Whole-sandbox totals were not collected for this turn.</p>
-      ) : null}
-    </Section>
   );
 }

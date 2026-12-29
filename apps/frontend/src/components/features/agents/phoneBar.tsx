@@ -1,0 +1,77 @@
+'use client';
+
+import { createContext, useContext, type ReactNode } from 'react';
+import { createPortal } from 'react-dom';
+import { Bone } from '@/components/ui/Bone';
+import { IconButton } from '@/components/ui/IconButton';
+import { BackIcon } from '@/components/ui/icons';
+
+// A phone's window has one bar. The shell draws it (`ShellHeader`), with the task list's button and
+// the app's name; a task's page puts its title and its controls in the name's place. What gives way
+// to them is in `task-header.css`.
+
+const BarPlace = createContext<HTMLElement | null>(null);
+
+/** The element in the shell's bar that a page fills; null while the bar is not the page's. */
+export const PhoneBarPlace = BarPlace.Provider;
+
+/** Puts `children` in the phone's bar. */
+export function PhoneBar({ children }: { children: ReactNode }) {
+  const place = useContext(BarPlace);
+  return place && createPortal(children, place);
+}
+
+export interface BarBack {
+  /** Says where it goes. */
+  label: string;
+  onBack: () => void;
+}
+
+/** A title over one line, after the way back, which takes the place of the list's button. */
+export function BarContent({
+  back,
+  titleId,
+  title,
+  line,
+  children,
+}: {
+  back?: BarBack | null;
+  /** For a part of the page, whose title takes the focus as it opens. */
+  titleId?: string;
+  title: ReactNode;
+  line: ReactNode;
+  children?: ReactNode;
+}) {
+  return (
+    <>
+      {back ? (
+        <IconButton label={back.label} data-bar-back="" onClick={back.onBack} className="mr-1">
+          <BackIcon size={20} />
+        </IconButton>
+      ) : null}
+      <div className="min-w-0 flex-1 px-1">
+        <h1
+          id={titleId}
+          tabIndex={titleId ? -1 : undefined}
+          className="truncate text-base font-semibold leading-[22px] tracking-tight text-foreground outline-none"
+        >
+          {title}
+        </h1>
+        <div className="flex h-[18px] min-w-0 items-center gap-1 whitespace-nowrap text-[13px] leading-[18px] text-secondary">
+          {line}
+        </div>
+      </div>
+      {children}
+    </>
+  );
+}
+
+/** The bar before the page knows the task. */
+export function BarOutline({ className = '' }: { className?: string }) {
+  return (
+    <div aria-hidden="true" className={`px-1 ${className}`}>
+      <Bone className="h-4 w-40" />
+      <Bone className="mt-2 h-2.5 w-24" />
+    </div>
+  );
+}

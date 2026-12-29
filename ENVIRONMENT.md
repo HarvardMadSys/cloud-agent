@@ -413,7 +413,7 @@ lists the permissions, retention and verification requirements.
 | `AGENT_API_DOCS` | *Initial import.* Saved as **Public API documentation** in Admin → Settings → Operations, under Advanced; default off, checked on every request. On, the main API serves `/docs`, `/redoc` and `/openapi.json`; turn it on only on a development stack, because the schema is unauthenticated and the two pages load scripts from a CDN at a floating version. The MCP-only listener never serves them. |
 | `AGENT_MAX_STREAMS_PER_USER` | *Initial import.* Saved as **Open live views** in Admin → Settings → Operations, under Advanced (default and range: [Saved settings](#saved-settings)), checked when a stream opens: how many live-update streams (the change stream and job event streams) one account may hold open on one control-plane process. One more answers 429 with `Retry-After`, which the web app backs off on. A browser tab holds one change stream plus one per conversation it watches. |
 | `AGENT_TRUST_PROXY_HEADERS` | *Initial import*, default off. The shipped edge needs no setting: the control plane believes `X-Forwarded-For` from it alone, recognising it as the peer its Compose service name, `edge`, resolves to, and the edge overwrites the header with the client it derived (`deploy/control-plane/edge.nginx.conf`: the header of a hop on loopback or a private network is believed, a load balancer with a public address has to be named there). Set `true` only when a proxy of your own is the only way to the control plane and writes `X-Forwarded-For`: the header is then believed from every peer, so anything else that reaches the API, a host through its tunnel for one, chooses its own address. Only the rightmost entry, the one that proxy wrote, is read, as an address, for the audit trail and the per-address rate limits: a port after it is dropped, with the brackets around an IPv6 address (`198.51.100.7:40001` and `[2001:db8::7]:40001` count as `198.51.100.7` and `2001:db8::7`), the address is recorded in one spelling (`::ffff:198.51.100.7` as `198.51.100.7`, `2001:DB8:0::7` as `2001:db8::7`), and an entry that still names no IP address counts as the socket peer, as a request without the header does. An address in a loopback, private or link-local range is a proxy's or a local network's, not one client's: it keys no per-address limit. Sign-in attempts, mail and phone-code sends from all such addresses share one window per limit, at ten times it, beside the per-account and per-number windows, device cookies and the captcha (sign-up treats them as clients it cannot resolve), and the control plane logs `agent_client_addresses_collapsed` once. |
-| `AGENT_RUNTIME_REGISTRY_URL` | *Initial import.* Saved as **Package registry** in Admin → Settings → Agent versions; empty is `https://registry.npmjs.org`. Version lists come from it, and each heartbeat answer tells hosts to download from it. Until every online host that downloads agent versions reports the saved registry, the Agent versions tab names the hosts still missing it and updates are refused. On a host, this variable is only the registry before its first heartbeat answer. An unreachable registry blocks updating and nothing else. |
+| `AGENT_RUNTIME_REGISTRY_URL` | *Initial import.* Saved as **Package registry** in Admin → Settings → Compute; empty is `https://registry.npmjs.org`. Version lists come from it, and each heartbeat answer tells hosts to download from it. Until every online host that downloads agent versions reports the saved registry, the Agents page names the hosts still missing it and updates are refused. On a host, this variable is only the registry before its first heartbeat answer. An unreachable registry blocks updating and nothing else. |
 | `AGENT_DEPLOYMENT_SHA` | The exact commit this API serves. The production Compose stack requires it and `deploy/control-plane/deploy.sh` exports it; do not edit it by hand during a rollout. A host replica claims new retained groups only while it advertises the completed marker for this commit, so a pending or failed host deployment cannot claim through a freshly started API. The local stack generates its own marker. |
 
 ### Source control
@@ -777,14 +777,14 @@ arrives only when the instant moves: move it with every pin, and on its own when
 a dependency needs a fix. A pin published after it fails the build.
 
 **Updating an agent without a rebuild.** Claude Code, Codex, OpenCode and pi can
-be updated from the admin Settings page (_Agent versions_ → _Update to …_).
-Every host downloads that exact npm release into a local image beside the
+be updated from **Admin → Agents**, with **Update**. Every host downloads that
+exact npm release into a local image beside the
 sandbox image, checks it with one real turn against a model on loopback, and
 reports progress on its heartbeat. The download's containers and the check are
 sized like the host's next sandbox, by its **CPU** and **Memory**
 settings as each download starts, with no more CPUs than Docker counts
 on the host. Once every online host holds it, new chats use it and existing
-chats keep their version; _Roll back_ returns new chats to the previous one.
+chats keep their version; **Go back** returns new chats to the previous one.
 Kilo runs only its pin, a source build carrying a reviewed isolation patch.
 
 | Variable | Notes |

@@ -164,7 +164,7 @@ async def _confirm_force_delete_stopped(detail: AdminSandboxDetail, storage: Sto
             message = (
                 "The control plane cannot connect to the owning host's sandbox manager. "
                 "Check its advertised URL and reverse SSH tunnel, then retry deletion. "
-                "If the host is gone, use Remove stale entry once its heartbeat is stale."
+                "If the host is gone, use Remove from the list once its heartbeat is stale."
             )
         else:
             message = (

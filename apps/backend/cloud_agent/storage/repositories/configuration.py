@@ -1,0 +1,121 @@
+"""Postgres persistence for the documents of the configuration, their save and their history."""
+
+from __future__ import annotations
+
+from typing import TYPE_CHECKING
+
+from cloud_agent.domain.configuration import CurrentDocument, Edit, ServerReport
+from cloud_agent.domain.host_pool import HOST_DRAINING, HOST_ONLINE
+from cloud_agent.storage._sql.configuration import save_documents
+from cloud_agent.storage._sql.configuration_history import read_history
+from cloud_agent.storage._sql.documents import DOCUMENTS
+from cloud_agent.storage._sql.rows import load_json
+from cloud_agent_shared.host_settings import admin_values, reported_values
+
+if TYPE_CHECKING:
+    from collections.abc import Sequence
+
+    import asyncpg
+
+    from cloud_agent.domain.configuration import (
+        DocumentName,
+        RecordedSave,
+        SavedDocument,
+        SettingRefusal,
+    )
+
+
+class PostgresConfigurationRepository:
+    """The documents of the configuration, each in the row it always had."""
+
+    def __init__(self, pool: asyncpg.Pool) -> None:
+        self._pool = pool
+
+    async def read(self) -> tuple[list[CurrentDocument], list[ServerReport]]:
+        """The deployment-wide documents, and what each connected server uses, by name."""
+        current = []
+        async with self._pool.acquire() as conn:
+            # Before the documents: a value saved in between then shows as not yet used.
+            rows = await conn.fetch(
+                """
+                SELECT host, settings_desired, settings_applied,
+                       sandbox_archive_settings_applied_revision
+                FROM agent_runner_hosts
+                WHERE status = ANY($1::text[])
+                  AND last_heartbeat_at >= NOW() - INTERVAL '90 seconds'
+                ORDER BY host
+                """,
+                [HOST_ONLINE, HOST_DRAINING],
+            )
+            for name, document in DOCUMENTS.items():
+                if name == "server":
+                    continue
+                read = document(Edit(name, {}))
+                await read.load(conn)
+                current.append(
+                    CurrentDocument(
+                        name, read.revision, read.before, await read.fixed(conn), read.problems
+                    )
+                )
+        return current, [
+            ServerReport(
+                row["host"],
+                admin_values(load_json(row["settings_desired"])),
+                reported_values(load_json(row["settings_applied"])),
+                row["sandbox_archive_settings_applied_revision"],
+            )
+            for row in rows
+        ]
+
+    async def history(
+        self,
+        *,
+        place: tuple[DocumentName, str | None] | None = None,
+        key: str | None = None,
+        before_id: int | None = None,
+        limit: int,
+    ) -> list[RecordedSave]:
+        """The records of saves, newest first, before the record ``before_id``.
+
+        Of one document, or of one setting of it; without ``place`` of every document. A server that
+        was added again starts anew.
+        """
+        async with self._pool.acquire() as conn:
+            return await read_history(conn, place=place, key=key, before_id=before_id, limit=limit)
+
+    async def save(
+        self,
+        edits: Sequence[Edit],
+        *,
+        refused: Sequence[SettingRefusal] = (),
+        actor_id: str,
+        admin_ip: str,
+        note: str | None = None,
+    ) -> list[SavedDocument]:
+        """Save every edit, or nothing of any; each document after it, in the order given.
+
+        The values are checked alone and in the form they are stored in. ``refused`` are the
+        settings the caller refused: they are reported together with those that the other values or
+        the database refuse.
+
+        A document with a change gets the next revision, and one record with ``note`` as its reason,
+        in the same transaction.
+
+        An edit with a reviewed revision conflicts at each setting somebody else changed since,
+        unless it is again what it was, or already what the edit makes it. What the audit trail
+        cannot tell counts as changed.
+
+        Raises:
+            ConfigurationChanged: At a conflict. Refusals are not reported then.
+            SettingsRefused: With every refusal of every edit.
+        """
+        documents = [
+            DOCUMENTS[edit.document](
+                edit, [one for one in refused if (one.document, one.host) == edit.place]
+            )
+            for edit in edits
+        ]
+        async with self._pool.acquire() as conn, conn.transaction():
+            return await save_documents(
+                conn, documents, actor_id=actor_id, admin_ip=admin_ip, note=note
+            )

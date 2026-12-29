@@ -17,12 +17,17 @@ if TYPE_CHECKING:
 _AUDITED_CHARS = 4096
 
 
-def _shortened(value: Any) -> Any:
+def recorded_value(value: Any) -> Any:
     """``value`` as recorded; the hash tells apart two texts that differ only in what is cut."""
     if not isinstance(value, str) or len(value) <= _AUDITED_CHARS:
         return value
     digest = hashlib.sha256(value.encode()).hexdigest()[:16]
     return f"{value[:_AUDITED_CHARS]}… ({len(value):,} characters, SHA-256 {digest})"
+
+
+def is_cut(recorded: Any) -> bool:
+    """Whether :func:`recorded_value` kept only the start of a text."""
+    return isinstance(recorded, str) and len(recorded) > _AUDITED_CHARS
 
 
 def _fields(
@@ -59,7 +64,7 @@ def audited_changes(
         if old == new:
             continue
         if path not in secrets:
-            changes[path] = {"previous": _shortened(old), "value": _shortened(new)}
+            changes[path] = {"previous": recorded_value(old), "value": recorded_value(new)}
         elif old or new:
             changes[path] = {"secret": True, "previous": bool(old), "value": bool(new)}
     return changes

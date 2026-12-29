@@ -169,8 +169,7 @@ test('the pill keeps its width while a run starts in an 884px window', async ({
   expect((await box(pill(page))).width).toBe(width);
 });
 
-// Below 390px the controls' row has no room for Stop and wraps once a run starts.
-for (const width of [1440, 1084, 884, 404, 320]) {
+for (const width of [1440, 1084, 884]) {
   test(`the status pill fits the header beside the title at ${width}px`, async ({
     page,
     request,
@@ -208,7 +207,7 @@ for (const width of [1440, 1084, 884, 404, 320]) {
     expect(Math.abs(menu.y + menu.height / 2 - middle)).toBeLessThan(4);
     expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(width);
     expect((await box(titleRow)).height).toBeLessThanOrEqual(idleTitleRow.height + 0.5);
-    if (width >= 390) expect(bounds.height).toBeLessThanOrEqual(idle.height + 0.5);
+    expect(bounds.height).toBeLessThanOrEqual(idle.height + 0.5);
   });
 }
 
@@ -266,16 +265,15 @@ test('a running turn waits for its owner’s sign-in in the pill, the sidebar an
 });
 
 // With a time of hours the English state is the widest the pill gets, and the pill grows for it.
-for (const { width, seconds, clock } of [
-  { width: 1084, seconds: 5, clock: '5s' },
-  { width: 404, seconds: 5, clock: '5s' },
-  { width: 1084, seconds: 23 * 3600 + 59 * 60, clock: '23h 59m' },
+for (const { seconds, clock } of [
+  { seconds: 5, clock: '5s' },
+  { seconds: 23 * 3600 + 59 * 60, clock: '23h 59m' },
 ]) {
-  test(`a run of ${clock} waiting for its owner’s sign-in reads alike in the pill and the sidebar at ${width}px`, async ({
+  test(`a run of ${clock} waiting for its owner’s sign-in reads alike in the pill and the sidebar`, async ({
     page,
     request,
   }) => {
-    await page.setViewportSize({ width, height: 685 });
+    await page.setViewportSize({ width: 1084, height: 685 });
     await offerPlan(page);
     const source = {
       state: 'failed',
@@ -302,13 +300,11 @@ for (const { width, seconds, clock } of [
       expect(cut).toBeLessThanOrEqual(0);
     }
     await expect(page.getByRole('button', { name: /^Stop/ })).toHaveCount(0);
-    if (width >= 1084) {
-      await expect(sidebarIcon(page)).toHaveAccessibleName(/^Waiting for sign-in/);
-      const dot = pill(page).locator('span').first();
-      const glyph = sidebarIcon(page).locator('svg');
-      const colour = await glyph.evaluate((svg) => getComputedStyle(svg).color);
-      expect(await dot.evaluate((span) => getComputedStyle(span).backgroundColor)).toBe(colour);
-    }
+    await expect(sidebarIcon(page)).toHaveAccessibleName(/^Waiting for sign-in/);
+    const dot = pill(page).locator('span').first();
+    const glyph = sidebarIcon(page).locator('svg');
+    const colour = await glyph.evaluate((svg) => getComputedStyle(svg).color);
+    expect(await dot.evaluate((span) => getComputedStyle(span).backgroundColor)).toBe(colour);
 
     const shown = await box(pill(page));
     const title = await box(taskHeader(page).locator('.agent-conversation-title'));
@@ -318,7 +314,7 @@ for (const { width, seconds, clock } of [
     expect(title.width).toBeGreaterThan(40);
     const menu = await box(page.getByRole('button', { name: 'Task actions', exact: true }));
     expect(menu.x).toBeGreaterThanOrEqual(shown.x + shown.width);
-    expect(menu.x + menu.width).toBeLessThanOrEqual(width);
-    expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(width);
+    expect(menu.x + menu.width).toBeLessThanOrEqual(1084);
+    expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(1084);
   });
 }

@@ -31,6 +31,7 @@ from cloud_agent.sandbox_manager.sandbox_manager_routing import (
     hydrate_shared_sandbox_manager,
     sandbox_manager_for_host,
 )
+from cloud_agent_shared.contract.manager_members import WORKSPACE_MISSING
 from cloud_agent_shared.owner_requests import WorkspaceGate
 
 if TYPE_CHECKING:
@@ -114,7 +115,7 @@ class NoWorkspaceHost(Refused):
 
 def workspace_missing(exc: SandboxManagerError) -> bool:
     """Whether the host answered that it does not have the chat's workspace."""
-    return exc.status_code == 404 and exc.message == "shared chat workspace is not materialized"
+    return exc.refused_with(WORKSPACE_MISSING)
 
 
 #: What an owner can act on. A host's 401 or 403 is about the control plane's own token: passed

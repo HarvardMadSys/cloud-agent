@@ -1,13 +1,11 @@
 'use client';
 
-import { type ReactNode, type SyntheticEvent } from 'react';
+import { type SyntheticEvent } from 'react';
 import type { StatusTone } from '@/components/ui/StatusText';
 
-import { FormField } from '@/components/ui/FormField';
+import { FormField, type FieldLayout } from '@/components/ui/FormField';
 import type { BlockedReason, ComputeAllocation, ComputeField } from '@/lib/api/compute';
-import { DialogFrame } from '@/components/ui/DialogFrame';
 import { Select } from '@/components/ui/Select';
-import { BackLink } from '@/components/ui/BackLink';
 
 import { Notice } from '../console';
 
@@ -42,46 +40,6 @@ export const CHECK_ROW = `${FORM_ROW} flex items-start gap-3 text-sm leading-6 t
 /** A link inside a sentence. */
 export const TEXT_LINK =
   'ui-focus-ring rounded text-accent underline underline-offset-2 hover:text-accent-hover';
-
-/** A server's or an operation's own dialog. What it holds is not lost to a press outside it. */
-export function Panel({
-  title,
-  status,
-  onClose,
-  onBack,
-  actions,
-  children,
-}: {
-  title: string;
-  /** The state of what the panel is about, under its name. */
-  status?: ReactNode;
-  onClose: () => void;
-  onBack?: () => void;
-  actions?: ReactNode;
-  children: ReactNode;
-}) {
-  return (
-    <DialogFrame
-      size="3xl"
-      title={title}
-      description={status && <div className="text-foreground">{status}</div>}
-      back={
-        onBack && (
-          <div className="mb-2 flex">
-            <BackLink onClick={onBack}>Back</BackLink>
-          </div>
-        )
-      }
-      headerEnd={actions}
-      closeLabel="Close panel"
-      closeOnScrim={false}
-      onClose={onClose}
-      lang="en"
-    >
-      {children}
-    </DialogFrame>
-  );
-}
 
 export function Reasons({ reasons }: { reasons: BlockedReason[] }) {
   if (!reasons.length) return null;
@@ -164,11 +122,13 @@ export function ProviderFields({
   values,
   onChange,
   errors = {},
+  layout = 'setting',
 }: {
   fields: ComputeField[];
   values: Record<string, string>;
   onChange: (values: Record<string, string>) => void;
   errors?: Record<string, string>;
+  layout?: FieldLayout;
 }) {
   return (
     <>
@@ -183,7 +143,7 @@ export function ProviderFields({
         };
         return (
           <FormField
-            layout="setting"
+            layout={layout}
             key={field.key}
             label={field.label}
             about={field.description}

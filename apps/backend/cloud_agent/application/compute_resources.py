@@ -157,6 +157,7 @@ def setup_view(
         "ready": ready,
         "pending": pending,
         "created_at": row.get("created_at"),
+        "deployment_sha": row["configuration"].get("deployment_sha"),
         "servers": servers,
         "autoscaling": autoscaling,
         "removable": not servers and not autoscaling and not pending,
@@ -225,7 +226,7 @@ class ComputeCommands:
                 "blocked_reasons": [
                     {
                         "code": "automatic_setup_unavailable",
-                        "message": "Automatic setup is unavailable in this deployment. Update the control plane or use advanced manual setup.",
+                        "message": "Servers cannot be prepared in this deployment. Update the control plane, or use Add by hand under Server setup.",
                     }
                 ],
             }
@@ -238,7 +239,7 @@ class ComputeCommands:
         if self.automatic_setup is None:
             raise ComputeRefusal(
                 "automatic_setup_unavailable",
-                "Automatic setup is unavailable in this deployment.",
+                "Servers cannot be prepared in this deployment.",
                 status=503,
             )
         return await self.automatic_setup.create(request, actor_id=actor_id, admin_ip=admin_ip)
@@ -403,7 +404,7 @@ class ComputeCommands:
                 raise ComputeRefusal(
                     "ssh_connection_unverified",
                     "Auto-scaling is on, so every server must sign in with a verified key: "
-                    "press Check on this key under Accounts & SSH keys first.",
+                    "press Check on this key under SSH keys first.",
                     status=409,
                 ) from None
             if exc.code is not ConflictCode.RECORD_NOT_FOUND:
@@ -1291,7 +1292,7 @@ class ComputeCommands:
         if not free:
             raise ComputeRefusal(
                 "profile_unavailable",
-                "All configured server setups are in use. Configure another setup before adding a server.",
+                "All server setups are in use. Prepare another under Server setup before adding a server.",
                 status=409,
             )
         # An idle setup keeps the release it was made from, whose sandbox image may no
@@ -1332,7 +1333,7 @@ class ComputeCommands:
             raise ComputeRefusal(
                 "connection_rejected",
                 f"The provider rejected the credential of {account['name']}. Save a working "
-                "one with Edit account and press Check, then try again.",
+                "one under Cloud accounts, then try again.",
                 status=422,
             )
         if not self.secrets.configured:
@@ -1375,7 +1376,7 @@ class ComputeCommands:
             raise ComputeRefusal(
                 "connection_rejected",
                 "The provider rejected the credential of this server's account. Save a "
-                "working one with Edit account and press Check, then try again.",
+                "working one under Cloud accounts, then try again.",
                 status=422,
             )
 

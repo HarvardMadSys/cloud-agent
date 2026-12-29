@@ -17,7 +17,6 @@ from typing import TYPE_CHECKING, Any
 
 from cloud_agent.crypto.credential_cipher import CredentialCipher, CredentialCipherError
 from cloud_agent.crypto.domain_cipher import settings_root_key
-from cloud_agent.domain.audited_changes import audited_changes
 from cloud_agent.domain.loop_passes import pass_recorder
 from cloud_agent.logging_utils import apply_logging_settings, get_logger
 from cloud_agent.setting_definition import (
@@ -33,7 +32,7 @@ from cloud_agent.settings_pages import SETTINGS_PAGES
 from cloud_agent.settings_pages.tab_categories import TAB_CATEGORIES
 
 if TYPE_CHECKING:
-    from collections.abc import Collection, Mapping
+    from collections.abc import Collection, Iterator, Mapping
 
     from cloud_agent.ports.settings import SettingsRepository
 
@@ -50,8 +49,10 @@ SETTINGS: tuple[Setting, ...] = tuple(
     for page in SETTINGS_PAGES
     for group in page.groups
     for setting in group.settings
-    if isinstance(setting, Setting)
+    if isinstance(setting, Setting) and setting.document == "application"
 )
+#: What stored credentials are encrypted with: once saved, neither replaced nor cleared.
+KEPT_KEYS = ("source_control_encryption_key", "compute_encryption_key")
 #: Pairs of settings whose first may not exceed the second.
 _ORDERED = tuple(pair for page in SETTINGS_PAGES for pair in page.ordered)
 SETTINGS_BY_KEY = {setting.key: setting for setting in SETTINGS}
@@ -77,11 +78,26 @@ def _encode(setting: Setting, value: SettingValue) -> Any:
     return value
 
 
+def _opened(setting: Setting, stored: Any) -> str:
+    """A stored secret as its text; an error names the setting, never the value."""
+    if not isinstance(stored, dict) or set(stored) != {"ciphertext"}:
+        raise ValueError(f"Unencrypted stored secret for {setting.full_name}")
+    cipher = _cipher(setting.key)
+    try:
+        return cipher.decrypt(stored["ciphertext"])
+    except CredentialCipherError:
+        raise SettingsEncryptionError(
+            f"Stored secret for {setting.full_name} could not be decrypted"
+        ) from None
+
+
 def _decode(
     encoded: Mapping[str, Any],
-    problems: list[str],
+    problems: dict[str, str],
     *,
     changed: Collection[str] = (),
+    refused: dict[str, ValueError] | None = None,
+    broken: dict[str, str] | None = None,
 ) -> dict[str, SettingValue]:
     """Decrypt and check a stored snapshot, collecting what it cannot apply in ``problems``.
 
@@ -89,108 +105,133 @@ def _decode(
     order to both defaults, rather than refusing every setting at once. Two are kept: a key short of
     a newer minimum length, whose default is no key at all, and one marked
     ``keep_refused_saved_value``, whose default is another destination or transport. ``changed``
-    keys stay strict. Decryption failures and unencrypted secrets always raise.
+    keys stay strict: what refuses one goes into ``refused``. A secret that does not decrypt, or is
+    stored unencrypted, raises; with ``broken`` it goes there and reads as unset.
     """
     values: dict[str, SettingValue] = {}
+    refused = {} if refused is None else refused
     for setting in SETTINGS:
-        value = encoded.get(setting.key, setting.default)
-        if setting.secret and isinstance(value, dict) and set(value) == {"ciphertext"}:
-            cipher = _cipher(setting.key)
+        value = encoded.get(setting.key)
+        if value is None:
+            value = setting.default
+        if setting.secret and value:
             try:
-                value = cipher.decrypt(value["ciphertext"])
-            except CredentialCipherError:
-                # Name the setting, never the value.
-                raise SettingsEncryptionError(
-                    f"Stored secret for {setting.full_name} could not be decrypted"
-                ) from None
-        elif setting.secret and value:
-            raise ValueError(f"Unencrypted stored secret for {setting.full_name}")
+                value = _opened(setting, value)
+            except (SettingsEncryptionError, ValueError) as exc:
+                if broken is None:
+                    raise
+                broken[setting.key] = str(exc)
+                value = setting.default
         try:
             values[setting.key] = setting.validate(value, saved=True)
         except ValueError as exc:
             if setting.key in changed:
-                raise
-            if isinstance(exc, SettingTooShort):
-                problems.append(f"{exc}; the saved value stays in use until it is replaced")
+                refused[setting.key] = exc
+                values[setting.key] = setting.default
+            elif isinstance(exc, SettingTooShort):
+                problems[setting.key] = f"{exc}; the saved value stays in use until it is replaced"
                 values[setting.key] = value
             elif isinstance(exc, RefusedSettingKept):
-                problems.append(
+                problems[setting.key] = (
                     f"{exc}; the saved value is kept, and is not used until it is replaced"
                 )
                 values[setting.key] = value
             else:
-                problems.append(f"{exc}; using the default instead")
+                problems[setting.key] = f"{exc}; using the default instead"
                 values[setting.key] = setting.default
-    _validate_relations(values, problems, changed=changed)
+    _settle_pairs(values, problems, changed, refused)
     return values
 
 
-def _validate_relations(
-    values: dict[str, Any],
-    problems: list[str] | None = None,
-    *,
-    changed: Collection[str] = (),
+def _settle_pairs(
+    values: dict[str, SettingValue],
+    problems: dict[str, str],
+    changed: Collection[str],
+    refused: dict[str, ValueError],
 ) -> None:
+    """Refuse both halves of a crossed pair of which one is changed; use the defaults for others."""
+    own = set(refused)
+    for smaller, larger, message in _crossed_pairs(values):
+        if smaller in own or larger in own:
+            continue
+        if smaller in changed or larger in changed:
+            # A changed one first: the older route names the first alone.
+            for key in sorted((smaller, larger), key=lambda half: half not in changed):
+                refused.setdefault(key, ValueError(message))
+            continue
+        # Every default pair is ordered. The two upload pairs share a key, whose default is also
+        # its maximum: using it leaves the pair before still ordered.
+        for key in (smaller, larger):
+            problems[key] = f"{message}; using the defaults for both instead"
+        values[smaller] = SETTINGS_BY_KEY[smaller].default
+        values[larger] = SETTINGS_BY_KEY[larger].default
+
+
+def _crossed_pairs(values: Mapping[str, Any]) -> Iterator[tuple[str, str, str]]:
+    """The keys of each pair whose first exceeds its second, and the message that says so."""
     for pair in _ORDERED:
-        smaller, larger = pair.smaller, pair.larger
-        if values[smaller] > values[larger]:
-            message = (
-                f"{SETTINGS_BY_KEY[smaller].full_name} cannot exceed "
-                f"{SETTINGS_BY_KEY[larger].full_name}"
-            )
-            if problems is None or smaller in changed or larger in changed:
-                raise ValueError(message)
-            # Every default pair is ordered. The two upload pairs share a key, whose default is also
-            # its maximum: using it leaves the pair before still ordered.
-            problems.append(f"{message}; using the defaults for both instead")
-            values[smaller] = SETTINGS_BY_KEY[smaller].default
-            values[larger] = SETTINGS_BY_KEY[larger].default
+        if values[pair.smaller] > values[pair.larger]:
+            smaller, larger = SETTINGS_BY_KEY[pair.smaller], SETTINGS_BY_KEY[pair.larger]
+            yield pair.smaller, pair.larger, f"{smaller.full_name} cannot exceed {larger.full_name}"
+
+
+def _validate_relations(values: Mapping[str, Any]) -> None:
+    for _smaller, _larger, message in _crossed_pairs(values):
+        raise ValueError(message)
+
+
+def encode_change(key: str, value: Any) -> Any:
+    """One checked value as it is stored, a secret encrypted; ``None``, the default, stays ``None``."""
+    setting = SETTINGS_BY_KEY.get(key)
+    if setting is None:
+        raise ValueError("Unknown setting")
+    return None if value is None else _encode(setting, setting.validate(value))
 
 
 def encode_changes(changes: Mapping[str, Any]) -> dict[str, Any]:
-    """Validate a patch and encrypt its secrets; ``None`` resets registry defaults."""
+    """Validate a patch and encrypt its secrets; ``None`` returns a setting to its default."""
     if not changes or len(changes) > len(SETTINGS):
         raise ValueError("Supply one or more known settings")
-    checked: dict[str, SettingValue] = {}
-    for key, value in changes.items():
-        setting = SETTINGS_BY_KEY.get(key)
-        if setting is None:
-            raise ValueError("Unknown setting")
-        if setting.key in checked:
-            raise ValueError("Supply each setting only once")
-        checked[setting.key] = setting.validate(setting.default if value is None else value)
-    return {key: _encode(SETTINGS_BY_KEY[key], value) for key, value in checked.items()}
+    return {key: encode_change(key, value) for key, value in changes.items()}
 
 
-def validate_settings_update(previous: Mapping[str, Any], encoded: Mapping[str, Any]) -> None:
-    """Validate an atomic update against the snapshot it replaces.
+def validate_settings_update(
+    previous: Mapping[str, Any],
+    encoded: Mapping[str, Any],
+    refused: dict[str, ValueError] | None = None,
+) -> dict[str, Any]:
+    """Validate an atomic update against the snapshot it replaces; return the values to store.
 
     Only the changed keys are held to this registry, so a value an earlier release saved cannot
-    block the update that repairs it. Stored credential encryption keys stay stable.
+    block the update that repairs it. A secret that no longer decrypts is refused until it is
+    entered again or cleared: no process takes over settings that hold one. Stored credential
+    encryption keys stay stable, and one that no longer decrypts raises, as does a new secret. A secret that was entered
+    again unchanged stays as it is stored, since two encryptions of one text differ.
+
+    Everything that refuses the update goes into ``refused``, by setting. A setting that is in it
+    already is not checked against the others. Without it the first refusal is raised.
     """
-    changed = {
-        key
-        for key, value in encoded.items()
-        if key in SETTINGS_BY_KEY and previous.get(key) != value
-    }
-    before, after = _decode(previous, []), _decode(encoded, [], changed=changed)
-    for key in ("source_control_encryption_key", "compute_encryption_key"):
-        if before[key] and before[key] != after[key]:
-            raise ValueError(
+    found: dict[str, ValueError] = {} if refused is None else refused
+    changed = {key for key in SETTINGS_BY_KEY if previous.get(key) != encoded.get(key)}
+    broken: dict[str, str] = {}
+    left: dict[str, str] = {}
+    before = _decode(previous, {}, broken=broken)
+    after = _decode(encoded, {}, changed=changed, refused=found, broken=left)
+    for key, problem in left.items():
+        if key in KEPT_KEYS or key in changed:
+            raise SettingsEncryptionError(problem)
+        found.setdefault(key, InvalidSetting(key, f"{problem}. Enter it again, or clear it."))
+    for key in KEPT_KEYS:
+        if key not in found and (before[key] or key in broken) and before[key] != after[key]:
+            found[key] = ValueError(
                 f"{SETTINGS_BY_KEY[key].full_name} cannot be replaced or reset without "
                 "re-encrypting stored credentials"
             )
     for setting in SETTINGS:
-        _refuse_moving_secret(setting, before, after, changed)
-
-
-def with_stored_secrets(previous: Mapping[str, Any], encoded: Mapping[str, Any]) -> dict[str, Any]:
-    """``encoded``, with a secret that was entered again unchanged as it is stored already.
-
-    Two encryptions of one text differ. Call it after :func:`validate_settings_update`, which has
-    to see that the secret was entered.
-    """
-    before, after = _decode(previous, []), _decode(encoded, [])
+        if setting.key not in found and (moved := _moved_secret(setting, before, after, changed)):
+            found[setting.key] = moved
+    if refused is None and found:
+        raise next(iter(found.values()))
     kept = {
         setting.key: previous[setting.key]
         for setting in SETTINGS
@@ -202,40 +243,29 @@ def with_stored_secrets(previous: Mapping[str, Any], encoded: Mapping[str, Any])
     return {**encoded, **kept}
 
 
-def recorded_changes(
-    previous: Mapping[str, Any], encoded: Mapping[str, Any]
-) -> dict[str, dict[str, Any]]:
-    """What the audit record says of an update; a setting nobody saved reads as its default."""
-    return audited_changes(
-        previous,
-        encoded,
-        unset={setting.key: setting.default for setting in SETTINGS if not setting.secret},
-        secrets={setting.key for setting in SETTINGS if setting.secret},
-    )
-
-
-def _refuse_moving_secret(
+def _moved_secret(
     setting: Setting,
     before: Mapping[str, SettingValue],
     after: Mapping[str, SettingValue],
     changed: Collection[str],
-) -> None:
-    """Refuse to send a saved secret where it was not entered for.
+) -> InvalidSetting | None:
+    """The refusal to send a saved secret where it was not entered for, if the update would.
 
     An administrator who can change where a write-only secret goes must not have it sent somewhere
     new without knowing it: a change to a setting in its ``sent_to`` needs the secret entered again,
     or cleared, in the same update.
     """
     if not setting.sent_to or not before[setting.key] or setting.key in changed:
-        return
+        return None
     moved = [SETTINGS_BY_KEY[key].full_name for key in setting.sent_to if before[key] != after[key]]
-    if moved:
-        names = " and ".join([", ".join(moved[:-1]), moved[-1]] if len(moved) > 1 else moved)
-        raise InvalidSetting(
-            setting.key,
-            f"Enter {setting.full_name} again, or clear it, to change {names}: a saved secret "
-            "is sent only where it was entered for.",
-        )
+    if not moved:
+        return None
+    names = " and ".join([", ".join(moved[:-1]), moved[-1]] if len(moved) > 1 else moved)
+    return InvalidSetting(
+        setting.key,
+        f"Enter {setting.full_name} again, or clear it, to change {names}: a saved secret "
+        "is sent only where it was entered for.",
+    )
 
 
 def _parse_env_value(setting: Setting, raw: str) -> Any:
@@ -291,7 +321,7 @@ def apply_settings(revision: int, encoded: Mapping[str, Any]) -> None:
     A stored value this registry refuses is reported once per adopted revision, by key only.
     """
     global _values, _revision
-    problems: list[str] = []
+    problems: dict[str, str] = {}
     adopted = False
     with _lock:
         if _values is not None and revision <= _revision:
@@ -307,16 +337,21 @@ def apply_settings(revision: int, encoded: Mapping[str, Any]) -> None:
                 apply_logging_settings(str(values["log_level"]), str(values["log_format"]))
     if adopted and problems:
         logger = get_logger(__name__)
-        for problem in problems:
+        for problem in dict.fromkeys(problems.values()):
             logger.warning("saved setting not applied as stored: %s", problem)
+
+
+def saved_values(encoded: Mapping[str, Any]) -> tuple[dict[str, SettingValue], dict[str, str]]:
+    """The values in use for a stored snapshot, and what is wrong with a stored one, by setting."""
+    problems: dict[str, str] = {}
+    values = _decode(encoded, problems, broken=problems)
+    return values, problems
 
 
 def settings_response(revision: int, encoded: Mapping[str, Any]) -> dict[str, Any]:
     """Build the editor response with write-only secret status."""
-    values = _decode(encoded, [])
-    locked = {
-        key for key in ("source_control_encryption_key", "compute_encryption_key") if values[key]
-    }
+    values = _decode(encoded, {})
+    locked = {key for key in KEPT_KEYS if values[key]}
     return {
         "revision": revision,
         "definitions": [

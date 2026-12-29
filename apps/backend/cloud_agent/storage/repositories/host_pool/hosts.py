@@ -2,11 +2,10 @@
 
 from __future__ import annotations
 
-import json
 from typing import TYPE_CHECKING, override
 
-from cloud_agent.domain.audited_changes import audited_changes
 from cloud_agent.domain.compute import RECLAIMED_QUIET_SECONDS
+from cloud_agent.domain.configuration import Edit, SettingsRefused
 from cloud_agent.domain.host_pool import (
     HOST_DISABLED,
     HOST_DRAINING,
@@ -16,12 +15,9 @@ from cloud_agent.domain.host_pool import (
     transition_allowed,
 )
 from cloud_agent.ports.host_pool import HostPoolRepository
-from cloud_agent.storage._sql.admin_audit import insert_audit_row
-from cloud_agent.storage._sql.compute_admission import (
-    host_compute_admission,
-    lock_compute_entry,
-    lock_compute_topology,
-)
+from cloud_agent.storage._sql.compute_admission import lock_compute_entry, lock_compute_topology
+from cloud_agent.storage._sql.configuration import save_documents
+from cloud_agent.storage._sql.documents import ACTIVE_HOST, SLOTS, ServerDocument, ServersDocument
 from cloud_agent.storage._sql.host_slots import slots_beside_turns
 from cloud_agent.storage._sql.hosts import (
     CHANGING_NODE_SQL,
@@ -42,19 +38,16 @@ from cloud_agent.storage._sql.move_out import (
     checkpoints_blocker,
     move_out_blocker,
 )
-from cloud_agent.storage._sql.rows import load_json
 from cloud_agent.storage._sql.runner_policy import lock_runner_policy
-from cloud_agent.storage.repositories.host_pool._common import (
-    HostPoolBase,
-    _changed_settings,
-    logger,
-)
+from cloud_agent.storage.repositories.host_pool._common import HostPoolBase, logger
 
 if TYPE_CHECKING:
     from collections.abc import Collection, Mapping
     from typing import Any
 
+    from cloud_agent.domain.configuration import RefusalReason
     from cloud_agent.domain.host_pool import ForceReason
+    from cloud_agent.storage._sql.configuration import Document
 
 
 #: A removal that moves groups out still waits on host ``h``: for a group that
@@ -192,81 +185,18 @@ class HostAdminMixin(HostPoolBase, HostPoolRepository):
     async def set_host_slots_desired(
         self, *, host: str, slots: int | None, actor_id: str, admin_ip: str
     ) -> str:
-        async with self._pool.acquire() as conn, conn.transaction():
-            await lock_compute_entry(conn)
-            current = await conn.fetchrow(
-                """SELECT h.slots_desired, h.slots_total,
-                          EXISTS (
-                              SELECT 1 FROM agent_compute_nodes n
-                              JOIN agent_cloudlab_autoscaling_members m
-                                ON m.allocation_id=n.allocation_id
-                              WHERE n.id=h.compute_node_id AND m.state<>'released'
-                          ) AS autoscaling_managed
-                   FROM agent_runner_hosts h WHERE h.host=$1 FOR UPDATE OF h""",
-                host,
-            )
-            if current is None:
-                return "unknown"
-            if current["autoscaling_managed"]:
-                return "autoscaling_managed"
-            changes = audited_changes({"slots": current["slots_desired"]}, {"slots": slots})
-            if not changes:
-                return "ok"
-            revision = await conn.fetchval(
-                "UPDATE agent_runner_hosts "
-                "SET slots_desired=$2, settings_revision=settings_revision+1 "
-                "WHERE host=$1 RETURNING settings_revision",
-                host,
-                slots,
-            )
-            await insert_audit_row(
-                conn,
-                action="agent.runner_host.set_slots",
-                actor_id=actor_id,
-                admin_ip=admin_ip,
-                details={
-                    "host": host,
-                    "revision": revision,
-                    "changes": changes,
-                    "reported": current["slots_total"],
-                },
-            )
-        return "ok"
+        document = ServerDocument(Edit("server", {SLOTS: slots}, host))
+        reason = await self._save(document, actor_id, admin_ip)
+        if reason == "unknown_server":
+            return "unknown"
+        return "ok" if reason is None else "autoscaling_managed"
 
     @override
     async def set_runner_host_settings(
         self, *, host: str, changes: Mapping[str, int | None], actor_id: str, admin_ip: str
     ) -> bool:
-        async with self._pool.acquire() as conn, conn.transaction():
-            current = await conn.fetchrow(
-                "SELECT settings_desired FROM agent_runner_hosts WHERE host = $1 FOR UPDATE",
-                host,
-            )
-            if current is None:
-                return False
-            previous = dict(load_json(current["settings_desired"]) or {})
-            values = _changed_settings(previous, changes)
-            changed = audited_changes(previous, values)
-            if not changed:
-                return True
-            revision = await conn.fetchval(
-                "UPDATE agent_runner_hosts SET settings_desired = $2::jsonb, "
-                "settings_revision = settings_revision + 1, "
-                "settings_import_excluded = ARRAY(SELECT DISTINCT key FROM "
-                "unnest(settings_import_excluded || $3::text[]) AS touched(key)) "
-                "WHERE host = $1 RETURNING settings_revision",
-                host,
-                json.dumps(values),
-                list(changed),
-            )
-            await insert_audit_row(
-                conn,
-                action="agent.runner_host.set_settings",
-                actor_id=actor_id,
-                admin_ip=admin_ip,
-                details={"host": host, "revision": revision, "changes": changed},
-            )
-        return True
+        document = ServerDocument(Edit("server", changes, host))
+        return await self._save(document, actor_id, admin_ip) is None
 
     @staticmethod
     async def _remove_now(conn: Any, host: str, *, changing_node: bool) -> None:
@@ -500,15 +430,21 @@ class HostAdminMixin(HostPoolBase, HostPoolRepository):
     ) -> list[str]:
         deadline = interval_seconds * missed_intervals
         async with self._pool.acquire() as conn:
+            # In the order in which a save of several servers locks them.
             rows = await conn.fetch(
                 f"""
-                UPDATE agent_runner_hosts
+                WITH silent AS (
+                    SELECT host FROM agent_runner_hosts
+                    WHERE credential_hash IS NOT NULL
+                      AND status IN ('{HOST_ENROLLING}', '{HOST_ONLINE}')
+                      AND {HOST_HEARD_AT_SQL.format(host="agent_runner_hosts")}
+                          < NOW() - make_interval(secs => $1)
+                    ORDER BY host FOR NO KEY UPDATE
+                )
+                UPDATE agent_runner_hosts h
                 SET status = '{HOST_OFFLINE}'
-                WHERE credential_hash IS NOT NULL
-                  AND status IN ('{HOST_ENROLLING}', '{HOST_ONLINE}')
-                  AND {HOST_HEARD_AT_SQL.format(host="agent_runner_hosts")}
-                      < NOW() - make_interval(secs => $1)
-                RETURNING host
+                FROM silent WHERE h.host = silent.host
+                RETURNING h.host
                 """,
                 deadline,
             )
@@ -529,46 +465,17 @@ class HostAdminMixin(HostPoolBase, HostPoolRepository):
     async def set_active_runner_host(
         self, *, host: str | None, actor_id: str, admin_ip: str
     ) -> bool:
-        async with self._pool.acquire() as conn, conn.transaction():
-            await lock_runner_policy(conn, exclusive=True)
-            previous = await conn.fetchval(
-                "SELECT active_host FROM agent_runner_policy WHERE id FOR UPDATE"
-            )
-            await lock_compute_topology(conn)
-            # Locked, or a concurrent removal could leave the queue pinned to a gone host.
-            if host is not None:
-                known = await conn.fetchval(
-                    "SELECT 1 FROM agent_runner_hosts WHERE host = $1 FOR SHARE", host
-                )
-                if not known:
-                    return False
-                admitted, _ = await host_compute_admission(conn, host)
-                if not admitted:
-                    return False
-            changes = audited_changes({"active_host": previous}, {"active_host": host})
-            if not changes:
-                return True
-            # An upsert: with the policy row missing, an UPDATE would report success.
-            revision = await conn.fetchval(
-                """
-                INSERT INTO agent_runner_policy (id, active_host, host_settings_revision)
-                VALUES (TRUE, $1, 1)
-                ON CONFLICT (id) DO UPDATE
-                SET active_host = EXCLUDED.active_host,
-                    host_settings_revision = agent_runner_policy.host_settings_revision + 1,
-                    updated_at = NOW()
-                RETURNING host_settings_revision
-                """,
-                host,
-            )
-            await insert_audit_row(
-                conn,
-                action="agent.runner_host.set_active",
-                actor_id=actor_id,
-                admin_ip=admin_ip,
-                details={"new_host": host, "revision": revision, "changes": changes},
-            )
-            return True
+        document = ServersDocument(Edit("servers", {ACTIVE_HOST: host}))
+        return await self._save(document, actor_id, admin_ip) is None
+
+    async def _save(self, document: Document, actor_id: str, admin_ip: str) -> RefusalReason | None:
+        """Save a value whatever it was; why it was refused, if it was."""
+        try:
+            async with self._pool.acquire() as conn, conn.transaction():
+                await save_documents(conn, [document], actor_id=actor_id, admin_ip=admin_ip)
+        except SettingsRefused as exc:
+            return exc.refusals[0].reason
+        return None
 
     @override
     async def forget_runner_host(self, *, host: str) -> str:

@@ -28,11 +28,19 @@ from cloud_agent_host.manager_api.workspace_commands import (
     log_command_failure,
 )
 from cloud_agent_host.project_repositories import starting_commits, starting_commits_script
+from cloud_agent_host.refused_call import Refused
+from cloud_agent_shared.contract.manager_workspaces import (
+    FAILED,
+    MALFORMED,
+    PATH_MISSING,
+    REPOSITORY_CLOSED,
+    TIMED_OUT,
+    TOO_LARGE,
+)
 from cloud_agent_shared.git.temporary_workspace import (
     TEMPORARY_WORKSPACE_BASE_SHA,
     TEMPORARY_WORKSPACE_IGNORES,
 )
-from cloud_agent_shared.workspace_browser import CLOSED_REPOSITORY_STATUS
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Sequence
@@ -62,7 +70,7 @@ class GitMount:
 def validate_git_mount(mount_path: str) -> str:
     """Ensure a sub-repository mount segment cannot escape ``/workspace``."""
     if not _MOUNT_PATH.fullmatch(mount_path) or mount_path.lower() == ".git":
-        raise HTTPException(status_code=400, detail="invalid repository mount path")
+        raise Refused(MALFORMED, "invalid repository mount path")
     return mount_path
 
 
@@ -353,7 +361,7 @@ def _inspect(
 ) -> tuple[str, list[str]]:
     """The workspace's revision, and the ``sections`` that ``commands`` write for the target."""
     if base_sha and not COMMIT_SHA.fullmatch(base_sha):
-        raise HTTPException(status_code=400, detail="base SHA is not a commit hash")
+        raise Refused(MALFORMED, "base SHA is not a commit hash")
     target = base_sha or "HEAD"
     # Random, so no workspace content can forge a section.
     tag = f"__HYI_{secrets.token_hex(16)}__"
@@ -381,7 +389,7 @@ def _inspect(
     git_status = shown.pop().strip() if shown else ""
     if len(shown) != sections or git_status != "0" or not _REVISION.fullmatch(revision):
         log_command_failure(exit_code, stderr)
-        raise HTTPException(status_code=502, detail="git workspace inspection failed")
+        raise Refused(FAILED, "git workspace inspection failed")
     return revision, shown
 
 
@@ -406,7 +414,7 @@ def read_base_file(
 ) -> dict[str, Any]:
     """Read one file as the commit the changes are measured from has it."""
     if base_sha and not COMMIT_SHA.fullmatch(base_sha):
-        raise HTTPException(status_code=400, detail="base SHA is not a commit hash")
+        raise Refused(MALFORMED, "base SHA is not a commit hash")
     exit_code, stdout, stderr = _run_sandbox(
         backend,
         workdir=workdir,
@@ -425,9 +433,9 @@ def read_base_file(
     size, _, content = stdout.partition("\n")
     if exit_code != 0 or not re.fullmatch(r"\d*", size):
         log_command_failure(exit_code, stderr)
-        raise HTTPException(status_code=502, detail="git workspace inspection failed")
+        raise Refused(FAILED, "git workspace inspection failed")
     if not size:
-        raise HTTPException(status_code=404, detail="the base commit has no such file")
+        raise Refused(PATH_MISSING, "the base commit has no such file")
     body: dict[str, Any] = {"path": relative, "kind": "file", "size": int(size)}
     if int(size) > max_bytes:
         return {**body, "omitted_reason": "too_large"}
@@ -613,7 +621,7 @@ def _with_starting_commits(
     )
     if exit_code != 0:
         log_command_failure(exit_code, stderr)
-        raise HTTPException(status_code=502, detail="git workspace inspection failed")
+        raise Refused(FAILED, "git workspace inspection failed")
     found = starting_commits(stdout)
     return [
         replace(mount, base_sha=mount.base_sha or found.get(mount.mount_path)) for mount in mounts
@@ -796,7 +804,7 @@ def _closed_where_they_lead(
     )
     if exit_code != 0:
         log_command_failure(exit_code, stderr)
-        raise HTTPException(status_code=502, detail="git workspace inspection failed")
+        raise Refused(FAILED, "git workspace inspection failed")
     by = _closed_by(mounts, _Found.read(stdout))
     return [
         replace(mount, closed=by[mount.mount_path].closed) if mount.mount_path in by else mount
@@ -867,7 +875,7 @@ def _read_open_mounts(
                 failures.pop(mount.mount_path, None)
             views[mount.mount_path] = view
     if not views.keys() - failures.keys():
-        timed_out = HTTPException(status_code=408, detail="workspace command timed out")
+        timed_out = Refused(TIMED_OUT, "workspace command timed out")
         raise next(iter(failures.values()), timed_out)
     return [(mount, views.get(mount.mount_path) or _unread_view(_UNREAD[408])) for mount in mounts]
 
@@ -994,7 +1002,7 @@ def run_multi_git(
         prefixed_patch = prefix_patch_paths(sub["patch"], mount.mount_path)
         remaining_bytes -= len(prefixed_patch.encode("utf-8", errors="replace"))
         if remaining_bytes < 0:
-            raise HTTPException(status_code=413, detail="workspace command output is too large")
+            raise Refused(TOO_LARGE, "workspace command output is too large")
         prefixed_changes = [
             {
                 "code": item["code"],
@@ -1066,16 +1074,13 @@ def read_multi_base_file(
     """Read a base-commit file at ``<mount_path>/<inner_path>`` from its mounted repository."""
     mount_segment, sep, inner = relative.partition("/")
     if not sep or not inner:
-        raise HTTPException(status_code=404, detail="the base commit has no such file")
+        raise Refused(PATH_MISSING, "the base commit has no such file")
     matched = next((m for m in mounts if m.mount_path == mount_segment), None)
     if matched is None:
-        raise HTTPException(status_code=404, detail="the base commit has no such file")
+        raise Refused(PATH_MISSING, "the base commit has no such file")
     mounts = _closed_where_they_lead(backend, workdir, mounts, timeout_s=timeout_s)
     if any(m.mount_path == mount_segment and m.closed for m in mounts):
-        raise HTTPException(
-            status_code=CLOSED_REPOSITORY_STATUS,
-            detail="workspace path is in a repository that is closed",
-        )
+        raise Refused(REPOSITORY_CLOSED, "workspace path is in a repository that is closed")
     (matched,) = _with_starting_commits(backend, workdir, [matched], timeout_s=timeout_s)
     body = read_base_file(
         backend,

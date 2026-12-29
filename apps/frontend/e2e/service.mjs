@@ -41,6 +41,7 @@ const READ_AHEAD = new Set([
   '/admin/agent/teams',
   '/v1/admin/account-mail',
   '/v1/admin/accounts',
+  '/v1/admin/accounts/lookup',
   '/v1/admin/accounts/signup-domains',
   '/v1/auth/account',
   '/v1/auth/options',
@@ -110,7 +111,7 @@ function usage(counts = {}, source = null) {
       cache_read_tokens: null,
       cache_write_tokens: null,
       reasoning_tokens: null,
-      normalized_input_tokens: null,
+      prompt_tokens: null,
       ...counts,
     },
     source,
@@ -588,7 +589,7 @@ export function createFixture() {
     else if (/\/thread\/model-ttft$/.test(api)) json(res, { detail: 'No thread' }, 404);
     // One that only passes through the tab may leave before or after this request.
     else if (/\/thread\/context$/.test(api)) json(res, { detail: 'No context' }, 404);
-    else if (/\/attempts\/\d+\/telemetry$/.test(api)) json(res, { detail: 'No telemetry' }, 404);
+    else if (/\/attempts\/\d+\/trajectory$/.test(api)) json(res, { detail: 'No attempt' }, 404);
     else if (state.files && /\/files$/.test(api) && req.method === 'GET') {
       const file = state.files[url.searchParams.get('path') ?? ''];
       json(res, file ?? { detail: 'Not found' }, file ? 200 : 404);

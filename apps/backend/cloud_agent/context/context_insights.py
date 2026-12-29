@@ -15,7 +15,7 @@ from pydantic import BaseModel, ConfigDict, Field
 
 from cloud_agent.context.context_profile import CONTENT_CATEGORIES
 from cloud_agent.domain.cursors import cursor_scope
-from cloud_agent.usage.admin_usage import AdminUsageAggregate  # noqa: TC001
+from cloud_agent.domain.usage_sums import AdminUsageAggregate  # noqa: TC001
 from cloud_agent.usage.usage_range import UsageRange  # noqa: TC001
 
 if TYPE_CHECKING:

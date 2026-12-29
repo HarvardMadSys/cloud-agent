@@ -41,15 +41,18 @@ function Added({ sshKey }: { sshKey: ComputeConnection }) {
  */
 export default function SshKeyName({
   sshKey,
+  named = true,
   className = '',
 }: {
   sshKey: ComputeConnection;
+  /** Off under a heading that is its name. */
+  named?: boolean;
   className?: string;
 }) {
   const fingerprint = sshKey.public_key_fingerprint;
   return (
     <div className={`min-w-0 space-y-0.5 ${className}`}>
-      <p className="break-words text-sm font-medium text-foreground">{sshKey.name}</p>
+      {named && <p className="break-words text-sm font-medium text-foreground">{sshKey.name}</p>}
       {fingerprint ? (
         <p className={`break-all font-mono text-xs ${muted}`}>{fingerprint}</p>
       ) : (

@@ -8,7 +8,7 @@ from __future__ import annotations
 import math
 import re
 from dataclasses import KW_ONLY, dataclass, field
-from typing import TYPE_CHECKING, Any, ClassVar, Literal
+from typing import TYPE_CHECKING, Any, Literal
 from urllib.parse import SplitResult, urlsplit
 
 from pydantic import AnyHttpUrl, ValidationError
@@ -55,6 +55,8 @@ class SettingsRevisionConflict(Exception):
     """Settings were saved after the revision an update was reviewed against."""
 
 
+#: NUL and half of a surrogate pair, which PostgreSQL does not take in a text.
+_UNSTORABLE = re.compile("[\x00\ud800-\udfff]")
 _CONTACT_MAILTO = re.compile(
     r"mailto:[A-Za-z0-9.!#$%&'*+/=^_`{|}~-]+"
     r"@[A-Za-z0-9](?:[A-Za-z0-9-]*[A-Za-z0-9])?(?:\.[A-Za-z0-9](?:[A-Za-z0-9-]*[A-Za-z0-9])?)+",
@@ -66,14 +68,13 @@ _CONTACT_MAILTO = re.compile(
 class Setting:
     """One value administrators can change, with its rules and the words the admin pages show."""
 
-    #: The settings that are stored, given a revision and saved together with this one.
-    document: ClassVar[Literal["application"]] = "application"
-
     key: str
     label: str
     _: KW_ONLY
     #: The name the admin pages showed before, which their search still finds.
     former_label: str = ""
+    #: The settings that are stored, given a revision and saved together with this one.
+    document: Literal["application", "servers", "sandbox-archive"] = "application"
     default: SettingValue
     minimum: float | None = None
     maximum: float | None = None
@@ -93,6 +94,8 @@ class Setting:
     applies_to: AppliesTo | None = None
     #: What follows from a change, said before it is saved.
     consequence: Consequence | None = None
+    #: What a text names, where it is not free: the page offers what there is.
+    refers_to: Literal["server"] | None = None
     #: A text of entries separated by commas.
     comma_separated: bool = False
     #: A text of several lines.
@@ -159,7 +162,7 @@ class Setting:
         else:
             valid = (
                 isinstance(value, str)
-                and "\x00" not in value
+                and not _UNSTORABLE.search(value)
                 and len(value) <= self.length_limit
                 and (not self.choices or value in self.choices)
                 and (not self.url or not value or self._accepts_link(value, saved=saved))
@@ -170,6 +173,8 @@ class Setting:
             # Before any other reason: the text must be shortened first.
             if self.kind == "string" and isinstance(value, str) and len(value) > self.length_limit:
                 hint = f": use at most {self.length_limit:,} characters"
+            elif self.kind == "string" and isinstance(value, str) and _UNSTORABLE.search(value):
+                hint = ": it has a character that cannot be saved; enter it again"
             refusal = (
                 RefusedSettingKept if saved and self.keep_refused_saved_value else InvalidSetting
             )
@@ -252,7 +257,7 @@ class Setting:
 
 
 type When = tuple[Mapping[str, SettingValue], ...]
-"""Alternatives, each naming the application settings it needs and their values."""
+"""Alternatives, each naming settings of the group's own document and the values it needs."""
 
 
 @dataclass(frozen=True)

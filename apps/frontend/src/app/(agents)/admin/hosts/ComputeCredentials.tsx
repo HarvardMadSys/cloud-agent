@@ -1,17 +1,15 @@
 import Link from 'next/link';
-import { useEffect, useRef, useState } from 'react';
 
-import { FormField } from '@/components/ui/FormField';
-import { Select } from '@/components/ui/Select';
+import { FormField, type FieldLayout } from '@/components/ui/FormField';
 import {
   saveComputeConnection,
   type ComputeConnection,
   type ComputeProvider,
 } from '@/lib/api/compute';
-import { EmptyState } from '@/components/ui/EmptyState';
-import { SECTION_HEADING } from '@/components/ui/Section';
 
-import { Notice } from '../console';
+import { LINK_REACH } from '../console';
+import { fromAddServer } from '../servers/add/fromAddServer';
+import { SSH_KEYS } from '../settings/servers/addresses';
 import {
   initialFields,
   inputClass,
@@ -35,21 +33,13 @@ export function initialCredential(provider: ComputeProvider | undefined): Creden
   return { name: '', values: initialFields(provider?.connection_fields ?? []), secret: '' };
 }
 
-/** Where every account and SSH key is added, checked and edited. */
+/** Settings' Compute tab. */
 export const CREDENTIALS_SETUP = '/admin/settings?tab=compute';
-/** The Compute tab's sections, as its links and Settings search name them. */
-export const SETUP_SECTION = 'compute-setting-setup';
-export const ACCOUNTS_SECTION = 'compute-setting-accounts';
 /** The one SSH key every server and Server setup's machine sign in with. */
 export const SSH_KEY_SECTION = 'compute-setting-ssh-key';
 /** A provider's saved defaults in the Compute tab, such as CloudLab's. */
 export function providerSettingsSection(providerId: string): string {
   return `compute-setting-${providerId}`;
-}
-
-/** Settings' Compute tab, opening its form to add an account of this provider. */
-function credentialSetupHref(providerId: string): string {
-  return `${CREDENTIALS_SETUP}&add=${encodeURIComponent(providerId)}#${ACCOUNTS_SECTION}`;
 }
 
 /**
@@ -82,23 +72,59 @@ export async function saveNewCredential(
   return connection;
 }
 
+/** Save what an account's or SSH key's form changed. An empty credential keeps the one it has. */
+export async function saveCredential(
+  provider: ComputeProvider,
+  id: string,
+  revision: number,
+  draft: CredentialDraft,
+  { configuration = true }: { configuration?: boolean } = {},
+): Promise<ComputeConnection> {
+  const { connection } = await saveComputeConnection(
+    {
+      name: draft.name,
+      provider_id: provider.id,
+      ...(draft.secret ? { secret: draft.secret } : {}),
+      expected_revision: revision,
+      ...(configuration
+        ? { configuration: parseFields(provider.connection_fields, draft.values) }
+        : {}),
+    },
+    id,
+  );
+  return connection;
+}
+
+/** An account or key as its form starts out: without its credential, which is never sent back. */
+export function savedCredential(connection: ComputeConnection): CredentialDraft {
+  return {
+    name: connection.name,
+    values: Object.fromEntries(
+      Object.entries(connection.configuration).map(([key, value]) => [key, String(value)]),
+    ),
+    secret: '',
+  };
+}
+
 export function CredentialFields({
   provider,
   value,
   onChange,
   editing = false,
   suggestedName,
+  layout = 'setting',
 }: {
   provider: ComputeProvider;
   value: CredentialDraft;
   onChange: (value: CredentialDraft) => void;
   editing?: boolean;
   suggestedName?: string;
+  layout?: FieldLayout;
 }) {
   const ssh = provider.id === 'existing_ssh';
   return (
-    <div>
-      <FormField layout="setting" label={ssh ? 'Key name' : 'Account name'}>
+    <div className={layout === 'stacked' ? 'space-y-4' : undefined}>
+      <FormField layout={layout} label={ssh ? 'Key name' : 'Account name'}>
         <input
           className={inputClass}
           value={value.name}
@@ -107,7 +133,7 @@ export function CredentialFields({
           onChange={(event) => onChange({ ...value, name: event.target.value })}
         />
       </FormField>
-      <FormField layout="setting" label={provider.secret_label ?? 'Credential'}>
+      <FormField layout={layout} label={provider.secret_label ?? 'Credential'}>
         {ssh ? (
           <textarea
             className={`${inputClass} font-mono`}
@@ -136,118 +162,9 @@ export function CredentialFields({
         fields={provider.connection_fields}
         values={value.values}
         onChange={(values) => onChange({ ...value, values })}
+        layout={layout}
       />
     </div>
-  );
-}
-
-/**
- * Choose one of a provider's saved accounts.
- * Nothing is added here: Settings' Compute tab adds, checks and edits them.
- */
-export function CredentialPicker({
-  provider,
-  connections,
-  value,
-  onChange,
-  error = null,
-}: {
-  provider: ComputeProvider;
-  connections: ComputeConnection[];
-  /** The chosen account's ID, or empty. */
-  value: string;
-  onChange: (value: string) => void;
-  error?: string | null;
-}) {
-  const [editingSelection, setEditingSelection] = useState<string | null>(null);
-  const fieldset = useRef<HTMLFieldSetElement>(null);
-  useEffect(() => {
-    if (error) fieldset.current?.focus();
-  }, [error]);
-  const saved = connections.filter((item) => item.provider_id === provider.id);
-  const label = credentialLabel(provider.id, provider.label);
-  const selection = credentialChoice(value, saved);
-  const selected = saved.find((item) => item.id === selection);
-  const choosing = saved.length > 0 && (!selected || editingSelection === selection);
-  const picker = useRef<HTMLButtonElement>(null);
-  const changeButton = useRef<HTMLButtonElement>(null);
-  const wasChoosing = useRef(choosing);
-  useEffect(() => {
-    if (wasChoosing.current !== choosing) {
-      if (choosing) picker.current?.focus();
-      else changeButton.current?.focus();
-    }
-    wasChoosing.current = choosing;
-  }, [choosing]);
-  return (
-    <fieldset ref={fieldset} tabIndex={-1} className="ui-focus-ring min-w-0 space-y-3 rounded">
-      <legend className={`float-left w-full border-b border-border pb-2 ${SECTION_HEADING}`}>
-        {label}
-      </legend>
-      <div className="clear-both" />
-      {saved.length === 0 && (
-        <EmptyState>
-          No {label} is saved yet. Add it under Settings → Compute, then choose it here.
-        </EmptyState>
-      )}
-      {selected && !choosing && (
-        <div className="flex items-center justify-between gap-3">
-          <span className="text-sm text-foreground">{selected.name}</span>
-          <button
-            type="button"
-            ref={changeButton}
-            aria-label={`Change ${label}`}
-            className={`text-sm ${TEXT_LINK}`}
-            onClick={() => setEditingSelection(selection)}
-          >
-            Change
-          </button>
-        </div>
-      )}
-      {choosing && (
-        <Select
-          ref={picker}
-          aria-label={`Use ${label}`}
-          className={inputClass}
-          required
-          value={selection}
-          onValueChange={(next) => {
-            onChange(next);
-            setEditingSelection(null);
-          }}
-          options={[
-            { value: '', label: 'Select…' },
-            ...saved.map((item) => ({
-              value: item.id,
-              label: item.status === 'rejected' ? `${item.name} (rejected)` : item.name,
-            })),
-          ]}
-        />
-      )}
-      {selected && choosing && (
-        <button
-          type="button"
-          className={`text-sm ${TEXT_LINK}`}
-          onClick={() => setEditingSelection(null)}
-        >
-          Done
-        </button>
-      )}
-      <AddInSettings providerId={provider.id} another={saved.length > 0} />
-      <Notice error className="my-3">
-        {error}
-      </Notice>
-      <CredentialNotes selected={selected} />
-    </fieldset>
-  );
-}
-
-/** The link to Settings' Compute tab, where an account of this provider is added. */
-function AddInSettings({ providerId, another }: { providerId: string; another: boolean }) {
-  return (
-    <Link href={credentialSetupHref(providerId)} className={`inline-block text-sm ${TEXT_LINK}`}>
-      {another ? 'Add another account' : 'Add an account'} in Settings
-    </Link>
   );
 }
 
@@ -267,8 +184,11 @@ export function CredentialNotes({
     <>
       {requireHostKeys && !hasHostKeys(selected) && (
         <p className={WARNING_TEXT}>
-          {selected.name} has no verified host keys, which this server checks. Add them to it under
-          Settings → Compute.
+          {selected.name} has no verified host keys, which this server checks. Add them to it under{' '}
+          <Link href={fromAddServer(SSH_KEYS)} className={`${TEXT_LINK} ${LINK_REACH}`}>
+            SSH keys
+          </Link>
+          .
         </p>
       )}
       {selected.blocked_reasons
