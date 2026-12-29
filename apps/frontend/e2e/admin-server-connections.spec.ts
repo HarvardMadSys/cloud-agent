@@ -67,7 +67,7 @@ const status = {
 const PAGES: Record<string, { reads: Read[]; row: string }> = {
   'cloud-accounts': { reads: ['connections', 'providers', 'servers'], row: 'account 3' },
   'ssh-keys': { reads: ['servers', 'connections', 'providers'], row: 'key 3' },
-  setup: { reads: ['providers', 'connections'], row: 'Prepared 5' },
+  setup: { reads: ['providers', 'connections', 'audit'], row: 'Prepared 5' },
 };
 
 async function open(page: Page, name: string) {

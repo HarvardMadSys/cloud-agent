@@ -16,7 +16,7 @@ import { RowMenu } from '@/components/ui/RowMenu';
 import type { ComputeConnection, ComputeProvider } from '@/lib/api/compute';
 import { useRefocus } from '@/lib/useRefocus';
 
-import { EMPTY_VALUE, LINK_REACH } from '../../../console';
+import { EMPTY_VALUE, NAME_REACH } from '../../../console';
 import { ConnectionDialog } from '../ConnectionDialog';
 import { ConnectionState } from '../ConnectionState';
 import { NO_USES, usesLine } from '../connectionUses';
@@ -52,7 +52,7 @@ function useColumns(
         label: 'Account',
         cell: (account) => (
           <>
-            <RowName reach={LINK_REACH} onOpen={() => setOpen({ show: account.id })}>
+            <RowName reach={NAME_REACH} onOpen={() => setOpen({ show: account.id })}>
               {account.name}
             </RowName>
             <RowLine className={PHONE_LINE}>{provider(account.provider_id)}</RowLine>
