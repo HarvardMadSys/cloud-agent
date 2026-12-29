@@ -30,7 +30,8 @@ class SettingsRepository(Protocol):
         """Merge encoded changes and record them, in one transaction; the revision and values.
 
         The record says who changed what (``agent.settings.update``). An update
-        that changes nothing keeps the revision and records nothing.
+        that changes nothing keeps the revision and records nothing, and a
+        first save of a default records nothing either.
 
         With ``expected_revision``, raise ``SettingsRevisionConflict`` unless
         the stored settings are still at that revision. The check holds the row

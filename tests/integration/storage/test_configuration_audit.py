@@ -328,6 +328,26 @@ async def test_saving_the_saved_values_again_records_nothing(admin, change) -> N
     assert len(await _records(admin)) == 1
 
 
+async def test_a_first_save_of_the_defaults_records_nothing(admin) -> None:
+    """The stored document changes, and no value an administrator sees does."""
+    await admin.db.execute("""UPDATE agent_settings SET "values" = "values" - 'max_attempts'""")
+    await admin.db.execute("UPDATE agent_runner_policy SET compute_defaults = '{}'::jsonb")
+    read = (await admin.client.get("/admin/agent/settings")).json()
+    form = (await admin.client.get("/admin/agent/compute-defaults/cloudlab")).json()
+
+    for path, body in (
+        ("/admin/agent/settings", {"settings": {"max_attempts": read["values"]["max_attempts"]}}),
+        ("/admin/agent/compute-defaults/cloudlab", form["defaults"]),
+    ):
+        saved = await admin.client.put(path, json=body)
+        assert saved.status_code == 200, saved.text
+
+    assert await _records(admin) == []
+    assert await admin.db.fetchval(
+        "SELECT compute_defaults -> 'cloudlab' IS NOT NULL FROM agent_runner_policy"
+    )
+
+
 async def test_a_secret_is_recorded_as_set_replaced_or_cleared(admin) -> None:
     for value in ("second-password", None, "third-password"):
         response = await admin.client.put(

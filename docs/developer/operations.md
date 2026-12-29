@@ -1216,8 +1216,8 @@ its target (`target_type`, `target_id`) and the user it affected
   autoscaling) is saved in one transaction with its row, which holds the fields
   that changed as `changes: {field: {previous, value}}`. Of a secret it says
   only whether it was set, replaced or cleared, and a text over 4,096
-  characters is cut there, with its length and a hash. Saving the values already
-  saved adds no row, except for autoscaling, whose every save starts a new
+  characters is cut there, with its length and a hash. A save that changes no
+  value adds no row, except for autoscaling, whose every save starts a new
   revision.
 - **Export.** The page's export reads the same route a page of 100 at a time
   and writes the rows the filters match, newest first, as CSV or JSON, each

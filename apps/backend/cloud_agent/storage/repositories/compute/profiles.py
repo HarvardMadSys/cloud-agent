@@ -308,20 +308,15 @@ class ProfilesMixin(ComputeRepositoryBase, ComputeResourceRepository):
         async with self._pool.acquire() as conn, conn.transaction():
             await lock_runner_policy(conn, exclusive=True)
             previous = await _replace_defaults(conn, provider_id, defaults)
-            if previous != defaults:
-                form = PROVIDER_DEFAULTS.get(provider_id)
+            form = PROVIDER_DEFAULTS.get(provider_id)
+            unset = form().model_dump(mode="json") if form else None
+            if changes := audited_changes(previous or {}, defaults, unset=unset):
                 await insert_audit_row(
                     conn,
                     action=f"agent.compute.{provider_id}_defaults.set",
                     actor_id=actor_id,
                     admin_ip=admin_ip,
-                    details={
-                        "changes": audited_changes(
-                            previous or {},
-                            defaults,
-                            unset=form().model_dump(mode="json") if form else None,
-                        )
-                    },
+                    details={"changes": changes},
                 )
         return dict(defaults)
 

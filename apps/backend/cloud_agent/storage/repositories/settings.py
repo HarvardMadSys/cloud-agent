@@ -93,14 +93,12 @@ class PostgresSettingsRepository(SettingsRepository):
                 json.dumps(values),
             )
             revision, values = _snapshot(updated)
-            await insert_audit_row(
-                conn,
-                action="agent.settings.update",
-                actor_id=actor_id,
-                admin_ip=admin_ip,
-                details={
-                    "revision": revision,
-                    "changes": settings.recorded_changes(previous, values),
-                },
-            )
+            if recorded := settings.recorded_changes(previous, values):
+                await insert_audit_row(
+                    conn,
+                    action="agent.settings.update",
+                    actor_id=actor_id,
+                    admin_ip=admin_ip,
+                    details={"revision": revision, "changes": recorded},
+                )
         return revision, values
