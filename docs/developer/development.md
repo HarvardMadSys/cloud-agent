@@ -235,6 +235,36 @@ site identity, as `scripts/check-runtime-site-config.mjs` does, so the suite
 can also run in the root artifact that check leaves; the fixture's name and
 control-plane URL reach the app only when it starts.
 
+### Compare the look of two commits
+
+No test sees how a page looks: a class can go missing without one failing.
+Before a change that should alter nothing a reader sees, such as a shared part
+in place of copies, take a look of the app, and take another with the change:
+
+```bash
+cd apps/frontend
+npm run look -- /tmp/before
+# with the change
+npm run look -- /tmp/after
+npm run look:compare -- /tmp/before /tmp/after --allow 'type: added'
+```
+
+`npm run look` builds the app and opens the signed-in screens with the browser
+tests' fixtures, in light, in dark and, for the main ones, at a phone's width.
+It writes each screen, and each menu, dialog and form it can open there, as a
+picture and as HTML with the attributes and classes in order. It fails if a
+screen does not show its answers, or if a button is gone or opens nothing. What
+follows the folder goes to Playwright, such as `--grep settings`, and
+`CLOUD_AGENT_E2E_SKIP_BUILD=1` keeps the last build.
+
+`npm run look:compare` prints each difference once, with the number of places
+and the first of them, and exits with 1 if there is one that is not allowed.
+`--allow` names what the change may do, in the words that the comparison
+prints: `type` allows every change of that attribute, `type: added` only where
+there was none. Neither command runs in CI. Add a new page, or a form that no
+menu button opens, to `apps/frontend/e2e/look.screens.ts`. Signed-out pages are
+not covered.
+
 ### Run CI locally
 
 ```bash

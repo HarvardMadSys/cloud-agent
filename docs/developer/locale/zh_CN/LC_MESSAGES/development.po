@@ -679,6 +679,52 @@ msgstr ""
 "一样在构建时不带站点身份，所以这套测试也可以在那项检查留下的根产物里运行；fixture 的名称和控制平面 URL 只在应用启动时才传给它。"
 
 #: ../developer/development.md:230
+msgid "Compare the look of two commits"
+msgstr "比较两个提交的界面外观"
+
+#: ../developer/development.md:232
+msgid ""
+"No test sees how a page looks: a class can go missing without one "
+"failing. Before a change that should alter nothing a reader sees, such as"
+" a shared part in place of copies, take a look of the app, and take "
+"another with the change:"
+msgstr ""
+"没有测试会看页面的外观：少了一个 "
+"class，也不会有测试失败。如果一处改动不应让读者看到任何变化（例如用一个共享组件取代几份副本），请在改动之前给应用留一份外观记录，改动之后再留一份："
+
+#: ../developer/development.md:244
+msgid ""
+"`npm run look` builds the app and opens the signed-in screens with the "
+"browser tests' fixtures, in light, in dark and, for the main ones, at a "
+"phone's width. It writes each screen, and each menu, dialog and form it "
+"can open there, as a picture and as HTML with the attributes and classes "
+"in order. It fails if a screen does not show its answers, or if a button "
+"is gone or opens nothing. What follows the folder goes to Playwright, "
+"such as `--grep settings`, and `CLOUD_AGENT_E2E_SKIP_BUILD=1` keeps the "
+"last build."
+msgstr ""
+"`npm run look` "
+"会构建应用，用浏览器测试的夹具打开登录后的各个页面：浅色、深色，主要页面还有手机宽度。每个页面，以及在那里能打开的每个菜单、对话框和表单，都会写成一张图片和一份属性与"
+" class 已排好序的 HTML。如果某个页面没有显示它应有的数据，或者某个按钮不见了、按下后什么也没打开，命令就会失败。文件夹之后的参数会传给"
+" Playwright，例如 `--grep settings`；`CLOUD_AGENT_E2E_SKIP_BUILD=1` "
+"会沿用上一次的构建。"
+
+#: ../developer/development.md:252
+msgid ""
+"`npm run look:compare` prints each difference once, with the number of "
+"places and the first of them, and exits with 1 if there is one that is "
+"not allowed. `--allow` names what the change may do, in the words that "
+"the comparison prints: `type` allows every change of that attribute, "
+"`type: added` only where there was none. Neither command runs in CI. Add "
+"a new page, or a form that no menu button opens, to "
+"`apps/frontend/e2e/look.screens.ts`. Signed-out pages are not covered."
+msgstr ""
+"`npm run look:compare` 把每种差异只打印一次，附上出现的次数和第一个位置；只要有一种差异未获允许，就以 1 "
+"退出。`--allow` 用比较结果中的写法说明这次改动可以带来什么差异：`type` 允许该属性的所有变化，`type: added` "
+"只允许在原来没有该属性的地方加上它。这两个命令都不在 CI 中运行。新增页面，或新增没有菜单按钮能打开的表单时，请把它加到 "
+"`apps/frontend/e2e/look.screens.ts`。登录前的页面不在范围内。"
+
+#: ../developer/development.md:230
 msgid "Run CI locally"
 msgstr "在本地跑 CI"
 
