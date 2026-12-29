@@ -136,8 +136,9 @@ Complexity and size limits only ratchet down (#771):
   `docs/`: tools that default elsewhere, such as the superpowers plugin's
   `docs/superpowers/`, must write to these folders instead.
 - The control plane and its hosts are deployed from one commit, but not at the
-  same moment. Production is live, and a host finishes its turns before the new
-  control plane rolls it forward
+  same moment. The exact-SHA readiness fence only makes a new control plane
+  wait until one host runs its commit. Other hosts finish their turns first and
+  are rolled forward after it
   ([Compute resources](docs/developer/operations-compute.md)). So a change to
   what they send each other works for one release in both directions: an older
   host with a newer control plane, and the reverse. Add a field or a route
@@ -145,10 +146,10 @@ Complexity and size limits only ratchet down (#771):
   migration, since the older control plane can still run while it is applied.
   The runner and the Sandbox Manager of one host are replaced together and
   need no such care.
-- Keep no other code for an older release. Mark what you do keep with a
-  comment, `COMPAT(remove-after=YYYY-MM-DD): <what makes it removable>`.
-  `tests/unit/test_compat_markers.py` fails after that date: remove the code,
-  or move the date and give the reason it must stay.
+- Mark code kept for the previous release, such as an old field or route, with
+  a comment, `COMPAT(remove-after=YYYY-MM-DD): <what makes it removable>`, and
+  keep nothing older. `tests/unit/test_compat_markers.py` fails after that
+  date: remove the code, or move the date and give the reason it must stay.
 
 ## 5. Permanent rules
 
