@@ -18,8 +18,10 @@ const DIAL = 'w-[8.5rem]';
 interface Pointed {
   part: DialPart | null;
   node: string | null;
+  /** The `title` of what is there, which the links lying over it keep from showing. */
+  title: string | null;
 }
-const NOWHERE: Pointed = { part: null, node: null };
+const NOWHERE: Pointed = { part: null, node: null, title: null };
 
 /** The links lie over what the card shows, so this looks under them. */
 function pointedAt(event: PointerEvent): Pointed {
@@ -27,10 +29,14 @@ function pointedAt(event: PointerEvent): Pointed {
   const card = event.currentTarget;
   const under = document
     .elementsFromPoint(event.clientX, event.clientY)
-    .filter((element) => card.contains(element));
+    .filter((element) => element !== card && card.contains(element));
   const named = (attribute: string) =>
     under.find((element) => element.hasAttribute(attribute))?.getAttribute(attribute) ?? null;
-  return { part: named('data-part') as DialPart | null, node: named('data-node') };
+  return {
+    part: named('data-part') as DialPart | null,
+    node: named('data-node'),
+    title: named('title'),
+  };
 }
 
 const SWATCH: Record<DialPart, string> = {
@@ -46,6 +52,7 @@ function Figure({
   high = false,
   quiet = false,
   missing = false,
+  title,
   children,
 }: {
   part: DialPart;
@@ -55,12 +62,17 @@ function Figure({
   quiet?: boolean;
   /** There is no figure, only why. */
   missing?: boolean;
+  title: string | null | undefined;
   children: ReactNode;
 }) {
   const ink = quiet || missing ? 'text-muted' : high ? 'text-status-warning' : 'text-foreground';
   const swatch = quiet || missing ? 'bg-border-strong' : high ? styles.highSwatch : SWATCH[part];
   return (
-    <div data-part={part} className="flex items-baseline justify-between gap-2 py-2">
+    <div
+      data-part={part}
+      title={title ?? undefined}
+      className="flex items-baseline justify-between gap-2 py-2"
+    >
       <dt className="flex items-center gap-2 text-secondary">
         <span aria-hidden="true" className={`h-2 w-2 shrink-0 rounded-full ${swatch}`} />
         {label}
@@ -93,6 +105,7 @@ function LoadFigure({
       quiet={stale}
       missing={!measured}
       high={measured && isHigh(cell)}
+      title={cell?.title}
     >
       {cell?.text ?? 'Not measured'}
     </Figure>
@@ -123,7 +136,13 @@ function Reading({
       <ServerDial load={load} closed={!open} making={server.making} shown={part} className={DIAL} />
       <div className="min-w-0 flex-1">
         <dl className="divide-y divide-border/60 text-[13px] leading-5">
-          <Figure part="turns" label="Turns" quiet={stale} missing={!load}>
+          <Figure
+            part="turns"
+            label="Turns"
+            quiet={stale}
+            missing={!load}
+            title={load?.slots.title}
+          >
             {turnsText(load)}
           </Figure>
           <LoadFigure
@@ -144,14 +163,29 @@ function Reading({
   );
 }
 
-const NODE_COLUMNS = 'grid grid-cols-[minmax(0,1fr)_3.5rem_2.5rem_3.25rem] items-center gap-x-2';
+const NODE_COLUMNS =
+  'grid grid-cols-[2.25rem_minmax(0,1fr)_3.5rem_2.5rem_3.25rem] items-center gap-x-2';
 
 /** A machine's CPU or memory. A screen reader hears the label here, not over the column. */
-function NodeLoad({ label, cell, stale }: { label: string; cell?: LoadCell; stale: boolean }) {
+function NodeLoad({
+  part,
+  label,
+  cell,
+  stale,
+}: {
+  part: 'cpu' | 'memory';
+  label: string;
+  cell?: LoadCell;
+  stale: boolean;
+}) {
   const measured = cell !== undefined && cell.share !== null;
   const ink = stale || !measured ? 'text-muted' : isHigh(cell) ? 'text-status-warning' : '';
   return (
-    <span className={`text-right tabular-nums ${ink}`}>
+    <span
+      data-part={part}
+      title={cell?.title ?? undefined}
+      className={`text-right tabular-nums ${ink}`}
+    >
       <span className="sr-only">{label} </span>
       {measured ? (
         cell.text
@@ -168,36 +202,39 @@ function NodeLoad({ label, cell, stale }: { label: string; cell?: LoadCell; stal
 function NodeLine({ node, server }: { node: ServerNodeEntry; server: ServerEntry }) {
   const { load } = node;
   const stale = load?.stale ?? false;
+  const unmeasured = load && load.cpu.share === null ? load.cpu : null;
   return (
     <li
       aria-label={node.name}
       data-node={node.id}
       className={`${NODE_COLUMNS} relative z-[2] border-t border-border/60 py-2`}
     >
-      <div className="flex min-w-0 items-center gap-2.5">
-        <ServerDial small load={load} closed={!node.open} className="w-9" />
-        <div className="min-w-0">
-          <Link
-            href={serverHref(node.host ?? server.id)}
-            title={node.name}
-            className="block truncate font-medium text-foreground underline-offset-2 after:absolute after:inset-0 after:rounded-sm hover:text-accent hover:underline focus-visible:outline-none focus-visible:after:ring-2 focus-visible:after:ring-focus"
-          >
-            {node.name}
-          </Link>
-          <div className="flex flex-wrap gap-x-2 text-xs leading-4 text-secondary">
-            <span className="whitespace-nowrap">
-              <State label={node.status} />
-            </span>
-            <span className="whitespace-nowrap">{sandboxesText(node.sandboxes)}</span>
-          </div>
-        </div>
-      </div>
-      <span className={`text-right tabular-nums ${stale || !load ? 'text-muted' : ''}`}>
+      <ServerDial small load={load} closed={!node.open} className="row-span-2 w-9" />
+      <Link
+        href={serverHref(node.host ?? server.id)}
+        className="min-w-0 font-medium text-foreground underline-offset-2 after:absolute after:inset-0 after:rounded-sm hover:text-accent hover:underline focus-visible:outline-none focus-visible:after:ring-2 focus-visible:after:ring-focus"
+      >
+        <span title={node.name} className="block truncate">
+          {node.name}
+        </span>
+      </Link>
+      <span
+        data-part="turns"
+        title={load?.slots.title ?? undefined}
+        className={`text-right tabular-nums ${stale || !load ? 'text-muted' : ''}`}
+      >
         <span className="sr-only">Turns </span>
         {turnsText(load)}
       </span>
-      <NodeLoad label="CPU" cell={load?.cpu} stale={stale} />
-      <NodeLoad label="Memory" cell={load?.memory} stale={stale} />
+      <NodeLoad part="cpu" label="CPU" cell={load?.cpu} stale={stale} />
+      <NodeLoad part="memory" label="Memory" cell={load?.memory} stale={stale} />
+      <div className="col-span-4 col-start-2 flex flex-wrap gap-x-3 text-xs leading-4 text-secondary">
+        <State label={node.status} />
+        <span>{sandboxesText(node.sandboxes)}</span>
+        {unmeasured && unmeasured.text !== 'Not measured' && (
+          <span title={unmeasured.title ?? undefined}>{unmeasured.text}</span>
+        )}
+      </div>
     </li>
   );
 }
@@ -209,7 +246,7 @@ function Nodes({ nodes, server }: { nodes: ServerNodeEntry[]; server: ServerEntr
       <div className={`${styles.nodes} pb-2 text-xs text-secondary`}>
         {nodes.slice(0, 3).map((node, column) => (
           <div key={node.id} className={`${NODE_COLUMNS} ${styles.headings}`}>
-            <span>{column === 0 && `${nodes.length} nodes`}</span>
+            <span className="col-span-2">{column === 0 && `${nodes.length} nodes`}</span>
             {['Turns', 'CPU', 'Memory'].map((heading) => (
               <span key={heading} aria-hidden="true" className="text-right">
                 {heading}
@@ -228,16 +265,20 @@ function Nodes({ nodes, server }: { nodes: ServerNodeEntry[]; server: ServerEntr
 }
 
 function ServerCard({ server }: { server: ServerEntry }) {
-  const { nodes } = server;
-  const [{ part, node: pointed }, setPointed] = useState<Pointed>(NOWHERE);
+  const [{ part, node: pointed, title }, setPointed] = useState<Pointed>(NOWHERE);
   const point = (next: Pointed) =>
-    setPointed((now) => (now.part === next.part && now.node === next.node ? now : next));
-  const { load } = server;
-  const hint = part && (part === 'turns' ? load?.slots.title : load?.[part].title);
+    setPointed((now) =>
+      now.part === next.part && now.node === next.node && now.title === next.title ? now : next,
+    );
+  const { nodes } = server;
+  const node = nodes?.find(({ id }) => id === pointed);
+  const { load } = node ?? server;
+  // A ring has no `title` of its own.
+  const ring = part && (part === 'turns' ? load?.slots.title : load?.[part].title);
   return (
     <li
       aria-label={server.name}
-      title={hint ?? undefined}
+      title={title ?? ring ?? undefined}
       onPointerMove={(event) => point(pointedAt(event))}
       onPointerLeave={() => point(NOWHERE)}
       className={`ui-card relative isolate flex min-w-0 flex-col p-5 transition-[border-color,box-shadow] hover:border-border-strong hover:shadow-md ${nodes ? styles.group : ''}`}
@@ -256,7 +297,7 @@ function ServerCard({ server }: { server: ServerEntry }) {
         {server.selected && <span className="text-xs font-medium text-accent">Current target</span>}
       </div>
       <div className={`mt-4 ${nodes ? styles.parts : ''}`}>
-        <Reading server={server} node={nodes?.find(({ id }) => id === pointed)} part={part} />
+        <Reading server={server} node={node} part={part} />
         {nodes && <Nodes nodes={nodes} server={server} />}
       </div>
       {server.warning && (

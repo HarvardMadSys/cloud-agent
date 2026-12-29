@@ -64,7 +64,11 @@ function Turns({ slots, closed }: { slots: ServerLoad['slots']; closed: boolean 
       <>
         <path d={ringPath(RADIUS.turns)} className={styles.track} data-closed={closed} />
         {limit !== null && limit > 0 && (
-          <Arc radius={RADIUS.turns} share={running / limit} look={styles.turns} />
+          <Arc
+            radius={RADIUS.turns}
+            share={running / limit}
+            look={running > limit ? styles.high : styles.turns}
+          />
         )}
       </>
     );

@@ -78,6 +78,22 @@ describe('a group of machines', () => {
     );
   });
 
+  it("says what a machine's own figure and status mean", () => {
+    const warming = load({
+      cpu: { text: 'Warming up', share: null, title: 'The first reading comes with the next.' },
+      slots: { text: '0 / 4', title: 'It could not start.', running: 0, limit: 4 },
+    });
+    const element = card({ nodes: [{ ...nodes[0], load: warming }, nodes[1]] });
+    const one = within(within(element).getByRole('listitem', { name: 'one' }));
+    expect(one.getByText('Warming up')).toBeInTheDocument();
+    const turns = one.getByText('0 of 4');
+    document.elementsFromPoint = () => [turns, turns.closest('li')!, element];
+    fireEvent.pointerMove(element);
+    expect(element).toHaveAttribute('title', 'It could not start.');
+    fireEvent.pointerLeave(element);
+    expect(element).not.toHaveAttribute('title');
+  });
+
   it("draws the machine under the pointer in the group's dial", () => {
     const element = card({ nodes });
     document.elementsFromPoint = () => [

@@ -9,6 +9,29 @@ const dials = (page: Page) => page.getByRole('list', { name: 'Server inventory' 
 const table = (page: Page) => page.getByRole('table', { name: 'Server inventory' });
 const view = (page: Page, name: string) => page.getByRole('button', { name, exact: true });
 
+/** The first server as a group: one machine that takes no new sandboxes and one not up yet. */
+async function routeGroup(page: Page) {
+  const servers = answerTo('servers', 'many') as Record<
+    'allocations' | 'hosts',
+    Record<string, unknown>[]
+  >;
+  const [group, ...others] = servers.allocations;
+  const nodes = ['compute-000', 'compute-001', ''].map((host, index) => ({
+    address: null,
+    port: null,
+    username: null,
+    id: `node-${index}`,
+    name: `machine-${index}`,
+    hosts: index < 2 ? [host] : [],
+  }));
+  const hosts = servers.hosts.map((host) =>
+    host.host === 'compute-000' ? { ...host, status: 'online', allows_new_groups: false } : host,
+  );
+  await page.route('**/api/admin/agent/servers', (route) =>
+    route.fulfill({ json: { ...servers, hosts, allocations: [{ ...group, nodes }, ...others] } }),
+  );
+}
+
 test('the choice between dials and a table is kept', async ({ page }) => {
   await routeAdmin(page);
   await page.goto('/admin/servers');
@@ -45,19 +68,7 @@ test('a group shows the machine under the pointer, and its row opens that machin
   page,
 }) => {
   await routeAdmin(page);
-  const servers = answerTo('servers', 'many') as { allocations: Record<string, unknown>[] };
-  const [group, ...others] = servers.allocations;
-  const nodes = ['compute-000', 'compute-001'].map((host, index) => ({
-    address: null,
-    port: null,
-    username: null,
-    id: `node-${index}`,
-    name: `machine-${index}`,
-    hosts: [host],
-  }));
-  await page.route('**/api/admin/agent/servers', (route) =>
-    route.fulfill({ json: { ...servers, allocations: [{ ...group, nodes }, ...others] } }),
-  );
+  await routeGroup(page);
   await page.goto('/admin/servers');
   const card = dials(page).getByRole('listitem', { name: NAME });
   const row = card.getByRole('listitem', { name: 'machine-1' });
@@ -75,8 +86,11 @@ test('a group shows the machine under the pointer, and its row opens that machin
 test('the cards fit a phone', async ({ page }) => {
   await page.setViewportSize({ width: 360, height: 760 });
   await routeAdmin(page);
+  await routeGroup(page);
   await page.goto('/admin/servers');
-  await expect(dials(page)).toBeVisible();
+  const card = dials(page).getByRole('listitem', { name: NAME });
+  await expect(card.getByText('Not accepting new sandboxes')).toBeVisible();
+  await expect(card.getByText('Awaiting agent')).toBeVisible();
   const cut = await dials(page).evaluate(
     (list) =>
       [...list.querySelectorAll('li, dd, dt, a')].filter(
@@ -86,4 +100,25 @@ test('the cards fit a phone', async ({ page }) => {
       ).length,
   );
   expect(cut).toBe(0);
+  // Nothing of a machine's line is printed over another part of it.
+  const overlaps = await card.getByRole('list').evaluate((list) => {
+    list.querySelectorAll('.sr-only').forEach((unseen) => unseen.remove());
+    return [...list.children].flatMap((line) => {
+      const boxes = [...line.children].map((part) => {
+        const range = document.createRange();
+        range.selectNodeContents(part);
+        return range.getBoundingClientRect();
+      });
+      return boxes.filter((one, index) =>
+        boxes
+          .slice(index + 1)
+          .some(
+            (other) =>
+              Math.min(one.right, other.right) - Math.max(one.left, other.left) > 1 &&
+              Math.min(one.bottom, other.bottom) - Math.max(one.top, other.top) > 1,
+          ),
+      );
+    });
+  });
+  expect(overlaps).toEqual([]);
 });

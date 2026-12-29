@@ -4072,7 +4072,7 @@ creation time alone: images with the same time may be of different releases.
 authenticated heartbeats, grouped by the physical server it reported. Each server
 has a page of its own, with its load, settings, lease and history. The list draws
 a server as a dial: around it a segment for each turn it runs at once, lit where one
-runs, and inside it an arc for CPU and one for memory, amber from 80%. A server of several
+runs (one unbroken arc from 37 turns), and inside it an arc for CPU and one for memory, amber from 80%. A server of several
 machines adds up their turns and shows the highest CPU and memory among them, with each
 machine and its own figures beside the dial. **Table** shows
 the same servers in rows, and the choice is kept in the browser. The

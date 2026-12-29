@@ -259,21 +259,29 @@ function groupNodes(
   loadOf: ListProps['loadOf'],
 ): ServerNodeEntry[] | undefined {
   if (nodes.length < 2) return undefined;
-  return nodes.map((node) => {
-    const own = hosts.filter(
-      (host) => host.compute_node_id === node.id || node.hosts.includes(host.host),
-    );
-    const ids = [...new Set([...node.hosts, ...own.map((host) => host.host)])];
+  const entry = (id: string, name: string, own: InventoryHost[], known: string[] = []) => {
+    const ids = [...new Set([...known, ...own.map((host) => host.host)])];
     return {
-      id: node.id,
-      name: node.name,
+      id,
+      name,
       host: ids[0] ?? null,
       status: hostsStatus(own),
       sandboxes: own.reduce((total, host) => total + host.retained_groups, 0),
       load: loadOf?.(ids) ?? null,
       open: own.some(takesNewSandboxes),
     };
+  };
+  const placed = new Set<InventoryHost>();
+  const machines = nodes.map((node) => {
+    const own = hosts.filter(
+      (host) => host.compute_node_id === node.id || node.hosts.includes(host.host),
+    );
+    own.forEach((host) => placed.add(host));
+    return entry(node.id, node.name, own, node.hosts);
   });
+  // A host of the server on none of its machines counts in the totals, so it has a line too.
+  const others = hosts.filter((host) => !placed.has(host));
+  return [...machines, ...others.map((host) => entry(host.host, host.host, [host]))];
 }
 
 /** Every current server, managed ones first. */

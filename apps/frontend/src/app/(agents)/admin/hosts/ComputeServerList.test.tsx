@@ -195,13 +195,13 @@ describe("a server's row", () => {
         allocations={[group]}
         inventory={{
           allocations: [group],
-          hosts: ['host-b', 'host-c'].map((host, index) => ({
+          hosts: ['host-b', 'host-c', 'host-d'].map((host, index) => ({
             ...hostFields,
             host,
             status: index === 0 ? 'online' : 'offline',
             retained_groups: index + 3,
             allocation_id: ready.id,
-            compute_node_id: `node-${host}`,
+            compute_node_id: index < 2 ? `node-${host}` : null,
           })),
           active_host: null,
           observed_at: '2026-12-20T05:10:00Z',
@@ -211,12 +211,14 @@ describe("a server's row", () => {
       />,
     );
     const cells = (name: string) => within(screen.getByRole('row', { name }));
-    expect(cells('node-b').getByRole('cell', { name: '7' })).toBeInTheDocument();
+    expect(cells('node-b').getByRole('cell', { name: '12' })).toBeInTheDocument();
     expect(cells('node host-b, node-b').getByRole('cell', { name: '3' })).toBeInTheDocument();
     const offline = cells('node host-c, node-b');
     expect(offline.getByText('Offline')).toBeInTheDocument();
     expect(offline.getByRole('cell', { name: '4' })).toBeInTheDocument();
     expect(offline.getByRole('link')).toHaveAttribute('href', '/admin/servers/host-c');
+    // On none of the machines, and in the group's total.
+    expect(cells('host-d, node-b').getByRole('cell', { name: '5' })).toBeInTheDocument();
   });
 
   it('says so when nothing reports a load, and never a zero', () => {
