@@ -15,16 +15,16 @@ and otherwise fails with nothing changed. The control plane this release replace
 writes nor reads the columns: what it changes meanwhile raises no revision, and no request
 sends one yet. The downgrade drops them.
 
-Revision ID: 0195_configuration_revisions
-Revises: 0194_trajectory
+Revision ID: 0196_configuration_revisions
+Revises: 0195_forget_unused_sandbox
 """
 
 from __future__ import annotations
 
 from alembic import op
 
-revision = "0195_configuration_revisions"
-down_revision = "0194_trajectory"
+revision = "0196_configuration_revisions"
+down_revision = "0195_forget_unused_sandbox"
 branch_labels = None
 depends_on = None
 

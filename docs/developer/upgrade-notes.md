@@ -1074,7 +1074,7 @@ affected.
 
 ### Server settings and compute defaults get a revision
 
-`0195_configuration_revisions` adds `host_settings_revision` and
+`0196_configuration_revisions` adds `host_settings_revision` and
 `compute_defaults_revision` on `agent_runner_policy` and `settings_revision` on
 `agent_runner_hosts`, 0 for every row. The revision changes only the catalog and
 waits at most five seconds for each table's lock. The control plane being replaced
