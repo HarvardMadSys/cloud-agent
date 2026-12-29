@@ -22,10 +22,13 @@ def id_in_turn() -> str:
 def id_sent_again(unread: dict[str, str], prompt: str) -> str | None:
     """The UUID for ``prompt`` if it is one of ``unread``, the texts by UUID, which it leaves.
 
-    The platform may have put files or notes before the message.
+    The platform may have put files or notes before the message, so the longest text that the
+    prompt ends with is it, and the first of equal ones.
     """
-    for sent_as, text in unread.items():
-        if text.strip() and prompt.rstrip().endswith(text.strip()):
-            del unread[sent_as]
-            return SENT_AGAIN + sent_as[len(SENT_INTO_TURN) :]
-    return None
+    texts = {sent_as: text.strip() for sent_as, text in unread.items()}
+    ends = [sent_as for sent_as, text in texts.items() if text and prompt.rstrip().endswith(text)]
+    if not ends:
+        return None
+    sent_as = max(ends, key=lambda end: len(texts[end]))
+    del unread[sent_as]
+    return SENT_AGAIN + sent_as[len(SENT_INTO_TURN) :]

@@ -1030,7 +1030,7 @@ class ClaudeCodeLiveSession(HarnessSession[ClaudeCodeRuntime]):
         self._pushed_back: deque[str] = deque()
         #: The owner's messages written into the latest turn: the id each was sent with, and its own.
         self.sent_messages: dict[str, str] = {}
-        #: The texts of those that Claude read too late, by the same ids.
+        #: The texts of those that Claude read too late, by the same ids, the latest turn's first.
         self._unread: dict[str, str] = {}
         self._model: str | None = None
         #: Pinned by the first turn alongside the model; ``None`` is Auto.
@@ -1175,7 +1175,8 @@ class ClaudeCodeLiveSession(HarnessSession[ClaudeCodeRuntime]):
         """
         texts = {pending.message_id: pending.text for pending in unread}
         sent = self.sent_messages.items()
-        self._unread = {sent_as: texts[own] for sent_as, own in sent if own in texts}
+        late = {sent_as: texts[own] for sent_as, own in sent if own in texts}
+        self._unread = {**late, **self._unread}
         turn = _UnansweredTurn(self, unread)
         if not turn.read_to_its_end():
             self.retire_after_turn = True

@@ -369,16 +369,22 @@ def _was_sent_again(late: list[dict[str, Any]], prompt: dict[str, Any]) -> bool:
     The host marks such a prompt, but not in a process that it had to start anew. There the
     text tells, unless Claude ended its answer: the owner may write the same word twice.
     """
+    texts = _prompt_texts(late[0])
     own = _marked(prompt, SENT_AGAIN)
     if own is not None:
-        return own == _marked(late[0], SENT_INTO_TURN)
-    answers = [entry["message"] for entry in late if entry.get("type") == "assistant"]
-    if answers and answers[-1].get("stop_reason") not in (None, "tool_use"):
-        return False
+        if own == _marked(late[0], SENT_INTO_TURN):
+            return True
+        # Claude writes several late messages as one record, with the UUID of the last one.
+        if len(texts) < 2:
+            return False
+    else:
+        answers = [entry["message"] for entry in late if entry.get("type") == "assistant"]
+        if answers and answers[-1].get("stop_reason") not in (None, "tool_use"):
+            return False
     # The platform may have put notes before it.
     return any(
         text and (sent == text or sent.endswith(f"\n{text}"))
-        for text in _prompt_texts(late[0])
+        for text in texts
         for sent in _prompt_texts(prompt)
     )
 

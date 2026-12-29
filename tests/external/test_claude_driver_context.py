@@ -513,3 +513,37 @@ def test_a_command_is_found_with_any_space_before_its_arguments(native_driver, m
     assert [_place(helper, entries, prompt) for prompt in sent] == [1, 2, 3, 4, 5, 6]
     ends = [helper["assistant_anchor"](entries, place) for place in range(1, 7)]
     assert len(set(ends)) == 6
+
+
+@pytest.mark.parametrize("late", [["continue", "and test it"], ["one", "two", "three"]])
+def test_late_messages_in_one_record_end_the_turn_before(native_driver, monkeypatch, late):
+    """Claude reads all that wait at once, and keeps only the last one's id."""
+    _gateway, open_session, config = native_driver
+    helper = _fork_helper(monkeypatch, config)
+    source = open_session()
+    turn = source.start_turn(drivers.TurnInput(prompt="Build it.", model=MODEL))
+    # As if a tool ran, whose end the host has not read. Claude has no tool and answers at once.
+    turn._open_tool_uses.add("toolu_ended")
+    events = turn.iter_events()
+    next(event for event in events if "init" in json.dumps(event.payload, default=str))
+    for text in late:
+        assert turn.inject(text, message_id=f"apmsg_{text}").accepted
+    assert not [event for event in events if event.event_type == "user_message"]
+    assert not source.retire_after_turn
+    for text in late:
+        _turn(source, text)
+    source_id = source.runtime.session_id
+    source.close()
+
+    entries = helper["_session_entries"](source_id, directory=str(config.parent / "workspace"))
+    [record] = filter(helper["_is_late_message"], entries)
+    assert helper["_prompt_texts"](record) == late
+    own = helper["assistant_anchor"](entries, 1)
+    assert own == next(entry["uuid"] for entry in entries if entry["type"] == "assistant")
+    # The link holds without the record of the Stop, which is not there if the answer had ended.
+    unstopped = [entry for entry in entries if not helper["_is_interrupted"]([entry])]
+    assert len(unstopped) < len(entries)
+    at = unstopped.index(record) + 1
+    answer = {"content": [], "stop_reason": "end_turn"}
+    unstopped.insert(at, {"type": "assistant", "uuid": "finished", "message": answer})
+    assert helper["assistant_anchor"](unstopped, 1) == own

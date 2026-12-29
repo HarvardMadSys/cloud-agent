@@ -24,7 +24,11 @@ from tests.unit.test_claude_turn_settlement import (
 )
 from tests.unit.test_native_fork_helpers import _claude_script
 
-from cloud_agent_host.runtimes.claude.late_messages import SENT_AGAIN, SENT_INTO_TURN
+from cloud_agent_host.runtimes.claude.late_messages import (
+    SENT_AGAIN,
+    SENT_INTO_TURN,
+    id_sent_again,
+)
 
 if TYPE_CHECKING:
     from pathlib import Path
@@ -68,6 +72,30 @@ def test_a_message_sent_into_a_turn_has_an_id_that_a_fork_knows(resident, monkey
         assert uuid.UUID(sent_as).version == 4
     script = _claude_script(monkeypatch)
     assert (script["SENT_INTO_TURN"], script["SENT_AGAIN"]) == (SENT_INTO_TURN, SENT_AGAIN)
+
+
+def test_a_later_turn_does_not_forget_what_still_waits(resident):  # noqa: F811
+    def uuids() -> list[str]:
+        sent = [json.loads(line) for line in resident.process.sent]
+        return [line["uuid"] for line in sent if line["type"] == "user"]
+
+    for prompt, late in (("build it", ["continue", "push"]), ("continue", ["wait"])):
+        turn = _turn(resident, prompt)
+        resident.process.emit(_INIT, _read(prompt), _call(f"toolu_{prompt}", "make"))
+        events = turn.iter_events()
+        next(event for event in events if event.event_type == "tool_use")
+        for text in late:
+            assert turn.inject(text, message_id=f"apmsg_{text}").accepted
+        merged = _read("\n".join(late))
+        resident.process.emit(_RESULT, _INIT, merged, _RESULT, _INTERRUPTED)
+        list(events)
+    _, _, push, _, wait = uuids()
+    for prompt in ("push", "wait"):
+        turn = _turn(resident, prompt)
+        resident.process.emit(_INIT, _read(prompt), _RESULT)
+        list(turn.iter_events())
+    ends = [uid.removeprefix(SENT_INTO_TURN) for uid in (push, wait)]
+    assert uuids()[-2:] == [SENT_AGAIN + end for end in ends]
 
 
 def test_a_message_that_is_sent_again_is_linked_to_the_one_read_too_late(resident):  # noqa: F811
@@ -204,6 +232,29 @@ def test_a_prompt_marked_as_sent_again_ends_the_turn_at_its_message(monkeypatch,
     assert [anchor(history, turn) for turn in (1, 2, 3)] == [
         history[at]["uuid"] for at in (1, 5, 7)
     ]
+
+
+@pytest.mark.parametrize("texts", [["also test it", "push"], ["also test it", "wait", "push"]])
+def test_late_messages_in_one_record_are_known_by_the_first_one(monkeypatch, texts):
+    """Claude keeps the id of the last one only, and the first one is sent again first."""
+    late = _record("user", _LATE, "")
+    late["message"]["content"] = [{"type": "text", "text": text} for text in texts]
+    again = _record("user", f"{SENT_AGAIN}4bbb-8bbb-bbbbbbbbbbbb", "Notes.\n\nalso test it")
+    anchor = _claude_script(monkeypatch)["assistant_anchor"]
+    assert anchor([*_HISTORY[:2], late, _finished(), again], 1) == "assistant-1"
+
+    other = _record("user", again["uuid"], "commit")
+    assert anchor([*_HISTORY[:2], late, _finished(), other], 1) == "assistant-late"
+
+
+def test_a_prompt_takes_the_id_of_the_unread_message_that_it_is():
+    unread = {f"{SENT_INTO_TURN}{end}": text for end, text in enumerate(["tinue", "continue", "x"])}
+    unread[f"{SENT_INTO_TURN}3"] = "continue"
+    assert id_sent_again(unread, "Notes.\n\ncontinue ") == f"{SENT_AGAIN}1"
+    assert id_sent_again(unread, "continue") == f"{SENT_AGAIN}3"
+    assert id_sent_again(unread, "tinue") == f"{SENT_AGAIN}0"
+    assert id_sent_again(unread, "tinue") is None
+    assert list(unread.values()) == ["x"]
 
 
 def test_an_owner_who_repeats_a_word_does_not_shorten_the_turn_before(monkeypatch):
