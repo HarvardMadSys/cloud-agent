@@ -21,10 +21,13 @@ if TYPE_CHECKING:
     from collections.abc import Iterator
     from pathlib import Path
 
-#: As git does with `.git/index.lock`: a SIGTERM removes the lock, and nothing else does.
+#: As git does with `.git/index.lock`: a SIGTERM removes the lock, and nothing else does. The
+#: reaper sends one every 50 ms until the process is gone, and Python runs a handler again in the
+#: middle of itself, so the first thing it does is to ignore the next.
 _LOCKS = """
 import os, signal, sys, time
 def end(*_):
+    signal.signal(signal.SIGTERM, signal.SIG_IGN)
     os.unlink(sys.argv[1])
     os._exit(0)
 signal.signal(signal.SIGTERM, end)

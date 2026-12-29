@@ -257,7 +257,8 @@ def test_a_key_that_is_always_rate_limited_is_told_so_soon(verify):
     provider = _Provider(refuses=lambda _model: httpx.Response(429, json=_LIMITED))
     saved = verify(provider, 30)
     assert len(saved.limited) == 30 and provider.served == []
-    assert saved.seconds < 45
+    # Each wait is partly random: 400 of these saves took from 40 to 45.4 seconds.
+    assert saved.seconds < 50
     assert len(provider.refused) <= 30 * 3 + 30
 
 
