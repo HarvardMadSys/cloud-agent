@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { AgentConfigApi, ModelEffortOfferApi } from '@/lib/api/agents';
-import { composerOverrides } from './ConversationComposer';
+import { composerOverrides } from '@/components/features/agents/composer/ConversationComposer';
 import {
   effortFits,
   effortLabel,

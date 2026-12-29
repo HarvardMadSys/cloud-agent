@@ -6,7 +6,7 @@ import { LocaleProvider } from '@/components/providers/LocaleProvider';
 import * as edits from '@/lib/api/modelConnectionEdits';
 import * as api from '@/lib/api/modelConnections';
 import { APIError } from '@/lib/utils/errors';
-import { announceModelConnectionsChanged } from '../agents/composer/modelConnectionEvents';
+import { announceModelConnectionsChanged } from '@/lib/api/modelConnectionEvents';
 import { ModelConnectionsSettings } from './ModelConnectionsSettings';
 import { expectReady } from '@/test/heldRequest';
 import { connectionList, modelConnection, readyModel } from '@/test/modelConnections';

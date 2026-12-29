@@ -6,7 +6,7 @@
 import { listKeptModels, type ModelConnectionList } from '@/lib/api/modelConnections';
 import { appQueryClient } from '@/lib/query/appQueryClient';
 import { keptRead } from '@/lib/query/keptRead';
-import { onModelConnectionsChanged } from '../agents/composer/modelConnectionEvents';
+import { onModelConnectionsChanged } from '@/lib/api/modelConnectionEvents';
 
 export const keptModels = keptRead('kept-models', (signal) => listKeptModels(signal));
 

@@ -13,7 +13,7 @@ import type { AgentConfigApi, ModelEffortOfferApi } from '@/lib/api/agents';
 import type { Translator } from '@/lib/i18n/translate';
 import { USABLE_HEIGHT, useComposerPlacement } from './composerFrame';
 import { TOOLBAR_CONTROL } from './composerMenuStyles';
-import { AUTO_EFFORT, effortLabel, type useOfferedEffort } from './effort';
+import { AUTO_EFFORT, effortLabel, type useOfferedEffort } from '@/components/features/agents/models/effort';
 import {
   describedBy,
   ModelChoices,
