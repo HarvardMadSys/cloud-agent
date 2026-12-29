@@ -12,6 +12,7 @@ from typing import TYPE_CHECKING, Any
 import httpx
 
 from cloud_agent_host.claimed_job import LeaseLost
+from cloud_agent_host.control_plane_answers import raise_for_another_refusal
 from cloud_agent_host.event_sender import OrderedSender
 from cloud_agent_host.logging_utils import get_logger
 from cloud_agent_host.measurement_delivery import DELIVERY_TIMEOUT_S
@@ -56,6 +57,11 @@ _CONTROL_PLANE_LIMITS = httpx.Limits(
 )
 
 logger = get_logger(__name__)
+
+
+def worker_client(**kwargs: Any) -> httpx.Client:
+    """The client of a turn or a run, to which a proxy's refusal is an outage and not an end."""
+    return keepalive_client(event_hooks={"response": [raise_for_another_refusal]}, **kwargs)
 
 
 def keepalive_client(**kwargs: Any) -> httpx.Client:
@@ -198,9 +204,7 @@ class ControlPlane:
     ) -> None:
         """A client for one attempt, holding ``token`` and masking ``secrets`` in every upload."""
         self._base = base_url.rstrip("/")
-        self._client = keepalive_client(
-            timeout=timeout, headers={"Authorization": f"Bearer {token}"}
-        )
+        self._client = worker_client(timeout=timeout, headers={"Authorization": f"Bearer {token}"})
         # One attempt, one counter. The number makes an upload idempotent server-side.
         self._event_seq = 0
         self._secret_values: dict[str, str] = merged_secrets(secrets or {})

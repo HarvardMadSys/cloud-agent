@@ -30,6 +30,7 @@ from cloud_agent_host.archive.sandbox_archive_presigned import (
     MANAGER_TOKEN_HEADER,
     MAX_SIGNED_OPERATIONS,
 )
+from cloud_agent_host.control_plane_answers import is_own_refusal
 from cloud_agent_host.logging_utils import configure_process_logging, get_logger
 from cloud_agent_host.service import enrollment
 
@@ -178,6 +179,12 @@ async def _forward(client: httpx.AsyncClient, url: str, credential: str, batch: 
         logger.warning(
             "archive request relay could not reach the control plane",
             extra={"event": "archive_relay_unreachable", "error_type": type(exc).__name__},
+        )
+        return _error(502, "control_plane_unreachable", "the control plane did not answer")
+    if status in (401, 403) and not is_own_refusal(status, bytes(answer)):
+        logger.warning(
+            "something in front of the control plane refused a relayed archive request",
+            extra={"event": "archive_relay_unreachable", "status": status},
         )
         return _error(502, "control_plane_unreachable", "the control plane did not answer")
     if status >= 500 or status in (401, 403):
