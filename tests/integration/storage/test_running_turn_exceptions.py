@@ -407,7 +407,12 @@ async def test_a_deleted_account_keeps_its_cap_and_an_erased_one_loses_it(job_st
     )
     assert erased.account.max_running_turns is None
     assert await job_store.local_accounts.running_turn_exceptions_exist() is False
-    for values in ({"max_running_turns": 2}, {"admin_note": "Kept", "max_running_turns": 2}):
+    for values in (
+        {"max_running_turns": 2},
+        {"max_running_turns": None},
+        {"admin_note": "Kept"},
+        {"suspension_message": "Kept"},
+    ):
         with pytest.raises(AccountTransitionRefused):
             await _set_cap(job_store, owner, 2, values=values)
     assert await job_store.local_accounts.get_account(owner) == erased.account
@@ -446,13 +451,20 @@ async def test_every_change_is_audited_with_both_values(job_pool, job_store):
     ]
 
 
-async def test_the_migration_starts_without_exceptions_and_its_downgrade_drops_them(upgrade_store):
+async def test_the_migration_starts_without_exceptions_and_its_downgrade_drops_them(
+    mcp_pool, upgrade_store
+):
     config = db_config()
     owner = await _owner(upgrade_store)
     downgrade_to(config, "0164_running_turns_index")
     apply_migrations(config, "0165_account_running_turns")
-    assert (await upgrade_store.local_accounts.get_account(owner)).max_running_turns is None
-    await _set_cap(upgrade_store, owner, 7)
+    # Read at that revision: the repository reads columns that later ones add.
+    async with mcp_pool.acquire() as conn:
+        [cap] = await conn.fetchrow(
+            "SELECT max_running_turns FROM agent_local_accounts WHERE id = $1", owner
+        )
+        assert cap is None
+        await conn.execute("UPDATE agent_local_accounts SET max_running_turns = 7")
     downgrade_to(config, "0164_running_turns_index")
     apply_migrations(config, "head")
     assert (await upgrade_store.local_accounts.get_account(owner)).max_running_turns is None

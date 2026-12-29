@@ -26,6 +26,8 @@ export const providerSignInEn = english({
     'The sign-in provider cannot be reached right now. Try again in a few minutes, or sign in another way.',
   'providerSignIn.signupClosed':
     'No account here is linked to the account you signed in with, and new accounts cannot be created right now. Sign in another way, or ask an administrator.',
+  'providerSignIn.notLinkedHere':
+    'No account here is linked to the account you signed in with. Sign in to your account here another way, then link it on your Account page.',
   'providerSignIn.identityLinked':
     'The account you signed in with is already linked to another account here. To use that account, sign out and continue with the provider again. To link it to this one instead, delete that account first.',
   'providerSignIn.identityInUse':
@@ -48,6 +50,18 @@ export const providerSignInEn = english({
   'providerSignIn.linkContinue': 'Continue to {name}',
   'providerSignIn.linkStartFailed': 'Could not start linking. Try again.',
   'providerSignIn.linkedNotice': '{name} is linked. You can now continue with {name} to sign in.',
+  'providerSignIn.modelsLabel': '{name} models',
+  'providerSignIn.modelsGiven': 'Use the linked account',
+  'providerSignIn.modelsNeeded': 'Not allowed yet',
+  'providerSignIn.allow': 'Allow',
+  'providerSignIn.allowName': 'Allow models from {name}',
+  'providerSignIn.allowExplain':
+    'Confirm it is you, then sign in at {name} with the linked account and allow it to run your models here. They will use its credit.',
+  'providerSignIn.open': 'Open account',
+  'providerSignIn.openName': 'Open your {name} account',
+  'providerSignIn.openExplain':
+    'Confirm it is you. If this account was made for you, {name} then asks for your email and a password, so you can sign in there too.',
+  'providerSignIn.openFailed': 'Could not open your account. Try again.',
   'providerSignIn.unlink': 'Unlink',
   'providerSignIn.unlinkName': 'Unlink {name}',
   'providerSignIn.unlinkExplain':

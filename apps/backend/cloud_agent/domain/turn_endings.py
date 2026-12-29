@@ -4,6 +4,10 @@ There is one function per way an attempt ends: :func:`finished`, :func:`handed_b
 :func:`lease_expired`. The turn ledger (``storage/_sql/turn_ledger.py``) reads the facts under its
 locks and writes what they decide. A fact that it learns only while it writes, such as that the
 chat was lost, makes it ask again.
+
+A host that could not start a turn says why, and :func:`fails_instead` decides whether it hands the
+turn back or reports it as failed. :func:`wait_before_retry` says when a turn that was handed back
+may be claimed again.
 """
 
 from __future__ import annotations
@@ -13,6 +17,13 @@ from enum import Enum
 
 from cloud_agent.domain.execution import CANCELLED, FAILED, QUEUED, SUCCEEDED, TERMINAL_STATES
 from cloud_agent_shared.interrupted_runs import RUN_INTERRUPTED
+from cloud_agent_shared.shared_protocol import (
+    CONTROL_PLANE_UNAVAILABLE,
+    SANDBOX_MANAGER_UNAVAILABLE,
+    SANDBOX_OUT_OF_PROCESSES,
+    SANDBOX_STOPPED,
+    SNAPSHOT_LOAD_UNANSWERED,
+)
 
 #: What the reason of a turn that the platform stopped goes on with when its chat was lost too.
 CHAT_LOST = "The agent did not end its turn properly, so this chat cannot go on. Start a new task."
@@ -147,6 +158,85 @@ def handed_back(turn: RunningTurn, *, checkpoint_lost: bool) -> Ending:
             chat_ends=chat_ends,
         )
     return Ending(QUEUED, turn.detail, Goal.WAITS)
+
+
+@dataclass(frozen=True, slots=True, kw_only=True)
+class Tries:
+    """The attempts of a turn that has not begun, up to the one that could not start it."""
+
+    #: The number of that attempt.
+    attempt_no: int
+    #: How many before it were handed back because their sandbox manager was away.
+    unserved: int = 0
+    #: How long the manager had been away when that attempt was claimed, in seconds: since the
+    #: first of those hand-backs that followed each other closely.
+    unserved_s: float = 0.0
+
+
+@dataclass(frozen=True, slots=True)
+class _Retry:
+    """How a turn goes on that is handed back for one reason."""
+
+    #: The attempt that fails the turn instead. Those whose sandbox manager was away do not count.
+    #: ``None``: the reason passes by itself, or something else ends the turn.
+    last_attempt: int | None = None
+    #: How long no host claims the turn again, in seconds.
+    wait_s: float = 30.0
+
+
+_USUAL_RETRY = _Retry()
+#: The reasons for which a turn goes on otherwise. A hand-back spends no attempt, so without a last
+#: one a turn that can never start would return to the queue for ever.
+_RETRIES = {
+    CONTROL_PLANE_UNAVAILABLE: _Retry(last_attempt=3),
+    SNAPSHOT_LOAD_UNANSWERED: _Retry(last_attempt=3),
+    SANDBOX_STOPPED: _Retry(last_attempt=3),
+    # Attempts that ended for another reason may have come first, and the room that the sandbox was
+    # given is worth another one.
+    SANDBOX_OUT_OF_PROCESSES: _Retry(last_attempt=5),
+    # The refusals of a reservation. A claim refuses the turn until they have passed.
+    "host_not_online": _Retry(wait_s=0),
+    "fork_in_progress": _Retry(wait_s=0),
+}
+#: How long after its first hand-back for an absent sandbox manager a turn may still go back. A
+#: reboot of the server ends sooner, and a host claims nothing while its sandbox manager is away,
+#: so a turn seldom goes back more than once.
+UNSERVED_LIMIT_S = 900.0
+#: The wait after the first of these hand-backs, which doubles with each, and the longest one.
+_UNSERVED_WAIT_S, _LONGEST_UNSERVED_WAIT_S = 30.0, 240.0
+
+
+def fails_instead(reason: str, tries: Tries) -> bool:
+    """Whether a turn that could not start for ``reason`` fails, rather than go back to the queue."""
+    if reason == SANDBOX_MANAGER_UNAVAILABLE:
+        return tries.unserved_s >= UNSERVED_LIMIT_S
+    last = _RETRIES.get(reason, _USUAL_RETRY).last_attempt
+    return last is not None and tries.attempt_no - tries.unserved >= last
+
+
+def wait_before_retry(reason: str, tries: Tries) -> float:
+    """How long no host claims a turn that was handed back for ``reason``, in seconds."""
+    if reason == SANDBOX_MANAGER_UNAVAILABLE:
+        return min(_UNSERVED_WAIT_S * 2 ** min(tries.unserved, 8), _LONGEST_UNSERVED_WAIT_S)
+    return _RETRIES.get(reason, _USUAL_RETRY).wait_s
+
+
+def left_to_its_lease(
+    state: str, reached: Reached, *, cancel_requested: bool, manager_answers: bool
+) -> bool:
+    """Whether the end that a host reports is refused, so that the lease of its turn decides.
+
+    The turn failed, its prompt was never sent and its sandbox manager gives no answer. The manager
+    is then why it failed, and the end of the lease returns the turn to the queue while it has
+    attempts. A host reports such a turn on the last try that :func:`fails_instead` allows it. Not
+    for a turn that still holds its sandbox: the end of the lease would lose its chat.
+    """
+    return (
+        state == FAILED
+        and reached is Reached.NOTHING
+        and not cancel_requested
+        and not manager_answers
+    )
 
 
 def how_far(

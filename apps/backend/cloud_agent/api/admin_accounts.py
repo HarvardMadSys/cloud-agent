@@ -327,8 +327,6 @@ async def _set_values(
     note: str | None = None,
 ) -> AccountEntry:
     values = body.values()
-    if not values:
-        raise typed_error(422, "nothing_to_change", "Give a value to change.")
     record = await local_accounts(request).set_account_values(
         account_id=account_id,
         values=values,
@@ -357,6 +355,9 @@ async def change_account_values(
     All of them or none, at the version the administrator read. A lower limit stops no
     running turn.
     """
+    if not body.values():
+        message = "Give running_turns, admin_note or suspension_message."
+        raise typed_error(422, "nothing_to_change", message)
     note = (body.note or "").strip() or None
     return await _set_values(request, admin, account_id, body, note=note)
 
@@ -371,6 +372,8 @@ async def annotate_account(
     admin: str = Depends(verify_admin_access),
 ) -> AccountEntry:
     """Set the administrator note and the suspension message; an omitted field is unchanged."""
+    if not body.values():
+        raise typed_error(422, "nothing_to_change", "Give admin_note or suspension_message.")
     return await _set_values(request, admin, account_id, body)
 
 

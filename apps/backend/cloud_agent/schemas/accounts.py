@@ -246,6 +246,14 @@ class ProviderRedirectResponse(BaseModel):
     authorization_url: str
 
 
+class ProviderAccountResponse(BaseModel):
+    """What the linked provider account is for, besides signing in."""
+
+    #: ``given``: it serves the owner's models. ``needed``: they have yet to allow that.
+    #: ``off``: linking says nothing about models here.
+    models: Literal["given", "needed", "off"]
+
+
 class BindEmailResponse(BaseModel):
     """Whether a link was sent, or the address is already the account's."""
 
@@ -441,7 +449,7 @@ class AccountNotesRequest(_Request):
     expected_version: int = Field(ge=1, le=2**62)
 
     def values(self) -> AccountValues:
-        """What it changes. An omitted field stays as it is, and an empty one is cleared."""
+        """What it sets. An omitted field stays as it is; ``null`` or an empty text clears it."""
         values: AccountValues = {}
         if "admin_note" in self.model_fields_set:
             values["admin_note"] = (self.admin_note or "").strip() or None
@@ -476,15 +484,21 @@ class AccountRunningTurnsRequest(RunningTurnsCap):
 
 
 class AccountValuesRequest(AccountNotesRequest):
-    """An account's limit and notes, saved together or not at all. One left out stays."""
+    """An account's limit and notes, saved together or not at all.
+
+    One left out stays. ``null`` clears it, which for the limit is the deployment's.
+    """
 
     running_turns: RunningTurnsCap | None = None
     note: StorableName | None = Field(None, max_length=300, description="Why, for the audit record")
 
     @override
     def values(self) -> AccountValues:
-        cap: AccountValues = self.running_turns.values() if self.running_turns else {}
-        return {**super().values(), **cap}
+        values = super().values()
+        if "running_turns" in self.model_fields_set:
+            cap = self.running_turns or RunningTurnsCap(mode="default")
+            values.update(cap.values())
+        return values
 
 
 class LoginEventEntry(BaseModel):

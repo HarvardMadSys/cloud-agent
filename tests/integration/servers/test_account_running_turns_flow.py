@@ -126,12 +126,32 @@ async def _audited(pool: Any, account: str) -> list[tuple[str, dict[str, Any], s
     return [(row["action"], json.loads(row["details"]), row["reason"]) for row in rows]
 
 
+_SET: dict[str, Any] = {
+    "admin_note": "Known collaborator",
+    "suspension_message": "Contact the lab office.",
+    "running_turns": {"mode": "limited", "limit": 3},
+}
+
+
+async def _all_set(http: AsyncClient, path: str) -> dict[str, Any]:
+    version = (await http.get(path, headers=_ADMIN)).json()["waitlist"]["version"]
+    answer = await http.patch(
+        f"{path}/values", json={**_SET, "expected_version": version}, headers=_ADMIN
+    )
+    assert answer.status_code == 200, answer.text
+    return answer.json()
+
+
 async def test_the_limit_and_the_notes_are_saved_together_and_what_is_left_out_stays(env, pool):
     account = await make_account(
         env.state.services.storage, "owner@example.edu", admission="approved"
     )
     path = f"/v1/admin/accounts/{account}"
     before = len(await _audited(pool, account))
+    await running_turn_exceptions.refresh_running_turn_exceptions(
+        env.state.services.storage.local_accounts
+    )
+    assert running_turn_exceptions.running_turn_exceptions_may_exist() is False
 
     async with _client(env) as http:
         version = (await http.get(path, headers=_ADMIN)).json()["waitlist"]["version"]
@@ -216,7 +236,6 @@ async def test_the_limit_and_the_notes_are_saved_together_and_what_is_left_out_s
         ({"admin_note": "New", "note": "x" * 301}, 422),
         ({"admin_note": "x" * 2001, "running_turns": {"mode": "unlimited"}}, 422),
         ({"note": "Nothing"}, 422),
-        ({"running_turns": None}, 422),
         ({}, 422),
     ],
 )
@@ -238,17 +257,121 @@ async def test_nothing_is_saved_of_values_that_are_refused(env, pool, values, st
     assert await _audited(pool, account) == before
 
 
-async def test_only_an_administrator_sets_a_cap(env, pool):
+@pytest.mark.parametrize(
+    ("cleared", "field", "default"),
+    [
+        ({"admin_note": None}, "admin_note", None),
+        ({"admin_note": " "}, "admin_note", None),
+        ({"suspension_message": None}, "suspension_message", None),
+        ({"suspension_message": ""}, "suspension_message", None),
+        (
+            {"running_turns": None},
+            "running_turns",
+            {"mode": "default", "limit": None, "default_limit": 4},
+        ),
+    ],
+)
+async def test_null_or_an_empty_text_clears_a_value_and_no_other(
+    env, pool, cleared, field, default
+):
+    account = await make_account(
+        env.state.services.storage, "owner@example.edu", admission="approved"
+    )
+    path = f"/v1/admin/accounts/{account}"
+    async with _client(env) as http:
+        before = await _all_set(http, path)
+        version = before["waitlist"]["version"]
+        assert before[field] != default
+        answer = await http.patch(
+            f"{path}/values", json={**cleared, "expected_version": version}, headers=_ADMIN
+        )
+        assert answer.status_code == 200, answer.text
+    after = answer.json()
+    assert after[field] == default
+    values = {"admin_note", "suspension_message", "running_turns"}
+    assert {name: after[name] for name in values - {field}} == {
+        name: before[name] for name in values - {field}
+    }
+
+
+@pytest.mark.parametrize(
+    ("route", "body"),
+    [
+        ("values", {**_SET, "note": "Once more"}),
+        ("notes", {name: _SET[name] for name in ("admin_note", "suspension_message")}),
+        ("running-turns", _SET["running_turns"]),
+    ],
+)
+async def test_what_is_as_it_was_is_neither_saved_nor_recorded(env, pool, route, body):
+    account = await make_account(
+        env.state.services.storage, "owner@example.edu", admission="approved"
+    )
+    path = f"/v1/admin/accounts/{account}"
+    async with _client(env) as http:
+        saved = await _all_set(http, path)
+        version = saved["waitlist"]["version"]
+        before = await _audited(pool, account)
+        stale = await http.patch(
+            f"{path}/{route}", json={**body, "expected_version": version - 1}, headers=_ADMIN
+        )
+        assert stale.status_code == 409
+        again = await http.patch(
+            f"{path}/{route}", json={**body, "expected_version": version}, headers=_ADMIN
+        )
+        assert (again.status_code, again.json()) == (200, saved)
+        assert await _audited(pool, account) == before
+
+        # Beside a value that differs, only that one is recorded.
+        answer = await http.patch(
+            f"{path}/values",
+            json={**_SET, "suspension_message": "Closed", "expected_version": version},
+            headers=_ADMIN,
+        )
+        assert answer.status_code == 200, answer.text
+    assert (await _audited(pool, account))[len(before) :] == [
+        (
+            "agent.local_account.annotate",
+            {"fields": ["suspension_message"], "version": version + 1},
+            None,
+        )
+    ]
+
+
+@pytest.mark.parametrize(
+    ("route", "needed"),
+    [
+        ("values", "Give running_turns, admin_note or suspension_message."),
+        ("notes", "Give admin_note or suspension_message."),
+    ],
+)
+async def test_a_request_without_a_value_says_what_it_takes(env, route, needed):
+    account = await make_account(
+        env.state.services.storage, "owner@example.edu", admission="approved"
+    )
+    async with _client(env) as http:
+        answer = await http.patch(
+            f"/v1/admin/accounts/{account}/{route}", json={"expected_version": 1}, headers=_ADMIN
+        )
+    assert answer.status_code == 422
+    assert answer.json()["detail"]["error"] == {"type": "nothing_to_change", "message": needed}
+
+
+@pytest.mark.parametrize(
+    ("route", "body"),
+    [
+        ("running-turns", {"mode": "unlimited"}),
+        ("values", {"running_turns": {"mode": "unlimited"}, "admin_note": "Known"}),
+    ],
+)
+async def test_only_an_administrator_sets_values(env, pool, route, body):
     storage = env.state.services.storage
     owner = await make_account(storage, "owner@example.edu", admission="approved")
     admin = await make_account(storage, "admin@example.edu", admission="approved", admin=True)
-    path = f"/v1/admin/accounts/{owner}/running-turns"
+    path = f"/v1/admin/accounts/{owner}/{route}"
 
     async def attempt(http: AsyncClient) -> Any:
         record = await storage.local_accounts.get_account(owner)
-        return await http.patch(
-            path, json={"mode": "unlimited", "expected_version": record.version}
-        )
+        return await http.patch(path, json={**body, "expected_version": record.version})
 
     async def signed_in(http: AsyncClient, email: str) -> None:
         answer = await http.post("/v1/auth/login", json={"identifier": email, "password": PASSWORD})
@@ -259,7 +382,8 @@ async def test_only_an_administrator_sets_a_cap(env, pool):
     async with _client(env) as http:
         await signed_in(http, "owner@example.edu")
         assert (await attempt(http)).status_code == 403
-    assert (await storage.local_accounts.get_account(owner)).max_running_turns is None
+    untouched = await storage.local_accounts.get_account(owner)
+    assert (untouched.max_running_turns, untouched.admin_note) == (None, None)
 
     async with _client(env) as http:
         await signed_in(http, "admin@example.edu")

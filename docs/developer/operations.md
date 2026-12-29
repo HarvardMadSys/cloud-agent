@@ -5105,6 +5105,19 @@ saves is named after the provider, as a sign-in's is.
    however the setup ends, only by the setup that holds it, and lapses after
    ten minutes if the control plane stopped in the middle.
 
+Where the [sign-in provider](local-accounts.md#signing-in-with-another-service)
+is the same service, its token address on the Base URL's origin, the owner's account
+there is also their linked one
+([design](../agents/specs/2026-12-29-separate-linked-accounts.md)). The
+provider's answer then names the account in an `identity_token`, and the setup
+links it. An owner who linked an account of their own is set up on that one. If
+they have not allowed it a key, the setup answers 409
+`model_account_permission_needed`, and they allow it in **Account settings**.
+Two more requests go to the provider, under the account creation address: `/link`
+binds the owner's handle to the account they just signed in to, and `/open`
+answers where they open an account a setup made. Usage before a link stays on
+the account it was made on.
+
 To turn it on, set **Account creation address** in the same section, and the
 **Application secret**. The URL must be on the inference Base URL's origin,
 the only place the secret goes. With the secret unset or the URL elsewhere,

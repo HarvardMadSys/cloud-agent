@@ -50,12 +50,19 @@ export function SheetRow({
         </span>
       ) : null}
       <span className="flex min-h-12 min-w-0 flex-1 items-center gap-2 border-t border-border py-1.5 pr-3.5 group-first/row:border-transparent">
-        <span className={note ? 'min-w-0' : 'shrink-0'}>
+        <span className={note ? 'min-w-0' : detail === undefined ? 'min-w-0 truncate' : 'shrink-0'}>
           {label}
           {note ? <span className="block text-[13px] leading-[18px]">{note}</span> : null}
         </span>
-        <span className="ml-auto min-w-0 truncate text-[15px] text-secondary">{detail}</span>
-        {opens ? <ForwardIcon size={16} className="shrink-0 text-muted" /> : null}
+        {detail === undefined ? null : (
+          <span className="ml-auto min-w-0 truncate text-[15px] text-secondary">{detail}</span>
+        )}
+        {opens ? (
+          <ForwardIcon
+            size={16}
+            className={`shrink-0 text-muted ${detail === undefined ? 'ml-auto' : ''}`}
+          />
+        ) : null}
       </span>
     </button>
   );

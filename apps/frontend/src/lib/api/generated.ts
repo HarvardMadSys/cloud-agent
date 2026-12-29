@@ -127,7 +127,11 @@ export interface ApiSchemas {
     name: string;
     role: 'owner' | 'admin' | 'member';
   };
-  /** An account's limit and notes, saved together or not at all. One left out stays. */
+  /**
+   * An account's limit and notes, saved together or not at all.
+   *
+   * One left out stays. ``null`` clears it, which for the limit is the deployment's.
+   */
   AccountValuesRequest: {
     admin_note?: string | null;
     expected_version: number;
@@ -4928,6 +4932,10 @@ export interface ApiSchemas {
     models: string[];
     name: string;
   };
+  /** What the linked provider account is for, besides signing in. */
+  ProviderAccountResponse: {
+    models: 'given' | 'needed' | 'off';
+  };
   /** What the provider sent back to the web app's callback page. */
   ProviderFinishRequest: {
     code: string;
@@ -6666,7 +6674,7 @@ export interface ApiSchemas {
   WorkerReleaseRequest: {
     /** Why the turn never started. An admitted turn's release is refused. */
     reason: string;
-    /** How long no host claims the turn again; null leaves it to the control plane. */
+    /** How long no host claims the turn again, from a host of the release before; null leaves it to the control plane. */
     retry_after_seconds?: number | null;
   };
   /**
@@ -6798,6 +6806,16 @@ export interface ApiSchemas {
   WorkerSettledOutcome: {
     detail?: string | null;
     state: 'succeeded' | 'failed' | 'cancelled';
+  };
+  /** A claimed turn that its host could not start. */
+  WorkerStartFailedRequest: {
+    /** Why the turn never started, as its release would say. */
+    reason: string;
+  };
+  /** What the host does with a turn that it could not start. */
+  WorkerStartFailedResponse: {
+    /** Whether it releases the turn to the queue. Otherwise it finishes it as failed. */
+    goes_back: boolean;
   };
   /** Protected workspace phase that requires every owner PTY to pause. */
   WorkerTerminalSuspendRequest: {

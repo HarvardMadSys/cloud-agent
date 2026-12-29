@@ -652,7 +652,7 @@
       },
       "AccountValuesRequest": {
         "additionalProperties": false,
-        "description": "An account's limit and notes, saved together or not at all. One left out stays.",
+        "description": "An account's limit and notes, saved together or not at all.\n\nOne left out stays. ``null`` clears it, which for the limit is the deployment's.",
         "properties": {
           "admin_note": {
             "anyOf": [
@@ -28245,6 +28245,25 @@
         "title": "ProvidedModelSource",
         "type": "object"
       },
+      "ProviderAccountResponse": {
+        "description": "What the linked provider account is for, besides signing in.",
+        "properties": {
+          "models": {
+            "enum": [
+              "given",
+              "needed",
+              "off"
+            ],
+            "title": "Models",
+            "type": "string"
+          }
+        },
+        "required": [
+          "models"
+        ],
+        "title": "ProviderAccountResponse",
+        "type": "object"
+      },
       "ProviderFinishRequest": {
         "additionalProperties": false,
         "description": "What the provider sent back to the web app's callback page.",
@@ -37851,7 +37870,7 @@
                 "type": "null"
               }
             ],
-            "description": "How long no host claims the turn again; null leaves it to the control plane.",
+            "description": "How long no host claims the turn again, from a host of the release before; null leaves it to the control plane.",
             "title": "Retry After Seconds"
           }
         },
@@ -38679,6 +38698,39 @@
           "state"
         ],
         "title": "WorkerSettledOutcome",
+        "type": "object"
+      },
+      "WorkerStartFailedRequest": {
+        "description": "A claimed turn that its host could not start.",
+        "properties": {
+          "reason": {
+            "description": "Why the turn never started, as its release would say.",
+            "maxLength": 64,
+            "minLength": 1,
+            "pattern": "^[a-z][a-z0-9_]*$",
+            "title": "Reason",
+            "type": "string"
+          }
+        },
+        "required": [
+          "reason"
+        ],
+        "title": "WorkerStartFailedRequest",
+        "type": "object"
+      },
+      "WorkerStartFailedResponse": {
+        "description": "What the host does with a turn that it could not start.",
+        "properties": {
+          "goes_back": {
+            "description": "Whether it releases the turn to the queue. Otherwise it finishes it as failed.",
+            "title": "Goes Back",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "goes_back"
+        ],
+        "title": "WorkerStartFailedResponse",
         "type": "object"
       },
       "WorkerTerminalSuspendRequest": {
@@ -64852,6 +64904,72 @@
         "summary": "Worker Settle Thread Sandbox"
       }
     },
+    "/v1/agent/worker/jobs/{job_id}/start-failed": {
+      "post": {
+        "description": "Decide whether a turn that its host could not start is tried again.\n\nNothing is written: the host then releases the turn or finishes it.",
+        "operationId": "worker_start_failed_v1_agent_worker_jobs__job_id__start_failed_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "job_id",
+            "required": true,
+            "schema": {
+              "title": "Job Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/WorkerStartFailedRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WorkerStartFailedResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Worker Start Failed"
+      }
+    },
     "/v1/agent/worker/jobs/{job_id}/subscription-login": {
       "post": {
         "description": "Keep a chat's changed login for its owner, unless a newer one is kept.\n\nA copy that lost that race is ``kept: false``, not a 409, which a host takes for a lost lease.",
@@ -65818,6 +65936,28 @@
         ]
       }
     },
+    "/v1/auth/provider/account": {
+      "get": {
+        "description": "What the signed-in account's linked provider account is for.",
+        "operationId": "provider_account_v1_auth_provider_account_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProviderAccountResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Provider Account",
+        "tags": [
+          "auth"
+        ]
+      }
+    },
     "/v1/auth/provider/finish": {
       "post": {
         "description": "Finish what ``/start`` or ``/link`` began: sign in, create the account, or link it.",
@@ -65900,6 +66040,48 @@
           }
         },
         "summary": "Start Provider Link",
+        "tags": [
+          "auth"
+        ]
+      }
+    },
+    "/v1/auth/provider/open": {
+      "post": {
+        "description": "Answer where the owner opens their account at the provider, once they confirmed it.\n\nWhoever opens an account a setup made can sign in with it here, so the proof is the one\nlinking needs.",
+        "operationId": "open_provider_account_v1_auth_provider_open_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ProviderLinkRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProviderRedirectResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Open Provider Account",
         "tags": [
           "auth"
         ]

@@ -596,7 +596,9 @@ class LocalAccountRepository(AccountBroadcasts, AccountTeams, Protocol):
         """
         ...
 
-    async def link_provider(self, *, account_id: str, subject: str, identity_key: str) -> bool:
+    async def link_provider(
+        self, *, account_id: str, subject: str, identity_key: str, proven: bool = True
+    ) -> bool:
         """Link an identity provider account its token proved to an active account without one.
 
         As a phone binding, linking never replaces or merges: an account linked
@@ -770,8 +772,9 @@ class LocalAccountRepository(AccountBroadcasts, AccountTeams, Protocol):
     ) -> AccountRecord:
         """Set the values that are in ``values``, together; ``note`` says why in the audit record.
 
-        A deleted account keeps its cap on running turns in case it is resumed; an erased one
-        keeps nothing, so a cap is refused.
+        Only those that differ are changed and recorded; where none does, the account and its
+        version stay as they are. A deleted account keeps its values in case it is resumed; an
+        erased one keeps nothing, so every value is refused.
         """
         ...
 

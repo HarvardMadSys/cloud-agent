@@ -685,10 +685,11 @@ class PostgresLocalAccountRepository(
             current = await _lock_target_and_actor(conn, account_id, actor_account_id)
             if current.version != expected_version:
                 raise AccountVersionConflict(current.version)
-            capped = "max_running_turns" in values
-            if capped and current.erased_at is not None:
-                raise AccountTransitionRefused("An erased account runs nothing to limit.")
+            if current.erased_at is not None:
+                raise AccountTransitionRefused("An erased account keeps no values.")
             after = replace(current, **values)
+            if after == current:
+                return current
             await conn.execute(
                 "UPDATE agent_local_accounts SET admin_note = $2, suspension_message = $3, "
                 "max_running_turns = $4, version = version + 1, updated_at = NOW() WHERE id = $1",
@@ -706,12 +707,17 @@ class PostgresLocalAccountRepository(
                 reason=note,
             )
             version = current.version + 1
-            if notes := sorted(values.keys() - {"max_running_turns"}):
+            notes = [
+                name
+                for name in ("admin_note", "suspension_message")
+                if getattr(after, name) != getattr(current, name)
+            ]
+            if notes:
                 await audit(
                     action="agent.local_account.annotate",
                     details={"fields": notes, "version": version},
                 )
-            if capped:
+            if after.max_running_turns != current.max_running_turns:
                 await audit(
                     action="agent.local_account.set_running_turns",
                     details={

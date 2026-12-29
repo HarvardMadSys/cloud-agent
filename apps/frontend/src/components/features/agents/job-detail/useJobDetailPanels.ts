@@ -27,6 +27,7 @@ import {
 } from '../workspace/useWorkspaceTabs';
 import { opensContext } from '../context/contextPresent';
 import { useBackCloses } from '@/lib/backCloses';
+import { usePhone } from '@/lib/phoneScreen';
 import { useEscape } from '@/components/ui/escapeLayers';
 import { isEmptyMessageBoxEscape } from './escapeStopsRun';
 import { OTHER_DIALOG, useWideLayout } from './narrowSheet';
@@ -37,7 +38,9 @@ export const WORKSPACE_WIDTH_STORAGE_KEY = 'agents.workspace.width';
 const TRANSCRIPT_MIN_WIDTH = 400;
 const TRAJECTORY_MIN_WIDTH = 420;
 
-type ConversationView = 'chat' | 'trajectory' | 'context';
+export type TaskView = 'trajectory' | 'context';
+type ConversationView = 'chat' | TaskView;
+const VIEWS: ReadonlySet<string> = new Set(['chat', 'trajectory', 'context']);
 
 /** A delegated agent, named by the turn that started it and its overview key. */
 export interface SubagentTarget {
@@ -72,6 +75,9 @@ export function useJobDetailPanels({
   const [shortcuts] = useKeyboardShortcuts(userId);
   const [tab, setTab] = useState<ConversationView>('chat');
   useBackCloses(tab !== 'chat', () => setTab('chat'));
+  /** On a phone the other views are pages over Chat, which stays as it was. */
+  const phone = usePhone();
+  const partPage = phone && tab !== 'chat' ? tab : null;
   // Context insights link a conversation straight to its Context view.
   useEffect(() => {
     if (opensContext(window.location.search)) setTab('context');
@@ -390,6 +396,20 @@ export function useJobDetailPanels({
     selectStep,
   });
 
+  /** For a phone's sheet: one part of the task takes another's place over the conversation. */
+  const openPart = useCallback(
+    (part: ConversationView | WorkspaceTab) => {
+      if (VIEWS.has(part)) {
+        closeSidePane('workspace');
+        setTab(part as ConversationView);
+      } else {
+        setTab('chat');
+        openWorkspace(part as WorkspaceTab);
+      }
+    },
+    [closeSidePane, openWorkspace],
+  );
+
   const openContextView = useCallback(() => setTab('context'), []);
 
   // `value` is `[jobId, key]` as JSON, or empty.
@@ -462,6 +482,11 @@ export function useJobDetailPanels({
     workspaceShortcut: shortcuts.workspace,
     tab,
     setTab,
+    /** What the page's one column shows, under any page over it. */
+    phone,
+    column: phone ? 'chat' : tab,
+    partPage,
+    openPart,
     subagent,
     setSubagent,
     setSubagentFilter,

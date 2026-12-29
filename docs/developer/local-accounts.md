@@ -384,7 +384,10 @@ flow with PKCE ([design](../agents/specs/2026-12-06-provider-sign-in.md)).
   accounts** on, it is approved at once, audited as `sign-in-provider`;
   otherwise the approval policy applies as to any verified account, and under
   `manual` the person applies from the waiting-list page. While public sign-up
-  is off (`accounts.signup_enabled`) no account is created. Whether a mail
+  is off (`accounts.signup_enabled`) no account is created, and none while
+  **Create accounts** is off: Continue then signs in only to linked accounts,
+  answers 403 `provider_not_linked_here` to anyone else, and the sign-up page
+  does not offer it. Whether a mail
   transport is set does not matter: nothing is mailed, so where email sign-up
   is closed for want of one the sign-up page still offers **Continue**.
 - **After that**, the linked account signs in, from any browser, with the
@@ -396,6 +399,18 @@ flow with PKCE ([design](../agents/specs/2026-12-06-provider-sign-in.md)).
   account. Nothing is linked because an email or any other detail matches:
   someone with an account who presses Continue instead gets a second account,
   so the sign-in page says to link from Account settings.
+- **Where the same service also makes accounts for models**
+  ([one click](operations.md#one-click-where-the-provider-makes-the-account)),
+  an owner has one account there
+  ([design](../agents/specs/2026-12-29-separate-linked-accounts.md)). The
+  account a setup makes is linked to its owner, unless they linked one
+  already. Linking an account asks its owner, on the provider's page, to allow
+  an API key too: their models then use that account, and a connection an
+  earlier setup saved moves to it. **Account settings** shows this under the
+  link: **Allow** for an account linked without that permission, and **Open
+  account** for the one the models use. For an account a setup made, that opens
+  the provider's page where the owner gives it an email and a password. Until
+  they first sign in here with it, it does not count as a way in.
 - **Unlinking** is allowed while the account keeps another way in: a phone, or
   a password with a login name or verified email. Its owner confirms it as for
   linking, with the password or, for an account without one, a code sent to
@@ -424,7 +439,8 @@ flow with PKCE ([design](../agents/specs/2026-12-06-provider-sign-in.md)).
 
 Configure it under **Admin → Settings → Accounts → Sign-in provider**: the name
 the button shows, the authorization page, the token address, the keys address, the
-issuer, and the client id (`cloud-agent` by default), and whether to **Approve
+issuer, and the client id (`cloud-agent` by default), whether to **Create
+accounts** (on by default), and whether to **Approve
 new accounts**. Each URL must be HTTPS, without a
 query or fragment. Register `<web address>/sign-in/provider` with the provider
 as an allowed redirect, exactly. The web address must be set too, to the
@@ -691,14 +707,15 @@ repeating a password or token.
 | `GET /v1/auth/accounts`, `POST /v1/auth/switch`, `DELETE /v1/auth/accounts/{id}`, `POST /v1/auth/logout-all` | The browser's signed-in accounts: list, switch, sign one out, sign all out |
 | `GET /v1/auth/account`, `POST /v1/auth/account/password`, `/email`, `/phone`, `/delete`, `DELETE /v1/auth/account/phone`, `/provider`, `PUT /v1/auth/account/locale` | [The owner's own changes](#the-owners-own-changes). Each change but the language carries the proof, `{password?, phone_code?}`, in its JSON body, the two `DELETE`s included |
 | `POST /v1/auth/provider/start`, `/provider/link`, `/provider/finish` | [Signing in with another service](#signing-in-with-another-service). `start` (`{accepted_tos}`) and `link` (`{password?, phone_code?}`) answer `{authorization_url}`; `finish` (`{code, state}`) answers `{outcome, session?}`, the outcome being `signed_in`, `created` or `linked`. A sign-in finishes only in the browser that started it, which an `HttpOnly` cookie binds |
+| `GET /v1/auth/provider/account`, `POST /v1/auth/provider/open` | Whether the linked account serves the owner's models: `{models}` is `given`, `needed` or `off`. `open` (`{password?, phone_code?}`) answers `{authorization_url}`, where the owner opens that account; 409 `provider_not_linked` when it does not |
 | `POST /v1/auth/setup/admin` | First-run setup |
 | `GET /v1/session/me`, `POST /v1/session/logout` | The account (`id`, `agent_access`, `email`, `waitlist`, `identity`, `is_local_admin`); sign the browser's active account out |
 | `GET`/`POST /v1/waitlist` | A verified account's application. Submitting again while pending changes nothing |
 | `GET /v1/admin/accounts` | Search (`q`) and filter (`status`, `account_status`, `team`, `sort`), with counts per state and per pair of states (`admission:revoked,status:active`). Each account has its teams and `last_active_at`; an application waiting for review also has `same_name`, the number of other accounts with its name and the first three of them |
 | `GET /v1/admin/accounts/{id}` | One account as the list shows it, for its page; 404 `not_found` for an id no account has |
 | `PATCH /v1/admin/accounts/{id}` | `approve`, `reject`, `revoke`, `suspend`, `restore`, `grant_admin`, `revoke_admin`, `delete` (**Close account** in the console) or `resume` (**Reopen account**), at `expected_version`. Approval and rejection are mailed |
-| `PATCH /v1/admin/accounts/{id}/values` | What administrators set for one account, saved together or not at all at `expected_version`. `running_turns` is its own [limit on running turns](operations.md#running-turns-per-user): `{mode: "default"}` follows the setting, `{mode: "unlimited"}` sets no limit, and `{mode: "limited", limit}` sets a number. Each account read answers it with the setting as `default_limit` (`null` for no limit). `admin_note` is never shown to the account; `suspension_message` is shown at sign-in. A value left out stays, and an empty text is cleared. `note`, of at most 300 characters, says why in the audit log |
-| `PATCH /v1/admin/accounts/{id}/running-turns`, `PATCH /{id}/notes` | The same for the limit alone (`{mode, limit?}`) and for the two texts |
+| `PATCH /v1/admin/accounts/{id}/values` | What administrators set for one account, saved together or not at all at `expected_version`. `running_turns` is its own [limit on running turns](operations.md#running-turns-per-user): `{mode: "default"}` follows the setting, `{mode: "unlimited"}` sets no limit, and `{mode: "limited", limit}` sets a number. Each account read answers it with the setting as `default_limit` (`null` for no limit). `admin_note` is never shown to the account; `suspension_message` is shown at sign-in. A value left out stays as it is. `null` clears a value, and so does an empty text; without its own limit the account follows the setting. A value that is as it was is not recorded, and where nothing differs the version stays. An erased account takes none (409). `note`, of at most 300 characters, says why in the audit log |
+| `PATCH /v1/admin/accounts/{id}/running-turns`, `PATCH /{id}/notes` | The same for the limit alone (`{mode, limit?}`) and for the two texts, without `note` |
 | `GET /v1/admin/accounts/{id}/login-events`, `POST /{id}/erase`, `GET /{id}/teams`, `POST /{id}/teams/{team}/transfer` | Sign-in history, erasure, and the teams a closed account owns |
 | `GET /v1/admin/accounts/{id}/impact`, `GET /v1/admin/accounts/provider-links?issuer=` | What withdrawing access, suspending, closing or erasing the account would reach, counted now ([below](#what-an-action-reaches)); the accounts linked at an issuer, which the review of an Issuer change counts. Both only read |
 | `GET /v1/admin/accounts/{id}/credentials` | [What the account has connected](#what-an-account-has-connected), read-only and without any secret; 404 `not_found` for an id no account has |
