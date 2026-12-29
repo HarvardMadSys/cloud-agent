@@ -23,7 +23,6 @@ from tests.support.services import use_services
 
 from cloud_agent.api import (
     environments,
-    model_connections,
     projects,
     prompt_rewrite as prompt_rewrite_api,
     skills,
@@ -33,9 +32,16 @@ from cloud_agent.api import (
 from cloud_agent.api._owner_auth import authenticate_agent_owner
 from cloud_agent.api.deps import get_agent_app_credentials, get_owner_directory, get_storage
 from cloud_agent.app import create_app
-from cloud_agent.application import follow_ups, job_admission, pending_messages, prompt_rewrite
+from cloud_agent.application import (
+    follow_ups,
+    job_admission,
+    model_connection_service,
+    pending_messages,
+    prompt_rewrite,
+)
 from cloud_agent.application.model_connection_stream import CheckStop
 from cloud_agent.application.model_connections import ResidencyGone
+from cloud_agent.application.owner_model_connections import OwnerModelConnections
 from cloud_agent.attachments.models import AttachmentError, AttachmentLeaseLost
 from cloud_agent.domain.conversation_refusals import SelectedSessionForking
 from cloud_agent.domain.model_connections import ModelConnectionAccessEnded, ModelConnectionConflict
@@ -818,9 +824,9 @@ _ACCESS_ENDED = _typed(
 @pytest.fixture()
 def _checked_model(monkeypatch: pytest.MonkeyPatch) -> None:
     """Every model is usable, and the key can be sealed."""
-    monkeypatch.setattr(model_connections, "model_connections_enabled", lambda: True)
-    monkeypatch.setattr(model_connections, "_verified", AsyncMock(return_value={}))
-    monkeypatch.setattr(model_connections, "_name_taken", AsyncMock(return_value=False))
+    monkeypatch.setattr(model_connection_service, "model_connections_enabled", lambda: True)
+    monkeypatch.setattr(OwnerModelConnections, "_verified", AsyncMock(return_value={}))
+    monkeypatch.setattr(OwnerModelConnections, "_refuse_taken_name", AsyncMock())
 
 
 @pytest.mark.usefixtures("_checked_model")
@@ -841,7 +847,7 @@ async def test_a_connection_that_the_store_refuses_keeps_its_answer(
             report({"models": []})
             return {}
 
-        monkeypatch.setattr(model_connections, "_verified", reporting)
+        monkeypatch.setattr(OwnerModelConnections, "_verified", reporting)
     store = _store(
         model_connections__list_model_connections=[],
         model_connections__create_model_connection=error,
@@ -869,8 +875,8 @@ async def test_a_connection_renamed_to_a_taken_name_keeps_its_answer(
         "model_checks": {},
         "api_key_ciphertext": "sealed",
     }
-    monkeypatch.setattr(model_connections, "_live", AsyncMock(return_value=row))
-    monkeypatch.setattr(model_connections, "_key", lambda _row: "sk-example-key-0001")
+    monkeypatch.setattr(OwnerModelConnections, "live", AsyncMock(return_value=row))
+    monkeypatch.setattr(OwnerModelConnections, "key_of", lambda *_: "sk-example-key-0001")
     call = "commit_verified_update" if verified else "update_model_connection"
     store = _store(
         **{

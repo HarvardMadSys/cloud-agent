@@ -359,7 +359,7 @@ class SharedChatSessionSupervisor:
         now = self._state.clock()
         with self._state.lock:
             candidates = [
-                (next(iter(group.members)), group.spec.generation)
+                (group.spec.sandbox_id, next(iter(group.members)), group.spec.generation)
                 for group in self._state.groups.values()
                 if group.inspection.running
                 and group.idle_deadline is not None
@@ -368,20 +368,21 @@ class SharedChatSessionSupervisor:
             ]
         hand_off = self._hand_off_final if background else None
         stopped: list[SharedSessionDescriptor] = []
-        for thread_id, generation in candidates:
-            try:
-                with contextlib.suppress(SessionBusy, SessionLeaseLost):
-                    stopped.append(
-                        self.stop_if_idle(
-                            thread_id,
-                            generation=generation,
-                            require_expired_deadline=True,
-                            hand_off=hand_off,
+        for sandbox_id, thread_id, generation in candidates:
+            with bind(sandbox_id=sandbox_id):
+                try:
+                    with contextlib.suppress(SessionBusy, SessionLeaseLost):
+                        stopped.append(
+                            self.stop_if_idle(
+                                thread_id,
+                                generation=generation,
+                                require_expired_deadline=True,
+                                hand_off=hand_off,
+                            )
                         )
-                    )
-            except Exception as exc:
-                # One group that cannot be stopped must not keep the groups after it running.
-                _log_idle_stop_failure(thread_id, generation, exc)
+                except Exception as exc:
+                    # One group that cannot be stopped must not keep the groups after it running.
+                    _log_idle_stop_failure(thread_id, generation, exc)
             if this_pass is not None:
                 this_pass.succeeded()
         if not stopped and (relieved := self._memory.sweep(hand_off)) is not None:
@@ -441,8 +442,10 @@ class SharedChatSessionSupervisor:
     def _sample_loop(self) -> None:
         """Census every open window once a second until the supervisor stops."""
         while not self._stop.wait(self._sample_tick_s):
-            with self._loops.run("member_samples"):
+            with self._loops.run("member_samples") as this_pass:
                 self.sample_open_windows()
+                if self._windows.samples_nothing:
+                    this_pass.failed("nothing_sampled")
 
     def _guard_loop(self) -> None:
         """Check the host rules, then lost turns, every pass, whatever the sweep is doing."""

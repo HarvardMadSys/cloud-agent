@@ -37,8 +37,7 @@ function renderRequest(props: Props) {
     setRuntime: vi.fn(record('runtime')),
     setRepo: vi.fn(record('repo')),
     setUnavailableRepo: vi.fn(record('unavailable')),
-    setRepoPickerFromTask: vi.fn(record('pickerFromTask')),
-    setRepoPickerOpen: vi.fn(record('pickerOpen')),
+    askForRepository: vi.fn(() => calls.push(['ask'])),
   };
   const hook = renderHook(
     ({ initialRepo, ...rest }: Props) => useRepositoryRequest({ initialRepo, ...rest, ...setters }),
@@ -186,12 +185,7 @@ describe('useRepositoryRequest', () => {
       config: CONNECTED,
       draft: { task: ' Fix it ', repo: 'owner/gone', runtime: '' },
     });
-    expect(request.calls).toEqual([
-      ['repo', ''],
-      ['unavailable', null],
-      ['pickerFromTask', true],
-      ['pickerOpen', true],
-    ]);
+    expect(request.calls).toEqual([['repo', ''], ['unavailable', null], ['ask']]);
   });
 
   it('does not ask for an empty draft, nor after the first request', () => {
@@ -280,7 +274,7 @@ describe('useRepositoryRequest under the last answer, before the read that confi
   it('asks where to run a drafted task as the page opens, and not over a reader who is writing', () => {
     const draft = { task: 'Fix it', repo: '', runtime: '' };
     const asks = (request: ReturnType<typeof renderRequest>) =>
-      request.calls.filter(([name]) => name === 'pickerOpen').length;
+      request.calls.filter(([name]) => name === 'ask').length;
     const opened = renderRequest({ ...EARLY, draft });
     expect(asks(opened)).toBe(1);
     opened.rerender({ config: CONNECTED, draft });

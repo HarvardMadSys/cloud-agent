@@ -1970,6 +1970,79 @@
           "range": true
         }
       ]
+    },
+    {
+      "id": 40,
+      "type": "timeseries",
+      "title": "Time since each host loop's last successful pass",
+      "description": "A line shows a loop that has not succeeded for over 3 minutes, so an empty panel is good. The loop heartbeat is the host's last heartbeat, with a limit of 5 minutes in the sample alert. The dashed line is the limit of the others, 15 minutes.",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "${datasource}"
+      },
+      "gridPos": {
+        "x": 0,
+        "y": 72,
+        "w": 24,
+        "h": 8
+      },
+      "options": {
+        "legend": {
+          "displayMode": "list",
+          "placement": "bottom",
+          "showLegend": true
+        },
+        "tooltip": {
+          "mode": "multi",
+          "sort": "desc"
+        }
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "s",
+          "min": 0,
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "green",
+                "value": null
+              },
+              {
+                "color": "red",
+                "value": 900
+              }
+            ]
+          },
+          "color": {
+            "mode": "palette-classic"
+          },
+          "custom": {
+            "drawStyle": "line",
+            "lineWidth": 2,
+            "fillOpacity": 0,
+            "showPoints": "auto",
+            "spanNulls": false,
+            "thresholdsStyle": {
+              "mode": "dashed"
+            }
+          }
+        },
+        "overrides": []
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "${datasource}"
+          },
+          "editorMode": "code",
+          "expr": "time() - cloud_agent_host_loop_last_success_timestamp_seconds{job=\"$job\"} > 180",
+          "legendFormat": "{{host}} {{loop}}",
+          "range": true
+        }
+      ]
     }
   ]
 }

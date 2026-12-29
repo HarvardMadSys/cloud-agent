@@ -21,6 +21,16 @@ export type AgentConversationApi = Omit<ApiSchemas['AgentConversation'], 'job'> 
   job: AgentJobApi;
 };
 
+export type SideChatApi = ApiSchemas['AgentSideChat'];
+
+/** The side chats of a conversation, the one last active first. */
+export async function listSideChats(threadId: string): Promise<SideChatApi[]> {
+  const answer = await requestJson<ApiSchemas['AgentSideChatsResponse']>(
+    `/v1/agent/threads/${encodeURIComponent(threadId)}/side-chats`,
+  );
+  return answer.side_chats;
+}
+
 /** A longer `q` is refused (422). */
 export const CONVERSATION_SEARCH_MAX_CHARS = 200;
 

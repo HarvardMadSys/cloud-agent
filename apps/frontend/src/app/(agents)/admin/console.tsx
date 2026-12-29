@@ -79,8 +79,6 @@ export const LIST_LINK = `${DETAIL_LINK} [@media(pointer:coarse)]:inline-flex [@
 /** With it, a link or a name on a line of its own is 44px high under a finger, in the same room. */
 export const LINK_REACH =
   'inline-block [@media(pointer:coarse)]:-my-3.5 [@media(pointer:coarse)]:py-3.5';
-/** The same for the name of a row. It lies over the quiet line under it, which opens the same. */
-export const NAME_REACH = `relative ${LINK_REACH}`;
 /** The same, for an ID. */
 export const ID_LINK = `font-mono text-xs ${DETAIL_LINK}`;
 

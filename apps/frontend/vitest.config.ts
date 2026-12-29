@@ -19,7 +19,7 @@ const FORKS_REQUIRED = /\b(?:process\.env|vi\.stubEnv|inTimeZone)\b|test\/timeZo
 
 // Test helpers that install module mocks, spies, fake timers, or global shims on import.
 const INDIRECT_MOCK_HELPERS =
-  /\b(?:jobDetailPage|turnReads|dictionaryChunk|heldFrames|mediaTestSupport|nearViewTestSupport|platformTestSupport|searchParamsTestFixtures|sideChatTestSupport|fakePollTimers|setBrowserLocale|setBrowserNumberLocale|loadDictionary|loadCoreDictionary|loadAdminDictionary)\b/;
+  /\b(?:jobDetailPage|turnReads|dictionaryChunk|heldFrames|mediaTestSupport|nearViewTestSupport|platformTestSupport|searchParamsTestFixtures|sideChatPage|sideChatTestSupport|fakePollTimers|setBrowserLocale|setBrowserNumberLocale|loadDictionary|loadCoreDictionary|loadAdminDictionary)\b/;
 
 // Shared isolation triggers: mocks, timers, prototype/global mutations, or Node host I/O.
 const COMMON_ISOLATION_REQUIRED =

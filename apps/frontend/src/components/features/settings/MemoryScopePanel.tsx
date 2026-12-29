@@ -10,6 +10,7 @@ import { ShowMore } from '@/components/ui/ShowMore';
 import { useCallback, useEffect, useId, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { useLocale } from '@/components/providers';
+import { Button } from '@/components/ui/Button';
 import {
   addMemory,
   approveMemory,
@@ -199,19 +200,17 @@ export function MemoryScopePanel({
           title={title}
           headerSlot={headerSlot}
           action={
-            <button
+            <Button
+              look="ghost"
               ref={clearButton}
-              type="button"
               aria-expanded={confirmClear}
-              onClick={() => {
-                if (!pending && !nothingToClear) setConfirmClear((current) => !current);
-              }}
+              onClick={() => setConfirmClear((current) => !current)}
               // Marked, not disabled: focus comes back here once the scope is cleared.
-              aria-disabled={pending || nothingToClear}
-              className="ui-button ui-button-ghost ui-ghost-end aria-expanded:bg-surface-hover aria-expanded:text-foreground ui-button-held"
+              held={pending || nothingToClear}
+              className="ui-ghost-end aria-expanded:bg-surface-hover aria-expanded:text-foreground"
             >
               {t('settings.memory.clear')}
-            </button>
+            </Button>
           }
         >
           <SettingsGroup>
@@ -426,23 +425,20 @@ function PendingSection({
               plain
               title={<span className="whitespace-pre-wrap">{memory.content}</span>}
             >
-              <button
-                type="button"
+              <Button
+                look="ghost"
                 onClick={() => change((signal) => deleteMemory(memory, signal), target)}
-                aria-disabled={pending}
-                className="ui-button ui-button-ghost ui-button-held"
+                held={pending}
               >
                 {t('settings.memory.discard')}
-              </button>
-              <button
-                type="button"
+              </Button>
+              <Button
                 data-focus={`approve:${memory.id}`}
                 onClick={() => change((signal) => approveMemory(memory, signal), target)}
-                aria-disabled={pending}
-                className="ui-button ui-button-secondary ui-button-held"
+                held={pending}
               >
                 {t('settings.memory.approve')}
-              </button>
+              </Button>
             </SettingsRow>
           );
         })}
@@ -498,15 +494,13 @@ function ArchivedSection({
                 disclosed
                 title={<span className="whitespace-pre-wrap text-secondary">{memory.content}</span>}
               >
-                <button
-                  type="button"
+                <Button
                   data-focus={`restore:${memory.id}`}
                   onClick={() => change((signal) => restoreMemory(memory, signal), target)}
-                  aria-disabled={pending}
-                  className="ui-button ui-button-secondary ui-button-held"
+                  held={pending}
                 >
                   {t('settings.memory.restore')}
-                </button>
+                </Button>
               </SettingsRow>
             );
           })}

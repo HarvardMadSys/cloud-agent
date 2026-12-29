@@ -13,7 +13,7 @@ from __future__ import annotations
 import asyncio
 import json
 from functools import partial
-from typing import TYPE_CHECKING, Any, Protocol, cast
+from typing import TYPE_CHECKING, Any, cast
 
 from fastapi import APIRouter, Depends, Header, HTTPException, Request, Response
 from fastapi.responses import JSONResponse
@@ -78,24 +78,10 @@ if TYPE_CHECKING:
 
     from cloud_agent.api._mcp_relay_callers import Authorized
     from cloud_agent.api._model_relay_limits import RelaySlot
-    from cloud_agent.ports import (
-        AgentMemoryRepository,
-        CredentialQueries,
-        McpConnectionRepository,
-        WebSearchRepository,
-    )
+    from cloud_agent.storage.assembly import Storage
 
 
 logger = get_logger(__name__)
-
-
-class McpRelayStorage(Protocol):
-    """The capabilities the relay reaches the store for."""
-
-    agent_memory: AgentMemoryRepository
-    credential_queries: CredentialQueries
-    mcp: McpConnectionRepository
-    web_search: WebSearchRepository
 
 
 router = APIRouter(prefix="/v1/agent/mcp")
@@ -239,7 +225,7 @@ def _binding_error(request_id: Any, exc: HTTPException) -> dict[str, Any]:
 # one name before the job starts.
 
 
-async def _host_session(authorized: Authorized, store: McpRelayStorage) -> Any:
+async def _host_session(authorized: Authorized, store: Storage) -> Any:
     """Open or reuse the host session for one connection, fenced to this attempt.
 
     The owner lease generation is part of the session key, so a takeover gets a new session
@@ -263,7 +249,7 @@ async def _send_upstream[T](
     send: Callable[[Any], Awaitable[T]],
     *,
     identity: dict[str, Any],
-    store: McpRelayStorage,
+    store: Storage,
 ) -> T:
     """Send one authorized request to its server, and once more if it refused an aged token.
 
@@ -297,7 +283,7 @@ async def _send_upstream[T](
 async def _host_post(
     *,
     identity: dict[str, Any],
-    store: McpRelayStorage,
+    store: Storage,
     request: Request,
     slot: RelaySlot,
 ) -> Any:
@@ -358,7 +344,7 @@ async def _host_call_stream(
     *,
     document: dict[str, Any],
     identity: dict[str, Any],
-    store: McpRelayStorage,
+    store: Storage,
     request: Request,
     slot: RelaySlot,
 ) -> AsyncIterator[bytes]:
@@ -405,7 +391,7 @@ async def _host_document(
     *,
     document: Any,
     identity: dict[str, Any],
-    store: McpRelayStorage,
+    store: Storage,
     request: Request,
     slot: RelaySlot,
 ) -> Response:
@@ -462,7 +448,7 @@ async def _host_reply(
     payload: Any,
     *,
     identity: dict[str, Any],
-    store: McpRelayStorage,
+    store: Storage,
     request: Request,
 ) -> dict[str, Any] | None:
     """Answer one message; a notification has no answer."""
@@ -514,7 +500,7 @@ async def _host_listing(
     *,
     request_id: Any,
     identity: dict[str, Any],
-    store: McpRelayStorage,
+    store: Storage,
     stateless: bool,
 ) -> dict[str, Any]:
     """Answer one of the catalogue reads; only what the binding enabled is listed."""
@@ -598,7 +584,7 @@ async def _host_fetch(  # noqa: PLR0912 complexity baseline, #771
     method: str,
     request_id: Any,
     identity: dict[str, Any],
-    store: McpRelayStorage,
+    store: Storage,
     stateless: bool,
 ) -> dict[str, Any]:
     """Read one resource or fetch one prompt, under its own scope, decided as a tool call is."""
@@ -697,7 +683,7 @@ async def _host_fetch(  # noqa: PLR0912 complexity baseline, #771
     )
 
 
-async def _release_web_search(store: McpRelayStorage, *, call_id: str, job_id: str) -> None:
+async def _release_web_search(store: Storage, *, call_id: str, job_id: str) -> None:
     """Release provider concurrency without ever replacing the call's outcome."""
     try:
         released = await store.web_search.release_web_search(call_id=call_id)
@@ -718,7 +704,7 @@ async def _host_web_search(
     *,
     request_id: Any,
     identity: dict[str, Any],
-    store: McpRelayStorage,
+    store: Storage,
     stateless: bool,
     client: Any = None,
 ) -> dict[str, Any]:
@@ -849,7 +835,7 @@ async def _host_call(
     *,
     request_id: Any,
     identity: dict[str, Any],
-    store: McpRelayStorage,
+    store: Storage,
     stateless: bool,
     request: Request | None = None,
 ) -> dict[str, Any]:
@@ -942,7 +928,7 @@ async def _host_call(
 async def mcp_host_post(
     request: Request,
     authorization: str | None = Header(None),
-    store: McpRelayStorage | None = Depends(get_storage),
+    store: Storage | None = Depends(get_storage),
 ) -> Any:
     """Serve every connection of one job from a single MCP endpoint."""
     store = require_relay_store(store)

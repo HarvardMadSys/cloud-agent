@@ -79,20 +79,23 @@ function openRow(event: MouseEvent<HTMLElement>) {
   );
 }
 
-/** The name of a row, which opens it: with `href` a page of its own, with `onOpen` a drawer. */
+/**
+ * The name of a row, which opens it: with `href` a page of its own, with `onOpen` a drawer.
+ * `reach` gives it a finger's height, over the quiet line under it; leave it out where a link of its
+ * own stands on that line.
+ */
 export function RowName({
   href,
   onOpen,
-  reach = '',
+  reach = false,
   children,
-}: {
-  /** Its room under a finger, where nothing beside it is pressed. */
-  reach?: string;
-  children: ReactNode;
-} & ({ href: string; onOpen?: undefined } | { onOpen: () => void; href?: undefined })) {
+}: { reach?: boolean; children: ReactNode } & (
+  | { href: string; onOpen?: undefined }
+  | { onOpen: () => void; href?: undefined }
+)) {
   const look = {
     [ROW_OPENER]: '',
-    className: `ui-focus-ring rounded text-left font-medium text-foreground transition-colors duration-fast group-hover/row:text-accent ${reach}`,
+    className: `ui-focus-ring rounded text-left font-medium text-foreground transition-colors duration-fast group-hover/row:text-accent ${reach ? 'relative [@media(pointer:coarse)]:-my-3 [@media(pointer:coarse)]:py-3' : ''}`,
   };
   return href === undefined ? (
     <button {...look} type="button" onClick={onOpen}>

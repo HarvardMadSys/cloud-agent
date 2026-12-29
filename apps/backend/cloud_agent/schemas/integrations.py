@@ -56,6 +56,18 @@ class SourceControlRepository(BaseModel):
     web_url: str | None = None
 
 
+class WithheldRepositories(BaseModel):
+    """An organization that keeps its repositories from the user until something changes there."""
+
+    #: ``None`` where GitHub does not name it.
+    organization: str | None = None
+    #: ``single_sign_on``: the user signs in to it and connects again. ``ip_allow_list``: one of
+    #: its owners allows this deployment's address. ``app_suspended``: it ends the suspension.
+    reason: Literal["single_sign_on", "ip_allow_list", "app_suspended"]
+    #: Where the user starts that sign-on, always under ``https://github.com/orgs/``.
+    sign_on_url: str | None = None
+
+
 class SourceControlProviderResponse(BaseModel):
     """Connection and capability status for one supported provider."""
 
@@ -73,6 +85,8 @@ class SourceControlProviderResponse(BaseModel):
     error_code: Literal["unreachable", "reconnect"] | None = None
     #: The provider is still listing ``repositories``: a later read finds more.
     repositories_reading: bool = False
+    #: Why ``repositories`` lacks some although the provider answered.
+    withheld: list[WithheldRepositories] = Field(default_factory=list)
     #: The deployment's side: ``unavailable`` is configured but not loaded, and being retried.
     #: Required, so no response can default to a state nobody checked.
     load_status: LoadStatus
