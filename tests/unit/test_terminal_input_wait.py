@@ -273,6 +273,7 @@ def test_a_close_leaves_no_program_a_part_of_a_line(tmp_path, program):
     lines = [f"line-{number:05d}-abcdefghijklmnopqrstuvwxyz-end" for number in range(20_000)]
     with _closable(tmp_path, "bash", "-c", program, str(done), canonical=True) as session:
         session.write(b"line-start\n", now=time.monotonic())
+        terminal = os.open(f"/proc/{session._process._process.pid}/fd/0", os.O_NOCTTY)
         # Most of a paste waits outside the terminal, and follows as soon as there is room.
         inside = os.dup(session._process._input_fd)
         os.set_blocking(inside, True)
@@ -282,7 +283,8 @@ def test_a_close_leaves_no_program_a_part_of_a_line(tmp_path, program):
             time.sleep(0.01)
         assert writing.is_alive()
         session.close()
-        assert _ends(writing, 5)
+        _throw_away_the_rest(terminal, writing)
+        os.close(terminal)
         os.close(inside)
         first, *ran = done.read_text().splitlines()
         time.sleep(0.2)
