@@ -31,6 +31,7 @@ const DEFAULTS: NodeTypeDefaults = {
 };
 
 const catalog: ComputeCatalog = {
+  revision: 0,
   secret_store_configured: true,
   ssh_connection_id: 'ssh-key',
   providers: [

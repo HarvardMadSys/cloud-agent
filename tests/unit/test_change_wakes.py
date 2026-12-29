@@ -28,7 +28,7 @@ from cloud_agent.workers.owner_change_signal import OwnerChangeSignal
 STORAGE = Path(__file__).resolve().parents[2] / "apps/backend/cloud_agent/storage"
 #: The helpers that store an event inside their caller's transaction. They
 #: cannot know when it commits, so they wake nobody.
-EVENT_HELPERS = {"_sql/events.py", "_sql/event_batches.py"}
+EVENT_HELPERS = {"_sql/events.py", "_sql/event_batches.py", "_sql/turn_ledger.py"}
 #: Every module whose transactions store job events, each waking the jobs it
 #: wrote to once its transaction has committed, and the dbtest module that
 #: shows it does (under ``tests/integration/storage/``).
@@ -164,7 +164,7 @@ def test_every_module_that_stores_job_events_wakes_their_streams():
         if "INSERT INTO agent_job_events" in text:
             inserts.add(relative)
         if relative not in EVENT_HELPERS and re.search(
-            r"\b(insert_events|append_attempt_events)\(", text
+            r"\b(insert_events|append_attempt_events|end_attempt)\(", text
         ):
             writers.add(relative)
             assert "self._wakes.committed(" in text, f"{relative} stores events and wakes nobody"

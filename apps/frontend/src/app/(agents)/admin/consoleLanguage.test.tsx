@@ -104,11 +104,18 @@ describe("the admin console's language", () => {
     expect(langOf(await screen.findByText(/^Administrator setup required/))).toBe('en');
   });
 
-  it("marks an English-only page English, and its tabs in the administrator's language", async () => {
-    inChinese(<AdminTeamsPage />);
-    expect(langOf(await screen.findByText('No active teams.'))).toBe('en');
-    expect(langOf(screen.getByRole('heading', { level: 1, name: 'Users' }))).toBe('en');
-    expect(langOf(screen.getByRole('link', { name: '团队' }))).toBe('zh-Hans');
+  it.each<[string, ComponentType, string]>([
+    ['Teams', AdminTeamsPage, '用户'],
+    ['a team', TeamPage, '团队'],
+  ])("marks %s in the administrator's language too", async (_name, Page, title) => {
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(() => new Promise(() => {})),
+    );
+    inChinese(<Page />);
+    const heading = await screen.findByRole('heading', { level: 1, name: title });
+    expect(langOf(heading)).toBe('zh-Hans');
+    expect(langOf(screen.getAllByRole('link', { name: '团队' })[0]!)).toBe('zh-Hans');
   });
 
   it.each<[string, ComponentType]>([
@@ -125,8 +132,6 @@ describe("the admin console's language", () => {
     ['Audit log', AuditPage],
     ['Settings', SettingsPage],
     ['GitHub App setup', GitHubAppPage],
-    ['Teams', AdminTeamsPage],
-    ['a team', TeamPage],
   ])('marks %s English', async (_name, Page) => {
     vi.stubGlobal(
       'fetch',

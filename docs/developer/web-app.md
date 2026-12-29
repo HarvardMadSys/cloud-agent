@@ -294,8 +294,12 @@ A side chat is not listed. It is the Fork a workspace's **Side chat** or
 opened beside. The project counts, `/jobs` and `/sessions` leave it out too,
 and archiving, restoring or deleting that conversation does the same to its
 side chats. Restoring it restores every one of them, including one archived on
-its own, which no list showed. The tab, and the side chat's own page, still
-open it.
+its own, which no list showed. `GET /v1/agent/threads/{thread_id}/side-chats`
+lists the side chats of one conversation, and the **Side chats** button in the
+workspace's tab bar shows that list once there is one. It opens a side chat
+again in any browser, stops a running one and deletes one. Closing a tab
+deletes nothing, and each side chat takes a place in the sandbox until it is
+deleted.
 
 | Parameter | Meaning |
 | --- | --- |
@@ -592,6 +596,17 @@ take no room from the tasks the reader left. A log of more than 4,000 events is
 left to its page. Nothing is read ahead while the tab is hidden or the list is
 collapsed, or for a reader whose browser asks for little data
 (`tasksAhead.ts`, `useTasksAhead.ts`).
+
+A proxy in front of the service may limit the requests of a browser, and reading
+ahead must leave the page's own room. So it reads the next task only while there
+is room for it among 100 requests in 10 seconds, those of the page and of the
+browser's other tabs included. That is enough for one page, all its tasks and
+some clicks, so a click soon after a page has loaded finds its task read;
+several reloads or tabs in a row wait. After an answer with the status 429 it
+reads nothing ahead for a minute, and for a day it keeps to 24 requests in 10
+seconds. A row that the pointer rests on or presses is read at once in any case.
+The browser's own record of requests is what is counted, and the tabs share the
+count in its storage (`readsPace.ts`).
 
 A reader who clicks quickly through the list passes most tasks. On a task
 opened within 700 ms of the one before, the page shows its copy at once and
@@ -1294,7 +1309,7 @@ the last line of its output that has a letter or a digit, and a file call's row
 shows its result only when the call failed. A message or a to-do shows its
 inline code in the code font, without the backticks (`inlineCode.tsx`). The
 inspector shows a write or an edit as a diff of up to 200 lines, and a
-command's exit code when the runtime recorded one: Codex's `exit_code`, or the
+command's exit code when the host recorded one, as for Codex and pi, or the
 `Exit code N` line that starts a failed Claude Code result. A command's output
 shows its last 12 lines in the inspector's summary, whose **Result** tab has
 the rest. For a failed command whose result recorded its stderr apart, the
@@ -1966,6 +1981,9 @@ show no note. A command that a subagent started keeps running in the same way,
 but the note does not list it, because its result names no task. Codex,
 OpenCode, Kilo, pi and Grok Build record nothing that tells a command in the
 background from a call whose result was lost, and show none.
+
+The command list of the Context view reads the same records. There an end that
+is recorded in a later turn counts for the command that started the task.
 
 The output file is under `/tmp/claude-<uid>/`, which Claude Code makes
 readable by its member only. The Terminal runs as another user, so the

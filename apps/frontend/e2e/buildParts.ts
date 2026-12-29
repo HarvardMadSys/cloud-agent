@@ -63,11 +63,18 @@ export async function holdParts(page: Page, names: string[]) {
   let release = () => {};
   const held = new Promise<void>((resolve) => (release = resolve));
   let refused = false;
+  let turnedAway = () => {};
+  const refusal = new Promise<void>((resolve) => (turnedAway = resolve));
   await page.route('**/_next/static/chunks/**', async (route) => {
     if (!files.some((file) => route.request().url().endsWith(file))) return route.fallback();
-    if (refused) return route.abort('internetdisconnected');
+    if (refused) {
+      turnedAway();
+      return route.abort('internetdisconnected');
+    }
     await held;
     return route.fallback();
   });
-  return { release, refuse: (next: boolean) => (refused = next) };
+  // `refusal` resolves once a download has been refused. A page downloads parts by itself once
+  // it is idle, which on a busy machine can come after a test has lifted the refusal.
+  return { release, refuse: (next: boolean) => (refused = next), refusal };
 }

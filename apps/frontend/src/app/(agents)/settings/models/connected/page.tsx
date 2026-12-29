@@ -14,6 +14,7 @@ import { SETTINGS_PATHS } from '@/components/features/settings/navigation';
 import { useModelSetup } from '@/components/features/settings/modelSetup';
 import { ModelSetupProgress } from '@/components/features/settings/ModelSetupProgress';
 import { showSetup } from '@/components/features/settings/runModelSetup';
+import { Button, buttonClass } from '@/components/ui/Button';
 import type { ModelSignInResult } from '@/lib/api/modelConnections';
 import { finishModelSignIn } from '@/lib/api/modelSetup';
 import { failure, say, type Message } from '@/lib/i18n/translate';
@@ -90,7 +91,7 @@ function ConnectedInner() {
         title={t('modelSignIn.failedTitle')}
         alert
         actions={
-          <Link href={SETTINGS_PATHS.models} className="ui-button ui-button-secondary">
+          <Link href={SETTINGS_PATHS.models} className={buttonClass('secondary')}>
             {t('modelSignIn.back')}
           </Link>
         }
@@ -105,13 +106,12 @@ function ConnectedInner() {
       <ScreenMessage
         title={t('modelSignIn.savedTitle', { name: saved.connection.name })}
         actions={
-          <button
-            type="button"
-            className="ui-button ui-button-primary"
+          <Button
+            look="primary"
             onClick={() => router.replace(takeReturnPath() ?? SETTINGS_PATHS.models)}
           >
             {t('modelSignIn.continue')}
-          </button>
+          </Button>
         }
       >
         {t('modelSignIn.skipped', { models: saved.skipped_models.join(', ') })}
@@ -127,13 +127,13 @@ function ConnectedInner() {
           {/* Its room is kept, so nothing moves when it can be pressed. */}
           <div className="mt-5 h-10">
             {usable ? (
-              <button
-                type="button"
-                className="ui-button ui-button-primary ui-enter"
+              <Button
+                look="primary"
+                className="ui-enter"
                 onClick={() => router.replace(takeReturnPath() ?? SETTINGS_PATHS.models)}
               >
                 {t('modelSignIn.continue')}
-              </button>
+              </Button>
             ) : null}
           </div>
         </div>
