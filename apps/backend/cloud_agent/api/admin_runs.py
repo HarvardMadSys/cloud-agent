@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from typing import TYPE_CHECKING, Any, Protocol
+from typing import TYPE_CHECKING, Any
 
 from fastapi import Depends, HTTPException, Path, Query
 from pydantic import AwareDatetime, ValidationError
@@ -35,24 +35,17 @@ from cloud_agent_shared.turn_resources import summarize_turn_resources
 
 if TYPE_CHECKING:
     from cloud_agent.domain.trajectory import AttemptTrajectory
-    from cloud_agent.ports import Trajectories
     from cloud_agent.ports.admin_queries import AdminRunQueries
+    from cloud_agent.storage.assembly import Storage
 
 logger = get_logger(__name__)
-
-
-class _AdminRunsStorage(Protocol):
-    """The capabilities this module's handlers reach the storage layer for."""
-
-    admin_runs: AdminRunQueries
-    trajectories: Trajectories
 
 
 router = admin_router("/admin/agent/runs")
 
 
 def get_admin_run_queries(
-    store: _AdminRunsStorage | None = Depends(get_storage),
+    store: Storage | None = Depends(get_storage),
 ) -> AdminRunQueries:
     """Expose only purpose-built projections to the default admin routes."""
     return require_store(store).admin_runs
@@ -98,7 +91,7 @@ async def list_admin_runs(
 async def get_admin_run(
     job_id: str = Path(max_length=256),
     _admin: str = Depends(verify_admin_access),
-    storage: _AdminRunsStorage | None = Depends(get_storage),
+    storage: Storage | None = Depends(get_storage),
 ) -> AdminRunDetail:
     """Read a turn's metadata and its agent's usage report; never its stored failure message."""
     store = require_store(storage)
@@ -133,7 +126,7 @@ async def get_admin_attempt_trajectory(
     job_id: str = Path(max_length=256),
     attempt_id: int = Path(ge=1, le=2**63 - 1),
     _admin: str = Depends(verify_admin_access),
-    store: _AdminRunsStorage | None = Depends(get_storage),
+    store: Storage | None = Depends(get_storage),
 ) -> AdminAttemptTrajectory:
     """An attempt's tool calls and processes with what the sandbox measured, and no text."""
     trajectory = await require_store(store).trajectories.attempt(

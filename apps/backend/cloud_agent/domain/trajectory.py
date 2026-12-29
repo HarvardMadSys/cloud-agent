@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
-from typing import TYPE_CHECKING, Literal
+from typing import TYPE_CHECKING, Literal, NamedTuple
 
 from cloud_agent_shared.trajectory.records import ATTEMPT
 
@@ -53,6 +53,15 @@ class Attempt:
     def tools_exact(self) -> bool:
         """Whether the sandbox measured all of the time that its tool calls ran."""
         return self.totals is not None and self.totals.tools_exact
+
+
+class OwnTurn(NamedTuple):
+    """An owner's turn with its attempts, oldest first."""
+
+    attempts: list[Attempt]
+    model_connection_id: str | None
+    #: Of two reads of a turn, the one whose version is greater saw all that the other did.
+    version: str
 
 
 @dataclass(frozen=True, slots=True, kw_only=True)

@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from typing import TYPE_CHECKING, Any, Protocol
+from typing import TYPE_CHECKING, Any
 
 from fastapi import APIRouter, Depends, HTTPException, Path, Query
 
@@ -23,14 +23,7 @@ from cloud_agent_shared.trajectory.facts import (
 )
 
 if TYPE_CHECKING:
-    from cloud_agent.ports import ConversationQueries, Trajectories
-
-
-class _TrajectoryStorage(Protocol):
-    """The capabilities these reads reach for."""
-
-    conversation_queries: ConversationQueries
-    trajectories: Trajectories
+    from cloud_agent.storage.assembly import Storage
 
 
 router = APIRouter(prefix="/v1/agent", tags=["trajectory"])
@@ -40,7 +33,7 @@ router = APIRouter(prefix="/v1/agent", tags=["trajectory"])
 async def read_attempt_times(
     body: AgentTrajectoryTimingRequest,
     user: dict[str, Any] = Depends(require_agent_owner),
-    store: _TrajectoryStorage | None = Depends(get_storage),
+    store: Storage | None = Depends(get_storage),
 ) -> AgentTrajectoryTimingResponse:
     """When each attempt of some of the caller's turns ran, and how long its tools did."""
     turns = await require_store(store).trajectories.attempts(
@@ -73,7 +66,7 @@ async def read_attempt_trajectory(
     attempt_id: int = Path(ge=1, le=2**63 - 1),
     kind: list[Kind] = Query(description="The kinds of span to read."),
     user: dict[str, Any] = Depends(require_agent_owner),
-    store: _TrajectoryStorage | None = Depends(get_storage),
+    store: Storage | None = Depends(get_storage),
 ) -> AgentAttemptTrajectory:
     """One attempt of the caller's turn with its spans, which hold no text."""
     trajectory_store = require_store(store)

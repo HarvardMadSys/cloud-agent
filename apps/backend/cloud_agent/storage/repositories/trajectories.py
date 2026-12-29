@@ -1,11 +1,10 @@
-"""Postgres implementation of the Trajectories port."""
+"""Reading what was recorded of the turns."""
 
 from __future__ import annotations
 
-from typing import TYPE_CHECKING, Any, Final, override
+from typing import TYPE_CHECKING, Any, Final
 
-from cloud_agent.domain.trajectory import Attempt, AttemptTrajectory
-from cloud_agent.ports.trajectories import OwnTurn, Trajectories
+from cloud_agent.domain.trajectory import Attempt, AttemptTrajectory, OwnTurn
 from cloud_agent.storage._sql.attempt_totals import (
     JOIN_TOTALS_SQL,
     TOTALS_COLUMNS_SQL,
@@ -70,21 +69,28 @@ _SPANS_SQL: Final = f"""
 """
 
 
-class PostgresTrajectoryRepository(Trajectories):
-    """Reads the spans, and what they add up to."""
+class PostgresTrajectoryRepository:
+    """Turns as the spans that were recorded of them.
+
+    A method without ``user_id`` leaves it to the caller to check who may read the turn.
+    """
 
     def __init__(self, pool: asyncpg.Pool) -> None:
         """Wrap the pool the control plane already owns."""
         self._pool = pool
 
-    @override
     async def attempts(
         self, job_ids: Sequence[str], *, user_id: str, limit: int
     ) -> dict[str, list[Attempt]]:
+        """The attempts of each of the user's turns ``job_ids``, oldest first.
+
+        A turn that is not the user's, or that is in a deleted conversation, is left out. An
+        answer with ``limit`` attempts or more can lack some.
+        """
         return _by_turn(await self._pool.fetch(_TURNS_SQL, job_ids, user_id, limit))
 
-    @override
     async def own_turn(self, job_id: str, *, user_id: str) -> OwnTurn | None:
+        """The user's turn, or None if it is not theirs or its conversation was deleted."""
         rows = await self._pool.fetch(_OWN_TURN_SQL, job_id, user_id)
         if not rows:
             return None
@@ -94,18 +100,18 @@ class PostgresTrajectoryRepository(Trajectories):
             version=rows[0]["version"],
         )
 
-    @override
     async def conversation(self, job_id: str, *, user_id: str) -> dict[str, list[Attempt]] | None:
+        """The attempts of every turn in the conversation of ``job_id``, or None as above."""
         return _by_turn(await self._pool.fetch(_CONVERSATION_SQL, job_id, user_id)) or None
 
-    @override
     async def turn(self, job_id: str) -> list[Attempt]:
+        """The attempts of a turn, oldest first."""
         return _by_turn(await self._pool.fetch(_TURN_SQL, job_id)).get(job_id, [])
 
-    @override
     async def attempt(
         self, *, job_id: str, attempt_id: int, kinds: Collection[Kind], limit: int
     ) -> AttemptTrajectory | None:
+        """The attempt with its first ``limit`` spans of ``kinds``, or None if the turn has no such."""
         async with self._pool.acquire() as conn:
             # First, so that an attempt that ends meanwhile still reads as running, and is read
             # again.
