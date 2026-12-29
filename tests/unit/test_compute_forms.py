@@ -10,6 +10,7 @@ from tests.support.saved_settings import adopt_settings
 from cloud_agent.application.configuration import checked_edits
 from cloud_agent.domain.compute_forms import (
     COMPUTE_FORMS,
+    LEASE,
     POOL,
     POOL_GROUP,
     POOL_PARAMETERS,
@@ -24,6 +25,7 @@ from cloud_agent.domain.compute_values import PROVIDER_DEFAULTS, CloudLabAutosca
 from cloud_agent.domain.configuration import Edit
 from cloud_agent.providers.compute.compute_registry import build_registry
 from cloud_agent.settings_pages import settings_of
+from cloud_agent.settings_pages.lease import LEASE_SETTINGS
 
 SETUP = {
     "control.address": "control.example",
@@ -140,3 +142,7 @@ def test_a_policy_is_the_same_after_it_was_taken_apart() -> None:
     assert CloudLabAutoscalingPolicy(**nested_pool(flat)).model_dump(mode="json") == policy
     # Only the provider in use has a place.
     assert nested_pool({**flat, "provider_id": "cloudlab"})["configuration"] == {}
+
+
+def test_each_value_of_a_lease_has_a_setting() -> None:
+    assert LEASE_SETTINGS.keys() == LEASE.fields.keys()

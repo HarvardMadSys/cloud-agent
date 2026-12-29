@@ -327,6 +327,9 @@ class ComputeAllocation(BaseModel):
     predecessor_id: str | None
     rotation: ComputeRotation
     revision: int
+    policy_revision: int = Field(
+        ..., description="Of the document lease: it counts the changes of policy and mode alone."
+    )
     management_mode: Literal["observe", "manage"]
     desired_state: Literal["present", "absent"]
     allowed_actions: list[Literal["remove", "policy", "extend", "retire", "rotate"]]

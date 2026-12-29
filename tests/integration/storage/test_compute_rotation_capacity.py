@@ -10,6 +10,7 @@ from uuid import uuid4
 
 import httpx
 import pytest
+from tests.support.audit import BY_ADMIN
 from tests.support.compute_rotation import (
     HOST_KEY,
     FakeCloud,
@@ -247,6 +248,7 @@ async def rig(db, store, hosts, monkeypatch, *, node_types=("t1", "t2")):
     await commands.update_policy(
         r.allocation_id,
         UpdateComputePolicy(expected_revision=allocation["revision"], policy=policy),
+        **BY_ADMIN,
     )
     return r
 

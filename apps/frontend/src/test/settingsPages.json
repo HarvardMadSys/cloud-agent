@@ -3875,6 +3875,7 @@
             "document": "autoscaling",
             "key": "renewal_policy.extend_to_horizon_seconds",
             "label": "Extend by",
+            "description": "Counted from the request, so the new end is this far ahead of it.",
             "kind": "integer",
             "default": 14400,
             "minimum": 120,

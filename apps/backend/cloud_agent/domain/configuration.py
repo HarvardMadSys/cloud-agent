@@ -18,8 +18,14 @@ if TYPE_CHECKING:
     from cloud_agent.domain.audited_changes import RecordedChange
 
 DocumentName = Literal[
-    "application", "servers", "server", "sandbox-archive", "compute", "autoscaling"
+    "application", "servers", "server", "sandbox-archive", "compute", "autoscaling", "lease"
 ]
+#: The documents there are several of, each with the field that names one: a server by its host, and
+#: a lease by its allocation, which may have no server.
+NAMED_BY: dict[DocumentName, Literal["host", "allocation_id"]] = {
+    "server": "host",
+    "lease": "allocation_id",
+}
 
 #: Why a value is refused, where a caller has to tell the reasons apart.
 RefusalReason = Literal[
@@ -56,6 +62,14 @@ class PreparedPool:
     compute_revision: int | None = None
 
 
+@dataclass(frozen=True)
+class LeaseSupport:
+    """The providers that can renew a lease, and those that can replace a node."""
+
+    renews: frozenset[str] = frozenset()
+    replaces: frozenset[str] = frozenset()
+
+
 class PoolMoved(Exception):
     """What the auto-scaling policy was made from was saved since. Nothing was saved."""
 
@@ -68,8 +82,8 @@ class Edit:
     #: The new value of each setting; ``None`` returns it to its default, or on one server to the
     #: value for every server. A secret is among them as it was entered.
     changes: Mapping[str, Any] = field(repr=False)
-    #: The server, for the document ``server``.
-    host: str | None = None
+    #: Which one, of a document in ``NAMED_BY``.
+    target: str | None = None
     #: The revision of the values the administrator reviewed. ``None`` is a command, or the service
     #: itself, which sets a value whatever it was.
     reviewed_revision: int | None = None
@@ -80,11 +94,13 @@ class Edit:
     defaults_revision: int | None = None
     #: For the document ``autoscaling``, what the save would store.
     pool: PreparedPool | None = None
+    #: For the document ``lease``, what the deployment's providers can do.
+    support: LeaseSupport = LeaseSupport()
 
     @property
     def place(self) -> tuple[DocumentName, str | None]:
         """What tells the document from every other one."""
-        return self.document, self.host
+        return self.document, self.target
 
 
 @dataclass(frozen=True)
@@ -92,7 +108,7 @@ class SavedDocument:
     """A document after a save."""
 
     document: DocumentName
-    host: str | None
+    target: str | None
     revision: int
     #: As they are stored. They stay in the service: a secret among them is its ciphertext.
     values: Mapping[str, Any] = field(repr=False)
@@ -132,7 +148,10 @@ class RecordedSave:
 
     id: int
     document: DocumentName
+    #: The server, of its own document and of a lease whose record names one.
     host: str | None
+    #: Of a lease.
+    allocation_id: str | None
     #: ``None`` in the record of an earlier release.
     revision: int | None
     #: The columns of the audit row that say who saved it.
@@ -147,7 +166,7 @@ class SettingRefusal:
     """A setting whose value cannot be saved. It may be the other half of a pair that was changed."""
 
     document: DocumentName
-    host: str | None
+    target: str | None
     key: str
     message: str
     reason: RefusalReason = "invalid"
@@ -171,7 +190,7 @@ class SettingConflict:
     """A reviewed setting that somebody else changed since, or what it was reviewed with."""
 
     document: DocumentName
-    host: str | None
+    target: str | None
     key: str
     #: What it is now; of a secret only whether it is set. ``None`` is a server without a value of
     #: its own.
@@ -218,10 +237,26 @@ class ConfigurationChanged(Refused):
         )
 
 
+def names(document: DocumentName, target: str | None) -> dict[str, Any]:
+    """What tells a document from every other one, as requests and answers name it."""
+    return {NAMED_BY[document]: target} if document in NAMED_BY else {}
+
+
+#: Which name goes with which document, for a request that has it otherwise.
+WHAT_NAMES_ONE = "Name the document server by host, lease by allocation_id, and no other."
+
+
+def names_one(document: DocumentName | None, **given: str | None) -> bool:
+    """Whether exactly the name is ``given`` that tells ``document`` from the others of its kind."""
+    named_by = {name for name, value in given.items() if value is not None}
+    return named_by == ({NAMED_BY[document]} if document in NAMED_BY else set())
+
+
 def _answered(one: SettingRefusal | SettingConflict, *, leaves_out: str = "") -> dict[str, Any]:
     """The fields that say something, as the answer names them (``schemas.configuration``)."""
+    named = names(one.document, one.target)
     return {
         name: value
-        for name, value in asdict(one).items()
-        if name != leaves_out and value not in (None, (), [])
+        for name, value in {**asdict(one), **named}.items()
+        if name not in ("target", leaves_out) and value not in (None, (), [])
     }

@@ -15,6 +15,7 @@ from types import SimpleNamespace
 from unittest.mock import AsyncMock
 from uuid import uuid4
 
+from tests.support.audit import BY_ADMIN
 from tests.support.saved_settings import adopt_settings
 from tests.support.storage import partial_storage
 
@@ -442,6 +443,7 @@ async def ready_slot(r, db) -> tuple[dict, str]:
     await r.commands.update_policy(
         r.allocation_id,
         UpdateComputePolicy(expected_revision=allocation["revision"], policy=policy),
+        **BY_ADMIN,
     )
     return await r.repo.get_allocation(r.allocation_id), host
 

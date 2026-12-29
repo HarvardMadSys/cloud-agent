@@ -74,15 +74,18 @@ class Setting:
     #: The name the admin pages showed before, which their search still finds.
     former_label: str = ""
     #: The settings that are stored, given a revision and saved together with this one.
-    document: Literal["application", "servers", "sandbox-archive", "compute", "autoscaling"] = (
-        "application"
-    )
+    document: Literal[
+        "application", "servers", "server", "sandbox-archive", "compute", "autoscaling", "lease"
+    ] = "application"
     #: What else the search of the admin pages finds it by: words of its guide that its
     #: description leaves out.
     search_words: str = ""
     default: SettingValue
     #: The document whose setting of the same key is the default instead, as it is at the time.
     default_from: Literal["compute"] | None = None
+    #: What no value means, in words, where it is no value the service knows. ``default`` then only
+    #: says the kind.
+    unset: str = ""
     minimum: float | None = None
     maximum: float | None = None
     #: The environment variable a first start imports the value from.
@@ -101,6 +104,8 @@ class Setting:
     applies_to: AppliesTo | None = None
     #: What follows from a change, said before it is saved.
     consequence: Consequence | None = None
+    #: The same of each choice, where more than one has something to say.
+    on_choice: Mapping[str, str] = field(default_factory=dict)
     #: What a text names, where it is not free: the page offers what there is.
     refers_to: Literal["server", "ssh-key", "account", "server-setup"] | None = None
     #: A text of entries separated by commas.

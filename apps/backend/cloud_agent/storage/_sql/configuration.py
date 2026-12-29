@@ -32,12 +32,13 @@ if TYPE_CHECKING:
     from collections.abc import Collection, Mapping, Sequence
     from datetime import datetime
 
-    from cloud_agent.domain.configuration import Edit, RefusalReason
+    from cloud_agent.domain.configuration import DocumentName, Edit, RefusalReason
 
 #: How many revisions a review may be behind and still be compared setting by setting. The records
 #: are read with the document locked.
 _MAX_REVISIONS_READ = 1000
 
+_POLICY_ROW_SQL = "SELECT 1 FROM agent_runner_policy WHERE id FOR UPDATE"
 _RECORDS_SQL = """
 SELECT action, details::text AS details, COALESCE(actor_label, actor_id) AS by, created_at AS at
 FROM agent_admin_audit_log
@@ -89,6 +90,8 @@ class Document:
     order: ClassVar[int]
     #: Whether the save needs the runner policy to itself.
     changes_policy: ClassVar[bool] = False
+    #: Whether it changes when a server takes turns, which nothing may read meanwhile.
+    changes_admission: ClassVar[bool] = False
     #: The settings whose value is never recorded or answered, each with those that say where it
     #: is sent.
     secrets: ClassVar[Mapping[str, Collection[str]]] = {}
@@ -107,8 +110,8 @@ class Document:
     #: Whether such a record has the value as this release stores it, so that a review can be
     #: compared with it.
     former_values_fit: ClassVar[bool] = False
-    #: Of a document of one server, which records ``l`` are the server's, by its id ``{host}``.
-    of_host_sql: ClassVar[str] = ""
+    #: Which records ``l`` are of the document that ``{target}`` names, where there are several.
+    of_target_sql: ClassVar[str] = ""
 
     def __init__(self, edit: Edit, refused: Sequence[SettingRefusal] = ()) -> None:
         self.refused = tuple(refused)
@@ -118,8 +121,8 @@ class Document:
         )
         #: Why a stored value cannot be used, by setting; :meth:`load` fills it.
         self.problems: dict[str, str] = {}
-        #: The other documents of the save, by name; a server's own are not among them.
-        self.beside: Mapping[str, Document] = {}
+        #: The documents of the save, itself included, by name and server.
+        self.beside: Mapping[tuple[DocumentName, str | None], Document] = {}
         self.actor_id = ""
         self.revision = 0
         self.before: dict[str, Any] = {}
@@ -265,7 +268,7 @@ class Document:
 
     def refusal(self, key: str, message: str, reason: RefusalReason = "invalid") -> SettingRefusal:
         """A setting of this document that cannot be saved."""
-        return SettingRefusal(self.edit.document, self.edit.host, key, message, reason)
+        return SettingRefusal(self.edit.document, self.edit.target, key, message, reason)
 
 
 async def save_documents(
@@ -285,17 +288,21 @@ async def save_documents(
         ConfigurationChanged: Somebody else changed a setting of the save since it was reviewed.
         SettingsRefused: A setting needs a change.
     """
-    beside: dict[str, Document] = {
-        one.edit.document: one for one in documents if one.edit.host is None
-    }
+    beside = {one.edit.place: one for one in documents}
     for document in documents:
         document.beside, document.actor_id = beside, actor_id
-    ordered = sorted(documents, key=lambda document: (document.order, document.edit.host or ""))
+    ordered = sorted(documents, key=lambda document: (document.order, document.edit.target or ""))
     fenced = False
     for document in ordered:
         if document.order > 0 and not fenced:
-            await lock_runner_policy(conn, exclusive=any(one.changes_policy for one in ordered))
-            await lock_compute_topology(conn)
+            changes_policy = any(one.changes_policy for one in ordered)
+            await lock_runner_policy(conn, exclusive=changes_policy)
+            if changes_policy:
+                # Before the fence: a look at the pool holds the row while it waits for the fence.
+                await conn.execute(_POLICY_ROW_SQL)
+            await lock_compute_topology(
+                conn, exclusive=any(one.changes_admission for one in ordered)
+            )
             fenced = True
         await document.hold(conn)
     conflicts = [conflict for one in ordered for conflict in await _conflicts(conn, one)]
@@ -329,7 +336,7 @@ async def save_documents(
         )
     return [
         SavedDocument(
-            one.edit.document, one.edit.host, one.revision, one.after, changed.get(one, ())
+            one.edit.document, one.edit.target, one.revision, one.after, changed.get(one, ())
         )
         for one in documents
     ]
@@ -443,7 +450,7 @@ def _conflict(
     edit, secret = document.edit, key in document.secrets
     return SettingConflict(
         edit.document,
-        edit.host,
+        edit.target,
         key,
         document.now(key),
         document.revision,
