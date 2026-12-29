@@ -36,6 +36,8 @@ const OTHER_CHOICES = [
   'app/(agents)/admin/hosts/CloudLabExperimentSettings.tsx',
   // The names over the blocks of a drawing, one for each server, of which one can narrow the list.
   'app/(agents)/admin/sandboxes/SandboxMap.tsx',
+  // The users or the models by size, of which one can narrow the page.
+  'app/(agents)/admin/usage/Ranking.tsx',
   // Buttons that each start a review.
   // The programs a run called, of which one can narrow the list.
   'components/features/agents/context/commands/CommandExecutionsRail.tsx',

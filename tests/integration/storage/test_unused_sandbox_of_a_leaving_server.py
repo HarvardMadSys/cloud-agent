@@ -37,6 +37,7 @@ async def _given_back(pool, store) -> dict:
         attempt_id=claim["attempt_id"],
         lease_generation=claim["lease_generation"],
         reason="sandbox_manager_unavailable",
+        retry_after_seconds=0,
     )
     await restores.enrol_host(store, "runner-c", restores.RESTORE_HOST)
     return job
