@@ -183,7 +183,7 @@ export const EXAMPLES: DemoExample[] = [
     branch: 'agent/shared-retry-helper',
     draft: 'pull the duplicated retry logic into one helper',
     prompt:
-      'Objective: pull the duplicated retry logic into one shared helper.\nRequirements: every caller keeps its current behavior.\nSuccess criteria: tests show the helper gives up after 3 attempts.',
+      'Objective: pull the duplicated retry logic into one shared helper.\nRequirements: every caller keeps its current behavior.\nSuccess criteria: tests show when it recovers and when it gives up.',
     followsSuggestion: true,
     steps: [
       { kind: 'read', path: 'request.ts', result: '84 lines', ms: 420 },

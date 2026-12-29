@@ -141,17 +141,22 @@ export function LandingDemo({ replay }: { replay: MutableRefObject<DemoReplay> }
 
   useEffect(() => {
     const target = replay.current;
-    const run = () => {
-      void player.replay();
+    const reveal = () => {
       const box = scene.current?.getBoundingClientRect();
       if (box && (box.top > window.innerHeight * 0.6 || box.bottom < 0)) {
         scene.current?.scrollIntoView({ block: 'center', behavior: calm ? 'auto' : 'smooth' });
       }
     };
+    const run = () => {
+      void player.replay();
+      reveal();
+    };
     target.run = run;
+    // Asked for before the demo was there. Without motion a replay would skip the first example.
     if (target.asked) {
       target.asked = false;
-      run();
+      if (calm) reveal();
+      else run();
     }
     return () => {
       target.run = null;

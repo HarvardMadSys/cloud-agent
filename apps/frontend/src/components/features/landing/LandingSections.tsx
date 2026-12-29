@@ -24,7 +24,7 @@ const AGENTS = [
 // management").
 const MEMORY_AGENTS = ['Codex', 'pi', 'OpenCode', 'Kilo Code'];
 
-// The course whose teaching the tips on requests draw on.
+// The course that teaches what the tips on requests begin.
 const COURSE_URL = 'https://cs2680.com';
 
 function Claim({
@@ -141,13 +141,13 @@ export function Claims() {
         <Picture>
           <PictureRow label="landing.memoryTold">{t('landing.memoryRule')}</PictureRow>
           <PictureRow label="landing.memoryShared" result>
-            <span className="flex flex-wrap gap-x-5 gap-y-1 font-medium">
+            <ul className="flex flex-wrap gap-x-5 gap-y-1 font-medium">
               {MEMORY_AGENTS.map((agent) => (
-                <span key={agent} className="whitespace-nowrap">
+                <li key={agent} className="whitespace-nowrap">
                   {agent}
-                </span>
+                </li>
               ))}
-            </span>
+            </ul>
           </PictureRow>
         </Picture>
       </Claim>

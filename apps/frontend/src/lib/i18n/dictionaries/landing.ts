@@ -25,12 +25,12 @@ export const landingEn = english({
   'landing.agentsTitleLead': 'Eight agents.',
   'landing.agentsTitleTail': 'One workspace.',
   'landing.agentsDetail':
-    'The same agents you would run in your own terminal, together in your browser. Pick one for each task.',
+    'The same agents you would run in your own terminal, together in your browser. Pick one for each task. Some need a subscription of your own.',
   'landing.teachTitleLead': 'Learn to get more',
   'landing.teachTitleTail': 'from your agents.',
   // One paragraph around a link; each part carries its own spacing.
   'landing.teachLedeBefore':
-    'A clear request gets better work. Tips on your recent requests show you what to add next time, and Improve prompt turns a rough draft into a clear one. The tips draw on ',
+    'Clear requests get better results. Tips on your recent requests show you what to add next time, and Improve prompt turns a rough draft into a clear one. To go deeper, see ',
   'landing.courseLink': 'Harvard CS2680',
   'landing.teachLedeAfter': ', a course on using and building agents.',
   'landing.teachDraft': 'Your draft',
@@ -42,7 +42,7 @@ export const landingEn = english({
   'landing.memoryTitleLead': 'One memory,',
   'landing.memoryTitleTail': 'shared across agents.',
   'landing.memoryLede':
-    'Tell Claude Code how you like things done, and Codex, pi, OpenCode and Kilo Code will know it too. Say it once, and change it whenever you like.',
+    'Tell Claude Code how your project does things, and Codex, pi, OpenCode and Kilo Code will know it too. Have a rule for every project? Just say so.',
   'landing.memoryTold': 'You tell Claude Code',
   'landing.memoryRule': 'Always run the tests before you commit.',
   'landing.memoryShared': 'These agents know it too',
@@ -134,7 +134,7 @@ export const landingEn = english({
   'landing.demo.agentability.title': 'Share one retry helper',
   'landing.demo.agentability.draft': 'pull the duplicated retry logic into one helper',
   'landing.demo.agentability.prompt':
-    'Objective: pull the duplicated retry logic into one shared helper.\nRequirements: every caller keeps its current behavior.\nSuccess criteria: tests show the helper gives up after 3 attempts.',
+    'Objective: pull the duplicated retry logic into one shared helper.\nRequirements: every caller keeps its current behavior.\nSuccess criteria: tests show when it recovers and when it gives up.',
   'landing.demo.agentability.answer':
     'Three callers now share `withRetry` and behave as before. Tests show it gives up after 3 attempts, and as your memory asks, `make check` passes.',
   'landing.demo.agentability.caption1':

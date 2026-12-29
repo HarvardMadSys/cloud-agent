@@ -216,7 +216,7 @@ describe('the signed-out home page', () => {
     expect(rewrite()).toHaveTextContent('Prompt improved.');
     expect(composer()).toHaveTextContent('Objective: pull the duplicated retry logic');
     expect(composer()).toHaveTextContent(
-      'Success criteria: tests show the helper gives up after 3 attempts.',
+      'Success criteria: tests show when it recovers and when it gives up.',
     );
     // Nothing is sent until the rewrite has been read. The suggestion it
     // follows is still lit, under the open prompt options.
@@ -540,20 +540,48 @@ describe('the signed-out home page', () => {
     render(<LandingPage />);
     await advance(2000);
 
-    const step = (name: RegExp) => screen.getByRole('button', { name });
-    expect(step(/Give it a task/)).toHaveAccessibleName(
-      /Give it a task\s*Describe the task in your own words\./,
-    );
-    // The two tasks play in turn; there is nothing to choose between.
     const controls = document.querySelector<HTMLElement>('[data-demo="controls"]')!;
-    expect(within(controls).getAllByRole('button')).toHaveLength(STAGES.length);
+    // The two tasks play in turn, so the steps are the only buttons.
+    const steps = () =>
+      within(controls)
+        .getAllByRole('button')
+        .map((button) => button.textContent);
+    expect(steps()).toEqual([
+      'Give it a task Describe the task in your own words.',
+      'Follow the work The agent remembers your rule, writes the code and runs the tests.',
+      'Review the result Look over the changes, then ask for a pull request.',
+    ]);
 
     await advance(SECOND_CHOSEN - 2000 + 1000);
     expect(playing()).toBe(1);
-    expect(step(/Give it a task/)).toHaveAccessibleName(/Improve prompt turns it into a clear/);
-    expect(step(/Follow the work/)).toHaveAccessibleName(
-      /it already knows the rule you gave Claude Code/,
-    );
+    expect(steps()).toEqual([
+      'Give it a task Start with a rough draft. Improve prompt turns it into a clear request.',
+      'Follow the work This time it’s OpenCode, and it already knows the rule you gave Claude Code.',
+      'Review the result Check the result against what you asked for.',
+    ]);
+  });
+
+  it('shows each task in turn on “See it work” to a visitor who wants no motion', async () => {
+    vi.stubGlobal('matchMedia', (query: string) => ({
+      matches: query.includes('reduce'),
+      media: query,
+      addEventListener: () => undefined,
+      removeEventListener: () => undefined,
+    }));
+    try {
+      render(<LandingPage />);
+      await advance(100);
+      expect(playing()).toBe(0);
+      const see = screen.getByRole('button', { name: 'See it work' });
+      for (const next of [1, 0]) {
+        fireEvent.click(see);
+        await advance(100);
+        expect(playing()).toBe(next);
+        expect(row()).toHaveAttribute('data-state', 'opened');
+      }
+    } finally {
+      vi.unstubAllGlobals();
+    }
   });
 
   it('names the configured application in the demo workspace and the header', async () => {

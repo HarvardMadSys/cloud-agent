@@ -165,7 +165,8 @@ function createPlayer(
     autoplay,
     play,
     choose,
-    replay: () => (calm ? choose(example) : autoplay(example)),
+    // Without motion nothing plays on by itself, so each press shows the next example.
+    replay: () => (calm ? choose((example + 1) % EXAMPLES.length) : autoplay(example)),
     stop: () => void ++generation.current,
   };
 }
