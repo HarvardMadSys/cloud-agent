@@ -476,6 +476,8 @@ ABANDON_THREAD_SANDBOX_GROUP_SQL = f"""
                         WHEN g.state = {GroupState.RESTORING.sql} THEN {GroupState.COLD.sql}
                         WHEN $3 AND g.container_id IS NULL THEN {GroupState.LOST.sql}
                         WHEN g.container_id IS NULL THEN {GroupState.PROVISIONING.sql}
+                        -- Its host reported the container stopped since the turn began.
+                        WHEN NOT $3 AND g.state = {GroupState.STOPPED.sql} THEN g.state
                         WHEN g.active_operation_count > 0 OR {member_turn_running("g")} THEN {GroupState.RUNNING.sql}
                         WHEN {_keeps_container("$5")} THEN {GroupState.RUNNING.sql}
                         ELSE {GroupState.STOPPING.sql}
@@ -483,6 +485,7 @@ ABANDON_THREAD_SANDBOX_GROUP_SQL = f"""
                     last_activity_at = NOW(),
                     idle_timeout_seconds = $2,
                     idle_deadline = CASE
+                        WHEN NOT $3 AND g.state = {GroupState.STOPPED.sql} THEN NULL
                         WHEN g.container_id IS NOT NULL
                          AND {group_is_quiet("g")}
                          AND {_keeps_container("$5")}
@@ -830,6 +833,8 @@ TRANSITION_GROUP_SQL = f"""
                             UPDATE agent_sandboxes g
                             SET state = CASE
                                     WHEN $3 AND g.container_id IS NULL THEN {GroupState.LOST.sql}
+                                    -- Its host reported the container stopped before this end.
+                                    WHEN NOT $3 AND g.state = {GroupState.STOPPED.sql} THEN g.state
                                     WHEN $2 THEN {GroupState.RUNNING.sql}
                                     WHEN g.active_operation_count > 0 OR {member_turn_running("g")} THEN {GroupState.RUNNING.sql}
                                     WHEN {_keeps_container("$4")} THEN {GroupState.RUNNING.sql}
@@ -837,6 +842,7 @@ TRANSITION_GROUP_SQL = f"""
                                 END,
                                 last_activity_at = NOW(),
                                 idle_deadline = CASE
+                                    WHEN NOT $3 AND g.state = {GroupState.STOPPED.sql} THEN NULL
                                     WHEN ($2 OR {_keeps_container("$4")})
                                      AND {group_is_quiet("g")}
                                     THEN COALESCE(
