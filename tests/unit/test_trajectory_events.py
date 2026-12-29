@@ -358,3 +358,17 @@ def test_the_attempts_own_count_says_which_answers_it_covers() -> None:
     assert [span["no"] for span in _of("answer", spans)] == [1, 3, 5]
     # So nothing is counted twice, whichever spans are summed.
     assert not any("facts" in span for span in _of("event", spans))
+
+
+def test_a_request_has_the_id_of_its_answer_and_is_not_the_answer() -> None:
+    """It can be stored first, and the answer's tokens still go to the answer."""
+    told = {"outcome": "completed", "duration_ms": 1500, "response_id": "m1", "model": "m"}
+    request, answer = _read(
+        "claude-code",
+        ("model_request", told),
+        ("usage", {"input_tokens": 5, "output_tokens": 2, "usage_id": "m1"}),
+    )
+    assert (request["kind"], request["name"], request["state"]) == ("request", "m", "done")
+    assert request["started_at"] == (NOON - timedelta(milliseconds=1500)).isoformat()
+    assert "input_tokens" not in request["facts"]
+    assert (answer["kind"], answer["facts"]["input_tokens"]) == ("answer", 5)

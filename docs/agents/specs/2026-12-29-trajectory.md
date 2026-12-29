@@ -216,6 +216,7 @@ What the events do not say, the records leave out:
 - Grok Build, Muse Code and Antigravity do not say where one answer ends. Their texts and calls belong to the attempt.
 - OpenCode and Kilo tell a text whole only at the end of the turn. Its length is then up to the end of its answer.
 - After the owner's Stop, OpenCode and Kilo tell only the texts of the turn. The first of them ends what was being written.
+- A request to a provider is told as it ends, often amid an answer that is not its own. It has its answer's `response_id` where the runtime tells that id, as Claude Code does for turns that are not translated. Otherwise the two are not joined.
 - Two subagents that Codex starts at the same moment cannot be told apart until their calls return. What one says before that, and after it, belongs to an event named `agent` in place of its call.
 - A background command that an older host saw no end of stays open.
 
