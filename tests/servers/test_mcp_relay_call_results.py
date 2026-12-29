@@ -24,13 +24,13 @@ from tests.servers.test_mcp_relay_host import (
     store as store,
 )
 
-from cloud_agent.api import mcp_relay
 from cloud_agent.mcp import host as host_module, runtime as mcp_runtime
 from cloud_agent.mcp.host import MAX_CONTENT_BYTES, HostLimits, McpHost
 from cloud_agent.mcp.jsonrpc import MAX_MESSAGE_BYTES
 from cloud_agent.mcp.pictures import MAX_PICTURE_BYTES
 from cloud_agent.mcp.transports import MAX_RESPONSE_BYTES, connect_streamable
 from cloud_agent.outbound.addresses import EgressPolicy
+from cloud_agent.relays.mcp import relay as mcp_relay
 
 if TYPE_CHECKING:
     from collections.abc import AsyncIterator

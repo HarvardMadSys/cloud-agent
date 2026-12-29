@@ -1550,7 +1550,7 @@ OAuth or an upstream session. Memory writes and Web Search admission also check
 the residency inside their transactions.
 
 What a sandbox can make the relay hold at once is bounded (`_LIMITS` in
-`api/mcp_relay.py`). Once its credential is accepted, and before any of its body
+`relays/mcp/relay.py`). Once its credential is accepted, and before any of its body
 is read, a request takes one of 64 places per residency, 250 per person and 1,000
 in all, and keeps it until the sandbox has read the answer. A body is at most 4 MiB and 250,000 JSON values, or it is answered
 `413`; 4 MiB of ordinary JSON, such as a list of tools, hold up to 144,000. Its
@@ -5569,7 +5569,7 @@ Usage shows it as an estimated cost
 
 **What the relay holds at once is bounded.** Every turn's requests pass through
 the one `model-relay` process, so what a single sandbox can make it hold is
-capped (`api/_model_relay_limits.py`):
+capped (`relays/limits.py` and `relays/model/limits.py`):
 
 - A request's placeholder is checked against its turn before any of its body is
   read. A placeholder never expires, but one from a turn that is over costs a

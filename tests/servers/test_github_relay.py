@@ -20,10 +20,10 @@ import pytest
 from fastapi import FastAPI
 from httpx import ASGITransport, AsyncClient
 
-from cloud_agent.api import _github_relay_records, github_relay
-from cloud_agent.api._github_relay_limits import RelayLimits
-from cloud_agent.api._github_relay_records import PullRequestRecords
 from cloud_agent.api.deps import get_agent_app_credentials, get_storage
+from cloud_agent.relays.github import records as _github_relay_records, relay as github_relay
+from cloud_agent.relays.github.limits import RelayLimits
+from cloud_agent.relays.github.records import PullRequestRecords
 from cloud_agent.source_control import github_user_token
 from cloud_agent.source_control.github_app import GitHubAppError
 from cloud_agent.source_control.source_control import SourceControlCipher

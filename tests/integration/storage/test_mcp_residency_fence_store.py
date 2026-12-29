@@ -10,11 +10,11 @@ from fastapi import FastAPI
 from httpx import ASGITransport, AsyncClient
 from tests.support.agent_jobs import reserve_shared_chat as _reserve_shared_chat
 
-from cloud_agent.api import mcp_relay
 from cloud_agent.api.deps import get_storage
 from cloud_agent.domain.agent_memory import MemoryTask
 from cloud_agent.memory import memory_tool
 from cloud_agent.memory.agent_memory import AgentMemoryTaskEnded
+from cloud_agent.relays.mcp import relay as mcp_relay
 from cloud_agent.tokens import mint_residency_mcp_token
 
 pytestmark = [pytest.mark.dbtest, pytest.mark.asyncio]

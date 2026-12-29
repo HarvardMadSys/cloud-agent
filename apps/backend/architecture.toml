@@ -24,7 +24,7 @@ package = "cloud_agent"
 max_exceptions = 34
 layers = [
     { name = "programs", holds = "The listeners, and what starts and stops with a process", modules = ["__init__", "app", "bootstrap"] },
-    { name = "routes", holds = "HTTP routes, background loops and the metrics listener", modules = ["api", "metrics", "workers"] },
+    { name = "routes", holds = "HTTP routes, background loops and the metrics listener", modules = ["api", "metrics", "relays", "workers"] },
     { name = "application", holds = "Flows: use cases that need several of the layers below", modules = ["application", "deployment", "goals"] },
     { name = "adapters", holds = "Access to PostgreSQL, to hosts and to outside providers", modules = ["providers", "sandbox_manager", "storage"] },
     { name = "capabilities", holds = "The rules and services of one feature each", modules = [
