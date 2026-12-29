@@ -30,7 +30,7 @@ import { signInLabel } from './naming';
 import { SameNameNotice } from './SameNameNotice';
 
 const ACCESS: Record<AccountEntry['waitlist']['status'], [TranslationKey, StatusTone]> = {
-  pending: ['adminAccounts.access.pending', 'info'],
+  pending: ['adminAccounts.access.pending', 'warning'],
   approved: ['adminAccounts.access.approved', 'success'],
   rejected: ['adminAccounts.access.rejected', 'neutral'],
   revoked: ['adminAccounts.access.revoked', 'neutral'],
