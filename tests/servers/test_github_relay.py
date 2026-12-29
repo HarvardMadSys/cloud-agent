@@ -21,8 +21,13 @@ from fastapi import FastAPI
 from httpx import ASGITransport, AsyncClient
 
 from cloud_agent.api.deps import get_agent_app_credentials, get_storage
-from cloud_agent.relays.github import records as _github_relay_records, relay as github_relay
-from cloud_agent.relays.github.limits import RelayLimits
+from cloud_agent.relays import live_turn
+from cloud_agent.relays.github import (
+    pushes,
+    records as _github_relay_records,
+    relay as github_relay,
+)
+from cloud_agent.relays.github.limits import GitHubLimits
 from cloud_agent.relays.github.records import PullRequestRecords
 from cloud_agent.source_control import github_user_token
 from cloud_agent.source_control.github_app import GitHubAppError
@@ -154,7 +159,7 @@ def _upstream(github: _GitHub) -> httpx.AsyncClient:
 def _app(
     store: _Store,
     client_for_github: httpx.AsyncClient,
-    limits: RelayLimits | None,
+    limits: GitHubLimits | None,
     records: PullRequestRecords | None = None,
     renewal_failure: Exception | None = None,
     cipher: Any = None,
@@ -173,7 +178,7 @@ def _app(
     )
     app.dependency_overrides[github_relay.get_relay_client] = lambda: client_for_github
     # Each test's own bounds, so no request of another test is counted against it.
-    held = limits if limits is not None else RelayLimits()
+    held = limits if limits is not None else GitHubLimits()
     app.dependency_overrides[github_relay.get_limits] = lambda: held
     later = records if records is not None else PullRequestRecords(delays=())
     app.dependency_overrides[github_relay.get_records] = lambda: later
@@ -188,7 +193,7 @@ async def _send(
     *,
     auth: str | None = None,
     upstream: httpx.AsyncClient | None = None,
-    limits: RelayLimits | None = None,
+    limits: GitHubLimits | None = None,
     records: PullRequestRecords | None = None,
     renewal_failure: Exception | None = None,
     cipher: Any = None,
@@ -636,7 +641,7 @@ async def test_a_pull_request_whose_answer_breaks_off_is_a_refusal_that_says_so(
     def handle(_request: httpx.Request) -> httpx.Response:
         return httpx.Response(201, headers={"content-type": "application/json"}, stream=Broken())
 
-    limits, store = RelayLimits(), _Store()
+    limits, store = GitHubLimits(), _Store()
     async with github_relay.relay_client(httpx.MockTransport(handle)) as upstream:
         response = await _send(
             store,
@@ -753,7 +758,7 @@ async def test_a_refused_git_lfs_request_says_why_in_json():
 @pytest.mark.parametrize(("status", "answered"), [(401, 403), (404, 404)])
 async def test_git_lfs_never_gets_a_401_for_a_credential_it_sent(address, status, answered):
     """It met each 401 with the same placeholder, thousands of times."""
-    github, limits = _GitHub(status, {"message": "GitHub"}), RelayLimits()
+    github, limits = _GitHub(status, {"message": "GitHub"}), GitHubLimits()
     response = await _send(
         _Store(),
         github,
@@ -793,7 +798,7 @@ async def test_a_git_lfs_answer_of_any_success_is_written_out_again(status):
 async def test_git_lfs_is_told_that_its_repository_was_renamed(rest, status):
     """It followed the redirect to a name the session has no credential for."""
     location = f"https://github.com/owner/new.git/info/lfs/{rest}"
-    github, limits = _GitHub(status, _lfs_objects(), {"location": location}), RelayLimits()
+    github, limits = _GitHub(status, _lfs_objects(), {"location": location}), GitHubLimits()
     response = await _send(
         _Store(),
         github,
@@ -829,7 +834,7 @@ async def test_a_git_lfs_answer_that_breaks_off_is_a_502():
         async def handle(self, request: httpx.Request) -> httpx.Response:
             return httpx.Response(200, stream=_BreaksOff())
 
-    limits = RelayLimits()
+    limits = GitHubLimits()
     response = await _send(
         _Store(),
         _Breaking(),
@@ -1105,8 +1110,8 @@ async def test_a_branch_push_is_forwarded_byte_for_byte_as_the_owner():
 async def test_a_checked_body_slow_to_arrive_goes_on_only_for_the_turn_that_sent_it(
     monkeypatch, url, body, fate
 ):
-    monkeypatch.setattr(github_relay, "_TURN_FRESH_S", 0.01)
-    store, github, limits = _Store(), _GitHub(), RelayLimits()
+    monkeypatch.setattr(live_turn, "TURN_FRESH_S", 0.01)
+    store, github, limits = _Store(), _GitHub(), GitHubLimits()
     resolve = store.github_relay.resolve_github_caller
 
     async def later(**residency):
@@ -1163,7 +1168,7 @@ async def test_a_push_that_deletes_or_tags_is_refused_as_git_reports_it(command,
     assert github.requests == []
 
 
-async def _refused_push(sent: list[int], limits: RelayLimits, pieces: int):
+async def _refused_push(sent: list[int], limits: GitHubLimits, pieces: int):
     """A tag's push, whose pack comes in ``pieces``; what the relay holds is noted at each."""
     yield _pkt(f"{_ZERO} {_OID} refs/tags/v1\0report-status\n") + b"0000"
     for _ in range(pieces):
@@ -1179,8 +1184,8 @@ async def test_the_rest_of_a_refused_push_is_read_without_a_place_at_github(
     monkeypatch, bound, read
 ):
     """git shows the refusal only if its connection lasts until it has sent the pack."""
-    monkeypatch.setattr(github_relay, "_MAX_REFUSED_PUSH_BYTES", bound)
-    github, limits = _GitHub(), RelayLimits()
+    monkeypatch.setattr(pushes, "_MAX_REFUSED_PUSH_BYTES", bound)
+    github, limits = _GitHub(), GitHubLimits()
     sent: list[int] = []
     response = await _send(
         _Store(),
@@ -1222,13 +1227,13 @@ async def _send_refused(content: Any, store: _Store | None = None) -> None:
 
 @pytest.mark.parametrize("bound", ["_REFUSED_PUSH_DEADLINE_S", "_REFUSED_PUSH_IDLE_S"])
 async def test_a_refused_push_that_stops_arriving_is_answered(monkeypatch, bound):
-    monkeypatch.setattr(github_relay, bound, 0.05)
+    monkeypatch.setattr(pushes, bound, 0.05)
     await _send_refused(_stalled_push(asyncio.Event()))
-    assert github_relay._REFUSED_PUSHES.in_flight == 0
+    assert pushes._REFUSED_PUSHES.in_flight == 0
 
 
 async def test_a_refused_push_may_take_longer_than_it_may_send_nothing(monkeypatch):
-    monkeypatch.setattr(github_relay, "_REFUSED_PUSH_IDLE_S", 0.5)
+    monkeypatch.setattr(pushes, "_REFUSED_PUSH_IDLE_S", 0.5)
     read: list[int] = []
 
     async def slow():
@@ -1242,10 +1247,10 @@ async def test_a_refused_push_may_take_longer_than_it_may_send_nothing(monkeypat
     assert read == list(range(8))
 
 
-@pytest.mark.parametrize("bounds", [{"per_caller": 1}, {"total": 1}], ids=["one-chat", "in-all"])
+@pytest.mark.parametrize("bounds", [{"per_residency": 1}, {"total": 1}], ids=["one-chat", "in-all"])
 async def test_a_refused_push_past_the_bound_is_answered_at_once(monkeypatch, bounds):
-    held = RelayLimits(**bounds)
-    monkeypatch.setattr(github_relay, "_REFUSED_PUSHES", held)
+    held = GitHubLimits(**bounds)
+    monkeypatch.setattr(pushes, "_REFUSED_PUSHES", held)
     more = asyncio.Event()
     async with asyncio.TaskGroup() as tasks:
         first = tasks.create_task(_send_refused(_stalled_push(more)))
@@ -1261,7 +1266,7 @@ async def test_a_refused_push_past_the_bound_is_answered_at_once(monkeypatch, bo
 async def test_a_refused_push_is_answered_when_the_process_is_told_to_stop():
     async with asyncio.TaskGroup() as tasks:
         push = tasks.create_task(_send_refused(_stalled_push(asyncio.Event())))
-        while github_relay._REFUSED_PUSHES.in_flight == 0:
+        while pushes._REFUSED_PUSHES.in_flight == 0:
             assert not push.done()
             await asyncio.sleep(0)
         STOP_NOTICE.give()
@@ -1323,13 +1328,13 @@ async def _pieces(body: bytes, size: int):
 
 async def test_a_push_arriving_in_small_pieces_is_not_read_again_for_each(monkeypatch):
     reads: list[int] = []
-    split = github_relay.split_push_commands
+    split = pushes.split_push_commands
 
     def counted(data: bytes):
         reads.append(len(data))
         return split(data)
 
-    monkeypatch.setattr(github_relay, "split_push_commands", counted)
+    monkeypatch.setattr(pushes, "split_push_commands", counted)
     github = _GitHub()
     updates = b"".join(_pkt(f"{_ZERO} {_OID} refs/heads/b{n}\n") for n in range(400))
     body = updates + b"0000PACK-bytes"
@@ -1349,18 +1354,18 @@ async def test_a_push_arriving_in_small_pieces_is_not_read_again_for_each(monkey
 
 async def test_a_small_gzip_push_is_not_inflated_past_what_ref_updates_may_take(monkeypatch):
     reads: list[int] = []
-    split = github_relay.split_push_commands
+    split = pushes.split_push_commands
 
     def counted(data: bytes):
         reads.append(len(data))
         return split(data)
 
-    monkeypatch.setattr(github_relay, "split_push_commands", counted)
+    monkeypatch.setattr(pushes, "split_push_commands", counted)
     github = _GitHub()
     line = _pkt(f"{_ZERO} {_OID} refs/heads/branch\n")
-    plain = line * (8 * github_relay.MAX_PUSH_COMMAND_BYTES // len(line))  # never flushed
+    plain = line * (8 * pushes.MAX_PUSH_COMMAND_BYTES // len(line))  # never flushed
     body = gzip.compress(plain)
-    assert len(body) < github_relay.MAX_PUSH_COMMAND_BYTES // 8
+    assert len(body) < pushes.MAX_PUSH_COMMAND_BYTES // 8
     response = await _send(
         _Store(),
         github,
@@ -1375,7 +1380,7 @@ async def test_a_small_gzip_push_is_not_inflated_past_what_ref_updates_may_take(
     )
     assert response.status_code == 200 and b"ERR " in response.content
     assert github.requests == []
-    assert max(reads) <= github_relay.MAX_PUSH_COMMAND_BYTES + 1
+    assert max(reads) <= pushes.MAX_PUSH_COMMAND_BYTES + 1
 
 
 _PIECE = 1 << 16
@@ -1416,7 +1421,7 @@ async def test_gzip_that_inflates_to_nothing_is_refused_before_it_piles_up(head,
         "POST",
         "https://github.com/owner/repo.git/git-receive-pack",
         auth=_basic(_placeholder()),
-        content=_counted(head, repeated, 4 * github_relay._MAX_PUSH_HEAD_BYTES, sent),
+        content=_counted(head, repeated, 4 * pushes._MAX_PUSH_HEAD_BYTES, sent),
         headers={
             "Content-Type": "application/x-git-receive-pack-request",
             "Content-Encoding": "gzip",
@@ -1428,7 +1433,7 @@ async def test_gzip_that_inflates_to_nothing_is_refused_before_it_piles_up(head,
     )
     assert github.requests == []
     # Refused at the bound, not at the end of the body.
-    assert sum(sent) <= len(head) + github_relay._MAX_PUSH_HEAD_BYTES + _PIECE
+    assert sum(sent) <= len(head) + pushes._MAX_PUSH_HEAD_BYTES + _PIECE
 
 
 async def test_a_gzip_push_with_ref_updates_near_their_bound_is_forwarded_whole():
@@ -1437,10 +1442,10 @@ async def test_a_gzip_push_with_ref_updates_near_their_bound_is_forwarded_whole(
     line = len(_pkt(f"{_ZERO} {_OID} refs/heads/b000000\n"))
     updates = b"".join(
         _pkt(f"{_ZERO} {os.urandom(20).hex()} refs/heads/b{n:06d}\n")
-        for n in range(github_relay.MAX_PUSH_COMMAND_BYTES // line - 1)
+        for n in range(pushes.MAX_PUSH_COMMAND_BYTES // line - 1)
     )
-    body = gzip.compress(updates + b"0000" + os.urandom(github_relay._MAX_PUSH_HEAD_BYTES))
-    assert len(body) > github_relay._MAX_PUSH_HEAD_BYTES
+    body = gzip.compress(updates + b"0000" + os.urandom(pushes._MAX_PUSH_HEAD_BYTES))
+    assert len(body) > pushes._MAX_PUSH_HEAD_BYTES
     response = await _send(
         _Store(),
         github,
@@ -1459,7 +1464,7 @@ async def test_a_gzip_push_with_ref_updates_near_their_bound_is_forwarded_whole(
 
 async def test_a_push_whose_ref_updates_stop_arriving_is_refused_at_its_deadline(monkeypatch):
     """Until the ref updates are whole, what came is held; a body that stops is ended."""
-    monkeypatch.setattr(github_relay, "_PUSH_HEAD_DEADLINE_S", 0.05)
+    monkeypatch.setattr(pushes, "_PUSH_HEAD_DEADLINE_S", 0.05)
     github = _GitHub()
     never = asyncio.Event()
 
@@ -1486,7 +1491,7 @@ async def test_a_push_whose_ref_updates_stop_arriving_is_refused_at_its_deadline
 async def test_a_json_body_that_stops_arriving_is_refused_at_its_deadline(monkeypatch):
     """What came of a checked body is held until it is whole; a body that stops is ended."""
     monkeypatch.setattr(github_relay, "_JSON_BODY_DEADLINE_S", 0.05)
-    limits = RelayLimits()
+    limits = GitHubLimits()
     github = _GitHub()
     never = asyncio.Event()
 
@@ -1672,7 +1677,7 @@ _CALLER = ("athr_1", 2)
 
 
 async def test_a_chat_with_its_requests_at_github_already_is_told_at_once_to_retry():
-    limits = RelayLimits(per_caller=2)
+    limits = GitHubLimits(per_residency=2)
     held = [limits.admit(_CALLER) for _ in range(2)]
     github = _GitHub()
     url = "https://api.github.com/repos/owner/repo/pulls"
@@ -1719,7 +1724,7 @@ async def test_a_chat_with_its_requests_at_github_already_is_told_at_once_to_ret
 )
 async def test_a_body_still_arriving_holds_its_chat_s_place_at_github(url, content_type, head):
     """A body the relay holds to check counts toward the chat's share while it arrives."""
-    limits = RelayLimits(per_caller=2)
+    limits = GitHubLimits(per_residency=2)
     github = _GitHub()
     go = asyncio.Event()
     started = [asyncio.Event(), asyncio.Event()]
@@ -1759,7 +1764,7 @@ async def test_a_body_still_arriving_holds_its_chat_s_place_at_github(url, conte
         )
         assert refused.status_code == 429
         assert refused.headers["retry-after"] == "5"
-        assert limits.held(_CALLER) == 2
+        assert limits.in_flight_of(_CALLER) == 2
         go.set()
         await asyncio.gather(*stalls)
     assert github.requests == []
@@ -1767,7 +1772,7 @@ async def test_a_body_still_arriving_holds_its_chat_s_place_at_github(url, conte
 
 
 async def test_requests_without_a_placeholder_never_take_a_chat_s_connections():
-    limits = RelayLimits(unattributed=1)
+    limits = GitHubLimits(unattributed=1)
     held = limits.admit(None)
     github = _GitHub()
 
@@ -1790,7 +1795,7 @@ async def test_requests_without_a_placeholder_never_take_a_chat_s_connections():
 
 
 async def test_a_full_pool_is_answered_at_once_rather_than_after_its_wait():
-    limits = RelayLimits(total=1)
+    limits = GitHubLimits(total=1)
     held = limits.admit(("athr_other", 1))
     github = _GitHub()
 
@@ -1809,11 +1814,11 @@ async def test_a_full_pool_is_answered_at_once_rather_than_after_its_wait():
 
 async def test_a_request_holds_its_place_until_its_answer_is_relayed():
     """A slow reader keeps its connection, so the place is given back only at the end."""
-    limits = RelayLimits()
+    limits = GitHubLimits()
     during: list[int] = []
 
     async def body():
-        during.append(limits.held(_CALLER))
+        during.append(limits.in_flight_of(_CALLER))
         yield b"{}"
 
     async def handle(request: httpx.Request) -> httpx.Response:
@@ -1834,7 +1839,7 @@ async def test_a_request_holds_its_place_until_its_answer_is_relayed():
 
 
 async def test_a_request_github_could_not_be_reached_for_gives_its_place_back():
-    limits = RelayLimits()
+    limits = GitHubLimits()
 
     async def unreachable(request: httpx.Request) -> httpx.Response:
         raise httpx.ConnectError("unreachable", request=request)
@@ -1854,7 +1859,7 @@ async def test_a_request_github_could_not_be_reached_for_gives_its_place_back():
 
 async def test_an_answer_github_breaks_off_gives_its_place_back_at_once():
     """Starlette runs no background task once the body raised; the place is given back anyway."""
-    limits = RelayLimits()
+    limits = GitHubLimits()
     closed = asyncio.Event()
 
     class _Broken(httpx.AsyncByteStream):
@@ -1931,7 +1936,7 @@ async def test_a_pull_request_from_another_repository_never_reaches_github(head)
 
 async def test_a_401_that_cannot_be_recorded_still_closes_github_s_answer():
     """Unclosed, it would keep its connection of the pool for good."""
-    limits = RelayLimits()
+    limits = GitHubLimits()
     closed: list[str] = []
 
     class _Answer(httpx.AsyncByteStream):

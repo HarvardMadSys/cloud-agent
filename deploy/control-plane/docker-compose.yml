@@ -373,7 +373,7 @@ services:
     restart: unless-stopped
     logging: *logging
     # A relayed request holds two sockets, and the relay may hold 1,000
-    # connections to GitHub (`_UPSTREAM_LIMITS` in relays/github/relay.py), past
+    # connections to GitHub (`UPSTREAM_LIMITS` in relays/forwarding.py), past
     # the 1,024 descriptors a container can otherwise start with.
     ulimits:
       nofile:
