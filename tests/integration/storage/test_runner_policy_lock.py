@@ -15,6 +15,7 @@ from tests.support.agent_jobs import (
     claim_job as _claim,
     create_job as _create_job,
 )
+from tests.support.audit import BY_ADMIN
 from tests.support.db import waiting_on as _waiting_on
 
 from cloud_agent.storage._sql.compute_admission import lock_compute_topology
@@ -51,7 +52,9 @@ async def test_a_policy_change_waits_for_a_claim_in_flight(job_store, job_pool):
         )
         # The claim holds the policy lock and waits at the fence.
         claim_pid = await _waiting_on(job_pool, fence_pid)
-        change = asyncio.create_task(job_store.host_pool.set_active_runner_host(host="runner-b"))
+        change = asyncio.create_task(
+            job_store.host_pool.set_active_runner_host(host="runner-b", **BY_ADMIN)
+        )
         await _waiting_on(job_pool, claim_pid)
         assert not change.done()
         await transaction.commit()
@@ -71,7 +74,9 @@ async def test_a_claim_during_a_policy_change_waits_and_acts_on_the_new_policy(j
         await transaction.start()
         await lock_compute_topology(fence, exclusive=True)
         fence_pid = await fence.fetchval("SELECT pg_backend_pid()")
-        change = asyncio.create_task(job_store.host_pool.set_active_runner_host(host="runner-b"))
+        change = asyncio.create_task(
+            job_store.host_pool.set_active_runner_host(host="runner-b", **BY_ADMIN)
+        )
         # The change holds the policy lock exclusively and waits at the fence.
         change_pid = await _waiting_on(job_pool, fence_pid)
         claim = asyncio.create_task(
