@@ -74,9 +74,9 @@ CONTROL PLANE  cloud_agent/
   foundation    crypto  logging_utils  setting_definition  settings  tokens
 
 HOST  cloud_agent_host/
-  programs      archive_relay  candidate_check  claimed_job  control_plane_client
-                environment_tests  ephemeral_sign_in  event_sender  manager_api
-                question_change_signals  runner  runtime_downloads  runtime_probe
+  programs      archive_relay  candidate_check  claimed_job  control_plane_answers
+                control_plane_client  environment_tests  ephemeral_sign_in  event_sender
+                manager_api  question_change_signals  runner  runtime_downloads  runtime_probe
                 runtime_probe_model  runtime_qualification  sandbox_incident_routes
                 sandbox_manager  sandbox_manager_client  sandbox_manager_profiling_policy
                 service  terminal_session  turn
@@ -152,8 +152,8 @@ administrator, or anyone on an account route such as sign-up or sign-in.
 Host and sandbox reports have NUL and surrogates replaced instead. The same
 check also refuses a person's JSON body holding more than 10,000 keys and list
 items in all, before FastAPI validates it. `bootstrap/lifespan.py` builds the
-resources and starts and stops background work; route modules own no startup or
-shutdown.
+resources, and starts and stops the background loops that `bootstrap/loops.py`
+lists; route modules own no startup or shutdown.
 
 | Directory or module | Owns | Put a change here when |
 |---|---|---|

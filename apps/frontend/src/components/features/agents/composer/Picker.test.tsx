@@ -3,8 +3,9 @@ import '@testing-library/jest-dom/vitest';
 
 import { useState } from 'react';
 import { cleanup, fireEvent, render, screen } from '@testing-library/react';
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 import { Picker } from './Picker';
+import { loadPopupParts } from '@/test/popupParts';
 
 const models = [
   'glm-5.3',
@@ -37,6 +38,8 @@ function ControlledPicker({
     />
   );
 }
+
+beforeAll(loadPopupParts);
 
 describe('Picker', () => {
   afterEach(cleanup);
