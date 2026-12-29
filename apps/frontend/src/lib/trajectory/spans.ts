@@ -1,15 +1,37 @@
-// What the task page and the admin pages read from an attempt's spans, so that both read the same.
+// What a turn's trajectory is made of, and what the task page and the admin pages read from an
+// attempt's spans, so that both read the same.
 
 import type { ApiSchemas } from '@/lib/api/generated';
 import type { Sent } from '@/lib/api/sent';
 
 type SpanView = ApiSchemas['SpanView'];
+type ToldSpanView = ApiSchemas['ToldSpanView'];
 
 /** The server leaves out a fact that is not known, so `facts` is not `Sent`. */
-export type Span = Omit<Sent<SpanView>, 'facts'> & Pick<SpanView, 'facts'>;
+export type Span = Readonly<Omit<Sent<SpanView>, 'facts'> & Pick<SpanView, 'facts'>>;
+
+/** A span with what went into it, what came out of it, and what else was said of it. */
+export type ToldSpan = Span & Readonly<Required<Pick<ToldSpanView, 'input' | 'output' | 'data'>>>;
+
+/** One line of an attempt's log. A field that says nothing is absent. */
+export type TrajectoryRecord = ApiSchemas['AgentAttemptRecords']['records'][number];
+
+/** When an attempt ran, how it stands, and how long its tool calls took together. */
+export type AttemptHead = Sent<ApiSchemas['AgentTrajectoryAttemptTiming']>;
+
+/** An attempt, and its spans as its log up to `seq` adds up to them, in the order they opened. */
+export type AttemptLog = Readonly<
+  Omit<Sent<ApiSchemas['AgentAttemptLog']>, 'spans'> & { spans: readonly ToldSpan[] }
+>;
 
 export function spansOfKind(spans: Span[], kind: Span['kind']): Span[] {
   return spans.filter((span) => span.kind === kind);
+}
+
+/** When a span ended, or null where that is not known. */
+export function endOf({ started_at: start, duration_ms: length }: Span): string | null {
+  if (start === null || length === null) return null;
+  return length === 0 ? start : new Date(Date.parse(start) + length).toISOString();
 }
 
 /** How long a call took to return. A background command goes on after that. */

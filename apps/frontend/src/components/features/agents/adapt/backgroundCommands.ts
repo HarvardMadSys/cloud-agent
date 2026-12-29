@@ -1,12 +1,9 @@
 // The commands a turn's agent left in the background. Only Claude Code records enough to tell: the
-// `Bash` result names the task (`backgroundTaskId`), and its end is a recorded
-// `background_task_ended` or the agent's own stop or read of it. A `&` or `nohup` in a command
-// proves nothing.
+// `Bash` result names the task (`backgroundTaskId`), and its end is recorded with the call or is the
+// agent's own stop or read of it. A `&` or `nohup` in a command proves nothing.
 
 import { asRecord } from '@/lib/record';
 import type { AgentEvent, ToolUseEvent } from '../types';
-
-export const BACKGROUND_TASK_ENDED = 'background_task_ended';
 
 interface BackgroundCommand {
   taskId: string;
@@ -33,16 +30,15 @@ export function backgroundTaskId(row: AgentEvent): string | undefined {
   return nonEmpty(asRecord(row.structuredOutput).backgroundTaskId);
 }
 
-/** The background task a call started, a command's or a subagent's. */
-export function startedTaskId(row: AgentEvent): string | undefined {
-  if (row.kind !== 'tool_use') return undefined;
-  const result = asRecord(row.structuredOutput);
-  return result.status === 'async_launched' ? nonEmpty(result.agentId) : backgroundTaskId(row);
+/** Whether a call's result says that it started a command or a subagent that goes on after it. */
+export function startsTask(structuredOutput: unknown): boolean {
+  const { backgroundTaskId: task, status, agentId } = asRecord(structuredOutput);
+  return Boolean(nonEmpty(task) ?? (status === 'async_launched' && nonEmpty(agentId)));
 }
 
 /** A main-conversation call whose result was received: the only kind that proves anything here. */
 function answeredMainCall(event: AgentEvent): event is ToolUseEvent {
-  return event.kind === 'tool_use' && !event.parentToolUseId && event.resultState === 'received';
+  return event.kind === 'tool_use' && !event.starter && event.resultState === 'received';
 }
 
 function namedTask(row: ToolUseEvent): string | undefined {

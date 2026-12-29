@@ -1,5 +1,5 @@
 import type { AgentAttemptTrajectoryApi } from '@/lib/api/agents';
-import type { Span } from '@/lib/trajectory/spans';
+import type { AttemptLog, Span, ToldSpan } from '@/lib/trajectory/spans';
 
 import { attemptSummary } from './agentJobs';
 
@@ -44,6 +44,48 @@ export function attemptTrajectory(
     tool_timing_exact: false,
     spans: [],
     spans_cut: false,
+    ...fields,
+  };
+}
+
+type Said = Omit<Partial<ToldSpan>, 'no'>;
+
+/** A span of an attempt's log that ended, with its contents. Its number is its place there. */
+export function told(kind: ToldSpan['kind'], fields: Said = {}): Said & Pick<ToldSpan, 'kind'> {
+  return { kind, ...fields };
+}
+
+export const text = (output: string, fields: Said = {}) => told('text', { output, ...fields });
+export const thinking = (output: string, fields: Said = {}) =>
+  told('thinking', { output, ...fields });
+export const ownerMessage = (input: string, fields: Said = {}) =>
+  told('message', { input, ...fields });
+export const happened = (name: string, data: ToldSpan['data'] = {}, fields: Said = {}) =>
+  told('event', { name, data, ...fields });
+export const call = (name: string, input: unknown, output: unknown, fields: Said = {}) =>
+  told('tool', { name, input, output, ...fields });
+
+/** An attempt that is over, with `spans` numbered from 1, or from 0 where the first is its own. */
+export function attemptLog(
+  spans: readonly (Said & Pick<ToldSpan, 'kind'>)[] = [],
+  fields: Partial<AttemptLog> = {},
+): AttemptLog {
+  const from = spans[0]?.kind === 'attempt' ? 0 : 1;
+  return {
+    ...attemptSummary(fields.attempt_id ?? 1),
+    job_id: 'ajob_1',
+    turn_no: 1,
+    status: 'finished',
+    tool_time_ms: null,
+    tool_timing_exact: false,
+    seq: spans.length,
+    spans: spans.map(({ kind, ...said }, index) => ({
+      ...span(index + from, kind),
+      input: null,
+      output: null,
+      data: {},
+      ...said,
+    })),
     ...fields,
   };
 }
