@@ -434,7 +434,9 @@ The provider implements the contract in the design:
 
 The keys are kept for five minutes and fetched again for an unknown key id at
 most every 30 seconds. While the keys URL cannot be reached or answers with an
-outage, keys fetched in the last hour are still used. The token is checked once and never stored. The token
+outage, keys fetched in the last hour are still used, and it is asked again
+every 30 seconds. Any other answer without keys, or an address the rules below
+refuse, drops the kept ones. The token is checked once and never stored. The token
 and keys URLs are dialled under the address rules model connections are checked
 with, without following redirects. A HybridInference Gateway implements this
 contract: set `IDENTITY_ISSUER`, `IDENTITY_JWT_PRIVATE_KEY` and
