@@ -8,6 +8,7 @@ from typing import TYPE_CHECKING, Any
 from cloud_agent import settings
 from cloud_agent.domain.configuration import SettingRefusal
 from cloud_agent.domain.errors import Unavailable
+from cloud_agent.sandbox_archive.sandbox_archive_credentials import seal_archive_storage
 from cloud_agent.settings_pages import SETTINGS_PAGES
 from cloud_agent_shared.host_settings import HostSetting, validate_admin_change
 from cloud_agent_shared.shared_protocol import (
@@ -37,6 +38,7 @@ def checked_edits(edits: Iterable[Edit]) -> tuple[list[Edit], list[SettingRefusa
 
     Raises:
         SettingsEncryptionError: A secret cannot be encrypted.
+        SandboxArchivePolicyError: The secret of the archive cannot be.
     """
     checked, refusals = [], []
     for edit in edits:
@@ -62,7 +64,9 @@ def _stored(document: DocumentName, key: str, value: Any) -> Any:
     if isinstance(setting, HostSetting):
         return validate_admin_change({key: value})[key]
     # An empty text is the default, which is not stored.
-    return None if value is None else setting.validate(value) or None
+    if value is None or setting.validate(value) == "":
+        return None
+    return seal_archive_storage({key: value})[key] if setting.secret else value
 
 
 def _own_value(key: str, value: Any) -> int | None:

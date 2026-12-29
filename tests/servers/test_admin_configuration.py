@@ -231,7 +231,7 @@ def test_a_secret_needs_the_encryption_key(client, repository, monkeypatch) -> N
     answer = client.put(URL, json={"documents": [_application({"serper_api_key": "mine"})]})
     assert answer.status_code == 503
     assert answer.json()["detail"]["error"]["message"].startswith(
-        "Settings secrets cannot be stored"
+        "Settings secrets cannot be read or stored"
     )
     assert repository.saves == []
 

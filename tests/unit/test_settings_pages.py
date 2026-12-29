@@ -17,6 +17,7 @@ from cloud_agent.app import create_app
 from cloud_agent.setting_definition import Setting, SettingGroup
 from cloud_agent.settings import SettingsEncryptionError
 from cloud_agent.settings_pages import SETTINGS_PAGES
+from cloud_agent.storage._sql.archive_document import ArchiveDocument
 from cloud_agent.storage._sql.documents import ACTIVE_HOST
 from cloud_agent_shared.host_settings import HOST_SETTINGS, validate_admin_change
 
@@ -97,6 +98,9 @@ def test_every_setting_has_one_place() -> None:
     placed = Counter((setting.document, setting.key) for setting in PLACED)
     assert [name for name, times in placed.items() if times > 1] == []
     # The settings of every server are declared apart, so one may be left without a place.
+    assert {key for document, key in placed if document == "sandbox-archive"} == set(
+        ArchiveDocument.unset
+    ) | set(ArchiveDocument.secrets)
     assert {key for document, key in placed if document == "servers"} == {
         ACTIVE_HOST,
         *(setting.key for setting in HOST_SETTINGS),
@@ -141,19 +145,23 @@ def test_groups_of_one_title_follow_each_other_and_only_their_conditions_differ(
 
 
 def test_a_condition_names_a_setting_and_a_value_it_can_have() -> None:
+    placed = {(setting.document, setting.key): setting for setting in PLACED}
     for group in GROUPS:
         for alternative in group.when:
+            [document] = {setting.document for setting in group.settings}
             assert alternative, group.title
             for key, value in alternative.items():
-                governor = settings.SETTINGS_BY_KEY[key]
+                governor = placed[document, key]
+                assert isinstance(governor, Setting)
                 assert governor.validate(value) == value
                 # A text with any value would need this very one typed.
                 assert governor.kind == "boolean" or governor.choices, key
 
 
 def test_every_default_obeys_its_own_rules_and_every_pair() -> None:
-    for setting in settings.SETTINGS:
-        assert setting.validate(setting.default) == setting.default
+    for setting in PLACED:
+        if isinstance(setting, Setting):
+            assert setting.validate(setting.default) == setting.default
     for setting in HOST_SETTINGS:
         assert setting.accepts(setting.default)
     settings._validate_relations({setting.key: setting.default for setting in settings.SETTINGS})
@@ -223,10 +231,11 @@ def _refusals_of_saved_values() -> list[tuple[str, str]]:
         with pytest.raises(ValueError) as refused:
             validate_admin_change({host_setting.key: -1})
         texts.append((host_setting.key, str(refused.value)))
-    [active_host] = [setting for setting in PLACED if setting.key == ACTIVE_HOST]
-    with pytest.raises(ValueError) as refused:
-        active_host.validate([])
-    texts.append((ACTIVE_HOST, str(refused.value)))
+    for setting in PLACED:
+        if isinstance(setting, Setting) and setting.document != "application":
+            with pytest.raises(ValueError) as refused:
+                setting.validate([])
+            texts.append((setting.key, str(refused.value)))
     return texts
 
 
@@ -300,7 +309,8 @@ def test_only_the_settings_store_knows_the_saved_row() -> None:
 
 
 def test_the_web_app_names_no_setting_outside_the_list() -> None:
-    keys = {setting.key for setting in PLACED}
+    # The archive's keys are ordinary words, such as "enabled".
+    keys = {setting.key for setting in PLACED if setting.document != "sandbox-archive"}
     naming = {
         path.relative_to(WEB).as_posix()
         for path in WEB.rglob("*.ts*")

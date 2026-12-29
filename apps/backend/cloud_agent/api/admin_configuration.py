@@ -22,6 +22,7 @@ from cloud_agent.schemas.configuration import (
     SettingsRefusedAnswer,
     settings_pages,
 )
+from cloud_agent_shared.sandbox_archive_settings import SandboxArchivePolicyError
 
 if TYPE_CHECKING:
     from collections.abc import Sequence
@@ -105,10 +106,10 @@ async def save_configuration(
             admin_ip=get_client_ip(request),
             note=(body.note or "").strip() or None,
         )
-    except settings.SettingsEncryptionError:
+    except (settings.SettingsEncryptionError, SandboxArchivePolicyError):
         raise Unavailable(
             "unavailable",
-            "Settings secrets cannot be stored. Check the server encryption key.",
+            "Settings secrets cannot be read or stored. Check the server encryption key.",
         ) from None
     for document in saved:
         if document.document == "application":
