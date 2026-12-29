@@ -1,17 +1,11 @@
 import { useEffect, useRef, useState, type MutableRefObject } from 'react';
-import type {
-  AgentGitWorkspaceMetadataApi,
-  AgentJobApi,
-  AgentThreadApi,
-  AgentThreadEventApi,
-} from '@/lib/api/agents';
+import type { AgentGitWorkspaceMetadataApi, AgentJobApi, AgentThreadApi } from '@/lib/api/agents';
 import type { AgentReadScope } from '@/lib/api/agentReadScope';
 import type { ShownTask } from '@/lib/api/shownTasks';
+import { NO_TRAJECTORY, type Trajectory } from '@/lib/trajectory/trajectory';
 import { overlayPushed } from './agentPush';
 import { isActiveJobState } from './conversationJob';
-import type { HeldThreadLog } from './conversation/threadHistory';
 import { isForbidden, isMissing } from './readFailures';
-import type { LoadedTurn } from './useAgentJob';
 import type { TurnGitRead } from './workspace/useTurnGitMetadata';
 
 /**
@@ -25,16 +19,20 @@ interface LoadedTask {
   reads: AgentReadScope;
 }
 
+/** The turn with which a conversation was last read in full. */
+export interface LoadedTurn extends LoadedTask {
+  threadId: string;
+  /** All that was done in the turn is held: it was over when read, or its stream said so. */
+  ended: boolean;
+}
+
 /** What `useAgentJob` holds before its first read. */
 interface TaskStart {
-  /** The turn all of it is at: the one asked for, or the one the kept task was left at. */
-  jobId: string;
   api: AgentJobApi | null;
   thread: AgentThreadApi | null;
   /** The same thread as its reader starts from, with where it was read. */
   read?: { jobId: string; reads: AgentReadScope; thread: AgentThreadApi };
-  seen: Map<number, AgentThreadEventApi>;
-  heldLog: HeldThreadLog | null;
+  trajectory: Trajectory;
   loaded: LoadedTurn | null;
   prompts: Map<string, string>;
   git?: TurnGitRead;
@@ -48,26 +46,20 @@ interface TaskStart {
 function startFrom(shown: ShownTask | undefined, jobId: string, reads: AgentReadScope): TaskStart {
   if (!shown)
     return {
-      jobId,
       api: null,
       thread: null,
-      seen: new Map(),
-      heldLog: null,
+      trajectory: NO_TRAJECTORY,
       loaded: null,
       prompts: new Map(),
       standing: 'read',
     };
-  const { job, thread, events, after, whole, ended, prompts, gitMetadata } = shown;
-  const own = events.filter((event) => event.job_id === job.id);
+  const { job, thread, trajectory, ended, prompts, gitMetadata } = shown;
   return {
-    jobId: job.id,
     api: overlayPushed(job),
     thread,
     read: { jobId: job.id, reads, thread },
-    seen: new Map(own.map((event) => [event.id, event])),
-    heldLog: { threadId: thread.thread_id, reads, events, after, whole },
-    // The log is whole, so every turn is drawn from its events and none from its stored previews.
-    loaded: { jobId: job.id, reads, cursor: own.at(-1)?.id ?? 0, ended },
+    trajectory,
+    loaded: { jobId: job.id, threadId: thread.thread_id, reads, ended },
     prompts: new Map(prompts),
     git: gitMetadata && {
       jobId: job.id,
@@ -107,17 +99,14 @@ export function takesTaskAway(
 /** The task on screen as it can be kept: whole, and not refused since. */
 function keepable(
   { jobId, reads }: LoadedTask,
-  { api, thread, events, heldLog, loaded, prompts, gitMetadata, standing }: TaskOnScreen,
+  { api, thread, trajectory, loaded, prompts, gitMetadata, standing }: TaskOnScreen,
 ): ShownTask | null {
-  if (!api || !thread || !heldLog || !loaded || standing === 'refused') return null;
-  const whole = api.id === jobId && loaded.jobId === jobId && loaded.reads === reads;
-  if (!whole) return null;
+  if (!api || !thread || !loaded || standing === 'refused') return null;
+  if (api.id !== jobId || loaded.jobId !== jobId || loaded.reads !== reads) return null;
   return {
     job: api,
     thread,
-    events,
-    after: heldLog.after,
-    whole: heldLog.whole,
+    trajectory,
     ended: loaded.ended,
     prompts,
     gitMetadata: gitMetadata ?? undefined,
@@ -127,8 +116,7 @@ function keepable(
 interface TaskOnScreen {
   api: AgentJobApi | null;
   thread: AgentThreadApi | null;
-  events: AgentThreadEventApi[];
-  heldLog: HeldThreadLog | null;
+  trajectory: Trajectory;
   loaded: LoadedTurn | null;
   prompts: ReadonlyMap<string, string>;
   /** `undefined` before it is read, `null` when that failed. */

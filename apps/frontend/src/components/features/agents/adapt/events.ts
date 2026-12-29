@@ -100,12 +100,17 @@ const EVENT_ROWS = new Map<string, (span: ToldSpan) => AgentEvent | null>([
         span,
       ),
   ],
-  ['workspace_preparing', (span) => ({ ...milestone('workspace_preparing', span), endedAt: endOf(span) })],
+  [
+    'workspace_preparing',
+    (span) => ({ ...milestone('workspace_preparing', span), endedAt: endOf(span) }),
+  ],
   // What it did is told once it has: until then the live status says that it goes on.
   [
     'compaction_start',
     (span) =>
-      span.state === 'done' ? { kind: 'lifecycle', text: 'compact_boundary', at: endOf(span) } : null,
+      span.state === 'done'
+        ? { kind: 'lifecycle', text: 'compact_boundary', at: endOf(span) }
+        : null,
   ],
 ]);
 

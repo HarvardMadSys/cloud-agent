@@ -3,51 +3,31 @@
 // browser is idle (`sidebar/useTasksAhead.ts`), so the first page does not wait for it.
 
 import {
-  endsEvents,
   getAgentJob,
   getAgentJobThread,
-  listAgentThreadEvents,
+  readTrajectory,
   type AgentJobApi,
   type AgentThreadApi,
-  type AgentThreadEventApi,
 } from '@/lib/api/agents';
 import { onAgentSessionsChanged } from '@/lib/api/agentSessionEvents';
 import type { AgentReadScope } from '@/lib/api/agentReadScope';
 import type { ShownTask } from '@/lib/api/shownTasks';
+import { NO_TRAJECTORY, readThrough, withRead } from '@/lib/trajectory/trajectory';
 import { isActiveJobState } from './conversationJob';
-import { mergeEventRows } from './conversation/eventLog';
-import { createThreadHistoryReader, resumeAfter } from './conversation/threadHistory';
+import { createThreadHistoryReader } from './conversation/threadHistory';
 import { isForbidden, isMissing } from './readFailures';
 import type { SidebarConversation } from './sidebar/useConversationList';
 
 /** How many of the conversations with the newest activity are read ahead. */
 export const TASKS_AHEAD_MAX = 12;
-/** A log with more pages of events than this, of 1,000 or about 4 MB each, is left to its page. */
-export const EVENT_PAGES_MAX = 4;
+/** A conversation with more pages of steps, of 1,000 or about 4 MB each, is left to its page. */
+export const STEP_PAGES_MAX = 4;
 /** How many are read at a time, so that the page's own reads find a free connection. */
 const AT_ONCE = 2;
 /** The pause after each. */
 export const AHEAD_PAUSE_MS = 100;
 /** How long one whose read failed is passed over, so that it does not hold up the others. */
 export const AHEAD_RETRY_MS = 30_000;
-
-/** The events after `after`, or null when there are more than are read ahead. */
-async function eventsAfter(
-  jobId: string,
-  after: number,
-  signal: AbortSignal,
-): Promise<AgentThreadEventApi[] | null> {
-  const events: AgentThreadEventApi[] = [];
-  let cursor = after;
-  for (let page = 0; page < EVENT_PAGES_MAX; page += 1) {
-    const read = await listAgentThreadEvents(jobId, cursor, signal);
-    signal.throwIfAborted();
-    events.push(...read.events);
-    if (endsEvents(read, cursor)) return events;
-    cursor = read.next_cursor;
-  }
-  return null;
-}
 
 /** The newest turn's row, once it is known which turn that is. */
 function newestRow(job: AgentJobApi, thread: AgentThreadApi): AgentJobApi {
@@ -70,22 +50,24 @@ async function readTask(
     { getAgentJob: (id) => (id === jobId ? row : getAgentJob(id)), getAgentJobThread },
     kept && { jobId: kept.job.id, thread: kept.thread },
   );
-  // The rows before the events: a turn stores every event before it ends, so events read after a
-  // row that says it ended are all of them.
+  // The rows first: a turn's log is whole before its row says that the turn is over.
   const [asked, thread] = await Promise.all([row, history.read(jobId)]);
   signal.throwIfAborted();
   if (!thread) return null;
   const job = newestRow(asked, thread);
   const held = kept?.thread.thread_id === thread.thread_id ? kept : undefined;
-  const added = await eventsAfter(job.id, held?.after ?? 0, signal);
+  const before = held?.trajectory ?? NO_TRAJECTORY;
+  const added = await readTrajectory(job.id, {
+    after: readThrough(before),
+    signal,
+    pages: STEP_PAGES_MAX,
+  });
   if (!added) return null;
-  const events = mergeEventRows(held?.events ?? [], added);
   const same = held?.job.id === job.id && held.job.state === job.state;
   return {
     job,
     thread,
-    events,
-    after: resumeAfter(events, [job, ...thread.jobs]),
+    trajectory: withRead(before, added),
     ended: !isActiveJobState(job.state),
     prompts: new Map(held?.prompts).set(job.id, job.task_prompt),
     gitMetadata: same ? held.gitMetadata : undefined,

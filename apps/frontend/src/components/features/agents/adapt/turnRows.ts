@@ -36,8 +36,7 @@ export function runsUnderGoal({ spans }: AttemptLog): boolean | undefined {
 }
 
 function standingOf(attempt: AttemptLog, turn?: TurnState): Standing {
-  const asked =
-    turn?.cancel_requested === true && turn.current_attempt_id === attempt.attempt_id;
+  const asked = turn?.cancel_requested === true && turn.current_attempt_id === attempt.attempt_id;
   return {
     attemptId: attempt.attempt_id,
     attemptNo: attempt.attempt_no,
