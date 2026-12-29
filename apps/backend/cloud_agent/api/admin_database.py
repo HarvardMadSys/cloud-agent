@@ -490,16 +490,10 @@ async def setup_pgadmin(
                 "pgadmin_public_url": bootstrap.public_url,
             }
         )
-        revision, encoded, _ = await storage.settings.update_settings(changes)
-        settings.apply_settings(revision, encoded)
-        await log_admin_action(
-            storage,
-            get_client_ip(request),
-            "agent.settings.update",
-            details={"revision": revision, "changes": changes},
-            actor_id=admin,
-            success=True,
+        revision, encoded = await storage.settings.update_settings(
+            changes, actor_id=admin, admin_ip=get_client_ip(request)
         )
+        settings.apply_settings(revision, encoded)
     try:
         await run_in_threadpool(
             initialize_pgadmin, root, str(body.email), body.password.get_secret_value()

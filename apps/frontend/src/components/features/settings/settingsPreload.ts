@@ -3,10 +3,11 @@
 
 import { mcpServers } from '@/components/features/agents/mcp/keptMcpConnections';
 import { getAgentConfig } from '@/lib/api/agents';
-import { listKeptModels, listModelConnections } from '@/lib/api/modelConnections';
+import { listModelConnections } from '@/lib/api/modelConnections';
 import { listSkills } from '@/lib/api/skills';
 import { keptRead } from '@/lib/query/keptRead';
 import { readAhead, type Preload } from '@/lib/query/readAhead';
+import { keptModels } from './lastModelAnswers';
 import {
   authOptions,
   environments,
@@ -26,7 +27,6 @@ import {
 const agentConfig = keptRead('agent-config', () => getAgentConfig());
 const skills = keptRead('skills', () => listSkills());
 const modelConnections = keptRead('model-connections', () => listModelConnections());
-const keptModels = keptRead('kept-models', (signal) => listKeptModels(signal));
 
 /** In the order of the pages' links, the slow one last. */
 const PRELOADS: Preload[] = [

@@ -13,19 +13,21 @@ import {
 } from './settingsOrganization';
 import { GOVERNING_SEARCH_KEYWORDS } from './settingsVisibility';
 
-export interface SettingsSearchItem {
+/** Where a result leads: a setting of a tab, or another page of the console. */
+type SearchPlace =
+  | { tab: string; targetId: string; applicationKey?: string; href?: undefined }
+  | { href: string; tab?: undefined; targetId?: undefined; applicationKey?: undefined };
+
+export type SettingsSearchItem = SearchPlace & {
   id: string;
   label: string;
   description: string;
   section: string;
   /** Its name as a search result, for an item whose words follow the interface's language. */
   opens?: string;
-  tab: string;
-  targetId: string;
-  applicationKey?: string;
   keywords?: string[];
   lang?: string;
-}
+};
 
 interface StaticSearchField {
   key: string;
@@ -290,10 +292,7 @@ export function buildSettingsSearchItems({
   ];
 }
 
-/** The section's heading, which is there before the list has loaded and can take focus. */
-export const PROVIDED_MODELS_TARGET = 'provided-models-setting-connections';
-
-/** Its text follows the administrator's language, as the tab does. */
+/** Its text follows the administrator's language, as the page it opens does. */
 export function providedModelsSearchItem(t: Translator, lang: string): SettingsSearchItem {
   return {
     id: 'provided-models:connections',
@@ -301,8 +300,7 @@ export function providedModelsSearchItem(t: Translator, lang: string): SettingsS
     label: t('adminModels.search.label'),
     description: t('adminModels.search.description'),
     section: t('adminModels.tab'),
-    tab: 'models',
-    targetId: PROVIDED_MODELS_TARGET,
+    href: '/admin/models',
     opens: t('adminModels.search.open', {
       label: t('adminModels.search.label'),
       section: t('adminModels.tab'),

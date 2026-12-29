@@ -7,6 +7,7 @@ an active pool used to confirm the slot limit that opens it.
 from __future__ import annotations
 
 import pytest
+from tests.support.audit import BY_ADMIN
 from tests.support.compute_resources import SLOT_CAPACITY, autoscaling_slot_member
 from tests.support.compute_workflow import rig, run_next
 
@@ -43,7 +44,7 @@ async def _save_policy(repo, *, enabled: bool) -> None:
         expected_revision=policy["revision"],
         policy={**policy, "enabled": enabled},
         profile_snapshots={},
-        requested_by="admin",
+        **BY_ADMIN,
     )
 
 
