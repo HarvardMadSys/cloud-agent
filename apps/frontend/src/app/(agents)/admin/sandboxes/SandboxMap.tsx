@@ -412,18 +412,16 @@ function Key({
   );
 }
 
-/** As tall as four servers with a line of cells each. */
+/** As tall as one row of servers with a line of cells each: how many there are is not known yet. */
 function Outline() {
   return (
     <Section title="By server" className="mt-3">
       <div className={`${styles.map} pt-2`}>
         <div className={styles.blocks}>
-          {['w-3/4', 'w-1/2', 'w-3/5', 'w-2/5'].map((width) => (
-            <div key={width}>
-              <Bone className="mb-[calc(0.375rem+5px)] mt-[5px] h-2.5 w-24" />
-              <Bone className={`h-5 ${width}`} />
-            </div>
-          ))}
+          <div>
+            <Bone className="mb-[calc(0.375rem+5px)] mt-[5px] h-2.5 w-24" />
+            <Bone className="h-5 w-3/4" />
+          </div>
         </div>
         <div className="mt-3 flex min-h-7 items-center [@media(pointer:coarse)]:min-h-11">
           <Bone className="h-2.5 w-40" />
