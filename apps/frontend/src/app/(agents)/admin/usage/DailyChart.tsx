@@ -8,19 +8,19 @@ import { useState } from 'react';
 import { tickIndexes } from '@/lib/api/usagePresent';
 import { Section } from '@/components/ui/Section';
 import { SegmentedControl } from '@/components/ui/SegmentedControl';
-import type { AdminUsageDay, AdminUsageFilters } from '@/lib/api/adminUsage';
-import { compactCount } from '@/lib/metricFormat';
+import type { AdminUsageDay, AdminUsageDayCost, AdminUsageFilters } from '@/lib/api/adminUsage';
 
-import { number } from '../shared';
-import { dayBarClass, isPartialDay, metricValue, shortDay, type UsageMetric } from './dashboard';
+import { chartDays, latestDay, type ChartMeasure } from './chartDays';
+import { dayBarClass, shortDay } from './dashboard';
 import { FittedFigure } from './FittedFigure';
 import { activityHref, runsHref } from './present';
 
-const CHART_METRICS: { value: UsageMetric; label: string }[] = [
-  { value: 'turns', label: 'Turns' },
-  { value: 'tokens_in', label: 'Input tokens' },
-  { value: 'tokens_out', label: 'Output tokens' },
+const REPORTED: { value: ChartMeasure; label: string; name: string }[] = [
+  { value: 'turns', label: 'Turns', name: 'Turns' },
+  { value: 'tokens_in', label: 'Input tokens', name: 'Input tokens' },
+  { value: 'tokens_out', label: 'Output tokens', name: 'Output tokens' },
 ];
+const WITH_COST = [...REPORTED, { value: 'cost', label: 'Cost', name: 'Estimated cost' } as const];
 
 /** So many days have the room to say each one's value over its bar. */
 const FEW_DAYS = 8;
@@ -32,16 +32,18 @@ const VALUE = '[@container(max-width:21rem)]:tracking-tighter';
 
 export function MeasureControl({
   value,
+  cost,
   onChange,
 }: {
-  value: UsageMetric;
-  onChange: (metric: UsageMetric) => void;
+  value: ChartMeasure;
+  cost: boolean;
+  onChange: (measure: ChartMeasure) => void;
 }) {
   return (
     <SegmentedControl
       kind="pressed"
       label="Chart"
-      items={CHART_METRICS}
+      items={cost ? WITH_COST : REPORTED}
       value={value}
       onChange={onChange}
     />
@@ -50,46 +52,51 @@ export function MeasureControl({
 
 export function DailyChart({
   days,
+  costs,
+  readAt,
   filters,
 }: {
   days: AdminUsageDay[];
+  /** Null where the relay recorded none, and from a server that does not give them by day. */
+  costs: AdminUsageDayCost[] | null;
+  /** When the answer was read. */
+  readAt: number;
   filters: AdminUsageFilters;
 }) {
-  const [metric, setMetric] = useState<UsageMetric>('turns');
+  const [chosen, setChosen] = useState<ChartMeasure>('turns');
   const [pointed, setPointed] = useState<number | null>(null);
   if (days.length === 0) return null;
-  const values = days.map((day) => metricValue(day.usage, metric));
-  const peak = Math.max(0, ...values.map((value) => value ?? 0));
+  const measure = chosen === 'cost' && !costs ? 'turns' : chosen;
+  const read = chartDays(days, measure, costs, readAt);
+  const peak = Math.max(0, ...read.map(({ value }) => value ?? 0));
   const few = days.length <= FEW_DAYS;
   const width = few ? 'w-3/5 max-w-14' : 'w-full max-w-16';
   const ticks = new Set(tickIndexes(days.length, FEW_DAYS));
   // The day pointed at, otherwise the latest.
-  const shown = pointed !== null && pointed < days.length ? pointed : days.length - 1;
-  const label = CHART_METRICS.find((item) => item.value === metric)?.label ?? '';
+  const shown = pointed !== null && pointed < days.length ? pointed : latestDay(days, readAt);
+  const name = WITH_COST.find((item) => item.value === measure)?.name ?? '';
   return (
     <Section
       title="Per day"
-      label={`${label} per day`}
-      actions={<MeasureControl value={metric} onChange={setMetric} />}
+      label={`${name} per day`}
+      actions={<MeasureControl value={measure} cost={costs !== null} onChange={setChosen} />}
     >
       <p className="text-right text-xs leading-5 tabular-nums text-secondary">
-        {dayReading(days[shown], metric)}
+        {read[shown].reading}
       </p>
       <div className={`relative mt-1 h-44 border-b border-border ${CHART}`}>
         {!few && (
           <>
             <div className="absolute inset-x-0 top-0 border-t border-dashed border-border-strong" />
             <span className="absolute left-0 top-1 text-xs tabular-nums text-muted">
-              {compactCount(peak)}
+              {read.find(({ value }) => value === peak)?.short ?? '0'}
             </span>
           </>
         )}
         <div className="flex h-full items-end gap-[3px] pt-6">
           {days.map((day, index) => {
-            const value = values[index];
+            const { value, partial, exact, reading } = read[index];
             const height = peak > 0 && value ? Math.max(2, (value / peak) * 100) : 0;
-            // A day with turns but no recorded value is unknown, not zero.
-            const unknown = value === null && day.usage.run_count > 0;
             const href = runsHref(filters, {
               dimension: 'day',
               since: day.since,
@@ -100,22 +107,22 @@ export function DailyChart({
                 key={day.date}
                 href={href ?? activityHref(filters)}
                 prefetch={false}
-                aria-label={dayReading(day, metric)}
-                title={value === null ? undefined : `${shortDay(day.date)}: ${number(value)}`}
+                aria-label={reading}
+                title={exact === null ? undefined : `${shortDay(day.date)}: ${exact}`}
                 onMouseEnter={() => setPointed(index)}
                 onMouseLeave={() => setPointed(null)}
                 onFocus={() => setPointed(index)}
                 onBlur={() => setPointed(null)}
                 className="group relative flex h-full min-w-0 flex-1 items-end justify-center focus-visible:outline-none"
               >
-                {unknown ? (
+                {value === null ? (
                   <span className={`block border-t-2 border-dotted border-muted ${width}`} />
                 ) : (
                   <span
                     data-shown={index === shown || undefined}
                     className={`block rounded-t transition-colors ${width} group-focus-visible:ring-2 group-focus-visible:ring-focus ${dayBarClass(
                       index === shown,
-                      isPartialDay(day),
+                      partial,
                       height,
                     )}`}
                     style={{ height: `${height}%` }}
@@ -126,7 +133,7 @@ export function DailyChart({
                     className={`absolute inset-x-0 mb-1 text-center text-xs leading-4 tabular-nums text-secondary ${VALUE}`}
                     style={{ bottom: `${height}%` }}
                   >
-                    <BarValue value={unknown ? null : (value ?? 0)} metric={metric} />
+                    <FittedFigure full={read[index].full} short={read[index].short} />
                   </span>
                 )}
               </Link>
@@ -153,29 +160,10 @@ export function DailyChart({
   );
 }
 
-/** Turns in full, or shortened as tokens are where their bars are too narrow for it. */
-function BarValue({ value, metric }: { value: number | null; metric: UsageMetric }) {
-  const short = compactCount(value);
-  const full = metric === 'turns' && value !== null ? number(value) : short;
-  return <FittedFigure full={full} short={short} />;
-}
-
 /** At both ends the label's box is as wide as its day, so a wider label stays inside the chart. */
 function tickPosition(index: number, total: number): React.CSSProperties {
   const minWidth = `${100 / total}%`;
   if (index === 0) return { left: 0, minWidth };
   if (index === total - 1) return { right: 0, minWidth };
   return { left: `${((index + 0.5) / total) * 100}%`, transform: 'translateX(-50%)' };
-}
-
-/** `Sep 23 · 1.2M · 17 turns`. */
-function dayReading(day: AdminUsageDay, metric: UsageMetric): string {
-  const name = `${shortDay(day.date)}${isPartialDay(day) ? ' (part of the day)' : ''}`;
-  const turns = day.usage.run_count;
-  if (turns === 0) return `${name} · no turns`;
-  const value = metricValue(day.usage, metric);
-  const turnText = `${number(turns)} turn${turns === 1 ? '' : 's'}`;
-  if (metric === 'turns') return `${name} · ${turnText}`;
-  if (value === null) return `${name} · ${turnText}, no usage reported yet`;
-  return `${name} · ${compactCount(value)} · ${turnText}`;
 }

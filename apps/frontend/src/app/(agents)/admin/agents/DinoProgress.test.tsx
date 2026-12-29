@@ -10,18 +10,22 @@ afterEach(cleanup);
 
 describe('DinoProgress', () => {
   it('reports a whole percentage inside 0–100 to assistive technology', () => {
-    const { rerender } = render(<DinoProgress progress={42.6} label="Downloading" />);
+    const { rerender } = render(
+      <DinoProgress progress={42.6} label="All online" name="Downloading" />,
+    );
     const bar = screen.getByRole('progressbar', { name: 'Downloading' });
     expect(bar).toHaveAttribute('aria-valuenow', '43');
     expect(screen.getByText('43%')).toBeInTheDocument();
-    rerender(<DinoProgress progress={140} label="Downloading" />);
+    rerender(<DinoProgress progress={140} label="All online" name="Downloading" />);
     expect(bar).toHaveAttribute('aria-valuenow', '100');
-    rerender(<DinoProgress progress={-3} label="Downloading" />);
+    rerender(<DinoProgress progress={-3} label="All online" name="Downloading" />);
     expect(bar).toHaveAttribute('aria-valuenow', '0');
   });
 
   it('draws a dinosaur with two strides that the stylesheet alternates', () => {
-    const { container } = render(<DinoProgress progress={10} label="Downloading" />);
+    const { container } = render(
+      <DinoProgress progress={10} label="All online" name="Downloading" />,
+    );
     const svg = container.querySelector('svg');
     expect(svg).toHaveAttribute('aria-hidden', 'true');
     expect(container.querySelector('.ui-dino-stride-a')).not.toBeNull();

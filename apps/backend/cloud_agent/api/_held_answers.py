@@ -1,4 +1,4 @@
-"""A relay's answers, which give back what their request held however they end.
+"""Answers that give back what their request held, however they end.
 
 Starlette stops pulling a body when its caller leaves, a send fails, its task is cancelled or
 the upstream raises, and runs a background task only when nothing was raised. So what the

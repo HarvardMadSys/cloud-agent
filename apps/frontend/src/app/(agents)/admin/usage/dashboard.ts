@@ -158,6 +158,11 @@ export function share(group: AdminUsageAggregate, whole: AdminUsageAggregate): n
   return 0;
 }
 
+/** None of the requests has a known price: recorded at no cost, but what they cost is unknown. */
+export function hasNoPrice(cost: { requests: number; unpriced_requests: number }): boolean {
+  return cost.requests > 0 && cost.unpriced_requests === cost.requests;
+}
+
 /** `Sep 23`, in UTC. */
 export function shortDay(value: string | null | undefined): string {
   const time = Date.parse(value ?? '');

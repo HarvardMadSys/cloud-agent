@@ -1,5 +1,7 @@
 'use client';
 
+import type { ReactNode } from 'react';
+
 /**
  * A progress bar with a pixel dinosaur running along it, shown while every server downloads an
  * agent version. It glides between the numbers the servers report, so a long download looks alive
@@ -45,21 +47,30 @@ const STRIDE_B_PATH = pixels(STRIDE_B, BODY.length);
 const HEIGHT = BODY.length + STRIDE_A.length;
 const WIDTH = BODY[0].length;
 
-export default function DinoProgress({ progress, label }: { progress: number; label: string }) {
+export default function DinoProgress({
+  progress,
+  label,
+  name,
+}: {
+  progress: number;
+  label: ReactNode;
+  /** What a screen reader calls it. */
+  name: string;
+}) {
   const value = Math.min(100, Math.max(0, Math.round(progress)));
   return (
-    <div className="mt-3 min-w-0">
-      <div className="flex items-baseline justify-between gap-3 text-xs text-secondary">
-        <span className="min-w-0 truncate">{label}</span>
+    <div className="min-w-0">
+      <div className="flex items-baseline justify-between gap-2 text-xs leading-4 text-secondary">
+        {label}
         <span className="shrink-0 tabular-nums">{value}%</span>
       </div>
       <div
         role="progressbar"
-        aria-label={label}
+        aria-label={name}
         aria-valuemin={0}
         aria-valuemax={100}
         aria-valuenow={value}
-        className="relative mt-1 h-9"
+        className="relative h-6"
       >
         <div className="absolute inset-x-0 bottom-0 h-1 rounded-full bg-surface-muted" />
         <div
@@ -69,11 +80,14 @@ export default function DinoProgress({ progress, label }: { progress: number; la
         {/* Its nose reaches the end of the bar at 100%, never past it. */}
         <div
           className="absolute bottom-1 transition-[left] duration-1000 ease-out"
-          style={{ left: `calc(${value}% - ${value / 100} * 1.75rem)` }}
+          style={{ left: `calc(${value}% - ${value / 100} * ${WIDTH}px)` }}
         >
           <svg
             viewBox={`0 0 ${WIDTH} ${HEIGHT}`}
-            className="h-6 w-7 text-foreground"
+            // One screen pixel to each of the drawing's.
+            width={WIDTH}
+            height={HEIGHT}
+            className="text-foreground"
             shapeRendering="crispEdges"
             aria-hidden="true"
           >

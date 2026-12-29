@@ -1,4 +1,4 @@
-"""The MCP relay's route table, frozen from before ``api/mcp_relay.py`` was split."""
+"""The MCP relay's route table, frozen from before the relay was split."""
 
 from __future__ import annotations
 
@@ -6,8 +6,8 @@ from typing import Any
 
 from fastapi.routing import APIRoute
 
-from cloud_agent.api import mcp_relay
 from cloud_agent.app import create_mcp_app
+from cloud_agent.relays.mcp import relay as mcp_relay
 
 _ROUTE = tuple[
     str,
@@ -29,7 +29,7 @@ ROUTES: tuple[_ROUTE, ...] = (
         "POST",
         "/v1/agent/mcp",
         "mcp_host_post",
-        "cloud_agent.api.mcp_relay",
+        "cloud_agent.relays.mcp.relay",
         "typing.Any",
         None,
         None,
@@ -41,7 +41,7 @@ ROUTES: tuple[_ROUTE, ...] = (
         "GET",
         "/v1/agent/mcp",
         "mcp_host_get",
-        "cloud_agent.api.mcp_relay",
+        "cloud_agent.relays.mcp.relay",
         "typing.Any",
         None,
         None,

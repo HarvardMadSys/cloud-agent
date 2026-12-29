@@ -243,14 +243,44 @@ const servers = (size: Size) => ({
   observed_at: iso(0),
 });
 
+/** The versions each server starts new tasks with. */
+const VERSIONS = { 'claude-code': '2.1.0', codex: '0.150.0', kilo: '7.1.0' };
+
 const runnerHosts = (size: Size) => ({
-  hosts: rows(size, 1, 8, (index) => host({ host: hostId(index) })),
+  hosts: rows(size, 1, 8, (index) =>
+    host({
+      host: hostId(index),
+      runtime_versions: VERSIONS,
+      runtime_versions_available: Object.fromEntries(
+        Object.entries(VERSIONS).map(([runtime, version]) => [runtime, [version]]),
+      ),
+    }),
+  ),
   active_host: null,
   execution_profile: 'trusted-v1',
   host_settings: {},
   host_setting_definitions: [],
   runtime_versions: {},
   observed_at: iso(0),
+});
+
+/** Kilo Code only comes with the sandbox image, so nothing newer is ever offered. */
+const upgrades = (size: Size) => ({
+  runtimes: rows(size, 2, 2, (index) => {
+    const runtime = ['claude-code', 'codex'][index] as 'claude-code' | 'codex';
+    return {
+      runtime,
+      current_version: VERSIONS[runtime],
+      default_version: VERSIONS[runtime],
+      latest_version: ['2.1.9', VERSIONS.codex][index],
+      latest_error: null,
+      update_available: index === 0,
+      upgrade: null,
+      source: 'npm',
+      publisher: null,
+    };
+  }),
+  registry_waiting_on: [],
 });
 
 /** The first server's load: an hour with a point a minute, up to the reading `runnerHosts` has. */
@@ -520,6 +550,7 @@ const READS = {
   security: [`${ADMIN}/overview/security-checks`, securityChecks],
   servers: [`${ADMIN}/servers`, servers],
   hosts: [`${ADMIN}/runner-hosts`, runnerHosts],
+  upgrades: [`${ADMIN}/runtime-upgrades`, upgrades],
   capacityHistory: [`${ADMIN}/runner-hosts/*/capacity-history?*`, capacityHistory],
   modelConnections: [`${ADMIN}/operator-model-connections`, modelConnections],
   modelUsage: [`${ADMIN}/operator-model-connections/*/usage?*`, modelUsage],
@@ -564,6 +595,7 @@ export const PAGES = {
     'capacityHistory',
   ],
   '/admin/sandboxes': ['sandboxes', 'servers'],
+  '/admin/agents': ['hosts', 'upgrades'],
   '/admin/models': ['modelConnections', 'modelUsage'],
   '/admin/database': ['tables', 'pgAdmin', 'backup'],
   '/admin/settings': ['hosts', 'archive'],

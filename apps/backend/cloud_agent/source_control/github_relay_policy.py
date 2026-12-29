@@ -321,7 +321,7 @@ def _decide_api(*, method: str, path: str, query: str, session_repos: Sequence[s
         # ``/hooks`` there while matching nothing denied here.
         return Decision(Outcome.REFUSE, "an empty path segment is not relayed")
     if any(segment in {".", ".."} for segment in lenient.split("/")):
-        # The relay refuses a dot segment before any of this (``api.github_relay``),
+        # The relay refuses a dot segment before any of this (``relays.github.relay``),
         # but read leniently, ``..;x`` and ``.. `` are one: a branch's
         # ``git/refs/heads/..;x/tags/v1`` would update a tag.
         return Decision(Outcome.REFUSE, "a dot segment is not relayed")

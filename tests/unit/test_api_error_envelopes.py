@@ -19,7 +19,6 @@ from cloud_agent.api import (
     admin_runtime_upgrades,
     host_archive_requests,
     mcp_connections,
-    mcp_relay,
     model_sign_in,
     turns,
 )
@@ -32,6 +31,7 @@ from cloud_agent.api.workspace_errors import _sandbox_manager_http_error
 from cloud_agent.application.model_connection_save import VerificationRefused
 from cloud_agent.application.model_sign_in import SignInLimitReached
 from cloud_agent.domain import conversation_refusals as refusals
+from cloud_agent.relays.mcp import relay as mcp_relay
 from cloud_agent.sandbox_manager.sandbox_manager_client import SandboxManagerError
 
 _NO_DATABASE = {

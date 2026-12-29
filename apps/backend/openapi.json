@@ -29265,7 +29265,7 @@
         "type": "object"
       },
       "RuntimeUpgradesResponse": {
-        "description": "Every agent the Settings page can update.",
+        "description": "Every agent the Agents page can update.",
         "properties": {
           "registry_waiting_on": {
             "description": "Online servers not yet on the saved registry; no update starts until empty.",

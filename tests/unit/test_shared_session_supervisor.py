@@ -45,7 +45,6 @@ from cloud_agent_host.container.sandbox_markers import (
     SandboxMarkers,
 )
 from cloud_agent_host.drivers import DriverError, InputOutcome
-from cloud_agent_host.manager_api.models import SharedSandboxIdentityRequest
 from cloud_agent_host.member_setup.member_homes import member_state_dir
 from cloud_agent_host.resident_transport import ResidentLaunch, ResidentTransportFactory
 from cloud_agent_host.runtimes.claude import member as claude_member
@@ -57,6 +56,7 @@ from cloud_agent_host.supervisor.shared_session_state import (
     SharedMemberManifest,
     SharedSessionDescriptor,
 )
+from cloud_agent_shared.contract.manager_start import SharedSandboxIdentityRequest
 from cloud_agent_shared.interrupted_runs import NumberedTurns
 from cloud_agent_shared.sandbox_archive_settings import SandboxArchivePolicy
 

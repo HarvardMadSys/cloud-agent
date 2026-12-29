@@ -11,22 +11,17 @@ import { accessDenied } from '../shared';
 /**
  * Every npm release of each agent the page can update. Not polled: npm adds a release a day at
  * most, and the control plane caches each list for an hour. A failed read is kept as that agent's
- * error and asked again the next time the tab opens; another registry reads every list again.
+ * error and asked again the next time the page opens.
  */
 export function useRuntimeVersions({
   runtimes,
-  enabled,
   onAccessDenied,
-  registry,
 }: {
   runtimes: string[];
-  enabled: boolean;
-  onAccessDenied: (cause: unknown) => void;
-  registry: string;
+  onAccessDenied: () => void;
 }): Record<string, RuntimeVersions> {
   const [lists, setLists] = useState<Record<string, RuntimeVersions>>({});
   const read = useRef<Record<string, RuntimeVersions>>({});
-  const source = useRef(registry);
   const denied = useRef(onAccessDenied);
   useEffect(() => {
     denied.current = onAccessDenied;
@@ -34,12 +29,7 @@ export function useRuntimeVersions({
   const wanted = runtimes.join('\n');
 
   useEffect(() => {
-    if (source.current !== registry) {
-      source.current = registry;
-      read.current = {};
-      setLists({});
-    }
-    if (!enabled || !wanted) return undefined;
+    if (!wanted) return undefined;
     // Each run asks for what it does not have yet, so a run replaced before its answers arrive
     // loses nothing.
     const controller = new AbortController();
@@ -57,14 +47,14 @@ export function useRuntimeVersions({
         .catch((cause: unknown) => {
           if (controller.signal.aborted) return;
           if (accessDenied(cause)) {
-            denied.current(cause);
+            denied.current();
             return;
           }
           keep(runtime, { runtime, versions: [], deprecated: null, error: getErrorMessage(cause) });
         });
     }
     return () => controller.abort();
-  }, [enabled, wanted, registry]);
+  }, [wanted]);
 
   return lists;
 }

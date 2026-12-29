@@ -13,6 +13,7 @@ import { JobDetail } from './JobDetail';
 import type { AgentJob } from '@/components/features/agents/types';
 import { skillSummary } from '@/test/skills';
 import { ForkConfirmDialog } from '@/components/features/agents/fork/DeferredForkDialog';
+import '@/test/composerParts';
 
 answerQueue('ajob_2', 'cancelled', { latest_turn_no: 2 });
 

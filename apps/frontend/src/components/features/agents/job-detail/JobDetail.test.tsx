@@ -62,6 +62,8 @@ import {
   sideChatFixture,
 } from '@/test/jobDetailTestFixtures';
 import { loadPopupParts } from '@/test/popupParts';
+import '@/test/composerParts';
+import '../conversation/reviewPrompt';
 
 beforeAll(loadPopupParts);
 

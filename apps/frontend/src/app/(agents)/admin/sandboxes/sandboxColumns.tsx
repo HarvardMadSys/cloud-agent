@@ -8,7 +8,7 @@ import { LiveText } from '@/lib/liveClock';
 import { AccountName } from '../accountNames';
 import { adminSandboxHref } from '../adminLinks';
 import { HostName } from '../serverNames';
-import { agentName } from '../settings/AgentVersions';
+import { agentName } from '../agents/agentNames';
 import { ago, countOf, Time } from '../shared';
 import { workplaceName, workplaceTitle } from '../workplace';
 import type { SandboxSortKey } from './inventory';
