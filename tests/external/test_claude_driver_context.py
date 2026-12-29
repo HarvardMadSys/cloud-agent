@@ -395,7 +395,7 @@ def test_a_fork_finds_its_turn_beside_commands_claude_does_not_run(native_driver
     for number, prompt in enumerate(sent, start=1):
         if not prompt.startswith("/"):
             asked = helper["Prompt"](*fork_prompt(prompt, 1, 1))
-            place = helper["place_in_history"](entries, number, len(sent), asked)
+            place = helper["place_of_prompt"](entries, asked)
             assert place == number
             ends[number] = helper["assistant_anchor"](entries, place)
     order = [entry["uuid"] for entry in entries]

@@ -156,6 +156,8 @@ _FORK = {
     "latest_native_turn_no": 1,
     "prompt_nth": 1,
     "prompt_of": 1,
+    "prompt_interrupted_to": 0,
+    "prompt_interrupted_after": 0,
     "own_sandbox_id": None,
     "files_point": None,
     "group_members": [{"thread_id": "athr_source"}],

@@ -24,6 +24,7 @@ if TYPE_CHECKING:
     from cloud_agent_host.member_setup.member_preparation import MemberPreparation
     from cloud_agent_host.resident_transport import ResidentLaunch, ResidentTransport
     from cloud_agent_shared.fork_prompt import ForkPrompt
+    from cloud_agent_shared.interrupted_runs import NumberedTurns
 
 #: What the rollout inventory's exec may hold of stdout: 4,096 children at the longest id
 #: it accepts, with room to spare.
@@ -146,7 +147,7 @@ class CodexMember(MemberLaunch):
         operation_id: str,
         source_id: str,
         source_native_turn_no: int,
-        latest_native_turn_no: int | None,
+        numbered: NumberedTurns | None,
         prompt: ForkPrompt | None,
         baseline: set[str] | None,
     ) -> str:
@@ -158,7 +159,7 @@ class CodexMember(MemberLaunch):
                 operation_id=operation_id,
                 source_id=source_id,
                 source_native_turn_no=source_native_turn_no,
-                latest_native_turn_no=latest_native_turn_no,
+                numbered=numbered,
                 prompt=prompt,
                 baseline=baseline,
             )

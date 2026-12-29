@@ -18,6 +18,7 @@ from tests.integration.storage.test_unadmitted_turn_sandbox import (
 from tests.support.follow_ups import append_follow_up
 from tests.support.session_forks import refused_fork
 
+from cloud_agent_shared.interrupted_runs import RUN_INTERRUPTED
 from cloud_agent_shared.shared_protocol import FORK_HELPER, SHARED_SANDBOX_HELPER_PINS
 
 pytestmark = [pytest.mark.dbtest, pytest.mark.asyncio]
@@ -132,7 +133,7 @@ async def test_a_fork_names_the_highest_number_of_its_chat(job_pool, job_store):
 async def test_a_fork_counts_the_turns_whose_prompts_end_alike(job_pool, job_store):
     """A prompt in the agent's history may have more before it, never after it."""
     jobs = await _chat(job_pool, job_store, [False, False, True, False, False])
-    prompts = ["go on", "/plan go  on", "go on", "please go on \n", "go on"]
+    prompts = ["go on", "/plan go  on", "go on", "go on \n", "please go on"]
     async with job_pool.acquire() as conn:
         await conn.execute(
             "UPDATE agent_sandboxes SET fork_helper_version = $1",
@@ -142,9 +143,14 @@ async def test_a_fork_counts_the_turns_whose_prompts_end_alike(job_pool, job_sto
             await conn.execute(
                 "UPDATE agent_jobs SET task_prompt = $2 WHERE id = $1", job["id"], prompt
             )
+        for job in (jobs[0], jobs[1], jobs[4]):
+            await conn.execute(
+                "UPDATE agent_jobs SET detail = $2 WHERE id = $1", job["id"], RUN_INTERRUPTED
+            )
     operation = await job_store.session_fork.prepare_session_fork(
-        source_job_id=jobs[4]["id"], user_id=jobs[4]["user_id"], idempotency_key="at-the-last"
+        source_job_id=jobs[3]["id"], user_id=jobs[3]["user_id"], idempotency_key="alike"
     )
     # The third prompt never reached the history, and the second is another text.
     assert operation is not None
-    assert (operation["prompt_nth"], operation["prompt_of"]) == (3, 3)
+    assert (operation["prompt_nth"], operation["prompt_of"]) == (2, 3)
+    assert (operation["prompt_interrupted_to"], operation["prompt_interrupted_after"]) == (1, 1)

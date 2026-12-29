@@ -19,11 +19,18 @@ class ForkPrompt(NamedTuple):
     #: Which of the equal turns it is, from 1, and how many the chat has.
     nth: int
     of: int
+    #: How many interrupted ones are among them, up to this turn and after it. The history may
+    #: lack their prompts.
+    interrupted_to: int = 0
+    interrupted_after: int = 0
 
 
-def fork_prompt(text: str, nth: int, of: int) -> ForkPrompt | None:
-    """The prompt ``text`` as the ``nth`` of ``of`` equal ones, or ``None`` if nothing tells it."""
+def fork_prompt(
+    text: str, nth: int, of: int, interrupted_to: int = 0, interrupted_after: int = 0
+) -> ForkPrompt | None:
+    """The prompt ``text`` as the ``nth`` of ``of`` equal ones; None if it cannot be compared."""
     text = text.strip()
     if not text or not 1 <= nth <= of:
         return None
-    return ForkPrompt(len(text), sha256(text.encode("utf-8", "surrogatepass")).hexdigest(), nth, of)
+    digest = sha256(text.encode("utf-8", "surrogatepass")).hexdigest()
+    return ForkPrompt(len(text), digest, nth, of, interrupted_to, interrupted_after)

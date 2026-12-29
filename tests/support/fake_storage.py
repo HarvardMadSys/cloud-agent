@@ -1161,6 +1161,8 @@ class FakeStorage(EmptySkillLibrary, EmptyAttachments, NoAccounts, AllCapabiliti
             ),
             "prompt_nth": 1,
             "prompt_of": 1,
+            "prompt_interrupted_to": 0,
+            "prompt_interrupted_after": 0,
             "source_activation_generation": sandbox.get("activation_generation", 1),
             "resident_slot_id": sandbox.get("resident_slot_id", 0),
             "target_thread_id": f"athr_fork_{self._next_job:04d}",

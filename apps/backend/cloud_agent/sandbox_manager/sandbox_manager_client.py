@@ -35,6 +35,7 @@ if TYPE_CHECKING:
     from contextlib import AbstractAsyncContextManager
 
     from cloud_agent_shared.fork_prompt import ForkPrompt
+    from cloud_agent_shared.interrupted_runs import NumberedTurns
 
 
 SHARED_SESSION_FORK_TIMEOUT_S = 180.0
@@ -1129,7 +1130,7 @@ class SandboxManagerClient:
         operation_id: str,
         source_native_session_id: str,
         source_native_turn_no: int,
-        latest_native_turn_no: int | None,
+        numbered: NumberedTurns | None,
         prompt: ForkPrompt | None,
         target_thread_id: str,
         target_slot_id: int,
@@ -1151,8 +1152,10 @@ class SandboxManagerClient:
                 "operation_id": operation_id,
                 "source_native_session_id": source_native_session_id,
                 "source_native_turn_no": source_native_turn_no,
-                "latest_native_turn_no": latest_native_turn_no,
-                **({} if prompt is None else {"prompt": prompt._asdict()}),
+                "latest_native_turn_no": numbered and numbered.latest,
+                "interrupted_to": numbered.interrupted_to if numbered else 0,
+                "interrupted_after": numbered.interrupted_after if numbered else 0,
+                "prompt": prompt and prompt._asdict(),
                 "target_thread_id": target_thread_id,
                 "target_slot_id": target_slot_id,
                 "source_launch": source_launch,

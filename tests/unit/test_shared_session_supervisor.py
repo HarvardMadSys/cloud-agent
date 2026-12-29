@@ -56,7 +56,7 @@ from cloud_agent_host.supervisor.shared_session_state import (
     SharedMemberManifest,
     SharedSessionDescriptor,
 )
-from cloud_agent_shared.fork_prompt import fork_prompt
+from cloud_agent_shared.interrupted_runs import NumberedTurns
 from cloud_agent_shared.sandbox_archive_settings import SandboxArchivePolicy
 
 if TYPE_CHECKING:
@@ -2936,12 +2936,10 @@ def test_native_fork_tracks_activity_but_does_not_lock_a_sibling_operation(
     manager = _Manager()
     factory = _TransportFactory()
     supervisor: SharedChatSessionSupervisor
-    prompt = fork_prompt("build it", 1, 2)
 
-    def native_forker(spec, source_transport, operation_id, target_launch, *asked):
+    def native_forker(spec, source_transport, operation_id, target_launch, *turn_nos):
         assert source_transport.native_session_id == "native-source"
-        assert operation_id == "fork-one"
-        assert asked == (1, 3, prompt)
+        assert (operation_id, turn_nos) == ("fork-one", (1, NumberedTurns(3), None))
         assert target_launch.plugins == source_transport.launch.plugins
         token, peer = supervisor.operation_opened("athr_peer")
         assert peer.operation_count == 1
@@ -2996,8 +2994,7 @@ def test_native_fork_tracks_activity_but_does_not_lock_a_sibling_operation(
         operation_id="fork-one",
         source_native_session_id="native-source",
         source_native_turn_no=1,
-        latest_native_turn_no=3,
-        prompt=prompt,
+        numbered=NumberedTurns(3),
         target_thread_id="athr_child",
         target_slot_id=2,
         source_launch=source_launch,
@@ -3033,10 +3030,10 @@ async def test_sandbox_manager_fork_materializes_reserved_target_and_replays_sta
     """A durable child reservation must neither block Fork nor erase its retry."""
     manager = _Manager()
     factory = _TransportFactory()
-    fork_calls: list[str] = []
+    fork_calls: list[tuple] = []
 
-    def native_forker(_spec, _transport, operation_id, _launch, *_turn_nos):
-        fork_calls.append(operation_id)
+    def native_forker(_spec, _transport, operation_id, _launch, *turn_nos):
+        fork_calls.append((operation_id, *turn_nos))
         return "native-child"
 
     supervisor = hooked_supervisor(manager, transport_factory=factory, native_forker=native_forker)
@@ -3065,7 +3062,7 @@ async def test_sandbox_manager_fork_materializes_reserved_target_and_replays_sta
         "members": [asdict(member) for member in members],
         "operation_id": "fork-reserved-target",
         "source_native_session_id": "native-source",
-        "source_native_turn_no": 1,
+        **{"source_native_turn_no": 1, "latest_native_turn_no": 3, "interrupted_after": 2},
         "target_thread_id": "athr_child",
         "target_slot_id": 2,
         "source_launch": asdict(_launch("athr_source", native_session_id="native-source", slot=0)),
@@ -3117,7 +3114,7 @@ async def test_sandbox_manager_fork_materializes_reserved_target_and_replays_sta
         assert refused.status_code == 409, refused.text
         assert "slot is already occupied" in refused.json()["detail"]
 
-    assert fork_calls == ["fork-reserved-target"]
+    assert fork_calls == [("fork-reserved-target", 1, NumberedTurns(3, 0, 2), None)]
     assert first.json()["target_native_session_id"] == "native-child"
     assert retried.json()["target_native_session_id"] == "native-child"
     assert retried.json()["target_residency_generation"] == 11
@@ -3128,7 +3125,7 @@ async def test_sandbox_manager_fork_materializes_reserved_target_and_replays_sta
 def test_native_fork_retry_rotates_only_source_and_hidden_child_processes():
     manager = _Manager()
     factory = _TransportFactory()
-    fork_calls: list[str] = []
+    fork_calls: list[tuple] = []
 
     def native_forker(_spec, _source_transport, operation_id, _target_launch, *_turn_nos):
         fork_calls.append(operation_id)

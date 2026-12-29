@@ -136,6 +136,12 @@ def _is_interrupt(entry: dict[str, Any], content: object) -> bool:
     )
 
 
+def _is_tool_result(content: object) -> bool:
+    return isinstance(content, list) and any(
+        isinstance(block, dict) and block.get("type") == "tool_result" for block in content
+    )
+
+
 def _is_command_output(content: object) -> bool:
     """Whether this is what a slash command printed, which follows the command's own record.
 
@@ -199,11 +205,7 @@ def _is_platform_user(entry: dict[str, Any]) -> bool:
         return False
     # Claude writes tool results as user-role records. They are continuations of
     # the same platform prompt, not a second native turn.
-    if isinstance(content, list) and any(
-        isinstance(block, dict) and block.get("type") == "tool_result" for block in content
-    ):
-        return False
-    return True
+    return not _is_tool_result(content)
 
 
 _COMMAND = re.compile(r"<command-name>(.*?)</command-name>", re.DOTALL)
@@ -226,25 +228,23 @@ def _prompt_texts(entry: dict[str, Any]) -> list[str]:
 
 
 class Prompt(NamedTuple):
-    """The prompt of the turn to fork at, as the control plane knows it.
+    """The prompt of the turn to fork at, as ``cloud_agent_shared.fork_prompt.ForkPrompt``.
 
     The platform puts files, skills and a goal before a prompt, so the text in the history ends
     with it. The same is asked of the chat's other turns to number the equal ones.
     """
 
-    #: Of the prompt's text without the space around it.
     length: int
     sha256: str
-    #: Which of the chat's turns that end with this text it is, and how many there are.
     nth: int
     of: int
+    interrupted_to: int
+    interrupted_after: int
 
     def is_in(self, entry: dict[str, Any]) -> bool:
         return any(
             len(text) >= self.length
-            and hashlib.sha256(
-                text[-self.length :].encode("utf-8", "surrogatepass")
-            ).hexdigest()
+            and hashlib.sha256(text[-self.length :].encode("utf-8", "surrogatepass")).hexdigest()
             == self.sha256
             for text in _prompt_texts(entry)
         )
@@ -254,25 +254,56 @@ class Prompt(NamedTuple):
 FORK_POINT_UNKNOWN = 3
 
 
-def place_in_history(
-    entries: list[dict[str, Any]], native_turn_no: int, prompts: int, prompt: Prompt | None
-) -> int | None:
-    """Which prompt of the history is the turn's, from 1; ``None`` if that cannot be told.
+def place_in_history(turn_no: int, held: int, latest: int, before: int, after: int) -> int | None:
+    """Where turn ``turn_no`` is in a history of ``held`` prompts, or None if that is not certain.
 
-    The text tells if the history holds it as often as the chat does, whatever else is missing.
-    Otherwise the number does, if the history holds as many ``prompts`` as the chat, or the turn is
-    the newest, and it finds no other text than the one that is there.
+    As ``place_in_history`` in the host's ``driver_errors.py``: a history that holds fewer prompts
+    than ``latest`` lacks some of its interrupted turns', of which ``before`` have a number up to
+    ``turn_no`` and ``after`` a higher one.
     """
-    held = [entry for entry in entries if _is_platform_user(entry)]
-    equal = [] if prompt is None else [
-        place for place, entry in enumerate(held, start=1) if prompt.is_in(entry)
-    ]
-    if prompt is not None and len(equal) == prompt.of:
-        return equal[prompt.nth - 1]
-    if len(held) != prompts and not native_turn_no == prompts > len(held) > 0:
+    missing = latest - held
+    if missing == 0:
+        return turn_no
+    if turn_no == latest > held > 0:
+        return held
+    lost = min(missing, before)
+    if not 0 < missing <= before + after or lost > max(0, missing - after) or lost >= turn_no:
         return None
-    place = min(native_turn_no, len(held))
-    return place if not equal or place in equal else None
+    return turn_no - lost
+
+
+def _was_stopped(entries: list[dict[str, Any]], start: int) -> bool:
+    """Whether the turn whose prompt is before ``start`` was stopped, so that it never succeeded."""
+    for entry in entries[start:]:
+        if entry.get("type") != "user" or not _is_main_entry(entry):
+            continue
+        content = (entry.get("message") or {}).get("content")
+        if _is_interrupt(entry, content):
+            return True
+        if not _is_tool_result(content):
+            return False
+    return False
+
+
+def place_of_prompt(entries: list[dict[str, Any]], prompt: Prompt) -> int | None:
+    """Where the turn of ``prompt`` is, or None if that is not certain.
+
+    Only the prompts with its text are counted. No record of another one, too many or missing,
+    can then move the Fork.
+    """
+    prompts = [index for index, entry in enumerate(entries) if _is_platform_user(entry)]
+    equal = [
+        place for place, index in enumerate(prompts, start=1) if prompt.is_in(entries[index])
+    ]
+    found = place_in_history(prompt.nth, len(equal), *prompt[3:])
+    if found is None:
+        return None
+    # A stopped turn may be one that Claude opened by itself for a message sent into a run, whose
+    # record has no mark in an old chat. It would stand in for a prompt that is missing.
+    stopped = {place for place in equal if _was_stopped(entries, prompts[place - 1] + 1)}
+    if equal[found - 1] in stopped or (stopped and any(prompt[4:])):
+        return None
+    return equal[found - 1]
 
 
 def _end_of_turn(entries: list[dict[str, Any]], start: int, end: int) -> int:
@@ -350,10 +381,10 @@ def keep_late_messages(session_id: str, directory: str) -> None:
 
 
 def main() -> None:
-    if len(sys.argv) not in (3, 4, 8):
+    if len(sys.argv) not in (3, 6, 9):
         raise SystemExit(
-            "usage: claude-session-fork <source-session-id> <native-turn-no>"
-            " [<prompts> [<length> <sha256> <nth> <of>]]"
+            "usage: claude-session-fork <source-session-id> <native-turn-no> [[<length> <sha256> "
+            "<nth>] <latest> <interrupted-to> <interrupted-after>]"
         )
     try:
         source_native_turn_no = int(sys.argv[2])
@@ -365,12 +396,12 @@ def main() -> None:
     place: int | None = source_native_turn_no
     try:
         entries = _session_entries(sys.argv[1], directory="/workspace")
-        if len(sys.argv) > 3:
-            prompt = None
-            if len(sys.argv) == 8:
-                length, sha256, nth, of = sys.argv[4:]
-                prompt = Prompt(int(length), sha256, int(nth), int(of))
-            place = place_in_history(entries, source_native_turn_no, int(sys.argv[3]), prompt)
+        if len(sys.argv) == 9:
+            length, sha256, *numbers = sys.argv[3:]
+            place = place_of_prompt(entries, Prompt(int(length), sha256, *map(int, numbers)))
+        elif len(sys.argv) == 6:
+            held = sum(map(_is_platform_user, entries))
+            place = place_in_history(source_native_turn_no, held, *map(int, sys.argv[3:]))
         if place is None:
             print("native history does not tell where the turn is", file=sys.stderr)
             raise SystemExit(FORK_POINT_UNKNOWN)

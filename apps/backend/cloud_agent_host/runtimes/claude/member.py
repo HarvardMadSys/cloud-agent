@@ -24,6 +24,7 @@ if TYPE_CHECKING:
     from cloud_agent_host.member_setup.member_preparation import MemberPreparation
     from cloud_agent_host.resident_transport import ResidentLaunch, ResidentTransport
     from cloud_agent_shared.fork_prompt import ForkPrompt
+    from cloud_agent_shared.interrupted_runs import NumberedTurns
 
 #: Continues the config's preparation: links the group's shared native history into it.
 _LINK_PROJECTS = """\
@@ -115,7 +116,7 @@ class ClaudeMember(MemberLaunch):
         operation_id: str,
         source_id: str,
         source_native_turn_no: int,
-        latest_native_turn_no: int | None,
+        numbered: NumberedTurns | None,
         prompt: ForkPrompt | None,
         baseline: set[str] | None,
     ) -> str:
@@ -123,13 +124,7 @@ class ClaudeMember(MemberLaunch):
         # settled source before the helper reads its historical boundary.
         source.close()
         return fork_session(
-            manager,
-            spec,
-            source_id,
-            source.launch,
-            source_native_turn_no,
-            latest_native_turn_no,
-            prompt,
+            manager, spec, source_id, source.launch, source_native_turn_no, numbered, prompt
         )
 
 
@@ -166,7 +161,7 @@ def fork_session(
     source_id: str,
     source_launch: ResidentLaunch,
     source_native_turn_no: int,
-    latest_native_turn_no: int | None = None,
+    numbered: NumberedTurns | None = None,
     prompt: ForkPrompt | None = None,
 ) -> str:
     """Write a child of ``source_id`` at its turn, as the source member; return its id."""
@@ -177,8 +172,7 @@ def fork_session(
             "claude-session-fork",
             source_id,
             str(source_native_turn_no),
-            *([] if latest_native_turn_no is None else [str(latest_native_turn_no)]),
-            *([] if latest_native_turn_no is None or prompt is None else map(str, prompt)),
+            *map(str, prompt or numbered or ()),
         ],
         env={
             "HOME": f"/home/agent-member-{source_launch.slot_id}",

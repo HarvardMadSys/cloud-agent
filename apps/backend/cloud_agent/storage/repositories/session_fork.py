@@ -1339,29 +1339,43 @@ class PostgresSessionForkRepository(SessionForkRepository):
             # From the native settlement, not the job's final state: a lease may expire between the
             # two, and later turns must still resolve to the provider's ordinal.
             result["source_native_turn_no"] = int(source["native_turn_no"] or 0)
-            # Whether a run was cut short, whose prompt the history may lack.
-            result["interrupted_run"] = await conn.fetchval(
-                "SELECT EXISTS (SELECT 1 FROM agent_jobs "
-                "WHERE thread_id = $1 AND POSITION($2 IN detail) > 0)",
+            # The runs that were cut short, up to this turn and after it: the history may lack
+            # their prompts. One without a number is in neither count, and no less a reason to count.
+            interrupted = await conn.fetchrow(
+                """
+                SELECT COUNT(*) > 0 AS interrupted_run,
+                       COUNT(*) FILTER (WHERE native_turn_no <= $3) AS interrupted_to,
+                       COUNT(*) FILTER (WHERE native_turn_no > $3) AS interrupted_after
+                FROM agent_jobs WHERE thread_id = $1 AND POSITION($2 IN detail) > 0
+                """,
                 operation["source_thread_id"],
                 RUN_INTERRUPTED,
+                result["source_native_turn_no"],
             )
+            result.update(interrupted)
             # The CLI's history has to hold as many prompts, or the number finds another turn.
             result["latest_native_turn_no"] = await conn.fetchval(
                 "SELECT COALESCE(MAX(native_turn_no), 0) FROM agent_jobs WHERE thread_id = $1",
                 operation["source_thread_id"],
             )
-            # Which of the turns that end with this turn's text it is, and how many there are.
+            # The same of the turns alone whose prompts end with this turn's text.
             result.update(
                 await conn.fetchrow(
                     """
-                    SELECT COUNT(*) FILTER (WHERE native_turn_no <= $2) AS prompt_nth,
-                           COUNT(*) AS prompt_of
-                    FROM agent_jobs
-                    WHERE thread_id = $1 AND native_turn_no IS NOT NULL
-                      AND RIGHT(RTRIM(task_prompt, E' \\t\\r\\n'), LENGTH($3::text)) = $3
+                    SELECT COUNT(*) FILTER (WHERE NOT later) AS prompt_nth,
+                           COUNT(*) AS prompt_of,
+                           COUNT(*) FILTER (WHERE cut_short AND NOT later) AS prompt_interrupted_to,
+                           COUNT(*) FILTER (WHERE cut_short AND later) AS prompt_interrupted_after
+                    FROM (
+                        SELECT native_turn_no > $3 AS later,
+                               POSITION($2 IN COALESCE(detail, '')) > 0 AS cut_short
+                        FROM agent_jobs
+                        WHERE thread_id = $1 AND native_turn_no IS NOT NULL
+                          AND RIGHT(RTRIM(task_prompt, E' \\t\\r\\n'), LENGTH($4::text)) = $4
+                    ) alike
                     """,
                     operation["source_thread_id"],
+                    RUN_INTERRUPTED,
                     result["source_native_turn_no"],
                     str(source["task_prompt"]).strip(),
                 )

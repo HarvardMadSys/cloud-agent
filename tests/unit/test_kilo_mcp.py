@@ -11,6 +11,7 @@ from cloud_agent_host.container.sandbox import SandboxError
 from cloud_agent_host.member_setup import tree_copy
 from cloud_agent_host.runtime_images import SOURCE_LABEL
 from cloud_agent_host.runtimes.http_bridge.kilo_mcp import (
+    KILO_MCP_BUILDS,
     KILO_MCP_PATCH_SHA256,
     KILO_MCP_VERSION,
     ensure_kilo_runtime,
@@ -25,6 +26,11 @@ PREFIX = f"/opt/runtimes/kilo/{KILO_MCP_VERSION}"
 def test_the_pinned_kilo_is_the_reviewed_isolation_build() -> None:
     """A Kilo pin bump must fail here until the isolation patch is reviewed against it."""
     assert SHARED_SANDBOX_RUNTIME_PINS["kilo"] == KILO_MCP_VERSION
+
+
+def test_every_kilo_version_chats_were_made_with_stays_reviewed() -> None:
+    """A chat keeps its version, so a pin bump adds a build and removes none. Extend this set."""
+    assert {"7.4.17"} <= set(KILO_MCP_BUILDS)
 
 
 # ── copying the patched build into a retained chat ────────────────────────
