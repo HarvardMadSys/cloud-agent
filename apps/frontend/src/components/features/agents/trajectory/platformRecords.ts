@@ -52,6 +52,8 @@ function phaseOf(step: TrajectoryStep): string | null {
 
 interface SetupRecords {
   records: TrajectoryStep[];
+  /** What the platform timed of the attempt's startup, from its claim on. */
+  timed: TrajectoryStep[];
   stages: SetupStage[];
   /** The agent took a step after them. */
   acted: boolean;
@@ -86,7 +88,7 @@ function readEnd(setup: SetupRecords, step: TrajectoryStep): void {
 }
 
 function setupStep(setup: SetupRecords, context: TurnContext): TrajectoryStep {
-  const { records, stages } = setup;
+  const { records, timed, stages } = setup;
   // What the agent reported of itself stays with its own record.
   const { harness: _harness, ...first } = records[0];
   const state = setupState(setup, context);
@@ -99,7 +101,9 @@ function setupStep(setup: SetupRecords, context: TurnContext): TrajectoryStep {
   return {
     ...first,
     key: `setup:${first.jobId}:${first.attemptId}`,
-    sourceEvents: records.flatMap((record) => record.sourceEvents),
+    sourceEvents: [...timed, ...records]
+      .flatMap((record) => record.sourceEvents)
+      .sort((left, right) => left.id - right.id),
     actor: 'workspace',
     ...stepName('sandboxSetup'),
     detail: setupDetail((name, vars) => translate('en', name, vars), read),
@@ -117,14 +121,31 @@ function list(step: TrajectoryStep, label: StepLabel): void {
   if (step.diagnostic) Object.assign(step, stepName(label), { listed: true });
 }
 
+const attemptOf = (step: TrajectoryStep) => JSON.stringify([step.jobId, step.attemptId]);
+
+/**
+ * The stages of each attempt's startup. The first of them come before its setup's first record,
+ * and they alone are no setup.
+ */
+function readTimed(steps: TrajectoryStep[]): Map<string, TrajectoryStep[]> {
+  const timed = steps.filter((step) => step.sourceEvents[0]?.event_type === 'stage');
+  const byAttempt = new Map<string, TrajectoryStep[]>();
+  for (const step of timed) {
+    const scope = attemptOf(step);
+    byAttempt.set(scope, [...(byAttempt.get(scope) ?? []), step]);
+  }
+  return byAttempt;
+}
+
 /**
  * Each attempt's setup records, from its first until the agent's first step. The records that are
  * no part of a setup and belong in the list are listed here.
  */
 function readSetups(steps: TrajectoryStep[]): SetupRecords[] {
   const setups = new Map<string, SetupRecords>();
+  const timedOf = readTimed(steps);
   for (const step of steps) {
-    const scope = JSON.stringify([step.jobId, step.attemptId]);
+    const scope = attemptOf(step);
     const setup = setups.get(scope);
     const phase = phaseOf(step);
     if (phase === null) {
@@ -132,7 +153,8 @@ function readSetups(steps: TrajectoryStep[]): SetupRecords[] {
       if (setup && agents && !step.diagnostic) setup.acted = true;
       if (setup) readEnd(setup, step);
     } else if (isStagePhase(phase) && !setup?.acted) {
-      const group = setup ?? { records: [], stages: [], acted: false };
+      const timed = timedOf.get(scope) ?? [];
+      const group = setup ?? { records: [], timed, stages: [], acted: false };
       group.records.push(step);
       group.stages.push(stageOf(step, phase));
       setups.set(scope, group);

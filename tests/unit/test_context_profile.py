@@ -153,6 +153,17 @@ def test_the_latest_size_is_unknown_when_only_earlier_requests_reported_theirs()
     assert profile["summary"]["latest_prompt_tokens"] is None
 
 
+def test_the_stages_of_a_startup_are_no_part_of_a_profile():
+    turn = _events(
+        ("stage", {"began": "startup"}),
+        ("stage", {"ended": "startup", "facts": {"startup_path": "new_group"}}),
+        ("lifecycle", {"phase": "init", "model": "claude-sonnet"}),
+        ("message", _claude_usage("msg_1", 10, 1000, 200, 1)),
+        ("stage", {"began": "startup"}),
+    )
+    assert _profile(turn) == _profile([event for event in turn if event["event_type"] != "stage"])
+
+
 def test_an_unsized_request_is_listed_once_its_answer_has_ended():
     """Its size may come with the end, so until then the one before it is the latest."""
     rows = [

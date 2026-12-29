@@ -76,7 +76,7 @@ if TYPE_CHECKING:
     import builtins
     from collections.abc import Callable
 
-    from cloud_agent_shared.operation_profiling import StageRecorder
+    from cloud_agent_shared.operation_profiling import StageObserver
 
 
 logger = logging.getLogger("cloud_agent_host.shared_session_supervisor")
@@ -484,7 +484,7 @@ class GroupLifecycleController:
         *,
         start_seq: int | _SameRun | None = _SAME_RUN,
         facts: SandboxActionFacts | None = None,
-        observer: StageRecorder | None = None,
+        observer: StageObserver | None = None,
         activation_owner: str | None = None,
         wait_until: float | None = None,
     ) -> tuple[ChatSandboxInspection, bool]:
@@ -1255,7 +1255,7 @@ class GroupLifecycleController:
         *,
         start_seq: int | _SameRun | None = _SAME_RUN,
         facts: SandboxActionFacts | None = None,
-        observer: StageRecorder | None = None,
+        observer: StageObserver | None = None,
         activation_owner: str | None = None,
         wait_until: float | None = None,
     ) -> ChatSandboxInspection:

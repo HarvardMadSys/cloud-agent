@@ -1,0 +1,24 @@
+{
+  "why": "A start that did not succeed. The call that failed told its stages, a stage of a newer host has no name here, the owner's Stop makes what failed after it stopped, and a stage told of after the startup is under the attempt.",
+  "runtime": "codex",
+  "events": [
+    {"event_type": "stage", "payload": {"began": "startup"}, "at": "2026-01-01T12:00:00.000Z"},
+    {"event_type": "stage", "payload": {"began": "supervisor_acquire"}, "at": "2026-01-01T12:00:00.100Z"},
+    {"event_type": "stage", "payload": {"within": "supervisor_acquire", "stages": [{"name": "container_start", "started_at": "2026-01-01T12:00:00.150+00:00", "duration_ms": 700, "state": "failed"}]}, "at": "2026-01-01T12:00:00.900Z"},
+    {"event_type": "stage", "payload": {"ended": "supervisor_acquire", "began": "warm_the_engine"}, "at": "2026-01-01T12:00:00.910Z"},
+    {"event_type": "stage", "payload": {"ended": "warm_the_engine", "began": "resident_start"}, "at": "2026-01-01T12:00:01.500Z"},
+    {"event_type": "lifecycle", "payload": {"phase": "cancelled_by_owner"}, "at": "2026-01-01T12:00:01.600Z"},
+    {"event_type": "stage", "payload": {"ended": "startup", "state": "failed", "facts": {"container_action": "start"}}, "at": "2026-01-01T12:00:01.700Z"},
+    {"event_type": "stage", "payload": {"within": "resident_start", "stages": [{"name": "cli_spawn", "started_at": "2026-01-01T12:00:01.510+00:00", "duration_ms": 80}]}, "at": "2026-01-01T12:00:01.800Z"}
+  ],
+  "spans": [
+    {"no": 0, "kind": "attempt", "state": "open"},
+    {"no": 1, "kind": "stage", "name": "startup", "state": "stopped", "started_at": "2026-01-01T12:00:00+00:00", "duration_ms": 1700, "facts": {"container_action": "start"}},
+    {"no": 2, "kind": "stage", "name": "supervisor_acquire", "parent": 1, "state": "done", "started_at": "2026-01-01T12:00:00.100000+00:00", "duration_ms": 810},
+    {"no": 3, "kind": "stage", "name": "container_start", "parent": 2, "state": "failed", "started_at": "2026-01-01T12:00:00.150000+00:00", "duration_ms": 700},
+    {"no": 4, "kind": "stage", "parent": 1, "state": "done", "started_at": "2026-01-01T12:00:00.910000+00:00", "duration_ms": 590},
+    {"no": 5, "kind": "stage", "name": "resident_start", "parent": 1, "state": "stopped", "started_at": "2026-01-01T12:00:01.500000+00:00", "duration_ms": 200},
+    {"no": 6, "kind": "event", "name": "cancelled_by_owner", "state": "done", "started_at": "2026-01-01T12:00:01.600000+00:00"},
+    {"no": 7, "kind": "stage", "name": "cli_spawn", "state": "done", "started_at": "2026-01-01T12:00:01.510000+00:00", "duration_ms": 80}
+  ]
+}
