@@ -54,7 +54,7 @@ async def _lost_host(pool: Any, store: Storage, monkeypatch, *, slots: int | Non
             ),
         )
         moved.append(job)
-    assert await store.host_pool.remove_host(host="runner-a") == "ok"
+    assert await store.host_pool.remove_host(host="runner-a", allow_unmoved=True) == "ok"
     await enrol_host(store, "runner-c", RESTORE_HOST)
     await pool.execute(
         "UPDATE agent_runner_hosts SET slots_total = $1 WHERE host = 'runner-c'", slots

@@ -14,7 +14,7 @@ import {
   tickIndexes,
   type ChartDay,
   type ChartMetric,
-} from './usagePresent';
+} from '@/lib/api/usagePresent';
 
 const CHART_LABEL: Record<ChartMetric, TranslationKey> = {
   tokens: 'usage.chart.tokens',

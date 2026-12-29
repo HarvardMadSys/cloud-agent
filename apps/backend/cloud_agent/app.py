@@ -181,7 +181,7 @@ def install_environment_errors(app: FastAPI) -> None:
 async def _api_lifespan(app: FastAPI) -> AsyncIterator[None]:
     """The main process's, with what the API keeps in memory for its own routes."""
     from cloud_agent.api._admitted_bodies import LargeBodies
-    from cloud_agent.api._terminal_access import TerminalAccess
+    from cloud_agent.application.chat_terminals import TerminalAccess
 
     async with lifespan(app):
         services = ApiServices(

@@ -38,6 +38,7 @@ vi.mock('@/lib/api/queueStatus', () => ({
     alarm: '',
     queue: {},
     servers_to_update: [],
+    removed_servers: [],
     checked_at: '',
   })),
 }));

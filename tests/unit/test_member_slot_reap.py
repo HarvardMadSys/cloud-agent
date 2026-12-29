@@ -10,13 +10,9 @@ from types import SimpleNamespace
 
 import pytest
 
-from cloud_agent_host.container.chat_sandbox import (
-    MEMBER_TMPFS_ROOT,
-    MEMBER_UID_BASE,
-    ChatSandboxManager,
-    ChatSandboxSpec,
-)
+from cloud_agent_host.container.chat_sandbox import ChatSandboxManager, ChatSandboxSpec
 from cloud_agent_host.container.chat_sandbox_members import MEMBER_REAPER_TARGET
+from cloud_agent_host.container.chat_sandbox_models import MEMBER_TMPFS_ROOT, MEMBER_UID_BASE
 from cloud_agent_host.container.sandbox import ContainerBackend
 from cloud_agent_host.member_setup.member_preparation import REQUEST_ENV
 from cloud_agent_host.subscription_sign_in import member_login_dir

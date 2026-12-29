@@ -13,7 +13,7 @@ import { toDisplayJob } from '../adapt/jobAdapter';
 import type { AgentJob } from '../types';
 import { OutcomeCard } from './RunOutcome';
 
-// `../JobDetail.test.tsx` covers the English.
+// `./JobDetail.test.tsx` covers the English.
 
 // Loaded first: these tests read Chinese synchronously.
 beforeAll(async () => {

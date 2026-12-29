@@ -2,7 +2,7 @@
 // Account security for an account that cannot open Settings because it waits for approval or no
 // longer has Agent use.
 import Link from 'next/link';
-import { useDocumentTitle } from '@/components/DocumentTitle';
+import { useDocumentTitle } from '@/components/ui/DocumentTitle';
 import { AccountSecurity } from '@/components/features/auth/AccountSecurity';
 import { LocalAccountGate } from '@/components/features/auth/LocalAccountGate';
 import { useAuth, useT } from '@/components/providers';

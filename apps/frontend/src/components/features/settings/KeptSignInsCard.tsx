@@ -15,11 +15,11 @@ import {
   PreTaskSignInDialog,
   type PreTaskSignInTarget,
 } from '../agents/workspace/PreTaskSignInDialog';
-import { SettingsGroup, SettingsSection } from './layout';
-import { subscriptionState } from './settingsReads';
+import { SettingsGroup, SettingsSection } from '@/components/ui/SettingsRows';
+import { subscriptionState } from '@/components/features/agents/settingsReads';
 import { useQuotaClock } from './SubscriptionQuotaBars';
 import { SubscriptionRow, type SubscriptionEntry } from './SubscriptionRow';
-import { SUBSCRIPTIONS_ANCHOR } from './navigation';
+import { SUBSCRIPTIONS_ANCHOR } from '@/lib/navigation';
 import '@/lib/i18n/dictionaries/keptSignIns';
 
 const NONE = 'none';

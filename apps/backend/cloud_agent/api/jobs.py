@@ -19,7 +19,6 @@ from cloud_agent.api._project_filter import (
     TemporaryFilter,
     require_single_project_filter,
 )
-from cloud_agent.api._workspace_access import _registered_sandbox_manager, _workspace_id
 from cloud_agent.api.deps import (
     get_agent_app_credentials,
     get_owner_directory,
@@ -27,6 +26,7 @@ from cloud_agent.api.deps import (
     get_storage,
     require_store,
 )
+from cloud_agent.application.chat_workspace import chat_workspace_id, registered_host
 from cloud_agent.application.job_admission import create_job_as
 from cloud_agent.application.pending_messages import settle_queue_when_possible
 from cloud_agent.application.terminal_coordination import resume_settled_terminal
@@ -226,9 +226,9 @@ async def _resume_terminals_after_cancel(job_store: Storage, job: JobRow) -> Non
         if job.get("thread_sandbox") is not None:
             async with asyncio.timeout(CANCEL_RESUME_TIMEOUT_S):
                 resumed = await resume_settled_terminal(
-                    _workspace_id(job),
+                    chat_workspace_id(job),
                     job_id=job_id,
-                    sandbox_manager=await _registered_sandbox_manager(job_store, job),
+                    sandbox_manager=await registered_host(job_store, job),
                 )
         if resumed:
             await job_store.sandbox.mark_terminal_resume_complete(job_id=job_id)

@@ -12,7 +12,8 @@ import re
 from collections import defaultdict
 from typing import TYPE_CHECKING
 
-from cloud_agent_host.container.chat_sandbox import CHAT_STATE_DIR, MEMBER_UID_BASE
+from cloud_agent_host.container.chat_sandbox import CHAT_STATE_DIR
+from cloud_agent_host.container.chat_sandbox_models import MEMBER_UID_BASE
 from cloud_agent_host.container.sandbox_files import PRIVATE_MEMBER_HOME_COLLECTIONS
 from cloud_agent_host.driver_errors import DriverError
 from cloud_agent_host.member_setup.member_preparation import MemberStep, run_member_steps
