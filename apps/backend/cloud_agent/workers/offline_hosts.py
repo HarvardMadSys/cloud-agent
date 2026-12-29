@@ -7,7 +7,7 @@ import time
 from typing import TYPE_CHECKING
 
 from cloud_agent.application.detached_work import start_detached
-from cloud_agent.deployment.operational_health import deliver_event
+from cloud_agent.deployment.operational_health import deliver_event, delivery_failure
 from cloud_agent.logging_utils import get_logger
 from cloud_agent.settings import number_setting
 
@@ -73,8 +73,7 @@ class OfflineHostAlerts:
         try:
             await deliver_event(HOST_OFFLINE_EVENT, {"host": host})
         except Exception as exc:
-            # Webhook URLs often contain credentials: never log the client's message or traceback.
-            logger.warning("operational alert delivery failed (%s)", type(exc).__name__)
+            logger.warning("operational alert delivery failed (%s)", delivery_failure(exc))
             self._waiting.add(host)
             return
         self._reported[host] = self._clock()
