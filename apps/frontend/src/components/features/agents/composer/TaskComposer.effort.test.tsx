@@ -2,7 +2,7 @@
 import '@testing-library/jest-dom/vitest';
 
 import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { createAgentJob, getAgentConfig, listRepoBranches } from '@/lib/api/agents';
 import type { AgentConfigApi } from '@/lib/api/agents';
@@ -25,6 +25,7 @@ import {
   runSettingsChip,
 } from '@/test/runSettings';
 import '@/test/composerParts';
+import { loadPopupParts } from '@/test/popupParts';
 
 const navigation = vi.hoisted(() => ({ push: vi.fn() }));
 vi.mock('next/navigation', () => ({ useRouter: () => navigation, usePathname: () => '/' }));
@@ -125,6 +126,8 @@ function storeDraft(fields: Record<string, unknown>) {
     }),
   );
 }
+
+beforeAll(loadPopupParts);
 
 beforeEach(() => {
   localStorage.clear();

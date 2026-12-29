@@ -1,14 +1,27 @@
 'use client';
 
-import { useEffect, useState, type ComponentType, type ReactNode } from 'react';
+import {
+  useEffect,
+  useState,
+  useSyncExternalStore,
+  type ComponentType,
+  type ReactNode,
+} from 'react';
 import { whenIdle } from './whenIdle';
+
+interface Arrival {
+  /** Whether the code is there. */
+  arrived: () => boolean;
+  /** Calls `tell` when it comes, until the function returned is called. */
+  onArrival: (tell: () => void) => () => void;
+}
 
 type OnDemand<P> = ComponentType<P> & {
   /** Download the code before the component is needed. After a failure it may be called again. */
   load: () => Promise<void>;
   /** Take the component from a page that brings its code itself, which then never waits for it. */
   provide: (component: ComponentType<P>) => void;
-};
+} & Arrival;
 
 export interface Waiting {
   failed: boolean;
@@ -30,38 +43,47 @@ export function onDemand<P extends object>(
   waiting: (props: P, state: Waiting) => ReactNode,
 ): OnDemand<P> {
   let Loaded: ComponentType<P> | undefined;
-  /** What stands in for the component now, to be told when a page brings it. */
   const waits = new Set<() => void>();
-  const load = async () => {
-    Loaded ??= await importer();
-  };
   const provide = (component: ComponentType<P>) => {
     Loaded = component;
-    waits.forEach((show) => show());
+    waits.forEach((tell) => tell());
+  };
+  const load = async () => {
+    if (Loaded) return;
+    const component = await importer();
+    // A page may have brought it meanwhile.
+    if (!Loaded) provide(component);
+  };
+  const arrival: Arrival = {
+    arrived: () => Loaded !== undefined,
+    onArrival: (tell) => {
+      waits.add(tell);
+      return () => waits.delete(tell);
+    },
   };
   function OnDemandComponent(props: P) {
-    const [ready, setReady] = useState(Loaded !== undefined);
+    const ready = useArrived(arrival);
     const [attempt, setAttempt] = useState(1);
     const [failures, setFailures] = useState(0);
     useEffect(() => {
       if (ready) return undefined;
       let current = true;
-      const show = () => setReady(true);
-      waits.add(show);
-      load().then(
-        () => current && show(),
-        () => current && setFailures(attempt),
-      );
+      load().catch(() => current && setFailures(attempt));
       return () => {
         current = false;
-        waits.delete(show);
       };
     }, [ready, attempt]);
     if (ready && Loaded) return <Loaded {...props} />;
     const retry = failures > 0 ? () => setAttempt(failures + 1) : undefined;
     return <>{waiting(props, { failed: failures === attempt, retry })}</>;
   }
-  return Object.assign(OnDemandComponent, { load, provide });
+  return Object.assign(OnDemandComponent, { load, provide, ...arrival });
+}
+
+/** Whether a part's code is there, for what stands around it: both are drawn as it comes. */
+export function useArrived({ arrived, onArrival }: Arrival): boolean {
+  // The server too draws what a page brought itself.
+  return useSyncExternalStore(onArrival, arrived, arrived);
 }
 
 /** Download `component`'s code once the reader could ask for it. */

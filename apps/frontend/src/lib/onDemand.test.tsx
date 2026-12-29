@@ -2,6 +2,7 @@
 import '@testing-library/jest-dom/vitest';
 import { useEffect } from 'react';
 import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
+import { renderToString } from 'react-dom/server';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { onceIdle, onDemand, useLoadWhen } from './onDemand';
 
@@ -67,6 +68,12 @@ describe('onDemand', () => {
     expect(screen.getByText('Environment')).toBeInTheDocument();
     await OnDemand.load();
     expect(importer).not.toHaveBeenCalled();
+  });
+
+  it('is in the server’s HTML when a page has brought its code', () => {
+    const { OnDemand } = deferred();
+    OnDemand.provide(Dialog);
+    expect(renderToString(<OnDemand title="Environment" />)).toBe('<p>Environment</p>');
   });
 
   it('shows what is already open once a page brings its code, whatever its own download does', async () => {
