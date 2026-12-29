@@ -354,6 +354,18 @@ async def test_a_fork_is_told_on_which_side_of_its_message_runs_were_interrupted
     assert told == [(5, 0, 2), (5, 1, 1), (5, 2, 0)]
 
 
+async def test_an_interrupted_run_without_a_number_still_has_the_history_counted(
+    job_pool, job_store
+):
+    first, job, claim, sandbox = await _running_second_turn(job_pool, job_store)
+    assert await _interrupt(job_store, job, claim, sandbox)
+    await _finish(job_store, job, claim, "failed")
+    async with job_pool.acquire() as conn:
+        await conn.execute("UPDATE agent_jobs SET native_turn_no = NULL WHERE id = $1", job["id"])
+
+    assert _numbers_to_count(await _fork(job_pool, job_store, first)) == (1, 0, 0)
+
+
 async def test_a_fork_of_a_fork_is_told_of_the_runs_interrupted_before_both(
     job_pool, job_store, monkeypatch
 ):

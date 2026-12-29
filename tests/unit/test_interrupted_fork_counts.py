@@ -129,8 +129,17 @@ def _subsets(turns: range) -> Iterator[tuple[int, ...]]:
     ("runtime", "interrupted", "numbered"),
     [
         ("codex", {}, None),
-        ("codex", {"interrupted_to": 1, "interrupted_after": 0}, (3, 1, 0)),
-        ("claude-code", {"interrupted_to": 0, "interrupted_after": 2}, (3, 0, 2)),
+        ("codex", {"interrupted_run": True}, (3, 0, 0)),
+        (
+            "codex",
+            {"interrupted_run": True, "interrupted_to": 1, "interrupted_after": 0},
+            (3, 1, 0),
+        ),
+        (
+            "claude-code",
+            {"interrupted_run": True, "interrupted_to": 0, "interrupted_after": 2},
+            (3, 0, 2),
+        ),
         ("kilo", {}, (3, 0, 0)),
     ],
 )

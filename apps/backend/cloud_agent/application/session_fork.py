@@ -392,7 +392,7 @@ def _numbers_to_count(operation: dict[str, Any]) -> NumberedTurns | None:
     A run that was cut short has a number, though its prompt may not have reached the history.
     """
     interrupted = (operation.get("interrupted_to", 0), operation.get("interrupted_after", 0))
-    if any(interrupted) or operation["runtime_id"] in _COUNTED_RUNTIMES:
+    if operation.get("interrupted_run") or operation["runtime_id"] in _COUNTED_RUNTIMES:
         return NumberedTurns(int(operation["latest_native_turn_no"]), *interrupted)
     return None
 

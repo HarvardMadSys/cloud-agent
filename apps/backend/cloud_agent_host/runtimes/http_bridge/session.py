@@ -722,7 +722,7 @@ class HttpAgentLiveSession(JsonResidentSession[ResidentLiveRuntime]):
                 "id": request_id,
                 "type": "fork",
                 "source_native_turn_no": source_native_turn_no,
-                "latest_native_turn_no": numbered and numbered.latest,
+                "latest_native_turn_no": numbered.latest if numbered else None,
                 "interrupted_to": numbered.interrupted_to if numbered else 0,
                 "interrupted_after": numbered.interrupted_after if numbered else 0,
             }

@@ -68,8 +68,7 @@ class ForkPointUnknown(DriverError):
     def __init__(self) -> None:
         super().__init__(
             "This chat cannot be forked at this message, because the agent's own history does not "
-            "match the chat. You can go on with the chat. A Fork at another message, such as the "
-            "newest, may still work."
+            "match the chat. You can go on with the chat. A Fork at another message may still work."
         )
 
 
