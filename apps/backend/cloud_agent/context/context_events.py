@@ -14,12 +14,14 @@ from typing import Any, Literal
 from pydantic import BaseModel, ConfigDict, Field
 
 from cloud_agent.context.context_profile import profile_is_current
+from cloud_agent_shared.runtime_catalog import (
+    ContextEventKind as EventKind,
+    ContextEventSupport as EventSupport,
+    runtime_definition,
+)
 
-EventKind = Literal["injection", "compaction", "prune", "model_switch", "mode"]
 EVENT_KINDS: tuple[EventKind, ...] = ("injection", "compaction", "prune", "model_switch", "mode")
 MAX_VIEW_EVENTS = 500
-
-EventSupport = Literal["reported", "partly_reported", "not_reported"]
 
 
 class ContextEvent(BaseModel):
@@ -64,45 +66,14 @@ class EventCapability(BaseModel):
     reason: str | None = None
 
 
-_SUPPORT: dict[str, dict[EventKind, tuple[EventSupport, str | None]]] = {
-    "claude-code": {
-        "injection": ("partly_reported", "since_this_release"),
-        "compaction": ("reported", None),
-        "prune": ("not_reported", "claude_microcompact_unrecorded"),
-        "model_switch": ("reported", "turn_settings"),
-        # A mode the owner toggles inside the CLI is not stored.
-        "mode": ("partly_reported", "claude_plan_tools"),
-    },
-    "codex": {
-        "injection": ("partly_reported", "platform_only"),
-        "compaction": ("reported", None),
-        "prune": ("not_reported", "no_native_record"),
-        "model_switch": ("reported", "turn_settings"),
-        "mode": ("not_reported", "platform_fixed_mode"),
-    },
-    "pi": {
-        "injection": ("partly_reported", "since_this_release"),
-        "compaction": ("reported", None),
-        "prune": ("not_reported", "no_native_record"),
-        "model_switch": ("reported", "per_request"),
-        "mode": ("not_reported", "platform_fixed_mode"),
-    },
-    "opencode": {
-        "injection": ("partly_reported", "since_this_release"),
-        "compaction": ("reported", None),
-        "prune": ("not_reported", "opencode_prune_off"),
-        "model_switch": ("reported", "turn_settings"),
-        "mode": ("not_reported", "platform_fixed_mode"),
-    },
-}
-_SUPPORT["kilo"] = {
-    **_SUPPORT["opencode"],
-    # 7.4.17 prunes before a request whose payload is too large; its end-of-turn prune is off.
-    "prune": ("partly_reported", "kilo_payload_limit_only"),
-}
 _UNKNOWN: dict[EventKind, tuple[EventSupport, str | None]] = dict.fromkeys(
     EVENT_KINDS, ("not_reported", "unknown_runtime")
 )
+
+
+def _recorded(runtime: str) -> Mapping[EventKind, tuple[EventSupport, str | None]]:
+    definition = runtime_definition(runtime)
+    return (definition.context_events if definition else {}) or _UNKNOWN
 
 
 def event_capabilities(runtimes: Sequence[str]) -> list[EventCapability]:
@@ -110,7 +81,7 @@ def event_capabilities(runtimes: Sequence[str]) -> list[EventCapability]:
     return [
         EventCapability(runtime=runtime, kind=kind, support=support, reason=reason)
         for runtime in runtimes
-        for kind, (support, reason) in _SUPPORT.get(runtime, _UNKNOWN).items()
+        for kind, (support, reason) in _recorded(runtime).items()
     ]
 
 

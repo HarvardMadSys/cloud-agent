@@ -30,7 +30,7 @@ vi.mock('next/navigation', () => ({
 vi.mock('@/components/features/auth/ProtectedRoute', () => ({
   ProtectedRoute: ({ children }: { children: React.ReactNode }) => <>{children}</>,
 }));
-vi.mock('@/components/features/agents/firstRun', () => ({
+vi.mock('@/components/features/agents/composer/firstRun', () => ({
   FirstRunProvider: ({ children }: { children: React.ReactNode }) => <>{children}</>,
 }));
 vi.mock('@/components/features/agents/agentPush', async (original) => ({

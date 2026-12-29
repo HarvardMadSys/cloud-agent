@@ -260,8 +260,13 @@ class SandboxRepository(Protocol):
         ttl_seconds: float = 300,
         for_cleanup: bool = False,
         cleanup_archive_key: str | None = None,
+        cleanup_status: int | None = None,
     ) -> bool:
-        """Extend an unexpired exact worker claim before bounded host cleanup."""
+        """Extend an unexpired exact worker claim before bounded host cleanup.
+
+        ``cleanup_status`` is the host's answer that the first cleanup of a request follows. It is
+        kept in the sandbox's events.
+        """
         ...
 
     async def set_admin_archived(
