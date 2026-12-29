@@ -240,6 +240,9 @@ def test_a_refusal_whose_text_never_ends_does_not_hold_the_cli(upstream, bridge,
     ],
 )
 def test_the_cli_hears_when_to_try_again(upstream, bridge, headers, expected):  # noqa: F811
+    if expected is None and bridge[0].client == "responses":
+        # Claude Code has waits of its own. Codex would fail the turn.
+        expected = "1"
     upstream.respond = _refuse(429, {"error": {"message": "slow down"}}, headers)
     assert _retry_after(bridge) == expected
 
@@ -266,8 +269,33 @@ def test_codex_keeps_its_own_waits_at_a_server_error(upstream, bridge, status): 
 
 
 def _pass(server, seconds: float) -> None:
-    ends = server.codex_waits._ends
-    ends.update({key: until - seconds for key, until in ends.items()})
+    requests = server.codex_waits._requests
+    requests.update({key: (ends - seconds, tries) for key, (ends, tries) in requests.items()})
+
+
+@pytest.mark.parametrize("headers", [{}, {"retry-after": "1"}, {"retry-after-ms": "200"}])
+def test_codex_waits_longer_from_try_to_try(upstream, headers):  # noqa: F811
+    """It tries five more times, so a second before each would be over in five."""
+    server, port = _serve(binding := _binding("responses"))
+    try:
+        upstream.respond = _refuse(429, {"error": {"message": "slow down"}}, headers)
+        waits = [_retry_after((binding, port)) for _ in range(6)]
+        assert waits == ["1", "4", "9", "15", "20", None]
+    finally:
+        server.shutdown()
+        server.server_close()
+
+
+@pytest.mark.parametrize("code", ["insufficient_quota", "budget_exceeded"])
+def test_codex_does_not_wait_for_a_quota_that_is_used_up(upstream, code):  # noqa: F811
+    server, port = _serve(binding := _binding("responses"))
+    try:
+        refused = {"error": {"message": "check your plan", "type": code}}
+        upstream.respond = _refuse(429, refused, {"retry-after": "5"})
+        assert _retry_after((binding, port)) is None
+    finally:
+        server.shutdown()
+        server.server_close()
 
 
 def test_codex_waits_a_minute_in_all_for_one_answer(upstream):  # noqa: F811

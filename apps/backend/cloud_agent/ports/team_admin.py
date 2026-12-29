@@ -1,7 +1,7 @@
 """The platform administrator's read-only view of every team.
 
-Unlike :class:`~cloud_agent.ports.teams.TeamRepository`, nothing here is fenced
-by membership: the route that reaches it requires an Agent administrator.
+Unlike the ``teams`` capability, nothing here is fenced by membership: the
+route that reaches it requires an Agent administrator.
 """
 
 from __future__ import annotations

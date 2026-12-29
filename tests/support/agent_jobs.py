@@ -84,6 +84,26 @@ async def expire_attempt(pool, store: Storage, attempt_id: int) -> None:
         )
 
 
+async def as_released_by(pool, attempt_id: int, release: str) -> None:
+    """Leave of a released attempt's reason only what a control plane of that release wrote.
+
+    An ``earlier`` one wrote it to the event alone. For ``this`` one, the event is given another
+    reason, so that a reader of the event is found out.
+    """
+    if release == "earlier":
+        changed = await pool.fetchval(
+            "UPDATE agent_attempts SET release_reason = NULL WHERE id = $1 RETURNING TRUE",
+            attempt_id,
+        )
+    else:
+        changed = await pool.fetchval(
+            """UPDATE agent_job_events SET payload = '{"reason": "read_from_the_event"}'
+            WHERE attempt_id = $1 AND event_type = 'attempt_aborted' RETURNING TRUE""",
+            attempt_id,
+        )
+    assert changed
+
+
 def shared_claim_attestation() -> dict[str, object]:
     """Return the exact process-local fence required for shared work."""
     return {

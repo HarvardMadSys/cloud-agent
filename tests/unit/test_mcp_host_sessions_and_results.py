@@ -21,6 +21,7 @@ class Transport:
     def __init__(self, result=None):
         self.result = result or {"content": [{"type": "text", "text": "done"}]}
         self.closed = False
+        self.secrets = []
         self.started = asyncio.Event()
         self.release = asyncio.Event()
         self.release.set()
@@ -30,6 +31,12 @@ class Transport:
         await self.release.wait()
         assert not self.closed, "the request's transport was closed while it was running"
         return self.result
+
+    def renew_secret(self, secret):
+        self.secrets.append(secret)
+
+    async def refused_by_policy(self):
+        return False
 
     async def terminate(self):
         pass
@@ -255,7 +262,10 @@ async def test_credential_rotation_does_not_interrupt_an_inflight_tool(monkeypat
     await opened[0].started.wait()
     try:
         second = await built.open(_connection(), secret="new", key=key)
-        assert second is not first
+        assert second is first and opened[0].secrets == ["new"]
+        # Nor does another sign-in, which has a session of its own.
+        third = await built.open(_connection(oauth_generation=1), secret="other", key=key)
+        assert third is not first
         assert not opened[0].closed
     finally:
         opened[0].release.set()

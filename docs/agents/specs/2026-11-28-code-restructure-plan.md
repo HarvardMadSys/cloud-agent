@@ -1,7 +1,7 @@
 # Restructuring the code: a plan
 
 - **Date**: 2026-11-28.
-- **Status**: proposed. Steps 0b, 0c, 4a and 4b have shipped, the last two as A2, A3 and A8 of [the frontend plan](2026-12-20-frontend-refactor.md), and code structure now maps every package and schema module, the first part of step 0a.
+- **Status**: proposed. Steps 0b, 0c, 4a and 4b have shipped, the last two as A2, A3 and A8 of [the frontend plan](2026-12-20-frontend-refactor.md), and code structure now maps every package and schema module, the first part of step 0a. [Layers and platform](2026-12-29-layers-and-platform.md), accepted, replaces phase 1 with folders named after the host's layers.
 - **Builds on**: the November structural refactor, whose record was deleted in #1186 once its work shipped (`git show fd18c99^:docs/agents/specs/2026-11-05-structural-refactor.zh-CN.md`); [Code structure](../../developer/code-structure.md); [AGENTS.md](../../../AGENTS.md) §2 to §4.
 
 ## Decision
@@ -273,8 +273,8 @@ There is no import-linter. Tests parse every import, relative, deferred and
   shrinks.
 - `tests/unit/test_storage_boundary.py`, `test_storage_ports.py` and
   `test_storage_ports_gate.py`: outside `storage/`, only `storage.assembly` is
-  imported, with no exceptions; every repository method belongs to exactly one
-  port.
+  imported, with no exceptions; a repository's own methods are its contract, and
+  the list of ports that repeat one only shrinks.
 
 These scan with `rglob`, so a module moved into a subpackage stays covered.
 Two checks walk one package level and would silently lose a module moved
@@ -641,9 +641,9 @@ a split with a move.
   and its I/O exemptions are keyed by path.
 - **`schemas/`** stays flat: it is documented as organized by domain, and
   `test_schema_package.py` checks the facade one level deep.
-- **`ports/` and `storage/_sql/`.** One port per capability is the design
-  `test_storage_ports.py` checks; the 44 SQL modules are private to storage and
-  named by table or concern.
+- **`storage/_sql/`.** The 44 SQL modules are private to storage and named by
+  table or concern. The ports are being removed since
+  ([code structure](../../developer/code-structure.md)).
 - **Package-name stutter** (`context/context_*`, `measurement/measurement_*`,
   `usage/usage_*`, `sandbox_manager/sandbox_manager_*`). Renames buy nothing and
   break searches and string patch targets.

@@ -14,6 +14,7 @@ from typing import TYPE_CHECKING, Any
 import pytest
 from httpx import ASGITransport, AsyncClient
 from tests.support.archive_policy import hooked_supervisor
+from tests.support.process_backend import ProcessBackend
 from tests.support.sandbox_manager_stand_ins import (
     ArchiveController,
     SharedSupervisor,
@@ -25,7 +26,6 @@ from tests.unit.test_sandbox_initial_uploads import _fake_s3, _policy
 from tests.unit.test_shared_session_supervisor import _members, _spec
 
 from cloud_agent_host.archive.sandbox_archive_runtime import SandboxArchiveController
-from cloud_agent_host.container.sandbox import ProcessBackend
 from cloud_agent_host.sandbox_manager import create_app
 from cloud_agent_host.supervisor.group_archive_policy import ControllerArchivePolicy
 from cloud_agent_shared.errors import SandboxError

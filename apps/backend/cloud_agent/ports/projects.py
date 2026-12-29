@@ -19,10 +19,8 @@ class ProjectRepository(Protocol):
         """List the owner's active named projects with their repositories and conversation counts."""
         ...
 
-    async def get_named_project(
-        self, *, user_id: str, project_id: str, include_deleted: bool = False
-    ) -> dict[str, Any] | None:
-        """Read one named project owned by ``user_id``, or ``None`` if absent."""
+    async def get_named_project(self, *, user_id: str, project_id: str) -> dict[str, Any] | None:
+        """Read one named project owned by ``user_id``, or ``None`` if absent or deleted."""
         ...
 
     async def create_named_project(
@@ -62,10 +60,6 @@ class ProjectRepository(Protocol):
             ProjectNotFound: The owner has no active project of this id.
             SelectedSessionForking: A conversation to delete is in an unfinished Fork.
         """
-        ...
-
-    async def list_thread_repositories(self, *, thread_id: str) -> list[dict[str, Any]]:
-        """Return the frozen repositories of ``thread_id`` ordered by ``ordinal``."""
         ...
 
     async def record_thread_repository_bases(

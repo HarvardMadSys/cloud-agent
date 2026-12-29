@@ -8,6 +8,7 @@ from types import SimpleNamespace
 
 import pytest
 from httpx import ASGITransport, AsyncClient
+from tests.support.process_backend import ProcessBackend
 from tests.unit.test_agent_runner import (
     _JOB,
     _Control,
@@ -16,7 +17,6 @@ from tests.unit.test_agent_runner import (
 )
 
 from cloud_agent_host.claimed_job import LeaseLost
-from cloud_agent_host.container.sandbox import ProcessBackend
 from cloud_agent_host.sandbox_manager import create_app
 from cloud_agent_host.sandbox_manager_client import SandboxManagerError
 from cloud_agent_host.supervisor.member_sessions import MemberSessions

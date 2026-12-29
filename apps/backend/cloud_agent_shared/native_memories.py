@@ -12,8 +12,8 @@ import re
 
 from pydantic import BaseModel, ConfigDict, Field
 
-#: The runtimes whose CLI keeps notes of its own in the sandbox by default.
-NATIVE_MEMORY_RUNTIMES = frozenset({"claude-code"})
+from cloud_agent_shared.runtime_catalog import runtime_definition
+
 #: The most notes one turn's end reads, the most recently modified.
 NATIVE_MEMORY_MAX_NOTES = 64
 #: The largest note read.
@@ -29,7 +29,8 @@ _NAME = re.compile(NATIVE_MEMORY_NAME_PATTERN)
 
 def keeps_native_memory(runtime_id: str) -> bool:
     """Whether ``runtime_id``'s CLI keeps notes in the sandbox that are imported."""
-    return runtime_id in NATIVE_MEMORY_RUNTIMES
+    definition = runtime_definition(runtime_id)
+    return definition is not None and definition.keeps_notes
 
 
 def is_note_name(name: str) -> bool:

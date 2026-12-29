@@ -16,9 +16,10 @@ from types import SimpleNamespace
 from typing import TYPE_CHECKING
 
 from tests.support.archive_policy import archives_turned_off
+from tests.support.process_backend import ProcessBackend
 
 from cloud_agent_host.container.retained_backend import RetainedChatBackend
-from cloud_agent_host.container.sandbox import ProcessBackend, SandboxError, TerminalProcess
+from cloud_agent_host.container.sandbox import SandboxError, TerminalProcess
 from cloud_agent_host.drivers import InputOutcome
 from cloud_agent_host.sandbox_manager import create_app
 from cloud_agent_host.supervisor.shared_session_state import (
@@ -177,6 +178,11 @@ class QuestionlessTurn:
     @staticmethod
     def overdue_events(_caught_up: object) -> list[object]:
         """No update waits for its time."""
+        return []
+
+    @staticmethod
+    def metered_events() -> list[object]:
+        """No request meter runs beside it."""
         return []
 
     @staticmethod

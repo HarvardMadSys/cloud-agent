@@ -10,6 +10,7 @@ import {
 } from '@/lib/api/agents';
 import { DeferredCreateRepositoryDialog } from './DeferredCreateRepositoryDialog';
 import { agentConfig } from '@/test/connectionConfig';
+import './CreateRepositoryDialog';
 
 vi.mock('@/lib/api/agents', () => ({
   createGitHubRepository: vi.fn(),

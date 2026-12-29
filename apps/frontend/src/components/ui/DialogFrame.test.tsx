@@ -202,11 +202,12 @@ describe('the source', () => {
     ]);
   });
 
-  it('gives a look of their own to two modals only', () => {
+  it('gives a look of their own to two modals and the drawer only', () => {
     expect(using(/<ModalLayer\b/)).toEqual([
       'components/features/agents/conversation/TurnScreenshots.tsx',
       'components/features/auth/TermsConsent.tsx',
       'components/ui/DialogFrame.tsx',
+      'components/ui/Drawer.tsx',
     ]);
   });
 });

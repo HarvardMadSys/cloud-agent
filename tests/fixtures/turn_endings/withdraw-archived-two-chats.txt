@@ -1,0 +1,45 @@
+The owner archives two chats at once, each with a queued round.
+
+locks, in order
+  - agent_threads chat-1: no key update
+    agent_threads chat-2: no key update
+  - agent_environment_bindings #1: key share
+    agent_environment_bindings #2: key share
+  - agent_jobs chat-2-turn-2: no key update
+    agent_jobs turn-2: no key update
+    agent_notification_changes chat-2-turn-2 job: no key update
+    agent_notification_changes turn-2 job: no key update
+
+rows
+agent_jobs chat-2-turn-2: updated
+  state: "queued" -> "cancelled"
+  cancel_requested: false -> true
+  terminal_resume_pending: false -> true
+  renewed updated_at, revision
+agent_jobs turn-2: updated
+  state: "queued" -> "cancelled"
+  cancel_requested: false -> true
+  terminal_resume_pending: false -> true
+  renewed updated_at, revision
+agent_notification_changes chat-2-turn-2 job: updated
+  terminal: false -> true
+  renewed change_xid, changed_at
+agent_notification_changes turn-2 job: updated
+  terminal: false -> true
+  renewed change_xid, changed_at
+agent_threads chat-1: updated
+  archived_at: null -> now
+  goal_state: "active" -> "paused"
+  goal_pause_reason: null -> "archived"
+  goal_revision: 1 -> 2
+  goal_pause_detail: null -> "the conversation was archived; resume the goal to continue it"
+  queue_settled_job_id: null -> "turn-2"
+  renewed updated_at, goal_updated_at, revision, last_activity_at
+agent_threads chat-2: updated
+  archived_at: null -> now
+  goal_state: "active" -> "paused"
+  goal_pause_reason: null -> "archived"
+  goal_revision: 1 -> 2
+  goal_pause_detail: null -> "the conversation was archived; resume the goal to continue it"
+  queue_settled_job_id: null -> "chat-2-turn-2"
+  renewed updated_at, goal_updated_at, revision, last_activity_at

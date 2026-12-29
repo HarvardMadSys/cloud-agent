@@ -195,7 +195,7 @@ class Listing:
             return await connect_streamable(config, client=client)
 
         monkeypatch.setattr(host, "connect_streamable", connect)
-        return host.McpHost(policy=EgressPolicy(allow_private=True))
+        return host.McpHost(policy=lambda: EgressPolicy(allow_private=True))
 
 
 _LOCAL = _connection(

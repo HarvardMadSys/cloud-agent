@@ -38,6 +38,15 @@ class UnresumedWriters:
     started_at: str
 
 
+def wait_for_capture(state: SharedSessionState, group: _Group) -> None:
+    """Wait until no program of the history runs. The caller holds the exclusive workspace."""
+    with state.lock:
+        state.wait_while_locked(
+            lambda: "the workspace is being saved" if group.history.running else None,
+            deadline=time.monotonic() + CAPTURE_END_S,
+        )
+
+
 def freeze_writers(
     state: SharedSessionState,
     group: _Group,
@@ -50,11 +59,7 @@ def freeze_writers(
 
     First a capture in progress ends: it runs as one of the users this stops.
     """
-    with state.lock:
-        state.wait_while_locked(
-            lambda: "the workspace is being saved" if group.history.running else None,
-            deadline=time.monotonic() + CAPTURE_END_S,
-        )
+    wait_for_capture(state, group)
     try:
         return state.manager.freeze_shared_writers(
             spec,

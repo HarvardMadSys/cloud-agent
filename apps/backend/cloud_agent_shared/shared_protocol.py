@@ -4,6 +4,8 @@ from __future__ import annotations
 
 import hashlib
 
+from cloud_agent_shared.runtime_catalog import RUNTIME_CATALOG
+
 #: Advertised by a replica that proved the shared-live contract from its own
 #: facts: its container backend, sandbox manager, image labels and pins, slots
 #: and drivers.
@@ -20,6 +22,12 @@ WORKSPACE_COPY_CAPABILITY = "workspace-copy-v1"
 #: Advertised by a host that refuses the repositories named as ``closed`` in a request for files or
 #: Git views, also in a folder that was renamed. Any other host would serve some of them.
 CLOSED_REPOSITORIES_CAPABILITY = "closed-repositories-v2"
+#: Advertised by a host whose restore of a chat's files first ends what a lost run left running.
+#: Any other host would let that go on writing into the restored files.
+LOST_RUN_CLEANUP_CAPABILITY = "lost-run-cleanup-v1"
+#: How a sandbox manager refuses to restore files, with a 409, while a run that may write to them
+#: has not ended there.
+RUNS_NOT_ENDED = "this waits for the workspace's runs to end"
 #: How long a host may take to give a forked chat its own files. It begins no step after that.
 FORK_FILES_S = 300.0
 #: How much longer the control plane waits: the step that was running may still end, and a failed
@@ -127,13 +135,10 @@ SHARED_DEPLOYMENT_CAPABILITY_PREFIX = "shared-sandbox-deployment:"
 #: The ``sampler_version`` of a retained member turn, whose container-level
 #: figures are refused.
 SHARED_MEMBER_ACCOUNTING_VERSION = "shared-member-v1"
+#: The version of each CLI in the sandbox image. To change one, change the CLI's
+#: ``image_version`` in the catalog and the image's build argument together.
 SHARED_SANDBOX_RUNTIME_PINS = {
-    "claude-code": "2.1.337",
-    "codex": "0.174.0",
-    "pi": "0.73.1",
-    "opencode": "1.18.9",
-    "kilo": "7.4.17",
-    "grok": "1.0.92",
+    entry.name: entry.image_version for entry in RUNTIME_CATALOG if entry.image_version
 }
 #: The helper that forks a native Claude session. A host replaces the image's by its own
 #: (``FORK_HELPER_CAPABILITY``), so a change of the script alone keeps its version. Asked for

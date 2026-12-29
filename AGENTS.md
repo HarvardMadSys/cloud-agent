@@ -105,6 +105,11 @@ Complexity and size limits only ratchet down (#771):
   at their current value. Lower or remove an entry when its file shrinks. A
   test fails when an entry is looser than its file. A listed complexity
   applies to every function in its file; keep new functions within 15 anyway.
+- `tests/unit/test_layers.py` refuses an import against the
+  [layers](docs/developer/code-structure.md#the-layers), except the ones that
+  `apps/backend/architecture.toml` lists. Delete an exception with its import
+  and lower `max_exceptions`; add none. A new top-level package or module needs
+  a layer in that file.
 - `tests/unit/test_distribution_neutrality.py` keeps mentions of one
   particular deployment of this code from growing, per file, against
   `tests/unit/distribution_neutrality_allowlist.json`. After removing mentions,
@@ -135,16 +140,21 @@ Complexity and size limits only ratchet down (#771):
   request, not the repository. Create no other top-level folder under
   `docs/`: tools that default elsewhere, such as the superpowers plugin's
   `docs/superpowers/`, must write to these folders instead.
-- The product has not been released. Until the first release there is no
-  previous release to support: hosts and the control plane are deployed
-  together, behind the exact-SHA readiness fence, and no code is kept for an
-  older release. Compute hosts the control plane installed (managed servers and
-  attached SSH servers) follow it: the new control plane rolls them forward
-  ([Compute resources](docs/developer/operations-compute.md)).
-- After the first release, mark code kept for an older release with a comment,
-  `COMPAT(remove-after=YYYY-MM-DD): <what makes it removable>`.
-  `tests/unit/test_compat_markers.py` fails after that date: remove the code,
-  or move the date and give the reason it must stay.
+- The control plane and its hosts are deployed from one commit, but not at the
+  same moment. The exact-SHA readiness fence only makes a new control plane
+  wait until one host runs its commit. Other hosts finish their turns first and
+  are rolled forward after it
+  ([Compute resources](docs/developer/operations-compute.md)). So a change to
+  what they send each other works for one release in both directions: an older
+  host with a newer control plane, and the reverse. Add a field or a route
+  first, and remove the old one in a later release. The same holds for a
+  migration, since the older control plane can still run while it is applied.
+  The runner and the Sandbox Manager of one host are replaced together and
+  need no such care.
+- Mark code kept for the previous release, such as an old field or route, with
+  a comment, `COMPAT(remove-after=YYYY-MM-DD): <what makes it removable>`, and
+  keep nothing older. `tests/unit/test_compat_markers.py` fails after that
+  date: remove the code, or move the date and give the reason it must stay.
 
 ## 5. Permanent rules
 
@@ -459,9 +469,12 @@ and the plan
 **Request meter.** A direct plan's CLI starts behind the same launcher, its
 loopback service in passthrough: bound to the connection's one upstream origin,
 it forwards the CLI's own requests and credentials unchanged, holds no key and
-issues no token. It only adds a size record per model request on the CLI's
-stderr (the character counts of the system prompt and tool schemas, never
-their text), which the host reports as a `request_prefix` event. It is not a
+issues no token. It only adds two records per model request on the CLI's
+stderr: the character counts of the system prompt and tool schemas, which the host
+reports as a `request_prefix` event, and at its end its times, sizes, status, model
+and the provider's ids, reported as a `model_request` event. Neither holds any text
+of the request or the answer. The sandbox can forge both, so the platform never acts
+on them. It is not a
 network proxy: the member's egress and the network rules stay the same, and a
 sibling that reaches its port can do nothing through it that the public egress
 does not already allow. A CLI pointed at its vendor's own host (Claude Code on

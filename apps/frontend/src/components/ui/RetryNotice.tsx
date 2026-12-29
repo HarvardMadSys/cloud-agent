@@ -4,6 +4,7 @@ import type { ReactNode } from 'react';
 
 import { useT } from '@/components/providers/LocaleProvider';
 
+import { buttonClass } from './Button';
 import { ErrorText } from './ErrorText';
 
 const LAYOUT = {
@@ -18,7 +19,7 @@ const TONE = {
   quiet: 'text-secondary',
 };
 
-const BUTTON = 'ui-button ui-button-secondary shrink-0';
+const BUTTON = `${buttonClass('secondary')} shrink-0`;
 /**
  * In the ink of the message. A finger gets 44px of height over the word, and more width only to its
  * right: the message before it can end in a button of its own.

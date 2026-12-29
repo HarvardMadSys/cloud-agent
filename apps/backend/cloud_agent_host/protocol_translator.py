@@ -59,9 +59,11 @@ from itertools import chain
 from typing import TYPE_CHECKING, Any, NoReturn
 from urllib.parse import urlsplit
 
+from cloud_agent_host.model_request_log import RequestLog
 from cloud_agent_shared.protocol_compat import (
     ANTHROPIC_MESSAGES,
     CATALOG_PLACEHOLDER,
+    CHAT_COMPLETIONS,
     CLIENTS,
     ENV_CLIENT,
     ENV_MODEL,
@@ -89,6 +91,7 @@ from cloud_agent_shared.request_prefix import RECORD_VERSION, measure, record_li
 if TYPE_CHECKING:
     from collections.abc import Callable, Iterator, MutableMapping
 
+    from cloud_agent_host.model_request_log import ModelRequest
     from cloud_agent_shared.protocol_compat.namespaces import ToolNames
 
 MIN_TOKEN_CHARS = 32
@@ -127,6 +130,8 @@ MAX_REFUSAL_BYTES = 64 * 1024
 #: tries five more times, and fails a 429 without ``Retry-After`` at once. Claude Code tells
 #: the chat of each wait and takes no more than 60 seconds for one.
 MAX_CODEX_WAIT_S = 60.0
+#: The shortest wait before each of those tries, also where the provider names none.
+CODEX_WAITS_S = (1, 4, 9, 15, 20)
 #: The requests this is known of at once, the oldest dropped first.
 MAX_CODEX_WAITS = 64
 #: Codex tries again at once when its wait is over. A 429 this long after the last allowed
@@ -249,32 +254,53 @@ class PrefixMeter:
 
 
 MAX_PENDING_RECORDS = 64
+#: As long as an answer's end waits for its request's record to be written.
+RECORD_WAIT_S = 0.5
 
 
 class RecordWriter:
     """Records written on one descriptor from a thread of their own.
 
-    A full pipe nobody reads stalls this writer, never a model request. The thread starts
+    A full pipe nobody reads stalls this writer. One wait for it runs to its limit, and no
+    other starts until the writer is past the record that wait was for. The thread starts
     with the first record, in the service process, after the fork.
     """
 
     def __init__(self, fd: int = 2) -> None:
         self._fd = fd
         self._queue: queue.Queue[bytes] = queue.Queue(MAX_PENDING_RECORDS)
-        self._start = threading.Lock()
         self._started = False
+        #: Guards the counts, and tells of each record written.
+        self._progress = threading.Condition()
+        self._queued = 0
+        self._written = 0
+        #: The last record a wait ran out on.
+        self._given_up = 0
+        #: The number of the record each thread queued last.
+        self._own = threading.local()
 
     def put(self, line: bytes) -> bool:
         """Queue ``line``; False when it was dropped instead."""
-        with self._start:
+        with self._progress:
             if not self._started:
                 threading.Thread(target=self._run, name="prefix-records", daemon=True).start()
                 self._started = True
-        try:
-            self._queue.put_nowait(line)
-        except queue.Full:
-            return False
+            try:
+                self._queue.put_nowait(line)
+            except queue.Full:
+                return False
+            self._queued += 1
+            self._own.number = self._queued
         return True
+
+    def flush(self, limit: float) -> None:
+        """Wait until the record this thread queued last is written, or ``limit`` seconds."""
+        number = getattr(self._own, "number", 0)
+        with self._progress:
+            if self._written < self._given_up:
+                return
+            if not self._progress.wait_for(lambda: self._written >= number, limit):
+                self._given_up = number
 
     def _run(self) -> None:
         while True:
@@ -283,7 +309,10 @@ class RecordWriter:
                 while view:
                     view = view[os.write(self._fd, view) :]
             except OSError:
-                continue  # A closed stderr: the record is lost, never a request.
+                pass  # A closed stderr: the record is lost, never a request.
+            with self._progress:
+                self._written += 1
+                self._progress.notify_all()
 
 
 _RECORDS = RecordWriter()
@@ -294,11 +323,16 @@ def emit_record(line: bytes) -> bool:
     return _RECORDS.put(line)
 
 
+def flush_records() -> None:
+    """Wait, at most :data:`RECORD_WAIT_S`, until this thread's last record is on stderr."""
+    _RECORDS.flush(RECORD_WAIT_S)
+
+
 class _ClientGone(Exception):
     """The CLI closed its connection: a cancelled request."""
 
 
-def _request_key(body: dict[str, Any]) -> bytes:
+def request_key(body: dict[str, Any]) -> bytes:
     """The same for each try of a request. The end of its conversation tells it apart."""
     items = body.get("messages") or body.get("input") or ""
     return hashlib.sha256(json.dumps([len(items), items[-2:]]).encode()).digest()
@@ -357,18 +391,21 @@ class _Patience:
 
 
 def _sse_payloads(
-    response: http.client.HTTPResponse, wait: _Wait
+    response: http.client.HTTPResponse, exchange: _Exchange
 ) -> Iterator[dict[str, Any] | None]:
     """Each JSON ``data:`` payload of the upstream stream, up to ``[DONE]`` and no further.
 
     ``None`` for a comment, which a provider sends to show that it is still at work.
     ``ValueError`` for an unreadable line: the answer is then unreadable, never shorter.
-    ``TimeoutError`` when lines but no payload came for as long as ``wait`` allows.
+    ``TimeoutError`` when lines but no payload came for as long as the exchange's
+    wait allows.
     """
+    wait = exchange.wait
     while True:
         line = response.readline(MAX_LINE_BYTES + 1)
         if not line:
             return
+        exchange.request.received(line)
         if len(line) > MAX_LINE_BYTES:
             raise ValueError("upstream line too long")
         text = line.decode("utf-8").strip()
@@ -430,7 +467,7 @@ def _opening(payloads: Iterator[dict[str, Any] | None]) -> list[dict[str, Any] |
     return opening
 
 
-def _seconds_to_wait(response: http.client.HTTPResponse) -> int | None:
+def seconds_to_wait(response: http.client.HTTPResponse) -> int | None:
     """When the provider says to try again: ``Retry-After`` in both its forms, or in ms.
 
     At least a second, since Codex tries again at once at zero until its tries are used up.
@@ -448,31 +485,44 @@ def _seconds_to_wait(response: http.client.HTTPResponse) -> int | None:
         return None
 
 
-class _CodexWaits:
-    """Until when each request that got a 429 may be tried again. Thread-safe."""
+class CodexWaits:
+    """What Codex is told at each 429 of a request about when to try again. Thread-safe."""
 
     def __init__(self) -> None:
         self._lock = threading.Lock()
-        self._ends: dict[bytes, float] = {}
+        #: Until when each request may be tried again, and the tries granted so far.
+        self._requests: dict[bytes, tuple[float, int]] = {}
 
-    def allows(self, key: bytes, seconds: int) -> bool:
-        """Whether Codex may be told to wait ``seconds`` more with this request."""
+    def __bool__(self) -> bool:
+        """Whether any request waits, so that an answer need not be looked up."""
+        return bool(self._requests)
+
+    def wait(self, key: bytes, said: int | None) -> int | None:
+        """The seconds until the next try, or ``None`` to have the turn fail now.
+
+        ``said`` is the provider's own wait. A short one is lengthened from try to try.
+        """
         now = time.monotonic()
         with self._lock:
-            ends = self._ends.get(key)
-            if ends is None or now > ends + CODEX_RETRY_GRACE_S:
-                ends = self._ends[key] = now + MAX_CODEX_WAIT_S
-            if len(self._ends) > MAX_CODEX_WAITS:
-                del self._ends[next(iter(self._ends))]
-            if now + seconds <= ends:
-                return True
-            # Codex fails the turn now.
-            self._ends.pop(key, None)
-            return False
+            ends, tries = self._requests.get(key, (-math.inf, 0))
+            if now > ends + CODEX_RETRY_GRACE_S:
+                ends, tries = now + MAX_CODEX_WAIT_S, 0
+            left = int(ends - now)
+            seconds = 0
+            if tries < len(CODEX_WAITS_S):
+                seconds = max(said or 0, min(CODEX_WAITS_S[tries], left))
+            if not 1 <= seconds <= left:
+                self._requests.pop(key, None)
+                return None
+            self._requests[key] = (ends, tries + 1)
+            if len(self._requests) > MAX_CODEX_WAITS:
+                del self._requests[next(iter(self._requests))]
+            return seconds
 
     def answered(self, key: bytes) -> None:
+        """Forget the waits of a request that got its answer."""
         with self._lock:
-            self._ends.pop(key, None)
+            self._requests.pop(key, None)
 
 
 class _Once:
@@ -658,7 +708,7 @@ class _Handler(BaseHTTPRequestHandler):
         binding = self.server.binding
         streaming = bool(chat.get("stream"))
         patience = self.server.patience
-        key = _request_key(body)
+        key = request_key(body)
         wait = patience.begin(key)
         if wait is None:
             _log("the provider kept this request waiting for too long")
@@ -666,12 +716,15 @@ class _Handler(BaseHTTPRequestHandler):
             waited = f"{MAX_QUIET_S / 60:.0f} minutes"
             self._error(400, f"The model provider sent no answer for {waited}.")
             return False
-        exchange = _Exchange(self.server.upstream, self.connection, wait)
+        sent = json.dumps(chat).encode()
+        request = self.server.requests.begin(CHAT_COMPLETIONS, request_bytes=len(sent))
+        request.model = binding.model
+        exchange = _Exchange(self.server.upstream, self.connection, wait, request)
         try:
             try:
                 response = exchange.send(
                     binding.path,
-                    json.dumps(chat).encode(),
+                    sent,
                     {
                         "authorization": f"Bearer {binding.api_key}",
                         "content-type": "application/json",
@@ -681,6 +734,7 @@ class _Handler(BaseHTTPRequestHandler):
                 )
             except (OSError, http.client.HTTPException):
                 _log("the provider could not be reached")
+                _record_unanswered(exchange)
                 self._error(502, "The model provider could not be reached.")
                 return False
             if response.status >= 300:
@@ -692,7 +746,11 @@ class _Handler(BaseHTTPRequestHandler):
             if streaming:
                 return self._relay_stream(response, body, prepared.names, exchange)
             return self._relay_json(response, body, prepared.names, exchange)
+        except _ClientGone:
+            request.end("cancelled")
+            raise
         finally:
+            request.end("cancelled" if exchange.cancelled else "failed")
             exchange.close()
             wait.end(answered=False)
 
@@ -711,6 +769,7 @@ class _Handler(BaseHTTPRequestHandler):
             said = exchange.read_refusal()
             full = refusals.full_context(said) if status in refusals.STATUSES else None
             if full is not None:
+                _record_unanswered(exchange)
                 self._refuse_full(full, body)
                 return
             if for_images and refusals.takes_no_images(said):
@@ -723,16 +782,18 @@ class _Handler(BaseHTTPRequestHandler):
                 raise _AskAgain(_Change.SIGNATURE)
             if message := refusals.longest_answer(said, body.get("max_tokens")):
                 _log("the model gives no answer this long")
+                _record_unanswered(exchange)
                 self._send_json(400, client_error(client, 400, message))
                 return
         shown = _upstream_status(status)
         plain = f"The model provider answered HTTP {status}."
-        wait = _seconds_to_wait(response)
-        if client == RESPONSES and wait is not None:
+        wait = seconds_to_wait(response)
+        if client == RESPONSES:
             # At a 5xx Codex has waits of its own, and tries up to 42 times.
-            granted = status == 429 and self.server.codex_waits.allows(_request_key(body), wait)
-            wait = wait if granted else None
+            waits = status == 429 and not refusals.quota_used_up(exchange.read_refusal())
+            wait = self.server.codex_waits.wait(request_key(body), wait) if waits else None
         headers = {} if wait is None else {"retry-after": str(wait)}
+        _record_unanswered(exchange)
         self._send_json(shown, client_error(client, shown, plain), headers)
 
     def _refuse_full(self, full: refusals.FullContext, body: dict[str, Any]) -> None:
@@ -749,7 +810,7 @@ class _Handler(BaseHTTPRequestHandler):
         exchange: _Exchange,
     ) -> bool:
         binding = self.server.binding
-        payloads = _sse_payloads(response, exchange.wait)
+        payloads = _sse_payloads(response, exchange)
         begin = _Once(self._begin_stream)
         opening: list[dict[str, Any] | None] = []
         if binding.client == ANTHROPIC_MESSAGES:
@@ -762,6 +823,7 @@ class _Handler(BaseHTTPRequestHandler):
             timer.cancel()
             full = refusals.full_context_in(opening[-1]) if opening else None
             if full is not None and begin.prevent():
+                _record_unanswered(exchange)
                 self._refuse_full(full, body)
                 return False
         begin()
@@ -779,6 +841,8 @@ class _Handler(BaseHTTPRequestHandler):
             exchange.keep()
             self.server.keep_answer(stream.answer)
         exchange.wait.end(answered=stream.succeeded)
+        if not stream.succeeded:
+            _record_unanswered(exchange)
         self._write(stream.finish())
         if not stream.succeeded:
             _log("the provider's stream did not finish")
@@ -804,11 +868,13 @@ class _Handler(BaseHTTPRequestHandler):
         binding = self.server.binding
         try:
             raw = response.read(MAX_RESPONSE_BYTES + 1)
+            exchange.request.received(raw)
             chat = json.loads(raw) if len(raw) <= MAX_RESPONSE_BYTES else None
         except (OSError, http.client.HTTPException, ValueError):
             chat = None
         full = refusals.full_context_in(chat) if isinstance(chat, dict) else None
         if full is not None:
+            _record_unanswered(exchange)
             self._refuse_full(full, body)
             return False
         answer = (
@@ -820,6 +886,7 @@ class _Handler(BaseHTTPRequestHandler):
         )
         if answer is None:
             _log("the provider's answer was unreadable or unfinished")
+            _record_unanswered(exchange)
             self._error(502, "The model provider's answer could not be read.")
             return False
         exchange.keep()
@@ -828,6 +895,11 @@ class _Handler(BaseHTTPRequestHandler):
             self.server.keep_answer({**said, "reasoning_content": reasoning_of(said)})
         self._send_json(200, answer)
         return True
+
+
+def _record_unanswered(exchange: _Exchange) -> None:
+    """Record a request that got no answer, before the CLI is told and can end its turn."""
+    exchange.request.end("cancelled" if exchange.cancelled else "failed")
 
 
 def shutdown_socket(sock: socket.socket | None) -> None:
@@ -1052,8 +1124,11 @@ class _Exchange:
     close, or an overlong drain, shuts the upstream socket down at once.
     """
 
-    def __init__(self, pool: _UpstreamPool, client: socket.socket, wait: _Wait) -> None:
+    def __init__(
+        self, pool: _UpstreamPool, client: socket.socket, wait: _Wait, request: ModelRequest
+    ) -> None:
         self.wait = wait
+        self.request = request
         self._pool = pool
         self._client = client
         self._connection = pool.take()
@@ -1083,12 +1158,22 @@ class _Exchange:
             self._response = early_answer(self._connection)
             if self._response is None:
                 raise
-            return self._response
+            return self._answered(self._response)
         self._sent = True
         if self._socket is not None:
             self._socket.settimeout(min(IDLE_TIMEOUT_S, self.wait.limit))
         self._response = self._connection.getresponse()
-        return self._response
+        return self._answered(self._response)
+
+    def _answered(self, response: http.client.HTTPResponse) -> http.client.HTTPResponse:
+        self.request.answered(response.status, response.getheader)
+        return response
+
+    @property
+    def cancelled(self) -> bool:
+        """Whether the CLI closed the request before it was settled."""
+        with self._lock:
+            return self._cancelled
 
     def read_refusal(self) -> bytes:
         """The start of a refused answer's body, as far as it comes in time."""
@@ -1105,10 +1190,12 @@ class _Exchange:
                 if not piece:
                     break
                 data += piece
+        self.request.received(data)
         return data
 
     def keep(self) -> None:
-        """The answer was relayed: keep the connection if it was read to the end first."""
+        """The answer was whole: keep the connection if it was read to the end first."""
+        self.request.end("completed")
         self.wait.end(answered=True)
         if not self._read_to_end():
             return
@@ -1184,8 +1271,11 @@ class _Server(LoopbackServer):
         super().__init__(sock, _Handler, _log)
         self.binding = binding
         self.meter = PrefixMeter(mode="translated")
+        self.requests = RequestLog(
+            mode="translated", emit=lambda line: emit_record(line), flush=flush_records
+        )
         self.upstream = _UpstreamPool(binding, ssl.create_default_context())
-        self.codex_waits = _CodexWaits()
+        self.codex_waits = CodexWaits()
         self.patience = _Patience()
         #: What an answer proved to be needed of each request. A new process asks again.
         self.changes: set[_Change] = set()

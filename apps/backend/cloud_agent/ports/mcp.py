@@ -185,8 +185,10 @@ class McpConnectionRepository(Protocol):
         replacing -- and the successful write clears the lease, because the
         refresher that lands is done holding it.
 
-        ``clear_refresh`` means the *previous* refresh token is gone -- an
-        issuer that rotates invalidates it. It is not a request to discard the
+        ``clear_refresh`` is for a completed sign-in: the *previous* refresh token
+        belonged to another grant, perhaps to another account, so it goes, and the
+        OAuth generation moves. A session opened under the old grant is then not
+        given the new token. It is not a request to discard the
         one being written: a rotating issuer returns a new refresh token in the
         same response, and writing NULL over it, which is what this column did,
         leaves every connection unable to renew once its access token expires.

@@ -60,27 +60,30 @@ class WorkspaceReferences:
         kind = "terminal" if terminal else "operation"
         with self._state.lock:
             group, member = self._state.member(thread_id)
-        self._lifecycle.recover_start_archive_completion(group)
-        with self._state.lock:
-            self._state.wait_for_start_locked(group, retry_failed=True)
-            if not self._state.holds_locked(group, member):
-                raise SessionLeaseLost(f"shared membership changed before {kind} admission")
-            group.lifecycle.admit(Operation.MUTATION)
-            fence = Fence.of(group, member)
-        admit_running(self._lifecycle, group, start_seq=start_seq, reuse=not terminal)
-        with self._state.lock:
-            self._state.wait_for_start_locked(group)
-            if not self._state.fenced_locked(fence):
-                raise SessionLeaseLost(f"shared sandbox lifecycle changed during {kind} admission")
-            group.lifecycle.admit(Operation.MUTATION)
-            self._state.join_run_locked(group, start_seq)
-            token = secrets.token_urlsafe(24)
-            tokens = group.terminal_tokens if terminal else group.operation_tokens
-            tokens[token] = thread_id
-            if not reads_only:
-                group.history.opened(token)
-            group.idle_deadline = None
-            return token, self._state.descriptor(group, member)
+        with self._state.admitting(group.spec.sandbox_id):
+            self._lifecycle.recover_start_archive_completion(group)
+            with self._state.lock:
+                self._state.wait_for_start_locked(group, retry_failed=True)
+                if not self._state.holds_locked(group, member):
+                    raise SessionLeaseLost(f"shared membership changed before {kind} admission")
+                group.lifecycle.admit(Operation.MUTATION)
+                fence = Fence.of(group, member)
+            admit_running(self._lifecycle, group, start_seq=start_seq, reuse=not terminal)
+            with self._state.lock:
+                self._state.wait_for_start_locked(group)
+                if not self._state.fenced_locked(fence):
+                    raise SessionLeaseLost(
+                        f"shared sandbox lifecycle changed during {kind} admission"
+                    )
+                group.lifecycle.admit(Operation.MUTATION)
+                self._state.join_run_locked(group, start_seq)
+                token = secrets.token_urlsafe(24)
+                tokens = group.terminal_tokens if terminal else group.operation_tokens
+                tokens[token] = thread_id
+                if not reads_only:
+                    group.history.opened(token)
+                group.idle_deadline = None
+                return token, self._state.descriptor(group, member)
 
     def terminal_closed(
         self,

@@ -1,4 +1,5 @@
 import { type Locator, type Page } from '@playwright/test';
+import { holdParts, part } from './buildParts';
 import { messageBox, overlaps, state, taskRow } from './fixture';
 import { expect, test } from './network-change';
 
@@ -527,7 +528,7 @@ for (const { size, control, role, name } of [
     const rest = await box(composer);
     await page.getByRole('button', { name: 'Agent, model and reasoning' }).click();
     const settings = page.getByRole('dialog', { name: 'Agent, model and reasoning' });
-    await expect(settings).toBeVisible();
+    await expect(settings.getByRole('listbox')).toBeVisible();
     const risen = await box(composer);
     expect(risen.y).toBeLessThan(rest.y);
     const pressed = await box(page.getByRole('button', { name: control }));
@@ -823,6 +824,95 @@ test('focus moves from Back to the first server once a slow MCP list has loaded'
   await page.keyboard.press('Escape');
   await expect(page.getByRole('menuitem', { name: /MCP servers/ })).toBeFocused();
 });
+
+test.describe('a picker opened from the keyboard before its list is downloaded', () => {
+  const control = (page: Page) =>
+    page.getByRole('button', { name: 'Model for this run', exact: true });
+  const popup = (page: Page) =>
+    page.getByRole('dialog', { name: 'Model for this run', exact: true });
+  const list = (page: Page) => popup(page).locator('[role="combobox"], [role="listbox"]').first();
+
+  test('holds focus, and gives it to the list', async ({ page }) => {
+    const parts = await holdParts(page, ['PickerList']);
+    await taskPage(page);
+    await control(page).press('Enter');
+    await expect(popup(page).getByText('Loading')).toBeVisible();
+    await expect(popup(page)).toBeFocused();
+    await page.keyboard.press('Space');
+    await page.keyboard.press('Enter');
+    await expect(popup(page)).toBeFocused();
+    parts.release();
+    await expect(list(page)).toBeFocused();
+    await page.keyboard.press('Escape');
+    await expect(popup(page)).toBeHidden();
+    await expect(control(page)).toBeFocused();
+  });
+
+  test('closes for a reader who tabs on, and takes no focus back', async ({ page }) => {
+    const parts = await holdParts(page, ['PickerList']);
+    await taskPage(page);
+    await control(page).press('Enter');
+    await expect(popup(page)).toBeFocused();
+    await page.keyboard.press('Tab');
+    const next = page.getByRole('button', { name: 'Reasoning for this run', exact: true });
+    await expect(next).toBeFocused();
+    await expect(popup(page)).toBeHidden();
+    const arrived = page.waitForResponse((response) =>
+      part('PickerList').some((file) => response.url().endsWith(file)),
+    );
+    parts.release();
+    await arrived;
+    await page.waitForTimeout(300);
+    await expect(next).toBeFocused();
+    await expect(popup(page)).toBeHidden();
+  });
+
+  test('has Retry in reach when the download fails', async ({ page }) => {
+    const parts = await holdParts(page, ['PickerList']);
+    parts.refuse(true);
+    await taskPage(page);
+    await control(page).press('Enter');
+    await expect(popup(page).getByRole('alert')).toContainText('could not be loaded');
+    await expect(popup(page)).toBeFocused();
+    await page.keyboard.press('Tab');
+    const retry = popup(page).getByRole('button', { name: 'Retry' });
+    await expect(retry).toBeFocused();
+    // Refused once more: Retry keeps focus.
+    await page.keyboard.press('Enter');
+    await expect(popup(page).getByRole('alert')).toContainText('could not be loaded');
+    await expect(retry).toBeFocused();
+    parts.refuse(false);
+    parts.release();
+    await page.keyboard.press('Enter');
+    await expect(list(page)).toBeFocused();
+    await expect(popup(page).getByRole('option').first()).toBeVisible();
+  });
+});
+
+for (const [name, file] of [
+  ['MCP servers', 'McpSubmenu'],
+  ['SSH servers', 'SshSubmenu'],
+]) {
+  test(`${name} opened before the list is downloaded keep focus in the menu`, async ({ page }) => {
+    await page.route('**/api/v1/agent/mcp/connections', (route) =>
+      route.fulfill({ json: { connections: [mcpConnection('Mine')], templates: [] } }),
+    );
+    await page.route('**/api/v1/agent/ssh-servers', (route) =>
+      route.fulfill({ json: { configured: true, servers: [sshServer('Mine')] } }),
+    );
+    const parts = await holdParts(page, [file]);
+    await newTask(page);
+    await page.getByRole('button', { name: 'Add to message' }).click();
+    await page.getByRole('menuitem', { name: new RegExp(name) }).click();
+    const panel = page.getByRole('dialog', { name });
+    await expect(panel.getByText('Loading')).toBeVisible();
+    await expect(panel.getByRole('button', { name: /Back/ })).toBeFocused();
+    parts.release();
+    await expect(panel.getByRole('switch', { name: 'Mine' })).toBeFocused();
+    await page.keyboard.press('Escape');
+    await expect(page.getByRole('menuitem', { name: new RegExp(name) })).toBeFocused();
+  });
+}
 
 test('in a window too short beside a task’s composer, Prompt options opens over it, on screen', async ({
   page,

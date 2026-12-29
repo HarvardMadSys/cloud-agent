@@ -842,6 +842,7 @@ class AdminDeletionMixin(SandboxRepositoryBase, SandboxRepository):
         ttl_seconds: float = 300,
         for_cleanup: bool = False,
         cleanup_archive_key: str | None = None,
+        cleanup_status: int | None = None,
     ) -> bool:
         if ttl_seconds <= 0:
             raise ValueError("deletion claim TTL must be positive")
@@ -861,6 +862,18 @@ class AdminDeletionMixin(SandboxRepositoryBase, SandboxRepository):
                 )
             ):
                 return False
+            if for_cleanup and not group["deletion_cleanup_required"]:
+                # The worker may end before it records the failure, and later attempts only clean up.
+                await self._record_trajectory_event(
+                    conn,
+                    group=group,
+                    event_type="deletion_cleanup_started",
+                    source="system",
+                    actor_id=_DELETION_WORKER,
+                    from_state="pending",
+                    to_state="pending",
+                    details={"request_id": request_id, "sandbox_manager_status": cleanup_status},
+                )
             await conn.execute(
                 RENEW_ADMIN_SANDBOX_DELETION_CLAIM_GROUP_SQL,
                 sandbox_id,
@@ -1199,6 +1212,7 @@ class AdminDeletionMixin(SandboxRepositoryBase, SandboxRepository):
                     "retry_exhausted": decision.retry_exhausted,
                     "retry_stopped": decision.retry_stopped,
                     "retry_class": decision.retry_class,
+                    "sandbox_manager_status": sandbox_manager_status,
                     "error": decision.error[:500],
                 },
             )

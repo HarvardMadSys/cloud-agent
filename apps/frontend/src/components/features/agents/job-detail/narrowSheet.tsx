@@ -1,8 +1,7 @@
 'use client';
 
-import { useEffect, useLayoutEffect, useRef, type RefObject } from 'react';
+import { useLayoutEffect, type RefObject } from 'react';
 import { inertOutside } from '@/components/ui/useModalDialog';
-import { isFreshEscape } from '@/lib/keyboardShortcuts';
 import { useMediaQuery } from '@/lib/useMediaQuery';
 import { ExitGhost } from '@/lib/exitGhost';
 
@@ -33,14 +32,8 @@ export function sheetRole(sheet: boolean) {
     : ({ role: 'region' } as const);
 }
 
-/**
- * While `panel` is an open sheet, the page behind it is inert and focus is inside it. With
- * `onEscape`, an Escape from outside the sheet and every other dialog goes to it instead of
- * stopping the run; the sheet's own handler takes those inside it.
- */
-export function useSheet(panel: RefObject<HTMLElement>, open: boolean, onEscape?: () => void) {
-  const escape = useRef(onEscape);
-  escape.current = onEscape;
+/** While `panel` is an open sheet, the page behind it is inert and focus is inside it. */
+export function useSheet(panel: RefObject<HTMLElement>, open: boolean) {
   useLayoutEffect(() => {
     const node = panel.current;
     if (!open || !node) return undefined;
@@ -49,21 +42,6 @@ export function useSheet(panel: RefObject<HTMLElement>, open: boolean, onEscape?
     const release = inertOutside(node, (element) => element.hasAttribute(SCRIM));
     if (!node.contains(document.activeElement)) node.focus({ preventScroll: true });
     return release;
-  }, [open, panel]);
-  useEffect(() => {
-    const node = panel.current;
-    if (!open || !node) return undefined;
-    const onKeyDown = (event: KeyboardEvent) => {
-      if (!isFreshEscape(event)) return;
-      const target = event.target instanceof Element ? event.target : null;
-      if (target && (node.contains(target) || target.closest(`${OTHER_DIALOG}, [role="menu"]`)))
-        return;
-      if (!escape.current) return;
-      event.preventDefault();
-      escape.current();
-    };
-    window.addEventListener('keydown', onKeyDown, true);
-    return () => window.removeEventListener('keydown', onKeyDown, true);
   }, [open, panel]);
 }
 

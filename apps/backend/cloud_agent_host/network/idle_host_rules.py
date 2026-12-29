@@ -71,8 +71,8 @@ class IdleHostRules:
         self._manager = manager
         self._failing = False
 
-    def renew(self) -> None:
-        """Ask the network lifecycle to renew the verification if it is getting old."""
+    def renew(self) -> bool:
+        """Renew the verification if it is getting old; ``False`` when it could not be."""
         try:
             self._manager.network.renew_host_rules()
         except SandboxError as exc:
@@ -87,3 +87,4 @@ class IdleHostRules:
             self._failing = True
         else:
             self._failing = False
+        return not self._failing

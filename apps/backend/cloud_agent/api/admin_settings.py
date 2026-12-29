@@ -4,14 +4,14 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING, Any, Protocol
 
-from fastapi import APIRouter, Depends, HTTPException, Request, Response
+from fastapi import Depends, HTTPException, Request
 from pydantic import BaseModel, ConfigDict, Field
 
 from cloud_agent import settings
+from cloud_agent.api._admin_router import admin_router
 from cloud_agent.api.deps import (
     get_client_ip,
     get_storage,
-    log_admin_action,
     require_store,
     verify_admin_access,
 )
@@ -20,14 +20,13 @@ from cloud_agent.deployment.operational_health import WebhookRefused, guard_webh
 from cloud_agent_shared.storable_fields import DbBigint
 
 if TYPE_CHECKING:
-    from cloud_agent.ports import AuditRepository, SettingsRepository
+    from cloud_agent.ports import SettingsRepository
 
 
 class _SettingsStorage(Protocol):
-    """The settings capability and the audit trail for accepted changes."""
+    """The settings capability, which records each accepted change."""
 
     settings: SettingsRepository
-    audit: AuditRepository
 
 
 class UpdateSettingsRequest(BaseModel):
@@ -82,14 +81,7 @@ async def _refuse_unreachable_webhook(changes: dict[str, Any]) -> None:
         ) from None
 
 
-def _no_store(response: Response) -> None:
-    response.headers["Cache-Control"] = "no-store"
-
-
-router = APIRouter(
-    prefix="/admin/agent/settings",
-    dependencies=[Depends(_no_store), Depends(verify_admin_access)],
-)
+router = admin_router("/admin/agent/settings")
 
 
 @router.get("")
@@ -114,14 +106,17 @@ async def update_settings(
     store: _SettingsStorage | None = Depends(get_storage),
     admin_id: str = Depends(verify_admin_access),
 ) -> dict[str, Any]:
-    """Validate and atomically persist the submitted settings, recording safe changes."""
+    """Validate the submitted settings, then persist and record them in one transaction."""
     storage = require_store(store)
     _refuse_managed(payload.settings)
     try:
         changes = settings.encode_changes(payload.settings)
         await _refuse_unreachable_webhook(payload.settings)
-        revision, encoded, previous = await storage.settings.update_settings(
-            changes, expected_revision=payload.expected_revision
+        revision, encoded = await storage.settings.update_settings(
+            changes,
+            expected_revision=payload.expected_revision,
+            actor_id=admin_id,
+            admin_ip=get_client_ip(request),
         )
     except settings.SettingsRevisionConflict:
         raise HTTPException(
@@ -151,27 +146,4 @@ async def update_settings(
             status_code=503,
             detail="Settings secrets cannot be loaded. Check the server encryption key.",
         ) from None
-    current_view = _settings_view(revision, encoded)
-    defaults = {
-        definition["key"]: definition["default"] for definition in current_view["definitions"]
-    }
-    safe_changes = {}
-    for key in changes:
-        if key in current_view["secret_configured"]:
-            safe_changes[key] = {
-                "previous": "[redacted]" if previous.get(key) else None,
-                "value": "[redacted]" if current_view["secret_configured"].get(key) else None,
-            }
-        else:
-            safe_changes[key] = {
-                "previous": previous.get(key, defaults.get(key)),
-                "value": current_view["values"].get(key),
-            }
-    await log_admin_action(
-        storage,
-        get_client_ip(request),
-        "agent.settings.update",
-        details={"revision": revision, "changes": safe_changes},
-        actor_id=admin_id,
-    )
-    return current_view
+    return _settings_view(revision, encoded)

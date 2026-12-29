@@ -90,7 +90,7 @@ async def upstream(monkeypatch: pytest.MonkeyPatch) -> AsyncIterator[Upstream]:
 
     monkeypatch.setattr(host_module, "connect_streamable", connect)
     monkeypatch.setattr(refresh, "_post", server.token)
-    built = McpHost(policy=EgressPolicy(allow_private=True, allow_plain_http=True))
+    built = McpHost(policy=lambda: EgressPolicy(allow_private=True, allow_plain_http=True))
     monkeypatch.setattr(mcp_runtime, "_HOST_INSTANCE", built)
     yield server
     await built.aclose()

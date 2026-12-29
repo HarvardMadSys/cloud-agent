@@ -9,7 +9,7 @@ import { markConversationRead } from '@/components/features/agents/sidebar/useCo
 import { usePathname } from 'next/navigation';
 import { ThreadHistoryButton } from '@/components/features/agents/conversation/ThreadHistoryButton';
 import { RetryNotice } from '@/components/ui/RetryNotice';
-import { JobDetail } from '@/components/features/agents/JobDetail';
+import { JobDetail } from '@/components/features/agents/job-detail/JobDetail';
 import { useFoldSidebarWhenSandboxStarts } from '@/components/features/agents/sidebar/sidebarFold';
 import {
   conversationAt,

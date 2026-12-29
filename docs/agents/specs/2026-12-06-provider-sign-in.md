@@ -53,11 +53,13 @@ another provider can implement it:
 2. **Token exchange.** The control plane posts JSON `{code, code_verifier, client_id,
    redirect_uri}` to the token URL and gets `{"access_token": <JWT>, "token_type": "Bearer",
    "expires_in": n}`. A 4xx answer other than 408 and 429 means the provider declined the code;
-   anything else without a token is an outage.
+   a 403 with `{"detail": {"error": {"type": "account_unavailable"}}}` means it declined the
+   person's account; anything else without a token is an outage.
 3. **Verification.** The token is an RS256 JWT whose key the keys URL publishes as a JWKS, by
    `kid`: an RSA signing key of at least 2048 bits. It must carry `iss` equal to the configured
    issuer, `aud` equal to the client id, `sub`, `iat` and `exp`. The keys are cached for five
-   minutes and fetched again for a `kid` the cache does not have, at most every 30 seconds.
+   minutes and fetched again for a `kid` the cache does not have, at most every 30 seconds. When the keys
+   URL is down, cached keys up to an hour old are used.
 
 Nothing secret is shared: the client is public and PKCE binds the code to the control plane's
 verifier; the token's signature is checked with the provider's published key.
