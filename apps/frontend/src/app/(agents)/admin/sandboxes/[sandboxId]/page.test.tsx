@@ -170,8 +170,9 @@ function serve(
   });
 }
 
-/** The page's second read, of the readings, does not answer: the history has to do alone. */
-const withoutReadings = () => vi.mocked(getAdminSandbox).mockReturnValue(new Promise(() => {}));
+/** The page's second read, of the readings, fails: the history has to do alone. */
+const withoutReadings = () =>
+  vi.mocked(getAdminSandbox).mockRejectedValue(new Error('No readings'));
 
 async function open() {
   const view = render(<AdminSandboxPage />);
@@ -547,6 +548,22 @@ describe('its deletion', () => {
       expect(link).not.toHaveAttribute('href', archive);
   });
 
+  it('waits for the attempts of a deletion, which stand over the history', async () => {
+    const readings = deferred<AdminSandboxDetail>();
+    serve({ deletion_state: 'failed', deletion_error: 'S3 upload failed.' });
+    vi.mocked(getAdminSandbox).mockReturnValue(readings.promise);
+    render(<AdminSandboxPage />);
+    await screen.findByRole('heading', { name: 'Fix login' });
+    expect(screen.queryByRole('region', { name: 'History' })).not.toBeInTheDocument();
+    await act(async () =>
+      readings.resolve({
+        ...adminSandboxDetail('sandbox/one'),
+        sandbox: sandbox({ deletion_state: 'failed' }),
+      }),
+    );
+    expect(screen.getByRole('region', { name: 'History' })).toBeInTheDocument();
+  });
+
   it('claims no archive for a sandbox deleted without one', async () => {
     serve({ ...DELETED, deletion_archive_key: null, deletion_discard: true });
     await open();
@@ -596,17 +613,12 @@ describe('its deletion', () => {
   ] as const)(
     'says that the retries of a deletion stopped, not that it goes on (%o)',
     async (deletion) => {
-      withoutReadings();
-      vi.mocked(getAdminSandboxHistory).mockResolvedValue(
-        history({
-          sandbox: sandbox({
-            ...deletion,
-            deletion_requested_at: '2026-10-10T10:01:00Z',
-            deletion_retry_exhausted_at: '2026-10-10T16:01:00Z',
-            deletion_error: 'S3 did not answer.',
-          }),
-        }),
-      );
+      serve({
+        ...deletion,
+        deletion_requested_at: '2026-10-10T10:01:00Z',
+        deletion_retry_exhausted_at: '2026-10-10T16:01:00Z',
+        deletion_error: 'S3 did not answer.',
+      });
       render(<AdminSandboxPage />);
 
       expect(await screen.findByRole('alert')).toHaveTextContent(

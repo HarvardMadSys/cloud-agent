@@ -232,6 +232,14 @@ const ANSWERS: Record<string, unknown> = {
     sandbox_id: sandbox.id,
     failure: { reason: 'agent_exited', exit_code: 137 },
   },
+  '/admin/agent/sandboxes/sandbox-1': {
+    sandbox,
+    members: [],
+    deletion_attempts: [],
+    latest_checkpoint: null,
+    terminal_activity_error: null,
+    observed_at: iso(0),
+  },
   '/admin/agent/sandboxes/sandbox-1/history': {
     sandbox,
     members: [],

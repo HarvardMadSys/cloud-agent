@@ -81,6 +81,13 @@ function newest(history: AdminSandboxHistory | null, detail: Detail): SandboxObs
   };
 }
 
+/**
+ * Whether the page can be drawn without anything moving later: the attempts of a deletion, which
+ * only the second read has, stand over the history.
+ */
+const settled = ({ data, error }: ReturnType<typeof useSandboxNow>, sandbox: AdminSandbox) =>
+  sandbox.deletion_state === 'none' || data !== null || error !== null;
+
 function HeadState({ observation }: { observation: SandboxObservation }) {
   const offline = useLiveClock((nowMs) => silentFor(observation, nowMs) !== null);
   const { label, tone } = sandboxState(observation.sandbox);
@@ -151,6 +158,47 @@ function StateNotes({
   );
 }
 
+function Sections({
+  observation,
+  history,
+  detail,
+  servers,
+  list,
+}: {
+  observation: SandboxObservation;
+  history: AdminSandboxHistory;
+  detail: Detail;
+  servers: ReturnType<typeof useServerNames>;
+  list: ReturnType<typeof useSandboxHistory>;
+}) {
+  const events = useMemo(() => orderedEvents(history.events), [history.events]);
+  const attempts = detail?.deletion_attempts ?? [];
+  return (
+    <div className={DETAIL_COLUMN}>
+      <SandboxNow observation={observation} />
+      <SandboxFacts
+        observation={observation}
+        taskCount={history.member_history_count ?? history.members.length}
+        checkpoint={history.latest_checkpoint}
+        servers={servers}
+      />
+      <SandboxTasks
+        members={history.members}
+        now={detail?.members ?? null}
+        totalCount={history.member_history_count}
+        truncated={history.member_history_truncated}
+      />
+      {attempts.length > 0 ? <DeletionAttempts attempts={attempts} /> : null}
+      <HistorySection
+        sandboxId={history.sandbox.id}
+        events={events}
+        observedAt={history.observed_at}
+        list={list}
+      />
+    </div>
+  );
+}
+
 function SandboxView({ sandboxId }: { sandboxId: string }) {
   const page = useSandboxHistory(sandboxId);
   const { history, loading, loadError, stale, retry, denied, setDenied, setRevision } = page;
@@ -162,12 +210,11 @@ function SandboxView({ sandboxId }: { sandboxId: string }) {
   const sandbox = observation?.sandbox;
   const deletionPending = isDeletionPending(sandbox);
   useDeletionPoll(sandboxId, deletionPending, page);
-  const events = useMemo(() => orderedEvents(history?.events ?? []), [history?.events]);
 
   if (denied) return <AdminRequired />;
 
+  const shown = observation && settled(now, observation.sandbox) ? history : null;
   const checkpoint = history?.latest_checkpoint ?? null;
-  const attempts = now.data?.deletion_attempts ?? [];
   return (
     <AdminPage section="sandboxes">
       <PageHeader
@@ -202,35 +249,16 @@ function SandboxView({ sandboxId }: { sandboxId: string }) {
         {loadError === null ? (
           <ReadNotice error={now.error} stale={now.stale} what="the readings" onRetry={now.retry} />
         ) : null}
-        {loading && !history ? <LoadingLine>Loading the sandbox…</LoadingLine> : null}
-        {history && observation ? (
+        {(loading && !history) || (history && !shown) ? (
+          <LoadingLine>Loading the sandbox…</LoadingLine>
+        ) : null}
+        {shown && observation ? (
           <StateNotes {...{ observation, servers, checkpoint }} onAsk={setAsk} />
         ) : null}
       </div>
 
-      {history && observation ? (
-        <div className={DETAIL_COLUMN}>
-          <SandboxNow observation={observation} />
-          <SandboxFacts
-            observation={observation}
-            taskCount={history.member_history_count ?? history.members.length}
-            checkpoint={checkpoint}
-            servers={servers}
-          />
-          <SandboxTasks
-            members={history.members}
-            now={now.data?.members ?? null}
-            totalCount={history.member_history_count}
-            truncated={history.member_history_truncated}
-          />
-          {attempts.length > 0 ? <DeletionAttempts attempts={attempts} /> : null}
-          <HistorySection
-            sandboxId={sandboxId}
-            events={events}
-            observedAt={history.observed_at}
-            list={page}
-          />
-        </div>
+      {shown && observation ? (
+        <Sections {...{ observation, servers }} history={shown} detail={now.data} list={page} />
       ) : null}
       {ask ? (
         <SandboxActionDialog
