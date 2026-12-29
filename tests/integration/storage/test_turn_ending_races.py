@@ -29,6 +29,8 @@ pytestmark = [pytest.mark.dbtest, pytest.mark.asyncio]
 _ROUNDS = 24
 #: Within how many seconds of each other the calls of a round start: about as long as one takes.
 _SPREAD_S = 0.03
+#: How long a round waits for its attempt to end, before it fails.
+_CLOSED_WITHIN_S = 15.0
 
 type _Report = Callable[[_Scene], Awaitable[bool]]
 
@@ -61,6 +63,7 @@ async def _reap_until_closed(scene: _Scene) -> list[dict[str, Any]]:
                 scene.claim["attempt_id"],
             ):
                 return taken
+        await asyncio.sleep(0.01)
 
 
 async def _stop(scene: _Scene) -> str | None:
@@ -105,7 +108,8 @@ class _Rounds:
                     assert await self.report(scene)
                 else:
                     await _lease_ends(scene, 0)
-                    assert len(await _reap_until_closed(scene)) == 1
+                    async with asyncio.timeout(_CLOSED_WITHIN_S):
+                        assert len(await _reap_until_closed(scene)) == 1
                 if stop == "after":
                     await _stop(scene)
             self._in_order[ended_by, stop] = _rows(self.watched)
@@ -124,13 +128,16 @@ class _Rounds:
 
         async with self.watched.watching():
             await _lease_ends(scene, lease_s)
-            async with asyncio.TaskGroup() as calls:
-                reports = [calls.create_task(late(self.report)) for _ in range(2)]
-                reapers = [calls.create_task(late(_reap_until_closed)) for _ in range(2)]
-                stopping = calls.create_task(late(_stop)) if rnd.random() < 0.7 else None
-                if lease_s < _RETRY_S:
-                    # The recorder refuses a time it does not know that is still to come.
-                    calls.create_task(asyncio.sleep(lease_s))
+            try:
+                async with asyncio.timeout(_CLOSED_WITHIN_S), asyncio.TaskGroup() as calls:
+                    reports = [calls.create_task(late(self.report)) for _ in range(2)]
+                    reapers = [calls.create_task(late(_reap_until_closed)) for _ in range(2)]
+                    stopping = calls.create_task(late(_stop)) if rnd.random() < 0.7 else None
+                    if lease_s < _RETRY_S:
+                        # The recorder refuses a time it does not know that is still to come.
+                        calls.create_task(asyncio.sleep(lease_s))
+            except TimeoutError:
+                pytest.fail(f"round {number}: nothing ended the attempt")
         said = [report.result() for report in reports]
         taken = [action for reaper in reapers for action in reaper.result()]
         assert sum(said) + len(taken) == 1, f"round {number}: {said} reported, {taken} reaped"
