@@ -24,7 +24,7 @@ TEST_LIMIT = 2000
 #: first behavior-focused splits. These entries become stale on any shrink, so
 #: they can only move downward.
 TEST_BASELINE = {
-    "tests/integration/storage/test_agent_job_store.py": 4705,
+    "tests/integration/storage/test_agent_job_store.py": 4703,
     "tests/integration/storage/test_compute_resources.py": 3656,
     "tests/integration/storage/test_host_pool_store.py": 2465,
     "tests/unit/test_agent_runner.py": 2011,

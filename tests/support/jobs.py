@@ -27,7 +27,7 @@ from tests.support.owners import (
 from tests.support.start_fences import fenced
 
 from cloud_agent.accounts.agent_access import AgentAccess
-from cloud_agent.api import routes as agent_jobs_router, worker
+from cloud_agent.api import routes as agent_jobs_router, trajectories, worker
 from cloud_agent.api._owner_auth import authenticate_agent_owner
 from cloud_agent.api.deps import get_storage
 from cloud_agent.api.errors import install_domain_errors
@@ -78,7 +78,7 @@ class _FakeOwners:
 
 
 def _build_app(store, *, role: str = "admin", claim_auth: bool = True):
-    """Build an app with the router mounted and auth stubbed to one identity.
+    """Build an app with the agent's routers mounted and auth stubbed to one identity.
 
     ``claim_auth`` controls whether ``/worker/claim`` gets an enrolled host.
     """
@@ -86,6 +86,7 @@ def _build_app(store, *, role: str = "admin", claim_auth: bool = True):
 
     app = FastAPI()
     app.include_router(agent_jobs_router.router)
+    app.include_router(trajectories.router)
     install_domain_errors(app)
     install_environment_errors(app)
     app.dependency_overrides[get_storage] = lambda: store
