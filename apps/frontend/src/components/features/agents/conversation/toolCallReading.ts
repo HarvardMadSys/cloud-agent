@@ -196,7 +196,10 @@ export function linesOf(value: string): string[] {
   return lines;
 }
 
-/** Above this many pairs of lines, an edit is drawn as removed then added, without matching. */
+/**
+ * Above this many pairs of lines, an edit is drawn as removed then added, without matching. Files
+ * counts an edit's lines by the same rule (`changed_lines` on the server).
+ */
 const MATCHED_LINE_PAIRS = 250_000;
 
 /** The lines an edit keeps, removes and adds, matched as the longest common run of lines. */

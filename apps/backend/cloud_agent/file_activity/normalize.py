@@ -199,6 +199,43 @@ def line_count(text: str) -> int:
     return text.count("\n") + (0 if text.endswith("\n") else 1)
 
 
+#: Above this many pairs of lines, every line of an edit counts as changed: the chat's own card
+#: draws such an edit without matching its lines (``lineDiff`` in ``toolCallReading.ts``). Both
+#: are tested on ``tests/fixtures/edit_line_counts.json``.
+MATCHED_LINE_PAIRS = 250_000
+
+
+def _lines(text: str) -> list[str]:
+    """A text's lines, as :func:`line_count` counts them."""
+    lines = text.split("\n")
+    return lines if lines[-1] else lines[:-1]
+
+
+def _kept_lines(old: list[str], new: list[str]) -> int:
+    """The length of the longest run of lines, in order, that both sides have.
+
+    Crochemore's bit-parallel form: each zero bit of ``row`` is one line matched so far.
+    """
+    places: dict[str, int] = {}
+    for index, line in enumerate(old):
+        places[line] = places.get(line, 0) | 1 << index
+    every = (1 << len(old)) - 1
+    row = every
+    for line in new:
+        matched = row & places.get(line, 0)
+        row = ((row + matched) | (row - matched)) & every
+    return len(old) - row.bit_count()
+
+
+def changed_lines(old: str, new: str) -> tuple[int, int]:
+    """The lines replacing ``old`` with ``new`` adds and removes."""
+    before, after = _lines(old), _lines(new)
+    kept = 0
+    if len(before) * len(after) <= MATCHED_LINE_PAIRS:
+        kept = _kept_lines(before, after)
+    return len(after) - kept, len(before) - kept
+
+
 def normalize_path(raw: str, cwd: str | None) -> tuple[str, PathBasis]:
     """Resolve ``raw`` lexically, as recorded: a relative path joins only an absolute cwd."""
     if _WINDOWS_PATH.match(raw):
@@ -329,7 +366,7 @@ def _replaces_all(arguments: Mapping[str, Any]) -> bool:
 
 
 def _multi_edit(payload: Mapping[str, Any]) -> tuple[int | None, int | None]:
-    """Sum a MultiEdit's pairs; a replace-all or a clipped side is unknown."""
+    """Sum the changes of a MultiEdit's pairs; a replace-all or a clipped side is unknown."""
     pairs = payload.get("edits")
     if not isinstance(pairs, list) or not pairs:
         return None, None
@@ -344,8 +381,9 @@ def _multi_edit(payload: Mapping[str, Any]) -> tuple[int | None, int | None]:
             return None, None
         if old is not None and len(old) < int(pair.get("old_chars") or 0):
             return None, None
-        added += line_count(new)
-        removed += line_count(old) if isinstance(old, str) else 0
+        more, fewer = changed_lines(old if isinstance(old, str) else "", new)
+        added += more
+        removed += fewer
     return added, removed
 
 
@@ -365,10 +403,16 @@ def _write_edit_deltas(
         return _multi_edit(payload)
     if _replaces_all(fields):
         return None, None
-    if payload.get("edit_added_lines") is None:
+    added, removed = payload.get("edit_added_lines"), payload.get("edit_removed_lines")
+    if added is None:
         return None, None
-    removed = payload.get("edit_removed_lines")
-    return int(payload["edit_added_lines"]), None if removed is None else int(removed)
+    if removed is None:
+        return added, None
+    if added * removed > MATCHED_LINE_PAIRS:
+        return added, removed
+    old, new = payload.get("edit_old"), payload.get("edit_new")
+    # A side too long to be read cannot be compared.
+    return (None, None) if old is None or new is None else changed_lines(old, new)
 
 
 #: Error results the runtime adapter marked (``native_tool_status``) as no failure: an

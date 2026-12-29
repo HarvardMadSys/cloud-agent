@@ -8,6 +8,7 @@ import random
 import time
 from collections import Counter
 from datetime import UTC, datetime, timedelta
+from pathlib import Path
 from typing import Any
 
 import pytest
@@ -31,6 +32,7 @@ from cloud_agent.file_activity.normalize import (
     ACTION_TOOL_NAMES,
     CodexNotification,
     _diff_deltas,
+    changed_lines,
     classify,
     file_labels,
     line_count,
@@ -217,6 +219,8 @@ def test_an_error_the_adapter_marked_is_not_a_failure(native_status, status):
         "input": {"file_path": "a.py"},
         "edit_added_lines": 1,
         "edit_removed_lines": 1,
+        "edit_old": "a",
+        "edit_new": "b",
         "result_id": 2,
         "result_error": True,
         "result_status": native_status,
@@ -245,6 +249,8 @@ def test_a_skipped_result_without_an_error_is_a_success():
         "input": {"file_path": "a.py"},
         "edit_added_lines": 1,
         "edit_removed_lines": 1,
+        "edit_old": "a",
+        "edit_new": "b",
         "result_id": 2,
         "result_error": False,
         "result_status": "skipped",
@@ -270,6 +276,46 @@ def test_an_unanswered_call_is_pending_while_running_and_otherwise_unrecorded():
     assert pending.added is None and missing.added is None
 
 
+_EDITS = json.loads(
+    (Path(__file__).resolve().parents[1] / "fixtures/edit_line_counts.json").read_text("utf-8")
+)["cases"]
+
+
+@pytest.mark.parametrize("case", _EDITS, ids=[case["name"] for case in _EDITS])
+def test_an_edit_counts_the_lines_it_changed_as_the_chats_card_does(case):
+    assert changed_lines(case["old"], case["new"]) == (case["added"], case["removed"])
+
+
+@pytest.mark.parametrize(
+    ("lines", "counts"),
+    # Few long lines could share some, which cannot be told. So many short ones all count.
+    [((2, 3), (None, None)), ((60_000, 60_001), (60_000, 60_001))],
+)
+def test_an_edit_too_long_to_read_is_unknown_unless_all_its_lines_count(lines, counts):
+    payload = {
+        "id": 1,
+        "attempt_id": 1,
+        "job_id": "j",
+        "tool": "Edit",
+        "input": {"file_path": "a.py"},
+        "edit_added_lines": lines[0],
+        "edit_removed_lines": lines[1],
+        "result_id": 2,
+        "result_error": False,
+    }
+    [operation] = tool_operations(payload, "/w")
+    assert (operation.added, operation.removed) == counts
+
+
+def test_matching_the_lines_of_many_edits_is_quick():
+    old = "\n".join(f"line {number % 90}" for number in range(500))
+    new = "\n".join(f"line {number % 70}" for number in range(500))
+    started = time.perf_counter()
+    for _ in range(1000):
+        changed_lines(old, new)
+    assert time.perf_counter() - started < 5
+
+
 def test_replace_all_leaves_the_delta_unknown():
     payload = {
         "id": 1,
@@ -279,6 +325,8 @@ def test_replace_all_leaves_the_delta_unknown():
         "input": {"file_path": "a.py", "replace_all": True},
         "edit_added_lines": 1,
         "edit_removed_lines": 1,
+        "edit_old": "a",
+        "edit_new": "b",
         "result_id": 2,
         "result_error": False,
     }
@@ -1031,6 +1079,8 @@ def _tool_rows(rng: random.Random, event_id: int, attempt: int) -> list[dict]:
         payload["input"] = {"file_path": path, "replace_all": rng.random() < 0.2}
         payload["edit_added_lines"] = rng.choice([None, 0, 2])
         payload["edit_removed_lines"] = rng.choice([None, 1])
+        payload["edit_old"] = "a\n"
+        payload["edit_new"] = "b\nc\n" if payload["edit_added_lines"] else ""
     elif tool == "MultiEdit":
         payload["input"] = {"file_path": path}
         payload["edits"] = [
