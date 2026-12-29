@@ -5822,6 +5822,34 @@ msgid "Ties the label, hint and error to the control"
 msgstr "把标签、提示和错误与控件关联起来"
 
 #: ../developer/web-app.md
+msgid "A number with its unit"
+msgstr "带单位的数字"
+
+#: ../developer/web-app.md
+msgid "[`AmountField`](../../apps/frontend/src/components/ui/AmountField.tsx)"
+msgstr ""
+
+#: ../developer/web-app.md
+msgid ""
+"Its value stays in the stored unit. The reader picks the unit it is shown"
+" in, and the arrow keys change it by one"
+msgstr "值始终以存储时的单位保存。读者可以选择显示用的单位，方向键每次增减一"
+
+#: ../developer/web-app.md
+msgid "A list of short entries"
+msgstr "由短条目组成的列表"
+
+#: ../developer/web-app.md
+msgid "[`ListField`](../../apps/frontend/src/components/ui/ListField.tsx)"
+msgstr ""
+
+#: ../developer/web-app.md
+msgid ""
+"Enter or a comma adds an entry, and pasted text adds each of its parts. "
+"`ordered` lets an entry be moved"
+msgstr "按 Enter 或逗号添加一个条目，粘贴的文本会逐段添加。加上 `ordered` 后可以移动条目"
+
+#: ../developer/web-app.md
 msgid "A search box"
 msgstr "搜索框"
 
@@ -6505,4 +6533,3 @@ msgstr ""
 "Watch PR and merge 以所有者的身份通过 GitHub 中继工作，使用 git 和 `gh api` REST "
 "调用，所以所有者需要一个有权推送到该仓库的 GitHub 账号。中继拒绝 GraphQL，因此 agent "
 "会请所有者把草稿标记为就绪，并且从不合并草稿。"
-
