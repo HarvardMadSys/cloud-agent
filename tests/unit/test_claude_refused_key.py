@@ -13,8 +13,9 @@ import pytest
 from tests.support.model_urls import connection_url
 from tests.unit.test_live_sessions import _LiveProcess
 
+from cloud_agent_host.cli_connection import SubscriptionBaseUrl
 from cloud_agent_host.drivers import LaunchContext, TurnInput
-from cloud_agent_host.runtimes import ClaudeCodeRuntime, SubscriptionBaseUrl
+from cloud_agent_host.runtimes import ClaudeCodeRuntime
 from cloud_agent_host.runtimes.claude.session import KEY_REFUSED_TEXT
 from cloud_agent_host.runtimes.live import driver_for
 

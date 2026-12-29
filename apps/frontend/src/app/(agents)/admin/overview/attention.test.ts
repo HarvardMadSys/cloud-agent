@@ -369,7 +369,7 @@ describe('leases that need attention', () => {
 });
 
 describe('settings, checks and the audit log', () => {
-  it('has a line for each failed check, and leaves other warnings to the checklist', () => {
+  it('has a line for each failed check, and leaves other warnings to Security', () => {
     const items = attentionItems(
       {
         ...UNREAD,

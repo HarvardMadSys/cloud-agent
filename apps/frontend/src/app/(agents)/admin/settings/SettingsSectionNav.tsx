@@ -6,8 +6,6 @@ import { SectionList } from '@/components/ui/SectionList';
 
 import { SECTION_HEADING } from '@/components/ui/Section';
 
-import { HeadingAbout } from '../console';
-import { LearnMore } from './SettingHelp';
 import type { SettingsTab } from './settingsSections';
 
 export function SettingsSectionNav({
@@ -50,32 +48,11 @@ export function SettingsSectionNav({
   );
 }
 
-/** What a section's (i) says, for the sections that have one. */
-const ABOUT = new Map<string, ReactNode>([
-  [
-    'admin-tokens',
-    <>
-      <p>
-        For automation that calls the admin API. A token belongs to an administrator, and the Audit
-        log names both. It stops working when it expires or is revoked, when its owner is no longer
-        an administrator, or when the deployment’s session secret is rotated.{' '}
-        <LearnMore guide="local-accounts.md#admin-tokens" about="admin tokens" />
-      </p>
-      <p>
-        <code>ADMIN_TOKEN</code> is the recovery access. It belongs to no person; each use of it is
-        recorded and alerted.
-      </p>
-    </>,
-  ],
-]);
-
 export function SettingsSectionHeader({ tab, action }: { tab: SettingsTab; action?: ReactNode }) {
   return (
     <div className="mb-6 flex min-h-8 items-center justify-between gap-6 [@media(pointer:coarse)]:min-h-11">
       <div className="min-w-0">
-        <HeadingAbout name={tab.label} about={ABOUT.get(tab.id)}>
-          <h2 className={SECTION_HEADING}>{tab.label}</h2>
-        </HeadingAbout>
+        <h2 className={SECTION_HEADING}>{tab.label}</h2>
       </div>
       {action}
     </div>

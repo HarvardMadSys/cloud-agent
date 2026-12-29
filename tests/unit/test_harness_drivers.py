@@ -7,10 +7,10 @@ import json
 import pytest
 from tests.support.model_urls import connection_url
 
+from cloud_agent_host.cli_connection import SubscriptionBaseUrl
 from cloud_agent_host.drivers import DriverError, LaunchContext, TurnResult
 from cloud_agent_host.observe.tool_windows import TOOL_MARK_HELPER, hook_settings
 from cloud_agent_host.runtimes import registered_runtimes
-from cloud_agent_host.runtimes.base import SubscriptionBaseUrl
 from cloud_agent_host.runtimes.live import get_driver, member_launch
 from cloud_agent_shared.model_connections import runtime_protocol
 from cloud_agent_shared.subscriptions import subscription_vendor

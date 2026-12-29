@@ -37,6 +37,10 @@ class Lines(BaseModel):
     """
 
 
+class Bytes(BaseModel):
+    """The answer of a call that is a file, which its caller passes on as it arrives."""
+
+
 class Facts(BaseModel):
     """What a refusal tells its caller besides its code: each field in the header its alias names.
 
@@ -92,7 +96,10 @@ class Call[Request: BaseModel, Answer: BaseModel]:
     #: With a ``{name}`` for each value the path carries.
     path: str
     _: KW_ONLY
+    #: In the query of a GET, and in the body of any other call.
     request: type[Request]
+    #: What a call with a body has in its query.
+    in_query: type[BaseModel] = NoFields
     answer: type[Answer]
     #: The refusals of its own. Any receiver also answers 401 to a caller without its credential,
     #: 422 to a request that breaks its type, 500 when it fails and 503 while it stops, and none of
@@ -101,8 +108,18 @@ class Call[Request: BaseModel, Answer: BaseModel]:
     #: What each of them can tell besides its own facts. A caller reads it also from an answer whose
     #: refusal it does not know.
     refusal_facts: type[Facts] | None = None
-    #: How long the caller waits for the answer, unless it has less time.
-    timeout_s: float
+    #: Whether the receiver may start the container of the chat's sandbox to answer. The control
+    #: plane counts a start for exactly these, when only the sending is left.
+    may_start: bool = False
+    #: The name of the places that the call takes, with the path's values filled in. The receiver
+    #: works on a few calls of one name at a time. The control plane keeps the others back, so that
+    #: they hold no connection. ``None`` for a call that waits for no place.
+    places: str | None = None
+    #: The most bytes of the answer that the caller reads, where its own limit is too low.
+    largest_answer: int | None = None
+    #: How long the caller waits for the answer, unless it has less time. ``None`` where the
+    #: receiver has a deadline of its own, after which it refuses.
+    timeout_s: float | None
     #: Whether the same request may be sent again when nobody knows what became of the first one.
     #: ``False`` also where no caller needs that.
     repeatable: bool
@@ -119,11 +136,12 @@ class Call[Request: BaseModel, Answer: BaseModel]:
                 raise ValueError(f"{name} in {self.path} cannot be a step in a path")
         return self.path.format(**{name: quote(value, safe="") for name, value in values.items()})
 
-    def query(self, request: Request) -> dict[str, Any] | None:
-        """The query that carries the ``request`` of a GET: its fields that are not ``None``."""
-        if self.method != "GET":
+    def query(self, request: Request, in_query: BaseModel | None = None) -> dict[str, Any] | None:
+        """The query: the fields that are not ``None`` of a GET's ``request``, or of ``in_query``."""
+        said = request if self.method == "GET" else in_query
+        if said is None:
             return None
-        return request.model_dump(mode="json", exclude_none=True, warnings=False) or None
+        return said.model_dump(mode="json", exclude_none=True, warnings=False) or None
 
     def body(self, request: Request) -> dict[str, Any] | None:
         """The JSON object that carries ``request``, or ``None`` for a GET, which has no body."""

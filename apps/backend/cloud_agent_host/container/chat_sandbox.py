@@ -828,9 +828,3 @@ class ChatSandboxManager(
                 spec, current, snapshot.addresses, observer=observer
             )
         self.exact.record_proof(spec, current)
-
-    def warm_first_launch(self, spec: ChatSandboxSpec, container_id: str) -> None:
-        """Do a just-proven Kata guest's once-per-container launch work ahead of its launch."""
-        from cloud_agent_host.member_setup.first_launch_warmup import warm_first_launch
-
-        warm_first_launch(self, spec, container_id)
