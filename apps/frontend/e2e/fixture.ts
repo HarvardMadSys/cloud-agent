@@ -160,6 +160,22 @@ export async function outlineGone(page: Page) {
 /** In an upright window, whether the page is drawn for a phone (`src/lib/phoneQuery.ts`). */
 const onPhone = (page: Page) => page.viewportSize()!.width < 640;
 
+/** The button in a phone's bar; its name says how many tasks wait for the reader. */
+export const listButton = (page: Page) => page.getByRole('button', { name: /^Expand task list/ });
+
+/**
+ * Holds a finger on `target` until a menu is open. Playwright's touchscreen only taps, so the press
+ * goes to Chromium directly.
+ */
+export async function holdDown(page: Page, target: Locator) {
+  const { x, y, width, height } = await box(target);
+  const point = { x: x + width / 3, y: y + height / 2 };
+  const cdp = await page.context().newCDPSession(page);
+  await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [point] });
+  await expect(page.getByRole('menu')).toBeVisible();
+  await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+}
+
 export const taskActions = (page: Page) =>
   page.getByRole('button', { name: 'Task actions', exact: true });
 

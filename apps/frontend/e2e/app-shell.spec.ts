@@ -233,7 +233,7 @@ test.describe('at a phone width', () => {
     expect((await drawer.boundingBox())!.y).toBe(0);
     await expect(drawer.getByRole('heading', { name: 'Tasks' })).toBeInViewport();
     await expect(drawer.getByRole('button', { name: /^Account menu/ })).toBeInViewport();
-    await expect(drawer.getByRole('link').first()).toHaveAccessibleName('New task');
+    await expect(drawer.getByRole('link', { name: 'New task', exact: true })).toBeInViewport();
   });
 });
 
