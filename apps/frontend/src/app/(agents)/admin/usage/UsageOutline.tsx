@@ -10,12 +10,12 @@ import { RANKINGS, UNDER_FIGURES } from './places';
 /** Of a full bar, day by day. */
 const BARS = ['h-3/5', 'h-2/5', 'h-1/4', 'h-1/2', 'h-4/5', 'h-full', 'h-1/2'];
 
-/** The control itself holds the room, which is as wide as its words and taller for a finger. */
+/** The control itself holds the room, as the cost does above: only the answer tells of one. */
 function ControlOutline() {
   return (
     <span className="relative">
       <span className="invisible">
-        <MeasureControl value="turns" onChange={() => {}} />
+        <MeasureControl value="turns" cost onChange={() => {}} />
       </span>
       <Bone className="absolute inset-0 !rounded-lg" />
     </span>

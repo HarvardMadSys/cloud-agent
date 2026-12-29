@@ -4,9 +4,7 @@ import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testi
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import type { AgentRunnerHost, AgentRunnerHostPool } from '@/lib/api/admin';
-import { getAgentRunnerHosts, setAgentHostSettings, setAgentRuntimeVersion } from '@/lib/api/admin';
-import { getRuntimeVersions } from '@/lib/api/adminRuntimeUpgrades';
-import { chooseOption } from '@/components/ui/__tests__/select';
+import { getAgentRunnerHosts, setAgentHostSettings } from '@/lib/api/admin';
 import { getAgentAdminSettings } from '@/lib/api/adminSettings';
 import { APIError } from '@/lib/utils/errors';
 
@@ -20,7 +18,6 @@ vi.mock('next/navigation', async () =>
 vi.mock('@/lib/api/admin', () => ({
   getAgentRunnerHosts: vi.fn(),
   setAgentHostSettings: vi.fn(),
-  setAgentRuntimeVersion: vi.fn(),
 }));
 vi.mock('@/lib/api/adminSettings', () => ({
   getAgentAdminSettings: vi.fn(),
@@ -30,11 +27,6 @@ vi.mock('@/lib/api/adminArchiveSettings', async (original) => ({
   ...(await original<typeof import('@/lib/api/adminArchiveSettings')>()),
   getSandboxArchiveSettings: vi.fn(async () => null),
   updateSandboxArchiveSettings: vi.fn(),
-}));
-vi.mock('@/lib/api/adminRuntimeUpgrades', async (original) => ({
-  ...(await original<typeof import('@/lib/api/adminRuntimeUpgrades')>()),
-  getRuntimeUpgrades: vi.fn(async () => ({ runtimes: [], registry_waiting_on: [] })),
-  getRuntimeVersions: vi.fn(),
 }));
 
 const list = vi.mocked(getAgentRunnerHosts);
@@ -108,19 +100,6 @@ function pool(): AgentRunnerHostPool {
   };
 }
 
-/** A pool whose server has a newer Claude Code than the one it runs by default. */
-function versionsPool(): AgentRunnerHostPool {
-  return {
-    ...pool(),
-    hosts: [
-      host({
-        runtime_versions: { 'claude-code': '2.1.220' },
-        runtime_versions_available: { 'claude-code': ['2.1.220', '2.1.235'] },
-      }),
-    ],
-  };
-}
-
 function submit(control: HTMLElement) {
   fireEvent.submit(control.closest('form')!);
   const review = screen.queryByRole('dialog', { name: 'Review changes' });
@@ -149,19 +128,6 @@ async function refuseSave() {
   return input;
 }
 
-const VERSION_SAVED = 'New Claude Code sandboxes use 2.1.235.';
-
-async function saveClaudeCodeVersion() {
-  vi.mocked(setAgentRuntimeVersion).mockResolvedValue(versionsPool());
-  fireEvent.click(screen.getByRole('tab', { name: 'Agent versions' }));
-  const select = await screen.findByLabelText('Claude Code');
-  chooseOption(select, '2.1.235');
-  submit(select);
-  await waitFor(() =>
-    expect(setAgentRuntimeVersion).toHaveBeenCalledWith('claude-code', '2.1.235'),
-  );
-}
-
 function watchReads() {
   const timers = vi.spyOn(globalThis, 'setTimeout');
   return async function readAgain() {
@@ -178,16 +144,6 @@ beforeEach(() => {
   vi.mocked(getAgentAdminSettings).mockResolvedValue(applicationSnapshot());
   list.mockReset().mockResolvedValue(pool());
   setLimit.mockReset();
-  // restoreAllMocks only restores spies.
-  vi.mocked(setAgentRuntimeVersion).mockReset();
-  vi.mocked(getRuntimeVersions)
-    .mockReset()
-    .mockImplementation(async (runtime) => ({
-      runtime,
-      versions: [],
-      deprecated: null,
-      error: null,
-    }));
   vi.spyOn(document, 'hidden', 'get').mockReturnValue(false);
 });
 afterEach(() => {
@@ -222,7 +178,7 @@ describe('a refused Sandbox save', () => {
   it('shows only on the tab whose save it answered, until the next save', async () => {
     openSandbox();
     const input = await refuseSave();
-    fireEvent.click(screen.getByRole('tab', { name: 'Agent versions' }));
+    fireEvent.click(screen.getByRole('tab', { name: 'General' }));
     expect(screen.queryByRole('alert')).not.toBeInTheDocument();
     fireEvent.click(screen.getByRole('tab', { name: 'Sandbox' }));
     expect(screen.getByRole('alert')).toHaveTextContent(REFUSED);
@@ -268,22 +224,6 @@ describe('a refused Sandbox save', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Cancel editing Session resources' }));
     expect(screen.queryByRole('alert')).not.toBeInTheDocument();
     expect(setLimit).toHaveBeenCalledOnce();
-  });
-
-  it('is not said beside the notice of a save on Agent versions, which that tab keeps', async () => {
-    list.mockReset().mockResolvedValue(versionsPool());
-    openSandbox();
-    await refuseSave();
-
-    await saveClaudeCodeVersion();
-    expect(setAgentRuntimeVersion).toHaveBeenCalledOnce();
-    expect(await screen.findByRole('status')).toHaveTextContent(VERSION_SAVED);
-    fireEvent.click(screen.getByRole('tab', { name: 'Sandbox' }));
-    expect(screen.getByRole('alert')).toHaveTextContent(REFUSED);
-    expect(screen.queryByRole('status')).not.toBeInTheDocument();
-    fireEvent.click(screen.getByRole('tab', { name: 'Agent versions' }));
-    expect(screen.getByRole('status')).toHaveTextContent(VERSION_SAVED);
-    expect(screen.queryByRole('alert')).not.toBeInTheDocument();
   });
 
   it('still offers Retry when reading the settings failed', async () => {

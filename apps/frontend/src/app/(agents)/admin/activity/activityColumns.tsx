@@ -7,7 +7,7 @@ import { LiveText } from '@/lib/liveClock';
 import { AccountName } from '../accountNames';
 import { serverTitle } from '../serverName';
 import { RunStatus } from '../runs/RunStatus';
-import { agentName } from '../settings/AgentVersions';
+import { agentName } from '../agents/agentNames';
 import { ago, number, Time } from '../shared';
 import { workplaceName, workplaceTitle } from '../workplace';
 

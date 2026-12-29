@@ -5195,7 +5195,7 @@ export interface ApiSchemas {
     state: 'downloading' | 'updated' | 'failed';
     version: string;
   };
-  /** Every agent the Settings page can update. */
+  /** Every agent the Agents page can update. */
   RuntimeUpgradesResponse: {
     /** Online servers not yet on the saved registry; no update starts until empty. */
     registry_waiting_on?: string[];

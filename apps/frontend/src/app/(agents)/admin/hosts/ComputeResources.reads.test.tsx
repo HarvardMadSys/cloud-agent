@@ -116,9 +116,9 @@ it('holds the form of every unknown operation while one is reconciled', async ()
   vi.mocked(api.resolveComputeOperation).mockReturnValueOnce(reconciling.promise);
   render(<ComputeResources onHostsChanged={vi.fn()} />);
   fireEvent.click(await screen.findByRole('button', { name: /Operations/ }));
-  await screen.findByRole('dialog', { name: 'Operations' });
+  const drawer = within(await screen.findByRole('dialog', { name: 'Operations' }));
   const fill = (index: number) => {
-    const entry = within(screen.getAllByRole('listitem')[index]);
+    const entry = within(drawer.getAllByRole('listitem')[index]);
     fireEvent.click(entry.getByText('Use this experiment', { selector: 'summary, summary *' }));
     fireEvent.change(entry.getByLabelText('Experiment UUID'), { target: { value: 'uuid' } });
     return () => entry.getByRole('button', { name: 'Use this experiment' });

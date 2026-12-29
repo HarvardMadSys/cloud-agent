@@ -153,11 +153,12 @@ Each section of **Sandbox defaults**, **Sandbox archives**, **CloudLab
 defaults**, **Chameleon defaults** and **Auto-scaling** is read-only until you
 choose **Edit**. Change its fields, select **Review changes**, check the current
 and proposed values, then choose **Apply changes**. A row that holds one choice
-has no **Edit**: choose an agent's version under **Agent versions**, or the
-**SSH key** every server signs in with, then **Review change**. **Update**,
-**Install**, **Retry** and **Roll back** open the same review. When the server
-refuses a save, the review stays open and says why; **Back to editing** keeps
-the drafts. Cloud accounts, SSH keys, **Server setup**, provided models and the
+has no **Edit**: choose the **SSH key** every server signs in with, then
+**Review change**. When the server refuses a save, the review stays open and
+says why; **Back to editing** keeps the drafts. **Admin → Agents** holds each
+agent's version for new tasks: a choice in its menu, **Update**, **Install**,
+**Retry** and **Go back** each ask first, and say in that dialog why the server
+refused. Cloud accounts, SSH keys, **Server setup**, provided models and the
 GitHub App are saved when you add or change them, without a review.
 
 The control plane builds sign-in callbacks and emailed links from **Web
@@ -1179,14 +1180,19 @@ shows:
   so it leaves out a model that got a price since, one taken off its
   connection, and a request on the same day as a priced one of the same
   account, model and connection. It counts a model that was listed at a price
-  of zero and is listed without one now. The cost is not a bill, and a turn on
-  an owner's own connection
-  is not in it. A selection narrowed by agent or repository has no cost,
-  because the relay records neither. The cost's change is from as many whole
-  UTC days just before its own (`provided_cost.previous`): the window before a
-  window that starts during a day ends in that day, so comparing with it would
-  count that day on both sides. The page shows the cost, and a cost column in
-  both rankings, only where the relay recorded a request on either set of days.
+  of zero and is listed without one now. Where no request of a day or of the
+  window has a price, the page shows a dash and the number of requests instead
+  of a cost of zero. Where only some have none, it says how many, for a day in
+  the chart's reading and for the window under the figures, and each ranking
+  says behind its information icon that a cost there can leave some out. The
+  cost is not a bill, and a turn on an owner's own connection is not in it. A
+  selection narrowed by agent or repository has no cost, because the relay
+  records neither. The cost's change is from as many whole UTC days just before
+  its own (`provided_cost.previous`): the window before a window that starts
+  during a day ends in that day, so comparing with it would count that day on
+  both sides. The page shows the cost, a cost column in both rankings and
+  **Cost** in the chart of days only where the relay recorded a request on
+  either set of days.
 - **Change from the window before.** A percentage (a multiple such as `10×`
   at tenfold), or, when the previous value is below a tenth of the current one,
   the previous value itself (`from 7`), with the change in its tooltip: a
@@ -2479,7 +2485,7 @@ host network rules installed and read back. The equivalent by hand:
 ```bash
 # The image carries exactly the source-reviewed pins, which change together
 # with SHARED_SANDBOX_RUNTIME_PINS. Other agent versions are installed from
-# Admin -> Settings -> Agent versions, without a rebuild.
+# Admin -> Agents, without a rebuild.
 docker build -f deploy/sandbox/Dockerfile.agent-sandbox \
              -t freeinference-cloud-agent-job:latest .
 
@@ -2500,7 +2506,7 @@ sharding.
 | `AGENT_SANDBOX_BACKEND` | `kata` | Deploy refuses `kata` until the host has the shim and a real container proves it gets its own kernel. `container` is an explicit shared-kernel downgrade. |
 | `AGENT_SANDBOX_IMAGE` | required | Image built from `Dockerfile.agent-sandbox`, or an equivalent deployment-owned image |
 | `AGENT_RUNTIME_DOWNLOAD_NETWORK` | `bridge` | Docker network for the download step of an agent update from Admin Settings. Only npm runs there, with package scripts off and `/bin/false` as its script shell, or, for a vendor's release such as Muse Code, `curl`, which fetches only the HTTPS file pinned by digest: under the sandboxes' runtime on `bridge`, and on Docker's default runtime on any other network, which a Kata guest may not be able to use; the scripts and the check run with no network, under the sandboxes' runtime |
-| `AGENT_RUNTIME_REGISTRY_URL` | public npm | Registry for agent updates until the host's first heartbeat answer; after that, **Package registry** in Admin → Settings → Agent versions. pi updates come from `@earendil-works/pi-coding-agent`, so a private mirror must carry it as well as the image's `@mariozechner` package |
+| `AGENT_RUNTIME_REGISTRY_URL` | public npm | Registry for agent updates until the host's first heartbeat answer; after that, **Package registry** in Admin → Settings → Compute. pi updates come from `@earendil-works/pi-coding-agent`, so a private mirror must carry it as well as the image's `@mariozechner` package |
 | `AGENT_EGRESS_CHAT_NETWORK_POOL` | required | This deployment's RFC1918 IPv4 pool, one `/29` per active group bridge. Keep it disjoint from every other deployment's pool on the machine (of two that overlap, the host rules refuse the one installed later) and from the host's Docker, VPN and private-service routes |
 | `AGENT_EGRESS_DNS_SERVER` | required | The one IPv4 resolver sandboxes may use, on TCP and UDP 53, and the only exception to the protected ranges. Not loopback, and not inside the pool; see [Choosing the resolver](#choosing-the-resolver) |
 | `AGENT_EGRESS_PROTECTED_CIDRS` | none | Extra IPv4 blocks to refuse on top of the built-in ranges, such as an institution's services on public addresses. It can only add protection. Set the same value on the control plane, whose SSH server and model connection checks and MCP connections refuse these blocks too |
@@ -4082,7 +4088,12 @@ creation time alone: images with the same time may be of different releases.
 
 **Admin → Servers** lists every enrolled execution environment with
 authenticated heartbeats, grouped by the physical server it reported. Each server
-has a page of its own, with its load, settings, lease and history. The
+has a page of its own, with its load, settings, lease and history. The list draws
+a server as a dial: around it a segment for each turn it runs at once, lit where one
+runs (one unbroken arc from 37 turns), and inside it an arc for CPU and one for memory, amber from 80%. A server of several
+machines adds up their turns and shows the highest CPU and memory among them, with each
+machine and its own figures beside the dial. **Table** shows
+the same servers in rows, and the choice is kept in the browser. The
 **New sandbox location** selector over the list picks where a chat with no sandbox is
 created; the default, **Automatic**, lets whichever host polls first take it.
 Once a group exists, only its owning host can claim its turns. Runners pull work,
@@ -5391,7 +5402,7 @@ run on something other than the owner's sign-in, which this feature does not
 allow. Grok Build is not updated from Admin: the image pins one release by the
 SHA-256 of each architecture's binary (`deploy/sandbox/install-runtimes.sh`),
 and a new release needs its digests recorded there, with the image's default
-and `SHARED_SANDBOX_RUNTIME_PINS`, in one reviewed change. Agent versions
+and `SHARED_SANDBOX_RUNTIME_PINS`, in one reviewed change. **Admin → Agents**
 offers only the Muse Code and Antigravity releases this deployment pins, each
 by the SHA-256 and size of each architecture's file (`MUSE` and `ANTIGRAVITY`
 in `apps/backend/cloud_agent_shared/runtime_catalog.py`): a new one is a
@@ -5427,7 +5438,7 @@ cannot continue.
 ### Installing Muse Code and Antigravity
 
 No image carries Muse Code or Antigravity, because neither Meta's terms nor
-Google's let one. Under **Admin → Settings → Agent versions**, each one's row
+Google's let one. Under **Admin → Agents**, each one's row
 offers **Install** with the release this deployment pins. Every online server
 then downloads the vendor's file for its architecture over HTTPS (Meta's
 binary, or Google's tarball, of which it keeps only the `antigravity` binary,

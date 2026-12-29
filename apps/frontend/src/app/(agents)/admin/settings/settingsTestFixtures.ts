@@ -3,7 +3,6 @@ import { vi } from 'vitest';
 import type { HostSettingDefinition } from '@/lib/api/admin';
 import type { SandboxArchiveSettings } from '@/lib/api/adminArchiveSettings';
 import type { AgentAdminSettings } from '@/lib/api/adminSettings';
-import type { RuntimeUpgradeItem, RuntimeUpgrades } from '@/lib/api/adminRuntimeUpgrades';
 
 export function applicationSnapshot(over: Partial<AgentAdminSettings> = {}): AgentAdminSettings {
   return {
@@ -128,44 +127,6 @@ export function accountProviderSnapshot(
     secret_configured: Object.fromEntries(
       ACCOUNT_FIELDS.filter(([, , , , extra]) => extra?.secret).map(([key]) => [key, false]),
     ),
-    ...over,
-  };
-}
-
-export function upgrades(runtimes: RuntimeUpgradeItem[]): RuntimeUpgrades {
-  return { runtimes, registry_waiting_on: [] };
-}
-
-/** An npm agent that nothing has been reported for. */
-export function runtimeUpgrade(over: Partial<RuntimeUpgradeItem> = {}): RuntimeUpgradeItem {
-  return {
-    runtime: 'codex',
-    current_version: null,
-    default_version: null,
-    latest_version: null,
-    latest_error: null,
-    update_available: false,
-    upgrade: null,
-    source: 'npm',
-    publisher: null,
-    ...over,
-  };
-}
-
-type UpgradeProgress = NonNullable<RuntimeUpgradeItem['upgrade']>;
-
-/** An update that is downloading, unless `over` says otherwise. */
-export function upgradeProgress(
-  over: Partial<UpgradeProgress> & Pick<UpgradeProgress, 'version'>,
-): UpgradeProgress {
-  return {
-    state: 'downloading',
-    progress: 0,
-    error: null,
-    previous_version: null,
-    activated_at: null,
-    requested_at: null,
-    kind: 'update',
     ...over,
   };
 }
