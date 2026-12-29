@@ -246,14 +246,14 @@ function SideChatContent({
     setSendWhenReady,
   });
 
+  // From its own parts, the tab among them, the key is the chat's before any pane's. With nothing
+  // focused the chat is one of the panes, and the one opened last has it.
   useEscape(active, 'part', ({ target }) => {
     const from = target instanceof Element ? target : null;
     const chat = from?.closest('[data-side-chat-id]')?.getAttribute('data-side-chat-id');
-    if (from !== document.body && chat !== tab.id) return false;
-    if (from?.closest(KEYBOARD_INPUT_SELECTOR)) return false;
-    void stop();
-    return undefined;
+    return chat === tab.id && !from?.closest(KEYBOARD_INPUT_SELECTOR) ? void stop() : false;
   });
+  useEscape(active, 'pane', ({ target }) => (target === document.body ? void stop() : false));
   useEffect(() => {
     const clear = (event: Event) => {
       if ((event as CustomEvent).detail === userId) {

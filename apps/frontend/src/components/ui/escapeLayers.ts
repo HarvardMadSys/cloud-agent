@@ -42,7 +42,10 @@ if (typeof window !== 'undefined') {
 /** Puts a layer on top of its level, and returns what takes it off. */
 export function pushLayer(layer: Layer): () => void {
   open.push(layer);
-  return () => void open.splice(open.indexOf(layer), 1);
+  return () => {
+    const at = open.indexOf(layer);
+    if (at >= 0) open.splice(at, 1);
+  };
 }
 
 /** Whether the top popup was opened from `element`, a dialog that then leaves it its keys. */

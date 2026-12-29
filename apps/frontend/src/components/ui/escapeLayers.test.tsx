@@ -2,7 +2,7 @@
 import { cleanup, fireEvent, render } from '@testing-library/react';
 import type { ReactNode } from 'react';
 import { afterEach, expect, it, vi } from 'vitest';
-import { useEscape } from './escapeLayers';
+import { pushLayer, useEscape } from './escapeLayers';
 
 type Level = Parameters<typeof useEscape>[1];
 
@@ -68,6 +68,16 @@ it('lets the rest of the window hear an Escape that a pane has taken', () => {
   escape();
   window.removeEventListener('keydown', heard);
   expect(heard).toHaveReturnedWith(true);
+});
+
+it('takes a layer off once, and never another in its place', () => {
+  const take = vi.fn();
+  const leave = pushLayer({ level: 'pane', take: () => {} });
+  render(<Layer level="pane" take={take} />);
+  leave();
+  leave();
+  escape();
+  expect(take).toHaveBeenCalledOnce();
 });
 
 it('leaves alone an Escape that ends the composing of a character, and one a control has used', () => {

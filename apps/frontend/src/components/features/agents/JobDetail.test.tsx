@@ -716,7 +716,7 @@ describe('JobDetail', () => {
     expect(screen.queryByRole('button', { name: 'Watch PR and merge' })).not.toBeInTheDocument();
   });
 
-  it('stops only the selected new side chat when Escape is pressed on its tab', async () => {
+  async function runSideChat() {
     const { source, job, userId, jobs } = sideChatFixture();
     vi.mocked(submitThreadMessage).mockImplementationOnce(async (threadId, body) => {
       const latest = [...jobs.values()].filter((row) => row.thread_id === threadId).at(-1)!;
@@ -743,8 +743,21 @@ describe('JobDetail', () => {
     );
     fireEvent.click(screen.getByRole('button', { name: 'Send side chat message' }));
     await screen.findByRole('button', { name: 'Stop side chat' });
+  }
+
+  it('stops only the selected new side chat when Escape is pressed on its tab', async () => {
+    await runSideChat();
     fireEvent.keyDown(screen.getByRole('tab', { name: 'Side chat' }), { key: 'Escape' });
     await waitFor(() => expect(cancelAgentJob).toHaveBeenCalledExactlyOnceWith('running-side'));
+  });
+
+  it('closes what was opened after a side chat before an Escape stops that chat', async () => {
+    await runSideChat();
+    fireEvent.click(screen.getByRole('button', { name: 'Prompt options' }));
+    expect(screen.getByRole('dialog', { name: 'Prompt options' })).toBeVisible();
+    fireEvent.keyDown(document.body, { key: 'Escape' });
+    expect(screen.queryByRole('dialog', { name: 'Prompt options' })).not.toBeInTheDocument();
+    expect(cancelAgentJob).not.toHaveBeenCalled();
   });
 
   it('keeps a workspace opened again on a side chat when Escape is pressed on its tab', async () => {
