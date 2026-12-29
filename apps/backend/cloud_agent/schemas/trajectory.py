@@ -208,10 +208,12 @@ class GrownView(_RecordView):
 
 
 class WindowView(BaseModel):
-    """A measured start and length."""
+    """A start and a length known better than the times of the records."""
 
     started_at: datetime
     duration_ms: int
+    #: Absent: they were measured.
+    clock: Literal["exact", "read"] = "exact"
 
 
 class NotedView(_RecordView):
