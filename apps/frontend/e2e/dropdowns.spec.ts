@@ -103,14 +103,19 @@ for (const variant of [
     await expect(page.getByRole('option')).toHaveCount(1);
     await page.getByRole('option', { name: 'agent_jobs', exact: true }).click();
     await expect(table).toContainText('agent_jobs');
-    await expect(
-      page.getByRole('combobox', { name: 'Sort direction', exact: true }),
-    ).toBeDisabled();
+    await expect(page.getByRole('combobox', { name: 'Sort direction', exact: true })).toHaveCount(
+      0,
+    );
 
     await page.getByRole('button', { name: 'Add filter', exact: true }).click();
     await page.getByRole('combobox', { name: 'Column 1', exact: true }).click();
     await page.getByRole('option', { name: 'title', exact: true }).click();
     await page.getByLabel('Value 1').fill('worker%_one');
+    await page.getByRole('button', { name: 'Sort', exact: true }).press('Enter');
+    await expect(page.getByRole('combobox', { name: 'Sort by', exact: true })).toBeFocused();
+    await page.getByRole('button', { name: 'Remove sorting', exact: true }).press('Enter');
+    await expect(page.getByRole('button', { name: 'Sort', exact: true })).toBeFocused();
+    await page.keyboard.press('Enter');
     await page.getByRole('combobox', { name: 'Sort by', exact: true }).click();
     await page.getByRole('option', { name: 'id', exact: true }).click();
     await page.getByRole('combobox', { name: 'Sort direction', exact: true }).click();
@@ -120,7 +125,7 @@ for (const variant of [
       'Descending',
     );
     await page.getByRole('combobox', { name: 'Rows per page', exact: true }).click();
-    await page.getByRole('option', { name: '100', exact: true }).click();
+    await page.getByRole('option', { name: '100 rows', exact: true }).click();
     const rows = page.getByRole('combobox', { name: 'Rows per page', exact: true });
     await rows.click();
     await page.keyboard.press('Tab');
@@ -131,7 +136,7 @@ for (const variant of [
     await expect(page.getByRole('listbox')).toBeVisible();
     await page.keyboard.press('Shift+Tab');
     await expect(page.getByRole('listbox')).toHaveCount(0);
-    await expect(page.getByRole('combobox', { name: 'Sort direction', exact: true })).toBeFocused();
+    await expect(page.getByRole('button', { name: 'Columns 2', exact: true })).toBeFocused();
     await page.getByRole('button', { name: 'Run query', exact: true }).click();
     await expect
       .poll(() => submitted)

@@ -1,5 +1,5 @@
 import { type Locator, type Page } from '@playwright/test';
-import { box, noUnknownCalls } from './fixture';
+import { box, noUnknownCalls, openWorkspace } from './fixture';
 import { expect, test } from './network-change';
 
 function added(path: string, lines: number) {
@@ -98,8 +98,7 @@ async function openChanges(
     }),
   );
   await page.goto('/source');
-  await page.getByRole('button', { name: 'Open workspace' }).click();
-  await page.getByRole('tab', { name: /^Git/ }).click();
+  await openWorkspace(page, 'Changes');
   const git = page.getByLabel('Git workspace');
   const panel = page.locator('#workspace-panel-git');
   async function answer() {

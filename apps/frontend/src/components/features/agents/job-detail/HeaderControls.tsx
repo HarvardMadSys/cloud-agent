@@ -30,7 +30,7 @@ import { usePrepareView } from './viewPreparation';
 // Changes show from the start, so Chat's row has no empty place. Room kept for a longer count is
 // drawn only where it parts two groups: beside Stop, not between two controls that belong together.
 
-const VIEW_LABELS = {
+export const VIEW_LABELS = {
   chat: 'jobPage.view.chat',
   trajectory: 'jobPage.view.trajectory',
   context: 'jobPage.view.context',
