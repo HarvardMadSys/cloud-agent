@@ -13,7 +13,8 @@ Context view. The version goes when hosts write records themselves.
 
 ``agent_attempt_context_profiles`` is no longer read or written. The control plane this release
 replaces still does both, so it stays, and a downgrade finds it as it was. That control plane serves
-on this revision, and an attempt it claims or converts meanwhile is of version 0, too.
+on this revision, and an attempt it claims or converts meanwhile is of version 0, too. What it
+stores of a turn that the new release claimed lacks the sizes until the version is raised next.
 
 Each table is locked for as long as it takes to add columns without rewriting a row, for which the
 revision waits at most ``lock_timeout`` (five seconds) and otherwise fails with nothing changed. The
