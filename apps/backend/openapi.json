@@ -1948,6 +1948,14 @@
             "title": "Queue",
             "type": "object"
           },
+          "removed_servers": {
+            "description": "The removed servers that the turns of `host_removed` wait for, by name. Empty while that count is 0, and when the names could not be read.",
+            "items": {
+              "type": "string"
+            },
+            "title": "Removed Servers",
+            "type": "array"
+          },
           "servers_to_update": {
             "description": "The servers that turns wait for and that take none until they are updated, by name. Empty while `update_outstanding` is 0.",
             "items": {
@@ -1961,6 +1969,7 @@
           "alarm",
           "queue",
           "servers_to_update",
+          "removed_servers",
           "checked_at"
         ],
         "title": "AdminQueueStatus",

@@ -57,7 +57,9 @@ export function QueueWaitNotice({ jobId, waiting }: { jobId: string; waiting: bo
   const status = useQueueStatus(jobId, waiting);
   const stall = stallOf(status);
   if (!waiting) return null;
-  if (stall) return <DeferredQueueStallNotice stall={stall} elsewhere={!status.stalled} />;
+  // A new task would wait too while nothing starts, and while the owner is at their own limit.
+  const elsewhere = !status.stalled && !status.at_running_turn_cap;
+  if (stall) return <DeferredQueueStallNotice stall={stall} elsewhere={elsewhere} />;
   return (
     <WaitingLine>
       {t(status.at_running_turn_cap ? 'jobPage.waitingForOwnTasks' : 'jobPage.waitingToStart')}

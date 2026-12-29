@@ -353,6 +353,8 @@ export interface ApiSchemas {
     checked_at: string;
     /** `queued` (turns waiting past the alert age), `unavailable` (of those, turns no serving host may take), `storage_low` (turns that only hosts short of storage or memory could take), `update_outstanding` (turns that wait for a server that takes none until it is updated), `restore_failing` (sandboxes with a waiting turn that several restores have failed), `host_removed` (turns that can only run on a server that was removed, in none of the counts before), `running`, and when the host and worker signing key is empty `control_signing_key_missing` and `control_signing_key_in_environment`. */
     queue: Record<string, number>;
+    /** The removed servers that the turns of `host_removed` wait for, by name. Empty while that count is 0, and when the names could not be read. */
+    removed_servers: string[];
     /** The servers that turns wait for and that take none until they are updated, by name. Empty while `update_outstanding` is 0. */
     servers_to_update: string[];
   };

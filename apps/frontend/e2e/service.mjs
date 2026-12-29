@@ -346,6 +346,7 @@ export function createFixture() {
         alarm: '',
         queue: {},
         servers_to_update: [],
+        removed_servers: [],
         checked_at: new Date().toISOString(),
       });
     else if (api === '/v1/agent/skills') json(res, { skills: [] });

@@ -250,6 +250,11 @@ async def test_a_turn_of_a_removed_host_is_no_fault_of_the_pool(job_pool, job_st
         )
         return health["queued"], health["unavailable"], health["host_removed"]
 
+    async def named() -> list[str]:
+        return await job_store.host_pool.removed_hosts_waited_for(
+            queue_alert_after_s=QUEUE_ALERT_AFTER_S
+        )
+
     async def told(user_id: str) -> bool:
         return await job_store.host_pool.waits_for_removed_host(
             job_id=parent["id"], user_id=user_id
@@ -260,10 +265,24 @@ async def test_a_turn_of_a_removed_host_is_no_fault_of_the_pool(job_pool, job_st
         "UPDATE agent_runner_hosts SET status = 'offline' WHERE host = 'shared-runner'"
     )
     assert (await counts(), await told("user-1")) == ((1, 1, 0), False)
+    assert await named() == []
 
     assert await job_store.host_pool.remove_host(host="shared-runner", force=True) == "ok"
     assert (await counts(), await told("user-1")) == ((0, 0, 1), True)
     assert not await told("user-2")
+    assert await named() == ["shared-runner"]
+
+    # A turn that is being stopped waits for nothing.
+    await job_pool.execute(
+        "UPDATE agent_jobs SET cancel_requested = TRUE WHERE id = $1", parent["id"]
+    )
+    assert (await counts(), await told("user-1"), await named()) == ((0, 0, 0), False, [])
+    await job_pool.execute(
+        "UPDATE agent_jobs SET cancel_requested = FALSE, updated_at = NOW() WHERE id = $1",
+        parent["id"],
+    )
+    # Too short a time for an alarm, and its owner is told already.
+    assert (await counts(), await told("user-1"), await named()) == ((0, 0, 0), True, [])
 
 
 async def test_a_removed_host_leaves_the_turn_of_a_saved_sandbox_to_the_pool(job_pool, job_store):

@@ -95,6 +95,10 @@ class HostPoolRepository(Protocol):
         """
         ...
 
+    async def removed_hosts_waited_for(self, *, queue_alert_after_s: float) -> list[str]:
+        """The names of the hosts of the turns that ``host_removed`` of :meth:`queue_health` counts."""
+        ...
+
     async def hosts_waited_for(self, *, job_id: str | None = None) -> list[dict[str, Any]]:
         """The hosts that queued turns can only run on, by name; with ``job_id``, that turn's.
 

@@ -52,6 +52,7 @@ def app(monkeypatch):
         waits_for_sandbox_storage=AsyncMock(return_value=True),
         hosts_waited_for=AsyncMock(return_value=[]),
         waits_for_removed_host=AsyncMock(return_value=False),
+        removed_hosts_waited_for=AsyncMock(return_value=["runner-a"]),
     )
     at_cap = AsyncMock(return_value=False)
     owns_job = AsyncMock(return_value=True)
@@ -438,3 +439,16 @@ async def test_a_turn_of_a_removed_server_is_told_to_its_owner_and_alarms_after_
     assert (await _get(app, ADMIN_PATH)).json()["alarm"] == "queued_for_removed_host"
     assert health.queue_alarm({**counts, "restore_failing": 1}) == "sandbox_restore_failing"
     assert health.queue_alarm({**counts, "queued": 1}) == "queue_not_starting"
+
+
+async def test_the_admin_reads_which_removed_servers_turns_wait_for(app):
+    counts = {"queued": 0, "unavailable": 0, "running": 1}
+    app.state.host_pool.queue_health.return_value = counts
+    assert (await _get(app, ADMIN_PATH)).json()["removed_servers"] == []
+    app.state.host_pool.removed_hosts_waited_for.assert_not_awaited()
+
+    app.state.host_pool.queue_health.return_value = {**counts, "host_removed": 1}
+    fresh = health.QueueStatusReader()
+    app.dependency_overrides[queue_status.get_queue_status_reader] = lambda: fresh
+    body = (await _get(app, ADMIN_PATH)).json()
+    assert (body["alarm"], body["removed_servers"]) == ("queued_for_removed_host", ["runner-a"])

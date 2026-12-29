@@ -12,7 +12,8 @@ function turns(count: number): string {
 const SERVERS = { href: '/admin/hosts', action: 'Open Servers' };
 
 /** What an alarm that the Servers page explains says of the turns that wait. */
-function waitingTurnsText({ alarm, queue, servers_to_update }: AdminQueueStatus): string {
+function waitingTurnsText(status: AdminQueueStatus): string {
+  const { alarm, queue, servers_to_update, removed_servers } = status;
   const queued = turns(queue.queued ?? 0);
   if (alarm === 'queued_without_host')
     return `${queued} waiting past the alert age; ${turns(queue.unavailable ?? 0)} of them have no online server that may run them.`;
@@ -21,7 +22,7 @@ function waitingTurnsText({ alarm, queue, servers_to_update }: AdminQueueStatus)
   if (alarm === 'queued_without_storage')
     return `${turns(queue.storage_low ?? 0)} waiting for a new sandbox, and every server that could run them is short of storage or memory. Chats whose sandbox is on a server go on.`;
   if (alarm === 'queued_for_removed_host')
-    return `${turns(queue.host_removed ?? 0)} waiting for a chat’s server that was removed. Such a turn starts only if that server is added back. Its owner can start a new task instead.`;
+    return `${turns(queue.host_removed ?? 0)} waiting for a chat’s server that was removed${removed_servers.length ? `: ${removed_servers.join(', ')}` : ''}. Such a turn starts only if that server is added back. Its owner can start a new task instead.`;
   if (alarm === 'queue_not_starting')
     return `${queued} waiting past the alert age and none is running.`;
   if (alarm === 'queue_health_unavailable')

@@ -137,6 +137,10 @@ class AdminQueueStatus(BaseModel):
         description="The servers that turns wait for and that take none until they are updated, "
         "by name. Empty while `update_outstanding` is 0."
     )
+    removed_servers: list[str] = Field(
+        description="The removed servers that the turns of `host_removed` wait for, by name. Empty "
+        "while that count is 0, and when the names could not be read."
+    )
     checked_at: datetime
 
 
@@ -320,6 +324,7 @@ async def admin_queue_status(
         queue=status.queue,
         checked_at=status.checked_at,
         servers_to_update=list(status.servers_to_update),
+        removed_servers=list(status.removed_servers),
     )
 
 

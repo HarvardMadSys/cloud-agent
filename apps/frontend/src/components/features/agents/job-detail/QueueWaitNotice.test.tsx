@@ -98,12 +98,17 @@ it('says the server of the chat is being updated, before any other reason', asyn
   expect(await screen.findByRole('status')).toHaveTextContent('Its server is being updated.');
 });
 
-it.each([null, 'queued_without_host', 'execution_unconfigured'] as const)(
-  'names a removed server first, and a new task only where one would start (stalled: %s)',
-  async (stalled) => {
+it.each([
+  [null, false],
+  [null, true],
+  ['queued_without_host', false],
+  ['execution_unconfigured', false],
+] as const)(
+  'names a removed server first, and a new task only where one would start (stalled: %s, at the limit: %s)',
+  async (stalled, atLimit) => {
     vi.mocked(getQueueStatus).mockResolvedValue({
       stalled,
-      at_running_turn_cap: true,
+      at_running_turn_cap: atLimit,
       waits_for_server_update: false,
       waits_for_removed_server: true,
       waits_for_disk_space: false,
@@ -114,7 +119,7 @@ it.each([null, 'queued_without_host', 'execution_unconfigured'] as const)(
     const notice = await screen.findByRole('status');
     expect(notice).toHaveAttribute('data-stall', 'server_removed');
     expect(notice).toHaveTextContent('Its server was removed');
-    if (stalled) expect(notice).not.toHaveTextContent('new task');
+    if (stalled || atLimit) expect(notice).not.toHaveTextContent('new task');
     else expect(notice).toHaveTextContent('back. To go on now, start a new task.');
   },
 );

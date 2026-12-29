@@ -15,8 +15,9 @@ function status(
   alarm: string,
   queue: Record<string, number> = {},
   servers_to_update: string[] = [],
+  removed_servers: string[] = [],
 ): AdminQueueStatus {
-  return { alarm, queue, servers_to_update, checked_at: '2026-01-01T00:00:00Z' };
+  return { alarm, queue, servers_to_update, removed_servers, checked_at: '2026-01-01T00:00:00Z' };
 }
 afterEach(() => {
   cleanup();
@@ -103,6 +104,17 @@ describe('admin queue outage notice', () => {
       '3 turns waiting past the alert age for runner-a, runner-b. No turn starts there until the server is updated.',
     );
     expect(notice?.href).toBe('/admin/hosts');
+  });
+
+  it('names the removed servers that turns wait for', () => {
+    const waiting = { queued: 0, host_removed: 3, running: 2 };
+    const text = (names: string[]) =>
+      queueNoticeText(status('queued_for_removed_host', waiting, [], names))?.text;
+    expect(text(['runner-a', 'runner-b'])).toContain(
+      '3 turns waiting for a chat’s server that was removed: runner-a, runner-b. Such a turn',
+    );
+    // Their names could not be read.
+    expect(text([])).toContain('server that was removed. Such a turn');
   });
 
   it.each([

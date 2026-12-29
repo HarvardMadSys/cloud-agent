@@ -93,6 +93,14 @@ JOIN agent_threads t ON t.id = j.thread_id
 LEFT JOIN agent_thread_sandbox_memberships m ON m.thread_id = t.id
 LEFT JOIN agent_sandboxes g ON g.id = m.sandbox_id"""
 
+
+def _long_queued(age: str) -> str:
+    """SQL: whether turn ``j`` is its chat's next and has been queued for ``age`` seconds."""
+    return f"""j.state = 'queued' AND NOT j.cancel_requested
+                      AND j.updated_at < NOW() - {age} * INTERVAL '1 second'
+                      AND {first_unfinished_turn("j")}"""
+
+
 #: The hosts that claim turns now. ``$4`` is whether archives are on, ``$5`` their revision.
 _SERVING_SQL = """serving AS (
     SELECT h.* FROM agent_runner_hosts h
@@ -331,11 +339,26 @@ class RunnerPoolMixin(HostPoolBase, HostPoolRepository):
             return bool(
                 await conn.fetchval(
                     f"SELECT {_HOST_REMOVED_SQL} {_WAITING_TABLES_SQL} "
-                    "WHERE j.id = $1 AND j.user_id = $2 AND j.state = 'queued'",
+                    "WHERE j.id = $1 AND j.user_id = $2 AND j.state = 'queued' "
+                    "AND NOT j.cancel_requested",
                     job_id,
                     user_id,
                 )
             )
+
+    @override
+    async def removed_hosts_waited_for(self, *, queue_alert_after_s: float) -> list[str]:
+        async with self._pool.acquire() as conn:
+            rows = await conn.fetch(
+                f"""
+                SELECT DISTINCT g.host {_WAITING_TABLES_SQL}
+                WHERE {_long_queued("$1")} AND {_HOST_REMOVED_SQL}
+                ORDER BY g.host
+                """,
+                queue_alert_after_s,
+                timeout=10,
+            )
+        return [str(row["host"]) for row in rows]
 
     @override
     async def hosts_waited_for(self, *, job_id: str | None = None) -> list[dict[str, Any]]:
@@ -381,9 +404,7 @@ class RunnerPoolMixin(HostPoolBase, HostPoolRepository):
                 WITH queued AS (
                     SELECT {_WAITING_COLUMNS_SQL}, {_HOST_REMOVED_SQL} AS host_removed{capped}
                     {_WAITING_TABLES_SQL}
-                    WHERE j.state = 'queued' AND NOT j.cancel_requested
-                      AND j.updated_at < NOW() - $3 * INTERVAL '1 second'
-                      AND {first_unfinished_turn("j")}
+                    WHERE {_long_queued("$3")}
                 ), waiting AS (SELECT * FROM queued WHERE NOT host_removed), {_SERVING_SQL}
                 SELECT COUNT(*) FILTER (WHERE NOT {held} OR {_NO_HOST_SERVES_SQL}) AS queued,
                        COUNT(*) FILTER (WHERE {_NO_HOST_SERVES_SQL}) AS unavailable,

@@ -133,6 +133,8 @@ class QueueStatus:
     checked_at: datetime
     #: Those that turns wait for and that take none until their update.
     servers_to_update: tuple[str, ...] = ()
+    #: Those that turns wait for and that were removed.
+    removed_servers: tuple[str, ...] = ()
 
 
 class QueueStatusReader:
@@ -195,6 +197,22 @@ async def _refusing_hosts(store: HostPoolRepository) -> tuple[str, ...]:
     return tuple(str(h["host"]) for h, refuses in zip(hosts, refused, strict=True) if refuses)
 
 
+async def _removed_hosts(store: HostPoolRepository, snapshot: dict[str, int]) -> tuple[str, ...]:
+    """The removed servers that the counted turns wait for; none when they cannot be read."""
+    if not snapshot.get("host_removed"):
+        return ()
+    try:
+        async with asyncio.timeout(15):
+            return tuple(
+                await store.removed_hosts_waited_for(
+                    queue_alert_after_s=number_setting("queue_alert_after_s")
+                )
+            )
+    except Exception:
+        logger.warning("queue_removed_servers_read_failed", exc_info=True)
+        return ()
+
+
 async def _look(store: HostPoolRepository | None, refusing_hosts: tuple[str, ...]) -> QueueStatus:
     configuration = execution_configuration()
     try:
@@ -211,6 +229,7 @@ async def _look(store: HostPoolRepository | None, refusing_hosts: tuple[str, ...
         queue=snapshot,
         checked_at=datetime.now(UTC),
         servers_to_update=refusing_hosts if snapshot.get("update_outstanding") else (),
+        removed_servers=() if store is None else await _removed_hosts(store, snapshot),
     )
 
 
@@ -288,6 +307,7 @@ async def monitor_queue(
             not event or time.monotonic() - last_sent < number_setting("queue_alert_cooldown_s")
         ):
             continue
+        removed = await _removed_hosts(store, snapshot)
         notification = event or _RECOVERY_EVENTS.get(previous, "queue_recovered")
         logger.log(
             logging.ERROR if event else logging.INFO,
@@ -298,6 +318,7 @@ async def monitor_queue(
                 "event": notification,
                 "queue": snapshot,
                 "servers_to_update": list(refusing) if snapshot.get("update_outstanding") else [],
+                "removed_servers": list(removed),
             },
         )
         try:
