@@ -283,14 +283,32 @@ const upgrades = (size: Size) => ({
   registry_waiting_on: [],
 });
 
-/** The first server's load: an hour with a point a minute, up to the reading `runnerHosts` has. */
-const capacityHistory = (): AgentHostCapacityHistory => {
+const UNMEASURED = {
+  sampled_at: null,
+  linux_boot_id: null,
+  cpu_percent: null,
+  cpu_logical_count: null,
+  cpu_window_seconds: null,
+  cpu_missing_reason: null,
+  memory_total_bytes: null,
+  memory_available_bytes: null,
+  memory_used_bytes: null,
+  memory_used_percent: null,
+  memory_missing_reason: null,
+};
+
+/**
+ * The first server's load in the last hour, one point a minute up to the reading `runnerHosts` has.
+ * With few servers it is new: only 20 of the 61 minutes were measured.
+ */
+const capacityHistory = (size: Size): AgentHostCapacityHistory => {
   const now = capacity();
   const total = now.memory_total_bytes!;
   const until = Math.floor(Date.now() / 60_000) * 60_000;
   const points = Array.from({ length: 61 }, (_, index) => {
     const minutesAgo = 60 - index;
     const at = new Date(until - minutesAgo * 60_000).toISOString();
+    if (size === 'few' && minutesAgo >= 20) return { bucket_at: at, ...UNMEASURED };
     const used = now.memory_used_bytes! - minutesAgo * 0.2 * GIB;
     return {
       bucket_at: at,
