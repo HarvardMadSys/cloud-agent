@@ -7,6 +7,7 @@ import type { EnvironmentConfig, EnvironmentRun } from '@/lib/api/environments';
 import type { Action } from '@/lib/useAction';
 import { EnvironmentSteps, StateBadge } from './EnvironmentStatus';
 import { About } from '@/components/ui/About';
+import { Button } from '@/components/ui/Button';
 import { EmptyState } from '@/components/ui/EmptyState';
 import { ErrorText } from '@/components/ui/ErrorText';
 
@@ -54,9 +55,9 @@ export function TestTab({
               </span>
             ) : null}
             {testing ? (
-              <button
-                type="button"
-                className="ui-button ui-button-ghost ml-auto"
+              <Button
+                look="ghost"
+                className="ml-auto"
                 onClick={() =>
                   void perform(async () => {
                     setRun(await cancelEnvironmentRun(run.id));
@@ -66,7 +67,7 @@ export function TestTab({
                 }
               >
                 {t('environment.cancelTest')}
-              </button>
+              </Button>
             ) : null}
           </div>
           {testIsOlder ? (

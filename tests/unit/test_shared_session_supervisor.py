@@ -30,20 +30,20 @@ from tests.support.supervisor_stand_ins import (
 
 from cloud_agent_host.archive.sandbox_archive_runtime import SandboxArchiveController
 from cloud_agent_host.container.chat_sandbox import (
-    MEMBER_UID_BASE,
     ChatSandboxInspection,
-    ChatSandboxManager,
     ChatSandboxSpec,
     ChatSandboxStatus,
     RetainedChatFailStopped,
     RetainedChatLost,
 )
-from cloud_agent_host.container.chat_sandbox_markers import (
+from cloud_agent_host.container.chat_sandbox_models import MEMBER_UID_BASE, claude_member_config_dir
+from cloud_agent_host.container.sandbox import SandboxError
+from cloud_agent_host.container.sandbox_files import SandboxFiles
+from cloud_agent_host.container.sandbox_markers import (
     FINAL_ARCHIVE_MARKER_NAME,
     INITIAL_ARCHIVE_MARKER_ROOT,
+    SandboxMarkers,
 )
-from cloud_agent_host.container.chat_sandbox_models import claude_member_config_dir
-from cloud_agent_host.container.sandbox import SandboxError
 from cloud_agent_host.drivers import DriverError, InputOutcome
 from cloud_agent_host.manager_api.models import SharedSandboxIdentityRequest
 from cloud_agent_host.member_setup.member_homes import member_state_dir
@@ -1765,7 +1765,7 @@ def test_a_host_that_cannot_show_its_rules_stops_every_running_group():
     manager, supervisor = _running_group(stopped_archive_hook=lambda *args: archived.append(args))
     manager.host_rule_failures = 2
 
-    stopped = supervisor.guard_network()
+    stopped = supervisor.guard_network().stopped
 
     assert manager.host_rule_checks == 2
     assert manager.stop_count == 2
@@ -1801,7 +1801,7 @@ def test_network_fail_stop_final_archive_log_omits_provider_details(
     manager, supervisor = _running_group(stopped_archive_hook=archive)
     manager.host_rule_failures = 2
 
-    assert supervisor.guard_network() == []
+    assert supervisor.guard_network().stopped == []
 
     assert unsafe not in caplog.text
     assert any(
@@ -1862,7 +1862,7 @@ def test_one_failed_check_is_retried_before_anything_is_stopped():
     manager, supervisor = _running_group()
     manager.host_rule_failures = 1
 
-    assert supervisor.guard_network() == []
+    assert supervisor.guard_network().stopped == []
     assert manager.host_rule_checks == 2
     assert manager.stop_count == 0
 
@@ -1873,7 +1873,7 @@ def test_while_nothing_runs_the_sweep_renews_the_rules_without_reading_them():
     supervisor = hooked_supervisor(manager)
 
     for _ in range(120):
-        assert supervisor.guard_network() == []
+        assert supervisor.guard_network().stopped == []
     assert manager.host_rule_checks == 0
     assert manager.host_rule_renewals == 120, "each pass asks; the guard renews at 45 s"
     assert manager.stop_count == 0
@@ -1887,7 +1887,7 @@ def test_a_running_group_without_an_active_turn_keeps_every_guard_check():
     assert not any(member.current_turn for member in group.members.values())
 
     for _ in range(3):
-        assert supervisor.guard_network() == []
+        assert supervisor.guard_network().stopped == []
 
     assert manager.host_rule_checks == 3
     assert manager.host_rule_running == [[_spec()]] * 3
@@ -2206,6 +2206,9 @@ class _LocalMemberShell:
         self.backend = SimpleNamespace(uid=uid, gid=gid)
         self.calls: list[tuple[object, ...]] = []
         self.pipe_identity: tuple[int, int, int] | None = None
+        # The production scripts, through this shell's exec.
+        self.exact = None
+        self.files = SandboxFiles(self)  # type: ignore[arg-type]
 
     def local(self, path: str) -> Path:
         return Path(f"{self.root}{path}")
@@ -2227,10 +2230,6 @@ class _LocalMemberShell:
 
     def reap_member_processes(self, _spec, **_kwargs):
         """No process of this host is a member's."""
-
-    def ensure_private_member_collections(self, spec):
-        # The production script, through this shell's exec.
-        ChatSandboxManager.ensure_private_member_collections(self, spec)  # type: ignore[arg-type]
 
     def pipe_member_exec(
         self, _spec, *, source_argv, source_uid, target_argv, target_uid, user_gid, timeout_s
@@ -2308,7 +2307,7 @@ def test_a_symlink_at_a_members_home_is_refused_not_adopted(tmp_path: Path):
     manager = _LocalMemberShell(tmp_path)
     factory = ResidentTransportFactory(manager)  # type: ignore[arg-type]
     launch = replace(_launch("athr_member", native_session_id=None, slot=1), runtime_id="codex")
-    manager.ensure_private_member_collections(_spec())
+    manager.files.ensure_private_member_collections(_spec())
     home = manager.local(member_state_dir(launch))
     planted = tmp_path / "sibling-owned"
     planted.mkdir()
@@ -2328,7 +2327,7 @@ def test_a_squatted_collection_name_is_moved_aside_and_replaced(tmp_path: Path):
     elsewhere.mkdir()
     (state / "codex-homes").symlink_to(elsewhere, target_is_directory=True)
 
-    manager.ensure_private_member_collections(_spec())
+    manager.files.ensure_private_member_collections(_spec())
 
     for runtime_id in ("codex", "opencode", "kilo"):
         _assert_trusted(state, state / f"{runtime_id}-homes", os.getuid())
@@ -2526,7 +2525,7 @@ def test_a_sibling_holding_every_guessable_quarantine_name_gets_nothing_adopted(
     manager = _LocalMemberShell(base, as_uids=True)
     factory = ResidentTransportFactory(manager)  # type: ignore[arg-type]
     victim = replace(_launch("athr_victim", native_session_id=None, slot=1), runtime_id="codex")
-    manager.ensure_private_member_collections(_spec())
+    manager.files.ensure_private_member_collections(_spec())
     _poison_home(manager, factory, victim)
     home = manager.local(member_state_dir(victim))
     squat = (
@@ -2559,7 +2558,7 @@ def test_a_poisoned_home_is_refused_on_every_start_when_it_cannot_be_set_aside(
     manager = _LocalMemberShell(base, as_uids=True)
     factory = ResidentTransportFactory(manager)  # type: ignore[arg-type]
     victim = replace(_launch("athr_victim", native_session_id=None, slot=1), runtime_id="codex")
-    manager.ensure_private_member_collections(_spec())
+    manager.files.ensure_private_member_collections(_spec())
     _poison_home(manager, factory, victim)
     home = manager.local(member_state_dir(victim))
     # Every name mktemp offers is one the sibling already holds.
@@ -3658,7 +3657,7 @@ def test_network_guard_exact_stops_a_running_native_flush_blocked_group() -> Non
 
     manager.stop = original_stop  # type: ignore[method-assign]
     manager.host_rule_failures = 2
-    stopped = supervisor.guard_network()
+    stopped = supervisor.guard_network().stopped
 
     assert [item.thread_id for item in stopped] == ["athr_source"]
     current = manager.items[_spec().container_name]
@@ -3720,7 +3719,7 @@ def test_network_guard_stops_every_group_before_the_first_final_upload_completes
 
     def guard() -> None:
         try:
-            stopped.extend(supervisor.guard_network())
+            stopped.extend(supervisor.guard_network().stopped)
         except BaseException as exc:  # pragma: no cover - asserted below
             errors.append(exc)
 
@@ -3784,7 +3783,7 @@ def test_network_guard_prepare_failure_exact_stops_and_skips_the_upload() -> Non
     )
     manager.host_rule_failures = 2
 
-    stopped = supervisor.guard_network()
+    stopped = supervisor.guard_network().stopped
 
     assert [item.thread_id for item in stopped] == [spec.thread_id]
     current = manager.items[spec.container_name]
@@ -3990,10 +3989,10 @@ def test_cold_acquire_accepts_an_absent_final_marker_and_completes_the_start_fen
             assert (current.container_id, current.running) == (expected_container_id, running)
             return current
 
-        _copy_final_marker_out = ChatSandboxManager._copy_final_marker_out
-        _copy_final_marker_out_optional = ChatSandboxManager._copy_final_marker_out_optional
+        _copy_final_marker_out = SandboxMarkers._copy_final_marker_out
+        _copy_final_marker_out_optional = SandboxMarkers._copy_final_marker_out_optional
         read_stopped_final_archive_marker_optional = (
-            ChatSandboxManager.read_stopped_final_archive_marker_optional
+            SandboxMarkers.read_stopped_final_archive_marker_optional
         )
 
         def export_archive(self, spec, path, destination, **kwargs) -> int:

@@ -8,6 +8,7 @@ locks, in order
     agent_sandboxes asbx_restore: no key update
     agent_thread_sandbox_memberships chat-1: no key update
   - agent_notification_changes turn-2 job: no key update
+  - agent_goal_wakeups #1: no key update
   - agent_runner_hosts runner-c: no key update
 
 rows
@@ -20,9 +21,18 @@ agent_attempt_totals turn-2-attempt-1: inserted
   tools_ms: 0
   tools_exact: false
   recorded_ms: 0
+  requests: 0
+  subagent_requests: 0
+  compactions: 0
+  recorded: {}
+  carried: {}
+  texts_cut: false
 agent_attempts turn-2-attempt-1: updated
   status: "running" -> "superseded"
   finished_at: null -> now
+agent_goal_wakeups #1: updated
+  waiting_job_id: "turn-2" -> null
+  renewed updated_at
 agent_job_events new: inserted
   job_id: "turn-2"
   attempt_id: turn-2-attempt-1

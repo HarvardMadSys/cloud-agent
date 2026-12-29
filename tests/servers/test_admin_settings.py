@@ -2,17 +2,21 @@
 
 from __future__ import annotations
 
+import json
 import socket
 from copy import deepcopy
 from types import SimpleNamespace
 from typing import Any
 
+import httpx
 import pytest
 from fastapi import FastAPI
 from httpx import ASGITransport, AsyncClient
+from tests.support.services import use_services
 
 from cloud_agent.api import admin_settings
 from cloud_agent.app import install_admin_no_store
+from cloud_agent.deployment import operational_health
 from cloud_agent.settings import SettingsEncryptionError
 
 ADMIN = {"Authorization": "Bearer test-settings-admin"}
@@ -103,7 +107,7 @@ async def settings_api(monkeypatch):
     )
     repository, audit = FakeSettings(), FakeAudit()
     app = FastAPI()
-    app.state.storage = SimpleNamespace(settings=repository, audit=audit)
+    use_services(app, storage=SimpleNamespace(settings=repository, audit=audit))
     app.include_router(admin_settings.router)
     install_admin_no_store(app)
     async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
@@ -144,7 +148,7 @@ async def test_recovery_access_can_read_missing_setup_before_any_sign_in(monkeyp
     repository = FakeSettings()
     repository.values = {}
     app = FastAPI()
-    app.state.storage = SimpleNamespace(settings=repository, audit=FakeAudit())
+    use_services(app, storage=SimpleNamespace(settings=repository, audit=FakeAudit()))
     app.include_router(admin_settings.router)
     install_admin_no_store(app)
     try:
@@ -231,7 +235,7 @@ async def test_a_refused_value_names_its_setting_and_what_it_takes(monkeypatch) 
     monkeypatch.setenv("ADMIN_TOKEN", "test-settings-admin")
     repository, audit = FakeSettings(), FakeAudit()
     app = FastAPI()
-    app.state.storage = SimpleNamespace(settings=repository, audit=audit)
+    use_services(app, storage=SimpleNamespace(settings=repository, audit=audit))
     app.include_router(admin_settings.router)
     install_admin_no_store(app)
     async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
@@ -270,7 +274,7 @@ async def test_a_github_api_url_its_credentials_could_leak_through_is_refused(
     monkeypatch.setenv("ADMIN_TOKEN", "test-settings-admin")
     repository, audit = FakeSettings(), FakeAudit()
     app = FastAPI()
-    app.state.storage = SimpleNamespace(settings=repository, audit=audit)
+    use_services(app, storage=SimpleNamespace(settings=repository, audit=audit))
     app.include_router(admin_settings.router)
     install_admin_no_store(app)
     async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
@@ -321,7 +325,7 @@ async def test_secret_encryption_failure_is_safe_and_does_not_write(
 
 async def test_settings_require_database(settings_api) -> None:
     client, _, _, app, _ = settings_api
-    app.state.storage = None
+    use_services(app, storage=None)
     response = await client.get("/admin/agent/settings", headers=ADMIN)
     assert response.status_code == 503
     assert response.headers["cache-control"] == "no-store"
@@ -354,7 +358,7 @@ async def test_real_registry_encrypts_secrets_and_exposes_only_configured_status
     repository, audit = FakeSettings(), FakeAudit()
     repository.values = {"max_attempts": 3}
     app = FastAPI()
-    app.state.storage = SimpleNamespace(settings=repository, audit=audit)
+    use_services(app, storage=SimpleNamespace(settings=repository, audit=audit))
     app.include_router(admin_settings.router)
     install_admin_no_store(app)
     async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
@@ -370,6 +374,150 @@ async def test_real_registry_encrypts_secrets_and_exposes_only_configured_status
     assert set(repository.values["serper_api_key"]) == {"ciphertext"}
     assert settings.text_setting("serper_api_key") == SECRET
     assert settings.integer_setting("max_attempts") == 2
+
+
+class FakeAttempts:
+    """``hit_rate_limit`` over a dict: one more hit per call, over once past ``limit``."""
+
+    def __init__(self) -> None:
+        self.hits: dict[tuple[str, bytes], int] = {}
+
+    async def hit_rate_limit(
+        self, *, bucket: str, key_hash: bytes, window_s: int, limit: int
+    ) -> float:
+        hits = self.hits[bucket, key_hash] = self.hits.get((bucket, key_hash), 0) + 1
+        return 0.0 if hits <= limit else window_s - 0.5
+
+
+@pytest.fixture(name="alert_test")
+async def _alert_test(monkeypatch):
+    """The route over the real registry, with a saved webhook and a receiver that answers."""
+    registry = admin_settings.settings
+    monkeypatch.setenv("ADMIN_TOKEN", "test-settings-admin")
+    monkeypatch.setenv("AGENT_SETTINGS_ENCRYPTION_KEY", "settings-test-key-at-least-32-bytes")
+    monkeypatch.setenv("AGENT_LOCAL_SESSION_SECRET", "test-local-session-secret-over-32-bytes")
+    monkeypatch.setattr(registry, "_values", None)
+    monkeypatch.setattr(registry, "_revision", -1)
+    monkeypatch.setattr(
+        socket,
+        "getaddrinfo",
+        lambda _host, port, *_, **__: [
+            (socket.AF_INET, socket.SOCK_STREAM, 6, "", ("93.184.216.34", port))
+        ],
+    )
+    receiver = SimpleNamespace(status=200, received=[])
+
+    def answer(request: httpx.Request) -> httpx.Response:
+        # The shared administrator token's use is an alert of its own.
+        if json.loads(request.content)["event"] == "test_alert":
+            receiver.received.append(str(request.url))
+        return httpx.Response(receiver.status, text=str(request.url))
+
+    monkeypatch.setattr(
+        operational_health, "pinned_transport", lambda **_: httpx.MockTransport(answer)
+    )
+    repository, audit, attempts = FakeSettings(), FakeAudit(), FakeAttempts()
+    repository.values = registry.encode_changes(
+        {"alert_webhook_url": f"https://alerts.example/hooks/{SECRET}"}
+    )
+    app = FastAPI()
+    use_services(
+        app,
+        storage=SimpleNamespace(settings=repository, audit=audit, local_accounts=attempts),
+    )
+    app.include_router(admin_settings.router)
+    async with AsyncClient(
+        transport=ASGITransport(app=app), base_url="http://test", headers=ADMIN
+    ) as client:
+        yield SimpleNamespace(
+            client=client,
+            receiver=receiver,
+            settings=repository,
+            audit=audit.calls,
+            attempts=attempts,
+        )
+
+
+@pytest.mark.parametrize(
+    ("status", "delivered", "message"),
+    [
+        (200, True, "Delivered: the receiver answered 200 OK."),
+        (404, False, "Not delivered: the receiver answered 404 Not Found."),
+    ],
+)
+async def test_a_test_alert_goes_to_the_saved_address_and_is_recorded(
+    alert_test, status, delivered, message
+) -> None:
+    alert_test.receiver.status = status
+
+    response = await alert_test.client.post("/admin/agent/settings/test-alert")
+
+    assert response.status_code == 200, response.text
+    assert response.json() == {"delivered": delivered, "status": status, "message": message}
+    assert response.headers["cache-control"] == "no-store"
+    assert alert_test.receiver.received == [f"https://alerts.example/hooks/{SECRET}"]
+    assert alert_test.audit == [
+        {
+            "action": "agent.settings.test_alert",
+            "actor_id": "admin-token",
+            "admin_ip": "127.0.0.1",
+            "details": {"status": status, "message": message},
+            "success": delivered,
+        }
+    ]
+    assert SECRET not in response.text + repr(alert_test.audit)
+
+
+async def test_a_test_alert_needs_an_administrator_and_a_saved_address(alert_test) -> None:
+    refused = await alert_test.client.post(
+        "/admin/agent/settings/test-alert", headers={"Authorization": "Bearer other"}
+    )
+    assert refused.status_code in {401, 403}
+
+    alert_test.settings.values = {"alert_webhook_url": ""}
+    missing = await alert_test.client.post("/admin/agent/settings/test-alert")
+
+    assert missing.status_code == 409
+    assert missing.json()["detail"]["error"]["type"] == "alert_webhook_missing"
+    assert alert_test.receiver.received == alert_test.audit == []
+
+
+async def test_test_alerts_are_limited_for_the_whole_deployment(alert_test) -> None:
+    """Another saved address opens no new allowance."""
+    for host in ("a", "b", "c", "d", "e"):
+        alert_test.settings.revision += 1
+        alert_test.settings.values = admin_settings.settings.encode_changes(
+            {"alert_webhook_url": f"https://{host}.example/hooks/{SECRET}"}
+        )
+        sent = await alert_test.client.post("/admin/agent/settings/test-alert")
+        assert sent.json()["delivered"] is True, sent.text
+
+    refused = await alert_test.client.post("/admin/agent/settings/test-alert")
+
+    assert refused.status_code == 429
+    assert refused.headers["retry-after"] == "600"
+    assert "at most 5 in each ten-minute period" in refused.json()["detail"]["error"]["message"]
+    assert len(alert_test.receiver.received) == len(alert_test.audit) == 5
+
+
+async def test_test_alerts_are_limited_for_the_day_too(alert_test) -> None:
+    attempts = alert_test.attempts
+    codes = []
+    for _ in range(6):
+        # The next ten minutes.
+        attempts.hits = {key: n for key, n in attempts.hits.items() if key[0] != "test_alert_600"}
+        for _ in range(6):
+            sent = await alert_test.client.post("/admin/agent/settings/test-alert")
+            codes.append(sent.status_code)
+
+    # The sixth of each ten minutes is refused and does not count for the day.
+    assert codes == [*([200] * 5), 429] * 6
+    attempts.hits = {key: n for key, n in attempts.hits.items() if key[0] != "test_alert_600"}
+
+    refused = await alert_test.client.post("/admin/agent/settings/test-alert")
+
+    assert (refused.status_code, refused.headers["retry-after"]) == (429, "86400")
+    assert len(alert_test.receiver.received) == 30
 
 
 async def _save_alert_webhook(
@@ -391,7 +539,7 @@ async def _save_alert_webhook(
     repository, audit = FakeSettings(), FakeAudit()
     repository.values = {}
     app = FastAPI()
-    app.state.storage = SimpleNamespace(settings=repository, audit=audit)
+    use_services(app, storage=SimpleNamespace(settings=repository, audit=audit))
     app.include_router(admin_settings.router)
     install_admin_no_store(app)
     async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
@@ -451,7 +599,7 @@ async def test_a_saved_smtp_password_goes_to_a_new_host_only_when_entered_again(
     )
     stored = deepcopy(repository.values)
     app = FastAPI()
-    app.state.storage = SimpleNamespace(settings=repository, audit=audit)
+    use_services(app, storage=SimpleNamespace(settings=repository, audit=audit))
     app.include_router(admin_settings.router)
     install_admin_no_store(app)
     moved = {"accounts.smtp_host": "smtp.elsewhere.example"}
@@ -486,7 +634,7 @@ async def test_a_cleared_credential_is_no_longer_stored_or_answered(monkeypatch,
     repository.values = settings.encode_changes({"serper_api_key": "previous-" + SECRET})
     previous_ciphertext = repository.values["serper_api_key"]["ciphertext"]
     app = FastAPI()
-    app.state.storage = SimpleNamespace(settings=repository, audit=audit)
+    use_services(app, storage=SimpleNamespace(settings=repository, audit=audit))
     app.include_router(admin_settings.router)
     async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
         response = await client.put(

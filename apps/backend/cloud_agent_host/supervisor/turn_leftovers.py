@@ -6,7 +6,7 @@ import contextlib
 import logging
 from typing import TYPE_CHECKING
 
-from cloud_agent_host.container.chat_sandbox import MEMBER_UID_BASE
+from cloud_agent_host.container.chat_sandbox_models import MEMBER_UID_BASE
 from cloud_agent_host.container.sandbox import SandboxError
 from cloud_agent_host.drivers import CommandsLeft
 
@@ -80,7 +80,7 @@ def enforce_activation_boundary(
                 baseline=activation_processes,
                 started_too=commands_left is CommandsLeft.ALL,
             )
-        manager.normalize_member_files(
+        manager.files.normalize_member_files(
             group.spec,
             slot_id=slot_id,
             user_uid=MEMBER_UID_BASE + slot_id,

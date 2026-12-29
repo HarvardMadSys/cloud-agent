@@ -458,8 +458,7 @@ describe('the row of a span', () => {
   it('is new when a call returns and its work goes on', () => {
     const returned = after(attempt, 1, {
       record: 'note',
-      facts: { returned_ms: 200 },
-      data: { structured_output: { backgroundTaskId: 'b7' } },
+      facts: { task_id: 'b7', returned_ms: 200 },
     });
     expect(drawn(returned)).toEqual([true, false, false]);
     expect(turnRows([returned], RUNNING)[0]).toMatchObject({ resultState: 'received' });

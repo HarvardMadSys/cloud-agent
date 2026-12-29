@@ -88,7 +88,7 @@ async def page(*commands: CommandCall, older: int = 0, **query: Any) -> CommandE
     [
         (ran("make"), "completed"),
         (ran("make", "failed", facts={"exit_code": 2}), "failed"),
-        (ran("make", "stopped"), "cancelled"),
+        (ran("make", "stopped"), "stopped"),
         (ran("make", "open", None, attempt="running"), "running"),
         # The attempt was over before the call returned.
         (ran("make", "open", None), "unknown"),
@@ -96,6 +96,8 @@ async def page(*commands: CommandCall, older: int = 0, **query: Any) -> CommandE
         # A background command goes on while the turn does, and can be left running after it.
         (ran("make", "open", None, attempt="running", facts={"returned_ms": 5}), "running"),
         (ran("make", "open", None, facts={"returned_ms": 5}), "left_running"),
+        (ran("make", "open", None, facts={"returned_ms": 5}, ended_later="done"), "completed"),
+        (ran("make", "open", None, facts={"returned_ms": 5}, ended_later="failed"), "failed"),
         (ran("make", "open", None, attempt="superseded", facts={"returned_ms": 5}), "unknown"),
     ],
 )

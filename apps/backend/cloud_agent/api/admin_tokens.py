@@ -7,7 +7,7 @@ No named token reaches these routes (:data:`cloud_agent.domain.admin_tokens.NEVE
 
 from __future__ import annotations
 
-from typing import Any, Protocol
+from typing import TYPE_CHECKING, Any
 
 from fastapi import Depends, HTTPException, Path, Request
 
@@ -21,19 +21,18 @@ from cloud_agent.api._admin_router import admin_router
 from cloud_agent.api.deps import (
     get_client_ip,
     get_owner_directory,
-    get_storage,
-    require_store,
+    get_required_storage,
     resolve_agent_access,
     verify_admin_access,
 )
 from cloud_agent.api.errors import typed_error
-from cloud_agent.domain.admin_tokens import SHARED_ADMIN_TOKEN_ACTOR, AdminTokenState
-from cloud_agent.domain.audit import actor_account_id
-from cloud_agent.ports.admin_tokens import (
+from cloud_agent.domain.admin_tokens import (
+    SHARED_ADMIN_TOKEN_ACTOR,
     AdminTokenAuditFailed,
     AdminTokenNameTaken,
-    AdminTokenRepository,
+    AdminTokenState,
 )
+from cloud_agent.domain.audit import actor_account_id
 from cloud_agent.schemas.admin_tokens import (
     AdminTokenCreateRequest,
     AdminTokenEntry,
@@ -42,14 +41,8 @@ from cloud_agent.schemas.admin_tokens import (
     CreatedAdminTokenResponse,
 )
 
-
-class _Storage(Protocol):
-    admin_tokens: AdminTokenRepository
-
-
-def get_admin_tokens(store: _Storage | None = Depends(get_storage)) -> AdminTokenRepository:
-    """Expose only the admin tokens to these routes."""
-    return require_store(store).admin_tokens
+if TYPE_CHECKING:
+    from cloud_agent.storage.assembly import Storage
 
 
 router = admin_router("/admin/agent/admin-tokens", tags=["admin-tokens"])
@@ -113,10 +106,10 @@ def _audit_failed(what_happened: str) -> HTTPException:
 @router.get("", response_model=AdminTokenListResponse)
 async def list_admin_tokens(
     owners: Any = Depends(get_owner_directory),
-    tokens: AdminTokenRepository = Depends(get_admin_tokens),
+    store: Storage = Depends(get_required_storage),
 ) -> AdminTokenListResponse:
     """Every named admin token, newest first, with whether each works now."""
-    rows = await tokens.list_tokens()
+    rows = await store.admin_tokens.list_tokens()
     admins = {
         owner: await _is_admin(owners, owner) for owner in {row["owner_account_id"] for row in rows}
     }
@@ -150,7 +143,7 @@ async def create_admin_token(
     request: Request,
     actor: str = Depends(verify_admin_access),
     owners: Any = Depends(get_owner_directory),
-    tokens: AdminTokenRepository = Depends(get_admin_tokens),
+    store: Storage = Depends(get_required_storage),
 ) -> CreatedAdminTokenResponse:
     """Create a named admin token. Its secret is in this answer and no other."""
     owner = _owner(actor, body)
@@ -164,7 +157,7 @@ async def create_admin_token(
         raise RuntimeError("a new admin token does not have the admin token's shape")
     key = admin_token_key_fingerprint()
     try:
-        row = await tokens.create_token(
+        row = await store.admin_tokens.create_token(
             token_id=f"atk_{new_account_id()}",
             name=body.name,
             purpose=body.purpose,
@@ -193,11 +186,11 @@ async def revoke_admin_token(
     token_id: str = Path(max_length=64),
     actor: str = Depends(verify_admin_access),
     owners: Any = Depends(get_owner_directory),
-    tokens: AdminTokenRepository = Depends(get_admin_tokens),
+    store: Storage = Depends(get_required_storage),
 ) -> AdminTokenEntry:
     """Revoke a token: its next request is refused. Revoking it again changes nothing."""
     try:
-        row = await tokens.revoke_token(
+        row = await store.admin_tokens.revoke_token(
             token_id=token_id, actor_id=actor, admin_ip=get_client_ip(request)
         )
     except AdminTokenAuditFailed:

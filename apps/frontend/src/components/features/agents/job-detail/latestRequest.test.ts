@@ -46,6 +46,18 @@ describe('the latest request', () => {
     expect(readLogs(logs)?.tokens).toBe(300);
   });
 
+  it('is not known while the records of a later attempt are missing', () => {
+    const earlier = attemptLog([answer(100)], { attempt_id: 1, whole: true });
+    const missing = attemptLog([], { attempt_id: 2, whole: false });
+    expect(readLogs([earlier, missing])).toBeNull();
+    expect(
+      readLogs([
+        { ...missing, attempt_id: 1 },
+        { ...earlier, attempt_id: 2 },
+      ])?.tokens,
+    ).toBe(100);
+  });
+
   it('is null while none is recorded', () => {
     expect(readLatestRequest(NO_TRAJECTORY)).toBeNull();
     expect(read(happened('started'), text('Hi'))).toBeNull();

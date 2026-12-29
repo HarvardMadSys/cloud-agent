@@ -30,18 +30,23 @@ if TYPE_CHECKING:
         DatabaseQueryResult,
         DatabaseTables,
     )
-    from cloud_agent.schemas.admin_observability import AdminRunList, RunCursor, RunFilters
+    from cloud_agent.schemas.admin_observability import (
+        AdminRunCounts,
+        AdminRunList,
+        RunCursor,
+        RunFilters,
+    )
     from cloud_agent.schemas.admin_sandbox_inventory import (
         AdminSandboxInventoryPage,
         SandboxInventoryCursor,
     )
     from cloud_agent.schemas.admin_sandboxes import (
         AdminSandboxDetail,
+        AdminSandboxHistoryPage,
         AdminSandboxList,
-        AdminSandboxTrajectoryPage,
         SandboxCursor,
+        SandboxHistoryCursor,
         SandboxStateFilter,
-        SandboxTrajectoryCursor,
     )
 
 
@@ -109,53 +114,6 @@ class AdminConversationQueries(Protocol):
         ...
 
 
-class AdminCredentialQueries(Protocol):
-    """What one account has connected that holds a credential, never the credential."""
-
-    async def account_credentials(self, account_id: str) -> dict[str, list[dict[str, Any]]]:
-        """The account's live rows of each kind, oldest first, without a secret column.
-
-        ``model_connections`` (id, name, base_url, enabled, created_at),
-        ``kept_sign_ins`` (runtime, updated_at), ``github`` (github_user_id,
-        login, connected_at), ``gitlab`` (id, username, web_url, created_at),
-        ``mcp`` (id, label, url, auth_kind, account_label, hint, enabled,
-        status, created_at) and ``ssh_servers`` (id, name, address, port,
-        username, public_key, status, created_at). ``last_turns`` has one row
-        per source the account's turns ran on (``source``, ``at``): the newest
-        turn it started there, a Fork's copied turns left out.
-        """
-        ...
-
-
-class AdminAccountImpactQueries(Protocol):
-    """What an action on an account, or an issuer change, would reach; read before it is taken."""
-
-    async def account_impact(self, account_id: str) -> dict[str, Any]:
-        """The account's counts, and ``termination_open``.
-
-        What ending its access stops: ``running_turns``, ``queued_turns``,
-        ``waiting_messages`` (in queues not paused yet), ``active_goals``,
-        ``live_sandboxes`` (running groups whose every member is its own),
-        ``resident_chats``, ``environment_runs`` (tests and prebuilds queued
-        or running), ``environment_actions`` and ``sessions`` (live sign-ins).
-        What erasure checks and settles: ``sandboxes`` not yet deleted,
-        ``unsettled_environment_runs`` a host has yet to clean up,
-        ``hosts_to_clear``, asked to delete what moved sandboxes left there,
-        ``left_on_removed_hosts`` with what removed hosts may still hold,
-        ``retained_archives`` and ``retained_snapshots`` left in the bucket,
-        ``team_environments`` it made in active teams, and the active teams it owns, ``teams_alone`` and ``teams_shared``.
-        """
-        ...
-
-    async def provider_links(self, issuer: str, actor_account_id: str | None) -> dict[str, Any]:
-        """Accounts linked to the sign-in provider at ``issuer``.
-
-        ``accounts``, ``administrators``, ``provider_only`` (no other way to
-        sign in) and ``includes_you`` (``actor_account_id`` is one of them).
-        """
-        ...
-
-
 class AdminDatabaseQueries(Protocol):
     """Read-only, parameterized access to explicitly reviewed Agent columns."""
 
@@ -174,15 +132,80 @@ class AdminDatabaseQueries(Protocol):
         ...
 
 
+@dataclass(frozen=True, slots=True)
+class PendingApplications:
+    """The sign-up applications that wait for review."""
+
+    count: int
+    oldest_submitted_at: datetime | None
+    #: Who has waited longest: each account's own name, else what it signs in with.
+    names: list[str]
+
+
+@dataclass(frozen=True, slots=True)
+class UnfinishedTurns:
+    """The turns running now and those waiting to be started."""
+
+    running: int
+    #: A turn behind an unfinished one of its conversation waits for that, and is not counted.
+    waiting: int
+
+
+@dataclass(frozen=True, slots=True)
+class HostTurns:
+    """How many turns a host had, with the name its server reports."""
+
+    host: str
+    name: str
+    count: int
+
+
+@dataclass(frozen=True, slots=True)
+class FailedTurns:
+    """The turns of a window that failed, and the host most of them last ran on."""
+
+    count: int
+    #: ``None`` when no host had taken any of them.
+    most_on: HostTurns | None
+
+
+@dataclass(frozen=True, slots=True)
+class SandboxDeletion:
+    """A sandbox whose deletion was requested and has not finished."""
+
+    sandbox_id: str
+    requested_at: datetime
+
+
+@dataclass(frozen=True, slots=True)
+class UnfinishedDeletions:
+    """The sandbox deletions that stand open, with the longest waiting first."""
+
+    count: int
+    oldest: list[SandboxDeletion]
+
+
 class AdminOverviewQueries(Protocol):
     """The counts the admin Overview shows that no other admin read gives."""
 
-    async def pending_applications(self) -> tuple[int, datetime | None]:
-        """How many applications wait for review, and when the oldest was submitted."""
+    async def pending_applications(self, *, named: int) -> PendingApplications:
+        """How many applications wait for review, and who the ``named`` longest waiting are."""
         ...
 
-    async def failed_turns(self, *, since: datetime, until: datetime) -> int:
-        """How many turns created in ``[since, until)`` ended failed.
+    async def unfinished_turns(self) -> UnfinishedTurns:
+        """How many turns run now, and how many wait to be started."""
+        ...
+
+    async def unfinished_deletions(self, *, before: datetime, named: int) -> UnfinishedDeletions:
+        """The sandbox deletions requested before ``before`` that have not finished.
+
+        However old, and also those whose automatic retries stopped, which wait for an
+        administrator to resume them. The ``named`` longest waiting are named.
+        """
+        ...
+
+    async def failed_turns(self, *, since: datetime, until: datetime) -> FailedTurns:
+        """The turns created in ``[since, until)`` that ended failed.
 
         The same turns the admin runs list shows for ``state=failed`` and that
         window, so a Fork's copies of its source's turns are left out.
@@ -217,6 +240,15 @@ class AdminRunQueries(Protocol):
         """
         ...
 
+    async def count_runs(
+        self, *, filters: RunFilters, since: datetime, until: datetime, step_hours: int
+    ) -> AdminRunCounts:
+        """Count the runs that :meth:`list_runs` lists, by the step they were created in.
+
+        Steps are counted from midnight UTC, so one of 24 hours is a UTC day.
+        """
+        ...
+
     async def get_run(self, job_id: str) -> dict[str, Any] | None:
         """Fetch the list's metadata fields, the session's sandbox and a failure's reason name.
 
@@ -248,7 +280,7 @@ class AdminSandboxInventory(Protocol):
 
 
 class AdminSandboxQueries(Protocol):
-    """Sandbox groups, one group's detail, and its trajectory."""
+    """Sandbox groups, one group's detail, and its history."""
 
     @property
     def inventory(self) -> AdminSandboxInventory:
@@ -270,13 +302,13 @@ class AdminSandboxQueries(Protocol):
         """One group with its members, checkpoints and deletion attempts."""
         ...
 
-    async def trajectory(
+    async def history(
         self,
         sandbox_id: str,
         *,
-        cursor: SandboxTrajectoryCursor | None,
+        cursor: SandboxHistoryCursor | None,
         limit: int,
-    ) -> AdminSandboxTrajectoryPage | None:
+    ) -> AdminSandboxHistoryPage | None:
         """A page of one group's lifecycle events, or None when it does not exist."""
         ...
 

@@ -129,6 +129,44 @@ describe('the rows', () => {
     expect(pressed.mock.calls[0][0]).toMatchObject({ metaKey: true, ctrlKey: false });
   });
 
+  it('has the focus on the one whose page was opened, on the way back, and not on a new visit', () => {
+    const links = [
+      {
+        key: 'id',
+        label: 'Server',
+        cell: ({ id }: Server) => <RowName href={`#${id}`}>{id}</RowName>,
+      },
+    ];
+    const rows = Array.from({ length: 90 }, (_, at) => ({ id: `server-${at}`, turns: at }));
+    window.history.replaceState({ router: 'its own' }, '');
+    render(table({ columns: links, rows: rows.slice(0, 3) }));
+    fireEvent.click(screen.getByRole('link', { name: 'server-1' }), { ctrlKey: true });
+    expect(window.history.state).toEqual({ router: 'its own' });
+    cleanup();
+
+    const { rerender } = render(table({ columns: links, rows: rows.slice(60) }));
+    fireEvent.click(screen.getByRole('link', { name: 'server-65' }));
+    expect(window.history.state).toMatchObject({ router: 'its own' });
+    rerender(<p>Its page</p>);
+    // Drawn at once, though it is past the first screenful.
+    rerender(table({ columns: links, rows }));
+    expect(screen.getByRole('link', { name: 'server-65' })).toHaveFocus();
+    cleanup();
+
+    render(
+      <>
+        <input aria-label="Search" autoFocus />
+        {table({ columns: links, rows })}
+      </>,
+    );
+    expect(screen.getByLabelText('Search')).toHaveFocus();
+    cleanup();
+
+    window.history.replaceState(null, '');
+    render(table({ columns: links, rows }));
+    expect(document.body).toHaveFocus();
+  });
+
   it('are walked with j and k, and one is marked while it is open', () => {
     render(
       <>
@@ -173,7 +211,8 @@ describe('the rows', () => {
     press('j', screen.getByRole('menu'));
     expect(onWalk).toHaveBeenCalledTimes(2);
     expect(rowOpener('elm').current).toBe(screen.getByRole('button', { name: 'elm' }));
-    expect(rowOpener('oak').current).toBeNull();
+    // A row that is not here gives it to the first.
+    expect(rowOpener('oak').current).toBe(screen.getByRole('button', { name: 'birch' }));
   });
 
   it('are sorted by a heading that says which way', () => {

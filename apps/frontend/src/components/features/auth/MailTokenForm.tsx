@@ -4,6 +4,7 @@ import Link from 'next/link';
 import { FormField } from '@/components/ui/FormField';
 import { useT } from '@/components/providers/LocaleProvider';
 import { useSiteConfig } from '@/components/providers/SiteConfigProvider';
+import { Button } from '@/components/ui/Button';
 import { resetPassword, verifyAccountEmail } from '@/lib/api/accounts';
 import { announceSession } from '@/lib/auth/sessionSync';
 import { useAction } from '@/lib/useAction';
@@ -144,17 +145,13 @@ export function MailTokenForm({ purpose }: { purpose: 'reset' | 'verify' }) {
                   onPassword={setPassword}
                 />
               )}
-              <button
-                className="ui-button ui-button-primary ui-button-held w-full"
-                aria-disabled={busy}
-                aria-busy={busy}
-              >
+              <Button type="submit" look="primary" className="w-full" busy={busy}>
                 {busy
                   ? t('account.saving')
                   : purpose === 'reset'
                     ? t('account.resetPassword')
                     : t('account.verifyEmail')}
-              </button>
+              </Button>
             </form>
           )}
           <Link

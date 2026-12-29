@@ -437,11 +437,10 @@ async def test_a_turn_converted_since_it_was_found_is_not_converted_again(
     )
     await _end(job_pool)
     await _forget(job_pool)
+    await _settle(job_store)
     async with job_pool.acquire() as conn:
-        [found] = await trajectory_conversion._unconverted(conn, None, 10)
-        await _settle(job_store)
         made = await conn.fetch("SELECT * FROM agent_records ORDER BY seq")
 
-        await trajectory_conversion._convert(conn, found)
+        await trajectory_conversion._convert(conn, fence["attempt_id"])
 
         assert await conn.fetch("SELECT * FROM agent_records ORDER BY seq") == made

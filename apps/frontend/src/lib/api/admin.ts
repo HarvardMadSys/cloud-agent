@@ -80,6 +80,11 @@ export async function forgetAgentRunnerHost(host: string): Promise<AgentRunnerHo
   return requestJson(hostPath(host), { method: 'DELETE' });
 }
 
+/** The host takes no new turns; the ones it runs finish. */
+export async function drainAgentRunnerHost(host: string): Promise<AgentRunnerHostPool> {
+  return requestJson(hostPath(host, '/drain'), { method: 'POST' });
+}
+
 /** Also cancels a pending removal. */
 export async function undrainAgentRunnerHost(host: string): Promise<AgentRunnerHostPool> {
   return requestJson(hostPath(host, '/undrain'), { method: 'POST' });
@@ -117,18 +122,23 @@ export async function setAgentRunnerHostSettings(
   return requestJson(hostPath(host, '/settings'), jsonRequest('PUT', { settings }));
 }
 
+/** Why a removal does not wait: the host is silent, is being removed, or a deployment holds it. */
+export type ForceReason = 'gone' | 'now' | 'deployment';
+
 /**
- * Fails with `no_move_target` or `cannot_move` when some sandboxes would stay, unless
- * `allowUnmoved`. `force` ends the attempts still running on the host: their work is requeued once,
- * and a chat whose turn may already have run is marked lost.
+ * Fails with `no_move_target`, `checkpoints_off`, `settings_not_applied` or `cannot_move` when some
+ * chats could not go on, unless `allowUnmoved`. `force` ends the attempts still running on the
+ * host: their work is requeued once, and a chat whose turn may already have run is marked lost. It
+ * is refused once its reason no longer holds.
  */
 export async function removeAgentRunnerHost(
   host: string,
-  force = false,
+  force: ForceReason | false = false,
   allowUnmoved = false,
 ): Promise<AgentRunnerHostPool> {
   const path = withQuery(hostPath(host, '/remove'), {
-    force: force || undefined,
+    force: force ? true : undefined,
+    reason: force || undefined,
     allow_unmoved: allowUnmoved || undefined,
   });
   return requestJson(path, { method: 'POST' });
@@ -160,6 +170,8 @@ export type AdminAuditLogResponse = Omit<
 
 export interface AdminAuditLogQuery {
   category?: AdminAuditCategory | null;
+  /** `change` leaves out what was only looked at, and accounts changing themselves. */
+  kind?: AdminAuditLogEntry['kind'];
   actors?: 'people' | 'all';
   user?: string | null;
   target?: { type: string; id: string } | null;
@@ -179,6 +191,7 @@ export async function listAdminAuditLog(
 ): Promise<AdminAuditLogResponse> {
   const path = withQuery('/admin/agent/audit-log', {
     category: filters.category,
+    kind: filters.kind,
     actors: filters.actors === 'all' ? 'all' : undefined,
     user: filters.user,
     target_type: target?.type,

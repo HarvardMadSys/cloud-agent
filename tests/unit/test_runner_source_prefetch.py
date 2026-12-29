@@ -32,6 +32,8 @@ from cloud_agent_shared.secret_redaction import SecretRedactor
 if TYPE_CHECKING:
     from collections.abc import Callable
 
+    from cloud_agent_host.turn.startup_stages import StartupStages
+
 _BASE = "c" * 40
 _ARCHIVE = b"normalized source tar"
 
@@ -83,6 +85,7 @@ def _run_turn(
     job_changes: dict[str, Any] | None = None,
     reservation: dict[str, Any] | None = None,
     configure: Callable[[Mock, Mock], None] | None = None,
+    startup: StartupStages | None = None,
 ) -> SimpleNamespace:
     """Drive one shared turn with the clone scripted and everything else mocked."""
     monkeypatch.setattr(source_preparation, "prepare_worktree", source.prepare_worktree)
@@ -95,7 +98,7 @@ def _run_turn(
     imported: list[tuple[Any, str, bytes]] = []
     manager = Mock()
     manager.backend = backend
-    manager.import_archive.side_effect = lambda spec, path, archive: imported.append(
+    manager.files.import_archive.side_effect = lambda spec, path, archive: imported.append(
         (spec, path, archive.read())
     )
     retained = Mock()
@@ -151,7 +154,7 @@ def _run_turn(
         "context_status": "live" if has_context else "new",
         "process_generation": 1,
     }
-    supervisor.settle_shared.return_value = {"native_session_id": "native-1"}
+    supervisor.send_step.return_value = {"native_session_id": "native-1"}
     monkeypatch.setattr(shared_live_attempt, "sandbox_manager_from_env", lambda: supervisor)
     monkeypatch.setattr(
         shared_live_attempt,
@@ -172,6 +175,7 @@ def _run_turn(
         host="host-a",
         finish_attempt=finish,
         host_settings={"source_import_max_mib": 64},
+        startup=startup,
     )
     return SimpleNamespace(
         result=result,
@@ -215,7 +219,7 @@ def test_a_stop_ends_a_turn_whose_repositories_are_still_cloned(monkeypatch):
 
     def configure(manager: Mock, _supervisor: Mock) -> None:
         # The last step before the turn waits for its source.
-        manager.reset_unsettled_state.side_effect = lambda *_args, **_kwargs: owner_stops()
+        manager.files.reset_unsettled_state.side_effect = lambda *_args, **_kwargs: owner_stops()
 
     turn = _run_turn(monkeypatch, source, heart=heart, configure=configure)
 
@@ -361,12 +365,10 @@ def test_the_real_clone_and_archive_run_on_the_prefetch_thread(monkeypatch, remo
         max_bytes=1 << 30,
     )
     imported: list[bytes] = []
-    manager = Mock()
-    manager.import_archive.side_effect = lambda _spec, _path, archive: imported.append(
-        archive.read()
-    )
+    files = Mock()
+    files.import_archive.side_effect = lambda _spec, _path, archive: imported.append(archive.read())
 
-    assert prefetch.import_into(manager, Mock()) == first
+    assert prefetch.import_into(files, Mock()) == first
 
     with tarfile.open(fileobj=io.BytesIO(imported[0])) as archive:
         names = archive.getnames()
@@ -404,10 +406,10 @@ def test_a_tracked_name_that_is_not_utf8_still_starts_a_chat(monkeypatch, tmp_pa
         gid=1000,
         max_bytes=1 << 30,
     )
-    manager = Mock()
+    files = Mock()
 
-    assert prefetch.import_into(manager, Mock()) == head
-    manager.import_archive.assert_called_once()
+    assert prefetch.import_into(files, Mock()) == head
+    files.import_archive.assert_called_once()
     assert set(prefetch.lockfiles() or {}) == {"uv.lock"}
 
 
@@ -423,13 +425,13 @@ def test_the_prefetch_clone_is_stopped_at_the_turns_import_limit(monkeypatch, re
         gid=1000,
         max_bytes=1,
     )
-    manager = Mock()
+    files = Mock()
 
     with pytest.raises(WorktreeError, match="retained import size limit"):
-        prefetch.import_into(manager, Mock())
+        prefetch.import_into(files, Mock())
 
     archived.assert_not_called()
-    manager.import_archive.assert_not_called()
+    files.import_archive.assert_not_called()
 
 
 def test_discarding_stops_a_clone_that_is_still_running(monkeypatch):

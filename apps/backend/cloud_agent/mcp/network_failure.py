@@ -85,11 +85,14 @@ def _lookup_problem(failure: socket.gaierror) -> str:
     return "the name could not be looked up"
 
 
-def network_failure(error: BaseException) -> str:
+def network_failure(error: BaseException, *, log: bool = True) -> str:
     """Why ``error`` stopped a request, in fixed plain words that never quote it.
 
     The order matters where two readings meet: a refused certificate also ended the
     connection, and a handshake cut short by a connect timeout leaves an SSL error.
+
+    An error with no words here is logged with its message, unless ``log`` is false: the message
+    may name an address that has to stay out of the log.
     """
     if isinstance(error, httpx.DecodingError):
         return str(error)
@@ -118,9 +121,10 @@ def network_failure(error: BaseException) -> str:
         for cause in causes
     ):
         return "a secure connection could not be set up; check that the address's port serves HTTPS"
-    logger.info(
-        "agent_mcp_network_failure",
-        extra={"event": "agent_mcp_network_failure"},
-        exc_info=error,
-    )
+    if log:
+        logger.info(
+            "agent_mcp_network_failure",
+            extra={"event": "agent_mcp_network_failure"},
+            exc_info=error,
+        )
     return "the network connection failed"

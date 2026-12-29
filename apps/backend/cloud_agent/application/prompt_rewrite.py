@@ -28,6 +28,7 @@ from cloud_agent.application.model_connections import (
     operator_connection_cipher,
 )
 from cloud_agent.crypto.credential_cipher import CredentialCipherError
+from cloud_agent.domain.errors import Refused, Unavailable
 from cloud_agent.domain.model_connections import is_connection_id, verified_protocols
 from cloud_agent.domain.model_usage import (
     CHAT,
@@ -94,18 +95,6 @@ Return only the requested JSON object, without code fences or commentary.
 """
 
 
-class PromptRewriteError(Exception):
-    """A refusal the owner may read: it repeats nothing the provider or the draft said."""
-
-    def __init__(
-        self, message: str, *, status_code: int = 503, error_type: str = "rewrite_unavailable"
-    ) -> None:
-        """Carry the sentence, its HTTP status and its type."""
-        super().__init__(message)
-        self.status_code = status_code
-        self.error_type = error_type
-
-
 @dataclass(frozen=True)
 class RewriteUse:
     """What one rewrite on a provided connection used, for its owner's use record."""
@@ -147,17 +136,17 @@ class RewriteLimiter:
         now = self._clock()
         self._forget(now)
         if user_id in self._running:
-            raise PromptRewriteError(
+            raise Refused(
+                "conflict",
+                "rewrite_in_progress",
                 "Another prompt of yours is still being improved. Wait for it or cancel it.",
-                status_code=409,
-                error_type="rewrite_in_progress",
             )
         starts = self._starts.setdefault(user_id, deque())
         if len(starts) >= self._limit:
-            raise PromptRewriteError(
+            raise Refused(
+                "limited",
+                "rewrite_limit",
                 "Too many prompt improvements in the last hour. Try again later.",
-                status_code=429,
-                error_type="rewrite_limit",
             )
         starts.append(now)
         self._running.add(user_id)
@@ -176,33 +165,33 @@ class RewriteLimiter:
                 del self._starts[user_id]
 
 
-def _unavailable() -> PromptRewriteError:
-    return PromptRewriteError("Improve prompt is temporarily unavailable. Please try again.")
+def _unavailable() -> Unavailable:
+    return Unavailable(
+        "rewrite_unavailable", "Improve prompt is temporarily unavailable. Please try again."
+    )
 
 
-def _not_available() -> PromptRewriteError:
-    return PromptRewriteError(
+def _not_available() -> Refused:
+    return Refused(
+        "conflict",
+        "model_not_available",
         "The selected model cannot be used to improve prompts. Choose another model.",
-        status_code=409,
-        error_type="model_not_available",
     )
 
 
-def _invalid() -> PromptRewriteError:
-    return PromptRewriteError(
-        "The model did not return a complete improved prompt. Please try again.",
-        status_code=502,
-        error_type="invalid_rewrite",
+def _invalid() -> Unavailable:
+    return Unavailable(
+        "invalid_rewrite", "The model did not return a complete improved prompt. Please try again."
     )
 
 
-def _stopped(stop: CheckStop, *, provided: bool) -> PromptRewriteError:
+def _stopped(stop: CheckStop, *, provided: bool) -> Refused | Unavailable:
     """The refusal for a call that ended early, from its category alone."""
     if stop.category == "rate_limited":
-        return PromptRewriteError(
+        return Refused(
+            "limited",
+            "rewrite_rate_limited",
             "The model's quota or request limit was reached. Please try again later.",
-            status_code=429,
-            error_type="rewrite_rate_limited",
         )
     if stop.category in ("stream_error", "incomplete_stream", "too_large", "invalid_response"):
         return _invalid()
@@ -216,7 +205,7 @@ def _stopped(stop: CheckStop, *, provided: bool) -> PromptRewriteError:
         if stop.category in _OWNER_CATEGORIES
         else "The provider did not accept the request to improve the prompt. Try another model."
     )
-    return PromptRewriteError(message, status_code=502, error_type="rewrite_provider_failed")
+    return Unavailable("rewrite_provider_failed", message)
 
 
 async def _connection(
@@ -285,9 +274,8 @@ def parse_rewrite(
 ) -> PromptRewriteQuestions | PromptRewritePrompt:
     """The model's answer as the response it was asked for, or refuse it."""
     if is_warmup_title(text):
-        raise PromptRewriteError(
-            "The selected model is starting up. Please try again shortly.",
-            error_type="model_starting",
+        raise Unavailable(
+            "model_starting", "The selected model is starting up. Please try again shortly."
         )
     try:
         result = REWRITE_RESPONSE.validate_json(_unfenced(text))
@@ -314,7 +302,8 @@ async def rewrite_prompt(
     or not its answer could be used.
 
     Raises:
-        PromptRewriteError: For every refusal and failure, with a sentence for the owner.
+        Refused: What the owner asked for cannot be done, or not now.
+        Unavailable: The rewrite failed. Neither error repeats what the provider or the draft said.
     """
     if not model_connections_enabled():
         raise _unavailable()

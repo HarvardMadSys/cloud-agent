@@ -60,6 +60,7 @@ from cloud_agent.domain.span_ids import read_span_id
 from cloud_agent.logging_utils import get_logger
 from cloud_agent.ports.admin_queries import UsageQueryUnavailable, UsageSelection
 from cloud_agent.usage.usage_range import RangePreset  # noqa: TC001 — FastAPI resolves it.
+from cloud_agent_shared import log_context
 from cloud_agent_shared.storable_fields import DbBigint
 
 if TYPE_CHECKING:
@@ -84,6 +85,7 @@ async def get_thread_context(
     )
     if overview is None:
         raise _not_found(job_id)
+    log_context.add(job_id=job_id, thread_id=overview.conversation.thread_id)
     # Off the event loop: it is read every 5 s, and a long conversation takes tens of milliseconds.
     return await asyncio.to_thread(
         assemble_thread_context, overview, generated_at=datetime.now(UTC)
@@ -101,6 +103,7 @@ async def get_thread_context_timing(
     attempts = await context_store.conversation_contexts.times(job_id, user_id=user["user_id"])
     if attempts is None:
         raise _not_found(job_id)
+    log_context.add(job_id=job_id)
     return await asyncio.to_thread(assemble_timing, attempts)
 
 
@@ -123,6 +126,7 @@ async def get_thread_context_dna(
     )
     if carried is None:
         raise _not_found(job_id)
+    log_context.add(job_id=job_id)
     return await asyncio.to_thread(window_bands, carried)
 
 
@@ -165,6 +169,7 @@ async def get_thread_context_commands(
         raise typed_error(422, "invalid_cursor", str(error)) from None
     if page is None:
         raise _not_found(job_id)
+    log_context.add(job_id=job_id)
     return page
 
 
@@ -213,6 +218,7 @@ async def get_request_composition(
     )
     if request is None:
         raise _not_found(job_id)
+    log_context.add(job_id=job_id)
     return await asyncio.to_thread(assemble_request, request)
 
 
@@ -237,6 +243,7 @@ async def get_carried_content(
     )
     if found is None:
         raise _not_found(job_id)
+    log_context.add(job_id=job_id)
     end = offset + len(found.text)
     return CarriedContent(
         offset=offset,

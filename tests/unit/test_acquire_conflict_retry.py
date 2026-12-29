@@ -34,7 +34,7 @@ from tests.unit.test_shared_session_supervisor import (
     _spec,
 )
 
-from cloud_agent_host import session_lifecycle
+from cloud_agent_host import control_plane_client, session_lifecycle
 from cloud_agent_host.container.chat_sandbox_models import RetainedChatLost
 from cloud_agent_host.manager_api import calls, shared_sessions
 from cloud_agent_host.manager_api.context import shared_manifest, shared_spec, supervisor_error
@@ -174,7 +174,7 @@ def test_another_owners_turn_is_a_conflict_that_lasts():
     with pytest.raises(SessionBusy, match="already has an active turn") as refused:
         _acquire(supervisor)
 
-    assert session_lifecycle.conflict_kind(refused.value) == "busy"
+    assert session_lifecycle.conflict_refusal(refused.value).code == "busy"
 
 
 @pytest.mark.asyncio
@@ -454,6 +454,7 @@ def _clocked(monkeypatch, supervisor: SharedChatSessionSupervisor, *, on_wait=No
         shared_live_attempt,
         acquire_retry,
         attempt_lease,
+        control_plane_client,
         shared_sessions,
         session_lifecycle,
         group_registration,
@@ -510,7 +511,7 @@ def test_a_repeats_conflict_waits_share_one_deadline(monkeypatch, wait_until, re
 
     assert clock.now == pytest.approx(refused_at)
     # A transition waited out is a conflict that lasts: it is not asked again.
-    assert session_lifecycle.conflict_kind(refused.value) == "busy"
+    assert session_lifecycle.conflict_refusal(refused.value).code == "busy"
     # It got as far as the activation wait, and did nothing to the container.
     assert refused.value.container_action == "none"
     assert group.members["athr_source"].lease_token is None
@@ -582,6 +583,7 @@ def _fake_clock(monkeypatch, *, on_sleep=None) -> SimpleNamespace:
     monkeypatch.setattr(shared_live_attempt, "time", fake)
     monkeypatch.setattr(acquire_retry, "time", fake)
     monkeypatch.setattr(attempt_lease, "time", fake)
+    monkeypatch.setattr(control_plane_client, "time", fake)
     return clock
 
 
@@ -943,7 +945,7 @@ def real_sandbox_manager(monkeypatch):
             try:
                 lease = acquire(*args, **kwargs)
             except (SessionBusy, SessionLeaseLost) as exc:
-                request["refused"] = session_lifecycle.conflict_kind(exc)
+                request["refused"] = session_lifecycle.conflict_refusal(exc).code
                 raise
             else:
                 request["container_action"] = lease.container_action

@@ -6,6 +6,7 @@ import type { AgentJobApi } from '@/lib/api/agents';
 import { asRecord } from '@/lib/record';
 import type { AttemptLog, ToldSpan, Trajectory } from '@/lib/api/agents/spans';
 import { endOf } from '@/lib/trajectory/spans';
+import { areWhole } from '@/lib/trajectory/trajectory';
 
 interface MeasuredTools {
   count: number;
@@ -123,7 +124,8 @@ export function readLatestRequest(
 ): LatestRequest | null {
   const attempts = [...trajectory.values()].flat().sort((a, b) => a.attempt_id - b.attempt_id);
   const latest = newestAnswer(attempts, isSized) ?? newestAnswer(attempts, isWhole);
-  if (!latest) return null;
+  // What an attempt whose records are missing asked for since is not known.
+  if (!latest || !areWhole(attempts.slice(latest.at + 1))) return null;
   const { at, answer } = latest;
   const own = answer.facts.context_window || windowOf(attempts[at]);
   const window = own ?? earlierWindow(attempts[at], attempts.slice(0, at), jobs);

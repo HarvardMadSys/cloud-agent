@@ -18,10 +18,12 @@ from cloud_agent_host.archive.archive_failure_diagnostics import _safe_error_typ
 from cloud_agent_host.archive.running_retry import RunningRetry
 from cloud_agent_host.supervisor.group_lifecycle import Operation
 from cloud_agent_shared.errors import SandboxError
+from cloud_agent_shared.log_context import bind
 
 if TYPE_CHECKING:
     from collections.abc import Callable
 
+    from cloud_agent_host.loops import HostLoops, LoopPass
     from cloud_agent_host.supervisor.shared_session_state import SharedSessionState, _Group
 
 logger = logging.getLogger(__name__)
@@ -33,9 +35,12 @@ CHECKPOINT_RETRY_POLL_S: Final = 1.0
 class CheckpointRetryWorker:
     """Take each owed checkpoint once it is due and nobody is using its sandbox."""
 
-    def __init__(self, state: SharedSessionState, *, busy: Callable[[], bool]) -> None:
+    def __init__(
+        self, state: SharedSessionState, *, busy: Callable[[], bool], loops: HostLoops
+    ) -> None:
         self._state = state
         self._busy = busy
+        self._loops = loops
         self._running: RunningRetry | None = None
         self._manager = state.manager
         self._archive = state.archive
@@ -74,20 +79,26 @@ class CheckpointRetryWorker:
             self._thread.join()
             self._thread = None
 
-    def run_due(self) -> None:
-        """Take each checkpoint that is due, one after the other."""
+    def run_due(self, this_pass: LoopPass | None = None) -> None:
+        """Take each checkpoint that is due, one after the other.
+
+        One can take 12 minutes, so each it is done with counts as a success of ``this_pass``.
+        """
         for sandbox_id in self._archive.checkpoints_due():
             # Known before the question, so that a stop which comes after it ends this retry.
             self._running = retry = RunningRetry()
             try:
                 if self._busy() or self._closed.is_set():
                     return
-                self._retry(sandbox_id, retry)
+                with bind(sandbox_id=sandbox_id):
+                    done = self._retry(sandbox_id, retry)
+                if done and this_pass is not None:
+                    this_pass.succeeded()
             finally:
                 self._running = None
 
-    def _retry(self, sandbox_id: str, retry: RunningRetry) -> None:
-        """Take one checkpoint; it goes on being due while its sandbox is in use."""
+    def _retry(self, sandbox_id: str, retry: RunningRetry) -> bool:
+        """Try one checkpoint, or answer ``False``: it stays due while its sandbox is in use."""
         with self._state.lock:
             group = self._state.groups.get(sandbox_id)
             if (
@@ -97,13 +108,14 @@ class CheckpointRetryWorker:
                 or group.life.checkpoint_retry is not None
                 or group.lifecycle.refusal(Operation.ARCHIVE) is not None
             ):
-                return
+                return False
             group.life.begin_checkpoint_retry_locked(retry)
         try:
             self._take(group, retry)
         finally:
             with self._state.lock:
                 group.life.end_checkpoint_retry_locked(retry)
+        return True
 
     def _take(self, group: _Group, retry: RunningRetry) -> None:
         """Take one group's checkpoint; one that could not be begun waits."""
@@ -129,13 +141,5 @@ class CheckpointRetryWorker:
 
     def _run(self) -> None:
         while not self._closed.wait(CHECKPOINT_RETRY_POLL_S):
-            try:
-                self.run_due()
-            except Exception as exc:
-                logger.warning(
-                    "sandbox checkpoint retries failed",
-                    extra={
-                        "event": "sandbox_checkpoint_retries_failed",
-                        "error_type": _safe_error_type(exc),
-                    },
-                )
+            with self._loops.run("checkpoint_retry") as this_pass:
+                self.run_due(this_pass)

@@ -12,6 +12,7 @@ import { SortMark } from '@/components/ui/SortMark';
 import { FOLDS, type ListFold } from './listFolds';
 import { ROW_OPENER, useRowKeys, useRowWalk } from './listKeyboard';
 import { useListWords } from './listWords';
+import { openedRow, rememberRow, useReturnToRow } from './openedRow';
 import { RowRoom, useRowSteps } from './rowSteps';
 
 export interface ListColumn<Row> {
@@ -78,19 +79,22 @@ function openRow(event: MouseEvent<HTMLElement>) {
   );
 }
 
-/** The name of a row, which opens it: with `href` a page of its own, with `onOpen` a drawer. */
+/**
+ * The name of a row, which opens it: with `href` a page of its own, with `onOpen` a drawer.
+ * `reach` gives it a finger's height; leave it out where a link of its own stands on the next line.
+ */
 export function RowName({
   href,
   onOpen,
+  reach = false,
   children,
-}: { children: ReactNode } & (
+}: { reach?: boolean; children: ReactNode } & (
   | { href: string; onOpen?: undefined }
   | { onOpen: () => void; href?: undefined }
 )) {
   const look = {
     [ROW_OPENER]: '',
-    className:
-      'ui-focus-ring rounded text-left font-medium text-foreground transition-colors duration-fast group-hover/row:text-accent',
+    className: `ui-focus-ring rounded text-left font-medium text-foreground transition-colors duration-fast group-hover/row:text-accent ${reach ? '[@media(pointer:coarse)]:-my-3 [@media(pointer:coarse)]:py-3' : ''}`,
   };
   return href === undefined ? (
     <button {...look} type="button" onClick={onOpen}>
@@ -284,7 +288,10 @@ function Rows<Row>({
 }) {
   const words = useListWords();
   const table = useRef<HTMLTableElement>(null);
-  const drawn = useRowSteps(rows.length, useRowSet(rows, rowKey));
+  const [opened] = useState(openedRow);
+  const returned = opened ? rows.findIndex((row) => rowKey(row) === opened.key) : -1;
+  const drawn = useRowSteps(rows.length, useRowSet(rows, rowKey), returned);
+  useReturnToRow(table, opened);
   useRowKeys(table);
   useRowWalk(rows.map(rowKey), open, onWalk);
   return (
@@ -296,7 +303,7 @@ function Rows<Row>({
     >
       <Head columns={columns} rows={rows} rowKey={rowKey} sort={sort} ticks={ticks} />
       {/* The row's name is the control; a press on the row beside it does the same. */}
-      <tbody onClick={openRow}>
+      <tbody onClickCapture={rememberRow} onClick={openRow}>
         {rows.map((row, at) => {
           const key = rowKey(row);
           return (

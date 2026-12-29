@@ -156,7 +156,6 @@ const ANSWERS: Record<string, unknown> = {
   '/admin/agent/settings': settings(),
   '/admin/agent/queue-status': answerTo('queue', 'many'),
   '/admin/agent/overview': answerTo('overview', 'many'),
-  '/admin/agent/overview/top-users': answerTo('topUsers', 'many'),
   '/admin/agent/overview/security-checks': answerTo('security', 'many'),
   '/admin/agent/servers': answerTo('servers', 'many'),
   '/admin/agent/runner-hosts': answerTo('hosts', 'many'),
@@ -233,7 +232,7 @@ const ANSWERS: Record<string, unknown> = {
     sandbox_id: sandbox.id,
     failure: { reason: 'agent_exited', exit_code: 137 },
   },
-  '/admin/agent/sandboxes/sandbox-1/trajectory': {
+  '/admin/agent/sandboxes/sandbox-1/history': {
     sandbox,
     members: [],
     member_history_count: 0,
@@ -259,7 +258,7 @@ export const ADMIN_TABS = [
     heading: 'Audit log',
     answered: 'Paused new work on runner-a',
   },
-  { name: 'Servers', path: '/admin/hosts', heading: 'Servers', answered: 'cloudlab-node-7' },
+  { name: 'Servers', path: '/admin/servers', heading: 'Servers', answered: 'cloudlab-node-7' },
   {
     name: 'Sandboxes',
     path: '/admin/sandboxes',
@@ -288,13 +287,21 @@ export const ADMIN_TABS = [
   },
 ] as const;
 
-/** The pages of one account, team, session, turn and sandbox, in the same terms. */
+/** The pages of one account, team, session, turn, sandbox and server, in the same terms. */
 export const ADMIN_DETAILS = [
   { name: 'Account', path: `/admin/users/${account(0).id}`, answered: 'Connected credentials' },
   { name: 'Team', path: '/admin/users/teams/ateam_1', answered: LONG },
   { name: 'Session', path: '/admin/sessions/thread_1', answered: LONG },
   { name: 'Turn', path: '/admin/runs/ajob_1', answered: 'It exited with code 137' },
   { name: 'Sandbox', path: '/admin/sandboxes/sandbox-1', answered: LONG },
+  { name: 'Server', path: '/admin/servers/alloc-0', answered: 'exp-0' },
+  { name: 'Server settings', path: '/admin/servers/alloc-0/settings', answered: 'Turns at once' },
+  { name: 'Server lease', path: '/admin/servers/alloc-0/lease', answered: 'Save renewal policy' },
+  {
+    name: 'Server history',
+    path: '/admin/servers/alloc-0/history',
+    answered: 'Paused new work on runner-a',
+  },
 ];
 
 /**

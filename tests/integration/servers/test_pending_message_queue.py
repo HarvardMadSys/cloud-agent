@@ -25,11 +25,12 @@ from tests.support.model_connections import (
     verified_connection,
 )
 from tests.support.owners import CONNECTION_ID, CONNECTION_MODELS, FakeOwners, on_connection
+from tests.support.services import use_services
 
 from cloud_agent import settings
 from cloud_agent.api import errors, routes, uploads, worker
 from cloud_agent.api._owner_auth import authenticate_agent_owner
-from cloud_agent.api.deps import get_agent_app_credentials, get_owner_directory, get_storage
+from cloud_agent.api.deps import get_agent_app_credentials, get_owner_directory
 from cloud_agent.application.pending_messages import settle_queue, settle_waiting_queues
 from cloud_agent.attachments.models import AttachmentError
 from cloud_agent.domain.conversation_refusals import ConversationChanged
@@ -329,10 +330,10 @@ async def api(pool, monkeypatch):
     monkeypatch.setattr(worker, "_worker_sandbox_manager", no_sandbox_manager)
     owners = FakeOwners()
     app = FastAPI()
+    use_services(app, storage=store)
     app.include_router(routes.router)
     errors.install_domain_errors(app)
     app.include_router(uploads.router)
-    app.dependency_overrides[get_storage] = lambda: store
     app.dependency_overrides[get_owner_directory] = lambda: owners
     app.dependency_overrides[get_agent_app_credentials] = lambda: None
     app.dependency_overrides[authenticate_agent_owner] = lambda: {
@@ -502,7 +503,6 @@ async def test_two_replicas_settling_at_once_create_one_turn(api: Api):
         job_id=job["id"],
         attempt_id=first["attempt_id"],
         lease_generation=first["lease_generation"],
-        from_states=("running",),
         to_state="succeeded",
     )
 
@@ -698,7 +698,7 @@ async def test_a_github_app_that_cannot_load_holds_a_message_back_without_refusi
             return object()  # the repository is allowlisted; the minter is not asked
 
     app = RecoveringApp()
-    api.app.state.source_control = SimpleNamespace(github=app)
+    use_services(api.app, source_control=SimpleNamespace(github=app))
     job = await api.create()
     thread_id = job["thread_id"]
     running = await api.start(job)
@@ -744,7 +744,7 @@ async def test_a_github_app_that_cannot_load_does_not_stop_an_owner_withdrawing_
     withdrawn = (await api.send(thread_id, "do not send this after all")).json()["pending"]
     rewritten = (await api.send(thread_id, "hold this one to rewrite it")).json()["pending"]
     app = RecoveringApp()
-    api.app.state.source_control = SimpleNamespace(github=app)
+    use_services(api.app, source_control=SimpleNamespace(github=app))
     # The real, strict credentials over that runtime, as in a deployment.
     del api.app.dependency_overrides[get_agent_app_credentials]
 

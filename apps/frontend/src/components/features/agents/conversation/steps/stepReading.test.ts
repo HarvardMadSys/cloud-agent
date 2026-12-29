@@ -35,8 +35,7 @@ const CUT: Fields = { facts: { output_truncated: true } };
 const IN_BACKGROUND: Fields = {
   output: 'Command running in background with ID: b1.',
   state: 'open',
-  facts: { returned_ms: 1000 },
-  ...structured({ stdout: '', backgroundTaskId: 'b1' }),
+  facts: { task_id: 'b1', returned_ms: 1000 },
 };
 
 /** A Claude Code command that ended with `output`. */
@@ -158,7 +157,7 @@ describe('how a command came out', () => {
     'says how a background command recorded as %s ended',
     (status, state, result, failed) => {
       const use = { name: 'Bash', input: { command: 'sleep 90' } };
-      const facts = { returned_ms: 1000, status };
+      const facts = { task_id: 'b1', returned_ms: 1000, status };
       expect(read(use, { ...IN_BACKGROUND, state, facts })).toMatchObject({
         result,
         failed,

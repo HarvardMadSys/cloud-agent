@@ -51,6 +51,8 @@ class SpanFacts(TypedDict, total=False):
     output_chars: int
     output_estimate: int
     call_id: str
+    task_id: str
+    about_task: str
     block_id: str
     server: str
     status: str
@@ -58,6 +60,7 @@ class SpanFacts(TypedDict, total=False):
     read_ms: int
     returned_ms: int
     written_ms: int
+    returned_exact: bool
     process_resources_partial: bool
     protocol: str
     status_code: int
@@ -75,6 +78,10 @@ class SpanFacts(TypedDict, total=False):
     mem_peak_bytes: int
     io_read_bytes: int
     io_write_bytes: int
+    startup_path: str
+    container_action: str
+    resident_action: str
+    workspace_action: str
 
 
 class SpanView(BaseModel):
@@ -110,6 +117,9 @@ class AgentTrajectoryAttemptTiming(BaseModel):
     duration_ms: int | None = None
     #: ``running``, ``finished``, or how it was cut off.
     status: str
+    #: Whether what was recorded of it can be read. If not, it has no spans here and its turn's
+    #: stream sends no record of it: a later read of the conversation has them, once it is over.
+    whole: bool
     #: Null for an attempt that has no spans, or a call without a length.
     tool_time_ms: int | None = None
     #: Whether the sandbox measured each of the calls.
@@ -207,10 +217,12 @@ class GrownView(_RecordView):
 
 
 class WindowView(BaseModel):
-    """A measured start and length."""
+    """A start and a length known better than the times of the records."""
 
     started_at: datetime
     duration_ms: int
+    #: Absent: they were measured.
+    clock: Literal["exact", "read"] = "exact"
 
 
 class NotedView(_RecordView):

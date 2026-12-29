@@ -2,9 +2,11 @@
 
 from __future__ import annotations
 
+import tomllib
 from pathlib import Path
 
 import pytest
+from scripts import render_layers
 from tests.support.import_boundaries import file_imports, imported_modules, matches_package
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -82,6 +84,30 @@ def test_inner_layers_do_not_import_adapters_or_web_frameworks(layer: str) -> No
     assert not offenders, f"{layer} imports an adapter or a web framework: {offenders}"
 
 
+def test_no_module_below_the_routes_raises_an_http_answer() -> None:
+    """They refuse with ``Refused`` and ``Unavailable``, whose status ``api/errors.py`` decides."""
+    layers = tomllib.loads(render_layers.LAYERS.read_text(encoding="utf-8"))["control_plane"][
+        "layers"
+    ]
+    names = [layer["name"] for layer in layers]
+    below = [name for layer in layers[names.index("routes") + 1 :] for name in layer["modules"]]
+    paths = []
+    for name in below:
+        module = CONTROL.joinpath(*name.split("."))
+        paths += module.rglob("*.py") if module.is_dir() else [module.with_suffix(".py")]
+    offenders = []
+    for path in paths:
+        targets = file_imports(path, root=CONTROL, package_name="cloud_agent")
+        forbidden = sorted(
+            target
+            for target in targets
+            if matches_package(target, "fastapi") or matches_package(target, "starlette.exceptions")
+        )
+        if forbidden:
+            offenders.append(f"{path.relative_to(CONTROL)}: {forbidden}")
+    assert not offenders, f"raise a domain error in place of an HTTPException: {offenders}"
+
+
 #: How many modules sit directly in ``cloud_agent/``, ``__init__`` aside. The top
 #: level keeps the listeners (``app``), settings (``settings``,
 #: ``setting_definition``), ``logging_utils`` and ``tokens``; every other module
@@ -122,7 +148,6 @@ PORT_IMPORT_EXCEPTIONS = {
     # live in the same module; moving the one a port names would split the
     # tree. The code-structure plan moves these modules' models to schemas/
     # whole, one pull request per module.
-    ("ports/owner_usage.py", "cloud_agent.usage.owner_usage"),
 }
 
 

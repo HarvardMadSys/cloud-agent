@@ -20,15 +20,20 @@ import re
 from dataclasses import dataclass
 from typing import TYPE_CHECKING
 
+from cloud_agent.domain.errors import Refused, Unavailable
 from cloud_agent.domain.source_control import REPO_PATTERN
 from cloud_agent.logging_utils import get_logger
 from cloud_agent.settings import setting_env
 from cloud_agent.source_control.github_app import (
+    AccessWithheld,
     AppNotInstalled,
+    ReachedInstallations,
     RepositoryMoved,
     UserAuthorizationRevoked,
 )
+from cloud_agent.source_control.github_refusals import Withheld, withheld_message
 from cloud_agent.source_control.github_user_token import forget_revoked_token, user_access_token
+from cloud_agent.source_control.repository_listings import Listing
 from cloud_agent.source_control.source_control import SourceControlError
 
 if TYPE_CHECKING:
@@ -50,14 +55,32 @@ _INSTALLATION_LOOKUP_CONCURRENCY = 8
 _REPOSITORY_CHECK_CONCURRENCY = 5
 #: How long a listing is waited for while the last one can be shown: most end within it.
 _WAIT_WITH_LAST_S = 1.0
+#: How long the user's installations are waited for. They only tell of a single sign-on, and the
+#: repositories are held back meanwhile, so this is shorter than any page waits for its first list.
+_REACHED_WAIT_S = 3.0
 
 
-class RepoNotAllowed(Exception):
+class RepoNotAllowed(Refused):
     """A job names a repository this deployment will not work on."""
 
+    def __init__(self, message: str) -> None:
+        super().__init__("forbidden", "repo_not_allowed", message)
 
-class RepoAccessUnavailable(Exception):
-    """Repository access cannot currently be verified; retry without granting it."""
+
+class RepoAccessUnavailable(Unavailable):
+    """Repository access cannot currently be verified; retry without granting it.
+
+    Its ``str`` is ``reason``, for callers that word the outage themselves. An owner is
+    answered with ``message``, which never holds it.
+    """
+
+    def __init__(self, reason: str) -> None:
+        super().__init__(
+            "repo_access_unavailable",
+            "Repository access is temporarily unavailable. Please try again.",
+            retry_after_seconds=30,
+        )
+        self.args = (reason,)
 
 
 class GitHubReconnectRequired(RepoNotAllowed):
@@ -88,6 +111,14 @@ class RepoRenamed(RepoNotAllowed):
         )
 
 
+class RepoWithheld(RepoNotAllowed):
+    """GitHub keeps the repository from the user until something changes there.
+
+    The message says what: the organization's single sign-on, its IP allow list, or an App
+    that it suspended.
+    """
+
+
 def allowed_repos(env: dict[str, str] | None = None) -> list[str]:
     """The configured allowlist, lowercased: ``owner/name`` entries, or ``owner/*``."""
     raw = (env.get(_ALLOWLIST_VAR) if env is not None else setting_env(_ALLOWLIST_VAR)) or ""
@@ -105,25 +136,26 @@ def repo_is_allowed(repo: str, env: dict[str, str] | None = None) -> bool:
 
 async def _connected_repos(
     user_id: str, *, store: SourceControlRepository, app_credentials: GitHubAppCredentials
-) -> tuple[set[str], bool, bool]:
-    """Return verified repositories, reconnection need and lookup completeness.
+) -> Listing:
+    """List the user's verified repositories, asking GitHub where no recent answer is kept.
 
     GitHub is asked *as the user*: an installation's own token lists every
     repository it covers, which would offer an outside collaborator on one
     repository all the others.
     """
     grants = await store.list_repo_grants(user_id=user_id)
-    if not grants:
+    last = app_credentials.listings.last(user_id)
+    if not grants and last is not None and last.repositories:
         app_credentials.listings.forget(user_id)
-        return set(), False, True
     installation_ids = tuple(sorted(int(grant["installation_id"]) for grant in grants))
-    cached = app_credentials.cached_user_repositories(user_id, installation_ids)
+    cached = app_credentials.cached_user_listing(user_id, installation_ids)
     if cached is not None:
-        return set(cached), False, True
+        names, known = cached
+        return Listing(set(names), reconnect=False, complete=not known, withheld=known)
     token = await user_access_token(user_id, store=store, app_credentials=app_credentials)
     if token is None:
         app_credentials.listings.forget(user_id)
-        return set(), True, True
+        return Listing(set(), reconnect=bool(grants), complete=True)
     semaphore = asyncio.Semaphore(_INSTALLATION_LOOKUP_CONCURRENCY)
 
     async def repositories(installation_id: int) -> list[str]:
@@ -137,33 +169,112 @@ async def _connected_repos(
         app_credentials.remember_user_installation_repositories(user_id, installation_id, names)
         return names
 
-    results = await asyncio.gather(
-        *(repositories(installation_id) for installation_id in installation_ids),
-        return_exceptions=True,
+    async def installations() -> ReachedInstallations | UserAuthorizationRevoked:
+        # Asked each time too: the grants hold what GitHub listed when the user connected, and
+        # nothing of an organization it left out then. The repositories do not depend on it.
+        try:
+            async with asyncio.timeout(_REACHED_WAIT_S):
+                return await app_credentials.reached_installations(token.value)
+        except UserAuthorizationRevoked as exc:
+            return exc
+        except Exception as exc:
+            logger.warning(
+                "agent_github_installations_unavailable",
+                extra={
+                    "event": "agent_github_installations_unavailable",
+                    "reason": type(exc).__name__,
+                },
+            )
+            return ReachedInstallations({}, None)
+
+    reached, results = await asyncio.gather(
+        installations(),
+        asyncio.gather(
+            *(repositories(installation_id) for installation_id in installation_ids),
+            return_exceptions=True,
+        ),
     )
-    if any(isinstance(result, UserAuthorizationRevoked) for result in results):
+    if isinstance(reached, UserAuthorizationRevoked) or any(
+        isinstance(result, UserAuthorizationRevoked) for result in results
+    ):
         await forget_revoked_token(user_id, token, store=store)
         app_credentials.forget_user(user_id)
-        return set(), True, True
+        return Listing(set(), reconnect=True, complete=True)
+    logins = {int(grant["installation_id"]): grant.get("account_login") for grant in grants}
     repos: set[str] = set()
-    complete = True
-    for result in results:
+    refused: dict[int, AccessWithheld] = {}
+    failed = False
+    for installation_id, result in zip(installation_ids, results, strict=True):
+        if isinstance(result, AccessWithheld):
+            repos.update(name for name in result.repositories if _REPO_RE.fullmatch(name))
+            refused[installation_id] = result
+            continue
         if isinstance(result, BaseException):
             if isinstance(result, asyncio.CancelledError):
                 raise result
             # One unreachable installation must not hide the others, nor be remembered as a
             # complete answer.
-            complete = False
+            failed = True
             logger.warning(
                 "agent_github_user_repositories_unavailable",
                 extra={"event": "agent_github_user_repositories_unavailable"},
             )
             continue
         repos.update(name for name in result if _REPO_RE.fullmatch(name or ""))
-    if complete:
-        app_credentials.remember_user_repositories(user_id, installation_ids, sorted(repos))
-        app_credentials.listings.remember(user_id, sorted(repos))
-    return repos, False, complete
+    if failed:
+        # An outage is told before what is withheld. It passes, and the next answer has the rest.
+        return Listing(repos, reconnect=False, complete=False)
+    withheld = _withheld_from(refused, logins, reached)
+    listing = Listing(repos, reconnect=False, complete=not withheld, withheld=withheld)
+    app_credentials.remember_user_repositories(user_id, installation_ids, sorted(repos), withheld)
+    app_credentials.listings.remember(user_id, listing)
+    return listing
+
+
+def _withheld_from(
+    refused: dict[int, AccessWithheld],
+    logins: dict[int, str | None],
+    reached: ReachedInstallations,
+) -> tuple[Withheld, ...]:
+    """What GitHub withholds, given its refusals by installation and the installations it lists.
+
+    GitHub may give a partial list of one installation the ids of other organizations. Those are
+    not that installation's to report. One that the list of installations left out as well is known
+    by no name.
+    """
+    withheld = []
+    unidentified = 0
+    hidden = reached.left_out is not None
+    unnamed = set(reached.left_out or ()) - set(reached.accounts.values())
+    for installation_id, refusal in refused.items():
+        if not _is_its_own(installation_id, refusal, reached):
+            unnamed |= (refusal.organizations or frozenset()) - set(reached.accounts.values())
+            hidden = hidden or not refusal.organizations
+            continue
+        unidentified += installation_id not in reached.accounts
+        organization = logins[installation_id] or f"Installation {installation_id}"
+        withheld.append(Withheld(refusal.reason, organization))
+    # A grant of an installation that GitHub no longer lists may be one of these.
+    if len(unnamed) > unidentified or (hidden and not withheld):
+        withheld.append(Withheld("single_sign_on"))
+    return tuple(withheld)
+
+
+def _is_its_own(
+    installation_id: int, refusal: AccessWithheld, reached: ReachedInstallations
+) -> bool:
+    """Whether the account of the installation is the one that withholds something."""
+    if refusal.reason != "single_sign_on":
+        return True
+    if installation_id in reached.personal:
+        return False
+    if refusal.organizations is None:
+        return True
+    account = reached.accounts.get(installation_id)
+    if account is None:
+        # Whose account it is, is not known. The list of installations never lacks a person's own.
+        return bool(refusal.organizations & (reached.left_out or frozenset()))
+    return not refusal.organizations or account in refusal.organizations
 
 
 async def _connected_repo(
@@ -246,6 +357,8 @@ async def _ask_for_repo(
         return bool(cached_permission), False, True
     try:
         allowed = await app_credentials.user_can_push_repository(token.value, repo)
+    except AccessWithheld as exc:
+        raise _withheld(repo, exc, app_credentials) from exc
     except UserAuthorizationRevoked:
         await forget_revoked_token(user_id, token, store=store)
         app_credentials.forget_user(user_id)
@@ -254,6 +367,15 @@ async def _ask_for_repo(
         return False, False, False
     app_credentials.remember_user_repository_permission(user_id, installation_id, repo, allowed)
     return allowed, False, True
+
+
+def _withheld(
+    repo: str, exc: AccessWithheld, app_credentials: GitHubAppCredentials
+) -> RepoWithheld:
+    assert exc.withheld is not None
+    return RepoWithheld(
+        withheld_message(repo, exc.withheld, on_github_com=app_credentials.serves_github_com)
+    )
 
 
 async def _moved_repo(
@@ -276,6 +398,8 @@ async def _moved_repo(
         name = await app_credentials.moved_repository_name(
             token.value, repository_id, installation_ids
         )
+    except AccessWithheld as exc:
+        raise _withheld(repo, exc, app_credentials) from exc
     except UserAuthorizationRevoked:
         await forget_revoked_token(user_id, token, store=store)
         app_credentials.forget_user(user_id)
@@ -296,12 +420,15 @@ class ListedRepositories:
     #: GitHub answered for every installation. When false, a repository that is missing here may
     #: still be the user's.
     complete: bool = True
-    #: Not complete only because the listing is still running: ``names`` has what the last whole
-    #: one found, and a later call finds more.
+    #: Not complete only because the listing is still running: ``names`` and ``withheld`` have what
+    #: the last settled one found, and a later call finds more.
     reading: bool = False
     #: The user's connection no longer works, and waiting does not mend it: they have to connect
     #: GitHub again.
     reconnect: bool = False
+    #: Not complete only because these organizations keep their repositories back, each with the reason.
+    #: Waiting does not mend it.
+    withheld: tuple[Withheld, ...] = ()
 
 
 async def list_repositories(
@@ -331,7 +458,7 @@ async def list_repositories(
         wait_s = min(wait_s, _WAIT_WITH_LAST_S)
     try:
         async with asyncio.timeout(wait_s):
-            connected, reconnect, complete = await app_credentials.listings.read(
+            listing = await app_credentials.listings.read(
                 user_id,
                 lambda: _connected_repos(user_id, store=store, app_credentials=app_credentials),
             )
@@ -342,7 +469,7 @@ async def list_repositories(
         )
         return ListedRepositories(sorted(repos.values()), reconnect=True)
     except Exception as exc:
-        connected, reconnect, complete = set(), False, False
+        listing = Listing(set(), reconnect=False, complete=False)
         reading = isinstance(exc, TimeoutError) and app_credentials.listings.running(user_id)
         if not reading:
             # The token could not be renewed, or GitHub took too long.
@@ -353,10 +480,14 @@ async def list_repositories(
                     "reason": type(exc).__name__,
                 },
             )
-    names = (last or ()) if reading else connected
-    repos.update((name.casefold(), name) for name in names)
+    shown = last if reading and last is not None else listing
+    repos.update((name.casefold(), name) for name in shown.repositories)
     return ListedRepositories(
-        sorted(repos.values()), complete=complete, reading=reading, reconnect=reconnect
+        sorted(repos.values()),
+        complete=listing.complete,
+        reading=reading,
+        reconnect=listing.reconnect,
+        withheld=shown.withheld,
     )
 
 
@@ -383,7 +514,8 @@ async def require_entitled_repo(
     """Verify access, distinguishing a definitive refusal from temporary unavailability.
 
     Raises :class:`RepoRenamed`, a refusal too, for the old name of a repository that the user
-    may push to under its present one.
+    may push to under its present one, and :class:`RepoWithheld` for one that GitHub keeps from
+    them until something changes there.
     """
     if not _REPO_RE.fullmatch(repo or ""):
         raise RepoNotAllowed(f"repo must be 'owner/name', got {repo!r}")
@@ -397,7 +529,7 @@ async def require_entitled_repo(
             authorized, reconnect, complete = await _connected_repo(
                 repo, user_id, store=store, app_credentials=app_credentials
             )
-        except RepoRenamed:
+        except RepoNotAllowed:
             raise
         except SourceControlError:
             reconnect = True  # The stored token cannot be read.
@@ -473,7 +605,8 @@ def project_refusal(exc: RepoNotAllowed, project: str | None) -> RepoNotAllowed:
         return exc
     if isinstance(exc, RepoRenamed):
         return RepoRenamed(exc.repo, exc.name, project=project)
-    return RepoNotAllowed(
+    kind = RepoWithheld if isinstance(exc, RepoWithheld) else RepoNotAllowed
+    return kind(
         f"{exc} To go on without it, remove it from the project {project!r} and start a new chat "
         "there."
     )

@@ -18,6 +18,7 @@ from pydantic import (
     model_validator,
 )
 
+from cloud_agent_shared.runtime_catalog import RUNTIME_CATALOG
 from cloud_agent_shared.secret_redaction import MASKED, MIN_SECRET_CHARS, Masked
 
 MAX_VARIABLES = 100
@@ -72,11 +73,7 @@ RESERVED_NAMES = frozenset(
 )
 RESERVED_PREFIXES = (
     "ANTHROPIC_",
-    "CLAUDE_",
-    "CODEX_",
-    "OPENCODE_",
-    "KILO_",
-    "PI_",
+    *(entry.env_prefix for entry in RUNTIME_CATALOG if entry.env_prefix),
     "GIT_CONFIG_",
     "AGENT_",
     "FREEINFERENCE_",
@@ -88,10 +85,7 @@ RESERVED_PREFIXES = (
 INFERENCE_FAMILIES = (
     ("OPENAI_API_KEY", "OPENAI_BASE_URL"),
     ("ANTHROPIC_API_KEY", "ANTHROPIC_AUTH_TOKEN", "ANTHROPIC_BASE_URL"),
-    # The rest would each replace the owner's own sign-in in its vendor's CLI.
-    ("XAI_API_KEY",),
-    ("META_API_KEY",),
-    ("GEMINI_API_KEY", "GOOGLE_API_KEY"),
+    *(entry.vendor_keys for entry in RUNTIME_CATALOG if entry.vendor_keys),
 )
 INFERENCE_NAMES = frozenset(name for family in INFERENCE_FAMILIES for name in family)
 Phase = Literal["setup", "runtime", "both"]

@@ -19,7 +19,7 @@ if TYPE_CHECKING:
 pytestmark = [pytest.mark.dbtest, pytest.mark.asyncio]
 
 _BEFORE = "0196_record_notes_index"
-_REVISION = "0197_context_totals"
+_REVISION = "0202_context_totals"
 _RECORDED = Path(__file__).parents[2] / "fixtures" / "trajectory_events"
 
 

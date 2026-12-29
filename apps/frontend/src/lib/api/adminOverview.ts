@@ -1,29 +1,23 @@
-import type { AdminAuditLogEntry } from './admin';
-import type { AdminUsageAggregate, AdminUsageBreakdown } from './adminUsage';
 import type { ApiSchemas } from './generated';
 import { getJson } from './request';
 
-/** Every field is sent; its sensitive events are the Audit log's entries. */
-export type AdminOverview = Omit<
-  Required<ApiSchemas['AdminOverview']>,
-  'pending_applications' | 'sensitive_events'
-> & {
-  pending_applications: Required<ApiSchemas['OverviewPendingApplications']>;
-  sensitive_events: AdminAuditLogEntry[];
-};
+type Sent = ApiSchemas['AdminOverview'];
+type Applications = ApiSchemas['OverviewPendingApplications'];
+type FailedTurns = ApiSchemas['OverviewFailedTurns'];
+
+/**
+ * What the Overview reads. The fields that may be absent are those that the release before did not
+ * send: it can still answer while the service is updated.
+ */
+export type AdminOverview = Pick<Sent, 'generated_at'> &
+  Partial<Pick<Sent, 'turns' | 'unfinished_deletions'>> & {
+    pending_applications: Pick<Applications, 'count' | 'oldest_submitted_at'> &
+      Partial<Pick<Applications, 'names'>>;
+    failed_turns: Omit<FailedTurns, 'most_on'> & Partial<Pick<FailedTurns, 'most_on'>>;
+  };
 
 export function getAdminOverview(signal?: AbortSignal): Promise<AdminOverview> {
   return getJson('/admin/agent/overview', signal);
-}
-
-/** The figures keep the Usage page's own types. */
-export type AdminOverviewTopUsers = Omit<ApiSchemas['OverviewTopUsers'], 'summary' | 'by_user'> & {
-  summary: AdminUsageAggregate;
-  by_user: AdminUsageBreakdown;
-};
-
-export function getAdminOverviewTopUsers(signal?: AbortSignal): Promise<AdminOverviewTopUsers> {
-  return getJson('/admin/agent/overview/top-users', signal);
 }
 
 export type AdminSecurityChecks = ApiSchemas['AdminSecurityChecks'];

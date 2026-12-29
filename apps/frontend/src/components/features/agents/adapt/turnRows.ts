@@ -5,9 +5,8 @@ import type { AgentJobApi } from '@/lib/api/agents';
 import { asRecord, sameValue } from '@/lib/record';
 import type { AttemptLog, ToldSpan } from '@/lib/api/agents/spans';
 import { isOver } from '@/lib/trajectory/trajectory';
-import { callDuration } from '@/lib/trajectory/spans';
+import { callDuration, startsWork } from '@/lib/trajectory/spans';
 import type { AgentEvent, CallResult, ToolUseEvent } from '../types';
-import { startsTask } from './backgroundCommands';
 import { eventRow, lifecyclePhaseLabel, readableValue, resultOf } from './events';
 
 /** What of a turn's row says how its calls came out. */
@@ -110,7 +109,7 @@ function commandText(input: unknown): string {
 }
 
 function callResult(span: ToldSpan, live: boolean): CallResult {
-  if (startsTask(span.data.structured_output)) return 'received';
+  if (startsWork(span)) return 'received';
   if (span.state === 'open') return live ? 'waiting' : 'not_recorded';
   return resultOf(span);
 }
@@ -119,9 +118,10 @@ function callResult(span: ToldSpan, live: boolean): CallResult {
 function returned(span: ToldSpan, resultState: CallResult): Partial<ToolUseEvent> {
   const { data, facts, output, state } = span;
   const words = readableValue(output);
-  const started = startsTask(data.structured_output);
-  // Work whose call returned at no known time stays open, and only its state says that it ended.
-  const end = started ? (facts.status ?? (state === 'open' ? undefined : 'completed')) : undefined;
+  // Not every runtime has a word for how its work ended.
+  const end = startsWork(span)
+    ? (facts.status ?? (state === 'open' ? undefined : 'completed'))
+    : undefined;
   return {
     output: words ? words.split('\n') : undefined,
     // Of a call that was stopped, only the runtime's notice of it is an error (`stopNotice.ts`).
@@ -133,6 +133,7 @@ function returned(span: ToldSpan, resultState: CallResult): Partial<ToolUseEvent
     structuredOutput: data.structured_output,
     exitCode: facts.exit_code,
     durationMs: callDuration(span) ?? undefined,
+    taskId: facts.task_id,
     backgroundEnd: end,
     backgroundMs: end ? (span.duration_ms ?? undefined) : undefined,
   };

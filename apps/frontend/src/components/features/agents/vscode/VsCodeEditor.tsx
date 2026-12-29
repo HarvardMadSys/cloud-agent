@@ -69,7 +69,7 @@ export function VsCodeEditor({ jobId, extensions }: { jobId: string; extensions:
   }
   return (
     <>
-      <div ref={container} className="fixed inset-0" />
+      <div ref={container} className="fixed bottom-clear-b left-safe-l right-safe-r top-clear-t" />
       {editor ? null : <StartingVsCode />}
     </>
   );

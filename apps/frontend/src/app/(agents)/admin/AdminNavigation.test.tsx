@@ -37,6 +37,14 @@ describe('AdminNavigation', () => {
     render(<AdminNavigation current="users" />);
     expect(queue).toHaveBeenCalledTimes(1);
   });
+
+  it('leaves both notices to the Overview, which has a line for each', () => {
+    queue.mockClear();
+    settings.mockClear();
+    render(<AdminNavigation current="overview" />);
+    expect(queue).not.toHaveBeenCalled();
+    expect(settings).not.toHaveBeenCalled();
+  });
 });
 
 describe('adminSectionAt', () => {
@@ -44,7 +52,7 @@ describe('adminSectionAt', () => {
     for (const [pathname, key, label] of [
       ['/admin', 'overview', 'Overview'],
       ['/admin/users/teams/team_1', 'users', 'Users'],
-      ['/admin/hosts', 'servers', 'Servers'],
+      ['/admin/servers', 'servers', 'Servers'],
       ['/admin/servers', 'servers', 'Servers'],
       ['/admin/conversations/thread_1', 'activity', 'Activity'],
       ['/admin/runs/job_1', 'activity', 'Activity'],

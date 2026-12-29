@@ -23,7 +23,7 @@ function background(taskId: string, command: string, fields: Partial<Call> = {})
     {
       state: 'open',
       ...fields,
-      facts: { returned_ms: 200, ...fields.facts },
+      facts: { task_id: taskId, returned_ms: 200, ...fields.facts },
       data: {
         structured_output: {
           stdout: '',
@@ -31,7 +31,6 @@ function background(taskId: string, command: string, fields: Partial<Call> = {})
           interrupted: false,
           isImage: false,
           noOutputExpected: false,
-          backgroundTaskId: taskId,
           backgroundOutputPath: path,
         },
       },
@@ -41,9 +40,6 @@ function background(taskId: string, command: string, fields: Partial<Call> = {})
 
 const ended = (taskId: string, command: string, status = 'completed') =>
   background(taskId, command, { state: 'done', duration_ms: 9000, facts: { status } });
-
-const answered = (name: string, input: Record<string, unknown>, result: unknown) =>
-  call(name, input, JSON.stringify(result), { data: { structured_output: result } });
 
 /** The commands left by a turn with a list of spans for each attempt. */
 function left(...attempts: Parameters<typeof attemptLog>[0][]) {
@@ -75,45 +71,6 @@ describe('commands a turn left in the background', () => {
     ).toEqual(['b2']);
   });
 
-  it('leaves out a command the agent stopped with TaskStop, in the same attempt only', () => {
-    const stop = answered(
-      'TaskStop',
-      { task_id: 'b2' },
-      { message: `Successfully stopped task: b2 (${LOOP})`, task_id: 'b2' },
-    );
-    expect(leftIds([background('b2', LOOP), stop])).toEqual([]);
-    // A task id is unique only within one attempt.
-    expect(leftIds([background('b2', LOOP)], [stop])).toEqual(['b2']);
-  });
-
-  it('keeps a command whose stop failed', () => {
-    const stop = call('TaskStop', { task_id: 'b2' }, 'No task found with ID: b2', {
-      state: 'failed',
-    });
-    expect(leftIds([background('b2', LOOP), stop])).toEqual(['b2']);
-  });
-
-  it('leaves out a command the agent read back as ended, and keeps one still running', () => {
-    expect(
-      leftIds([
-        background('b1', 'npm test'),
-        background('b4', 'npm run dev'),
-        answered(
-          'TaskOutput',
-          { task_id: 'b1', block: true, timeout: 30000 },
-          { retrieval_status: 'success', task: { task_id: 'b1', status: 'completed' } },
-        ),
-        answered(
-          'TaskOutput',
-          { task_id: 'b4', block: false },
-          { retrieval_status: 'not_ready', task: { task_id: 'b4', status: 'running' } },
-        ),
-        // An older CLI's read names the shell and reports its status at the top.
-        answered('BashOutput', { bash_id: 'b4' }, { shellId: 'b4', status: 'running' }),
-      ]),
-    ).toEqual(['b4']);
-  });
-
   it('lists a command its timeout moved to the background, reading the path from the notice', () => {
     // 2.1.325 named the task but not the output file in its structured result.
     const taskId = 'bv1v0qi0u';
@@ -125,8 +82,8 @@ describe('commands a turn left in the background', () => {
         `(ID: ${taskId}). Output is being written to: ${path}. You will be notified when it completes.`,
       {
         state: 'open',
-        facts: { returned_ms: 120_000 },
-        data: { structured_output: { backgroundTaskId: taskId, timedOutAfterMs: 120000 } },
+        facts: { task_id: taskId, returned_ms: 120_000 },
+        data: { structured_output: { timedOutAfterMs: 120000 } },
       },
     );
     expect(left([moved])).toEqual([{ taskId, command: 'pytest -q tests/', outputPath: path }]);

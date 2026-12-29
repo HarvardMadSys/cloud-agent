@@ -14,7 +14,7 @@ from dataclasses import dataclass
 from datetime import datetime  # noqa: TC003 - Pydantic resolves response fields at runtime.
 from typing import TYPE_CHECKING, Annotated, Any, Literal
 
-from pydantic import BaseModel, ConfigDict
+from pydantic import BaseModel, ConfigDict, RootModel
 from pydantic.json_schema import SkipJsonSchema
 from pydantic_core import core_schema
 
@@ -49,6 +49,10 @@ class _DescribedAs:
                 core_schema.definition_reference_schema(model["ref"]), [model]
             )
         )
+
+
+class EnvironmentPreparationReceipt(RootModel[dict[str, Any]]):
+    """What the workspace host answers a preparation with."""
 
 
 def described(model: type[BaseModel]) -> Any:

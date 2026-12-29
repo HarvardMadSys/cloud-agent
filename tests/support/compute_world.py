@@ -719,7 +719,6 @@ class World:
                         job_id=job_id,
                         attempt_id=turn["attempt_id"],
                         lease_generation=turn["lease_generation"],
-                        from_states=("running",),
                         to_state="failed",
                     )
                     del host.turns[job_id]

@@ -227,7 +227,6 @@ async def test_fork_residencies_recheck_coordinator_expiry_after_a_plain_row_loc
         job_id=job["id"],
         attempt_id=claim["attempt_id"],
         lease_generation=claim["lease_generation"],
-        from_states=("running",),
         to_state="succeeded",
     )
     operation = await job_store.session_fork.prepare_session_fork(
@@ -334,7 +333,6 @@ async def test_reaped_fork_does_not_poison_the_surviving_member_manifest(
         job_id=job["id"],
         attempt_id=claim["attempt_id"],
         lease_generation=claim["lease_generation"],
-        from_states=("running",),
         to_state="succeeded",
     )
     operation = await job_store.session_fork.prepare_session_fork(
@@ -481,7 +479,6 @@ async def test_a_rebuilt_host_image_leaves_fork_and_mid_turn_input_to_the_group(
         job_id=job["id"],
         attempt_id=claim["attempt_id"],
         lease_generation=claim["lease_generation"],
-        from_states=("running",),
         to_state="succeeded",
     )
     cli = sandbox["runtime_version"]
@@ -608,7 +605,6 @@ async def test_native_fork_finalizes_two_concurrent_members_in_one_sandbox(
         job_id=job["id"],
         attempt_id=claim["attempt_id"],
         lease_generation=claim["lease_generation"],
-        from_states=("running",),
         to_state="succeeded",
     )
 
@@ -990,7 +986,6 @@ async def test_native_fork_mints_no_residency_on_a_disabled_host(job_store: Stor
         job_id=job["id"],
         attempt_id=claim["attempt_id"],
         lease_generation=claim["lease_generation"],
-        from_states=("running",),
         to_state="succeeded",
     )
     operation = await job_store.session_fork.prepare_session_fork(
@@ -1047,7 +1042,6 @@ async def test_deleted_fork_child_gives_its_resident_slot_back_once_stopped(
         job_id=job["id"],
         attempt_id=claim["attempt_id"],
         lease_generation=claim["lease_generation"],
-        from_states=("running",),
         to_state="succeeded",
     )
     # Origin and one child fill the group, so the second Fork needs slot 1.
@@ -1203,7 +1197,6 @@ async def test_native_fork_ordinal_counts_settlement_even_if_job_finalization_fa
         job_id=first["id"],
         attempt_id=first_claim["attempt_id"],
         lease_generation=first_claim["lease_generation"],
-        from_states=("running",),
         to_state="failed",
         detail="job finalization failed after native settlement",
     )
@@ -1211,7 +1204,7 @@ async def test_native_fork_ordinal_counts_settlement_even_if_job_finalization_fa
     assert (await job_store.conversation_queries.get_job(second["id"]))["state"] == "queued"
 
     await job_store.host_pool.set_host_settings(changes={"sandbox_disk_mib": 32768}, **BY_ADMIN)
-    assert (await job_store.host_pool.host_settings())["sandbox_disk_mib"] == 32768
+    assert (await job_store.host_pool.host_settings())[1]["sandbox_disk_mib"] == 32768
     second_claim = await _claim(
         job_store,
         worker_id="shared-worker-second",
@@ -1265,7 +1258,6 @@ async def test_native_fork_ordinal_counts_settlement_even_if_job_finalization_fa
         job_id=second["id"],
         attempt_id=second_claim["attempt_id"],
         lease_generation=second_claim["lease_generation"],
-        from_states=("running",),
         to_state="succeeded",
     )
     assert (await job_store.conversation_queries.get_job(second["id"]))["native_turn_no"] == 2
@@ -2013,7 +2005,6 @@ async def test_shared_queued_follow_up_runs_before_snapshot_publish(job_pool, jo
         job_id=parent["id"],
         attempt_id=claim["attempt_id"],
         lease_generation=claim["lease_generation"],
-        from_states=("running",),
         to_state="succeeded",
     )
 
@@ -2072,7 +2063,6 @@ async def test_concurrent_claims_keep_queued_turns_in_order(job_pool, job_store:
         job_id=parent["id"],
         attempt_id=parent_claim["attempt_id"],
         lease_generation=parent_claim["lease_generation"],
-        from_states=("running",),
         to_state="failed",
         detail="failed before sandbox admission",
     )
@@ -2082,7 +2072,6 @@ async def test_concurrent_claims_keep_queued_turns_in_order(job_pool, job_store:
         job_id=first["id"],
         attempt_id=claims[0]["attempt_id"],
         lease_generation=claims[0]["lease_generation"],
-        from_states=("running",),
         to_state="failed",
         detail="failed before sandbox admission",
     )
@@ -2211,7 +2200,6 @@ async def test_cancelled_intermediate_turns_do_not_bypass_unfinished_ancestor(
         job_id=parent["id"],
         attempt_id=parent_claim["attempt_id"],
         lease_generation=parent_claim["lease_generation"],
-        from_states=("running",),
         to_state="failed",
         detail="failed before sandbox admission",
     )
@@ -2504,7 +2492,6 @@ async def test_attempt_authority_is_rechecked_after_a_plain_row_lock_wait(
                     job_id=job["id"],
                     attempt_id=attempt_id,
                     lease_generation=generation,
-                    from_states=("running",),
                     to_state="failed",
                 )
             )
@@ -2619,7 +2606,6 @@ async def test_retained_workspace_readiness_is_a_durable_thread_wide_fence(
         job_id=job["id"],
         attempt_id=claim["attempt_id"],
         lease_generation=claim["lease_generation"],
-        from_states=("running",),
         to_state="succeeded",
     )
     assert await job_store.sandbox.thread_workspace_ready(thread_id=job["thread_id"]) is True
@@ -2672,7 +2658,6 @@ async def test_zombie_worker_is_fenced_out_after_reap(job_pool, job_store: Stora
         await job_store.attempt_commands.transition(
             job_id=job["id"],
             **zombie_kwargs,
-            from_states=("running",),
             to_state="succeeded",
         )
         is False
@@ -3163,7 +3148,6 @@ async def test_retained_admission_settlement_and_job_finish_share_one_boundary(
         job_id=job["id"],
         attempt_id=claim["attempt_id"],
         lease_generation=claim["lease_generation"],
-        from_states=("running",),
         to_state="succeeded",
     )
 
@@ -3286,7 +3270,6 @@ async def test_retained_follow_up_keeps_owning_host_image_and_cli_pin_after_pool
         job_id=job["id"],
         attempt_id=original["attempt_id"],
         lease_generation=original["lease_generation"],
-        from_states=("running",),
         to_state="succeeded",
     )
     # Enrol the destination while the queue is empty, then move new-chat
@@ -3403,7 +3386,6 @@ async def test_terminal_preadmission_container_without_locator_stops_member(
         job_id=job["id"],
         attempt_id=claim["attempt_id"],
         lease_generation=claim["lease_generation"],
-        from_states=("running",),
         to_state="failed",
         detail="runner exited before prompt admission",
     )
@@ -3518,7 +3500,6 @@ async def test_failed_admitted_turn_fails_queued_follow_up(
         job_id=job["id"],
         attempt_id=claim["attempt_id"],
         lease_generation=claim["lease_generation"],
-        from_states=("running",),
         to_state="failed",
         detail="agent exited after prompt admission",
     )
@@ -4181,7 +4162,6 @@ async def test_cancel_queued_and_running(job_store: Storage):
             job_id=running["id"],
             attempt_id=claim["attempt_id"],
             lease_generation=claim["lease_generation"],
-            from_states=("running",),
             to_state="cancelled",
         )
         is True
@@ -4244,9 +4224,7 @@ async def test_model_credential_dies_with_a_terminal_job(job_pool, job_store: St
     assert await job_store.credential_queries.resolve_model_credential(**fence) is not None
 
     await _settled(job_pool, job_store, fence["job_id"])
-    await job_store.attempt_commands.transition(
-        **fence, from_states=("running",), to_state="succeeded"
-    )
+    await job_store.attempt_commands.transition(**fence, to_state="succeeded")
     assert await job_store.credential_queries.resolve_model_credential(**fence) is None
 
 
@@ -4402,9 +4380,7 @@ async def test_an_expired_lease_is_dead_before_the_reaper_runs(job_pool, job_sto
         is None
     )
     assert (
-        await job_store.attempt_commands.transition(
-            job_id=job["id"], **fence, from_states=("running",), to_state="succeeded"
-        )
+        await job_store.attempt_commands.transition(job_id=job["id"], **fence, to_state="succeeded")
         is False
     )
     # And the job is untouched: still running with no terminal state.
@@ -4454,7 +4430,6 @@ async def test_delayed_credential_retry_does_not_block_later_jobs(job_pool, job_
         job_id=later["id"],
         attempt_id=other["attempt_id"],
         lease_generation=other["lease_generation"],
-        from_states=("running",),
         to_state="failed",
     )
     assert await _claim(job_store, worker_id="w1", lease_ttl_seconds=60) is None

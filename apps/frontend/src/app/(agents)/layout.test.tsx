@@ -11,7 +11,7 @@ import type { AgentAccessApi } from '@/lib/api/session';
 import { useJobRunActions } from '@/components/features/agents/job-detail/useJobRunActions';
 import { SkillDialog } from '@/components/features/agents/skills/SkillDialog';
 import { useFoldSidebarWhenSandboxStarts } from '@/components/features/agents/sidebar/sidebarFold';
-import { sidebarFoldStorageKey } from '@/components/features/agents/sidebar/sidebarFoldPreference';
+import { sidebarFoldStorageKey } from '@/lib/sidebarFoldPreference';
 import type { AgentEvent, AgentJob } from '@/components/features/agents/types';
 import { KeyboardShortcutsSettings } from '@/components/features/settings/KeyboardShortcutsSettings';
 import { TaskListSettings } from '@/components/features/settings/TaskListSettings';
@@ -62,7 +62,7 @@ vi.mock('@/components/features/auth/ProtectedRoute', () => ({
 
 // What the layout tells the first-run answer: whether the page is out of sight.
 const firstRun = vi.hoisted(() => ({ pageHidden: undefined as boolean | undefined }));
-vi.mock('@/components/features/agents/firstRun', () => ({
+vi.mock('@/components/features/agents/composer/firstRun', () => ({
   FirstRunProvider: ({
     children,
     pageHidden,
@@ -348,7 +348,7 @@ describe('AgentsLayout sidebar collapse', () => {
       const view = render(page('/job-1'));
       const listToggle = () =>
         screen.getByRole('button', { name: /^(Collapse|Expand) (task list|(set|adm)\w+ \w+)$/ });
-      for (const route of ['/job-1', '/admin/hosts', '/settings/plugins', '/admin/users', '/']) {
+      for (const route of ['/job-1', '/admin/servers', '/settings/plugins', '/admin/users', '/']) {
         view.rerender(page(route));
         const list = document.getElementById('agents-sidebar');
         if (folded === '0') {
@@ -367,7 +367,7 @@ describe('AgentsLayout sidebar collapse', () => {
         }
       }
 
-      view.rerender(page('/admin/hosts'));
+      view.rerender(page('/admin/servers'));
       fireEvent.click(listToggle());
       expect(localStorage.getItem(SIDEBAR_COLLAPSED_STORAGE_KEY)).toBe(folded === '0' ? '1' : '0');
       view.rerender(page('/job-1'));

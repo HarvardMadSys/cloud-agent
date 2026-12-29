@@ -32,6 +32,7 @@ export function JobMainPane({
   lineage = null,
   run,
   loading,
+  incomplete,
   recordedOutputs,
   singleKeys,
 }: {
@@ -45,6 +46,8 @@ export function JobMainPane({
   lineage?: ForkLineage | null;
   run: RunState;
   loading: boolean;
+  /** Some of what was done could not be read. */
+  incomplete: boolean;
   /** What each settled run recorded, which the trajectory shows at the run's end. */
   recordedOutputs?: ReadonlyMap<string, RecordedTurnOutputs | null>;
   /** The account has keys pressed alone on. */
@@ -92,6 +95,7 @@ export function JobMainPane({
           focusJobId={focusJobId}
           live={{ job, run }}
           loading={loading}
+          incomplete={incomplete}
           outputs={recordedOutputs}
           onOpenFile={panels.openRecordedFile}
           singleKeys={singleKeys}

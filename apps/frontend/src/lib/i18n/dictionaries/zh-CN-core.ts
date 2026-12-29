@@ -60,8 +60,10 @@ import { skillLibraryZhCN } from './skillLibrary.zh-CN';
 import { forkBlockedZhCN } from './forkBlocked.zh-CN';
 import { restoreZhCN } from './restore.zh-CN';
 import { forkDialogZhCN } from './forkDialog.zh-CN';
+import { sideChatsZhCN } from './sideChats.zh-CN';
 import { forkRefusedZhCN } from './forkRefused.zh-CN';
 import { restoreDialogZhCN } from './restoreDialog.zh-CN';
+import { queueStallZhCN } from './queueStall.zh-CN';
 import { goalZhCN } from './goal.zh-CN';
 import { gettingStartedZhCN } from './gettingStarted.zh-CN';
 import { firstRunZhCN } from './firstRun.zh-CN';
@@ -148,7 +150,9 @@ export const zhCNCore = {
   ...restoreZhCN,
   ...forkDialogZhCN,
   ...forkRefusedZhCN,
+  ...sideChatsZhCN,
   ...restoreDialogZhCN,
+  ...queueStallZhCN,
   ...goalZhCN,
   ...gettingStartedZhCN,
   ...firstRunZhCN,

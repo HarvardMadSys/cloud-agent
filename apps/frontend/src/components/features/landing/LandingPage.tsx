@@ -13,7 +13,7 @@ import { LandingHero } from './LandingHero';
 import { AcknowledgementsSection, Claims, ClosingSection, COLUMN } from './LandingSections';
 import '@/lib/i18n/dictionaries/landing';
 
-// The titles' slab serif (`globals.css`), which no other page uses. Asked for here, it arrives with
+// The titles' slab serif (`fonts.css`), which no other page uses. Asked for here, it arrives with
 // the page's styles instead of after them. Its path alone is the same on the server and in the
 // browser.
 const TITLE_FONT = new URL(
@@ -70,7 +70,7 @@ export function LandingPage() {
   const signupOpen = Boolean(options?.signup_enabled || options?.phone_signup_enabled);
   const signupHintId = signupOpen && !loading ? 'landing-signup-hint' : undefined;
   return (
-    <div className="ui-page-glow flex min-h-screen flex-col overflow-x-clip bg-surface text-foreground">
+    <div className="ui-page-glow flex min-h-dvh flex-col overflow-x-clip pl-safe-l pr-safe-r pt-safe-t bg-surface text-foreground">
       <link rel="preload" as="font" type="font/woff2" href={TITLE_FONT} crossOrigin="anonymous" />
       <header className={`${COLUMN} relative z-[3] flex h-16 items-center justify-between gap-4`}>
         <div className="flex min-w-0 items-center gap-3">

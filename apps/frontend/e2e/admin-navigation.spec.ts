@@ -146,9 +146,11 @@ test.beforeEach(async ({ page }) => {
 });
 test.afterEach(noUnknownCalls);
 
-test('the sections are in named groups, and /admin/servers opens Servers', async ({ page }) => {
-  await page.goto('/admin/servers');
-  await expect(page).toHaveURL(/\/admin\/hosts$/);
+test('the sections are in named groups, and Servers keeps what its old address said', async ({
+  page,
+}) => {
+  await page.goto('/admin/hosts?server=gone&from=mail#capacity');
+  await expect(page).toHaveURL(/\/admin\/servers\/gone\?from=mail#capacity$/);
   const servers = sections(page).getByRole('link', { name: 'Servers' });
   await expect(servers).toHaveAttribute('aria-current', 'page');
   await expect(
@@ -189,16 +191,6 @@ test('the bar of the current section slides to the one clicked', async ({ page }
 test.describe('beside the task list at 1,100px', () => {
   test.use({ viewport: { width: 1100, height: 760 } });
 
-  test('Activity lists sessions without spilling sideways', async ({ page }) => {
-    await page.goto('/admin/activity');
-    const table = page.getByRole('region', { name: 'Sessions table' });
-    const session = table.getByRole('rowheader').first();
-    await expect(session.getByText(`claude-code · ${MODELS[0]}`)).toBeVisible();
-    await expect(table.getByRole('columnheader', { name: 'Latest agent / model' })).toBeHidden();
-    await expect(table.getByRole('columnheader', { name: 'Last activity' })).toBeVisible();
-    expect(await table.evaluate((element) => element.scrollWidth - element.clientWidth)).toBe(0);
-  });
-
   test('Usage shows every model name whole, and every user as admin pages name one', async ({
     page,
   }) => {
@@ -224,7 +216,7 @@ test.describe('at 1,084px', () => {
     page,
   }) => {
     const tops: Record<string, number> = {};
-    for (const path of ['/admin/hosts', '/admin/usage', '/admin/settings', '/admin/users']) {
+    for (const path of ['/admin/servers', '/admin/usage', '/admin/settings', '/admin/users']) {
       await page.goto(path);
       const strip = sections(page);
       await expect(strip.locator('[aria-current="page"]')).toBeVisible();
@@ -236,7 +228,7 @@ test.describe('at 1,084px', () => {
   test('Add server says why it is unavailable, and the retry it names is below it', async ({
     page,
   }) => {
-    await page.goto('/admin/hosts');
+    await page.goto('/admin/servers');
     const add = page.getByRole('button', { name: 'Add server' });
     await expect(add).toHaveAttribute('aria-disabled', 'true');
     await expect(add).toHaveAccessibleDescription(
@@ -259,14 +251,6 @@ test.describe('at 1,084px', () => {
 
 test.describe('at 1,440px', () => {
   test.use({ viewport: { width: 1440, height: 900 } });
-
-  test('Activity gives the latest agent and model their own column', async ({ page }) => {
-    await page.goto('/admin/activity');
-    const table = page.getByRole('region', { name: 'Sessions table' });
-    await expect(table.getByRole('columnheader', { name: 'Latest agent / model' })).toBeVisible();
-    await expect(table.getByRole('cell', { name: `claude-code · ${MODELS[0]}` })).toBeVisible();
-    expect(await table.evaluate((element) => element.scrollWidth - element.clientWidth)).toBe(0);
-  });
 
   test("a server's status and load are level with the figures beside them", async ({ page }) => {
     await page.route('**/api/admin/agent/servers', (route) =>
@@ -300,7 +284,7 @@ test.describe('at 1,440px', () => {
         },
       }),
     );
-    await page.goto('/admin/hosts');
+    await page.goto('/admin/servers');
     const row = page.getByRole('table', { name: 'Server inventory' }).getByRole('row').nth(1);
     await expect(row).toContainText('33%');
     const tops = await row.evaluate((element) =>

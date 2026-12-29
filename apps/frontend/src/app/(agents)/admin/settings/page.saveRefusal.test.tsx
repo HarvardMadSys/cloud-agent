@@ -60,6 +60,7 @@ function host(over: Partial<AgentRunnerHost> = {}): AgentRunnerHost {
 
 function pool(): AgentRunnerHostPool {
   return {
+    host_settings_revision: 0,
     hosts: [host()],
     active_host: null,
     runtime_versions: {},

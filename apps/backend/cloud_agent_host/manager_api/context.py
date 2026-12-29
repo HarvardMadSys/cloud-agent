@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import asyncio
 import contextlib
+import json
 import secrets
 import threading
 import time
@@ -29,6 +30,7 @@ from cloud_agent_host.driver_errors import (
 from cloud_agent_host.environment_preparation import EnvironmentPreparation, EnvironmentScriptFailed
 from cloud_agent_host.logging_utils import get_logger
 from cloud_agent_host.operation_call import SandboxManagerCall
+from cloud_agent_host.refused_call import Refused
 from cloud_agent_host.retained_workspace import NOT_BEGUN, SAVE_S, RetainedWorkspaceError
 from cloud_agent_host.session_lifecycle import (
     CHECKPOINT_VALID_HEADER,
@@ -36,15 +38,20 @@ from cloud_agent_host.session_lifecycle import (
     CONTAINER_ACTION_HEADER,
     LISTED_MODELS_HEADER,
     MANAGER_NOT_READY,
+    MAX_STAGES_HEADER_CHARS,
     OWNER_READABLE_HEADER,
     SIGN_IN_REQUIRED_HEADER,
+    STAGES_HEADER,
     SessionBusy,
     SessionLeaseLost,
-    conflict_kind,
+    conflict_refusal,
 )
 from cloud_agent_host.subscription_sign_in import SubscriptionSignInRequired
 from cloud_agent_host.supervisor.shared_session_state import SharedMemberManifest
 from cloud_agent_host.supervisor.workspace_copy import FilesNotCopied
+from cloud_agent_shared import log_context
+from cloud_agent_shared.contract.call import INVALID, NOT_FOUND, UNAVAILABLE
+from cloud_agent_shared.contract.manager_members import GONE, RESTORE_FAILED
 from cloud_agent_shared.operation_profiling import PROFILING_CONTEXT_HEADER
 from cloud_agent_shared.sandbox_restore import START_FENCE_HEADER, parse_start_fence
 from cloud_agent_shared.secret_redaction import SecretRedactor
@@ -60,6 +67,7 @@ if TYPE_CHECKING:
     from cloud_agent_host.container.chat_sandbox import ChatSandboxManager
     from cloud_agent_host.container.retained_backend import RetainedChatBackend
     from cloud_agent_host.ephemeral_sign_in import EphemeralSignInManager
+    from cloud_agent_host.loops import HostLoops
     from cloud_agent_host.manager_api.calls import (
         _CommandSlots,
         _EndpointLifecycleCalls,
@@ -72,6 +80,7 @@ if TYPE_CHECKING:
     from cloud_agent_host.supervisor.shared_session_supervisor import SharedChatSessionSupervisor
     from cloud_agent_shared.owner_requests import WorkspaceGate
     from cloud_agent_shared.sandbox_manager_wire import SharedMember
+    from cloud_agent_shared.trajectory.stages import StageLog
 
 logger = get_logger("cloud_agent_host.sandbox_manager")
 
@@ -105,9 +114,14 @@ _LOGGED_REASON_CHARS = 2000
 
 
 def authenticator(expected_token: str | None) -> Callable[..., Awaitable[None]]:
-    """The dependency every route runs first: the caller holds the shared token."""
+    """The dependency every route runs first: the caller holds the shared token.
 
-    async def authenticate(x_agent_workspace_token: str | None = Header(None)) -> None:
+    Its log lines then get the ids that the caller names, and the conversation of the path.
+    """
+
+    async def authenticate(
+        request: Request, x_agent_workspace_token: str | None = Header(None)
+    ) -> None:
         # A coroutine, so no request waits for a thread before its token is checked.
         # Bytes, not str: compare_digest raises TypeError for a non-ASCII str.
         if (
@@ -116,6 +130,11 @@ def authenticator(expected_token: str | None) -> Callable[..., Awaitable[None]]:
             or not secrets.compare_digest(expected_token.encode(), x_agent_workspace_token.encode())
         ):
             raise HTTPException(status_code=401, detail=SANDBOX_MANAGER_REFUSAL)
+        log_context.add(
+            **log_context.read_header(request.headers.getlist(log_context.LOG_CONTEXT_HEADER))
+        )
+        path = request.path_params
+        log_context.add(thread_id=path.get("thread_id") or path.get("workspace_id"))
 
     return authenticate
 
@@ -150,30 +169,31 @@ def supervisor_error(exc: Exception, *, safe_detail: str | None = None) -> HTTPE
     return answer
 
 
-def _translated(exc: Exception, safe_detail: str | None) -> HTTPException:
+def _translated(exc: Exception, safe_detail: str | None) -> Refused:
     detail = str(exc) if safe_detail is None else safe_detail
     brief = str(exc)[:300] if safe_detail is None else safe_detail
     if isinstance(exc, SandboxRestoreFailed):
         # The chat is intact in its checkpoint; the caller hands the turn back.
         valid = exc.checkpoint_valid
         read = None if valid is None else {CHECKPOINT_VALID_HEADER: str(int(valid))}
-        return HTTPException(status_code=424, detail=brief, headers=read)
+        return Refused(RESTORE_FAILED, brief, read)
     if isinstance(exc, (RetainedChatLost, NativeSessionGone)):
-        return HTTPException(status_code=410, detail=detail)
+        return Refused(GONE, detail)
     if isinstance(exc, (SessionBusy, SessionLeaseLost)):
-        # The header tells a caller which conflict it is, and so whether to ask again.
-        headers = {CONFLICT_HEADER: conflict_kind(exc)}
+        # Its code tells a caller which conflict it is, and so whether to ask again.
+        conflict = conflict_refusal(exc)
+        headers = {CONFLICT_HEADER: conflict.code}
         if exc.container_action is not None:
             headers[CONTAINER_ACTION_HEADER] = exc.container_action
-        return HTTPException(status_code=409, detail=detail, headers=headers)
+        return Refused(conflict, detail, headers)
     if isinstance(exc, (ValueError, EnvironmentScriptFailed)):
-        return HTTPException(status_code=422, detail=detail)
+        return Refused(INVALID, detail)
     headers = {}
     if isinstance(exc, DriverError) and exc.listed_models:
         headers[LISTED_MODELS_HEADER] = ",".join(exc.listed_models)
     if isinstance(exc, SubscriptionSignInRequired):
         headers[SIGN_IN_REQUIRED_HEADER] = str(exc.sign_ins)
-    return HTTPException(status_code=503, detail=brief, headers=headers or None)
+    return Refused(UNAVAILABLE, brief, headers)
 
 
 @contextlib.contextmanager
@@ -192,6 +212,21 @@ def supervised(
         raise supervisor_error(
             exc, safe_detail=None if safe_detail is None else safe_detail(exc)
         ) from exc
+
+
+@contextlib.contextmanager
+def with_stages(stages: StageLog) -> Iterator[None]:
+    """Have the answer to a call that failed tell the stages it had, as its result would."""
+    try:
+        yield
+    except HTTPException as refused:
+        told = stages.told()
+        # What does not fit goes from the end: a stage comes after the one it was inside.
+        while len(encoded := json.dumps(told, separators=(",", ":"))) > MAX_STAGES_HEADER_CHARS:
+            told.pop()
+        if told:
+            refused.headers = {**(refused.headers or {}), STAGES_HEADER: encoded}
+        raise
 
 
 def terminal_error_detail(
@@ -334,6 +369,7 @@ class ManagerContext:
 
     supervisor: SharedChatSessionSupervisor
     supervisor_start: SupervisorStart
+    loops: HostLoops
     archive_controller: SandboxArchiveController | None
     retained_manager: ChatSandboxManager | None
     terminals: _TerminalManager
@@ -405,7 +441,7 @@ class ManagerContext:
         """Resolve the only supported workspace shape: a shared chat member."""
         owner = self.require_shared_supervisor()
         if not workspace_id.startswith("athr_") or not owner.owns(workspace_id):
-            raise HTTPException(status_code=404, detail="shared chat workspace is not materialized")
+            raise Refused(NOT_FOUND, "shared chat workspace is not materialized")
         return owner
 
     def retained_operation(

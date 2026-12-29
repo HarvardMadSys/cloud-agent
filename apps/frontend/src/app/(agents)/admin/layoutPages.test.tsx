@@ -11,9 +11,9 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { AuthProvider, useAuth } from '@/components/providers/AuthProvider';
 import { getSessionUser, type AgentAccessApi } from '@/lib/api/session';
 
+import ActivityPage from './activity/page';
 import SessionPage from './conversations/[threadId]/page';
-import ActivityPage from './conversations/page';
-import ServersPage from './hosts/page';
+import ServersPage from './servers/page';
 import AdminLayout from './layout';
 import TurnPage from './runs/[jobId]/page';
 import SandboxPage from './sandboxes/[sandboxId]/page';
@@ -34,9 +34,9 @@ const ADMIN: AgentAccessApi = { allowed: true, permissions: ['agent.use', 'agent
 /** Each page, and the heading it shows an administrator before any read has answered. */
 const PAGES: [string, ComponentType, string][] = [
   ['Activity', ActivityPage, 'Activity'],
-  ['a session', SessionPage, 'Session details'],
+  ['a session', SessionPage, 'Task'],
   ['Servers', ServersPage, 'Servers'],
-  ['a turn', TurnPage, 'Turn details'],
+  ['a turn', TurnPage, 'Turn'],
   ['Sandboxes', SandboxesPage, 'Sandboxes'],
   ['a sandbox', SandboxPage, 'Sandbox'],
   ['GitHub App setup', GitHubAppPage, 'GitHub App'],

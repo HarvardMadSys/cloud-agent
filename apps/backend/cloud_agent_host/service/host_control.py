@@ -2,13 +2,12 @@
 
 from __future__ import annotations
 
-import math
 from typing import Any, NamedTuple
 
 import httpx
 
 from cloud_agent_host.claimed_job import ClaimUnreachable
-from cloud_agent_host.control_plane_client import _log_control_failure
+from cloud_agent_host.control_plane_client import _log_control_failure, retry_after_seconds
 from cloud_agent_host.logging_utils import get_logger
 from cloud_agent_shared.shared_protocol import CLAIM_REQUEST_TIMEOUT_S
 
@@ -40,7 +39,7 @@ class ClaimRefusals:
         """Count one refusal; return the wait before the next claim and any new report."""
         self._count += 1
         reason = claim_refusal_reason(response)
-        retry_after = _retry_after_seconds(response)
+        retry_after = retry_after_seconds(response)
         if retry_after is not None:
             delay = retry_after
         else:
@@ -77,16 +76,6 @@ def claim_refusal_reason(response: httpx.Response) -> str:
     if isinstance(detail, str) and detail.strip():
         return f"{status} {detail.strip()}"
     return status
-
-
-def _retry_after_seconds(response: httpx.Response) -> float | None:
-    """A ``Retry-After`` given in seconds; the HTTP-date form is not used here."""
-    raw = (response.headers.get("Retry-After") or "").strip()
-    try:
-        seconds = float(raw)
-    except ValueError:
-        return None
-    return seconds if math.isfinite(seconds) and seconds >= 0 else None
 
 
 class WorkWait(NamedTuple):

@@ -56,7 +56,7 @@ class HoldsMixin(ComputeRepositoryBase, ComputeResourceRepository):
             ):
                 raise StorageConflict(ConflictCode.RESOURCE_OBSERVATION_NOT_READY)
             existing = await conn.fetchrow(
-                "SELECT * FROM agent_runner_hosts WHERE host=$1 FOR UPDATE", host
+                "SELECT compute_node_id FROM agent_runner_hosts WHERE host=$1 FOR UPDATE", host
             )
             if existing is not None and existing["compute_node_id"] != node_id:
                 # Even an idle unbound Host may own stopped groups.

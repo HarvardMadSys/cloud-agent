@@ -1,0 +1,126 @@
+The chat's first turn waits in the queue.
+
+== list the files, open a file, open a file to edit it, save a file, show an image, download a file, list the screenshots, download a file as it was, preview a restore
+store conversation_queries.get_job
+github owner/api: open
+github owner/web: open
+answer 409 {"detail":{"error":{"type":"workspace_not_ready","message":"The workspace is temporarily locked while the agent prepares or saves it."}}}
+
+== download the workspace
+store conversation_queries.get_job
+github owner/api: open
+github owner/web: open
+answer 409 {"detail":{"error":{"type":"workspace_unavailable","message":"This chat has no retained workspace."}}}
+
+== summarize the changes
+store conversation_queries.get_job
+github owner/api: open
+github owner/web: open
+store sandbox.terminal_control_route
+answer 200 {"available":false,"revision":null,"branch":"","changes":[],"change_count":0,"changes_omitted":false,"too_large":false}
+
+== show the changes
+store conversation_queries.get_job
+github owner/api: open
+github owner/web: open
+store sandbox.terminal_control_route
+answer 200 {"available":false,"revision":null,"branch":"","changes":[],"change_count":0,"patch":"","left_out":[],"commits":[]}
+
+== restore the files
+store conversation_queries.get_job
+github owner/api: open
+github owner/web: open
+store file_restores.get
+answer 409 {"detail":{"error":{"type":"workspace_not_ready","message":"The workspace is temporarily locked while the agent prepares or saves it."}}}
+
+== list the terminals, open a terminal, open a terminal with its stream, sign in in a terminal, keep a sign-in
+store conversation_queries.get_job
+store environments.require_binding_access
+answer 409 {"detail":{"error":{"type":"workspace_not_ready","message":"The workspace is temporarily locked while the agent prepares or saves it."}}}
+
+== attach to a terminal
+store conversation_queries.get_job
+store environments.require_binding_access
+github owner/api: open
+github owner/web: open
+store sandbox.terminal_control_route
+answer 409 {"detail":{"error":{"type":"workspace_unavailable","message":"This deployment has no live sandbox manager."}}}
+
+== type, resize a terminal
+store sandbox.terminal_control_route
+answer 409 {"detail":{"error":{"type":"workspace_not_ready","message":"The workspace is temporarily locked while the agent prepares or saves it."}}}
+
+== close a terminal
+store sandbox.terminal_control_route
+store conversation_queries.get_job
+store sandbox.terminal_control_route
+answer 409 {"detail":{"error":{"type":"workspace_unavailable","message":"This deployment has no live sandbox manager."}}}
+
+== start an action
+store conversation_queries.get_job
+store environments.create_environment_action_run
+store conversation_queries.get_job
+store environments.require_binding_access
+store environments.update_environment_action_run: {"state": "failed", "output": "The workspace is temporarily locked while the agent prepares or saves it."}
+answer 200 {"id":"run","binding_id":"bind","terminal_id":null,"output":"The workspace is temporarily locked while the agent prepares or saves it.","state":"failed"}
+  with {"cache-control": "no-store"}
+
+== start an action again
+store conversation_queries.get_job
+store environments.create_environment_action_run
+store conversation_queries.get_job
+store environments.require_binding_access
+answer 409 {"detail":{"error":{"type":"workspace_not_ready","message":"The workspace is temporarily locked while the agent prepares or saves it."}}}
+  with {"cache-control": "no-store"}
+
+== look at an action
+store environments.get_environment_action_run
+store conversation_queries.get_job
+store environments.require_binding_access
+store sandbox.terminal_control_route
+answer 409 {"detail":{"error":{"type":"workspace_unavailable","message":"This deployment has no live sandbox manager."}}}
+  with {"cache-control": "no-store"}
+
+== stop an action
+store environments.get_environment_action_run
+store conversation_queries.get_job
+store sandbox.terminal_control_route
+answer 409 {"detail":{"error":{"type":"workspace_unavailable","message":"This deployment has no live sandbox manager."}}}
+  with {"cache-control": "no-store"}
+
+== prepare the environment
+store conversation_queries.get_job
+github owner/api: open
+github owner/web: open
+store sandbox.terminal_control_route
+answer 503 {"detail":"Workspace host is unavailable"}
+  with {"cache-control": "no-store"}
+
+== skip the start script
+store conversation_queries.get_job
+github owner/api: open
+github owner/web: open
+store host_pool.host_for_job
+host GET /workspaces/{chat}/environment/status, for 5 s
+  asks {"binding_id": "bind"}
+store environments.request_skip_environment_start
+answer 200 {"skip_start_next_turn":true}
+  with {"cache-control": "no-store"}
+
+== show the environment
+store conversation_queries.get_job
+store environments.workspace_environment_view
+store host_pool.host_for_job
+host GET /workspaces/{chat}/environment/status, for 5 s
+  asks {"binding_id": "bind"}
+store environments.redact_environment_steps
+answer 200 {"binding_id":"bind","required":true,"steps":[{"phase":"start","state":"failed"}]}
+  with {"cache-control": "no-store"}
+
+== stop the turn
+store conversation_queries.get_job
+store attempt_commands.request_cancel
+store pending_messages.settle_queue
+store sandbox.mark_terminal_resume_complete
+store conversation_queries.get_job
+answer 200 {"id":"{job}","state":"cancelled","cancel_requested":true}

@@ -15,7 +15,7 @@ import asyncpg
 from cloud_agent.domain.execution import ReportedEvent
 from cloud_agent.domain.trajectory import ConversionPass
 from cloud_agent.domain.trajectory_events import EventReader
-from cloud_agent.domain.trajectory_resources import resource_records
+from cloud_agent.domain.trajectory_resources import TURN_STARTED, resource_records
 from cloud_agent.logging_utils import get_logger
 from cloud_agent.storage._sql.rows import load_json
 from cloud_agent.storage._sql.trajectory import append_records, read_spans
@@ -26,6 +26,7 @@ if TYPE_CHECKING:
     from collections.abc import Mapping, Sequence
 
     from cloud_agent_shared.trajectory.records import Record
+    from cloud_agent_shared.trajectory.spans import Span
 
 logger = get_logger(__name__)
 
@@ -203,10 +204,14 @@ async def _convert_resources(conn: Any, attempt_id: int) -> None:
         resource_records,
         _said(report, "turn_summary", "turn_summary_seq", "turn_summary_received_at")
         | {"tool_calls": calls, "processes": processes},
-        (span for span in spans.values() if span.kind == "tool"),
+        [span for span in spans.values() if span.kind == "tool" or _starts_the_turn(span)],
         last_no=max(spans),
     )
     await append_records(conn, attempt_id, records)
+
+
+def _starts_the_turn(span: Span) -> bool:
+    return span.kind == "event" and span.name == TURN_STARTED
 
 
 def _said(row: Mapping[str, Any], *other: str) -> dict[str, Any]:

@@ -25,6 +25,7 @@ from tests.support.start_fences import fenced
 
 from cloud_agent.api import workspace
 from cloud_agent.api._stream_slots import DOWNLOAD_SLOTS
+from cloud_agent.domain.errors import Refused
 from cloud_agent.sandbox_manager import sandbox_manager_routing
 from cloud_agent.sandbox_manager.sandbox_manager_client import SandboxManagerError
 from cloud_agent_shared.git.temporary_workspace import TEMPORARY_WORKSPACE_BASE_SHA
@@ -252,7 +253,7 @@ async def test_the_workspace_downloads_as_one_archive_from_its_host(
     stream = _ArchiveStream([b"\x1f\x8b", b"archive-bytes"])
     manager = _SandboxManager(stream)
     monkeypatch.setattr(sandbox_manager_routing, "_client_for", lambda _host: manager)
-    _no_repository_check(monkeypatch, "cloud_agent.api._workspace_repositories")
+    _no_repository_check(monkeypatch, "cloud_agent.application.workspace_repositories")
     app = _build_app(store)
     async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
         job = await _create_temporary(client)
@@ -352,7 +353,7 @@ async def test_a_download_gives_its_place_back_however_it_ends(
     assert open_streams(DOWNLOAD_SLOTS, owner) == 0
 
     manager.archive = SandboxManagerError(413, "The workspace is too large.")
-    with pytest.raises(HTTPException):
+    with pytest.raises(Refused, match="too large"):
         await download()
     assert open_streams(DOWNLOAD_SLOTS, owner) == 0
 

@@ -1,18 +1,13 @@
 'use client';
 
-// The expanded capacity panel for one server.
+// The load of one server: its latest readings, and its curves.
 //
-// Pure props: the page owns the fetching, the range and the abort logic, and
-// this component only draws what it is handed. That split is what makes the
-// four states the panel has to distinguish testable one at a time — a skeleton
-// while history loads, a pool that measured nothing, a curve that is still
-// filling, and a curve whose newest point is stale.
-//
-// It draws no container of its own. The open row is already a tinted band
-// inside the table's card, and a bordered, tinted box on that band was a third
-// rounded rectangle in the same square inch: the panel reads as a detail of the
-// row above it only if it is laid out like one. Its left edge is the table's
-// own first-column padding, so "Capacity · box-a" sits directly under "box-a".
+// Pure props: `useCapacityHistory` owns the fetching, the range and the abort logic, and this
+// component only draws what it is handed. That split is what makes the four states the curves have
+// to distinguish testable one at a time: a skeleton while history loads, a server that measured
+// nothing, a curve that is still filling, and a curve whose newest point is stale.
+
+import type { ReactNode } from 'react';
 
 import { StatusText } from '@/components/ui/StatusText';
 import { FormField } from '@/components/ui/FormField';
@@ -20,20 +15,33 @@ import type { AgentHostCapacityHistory, CapacityRange } from '@/lib/api/admin';
 import { SegmentedControl } from '@/components/ui/SegmentedControl';
 import { Select } from '@/components/ui/Select';
 import { RetryNotice } from '@/components/ui/RetryNotice';
-import { Bone } from '@/components/ui/Bone';
 import { LoadingLine } from '@/components/ui/LoadingLine';
 import { EmptyState } from '@/components/ui/EmptyState';
-import { SECTION_HEADING } from '@/components/ui/Section';
+import { Section, SECTION_HEADING } from '@/components/ui/Section';
 
 import { FINE_PRINT } from '../console';
-import CapacityChart from './CapacityChart';
+import CapacityChart, { ChartOutline } from './CapacityChart';
 import { CAPACITY_RANGES, formatUtcTimestamp, rangeLabel } from './capacity';
 import { type SandboxSummary, reasonLabel } from './sandboxCapacity';
 
+/** The charts in the columns of the facts over them. */
+const CHARTS = 'mt-4 grid gap-x-12 gap-y-5 lg:grid-cols-2';
+
+/** The charts' place while their points are read, so that nothing under them moves. */
+function ChartsOutline() {
+  return (
+    <div className={CHARTS}>
+      <ChartOutline title="CPU usage (%)">
+        <LoadingLine className="text-xs">Loading history…</LoadingLine>
+      </ChartOutline>
+      <ChartOutline title="Memory usage (%)" />
+    </div>
+  );
+}
+
 interface CapacityPanelProps {
-  id: string;
-  /** Physical server name, as the row shows it. */
-  name: string;
+  /** The latest readings. */
+  children: ReactNode;
   /** The enrollment whose history this is, or null when it cannot be read. */
   source: string | null;
   /**
@@ -56,8 +64,7 @@ interface CapacityPanelProps {
 }
 
 export default function CapacityPanel({
-  id,
-  name,
+  children,
   source,
   sources,
   onSourceChange,
@@ -80,7 +87,7 @@ export default function CapacityPanel({
     if (line.reason !== null) namedBySource.add(line.reason);
   }
   const panelReasons = sandboxes.reasons.filter((reason) => !namedBySource.has(reason));
-  // A complete count from one source is already visible in the table row.
+  // A complete count from one source is already visible among the server's facts.
   // Keep this section for provenance that changes how the total is read:
   // several sources, incomplete coverage, stale data, or an explanation.
   const showSandboxDiagnostics =
@@ -91,43 +98,9 @@ export default function CapacityPanel({
     sandboxes.reasons.length > 0;
 
   return (
-    <div id={id}>
-      <div className="flex flex-wrap items-center justify-between gap-x-6 gap-y-2 border-b border-border pb-2">
-        <div className="min-w-0">
-          <h3 className={SECTION_HEADING}>Capacity · {name}</h3>
-          {/* Which enrollment the curve belongs to — **only when there is a
-              choice.** A physical row can be several enrollments, and a curve
-              silently mixing them would be a different machine's load under
-              this machine's name, so with more than one the operator picks and
-              the choice is never carried across servers or merged.
-
-              With one, the enrollment is not a choice and its name is not
-              information: the heading above already names the server, and the
-              operator did not come here to read an identity that only differs
-              from it by a suffix. What is left is the case where no enrollment
-              reports anything at all, which is the one fact the empty charts
-              below cannot state for themselves. */}
-          <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-xs leading-5">
-            {sources.length > 1 ? (
-              <FormField layout="inline" label="Curve source">
-                <Select
-                  value={source ?? ''}
-                  onValueChange={onSourceChange}
-                  className="ui-input min-h-9 px-2 py-1 text-xs font-medium text-foreground [@media(pointer:coarse)]:min-h-11"
-                  options={sources.map((option) => ({ value: option, label: option }))}
-                />
-              </FormField>
-            ) : source === null ? (
-              <span className="text-secondary">
-                No enrollment reports capacity for this server.
-              </span>
-            ) : null}
-          </div>
-        </div>
-
-        {/* One control, one selected item. Crimson is the colour of the data on
-            this page; the loudest fill on the screen was a time-range button,
-            which is a control, not a reading. */}
+    <Section
+      title="Load"
+      actions={
         <SegmentedControl
           kind="pressed"
           label="Time range"
@@ -135,6 +108,27 @@ export default function CapacityPanel({
           value={range}
           onChange={onRangeChange}
         />
+      }
+    >
+      {children}
+      {/* Which enrollment the curve belongs to, only when there is a choice. A server can be
+          several enrollments, and a curve silently mixing them would be a different machine's load
+          under this machine's name, so with more than one the administrator picks. With one, its
+          name is not information. What is left is the case where no enrollment reports anything at
+          all, which the empty charts below cannot state for themselves. */}
+      <div className="mt-3 flex flex-wrap items-center gap-x-4 gap-y-1 text-xs leading-5 empty:hidden">
+        {sources.length > 1 ? (
+          <FormField layout="inline" label="Curve source">
+            <Select
+              value={source ?? ''}
+              onValueChange={onSourceChange}
+              className="ui-input min-h-9 px-2 py-1 text-xs font-medium text-foreground [@media(pointer:coarse)]:min-h-11"
+              options={sources.map((option) => ({ value: option, label: option }))}
+            />
+          </FormField>
+        ) : source === null ? (
+          <span className="text-secondary">No enrollment reports capacity for this server.</span>
+        ) : null}
       </div>
 
       {stale && (
@@ -158,12 +152,7 @@ export default function CapacityPanel({
       )}
 
       {source === null ? null : loading && history === null ? (
-        // One or two lines, in the shape of the charts that are coming: the
-        // table above it keeps its numbers while this loads.
-        <>
-          <Bone className="mt-4 h-32" aria-hidden />
-          <LoadingLine className="mt-2 text-xs">Loading history…</LoadingLine>
-        </>
+        <ChartsOutline />
       ) : history === null ? (
         // Nothing to draw. When the read failed, the error above already says
         // so and this would only be a second, vaguer telling of it.
@@ -174,7 +163,7 @@ export default function CapacityPanel({
         ) : null
       ) : (
         <>
-          <div className="mt-4 grid gap-x-8 gap-y-5 lg:grid-cols-2">
+          <div className={CHARTS}>
             <CapacityChart
               metric="cpu"
               title="CPU usage (%)"
@@ -202,7 +191,7 @@ export default function CapacityPanel({
 
       <div hidden={!showSandboxDiagnostics} className="mt-6">
         <div className="flex flex-wrap items-baseline gap-x-2 gap-y-1 border-b border-border pb-2">
-          <h4 className={SECTION_HEADING}>Retained sandboxes</h4>
+          <h3 className={SECTION_HEADING}>Retained sandboxes</h3>
           {/* Next to the heading, not at the far end of the row: the total is
               what the heading is about, and a figure 900 pixels away reads as
               the next column's. Its own element, so the sentence it holds
@@ -249,6 +238,6 @@ export default function CapacityPanel({
           </ul>
         )}
       </div>
-    </div>
+    </Section>
   );
 }

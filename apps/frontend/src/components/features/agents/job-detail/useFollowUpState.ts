@@ -3,8 +3,11 @@
 import { useEffect, useRef, useState } from 'react';
 import type { AgentJobApi } from '@/lib/api/agents';
 import type { SelectedSkillApi } from '@/lib/api/skills';
-import type { Translator } from '@/lib/i18n/translate';
+import type { TranslationKey, Translator } from '@/lib/i18n/translate';
+import { useAction } from '@/lib/useAction';
+import { failureText } from '@/lib/utils/errors';
 import { useAttachments } from '../attachments/useAttachments';
+import { alreadyArrivedText } from '../composer/messageChoices';
 import { laterTurn } from '../conversationJob';
 import { useThreadComposerMcp } from '../mcp/useThreadComposerMcp';
 import { useThreadComposerSsh } from '../ssh/useComposerSsh';
@@ -12,10 +15,15 @@ import type { AgentJob } from '../types';
 import type { FollowUpSubmission } from './runRecovery';
 import { inheritedFrom, useJobComposerSettings } from './useJobComposerSettings';
 
-/**
- * What the follow-up composer holds for the next message, and the guards that keep two sends
- * apart.
- */
+const SEND_FAILED: Record<FollowUpSubmission, TranslationKey> = {
+  draft: 'transcript.sendFailed',
+  goal: 'goal.commandFailed',
+  watchPr: 'watchPr.sendFailed',
+  resume: 'outcome.resumeFailed',
+  retry: 'outcome.retryFailed',
+};
+
+/** What the follow-up composer holds for the next message, and what it has out. */
 export function useFollowUpState({
   job,
   threadJobs,
@@ -44,11 +52,12 @@ export function useFollowUpState({
   const mcp = useThreadComposerMcp(job.threadId);
   const ssh = useThreadComposerSsh(job.threadId);
   const selectedSkills = chosenSkills ?? inheritedSkills;
-  const [submitting, setSubmitting] = useState<FollowUpSubmission | null>(null);
-  const sendRequestedRef = useRef(false);
-  const actionRequestedRef = useRef(false);
-  const [actionAcceptedJobId, setActionAcceptedJobId] = useState<string | null>(null);
-  const [actionError, setActionError] = useState<string | null>(null);
+  // `fail` takes what Stop, forks and the sign-in say, in words already.
+  const action = useAction<FollowUpSubmission>((cause, name) =>
+    name === true
+      ? String(cause)
+      : (alreadyArrivedText(cause, t) ?? failureText(cause, t(SEND_FAILED[name]))),
+  );
   return {
     /** The conversation's later turn, when the page shows an earlier one. */
     parentTurn,
@@ -63,14 +72,8 @@ export function useFollowUpState({
     attachments,
     mcp,
     ssh,
-    submitting,
-    setSubmitting,
-    sendRequestedRef,
-    actionRequestedRef,
-    actionAcceptedJobId,
-    setActionAcceptedJobId,
-    actionError,
-    setActionError,
+    action,
+    submitting: typeof action.busy === 'string' ? action.busy : null,
   };
 }
 

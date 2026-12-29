@@ -23,7 +23,6 @@ from cloud_agent.application.model_sign_in_secret import secret_headers
 if TYPE_CHECKING:
     from collections.abc import Awaitable, Callable
 
-    from starlette.datastructures import State
 
 #: How long the provider has to answer the listing, every way it is asked.
 KEY_CHECK_TIMEOUT_S = 20.0
@@ -105,12 +104,3 @@ def check_key(connection_id: str, base_url: str, api_key: str) -> str:
     """What a check's answer is kept under: the connection, where it points, and its key."""
     digest = hashlib.sha256(api_key.encode()).hexdigest()
     return f"{connection_id}\x00{base_url}\x00{digest}"
-
-
-def key_checks(state: State) -> KeyChecks:
-    """The checks the app whose ``state`` this is shares among its requests, made when first needed."""
-    checks = getattr(state, "model_relay_key_checks", None)
-    if not isinstance(checks, KeyChecks):
-        checks = KeyChecks()
-        state.model_relay_key_checks = checks
-    return checks

@@ -4,6 +4,7 @@ import { Switch } from '@/components/ui/Switch';
 import Link from 'next/link';
 import { useMemo, useState } from 'react';
 import { useT } from '@/components/providers';
+import { buttonClass } from '@/components/ui/Button';
 import {
   MENU_DIVIDER,
   MENU_EMPTY,
@@ -40,7 +41,7 @@ function NoServers() {
   return (
     <div className="flex flex-col items-center gap-3 px-2.5 py-5 text-center">
       <p className="text-[13px] text-secondary">{t('attach.mcpEmpty')}</p>
-      <Link href="/settings/plugins" className="ui-button ui-button-primary text-[13px]">
+      <Link href="/settings/plugins" className={buttonClass('primary', 'sm')}>
         {t('attach.mcpAdd')}
       </Link>
     </div>

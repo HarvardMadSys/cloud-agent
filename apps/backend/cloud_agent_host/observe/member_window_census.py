@@ -41,6 +41,8 @@ class MemberWindow:
     journal_offset: int
     #: The number of the last census the sampler took.
     census_seq: int = 0
+    #: Whether that census was taken; ``None`` before the first. Only the sampler's thread uses it.
+    census_taken: bool | None = None
     #: The number of the census that ends the window, once the turn's work has ended.
     closing_census: int | None = None
     #: The last ``report_seq`` handed out, apart from ``census_seq``: censuses tick while a closing

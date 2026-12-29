@@ -60,7 +60,6 @@ async def _end(pool: Any, store: Storage, claim: dict[str, Any]) -> None:
         job_id=claim["id"],
         attempt_id=claim["attempt_id"],
         lease_generation=claim["lease_generation"],
-        from_states=("running",),
         to_state="succeeded",
     )
 
@@ -461,6 +460,7 @@ async def test_a_capped_turn_raises_no_queue_alarm(job_pool, job_store):
         "unavailable": 0,
         "storage_low": 0,
         "restore_failing": 0,
+        "host_removed": 0,
         "running": 1,
     }
     assert queue_alarm(health) == ""

@@ -1,12 +1,17 @@
 import type { Config } from 'tailwindcss';
 import colors from 'tailwindcss/colors';
 import plugin from 'tailwindcss/plugin';
+import { PHONE_QUERY } from './src/lib/phoneQuery';
 import { ERROR_SCALE } from './src/styles/errorPalette';
 
 export default {
   content: ['./src/**/*.{ts,tsx}'],
   darkMode: 'class',
+  // `hover:` only where a pointer can hover: a tap would leave the hover's look behind.
+  future: { hoverOnlyWhenSupported: true },
   theme: {
+    // For `@media theme('phone')` in a stylesheet.
+    phone: PHONE_QUERY,
     extend: {
       colors: {
         // Tailwind's own `gray` is blue-tinted and would read as a second grey beside the zinc
@@ -81,6 +86,20 @@ export default {
         ],
         serif: ['var(--font-serif, Georgia)', 'Cambria', 'Times New Roman', 'serif'],
       },
+      // The edges of the screen and of what a touch keyboard leaves of it (styles/tokens.css).
+      spacing: {
+        'safe-t': 'var(--ui-safe-top)',
+        'safe-r': 'var(--ui-safe-right)',
+        'safe-b': 'var(--ui-safe-bottom)',
+        'safe-l': 'var(--ui-safe-left)',
+      },
+      // `view` for a layer whose ground reaches the edge, `clear` for one that stays inside it.
+      inset: {
+        'view-t': 'var(--ui-view-top)',
+        'view-b': 'var(--ui-view-bottom)',
+        'clear-t': 'calc(var(--ui-view-top) + var(--ui-safe-top))',
+        'clear-b': 'calc(var(--ui-view-bottom) + var(--ui-safe-bottom))',
+      },
       borderRadius: {
         md: '0.5rem',
         lg: '0.625rem',
@@ -121,6 +140,8 @@ export default {
     },
   },
   plugins: [
+    // After a control's own classes and before `sm:`, which a phone on its side has too.
+    plugin(({ addVariant }) => addVariant('phone', `@media ${PHONE_QUERY}`)),
     // The width of a list's own column (components/features/admin/list/listFolds.ts): the sidebar
     // beside it can be open, closed or dragged. `list-narrow` is a window of some 1,180px with it.
     plugin(({ addVariant }) => {

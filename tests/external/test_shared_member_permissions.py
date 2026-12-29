@@ -17,17 +17,14 @@ from typing import TYPE_CHECKING, Any
 
 import pytest
 
-from cloud_agent_host.container import chat_sandbox, chat_sandbox_members
-from cloud_agent_host.container.chat_sandbox import (
-    MEMBER_UID_BASE,
-    ChatSandboxManager,
-    ChatSandboxSpec,
-)
+from cloud_agent_host.container import chat_sandbox_members, sandbox_terminals
+from cloud_agent_host.container.chat_sandbox import ChatSandboxManager, ChatSandboxSpec
 from cloud_agent_host.container.chat_sandbox_models import (
     ACTIVATION_TMPFS,
     BROWSER_SERVICE_UID,
     MCP_RUNNER_UID_BASE,
     MEMBER_TMPFS_ROOT,
+    MEMBER_UID_BASE,
 )
 from cloud_agent_host.container.process_headroom import SANDBOX_PIDS_LIMIT
 from cloud_agent_host.container.sandbox import ContainerBackend
@@ -137,7 +134,7 @@ def test_claude_process_registry_does_not_break_member_settlement(
         return SimpleNamespace(returncode=0, stdout=b"", stderr=b"")
 
     monkeypatch.setattr(manager.commands, "exec_capture", capture)
-    manager.normalize_member_files(
+    manager.files.normalize_member_files(
         spec,
         slot_id=slot_id,
         user_uid=MEMBER_UID_BASE + slot_id,
@@ -556,7 +553,7 @@ class _Sandbox:
         exact = self.manager.exact
         monkeypatch.setattr(exact, "exec_target", lambda *_args, **_kwargs: (self.current, None))
         monkeypatch.setattr(exact, "require", lambda _spec: self.current)
-        for module in (chat_sandbox, chat_sandbox_members):
+        for module in (chat_sandbox_members, sandbox_terminals):
             monkeypatch.setattr(
                 module, "spawn_target", lambda _manager, _spec, env, **_kwargs: (self.current, env)
             )
@@ -630,7 +627,7 @@ def test_a_sandbox_without_a_process_left_is_recognised_and_given_room(sandbox: 
     """
     assert sandbox.command() == 0
     assert sandbox.has_room()
-    terminal = sandbox.manager.spawn_terminal(sandbox.spec, workdir="/", rows=24, cols=80)
+    terminal = sandbox.manager.terminals.spawn(sandbox.spec, workdir="/", rows=24, cols=80)
     terminal.suspend()
     terminal.resume()
     sandbox.fill()
@@ -659,18 +656,18 @@ def test_a_sandbox_that_keeps_starting_processes_stops_with_its_final_archive_ma
     """No room lasts there, so the stop needs no program of its own in the sandbox."""
     manager, spec = sandbox.manager, sandbox.spec
     expected = {"expected_container_id": sandbox.container}
-    assert manager.read_running_final_archive_marker(spec, **expected) is None
-    manager.write_final_archive_marker(spec, b"earlier", **expected)
+    assert manager.markers.read_running_final_archive_marker(spec, **expected) is None
+    manager.markers.write_final_archive_marker(spec, b"earlier", **expected)
     sandbox.fill("keeps starting")
     deadline = time.monotonic() + 30
     while sandbox.has_room():
         assert time.monotonic() < deadline
 
     assert sandbox.command() != 0
-    assert manager.read_running_final_archive_marker(spec, **expected) == b"earlier"
-    manager.write_final_archive_marker(spec, b"this stop", **expected)
-    assert manager.read_running_final_archive_marker(spec, **expected) == b"this stop"
+    assert manager.markers.read_running_final_archive_marker(spec, **expected) == b"earlier"
+    manager.markers.write_final_archive_marker(spec, b"this stop", **expected)
+    assert manager.markers.read_running_final_archive_marker(spec, **expected) == b"this stop"
     sandbox.docker("stop", "--time=1")
 
     sandbox.current.running = False
-    assert manager.read_final_archive_marker(spec, **expected) == b"this stop"
+    assert manager.markers.read_final_archive_marker(spec, **expected) == b"this stop"

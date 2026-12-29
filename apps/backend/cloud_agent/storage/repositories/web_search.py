@@ -3,13 +3,9 @@
 from __future__ import annotations
 
 import uuid
-from typing import TYPE_CHECKING, Any, override
+from typing import TYPE_CHECKING, Any
 
-from cloud_agent.ports.web_search import (
-    WebSearchAdmission,
-    WebSearchAdmissionReason,
-    WebSearchRepository,
-)
+from cloud_agent.domain.web_search import WebSearchAdmission, WebSearchAdmissionReason
 from cloud_agent.storage._sql.fences import leased_attempt_sql
 from cloud_agent.storage._sql.mcp_residency import lock_mcp_residency
 
@@ -27,14 +23,13 @@ WEB_SEARCH_LEASE_SECONDS = 30
 _ADMISSION_LOCK = "agent-web-search-admission"
 
 
-class PostgresWebSearchRepository(WebSearchRepository):
-    """Coordinate provider capacity and rate receipts in Postgres."""
+class PostgresWebSearchRepository:
+    """Web Search limits, rate receipts included, across every control-plane replica."""
 
     def __init__(self, pool: asyncpg.Pool) -> None:
         """Wrap the pool the control plane already owns."""
         self._pool = pool
 
-    @override
     async def acquire_web_search(
         self,
         *,
@@ -43,6 +38,12 @@ class PostgresWebSearchRepository(WebSearchRepository):
         lease_generation: int,
         residency_generation: int | None = None,
     ) -> WebSearchAdmission:
+        """Admit one call under its current attempt fence and shared limits.
+
+        The user comes from the fenced job. Callers never choose the quota
+        identity, and a superseded or expired attempt cannot consume provider
+        capacity.
+        """
         # One transaction-scoped advisory lock makes pruning, counting and
         # inserting a single decision across all replicas. The live attempt and
         # its job are then locked in the repository's attempt-before-job order,
@@ -145,8 +146,8 @@ class PostgresWebSearchRepository(WebSearchRepository):
             )
             return WebSearchAdmission(call_id=call_id, reason="admitted")
 
-    @override
     async def release_web_search(self, call_id: str) -> bool:
+        """End an admitted call's concurrency lease while retaining its rate receipt."""
         async with self._pool.acquire() as conn:
             released = await conn.fetchval(
                 """

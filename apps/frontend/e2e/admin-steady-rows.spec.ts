@@ -179,7 +179,15 @@ async function asAdministrator(page: Page, replies: Record<string, Reply>) {
     }),
   );
   await page.route('**/api/admin/agent/queue-status', (route) =>
-    route.fulfill({ json: { alarm: '', queue: {}, servers_to_update: [], checked_at: iso(now) } }),
+    route.fulfill({
+      json: {
+        alarm: '',
+        queue: {},
+        servers_to_update: [],
+        removed_servers: [],
+        checked_at: iso(now),
+      },
+    }),
   );
   await page.route('**/api/v1/admin/accounts/lookup?*', (route) => {
     const ids = new URL(route.request().url()).searchParams.getAll('id');
@@ -222,12 +230,11 @@ const watched = (page: Page) =>
 
 test.afterEach(noUnknownCalls);
 
-for (const { level, path, row, width } of [
-  { level: 'Sessions', path: '/admin/activity', row: 'th a[title^="thread_"]', width: 1440 },
-  // The agent and model are a third line of the session's cell.
-  { level: 'Sessions', path: '/admin/activity', row: 'th a[title^="thread_"]', width: 1084 },
-  // Scrolls sideways, with its own scrollbar above the table.
-  { level: 'Turns', path: '/admin/activity?level=turns', row: 'th a[title^="ajob_"]', width: 1084 },
+const row = 'th a[data-row-opener]';
+for (const { level, path, width } of [
+  { level: 'Tasks', path: '/admin/activity', width: 1440 },
+  { level: 'Tasks', path: '/admin/activity', width: 1084 },
+  { level: 'Turns', path: '/admin/activity?level=turns', width: 1084 },
 ]) {
   test(`${level} at ${width}px draws a screenful first, in a table of its final height`, async ({
     page,

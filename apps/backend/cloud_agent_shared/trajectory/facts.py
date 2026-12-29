@@ -111,6 +111,11 @@ FACTS: Final[Mapping[str, Check]] = {
     # name it, ``server`` the MCP server that has the tool, and ``status`` the runtime's own word
     # for how it went.
     "call_id": is_name,
+    # Work that goes on after its call returned. ``task_id`` is the runtime's own id of it, on that
+    # call and on what a later turn told of its end, and ``about_task`` the same id on a call that
+    # reads the work or stops it.
+    "task_id": is_name,
+    "about_task": is_name,
     # A text or reasoning. The runtime's own id of it, by which its pieces find it.
     "block_id": is_name,
     "server": is_name,
@@ -118,10 +123,12 @@ FACTS: Final[Mapping[str, Check]] = {
     # Below 0 where the runtime names the signal that ended it that way.
     "exit_code": is_integer,
     READ_MS: is_count,
-    # It returned to the model after this long, and its work went on.
+    # It returned to the model after this long, and its work went on. ``returned_exact``: the sandbox
+    # measured that time.
     "returned_ms": is_count,
     # The model took this long to write the call, before it started.
     "written_ms": is_count,
+    "returned_exact": _flag,
     # What its processes used is not all: one ran during other calls too, or did not end.
     "process_resources_partial": _flag,
     # A request to a provider. ``prefix`` is the fingerprint of the system prompt and tools it was
@@ -140,6 +147,13 @@ FACTS: Final[Mapping[str, Check]] = {
     "uid": is_count,
     "calls": _spans,
     "executable": is_name,
+    # The startup of a turn. ``startup_path`` is what it had to do for a running agent, from
+    # ``new_group`` to ``reuse_live``, and the others what it did to the container, the agent's
+    # process and the workspace.
+    "startup_path": is_name,
+    "container_action": is_name,
+    "resident_action": is_name,
+    "workspace_action": is_name,
     # What the sandbox's kernel counted of a process, or of those that a tool call started.
     "cpu_usec": is_count,
     "mem_peak_bytes": is_count,

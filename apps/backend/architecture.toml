@@ -21,7 +21,7 @@
 [control_plane]
 title = "Control plane"
 package = "cloud_agent"
-max_exceptions = 35
+max_exceptions = 31
 layers = [
     { name = "programs", holds = "The listeners, and what starts and stops with a process", modules = ["__init__", "app", "bootstrap"] },
     { name = "routes", holds = "HTTP routes, background loops and the metrics listener", modules = ["api", "metrics", "workers"] },
@@ -33,7 +33,7 @@ layers = [
     ] },
     { name = "ports", holds = "Interfaces that a layer above implements", modules = ["ports"] },
     { name = "schemas", holds = "The wire models of the API, the hosts and the workers", modules = ["schemas"] },
-    { name = "domain", holds = "Rules and vocabulary, without I/O", modules = ["domain", "task_titles"] },
+    { name = "domain", holds = "Rules and vocabulary, without I/O", modules = ["domain", "settings_pages", "task_titles"] },
     { name = "foundation", holds = "Settings, encryption, tokens and logging", modules = ["crypto", "logging_utils", "setting_definition", "settings", "tokens"] },
 ]
 
@@ -63,7 +63,6 @@ capabilities = [
 ]
 ports = [
     # Step 4, ports: the types move to `domain` or `schemas`.
-    "ports.owner_usage -> usage.owner_usage (types)",
 ]
 schemas = [
     # The types move to `domain` or `schemas`.
@@ -85,11 +84,8 @@ schemas = [
 ]
 foundation = [
     # Each owner hands its settings to the registry at assembly.
-    "setting_definition -> source_control.source_control",
-    "settings -> accounts.settings_registry",
-    "settings -> domain.model_sign_in",
-    "settings -> domain.sign_in_provider",
-    "settings -> domain.subscriptions",
+    "settings -> settings_pages",
+    "settings -> settings_pages.tab_categories",
     # Step 1, definitions of loops: `settings` runs its own refresh loop, which records each pass.
     "settings -> domain.loop_passes",
     # A save and its record are one transaction, so the registry tells storage what to record.
@@ -105,7 +101,7 @@ foundation = [
 [host]
 title = "Host"
 package = "cloud_agent_host"
-max_exceptions = 81
+max_exceptions = 79
 layers = [
     { name = "programs", holds = "The runner and the Sandbox Manager: their commands, routes, claims and turns", modules = [
         "archive_relay", "candidate_check", "claimed_job", "control_plane_answers", "control_plane_client",
@@ -125,10 +121,10 @@ layers = [
     ] },
     { name = "sandbox", holds = "The container of one group: its members, files, terminals and markers", modules = [
         "container.chat_sandbox", "container.chat_sandbox_create", "container.chat_sandbox_exec",
-        "container.chat_sandbox_listing", "container.chat_sandbox_markers", "container.chat_sandbox_members",
-        "container.chat_sandbox_observation", "container.chat_sandbox_terminal",
-        "container.chat_sandbox_workspace", "container.chat_sandbox_writers", "container.retained_backend",
-        "container.sandbox_commands",
+        "container.chat_sandbox_listing", "container.chat_sandbox_members",
+        "container.chat_sandbox_observation", "container.chat_sandbox_writers", "container.retained_backend",
+        "container.sandbox_commands", "container.sandbox_files", "container.sandbox_markers",
+        "container.sandbox_terminals",
     ] },
     { name = "guard", holds = "The network guard, and the observers of a sandbox", modules = ["network", "observe"] },
     { name = "engine", holds = "Docker and Kata, and facts about the host", modules = [
@@ -137,9 +133,9 @@ layers = [
     ] },
     { name = "foundation", holds = "Helpers that need nothing else of the host", modules = [
         "__init__", "atomic_file", "bounded_output", "driver_errors", "error_pages", "github_relay_env",
-        "guest_json", "harness_event", "line_guard", "logging_utils", "measurement_delivery", "operation_call",
-        "project_repositories", "request_meter", "session_lifecycle", "shared_client", "shortened_record",
-        "stream_deltas", "stream_redaction",
+        "guest_json", "harness_event", "line_guard", "logging_utils", "loops", "measurement_delivery",
+        "operation_call", "project_repositories", "refused_call", "request_meter", "session_lifecycle",
+        "shared_client", "shortened_record", "stream_deltas", "stream_redaction",
     ] },
 ]
 
@@ -212,7 +208,6 @@ sessions = [
 sandbox = [
     # Step 1, the splits of `ChatSandboxManager`.
     "container.chat_sandbox -> archive.sandbox_checkpoints",
-    "container.chat_sandbox -> environment_process",
     "container.chat_sandbox -> member_setup.first_launch_warmup",
     "container.chat_sandbox_create -> archive.sandbox_checkpoints",
     "container.chat_sandbox_create -> environment_process",
@@ -220,7 +215,6 @@ sandbox = [
     "container.chat_sandbox_exec -> member_setup.install_locks",
     "container.chat_sandbox_members -> member_setup.member_preparation",
     "container.chat_sandbox_observation -> member_setup.member_preparation",
-    "container.chat_sandbox_terminal -> environment_process",
     "container.chat_sandbox_writers -> environment_process",
     "container.retained_backend -> environment_process",
 ]

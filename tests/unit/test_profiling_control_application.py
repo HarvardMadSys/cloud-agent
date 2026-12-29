@@ -8,6 +8,7 @@ from typing import Any
 import pytest
 from tests.support.observers import acting_control_state
 from tests.support.process_state import forget_profiling
+from tests.support.storage import partial_storage
 
 from cloud_agent.application import profiling_control as control
 from cloud_agent.domain.profiling_control import (
@@ -243,7 +244,9 @@ class _FakeControl:
 
 def _service(fake: _FakeControl) -> control.ProfilingControlService:
     """The service under test, over the fake capability."""
-    return control.ProfilingControlService(control=fake, deployment="test")
+    return control.ProfilingControlService(
+        store=partial_storage(profiling_control=fake), deployment="test"
+    )
 
 
 def _start_request(**overrides: Any) -> control.StartRequest:

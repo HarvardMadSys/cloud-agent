@@ -73,11 +73,11 @@ describe('the follow-up box and Steer now', () => {
   });
 
   it('say that steering reaches the agent before its next tool call', () => {
-    expect(english('composer.steerHint', { keys: 'Ctrl + Enter' })).toBe(
-      'Redirect the agent now: it reads this before its next tool call — Ctrl + Enter',
+    expect(english('composer.steerHint')).toBe(
+      'Redirect the agent now: it reads this before its next tool call',
     );
-    expect(chinese('composer.steerHint', { keys: 'Ctrl + Enter' })).toBe(
-      '立即引导 Agent：它会在下一次调用工具前读到这条消息 — Ctrl + Enter',
+    expect(chinese('composer.steerHint')).toBe(
+      '立即引导 Agent：它会在下一次调用工具前读到这条消息',
     );
   });
 });

@@ -246,7 +246,6 @@ describe('a runtime that does not tell its answers apart', () => {
 describe('a call', () => {
   const calls = (fields: Partial<ToldSpan>, status: AttemptLog['status'] = 'finished') =>
     stepsOf([call('Bash', { command: 'make' }, 'made', fields)], status)[0];
-  const background = { structured_output: { backgroundTaskId: 'b7' } };
 
   it('has its arguments, its result and its times', () => {
     const step = calls({
@@ -285,16 +284,16 @@ describe('a call', () => {
     ['had nothing to do', { facts: { status: 'skipped' } }, 'skipped', false],
     ['was stopped after it printed', { state: 'stopped' }, 'cancelled', false],
     ['was refused', { state: 'stopped', data: { is_error: true } }, 'cancelled', true],
+    ['goes on behind', { ...OPEN, facts: { task_id: 'b7', returned_ms: 9 } }, 'completed', false],
     [
-      'goes on behind',
-      { ...OPEN, facts: { returned_ms: 9 }, data: background },
+      'goes on, returned at no known time',
+      { ...OPEN, facts: { task_id: 'b7' } },
       'completed',
       false,
     ],
-    ['goes on, returned at no known time', { ...OPEN, data: background }, 'completed', false],
     [
       'failed behind',
-      { state: 'failed', facts: { returned_ms: 9 }, data: background },
+      { state: 'failed', facts: { task_id: 'b7', returned_ms: 9 } },
       'failed',
       true,
     ],
@@ -307,7 +306,7 @@ describe('a call', () => {
   });
 
   it('says when what it left running ended', () => {
-    const started = { started_at: at(1), facts: { returned_ms: 300 }, data: background };
+    const started = { started_at: at(1), facts: { task_id: 'b7', returned_ms: 300 } };
     const { timing } = calls({ ...started, duration_ms: 28_000 });
     expect(timing).toMatchObject({ finishedAt: at(1.3), durationMs: 300 });
     expect(timing.background).toEqual({ running: false, endedAt: at(29), durationMs: 28_000 });
@@ -360,6 +359,14 @@ describe('a call', () => {
       at(3),
       2000,
       'read',
+    ],
+    [
+      'the time to its return, which was measured',
+      { ...OPEN, started_at: at(1), facts: { returned_ms: 150, returned_exact: true } },
+      at(1),
+      at(1.15),
+      150,
+      'exact',
     ],
     ['none yet', { ...OPEN, started_at: at(1) }, at(1), null, null, null],
     ['unknown, told of once it was over', { started_at: at(1) }, null, at(1), null, null],

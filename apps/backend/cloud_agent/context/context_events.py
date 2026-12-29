@@ -9,15 +9,20 @@ from __future__ import annotations
 
 from datetime import datetime  # noqa: TC003 - Pydantic resolves the model fields.
 from operator import itemgetter
-from typing import TYPE_CHECKING, Any, Literal, NamedTuple
+from typing import TYPE_CHECKING, Any, NamedTuple
 
 from pydantic import BaseModel, ConfigDict, Field
 
 from cloud_agent.domain.carried_context import PLATFORM
+from cloud_agent_shared.runtime_catalog import (
+    ContextEventKind as EventKind,
+    ContextEventSupport as EventSupport,
+    runtime_definition,
+)
 from cloud_agent_shared.trajectory.facts import is_count, is_name
 
 if TYPE_CHECKING:
-    from collections.abc import Iterable, Sequence
+    from collections.abc import Iterable, Mapping, Sequence
 
     from cloud_agent.domain.conversation_context import (
         ContextMark,
@@ -25,12 +30,9 @@ if TYPE_CHECKING:
         Requests,
     )
 
-EventKind = Literal["injection", "compaction", "prune", "model_switch", "mode"]
 EVENT_KINDS: tuple[EventKind, ...] = ("injection", "compaction", "prune", "model_switch", "mode")
 #: The newest are listed, and every compaction.
 MAX_VIEW_EVENTS = 500
-
-EventSupport = Literal["reported", "partly_reported", "not_reported"]
 
 
 class ContextEvent(BaseModel):
@@ -79,45 +81,14 @@ class EventCapability(BaseModel):
     reason: str | None = None
 
 
-_SUPPORT: dict[str, dict[EventKind, tuple[EventSupport, str | None]]] = {
-    "claude-code": {
-        "injection": ("partly_reported", "since_this_release"),
-        "compaction": ("reported", None),
-        "prune": ("not_reported", "claude_microcompact_unrecorded"),
-        "model_switch": ("reported", "turn_settings"),
-        # A mode the owner toggles inside the CLI is not stored.
-        "mode": ("partly_reported", "claude_plan_tools"),
-    },
-    "codex": {
-        "injection": ("partly_reported", "platform_only"),
-        "compaction": ("reported", None),
-        "prune": ("not_reported", "no_native_record"),
-        "model_switch": ("reported", "turn_settings"),
-        "mode": ("not_reported", "platform_fixed_mode"),
-    },
-    "pi": {
-        "injection": ("partly_reported", "since_this_release"),
-        "compaction": ("reported", None),
-        "prune": ("not_reported", "no_native_record"),
-        "model_switch": ("reported", "per_request"),
-        "mode": ("not_reported", "platform_fixed_mode"),
-    },
-    "opencode": {
-        "injection": ("partly_reported", "since_this_release"),
-        "compaction": ("reported", None),
-        "prune": ("not_reported", "opencode_prune_off"),
-        "model_switch": ("reported", "turn_settings"),
-        "mode": ("not_reported", "platform_fixed_mode"),
-    },
-}
-_SUPPORT["kilo"] = {
-    **_SUPPORT["opencode"],
-    # 7.4.17 prunes before a request whose payload is too large; its end-of-turn prune is off.
-    "prune": ("partly_reported", "kilo_payload_limit_only"),
-}
 _UNKNOWN: dict[EventKind, tuple[EventSupport, str | None]] = dict.fromkeys(
     EVENT_KINDS, ("not_reported", "unknown_runtime")
 )
+
+
+def _recorded(runtime: str) -> Mapping[EventKind, tuple[EventSupport, str | None]]:
+    definition = runtime_definition(runtime)
+    return (definition.context_events if definition else {}) or _UNKNOWN
 
 
 def event_capabilities(runtimes: Sequence[str]) -> list[EventCapability]:
@@ -125,16 +96,10 @@ def event_capabilities(runtimes: Sequence[str]) -> list[EventCapability]:
     return [
         EventCapability(runtime=runtime, kind=kind, support=support, reason=reason)
         for runtime in runtimes
-        for kind, (support, reason) in _SUPPORT.get(runtime, _UNKNOWN).items()
+        for kind, (support, reason) in _recorded(runtime).items()
     ]
 
 
-#: What tells of a compaction, by runtime. The others report it as Claude Code does.
-_COMPACTED_BY = {
-    "codex": "codex_context_compaction",
-    "kilo": "opencode_session_compacted",
-    "opencode": "opencode_session_compacted",
-}
 _PLAN_TOOLS = {"EnterPlanMode": "plan_entered", "ExitPlanMode": "plan_exit_requested"}
 
 
@@ -181,10 +146,11 @@ def _read(mark: ContextMark, runtime: str | None) -> dict[str, Any] | None:
     if mark.compacts:
         report = data.get("compaction")
         report = report if isinstance(report, dict) else {}
+        definition = runtime_definition(runtime)
         before, after = _count(report.get("pre_tokens")), _count(report.get("post_tokens"))
         return {
             "kind": "compaction",
-            "source": _COMPACTED_BY.get(runtime or "", "cli_compact_boundary"),
+            "source": definition.compaction_source if definition else "cli_compact_boundary",
             "label": _short(report.get("trigger")),
             "before_tokens": before,
             "after_tokens": after,

@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import '@testing-library/jest-dom/vitest';
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { EnvironmentDialog } from './EnvironmentDialog';
 import {
   getEnvironmentHistory,
@@ -219,6 +219,8 @@ it('saves pending edits, then tests that version and shows its progress', async 
 
 describe('a test refused because something was saved elsewhere', () => {
   const refused = new APIError('environment_changed', 'Environment version changed', 409);
+  // No newer version that the dialog could move to.
+  beforeEach(() => void vi.mocked(getEnvironmentHistory).mockResolvedValue({ versions: [] }));
 
   it('runs with the global variables of now', async () => {
     vi.mocked(testEnvironment)

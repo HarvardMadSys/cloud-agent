@@ -9,7 +9,7 @@ import type { ContextComposition } from '@/lib/api/ownerUsage';
 import { compactCount } from '@/lib/metricFormat';
 import { CATEGORY_COLOR, categoryLabel } from '../agents/context/requestPresent';
 import { recordedSlices, type CompositionSlice } from './contextInsightsPresent';
-import { formatShare } from './usagePresent';
+import { formatShare } from '@/lib/api/usagePresent';
 
 function sliceColor(slice: CompositionSlice): string {
   return CATEGORY_COLOR[slice.key] ?? CATEGORY_COLOR.other;

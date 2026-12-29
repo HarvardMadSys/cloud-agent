@@ -207,7 +207,7 @@ def _run_turn(
         "context_status": "new",
         "process_generation": 1,
     }
-    supervisor.settle_shared.return_value = {"native_session_id": "native-1"}
+    supervisor.send_step.return_value = {"native_session_id": "native-1"}
     if configure is not None:
         configure(supervisor)
     monkeypatch.setattr(shared_live_attempt, "sandbox_manager_from_env", lambda: supervisor)
@@ -271,7 +271,7 @@ def test_the_binary_is_looked_for_while_the_workspace_is_opened_to_the_group(mon
         done.append("permissions")
 
     manager = Mock()
-    manager.prepare_shared_workspace.side_effect = open_to_group
+    manager.files.prepare_shared_workspace.side_effect = open_to_group
 
     def archive_last(supervisor: Mock) -> None:
         def capture(*_args: Any, **_kwargs: Any) -> dict[str, Any]:
@@ -296,7 +296,9 @@ def test_the_binary_is_looked_for_while_the_workspace_is_opened_to_the_group(mon
 
 def test_a_workspace_that_cannot_be_opened_to_the_group_still_fails_the_turn(monkeypatch):
     manager = Mock()
-    manager.prepare_shared_workspace.side_effect = SandboxError("permission preparation failed")
+    manager.files.prepare_shared_workspace.side_effect = SandboxError(
+        "permission preparation failed"
+    )
 
     def no_archive(supervisor: Mock) -> None:
         supervisor.capture_initial_archive.side_effect = AssertionError("must not be archived")

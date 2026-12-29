@@ -174,6 +174,7 @@ describe('the follow-up’s line', () => {
       >
         <FollowUpContextBar
           draft=""
+          settings={{} as Props['settings']}
           skills={[skill(1, 'review')]}
           sentSkills={[skill(1, 'review')]}
           onOpenSkills={vi.fn()}
