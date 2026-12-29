@@ -13,7 +13,7 @@ import { LandingHero } from './LandingHero';
 import { AcknowledgementsSection, Claims, ClosingSection, COLUMN } from './LandingSections';
 import '@/lib/i18n/dictionaries/landing';
 
-// The titles' slab serif (`globals.css`), which no other page uses. Asked for here, it arrives with
+// The titles' slab serif (`fonts.css`), which no other page uses. Asked for here, it arrives with
 // the page's styles instead of after them. Its path alone is the same on the server and in the
 // browser.
 const TITLE_FONT = new URL(

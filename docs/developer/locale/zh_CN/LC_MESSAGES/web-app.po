@@ -4,7 +4,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: HybridInference Cloud Agent \n"
 "Report-Msgid-Bugs-To: \n"
-"POT-Creation-Date: 2026-12-29 16:25+0000\n"
+"POT-Creation-Date: 2026-12-29 17:11+0000\n"
 "PO-Revision-Date: YEAR-MO-DA HO:MI+ZONE\n"
 "Last-Translator: The HybridInference contributors\n"
 "Language: zh_CN\n"
@@ -5746,16 +5746,16 @@ msgid ""
 "A style rule for every page goes in the file of "
 "[`src/styles`](../../apps/frontend/src/styles) for what it styles, and "
 "inside that file's `@layer` where it has one, so that a utility class "
-"still overrides it. "
-"[`globals.css`](../../apps/frontend/src/styles/globals.css) lists the "
-"files and what each holds."
+"still overrides it. A rule in a file without `@layer` beats a utility "
+"class. [`globals.css`](../../apps/frontend/src/styles/globals.css) lists "
+"the files and what each holds."
 msgstr ""
 "适用于所有页面的样式规则，放在 [`src/styles`](../../apps/frontend/src/styles) "
-"中与它所修饰的内容对应的文件里；文件有 `@layer` "
-"时，规则写在其中，这样工具类仍能覆盖它。[`globals.css`](../../apps/frontend/src/styles/globals.css)"
+"中与它所修饰的内容对应的文件里；文件有 `@layer` 时，规则写在其中，这样工具类仍能覆盖它。没有 `@layer` "
+"的文件里的规则会盖过工具类。[`globals.css`](../../apps/frontend/src/styles/globals.css)"
 " 列出了这些文件以及每个文件的内容。"
 
-#: ../developer/web-app.md:2696
+#: ../developer/web-app.md:2697
 msgid ""
 "A page is put together from the parts in "
 "[`components/ui`](../../apps/frontend/src/components/ui), so that a "
@@ -6237,7 +6237,7 @@ msgstr "图标"
 msgid "[`icons`](../../apps/frontend/src/components/ui/icons.tsx)"
 msgstr ""
 
-#: ../developer/web-app.md:2739
+#: ../developer/web-app.md:2740
 msgid ""
 "Motion comes from [`motion.ts`](../../apps/frontend/src/lib/motion.ts), "
 "and every part keeps still for a reader who asked for less of it. A part "
@@ -6246,7 +6246,7 @@ msgstr ""
 "动效来自 "
 "[`motion.ts`](../../apps/frontend/src/lib/motion.ts)；如果读者要求减少动效，每个部件都保持静止。部件缺少某项功能时，为它增加一个属性，不要复制一份。"
 
-#: ../developer/web-app.md:2743
+#: ../developer/web-app.md:2744
 msgid ""
 "An admin page is an "
 "[`AdminPage`](../../apps/frontend/src/app/(agents)/admin/AdminPage.tsx). "
@@ -6263,7 +6263,7 @@ msgstr ""
 "`OffsetPager`。列表的筛选条件由 `useQueryFilters` "
 "保存在地址中。如果一行在抽屉中打开，它的第三个参数给出打开的行，浏览器的后退按钮会关闭抽屉。"
 
-#: ../developer/web-app.md:2750
+#: ../developer/web-app.md:2751
 msgid ""
 "A list that is a page of its own is put together from "
 "[`components/features/admin/list`](../../apps/frontend/src/components/features/admin/list)."
@@ -6275,7 +6275,7 @@ msgstr ""
 " 中的部件拼成。`ListHead` 是标题以及它的操作和标签页。它下面的 `ListArea` 包含 `ListToolbar` 和 "
 "`ListTable`："
 
-#: ../developer/web-app.md:2755
+#: ../developer/web-app.md:2756
 msgid ""
 "The toolbar is one line: the search, the views, and at the far end Filter"
 " and Refresh. Whatever else narrows or orders the list is a `ListFilter`,"
@@ -6287,7 +6287,7 @@ msgstr ""
 "`ListFilter`，由 `choiceFilter`、`textFilter` 或 `linkFilter` 生成。它们位于 Filter "
 "打开的面板中，选择后立即生效，生效期间显示在工具栏下方。"
 
-#: ../developer/web-app.md:2759
+#: ../developer/web-app.md:2760
 msgid ""
 "The table has the outline, the failure and the empty list too. While "
 "other rows are read, the ones on screen stay, dimmed. A row opens where "
@@ -6297,7 +6297,7 @@ msgstr ""
 "表格还负责加载轮廓、读取失败和空列表的显示。读取其他行时，屏幕上的行会变暗但保留在原处。按下一行的任意位置，都会打开该行 `RowName` "
 "指向的内容：一个页面，或者一个 `Drawer`，后者打开的条目会记录在地址中。"
 
-#: ../developer/web-app.md:2763
+#: ../developer/web-app.md:2764
 msgid ""
 "A column with `folds` goes in a narrower list. The Tailwind variants "
 "`list-narrow` and `list-phone` follow the width of the `ListArea`, not of"
@@ -6306,17 +6306,17 @@ msgstr ""
 "带有 `folds` 的列在较窄的列表中会隐藏。Tailwind 变体 `list-narrow` 和 `list-phone` 依据的是 "
 "`ListArea` 的宽度，而不是窗口的宽度，因为侧边栏可以打开、关闭或拖动。"
 
-#: ../developer/web-app.md:2766
+#: ../developer/web-app.md:2767
 msgid "`ListStale` stands over rows from an earlier read once a later one failed."
 msgstr "如果后来的一次读取失败，`ListStale` 会显示在先前读取的行上方。"
 
-#: ../developer/web-app.md:2767
+#: ../developer/web-app.md:2768
 msgid ""
 "`ListWordsProvider` gives the parts their words on a page in the "
 "administrator's language."
 msgstr "在使用管理员语言的页面上，`ListWordsProvider` 为这些部件提供文字。"
 
-#: ../developer/web-app.md:2770
+#: ../developer/web-app.md:2771
 msgid ""
 "Values that an administrator changes use the parts in "
 "[`features/admin/values`](../../apps/frontend/src/components/features/admin/values)."
@@ -6342,7 +6342,7 @@ msgstr ""
 "加上未保存修改的浮条、保存前的核对、保存后的撤销，以及离开页面前的询问。一项设置除了值以外需要的内容，例如单位、选项的名称或修改的后果，都是 "
 "`SettingField` 的字段。"
 
-#: ../developer/web-app.md:2782
+#: ../developer/web-app.md:2783
 msgid "What parts and pages do is shared too:"
 msgstr "组件和页面的行为也是共用的："
 
@@ -6577,7 +6577,7 @@ msgid ""
 "`exitGhost.tsx` for what has left the page"
 msgstr "`glide.ts` 用于移动的内容，`fade.ts` 用于出现和消失的内容，`exitGhost.tsx` 用于已经离开页面的内容"
 
-#: ../developer/web-app.md:2803
+#: ../developer/web-app.md:2804
 msgid ""
 "Tests beside the parts and in `src/styles` read the source and fail on a "
 "copy made by hand. Each lists the few places that differ on purpose, with"
@@ -6587,11 +6587,11 @@ msgstr ""
 "部件旁边和 `src/styles` "
 "中的测试会读取源码，发现手写的副本就会失败。每个测试都列出少数有意不同的地方及其原因。只有当某个控件确实是另一种东西时，才把它加入列表。"
 
-#: ../developer/web-app.md:2807
+#: ../developer/web-app.md:2808
 msgid "Smaller features"
 msgstr "其他小功能"
 
-#: ../developer/web-app.md:2809
+#: ../developer/web-app.md:2810
 msgid ""
 "**Tooltips**: the icon-only buttons of the task header, the composers and"
 " the sidebar's header show their name in a tooltip, with the shortcut in "
@@ -6612,7 +6612,7 @@ msgstr ""
 "`aria-keyshortcuts` "
 "已经给出了按键（[`Tooltip.tsx`](../../apps/frontend/src/components/ui/Tooltip.tsx)）。"
 
-#: ../developer/web-app.md:2820
+#: ../developer/web-app.md:2821
 msgid ""
 "**Notifications** (**My settings → Notifications**): browser "
 "notifications for agent questions and finished turns, per account, while "
@@ -6621,7 +6621,7 @@ msgstr ""
 "**Notifications**（**My settings → Notifications**）：应用打开期间，针对 agent "
 "提问和已完成轮次的浏览器通知，按账号设置。"
 
-#: ../developer/web-app.md:2822
+#: ../developer/web-app.md:2823
 msgid ""
 "**Plugins** (**+ → Plugins**, before a chat's first task, up to eight): "
 "Claude Code and Codex take `name@marketplace` from a GitHub repository or"
@@ -6633,7 +6633,7 @@ msgstr ""
 "GitHub 仓库或公开 HTTPS marketplace 的 `name@marketplace`；pi、OpenCode 和 Kilo 接受"
 " npm 包名，可固定版本（`@example/plugin@1.2.3`）。安装失败会中止启动，Fork 会继承所选插件。"
 
-#: ../developer/web-app.md:2827
+#: ../developer/web-app.md:2828
 msgid ""
 "**Review**: an independent code-review subagent in a workspace tab, "
 "covering every change since the conversation's original base, told not to"
@@ -6643,7 +6643,7 @@ msgstr ""
 "**Review**：在工作区标签页中启动一个独立的代码审查子 agent，审查对话原始基线以来的所有改动，并要求它不要编辑文件。它需要原生 "
 "Fork，所以不能从已归档的对话或上下文已丢失的对话启动。"
 
-#: ../developer/web-app.md:2831
+#: ../developer/web-app.md:2832
 msgid ""
 "**Watch PR and merge**: a follow-up in which the agent watches checks and"
 " reviews, pushes fixes to the pull request's branch, and merges once the "
@@ -6653,7 +6653,7 @@ msgstr ""
 "**Watch PR and merge**：一条后续消息，agent "
 "在其中关注检查和审查结果，把修复推送到拉取请求的分支，并在最新提交满足必需的检查和审查后合并。它随轮次超时结束。"
 
-#: ../developer/web-app.md:2834
+#: ../developer/web-app.md:2835
 msgid ""
 "**A new version is available**: an open page keeps running the code it "
 "loaded. When the tab is shown, the window is focused, the browser comes "
@@ -6672,7 +6672,7 @@ msgstr ""
 "`AGENT_DEPLOYMENT_SHA` 不同时，页头下方会出现一条提示，提供 "
 "**Reload**。输入框里的文字在输入时就已保存，重新加载后仍在；已添加但还没发送的文件不会保留。渲染时没有版本的页面从不读取。页面显示正在重新连接时，这条提示会等到服务器有应答后再出现。"
 
-#: ../developer/web-app.md:2843
+#: ../developer/web-app.md:2844
 msgid ""
 "**This page is from an earlier version**: when a script or style of the "
 "page cannot be loaded, the page reads `GET /deployment` at once. If the "
@@ -6693,7 +6693,7 @@ msgstr ""
 "rollback)），因此更新后很少有部分加载失败。如果某个部分是因为连接短暂中断而失败，一旦服务器应答并表明运行的是另一个版本，也会显示 "
 "**Reload**。在单独标签页中打开的编辑器，以及没有任务列表的页面，不会显示该提示。"
 
-#: ../developer/web-app.md:2854
+#: ../developer/web-app.md:2855
 msgid ""
 "**Reconnecting**: a deploy or a restart can leave the API unanswered for "
 "a while: the browser gets no response, or the edge answers 502, 503 or "
@@ -6717,7 +6717,7 @@ msgstr ""
 "提示，任务列表和打开的任务的视图在原位变暗。页头和输入框保持原有对比度，页面上的内容不会移动 "
 "([`serverReach.ts`](../../apps/frontend/src/lib/api/serverReach.ts))。服务器给出应答的错误仍显示在出错的位置。"
 
-#: ../developer/web-app.md:2869
+#: ../developer/web-app.md:2870
 msgid ""
 "Watch PR and merge works as the owner through the GitHub relay, with git "
 "and `gh api` REST calls, so the owner needs a GitHub account that may "

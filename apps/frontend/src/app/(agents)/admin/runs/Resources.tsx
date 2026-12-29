@@ -1,17 +1,23 @@
 'use client';
 
+import type { ReactNode } from 'react';
+
+import { PHONE_LINE } from '@/components/features/admin/list/listFolds';
+import { ListArea } from '@/components/features/admin/list/ListHead';
+import { ListTable, RowLine, type ListColumn } from '@/components/features/admin/list/ListTable';
 import { Disclosure } from '@/components/ui/Disclosure';
 
 import { formatBinaryBytes, formatCpu, formatDuration } from '@/lib/metricFormat';
-import type { AdminAttemptTrajectory, TurnResourceSummaryApi } from '@/lib/api/adminRuns';
+import type { TurnResourceSummaryApi } from '@/lib/api/adminRuns';
 import type { Span } from '@/lib/api/agents/spans';
 import {
   callDuration,
-  isMeasured,
   callPlaces,
+  isMeasured,
   processObservation,
   sawExit,
   spansOfKind,
+  type ProcessObservation,
 } from '@/lib/trajectory/spans';
 import { LoadingLine } from '@/components/ui/LoadingLine';
 import { SECTION_HEADING, Section } from '@/components/ui/Section';
@@ -23,7 +29,7 @@ import { ReadNotice } from '../ReadNotice';
 import { useAdminView } from '../adminKept';
 import { attemptTrajectory } from '../reads/activity';
 import { turnSummaryRows } from './presentTurnResources';
-import { EMPTY_VALUE, FINE_PRINT, HeadingAbout } from '../console';
+import { EMPTY_VALUE, FINE_PRINT } from '../console';
 import { CAVEAT, SECTION_TEXT } from './detail';
 import { countOf } from '../shared';
 import { useAdminRead } from '../useAdminRead';
@@ -40,12 +46,15 @@ export function Resources({
   attemptId,
   refreshKey,
   onAccessDenied,
+  tokens,
 }: {
   jobId: string;
   attemptId: number;
   /** What a Refresh of the turn changes. */
   refreshKey: number;
   onAccessDenied: () => void;
+  /** The turn's tokens, which stand beside what its sandbox used. */
+  tokens: ReactNode;
 }) {
   const {
     data: attempt,
@@ -55,160 +64,214 @@ export function Resources({
     retry,
   } = useAdminRead(useAdminView(attemptTrajectory, jobId, attemptId), refreshKey, onAccessDenied);
 
+  const calls = spansOfKind(attempt?.spans ?? [], 'tool');
+  const observation = attempt ? processObservation(attempt) : null;
+  const measured = Boolean(attempt?.member_window || observation || calls.length);
   return (
-    <Section id="resources-heading" title="Tools and resources">
-      <ReadNotice error={error} stale={stale} what="figures" onRetry={retry} className="mb-4" />
-      {loading && !attempt ? (
-        <LoadingLine>Loading resources…</LoadingLine>
-      ) : (
-        attempt && <AttemptResources attempt={attempt} />
-      )}
+    <>
+      <div className="grid gap-x-12 gap-y-9 lg:grid-cols-2">
+        {tokens}
+        <AgentAndTools summary={attempt?.member_window ?? null}>
+          <ReadNotice error={error} stale={stale} what="figures" onRetry={retry} className="mb-4" />
+          {loading && !attempt ? <LoadingLine>Loading measurements…</LoadingLine> : null}
+          {attempt && !attempt.member_window ? (
+            <p className={SECTION_TEXT}>
+              {measured
+                ? 'No resource measurements were recorded for this turn.'
+                : 'Nothing was measured for this turn.'}
+            </p>
+          ) : null}
+        </AgentAndTools>
+      </div>
+      {attempt && measured ? (
+        <ToolCalls
+          calls={calls}
+          processes={spansOfKind(attempt.spans, 'process')}
+          observation={observation}
+        />
+      ) : null}
+    </>
+  );
+}
+
+/** The process events the observer lost, after its state, when it lost any. */
+function eventsLost({ eventsLost: count }: ProcessObservation): string {
+  return count ? ` · ${countOf(count, 'event', 'events')} lost` : '';
+}
+
+const COLLECTION: Record<string, string> = {
+  interrupted: 'Collection interrupted',
+  collecting: 'Still collecting',
+};
+
+/** What the agent and its tools used, with caveats attached to their values. */
+function AgentAndTools({
+  summary,
+  children,
+}: {
+  summary: TurnResourceSummaryApi | null;
+  /** What stands over the figures, or in their place. */
+  children: ReactNode;
+}) {
+  return (
+    <Section
+      id="agent-and-tools-heading"
+      title="Agent and tools"
+      actions={summary ? <Aside>{COLLECTION[summary.state]}</Aside> : null}
+    >
+      {children}
+      {summary ? (
+        <Facts label="Agent and tools">
+          {turnSummaryRows(summary).map((row) => (
+            <Fact
+              key={row.label}
+              label={row.label}
+              tone={row.value === UNAVAILABLE ? 'muted' : 'default'}
+              detail={row.detail}
+            >
+              {row.value}
+            </Fact>
+          ))}
+        </Facts>
+      ) : null}
     </Section>
   );
 }
 
-/** The attempt's measurements, with caveats attached to their values. */
-function AttemptResources({ attempt }: { attempt: AdminAttemptTrajectory }) {
-  const calls = spansOfKind(attempt.spans, 'tool');
-  const observation = processObservation(attempt);
-  if (!attempt.member_window && !observation && !calls.length) {
-    return <p className={SECTION_TEXT}>Resource measurements are unavailable for this turn.</p>;
-  }
+/** What a section's figures cover, at the far end of its heading. */
+function Aside({ warning = false, children }: { warning?: boolean; children: ReactNode }) {
+  if (!children) return null;
   return (
-    <div className="flex flex-col gap-7">
-      {attempt.member_window ? (
-        <TurnResourceSummary summary={attempt.member_window} />
-      ) : (
-        <p className={SECTION_TEXT}>No resource measurements were recorded for this turn.</p>
-      )}
-      <div>
-        <HeadingAbout
-          name="Tool calls"
-          about="CPU and I/O cover the processes a tool call started that have exited. Memory is the peak of its largest single process, not of all of them together."
-        >
-          <h3 className={SECTION_HEADING}>Tool calls</h3>
-        </HeadingAbout>
-        <div className={`mb-2 space-y-1 ${FINE_PRINT}`}>
-          {observation ? (
-            <p>
-              Process observer: {observation.observer} ·{' '}
-              {observation.complete ? 'Complete' : 'Incomplete'}
-              {observation.eventsLost > 0 &&
-                ` · ${countOf(observation.eventsLost, 'event', 'events')} lost`}
-            </p>
-          ) : (
-            <p>Process observation unavailable.</p>
-          )}
-          {observation?.complete === false && (
-            <p className="text-status-warning">
-              Some processes were not fully observed, so the values may be lower bounds.
-            </p>
-          )}
-        </div>
-        <ToolCalls calls={calls} />
-      </div>
-      <Processes
-        processes={spansOfKind(attempt.spans, 'process')}
-        calls={calls}
-        truncated={observation?.truncated === true}
-      />
-    </div>
+    <span className={`text-[13px] ${warning ? 'text-status-warning' : 'text-muted'}`}>
+      {children}
+    </span>
   );
 }
 
-function TurnResourceSummary({ summary }: { summary: TurnResourceSummaryApi }) {
-  return (
-    <div role="group" aria-label="Resource summary">
-      <p className={FINE_PRINT}>
-        Agent and tools
-        {summary.state === 'interrupted' ? ' · Collection interrupted' : ''}
-        {summary.state === 'collecting' ? ' · Still collecting' : ''}
-      </p>
-      <Facts className="mt-1 border-t border-border/60">
-        {turnSummaryRows(summary).map((row) => (
-          <Fact
-            key={row.label}
-            label={row.label}
-            figure
-            tone={row.value === 'Unavailable' ? 'muted' : 'default'}
-            detail={row.detail}
-          >
-            {row.value}
-          </Fact>
-        ))}
-      </Facts>
-    </div>
-  );
+/** A call and its place among the attempt's calls, by which the processes name it. */
+interface PlacedCall {
+  call: Span;
+  place: number;
 }
 
-const TOOL_COLUMNS = [
-  'Tool',
-  'Duration',
-  'Timing',
-  'Process CPU',
-  'Largest process peak',
-  'Read',
-  'Write',
+const FIGURE = {
+  folds: 'phone',
+  end: true,
+  width: 'w-[13%] list-narrow:w-[14%]',
+  bones: ['w-10'],
+} as const;
+
+const TOOL_COLUMNS: ListColumn<PlacedCall>[] = [
+  {
+    key: 'tool',
+    label: 'Tool',
+    cell: ({ call, place }) => (
+      <>
+        <span className="font-medium">{call.name || 'Tool'}</span>
+        <RowLine>
+          Call {place}
+          {call.facts.process_resources_partial ? ' · Incomplete' : ''}
+        </RowLine>
+        <RowLine className="truncate font-mono">
+          <span title={call.facts.call_id}>{call.facts.call_id}</span>
+        </RowLine>
+        <RowLine className={PHONE_LINE}>
+          CPU <Figure value={formatCpu(call.facts.cpu_usec)} /> · memory{' '}
+          <Figure value={formatBinaryBytes(call.facts.mem_peak_bytes)} /> · read{' '}
+          <Figure value={formatBinaryBytes(call.facts.io_read_bytes)} /> · written{' '}
+          <Figure value={formatBinaryBytes(call.facts.io_write_bytes)} />
+        </RowLine>
+      </>
+    ),
+  },
+  {
+    key: 'time',
+    label: 'Time',
+    end: true,
+    width: 'w-[17%] list-phone:w-[36%]',
+    cell: ({ call }) => (
+      <>
+        <Figure value={formatDuration(callDuration(call))} />
+        <RowLine>{isMeasured(call) ? 'Exact · hooks' : 'Approximate · messages'}</RowLine>
+      </>
+    ),
+  },
+  {
+    ...FIGURE,
+    key: 'cpu',
+    label: 'CPU time',
+    cell: ({ call }) => <Figure value={formatCpu(call.facts.cpu_usec)} />,
+  },
+  {
+    ...FIGURE,
+    key: 'memory',
+    label: 'Most memory',
+    width: 'w-[16%]',
+    cell: ({ call }) => <Figure value={formatBinaryBytes(call.facts.mem_peak_bytes)} />,
+  },
+  {
+    ...FIGURE,
+    key: 'read',
+    label: 'Read',
+    cell: ({ call }) => <Figure value={formatBinaryBytes(call.facts.io_read_bytes)} />,
+  },
+  {
+    ...FIGURE,
+    key: 'written',
+    label: 'Written',
+    cell: ({ call }) => <Figure value={formatBinaryBytes(call.facts.io_write_bytes)} />,
+  },
 ];
-const TOOL_NUMERIC = new Set(['Duration', 'Process CPU', 'Largest process peak', 'Read', 'Write']);
 
-function ToolCalls({ calls }: { calls: Span[] }) {
-  if (!calls.length) {
-    return <p className={SECTION_TEXT}>No tool resource measurements recorded.</p>;
-  }
-  const figure = `${DATA_TD} ${NUMERIC} whitespace-nowrap`;
+const placeOf = ({ place }: PlacedCall) => String(place);
+
+/** How much of the turn's processes was seen, and by what. */
+function Observed({ observation }: { observation: ProcessObservation | null }) {
+  if (!observation) return <Aside>Process observation unavailable</Aside>;
+  const { observer, complete } = observation;
   return (
-    <TableScroll label="Tool calls table">
-      <table className={DATA_TABLE}>
-        <thead>
-          <tr>
-            {TOOL_COLUMNS.map((label) => (
-              <th
-                key={label}
-                scope="col"
-                className={`${DATA_TH} ${TOOL_NUMERIC.has(label) ? 'text-right' : ''}`}
-              >
-                {label}
-              </th>
-            ))}
-          </tr>
-        </thead>
-        <tbody>
-          {calls.map((call, index) => (
-            <tr key={call.no} className={DATA_ROW}>
-              <th scope="row" className={`${DATA_TD} min-w-48 max-w-64 text-left font-normal`}>
-                <span className="break-all font-medium text-foreground">{call.name || 'Tool'}</span>
-                <span className="block text-xs text-secondary">
-                  Call {index + 1}
-                  {call.facts.process_resources_partial ? ' · Incomplete' : ''}
-                </span>
-                <span className="block break-all font-mono text-xs text-muted">
-                  {call.facts.call_id}
-                </span>
-              </th>
-              <td className={figure}>
-                <Figure value={formatDuration(callDuration(call))} />
-              </td>
-              <td className={`${DATA_TD} whitespace-nowrap`}>
-                {isMeasured(call) ? 'Exact · hooks' : 'Approximate · messages'}
-              </td>
-              <td className={figure}>
-                <Figure value={formatCpu(call.facts.cpu_usec)} />
-              </td>
-              <td className={figure}>
-                <Figure value={formatBinaryBytes(call.facts.mem_peak_bytes)} />
-              </td>
-              <td className={figure}>
-                <Figure value={formatBinaryBytes(call.facts.io_read_bytes)} />
-              </td>
-              <td className={figure}>
-                <Figure value={formatBinaryBytes(call.facts.io_write_bytes)} />
-              </td>
-            </tr>
-          ))}
-        </tbody>
-      </table>
-    </TableScroll>
+    <Aside warning={!complete}>
+      <span title={`Process observer: ${observer}`}>
+        {complete
+          ? 'All processes observed'
+          : `Some processes were not observed${eventsLost(observation)}; values may be lower bounds`}
+      </span>
+    </Aside>
+  );
+}
+
+/** The calls, and every process they and the agent started, folded. */
+function ToolCalls({
+  calls,
+  processes,
+  observation,
+}: {
+  calls: Span[];
+  processes: Span[];
+  observation: ProcessObservation | null;
+}) {
+  return (
+    <Section
+      id="tool-calls-heading"
+      title="Tool calls"
+      about="CPU and I/O cover the processes a tool call started that have exited. Memory is the peak of its largest single process, not of all of them together."
+      actions={<Observed observation={observation} />}
+      ruled={false}
+    >
+      <ListArea>
+        <ListTable
+          name="admin:turn:tools"
+          label="Tool calls"
+          what="tool calls"
+          columns={TOOL_COLUMNS}
+          rows={calls.map((call, index) => ({ call, place: index + 1 }))}
+          rowKey={placeOf}
+          loading={false}
+          empty="No tool resource measurements recorded."
+        />
+      </ListArea>
+      <Processes processes={processes} calls={calls} truncated={observation?.truncated === true} />
+    </Section>
   );
 }
 
@@ -237,8 +300,16 @@ function Processes({
   return (
     <Disclosure
       className="border-y border-border/60"
-      summary={`Processes (${processes.length} recorded)`}
-      summaryClassName={`py-2.5 ${SECTION_HEADING}`}
+      row
+      summary={
+        <>
+          <span className="min-w-0 flex-1">Processes</span>
+          <span className="text-[13px] font-normal tabular-nums text-muted">
+            {processes.length} recorded
+          </span>
+        </>
+      }
+      summaryClassName={`!px-0 py-2.5 ${SECTION_HEADING}`}
     >
       <div className="pb-3">
         {processes.length ? (

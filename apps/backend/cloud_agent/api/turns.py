@@ -74,6 +74,7 @@ from cloud_agent.source_control.source_control_runtime import (
 from cloud_agent.workers.job_event_signal import (  # noqa: TC001 — FastAPI resolves it.
     JobEventSignal,
 )
+from cloud_agent_shared import log_context
 from cloud_agent_shared.storable_fields import DbInteger
 
 if TYPE_CHECKING:
@@ -144,6 +145,7 @@ async def _owned_latest_turn(
     latest = await job_store.conversation_queries.latest_turn(thread_id=thread_id)
     if latest is None or latest["user_id"] != user["user_id"] or latest.get("deleted_at"):
         raise no_such_thread_error(thread_id)
+    log_context.add(thread_id=thread_id)
     return latest
 
 

@@ -20,7 +20,7 @@ import { drawnNow, leaveItself, type Drawn, type Leaving } from '@/lib/leaveItse
 import { fadeAllowed, motionAllowed, UI_DURATION_SNAPPY_MS, UI_SPRING_SMOOTH } from '@/lib/motion';
 import { playSlide } from '@/lib/slide';
 
-/** Marks the frame while its copies are drawn in its place (`globals.css`). */
+/** Marks the frame while its copies are drawn in its place (`composer.css`). */
 const MORPHING = 'data-morphing';
 const SHELL = 'data-composer-shell';
 /** The frame's corner radius (`rounded-2xl`), and room for its shadow around a cut. */

@@ -12,13 +12,18 @@ import { selectionKey } from './selectionKey';
 /** Activity's first rows. `days` is as `usage` takes it. */
 export const sessions = adminKept(
   'sessions',
-  (signal, _days: number | null, filters: AdminRunFilters) =>
-    getAdminConversations(filters, signal),
+  async (signal, _days: number | null, filters: AdminRunFilters) => {
+    const page = await getAdminConversations(filters, signal);
+    return { ...page, read_at: Date.now() };
+  },
   selectionKey,
 );
 export const turns = adminKept(
   'turns',
-  (signal, _days: number | null, filters: AdminRunFilters) => getAdminRuns(filters, signal),
+  async (signal, _days: number | null, filters: AdminRunFilters) => {
+    const page = await getAdminRuns(filters, signal);
+    return { ...page, read_at: Date.now() };
+  },
   selectionKey,
 );
 export const session = adminKept('session', (signal, id: string, filters: AdminRunFilters) =>

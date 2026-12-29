@@ -26,6 +26,7 @@ from cloud_agent.mcp.registry import binding_from_row, resolve_connection
 from cloud_agent.mcp.resources import resource_uri
 from cloud_agent.mcp.transports import TransportError
 from cloud_agent.tokens import InvalidAgentToken, SigningKeyMissing, parse_residency_mcp_token
+from cloud_agent_shared import log_context
 from cloud_agent_shared.shared_protocol import is_residency_mcp_credential
 
 if TYPE_CHECKING:
@@ -116,9 +117,15 @@ async def authorize_fence(
 
     # Read fresh on every call, so a superseded or cancelled attempt's credential
     # stops buying tools at once.
-    return await recheck_fence(
+    identity = await recheck_fence(
         {**claims, "residency_generation": residency["residency_generation"]}, store
     )
+    log_context.add(
+        job_id=identity.get("job_id"),
+        attempt_id=identity.get("attempt_id"),
+        thread_id=residency.get("thread_id"),
+    )
+    return identity
 
 
 def residency_fence(identity: dict[str, Any]) -> dict[str, int]:
