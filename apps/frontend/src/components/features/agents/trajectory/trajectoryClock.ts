@@ -1,7 +1,7 @@
 // Where each step sits on the recorded clock, for the overview's time projection. A tool call is
-// drawn from its call record to its result record. A model request has no record of its own, so a
-// model step is drawn from the last record its attempt stored before the step's first record to the
-// step's last output record. Both ends are receipt times, so the width is approximate.
+// drawn from its call record to its result record. A `model_request` record does not name its step,
+// so a model step is drawn from the last record its attempt stored before the step's first record
+// to the step's last output record. Both ends are receipt times, so the width is approximate.
 
 import type { StoredEvent, TrajectoryStep } from './trajectorySteps';
 import { scopeOf } from './trajectoryStepIdentity';
@@ -30,11 +30,13 @@ function receivedAt(event: StoredEvent): number | null {
   return Number.isFinite(parsed) ? parsed : null;
 }
 
-/** Every stored record's receipt time, per attempt, oldest first, with its step. */
+/** Every step record's receipt time, per attempt, oldest first, with its step. */
 export function recordsByAttempt(steps: TrajectoryStep[]): Map<string, Received[]> {
   const byAttempt = new Map<string, Received[]>();
   for (const step of steps) {
     for (const event of step.sourceEvents) {
+      // Stored as the answer ends, often just ahead of it: the step would begin there.
+      if (event.event_type === 'model_request') continue;
       const at = receivedAt(event);
       if (at === null) continue;
       const scope = scopeOf(event);

@@ -10036,17 +10036,18 @@ msgid ""
 "writes the sizes, never the text, on the CLI's stderr. The conversation's"
 " **Context** tab shows them as estimates in Token stats, the window card "
 "and the Context browser, and as not recorded until one of the "
-"conversation's turns is measured. A CLI or a sibling member can forge a "
-"record, so records are only shown to the owner and nothing acts on them; "
-"the request meter entry in [AGENTS.md](../../AGENTS.md) §7 describes the "
-"boundary."
+"conversation's turns is measured. As each request ends, the service also "
+"writes how it went. That is stored with the turn, is in its downloaded "
+"log and is not shown in the web app. A CLI or a sibling member can forge "
+"a record, so nothing acts on them; the request meter entry in "
+"[AGENTS.md](../../AGENTS.md) §7 describes the boundary."
 msgstr ""
 "每个模型请求都在对话内容之前带上系统提示词和工具 schema。没有哪个 CLI "
 "报告它们的大小，平台也不保存这两者，所以由成员的回环服务在每个请求经过时测量，并把大小（从不包括文本本身）写到 CLI 的 stderr "
 "中。对话的 **Context** 标签页在 Token stats、窗口卡片和 Context browser "
-"中把它们显示为估计值；对话中还没有任何一轮被测量过时，显示为未记录。CLI "
-"或同组的兄弟成员可以伪造记录，所以记录只展示给所有者，也没有任何逻辑依据它们采取行动；[AGENTS.md](../../AGENTS.md) "
-"§7 中关于请求计量器的条目描述了这条边界。"
+"中把它们显示为估计值；对话中还没有任何一轮被测量过时，显示为未记录。每个请求结束时，该服务还会写出它的结果。结果随这一轮保存，包含在下载的日志中，不在网页应用中显示。CLI"
+" 或同组的兄弟成员可以伪造记录，所以没有任何逻辑依据它们采取行动；[AGENTS.md](../../AGENTS.md) §7 "
+"中关于请求计量器的条目描述了这条边界。"
 
 #: ../developer/operations.md:4653
 msgid ""
@@ -10107,6 +10108,106 @@ msgstr ""
 "中取出，每轮对每个不同的前缀报告一次，最多 20 个，形式是带 `phase: \"request_prefix\"` 的 `lifecycle`"
 " 事件。对话自己的前缀是一次 attempt 中第一个带工具的前缀（标题或摘要请求不提供工具，子 agent 的前缀则出现得更晚）：Token "
 "stats 显示最近一个已测量轮次的前缀，Context browser 显示每个请求所属 attempt 的前缀，并按大小列出其中的工具。"
+
+#: ../developer/operations.md:4678
+msgid ""
+"**How each request went.** A second record, starting with `\\x1emodel-"
+"request-end`, becomes an event of the type `model_request`. Its "
+"`occurred_at` is when the request ended, so it began `duration_ms` "
+"earlier. Every request sent is one event, each try of a repeated one "
+"included. Sending again at once because a kept connection had closed is "
+"the same try:"
+msgstr ""
+"**每个请求的结果。** 第二条记录以 `\\x1emodel-request-end` 开头，成为类型为 `model_request` "
+"的事件。它的 `occurred_at` 是请求结束的时间，因此请求开始于此前 "
+"`duration_ms`。发出的每个请求都是一个事件，重复请求的每次尝试也各算一个。因保持的连接已关闭而立即重发，算作同一次尝试："
+
+#: ../developer/operations.md
+msgid "Field"
+msgstr "字段"
+
+#: ../developer/operations.md
+msgid "Meaning"
+msgstr "含义"
+
+#: ../developer/operations.md
+msgid "`seq`"
+msgstr "`seq`"
+
+#: ../developer/operations.md
+msgid ""
+"The request's number, in the order they ended, from 1 for each CLI "
+"process. A gap is a record that was lost. A request that was still "
+"running when the CLI process ended leaves neither a record nor a gap"
+msgstr "请求的编号，按结束的先后排列，每个 CLI 进程从 1 开始。编号中的空缺是丢失的记录。CLI 进程结束时仍在进行的请求既没有记录，也不留下空缺"
+
+#: ../developer/operations.md
+msgid "`outcome`"
+msgstr "`outcome`"
+
+#: ../developer/operations.md
+msgid ""
+"`completed` (the whole answer arrived), `failed` (no answer, an error "
+"status, an error in the answer, or one that broke off) or `cancelled` "
+"(the CLI hung up)"
+msgstr ""
+"`completed`（完整的回答已到达）、`failed`（没有回答、错误状态、回答中出现错误，或回答中途断开）或 "
+"`cancelled`（CLI 挂断）"
+
+#: ../developer/operations.md
+msgid "`status_code`"
+msgstr "`status_code`"
+
+#: ../developer/operations.md
+msgid "The provider's HTTP status"
+msgstr "提供商返回的 HTTP 状态码"
+
+#: ../developer/operations.md
+msgid "`duration_ms`, `first_byte_ms`"
+msgstr "`duration_ms`、`first_byte_ms`"
+
+#: ../developer/operations.md
+msgid "From the send to the end, and to the first byte of the answer's body"
+msgstr "从发送到结束的时间，以及到回答正文第一个字节的时间"
+
+#: ../developer/operations.md
+msgid "`mode`, `protocol`, `model`"
+msgstr "`mode`、`protocol`、`model`"
+
+#: ../developer/operations.md
+msgid ""
+"`passthrough` or `translated`, the API spoken with the provider, and the "
+"model named"
+msgstr "`passthrough` 或 `translated`、与提供商通信所用的 API，以及请求指定的模型"
+
+#: ../developer/operations.md
+msgid "`request_bytes`, `response_bytes`"
+msgstr "`request_bytes`、`response_bytes`"
+
+#: ../developer/operations.md
+msgid "The sizes of the two bodies, as sent"
+msgstr "请求和回答两个正文在传输时的大小"
+
+#: ../developer/operations.md
+msgid "`response_id`, `provider_request_id`"
+msgstr "`response_id`、`provider_request_id`"
+
+#: ../developer/operations.md
+msgid ""
+"The provider's id of its answer, and of the request (from its response "
+"header)"
+msgstr "提供商给回答的 id，以及给请求的 id（来自其响应头）"
+
+#: ../developer/operations.md:4694
+msgid ""
+"An empty field is not known. A turn keeps 2,000 of them, and then one "
+"`lifecycle` event with `phase: \"model_requests_cut\"`. Requests that are"
+" not metered have none: those of Claude Code on `api.anthropic.com`, and "
+"any over a WebSocket. Tokens and cost stay with the `usage` events."
+msgstr ""
+"空字段表示未知。一轮最多保留 2,000 个此类事件，之后是一个 `phase: \"model_requests_cut\"` 的 "
+"`lifecycle` 事件。未经计量的请求没有此事件：`api.anthropic.com` 上 Claude Code 的请求，以及任何经由 "
+"WebSocket 的请求。token 和费用仍以 `usage` 事件为准。"
 
 #: ../developer/operations.md:4678
 msgid "Signing in at a provider for a key"

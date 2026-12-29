@@ -4695,10 +4695,11 @@ conversation. No CLI reports their size and the platform stores neither, so the
 member's loopback service measures each request as it passes and writes the
 sizes, never the text, on the CLI's stderr. The conversation's **Context** tab
 shows them as estimates in Token stats, the window card and the Context browser,
-and as not recorded until one of the conversation's turns is measured. A CLI or a sibling
-member can forge a record, so records are only shown to the owner and nothing
-acts on them; the request meter entry in [AGENTS.md](../../AGENTS.md) §7
-describes the boundary.
+and as not recorded until one of the conversation's turns is measured. As each
+request ends, the service also writes how it went. That is stored with the turn, is
+in its downloaded log and is not shown in the web app. A CLI or a sibling member can
+forge a record, so nothing acts on them; the request meter entry in
+[AGENTS.md](../../AGENTS.md) §7 describes the boundary.
 
 - **Where it runs.** On a translated turn, the translator measures. Every other
   turn, on an owner's connection or a provided one, starts its CLI behind the
@@ -4728,6 +4729,26 @@ describes the boundary.
   in an attempt (a title or summary request offers none, and a subagent's comes
   later): Token stats shows the latest measured turn's, and the Context browser
   shows each request's attempt's, with its tools by size.
+- **How each request went.** A second record, starting with
+  `\x1emodel-request-end`, becomes an event of the type `model_request`. Its
+  `occurred_at` is when the request ended, so it began `duration_ms` earlier. Every
+  request sent is one event, each try of a repeated one included. Sending again at
+  once because a kept connection had closed is the same try:
+
+  | Field | Meaning |
+  |---|---|
+  | `seq` | The request's number, in the order they ended, from 1 for each CLI process. A gap is a record that was lost. A request that was still running when the CLI process ended leaves neither a record nor a gap |
+  | `outcome` | `completed` (the whole answer arrived), `failed` (no answer, an error status, an error in the answer, or one that broke off) or `cancelled` (the CLI hung up) |
+  | `status_code` | The provider's HTTP status |
+  | `duration_ms`, `first_byte_ms` | From the send to the end, and to the first byte of the answer's body |
+  | `mode`, `protocol`, `model` | `passthrough` or `translated`, the API spoken with the provider, and the model named |
+  | `request_bytes`, `response_bytes` | The sizes of the two bodies, as sent |
+  | `response_id`, `provider_request_id` | The provider's id of its answer, and of the request (from its response header) |
+
+  An empty field is not known. A turn keeps 2,000 of them, and then one `lifecycle`
+  event with `phase: "model_requests_cut"`. Requests that are not metered have none:
+  those of Claude Code on `api.anthropic.com`, and any over a WebSocket. Tokens and
+  cost stay with the `usage` events.
 
 ### Signing in at a provider for a key
 
