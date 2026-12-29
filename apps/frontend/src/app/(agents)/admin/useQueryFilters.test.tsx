@@ -155,6 +155,17 @@ describe('with a drawer', () => {
     expect(window.location.search).toBe('?q=before');
   });
 
+  it('goes back past its entry though the router wrote that one without its state', async () => {
+    const { set } = openList('q=one');
+    set({ entry: '7' });
+    act(() => window.history.replaceState({}, '', window.location.href));
+    set({ entry: null });
+    await popped();
+    expect(window.location.search).toBe('?q=one');
+    await travel(() => window.history.back());
+    expect(window.location.search).toBe('?q=before');
+  });
+
   it('closes in place where a link opened it', () => {
     const { set } = openList('entry=7');
     const entries = window.history.length;

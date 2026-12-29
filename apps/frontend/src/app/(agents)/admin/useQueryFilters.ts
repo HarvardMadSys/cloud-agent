@@ -30,6 +30,8 @@ export function useQueryFilters<F>(
   /** The browser is on its way back past the drawer's entry; nothing is written until it is. */
   const [leaving, setLeaving] = useState(false);
   const opened = useRef(drawer?.(filters) ?? null);
+  /** The entry this page last added for its drawer: the list under it, and the history's length. */
+  const added = useRef<{ list: string; length: number } | null>(null);
   useEffect(() => {
     setLeaving(false);
     if (query === seen.current) return;
@@ -42,11 +44,20 @@ export function useQueryFilters<F>(
     opened.current = drawer?.(filters) ?? null;
     const next = write(filters);
     if (next === null || next === seen.current) return;
-    /** The query of the list under the drawer, on the entry that the drawer added. */
-    const list: unknown = window.history.state?.[LIST_UNDER];
+    /**
+     * The query of the list under the drawer, on the entry that the drawer added. The router reads
+     * a page again after going back to one it no longer holds, as after a reload, and then writes
+     * the entry that is current by then without what its state said.
+     */
+    const list: unknown =
+      window.history.state?.[LIST_UNDER] ??
+      (before !== null && added.current?.length === window.history.length
+        ? added.current.list
+        : undefined);
     const address = next ? `?${next}` : window.location.pathname;
     if (opened.current !== null && before === null) {
       window.history.pushState({ [LIST_UNDER]: seen.current }, '', address);
+      added.current = { list: seen.current, length: window.history.length };
     } else if (opened.current === null && list === next) {
       setLeaving(true);
       window.history.back();
