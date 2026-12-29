@@ -166,7 +166,7 @@ const LOOKS: Record<Trick, TrickLook> = {
 
 /**
  * Nimbo in `trick`, as a picture. It is still until the pointer is over its tile
- * (`.ui-nimbo-tile` in globals.css).
+ * (`.ui-nimbo-tile` in nimbo.css).
  */
 export function TrickPicture({ trick }: { trick: Trick }) {
   const { mood = 'calm', wears, weather, sign } = LOOKS[trick];

@@ -480,6 +480,24 @@ async def release_covered_sandboxes(
     return [str(row["id"]) for row in rows]
 
 
+async def lock_and_release_covered_sandboxes(conn: Any, hosts: list[str]) -> list[str]:
+    """Take the groups that :func:`release_covered_sandboxes` hands on in id order, then do so.
+
+    The update alone locks them in the order of its plan. The caller holds none of the hosts'
+    groups yet, or every undeleted one (:func:`lock_revocation_rows`).
+    """
+    covered = await conn.fetch(
+        f"SELECT g.id FROM agent_sandboxes g WHERE g.host = ANY($1::text[]) "
+        f"AND {COVERED_GROUP_SQL} ORDER BY g.id FOR NO KEY UPDATE OF g",
+        hosts,
+    )
+    if not covered:
+        return []
+    return await release_covered_sandboxes(
+        conn, hosts, sandbox_ids=[str(row["id"]) for row in covered]
+    )
+
+
 async def release_late_covered_sandboxes(conn: Any) -> list[str]:
     """Hand on the covered groups of hosts that were already revoked.
 
@@ -503,7 +521,7 @@ async def release_late_covered_sandboxes(conn: Any) -> list[str]:
             """
         )
     ]
-    return await release_covered_sandboxes(conn, hosts) if hosts else []
+    return await lock_and_release_covered_sandboxes(conn, hosts) if hosts else []
 
 
 #: Whether group ``g`` has a recorded checkpoint to be restored from, which

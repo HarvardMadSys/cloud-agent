@@ -248,8 +248,8 @@ ACTIONS: dict[str, AuditAction] = {action.name: action for action in _DECLARED}
 if len(ACTIONS) != len(_DECLARED):  # pragma: no cover - a declaration typo
     raise RuntimeError("an audit action is declared twice")
 
-#: The actions the admin Overview lists as recent sensitive events; routine work stays on the Audit
-#: log only.
+#: What the Overview of the release before listed as sensitive. Only ``sensitive_events``, which step
+#: Z1 of the admin redesign removes, still reads this.
 SENSITIVE_ACTIONS: tuple[str, ...] = (
     "agent.local_account.suspend",
     "agent.local_account.restore",
@@ -297,9 +297,15 @@ def audit_action(name: str) -> AuditAction | None:
     return ACTIONS.get(name)
 
 
-def actions_in(category: AuditCategory) -> tuple[str, ...]:
-    """Every action the ``category`` filter shows."""
-    return tuple(action.name for action in _DECLARED if action.category == category)
+def actions_in(
+    category: AuditCategory | None = None, kind: AuditKind | None = None
+) -> tuple[str, ...]:
+    """Every action the ``category`` and ``kind`` filters show together."""
+    return tuple(
+        action.name
+        for action in _DECLARED
+        if category in (None, action.category) and kind in (None, action.kind)
+    )
 
 
 def actor_account_id(actor_id: str | None) -> str | None:

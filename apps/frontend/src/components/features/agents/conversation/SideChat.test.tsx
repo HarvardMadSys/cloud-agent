@@ -42,6 +42,7 @@ import { answerThreadQuestion, listThreadQuestions } from '@/lib/api/questions';
 import type { SideChatTab } from '../workspace/useWorkspaceTabs';
 import { uploadAttachment } from '@/lib/api/attachments';
 import { expectReady, expectWaiting, press } from '@/test/heldRequest';
+import receiptContract from '../../../../../../../tests/fixtures/side_chat_job_receipt.json';
 
 beforeAll(loadPopupParts);
 beforeEach(openPage);
@@ -51,6 +52,10 @@ afterEach(() => {
 });
 
 describe('Side Chat', () => {
+  it('is tested with a copied turn as the control plane reports it', () => {
+    expect(copied).toMatchObject(receiptContract);
+  });
+
   it('opens and answers the child agent question without sending a chat message or stopping the child', async () => {
     vi.mocked(listThreadQuestions).mockResolvedValue({
       job_id: next.id,

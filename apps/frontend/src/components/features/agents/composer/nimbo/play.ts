@@ -336,7 +336,7 @@ export function createPlay(hand: () => NimboHand) {
     tickling = true;
     feel('happy');
     played('tickle');
-    // It giggles for as long as this is set (`.ui-nimbo[data-tickled]` in globals.css).
+    // It giggles for as long as this is set (`.ui-nimbo[data-tickled]` in nimbo.css).
     button.current.setAttribute('data-tickled', '');
     tickleTimer = window.setTimeout(() => {
       endTickle();
