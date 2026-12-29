@@ -4,7 +4,7 @@
 import { useEffect, useState } from 'react';
 import { useT } from '@/components/providers/LocaleProvider';
 import { useRead } from '@/components/providers/useRead';
-import { providerModels } from '@/components/features/agents/settingsReads';
+import { providerModels } from '@/components/features/agents/accountReads';
 import {
   bindPhone,
   openProviderAccount,
