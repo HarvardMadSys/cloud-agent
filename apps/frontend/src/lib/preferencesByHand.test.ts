@@ -28,7 +28,7 @@ const STORES = [
   // Clamped to the window it is drawn in, and placed before the first paint.
   'components/features/agents/useResizablePane.ts',
   // Falls back to the tab's session store.
-  'components/features/settings/keyboardShortcutPreferences.ts',
+  'lib/keyboardShortcutPreferences.ts',
   // A list that forgets its oldest entries.
   'components/features/settings/newModels.ts',
   // Read by a script that runs before the page is drawn, or kept beside a cookie for the server.

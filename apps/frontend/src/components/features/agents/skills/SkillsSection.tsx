@@ -22,7 +22,7 @@ import {
   SettingsGroup,
   SettingsRow,
   SettingsSection,
-} from '@/components/features/settings/layout';
+} from '@/components/ui/SettingsRows';
 import { Button } from '@/components/ui/Button';
 import { RetryNotice } from '@/components/ui/RetryNotice';
 import { LoadingLine } from '@/components/ui/LoadingLine';

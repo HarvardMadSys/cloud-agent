@@ -10,7 +10,7 @@ import {
   type RefObject,
 } from 'react';
 import { useLocale, useT } from '@/components/providers';
-import { useApplePlatform } from '@/components/features/settings/keyboardShortcutPreferences';
+import { useApplePlatform } from '@/lib/keyboardShortcutPreferences';
 import { Tooltip } from '@/components/ui/Tooltip';
 import {
   SLIDING_INDICATOR,

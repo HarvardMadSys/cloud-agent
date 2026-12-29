@@ -20,9 +20,9 @@ import {
   type ShortcutBinding,
   isComposingText,
 } from '@/lib/keyboardShortcuts';
-import { useApplePlatform, useKeyboardShortcuts } from './keyboardShortcutPreferences';
-import { SettingsGroup, SettingsRow, SettingsSection } from './layout';
-import { useSingleKeysPreference } from './singleKeysPreference';
+import { useApplePlatform, useKeyboardShortcuts } from '@/lib/keyboardShortcutPreferences';
+import { SettingsGroup, SettingsRow, SettingsSection } from '@/components/ui/SettingsRows';
+import { useSingleKeysPreference } from '@/lib/singleKeysPreference';
 import '@/lib/i18n/dictionaries/settings';
 import '@/lib/i18n/dictionaries/trajectory';
 
