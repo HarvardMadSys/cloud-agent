@@ -37,16 +37,20 @@ interface CursorPagesOptions<Page extends CursorPage> {
   onReading?: (reading: boolean) => void;
 }
 
-/** What a list opens with: every page that was on screen when it was left, or the first alone. */
-const opening = <Page>(first: AdminView<Page>) => first.left?.last()?.page ?? first.last();
+/**
+ * How many pages after the first are to be read again before the list shows: as many as it was left
+ * with, once a change has made those kept outdated, on the way back to a row of it. Another visit
+ * shows the first page as soon as it is there.
+ */
+const awaited = <Page>({ left }: AdminView<Page>) =>
+  left && !left.last() && left.later() > 0 && openedRow() ? left.later() : 0;
 
 /**
- * How many pages after the first a list opens with. Once a change has made those kept outdated, as
- * many are read again before the list shows, but only on the way back to a row of it: another
- * visit shows the first page as soon as it is there.
+ * What a list opens with: every page that was on screen when it was left, or the first alone.
+ * Nothing yet where the row to return to may be on a page that is `awaited`.
  */
-const openingLater = <Page>({ left }: AdminView<Page>) =>
-  left ? (left.last()?.later ?? (openedRow() ? left.later() : 0)) : 0;
+const opening = <Page>(first: AdminView<Page>) =>
+  awaited(first) ? null : (first.left?.last()?.page ?? first.last());
 
 /**
  * Keeps the pages on screen when the list is left, so that Back finds the row that was opened from
@@ -132,7 +136,7 @@ export function useCursorPages<Page extends CursorPage>({
     if (unreadable) return undefined;
     let left = false;
     const same = sent.current?.first === first;
-    if (!same) laterPages.current = openingLater(first);
+    if (!same) laterPages.current = first.left?.last()?.later ?? awaited(first);
     const again = same && sent.current?.nonce !== nonce;
     // On a return, after a change made elsewhere, or a failure, the rows on screen are read again,
     // whichever page has them.
