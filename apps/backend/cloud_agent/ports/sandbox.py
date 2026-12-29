@@ -393,11 +393,18 @@ class SandboxRepository(Protocol):
         ...
 
     async def thread_workspace_ready(self, *, thread_id: str) -> bool:
-        """Return whether a retained thread permits owner workspace mutation.
+        """Return whether a retained thread permits its owner a terminal.
 
         The sandbox manager's in-memory suspension is the immediate barrier. This
         durable copy closes sandbox-manager-restart and old-turn-URL gaps: an active
         attempt must have published ``workspace_ready``.
+        """
+        ...
+
+    async def thread_files_ready(self, *, thread_id: str) -> bool:
+        """As :meth:`thread_workspace_ready` for file saves and restores.
+
+        They need no agent session, so a chat that lost its own still permits them.
         """
         ...
 

@@ -11,6 +11,7 @@ from typing import TYPE_CHECKING, Any, cast
 
 import httpx
 import pytest
+from tests.support.process_backend import ProcessBackend
 from tests.unit.test_sandbox_archives import _Uploader
 from tests.unit.test_sandbox_checkpoints import BASE, NEW, _FakeDocker, _Image
 from tests.unit.test_shared_session_supervisor import _FinalMarkerManager, _members
@@ -39,7 +40,7 @@ from cloud_agent_host.container.chat_sandbox import (
     ChatSandboxStatus,
 )
 from cloud_agent_host.container.chat_sandbox_models import ArchiveExportTooLarge
-from cloud_agent_host.container.sandbox import ProcessBackend, SandboxError
+from cloud_agent_host.container.sandbox import SandboxError
 from cloud_agent_host.sandbox_manager import create_app
 from cloud_agent_host.session_lifecycle import SessionLeaseLost
 from cloud_agent_host.supervisor.group_archive_policy import ControllerArchivePolicy

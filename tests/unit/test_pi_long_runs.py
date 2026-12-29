@@ -5,9 +5,10 @@ from __future__ import annotations
 import sys
 
 import pytest
+from tests.support.process_backend import ProcessBackend
 
 from cloud_agent_host.bounded_output import MAX_PROTOCOL_LINE_BYTES
-from cloud_agent_host.container.sandbox import ProcessBackend, SandboxError, SandboxSpec
+from cloud_agent_host.container.sandbox import SandboxError, SandboxSpec
 from cloud_agent_host.drivers import LaunchContext, TurnInput
 from cloud_agent_host.runtimes import ExactBaseUrl
 from cloud_agent_host.runtimes.live import get_driver

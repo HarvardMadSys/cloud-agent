@@ -5,8 +5,9 @@ from __future__ import annotations
 from typing import TYPE_CHECKING, Protocol
 
 import httpx
-from fastapi import APIRouter, Depends, HTTPException, Query, Request, Response
+from fastapi import Depends, HTTPException, Query, Request
 
+from cloud_agent.api._admin_router import admin_router
 from cloud_agent.api.deps import (
     get_client_ip,
     get_storage,
@@ -250,11 +251,6 @@ def get_admin_sandbox_queries(
     return require_store(store).admin_sandboxes
 
 
-def _no_store(response: Response) -> None:
-    """Keep this live cross-user inventory out of browser and proxy caches."""
-    response.headers["Cache-Control"] = "no-store"
-
-
 async def admin_sandbox_deletion_available(
     store: _AdminSandboxesStorage | None = Depends(get_storage),
 ) -> bool:
@@ -263,10 +259,7 @@ async def admin_sandbox_deletion_available(
     return archives.available
 
 
-router = APIRouter(
-    prefix="/admin/agent/sandboxes",
-    dependencies=[Depends(_no_store), Depends(verify_admin_access)],
-)
+router = admin_router("/admin/agent/sandboxes")
 
 
 @router.get("", response_model=AdminSandboxList | AdminSandboxInventoryPage)

@@ -168,7 +168,8 @@ export function useModalDialog(
     const leaveStack = pushLayer({
       level: 'popup',
       take: (event) => {
-        if (!isTop() || popupTakesEscape(event, node)) return false;
+        // A popup that opens together with the dialog is on the stack before it, and still over it.
+        if (!isTop() || popupOpenIn(node) || popupTakesEscape(event, node)) return false;
         if (!options.current.busy) options.current.onClose();
         return undefined;
       },
