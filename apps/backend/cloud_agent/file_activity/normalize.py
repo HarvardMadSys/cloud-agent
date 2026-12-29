@@ -214,9 +214,12 @@ def _lines(text: str) -> list[str]:
 def _kept_lines(old: list[str], new: list[str]) -> int:
     """The length of the longest run of lines, in order, that both sides have.
 
-    Crochemore's bit-parallel form: each zero bit of ``row`` is one line matched so far.
+    Crochemore's bit-parallel form: each zero bit of ``row`` is one line matched so far. The
+    bits stand for the shorter side, since building them costs its length squared.
     """
-    places: dict[str, int] = {}
+    if len(old) > len(new):
+        old, new = new, old
+    if len(old) > len(new):
     for index, line in enumerate(old):
         places[line] = places.get(line, 0) | 1 << index
     every = (1 << len(old)) - 1
@@ -403,11 +406,12 @@ def _write_edit_deltas(
         return _multi_edit(payload)
     if _replaces_all(fields):
         return None, None
-    added, removed = payload.get("edit_added_lines"), payload.get("edit_removed_lines")
-    if added is None:
+    if payload.get("edit_added_lines") is None:
         return None, None
-    if removed is None:
+    added = int(payload["edit_added_lines"])
+    if payload.get("edit_removed_lines") is None:
         return added, None
+    removed = int(payload["edit_removed_lines"])
     if added * removed > MATCHED_LINE_PAIRS:
         return added, removed
     old, new = payload.get("edit_old"), payload.get("edit_new")

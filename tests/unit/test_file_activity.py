@@ -6,6 +6,7 @@ import hashlib
 import json
 import random
 import time
+import tracemalloc
 from collections import Counter
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
@@ -314,6 +315,18 @@ def test_matching_the_lines_of_many_edits_is_quick():
     for _ in range(1000):
         changed_lines(old, new)
     assert time.perf_counter() - started < 5
+
+
+def test_matching_a_long_text_with_a_short_one_holds_only_the_short_ones_bits():
+    """Bits for each of the long side's lines would take hundreds of megabytes."""
+    long, short = "\n".join(f"line {number}" for number in range(100_000)), "line 70000"
+    for old, new, counts in ((long, short, (0, 99_999)), (short, long, (99_999, 0))):
+        tracemalloc.start()
+        try:
+            assert changed_lines(old, new) == counts
+            assert tracemalloc.get_traced_memory()[1] < 50_000_000
+        finally:
+            tracemalloc.stop()
 
 
 def test_replace_all_leaves_the_delta_unknown():
