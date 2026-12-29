@@ -9,6 +9,7 @@ import httpx
 import pytest
 from fastapi import FastAPI, HTTPException
 from httpx import ASGITransport, AsyncClient
+from tests.support.services import use_services
 
 from cloud_agent import settings
 from cloud_agent.api import admin_database
@@ -32,7 +33,7 @@ async def database_api(monkeypatch):
     monkeypatch.delenv("AGENT_PGADMIN_BOOTSTRAP_PUBLIC_URL", raising=False)
     app = FastAPI()
     audit = AsyncMock()
-    app.state.storage = SimpleNamespace(audit=audit)
+    use_services(app, storage=SimpleNamespace(audit=audit))
     app.include_router(admin_database.router)
     install_admin_no_store(app)
     seen = []
@@ -594,7 +595,7 @@ async def test_first_setup_enables_saved_settings_but_later_resets_remain_author
         2,
         {**initial, "pgadmin_url": "http://pgadmin:5050", "pgadmin_public_url": PUBLIC},
     )
-    app.state.storage.settings = repository
+    app.state.services.storage.settings = repository
 
     # A deployment can enable first setup after an existing settings row imported a blank URL.
     status = await client.get("/admin/agent/database-tools", headers=ADMIN)
@@ -670,7 +671,7 @@ async def test_a_failed_first_setup_can_be_retried(database_api, monkeypatch, tm
     settings.apply_settings(1, initial)
     saved = {**initial, "pgadmin_url": "http://pgadmin:5050", "pgadmin_public_url": PUBLIC}
     repository = SimpleNamespace(update_settings=AsyncMock(return_value=(2, saved)))
-    app.state.storage.settings = repository
+    app.state.services.storage.settings = repository
 
     failed = await client.post(SETUP, headers=ADMIN, json=CREDENTIALS)
     assert failed.status_code == 503

@@ -10,6 +10,7 @@ import pytest_asyncio
 from fastapi import FastAPI
 from httpx import ASGITransport, AsyncClient
 from tests.support.owners import FakeOwners, SessionAccounts, use_session_secret
+from tests.support.services import use_services
 
 from cloud_agent.accounts.config import (
     LOCAL_SESSION_COOKIE,
@@ -45,8 +46,8 @@ def owners() -> FakeOwners:
 async def client(accounts: SessionAccounts, owners: FakeOwners):
     app = FastAPI()
     app.include_router(session_router.router)
-    app.state.storage = SimpleNamespace(local_accounts=accounts)
-    app.dependency_overrides[get_storage] = lambda: app.state.storage
+    use_services(app, storage=SimpleNamespace(local_accounts=accounts))
+    app.dependency_overrides[get_storage] = lambda: app.state.services.storage
     app.dependency_overrides[get_owner_directory] = lambda: owners
     transport = ASGITransport(app=app)
     async with AsyncClient(transport=transport, base_url="https://test") as async_client:

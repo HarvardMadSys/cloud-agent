@@ -20,6 +20,7 @@ from cloud_agent.application.profiling_control import (
     ProfilingControlService,
 )
 from cloud_agent.profiling.profiling_control_config import profiling_control_deployment
+from cloud_agent.workers.process_services import MainServices, services_of
 from cloud_agent_shared.operation_profiling import MODE_ADMIN, profile_mode
 
 if TYPE_CHECKING:
@@ -38,7 +39,7 @@ async def read_host_profiling_policy(
     """Return the profiling policy the calling host must apply."""
     response.headers["Cache-Control"] = "no-store"
     return await build_policy_for_host(
-        store, getattr(request.app.state, "host_policy_snapshots", None)
+        store, services_of(request.app, MainServices).host_policy_snapshots
     )
 
 

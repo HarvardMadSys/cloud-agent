@@ -25,6 +25,7 @@ from tests.integration.servers.test_provider_sign_in_flow import (
     signing_key as signing_key,
 )
 from tests.support.local_accounts import finish_termination, make_account
+from tests.support.services import use_services
 
 from cloud_agent.application.phone_accounts import normalize_phone
 
@@ -87,7 +88,7 @@ async def _unnamed(pool) -> set[str]:
 async def test_events_recorded_under_an_identifier_alone_go_with_the_account(
     env, pool, provider, monkeypatch, way
 ):
-    _stretch_windows(monkeypatch, env.state.storage)
+    _stretch_windows(monkeypatch, env.state.services.storage)
     _configure(
         **{
             "trust_proxy_headers": True,
@@ -97,9 +98,9 @@ async def test_events_recorded_under_an_identifier_alone_go_with_the_account(
             "accounts.sms_verify_per_ip_hour": 1,
         }
     )
-    env.state.sms_sender = _Texts()
-    account = await make_account(env.state.storage, _EMAIL)
-    await make_account(env.state.storage, _STRANGER)
+    use_services(env, sms_sender=lambda texts=_Texts(): texts)
+    account = await make_account(env.state.services.storage, _EMAIL)
+    await make_account(env.state.services.storage, _STRANGER)
     async with _browser(env) as http:
         closed = await _continue_with(http, provider, _SUBJECT)
         assert closed.status_code == 403, closed.text
@@ -121,7 +122,7 @@ async def test_events_recorded_under_an_identifier_alone_go_with_the_account(
             )
         else:
             assert (await _admin(http, env, account, "delete")).status_code == 200
-            await finish_termination(env.state.storage, account)
+            await finish_termination(env.state.services.storage, account)
             done = await http.post(
                 f"/v1/admin/accounts/{account}/erase", json={"confirm": account}, headers=_ADMIN
             )
@@ -153,7 +154,7 @@ async def test_a_phone_number_typed_into_the_password_box_goes_with_the_account(
     env, pool, country, left
 ):
     _configure(**{"accounts.sms_default_country_code": country})
-    storage = env.state.storage
+    storage = env.state.services.storage
     account = await make_account(storage, _EMAIL)
     await _link(pool, account)
     async with _browser(env) as http:
@@ -169,7 +170,7 @@ async def test_a_phone_number_typed_into_the_password_box_goes_with_the_account(
 
 async def test_any_space_a_phone_number_may_be_typed_with_is_matched(env, pool):
     """PostgreSQL's class of spaces is smaller than the one ``normalize_phone`` removes."""
-    storage = env.state.storage
+    storage = env.state.services.storage
     account = await make_account(storage, _EMAIL)
     await _link(pool, account)
     spaces = [c for c in map(chr, range(1, sys.maxunicode + 1)) if re.match(r"\s", c)]
@@ -187,7 +188,7 @@ async def test_any_space_a_phone_number_may_be_typed_with_is_matched(env, pool):
 
 async def test_a_login_name_that_reads_as_the_accounts_phone_number_keeps_its_events(env, pool):
     _configure(**{"accounts.sms_default_country_code": "86"})
-    storage = env.state.storage
+    storage = env.state.services.storage
     account = await make_account(storage, _EMAIL)
     await _link(pool, account)
     namesake = await make_account(storage, _STRANGER)
