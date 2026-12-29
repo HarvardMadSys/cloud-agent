@@ -7,10 +7,11 @@ not start asks the sandbox itself before it names one of them.
 from __future__ import annotations
 
 import json
+import time
 from dataclasses import dataclass
 from typing import TYPE_CHECKING
 
-from cloud_agent_host.container.chat_sandbox_models import CHAT_WORKDIR
+from cloud_agent_host.container.chat_sandbox_models import CHAT_WORKDIR, ChatSandboxStatus
 from cloud_agent_host.container.process_headroom import SANDBOX_PIDS_LIMIT, refused_a_process
 from cloud_agent_host.logging_utils import get_logger
 
@@ -24,6 +25,8 @@ _START_THREADS = 32
 #: Less free disk than this is none: what met the limit may have removed what it had written.
 _MIN_FREE_DISK_BYTES = 64 * 1024 * 1024
 _TIMEOUT_S = 10.0
+#: How long Docker may take to notice that a sandbox's machine has ended.
+_STOP_NOTICED_S, _STOP_POLL_S = 5.0, 0.5
 #: The kernel counts a thread as a process. The threads this one starts end with it.
 _PROGRAM = """
 import json, os, sys, threading
@@ -47,6 +50,8 @@ class SandboxRoom:
 
     processes: bool = True
     disk: bool = True
+    #: Its container has ended or never started, so nothing in it could answer.
+    stopped: bool = False
 
 
 def _is_full(processes: int) -> bool:
@@ -78,4 +83,23 @@ def sandbox_room(manager: ChatSandboxManager, spec: ChatSandboxSpec) -> SandboxR
         )
     except Exception as exc:
         logger.warning("sandbox gave no answer about its limits: %s %r", type(exc).__name__, said)
-        return SandboxRoom()
+        return SandboxRoom(stopped=_has_stopped(manager, spec))
+
+
+def _has_stopped(manager: ChatSandboxManager, spec: ChatSandboxSpec) -> bool:
+    """Whether Docker says the sandbox does not run. One it cannot say that of has not stopped."""
+    until = time.monotonic() + _STOP_NOTICED_S
+    while True:
+        try:
+            found = manager.inspect(spec.container_name)
+        except Exception as exc:
+            logger.warning("sandbox could not be inspected: %s", type(exc).__name__)
+            return False
+        if found is None or found.status is not ChatSandboxStatus.RUNNING:
+            return found is not None and found.status in (
+                ChatSandboxStatus.CREATED,
+                ChatSandboxStatus.STOPPED,
+            )
+        if time.monotonic() >= until:
+            return False
+        time.sleep(_STOP_POLL_S)

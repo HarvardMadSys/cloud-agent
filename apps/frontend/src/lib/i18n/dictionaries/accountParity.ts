@@ -95,6 +95,7 @@ export const accountParityEn = english({
     'This account has no password or verified phone to confirm this with. Ask an administrator.',
   'security.changePassword': 'Change password',
   'security.setPassword': 'Set a password',
+  'security.emailBeforePassword': 'Add an email first.',
   'security.savePassword': 'Save password',
   'security.passwordChanged': 'Password saved. Other devices have been signed out.',
   'security.emailUnavailable': 'Email changes are unavailable: this deployment cannot send mail.',

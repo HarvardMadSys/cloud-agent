@@ -49,6 +49,7 @@ from cloud_agent_host.session_lifecycle import (
     conflict_kind,
 )
 from cloud_agent_host.supervisor.workspace_copy import CopyRequest
+from cloud_agent_shared.interrupted_runs import NumberedTurns
 from cloud_agent_shared.kept_logins import encode_login
 from cloud_agent_shared.sandbox_manager_wire import member_manifest
 from cloud_agent_shared.secret_redaction import merged_secrets
@@ -293,7 +294,11 @@ class SharedSessionRoutes:
     async def shared_residency_lost(
         self, thread_id: str, body: SharedResidencyLostRequest
     ) -> dict[str, Any]:
-        """Close the exact member process whose renewable grant was rejected."""
+        """Close the exact member process whose renewable grant was rejected.
+
+        404 for a chat this manager has no member of.
+        """
+        self._context.retained_owner(thread_id)
         descriptor = await self._context.supervisor_call(
             lambda owner: owner.residency_lost(thread_id, generation=body.generation),
             SandboxError,
@@ -459,7 +464,11 @@ class SharedSessionRoutes:
                 operation_id=body.operation_id,
                 source_native_session_id=body.source_native_session_id,
                 source_native_turn_no=body.source_native_turn_no,
-                latest_native_turn_no=body.latest_native_turn_no,
+                numbered=None
+                if body.latest_native_turn_no is None
+                else NumberedTurns(
+                    body.latest_native_turn_no, body.interrupted_to, body.interrupted_after
+                ),
                 target_thread_id=body.target_thread_id,
                 target_slot_id=body.target_slot_id,
                 source_launch=resident_launch(thread_id, body.source_launch),

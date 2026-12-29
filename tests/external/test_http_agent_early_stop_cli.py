@@ -16,7 +16,7 @@ import threading
 import time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any, ClassVar
 
 import pytest
 
@@ -33,11 +33,15 @@ pytestmark = pytest.mark.external
 _SANDBOX = Path(__file__).resolve().parents[2] / "deploy" / "sandbox"
 _DOCKERFILE = (_SANDBOX / "Dockerfile.agent-sandbox").read_text()
 _RUNTIMES = {"opencode": OpencodeRuntime, "kilo": KiloRuntime}
+_NOTE = "The previous message was stopped before it was answered."
 _PACKAGES = {"opencode": "opencode-ai", "kilo": "@kilocode/cli"}
 
 
 class _Model(BaseHTTPRequestHandler):
     """Writes for ten seconds when asked for the long text, and answers "Done." otherwise."""
+
+    #: The user messages of the last request that it answered with "Done."
+    asked: ClassVar[list[str]] = []
 
     def log_message(self, *args: Any) -> None:
         del args
@@ -46,6 +50,9 @@ class _Model(BaseHTTPRequestHandler):
         body = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
         last = json.dumps([m for m in body["messages"] if m["role"] == "user"][-1])
         long = "the long text" in last and "tools" in body
+        if "And now?" in last and "tools" in body:
+            users = [m for m in body["messages"] if m["role"] == "user"]
+            type(self).asked = [json.dumps(m["content"]) for m in users]
         self.send_response(200)
         self.send_header("Content-Type", "text/event-stream")
         self.end_headers()
@@ -154,6 +161,10 @@ def _goes_on(session: Any, launch: Any) -> Any:
     turn = session.start_turn(TurnInput(prompt="And now?", model="m"))
     list(turn.iter_events())
     assert turn.wait().final_output == "Done."
+    *_, stopped, last = _Model.asked
+    assert "Write the long text." in stopped
+    assert stopped.count(_NOTE) == 1
+    assert _NOTE not in last
     return session
 
 

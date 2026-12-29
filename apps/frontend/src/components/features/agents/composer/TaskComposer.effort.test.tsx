@@ -24,6 +24,7 @@ import {
   composerControl,
   runSettingsChip,
 } from '@/test/runSettings';
+import '@/test/composerParts';
 
 const navigation = vi.hoisted(() => ({ push: vi.fn() }));
 vi.mock('next/navigation', () => ({ useRouter: () => navigation, usePathname: () => '/' }));

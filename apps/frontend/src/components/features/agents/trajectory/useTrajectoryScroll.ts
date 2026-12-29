@@ -149,6 +149,8 @@ export interface TrajectoryScroll {
   holdSection: (sectionKey: string) => void;
   /** Whether a row or a section's header shows between the list's header and the composer. */
   isInView: (key: string) => boolean;
+  /** The row or section at the top of the view now, whose scroll may not be reported yet. */
+  topNow: () => string | null;
   /** The height the composer covers at the foot of the view. */
   dockHeight: number;
 }
@@ -516,5 +518,20 @@ export function useTrajectoryScroll({
     [section],
   );
 
-  return { sectionRef, newSteps, goToEnd, bringIntoView, holdSection, isInView, dockHeight };
+  const topNow = useCallback(() => {
+    const scroller = section && scrollerOf(section);
+    if (!scroller) return null;
+    return placesOf(rows.current, headerBottom(section, scroller)).top?.key ?? null;
+  }, [section]);
+
+  return {
+    sectionRef,
+    newSteps,
+    goToEnd,
+    bringIntoView,
+    holdSection,
+    isInView,
+    topNow,
+    dockHeight,
+  };
 }
