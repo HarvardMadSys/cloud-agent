@@ -104,6 +104,8 @@ export const teamsZhCN: Record<keyof typeof teamsEn, string> = {
   'teams.join.expires': '有效期至 {expires}',
   'teams.join.checking': '正在检查…',
   'teams.join.explain': 'Owner 或管理员批准后，你就会成为团队成员。',
+  'teams.join.yourName': '你的姓名',
+  'teams.join.nameNotSaved': '未能保存你的姓名，请重试。',
   'teams.join.request': '申请加入',
   'teams.join.requesting': '正在发送…',
   'teams.join.signInFirst': '请先登录，登录后会回到这里继续。',

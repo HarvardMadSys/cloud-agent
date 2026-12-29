@@ -112,6 +112,8 @@ export const teamsEn = english({
   'teams.join.expires': 'Valid until {expires}',
   'teams.join.checking': 'Checking…',
   'teams.join.explain': 'An owner or admin reviews your request before you become a member.',
+  'teams.join.yourName': 'Your name',
+  'teams.join.nameNotSaved': 'Could not save your name. Try again.',
   'teams.join.request': 'Ask to join',
   'teams.join.requesting': 'Sending…',
   'teams.join.signInFirst': 'Sign in first. You will come back here to finish.',
