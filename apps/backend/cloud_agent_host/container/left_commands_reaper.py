@@ -142,7 +142,9 @@ def has_environment(pid: int, entry: str) -> bool:
     The kernel shows an empty environment while a process is in an exec, so an empty one is read
     again. One that stays empty has no entry.
     """
-    for _ in range(ENVIRONMENT_READS):
+    for read in range(ENVIRONMENT_READS):
+        if read:
+            time.sleep(0.01)
         try:
             with open(f"/proc/{pid}/environ", "rb") as handle:
                 environment = handle.read()
@@ -150,7 +152,6 @@ def has_environment(pid: int, entry: str) -> bool:
             return False
         if environment:
             return entry.encode() in environment.split(b"\0")
-        time.sleep(0.01)
     return False
 
 
@@ -280,7 +281,9 @@ def main(argv: list[str]) -> int:
                 others = {
                     (pid, process.started)
                     for pid, process in processes.items()
-                    if process.parent == 0 and not has_environment(pid, sign_in)
+                    if process.parent == 0
+                    and process.terminal != 0
+                    and not has_environment(pid, sign_in)
                 }
                 return runner | open_sign_ins(processes, resident=others)
 

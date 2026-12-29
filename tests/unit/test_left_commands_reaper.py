@@ -393,7 +393,7 @@ def test_an_environment_that_an_exec_hides_is_read_again(monkeypatch, reads, fou
     monkeypatch.setattr(reaper, "open", lambda _path, _mode: io.BytesIO(left.pop(0)), raising=False)
     assert reaper.has_environment(30, "SIGN_IN=/logins/one") is found
     assert left == []
-    assert pauses == [0.01] * reads.count(b""), "reads in a row could all fall in one exec"
+    assert pauses == [0.01] * (len(reads) - 1), "reads in a row could all fall in one exec"
 
 
 def test_before_a_new_cli_only_an_open_sign_in_and_the_launch_itself_stay(monkeypatch):
@@ -406,8 +406,9 @@ def test_before_a_new_cli_only_an_open_sign_in_and_the_launch_itself_stay(monkey
     # One for a chat that was deleted while it signed in, and that held the slot before.
     earlier_chats = {20: Process(200, _OUTSIDE, 20, _TERMINAL), 21: Process(210, 20, 20, _TERMINAL)}
     table = {**_RESIDENT, **left, **sign_in, **runner, **agents_terminal, **earlier_chats}
+    environments: dict[str, list[bytes]] = {}
     monkeypatch.setattr(
-        reaper, "has_environment", lambda pid, entry: (pid, entry) == (30, "SIGN_IN=/logins/this")
+        reaper, "open", lambda path, _mode: io.BytesIO(environments[path].pop(0)), raising=False
     )
     kept: list[set[int]] = []
     monkeypatch.setattr(
@@ -418,6 +419,11 @@ def test_before_a_new_cli_only_an_open_sign_in_and_the_launch_itself_stay(monkey
     body = b'{"cli_closed": false, "cli_starts": true, "sign_in": "SIGN_IN=/logins/this"}'
     # In an exec of its own the program's parent is outside the sandbox.
     for parent in (runner[_RUNNER], None):
+        # Only what has a terminal is read. This chat's sign-in is in an exec at first.
+        environments |= {
+            "/proc/30/environ": [b"", b"SIGN_IN=/logins/this\0"],
+            "/proc/20/environ": [b"SIGN_IN=/logins/earlier\0"],
+        }
         monkeypatch.setattr(reaper, "read_process", lambda _pid, _uid, found=parent: found)
         monkeypatch.setattr(reaper.sys, "stdin", SimpleNamespace(buffer=io.BytesIO(body)))
         assert reaper.main(["-c", "11001"]) == 0
