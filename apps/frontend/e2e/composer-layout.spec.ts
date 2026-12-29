@@ -1,5 +1,5 @@
 import { type Page } from '@playwright/test';
-import { messageBox, state } from './fixture';
+import { messageBox, state, taskRow } from './fixture';
 import { settled } from './motion';
 import { expect, test } from './network-change';
 import { agentConfig, offers } from './modelConnectionFixtures';
@@ -44,8 +44,12 @@ test.afterEach(async ({ request }) => {
 
 async function controls(page: Page) {
   return messageBox(page).evaluate((composer) => {
-    const toolbar = composer.lastElementChild as HTMLElement;
-    const boxes = [...toolbar.querySelectorAll<HTMLButtonElement>('button')]
+    const rows = [
+      composer.lastElementChild as HTMLElement,
+      document.querySelector<HTMLElement>('.ui-task-accounts')!,
+    ];
+    const boxes = rows
+      .flatMap((row) => [...row.querySelectorAll<HTMLButtonElement>('button')])
       .filter((button) => button.getClientRects().length > 0)
       .map((button) => {
         const rect = button.getBoundingClientRect();
@@ -58,9 +62,11 @@ async function controls(page: Page) {
         };
       });
     const rect = composer.getBoundingClientRect();
-    const overflowing = [toolbar, ...toolbar.querySelectorAll<HTMLElement>('*')].filter(
-      (element) => element.scrollWidth > element.clientWidth + 1 && !element.matches('span'),
-    ).length;
+    const overflowing = rows
+      .flatMap((row) => [row, ...row.querySelectorAll<HTMLElement>('*')])
+      .filter(
+        (element) => element.scrollWidth > element.clientWidth + 1 && !element.matches('span'),
+      ).length;
     return { composer: { left: rect.left, right: rect.right }, boxes, overflowing };
   });
 }
@@ -84,10 +90,10 @@ async function expectLaidOut(page: Page) {
   const order = [
     find(/^Add to message$/),
     find(/^Prompt options$/),
-    find(/^Project:/),
-    find(/^Branch$/),
     find(/^Agent, model and reasoning$/),
     find(/^Run/),
+    find(/^Project:/),
+    find(/^Branch$/),
   ];
   for (const [index, next] of order.slice(1).entries()) {
     const before = order[index];
@@ -96,7 +102,9 @@ async function expectLaidOut(page: Page) {
   }
 }
 
-test('with short names every control shares one 36px row inside the surface', async ({ page }) => {
+test('the task’s controls share one 36px row in the box, and its project one under it', async ({
+  page,
+}) => {
   await page.setViewportSize({ width: 1280, height: 900 });
   await page.emulateMedia({ reducedMotion: 'reduce' });
   await page.route('**/api/v1/agent/branches*', (route) =>
@@ -107,13 +115,7 @@ test('with short names every control shares one 36px row inside the surface', as
     'value',
     'dev',
   );
-  const names = [
-    'Add to message',
-    'Prompt options',
-    'Project: fixture/repository',
-    'Branch',
-    chipName,
-  ];
+  const names = ['Add to message', 'Prompt options', chipName];
   const run = (await page.getByRole('button', { name: /^Run/ }).boundingBox())!;
   expect(run.height).toBe(36);
   const surface = (await messageBox(page).boundingBox())!;
@@ -125,6 +127,13 @@ test('with short names every control shares one 36px row inside the surface', as
     expect(control.height, name).toBe(36);
     expect(control.y, name).toBe(run.y);
     expect(control.x + control.width, name).toBeLessThanOrEqual(run.x);
+  }
+  const row = (await taskRow(page).boundingBox())!;
+  expect(row.y).toBeGreaterThanOrEqual(surface.y + surface.height);
+  for (const name of ['Project: fixture/repository', 'Branch']) {
+    const control = (await page.getByRole('button', { name, exact: true }).boundingBox())!;
+    expect(control.height, name).toBe(36);
+    expect(control.y, name).toBe(row.y);
   }
 });
 
@@ -246,8 +255,8 @@ test('a composer narrower than the viewport wraps by its own width', async ({ pa
     'value',
     branch,
   );
-  await messageBox(page).evaluate((composer) => {
-    (composer as HTMLElement).style.width = '280px';
+  await page.locator('.ui-new-task-column').evaluate((column) => {
+    (column as HTMLElement).style.width = '280px';
   });
   await expectLaidOut(page);
 

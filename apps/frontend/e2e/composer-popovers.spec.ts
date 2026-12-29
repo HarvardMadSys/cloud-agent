@@ -1,11 +1,12 @@
 import { type Locator, type Page } from '@playwright/test';
-import { messageBox, overlaps, state } from './fixture';
+import { messageBox, overlaps, state, taskRow } from './fixture';
 import { expect, test } from './network-change';
 
-// Every popover opens beside the box, on its control's side. On New task that is always under it:
-// where the room is short, the box rises with the popover and goes back afterwards. On a task page
-// the box is at the bottom of the window and they open above it. A popover asks for 160px, or its
-// own height; the run settings panel on a phone, for 180px of models.
+// Every popover opens beside the box, on its control's side. On New task that is always under it,
+// and for the Project picker under the row that holds it, below the box: where the room is short,
+// the box rises with the popover and goes back afterwards. On a task page the box is at the bottom
+// of the window and they open above it. A popover asks for 160px, or its own height; the run
+// settings panel on a phone, for 180px of models.
 
 const DESKTOP = { width: 1440, height: 900 };
 const LAPTOP = { width: 1084, height: 685 };
@@ -59,9 +60,9 @@ async function taskPage(page: Page) {
 }
 
 /** Both in one look: the box may be rising, and the popover with it. */
-async function boxAndPanel(page: Page, panel: Locator) {
+async function boxAndPanel(page: Page, panel: Locator, around = messageBox(page)) {
   await expect(panel).toBeVisible();
-  const composer = await messageBox(page).elementHandle();
+  const composer = await around.elementHandle();
   return panel.evaluate((element, around) => {
     const rect = (of: Element) => {
       const { x, y, width, height } = of.getBoundingClientRect();
@@ -85,8 +86,8 @@ async function still(locator: Locator) {
   });
 }
 
-async function expectUnderComposer(page: Page, panel: Locator) {
-  const { composer, placed } = await boxAndPanel(page, panel);
+async function expectUnderComposer(page: Page, panel: Locator, around = messageBox(page)) {
+  const { composer, placed } = await boxAndPanel(page, panel, around);
   expect(Math.abs(placed.y - (composer.y + composer.height) - GAP)).toBeLessThan(1);
   await expectInWindow(page, panel);
   return { composer, placed };
@@ -126,7 +127,7 @@ for (const size of [DESKTOP, LAPTOP, TALL_PHONE]) {
     await project.click();
     const projects = page.getByRole('dialog', { name: 'Project', exact: true });
     await expect(projects.getByRole('searchbox')).toBeFocused();
-    let { composer, placed } = await expectUnderComposer(page, projects);
+    let { composer, placed } = await expectUnderComposer(page, projects, taskRow(page));
     expectOnItsControl(page, placed, await box(project), composer);
     if (size !== TALL_PHONE) {
       expect(Math.abs(placed.width - 560)).toBeLessThan(1);
@@ -347,7 +348,12 @@ for (const size of [
       await button.click();
       const panel = page.getByRole(role, { name, exact: true });
       await expect(panel).toBeVisible();
-      const { composer: risen, placed } = await expectUnderComposer(page, panel);
+      const { placed } = await expectUnderComposer(
+        page,
+        panel,
+        name === 'Project' ? taskRow(page) : composer,
+      );
+      const risen = await box(composer);
       expect(risen.y).toBeLessThanOrEqual(before.y);
       // Its control stays in view, and of the box as much as leaves the popover its room.
       expect((await box(button)).y).toBeGreaterThanOrEqual(top);
@@ -390,11 +396,11 @@ test('the command list still fits the window after a popover opened over it has 
   await field.fill('/');
   const list = page.getByRole('listbox', { name: 'Commands' });
   await expect(list).toBeVisible();
-  await page.getByRole('button', { name: 'Project: fixture/repository' }).click();
-  const projects = page.getByRole('dialog', { name: 'Project', exact: true });
-  await expect(projects).toBeVisible();
+  await page.getByRole('button', { name: 'Agent, model and reasoning' }).click();
+  const settings = page.getByRole('dialog', { name: 'Agent, model and reasoning' });
+  await expect(settings).toBeVisible();
   await page.keyboard.press('Escape');
-  await expect(projects).toBeHidden();
+  await expect(settings).toBeHidden();
   // Longer than the box waits before it goes back.
   await page.waitForTimeout(400);
   await expect(list).toBeVisible();
@@ -423,7 +429,7 @@ test('a popover that is open while the window turns is placed as if it had opene
 
 test('the box and the popover under it rise as one', async ({ page }) => {
   await page.emulateMedia({ reducedMotion: 'no-preference' });
-  await page.setViewportSize({ width: 404, height: 560 });
+  await page.setViewportSize({ width: 404, height: 500 });
   await newTask(page);
   const composer = messageBox(page);
   await still(composer);
@@ -480,17 +486,17 @@ test('a press beside an open popover keeps the box still until the click has lan
   await expect(settings).toBeVisible();
   const risen = await box(composer);
   expect(risen.y).toBeLessThan(rest.y);
-  const project = await box(page.getByRole('button', { name: 'Project: fixture/repository' }));
-  await page.mouse.move(project.x + project.width / 2, project.y + project.height / 2);
+  const plus = await box(page.getByRole('button', { name: 'Add to message' }));
+  await page.mouse.move(plus.x + plus.width / 2, plus.y + plus.height / 2);
   await page.mouse.down();
   await expect(settings).toBeHidden();
   // Longer than the box waits before it goes back.
   await page.waitForTimeout(400);
   expect(await box(composer)).toEqual(risen);
   await page.mouse.up();
-  const projects = page.getByRole('dialog', { name: 'Project', exact: true });
-  await expect(projects).toBeVisible();
-  await expectUnderComposer(page, projects);
+  const menu = page.getByRole('menu', { name: 'Add to message' });
+  await expect(menu).toBeVisible();
+  await expectUnderComposer(page, menu);
 });
 
 for (const where of ['new task', 'task page'] as const) {
@@ -523,13 +529,11 @@ for (const where of ['new task', 'task page'] as const) {
   });
 }
 
-test('on New task the + and Prompt options tooltips show below, clear of the text and the row', async ({
+test('on New task the + and Prompt options tooltips show below, clear of the text', async ({
   page,
 }) => {
   await page.setViewportSize(LAPTOP);
   const field = await newTask(page);
-  const project = page.getByRole('button', { name: 'Project: fixture/repository' });
-  const branch = page.getByLabel('Branch');
   await field.click();
   for (const name of ['Add to message', 'Prompt options']) {
     const button = page.getByRole('button', { name, exact: true });
@@ -542,8 +546,7 @@ test('on New task the + and Prompt options tooltips show below, clear of the tex
     await expect(tip).toBeVisible();
     const [tipBox, buttonBox] = [await box(tip), await box(button)];
     expect(tipBox.y).toBeGreaterThanOrEqual(buttonBox.y + buttonBox.height);
-    expect(overlaps(tipBox, await box(project))).toBe(false);
-    expect(overlaps(tipBox, await box(branch))).toBe(false);
+    expect(overlaps(tipBox, await box(field))).toBe(false);
   }
 });
 

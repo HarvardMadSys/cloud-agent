@@ -435,8 +435,12 @@ Before GitHub is connected, **Connect GitHub to use a repository** is offered
 in the repository menu and nowhere else on the page; for a newcomer, the
 **Getting started** checklist under the box is the other way in.
 
-Under the box, one row holds the **+** menu, **Prompt options**, one chip for
-the run settings and **Run**. The chip names the agent, the model and, where
+At the foot of the box, one row holds the **+** menu, **Prompt options**, one
+chip for the run settings and **Run**. A row under the box holds the project and
+its branch on the left. Where a subscription is offered, the account the task
+uses is on the right of that row
+([`TaskRow.tsx`](../../apps/frontend/src/components/features/agents/composer/TaskRow.tsx)).
+The chip names the agent, the model and, where
 the model offers it, the reasoning effort (*Claude Code · glm-5.4 · Auto*).
 It opens one panel, 520px wide: the agents as a list on the left, a row each;
 the models as one list to search on the right; and the reasoning effort as
@@ -456,8 +460,9 @@ models (see [Models and the composer picker](#models-and-the-composer-picker)).
 **Improve prompt** and its clarifying questions are behind **Prompt options**,
 as in a conversation.
 
-Every control in the row opens its popover the same way
-(`useComposerPlacement`): under the composer, 8px from it, lined up with the
+Every control in the box opens its popover the same way
+(`useComposerPlacement`), and the project and branch do so from the row they
+are in: under the composer, 8px from it, lined up with the
 control's left edge, and moved left where it would pass the composer's right
 edge or the window's. A popover taller than the room scrolls inside. It needs
 160px, or its own height when that is less. On a phone, where the agents are a

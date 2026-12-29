@@ -46,10 +46,10 @@ import { selectableRepos, sourceControlState } from './repositoryChoice';
 import { runReadiness } from './runReadiness';
 import { useRoomUnderBox } from './roomUnderBox';
 import { ComposerModeNotices } from './SubscriptionMode';
-import { taskAccountLayout } from './taskAccountLayout';
 import { DeferredPreTaskSignIn } from '../workspace/DeferredPreTaskSignIn';
 import type { PreTaskSignInTarget } from '../workspace/PreTaskSignInDialog';
 import { taskBoxClass, TaskControlsOutline } from './taskBox';
+import { TaskRow } from './TaskRow';
 import { useFocusOnArrival } from './useFocusOnArrival';
 import { useGitHubTrip } from './useGitHubTrip';
 import { useNewTaskConfig } from './useNewTaskConfig';
@@ -508,18 +508,6 @@ function TaskComposerContent({ initialRepo, userId }: { initialRepo?: string; us
     </>
   );
 
-  const layout = taskAccountLayout(
-    {
-      config,
-      modes,
-      model: composerModel,
-      onSignIn: openPlanSignIn,
-      onOpenModels: () => setSettingsOpen(true),
-    },
-    projectControls,
-    loading,
-  );
-
   return (
     <NewTaskFrame room={room}>
       <NewTaskHeading
@@ -610,7 +598,7 @@ function TaskComposerContent({ initialRepo, userId }: { initialRepo?: string; us
                 onSummaryChange={environmentSummary.onChange}
               />
               <div className="p-2">
-                <div className={layout.toolbarClass}>
+                <div className="flex min-w-0 items-center gap-0.5">
                   <ComposerPlusMenu
                     toolbar
                     tooltipSide="below"
@@ -647,8 +635,7 @@ function TaskComposerContent({ initialRepo, userId }: { initialRepo?: string; us
                       focusDraft={() => taskBox.current?.focus()}
                     />
                   </ComposerOptionsPanel>
-                  {layout.project}
-                  <div className={layout.modelClass}>
+                  <div className="ui-task-model flex min-w-0 flex-1 items-center justify-end">
                     <TaskRunSettings
                       open={settingsOpen}
                       onOpenChange={setSettingsOpen}
@@ -671,7 +658,15 @@ function TaskComposerContent({ initialRepo, userId }: { initialRepo?: string; us
         </ComposerFrame.Provider>
       </div>
 
-      {layout.footer}
+      <TaskRow
+        loading={loading}
+        project={projectControls}
+        config={config}
+        modes={modes}
+        model={composerModel}
+        onSignIn={openPlanSignIn}
+        onOpenModels={() => setSettingsOpen(true)}
+      />
 
       <NewTaskStatus
         pluginsBlocked={pluginsBlocked}

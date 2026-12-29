@@ -1,7 +1,6 @@
 'use client';
 
 import { onDemand } from '@/lib/onDemand';
-import { subscriptionSources } from './providedModels';
 import { PopupChevron } from '@/components/ui/PopupChevron';
 import { useId, useLayoutEffect, useRef, type ReactNode } from 'react';
 import { useT } from '@/components/providers';
@@ -102,7 +101,7 @@ export function RunSettings({
   open: boolean;
   onOpenChange: (open: boolean) => void;
   summary: string[];
-  runtime?: string;
+  runtime: string;
   /** How many new models are on offer that the owner has not seen. */
   unseen?: number;
   /** The level is the default, Auto: said, but not shown on the chip. */
@@ -169,11 +168,9 @@ export function RunSettings({
         <span id={`${id}-value`} className="sr-only">
           {shown}
         </span>
-        {runtime ? (
-          <span data-run-mark="" aria-hidden className="hidden">
-            <CompactAgentMark runtime={runtime} label={agent} />
-          </span>
-        ) : null}
+        <span data-run-mark="" aria-hidden className="hidden">
+          <CompactAgentMark runtime={runtime} label={agent} />
+        </span>
         <span aria-hidden className="min-w-0 truncate font-medium">
           <span data-run-agent="">{agent}</span>
           {model ? (
@@ -330,7 +327,7 @@ export function TaskRunSettings({
     <RunSettings
       open={open}
       onOpenChange={onOpenChange}
-      runtime={subscriptionSources(config).length ? modes.runtime : undefined}
+      runtime={modes.runtime}
       unseen={newModels.unseen}
       quiet={!effort.value || effort.value === AUTO_EFFORT}
       summary={runSettingsSummary(t, { value: modes.runtime, labels: modes.agentLabels }, picker, {

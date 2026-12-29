@@ -7,7 +7,7 @@ import { useOpening } from '../opening';
 import { NewTaskFrame, NewTaskHeading, SUGGESTIONS_ROOM } from './NewTaskHeading';
 import { NimboSeated } from './nimbo/Nimbo';
 import { AvatarTile } from './UserAvatar';
-import { TASK_PROMPT, taskBoxClass, TaskControlsOutline } from './taskBox';
+import { TASK_PROMPT, taskBoxClass, TaskControlsOutline, TaskRowOutline } from './taskBox';
 
 /**
  * New task in the server's HTML, before the app can run: its heading, and a box that already takes
@@ -49,6 +49,7 @@ export function NewTaskOpening({ userId }: { userId: string | undefined }) {
           <TaskControlsOutline />
         </div>
       </div>
+      <TaskRowOutline />
       <div aria-hidden="true" className={SUGGESTIONS_ROOM} />
     </NewTaskFrame>
   );

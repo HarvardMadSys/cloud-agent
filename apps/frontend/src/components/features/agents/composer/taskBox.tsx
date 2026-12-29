@@ -19,22 +19,31 @@ const CONTROL =
 
 const ICON = 'w-9 [@media(pointer:coarse)]:w-11';
 
-/**
- * The controls' row until the choices they offer have loaded. Each outline is as wide as what a
- * first visit puts in its place, so a narrow box takes its second row from the start.
- */
+/** The row under the box, for the project and the account. */
+export const TASK_ROW =
+  'ui-task-accounts mt-1 flex min-w-0 flex-wrap items-center justify-between gap-x-1';
+
+/** The box's row of controls until the choices they offer have loaded. */
 export function TaskControlsOutline() {
   const t = useT();
   return (
-    <div className="flex min-w-0 flex-wrap items-center gap-0.5">
+    <div className="flex min-w-0 items-center gap-0.5">
       <span role="status" className="sr-only">
         {t('common.loading')}
       </span>
       <span aria-hidden="true" className={`${CONTROL} ${ICON}`} />
       <span aria-hidden="true" className={`${CONTROL} ${ICON}`} />
-      <span aria-hidden="true" className={`${CONTROL} w-36`} />
-      <span aria-hidden="true" className={`${CONTROL} w-40`} />
-      <span aria-hidden="true" className={`${CONTROL} ml-auto w-[72px]`} />
+      <span aria-hidden="true" className={`${CONTROL} ml-auto w-40 min-w-0`} />
+      <span aria-hidden="true" className={`${CONTROL} w-[72px] shrink-0`} />
+    </div>
+  );
+}
+
+/** The row under the box until then. */
+export function TaskRowOutline() {
+  return (
+    <div aria-hidden="true" className={TASK_ROW}>
+      <span className={`${CONTROL} w-36`} />
     </div>
   );
 }
