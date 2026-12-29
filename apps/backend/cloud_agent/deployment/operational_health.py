@@ -22,16 +22,16 @@ import httpx
 
 from cloud_agent.application.running_turn_exceptions import running_turn_exceptions_may_exist
 from cloud_agent.domain.loop_passes import pass_recorder
-from cloud_agent.mcp.net_policy import protected_policy
-from cloud_agent.mcp.network_failure import network_failure
-from cloud_agent.mcp.tls import shared_tls_context
-from cloud_agent.mcp.transports import TransportError, guard_target, pinned_transport
+from cloud_agent.outbound.addresses import EndpointRejected, checked_endpoint, protected_policy
+from cloud_agent.outbound.clients import AddressPolicy, outbound_client
+from cloud_agent.outbound.network_failure import network_failure
+from cloud_agent.outbound.tls import shared_tls_context
 from cloud_agent.sandbox_manager.sandbox_manager_routing import refuses_our_credential
 from cloud_agent.settings import integer_setting, number_setting, setting_env
 from cloud_agent.tokens import ENV_SIGNING_SECRET, signing_key_configured
 
 if TYPE_CHECKING:
-    from cloud_agent.mcp.net_policy import NormalizedEndpoint
+    from cloud_agent.outbound.addresses import NormalizedEndpoint
     from cloud_agent.ports import HostPoolRepository
 
 logger = logging.getLogger(__name__)
@@ -55,8 +55,8 @@ async def guard_webhook(url: str) -> NormalizedEndpoint:
     """
     try:
         async with asyncio.timeout(WEBHOOK_TIMEOUT_S):
-            return await guard_target(url, protected_policy(allow_plain_http=True))
-    except TransportError as exc:
+            return await checked_endpoint(url, protected_policy(allow_plain_http=True))
+    except EndpointRejected as exc:
         raise WebhookRefused(str(exc)) from None
     except TimeoutError:
         raise WebhookRefused("the webhook's host was not resolved in time") from None
@@ -106,12 +106,18 @@ def queue_alarm(snapshot: dict[str, int]) -> str:
         return "queued_without_storage"
     if snapshot.get("restore_failing"):
         return "sandbox_restore_failing"
+    # Last: it lasts until somebody acts, and must not hide a fault of the pool.
+    if snapshot.get("host_removed"):
+        return "queued_for_removed_host"
     return ""
 
 
-#: What an alarm's end is reported as when it says nothing of the queue. This one ends too when the
-#: waiting messages are cancelled, with the sandbox still in its checkpoint.
-_RECOVERY_EVENTS = {"sandbox_restore_failing": "sandbox_restore_not_waited_for"}
+#: What an alarm's end is reported as when it says nothing of the queue. These end too when the
+#: waiting messages are cancelled, with the sandbox still in its checkpoint or on the removed host.
+_RECOVERY_EVENTS = {
+    "sandbox_restore_failing": "sandbox_restore_not_waited_for",
+    "queued_for_removed_host": "removed_host_not_waited_for",
+}
 
 #: How long one look at the queue answers every reader: it takes the runner policy's lock.
 QUEUE_STATUS_TTL_S = 15.0
@@ -133,6 +139,8 @@ class QueueStatus:
     checked_at: datetime
     #: Those that turns wait for and that take none until their update.
     servers_to_update: tuple[str, ...] = ()
+    #: Those that turns wait for and that were removed.
+    removed_servers: tuple[str, ...] = ()
 
 
 class QueueStatusReader:
@@ -195,6 +203,22 @@ async def _refusing_hosts(store: HostPoolRepository) -> tuple[str, ...]:
     return tuple(str(h["host"]) for h, refuses in zip(hosts, refused, strict=True) if refuses)
 
 
+async def _removed_hosts(store: HostPoolRepository, snapshot: dict[str, int]) -> tuple[str, ...]:
+    """The removed servers that the counted turns wait for; none when they cannot be read."""
+    if not snapshot.get("host_removed"):
+        return ()
+    try:
+        async with asyncio.timeout(15):
+            return tuple(
+                await store.removed_hosts_waited_for(
+                    queue_alert_after_s=number_setting("queue_alert_after_s")
+                )
+            )
+    except Exception:
+        logger.warning("queue_removed_servers_read_failed", exc_info=True)
+        return ()
+
+
 async def _look(store: HostPoolRepository | None, refusing_hosts: tuple[str, ...]) -> QueueStatus:
     configuration = execution_configuration()
     try:
@@ -211,6 +235,7 @@ async def _look(store: HostPoolRepository | None, refusing_hosts: tuple[str, ...
         queue=snapshot,
         checked_at=datetime.now(UTC),
         servers_to_update=refusing_hosts if snapshot.get("update_outstanding") else (),
+        removed_servers=() if store is None else await _removed_hosts(store, snapshot),
     )
 
 
@@ -318,10 +343,8 @@ async def _post(payload: dict[str, object]) -> httpx.Response | None:
     async with asyncio.timeout(WEBHOOK_DELIVERY_TIMEOUT_S):
         endpoint = await guard_webhook(url)
         async with (
-            httpx.AsyncClient(
-                timeout=WEBHOOK_TIMEOUT_S,
-                follow_redirects=False,
-                transport=pinned_transport(verify=shared_tls_context()),
+            outbound_client(
+                AddressPolicy.USER_NAMED, timeout=WEBHOOK_TIMEOUT_S, verify=shared_tls_context()
             ) as client,
             client.stream("POST", endpoint.url, json=payload) as response,
         ):
@@ -375,6 +398,7 @@ async def monitor_queue(
             not event or time.monotonic() - last_sent < number_setting("queue_alert_cooldown_s")
         ):
             continue
+        removed = await _removed_hosts(store, snapshot)
         notification = event or _RECOVERY_EVENTS.get(previous, "queue_recovered")
         logger.log(
             logging.ERROR if event else logging.INFO,
@@ -385,6 +409,7 @@ async def monitor_queue(
                 "event": notification,
                 "queue": snapshot,
                 "servers_to_update": list(refusing) if snapshot.get("update_outstanding") else [],
+                "removed_servers": list(removed),
             },
         )
         try:

@@ -23,6 +23,8 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import TYPE_CHECKING
 
+from cloud_agent_shared.runtime_catalog import RUNTIME_CATALOG
+
 if __package__:
     from . import artifact_catalog
 else:  # direct execution from the release directory
@@ -44,12 +46,7 @@ RUNTIME_LABEL_SUFFIX = ".version"
 
 #: Every runtime in the sandbox image, and the binary that reports its version.
 RUNTIME_COMMANDS: dict[str, str] = {
-    "claude-code": "claude",
-    "codex": "codex",
-    "pi": "pi",
-    "opencode": "opencode",
-    "kilo": "kilo",
-    "grok": "grok",
+    entry.name: entry.binary for entry in RUNTIME_CATALOG if entry.image_version
 }
 
 STARTUP_TIMEOUT_S = 90
@@ -529,7 +526,8 @@ def verify_sandbox(image: str, *, suffix: str, keep: bool) -> list[str]:
     if unknown:
         raise SmokeFailure(
             f"these runtimes are labelled but this check has no command for them: {unknown}. "
-            "Add them to RUNTIME_COMMANDS rather than letting them go unverified."
+            "Give their entries in runtime_catalog.py an image_version rather than letting "
+            "them go unverified."
         )
 
     evidence: list[str] = []

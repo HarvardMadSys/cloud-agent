@@ -350,11 +350,13 @@ export interface ApiSchemas {
   };
   /** The queue monitor's decision, with the counts it was made from. */
   AdminQueueStatus: {
-    /** Empty when turns are starting; otherwise `execution_unconfigured`, `queued_without_host`, `queue_not_starting`, `queued_for_server_update`, `queued_without_storage`, `sandbox_restore_failing` or `queue_health_unavailable` (the queue could not be read). */
+    /** Empty when turns are starting; otherwise `execution_unconfigured`, `queued_without_host`, `queue_not_starting`, `queued_for_server_update`, `queued_without_storage`, `sandbox_restore_failing`, `queued_for_removed_host` or `queue_health_unavailable` (the queue could not be read). */
     alarm: string;
     checked_at: string;
-    /** `queued` (turns waiting past the alert age), `unavailable` (of those, turns no serving host may take), `storage_low` (turns that only hosts short of storage or memory could take), `update_outstanding` (turns that wait for a server that takes none until it is updated), `restore_failing` (sandboxes with a waiting turn that several restores have failed), `running`, and when the host and worker signing key is empty `control_signing_key_missing` and `control_signing_key_in_environment`. */
+    /** `queued` (turns waiting past the alert age), `unavailable` (of those, turns no serving host may take), `storage_low` (turns that only hosts short of storage or memory could take), `update_outstanding` (turns that wait for a server that takes none until it is updated), `restore_failing` (sandboxes with a waiting turn that several restores have failed), `host_removed` (turns that can only run on a server that was removed, in none of the counts before), `running`, and when the host and worker signing key is empty `control_signing_key_missing` and `control_signing_key_in_environment`. */
     queue: Record<string, number>;
+    /** The removed servers that the turns of `host_removed` wait for, by name. Empty while that count is 0, and when the names could not be read. */
+    removed_servers: string[];
     /** The servers that turns wait for and that take none until they are updated, by name. Empty while `update_outstanding` is 0. */
     servers_to_update: string[];
   };
@@ -383,6 +385,21 @@ export interface ApiSchemas {
     turn_no: number;
     updated_at: string;
     user_id: string;
+  };
+  /** The turns created within one step. */
+  AdminRunCount: {
+    failed: number;
+    /** When the step starts, also where the window starts later. */
+    since: string;
+    /** Every turn created in it, whatever became of it. */
+    turns: number;
+  };
+  /** How many turns were created in each step of a window, oldest first, without empty steps. */
+  AdminRunCounts: {
+    counts: ApiSchemas['AdminRunCount'][];
+    since: string;
+    step_hours: number;
+    until: string;
   };
   /** Stored activities and usage, with no queue analytics. */
   AdminRunDetail: {
@@ -1933,6 +1950,16 @@ export interface ApiSchemas {
     tool_time_ms?: number | null;
     turn_summary?: ApiSchemas['TurnResourceSummary'] | null;
   };
+  /** How many accounts an announcement to this one state and access would reach now. */
+  AudienceCount: {
+    admission: 'not_applied' | 'pending' | 'approved' | 'rejected' | 'revoked';
+    count: number;
+    status: 'active' | 'suspended';
+  };
+  /** The accounts with a verified address, by state and access; a pair without any is left out. */
+  AudienceResponse: {
+    counts: ApiSchemas['AudienceCount'][];
+  };
   /** The named admin token behind a ``named_token`` actor, whose label is the owner's name. */
   AuditActorToken: {
     id: string;
@@ -2038,20 +2065,26 @@ export interface ApiSchemas {
     source: 'global' | 'environment' | null;
     value: string | null;
   };
-  /** One broadcast and a page of its recipients. */
+  /** One broadcast, its text as every recipient reads it, and a page of its recipients. */
   BroadcastDetailResponse: {
     broadcast: ApiSchemas['BroadcastEntry'];
+    html: string;
     recipients: ApiSchemas['BroadcastRecipientEntry'][];
+    text: string;
     total_recipients: number;
   };
   /** One broadcast as the administration page lists it. */
   BroadcastEntry: {
     created_at: string;
     created_by: string;
+    erased_count: number;
+    failed_count: number;
     id: string;
     recipient_count: number;
     scheduled_at: string | null;
     sent_at: string | null;
+    sent_count: number;
+    skipped_count: number;
     status: 'scheduled' | 'sending' | 'sent' | 'failed' | 'cancelled';
     subject: string;
     target_admissions: string[];
@@ -2072,7 +2105,9 @@ export interface ApiSchemas {
     delivery_problem?: string | null;
     html: string;
     recipient_count: number;
+    sender?: string | null;
     subject: string;
+    takes_request_key?: true;
     text: string;
   };
   /** One recipient's outcome. */
@@ -2874,6 +2909,10 @@ export interface ApiSchemas {
   /** Send now, or at ``scheduled_at``. */
   CreateBroadcastRequest: {
     body_markdown?: string;
+    /** Answer with the message that ``request_key`` stands for, or refuse with ``not_created`` where there is none; never create one. */
+    repeat_only?: boolean;
+    /** Chosen by the caller for one message and repeated when it tries again: a create whose key is known answers with the message that exists and sends nothing. */
+    request_key?: string | null;
     /** Omitted sends within the next pass. Without an offset, UTC. */
     scheduled_at?: string | null;
     subject?: string;
@@ -4546,6 +4585,8 @@ export interface ApiSchemas {
     stalled: 'execution_unconfigured' | 'queued_without_host' | 'queue_not_starting' | null;
     /** Whether the turn named by `job_id` waits because its server has no room to save the chat's files from its last run, which happens before the chat runs again. It says what the server found in the last 150 seconds, also while it tries the turn again. Always false while `stalled` is set. */
     waits_for_disk_space: boolean;
+    /** Whether the turn named by `job_id` can only run on a server that was removed. It starts if an administrator adds that server back; a new chat runs elsewhere. May be true while `stalled` is set, and is then the reason to show. */
+    waits_for_removed_server: boolean;
     /** Whether the turn named by `job_id` needs a new sandbox and waits because every server that could run it is short of storage or memory. Always false while `stalled` or `at_running_turn_cap` is set. */
     waits_for_sandbox_storage: boolean;
     /** Whether the server of the chat of the turn named by `job_id` takes no turns until it is updated. May be true while `stalled` is set, and is then the reason to show. */
@@ -6318,6 +6359,7 @@ export interface ApiSchemas {
     native_memory_import?: boolean;
     parent_job_id?: string | null;
     plugins?: ApiSchemas['SandboxPlugin'][];
+    reads_stages?: boolean;
     reasoning_effort?: string | null;
     repo: string | null;
     repositories?: ApiSchemas['WorkerClaimRepository'][];

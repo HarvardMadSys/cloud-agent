@@ -53,6 +53,7 @@ from cloud_agent_shared.secret_redaction import SecretRedactor
 if TYPE_CHECKING:
     import threading
     from collections.abc import Callable, Mapping, Sequence
+    from contextlib import AbstractContextManager
 
     from cloud_agent_host.claimed_job import (
         ClaimedJob,
@@ -863,13 +864,21 @@ def materialize(
 class GitSourcePrefetch(SourcePrefetch):
     """A new workspace's source of at most ``max_bytes``, made with this module's Git steps."""
 
-    def __init__(self, request: SourceRequest, *, uid: int, gid: int, max_bytes: int) -> None:
+    def __init__(
+        self,
+        request: SourceRequest,
+        *,
+        uid: int,
+        gid: int,
+        max_bytes: int,
+        timed: AbstractContextManager[None] | None = None,
+    ) -> None:
         self._request = request
         self._uid = uid
         self._gid = gid
         self._max_bytes = max_bytes
         self._repository_bases: dict[str, str] = {}
-        super().__init__()
+        super().__init__(timed)
 
     @property
     def repository_bases(self) -> dict[str, str]:

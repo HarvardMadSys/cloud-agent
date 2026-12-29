@@ -1,6 +1,7 @@
 import type { Config } from 'tailwindcss';
 import colors from 'tailwindcss/colors';
 import plugin from 'tailwindcss/plugin';
+import { PHONE_QUERY } from './src/lib/phoneQuery';
 import { ERROR_SCALE } from './src/styles/errorPalette';
 
 export default {
@@ -9,6 +10,8 @@ export default {
   // `hover:` only where a pointer can hover: a tap would leave the hover's look behind.
   future: { hoverOnlyWhenSupported: true },
   theme: {
+    // For `@media theme('phone')` in a stylesheet.
+    phone: PHONE_QUERY,
     extend: {
       colors: {
         // Tailwind's own `gray` is blue-tinted and would read as a second grey beside the zinc
@@ -137,6 +140,8 @@ export default {
     },
   },
   plugins: [
+    // After a control's own classes and before `sm:`, which a phone on its side has too.
+    plugin(({ addVariant }) => addVariant('phone', `@media ${PHONE_QUERY}`)),
     // The width of a list's own column (components/features/admin/list/listFolds.ts): the sidebar
     // beside it can be open, closed or dragged. `list-narrow` is a window of some 1,180px with it.
     plugin(({ addVariant }) => {

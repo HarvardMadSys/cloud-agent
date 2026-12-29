@@ -20,7 +20,10 @@ from urllib.parse import urlsplit
 from cloud_agent.domain.backoff import doubling_backoff
 from cloud_agent.domain.loop_passes import pass_recorder
 from cloud_agent.logging_utils import get_logger
-from cloud_agent.mcp.http_body import IDENTITY_ENCODING_HEADERS, iter_response_bytes
+from cloud_agent.outbound.http_body import (
+    IDENTITY_ENCODING_HEADERS,
+    iter_response_bytes,
+)
 from cloud_agent.settings import SETTINGS_BY_KEY, number_setting
 from cloud_agent_shared.storable_text import is_storable_json, storable_text
 

@@ -15,7 +15,7 @@ import pytest
 
 from cloud_agent import settings
 from cloud_agent.deployment import operational_health as health
-from cloud_agent.mcp.net_policy import UncheckedTarget
+from cloud_agent.outbound.addresses import UncheckedTarget
 from cloud_agent.tokens import ENV_SIGNING_SECRET
 from cloud_agent.workers.offline_hosts import OfflineHostAlerts
 
@@ -88,6 +88,7 @@ def test_queue_alarm(snapshot, expected):
         ({"queued": 1, "unavailable": 1}, "queued_without_host", "queue_recovered"),
         # Its end may be a cancelled message, so it does not say that anything recovered.
         ({"restore_failing": 1}, "sandbox_restore_failing", "sandbox_restore_not_waited_for"),
+        ({"host_removed": 1}, "queued_for_removed_host", "removed_host_not_waited_for"),
     ],
 )
 async def test_monitor_deduplicates_recovers_and_survives_delivery_failure(
@@ -97,7 +98,9 @@ async def test_monitor_deduplicates_recovers_and_survives_delivery_failure(
     healthy = {"queued": 0, "unavailable": 0, "running": 0}
     samples = [failed, failed, failed, failed, healthy, healthy]
     store = SimpleNamespace(
-        hosts_waited_for=AsyncMock(return_value=[]), queue_health=AsyncMock(side_effect=samples)
+        hosts_waited_for=AsyncMock(return_value=[]),
+        queue_health=AsyncMock(side_effect=samples),
+        removed_hosts_waited_for=AsyncMock(return_value=["runner-a"]),
     )
     send = AsyncMock(side_effect=[RuntimeError("receiver down"), None, None])
     monkeypatch.setattr(health, "deliver_alert", send)
@@ -366,6 +369,29 @@ async def test_the_log_names_the_servers_whose_update_turns_wait_for(monkeypatch
     )
 
 
+@pytest.mark.parametrize("readable", [True, False])
+async def test_the_log_names_the_removed_servers_that_turns_wait_for(monkeypatch, caplog, readable):
+    counts = {"queued": 0, "unavailable": 0, "running": 5, "host_removed": 2}
+    names = AsyncMock(return_value=["runner-a"])
+    if not readable:
+        names.side_effect = RuntimeError("database down")
+    store = SimpleNamespace(
+        queue_health=AsyncMock(return_value=counts),
+        hosts_waited_for=AsyncMock(return_value=[]),
+        removed_hosts_waited_for=names,
+    )
+    sent = AsyncMock(side_effect=asyncio.CancelledError)
+    monkeypatch.setattr(health, "deliver_alert", sent)
+
+    with pytest.raises(asyncio.CancelledError):
+        await health.monitor_queue(store, interval_seconds=0)
+
+    (record,) = [r for r in caplog.records if r.message == "queued_for_removed_host"]
+    assert record.removed_servers == (["runner-a"] if readable else [])
+    # The webhook gets counts only.
+    sent.assert_awaited_once_with("queued_for_removed_host", counts)
+
+
 def _receiver(monkeypatch: pytest.MonkeyPatch, answer: Any) -> list[httpx.Request]:
     """A saved webhook on a public address, whose receiver gives ``answer`` or raises it."""
     monkeypatch.setenv(health.ENV_ALERT_WEBHOOK, "https://alerts.example/hooks/secret")
@@ -378,7 +404,9 @@ def _receiver(monkeypatch: pytest.MonkeyPatch, answer: Any) -> list[httpx.Reques
             raise answer
         return answer
 
-    monkeypatch.setattr(health, "pinned_transport", lambda **_: httpx.MockTransport(handle))
+    monkeypatch.setattr(
+        "cloud_agent.outbound.clients.pinned_transport", lambda **_: httpx.MockTransport(handle)
+    )
     return received
 
 
@@ -524,7 +552,9 @@ async def test_a_test_alert_changes_nothing_about_the_real_ones(monkeypatch, sta
         return httpx.Response(status if event == "test_alert" else 200)
 
     _receiver(monkeypatch, None)
-    monkeypatch.setattr(health, "pinned_transport", lambda **_: httpx.MockTransport(handle))
+    monkeypatch.setattr(
+        "cloud_agent.outbound.clients.pinned_transport", lambda **_: httpx.MockTransport(handle)
+    )
     stranded = {"queued": 1, "unavailable": 1, "running": 0}
     healthy = {"queued": 0, "unavailable": 0, "running": 0}
     looks = iter([stranded, stranded, stranded, healthy, healthy, stranded, stranded])

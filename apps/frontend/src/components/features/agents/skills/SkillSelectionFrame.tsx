@@ -3,10 +3,10 @@
 import Link from 'next/link';
 import { useRef, type ReactNode, type RefObject } from 'react';
 import { useLocale } from '@/components/providers';
+import { Button } from '@/components/ui/Button';
 import { DialogFrame } from '@/components/ui/DialogFrame';
 import { SwapFade } from '@/components/ui/SwapFade';
 import { LoadingLine } from '@/components/ui/LoadingLine';
-import { SKILL_BUTTON, SKILL_PRIMARY } from './SkillDialog';
 
 /**
  * The conversation's Skills dialog around its list. The list has one height
@@ -49,12 +49,10 @@ export function SkillSelectionFrame({
           <Link href="/settings/plugins" className="mr-auto text-sm text-secondary underline">
             {t('skills.manage')}
           </Link>
-          <button type="button" onClick={onClose} className={SKILL_BUTTON}>
-            {t('skills.cancel')}
-          </button>
-          <button type="button" disabled={!onApply} onClick={onApply} className={SKILL_PRIMARY}>
+          <Button onClick={onClose}>{t('skills.cancel')}</Button>
+          <Button look="primary" disabled={!onApply} onClick={onApply}>
             {t('skills.apply')}
-          </button>
+          </Button>
         </>
       }
     >

@@ -366,28 +366,45 @@ async def test_an_unfinished_move_alerts_once_in_the_final_hour(monkeypatch):
     ]
 
 
-@pytest.mark.parametrize(("running", "noun"), [(1, "turn"), (2, "turns")])
-async def test_a_draining_move_counts_its_running_turns(running, noun):
+@pytest.mark.parametrize(
+    ("turns", "others", "lasts", "left"),
+    [
+        (1, 0, None, "1 running turn"),
+        (2, 0, None, "2 running turns"),
+        (0, 1, None, "1 environment run, sign-in or fork"),
+        (1, 2, None, "1 running turn and 2 environment runs, sign-ins or forks"),
+        # The switch must begin 40 minutes before the lease ends: from then on only turns hold it.
+        (0, 1, 41, "1 environment run, sign-in or fork"),
+        (0, 1, 39, None),
+        (1, 1, 39, "1 running turn"),
+    ],
+)
+async def test_a_draining_move_waits_for_what_it_would_cut_off(turns, others, lasts, left):
     wait = AsyncMock()
     reconciler = SimpleNamespace(
-        repository=SimpleNamespace(running_attempts=AsyncMock(return_value=running)),
-        host_pool=SimpleNamespace(),
+        repository=SimpleNamespace(
+            running_attempts=AsyncMock(return_value=turns),
+            work_beside_turns=AsyncMock(return_value=others),
+        ),
+        host_pool=SimpleNamespace(get_host=AsyncMock(return_value=None)),
         bootstrap=None,
         commands=None,
         steps=SimpleNamespace(wait=wait),
     )
     mover = ComputeRotation(reconciler)  # type: ignore[arg-type]
     operation = {"id": "rotate-1", "result": {"hold_set": True}}
+    expires = None if lasts is None else datetime.now(UTC) + timedelta(minutes=lasts)
     drained = await mover._drained(
-        operation, {"expires_at": None}, {"host": "compute-a"}, AsyncMock(return_value=True)
+        operation, {"expires_at": expires}, {"host": "compute-a"}, AsyncMock(return_value=True)
     )
-    assert drained is False
-    wait.assert_awaited_once_with(
-        operation,
-        "draining",
-        f"New work is paused; waiting for {running} running {noun} to finish.",
-        retry=15,
-    )
+    assert drained is (left is None)
+    if left is not None:
+        wait.assert_awaited_once_with(
+            operation,
+            "draining",
+            f"New work is paused; waiting for {left} to finish.",
+            retry=15,
+        )
 
 
 async def test_replacement_profile_keeps_the_source_release_and_bundle():

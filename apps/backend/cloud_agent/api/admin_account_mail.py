@@ -10,11 +10,12 @@ from __future__ import annotations
 
 import secrets
 from datetime import UTC, datetime, timedelta
+from typing import TYPE_CHECKING, Any
 
 from fastapi import APIRouter, BackgroundTasks, Depends, Query, Request
 
 from cloud_agent.accounts.broadcast import RenderedBroadcast, broadcast_mail, render_broadcast
-from cloud_agent.accounts.delivery import delivery_refusal
+from cloud_agent.accounts.delivery import delivery_refusal, mail_sender
 from cloud_agent.api._local_auth import (
     LocalAuthRoute,
     account_mailer,
@@ -24,6 +25,8 @@ from cloud_agent.api._local_auth import (
 from cloud_agent.api.deps import get_client_ip, verify_admin_access
 from cloud_agent.api.errors import typed_error
 from cloud_agent.schemas.accounts import (
+    AudienceCount,
+    AudienceResponse,
     BroadcastDetailResponse,
     BroadcastEntry,
     BroadcastPreviewRequest,
@@ -33,6 +36,9 @@ from cloud_agent.schemas.accounts import (
     CreateBroadcastRequest,
     OkResponse,
 )
+
+if TYPE_CHECKING:
+    from cloud_agent.ports.accounts import AccountBroadcasts
 
 router = APIRouter(
     prefix="/v1/admin/account-mail",
@@ -108,7 +114,17 @@ async def preview(
             if account_mailer(request).configured
             else NO_TRANSPORT
         ),
+        sender=mail_sender(),
     )
+
+
+@router.get("/audience", response_model=AudienceResponse)
+async def audience(
+    request: Request, _admin: str = Depends(verify_admin_access)
+) -> AudienceResponse:
+    """How many accounts each choice of state and access would reach now."""
+    rows = await local_accounts(request).broadcast_audience_counts()
+    return AudienceResponse(counts=[AudienceCount(**row) for row in rows])
 
 
 @router.post("/test", response_model=OkResponse, dependencies=[Depends(require_json)])
@@ -137,6 +153,51 @@ async def send_test(
     return OkResponse()
 
 
+def _asked(
+    subject: str,
+    text: str,
+    template_key: str | None,
+    statuses: list[str],
+    admissions: list[str],
+    scheduled_at: datetime | None,
+) -> tuple[object, ...]:
+    """What makes two requests the same message. The HTML follows from these and the release."""
+    return subject, text, template_key, set(statuses), set(admissions), scheduled_at
+
+
+async def _already_created(
+    accounts: AccountBroadcasts, body: CreateBroadcastRequest, rendered: RenderedBroadcast
+) -> dict[str, Any] | None:
+    """The message an earlier request with this key created, or ``None``."""
+    if body.request_key is None:
+        return None
+    found = await accounts.broadcast_of_request(body.request_key)
+    if found is None:
+        return None
+    row, text = found
+    if _asked(
+        row["subject"],
+        text,
+        row["template_key"],
+        row["target_statuses"],
+        row["target_admissions"],
+        row["scheduled_at"],
+    ) != _asked(
+        rendered.subject,
+        rendered.text,
+        body.template_key,
+        list(body.target_statuses),
+        list(body.target_admissions),
+        body.scheduled_at,
+    ):
+        raise typed_error(
+            409,
+            "request_key_reused",
+            "This announcement was already accepted, with other content than now.",
+        )
+    return row
+
+
 @router.post(
     "", response_model=BroadcastEntry, status_code=201, dependencies=[Depends(require_json)]
 )
@@ -146,14 +207,22 @@ async def create(
     background: BackgroundTasks,
     admin: str = Depends(verify_admin_access),
 ) -> BroadcastEntry:
-    """Fix the recipients now and send at ``scheduled_at``, or within the next pass."""
-    _require_mail(request)
+    """Fix the recipients now and send at ``scheduled_at``, or within the next pass.
+
+    A ``request_key`` that is known answers with its message as it stands now, before
+    anything that would refuse a new one: its time may have passed since.
+    """
     rendered = _render(body)
+    accounts = local_accounts(request)
+    if (existing := await _already_created(accounts, body, rendered)) is not None:
+        return BroadcastEntry(**existing)
+    if body.repeat_only:
+        raise typed_error(404, "not_created", "No earlier request created this announcement.")
+    _require_mail(request)
     _require_deliverable(rendered)
     _require_to_come(body)
-    accounts = local_accounts(request)
     broadcast_id = secrets.token_hex(16)
-    await accounts.create_broadcast(
+    count = await accounts.create_broadcast(
         broadcast_id=broadcast_id,
         subject=rendered.subject,
         body_html=rendered.html,
@@ -164,7 +233,13 @@ async def create(
         scheduled_at=body.scheduled_at,
         created_by=admin,
         admin_ip=get_client_ip(request),
+        request_key=body.request_key,
     )
+    if count is None:
+        # Another request with this key created it since the look above.
+        existing = await _already_created(accounts, body, rendered)
+        assert existing is not None
+        return BroadcastEntry(**existing)
     detail = await accounts.broadcast_detail(broadcast_id=broadcast_id, limit=1, offset=0)
     assert detail is not None
     return BroadcastEntry(**detail[0])
@@ -190,7 +265,7 @@ async def detail(
     offset: int = Query(0, ge=0, le=1_000_000),
     _admin: str = Depends(verify_admin_access),
 ) -> BroadcastDetailResponse:
-    """One broadcast and each recipient's outcome."""
+    """One broadcast, its text and each recipient's outcome."""
     found = await local_accounts(request).broadcast_detail(
         broadcast_id=broadcast_id, limit=limit, offset=offset
     )
@@ -199,6 +274,8 @@ async def detail(
     row, recipients, total = found
     return BroadcastDetailResponse(
         broadcast=BroadcastEntry(**row),
+        html=row["body_html"],
+        text=row["body_text"],
         recipients=[BroadcastRecipientEntry(**recipient) for recipient in recipients],
         total_recipients=total,
     )

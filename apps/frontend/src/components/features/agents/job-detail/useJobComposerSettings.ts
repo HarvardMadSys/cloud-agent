@@ -6,7 +6,10 @@ import { type AgentConfigApi, type AgentJobApi } from '@/lib/api/agents';
 import { useEffect, useMemo, useState } from 'react';
 import { isActiveJobState } from '../conversationJob';
 import { subscriptionState } from '../subscriptionState';
-import { isSubscriptionId, subscriptionSources } from '@/components/features/agents/models/providedModels';
+import {
+  isSubscriptionId,
+  subscriptionSources,
+} from '@/components/features/agents/models/providedModels';
 import type { InheritedModel } from '../composer/ConversationComposer';
 import { effortFits, effortOffer } from '@/components/features/agents/models/effort';
 import {

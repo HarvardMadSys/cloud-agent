@@ -6,7 +6,6 @@ import { Button } from '@/components/ui/Button';
 import { scanSshServer, verifySshServer, type SshServerApi } from '@/lib/api/sshServers';
 import { useAction } from '@/lib/useAction';
 import { DialogFrame } from '@/components/ui/DialogFrame';
-import { BUTTON, WAITING } from './sshStyles';
 import { ErrorText } from '@/components/ui/ErrorText';
 import { CopyButton } from '@/components/ui/CopyButton';
 
@@ -87,9 +86,9 @@ export function SshCheckDialog({
         footer={
           // The step pressed went with the check it passed. Close takes focus, not the x in the
           // corner.
-          <button type="button" autoFocus onClick={onClose} className={BUTTON}>
+          <Button autoFocus onClick={onClose}>
             {t('ssh.close')}
-          </button>
+          </Button>
         }
       >
         <p role="status" className="text-sm text-status-success">
@@ -141,14 +140,13 @@ export function SshCheckDialog({
           <>
             <section>
               <h3 className="font-medium">{t('ssh.stepScan')}</h3>
-              <button
-                type="button"
-                aria-disabled={busy !== false}
+              <Button
+                held={busy !== false}
                 onClick={() => void take('scan', () => scanSshServer(server))}
-                className={`${BUTTON} ${WAITING} mt-2`}
+                className="mt-2"
               >
                 {busy === 'scan' ? t('ssh.scanning') : t('ssh.scan')}
-              </button>
+              </Button>
             </section>
             {server.scan ? (
               <section>

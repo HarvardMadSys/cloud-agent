@@ -22,6 +22,7 @@ const ALLOWED: Record<string, string> = {
   'components/ui/ScrollArea.tsx': 'the part',
   'components/ui/CodeBox.tsx': 'a box inside a page, whose height is one of its two sizes',
   'components/features/agents/composer/PendingMessageQueue.tsx': 'a box whose height is a fold',
+  'components/features/agents/conversation/NativeQuestionPrompt.tsx': 'a card of limited height',
   'components/features/agents/conversation/ToolCallReadingView.tsx': 'a box in the transcript',
   'components/features/agents/skills/SkillSelectionFrame.tsx': 'a box in a dialog that scrolls',
   'components/features/agents/trajectory/TrajectoryOverviewCard.tsx': 'a card over the step list',
