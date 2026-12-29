@@ -81,7 +81,7 @@ modules = [
 [host]
 title = "Host"
 package = "cloud_agent_host"
-max_exceptions = 14
+max_exceptions = 12
 layers = [
     { name = "programs", holds = "The runner and the Sandbox Manager: their commands, routes, claims and turns", modules = [
         "archive_relay", "candidate_check", "claimed_job", "control_plane_answers", "control_plane_client",
@@ -98,7 +98,7 @@ layers = [
         "loopback_service", "member_setup", "model_passthrough", "model_request_log", "native_memories",
         "native_process_input", "platform_instructions", "protocol_translator", "resident_launch_config",
         "resident_probe", "resident_transport", "retained_workspace", "runtimes", "sandbox_browser",
-        "sandbox_incidents", "sandbox_mcp", "setup", "ssh_access", "subscription_sign_in", "upload_import",
+        "sandbox_incidents", "sandbox_mcp", "setup", "ssh_access", "subscription_sign_in",
         "workspace_download", "workspace_git", "workspace_history",
     ] },
     { name = "sandbox", holds = "The container of one group: its members, files, terminals and markers", modules = [
@@ -120,7 +120,7 @@ layers = [
         "guest_json", "harness_event", "host_credential", "line_guard", "logging_utils", "loops",
         "measurement_delivery", "normalized_event", "operation_call", "project_repositories",
         "refused_call", "reply_preview", "request_meter", "session_lifecycle", "shared_client",
-        "shortened_record", "stream_deltas", "stream_redaction", "unreadable_fields",
+        "shortened_record", "stream_deltas", "stream_redaction", "unreadable_fields", "upload_receipts",
     ] },
 ]
 
@@ -139,8 +139,6 @@ sessions = [
     "native_memories -> sandbox_manager_client (types)",
     "resident_probe -> sandbox_manager_client",
     "retained_workspace -> manager_api.workspace_commands",
-    "upload_import -> claimed_job (types)",
-    "upload_import -> control_plane_client (types)",
     "workspace_git -> manager_api.workspace_commands",
     # Step 2, `Call`, as above.
     "subscription_sign_in -> manager_api.models (types)",

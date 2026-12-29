@@ -372,7 +372,7 @@ def _run_new_chat(
 
 def test_recovered_initial_archive_imports_a_replacement_jobs_new_uploads(monkeypatch, tmp_path):
     monkeypatch.setattr(
-        "cloud_agent_host.upload_import.credential_path", lambda: tmp_path / "host.json"
+        "cloud_agent_host.upload_receipts.credential_path", lambda: tmp_path / "host.json"
     )
     recovered_base = "c" * 40
     replacement = replace(

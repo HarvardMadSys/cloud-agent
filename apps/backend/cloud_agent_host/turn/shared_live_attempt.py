@@ -115,7 +115,7 @@ from cloud_agent_host.turn.turn_stream import (
     _stream_shared_agent_turn,
     _TurnOutcome,
 )
-from cloud_agent_host.upload_import import import_uploads as _import_uploads
+from cloud_agent_host.turn.upload_import import import_uploads as _import_uploads
 from cloud_agent_shared import operation_profiling
 from cloud_agent_shared.contract.manager_members import DISK_FULL, SETTLE, SharedSettleRequest
 from cloud_agent_shared.contract.manager_start import CheckpointRead

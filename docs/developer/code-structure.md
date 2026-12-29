@@ -92,8 +92,7 @@ HOST  cloud_agent_host/
                 platform_instructions  protocol_translator  resident_launch_config
                 resident_probe  resident_transport  retained_workspace  runtimes
                 sandbox_browser  sandbox_incidents  sandbox_mcp  setup  ssh_access
-                subscription_sign_in  upload_import  workspace_download  workspace_git
-                workspace_history
+                subscription_sign_in  workspace_download  workspace_git  workspace_history
   sandbox       container.chat_sandbox  container.chat_sandbox_create
                 container.chat_sandbox_exec  container.chat_sandbox_listing
                 container.chat_sandbox_members  container.chat_sandbox_observation
@@ -111,6 +110,7 @@ HOST  cloud_agent_host/
                 measurement_delivery  normalized_event  operation_call  project_repositories
                 refused_call  reply_preview  request_meter  session_lifecycle  shared_client
                 shortened_record  stream_deltas  stream_redaction  unreadable_fields
+                upload_receipts
 ```
 
 | Program | Layer | What it holds |
