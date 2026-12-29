@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import itertools
 import json
 from typing import TYPE_CHECKING, Any
 from urllib.parse import parse_qs, urlsplit
@@ -330,6 +331,50 @@ def _steps(named: list[str], granted: list[str], **options: Any) -> list[str]:
 def test_asking_for_less_comes_to_an_end(named, granted, expected) -> None:
     assert _steps(named, granted, may_name_none=True) == expected
     assert _steps(named, granted, may_name_none=False) == expected[:-1]
+
+
+def test_every_sequence_of_refusals_ends() -> None:
+    """Whichever error the issuer gives each time, and whatever was granted before."""
+    every = ("a", "b", oauth.OFFLINE_ACCESS)
+    sets = [held for size in range(4) for held in itertools.combinations(every, size)]
+
+    def follow(asked: tuple[str, ...] | None, seen: list[frozenset[str]], **known: Any) -> None:
+        if asked is None:
+            return
+        assert frozenset(asked) not in seen, (asked, seen, known)
+        for error in ("invalid_scope", "invalid_request"):
+            again = oauth.fewer_scopes(asked, error=error, **known)
+            follow(again, [*seen, frozenset(asked)], **known)
+
+    for named, granted, none in itertools.product(sets, sets, (True, False)):
+        for first in sets:
+            follow(first, [], named=named, granted=granted, may_name_none=none)
+
+
+def test_a_refused_prompt_does_not_go_back_to_what_was_refused_before() -> None:
+    known = {"named": ("b",), "granted": ("b", "offline_access")}
+    asked = ("b", "offline_access")
+    for none, expected in ((True, ()), (False, None)):
+        again = oauth.fewer_scopes(asked, error="invalid_request", may_name_none=none, **known)
+        assert again == expected
+
+
+@pytest.mark.parametrize("issuer_lists_its_own", [True, False])
+def test_a_scope_the_issuer_does_not_allow_leaves_the_others(
+    scoped, store, issuer_lists_its_own
+) -> None:
+    """The server begins to name it, and its owner could sign in before."""
+    scoped.valid_scopes = {"user"}
+    scoped.issuer_scopes = ["user"] if issuer_lists_its_own else None
+    connection_id = _connection(store)
+    with _client(store) as client:
+        assert _sign_in(client, scoped, connection_id)["mcp_authorized"] == "1"
+        scoped.resource_scopes = ["user", "new"]
+        assert _sign_in(client, scoped, connection_id)["mcp_authorized"] == "1"
+        assert scoped.asked == ["user", "user"]
+        # And for an owner who never signed in, where the issuer says what it allows.
+        if issuer_lists_its_own:
+            assert _sign_in(client, scoped, _connection(store))["mcp_authorized"] == "1"
 
 
 def test_a_refusal_with_a_state_nobody_started_is_shown(scoped, store) -> None:

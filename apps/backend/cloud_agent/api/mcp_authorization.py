@@ -195,9 +195,12 @@ async def _asked_again(
     started = await _started_flow(job_store, provider, state=state, session_user=session_user)
     if isinstance(started, Response) or started.uses_github_client:
         return None
+    event = "agent_mcp_scopes_retry_failed"
+    failure = {"event": event, "connection_id": started.flow["connection_id"]}
     try:
         slot = MCP_SIGN_IN_SLOTS.acquire(session_user)
     except HTTPException:
+        logger.warning(event, extra={**failure, "reason": "too many sign-ins at once"})
         return None
     try:
         _, identity = _parties(started.flow)
@@ -209,7 +212,8 @@ async def _asked_again(
             error=error,
             policy=_policy(),
         )
-    except (CredentialCipherError, oauth.OAuthError, Refused, Unavailable):
+    except (CredentialCipherError, oauth.OAuthError, Refused, Unavailable) as exc:
+        logger.warning(event, extra={**failure, "reason": str(exc)})
         return None
     finally:
         slot.release()

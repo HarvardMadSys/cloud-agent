@@ -511,6 +511,21 @@ def scopes_granted_before(granted: Sequence[str], named: Sequence[str]) -> tuple
     return tuple(dict.fromkeys((*granted, *offline))) if granted else ()
 
 
+def registrable_scopes(
+    metadata: AuthorizationServerMetadata, scopes: Sequence[str], granted: Sequence[str]
+) -> tuple[tuple[str, ...], ...]:
+    """The scopes to register a client for, each tried once the issuer called the one before invalid.
+
+    A server may name a scope that its issuer does not allow. So after all of ``scopes`` come those
+    that the issuer lists too, or else the ones it granted before, and then none by name, for which
+    the issuer chooses the client's itself.
+    """
+    listed = tuple(scope for scope in scopes if scope in metadata.scopes_supported)
+    if not listed or len(listed) == len(scopes):
+        listed = scopes_granted_before(granted, scopes)
+    return tuple(dict.fromkeys((tuple(scopes), listed, ())))
+
+
 def fewer_scopes(
     asked: Sequence[str],
     *,
@@ -537,12 +552,15 @@ def fewer_scopes(
         if step or may_name_none
     }
     order, refused = list(steps), frozenset(asked)
+    if refused not in steps:
+        return None
+    later = order[order.index(refused) + 1 :]
     if error == "invalid_request" and OFFLINE_ACCESS in refused:
         # It may mean the prompt that goes with the scope.
-        return steps.get(refused - {OFFLINE_ACCESS})
-    if error != "invalid_scope" or refused not in steps or refused == order[-1]:
+        later = [step for step in later if OFFLINE_ACCESS not in step]
+    elif error != "invalid_scope":
         return None
-    return steps[order[order.index(refused) + 1]]
+    return steps[later[0]] if later else None
 
 
 def same_issuer(left: str, right: str | None) -> bool:

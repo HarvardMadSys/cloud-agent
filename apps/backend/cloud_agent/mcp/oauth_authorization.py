@@ -345,34 +345,38 @@ async def _register_client(
     base_url: str,
     connection_id: int,
     scopes: tuple[str, ...],
-) -> oauth.ClientIdentity:
-    """Register dynamically, for the scopes this sign-in asks for: an issuer may allow no other."""
+    granted: tuple[str, ...],
+) -> tuple[oauth.ClientIdentity, tuple[str, ...]]:
+    """Register dynamically, for the scopes this sign-in asks for: an issuer may allow no other.
+
+    With the client, the scopes to ask for with it.
+    """
     if not metadata.registration_endpoint:
         raise _invalid("this authorization server has no registration endpoint")
     auth_method = oauth.choose_registration(metadata).auth_method
-    body = oauth.registration_request_body(
-        client_name=application_name(),
-        redirect_uris=[callback_url(base_url, connection_id)],
-        scopes=scopes,
-        auth_method=auth_method,
-    )
-    try:
+    tries = oauth.registrable_scopes(metadata, scopes, granted)
+    for registered in tries:
+        body = oauth.registration_request_body(
+            client_name=application_name(),
+            redirect_uris=[callback_url(base_url, connection_id)],
+            scopes=registered,
+            auth_method=auth_method,
+        )
         try:
             payload = await post_json(metadata.registration_endpoint, body, policy=policy)
-        except RegistrationInvalid:
-            if not body.pop("scope", None):
+            break
+        except RegistrationRefused as exc:
+            if isinstance(exc, RegistrationInvalid) and registered != tries[-1]:
+                continue
+            if metadata.allows_public_clients():
                 raise
-            # It may know none of the scopes its server names. It then chooses the client's itself.
-            payload = await post_json(metadata.registration_endpoint, body, policy=policy)
-    except RegistrationRefused as exc:
-        if metadata.allows_public_clients():
-            raise
-        raise oauth.OAuthError(
-            "this server requires a registered client secret and does not allow "
-            "automatic registration. Provide a client id and secret for it.",
-            kind="client_registration_required",
-        ) from exc
-    return oauth.parse_registration_response(payload, asked_for=auth_method)
+            raise oauth.OAuthError(
+                "this server requires a registered client secret and does not allow "
+                "automatic registration. Provide a client id and secret for it.",
+                kind="client_registration_required",
+            ) from exc
+    identity = oauth.parse_registration_response(payload, asked_for=auth_method)
+    return identity, registered or scopes
 
 
 def _automatic_client(row: Mapping[str, Any]) -> oauth.ClientIdentity | None:
@@ -409,15 +413,16 @@ async def _registered_client(
     made before. With each, the scopes to ask for: the former client may be allowed no more than
     it was granted.
     """
+    granted = tuple(row.get("scopes") or ())
     try:
-        identity = await _register_client(
+        return await _register_client(
             metadata,
             policy=policy,
             base_url=base_url,
             connection_id=connection_id,
             scopes=scopes,
+            granted=granted,
         )
-        return identity, scopes
     except (Refused, oauth.OAuthError) as exc:
         client = _automatic_client(row)
         redirect_uri = callback_url(base_url, connection_id)
@@ -429,7 +434,6 @@ async def _registered_client(
         logger.warning(
             event, extra={"event": event, "connection_id": connection_id, "reason": str(exc)}
         )
-        granted = tuple(row.get("scopes") or ())
         return client, oauth.scopes_granted_before(granted, scopes) or scopes
 
 
