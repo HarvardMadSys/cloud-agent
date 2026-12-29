@@ -42,6 +42,7 @@ from cloud_agent_host.container.sandbox import (
 from cloud_agent_host.environment_preparation import EnvironmentPreparation
 from cloud_agent_host.ephemeral_sign_in import EphemeralSignInManager
 from cloud_agent_host.logging_utils import configure_process_logging, get_logger
+from cloud_agent_host.loops import HostLoops
 from cloud_agent_host.manager_api.archives import ArchiveRoutes
 from cloud_agent_host.manager_api.calls import (
     _CommandSlots,
@@ -193,6 +194,7 @@ def _shared_supervisor(
     *,
     idle_timeout_s: float,
     archive_controller: SandboxArchiveController | None,
+    loops: HostLoops,
 ) -> SharedChatSessionSupervisor:
     """The supervisor this app serves, holding the app's archive policy."""
     if injected is None:
@@ -203,6 +205,7 @@ def _shared_supervisor(
             idle_timeout_s=idle_timeout_s,
             archive_policy=ControllerArchivePolicy(archive_controller),
             memory=MemoryProbe(kata=retained_manager.backend.runtime == KATA_RUNTIME),
+            loops=loops,
         )
     if archive_controller is not None and injected.archive_policy != ControllerArchivePolicy(
         archive_controller
@@ -360,20 +363,24 @@ def create_app(
         archive_controller, checkpoint_store = _archive_parts(
             retained_manager, token=expected_token, incidents=incidents
         )
+    loops = HostLoops()
     shared_supervisor = _shared_supervisor(
         shared_session_supervisor,
         retained_manager,
         idle_timeout_s=local_settings["chat_idle_timeout_s"],
         archive_controller=archive_controller,
+        loops=loops,
     )
     terminals = _TerminalManager(
         idle_ttl_s=idle_ttl_s,
         hard_ttl_s=hard_ttl_s,
         max_sessions=max_sessions,
+        loops=loops,
     )
     ephemeral_sign_ins = EphemeralSignInManager(
         retained_manager=retained_manager,
         runner=ephemeral_sign_in_runner,
+        loops=loops,
     )
     endpoint_calls = _EndpointLifecycleCalls()
     context = ManagerContext(
