@@ -124,10 +124,10 @@ export function GoalBar({
               <span
                 className={`inline-flex items-center gap-1 rounded-md px-1.5 py-0.5 ${
                   paused
-                    ? 'bg-amber-50 text-amber-800 dark:bg-amber-400/10 dark:text-amber-200'
+                    ? 'bg-status-warning-tint text-status-warning'
                     : waiting
                       ? 'bg-gray-100 text-gray-600 dark:bg-white/5 dark:text-gray-300'
-                      : 'bg-emerald-50 text-emerald-800 dark:bg-emerald-400/10 dark:text-emerald-200'
+                      : 'bg-status-success-tint text-status-success'
                 }`}
               >
                 <StatusIcon

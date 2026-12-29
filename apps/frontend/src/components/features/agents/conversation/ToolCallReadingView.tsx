@@ -158,7 +158,7 @@ export function ExitCodeBadge({ code }: { code: number }) {
       className={`inline-flex shrink-0 items-center rounded px-1.5 py-0.5 font-mono text-[12px] ${
         code === 0
           ? 'bg-gray-100 text-gray-600 dark:bg-white/5 dark:text-gray-400'
-          : 'bg-rose-50 text-rose-700 dark:bg-rose-500/10 dark:text-rose-300'
+          : 'bg-status-error-tint text-status-error'
       }`}
     >
       {t('toolCall.exitCode', { code })}

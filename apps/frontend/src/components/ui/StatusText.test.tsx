@@ -6,10 +6,10 @@ import { Badge } from './Badge';
 import { StatusText, type StatusTone } from './StatusText';
 
 const DOTS: Record<StatusTone, string> = {
-  success: 'bg-status-success',
-  info: 'bg-status-info',
-  warning: 'bg-status-warning',
-  error: 'bg-status-error',
+  success: 'bg-status-success-mark',
+  info: 'bg-status-info-mark',
+  warning: 'bg-status-warning-mark',
+  error: 'bg-status-error-mark',
   neutral: 'bg-border-strong',
 };
 

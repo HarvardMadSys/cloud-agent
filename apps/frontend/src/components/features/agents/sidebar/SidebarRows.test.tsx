@@ -126,12 +126,15 @@ describe('conversation status in sidebar rows', () => {
     expect(screen.getByRole('link')).toHaveAccessibleDescription('Done');
   });
 
-  it('draws every mark in one circle with its own line, and colours only those that ask for the owner', () => {
+  it('draws every mark in one circle with its own line, and leaves only a queued task grey', () => {
     const cases = [
-      [{ state: 'running', conversationState: 'running', signInWait: true }, 'text-status-warning'],
-      [{ state: 'failed', conversationState: 'failed' }, 'text-status-error'],
-      [{ state: 'done', conversationState: 'idle' }, 'text-status-info'],
-      [{ state: 'running', conversationState: 'running' }, 'text-muted'],
+      [
+        { state: 'running', conversationState: 'running', signInWait: true },
+        'text-status-warning-line',
+      ],
+      [{ state: 'failed', conversationState: 'failed' }, 'text-status-error-mark'],
+      [{ state: 'done', conversationState: 'idle' }, 'text-status-success-mark'],
+      [{ state: 'running', conversationState: 'running' }, 'text-status-info-mark'],
       [{ state: 'done', conversationState: 'queued' }, 'text-muted'],
     ] as const;
     const shapes = cases.map(([job, colour]) => {
@@ -257,7 +260,7 @@ describe('conversation status in sidebar rows', () => {
     expect(
       screen
         .getByRole('img', { name: 'Waiting for sign-in' })
-        .querySelector('svg.text-status-warning'),
+        .querySelector('svg.text-status-warning-line'),
     ).not.toBeNull();
     expect(screen.queryByLabelText('Failed')).not.toBeInTheDocument();
   });

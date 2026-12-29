@@ -20,12 +20,12 @@ import type { TrajectoryStep } from './trajectorySteps';
 const STATUS: Record<string, { mark: string; tone: string; words: TranslationKey }> = {
   completed: {
     mark: '✓',
-    tone: 'text-emerald-700 dark:text-emerald-400',
+    tone: 'text-status-success',
     words: 'trajectory.task.status.completed',
   },
   in_progress: {
     mark: '•',
-    tone: 'text-amber-700 dark:text-amber-400',
+    tone: 'text-status-warning',
     words: 'trajectory.task.status.inProgress',
   },
   pending: { mark: '○', tone: 'text-muted', words: 'trajectory.task.status.pending' },
@@ -86,8 +86,8 @@ export function PlanChecklist({
 }
 
 const OUTCOME_TONE: Record<RunOutcome, string> = {
-  completed: 'text-emerald-700 dark:text-emerald-400',
-  failed: 'text-red-600 dark:text-red-400',
+  completed: 'text-status-success',
+  failed: 'text-status-error',
   stopped: 'text-muted',
   cancelled: 'text-muted',
 };

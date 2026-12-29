@@ -17,7 +17,9 @@ const NEUTRAL = new Set(['gray', 'zinc']);
 
 function tints(classes: string[]): string[] {
   const found = classes.flatMap((name) => {
-    const [, palette] = /^bg-([a-z]+)-\d+(?:\/.+)?$/.exec(splitClass(name).utility) ?? [];
+    const { utility } = splitClass(name);
+    if (/^bg-status-[a-z]+-tint(?:\/.+)?$/.test(utility)) return ['status'];
+    const [, palette] = /^bg-([a-z]+)-\d+(?:\/.+)?$/.exec(utility) ?? [];
     return palette === undefined || NEUTRAL.has(palette) ? [] : [palette];
   });
   return [...new Set(found)];

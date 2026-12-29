@@ -6,7 +6,7 @@ import { LocaleProvider } from '@/components/providers/LocaleProvider';
 import { contrast, NON_TEXT, THEMES, themeColor } from '@/styles/colorTestSupport';
 import { RunStatusPill } from './job-detail/RunStatusPill';
 import { runState } from './runState';
-import { RUN_STATE_TONES, TONE_FILL } from './stateTones';
+import { RUN_STATE_TONES, TONE_FILL, TONE_GROUND } from './stateTones';
 import { RowMark } from '@/test/rowMark';
 import type { AgentJob } from './types';
 
@@ -57,7 +57,7 @@ it.each([
       return;
     }
     const icon = screen.getByRole('img', { name: iconLabel });
-    expect(colour(icon.querySelector('[class*="text-"]'))).toBe(working ? 'muted' : expected);
+    expect(colour(icon.querySelector('[class*="text-"]'))).toBe(expected);
   },
 );
 
@@ -149,14 +149,14 @@ it.each([
 );
 
 // The pill's dot carries the state as a graphic, so each state's colour needs
-// 3:1 on the pill's ground (`bg-surface-muted`) in both themes, at full
+// 3:1 on the pill's ground (`TONE_GROUND`) in both themes, at full
 // strength once the run has ended (WCAG 1.4.11). The pulse of a live state
 // is held to the same at its faintest in `mutedTextContrast.test.ts`.
 it.each(THEMES)(
   'draws every state at 3:1 or more on the pill’s ground in the %s theme',
   (theme) => {
-    const ground = themeColor(theme, 'surface-muted');
     for (const [state, tone] of Object.entries(RUN_STATE_TONES)) {
+      const ground = themeColor(theme, TONE_GROUND[tone].replace(/^bg-/, ''));
       const colour = themeColor(theme, TONE_FILL[tone].replace(/^bg-/, ''));
       expect(contrast(colour, ground), state).toBeGreaterThanOrEqual(NON_TEXT);
     }
