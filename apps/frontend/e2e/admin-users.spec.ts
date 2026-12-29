@@ -372,22 +372,28 @@ test('Back from an account is at its row again, in a list of several pages', asy
   expect(Math.abs((await opened.boundingBox())!.y - before)).toBeLessThan(2);
 });
 
-test('Back after a decision is at the same place, with the next person there', async ({ page }) => {
-  await deciding(page, 130);
-  const before = await openFromLaterPage(page);
-  await page.getByRole('button', { name: 'Approve access' }).click();
-  const question = page.getByRole('dialog', { name: 'Approve access' });
-  await question.getByRole('button', { name: 'Approve access' }).click();
-  const title = (name: string) => page.getByRole('heading', { level: 1, name });
-  await expect(page.getByText('Approved Person u120')).toBeVisible();
-  await expect(title('Person u120')).toBeFocused();
+for (const [way, back] of [
+  ['Back', (page: Page) => page.goBack()],
+  ['the link over the name', (page: Page) => backToUsers(page).click()],
+] as const)
+  test(`${way} after a decision is at the same place, with the next person there`, async ({
+    page,
+  }) => {
+    await deciding(page, 130);
+    const before = await openFromLaterPage(page);
+    await page.getByRole('button', { name: 'Approve access' }).click();
+    const question = page.getByRole('dialog', { name: 'Approve access' });
+    await question.getByRole('button', { name: 'Approve access' }).click();
+    const title = (name: string) => page.getByRole('heading', { level: 1, name });
+    await expect(page.getByText('Approved Person u120')).toBeVisible();
+    await expect(title('Person u120')).toBeFocused();
 
-  await page.goBack();
-  const next = page.getByRole('link', { name: 'Person u121', exact: true });
-  await expect(next).toBeFocused();
-  await expect(names(page)).toHaveCount(129);
-  expect(Math.abs((await next.boundingBox())!.y - before)).toBeLessThan(2);
-});
+    await back(page);
+    const next = page.getByRole('link', { name: 'Person u121', exact: true });
+    await expect(next).toBeFocused();
+    await expect(names(page)).toHaveCount(129);
+    expect(Math.abs((await next.boundingBox())!.y - before)).toBeLessThan(2);
+  });
 
 test('leaving while applications are decided stops after the one that is out', async ({ page }) => {
   await asAdministrator(page, []);
