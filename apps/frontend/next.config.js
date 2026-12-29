@@ -138,16 +138,13 @@ const VSCODE_WORKER_RULE = {
 };
 
 /**
- * The server never draws the editor (`ssr: false`), but would compile it all the same: more than
- * half of its modules. What is left out rejects if it is ever loaded.
+ * Keeps VS Code out of both server compiles, for Node.js and for the edge. It runs in the browser
+ * alone (`ssr: false`), and was more than half of the modules compiled for the server. A module
+ * that needs it throws if a server ever loads it. The page of the extensions' frame is asked for
+ * by a name of its own (`serveExtensionHost`), so the route that serves it still gets it.
  */
 function leaveOutVsCode(config, webpack) {
-  config.plugins.push(
-    new webpack.IgnorePlugin({
-      resourceRegExp: /^\.\/VsCodeEditor$/,
-      contextRegExp: /[\\/]agents[\\/]vscode$/,
-    }),
-  );
+  config.plugins.push(new webpack.IgnorePlugin({ resourceRegExp: /^@codingame\// }));
 }
 
 /** The page of the frame that extensions run in, as the route that serves it reads it. */
