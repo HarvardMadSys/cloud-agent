@@ -5,7 +5,7 @@ import toast from 'react-hot-toast';
 import { readAttemptRecords, readTrajectory } from '@/lib/api/agents';
 import type { Translator } from '@/lib/i18n/translate';
 import { saveFile } from '@/lib/saveFile';
-import type { AttemptLog } from '@/lib/trajectory/spans';
+import type { AttemptLog } from '@/lib/api/agents/spans';
 
 /**
  * Save every stored record of `attempts` as one NDJSON file, and say so, since a download otherwise

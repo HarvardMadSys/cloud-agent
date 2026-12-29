@@ -2,8 +2,8 @@
 import { act, cleanup, renderHook } from '@testing-library/react';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 
-import type { TrajectoryRecord } from '@/lib/trajectory/spans';
-import { ofTurns, type Trajectory } from '@/lib/trajectory/trajectory';
+import type { Trajectory, TrajectoryRecord } from '@/lib/api/agents/spans';
+import { ofTurns } from '@/lib/trajectory/trajectory';
 import { attemptLog, headOf, text } from '@/test/trajectories';
 import { STREAM_BATCH_MS, useTrajectoryLog } from './useTrajectoryLog';
 

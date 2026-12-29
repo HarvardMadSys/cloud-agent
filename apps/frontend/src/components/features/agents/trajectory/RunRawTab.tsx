@@ -3,7 +3,7 @@
 import { useT } from '@/components/providers';
 import { ErrorText } from '@/components/ui/ErrorText';
 import { failure, say } from '@/lib/i18n/translate';
-import type { AttemptLog } from '@/lib/trajectory/spans';
+import type { AttemptLog } from '@/lib/api/agents/spans';
 import { useAction } from '@/lib/useAction';
 
 import { DetailSection, NoneRecorded, StoredRecords, type Reading } from './StepDetailParts';

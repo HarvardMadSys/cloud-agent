@@ -1,15 +1,16 @@
-"""Start the background loops, restart one that crashes, and say how each is doing.
+"""Start the background loops, restart one that crashes, stop them, and say how each is doing.
 
-A loop is given as the function that makes its coroutine, and is started again by
-calling it: what it holds must be in the database under a lease or a fence, in an
-object that outlives the loop, or rebuilt at its start. Only a crash restarts a
-loop, not a cancel or a return.
+:mod:`cloud_agent.bootstrap.loops` lists them. A loop is given as the function that
+makes its coroutine, and is started again by calling it: what it holds must be in the
+database under a lease or a fence, in an object that outlives the loop, or rebuilt at
+its start. Only a crash restarts a loop, not a cancel or a return.
 """
 
 from __future__ import annotations
 
 import asyncio
 from dataclasses import dataclass
+from functools import partial
 from typing import TYPE_CHECKING, Any, Protocol
 
 from cloud_agent.deployment.operational_health import deliver_event
@@ -38,6 +39,26 @@ class _Timer(Protocol):
     def cancel(self) -> None: ...
 
 
+@dataclass(frozen=True, kw_only=True)
+class Loop[Needs]:
+    """What one background loop is, whichever process runs it."""
+
+    #: The label ``loop`` of its metrics, and its name in alerts and the log: a new name breaks
+    #: the alert rules and dashboards of every deployment.
+    name: str
+    #: Makes its coroutine, at the start and after each crash, from the needs it reads here.
+    run: Callable[[Needs], Coroutine[Any, Any, None]]
+    #: Seconds between two passes, or the setting that holds them. ``None`` for a loop that waits
+    #: for something else than the clock. The loop holds its own; a test compares the two.
+    interval: float | str | None
+    #: Shutdown cancels every loop at once and then waits for each, the lowest place first.
+    stop_place: int
+    #: What it shares with this process's routes in memory, which moving it to another process
+    #: would have to replace. ``None`` for nothing but the database pool and the settings, which
+    #: every process has of its own. Nothing checks this text against the loop.
+    shares: str | None
+
+
 @dataclass(frozen=True)
 class LoopState:
     """One background loop, as an operator would ask about it."""
@@ -62,11 +83,12 @@ class LoopState:
 
 
 @dataclass
-class _Loop:
+class _Started:
     name: str
-    make: Callable[[], Coroutine[Any, Any, Any]]
-    run: Callable[[Coroutine[Any, Any, Any]], asyncio.Task[Any]]
-    task: asyncio.Task[Any]
+    stop_place: int
+    make: Callable[[], Coroutine[Any, Any, None]]
+    #: Held here, so the event loop cannot collect a running loop.
+    task: asyncio.Task[None]
     started_clock: float
     passes: PassRecord
     restarts: int = 0
@@ -79,6 +101,28 @@ def _call_later(delay: float, callback: Callable[[], None]) -> _Timer:
 
 async def _raise(error: Exception) -> None:
     raise error
+
+
+def _create_task(work: Coroutine[Any, Any, None]) -> asyncio.Task[None]:
+    task = asyncio.create_task(work)
+    task.add_done_callback(_report_crash)
+    return task
+
+
+def _report_crash(task: asyncio.Task[None]) -> None:
+    """Say when a loop died rather than stopped."""
+    if task.cancelled():
+        return
+    error = task.exception()
+    if error is not None:
+        logger.error(
+            "background task stopped with an error",
+            exc_info=error,
+            extra={
+                "event": "agent_background_task_failed",
+                "task": getattr(task.get_coro(), "__qualname__", task.get_name()),
+            },
+        )
 
 
 class RunningTime:
@@ -130,25 +174,27 @@ class BackgroundLoops:
         self._clock = clock or asyncio.get_running_loop().time
         self._call_later = call_later
         self._running_time = running_time or RunningTime(self._clock)
-        self._loops: dict[str, _Loop] = {}
+        self._loops: dict[str, _Started] = {}
         self._timers: dict[str, _Timer] = {}
         self._alerted: dict[str, float] = {}
         self._alerts: set[asyncio.Task[None]] = set()
         self._stopping = False
 
-    def start(
-        self,
-        name: str,
-        make: Callable[[], Coroutine[Any, Any, Any]],
-        run: Callable[[Coroutine[Any, Any, Any]], asyncio.Task[Any]],
-    ) -> asyncio.Task[Any]:
-        """Start a loop, and start it again whenever it crashes until :meth:`stop`."""
+    def start[Needs](self, loop: Loop[Needs], needs: Needs) -> None:
+        """Start a loop, and start it again whenever it crashes until :meth:`stop`.
+
+        Never from a request: the loop's task keeps the context it is started in, a request's
+        log fields included.
+        """
+        if loop.name in self._loops:
+            # Shutdown would stop only the second.
+            raise ValueError(f"{loop.name} is in the shutdown order already")
+        make = partial(loop.run, needs)
         passes = PassRecord(self._running_time)
-        task = passes.run(lambda: run(make()))
-        loop = _Loop(name, make, run, task, self._clock(), passes)
-        self._loops[name] = loop
-        task.add_done_callback(lambda done: self._ended(loop, done))
-        return task
+        task = passes.run(lambda: _create_task(make()))
+        started = _Started(loop.name, loop.stop_place, make, task, self._clock(), passes)
+        self._loops[loop.name] = started
+        task.add_done_callback(lambda done: self._ended(started, done))
 
     def states(self) -> list[LoopState]:
         """Every loop this process started, in the order they were started."""
@@ -165,8 +211,15 @@ class BackgroundLoops:
             for loop in self._loops.values()
         ]
 
+    def task(self, name: str) -> asyncio.Task[None]:
+        """The task that runs the loop called ``name`` now, or ran it last."""
+        return self._loops[name].task
+
     def stop(self) -> None:
-        """Restart nothing from now on. The running loops are shutdown's to cancel."""
+        """Restart nothing from now on. The running loops go on until :meth:`end`.
+
+        May be called more than once.
+        """
         self._stopping = True
         self._running_time.stop()
         for timer in self._timers.values():
@@ -175,7 +228,34 @@ class BackgroundLoops:
         for alert in self._alerts:
             alert.cancel()
 
-    def _ended(self, loop: _Loop, task: asyncio.Task[Any]) -> None:
+    async def end(
+        self, errors: list[BaseException], *, owner_cancelled: Callable[[], bool]
+    ) -> None:
+        """Cancel every loop and wait for each; what one raises instead of stopping is an error.
+
+        ``owner_cancelled`` tells a loop's expected stop from a cancellation of the shutdown
+        itself, which goes to ``errors`` once.
+        """
+        tasks = [
+            loop.task for loop in sorted(self._loops.values(), key=lambda loop: loop.stop_place)
+        ]
+        # A loop that raises when it is cancelled has crashed, and would be started again.
+        self.stop()
+        # Cancel all before joining any, so a resistant one leaves no sibling running.
+        for task in tasks:
+            task.cancel()
+        for task in tasks:
+            try:
+                await task
+            except asyncio.CancelledError as exc:
+                if owner_cancelled() and not any(
+                    isinstance(error, asyncio.CancelledError) for error in errors
+                ):
+                    errors.append(exc)
+            except BaseException as exc:
+                errors.append(exc)
+
+    def _ended(self, loop: _Started, task: asyncio.Task[None]) -> None:
         # Anything but an Exception (SystemExit) is ending the process.
         if self._stopping or task.cancelled() or not isinstance(task.exception(), Exception):
             return
@@ -188,7 +268,7 @@ class BackgroundLoops:
         self._alerts.add(alert)
         alert.add_done_callback(self._alerts.discard)
 
-    def _restart(self, loop: _Loop, delay: float) -> None:
+    def _restart(self, loop: _Started, delay: float) -> None:
         self._timers.pop(loop.name, None)
         if self._stopping:
             return
@@ -199,7 +279,7 @@ class BackgroundLoops:
             work = _raise(exc)
         loop.restarts += 1
         loop.started_clock = self._clock()
-        loop.task = loop.passes.run(lambda: loop.run(work))
+        loop.task = loop.passes.run(lambda: _create_task(work))
         loop.task.add_done_callback(lambda done: self._ended(loop, done))
         logger.warning(
             "background task restarted after a crash",

@@ -248,6 +248,28 @@ def test_a_request_of_codex_stays_as_it_came() -> None:
     assert codex_event({"protocol": "codex-app-server", "notification": notification}) is None
 
 
+@pytest.mark.parametrize(
+    ("runtime", "content", "more", "code"),
+    [
+        ("claude-code", "Exit code 3\nout", {}, 3),
+        ("claude-code", "Exit code 127", {}, 127),
+        ("claude-code", "Exit code 3\nout", {"exit_code": 4}, 4),
+        ("claude-code", "Exit code 3\nout", {"is_error": False}, None),
+        ("claude-code", "said: Exit code 3", {}, None),
+        ("pi", 'out\\n\\nCommand exited with code 3"}]', {}, 3),
+        ("pi", "out\n\nCommand exited with code 3", {}, 3),
+        ("pi", "Command exited with code 3, it said", {}, None),
+        ("opencode", "Exit code 3", {}, None),
+    ],
+)
+def test_a_failed_command_has_the_exit_code_that_only_its_words_say(
+    runtime: str, content: str, more: dict[str, Any], code: int | None
+) -> None:
+    result = {"tool_use_id": "c1", "is_error": True, "content": content} | more
+    *_, call = _read(runtime, ("tool_use", {"name": "bash", "id": "c1"}), ("tool_result", result))
+    assert call["facts"].get("exit_code") == code
+
+
 @pytest.mark.parametrize("stages", [("started", "completed"), ("completed",)])
 def test_a_patch_whose_files_the_host_cut_says_so(stages: tuple[str, ...]) -> None:
     item = {"type": "fileChange", "id": "patch", "changes": [{"path": "a.py"}]}

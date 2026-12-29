@@ -4,7 +4,7 @@ import '@testing-library/jest-dom/vitest';
 import { cleanup, render, screen } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
-import type { ToldSpan } from '@/lib/trajectory/spans';
+import type { ToldSpan } from '@/lib/api/agents/spans';
 import { NO_TRAJECTORY, withRead } from '@/lib/trajectory/trajectory';
 import { jobRow } from '@/test/agentJobs';
 import { answer, attemptLog, call, happened, text } from '@/test/trajectories';

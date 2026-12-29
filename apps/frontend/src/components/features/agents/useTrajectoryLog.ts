@@ -3,14 +3,8 @@
 
 import { startTransition, useEffect, useMemo, useRef, useState } from 'react';
 
-import type { AttemptHead, AttemptLog, TrajectoryRecord } from '@/lib/trajectory/spans';
-import {
-  NO_TRAJECTORY,
-  withHead,
-  withRead,
-  withRecords,
-  type Trajectory,
-} from '@/lib/trajectory/trajectory';
+import type { AttemptHead, AttemptLog, Trajectory, TrajectoryRecord } from '@/lib/api/agents/spans';
+import { NO_TRAJECTORY, withHead, withRead, withRecords } from '@/lib/trajectory/trajectory';
 
 /** How long streamed records wait before they are committed. */
 export const STREAM_BATCH_MS = 100;

@@ -1,4 +1,5 @@
 import { type Page } from '@playwright/test';
+import { holdParts } from './buildParts';
 import { agentConfig, offers } from './modelConnectionFixtures';
 import { messageBox, state } from './fixture';
 import { expect, test } from './network-change';
@@ -83,6 +84,8 @@ for (const [name, viewport] of [
     );
     const models = panel.getByRole('listbox', { name: 'Model', exact: true });
     const reasoning = panel.getByRole('radiogroup', { name: 'Reasoning', exact: true });
+    // A click may come before the page was idle, and so before the panel is whole.
+    await expect(models).toBeVisible();
     const parts = ['agent', 'model', 'reasoning'].map((name) =>
       panel.locator(`[data-run-setting="${name}"]`),
     );
@@ -265,4 +268,82 @@ test('the keyboard searches, moves and chooses in the list, and Escape hands foc
   await page.keyboard.press('Escape');
   await expect(panel).toHaveCount(0);
   await expect(chip).toBeFocused();
+});
+
+test('a panel opened before its models are downloaded says so, then moves focus on to them', async ({
+  page,
+}) => {
+  await page.setViewportSize(LAPTOP);
+  const parts = await holdParts(page, ['RunSettingsChoices']);
+  await page.goto('/');
+  await page.getByRole('button', { name: CHIP }).click();
+  const panel = page.getByRole('dialog', { name: CHIP });
+  await expect(panel.getByRole('radio', { name: 'Claude Code' })).toBeFocused();
+  await expect(panel.getByText('Loading')).toHaveCount(1);
+  parts.release();
+  await expect(panel.getByRole('combobox')).toBeFocused();
+  await expect(panel.getByRole('option', { name: /model-b/ })).toBeVisible();
+  await expect(panel.getByText('Loading')).toHaveCount(0);
+  await page.keyboard.press('Escape');
+  await expect(page.getByRole('button', { name: CHIP })).toBeFocused();
+});
+
+for (const [name, viewport] of [
+  ['a laptop', LAPTOP],
+  ['a phone', PHONE],
+] as const) {
+  test(`a panel whose models come late ends as one that opened whole, on ${name}`, async ({
+    page,
+  }) => {
+    await page.setViewportSize(viewport);
+    const parts = await holdParts(page, ['RunSettingsChoices']);
+    const panel = page.getByRole('dialog', { name: CHIP });
+    const places = async () => [await panel.boundingBox(), await messageBox(page).boundingBox()];
+    await (await arrive(page)).click();
+    await expect(panel.getByText('Loading')).toBeVisible();
+    parts.release();
+    await expect(panel.getByRole('combobox')).toBeFocused();
+    await expect(panel).toBeInViewport({ ratio: 1 });
+    await page.waitForTimeout(400);
+    const late = await places();
+
+    await page.keyboard.press('Escape');
+    await expect(panel).toHaveCount(0);
+    await page.waitForTimeout(400);
+    await page.getByRole('button', { name: CHIP }).click();
+    await expect(panel.getByRole('combobox')).toBeFocused();
+    await page.waitForTimeout(400);
+    expect(late).toEqual(await places());
+  });
+}
+
+test('a reader who chose an agent meanwhile keeps focus there', async ({ page }) => {
+  await page.setViewportSize(LAPTOP);
+  const parts = await holdParts(page, ['RunSettingsChoices']);
+  await page.goto('/');
+  await page.getByRole('button', { name: CHIP }).click();
+  const panel = page.getByRole('dialog', { name: CHIP });
+  await expect(panel.getByRole('radio', { name: 'Claude Code' })).toBeFocused();
+  await page.keyboard.press('ArrowDown');
+  await expect(panel.getByRole('radio', { name: 'Codex' })).toBeFocused();
+  parts.release();
+  await expect(panel.locator('[data-run-setting="model"] [role="listbox"]')).toBeVisible();
+  await expect(panel.getByRole('radio', { name: 'Codex' })).toBeFocused();
+});
+
+test('models that could not be downloaded can be asked for again from the panel', async ({
+  page,
+}) => {
+  await page.setViewportSize(LAPTOP);
+  const parts = await holdParts(page, ['RunSettingsChoices']);
+  parts.refuse(true);
+  await page.goto('/');
+  await page.getByRole('button', { name: CHIP }).click();
+  const panel = page.getByRole('dialog', { name: CHIP });
+  await expect(panel.getByRole('alert')).toContainText('could not be loaded');
+  parts.refuse(false);
+  parts.release();
+  await panel.getByRole('button', { name: 'Retry' }).click();
+  await expect(panel.getByRole('combobox')).toBeFocused();
+  await expect(panel.getByRole('radiogroup', { name: 'Reasoning' })).toBeVisible();
 });

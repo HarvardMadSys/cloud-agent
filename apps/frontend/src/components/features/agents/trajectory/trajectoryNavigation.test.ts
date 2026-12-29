@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
-import type { ToldSpan } from '@/lib/trajectory/spans';
+import type { ToldSpan } from '@/lib/api/agents/spans';
 import { NO_TRAJECTORY, withRead } from '@/lib/trajectory/trajectory';
 import { jobRow } from '@/test/agentJobs';
 import { answer, attemptLog, call, happened, ownerMessage, text } from '@/test/trajectories';

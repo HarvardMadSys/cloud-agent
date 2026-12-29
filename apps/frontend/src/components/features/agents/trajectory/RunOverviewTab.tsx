@@ -3,7 +3,7 @@
 import { useT } from '@/components/providers';
 import { Term } from '@/components/ui/Term';
 import type { AgentJobApi, AgentJobApiState } from '@/lib/api/agents';
-import type { AttemptLog } from '@/lib/trajectory/spans';
+import type { AttemptLog } from '@/lib/api/agents/spans';
 import type { TranslationKey } from '@/lib/i18n/dictionaries/en';
 import { say, type Message } from '@/lib/i18n/translate';
 import { formatDuration } from '@/lib/metricFormat';

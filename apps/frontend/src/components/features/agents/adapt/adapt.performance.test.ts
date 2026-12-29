@@ -1,14 +1,8 @@
 import { describe, expect, it } from 'vitest';
 
 import type { AgentJobApi, AgentThreadApi } from '@/lib/api/agents';
-import type { ToldSpan, TrajectoryRecord } from '@/lib/trajectory/spans';
-import {
-  NO_TRAJECTORY,
-  withHead,
-  withRead,
-  withRecords,
-  type Trajectory,
-} from '@/lib/trajectory/trajectory';
+import type { ToldSpan, Trajectory, TrajectoryRecord } from '@/lib/api/agents/spans';
+import { NO_TRAJECTORY, withHead, withRead, withRecords } from '@/lib/trajectory/trajectory';
 import { attemptHead, RUNNING_JOB, threadFields } from '@/test/agentJobs';
 import { attemptLog, call, text, thinking } from '@/test/trajectories';
 

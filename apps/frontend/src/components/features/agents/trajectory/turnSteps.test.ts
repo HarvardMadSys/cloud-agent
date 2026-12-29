@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
-import type { AttemptLog, ToldSpan } from '@/lib/trajectory/spans';
+import type { AttemptLog, ToldSpan } from '@/lib/api/agents/spans';
 import { jobRow } from '@/test/agentJobs';
 import {
   answer,

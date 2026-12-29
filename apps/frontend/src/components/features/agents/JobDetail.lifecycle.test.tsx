@@ -45,7 +45,7 @@ import { FirstRunProvider } from './firstRun';
 import { JobDetail } from './JobDetail';
 
 import type { AgentJob } from './types';
-import type { AttemptLog } from '@/lib/trajectory/spans';
+import type { AttemptLog } from '@/lib/api/agents/spans';
 
 import { deferred } from '@/test/deferred';
 

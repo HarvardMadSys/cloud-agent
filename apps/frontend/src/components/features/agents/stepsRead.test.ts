@@ -1,8 +1,7 @@
 import { describe, expect, it, vi } from 'vitest';
 
 import type { TrajectoryPage } from '@/lib/api/agents';
-import type { AttemptLog } from '@/lib/trajectory/spans';
-import type { Trajectory } from '@/lib/trajectory/trajectory';
+import type { AttemptLog, Trajectory } from '@/lib/api/agents/spans';
 import { deferred } from '@/test/deferred';
 import { attemptLog } from '@/test/trajectories';
 import { ALL_UNREAD, hasAllOf, isUnread, readSteps, withoutRead } from './stepsRead';

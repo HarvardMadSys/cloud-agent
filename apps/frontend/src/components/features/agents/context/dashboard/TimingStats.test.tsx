@@ -5,7 +5,8 @@ import { afterEach, describe, expect, it } from 'vitest';
 
 import { LocaleProvider } from '@/components/providers/LocaleProvider';
 import type { AgentJobApi, ThreadTimingApi } from '@/lib/api/agents';
-import { NO_TRAJECTORY, type Trajectory } from '@/lib/trajectory/trajectory';
+import type { Trajectory } from '@/lib/api/agents/spans';
+import { NO_TRAJECTORY } from '@/lib/trajectory/trajectory';
 import { jobRow } from '@/test/agentJobs';
 import { attemptLog } from '@/test/trajectories';
 import { ConversationMetricsProvider } from '../../job-detail/conversationMetrics';

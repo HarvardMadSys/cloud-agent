@@ -2,8 +2,8 @@ import { CancelledError, type QueryKey } from '@tanstack/react-query';
 
 import { appQueryClient } from '@/lib/query/appQueryClient';
 
-import { readThrough } from '../trajectory/trajectory';
 import type { ThreadHistoryOptions } from './agents/threads';
+import { readThrough } from './agents/trajectoryPlaces';
 import {
   getAgentJob,
   getAgentJobThread,

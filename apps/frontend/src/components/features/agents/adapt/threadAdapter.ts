@@ -1,5 +1,5 @@
 import type { AgentJobApi, AgentThreadApi, AgentThreadMessageApi } from '@/lib/api/agents';
-import type { AttemptLog } from '@/lib/trajectory/spans';
+import type { AttemptLog } from '@/lib/api/agents/spans';
 import { isActiveJobState } from '../conversationJob';
 import { recordedResultUrl } from '../recordedResultUrl';
 import type { AgentEvent, AgentHistoryTurn, AgentJob } from '../types';

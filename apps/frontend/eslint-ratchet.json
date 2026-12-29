@@ -46,6 +46,7 @@
     {
       "files": [
         "src/app/(agents)/admin/measurements/Timeline.tsx",
+        "src/components/features/agents/composer/ComposerPlusMenu.tsx",
         "src/components/features/agents/conversation/recordedTurnOutputs.ts",
         "src/components/features/agents/sidebar/useConversationReadState.ts",
         "src/lib/api/agents/terminals.ts"
@@ -56,7 +57,6 @@
       "files": [
         "src/app/(agents)/admin/sandboxes/\\[sandboxId\\]/page.tsx",
         "src/components/features/agents/AgentNotifications.tsx",
-        "src/components/features/agents/composer/ComposerPlusMenu.tsx",
         "src/components/features/agents/sidebar/AccountMenu.tsx"
       ],
       "rules": { "complexity": ["error", 21] }

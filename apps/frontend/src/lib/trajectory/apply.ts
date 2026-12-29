@@ -2,7 +2,7 @@
 // rules (`cloud_agent_shared/trajectory/spans.py`), and `tests/fixtures/trajectory` holds both to
 // them.
 
-import type { ToldSpan, TrajectoryRecord } from './spans';
+import type { ToldSpan, TrajectoryRecord } from '@/lib/api/agents/spans';
 
 type Recorded<Name extends TrajectoryRecord['record']> = Extract<
   TrajectoryRecord,

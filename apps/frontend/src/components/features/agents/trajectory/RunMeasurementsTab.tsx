@@ -8,7 +8,8 @@ import { useMemo } from 'react';
 import { useT } from '@/components/providers';
 import { RetryNotice } from '@/components/ui/RetryNotice';
 import type { AgentJobApi } from '@/lib/api/agents';
-import { processObservation, type AttemptLog } from '@/lib/trajectory/spans';
+import type { AttemptLog } from '@/lib/api/agents/spans';
+import { processObservation } from '@/lib/trajectory/spans';
 
 import { turnRows } from '../adapt/turnRows';
 import { AttemptMeasurements } from '../measurements/AttemptMeasurements';

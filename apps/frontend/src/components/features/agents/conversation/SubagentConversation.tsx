@@ -90,9 +90,7 @@ export function SubagentConversation({
             <ToolIcon kind="subagent" className="text-violet-600 dark:text-violet-400" />
             {t('subagent.badge')}
           </span>
-          <h2 className="min-w-0 break-words text-sm font-semibold text-gray-900 dark:text-gray-100">
-            {title}
-          </h2>
+          <h2 className="min-w-0 break-words text-sm font-semibold text-foreground">{title}</h2>
           {status ? <Status value={status} /> : null}
           {duration ? (
             <span className="text-[12px] tabular-nums text-gray-500 dark:text-gray-400">

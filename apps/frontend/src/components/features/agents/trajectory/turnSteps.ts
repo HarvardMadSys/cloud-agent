@@ -1,6 +1,7 @@
 // The steps of one turn, made of its spans.
 
-import { callDuration, endOf, type AttemptLog, type ToldSpan } from '@/lib/trajectory/spans';
+import type { AttemptLog, ToldSpan } from '@/lib/api/agents/spans';
+import { callDuration, endOf } from '@/lib/trajectory/spans';
 import { isOver } from '@/lib/trajectory/trajectory';
 import { startsTask } from '../adapt/backgroundCommands';
 import { readableValue } from '../adapt/events';

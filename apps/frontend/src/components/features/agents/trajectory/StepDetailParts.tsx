@@ -14,7 +14,7 @@ import { TabStrip } from '@/components/ui/TabStrip';
 import type { TranslationKey, Translator } from '@/lib/i18n/translate';
 import { Callout } from '@/components/ui/Callout';
 import { SCROLL_AREA, SCROLL_FOCUS } from '@/components/ui/ScrollArea';
-import type { ToldSpan } from '@/lib/trajectory/spans';
+import type { ToldSpan } from '@/lib/api/agents/spans';
 import { stepCopyText } from './trajectoryNavigation';
 import type { StepStatus, TrajectoryStep } from './trajectorySteps';
 import { CodeBox } from '@/components/ui/CodeBox';

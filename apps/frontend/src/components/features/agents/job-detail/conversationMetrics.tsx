@@ -7,7 +7,7 @@
 
 import { createContext, useContext, useMemo, type ReactNode } from 'react';
 import type { AgentJobApi } from '@/lib/api/agents';
-import type { Trajectory } from '@/lib/trajectory/trajectory';
+import type { Trajectory } from '@/lib/api/agents/spans';
 import {
   attemptTimings,
   attemptTotal,

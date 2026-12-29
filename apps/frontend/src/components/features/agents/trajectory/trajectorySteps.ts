@@ -5,8 +5,8 @@
 
 import type { AgentJobApi } from '@/lib/api/agents';
 import { sameValue } from '@/lib/record';
-import type { AttemptLog, ToldSpan } from '@/lib/trajectory/spans';
-import { attemptsOf, type Trajectory } from '@/lib/trajectory/trajectory';
+import type { AttemptLog, ToldSpan, Trajectory } from '@/lib/api/agents/spans';
+import { attemptsOf } from '@/lib/trajectory/trajectory';
 import type { StepOutcome } from './runOutcome';
 import type { SandboxSetup } from './sandboxSetup';
 import type { StepLabel } from './trajectoryStepText';

@@ -12,7 +12,8 @@ import {
 import { onAgentSessionsChanged } from '@/lib/api/agentSessionEvents';
 import type { AgentReadScope } from '@/lib/api/agentReadScope';
 import type { ShownTask } from '@/lib/api/shownTasks';
-import { NO_TRAJECTORY, readThrough, withRead } from '@/lib/trajectory/trajectory';
+import { readThrough } from '@/lib/api/agents/trajectoryPlaces';
+import { NO_TRAJECTORY, withRead } from '@/lib/trajectory/trajectory';
 import { isActiveJobState } from './conversationJob';
 import { createThreadHistoryReader } from './conversation/threadHistory';
 import { isForbidden, isMissing } from './readFailures';

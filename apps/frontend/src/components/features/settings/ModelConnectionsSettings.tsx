@@ -327,7 +327,7 @@ function AccountConnections({
 }: SectionProps & { account: string | undefined }) {
   const list = useConnectionList(account);
   const asking = !list.data || anyOfferable(list.data);
-  const { offers, answered } = useKeptModels(asking, account);
+  const { offers, answered } = useKeptModels(asking);
   if (folded === null) return null;
   return (
     <ConnectionsSection

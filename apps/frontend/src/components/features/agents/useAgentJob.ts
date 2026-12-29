@@ -3,14 +3,9 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { getAgentJob } from '@/lib/api/agents';
 import type { AgentJobApi, AgentThreadApi, StreamedTurn } from '@/lib/api/agents';
-import {
-  attemptsOf,
-  NO_TRAJECTORY,
-  ofTurns,
-  readThrough,
-  streamPlace,
-  type Trajectory,
-} from '@/lib/trajectory/trajectory';
+import type { Trajectory } from '@/lib/api/agents/spans';
+import { attemptsOf, NO_TRAJECTORY, ofTurns } from '@/lib/trajectory/trajectory';
+import { readThrough, streamPlace } from '@/lib/api/agents/trajectoryPlaces';
 import { createDisplayJobAdapter } from './adapt/jobAdapter';
 import {
   ALL_UNREAD,

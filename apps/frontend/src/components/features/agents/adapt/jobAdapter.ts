@@ -1,7 +1,7 @@
 import type { AgentJobApi, AgentThreadApi, AgentThreadMessageApi } from '@/lib/api/agents';
 import { promptTitle } from '@/lib/cutText';
-import type { AttemptLog } from '@/lib/trajectory/spans';
-import { attemptsOf, NO_TRAJECTORY, type Trajectory } from '@/lib/trajectory/trajectory';
+import type { AttemptLog, Trajectory } from '@/lib/api/agents/spans';
+import { attemptsOf, NO_TRAJECTORY } from '@/lib/trajectory/trajectory';
 import type { AgentAttempt, AgentEvent, AgentHistoryTurn, AgentJob } from '../types';
 import { liveStatusOf } from '../trajectory/liveStatus';
 import {

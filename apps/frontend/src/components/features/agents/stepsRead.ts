@@ -1,7 +1,7 @@
 import { readTrajectory, type AgentJobApi } from '@/lib/api/agents';
 import type { AgentReadScope } from '@/lib/api/agentReadScope';
-import type { AttemptLog } from '@/lib/trajectory/spans';
-import { attemptsOf, isOver, type Trajectory } from '@/lib/trajectory/trajectory';
+import type { AttemptLog, Trajectory } from '@/lib/api/agents/spans';
+import { attemptsOf, isOver } from '@/lib/trajectory/trajectory';
 
 type Draw = (attempts: readonly AttemptLog[]) => void;
 

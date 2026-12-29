@@ -1,7 +1,8 @@
 // What a running turn's agent does now, read from the spans of its live attempt.
 
 import type { AgentJobApi } from '@/lib/api/agents';
-import { callDuration, endOf, type AttemptLog, type ToldSpan } from '@/lib/trajectory/spans';
+import type { AttemptLog, ToldSpan } from '@/lib/api/agents/spans';
+import { callDuration, endOf } from '@/lib/trajectory/spans';
 import { isOver } from '@/lib/trajectory/trajectory';
 import { startsTask } from '../adapt/backgroundCommands';
 import { readableValue } from '../adapt/events';

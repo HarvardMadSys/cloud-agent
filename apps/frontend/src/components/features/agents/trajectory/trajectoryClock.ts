@@ -3,7 +3,8 @@
 // answer is drawn from the last thing before it in its attempt to its own end. Both ends are the
 // times at which the agent's output was read, so the width is approximate.
 
-import { callDuration, endOf, type ToldSpan } from '@/lib/trajectory/spans';
+import type { ToldSpan } from '@/lib/api/agents/spans';
+import { callDuration, endOf } from '@/lib/trajectory/spans';
 import type { TrajectoryStep } from './trajectorySteps';
 
 export interface StepClock {

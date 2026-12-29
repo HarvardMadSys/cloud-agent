@@ -4,7 +4,7 @@ import { useEffect, useState } from 'react';
 
 import { getAgentAttemptTrajectory, type AgentAttemptTrajectoryApi } from '@/lib/api/agents';
 import { onRetryReads, readAnswered, readFailed } from '@/lib/api/serverReach';
-import type { Span } from '@/lib/trajectory/spans';
+import type { Span } from '@/lib/api/agents/spans';
 
 export interface AttemptTrajectoryRead {
   /** The newest figures read of this attempt, kept while they are read again. */

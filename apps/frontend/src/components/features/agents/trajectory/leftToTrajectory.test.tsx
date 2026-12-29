@@ -5,7 +5,7 @@ import { cleanup, render, screen } from '@testing-library/react';
 import { afterEach, describe, expect, it } from 'vitest';
 
 import type { AgentJobApi } from '@/lib/api/agents';
-import type { AttemptLog } from '@/lib/trajectory/spans';
+import type { AttemptLog } from '@/lib/api/agents/spans';
 import { jobRow } from '@/test/agentJobs';
 import { attemptLog, call, happened, text } from '@/test/trajectories';
 import { InspectorHarness, stepsOf } from '@/test/trajectoryHarness';

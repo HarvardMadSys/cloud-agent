@@ -5,7 +5,7 @@ import { cleanup, fireEvent, render, screen, within } from '@testing-library/rea
 import { afterEach, expect, it, vi } from 'vitest';
 
 import type { AgentJobApi } from '@/lib/api/agents';
-import type { AttemptLog, ToldSpan } from '@/lib/trajectory/spans';
+import type { AttemptLog, ToldSpan } from '@/lib/api/agents/spans';
 import { jobRow } from '@/test/agentJobs';
 import { attemptLog, happened, text } from '@/test/trajectories';
 import { Harness, InspectorHarness } from '@/test/trajectoryHarness';

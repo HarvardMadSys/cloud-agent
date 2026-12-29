@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
+import type { Span } from '@/lib/api/agents/spans';
 import { observed, span } from '@/test/trajectories';
 import {
   callDuration,
@@ -8,7 +9,6 @@ import {
   processObservation,
   sawExit,
   spansOfKind,
-  type Span,
 } from './spans';
 
 const CALLS = [span(3, 'tool'), span(5, 'tool'), span(8, 'tool')];

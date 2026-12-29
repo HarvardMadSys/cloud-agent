@@ -3,7 +3,7 @@
 // are in the first task of the chain.
 
 import type { AgentJobApi } from '@/lib/api/agents';
-import type { AttemptLog } from '@/lib/trajectory/spans';
+import type { AttemptLog } from '@/lib/api/agents/spans';
 import { NO_TRAJECTORY, withRead } from '@/lib/trajectory/trajectory';
 import {
   createStepsReader,

@@ -1,7 +1,7 @@
 'use client';
 
 import type { AgentJobApi } from '@/lib/api/agents';
-import type { Trajectory } from '@/lib/trajectory/trajectory';
+import type { Trajectory } from '@/lib/api/agents/spans';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { RecordedFileSelection } from '../conversation/recordedTurnOutputs';
 import {

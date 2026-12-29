@@ -42,7 +42,8 @@ import { useT } from '@/components/providers';
 import { useMountedRef } from '@/lib/useMountedRef';
 
 import type { AgentJobApi } from '@/lib/api/agents';
-import { NO_TRAJECTORY, type Trajectory } from '@/lib/trajectory/trajectory';
+import type { Trajectory } from '@/lib/api/agents/spans';
+import { NO_TRAJECTORY } from '@/lib/trajectory/trajectory';
 import { ScrollArea } from '@/components/ui/ScrollArea';
 import { turnActivityOverview } from './conversation/activityOverview';
 import { hasLostContext } from './conversationJob';

@@ -2,7 +2,7 @@
 import { act, renderHook, waitFor } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { getAgentJob, readTrajectory, type AgentJobApi } from '@/lib/api/agents';
-import type { AttemptLog } from '@/lib/trajectory/spans';
+import type { AttemptLog } from '@/lib/api/agents/spans';
 import { APIError } from '@/lib/utils/errors';
 import { jobRow } from '@/test/agentJobs';
 import { attemptLog, text } from '@/test/trajectories';

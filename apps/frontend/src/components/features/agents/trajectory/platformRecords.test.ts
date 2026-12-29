@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 
 import { translate, type Translator } from '@/lib/i18n/translate';
-import type { AttemptLog, ToldSpan } from '@/lib/trajectory/spans';
+import type { AttemptLog, ToldSpan } from '@/lib/api/agents/spans';
 import { NO_TRAJECTORY, withRead } from '@/lib/trajectory/trajectory';
 import { jobRow } from '@/test/agentJobs';
 import { attemptLog, call, happened, text } from '@/test/trajectories';

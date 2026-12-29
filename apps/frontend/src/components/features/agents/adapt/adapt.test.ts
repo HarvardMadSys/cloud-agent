@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 
 import { attemptsOf, NO_TRAJECTORY, withRead, withRecords } from '@/lib/trajectory/trajectory';
-import type { AttemptLog } from '@/lib/trajectory/spans';
+import type { AttemptLog } from '@/lib/api/agents/spans';
 import { createDisplayJobAdapter, toDisplayJob } from './jobAdapter';
 import { ownerFailureMessage, siteMisconfiguredReason, toDisplayState } from './jobState';
 import { goalView, RUNNING_JOB as JOB, threadFields } from '@/test/agentJobs';

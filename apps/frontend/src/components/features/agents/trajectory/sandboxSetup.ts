@@ -3,7 +3,8 @@
 
 import type { TranslationKey, Translator } from '@/lib/i18n/translate';
 import { asRecord } from '@/lib/record';
-import { endOf, type ToldSpan } from '@/lib/trajectory/spans';
+import type { ToldSpan } from '@/lib/api/agents/spans';
+import { endOf } from '@/lib/trajectory/spans';
 
 import { AGENT_START, setupSpans, type SetupSpans } from '../conversation/transcriptStatus';
 import { asText } from './payload';

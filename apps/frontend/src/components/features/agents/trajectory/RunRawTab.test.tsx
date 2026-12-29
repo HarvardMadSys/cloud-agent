@@ -7,7 +7,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { readAttemptRecords } from '@/lib/api/agents';
 import { saveFile } from '@/lib/saveFile';
-import type { AttemptLog, TrajectoryRecord } from '@/lib/trajectory/spans';
+import type { AttemptLog, TrajectoryRecord } from '@/lib/api/agents/spans';
 import { APIError } from '@/lib/utils/errors';
 import { deferred } from '@/test/deferred';
 import { attemptLog, call, text } from '@/test/trajectories';

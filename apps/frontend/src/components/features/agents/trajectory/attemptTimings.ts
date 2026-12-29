@@ -2,8 +2,8 @@
 
 import type { AgentJobApi } from '@/lib/api/agents';
 import { finiteMetric, formatDuration } from '@/lib/metricFormat';
-import type { AttemptHead } from '@/lib/trajectory/spans';
-import { attemptsOf, type Trajectory } from '@/lib/trajectory/trajectory';
+import type { AttemptHead, Trajectory } from '@/lib/api/agents/spans';
+import { attemptsOf } from '@/lib/trajectory/trajectory';
 
 export interface AttemptTiming {
   key: string;

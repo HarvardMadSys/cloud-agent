@@ -5,7 +5,7 @@ import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 
 import { streamTurn } from '@/lib/api/agents';
 import { drawReconnectsAt } from '@/lib/api/reconnectTestSupport';
-import type { AttemptHead, TrajectoryRecord } from '@/lib/trajectory/spans';
+import type { AttemptHead, TrajectoryRecord } from '@/lib/api/agents/spans';
 import { STREAM_RETRY_MIN_MS, useTurnStream } from './useTurnStream';
 
 // What a page does with the stream is in `useAgentJob.stream.test.tsx` and

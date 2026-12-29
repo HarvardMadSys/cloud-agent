@@ -5319,10 +5319,9 @@ agent state.
 ## Provided models
 
 A deployment can offer models of its own. An administrator saves a provider's
-Base URL and the deployment's key under **Admin → Settings → Models**; the
-connection offers every model the provider lists for that key, and every
-admitted owner finds them in the composer with nothing to set up. The
-provided models entry in
+Base URL and the deployment's key under **Admin → Models**; the connection
+offers every model the provider lists for that key, and every admitted owner
+finds them in the composer with nothing to set up. The provided models entry in
 [AGENTS.md](../../AGENTS.md) §7 describes the
 boundaries.
 
@@ -5395,10 +5394,10 @@ own enabled connection offering the same model takes precedence for that owner.
 
 **What owners read about a model.** The composer's Model menu lists a
 connection's models under **Included · *name***, by their IDs. Under
-**Describe models for accounts** on the connection's card, give a model a
-description of at most 60 characters, such as *Fast* or *Strongest*, and tick
-**Recommended** for the ones to suggest: owners see the description under the
-model and a **Recommended** tag beside it. **Save descriptions**
+**Notes for users** in the connection's menu, give a model a
+description of at most 60 characters, such as *Fast* or *Strongest*, and switch
+**Recommended** on in the table for the ones to suggest: owners see the
+description under the model and a **Recommended** tag beside it. Each save
 (`PUT /admin/agent/operator-model-connections/{id}/model-notes`) replaces every
 note of the connection at once, calls no provider, and is audited as a change
 to the connection. A model the listing stops offering loses its note.
@@ -5474,8 +5473,8 @@ page warns while there are none.
    command="",restrict,port-forwarding,permitopen="127.0.0.1:8002" ssh-ed25519 AAAA... models
    ```
 
-2. In **Admin → Settings → Models**, add the connection (a name, the Base URL and
-   the key), let the save verify it, then enable it.
+2. In **Admin → Models**, add the connection (a name, the Base URL and
+   the key), let the save verify it, then turn it on from its menu.
 
 **Operating it:**
 

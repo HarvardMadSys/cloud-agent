@@ -1,6 +1,6 @@
 import type { AgentJobApi } from '@/lib/api/agents';
-import type { ToldSpan } from '@/lib/trajectory/spans';
-import { attemptsOf, type Trajectory } from '@/lib/trajectory/trajectory';
+import type { ToldSpan, Trajectory } from '@/lib/api/agents/spans';
+import { attemptsOf } from '@/lib/trajectory/trajectory';
 import { toDiffFileDetails } from '../adapt/diff';
 import { isActiveJobState } from '../conversationJob';
 import { recordedResultUrl } from '../recordedResultUrl';

@@ -31,7 +31,6 @@ import {
   type ApplicationSettingsState,
 } from './ApplicationSettings';
 import GitHubAppSetupCard, { GITHUB_APP_CATEGORY } from './GitHubAppSetupCard';
-import { ProvidedModelsPanel } from './ProvidedModels';
 import type { ReviewOutcome } from './ReviewChangesDialog';
 import SandboxDefaults from './SandboxDefaults';
 import { AdminTokensPanel } from './AdminTokens';
@@ -68,6 +67,7 @@ import type { NamedHost } from '../hosts/HostSettings';
 import { runtimeMenu, serverInventory } from '../hosts/format';
 import { Below, Outlined } from '../outlines';
 import { accessDenied, AdminRequired } from '../shared';
+import '@/lib/i18n/dictionaries/providedModels';
 
 const OTHER_SETTINGS_TABS = [
   { id: 'compute', label: 'Compute' },
@@ -79,7 +79,6 @@ const OTHER_SETTINGS_TABS = [
 /** The tabs an address may ask for before the settings are read. */
 const EXPECTED_TABS = new Set<string | null>([
   null,
-  'models',
   ...OTHER_SETTINGS_TABS.map(({ id }) => id),
   ...EXPECTED_CATEGORIES.map(categoryTabKey),
 ]);
@@ -220,8 +219,6 @@ function useKeptServerSettings() {
 /** Unmounted once a read or a save says admin access is gone, which stops every poll. */
 function SettingsView({ onDenied }: { onDenied: () => void }) {
   const { locale, t } = useLocale();
-  // The page is English; the Models tab is in the administrator's language.
-  const modelsLang = LOCALE_HTML_LANG[locale];
   const queryTab = useSearchParams().get('tab');
   const content = useRef<HTMLDivElement>(null);
   const [searchTarget, setSearchTarget] = useState<string | null>(null);
@@ -273,16 +270,8 @@ function SettingsView({ onDenied }: { onDenied: () => void }) {
   const categoryTabs = applicationCategories.length
     ? applicationCategories.map((category) => ({ id: categoryTabKey(category), label: category }))
     : [{ id: 'application', label: 'Application' }];
-  const settingsTabs = orderSettingsTabs([
-    ...categoryTabs,
-    ...OTHER_SETTINGS_TABS,
-    {
-      id: 'models',
-      label: t('adminModels.tab'),
-      lang: modelsLang,
-    },
-  ]);
-  // Never a tab such as Models that reads the server when it is shown.
+  const settingsTabs = orderSettingsTabs([...categoryTabs, ...OTHER_SETTINGS_TABS]);
+  // Never a tab such as Admin tokens that reads the server when it is shown.
   const firstApplicationTab = settingsTabs.find(({ id }) =>
     categoryTabs.some((tab) => tab.id === id),
   )!;
@@ -441,10 +430,11 @@ function SettingsView({ onDenied }: { onDenied: () => void }) {
       archiveAvailable: archiveSettings !== null,
       isSettingVisible: (key) => appliedSettings.has(key),
     }),
-    providedModelsSearchItem(t, modelsLang),
+    providedModelsSearchItem(t, LOCALE_HTML_LANG[locale]),
   ];
 
   const selectSearchResult = (item: SettingsSearchItem) => {
+    if (item.href !== undefined) return;
     if (item.applicationKey) {
       setSearchTarget(null);
       applicationSettings.revealSetting(item.applicationKey);
@@ -706,13 +696,6 @@ function SettingsView({ onDenied }: { onDenied: () => void }) {
             </Below>
           </div>
           <AdminTokensPanel selected={selectedTab === 'admin-tokens'} onAccessDenied={fail} />
-          <ProvidedModelsPanel selected={selectedTab === 'models'} onAccessDenied={fail}>
-            <HostedApplicationSettings
-              settings={applicationSettings}
-              tab="models"
-              selected={selectedTab === 'models'}
-            />
-          </ProvidedModelsPanel>
           <div
             role="tabpanel"
             id="admin-settings-panel-compute"

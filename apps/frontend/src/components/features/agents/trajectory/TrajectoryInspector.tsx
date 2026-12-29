@@ -7,8 +7,8 @@ import { useEffect, useMemo, useRef } from 'react';
 import { useT } from '@/components/providers';
 import type { AgentJobApi } from '@/lib/api/agents';
 import type { Translator } from '@/lib/i18n/translate';
-import type { ToldSpan } from '@/lib/trajectory/spans';
-import { attemptsOf, type Trajectory } from '@/lib/trajectory/trajectory';
+import type { ToldSpan, Trajectory } from '@/lib/api/agents/spans';
+import { attemptsOf } from '@/lib/trajectory/trajectory';
 
 import { AssistantStepDetails } from './AssistantStepDetails';
 import { HarnessDetails } from './HarnessDetails';

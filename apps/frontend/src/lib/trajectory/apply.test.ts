@@ -3,8 +3,8 @@ import { resolve } from 'node:path';
 
 import { describe, expect, it } from 'vitest';
 
+import type { ToldSpan, TrajectoryRecord } from '@/lib/api/agents/spans';
 import { apply } from './apply';
-import type { ToldSpan, TrajectoryRecord } from './spans';
 
 const EXAMPLES = resolve(__dirname, '../../../../../tests/fixtures/trajectory');
 

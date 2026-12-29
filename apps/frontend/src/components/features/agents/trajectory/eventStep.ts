@@ -3,7 +3,7 @@
 
 import { translate } from '@/lib/i18n/translate';
 import { asRecord } from '@/lib/record';
-import type { ToldSpan } from '@/lib/trajectory/spans';
+import type { ToldSpan } from '@/lib/api/agents/spans';
 import { readableValue } from '../adapt/events';
 import { harnessOf } from './harnessInventory';
 import {
