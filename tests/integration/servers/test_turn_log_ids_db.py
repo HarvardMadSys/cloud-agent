@@ -10,6 +10,7 @@ from __future__ import annotations
 import json
 import logging
 from dataclasses import replace
+from types import SimpleNamespace
 from typing import TYPE_CHECKING, Any
 from unittest.mock import AsyncMock
 
@@ -20,7 +21,7 @@ from tests.support.local_accounts import LOCAL_SECRET, make_account
 from tests.support.model_connections import use_test_cipher, verified_connection
 from tests.support.sandbox_manager_stand_ins import manager_app, session_descriptor
 from tests.support.served_logs import ids_in, process_logs, serving
-from tests.unit.test_log_context_host import _Chats
+from tests.unit.test_log_context_host import _Chats, logger as chats_logger
 
 from cloud_agent.accounts.config import ENV_LOCAL_SESSION_SECRET
 from cloud_agent.app import create_app
@@ -29,8 +30,11 @@ from cloud_agent.logging_utils import configure_process_logging
 from cloud_agent.mcp.catalog import McpCatalog
 from cloud_agent.sandbox_manager import sandbox_manager_routing
 from cloud_agent.tokens import mint_host_token
+from cloud_agent_host.launch.side_steps import SideSteps
+from cloud_agent_host.resident_transport import ResidentTransportFactory
 from cloud_agent_host.service import turn_launch
 from cloud_agent_host.service.host_control import claim_payload
+from cloud_agent_host.supervisor.turn_arming import arm_turn
 from cloud_agent_shared.shared_protocol import (
     SHARED_SANDBOX_CAPABILITY,
     SHARED_SANDBOX_HELPER_PINS,
@@ -58,11 +62,32 @@ _CAPABILITIES = [SHARED_SANDBOX_CAPABILITY, shared_deployment_capability("a-depl
 
 
 class _NewChat(_Chats):
-    """A conversation whose first turn makes its sandbox and starts its agent."""
+    """A conversation whose first turn makes its sandbox and starts its agent.
+
+    What the agent's start and the turn do on threads of their own is the host's own code. The
+    steps that it runs there only log.
+    """
 
     def acquire(self, spec: Any, **asked: Any) -> SharedSessionLease:
         lease = super().acquire(spec, **asked)
         return replace(lease, context_status="new", resident_state="stopped")
+
+    def ensure_resident(self, thread_id: str, *asked: Any, **more: Any) -> SharedSessionDescriptor:
+        facet = SimpleNamespace(prepare=lambda _context: logger.info("prepared a launch"))
+        launch: Any = SimpleNamespace(slot_id=0, facet=lambda _kind: facet)
+        manager: Any = SimpleNamespace()
+        with SideSteps() as side:
+            ResidentTransportFactory(manager)._prepare_before_launch(manager, launch, side)
+        return super().ensure_resident(thread_id, *asked, **more)
+
+    def start_turn(self, thread_id: str, token: str, **asked: Any) -> Any:
+        manager: Any = SimpleNamespace(
+            backend=SimpleNamespace(runtime="runc", gid=0),
+            capture_member_processes=lambda *_asked, **_more: logger.info("took a census"),
+            tool_mark_reader=lambda _spec: None,
+        )
+        arm_turn(manager, manager, slot_id=0, runtime_id="claude-code", sample_interval_s=1.0)
+        return super().start_turn(thread_id, token, **asked)
 
     def settle(self, thread_id: str, _token: str, **_turn: Any) -> SharedSessionDescriptor:
         logger.info("settled a turn")
@@ -197,15 +222,28 @@ async def test_each_line_a_turn_causes_names_its_attempt(
         "shared-sandboxes",
         "workspaces",
     }
+    steps = [line for line in servers if line["logger"] in (logger.name, chats_logger.name)]
     # The agent's process outlives the turn, so its output is not the turn's.
-    output = [line for line in servers if line["message"] == "read a line of the process"]
+    output = [line for line in steps if line["message"] == "read a line of the process"]
+    assert output
     assert all("attempt_id" not in line for line in output)
+    assert {line["message"] for line in steps if line not in output} == {
+        "prepared a launch",
+        "took a census",
+        "started a turn",
+        "read an event of the turn",
+        "completed a turn",
+        "settled a turn",
+    }
+    # A line that lost its ids can still name the turn in its message.
     caused = [
         line
         for line in servers
-        if line in requests or thread_id in json.dumps(line) or job["id"] in json.dumps(line)
+        if line in requests
+        or line in steps
+        or thread_id in json.dumps(line)
+        or job["id"] in json.dumps(line)
     ]
-    assert len(caused) > len(requests) + len(output)
     for line in caused:
         if line not in output:
             assert ids_in(line).items() <= placed_turn.items(), line
