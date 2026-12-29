@@ -879,6 +879,7 @@ export interface ApiSchemas {
   AgentAttemptRecords: {
     has_more: boolean;
     records: (ApiSchemas['OpenedView'] | ApiSchemas['GrownView'] | ApiSchemas['NotedView'] | ApiSchemas['EndedView'])[];
+    whole: boolean;
   };
   /** Identity, continuity and duration without unselected resource details. */
   AgentAttemptSummary: {

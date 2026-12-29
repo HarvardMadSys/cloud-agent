@@ -236,6 +236,7 @@ async def test_a_turn_that_ended_is_said_to_have_only_after_its_whole_log(
         # What this server never sent is no place, and the other one counts.
         ({"last_event_id": "12", "after": "7.2"}, ["again"]),
         ({"last_event_id": "7.x"}, ["one", "two", "again"]),
+        ({"last_event_id": f"{'9' * 5000}.1"}, ["one", "two", "again"]),
         ({"last_event_id": "\N{ARABIC-INDIC DIGIT SEVEN}.1"}, ["one", "two", "again"]),
         ({"after": f"{10**18 * 9}.9999999999"}, ["one", "two", "again"]),
     ],

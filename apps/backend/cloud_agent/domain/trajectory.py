@@ -129,6 +129,17 @@ class HistoryPlace:
 
 
 @dataclass(frozen=True, slots=True, kw_only=True)
+class LogPage:
+    """Records of an attempt's log, in order."""
+
+    records: list[StoredRecord]
+    #: Whether more may follow.
+    more: bool
+    #: Whether the log has all that was stored of the attempt.
+    whole: bool
+
+
+@dataclass(frozen=True, slots=True, kw_only=True)
 class HistoryPage:
     """Attempts of a conversation, the newest first."""
 

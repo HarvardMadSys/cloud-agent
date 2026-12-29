@@ -5196,11 +5196,16 @@
             },
             "title": "Records",
             "type": "array"
+          },
+          "whole": {
+            "title": "Whole",
+            "type": "boolean"
           }
         },
         "required": [
           "records",
-          "has_more"
+          "has_more",
+          "whole"
         ],
         "title": "AgentAttemptRecords",
         "type": "object"
@@ -52098,7 +52103,7 @@
                 {
                   "items": {
                     "maximum": 2147483647,
-                    "minimum": 0,
+                    "minimum": -2147483647,
                     "type": "integer"
                   },
                   "maxItems": 1000,

@@ -12,6 +12,7 @@ from cloud_agent.domain.trajectory import (
     AttemptTrajectory,
     HistoryPage,
     HistoryPlace,
+    LogPage,
     LogPlace,
     OwnTurn,
     StoredRecord,
@@ -213,7 +214,10 @@ _NEWS_SQL = f"""
     ORDER BY r.attempt_id, r.seq
 """
 
-_HAS_ATTEMPT_SQL = "SELECT EXISTS (SELECT FROM agent_attempts WHERE job_id = $1 AND id = $2)"
+#: Whether the turn ``$1``'s attempt ``$2`` has its whole log. No row if the turn has no such attempt.
+_IS_WHOLE_SQL = f"""
+    SELECT {whole_sql("a.id")} FROM agent_attempts a WHERE a.job_id = $1 AND a.id = $2
+"""
 _WHOLE_RECORDS_SQL = f"""
     SELECT {_RECORD_COLUMNS}, {_OPEN_VALUE} AS value FROM agent_records r
     WHERE r.attempt_id = $1 AND r.seq > $2 AND ($3::integer[] IS NULL OR r.no = ANY($3))
@@ -311,9 +315,9 @@ class PostgresTrajectoryRepository:
             thread_id = await conn.fetchval(_OWNED_THREAD_SQL, job_id, user_id)
             if thread_id is None:
                 return None
-            found = await conn.fetch(
-                _LOGS_SQL, thread_id, after, start.attempt_id, _ATTEMPTS_PER_PAGE
-            )
+            # An attempt without records was told of whole by the page that ended with it.
+            newest = start.attempt_id if start.seq else start.attempt_id - 1
+            found = await conn.fetch(_LOGS_SQL, thread_id, after, newest, _ATTEMPTS_PER_PAGE)
             ends = {row["id"]: row["seq"] for row in found}
             if ends.get(start.attempt_id):
                 ends[start.attempt_id] = start.seq
@@ -393,8 +397,8 @@ class PostgresTrajectoryRepository:
 
     async def records(
         self, *, job_id: str, attempt_id: int, spans: Sequence[int] | None, after: int, limit: int
-    ) -> tuple[list[StoredRecord], bool] | None:
-        """The attempt's log after the record ``after``, whole, and whether more may follow.
+    ) -> LogPage | None:
+        """The attempt's log after the record ``after``, with all that its records say.
 
         :param spans: Read only the records of these. The caller has checked who may read the turn.
         :returns: None if the turn has no such attempt.
@@ -403,7 +407,8 @@ class PostgresTrajectoryRepository:
         records: list[StoredRecord] = []
         size = 0
         async with self._pool.acquire() as conn, conn.transaction(readonly=True):
-            if not await conn.fetchval(_HAS_ATTEMPT_SQL, job_id, attempt_id):
+            whole = await conn.fetchval(_IS_WHOLE_SQL, job_id, attempt_id)
+            if whole is None:
                 return None
             async for row in conn.cursor(
                 _WHOLE_RECORDS_SQL, attempt_id, after, asked, limit, prefetch=_ROWS_PER_READ
@@ -411,8 +416,8 @@ class PostgresTrajectoryRepository:
                 records.append(_record_of_row(row))
                 size += len(row["value"].encode())
                 if size >= _PAGE_BYTES:
-                    return records, True
-        return records, len(records) == limit
+                    return LogPage(records=records, more=True, whole=whole)
+        return LogPage(records=records, more=len(records) == limit, whole=whole)
 
 
 async def _told(
