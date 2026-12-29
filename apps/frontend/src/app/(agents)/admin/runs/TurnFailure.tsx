@@ -1,5 +1,7 @@
 import type { AdminRunFailure, AdminRunFailureReason } from '@/lib/api/adminRuns';
-import { Section } from '@/components/ui/Section';
+import { About } from '@/components/ui/About';
+import { Callout } from '@/components/ui/Callout';
+import { WarningIcon } from '@/components/ui/icons';
 
 /** Each reason the turn API can give, in the words an admin reads it in. */
 const REASONS: Record<AdminRunFailureReason, string> = {
@@ -52,15 +54,21 @@ function exitNote(code: number | null | undefined): string {
  */
 export function TurnFailure({ failure }: { failure: AdminRunFailure }) {
   return (
-    <Section
-      id="turn-failure-heading"
-      title={<span className="text-status-error">Why it failed</span>}
-      about="The failure message and the agent’s last output are not shown here, because they can quote the owner’s prompt and code. The owner sees the message in the task."
+    <Callout
+      tone="error"
+      role="group"
+      aria-label="Why it failed"
+      className="flex items-start gap-2.5 text-sm leading-5"
     >
-      <p className="text-sm leading-6 text-foreground">
+      <WarningIcon size={14} className="mt-[3px] shrink-0 text-status-error" />
+      <p className="min-w-0">
         {REASONS[failure.reason] ?? REASONS.unrecognized}
-        {exitNote(failure.exit_code)}
+        {exitNote(failure.exit_code)}{' '}
+        <About name="the failure">
+          The failure message and the agent’s last output are not shown here, because they can quote
+          the owner’s prompt and code. The owner sees the message in the task.
+        </About>
       </p>
-    </Section>
+    </Callout>
   );
 }

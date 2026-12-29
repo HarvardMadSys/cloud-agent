@@ -26,6 +26,7 @@ from cloud_agent.storage._sql.hosts import (
     CHANGING_NODE_SQL,
     COVERED_GROUP_SQL,
     HOST_RETAINED_GROUP,
+    SILENT_BY_PLAN_SQL,
     cancel_enroll_tokens,
     lock_revocation_rows,
     release_late_covered_sandboxes,
@@ -46,7 +47,7 @@ from cloud_agent.storage.repositories.host_pool._common import (
 )
 
 if TYPE_CHECKING:
-    from collections.abc import Mapping
+    from collections.abc import Collection, Mapping
     from typing import Any
 
 
@@ -453,6 +454,17 @@ class HostAdminMixin(HostPoolBase, HostPoolRepository):
                 deadline,
             )
         return [row["host"] for row in rows]
+
+    @override
+    async def offline_hosts(self, *, hosts: Collection[str]) -> dict[str, bool]:
+        async with self._pool.acquire() as conn:
+            rows = await conn.fetch(
+                f"SELECT h.host, {SILENT_BY_PLAN_SQL.format(host='h.host')} AS silent_by_plan "
+                "FROM agent_runner_hosts h "
+                f"WHERE h.host = ANY($1::text[]) AND h.status = '{HOST_OFFLINE}'",
+                list(hosts),
+            )
+        return {row["host"]: row["silent_by_plan"] for row in rows}
 
     @override
     async def set_active_runner_host(

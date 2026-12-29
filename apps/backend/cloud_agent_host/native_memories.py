@@ -15,11 +15,11 @@ from pydantic import ValidationError
 
 from cloud_agent_host.claimed_job import LeaseLost
 from cloud_agent_host.container.chat_sandbox import MEMBER_UID_BASE
-from cloud_agent_host.container.chat_sandbox_models import CLAUDE_MEMORY_DIR
 from cloud_agent_host.container.sandbox import SandboxError
 from cloud_agent_host.guest_json import load_guest_json
 from cloud_agent_host.launch.facets import launch_secrets
 from cloud_agent_host.logging_utils import get_logger
+from cloud_agent_host.runtimes.registry import agent_clis
 from cloud_agent_host.session_lifecycle import SessionBusy
 from cloud_agent_shared.native_memories import (
     NATIVE_MEMORY_INDEX,
@@ -47,7 +47,9 @@ logger = get_logger("cloud_agent_host.runner")
 NATIVE_MEMORY_STEP_TIMEOUT_S = 5.0
 
 #: Where each runtime's CLI keeps its notes.
-NATIVE_MEMORY_DIRS = {"claude-code": CLAUDE_MEMORY_DIR}
+NATIVE_MEMORY_DIRS = {
+    runtime_id: entry.notes_dir for runtime_id, entry in agent_clis().items() if entry.notes_dir
+}
 
 # Run as the member with ``python3 -I``. Every directory and note is opened without following
 # a link, and a note without blocking (a FIFO is skipped). Prints {"notes": [{"name", "data"}]},

@@ -9,6 +9,7 @@ import pytest
 from fastapi import FastAPI
 from httpx import ASGITransport, AsyncClient
 from tests.support.owners import SessionAccounts, use_session_secret
+from tests.support.services import use_services
 
 from cloud_agent.api import auth_account
 from cloud_agent.schemas.accounts import LocaleRequest
@@ -47,7 +48,7 @@ async def locale(monkeypatch):
     use_session_secret(monkeypatch)
     accounts = _Accounts()
     app = FastAPI()
-    app.state.storage = SimpleNamespace(local_accounts=accounts)
+    use_services(app, storage=SimpleNamespace(local_accounts=accounts))
     app.include_router(auth_account.router)
     async with AsyncClient(
         transport=ASGITransport(app=app),

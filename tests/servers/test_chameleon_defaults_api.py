@@ -39,7 +39,7 @@ EFFECTIVE = {
 
 def _with_chameleon(app) -> None:
     """Add the real Chameleon entry, with its form fields, beside the fixture's."""
-    commands = app.state.compute_commands
+    commands = app.state.services.compute_commands
     chameleon = build_registry(resolver=AsyncMock(), transport=AsyncMock()).get("chameleon")
     commands.registry = ComputeProviderRegistry([*commands.registry.entries.values(), chameleon])
 

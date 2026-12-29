@@ -2090,6 +2090,18 @@ msgstr ""
 "务器绑定到其节点的步骤也是如此。服务器会再次请求，该步骤会从那里重试。降级"
 "会删除这些列。"
 
+msgid "Sign-ups through the sign-in provider have their own limits"
+msgstr "通过登录提供方注册有单独的限制"
+
+#: ../developer/upgrade-notes.md:1067
+msgid ""
+"New accounts made through the sign-in provider no longer count against "
+"the limits of email and phone sign-up, but against **Sign-ups through the"
+" sign-in provider per address**: 50 an hour and 100 a day. The defaults "
+"assume a provider that limits who gets an account there. If anyone can "
+"make one, lower both under **Admin → Settings**."
+msgstr "通过登录提供方新建的账号不再计入邮箱和手机号注册的限制，而是计入**Sign-ups through the sign-in provider per address**：每小时 50 个，每天 100 个。这两个默认值假定提供方会限制谁能获得那里的账号。如果任何人都能在那里创建账号，请在**Admin → Settings**中调低这两个值。"
+
 #: ../developer/upgrade-notes.md:1060
 msgid "Servers keep 5 GiB free for new sandboxes"
 msgstr "服务器为新沙箱保留 5 GiB 空闲空间"

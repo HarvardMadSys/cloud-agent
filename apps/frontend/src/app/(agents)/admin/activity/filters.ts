@@ -2,6 +2,13 @@ import type { AdminRunFilters } from '@/lib/api/adminRuns';
 
 const KEYS = ['user_id', 'model', 'runtime', 'repo', 'state', 'host'] as const;
 
+function windowError(since: string | null, until: string | null, required: boolean) {
+  if (!since || !until)
+    return required || since || until ? 'This link is missing one end of its window.' : null;
+  if (Date.parse(since) < Date.parse(until)) return null;
+  return 'This link has an empty or inverted window.';
+}
+
 /** Reject broken links instead of silently widening the selection. */
 export function conversationLink(
   query: string,
@@ -20,12 +27,8 @@ export function conversationLink(
   if (!params.size) return { filters: null, error: null, linked: false };
   const since = params.get('since');
   const until = params.get('until');
-  if ((requireWindow || since || until) && (!since || !until)) {
-    return { filters: null, error: 'This link is missing one end of its window.', linked: true };
-  }
-  if (since && until && !(Date.parse(since) < Date.parse(until))) {
-    return { filters: null, error: 'This link has an empty or inverted window.', linked: true };
-  }
+  const error = windowError(since, until, requireWindow);
+  if (error) return { filters: null, error, linked: true };
   const filters: AdminRunFilters = {};
   if (since && until) Object.assign(filters, { since, until });
   for (const key of KEYS) {
@@ -35,13 +38,16 @@ export function conversationLink(
   return { filters, error: null, linked: true };
 }
 
-/** The levels Activity lists. */
-const LEVEL_KEYS = ['sandboxes', 'sessions', 'turns'] as const;
-type ActivityLevel = (typeof LEVEL_KEYS)[number];
+/** The lists of Activity. The page calls sessions tasks; addresses keep the word they had. */
+const LEVEL_KEYS = ['sessions', 'turns'] as const;
+export type ActivityLevel = (typeof LEVEL_KEYS)[number];
 
-/** The windows the Turn created control offers, in days back from now. */
-const WINDOW_DAYS = [7, 30, 90];
+/** The windows the period control offers, in days back from now. */
+const WINDOW_DAYS = [1, 7, 30, 90, 365];
 const DEFAULT_DAYS = 7;
+/** Holds every turn that is not over yet: the server reads windows of up to 366 days. */
+const LONGEST_DAYS = 365;
+const UNFINISHED: readonly (string | null)[] = ['queued', 'running'];
 
 /**
  * Re-anchor a window of a given length at an instant.
@@ -50,7 +56,7 @@ const DEFAULT_DAYS = 7;
  * control: the control reads "Custom" for a linked or a grown-old window, and
  * a preset key is not a number of days.
  */
-export function windowOfLength(
+function windowOfLength(
   length: number,
   keep: AdminRunFilters = {},
   now: Date = new Date(),
@@ -63,7 +69,7 @@ export function windowOfLength(
   };
 }
 
-export function windowFilters(
+function windowFilters(
   days: number,
   keep: AdminRunFilters = {},
   now: Date = new Date(),
@@ -104,11 +110,16 @@ export interface ActivitySelection {
   error: string | null;
 }
 
-/** The selection a query asks for: `level`, then `days` or a linked window, then filters. */
+/**
+ * The selection a query asks for: `level`, then `days` or a linked window, then filters. The turns
+ * that run or wait now need no window: a link to them has all of them, whenever they were created.
+ */
 export function selectionFromQuery(query: string, now: Date = new Date()): ActivitySelection {
   const params = new URLSearchParams(query);
   const level = LEVEL_KEYS.find((key) => key === params.get('level')) ?? 'sessions';
-  const days = params.get('days');
+  const unfinished =
+    UNFINISHED.includes(params.get('state')) && !params.has('since') && !params.has('until');
+  const days = params.get('days') ?? (unfinished ? String(LONGEST_DAYS) : null);
   params.delete('level');
   params.delete('days');
   if (days === null) {
@@ -161,3 +172,27 @@ export function queryFromSelection({
   for (const key of chosen) params.set(key, String(filters[key]));
   return params.toString();
 }
+
+/** What Activity opens with, at this level. */
+export const unfiltered = (level: ActivityLevel): ActivitySelection => ({
+  ...selectionFromQuery(''),
+  level,
+});
+
+/** Whether anything but the default window leaves rows out. */
+export const isNarrowed = ({ days, filters }: ActivitySelection): boolean =>
+  days !== DEFAULT_DAYS || KEYS.some((key) => filters[key]);
+
+/** The selection with other filters and the same window. A broken link ends with the change. */
+export const withFilters = (
+  current: ActivitySelection,
+  change: Partial<AdminRunFilters>,
+): ActivitySelection => ({ ...current, error: null, filters: { ...current.filters, ...change } });
+
+/** The selection over the last so many days, with the same filters. */
+export const withDays = (current: ActivitySelection, days: number): ActivitySelection => ({
+  ...current,
+  days,
+  error: null,
+  filters: windowFilters(days, current.filters),
+});

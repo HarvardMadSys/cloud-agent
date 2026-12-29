@@ -4,14 +4,17 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING, Any
 
-from fastapi import Body
-
 from cloud_agent_host.container.sandbox import SandboxError
-from cloud_agent_host.manager_api.routing import route
+from cloud_agent_host.manager_api.routing import serves
 from cloud_agent_host.sandbox_incidents import (
     DRAIN_REPLY_MAX_BYTES,
     DRAIN_SCRIPT,
     SandboxIncidents,
+)
+from cloud_agent_shared.contract.manager_host import (
+    CONFIRM_INCIDENTS,
+    IncidentsForgotten,
+    IncidentsStored,
 )
 
 if TYPE_CHECKING:
@@ -62,10 +65,8 @@ class IncidentRoutes:
     def __init__(self, context: ManagerContext) -> None:
         self._context = context
 
-    @route("POST", "/sandbox-incidents/confirm")
-    async def confirm_incidents(
-        self, confirmed: dict[str, list[str]] = Body(..., embed=True)
-    ) -> dict[str, bool]:
+    @serves(CONFIRM_INCIDENTS)
+    async def confirm_incidents(self, body: IncidentsStored) -> IncidentsForgotten:
         """Forget the incidents the control plane confirmed it stored."""
-        await self._context.endpoint_calls.run(self._context.incidents.confirm, confirmed)
-        return {"confirmed": True}
+        await self._context.endpoint_calls.run(self._context.incidents.confirm, body.confirmed)
+        return IncidentsForgotten.model_construct(confirmed=True)

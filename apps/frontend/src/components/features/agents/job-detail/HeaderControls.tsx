@@ -41,7 +41,7 @@ const VIEW_LABELS = {
  * Every tab has the regular weight, so it keeps its width when it becomes current. Until the
  * sliding rule is placed, and in forced colours, the current tab draws the rule itself. Below 38rem
  * the tabs give up width so that the controls stay in their row: the space between them first, then
- * the ends of the longer words (`agent-view-tabs` in `globals.css`).
+ * the ends of the longer words (`agent-view-tabs` in `task-header.css`).
  */
 export function ViewTabs({ tab, setTab }: Pick<JobDetailPanels, 'tab' | 'setTab'>) {
   const t = useT();
@@ -135,7 +135,7 @@ function useHiddenPlace(shown: boolean) {
 /**
  * A place for a control that comes and goes, as wide as the widest of its control and `sizes`,
  * which share its grid cell. A header too narrow to keep the place gives none to a hidden control
- * or an `empty` one, nor to one `onComposer` (`agent-conversation-slot` in `globals.css`).
+ * or an `empty` one, nor to one `onComposer` (`agent-conversation-slot` in `task-header.css`).
  */
 export function HeaderSlot({
   shown,

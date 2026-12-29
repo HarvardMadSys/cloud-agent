@@ -13,6 +13,7 @@ import asyncpg
 import pytest
 import pytest_asyncio
 from httpx import ASGITransport, AsyncClient, Response
+from tests.support.services import use_services
 
 from cloud_agent import tokens
 from cloud_agent.api import _mcp_relay_callers, hosts, kept_logins, model_relay
@@ -67,6 +68,7 @@ JOB_ROUTES: tuple[tuple[str, str, dict[str, Any] | None], ...] = (
         {**_SANDBOX, "residency_generation": 1, "context_status": "live"},
     ),
     ("POST", "sandbox/abandon", {**_SANDBOX, "lost": False}),
+    ("POST", "sandbox/forget", {**_SANDBOX, "sandbox_id": "asbx_1"}),
     ("POST", "resources", {"sampler_version": "shared-member-v1"}),
     (
         "POST",
@@ -216,7 +218,9 @@ class _LostLeasePort:
 
 @pytest.fixture(scope="module")
 def app() -> FastAPI:
-    return create_app()
+    app = create_app()
+    use_services(app)
+    return app
 
 
 @pytest_asyncio.fixture()

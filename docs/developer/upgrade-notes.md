@@ -1084,6 +1084,14 @@ migration can fail once with `InvalidCachedStatementError`, and so can the step 
 binds a new compute server to its node. The server asks again, and the step is
 tried again from there. The downgrade drops the columns.
 
+### Sign-ups through the sign-in provider have their own limits
+
+New accounts made through the sign-in provider no longer count against the limits
+of email and phone sign-up, but against **Sign-ups through the sign-in provider per
+address**: 50 an hour and 100 a day. The defaults assume a provider that limits who
+gets an account there. If anyone can make one, lower both under
+**Admin → Settings**.
+
 ### Servers keep 5 GiB free for new sandboxes
 
 The default of **Storage reserve for new sandboxes** rises from 1024 to 5120 MiB.

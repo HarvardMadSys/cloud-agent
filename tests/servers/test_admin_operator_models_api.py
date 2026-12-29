@@ -10,6 +10,7 @@ from typing import Any, ClassVar
 import pytest
 from fastapi import FastAPI
 from httpx import ASGITransport, AsyncClient
+from tests.support.services import use_services
 
 from cloud_agent.api import admin_operator_models
 from cloud_agent.api.deps import get_storage
@@ -245,6 +246,7 @@ class _Harness:
         monkeypatch.setattr(admin_operator_models, "discover_listing", discover_listing)
         monkeypatch.setattr(admin_operator_models, "verify_endpoint", verify_endpoint)
         self.app = FastAPI()
+        use_services(self.app)
         self.app.include_router(admin_operator_models.router)
         self.app.dependency_overrides[get_storage] = lambda: self.store
 

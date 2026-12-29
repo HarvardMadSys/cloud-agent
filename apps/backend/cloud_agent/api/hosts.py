@@ -31,7 +31,6 @@ from cloud_agent.domain.host_pool import (
 )
 from cloud_agent.ports.errors import ConflictCode, StorageConflict
 from cloud_agent.sandbox_manager.sandbox_manager_routing import (
-    SandboxManagerUrlRefused,
     probe_error_for_host,
     probe_sandbox_manager,
     validate_sandbox_manager_url,
@@ -116,17 +115,6 @@ async def authenticate_host(
     return {**host, "credential_hash": hash_secret(token)}
 
 
-def _checked_sandbox_manager_url(url: str | None) -> str | None:
-    """Refuse a sandbox manager address this deployment will not send requests to.
-
-    A 400 rather than dropped: the host would look enrolled and never serve a workspace.
-    """
-    try:
-        return validate_sandbox_manager_url(url)
-    except SandboxManagerUrlRefused as exc:
-        raise typed_error(400, "invalid_sandbox_manager_url", str(exc)) from exc
-
-
 @router.post("/register", response_model=HostRegisterResponse)
 async def register_host(
     body: HostRegisterRequest,
@@ -139,7 +127,7 @@ async def register_host(
     """
     job_store = require_store(store)
     # Everything retryable is validated before the one-time token is spent.
-    sandbox_manager_url = _checked_sandbox_manager_url(body.sandbox_manager_url)
+    sandbox_manager_url = validate_sandbox_manager_url(body.sandbox_manager_url)
     # Also before: the key can be cleared at any moment. Only a stored hash makes it valid.
     try:
         credential = mint_host_token(host=body.name)
@@ -216,7 +204,7 @@ async def heartbeat_host(
         launch_error=body.launch_error,
         new_sandbox_error=body.new_sandbox_error,
         runner_version=body.runner_version,
-        sandbox_manager_url=_checked_sandbox_manager_url(body.sandbox_manager_url),
+        sandbox_manager_url=validate_sandbox_manager_url(body.sandbox_manager_url),
         capabilities=body.capabilities,
         sandbox_runtime=body.sandbox_runtime,
         sandbox_image_digest=body.sandbox_image_digest,

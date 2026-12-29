@@ -226,7 +226,7 @@ def _refuse_repeat(active: list[Any], content: str, *besides: str | None) -> Non
     """Refuse ``content`` that an active memory other than ``besides`` already holds."""
     key = memory_key(content)
     if any(row["id"] not in besides and memory_key(row["content"]) == key for row in active):
-        raise AgentMemoryExists("This scope already holds this memory.")
+        raise AgentMemoryExists
 
 
 async def _make_room(
@@ -260,7 +260,7 @@ async def _make_room(
         p_key,
     )
     if archived is None:
-        raise AgentMemoryFull("This scope already holds its limit of saved memories.")
+        raise AgentMemoryFull
 
 
 async def _insert(
@@ -699,7 +699,6 @@ class PostgresAgentMemoryRepository(AgentMemoryRepository):
         *,
         status: str | None = None,
         version: int | None = None,
-        action: str = "",
     ) -> asyncpg.Record:
         """The owner's memory, locked, in ``status`` and at ``version`` where given."""
         row = await conn.fetchrow(
@@ -708,9 +707,9 @@ class PostgresAgentMemoryRepository(AgentMemoryRepository):
             user_id,
         )
         if row is None or (status is not None and row["status"] != status):
-            raise AgentMemoryNotFound("Memory not found.")
+            raise AgentMemoryNotFound
         if version is not None and row["version"] != version:
-            raise AgentMemoryConflict(f"Memory changed. Refresh before {action}.")
+            raise AgentMemoryConflict
         return row
 
     @override
@@ -734,7 +733,6 @@ class PostgresAgentMemoryRepository(AgentMemoryRepository):
                 memory_id,
                 status="active",
                 version=expected_version,
-                action="saving",
             )
             moved = (repo, project_id) != (row["repo"], row["project_id"])
             if moved:
@@ -763,9 +761,7 @@ class PostgresAgentMemoryRepository(AgentMemoryRepository):
     async def delete_memory(self, user_id: str, memory_id: str, *, expected_version: int) -> None:
         async with self._pool.acquire() as conn, conn.transaction():
             await _lock(conn, user_id)
-            await self._owned_memory(
-                conn, user_id, memory_id, version=expected_version, action="removing it"
-            )
+            await self._owned_memory(conn, user_id, memory_id, version=expected_version)
             await conn.execute("DELETE FROM agent_memories WHERE id = $1", memory_id)
 
     @override
@@ -780,7 +776,6 @@ class PostgresAgentMemoryRepository(AgentMemoryRepository):
                 memory_id,
                 status="archived",
                 version=expected_version,
-                action="restoring it",
             )
             repo, project_id = row["repo"], row["project_id"]
             active = await _active(conn, user_id, repo, project_id)
@@ -810,7 +805,6 @@ class PostgresAgentMemoryRepository(AgentMemoryRepository):
                 memory_id,
                 status="pending",
                 version=expected_version,
-                action="approving it",
             )
             repo, project_id = row["repo"], row["project_id"]
             earlier = await _approved_earlier_version(conn, user_id, memory_id)
@@ -1109,7 +1103,7 @@ class PostgresAgentMemoryRepository(AgentMemoryRepository):
             and row["repo"] is None
         )
         if not (in_global or in_repo or in_project):
-            raise AgentMemoryNotFound("Memory not found.")
+            raise AgentMemoryNotFound
         if not await _enabled(conn, user_id, row["repo"], row["project_id"]):
             raise AgentMemoryDisabled("Memory is turned off for this scope.")
         return row

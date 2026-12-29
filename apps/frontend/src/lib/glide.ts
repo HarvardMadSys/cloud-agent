@@ -370,7 +370,7 @@ function markWhileMoving(root: HTMLElement, mark: 'gliding' | 'rowsRising') {
 
 /**
  * A bordered list (`.ui-rows`) cuts its rows at its corners. Rows on their way up start below its
- * edge, so for that time it cuts nothing (globals.css).
+ * edge, so for that time it cuts nothing (gliding.css).
  */
 function showRising(slides: readonly Slide[]) {
   for (const { target, by } of slides) {

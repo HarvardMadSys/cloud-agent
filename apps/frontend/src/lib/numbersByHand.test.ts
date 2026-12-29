@@ -73,6 +73,8 @@ describe('numbers written for a reader', () => {
       // The tab that is open, not a filter.
       'app/(agents)/admin/settings/page.tsx',
       'app/(agents)/admin/useQueryFilters.ts',
+      // The row to return to, in the state of the entry. The address stays as it is.
+      'components/features/admin/list/openedRow.ts',
     ]);
   });
 
