@@ -256,8 +256,8 @@ are deleted, and its turns, attempts, events and transcript stay.
 | `agent_threads` | One conversation of one owner: its repository (`repo`) or named project (`project_id`, added in `0185_multi_repo_projects.py`, mutually exclusive with `repo`; both null for a temporary workspace), title, execution profile and environment binding, its archive, pin and delete stamps, the state of its goal and of its queue of pending messages, and the time of its latest activity, which two partial indexes keep in the conversation list's order. A side chat names the conversation it was opened beside (`side_chat_of`, added in `0160_side_chat_threads.py`); the owner's lists leave it out, and that conversation's archive and delete take it along. | `baseline/conversations.py` |
 | `agent_thread_repositories` | One repository frozen on a named-project conversation when it was created (and copied by Fork): its `repo`, `mount_path`, `ordinal` and the `base_sha` checked out on its first turn, so later edits to the project affect new conversations only. | `0185_multi_repo_projects.py` |
 | `agent_jobs` | One turn: its prompt, runtime, model and `turn_no`, its state (`queued`, `running`, then `succeeded`, `failed` or `cancelled`) and its current attempt. A goal's rounds are turns too, and a Fork copies its source's turns as finished ones. | `baseline/conversations.py` |
-| `agent_attempts` | One run of a turn on one host: the worker holding its lease, `lease_generation` and `lease_expires_at`, the context it ran with, the platform release it ran on (`deployment_sha`), and how it ended: `finished`, `superseded` once its lease lapsed, or `aborted` before the agent started. | `baseline/conversations.py` |
-| `agent_job_events` | One event an attempt reported (thinking, a message, a tool call or its result, a diff, usage, an error) or a control event the store added, numbered per attempt. `occurred_at` is when it happened, by the clock of the server that ran the turn, and `created_at` when its row was stored. Append-only. | `baseline/conversations.py` |
+| `agent_attempts` | One run of a turn on one host: the worker holding its lease, `lease_generation` and `lease_expires_at`, the context it ran with, the control plane's release when the attempt was claimed (`deployment_sha`), and how it ended: `finished`, `superseded` once its lease lapsed, or `aborted` before the agent started. | `baseline/conversations.py` |
+| `agent_job_events` | One event an attempt reported (thinking, a message, a tool call or its result, a diff, usage, an error) or a control event the store added, numbered per attempt. `occurred_at` is when it happened, by the clock of whoever recorded it, and `created_at` when its row was stored. Append-only. | `baseline/conversations.py` |
 | `agent_thread_messages` | One message of the transcript: a turn's prompt, an assistant answer mirrored from its event, or a message sent into a running turn (`mid_turn`). Append-only. | `baseline/conversations.py` |
 | `agent_pending_messages` | One message the owner wrote that waits behind the running turn: `queued`, `held` while it is edited or cannot be sent, or `sending`. It is deleted when it becomes the next turn or is sent into the running one. | `baseline/conversations.py` |
 | `agent_spent_message_keys` | The `Idempotency-Key` of a message that a running turn took (`job_id`) or that its owner deleted, so that a repeated send does not make the message again. A message that becomes the next turn hands its key to `agent_jobs`. | `0177_spent_message_keys.py` |
@@ -283,11 +283,12 @@ told yet. An `incident.files_restored` row is no incident: the control plane
 writes it when the owner puts the files back, so that every agent of the group
 is told the same way.
 
-The times a server reports for one turn come from one clock, so they can be
-compared to each other: an event has `occurred_at`, and a tool call or a process
-has `started_at` with `duration_ms`. An empty time is one that is not known, as for
-every turn that ran before `0192_trajectory_times.py`. Times from two servers agree
-only as well as those servers' clocks.
+What an agent does has its times from one clock per turn, so they can be compared
+to each other: an event of the agent has `occurred_at`, and a tool call or a process
+has `started_at` with `duration_ms`. Events the platform writes itself have the
+writer's own time. An empty time is one that is not known, as for every turn that
+ran before `0192_trajectory_times.py`. Times from two machines agree only as well
+as those machines' clocks.
 
 | Table | What a row is | Created in |
 |---|---|---|

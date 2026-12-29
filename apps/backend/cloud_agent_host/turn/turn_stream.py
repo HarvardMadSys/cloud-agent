@@ -168,13 +168,16 @@ _TURN_RESOURCES_KEYS = (
 def _event_as_read(
     event_type: str, payload: dict[str, Any], frame: dict[str, Any]
 ) -> NormalizedEvent:
-    """The event of ``frame``, at the time the sandbox manager read it from the CLI."""
+    """The event of ``frame``, at the time the sandbox manager read it from the CLI.
+
+    A time that cannot be read is not known, and never costs the event: the control plane refuses
+    a whole upload for one time without a zone.
+    """
     try:
         occurred_at = datetime.fromisoformat(frame["occurred_at"])
     except (LookupError, TypeError, ValueError):
-        # Its time is worth less than the event.
-        return NormalizedEvent(event_type, payload)
-    return NormalizedEvent(event_type, payload, occurred_at)
+        return NormalizedEvent(event_type, payload, None)
+    return NormalizedEvent(event_type, payload, occurred_at if occurred_at.tzinfo else None)
 
 
 def _reportable_turn_resources(payload: Any) -> dict[str, Any] | None:

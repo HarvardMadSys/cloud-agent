@@ -1,7 +1,6 @@
 """Record when each event, tool call and process of a turn began, and the release that ran it.
 
-``agent_job_events.occurred_at`` is when an event happened, by the clock of the server that ran the
-turn; ``created_at`` stays the time its row was stored. ``started_at`` on
+``agent_job_events.occurred_at`` is when an event happened, by the clock of whoever recorded it; ``created_at`` stays the time its row was stored. ``started_at`` on
 ``agent_tool_call_resources`` and ``agent_process_observations`` goes with the ``duration_ms`` beside
 it. ``agent_attempts.deployment_sha`` is the control plane's release when the attempt was claimed.
 

@@ -137,9 +137,9 @@ class NormalizedEvent:
 
     event_type: str
     payload: dict[str, Any] = field(default_factory=dict)
-    #: When it happened: now, unless whoever read it from the CLI says when that was. Two events
-    #: that say the same are equal whenever they happened.
-    occurred_at: datetime = field(
+    #: When it happened: now, unless whoever read it from the CLI says when that was, or None that
+    #: it is not known. Two events that say the same are equal whenever they happened.
+    occurred_at: datetime | None = field(
         default_factory=lambda: datetime.now(UTC), compare=False, repr=False
     )
 

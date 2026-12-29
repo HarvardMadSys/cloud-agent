@@ -2040,8 +2040,9 @@ msgstr ""
 msgid ""
 "Update the control plane first, then the hosts. The older control plane "
 "refuses the resource report of an updated host, so the turns that end in "
-"between keep no tool timing. The turns themselves are not affected."
-msgstr "先更新控制平面，再更新各主机。旧版控制平面会拒绝已更新主机的资源报告，因此在这期间结束的轮次不会留下工具耗时。轮次本身不受影响。"
+"between keep no tool calls' times or resources and no processes. The "
+"turns themselves are not affected."
+msgstr "先更新控制平面，再更新各主机。旧版控制平面会拒绝已更新主机的资源报告，因此在这期间结束的轮次不会留下工具调用的时间和资源，也不会留下进程记录。轮次本身不受影响。"
 
 #: ../developer/upgrade-notes.md:1051
 msgid "Records stored by earlier builds"

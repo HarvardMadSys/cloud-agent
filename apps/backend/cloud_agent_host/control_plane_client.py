@@ -75,7 +75,9 @@ def _event_json(row: Row, event_seq: int) -> bytes:
         "event_type": row.event_type,
         "payload": payload,
         "event_seq": event_seq,
-        "occurred_at": row.occurred_at.isoformat(timespec="microseconds"),
+        "occurred_at": (
+            None if row.occurred_at is None else row.occurred_at.isoformat(timespec="microseconds")
+        ),
     }
     try:
         text = _upload_json(body)

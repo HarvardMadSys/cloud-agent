@@ -16,6 +16,11 @@ import time
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 
+#: The longest before its stream opened that a turn's first process can have begun.
+MAX_LEAD_S = 3600.0
+#: How far past now a true reading can lie: the error of the bridge to the sandbox's clock.
+MAX_AHEAD_S = 1.0
+
 
 @dataclass(frozen=True)
 class TurnClock:
@@ -33,10 +38,10 @@ class TurnClock:
     def utc(self, mono: float) -> str | None:
         """The monotonic reading ``mono`` as ISO 8601 UTC text, to the microsecond.
 
-        None for a reading no calendar holds: one worked out from a sandbox's clock can be anything.
+        None for one that cannot be of this turn, long before it or still to come: a reading worked
+        out from a sandbox's clock can be anything, and a wrong time is worse than none.
         """
-        try:
-            moment = self.anchor_utc + timedelta(seconds=mono - self.anchor_mono)
-        except (OverflowError, ValueError):
+        if not self.anchor_mono - MAX_LEAD_S <= mono <= time.monotonic() + MAX_AHEAD_S:
             return None
+        moment = self.anchor_utc + timedelta(seconds=mono - self.anchor_mono)
         return moment.isoformat(timespec="microseconds")

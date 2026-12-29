@@ -1058,8 +1058,9 @@ waits at most five seconds for each table's lock. The control plane being replac
 serves on it. The downgrade drops the columns, and the recorded times with them.
 
 Update the control plane first, then the hosts. The older control plane refuses the
-resource report of an updated host, so the turns that end in between keep no tool
-timing. The turns themselves are not affected.
+resource report of an updated host, so the turns that end in between keep no
+tool calls' times or resources and no processes. The turns themselves are not
+affected.
 
 ### Records stored by earlier builds
 

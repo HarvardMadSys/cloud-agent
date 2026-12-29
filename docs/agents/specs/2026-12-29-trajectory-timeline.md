@@ -12,7 +12,7 @@ What cannot be recovered later is recorded. What the database can compute from i
 ## Rules for every record
 
 1. **One shape for time.** A thing with a length has `started_at` and `duration_ms`. A thing without one, an event, has `occurred_at`. An end is never stored: it is the sum, and a stored one could disagree with it.
-2. **One clock for a turn.** Every time of a turn is a reading of the server's monotonic clock, turned into UTC through one pair of readings taken as the turn's stream opens (`TurnClock`). Setting the server's clock during a turn does not reorder or stretch it.
+2. **One clock for what the agent does.** Every time read from the agent, its tools and its processes is a reading of the server's monotonic clock, turned into UTC through one pair of readings taken as the turn's stream opens (`TurnClock`). Setting the server's clock during a turn does not reorder or stretch it. The few events the platform writes itself, such as the start of the turn or a Stop, have the writer's own time.
 3. **Empty means not known.** It is never zero, and never a guess from another column.
 4. **A cut list says so**, in a flag or a count beside it.
 5. **Recording never fails a turn.**
@@ -43,6 +43,8 @@ All columns are nullable. They are empty for every turn that ran before.
 `agent_job_events.created_at` stays what it was, the time the row was stored. Events are sent in batches, so it is later and many rows share one.
 
 A text delta that masking held back has the time of the last piece that completed it.
+
+A process whose start works out to more than an hour before the turn, or to the future, has none: the reading comes from the sandbox.
 
 The report still holds at most 500 tool calls. Past that, `tool_calls_truncated` is set, and the `occurred_at` of the `tool_use` and `tool_result` events still places each call.
 

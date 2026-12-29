@@ -27,7 +27,7 @@ class Row(NamedTuple):
     event_type: str
     payload: dict[str, Any]
     #: Of the event it came from: for held-back text, the last one that added to it.
-    occurred_at: datetime
+    occurred_at: datetime | None
 
 
 @dataclass

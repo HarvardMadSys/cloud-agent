@@ -42,10 +42,16 @@ def test_a_wall_clock_set_during_the_turn_moves_no_time(monkeypatch):
     assert clock.utc(49.0) == "2025-12-31T23:59:59.000000+00:00"
 
 
-@pytest.mark.parametrize("mono", [1e20, -1e12, float("inf"), float("nan")])
-def test_a_reading_no_calendar_holds_is_not_known(mono):
+@pytest.mark.parametrize("mono", [1e20, -1e12, -3601.0, float("inf"), float("nan")])
+def test_a_reading_that_cannot_be_of_the_turn_is_not_known(mono):
     """The guest's clock is the sandbox's word, and must not fail the turn's report."""
     assert MIDNIGHT.utc(mono) is None
+
+
+def test_nothing_recorded_is_still_to_come(monkeypatch):
+    monkeypatch.setattr(turn_clock.time, "monotonic", lambda: 10.0)
+    assert MIDNIGHT.utc(10.5) is not None
+    assert MIDNIGHT.utc(12.0) is None
 
 
 def test_an_event_and_the_call_it_opens_have_one_time():
@@ -74,12 +80,16 @@ def test_the_time_of_the_frame_is_the_time_uploaded():
     assert stored.occurred_at == _START + timedelta(seconds=1.25)
 
 
-@pytest.mark.parametrize("frame", [{}, {"occurred_at": None}, {"occurred_at": "soon"}])
+@pytest.mark.parametrize(
+    "frame",
+    [{}, {"occurred_at": None}, {"occurred_at": "soon"}, {"occurred_at": "2026-01-01T00:00:00"}],
+)
 def test_an_event_without_a_readable_time_is_still_an_event(frame):
-    before = datetime.now(UTC)
     event = _event_as_read("message", {"text": "hi"}, frame)
     assert event == NormalizedEvent("message", {"text": "hi"})
-    assert before <= event.occurred_at <= datetime.now(UTC)
+    (row,) = StreamRedactors().rows(event, SecretRedactor({}), {})
+    stored = WorkerBatchEvent.model_validate(json.loads(_event_json(row, 1)))
+    assert stored.occurred_at is None
 
 
 @pytest.mark.parametrize("value", ["2026-01-01T00:00:00", "0001-01-01T00:00:00+14:00", "soon"])
