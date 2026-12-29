@@ -1,34 +1,28 @@
-// The inspectable projection of the stored stream: a message with the blocks it carried, a tool
-// call with its result, and a status computed only from recorded evidence. Identity is scoped to
-// job and attempt, because a retried turn repeats its tool and message ids. Selection uses a stable
-// key derived from it, never a row index or step number, which move when history backfills.
+// The steps of a conversation, as the Trajectory lists them and its inspector reads them: a prompt,
+// a model's answer with the blocks it carried, a call with its result, or something that happened. A
+// step is named by its span's place in its attempt's log, which stays when earlier turns are read,
+// and never by a row index or its number.
 
-import type { AgentJobEventApi, AgentThreadEventApi } from '@/lib/api/agents';
-import type { TrajectoryLane, TrajectoryRow } from './trajectory';
-import { createConversationStepsReader, type ConversationStepsReader } from './conversationSteps';
-import type { StepLabel } from './trajectoryStepText';
-import type { RunOutcome, StepOutcome } from './runOutcome';
-import { withPlatformRecords } from './platformRecords';
+import type { AgentJobApi } from '@/lib/api/agents';
+import { sameValue } from '@/lib/record';
+import type { AttemptLog, ToldSpan } from '@/lib/trajectory/spans';
+import { attemptsOf, type Trajectory } from '@/lib/trajectory/trajectory';
+import type { StepOutcome } from './runOutcome';
 import type { SandboxSetup } from './sandboxSetup';
-import { projectProtocolEvents } from './trajectoryProtocol';
-import { asRecord } from '@/lib/record';
-import { addEvent, createStepBuild, pushUser } from './trajectoryStepHandlers';
-import { jobIdOf } from './trajectoryStepIdentity';
-import {
-  attachUsage,
-  indexCalls,
-  linkDelegations,
-  numberSteps,
-  settleSteps,
-} from './trajectoryStepPasses';
-
-export type StoredEvent = AgentJobEventApi | AgentThreadEventApi;
+import type { StepLabel } from './trajectoryStepText';
+import { stepsOfTurn } from './turnSteps';
 
 export type StepKind = 'user' | 'assistant' | 'tool' | 'event';
 
+/** The lanes the minimap groups steps into, coarse on purpose. */
+export type TrajectoryLane = 'input' | 'model' | 'tools' | 'other';
+
+/** Who or what a step is of, in the vocabulary the reader sees. */
+export type StepActor = 'user' | 'assistant' | 'tool' | 'system' | 'runtime' | 'workspace';
+
 /**
- * What the stored records can prove about a step. `waiting` requires an active attempt. `skipped`
- * is a call whose runtime had nothing to do, which is no failure.
+ * What is known of how a step came out. `waiting` requires an attempt that goes on. `skipped` is a
+ * call whose runtime had nothing to do, which is no failure.
  */
 export type StepStatus =
   | 'completed'
@@ -43,33 +37,28 @@ export type StepStatus =
 export interface AssistantBlock {
   type: 'thinking' | 'text';
   text: string;
-  channel?: string;
 }
 
-/** Usage attributable to a single native message; null where the runtime did not record it. */
+/** What one answer used; null where the runtime did not say it of this answer. */
 export interface AssistantUsage {
   outputTokens: number | null;
   reasoningTokens: number | null;
-  contentTokens: number | null;
 }
 
 export interface ToolResultView {
   text: string;
   isError: boolean;
   exitCode: number | null;
-  eventIds: number[];
 }
 
-/**
- * `session_timestamps` brackets the call record and the result record, queueing and forwarding
- * included. `tool_execution_hooks` is the sandbox's own boundary marker, attached by the inspector
- * only when the attempt telemetry reports it as exact.
- */
 export interface StepTiming {
-  source: 'tool_execution_hooks' | 'session_timestamps' | null;
+  /** What timed it (`Clock`); null where nothing did. */
+  clock: ToldSpan['clock'] | null;
   startedAt: string | null;
   finishedAt: string | null;
   durationMs: number | null;
+  /** The time between the call and its result as they were read, beside one timed in the sandbox. */
+  readMs: number | null;
 }
 
 export interface HarnessMcpServer {
@@ -92,31 +81,31 @@ export interface HarnessInventory {
 }
 
 export interface TrajectoryStep {
-  /** Stable across backfill: derived from recorded identity, never a position. */
+  /** `<attempt id>:<span>`, `user:<job id>` or `setup:<attempt id>`. */
   key: string;
   kind: StepKind;
   jobId: string;
   turnNo: number;
+  /** 0 for a turn's prompt. */
   attemptId: number;
-  /** Display number within its turn; recomputed, never used as identity. */
+  /** Its number within its turn, for display: it changes as steps are added before it. */
   stepNo: number;
-  anchorEventId: number;
-  sourceEvents: StoredEvent[];
+  /** What it is made of, its own span first. Empty for a turn's prompt. */
+  spans: readonly ToldSpan[];
   lane: TrajectoryLane;
-  actor: TrajectoryRow['actor'];
+  actor: StepActor;
   label: string;
-  /** Set when `label` is a name this projection gave, so a view can translate it. */
+  /** Set when `label` is a name given here, so a view can translate it. */
   labelKey?: StepLabel;
   detail: string;
   at: string | null;
-  isError: boolean;
   status: StepStatus;
-  /** Some source payload was truncated by the platform. */
+  /** Some of its text was cut before it was stored. */
   truncated: boolean;
   timing: StepTiming;
-  /** Assistant steps: the native message identity the runtime recorded. */
-  nativeMessageId?: string;
-  nativeItemId?: string;
+  /** Assistant steps: the runtime's own name of the answer. */
+  messageId?: string;
+  /** The model is still writing it. */
   streaming?: boolean;
   inputText?: string;
   /**
@@ -126,27 +115,22 @@ export interface TrajectoryStep {
   steer?: { duringStep: number | null };
   blocks?: AssistantBlock[];
   usage?: AssistantUsage;
-  /** Assistant steps: the tool steps that carry this message's calls. */
+  /** Assistant steps: the steps of this answer's calls. */
   toolKeys?: string[];
-  /** Tool steps: the call identity and the message that issued it. */
-  callId?: string;
   toolName?: string;
   /** Tool steps: the MCP server a Codex call went to; Claude names it in `toolName`. */
   mcpServer?: string;
+  /** Tool steps: the answer that made the call. */
   parentKey?: string;
-  /** The tool that delegated this agent, separate from model-message ownership. */
+  /** The call whose subagent took this step. */
   delegationParentKey?: string;
-  /** Explicitly recorded activity from the agent this tool delegated. */
+  /** Tool steps: the steps of the subagent that this call started. */
   delegatedKeys?: string[];
-  /** Tool steps: the argument value, only when an argument key was recorded. */
+  /** Tool steps: the arguments, where the call has any. */
   payloadValue?: unknown;
   result?: ToolResultView;
+  /** Tool steps: what a call without a result has printed so far. */
   outputPreview?: string;
-  /**
-   * The records disagree: a repeated call id, or two results for one call. The step stays visible
-   * and stops claiming a verified pairing.
-   */
-  ambiguity?: 'duplicate_call' | 'duplicate_result';
   /** Event steps: what the runtime reported about the harness it started. */
   harness?: HarnessInventory;
   /**
@@ -162,71 +146,86 @@ export interface TrajectoryStep {
   runOutcome?: StepOutcome;
 }
 
-/** What the projection needs to know about a turn that the events cannot say. */
-export interface TurnContext {
-  isAttemptActive: (jobId: string, attemptId: number) => boolean;
-  /**
-   * How this attempt's run ended, from the job row: null while it runs, for an attempt before the
-   * row's last, and when no row says.
-   */
-  attemptOutcome?: (jobId: string, attemptId: number) => RunOutcome | null;
-  /** The row names another attempt, or none: the turn went on without this one. */
-  attemptReplaced?: (jobId: string, attemptId: number) => boolean;
-  inputs?: Array<{ jobId: string; turnNo: number; text: string; at: string | null }>;
+/** What a turn's row adds to its trajectory: the prompt, and how the turn stands. */
+export type StepTurn = Pick<
+  AgentJobApi,
+  | 'id'
+  | 'turn_no'
+  | 'state'
+  | 'cancel_requested'
+  | 'current_attempt_id'
+  | 'task_prompt'
+  | 'created_at'
+>;
+
+export interface TurnToRead {
+  jobId: string;
+  turnNo: number;
+  attempts: readonly AttemptLog[];
+  /** Undefined for a turn whose row was not read. */
+  row?: StepTurn;
 }
 
-// One reader per context: a page keeps its context while its turns' rows stay the same, and its
-// reads then build only the turns that changed.
-const readers = new WeakMap<TurnContext, ConversationStepsReader>();
+function turnsToRead(trajectory: Trajectory, rows: readonly StepTurn[]): TurnToRead[] {
+  const read = new Set(rows.map(({ id }) => id));
+  const others = [...trajectory].flatMap(([jobId, attempts]) =>
+    read.has(jobId) || attempts.length === 0
+      ? []
+      : [{ jobId, turnNo: attempts[0].turn_no, attempts }],
+  );
+  const known = rows.map((row) => ({
+    jobId: row.id,
+    turnNo: row.turn_no,
+    attempts: attemptsOf(trajectory, row.id),
+    row,
+  }));
+  // A turn that waits has a row and no attempt yet.
+  return [...others, ...known].sort((left, right) => left.turnNo - right.turnNo);
+}
+
+function signatureOf(row: StepTurn | undefined): string {
+  if (!row) return '';
+  const { state, cancel_requested, current_attempt_id, task_prompt, created_at } = row;
+  return JSON.stringify([state, cancel_requested, current_attempt_id, task_prompt, created_at]);
+}
 
 /**
- * Project stored events into the steps a reader can select. Every stored event remains reachable:
- * tool results join their call, known protocol notifications share one log step per attempt, and
- * other events become their own steps.
+ * `steps`, each as the object it was in `before` if it says the same: what a step's row reads and
+ * draws is kept with the object, and news of a running turn changes one or two of its steps.
  */
-export function buildTrajectorySteps(
-  storedEvents: StoredEvent[],
-  context?: TurnContext,
-): TrajectoryStep[] {
-  if (!context) return buildTrajectoryStepsWhole(storedEvents);
-  let read = readers.get(context);
-  if (!read) {
-    read = createConversationStepsReader(buildTrajectoryStepsWhole);
-    readers.set(context, read);
-  }
-  return read(storedEvents, context);
+function keepUnchanged(before: TrajectoryStep[], steps: TrajectoryStep[]): TrajectoryStep[] {
+  const held = new Map(before.map((step) => [step.key, step]));
+  return steps.map((step) => {
+    const known = held.get(step.key);
+    return known && sameValue(known, step) ? known : step;
+  });
 }
 
-export function buildTrajectoryStepsWhole(
-  storedEvents: StoredEvent[],
-  context: TurnContext = { isAttemptActive: () => false },
-): TrajectoryStep[] {
-  const singleInput = context.inputs?.length === 1 ? context.inputs[0] : undefined;
-  const events = projectProtocolEvents(storedEvents).map((event) =>
-    !('job_id' in event) && singleInput
-      ? { ...event, job_id: singleInput.jobId, turn_no: singleInput.turnNo }
-      : event,
-  );
-  const originals = new Map(storedEvents.map((event) => [event.id, event]));
-  const build = createStepBuild(context, indexCalls(events));
-  const inputs = new Map((context.inputs ?? []).map((input) => [input.jobId, input]));
-  for (const event of events) {
-    const payload = asRecord(event.payload);
-    const input = inputs.get(jobIdOf(event));
-    if (input) pushUser(build, input.jobId, input.turnNo, input.text, input.at);
-    addEvent(build, event, payload, input);
-  }
+export type StepsReader = (
+  trajectory: Trajectory,
+  rows: readonly StepTurn[],
+) => TrajectoryStep[];
 
-  const { steps } = build;
-  for (const input of inputs.values()) {
-    pushUser(build, input.jobId, input.turnNo, input.text, input.at);
-  }
-  linkDelegations(steps, build.toolStepByKey);
-  // A queued turn may have an input but no stored event yet.
-  steps.sort((left, right) => left.turnNo - right.turnNo);
-  attachUsage(steps, build.byKey);
-  settleSteps(steps, originals, context);
-  numberSteps(steps);
-
-  return withPlatformRecords(steps, context);
+/** Reads a conversation's steps again and again, each time only of the turns that changed. */
+export function createStepsReader(): StepsReader {
+  let built = new Map<
+    string,
+    { attempts: readonly AttemptLog[]; signature: string; steps: TrajectoryStep[] }
+  >();
+  return (trajectory, rows) => {
+    const next: typeof built = new Map();
+    for (const turn of turnsToRead(trajectory, rows)) {
+      const { jobId, attempts, row } = turn;
+      const signature = signatureOf(row);
+      const known = built.get(jobId);
+      if (known?.attempts === attempts && known.signature === signature) {
+        next.set(jobId, known);
+      } else {
+        const steps = keepUnchanged(known?.steps ?? [], stepsOfTurn(turn));
+        next.set(jobId, { attempts, signature, steps });
+      }
+    }
+    built = next;
+    return [...next.values()].flatMap(({ steps }) => steps);
+  };
 }

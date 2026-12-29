@@ -4,11 +4,11 @@
 import type { AgentJobApi } from '@/lib/api/agents';
 import type { TranslationKey, Translator } from '@/lib/i18n/translate';
 import { asRecord } from '@/lib/record';
+import { endOf, type ToldSpan } from '@/lib/trajectory/spans';
 
 import { setupSpans, type SetupSpans } from '../conversation/transcriptStatus';
 import type { AgentJob } from '../types';
 import { asText } from './payload';
-import type { TrajectoryStep } from './trajectorySteps';
 
 const STAGE_LABEL = {
   started: 'trajectory.setup.started',
@@ -36,8 +36,6 @@ export interface SetupScript {
 }
 
 export interface SetupStage {
-  /** The step that holds this stage's own record. */
-  key: string;
   phase: StagePhase;
   label: TranslationKey;
   at: string | null;
@@ -61,19 +59,19 @@ export interface SandboxSetup {
   leaseExpired?: boolean;
 }
 
-export function isStagePhase(phase: string | null): phase is StagePhase {
-  return phase !== null && Object.hasOwn(STAGE_LABEL, phase);
+export function isStagePhase(phase: string | null | undefined): phase is StagePhase {
+  return phase != null && Object.hasOwn(STAGE_LABEL, phase);
 }
 
-function stageLabel(phase: StagePhase, payload: Record<string, unknown>): TranslationKey {
+function stageLabel(phase: StagePhase, data: ToldSpan['data']): TranslationKey {
   if (phase !== 'checked_out') return STAGE_LABEL[phase];
-  if (payload.reused === true) return STAGE_LABEL.workspace_reused;
-  return payload.temporary === true ? STAGE_LABEL.workspace_created : STAGE_LABEL.checked_out;
+  if (data.reused === true) return STAGE_LABEL.workspace_reused;
+  return data.temporary === true ? STAGE_LABEL.workspace_created : STAGE_LABEL.checked_out;
 }
 
-function scriptsOf(payload: Record<string, unknown>): SetupScript[] {
-  if (!Array.isArray(payload.steps)) return [];
-  return payload.steps.map(asRecord).flatMap((script) => {
+function scriptsOf({ steps }: ToldSpan['data']): SetupScript[] {
+  if (!Array.isArray(steps)) return [];
+  return steps.map(asRecord).flatMap((script) => {
     const phase = asText(script.phase);
     if (!phase) return [];
     const seconds = script.duration_seconds;
@@ -89,16 +87,19 @@ function scriptsOf(payload: Record<string, unknown>): SetupScript[] {
   });
 }
 
-export function stageOf(step: TrajectoryStep, phase: StagePhase): SetupStage {
-  const payload = asRecord(step.sourceEvents[0]?.payload);
-  return {
-    key: step.key,
+/** What a span says of a setup: one stage, or two where it is the workspace's preparation. */
+export function stagesOf(span: ToldSpan, phase: StagePhase): SetupStage[] {
+  const { data, started_at: at } = span;
+  const stage: SetupStage = {
     phase,
-    label: stageLabel(phase, payload),
-    at: step.at,
-    ...(typeof payload.ran === 'boolean' ? { ran: payload.ran } : {}),
-    scripts: scriptsOf(payload),
+    label: stageLabel(phase, data),
+    at,
+    ...(typeof data.ran === 'boolean' ? { ran: data.ran } : {}),
+    scripts: scriptsOf(data),
   };
+  if (phase !== 'workspace_preparing' || span.state !== 'done') return [stage];
+  const ready = { phase: 'workspace_ready', label: STAGE_LABEL.workspace_ready } as const;
+  return [stage, { ...ready, at: endOf(span), scripts: [] }];
 }
 
 /** What a setup's line says before the last stage it recorded, unless it is ready. */
