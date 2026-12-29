@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import contextlib
 import re
+import threading
 import time
 from dataclasses import replace
 from functools import partial
@@ -97,6 +98,7 @@ from cloud_agent_host.turn.source_preparation import (
 )
 from cloud_agent_host.turn.startup_requests import (
     SANDBOX_OUT_OF_PROCESSES,
+    SANDBOX_STOPPED,
     SNAPSHOT_LOAD_UNANSWERED,
     HandBack,
     ask_control_plane,
@@ -246,6 +248,17 @@ def _run_shared_live_attempt(
     except LeaseLost:
         return 3
     return attempt.run()
+
+
+class _TurnOver(threading.Event):
+    """Reads as set once ``over`` says so, for work that asks an event whether to go on."""
+
+    def __init__(self, over: Callable[[], bool]) -> None:
+        super().__init__()
+        self._over = over
+
+    def is_set(self) -> bool:
+        return super().is_set() or self._over()
 
 
 class _SharedLiveAttempt:
@@ -698,6 +711,8 @@ class _SharedLiveAttempt:
                 manager=self.manager,
                 spec=self.spec,
                 backend=self.retained,
+                max_bytes=source_import_max_bytes(self.settings),
+                stop=_TurnOver(self._cancelled),
             )
             if not _resident_base_ready(CHAT_WORKDIR, job, self.retained):
                 self.context_invalid = True
@@ -1259,6 +1274,11 @@ class _SharedLiveAttempt:
         room = SandboxRoom()
         if unadmitted and self.supervisor is not None and from_sandbox(exc):
             room = sandbox_room(self.manager, self.spec)
+        if room.stopped:
+            # The next attempt starts it again.
+            stopped = HandBack(SANDBOX_STOPPED, self._owner_detail(exc, room))
+            stopped.__cause__ = exc
+            return self._hand_back(stopped)
         if room.processes:
             return self._fail_unfinished(exc, self._owner_detail(exc, room))
         self.sandbox_full = True
