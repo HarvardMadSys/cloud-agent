@@ -134,7 +134,7 @@ Most are one type or one function in the wrong place.
 | Handed back before it began | Queued. Cancelled if a Stop waits. Failed once the checkpoint is given up as invalid, which takes more than one report | `aborted` | Released, and the restore with it | Pauses if the turn ended and was its round |
 | Lease expired, and at most a restore had begun | Queued, or failed after the last try. Cancelled if a Stop waits | `superseded` | A group that was being restored goes back to its checkpoint | As above |
 | Lease expired after the member was reserved or the prompt admitted | **Failed, and never run again.** Cancelled if a Stop waits | `superseded` | Its context is lost | As above |
-| Lease expired after the turn settled | **Failed, and never run again.** Cancelled if a Stop waits | `superseded` | Released, context kept | As above |
+| Lease expired after the turn settled | What the settlement said. Without that, failed. **Never run again.** Cancelled if a Stop waits | `superseded` | Released, context kept | As above |
 | Lease expired on an attempt that is no longer the turn's, or whose turn has ended | Unchanged | `superseded` | As its own rows say | Not touched |
 | Stopped in the queue | Cancelled | | | Is woken, and pauses if the turn was its round |
 | Chat deleted, access ended | Cancelled. A running turn is asked to stop | | Its residency ends | Pauses |
@@ -144,7 +144,7 @@ Most are one type or one function in the wrong place.
 
 The host reports what happened, as a code with a sentence for the owner. The control plane decides whether to try again. Today the host decides that for some reasons.
 
-**One change of behaviour.** A settlement also stores the outcome that the host has decided. The finish follows once the turn's events are uploaded, as today. If the lease lapses between the two, the reaper, the loop that ends attempts whose lease has expired, applies the stored outcome, with the goal report unavailable. Today it fails a turn whose agent had completed it. If a message that was sent into the turn has no stored event yet, the queue pauses as today, so the agent does not get it twice.
+**One change of behaviour.** A settlement also stores the outcome that the host has decided. The finish follows once the turn's events are uploaded, as today. If the lease lapses between the two, the reaper, the loop that ends attempts whose lease has expired, applies the stored outcome, with the goal report unavailable. Before, it failed a turn whose agent had completed it. If a message that was sent into the turn has no stored event yet, the queue pauses as today, so the agent does not get it twice.
 
 ### What a conversation does next
 

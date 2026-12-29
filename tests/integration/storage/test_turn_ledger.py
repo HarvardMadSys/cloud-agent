@@ -26,7 +26,7 @@ from cloud_agent_shared.sandbox_restore import CHECKPOINT_INVALID_RELEASE_REASON
 if TYPE_CHECKING:
     from collections.abc import Awaitable, Callable
 
-_TURN = ("cancel_requested", "stop_reason", "detail")
+_TURN = ("cancel_requested", "stop_reason", "detail", "settled_outcome")
 
 pytestmark = [pytest.mark.dbtest, pytest.mark.asyncio]
 

@@ -1472,8 +1472,9 @@ async def test_retained_lifecycle_writes_echo_every_generation_fence(
             "native_session_id": "native-one",
             "base_sha": None,
             "idle_timeout_seconds": 1800.0,
-            # The host did not say, as one from before the field.
+            # The host did not say, as one from before the fields.
             "prompt_lost": False,
+            "outcome": None,
         }
     ]
 

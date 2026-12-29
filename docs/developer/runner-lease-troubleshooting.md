@@ -216,6 +216,23 @@ and activation, without moving the workspace epoch or the native turn ordinal. A
 sandbox manager restart loses its in-memory receipt, so an uncertain completion
 across a restart fails closed.
 
+The settlement also stores how the runner has decided that the turn ends
+(`agent_jobs.settled_outcome`), in the words of the `finish` that follows it. If
+the lease ends before that `finish` arrives, the reaper **ends the turn as the
+settlement said**, so a turn whose agent completed it is not shown as failed, and
+the chat keeps its context. The last events of the turn may be missing then:
+
+- The report of a goal's round counts as unavailable, which pauses the goal.
+- If a message was sent into the turn and no event says that the agent took it,
+  the queue pauses and the message goes back into it. Its owner decides whether to
+  send it again.
+
+A Stop that nobody has answered still cancels the turn. The reaper fails the turn,
+as before the outcome was stored, when a runner of an older release did not send
+one, and when the database refuses it: `agent_settled_outcome_not_stored` in the
+log says that the settlement was recorded without it, and
+`agent_settled_outcome_refused` that the reaper could not apply it.
+
 ## When a retained conversation can continue
 
 A reported preparation failure **before admission** leaves the conversation

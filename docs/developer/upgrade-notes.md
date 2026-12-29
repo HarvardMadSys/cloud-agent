@@ -1201,6 +1201,17 @@ old, and the second alert fires. Clear them on the control plane's database:
 UPDATE agent_runner_hosts SET host_loops = '{}' WHERE host = '<host>';
 ```
 
+### Settlements say how the turn ends
+
+`0200_settled_outcome` adds `agent_jobs.settled_outcome`, by which a turn whose
+host is lost between the settlement and the `finish` ends as its host had decided.
+Before, it failed. The column is empty for every row the database already holds.
+Hosts and the control plane can be updated in either order. A host of the release
+before sends no outcome, and a control plane of the release before does not read
+one, so with either of them such a turn fails as it did. The revision changes only
+the catalog and waits at most five seconds for the table's lock. The control plane
+being replaced serves on it. The downgrade drops the column.
+
 ### Records stored by earlier builds
 
 The web app reads only the forms of records that current builds store. Older

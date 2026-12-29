@@ -25,6 +25,7 @@ if TYPE_CHECKING:
     from datetime import datetime
 
     from cloud_agent.domain.sandbox_group import ThreadSandboxRow
+    from cloud_agent.domain.turn_endings import SettledOutcome
 
 
 @dataclass(frozen=True, slots=True)
@@ -576,11 +577,13 @@ class SandboxRepository(Protocol):
         idle_timeout_seconds: float,
         base_sha: str | None = None,
         prompt_lost: bool = False,
+        outcome: SettledOutcome | None = None,
     ) -> ThreadSandboxRow | None:
         """Close one turn boundary and arm deactivation without deleting state.
 
         A turn whose prompt the CLI did not keep gets no native number: a Fork counts the
-        turns in the CLI's own history by them.
+        turns in the CLI's own history by them. ``outcome`` is how the turn ends if its lease
+        expires before its finish. One that cannot be stored is left out.
         """
         ...
 

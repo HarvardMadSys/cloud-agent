@@ -21,6 +21,8 @@ from tests.support.db import reset_agent_tables
 from tests.support.row_records import Recorder, recorder
 from tests.support.sandbox_restores import ARCHIVE_HOST, claim_on_host
 
+from cloud_agent.domain.turn_endings import SettledOutcome
+
 if TYPE_CHECKING:
     from collections.abc import AsyncIterator, Awaitable, Callable
 
@@ -34,9 +36,11 @@ _CLOSED_WITHIN_S = 15.0
 
 type _Report = Callable[[_Scene], Awaitable[bool]]
 
-#: How far the turn got, and what its host reports then.
+#: How far the turn got, and what its host reports then. ``decided`` is a turn whose settlement
+#: also said how it ends, which a reaper then applies.
 _REPORTS: dict[str, _Report] = {
     "settled": lambda scene: scene.finish("succeeded", "agent completed"),
+    "decided": lambda scene: scene.finish("succeeded", "agent completed"),
     "admitted": lambda scene: scene.finish("failed", "the agent failed"),
     "reserved": lambda scene: scene.release("sandbox_busy"),
 }
@@ -90,7 +94,9 @@ class _Rounds:
         async with self.pool.acquire() as conn:
             await reset_agent_tables(conn)
         scene = _Scene(self.pool, self.watched)
-        await scene.later_turn(self.stage)
+        if self.stage == "decided":
+            scene.decided = SettledOutcome("succeeded", "agent completed")
+        await scene.later_turn("settled" if self.stage == "decided" else self.stage)
         await scene.others_wait()
         # Another turn on the same host, so that a slot given back twice shows.
         await create_job(scene.store, user_id="user-2")
