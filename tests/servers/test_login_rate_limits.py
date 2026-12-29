@@ -141,6 +141,7 @@ async def test_sign_ups_without_an_address_share_one_budget(counters, monkeypatc
     request = _unresolved_request(counters)
     rules = auth.signup_rules(request)
     assert [rule[0] for rule in rules] == ["signup_unresolved", "signup_unresolved_day"]
+    assert auth.signup_rules(request, vouched=True) == rules
     assert rules[0][3] == 2
     for _ in range(2):
         await auth.enforce_rate_limits(_unresolved_request(counters), rules)

@@ -20,6 +20,11 @@ def _emails(value: str) -> bool:
     return all("@" in item and " " not in item.strip() for item in value.split(",") if item.strip())
 
 
+_PROVIDER_SIGNUPS = (
+    "In place of the email and phone limits. "
+    "Lower it if anyone can get an account at the provider: the default assumes not."
+)
+
 ACCOUNT_SETTINGS: tuple[Setting, ...] = (
     Setting(
         "accounts.signup_enabled",
@@ -157,14 +162,23 @@ ACCOUNT_SETTINGS: tuple[Setting, ...] = (
         env="AGENT_LOCAL_SIGNUP_RATE_LIMIT_PER_DAY",
     ),
     Setting(
+        "accounts.provider_signup_per_hour",
+        "Sign-ups through the sign-in provider per address (hour)",
+        CATEGORY,
+        50,
+        1,
+        10000,
+        description=_PROVIDER_SIGNUPS,
+        guide="local-accounts.md#signing-in-with-another-service",
+    ),
+    Setting(
         "accounts.provider_signup_per_day",
         "Sign-ups through the sign-in provider per address (day)",
         CATEGORY,
         100,
         1,
         10000,
-        description="In place of the two limits above, which an address many people share soon "
-        "reaches: the provider already vouches for each of these people.",
+        description=_PROVIDER_SIGNUPS,
         guide="local-accounts.md#signing-in-with-another-service",
     ),
     Setting(
