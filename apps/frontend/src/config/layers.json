@@ -69,7 +69,6 @@
     "components/features/agents/conversation/LatestOutputLine.tsx -> components/features/agents/trajectory/liveStatus.ts",
     "components/features/agents/conversation/LiveAgentStatus.tsx -> components/features/agents/trajectory/liveStatus.ts",
     "components/features/agents/conversation/SideChat.tsx -> components/features/agents/sidebar/useConversationReadState.ts",
-    "components/features/agents/conversation/StatusRows.tsx -> components/features/agents/job-detail/claimedAt.tsx",
     "components/features/agents/conversation/ThreadTurn.tsx -> components/features/agents/trajectory/SteerBadge.tsx",
     "components/features/agents/conversation/activityOverviewTasks.ts -> components/features/agents/trajectory/payload.ts",
     "components/features/agents/conversation/steps/StepRow.tsx -> components/features/agents/trajectory/liveStatus.ts",

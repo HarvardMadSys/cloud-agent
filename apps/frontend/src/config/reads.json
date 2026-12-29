@@ -45,7 +45,6 @@
   "components/features/agents/conversation/ThreadTurn.tsx",
   "components/features/agents/conversation/TurnScreenshots.tsx",
   "components/features/agents/conversation/useSideChatSession.ts",
-  "components/features/agents/conversation/useTaskActions.ts",
   "components/features/agents/conversation/useThreadStats.ts",
   "components/features/agents/environment/EnvironmentDialog.tsx",
   "components/features/agents/environment/EnvironmentManager.tsx",

@@ -3,7 +3,6 @@ import {
   ago,
   box,
   configure,
-  emit,
   emitRecords,
   hold,
   messageBox,
@@ -109,7 +108,6 @@ for (const width of [320, 393]) {
     await configure(request, {
       jobs: { source: { state: 'succeeded', conversation_state: 'idle', finished_at: ago(0) } },
     });
-    await emit(request, { job: 'source' });
     await expect(pill(page)).toHaveText(/^Done/);
     expect(await places(page)).toEqual(running);
   });
