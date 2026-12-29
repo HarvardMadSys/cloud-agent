@@ -332,6 +332,61 @@ async def test_run_status_filters_exact_states_before_pagination(
             assert seen == sorted(((jobs[state], state) for state in expected), reverse=True)
 
 
+async def test_counts_are_of_the_turns_that_the_list_shows_by_when_they_were_created(
+    ledger_db, ledger_store
+):
+    created = [
+        (timedelta(0), "succeeded"),
+        (timedelta(hours=1), "failed"),
+        (timedelta(hours=1), "running"),
+        (timedelta(hours=30), "failed"),
+        (timedelta(days=2), "failed"),  # The window's end is not in it.
+    ]
+    for after, state in created:
+        job = await _create_job(ledger_store)
+        async with ledger_db.acquire() as conn:
+            await conn.execute(
+                "UPDATE agent_jobs SET state = $2, created_at = $3, "
+                "native_turn_no = CASE WHEN $2 = 'succeeded' THEN 1 END WHERE id = $1",
+                job["id"],
+                state,
+                START + after,
+            )
+    copied = await _create_job(ledger_store)
+    async with ledger_db.acquire() as conn:
+        await conn.execute(
+            "UPDATE agent_jobs SET created_at = $2, fork_source_job_id = $3, state = 'failed' "
+            "WHERE id = $1",
+            copied["id"],
+            START,
+            job["id"],
+        )
+    queries = ledger_store.admin_runs
+
+    async def count(step_hours, **filters):
+        window = {
+            "filters": RunFilters(**filters),
+            "since": START,
+            "until": START + timedelta(days=2),
+        }
+        found = await queries.count_runs(**window, step_hours=step_hours)
+        listed = await queries.list_runs(**window, cursor=None, limit=50)
+        assert sum(step.turns for step in found.counts) == len(listed.runs)
+        assert sum(step.failed for step in found.counts) == sum(
+            run.state == "failed" for run in listed.runs
+        )
+        return found.counts
+
+    midnight = START.replace(hour=0, minute=0, second=0, microsecond=0)
+    for hours in (1, 6, 24):
+        counts = await count(hours)
+        assert sum(step.turns for step in counts) == 4
+        steps = [(step.since - midnight) / timedelta(hours=hours) for step in counts]
+        assert steps == sorted(steps)
+        assert all(step.is_integer() for step in steps)
+    assert await count(6, user_id="nobody") == []
+
+
 async def test_run_cursor_keeps_tied_timestamps_and_the_original_filter_window(
     ledger_db, ledger_store
 ):
