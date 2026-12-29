@@ -112,7 +112,7 @@
     },
     {
       "files": ["src/components/features/agents/goal/GoalBar.tsx"],
-      "rules": { "complexity": ["error", 36] }
+      "rules": { "complexity": ["error", 32] }
     },
     {
       "files": ["src/components/features/agents/workspace/WorkspaceFiles.tsx"],

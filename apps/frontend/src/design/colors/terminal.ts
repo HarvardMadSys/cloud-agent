@@ -1,9 +1,8 @@
 import type { ITheme } from '@xterm/xterm';
-import type { ResolvedTheme } from '@/lib/theme';
 
 // xterm paints to a canvas from a JS palette, which `dark:` classes cannot reach. Theme changes
 // swap the palette on the live terminal: a rebuild would drop the scrollback.
-export const TERMINAL_THEMES: Record<ResolvedTheme, ITheme> = {
+export const TERMINAL_THEMES: Record<'light' | 'dark', ITheme> = {
   light: {
     background: '#ffffff',
     foreground: '#202124',

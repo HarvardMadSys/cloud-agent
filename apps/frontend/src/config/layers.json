@@ -46,9 +46,9 @@
       "lib/query",
       "lib/server",
       "lib/trajectory",
-      "lib/utils",
-      "styles"
-    ]
+      "lib/utils"
+    ],
+    "design": ["design"]
   },
   "exceptions": [
     "components/features/agents/AgentNotifications.tsx -> components/features/agents/conversation/useNativeQuestions.ts",

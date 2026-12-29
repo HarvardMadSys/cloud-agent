@@ -1,6 +1,6 @@
-// The names of the Context page's categories. Their colours are in `design/colors/context.ts`. The structure follows bowenliang123/dsh-context
-// `src/client/categories.ts` (`CATS`, Apache-2.0, commit 32982aa6aa2c70fbda6b81281de98a72ea625001);
-// keys and colours are ours.
+// The names of the Context page's categories; their colours are in `design/colors/context.ts`. The
+// structure follows bowenliang123/dsh-context `src/client/categories.ts` (`CATS`, Apache-2.0,
+// commit 32982aa6aa2c70fbda6b81281de98a72ea625001); keys and colours are ours.
 
 import { PALETTE, type Swatch } from '@/design/colors/context';
 import type { TranslationKey } from '@/lib/i18n/translate';

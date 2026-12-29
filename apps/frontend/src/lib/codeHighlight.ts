@@ -3,7 +3,7 @@
  * dwarf the rest of the bundle. What it cannot classify stays plain.
  */
 
-export type TokenKind = 'plain' | 'comment' | 'string' | 'number' | 'keyword' | 'tag' | 'attr';
+type TokenKind = 'plain' | 'comment' | 'string' | 'number' | 'keyword' | 'tag' | 'attr';
 
 export interface CodeToken {
   text: string;
