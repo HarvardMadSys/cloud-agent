@@ -27,11 +27,14 @@ vi.mock('@/lib/api/admin', async (original) => ({
 vi.mock('@/lib/api/compute', async (original) => ({
   ...(await original<typeof import('@/lib/api/compute')>()),
   createAutomaticComputeSetup: vi.fn(),
+  generateComputeSshKey: vi.fn(),
   getComputeAutomaticSetup: vi.fn(),
   getComputeConnections: vi.fn(),
   getComputeProviders: vi.fn(),
   getComputeSetups: vi.fn(),
   removeComputeSetup: vi.fn(),
+  saveComputeConnection: vi.fn(),
+  setComputeSshKey: vi.fn(),
   validateComputeConnection: vi.fn(),
 }));
 
@@ -113,6 +116,7 @@ const prepared = { profiles: ['a', 'b'].map((id) => ({ id, label: id })) };
 
 beforeEach(() => {
   sessionStorage.clear();
+  window.history.replaceState(null, '', '/admin/settings/servers/setup');
   answer();
   vi.mocked(listAdminAuditLog).mockResolvedValue({ entries: [], next_cursor: null } as never);
   vi.mocked(api.createAutomaticComputeSetup).mockResolvedValue(prepared as never);
@@ -245,15 +249,91 @@ describe('Server setup', () => {
       'href',
       expect.stringContaining('#application-setting-compute_encryption_key'),
     );
-    expect(within(missing).getByRole('link', { name: 'Create a key' })).toHaveAttribute(
+    // Keys are saved already, so which of them is the administrator's to say.
+    expect(within(missing).getByRole('link', { name: 'Choose a key' })).toHaveAttribute(
       'href',
-      '/admin/settings/servers/ssh-keys',
+      '/admin/settings?tab=compute#compute-setting-ssh-key',
     );
     expect(screen.getByRole('button', { name: 'Prepare' })).toBeDisabled();
     expect(screen.getByRole('link', { name: 'Add by hand' })).toHaveAttribute(
       'href',
       '/admin/settings/servers/setup/new',
     );
+  });
+
+  describe('without any key', () => {
+    const made = sshKey('made', 'servers', { status: 'unverified', host_keys: [] });
+
+    beforeEach(() => {
+      answer({ key: null, connections: [] });
+      vi.mocked(api.generateComputeSshKey).mockResolvedValue({ connection: made });
+      vi.mocked(api.validateComputeConnection).mockResolvedValue({
+        connection: { ...made, status: 'verified' },
+      });
+    });
+
+    async function create() {
+      render(<ServerSetupPage />);
+      fireEvent.click(await screen.findByRole('button', { name: 'Create key' }));
+      const dialog = screen.getByRole('dialog', { name: 'Create an SSH key' });
+      fireEvent.click(within(dialog).getByRole('button', { name: 'Create' }));
+    }
+
+    it('makes one here, which new servers accept once it is checked', async () => {
+      vi.mocked(api.setComputeSshKey).mockImplementation(async (id) => {
+        answer({ key: id, connections: [{ ...made, status: 'verified' }] });
+        return { revision: 1, ssh_connection_id: id };
+      });
+      await create();
+      await waitFor(() => expect(toast.success).toHaveBeenCalledWith('New servers use servers'));
+      expect(api.setComputeSshKey).toHaveBeenCalledExactlyOnceWith('made');
+      await waitFor(() => expect(screen.queryByRole('alert')).not.toBeInTheDocument());
+      expect(screen.getByRole('button', { name: 'Prepare' })).toBeEnabled();
+    });
+
+    it('keeps the key that somebody else chose meanwhile, and says which it is', async () => {
+      vi.mocked(api.validateComputeConnection).mockImplementation(async () => {
+        answer({ key: 'ada', connections: [made, sshKey('ada', 'key of Ada')] });
+        return { connection: { ...made, status: 'verified' } };
+      });
+      await create();
+      await waitFor(() =>
+        expect(toast.success).toHaveBeenCalledWith(
+          'servers works. New servers use key of Ada, which was chosen first.',
+        ),
+      );
+      expect(api.setComputeSshKey).not.toHaveBeenCalled();
+    });
+
+    it('says why its check failed, and takes it once it passes', async () => {
+      vi.mocked(api.validateComputeConnection).mockImplementation(async () => {
+        answer({ key: null, connections: [made] });
+        throw new Error('The key does not load.');
+      });
+      await create();
+      expect(await screen.findByText('The key does not load.')).toBeVisible();
+      expect(api.setComputeSshKey).not.toHaveBeenCalled();
+
+      // Another try, once the key was edited.
+      vi.mocked(api.validateComputeConnection).mockResolvedValue({
+        connection: { ...made, status: 'verified' },
+      });
+      fireEvent.click(await screen.findByRole('button', { name: 'Use servers' }));
+      await waitFor(() => expect(api.setComputeSshKey).toHaveBeenCalledExactlyOnceWith('made'));
+    });
+  });
+
+  it('says that it could not be read, and reads again', async () => {
+    vi.mocked(api.getComputeSetups).mockRejectedValueOnce(new Error('Not answering'));
+    render(<ServerSetupPage />);
+    expect(await screen.findByText('Not answering')).toBeVisible();
+    // Grey bars would say that it is still on its way.
+    expect(screen.queryByText('Last prepared')).not.toBeInTheDocument();
+    expect(screen.queryByText('Prepared')).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Try again' }));
+    expect(await screen.findByText('No setups yet. A new server needs one.')).toBeVisible();
+    expect(screen.getByText('Last prepared')).toBeVisible();
+    expect(screen.queryByText('Not answering')).not.toBeInTheDocument();
   });
 
   it('sends the same request again after a failure, and another once a value changes', async () => {
@@ -298,6 +378,8 @@ describe('Server setup', () => {
     await screen.findByRole('alert');
     cleanup();
 
+    // Add server prepares too. What it began is found here, and the other way round.
+    window.history.replaceState(null, '', '/admin/servers/add');
     render(<ServerSetupPage />);
     expect(await screen.findByText('Not finished')).toBeVisible();
     fireEvent.click(screen.getByRole('button', { name: 'Try again' }));
@@ -336,39 +418,153 @@ describe('Server setup', () => {
     expect(sent()[0].request_id).not.toBe('setup-pending');
   });
 
-  it('warns when the key has no host key for the machine', async () => {
+  describe('with a key that knows no machine', () => {
+    const LINE = 'control.example.org ssh-ed25519 AAAAC3NzaC1lZDI1NTE5';
     const hostKey = (hosts: string[]) => ({
       hosts,
       type: 'ssh-ed25519',
       fingerprint: 'SHA256:machine',
       marker: null,
     });
-    const withKeys = (over: Partial<ComputeConnection>) =>
-      answer({ connections: [sshKey('control-key', 'servers', over)] });
-    withKeys({ host_keys: [] });
-    await open();
-    type('SSH address', 'control.example.org');
-    expect(screen.getByText(/^servers has no verified host keys\./)).toBeVisible();
-    cleanup();
+    /** What the control plane keeps of the key. */
+    let kept: ComputeConnection;
+    const keep = (over: Partial<ComputeConnection>) => {
+      kept = { ...kept, ...over };
+      answer({ connections: [kept] });
+    };
+    const field = () => screen.getByLabelText('Verified SSH host keys');
+    const prepare = () =>
+      within(screen.getByRole('dialog')).getByRole('button', { name: /^(Prepare|Try again)$/ });
 
-    withKeys({ host_keys: [], unreadable_host_keys: 2 });
-    await open();
-    type('SSH address', 'control.example.org');
-    expect(
-      screen.getByText(/^None of the verified host keys on servers can be read\./),
-    ).toBeVisible();
-    cleanup();
+    // A control plane that refuses what the real one does.
+    beforeEach(() => {
+      kept = sshKey('control-key', 'servers', { host_keys: [], revision: 7 });
+      keep({});
+      vi.mocked(api.saveComputeConnection).mockImplementation(async (body, id) => {
+        const { known_hosts: known } = body.configuration as { known_hosts: string };
+        if (id !== kept.id || body.expected_revision !== kept.revision)
+          throw new APIError('stale_revision', 'This key changed meanwhile.', 409);
+        keep({
+          name: body.name,
+          configuration: { known_hosts: known },
+          status: 'unverified',
+          revision: kept.revision + 1,
+          host_keys: known.split('\n').map((line) => hostKey([line.split(' ')[0]])),
+        });
+        return { connection: kept };
+      });
+      vi.mocked(api.validateComputeConnection).mockImplementation(async () => {
+        keep({ status: 'verified', revision: kept.revision + 1 });
+        return { connection: kept };
+      });
+      vi.mocked(api.createAutomaticComputeSetup).mockImplementation(async ({ control }) => {
+        if (kept.status !== 'verified') throw new Error('Validate the selected SSH connections.');
+        if (!kept.host_keys?.some(({ hosts }) => hosts.includes(control.address)))
+          throw new Error('This SSH key has no verified host keys.');
+        return prepared as never;
+      });
+    });
 
-    withKeys({ host_keys: [hostKey(['[control.example.org]:2222'])] });
-    await open();
-    type('SSH address', 'control.example.org');
-    // On port 22 an entry for port 2222 is not this machine's.
-    expect(screen.getByText(/^None of the verified host keys on servers is for/)).toBeVisible();
-    type('SSH port', '2222');
-    expect(screen.queryByText(/verified host keys/)).not.toBeInTheDocument();
-    // An address or port that the run refuses is left to it.
-    type('SSH port', '');
-    expect(screen.queryByText(/verified host keys/)).not.toBeInTheDocument();
+    it('asks for its host keys, saves them to the key and then prepares', async () => {
+      const dialog = await open();
+      expect(within(dialog).getByText(/^servers has no verified host keys/)).toBeVisible();
+      fill();
+      expect(prepare()).toHaveAttribute('aria-disabled', 'true');
+      send();
+      expect(api.saveComputeConnection).not.toHaveBeenCalled();
+      expect(sent()).toHaveLength(0);
+
+      fireEvent.change(field(), { target: { value: LINE } });
+      expect(prepare()).toHaveAttribute('aria-disabled', 'false');
+      send();
+      await waitFor(() => expect(toast.success).toHaveBeenCalledWith('2 setups prepared'));
+      expect(api.saveComputeConnection).toHaveBeenCalledExactlyOnceWith(
+        {
+          name: 'servers',
+          provider_id: 'existing_ssh',
+          configuration: { known_hosts: LINE },
+          expected_revision: 7,
+        },
+        'control-key',
+      );
+      expect(sent()).toHaveLength(1);
+    });
+
+    it('prepares nothing while they are for another machine', async () => {
+      await open();
+      fill();
+      fireEvent.change(field(), {
+        target: { value: 'other.example.org ssh-ed25519 AAAAC3NzaC1lZDI1NTE5' },
+      });
+      send();
+      expect(await screen.findByRole('alert')).toHaveTextContent(
+        'None of the verified host keys on servers is for control.example.org.',
+      );
+      expect(sent()).toHaveLength(0);
+      // What was saved is what the next save replaces.
+      fireEvent.change(field(), { target: { value: LINE } });
+      send();
+      await waitFor(() => expect(sent()).toHaveLength(1));
+      expect(vi.mocked(api.saveComputeConnection).mock.calls[1][0].expected_revision).toBe(8);
+    });
+
+    it('saves other ones over what its own save and check left', async () => {
+      vi.mocked(api.createAutomaticComputeSetup).mockRejectedValueOnce(
+        new Error('Host key verification failed.'),
+      );
+      await open();
+      fill();
+      fireEvent.change(field(), { target: { value: LINE } });
+      send();
+      expect(await screen.findByText('Host key verification failed.')).toBeVisible();
+      const other = `${LINE}Other`;
+      fireEvent.change(field(), { target: { value: other } });
+      send('Try again');
+      await waitFor(() => expect(toast.success).toHaveBeenCalledWith('2 setups prepared'));
+      expect(kept.configuration).toEqual({ known_hosts: other });
+    });
+
+    it('keeps what was typed with why the key was not saved', async () => {
+      vi.mocked(api.saveComputeConnection).mockRejectedValue(
+        new APIError('invalid_host_keys', 'Line 1 is not a host key.', 422),
+      );
+      await open();
+      fill();
+      fireEvent.change(field(), { target: { value: 'nonsense' } });
+      send();
+      expect(await screen.findByRole('alert')).toHaveTextContent('Line 1 is not a host key.');
+      expect(field()).toHaveValue('nonsense');
+      expect(sent()).toHaveLength(0);
+    });
+
+    it('starts from the ones it has when none of them is for the machine', async () => {
+      const saved = '[control.example.org]:2222 ssh-ed25519 AAAAC3NzaC1lZDI1NTE5';
+      keep({
+        configuration: { known_hosts: saved },
+        host_keys: [hostKey(['[control.example.org]:2222'])],
+      });
+      await open();
+      fill();
+      // On port 22 an entry for port 2222 is not this machine's.
+      expect(screen.getByText(/^None of the verified host keys on servers is for/)).toBeVisible();
+      expect(field()).toHaveValue(saved);
+      expect(prepare()).toHaveAttribute('aria-disabled', 'true');
+      type('SSH port', '2222');
+      expect(screen.queryByLabelText('Verified SSH host keys')).not.toBeInTheDocument();
+      expect(prepare()).toHaveAttribute('aria-disabled', 'false');
+      // An address or port that the run refuses is left to it.
+      type('SSH port', '');
+      expect(screen.queryByLabelText('Verified SSH host keys')).not.toBeInTheDocument();
+    });
+
+    it('says so when the ones it has cannot be read', async () => {
+      keep({ configuration: { known_hosts: '???' }, unreadable_host_keys: 1 });
+      await open();
+      expect(
+        screen.getByText(/^None of the verified host keys on servers can be read/),
+      ).toBeVisible();
+      expect(field()).toHaveValue('???');
+    });
   });
 
   it('removes a free setup and names what stays on the control plane server', async () => {

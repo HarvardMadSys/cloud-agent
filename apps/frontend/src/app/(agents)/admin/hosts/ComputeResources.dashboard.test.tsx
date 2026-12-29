@@ -334,7 +334,12 @@ describe('resource dashboard', () => {
   it('describes an empty active inventory and lists released servers on request', async () => {
     vi.mocked(api.getComputeServers).mockResolvedValue({
       allocations: [
-        allocation({ name: 'Released server', state: 'terminated', allowed_actions: [] }),
+        allocation({
+          name: 'Released server',
+          state: 'terminated',
+          revision: 6,
+          allowed_actions: [],
+        }),
       ],
       hosts: [],
       active_host: null,
@@ -347,6 +352,14 @@ describe('resource dashboard', () => {
     expect(screen.getByRole('link', { name: 'Released server' })).toHaveAttribute(
       'href',
       '/admin/servers/resource-a',
+    );
+    // Forgetting names the record as it was read, so that one changed since is left alone.
+    vi.mocked(api.removeComputeServer).mockResolvedValue({ removed: true });
+    fireEvent.click(screen.getByRole('button', { name: 'Forget' }));
+    const question = screen.getByRole('dialog', { name: 'Forget Released server?' });
+    fireEvent.click(within(question).getByRole('button', { name: 'Forget' }));
+    await waitFor(() =>
+      expect(api.removeComputeServer).toHaveBeenCalledExactlyOnceWith('resource-a', 6),
     );
   });
 

@@ -16,7 +16,7 @@ import { RowMenu } from '@/components/ui/RowMenu';
 import type { ComputeConnection } from '@/lib/api/compute';
 import { useRefocus } from '@/lib/useRefocus';
 
-import { EMPTY_VALUE } from '../../../console';
+import { EMPTY_VALUE, LINK_REACH } from '../../../console';
 import { ConnectionDialog, CreateKeyDialog } from '../ConnectionDialog';
 import { ConnectionState } from '../ConnectionState';
 import { NO_USES, usesLine } from '../connectionUses';
@@ -64,7 +64,9 @@ function useColumns(
         cell: (key) => (
           <>
             <span className="flex flex-wrap items-center gap-x-2">
-              <RowName onOpen={() => setOpen({ show: key.id })}>{key.name}</RowName>
+              <RowName reach={LINK_REACH} onOpen={() => setOpen({ show: key.id })}>
+                {key.name}
+              </RowName>
               {uses?.[key.id]?.newServers && <Badge>New servers</Badge>}
             </span>
             <RowLine>

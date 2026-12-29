@@ -6,7 +6,7 @@ import { ConfirmDialog } from '@/components/ui/ConfirmDialog';
 import { removeComputeSetup, type ComputeSetup } from '@/lib/api/compute';
 import { useAction } from '@/lib/useAction';
 
-import { DETAIL_LINK } from '../../../console';
+import { LIST_LINK } from '../../../console';
 import { serverHref } from '../../../serverName';
 
 /** Asks before a setup goes, and names what stays behind. One that is in use says by what. */
@@ -34,7 +34,7 @@ export function RemoveSetup({
           {setup.autoscaling && <li>Auto-scaling</li>}
           {setup.servers.map(({ id, name }) => (
             <li key={id}>
-              <Link href={serverHref(id)} className={DETAIL_LINK}>
+              <Link href={serverHref(id)} className={LIST_LINK}>
                 {name}
               </Link>
             </li>

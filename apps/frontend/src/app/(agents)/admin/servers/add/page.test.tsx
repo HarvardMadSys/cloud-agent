@@ -81,6 +81,7 @@ beforeEach(() => {
   has = { encryption: true, key: 'servers', setup: true, saved: [key, account] };
   vi.mocked(api.getComputeProviders).mockImplementation(
     async (): Promise<ComputeCatalog> => ({
+      revision: 0,
       secret_store_configured: has.encryption,
       ssh_connection_id: has.key,
       deployment_profiles: has.setup ? [{ id: 'automatic-1', label: 'Prepared 1' }] : [],
@@ -99,6 +100,7 @@ beforeEach(() => {
   vi.mocked(api.getCloudLabAutoscaling).mockRejectedValue(new Error('off'));
   vi.mocked(api.getComputeSetups).mockResolvedValue({ setups: [] });
   vi.mocked(api.getComputeAutomaticSetup).mockResolvedValue({
+    revision: 0,
     available: true,
     deployment_sha: 'c'.repeat(40),
     blocked_reasons: [],

@@ -83,15 +83,16 @@ function openRow(event: MouseEvent<HTMLElement>) {
 export function RowName({
   href,
   onOpen,
+  reach = '',
   children,
-}: { children: ReactNode } & (
-  | { href: string; onOpen?: undefined }
-  | { onOpen: () => void; href?: undefined }
-)) {
+}: {
+  /** Its room under a finger, where nothing beside it is pressed. */
+  reach?: string;
+  children: ReactNode;
+} & ({ href: string; onOpen?: undefined } | { onOpen: () => void; href?: undefined })) {
   const look = {
     [ROW_OPENER]: '',
-    className:
-      'ui-focus-ring rounded text-left font-medium text-foreground transition-colors duration-fast group-hover/row:text-accent',
+    className: `ui-focus-ring rounded text-left font-medium text-foreground transition-colors duration-fast group-hover/row:text-accent ${reach}`,
   };
   return href === undefined ? (
     <button {...look} type="button" onClick={onOpen}>

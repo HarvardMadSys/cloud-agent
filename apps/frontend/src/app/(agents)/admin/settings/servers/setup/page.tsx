@@ -1,7 +1,7 @@
 'use client';
 
 import Link from 'next/link';
-import { useCallback, useMemo, useRef, useState } from 'react';
+import { useCallback, useMemo, useRef, useState, type ReactNode } from 'react';
 import toast from 'react-hot-toast';
 
 import { ListTable, RowLine, type ListColumn } from '@/components/features/admin/list/ListTable';
@@ -9,6 +9,7 @@ import { LIST_AREA } from '@/components/features/admin/list/listFolds';
 import { Bone } from '@/components/ui/Bone';
 import { Button, buttonClass } from '@/components/ui/Button';
 import { Callout } from '@/components/ui/Callout';
+import { ErrorText } from '@/components/ui/ErrorText';
 import { Fact, Facts } from '@/components/ui/Facts';
 import { PlusIcon } from '@/components/ui/icons';
 import { RowMenu } from '@/components/ui/RowMenu';
@@ -19,12 +20,13 @@ import { useRefocus } from '@/lib/useRefocus';
 
 import { useAdminView } from '../../../adminKept';
 import { AuditActor } from '../../../audit/AuditActor';
-import { DETAIL_LINK, EMPTY_VALUE } from '../../../console';
+import { DETAIL_LINK, EMPTY_VALUE, LINK_REACH } from '../../../console';
 import { serverSetup, type ServerSetup } from '../../../reads/connections';
 import { serverHref } from '../../../serverName';
 import { Time } from '../../../shared';
 import { useAdminRead } from '../../../useAdminRead';
-import { NEW_SETUP, SSH_KEYS } from '../addresses';
+import { NEW_SETUP } from '../addresses';
+import { FirstKey } from '../FirstKey';
 import { ENCRYPTION_KEY, SIGNING_KEY } from '../missingKeys';
 import { ServerSettingsPage } from '../ServerSettingsPage';
 import { PrepareDialog, signInKey, unfinishedRun } from './PrepareDialog';
@@ -37,39 +39,66 @@ const ABOUT =
 const short = (sha: string) => sha.slice(0, 7);
 
 /** Where what is missing is made, by the control plane's code for it. */
-const FIXES: Record<string, [string, string] | undefined> = {
-  credential_unavailable: ['Set the key', ENCRYPTION_KEY],
-  host_signing_key_missing: ['Set the key', SIGNING_KEY],
-  no_key: ['Create a key', SSH_KEYS],
+const FIXES: Record<string, string | undefined> = {
+  credential_unavailable: ENCRYPTION_KEY,
+  host_signing_key_missing: SIGNING_KEY,
 };
 
-/** Why servers cannot be prepared, each with the way to what is missing. */
-function missingParts(setup: ServerSetup) {
-  return [
-    ...setup.status.blocked_reasons,
-    ...(signInKey(setup) || unfinishedRun(setup)
-      ? []
-      : [{ code: 'no_key', message: 'New servers have no SSH key to accept yet.' }]),
-  ];
+const lacksKey = (setup: ServerSetup) => !signInKey(setup) && !unfinishedRun(setup);
+const canPrepare = (setup: ServerSetup) =>
+  setup.status.blocked_reasons.length === 0 && !lacksKey(setup);
+
+function MissingPart({
+  message,
+  error,
+  children,
+}: {
+  message: string;
+  error?: string | null;
+  children?: ReactNode;
+}) {
+  return (
+    <div>
+      <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-1">
+        <span className="min-w-0 flex-[1_1_16rem]">{message}</span>
+        <span className="flex items-center gap-2">{children}</span>
+      </div>
+      {error ? <ErrorText>{error}</ErrorText> : null}
+    </div>
+  );
 }
 
-function MissingParts({ parts }: { parts: ReturnType<typeof missingParts> }) {
-  if (parts.length === 0) return null;
+/** Why servers cannot be prepared, each with the way to what is missing. */
+function MissingParts({ setup, onChanged }: { setup: ServerSetup; onChanged: () => void }) {
+  const reasons = setup.status.blocked_reasons;
+  const keyless = lacksKey(setup);
+  if (!keyless && reasons.length === 0) return null;
   return (
     <Callout role="alert" className="space-y-2 text-sm leading-6">
-      {parts.map(({ code, message }) => {
-        const [label, href] = FIXES[code] ?? [];
+      {reasons.map(({ code, message }) => {
+        const href = FIXES[code];
         return (
-          <div key={code} className="flex flex-wrap items-center justify-between gap-x-4 gap-y-1">
-            <span className="min-w-0 flex-[1_1_16rem]">{message}</span>
+          <MissingPart key={code} message={message}>
             {href && (
               <Link href={href} className={buttonClass('secondary', 'sm')}>
-                {label}
+                Set the key
               </Link>
             )}
-          </div>
+          </MissingPart>
         );
       })}
+      {keyless && (
+        <FirstKey
+          catalog={setup.catalog}
+          connections={setup.connections}
+          onChanged={onChanged}
+          row={(buttons, error) => (
+            <MissingPart message="New servers have no SSH key to accept yet." error={error}>
+              {buttons}
+            </MissingPart>
+          )}
+        />
+      )}
     </Callout>
   );
 }
@@ -111,8 +140,10 @@ function Release({ setup }: { setup: ServerSetup }) {
 }
 
 /** The lines are there from the start, so that the list under them does not move. */
-function SetupFacts({ setup }: { setup: ServerSetup | null }) {
+function SetupFacts({ setup, loading }: { setup: ServerSetup | null; loading: boolean }) {
   if (setup) return <KnownFacts setup={setup} />;
+  // The list says for the page why it could not be read.
+  if (!loading) return null;
   return (
     <Facts look="columns">
       {['Last prepared', 'Prepared', 'Release', 'Control plane server'].map((label) => (
@@ -171,7 +202,7 @@ function UsedBy({ setup }: { setup: ComputeSetup }) {
         {setup.servers.map(({ id, name }, at) => (
           <span key={id}>
             {at > 0 && ', '}
-            <Link href={serverHref(id)} className={DETAIL_LINK}>
+            <Link href={serverHref(id)} className={`${DETAIL_LINK} ${LINK_REACH}`}>
               {name}
             </Link>
           </span>
@@ -245,7 +276,6 @@ export default function ServerSetupPage() {
     [releases],
   );
 
-  const missing = data ? missingParts(data) : [];
   // Most often they were, so the button has that width while it waits.
   const again = !data || data.setups.some(({ automatic, ready }) => automatic && ready);
   return (
@@ -257,13 +287,13 @@ export default function ServerSetupPage() {
       read={read}
       state={<SetupState setup={data} />}
       actions={
-        <Button disabled={!data || missing.length > 0} onClick={() => setOpen('prepare')}>
+        <Button disabled={!data || !canPrepare(data)} onClick={() => setOpen('prepare')}>
           {data && unfinishedRun(data) ? 'Try again' : again ? 'Prepare again' : 'Prepare'}
         </Button>
       }
     >
-      <MissingParts parts={missing} />
-      <SetupFacts setup={data} />
+      {data && <MissingParts setup={data} onChanged={retry} />}
+      <SetupFacts setup={data} loading={loading} />
       <Section
         title="Setups"
         actions={

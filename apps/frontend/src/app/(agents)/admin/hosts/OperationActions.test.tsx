@@ -40,6 +40,7 @@ const actions = (operation: ComputeOperation) => (
   <OperationActions
     titleId="title"
     operation={operation}
+    server="birch"
     onOperation={onOperation}
     onRefused={onRefused}
   />
@@ -72,6 +73,7 @@ describe('the actions of an operation', () => {
     render(actions(move({ cancel_acknowledgement: reason })));
 
     press('Cancel');
+    expect(question()).toHaveAccessibleName('Cancel the move of birch and delete the copy?');
     expect(question()).toHaveTextContent(why);
     expect(question()).toHaveTextContent('deletes that copy');
     press('Keep the copy');
@@ -85,6 +87,19 @@ describe('the actions of an operation', () => {
     await waitFor(() => expect(onOperation).toHaveBeenCalledWith(cancelled));
     expect(api.cancelMoveAndDeleteCopy).toHaveBeenCalledExactlyOnceWith('move-a', reason);
     expect(api.actOnComputeOperation).not.toHaveBeenCalled();
+  });
+
+  it('asks the same question of a move whose server has no record here', () => {
+    render(
+      <OperationActions
+        titleId="title"
+        operation={move({ cancel_acknowledgement: 'source_ended_copy_kept' })}
+        onOperation={onOperation}
+        onRefused={onRefused}
+      />,
+    );
+    press('Cancel');
+    expect(question()).toHaveAccessibleName('Cancel the move and delete the copy?');
   });
 
   it('asks once the move it showed has stopped to keep the copy', async () => {
