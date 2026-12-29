@@ -86,7 +86,9 @@ def release_reason_sql(attempt: str) -> str:
 
     A control plane from before ``0193_release_reason`` left the reason only in the attempt's
     ``attempt_aborted`` event. That is the attempt's last event, so reading them from the end
-    finds it in one row. Once a migration has copied those reasons, the column alone answers.
+    finds it in one row. Step 6 of the trajectory's plan copies the reasons still missing, and
+    this fallback goes with it ("The count of returned turns" in
+    ``docs/agents/specs/2026-12-29-what-is-recorded.md``).
 
     Args:
         attempt: A trusted SQL alias of an ``agent_attempts`` row.

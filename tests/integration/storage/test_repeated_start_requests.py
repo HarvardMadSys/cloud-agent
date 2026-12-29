@@ -280,8 +280,13 @@ async def test_attempts_that_ended_otherwise_are_no_returns(job_pool, job_store:
     """An expired lease, and a hand-back that left no reason at all."""
     _job, claim, _group = await reserve_shared_chat(job_store)
     await _release(job_store, claim, "sandbox_manager_unavailable")
-    await job_pool.execute("UPDATE agent_attempts SET release_reason = NULL")
-    await job_pool.execute("DELETE FROM agent_job_events WHERE event_type = 'attempt_aborted'")
+    await job_pool.execute(
+        "UPDATE agent_attempts SET release_reason = NULL WHERE job_id = $1", claim["id"]
+    )
+    await job_pool.execute(
+        "DELETE FROM agent_job_events WHERE job_id = $1 AND event_type = 'attempt_aborted'",
+        claim["id"],
+    )
     claim = await _claim(job_store)
     assert (claim["unserved_attempts"], claim["unserved_seconds"]) == (0, 0)
 
