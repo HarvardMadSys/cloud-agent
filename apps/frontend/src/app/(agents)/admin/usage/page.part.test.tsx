@@ -128,6 +128,29 @@ describe('admin usage page held to one user', () => {
     await waitFor(async () => expect(await showOne()).toHaveAttribute('aria-pressed', 'false'));
   });
 
+  it('gives the focus back to a model when all filters are cleared', async () => {
+    search.value = `${window}&model=model-a&repo=org%2Frepo`;
+    render(<AdminUsagePageComponent />);
+    await loaded();
+    const clear = screen.getByRole('button', { name: 'Clear filters' });
+    clear.focus();
+    fireEvent.click(clear);
+    await waitFor(() =>
+      expect(screen.getByRole('button', { name: 'Show only model-a' })).toHaveFocus(),
+    );
+  });
+
+  it('draws the part alone while all turns are of a time before any was made', async () => {
+    const summary = aggregate({ run_count: 0, totals: null });
+    const none = usage({ summary, by_user: breakdown([]), by_model: breakdown([]) });
+    vi.mocked(getAdminUsage).mockImplementation(async ({ user_id }) => (user_id ? part : none));
+    render(<AdminUsagePageComponent />);
+    await loaded();
+    expect(document.querySelector('[data-outline]')).toBeNull();
+    expect(document.querySelector('[data-part]')).toBeNull();
+    expect(ranked(users())).toHaveLength(1);
+  });
+
   it('lets go of the user while nothing is read yet', async () => {
     vi.mocked(getAdminUsage).mockImplementation(() => new Promise(() => {}));
     render(<AdminUsagePageComponent />);

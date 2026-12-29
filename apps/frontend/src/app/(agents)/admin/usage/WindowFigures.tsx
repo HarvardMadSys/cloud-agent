@@ -119,7 +119,7 @@ export function WindowFigures({
             <>
               <DailyChart
                 whole={daysRead(drawn, showsCost(drawn.provided_cost))}
-                part={whole?.usage ? partRead(usage) : null}
+                part={whole?.usage && drawn === whole.usage ? partRead(usage) : null}
                 note={
                   whole && !whole.usage
                     ? 'All turns could not be read, so this part is drawn alone.'

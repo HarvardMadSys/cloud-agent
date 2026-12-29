@@ -154,6 +154,8 @@ function useUsage({ days, filters, refreshKey, enabled }: UsageSelection, onDeni
     shownFilters: shown.data?.filters ?? filters,
     failure: useFailure(JSON.stringify(selectionKey(days, filters)), error, loading),
     loading: loading || waiting || all.loading,
+    /** The changes from the window before can still come, and with them another line of words. */
+    settling: loading || beforeLoading || all.loading,
   };
 }
 
@@ -237,7 +239,7 @@ export default function AdminUsagePage() {
       setView((last) => ({ ...last, filters: { ...last.filters, ...next } })),
     [setView],
   );
-  const { press, letGo } = useHeldRow(read.loading);
+  const { press, letGo } = useHeldRow(read.settling);
   const narrow = useCallback(
     (dimension: RankedDimension, key: string | null) => {
       const row = key ?? filters[dimension];
@@ -248,7 +250,7 @@ export default function AdminUsagePage() {
   );
   /** Ends some of what the page is held to, and goes back to the row it was chosen with. */
   const release = (keys: readonly IdentityKey[]) => {
-    const [ranked] = keys.filter((key) => key === 'user_id' || key === 'model');
+    const ranked = keys.find((key) => (key === 'user_id' || key === 'model') && filters[key]);
     letGo((ranked && filters[ranked]) ?? null);
     change(Object.fromEntries(keys.map((key) => [key, undefined])));
   };
@@ -330,9 +332,9 @@ export default function AdminUsagePage() {
 /** All turns, which stay while the part of the one just chosen is read, or else the selection. */
 function daysToDraw(usage: AdminUsage | null, all: AdminUsage | null, loading: boolean) {
   if (!usage && !loading) return null;
-  const drawn = all ?? usage;
-  // An outline tells more than no bars.
-  return drawn && drawn.summary.run_count > 0 ? drawn : null;
+  // All turns can have been read before the first one was made.
+  if (all && all.summary.run_count > 0) return all;
+  return usage && usage.summary.run_count > 0 ? usage : null;
 }
 
 /** The figures of the selection, or what stands in their place. */
