@@ -11,7 +11,7 @@ from contextlib import asynccontextmanager
 from typing import TYPE_CHECKING, Any
 
 from cloud_agent.domain.trajectory_events import OWNER_STOPPED, EventReader, named_ids
-from cloud_agent.domain.trajectory_resources import REPORT, resource_records
+from cloud_agent.domain.trajectory_resources import REPORT, TURN_STARTED, resource_records
 from cloud_agent.logging_utils import get_logger
 from cloud_agent.storage._sql.trajectory import append_records, span_of_row
 from cloud_agent_shared.trajectory.records import ATTEMPT, Note
@@ -68,15 +68,17 @@ _FORGET_SQL = """
     DELETE FROM agent_records WHERE attempt_id = $1
 """
 
-#: The attempt's calls, whether it has a report with the key ``$2``, and its last span's number: one
-#: row at least, without a call when there is none. No row if the log is not whole.
+#: The attempt's calls and its event ``$3``, whether it has a report with the key ``$2``, and its
+#: last span's number: one row at least, without a span when there is none. No row if the log is not
+#: whole.
 _CALLS_SQL = f"""
     SELECT s.*, a.last_no, a.reported
     FROM (SELECT COALESCE(MAX(no), 0) AS last_no,
                  EXISTS (SELECT FROM agent_records
                          WHERE attempt_id = $1 AND no = 0 AND value->'data' ? $2) AS reported
           FROM agent_spans WHERE attempt_id = $1) a
-    LEFT JOIN agent_spans s ON s.attempt_id = $1 AND s.kind = 'tool'
+    LEFT JOIN agent_spans s ON s.attempt_id = $1
+         AND (s.kind = 'tool' OR s.kind = 'event' AND s.name = $3)
     WHERE {_WHOLE_SQL.format(older="TRUE")}
 """
 
@@ -105,14 +107,14 @@ async def record_events(
 async def record_resources(conn: Any, attempt_id: int, report: Mapping[str, Any]) -> None:
     """Add the attempt's resource report to its log."""
     async with _recording(conn, attempt_id):
-        rows = await conn.fetch(_CALLS_SQL, attempt_id, REPORT)
+        rows = await conn.fetch(_CALLS_SQL, attempt_id, REPORT, TURN_STARTED)
         if not rows or rows[0]["reported"]:
             # Of two reports the later counts. The log is made anew once the attempt is over.
             await forget_records(conn, attempt_id)
             return
-        calls = [span_of_row(row) for row in rows if row["no"] is not None]
+        spans = [span_of_row(row) for row in rows if row["no"] is not None]
         # A thread, because a report of thousands of processes takes a tenth of a second.
-        records = await to_thread(resource_records, report, calls, last_no=rows[0]["last_no"])
+        records = await to_thread(resource_records, report, spans, last_no=rows[0]["last_no"])
         await append_records(conn, attempt_id, records)
 
 

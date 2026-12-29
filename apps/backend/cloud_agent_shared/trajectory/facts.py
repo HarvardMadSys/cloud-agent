@@ -115,8 +115,10 @@ FACTS: Final[Mapping[str, Check]] = {
     # Below 0 where the runtime names the signal that ended it that way.
     "exit_code": is_integer,
     READ_MS: is_count,
-    # It returned to the model after this long, and its work went on.
+    # It returned to the model after this long, and its work went on. ``returned_exact``: the sandbox
+    # measured that time.
     "returned_ms": is_count,
+    "returned_exact": _flag,
     # What its processes used is not all: one ran during other calls too, or did not end.
     "process_resources_partial": _flag,
     # A request to a provider. ``prefix`` is the fingerprint of the system prompt and tools it was
