@@ -3,6 +3,7 @@
 import { memo, type KeyboardEvent, type ReactNode } from 'react';
 
 import { ErrorText } from '@/components/ui/ErrorText';
+import { isComposingText } from '@/lib/keyboardShortcuts';
 
 import { SettingControl } from './SettingControl';
 import { SettingInfo } from './SettingInfo';
@@ -129,6 +130,7 @@ function useRow({ field, value, everyServer, draft, onChange, onUndo }: SettingR
     /** Escape takes back what is entered, unless something open in the row wanted it. */
     escape: (event: KeyboardEvent) => {
       if (event.key !== 'Escape' || event.defaultPrevented || draft === undefined) return;
+      if (isComposingText(event.nativeEvent)) return;
       event.preventDefault();
       event.stopPropagation();
       onUndo(field);

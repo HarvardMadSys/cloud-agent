@@ -13,6 +13,7 @@ import {
 import toast from 'react-hot-toast';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
+import { ToastProvider } from '@/components/providers/ToastProvider';
 import { deferred } from '@/test/deferred';
 
 import { openReview, saveBar, saveIn } from './editingTestHelpers';
@@ -73,6 +74,14 @@ describe('unsaved changes', () => {
     expect(screen.getByRole('textbox', { name: 'Mail server' })).toHaveValue('smtp.example.org');
   });
 
+  it('stay where Escape is for the input method', () => {
+    editor();
+    type('Mail server', 'mail.example.org');
+    const server = screen.getByRole('textbox', { name: 'Mail server' });
+    fireEvent.keyDown(server, { key: 'Escape', isComposing: true });
+    expect(server).toHaveValue('mail.example.org');
+  });
+
   it('come back after Discard', async () => {
     editor();
     type('Running turns', '8');
@@ -82,6 +91,16 @@ describe('unsaved changes', () => {
     await screen.findByText('1 change discarded');
     fireEvent.click(screen.getByRole('button', { name: 'Undo' }));
     expect(screen.getByRole('textbox', { name: 'Running turns' })).toHaveValue('8');
+  });
+
+  it('are not offered back once their editor is gone', async () => {
+    const { unmount } = render(<Editor fields={FIELDS} initial={INITIAL} server={saver()} />);
+    type('Running turns', '8');
+    fireEvent.click(within(saveBar()).getByRole('button', { name: 'Discard' }));
+    await screen.findByText('1 change discarded');
+    unmount();
+    render(<ToastProvider />);
+    expect(screen.queryByText('1 change discarded')).not.toBeInTheDocument();
   });
 
   it('are not reviewed while a value is not allowed, which the bar leads to', () => {
@@ -286,29 +305,48 @@ describe('the review', () => {
     await waitFor(() => expect(dialog).not.toBeInTheDocument());
   });
 
-  it('waits for what a change is counted to do', async () => {
+  it('waits for what a change is counted to do, again where somebody else changed it', async () => {
     let counted = () => {};
-    const Count: ConsequenceCount = ({ after, onCounted }) => {
+    const Count: ConsequenceCount = ({ change, onCounted }) => {
       counted = onCounted;
-      return <>Unlinks 3 accounts from {String(after)}.</>;
+      return <>Stops 3 turns of {String(change.from)}.</>;
     };
     editor({
       fields: [
-        field('issuer', 'text', {
-          label: 'Issuer',
-          consequence: { when: 'changed', count: 'links' },
+        field('turns', 'number', {
+          label: 'Running turns',
+          consequence: { when: 'changed', count: 'stopped' },
         }),
       ],
-      initial: { issuer: 'https://old.example.org' },
-      counts: { links: Count },
+      initial: { turns: 6 },
+      counts: { stopped: Count },
+      server: saver([{ conflicts: [{ document: 'settings', key: 'turns', value: 12 }] }]),
     });
-    type('Issuer', 'https://new.example.org');
+    type('Running turns', '8');
     const dialog = await openReview();
-    expect(within(dialog).getByText(/Unlinks 3 accounts/)).toBeVisible();
+    expect(within(dialog).getByText('Stops 3 turns of 6.')).toBeVisible();
     const save = within(dialog).getByRole('button', { name: 'Save' });
     expect(save).toHaveAttribute('aria-disabled', 'true');
     act(() => counted());
     expect(save).toHaveAttribute('aria-disabled', 'false');
+
+    fireEvent.click(save);
+    fireEvent.click(await within(dialog).findByRole('button', { name: 'Keep mine' }));
+    fireEvent.click(screen.getByText('Somebody else saves'));
+    expect(within(dialog).getByText('Stops 3 turns of 12.')).toBeVisible();
+    expect(save).toHaveAttribute('aria-disabled', 'true');
+    act(() => counted());
+    expect(save).toHaveAttribute('aria-disabled', 'false');
+  });
+
+  it('is opened again without what the last save failed with', async () => {
+    editor({ server: saver([{ failed: 'The connection was lost.' }]) });
+    type('Running turns', '8');
+    const dialog = await openReview();
+    saveIn(dialog);
+    expect(await within(dialog).findByText('The connection was lost.')).toBeVisible();
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Cancel' }));
+    expect(await openReview()).not.toHaveTextContent('The connection was lost.');
   });
 });
 
@@ -365,6 +403,11 @@ describe('a change by somebody else', () => {
     type('Running turns', '12');
     fireEvent.click(screen.getByText('Somebody else saves'));
     expect(saveBar()).toHaveAttribute('inert');
+    // What I enter next, I enter over theirs.
+    type('Running turns', '9');
+    const dialog = await openReview();
+    expect(dialog).toHaveTextContent('From12to9');
+    expect(within(dialog).queryByRole('button', { name: 'Keep mine' })).not.toBeInTheDocument();
   });
 });
 
@@ -384,19 +427,31 @@ describe('Undo after a save', () => {
     expect(screen.getByRole('textbox', { name: 'Running turns' })).toHaveValue('4');
   });
 
-  it('says which secret it cannot bring back', async () => {
+  it('is not offered where a secret was replaced, not even for the rest', async () => {
     const server = editor();
-    type('Running turns', '8');
+    type('Mail server', 'mail.example.org');
     fireEvent.click(screen.getByRole('button', { name: 'Replace Mail password' }));
     fireEvent.change(screen.getByLabelText('Mail password'), { target: { value: 'new' } });
     const dialog = await openReview();
     expect(within(dialog).getByText('New value')).toBeVisible();
     expect(dialog).not.toHaveTextContent('new');
     saveIn(dialog);
-    await screen.findByText('2 settings saved');
+    expect(await screen.findByText('2 settings saved')).toBeVisible();
+    expect(screen.queryByRole('button', { name: 'Undo' })).not.toBeInTheDocument();
+    expect(server.sent).toHaveLength(1);
+  });
+
+  it('removes a secret that was added', async () => {
+    const server = editor({ initial: { ...INITIAL, password: false } });
+    fireEvent.click(screen.getByRole('button', { name: 'Add Mail password' }));
+    fireEvent.change(screen.getByLabelText('Mail password'), { target: { value: 'new' } });
+    saveIn(await openReview());
+    await screen.findByText('1 setting saved');
     fireEvent.click(screen.getByRole('button', { name: 'Undo' }));
-    expect(await screen.findByText('Changed back, except Mail password')).toBeVisible();
-    expect(server.sent[1].changes.map(({ key }) => key)).toEqual(['turns']);
+    await screen.findByText('Changed back');
+    expect(server.sent[1].changes).toEqual([
+      { document: 'settings', key: 'password', from: true, to: null },
+    ]);
   });
 
   it('is not offered where there is nothing to bring back', async () => {

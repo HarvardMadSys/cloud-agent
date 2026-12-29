@@ -193,8 +193,8 @@ function ReviewedChange({
   );
 }
 
-/** Names one count: another new value is another question. */
-const countId = ({ id, after }: Unsaved) => `${id}=${String(after)}`;
+/** Names one count: another value, old or new, is another question. */
+const countId = ({ id, change, after }: Unsaved) => JSON.stringify([id, change.from, after]);
 
 /** Saves from anywhere in the dialog, and keeps the browser's own save away from it. */
 function useSaveKeys(save: () => void) {
