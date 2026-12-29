@@ -508,8 +508,16 @@ async def _started_goal(
         github_app=None if source_control is None else source_control.github,
         owners=owners,
     )
-    # A cleared goal is another request's doing, and this one wrote what it was asked to.
-    return await store.goals.get_goal(thread_id=thread_id) or goal
+    try:
+        # A cleared goal is another request's doing, and this one wrote what it was asked to.
+        return await store.goals.get_goal(thread_id=thread_id) or goal
+    except Exception:
+        logger.warning(
+            "agent_goal_reread_failed",
+            extra={"event": "agent_goal_reread_failed", "thread_id": thread_id},
+            exc_info=True,
+        )
+        return goal
 
 
 @router.put("/threads/{thread_id}/goal", response_model=GoalResponse)

@@ -51,9 +51,12 @@ async def _idle_chat(api: Api, write: str) -> str:
     return thread_id
 
 
+async def _states(api: Api, thread_id: str) -> list[tuple[str, str]]:
+    return [(turn["turn_source"], turn["state"]) for turn in await api.turns(thread_id)]
+
+
 async def _waiting_rounds(api: Api, thread_id: str) -> int:
-    turns = await api.turns(thread_id)
-    return sum(turn["turn_source"] == "goal" and turn["state"] == "queued" for turn in turns)
+    return (await _states(api, thread_id)).count(("goal", "queued"))
 
 
 async def test_the_first_round_is_queued_with_the_answer(api: Api, write: str) -> None:
@@ -164,3 +167,36 @@ async def test_writes_in_quick_succession_share_one_start(
     # The first look, and one more for all that was written during it.
     assert at_once == [1, 1]
     assert await _waiting_rounds(api, thread_id) == 1
+
+
+async def test_setting_the_same_goal_again_keeps_the_round_that_waits(api: Api) -> None:
+    thread_id = await _idle_chat(api, "set")
+    first = await _write(api, thread_id, "set")
+
+    assert await _write(api, thread_id, "set") == first
+
+    assert await _states(api, thread_id) == [("human", "succeeded"), ("goal", "queued")]
+    url = f"/v1/agent/threads/{thread_id}/goal"
+    goal = {"objective": "the tests pass", "max_rounds": 3}
+    bounded = await api.client.put(url, json={"goal": goal})
+    assert bounded.json()["goal"]["max_rounds"] == 3
+    assert (await _states(api, thread_id))[1:] == [("goal", "cancelled"), ("goal", "queued")]
+
+
+async def test_a_goal_that_was_saved_is_the_answer_when_it_cannot_be_read_again(
+    api: Api, write: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    thread_id = await _idle_chat(api, write)
+    real = controller.start_goal
+
+    async def start(**kwargs: Any) -> None:
+        await real(**kwargs)
+
+        async def broken(**_kwargs: object) -> None:
+            raise ConnectionError("no database")
+
+        monkeypatch.setattr(api.store.goals, "get_goal", broken)
+
+    monkeypatch.setattr("cloud_agent.api.jobs.start_goal", start)
+
+    await _ask(api, thread_id, write)
