@@ -207,14 +207,39 @@ const LEAVE: Refusal['agree'] = {
 };
 
 const REFUSALS: Record<string, (source: string) => Refusal> = {
+  // Also for sandboxes that wait for any server since an earlier removal.
   no_move_target: () => ({
-    words: 'No other server can take its sandboxes now, or checkpoints are off.',
+    words:
+      'No other server can take its sandboxes now, or the ones that wait for a server. Add another ' +
+      'server first: chats whose sandbox has a checkpoint continue there.',
+    agree: {
+      label:
+        'Remove it now. Chats with a checkpoint wait until another server joins, and the others ' +
+        'until this one is set up again.',
+      as: 'leave',
+    },
+  }),
+  checkpoints_off: () => ({
+    words:
+      'Checkpoints are off, so its sandboxes cannot move to another server. Turn them on first.',
+    agree: {
+      label:
+        'Remove it now. Some chats wait until this server is set up again, the others until ' +
+        'checkpoints are on and another server is there.',
+      as: 'leave',
+    },
+  }),
+  settings_not_applied: () => ({
+    words:
+      'It has not applied the latest checkpoint settings yet, so its sandboxes cannot move. Try ' +
+      'again in a minute.',
     agree: LEAVE,
   }),
   cannot_move: () => ({
     words:
       'Some of its sandboxes have no checkpoint that another server can restore, for example ' +
-      'because a checkpoint failed. The others still move first.',
+      'because a checkpoint failed or the server fell silent while they ran. The others still ' +
+      'move first.',
     agree: LEAVE,
   }),
   resource_release_required: (source) => ({

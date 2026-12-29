@@ -40,12 +40,10 @@ from tests.support.sandbox_manager_stand_ins import (
 from cloud_agent.schemas.hosts import RetainedSandboxStop
 from cloud_agent.schemas.resources import WorkerResourcesRequest
 from cloud_agent_host import sandbox_manager as sandbox_manager_mod
-from cloud_agent_host.container.chat_sandbox import (
-    ACTIVATION_TMPFS,
-    ChatSandboxManager,
-)
+from cloud_agent_host.container.chat_sandbox import ChatSandboxManager
 from cloud_agent_host.container.chat_sandbox_members import _RetainedExecProcess
 from cloud_agent_host.container.chat_sandbox_models import (
+    ACTIVATION_TMPFS,
     ChatSandboxInspection,
     ChatSandboxStatus,
 )

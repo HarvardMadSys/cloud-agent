@@ -32,7 +32,7 @@ export function LowerParts({
     <div className="grid grid-cols-[repeat(auto-fit,minmax(min(100%,max(18rem,calc((100%_-_3rem)/2))),1fr))] gap-x-12 gap-y-9">
       <TurnsPerDay read={reads.week} />
       <MostActiveUsers read={reads.week} />
-      <LeasesEnding read={reads.servers} />
+      <LeasesEnding read={reads.servers} operations={reads.operations} />
       <RecentChanges read={reads.audit} names={names} userId={userId} />
     </div>
   );

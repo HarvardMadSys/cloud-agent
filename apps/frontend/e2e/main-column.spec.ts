@@ -217,7 +217,8 @@ test('on a phone the composer stays at the bottom while Context loads', async ({
   const loading = await box(dock);
   expect(loading.y + loading.height).toBeCloseTo(844, 0);
   answer();
-  await expect(page.getByText('Loading context…')).toBeHidden();
+  // Two cards of the view say it too, until their own reads are in.
+  await expect(page.getByText('Loading context…')).toHaveCount(0);
   const loaded = await box(dock);
   expect(loaded.y).toBeCloseTo(loading.y, 0);
 });

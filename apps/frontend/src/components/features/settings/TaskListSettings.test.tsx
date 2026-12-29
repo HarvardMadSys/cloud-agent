@@ -3,10 +3,7 @@ import '@testing-library/jest-dom/vitest';
 import { act, cleanup, fireEvent, render, renderHook, screen } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { LocaleProvider } from '@/components/providers/LocaleProvider';
-import {
-  sidebarFoldStorageKey,
-  useSidebarFoldPreference,
-} from '@/lib/sidebarFoldPreference';
+import { sidebarFoldStorageKey, useSidebarFoldPreference } from '@/lib/sidebarFoldPreference';
 import { TaskListSettings } from './TaskListSettings';
 
 const auth = vi.hoisted(() => ({ userId: 'task-list-settings-user' as string | undefined }));

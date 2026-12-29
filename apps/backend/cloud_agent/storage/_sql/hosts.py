@@ -396,6 +396,11 @@ COVERED_GROUP_SQL = f"""(
     )
 )"""
 
+#: When the machine of host row ``{host}`` last reported or, since registering clears its heartbeat,
+#: last registered. A row no machine registered for has the time it was made.
+HOST_HEARD_AT_SQL = "COALESCE({host}.last_heartbeat_at, {host}.last_seen_at)"
+
+
 #: A chat of group ``g`` has a turn running: a live Host may have claimed it
 #: before its hold began, and that turn reserves the group only after the claim.
 GROUP_TURN_CLAIMED_SQL = """EXISTS (
@@ -414,7 +419,7 @@ SILENT_HOST_GROUP_SQL = f"""(
     AND EXISTS (
         SELECT 1 FROM agent_runner_hosts silent
         WHERE silent.host = g.host
-          AND COALESCE(silent.last_heartbeat_at, silent.first_seen_at)
+          AND {HOST_HEARD_AT_SQL.format(host="silent")}
               < NOW() - make_interval(secs => {SILENT_HOST_HANDOVER_SECONDS})
     )
 )"""
@@ -900,7 +905,7 @@ RECLAIMED_HOST_SQL = f"""(NOT {MOVE_KEEPS_FILES_SQL} AND EXISTS (
 GONE_HOST_SQL = f"""NOT EXISTS (
     SELECT 1 FROM agent_runner_hosts present
     WHERE present.host = {{host}} AND present.status <> '{HOST_DISABLED}'
-      AND COALESCE(present.last_heartbeat_at, present.first_seen_at)
+      AND {HOST_HEARD_AT_SQL.format(host="present")}
           >= NOW() - make_interval(secs => {SILENT_HOST_HANDOVER_SECONDS})
 )"""
 
