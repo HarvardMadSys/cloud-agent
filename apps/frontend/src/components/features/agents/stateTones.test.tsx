@@ -21,18 +21,20 @@ const turn = {
 } satisfies Partial<AgentJob>;
 
 function colour(element: Element | null): string | undefined {
-  return element?.getAttribute('class')?.match(/\b(?:bg|text)-(status-\w+|muted)\b/)?.[1];
+  return element
+    ?.getAttribute('class')
+    ?.match(/\b(?:bg|text)-(status-[a-z-]+|muted)(?![\w-])/)?.[1];
 }
 
 it.each([
-  ['done', 'idle', undefined, 'Done', null, 'status-success'],
-  ['cancelled', 'idle', undefined, 'Stopped', null, 'status-warning'],
-  ['failed', 'failed', undefined, 'Failed', 'Failed', 'status-error'],
+  ['done', 'idle', undefined, 'Done', null, 'status-success-mark'],
+  ['cancelled', 'idle', undefined, 'Stopped', null, 'muted'],
+  ['failed', 'failed', undefined, 'Failed', 'Failed', 'status-error-mark'],
   ['running', 'running', undefined, 'Setting up', 'Running', 'status-info'],
   ['running', 'running', 'Thinking', 'Thinking', 'Running', 'status-info'],
   ['queued', 'queued', undefined, 'Queued', 'Queued', 'muted'],
 ] as const)(
-  'colours a %s turn (%s, %s) in the header’s pill, and in the sidebar only what asks for its owner',
+  'colours a %s turn (%s, %s) in the header’s pill, and in the sidebar’s mark alike',
   (state, conversationState, liveNote, pillLabel, iconLabel, expected) => {
     const job = {
       ...turn,
@@ -57,7 +59,9 @@ it.each([
       return;
     }
     const icon = screen.getByRole('img', { name: iconLabel });
-    expect(colour(icon.querySelector('[class*="text-"]'))).toBe(expected);
+    expect(colour(icon.querySelector('[class*="text-"]'))).toBe(
+      state === 'running' ? 'status-info-mark' : expected,
+    );
   },
 );
 
@@ -76,15 +80,15 @@ it('names and colours a running turn that waits for a sign-in alike in both', ()
   );
   const pill = screen.getByRole('group', { name: 'Run status' });
   expect(pill).toHaveTextContent('Waiting for sign-in');
-  expect(colour(pill.firstElementChild)).toBe('status-warning');
+  expect(colour(pill.firstElementChild)).toBe('status-warning-line');
   const icon = screen.getByRole('img', { name: 'Waiting for sign-in' });
-  expect(colour(icon.querySelector('svg'))).toBe('status-warning');
+  expect(colour(icon.querySelector('svg'))).toBe('status-warning-line');
 });
 
 it.each([
-  ['subscription_sign_in_required', 'Waiting for sign-in', 'status-warning'],
-  ['site_misconfigured', 'Failed', 'status-error'],
-  ['repository_too_large', 'Failed', 'status-error'],
+  ['subscription_sign_in_required', 'Waiting for sign-in', 'status-warning-line'],
+  ['site_misconfigured', 'Failed', 'status-error-mark'],
+  ['repository_too_large', 'Failed', 'status-error-mark'],
 ] as const)(
   'names and colours a turn that failed with %s alike in the header’s pill and the sidebar’s icon',
   (failureCause, label, expected) => {
@@ -112,9 +116,9 @@ it.each([
 
 // Once a later turn exists, an earlier turn that failed for want of a sign-in waits for nothing.
 it.each([
-  ['site_misconfigured', 1, 'Failed', 'status-error'],
-  ['site_misconfigured', 2, 'Failed', 'status-error'],
-  ['subscription_sign_in_required', 2, 'Waiting for sign-in', 'status-warning'],
+  ['site_misconfigured', 1, 'Failed', 'status-error-mark'],
+  ['site_misconfigured', 2, 'Failed', 'status-error-mark'],
+  ['subscription_sign_in_required', 2, 'Waiting for sign-in', 'status-warning-line'],
 ] as const)(
   'after a first turn failed for want of a sign-in and a second with %s, shows turn %d as the row does',
   (secondCause, shown, label, expected) => {

@@ -6,11 +6,12 @@ import type { RunState } from './runState';
  */
 type StateTone = 'live' | 'success' | 'warning' | 'error' | 'quiet';
 
+/** `live` is the ink, which still shows at the faintest of its pulse. */
 export const TONE_FILL: Record<StateTone, string> = {
   live: 'bg-status-info',
-  success: 'bg-status-success',
-  warning: 'bg-status-warning',
-  error: 'bg-status-error',
+  success: 'bg-status-success-mark',
+  warning: 'bg-status-warning-line',
+  error: 'bg-status-error-mark',
   quiet: 'bg-muted',
 };
 
@@ -34,7 +35,7 @@ export const RUN_STATE_TONES: Record<RunState, StateTone> = {
   finishing: 'live',
   stopping: 'quiet',
   done: 'success',
-  stopped: 'warning',
+  stopped: 'quiet',
   signIn: 'warning',
   failed: 'error',
 };

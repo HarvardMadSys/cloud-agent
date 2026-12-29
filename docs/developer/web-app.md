@@ -742,8 +742,8 @@ was not signed in to its owner's own plan reads **Waiting for sign-in** while
 it is still the conversation's latest turn, as its sidebar row does: signing
 in is the owner's next step, and the turn's card offers it. While the agent waits for an answer to a
 question it reads **Needs review**. Its dot has the colour of the state
-(blue while the run is under way, green when done, amber when stopped or waiting for a sign-in or an
-answer, red when failed, grey while queued or stopping; `stateTones.ts`) and pulses while the run is
+(blue while the run is under way, green when done, amber when waiting for a sign-in or an
+answer, red when failed, grey when stopped, queued or stopping; `stateTones.ts`) and pulses while the run is
 live, except under reduced motion. The pill keeps one width whatever it says,
 12rem, so the title does not move as the run goes from one state to the next.
 Below 42rem it shows the time while the run is live and the state once it has

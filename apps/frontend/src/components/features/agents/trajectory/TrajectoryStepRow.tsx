@@ -19,7 +19,7 @@ import { isProse, stepDetail, stepLabel } from './trajectoryStepText';
 
 const STATUS_TONE: Partial<Record<TrajectoryStep['status'], string>> = {
   failed: 'text-status-error',
-  waiting: 'text-status-warning',
+  waiting: 'text-status-info',
   not_recorded: 'text-muted',
 };
 
@@ -38,7 +38,7 @@ function stateNote(step: TrajectoryStep, t: Translator) {
   // A setup's own line says how far it is.
   if (step.status !== 'waiting' || step.setup) return null;
   return (
-    <span className="shrink-0 text-[12px] text-status-warning">
+    <span className="shrink-0 text-[12px] text-status-info">
       {t(step.kind === 'assistant' ? 'trajectory.generating' : 'trajectory.waiting')}
     </span>
   );

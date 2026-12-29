@@ -25,7 +25,7 @@ const STATUS: Record<string, { mark: string; tone: string; words: TranslationKey
   },
   in_progress: {
     mark: '•',
-    tone: 'text-status-warning',
+    tone: 'text-status-info',
     words: 'trajectory.task.status.inProgress',
   },
   pending: { mark: '○', tone: 'text-muted', words: 'trajectory.task.status.pending' },
