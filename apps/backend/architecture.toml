@@ -111,7 +111,7 @@ modules = [
 [host]
 title = "Host"
 package = "cloud_agent_host"
-max_exceptions = 28
+max_exceptions = 27
 layers = [
     { name = "programs", holds = "The runner and the Sandbox Manager: their commands, routes, claims and turns", modules = [
         "archive_relay", "candidate_check", "claimed_job", "control_plane_answers", "control_plane_client",
@@ -190,8 +190,6 @@ guard = [
     "network.guarded_workloads -> container.chat_sandbox (types)",
     "network.idle_host_rules -> container.chat_sandbox (types)",
     "observe.guest_observer_warmup -> container.chat_sandbox_observation (types)",
-    # A turn's telemetry moves down.
-    "observe.turn_recorder -> supervisor.member_sessions (types)",
 ]
 engine = [
     # Step 1, the splits on the host.

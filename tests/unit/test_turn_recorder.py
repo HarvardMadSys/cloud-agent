@@ -9,8 +9,7 @@ from tests.support.turn_clock import MIDNIGHT
 from cloud_agent_host.harness_event import HarnessEvent
 from cloud_agent_host.observe.guest_observer import GuestObservation, GuestProcess
 from cloud_agent_host.observe.tool_windows import ToolMark
-from cloud_agent_host.observe.turn_recorder import TurnRecorder
-from cloud_agent_host.supervisor.member_sessions import SharedTurnTelemetry
+from cloud_agent_host.observe.turn_recorder import SharedTurnTelemetry, TurnRecorder
 
 
 def test_a_turns_report_adopts_late_announced_guest_marks_and_logs_them(caplog):
