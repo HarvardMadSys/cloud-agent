@@ -4,6 +4,8 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING
 
+from cloud_agent_shared.runtime_catalog import runtime_definition
+
 if TYPE_CHECKING:
     from cloud_agent_shared.interrupted_runs import NumberedTurns
 
@@ -30,20 +32,25 @@ class NativeSessionGone(DriverError):
     """
 
 
+#: What :func:`session_gone` calls an agent, where that is not its display name in the catalog.
 _AGENTS = {
-    "claude-code": "Claude Code",
-    "codex": "Codex",
     "kilo": "Kilo",
-    "opencode": "OpenCode",
     "pi": "Pi",
+    "grok": "grok",
+    "muse": "muse",
+    "antigravity": "antigravity",
 }
 
 
 def session_gone(agent: str) -> NativeSessionGone:
-    """The refusal of an agent that has lost the chat's session, or answers from another."""
+    """The refusal of an agent that has lost the chat's session, or answers from another.
+
+    ``agent`` is a runtime id, or already the agent's name.
+    """
+    definition = runtime_definition(agent)
+    name = _AGENTS.get(agent) or (definition.display_name if definition else agent)
     return NativeSessionGone(
-        f"{_AGENTS.get(agent, agent)} no longer has this chat's session, so this chat cannot go "
-        "on. Start a new task."
+        f"{name} no longer has this chat's session, so this chat cannot go on. Start a new task."
     )
 
 

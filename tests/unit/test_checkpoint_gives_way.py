@@ -400,6 +400,24 @@ def test_a_retry_begins_only_after_the_finals_that_are_queued(machine) -> None:
     assert set(machine.storage.checkpoints) == {spec.sandbox_id for spec in (owing, first, second)}
 
 
+def test_each_checkpoint_taken_counts_as_a_success_of_the_loop(machine) -> None:
+    """One can take 12 minutes, so several in one pass can outlast any limit on the loop."""
+    first, second, used = machine.groups("first", "second", "used")
+    machine.owing_checkpoints(first, second, used)
+    host = machine.manager()
+    host.supervisor.reconcile()
+    _open_file(host, used)
+    taken: list[int] = []
+    this_pass = SimpleNamespace(
+        succeeded=lambda: taken.append(sum(machine.storage.checkpoints.values()))
+    )
+
+    host.supervisor._checkpoints.run_due(this_pass)
+    host.supervisor._checkpoints.run_due(this_pass)
+
+    assert taken == [1, 2], "not the one whose sandbox runs"
+
+
 def test_a_retry_that_gives_way_again_and_again_waits_longer_each_time(
     machine, monkeypatch
 ) -> None:

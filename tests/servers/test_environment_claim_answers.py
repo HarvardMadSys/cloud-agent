@@ -10,6 +10,7 @@ from unittest.mock import AsyncMock
 from fastapi import FastAPI
 from httpx import ASGITransport, AsyncClient
 from tests.support.observers import parked_waits
+from tests.support.services import use_services
 
 from cloud_agent.accounts.agent_access import AgentAccess
 from cloud_agent.api import environments, worker
@@ -36,7 +37,7 @@ def _app(signal: WorkSignal, runs: list[dict[str, Any] | None]) -> tuple[FastAPI
     app = FastAPI()
     app.include_router(worker.router)
     app.include_router(environments.router)
-    app.state.work_signal = signal
+    use_services(app, work_signal=signal)
     app.dependency_overrides[get_storage] = lambda: SimpleNamespace(environments=repository)
     app.dependency_overrides[get_owner_directory] = lambda: owners
     app.dependency_overrides[get_agent_app_credentials] = lambda: None

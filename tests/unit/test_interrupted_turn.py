@@ -120,7 +120,7 @@ def _first_turn(monkeypatch, *, saved, ends, code=1, found="same-container"):
         )
         monkeypatch.setattr(shared_live_attempt, "_stream_shared_agent_turn", stream)
         if ends == "not settled":
-            supervisor.settle_shared.side_effect = shared_live_attempt.SandboxManagerError(
+            supervisor.send_step.side_effect = shared_live_attempt.SandboxManagerError(
                 409, "activation lease is stale"
             )
 
@@ -171,7 +171,7 @@ def test_a_sandbox_manager_that_restarted_before_the_settlement(monkeypatch):
     """It no longer knows the turn, whose result had arrived."""
 
     def configure(_control, supervisor, _finish):
-        supervisor.settle_shared.side_effect = shared_live_attempt.SandboxManagerError(
+        supervisor.send_step.side_effect = shared_live_attempt.SandboxManagerError(
             409, "activation lease is stale"
         )
 
@@ -199,8 +199,8 @@ def test_the_report_is_sent_again_while_the_control_plane_restarts(monkeypatch):
 
 def test_an_agent_that_answers_from_another_session_loses_the_chat(monkeypatch):
     def configure(_control, supervisor, _finish):
-        supervisor.settle_shared.side_effect = None
-        supervisor.settle_shared.return_value = {"native_session_id": "another-session"}
+        supervisor.send_step.side_effect = None
+        supervisor.send_step.return_value = {"native_session_id": "another-session"}
 
     _result, control, _supervisor, _finish = _cut_short(monkeypatch, code=0, configure=configure)
 
