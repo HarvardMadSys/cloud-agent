@@ -112,6 +112,11 @@ async def test_shutdown_closes_a_connection_that_finishes_opening_late(monkeypat
         await built.open(_connection(), secret=None, key=key)
 
 
+def _signed_in_again():
+    """The connection after its owner signed in anew, perhaps to another account."""
+    return replace(_connection(), oauth_generation=1, credential_version=2)
+
+
 async def _live(key, member):
     return key.member == member
 
@@ -127,7 +132,7 @@ async def test_reaper_does_not_close_a_replacement_after_stale_lookup(monkeypatc
 
     reaping = asyncio.create_task(built.reap_inactive(live))
     await entered.wait()
-    replacement = await built.open(_connection(), secret="rotated", key=old.key)
+    replacement = await built.open(_signed_in_again(), secret="rotated", key=old.key)
     release.set()
     assert await reaping == 0
     assert built.session(old.key) is replacement
@@ -384,12 +389,12 @@ async def test_relay_lifespan_runs_maintenance_and_releases_upstream_sessions(mo
 
 @pytest.mark.parametrize("live", [True, False])
 async def test_a_call_in_a_replaced_session_ends_with_its_right(monkeypatch, live):
-    """A renewed token replaces the session, and calls that run in the old one may finish."""
+    """Another sign-in replaces the session, and calls that run in the old one may finish."""
     built, (first,) = await _opened(monkeypatch, "job:1")
     first.transport.release.clear()
     calling = asyncio.create_task(built.call_tool(first, name="slow"))
     await first.transport.started.wait()
-    second = await built.open(_connection(), secret="renewed", key=first.key)
+    second = await built.open(_signed_in_again(), secret="another", key=first.key)
     assert second is not first and not first.transport.closed
     assert built.session_keys() == [first.key] * 2
 
@@ -418,12 +423,12 @@ async def test_a_call_in_a_replaced_session_outlives_a_failed_connect(monkeypatc
     monkeypatch.setattr(built, "_connect", AsyncMock(side_effect=host.HostError("answered 429")))
     for _ in range(2):
         with pytest.raises(host.HostError, match="429"):
-            await built.open(_connection(), secret="renewed", key=first.key)
+            await built.open(_signed_in_again(), secret="another", key=first.key)
         assert not first.transport.closed and first.busy
 
     monkeypatch.setattr(built, "_connect", connect)
-    now = _connection() if change is None else replace(_connection(), **{change: 2})
-    second = await built.open(now, secret="renewed", key=first.key)
+    now = _signed_in_again() if change is None else replace(_signed_in_again(), **{change: 2})
+    second = await built.open(now, secret="another", key=first.key)
     assert first.transport.closed is (change is not None)
     first.transport.release.set()
     if change is None:

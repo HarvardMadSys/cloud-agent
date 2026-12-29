@@ -447,7 +447,7 @@ class WorkerSandboxAbandonRequest(BaseModel):
     lost: bool
     interrupted: bool = Field(
         False,
-        description="With lost: the agent can go on from its saved session, so the chat is kept if that session is known.",
+        description="The agent can go on from its saved session, so the chat of an admitted turn is kept if that session is known. Without lost, the turn may not have been admitted.",
     )
     native_session_id: StorableName | None = Field(
         None,

@@ -26,6 +26,7 @@ from cloud_agent.application.session_fork import _numbers_to_count
 from cloud_agent.ports.session_fork import ForkRefused
 from cloud_agent_shared.interrupted_runs import (
     MAX_INTERRUPTED_IN_A_ROW,
+    MESSAGE_NOT_SENT_GUIDANCE,
     RUN_INTERRUPTED,
     RUN_INTERRUPTED_GUIDANCE,
 )
@@ -258,6 +259,60 @@ async def test_a_chat_with_no_settled_turn_is_archived_and_opened_again(job_pool
     _after, _claimed, sandbox = await _next_turn(job_pool, job_store, job, sandbox)
 
     assert sandbox["native_session_id"] == "native-1"
+
+
+async def _abandon_unheard(store: Any, job: Any, claim: Any, sandbox: Any) -> Any:
+    """What a runner reports that sent no prompt, as it never heard of the turn's admission."""
+    return await store.sandbox.abandon_thread_sandbox(
+        **_fence(job, claim, sandbox),
+        lost=False,
+        interrupted=True,
+        detail=MESSAGE_NOT_SENT_GUIDANCE,
+        idle_timeout_seconds=IDLE_TIMEOUT_S,
+    )
+
+
+async def _release(store: Any, job: Any, claim: Any) -> bool:
+    return await store.attempt_commands.release_claim(
+        job_id=job["id"],
+        attempt_id=claim["attempt_id"],
+        lease_generation=claim["lease_generation"],
+        reason="control_plane_unavailable",
+    )
+
+
+async def test_a_chat_goes_on_when_its_runner_never_heard_of_the_admission(job_pool, job_store):
+    first, job, claim, sandbox = await _running_second_turn(job_pool, job_store)
+
+    for _ in range(2):
+        left = await _abandon_unheard(job_store, job, claim, sandbox)
+        assert (left["context_status"], left["last_settled_job_id"]) == ("restored", job["id"])
+    # An admitted turn is never run again, whatever its runner says.
+    assert not await _release(job_store, job, claim)
+    await _finish(job_store, job, claim, "failed")
+
+    after, claim, sandbox = await _next_turn(job_pool, job_store, job, sandbox)
+    assert sandbox["native_session_id"] == "native-1"
+    await _settle(job_store, after, claim, sandbox, lost=False)
+    # The agent's history has no place for a prompt that was never sent.
+    assert await _numbers(job_pool, first) == [1, None, 2]
+    operation = await _fork(job_pool, job_store, after)
+    assert (operation["source_native_turn_no"], operation["latest_native_turn_no"]) == (2, 2)
+    assert operation["interrupted_run"] is True
+
+
+async def test_a_turn_that_was_not_admitted_goes_back_to_the_queue(job_pool, job_store):
+    first, claim, sandbox = await _first_turn(job_store)
+    await _settle(job_store, first, claim, sandbox, lost=False)
+    job, claim, sandbox = await _next_turn(job_pool, job_store, first, sandbox)
+
+    left = await _abandon_unheard(job_store, job, claim, sandbox)
+
+    assert left["context_status"] != "lost"
+    assert left["last_settled_job_id"] == first["id"]
+    assert await _release(job_store, job, claim)
+    again = await _claim(job_store)
+    assert again is not None and again["id"] == job["id"]
 
 
 @pytest.mark.parametrize("why", ["expired", "container gone", "not admitted"])

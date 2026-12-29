@@ -4,7 +4,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: HybridInference Cloud Agent \n"
 "Report-Msgid-Bugs-To: \n"
-"POT-Creation-Date: 2026-12-29 00:28+0000\n"
+"POT-Creation-Date: 2026-12-29 15:01+0000\n"
 "PO-Revision-Date: YEAR-MO-DA HO:MI+ZONE\n"
 "Last-Translator: The HybridInference contributors\n"
 "Language: zh_CN\n"
@@ -302,17 +302,19 @@ msgid ""
 " that finishes while a profile is being edited leaves the edits alone. A "
 "kept Integrations answer older than eight minutes hides its links until "
 "it is read again, since the authorization they start is refused after "
-"ten. A new settings page keeps its read with "
-"[`keptRead`](../../apps/frontend/src/lib/query/keptRead.ts) and adds it "
-"to the reads ahead ([`settings-tabs.spec.ts`](../../apps/frontend/e2e"
+"ten. A new settings page declares its read with "
+"[`keptRead`](../../apps/frontend/src/lib/query/keptRead.ts), shows it "
+"with `useRead` ([Shared components](#shared-components)) and adds it to "
+"the reads ahead ([`settings-tabs.spec.ts`](../../apps/frontend/e2e"
 "/settings-tabs.spec.ts))."
 msgstr ""
 "在设置页面之间切换也不用等待 "
 "API。每个页面先显示该账号上次得到的结果，同时在后台重新读取。这些结果保存在浏览器内存中，按读取时的账号区分（[`settingsReads.ts`](../../apps/frontend/src/components/features/settings/settingsReads.ts)），会话结束或更换时会全部清除。打开设置后，等浏览器空闲下来，它会预先读取其他页面打开时所需的内容，每次最多三个请求，这样第一次点击某个页面时也能直接看到内容（[`settingsPreload.ts`](../../apps/frontend/src/components/features/settings/settingsPreload.ts)）。在更改之前发出的读取不会覆盖更改后的结果；编辑个人资料时完成的读取也不会改动正在编辑的内容。Integrations"
 " 保存的结果超过八分钟后，在重新读取之前不显示其中的链接，因为这些链接发起的授权在十分钟后会被拒绝。新增设置页面时，用 "
-"[`keptRead`](../../apps/frontend/src/lib/query/keptRead.ts) "
-"保存它的读取结果，并把它加入预先读取的列表（[`settings-tabs.spec.ts`](../../apps/frontend/e2e"
-"/settings-tabs.spec.ts)）。"
+"[`keptRead`](../../apps/frontend/src/lib/query/keptRead.ts) 声明它的读取，用 "
+"`useRead` 显示结果（[Shared components](#shared-components)），并把它加入预先读取的列表"
+"（[`settings-tabs.spec.ts`](../../apps/frontend/e2e/settings-"
+"tabs.spec.ts)）。"
 
 #: ../developer/web-app.md:152
 msgid ""
@@ -341,10 +343,11 @@ msgid ""
 "access. The other pages' first reads are sent ahead too "
 "([`adminPreload.ts`](../../apps/frontend/src/app/(agents)/admin/adminPreload.ts)),"
 " except those that add up many records or ask another service: the "
-"Overview's most active users, Usage, the timings of a measurement run, "
-"pgAdmin's state and the agents' updates. A list keeps its rows while it "
-"is read again, and **Show more** waits for that read ([`admin-"
-"tabs.spec.ts`](../../apps/frontend/e2e/admin-tabs.spec.ts))."
+"Overview's most active users, Usage, what a model connection cost in a "
+"week, the timings of a measurement run, pgAdmin's state and the agents' "
+"updates. A list keeps its rows while it is read again, and **Show more** "
+"waits for that read ([`admin-tabs.spec.ts`](../../apps/frontend/e2e"
+"/admin-tabs.spec.ts))."
 msgstr ""
 "Admin 的页面也是这样。它们的读取在 "
 "[`admin/reads/`](../../apps/frontend/src/app/(agents)/admin/reads) "
@@ -354,9 +357,9 @@ msgstr ""
 "发出的每项更改都会让所有已保存的结果过期。在更改发送期间打开的页面，会等它得到答复后再读取，最多等五秒；超过五秒时先读取，等更改结束后再读取一次。请求被以"
 " 401 或 403 "
 "拒绝时，已保存的结果会全部清空，失去管理员权限时也一样。其他页面打开时的读取同样会提前发出（[`adminPreload.ts`](../../apps/frontend/src/app/(agents)/admin/adminPreload.ts)），但需要汇总大量记录或询问其他服务的除外：Overview"
-" 中最活跃的用户、Usage、一次测量的耗时、pgAdmin 的状态，以及 agent 的更新。列表在重新读取时保留已有的行，**Show "
-"more** 会等这次读取完成（[`admin-tabs.spec.ts`](../../apps/frontend/e2e/admin-"
-"tabs.spec.ts)）。"
+" 中最活跃的用户、Usage、每个模型连接一周的费用、一次测量的耗时、pgAdmin 的状态，以及 agent "
+"的更新。列表在重新读取时保留已有的行，**Show more** 会等这次读取完成（[`admin-"
+"tabs.spec.ts`](../../apps/frontend/e2e/admin-tabs.spec.ts)）。"
 
 #: ../developer/web-app.md:175
 msgid "Forks in the list"
@@ -943,8 +946,9 @@ msgid ""
 "composer-picker)). **Improve prompt** and its clarifying questions are "
 "behind **Prompt options**, as in a conversation."
 msgstr ""
-"文本框底部的一行依次是 **+** 菜单、**Prompt options**、一个运行设置按钮和 **Run**。文本框下方另有一行，左侧是项目和它的分支；提供订阅时，右侧是任务使用的账号（[`TaskRow.tsx`](../../apps/frontend/src/components/features/agents/composer/TaskRow.tsx)）。运行设置按钮写明 "
-"agent、模型，以及模型支持时的推理强度（*Claude Code · glm-5.4 · Auto*）。点开后是一个 520px "
+"文本框底部的一行依次是 **+** 菜单、**Prompt options**、一个运行设置按钮和 "
+"**Run**。文本框下方另有一行，左侧是项目和它的分支；提供订阅时，右侧是任务使用的账号（[`TaskRow.tsx`](../../apps/frontend/src/components/features/agents/composer/TaskRow.tsx)）。运行设置按钮写明"
+" agent、模型，以及模型支持时的推理强度（*Claude Code · glm-5.4 · Auto*）。点开后是一个 520px "
 "宽的面板：左侧是 agent 列表，每个 agent "
 "一行；右侧是一个可搜索的模型列表；两者下方的一行用分段按钮选择推理强度。两个列表都没有标题，空间留给模型。窗口较矮时两个列表各自滚动，推理强度那一行始终看得见。在手机上面板占满窗口宽度，agent"
 " "
@@ -966,8 +970,8 @@ msgid ""
 "are a row over the models, the run settings panel needs 302px: 180px for "
 "its models and 122px for its other rows."
 msgstr ""
-"输入框里每个控件的弹出层都按同一条规则打开（`useComposerPlacement`），项目和分支的弹出层则以它们所在的那一行为准：在输入框下方，相距 "
-"8px，与控件的左边缘对齐；如果这样会超出输入框的右边缘或窗口的右边缘，就向左移。弹出层比可用空间高时，在内部滚动。它需要 160px "
+"输入框里每个控件的弹出层都按同一条规则打开（`useComposerPlacement`），项目和分支的弹出层则以它们所在的那一行为准：在输入框下方，相距"
+" 8px，与控件的左边缘对齐；如果这样会超出输入框的右边缘或窗口的右边缘，就向左移。弹出层比可用空间高时，在内部滚动。它需要 160px "
 "的空间，自身高度不足 160px 时只需要自身的高度。在手机上，agent 排成模型上方的一行，运行设置面板需要 302px：模型 "
 "180px，其余各行 122px。"
 
@@ -5634,25 +5638,37 @@ msgstr "按钮"
 
 #: ../developer/web-app.md:2651
 msgid ""
-"Every filled or outlined button takes its look from `ui-button` and one "
-"style class in "
-"[`globals.css`](../../apps/frontend/src/styles/globals.css), never from "
-"fills, borders and corners written by hand:"
+"A button of words is a "
+"[`Button`](../../apps/frontend/src/components/ui/Button.tsx), and a link "
+"that looks like one takes `buttonClass(look, size)` from the same file. "
+"Each look is a set of classes in "
+"[`globals.css`](../../apps/frontend/src/styles/globals.css), never fills,"
+" borders and corners written by hand:"
 msgstr ""
-"每个有填充或边框的按钮都从 `ui-button` 加上 "
+"带文字的按钮都用 "
+"[`Button`](../../apps/frontend/src/components/ui/Button.tsx)；外观像按钮的链接，用同一文件里的"
+" `buttonClass(look, size)`。每种外观都是 "
 "[`globals.css`](../../apps/frontend/src/styles/globals.css) "
-"中的一个样式类得到外观，不手写填充、边框和圆角："
+"中的一组类，不手写填充、边框和圆角："
 
 #: ../developer/web-app.md
-msgid "Class"
+msgid "`look`"
 msgstr ""
+
+#: ../developer/web-app.md
+msgid "Classes"
+msgstr "类"
 
 #: ../developer/web-app.md
 msgid "Use"
+msgstr "用途"
+
+#: ../developer/web-app.md
+msgid "`primary`"
 msgstr ""
 
 #: ../developer/web-app.md
-msgid "`ui-button-primary`"
+msgid "`ui-button ui-button-primary`"
 msgstr ""
 
 #: ../developer/web-app.md
@@ -5662,7 +5678,11 @@ msgid ""
 msgstr "发送、保存或确认的那一个操作：Run、Send、Save、Connect、Approve、Sign in"
 
 #: ../developer/web-app.md
-msgid "`ui-button-secondary`"
+msgid "`secondary`, unless told otherwise"
+msgstr "`secondary`（默认）"
+
+#: ../developer/web-app.md
+msgid "`ui-button ui-button-secondary`"
 msgstr ""
 
 #: ../developer/web-app.md
@@ -5672,7 +5692,11 @@ msgid ""
 msgstr "其他操作，以及打开另一个页面的链接，例如 **Open PR** 或 **Continue in a new task**"
 
 #: ../developer/web-app.md
-msgid "`ui-button-ghost`"
+msgid "`ghost`"
+msgstr ""
+
+#: ../developer/web-app.md
+msgid "`ui-button ui-button-ghost`"
 msgstr ""
 
 #: ../developer/web-app.md
@@ -5680,35 +5704,74 @@ msgid "Cancel, and quiet actions in a row or a toolbar"
 msgstr "Cancel，以及一行或工具栏里不显眼的操作"
 
 #: ../developer/web-app.md
-msgid "`ui-button-danger`"
+msgid "`danger`"
+msgstr ""
+
+#: ../developer/web-app.md
+msgid "`ui-button ui-button-danger`"
 msgstr ""
 
 #: ../developer/web-app.md
 msgid "Confirming something that can't be undone"
 msgstr "确认无法撤销的操作"
 
-#: ../developer/web-app.md:2662
+#: ../developer/web-app.md
+msgid "`quiet`"
+msgstr ""
+
+#: ../developer/web-app.md
+msgid "`ui-button ui-button-ghost ui-button-quiet`"
+msgstr ""
+
+#: ../developer/web-app.md
+msgid "In the row a turn ends with. An icon alone adds `ui-button-quiet-icon`"
+msgstr "轮次结尾的那一行里。只有图标时再加 `ui-button-quiet-icon`"
+
+#: ../developer/web-app.md
+msgid "`link`, which has no `size`"
+msgstr "`link`，没有 `size`"
+
+#: ../developer/web-app.md
+msgid "`ui-link`"
+msgstr ""
+
+#: ../developer/web-app.md
+msgid "An action among words, which looks like a link"
+msgstr "文字中间的操作，看起来像链接"
+
+#: ../developer/web-app.md:2667
 msgid ""
 "A button that only starts something destructive, such as one that opens a"
-" confirmation, is secondary or ghost with `text-status-error`. Inside a "
-"list row or a panel's toolbar, add `ui-button-compact`. In the row a turn"
-" ends with, add `ui-button-quiet` to `ui-button-ghost` (`TURN_ACTION` in "
-"[`TurnActionRow.tsx`](../../apps/frontend/src/components/features/agents/conversation/TurnActionRow.tsx)),"
-" and `ui-button-quiet-icon` for an icon alone. `buttonStyles.test.ts` "
-"fails on a solid fill with light text written by hand."
+" confirmation, is secondary or ghost with `text-status-error`. "
+"`size=\"compact\"` is for a list row or a panel's toolbar, and "
+"`size=\"sm\"` for 13px text."
 msgstr ""
-"只是开始一项破坏性操作的按钮（例如打开确认框的按钮）用 secondary 或 ghost，并加上 `text-status-"
-"error`。在列表的一行或面板的工具栏里，加上 `ui-button-compact`。在轮次结尾的那一行里，在 `ui-button-"
-"ghost` 之外加上 `ui-button-"
-"quiet`（[`TurnActionRow.tsx`](../../apps/frontend/src/components/features/agents/conversation/TurnActionRow.tsx)"
-" 里的 `TURN_ACTION`），只有图标的再加上 `ui-button-quiet-icon`。手写的实色填充加浅色文字会让 "
-"`buttonStyles.test.ts` 失败。"
+"只是开始一项破坏性操作的按钮（例如打开确认框的按钮）用 secondary 或 ghost，再加 `text-status-"
+"error`。`size=\"compact\"` 用于列表行或面板的工具栏，`size=\"sm\"` 用于 13px 的文字。"
 
-#: ../developer/web-app.md:2670
+#: ../developer/web-app.md:2671
+msgid ""
+"`busy` says that what the button sent is on its way: `primary` and "
+"`danger` keep their colour, and the other looks grey. `held` says that "
+"something else has to end first: every look greys. Either way the button "
+"keeps the focus and a press does nothing. `disabled` is for a button that"
+" may not be pressed, such as Save on an empty form."
+msgstr ""
+"`busy` 表示这个按钮发出的请求还没有结束：`primary` 和 `danger` 按钮保持原来的颜色，其他外观的按钮变灰。`held` "
+"表示要先等别的事情结束：所有外观的按钮都变灰。两种情况下按钮都保留焦点，按下不起作用。`disabled` 用于不能按的按钮，例如空表单上的 "
+"Save。"
+
+#: ../developer/web-app.md:2677
+msgid ""
+"Many older buttons still write these classes out. `buttonStyles.test.ts` "
+"fails on a solid fill with light text written by hand."
+msgstr "许多较早的按钮仍然直接写出这些类。手写实色填充加浅色文字会使 `buttonStyles.test.ts` 失败。"
+
+#: ../developer/web-app.md:2680
 msgid "Shared components"
 msgstr "共用组件"
 
-#: ../developer/web-app.md:2672
+#: ../developer/web-app.md:2682
 msgid ""
 "A page is put together from the parts in "
 "[`components/ui`](../../apps/frontend/src/components/ui), so that a "
@@ -5822,6 +5885,34 @@ msgid "Ties the label, hint and error to the control"
 msgstr "把标签、提示和错误与控件关联起来"
 
 #: ../developer/web-app.md
+msgid "A number with its unit"
+msgstr "带单位的数字"
+
+#: ../developer/web-app.md
+msgid "[`AmountField`](../../apps/frontend/src/components/ui/AmountField.tsx)"
+msgstr ""
+
+#: ../developer/web-app.md
+msgid ""
+"Its value stays in the stored unit. The reader picks the unit it is shown"
+" in, and the arrow keys change it by one"
+msgstr "值始终以存储时的单位保存。读者可以选择显示用的单位，方向键每次增减一"
+
+#: ../developer/web-app.md
+msgid "A list of short entries"
+msgstr "由短条目组成的列表"
+
+#: ../developer/web-app.md
+msgid "[`ListField`](../../apps/frontend/src/components/ui/ListField.tsx)"
+msgstr ""
+
+#: ../developer/web-app.md
+msgid ""
+"Enter or a comma adds an entry, and pasted text adds each of its parts. "
+"`ordered` lets an entry be moved"
+msgstr "按 Enter 或逗号添加一个条目，粘贴的文本会逐段添加。加上 `ordered` 后可以移动条目"
+
+#: ../developer/web-app.md
 msgid "A search box"
 msgstr "搜索框"
 
@@ -5854,6 +5945,18 @@ msgid ""
 msgstr "输入内容之前，点击外部会关闭它；`closeOnScrim={false}` 则始终不允许"
 
 #: ../developer/web-app.md
+msgid "One entry of a list, over its page"
+msgstr "在页面上方显示列表中的一个条目"
+
+#: ../developer/web-app.md
+msgid "[`Drawer`](../../apps/frontend/src/components/ui/Drawer.tsx)"
+msgstr ""
+
+#: ../developer/web-app.md
+msgid "A dialog at the window's right edge, which covers a phone"
+msgstr "位于窗口右侧边缘的对话框，在手机上会盖住整个页面"
+
+#: ../developer/web-app.md
 msgid "A question before an action"
 msgstr "操作前的确认"
 
@@ -5868,6 +5971,20 @@ msgid ""
 "The first asks in a dialog, the second in the row it is about. Focus "
 "starts on Cancel"
 msgstr "前者在对话框中询问，后者在相关的那一行里询问。焦点起始于 Cancel"
+
+#: ../developer/web-app.md
+msgid "What Escape closes"
+msgstr "按 Escape 关闭什么"
+
+#: ../developer/web-app.md
+msgid "[`useEscape`](../../apps/frontend/src/components/ui/escapeLayers.ts)"
+msgstr ""
+
+#: ../developer/web-app.md
+msgid ""
+"One press closes one layer. Popups are asked first, then panes, then the "
+"page, which stops the run. `DialogFrame` and the menus are layers already"
+msgstr "每按一次只关闭一层：先是弹出层，然后是侧边面板，最后由页面处理，停止运行。`DialogFrame` 和各种菜单已经接入"
 
 #: ../developer/web-app.md
 msgid "The top of a page"
@@ -6069,6 +6186,20 @@ msgid ""
 msgstr "32px，触摸屏上为 44px。`RowMenu` 放一行中不常用的操作"
 
 #: ../developer/web-app.md
+msgid "A button with words that opens a menu"
+msgstr "打开菜单的文字按钮"
+
+#: ../developer/web-app.md
+msgid "[`MenuButton`](../../apps/frontend/src/components/ui/MenuButton.tsx)"
+msgstr ""
+
+#: ../developer/web-app.md
+msgid ""
+"For the ways to do one thing, such as Export. `note` is a line that holds"
+" for all of them"
+msgstr "用于同一件事的几种做法，例如 Export。`note` 是一行对所有选项都适用的说明"
+
+#: ../developer/web-app.md
 msgid "Copying"
 msgstr "复制"
 
@@ -6122,7 +6253,7 @@ msgstr "图标"
 msgid "[`icons`](../../apps/frontend/src/components/ui/icons.tsx)"
 msgstr ""
 
-#: ../developer/web-app.md:2710
+#: ../developer/web-app.md:2723
 msgid ""
 "Motion comes from [`motion.ts`](../../apps/frontend/src/lib/motion.ts), "
 "and every part keeps still for a reader who asked for less of it. A part "
@@ -6131,23 +6262,126 @@ msgstr ""
 "动效来自 "
 "[`motion.ts`](../../apps/frontend/src/lib/motion.ts)；如果读者要求减少动效，每个部件都保持静止。部件缺少某项功能时，为它增加一个属性，不要复制一份。"
 
-#: ../developer/web-app.md:2714
+#: ../developer/web-app.md:2727
 msgid ""
 "An admin page is an "
 "[`AdminPage`](../../apps/frontend/src/app/(agents)/admin/AdminPage.tsx). "
 "A read of it that failed is a `ReadNotice`, which says so when the page "
 "still shows the answer from before. A list read page by page is a "
 "`CursorList`, or has an `OffsetPager` where the page is an offset into "
-"it. Its filters are kept in the address by `useQueryFilters`."
+"it. Its filters are kept in the address by `useQueryFilters`. Where a row"
+" opens in a drawer, its third argument names the open row, and Back then "
+"closes the drawer."
 msgstr ""
 "管理后台的页面是一个 "
 "[`AdminPage`](../../apps/frontend/src/app/(agents)/admin/AdminPage.tsx)。读取失败时显示"
 " `ReadNotice`；如果页面仍在显示之前的应答，它会说明这一点。逐页读取的列表使用 `CursorList`；按偏移量分页的列表使用 "
-"`OffsetPager`。列表的筛选条件由 `useQueryFilters` 保存在地址中。"
+"`OffsetPager`。列表的筛选条件由 `useQueryFilters` 保存在地址中。如果一行在抽屉中打开，"
+"它的第三个参数给出打开的行，浏览器的后退按钮会关闭抽屉。"
 
-#: ../developer/web-app.md:2719
+#: ../developer/web-app.md:2734
+msgid ""
+"A list that is a page of its own is put together from "
+"[`components/features/admin/list`](../../apps/frontend/src/components/features/admin/list)."
+" `ListHead` is the title with its actions and tabs. Under it a `ListArea`"
+" holds the `ListToolbar` and the `ListTable`:"
+msgstr ""
+"自成一页的列表由 "
+"[`components/features/admin/list`](../../apps/frontend/src/components/features/admin/list)"
+" 中的部件拼成。`ListHead` 是标题以及它的操作和标签页。它下面的 `ListArea` 包含 `ListToolbar` 和 "
+"`ListTable`："
+
+#: ../developer/web-app.md:2739
+msgid ""
+"The toolbar is one line: the search, the views, and at the far end Filter"
+" and Refresh. Whatever else narrows or orders the list is a `ListFilter`,"
+" made by `choiceFilter`, `textFilter` or `linkFilter`. It stands in the "
+"panel behind Filter, applies at once, and is named under the bar while it"
+" applies."
+msgstr ""
+"工具栏只有一行：搜索框、视图，以及最右侧的 Filter 和 Refresh。其他用来缩小列表范围或改变顺序的条件都是 "
+"`ListFilter`，由 `choiceFilter`、`textFilter` 或 `linkFilter` 生成。它们位于 Filter "
+"打开的面板中，选择后立即生效，生效期间显示在工具栏下方。"
+
+#: ../developer/web-app.md:2743
+msgid ""
+"The table has the outline, the failure and the empty list too. While "
+"other rows are read, the ones on screen stay, dimmed. A row opens where "
+"its `RowName` leads, wherever it is pressed: a page, or a `Drawer` whose "
+"entry is in the address."
+msgstr ""
+"表格还负责加载轮廓、读取失败和空列表的显示。读取其他行时，屏幕上的行会变暗但保留在原处。按下一行的任意位置，都会打开该行 `RowName` "
+"指向的内容：一个页面，或者一个 `Drawer`，后者打开的条目会记录在地址中。"
+
+#: ../developer/web-app.md:2747
+msgid ""
+"A column with `folds` goes in a narrower list. The Tailwind variants "
+"`list-narrow` and `list-phone` follow the width of the `ListArea`, not of"
+" the window, because the sidebar can be open, closed or dragged."
+msgstr ""
+"带有 `folds` 的列在较窄的列表中会隐藏。Tailwind 变体 `list-narrow` 和 `list-phone` 依据的是 "
+"`ListArea` 的宽度，而不是窗口的宽度，因为侧边栏可以打开、关闭或拖动。"
+
+#: ../developer/web-app.md:2750
+msgid "`ListStale` stands over rows from an earlier read once a later one failed."
+msgstr "如果后来的一次读取失败，`ListStale` 会显示在先前读取的行上方。"
+
+#: ../developer/web-app.md:2751
+msgid ""
+"`ListWordsProvider` gives the parts their words on a page in the "
+"administrator's language."
+msgstr "在使用管理员语言的页面上，`ListWordsProvider` 为这些部件提供文字。"
+
+#: ../developer/web-app.md:2754
+#: ../developer/web-app.md:2721
+msgid ""
+"Values that an administrator changes use the parts in "
+"[`features/admin/values`](../../apps/frontend/src/components/features/admin/values)."
+" "
+"[`useValueEditor`](../../apps/frontend/src/components/features/admin/values/useValueEditor.ts)"
+" holds the unsaved changes of one editor. It knows a setting by its "
+"document and key, and saves through one function of the type `Save` "
+"([`types.ts`](../../apps/frontend/src/components/features/admin/values/types.ts)),"
+" so it does not know where a value is stored. `SettingRow` is one "
+"setting, whose control can always be edited. `ValueEditing` adds the bar "
+"of unsaved changes, the review before a save, Undo after it, and the "
+"question before the page is left. What a setting needs beside its value, "
+"such as a unit, the names of its choices or what follows from a change, "
+"is a field of `SettingField`."
+msgstr ""
+"管理员修改的值使用 "
+"[`features/admin/values`](../../apps/frontend/src/components/features/admin/values)"
+" "
+"中的部件。[`useValueEditor`](../../apps/frontend/src/components/features/admin/values/useValueEditor.ts)"
+" 保存一个编辑器中尚未保存的修改。它用文档和键来识别一项设置，并通过一个类型为 `Save` "
+"的函数（[`types.ts`](../../apps/frontend/src/components/features/admin/values/types.ts)）保存，因此不知道值存放在哪里。`SettingRow`"
+" 是一项设置，它的控件随时可以编辑。`ValueEditing` "
+"加上未保存修改的浮条、保存前的核对、保存后的撤销，以及离开页面前的询问。一项设置除了值以外需要的内容，例如单位、选项的名称或修改的后果，都是 "
+"`SettingField` 的字段。"
+
+#: ../developer/web-app.md:2720
 msgid "What parts and pages do is shared too:"
 msgstr "组件和页面的行为也是共用的："
+
+#: ../developer/web-app.md
+msgid "What a page reads from the server"
+msgstr "页面从服务器读取的内容"
+
+#: ../developer/web-app.md
+msgid ""
+"[`keptRead`](../../apps/frontend/src/lib/query/keptRead.ts), "
+"[`useRead`](../../apps/frontend/src/components/providers/useRead.ts)"
+msgstr ""
+
+#: ../developer/web-app.md
+msgid ""
+"The first declares a read once. The second shows it: the last answer at "
+"once, a new one behind it, and both the old answer and the error where "
+"that fails. [`reads.json`](../../apps/frontend/src/config/reads.json) "
+"lists the modules that still read in their own way. Do not add to it"
+msgstr ""
+"前者只声明一次读取。后者负责显示：先显示上次的结果，同时在后台重新读取；读取失败时，原来的结果和错误都会显示。[`reads.json`](../../apps/frontend/src/config/reads.json)"
+" 列出仍用自己的方式读取的模块，不要再往里添加"
 
 #: ../developer/web-app.md
 msgid "A button that sends a request"
@@ -6171,18 +6405,23 @@ msgid "A button whose request is out"
 msgstr "请求正在进行的按钮"
 
 #: ../developer/web-app.md
-msgid "`ui-button-held` with `aria-disabled`"
-msgstr "`ui-button-held` 加 `aria-disabled`"
+msgid ""
+"[`Button`](../../apps/frontend/src/components/ui/Button.tsx) with `busy`,"
+" and with `held` while another is out"
+msgstr ""
+"[`Button`](../../apps/frontend/src/components/ui/Button.tsx) 加 "
+"`busy`；等待另一个请求时加 `held`"
 
 #: ../developer/web-app.md
 msgid ""
-"It keeps the focus and can still be pressed: `run` then does nothing, and"
-" a handler that does more checks `busy` first. `SegmentedControl` takes "
-"`held` for the same. `disabled` is for a button that may not be pressed, "
-"such as Save on an empty form"
+"In a list, `busy={busy === row.id} held={busy !== false}`. "
+"`SegmentedControl` takes `held` for the same. A button that still writes "
+"its classes out has `ui-button-held` with `aria-disabled`, and its "
+"handler checks `busy` first"
 msgstr ""
-"焦点保留，按钮仍然可以按：这时 `run` 什么也不做；处理函数如果还做别的事，要先检查 `busy`。`SegmentedControl` 用 "
-"`held` 达到同样的效果。`disabled` 用于当前不允许按的按钮，例如空表单的保存按钮"
+"在列表中写 `busy={busy === row.id} held={busy !== false}`。`SegmentedControl` "
+"也用 `held` 表示同样的状态。仍然直接写类的按钮用 `ui-button-held` 加 `aria-disabled`，它的处理函数先检查"
+" `busy`"
 
 #: ../developer/web-app.md
 msgid "Focus after a row or a button has gone"
@@ -6355,7 +6594,7 @@ msgid ""
 "`exitGhost.tsx` for what has left the page"
 msgstr "`glide.ts` 用于移动的内容，`fade.ts` 用于出现和消失的内容，`exitGhost.tsx` 用于已经离开页面的内容"
 
-#: ../developer/web-app.md:2739
+#: ../developer/web-app.md:2774
 msgid ""
 "Tests beside the parts and in `src/styles` read the source and fail on a "
 "copy made by hand. Each lists the few places that differ on purpose, with"
@@ -6365,11 +6604,11 @@ msgstr ""
 "部件旁边和 `src/styles` "
 "中的测试会读取源码，发现手写的副本就会失败。每个测试都列出少数有意不同的地方及其原因。只有当某个控件确实是另一种东西时，才把它加入列表。"
 
-#: ../developer/web-app.md:2743
+#: ../developer/web-app.md:2778
 msgid "Smaller features"
 msgstr "其他小功能"
 
-#: ../developer/web-app.md:2745
+#: ../developer/web-app.md:2780
 msgid ""
 "**Tooltips**: the icon-only buttons of the task header, the composers and"
 " the sidebar's header show their name in a tooltip, with the shortcut in "
@@ -6390,7 +6629,7 @@ msgstr ""
 "`aria-keyshortcuts` "
 "已经给出了按键（[`Tooltip.tsx`](../../apps/frontend/src/components/ui/Tooltip.tsx)）。"
 
-#: ../developer/web-app.md:2756
+#: ../developer/web-app.md:2791
 msgid ""
 "**Notifications** (**My settings → Notifications**): browser "
 "notifications for agent questions and finished turns, per account, while "
@@ -6399,7 +6638,7 @@ msgstr ""
 "**Notifications**（**My settings → Notifications**）：应用打开期间，针对 agent "
 "提问和已完成轮次的浏览器通知，按账号设置。"
 
-#: ../developer/web-app.md:2758
+#: ../developer/web-app.md:2793
 msgid ""
 "**Plugins** (**+ → Plugins**, before a chat's first task, up to eight): "
 "Claude Code and Codex take `name@marketplace` from a GitHub repository or"
@@ -6411,7 +6650,7 @@ msgstr ""
 "GitHub 仓库或公开 HTTPS marketplace 的 `name@marketplace`；pi、OpenCode 和 Kilo 接受"
 " npm 包名，可固定版本（`@example/plugin@1.2.3`）。安装失败会中止启动，Fork 会继承所选插件。"
 
-#: ../developer/web-app.md:2763
+#: ../developer/web-app.md:2798
 msgid ""
 "**Review**: an independent code-review subagent in a workspace tab, "
 "covering every change since the conversation's original base, told not to"
@@ -6421,7 +6660,7 @@ msgstr ""
 "**Review**：在工作区标签页中启动一个独立的代码审查子 agent，审查对话原始基线以来的所有改动，并要求它不要编辑文件。它需要原生 "
 "Fork，所以不能从已归档的对话或上下文已丢失的对话启动。"
 
-#: ../developer/web-app.md:2767
+#: ../developer/web-app.md:2802
 msgid ""
 "**Watch PR and merge**: a follow-up in which the agent watches checks and"
 " reviews, pushes fixes to the pull request's branch, and merges once the "
@@ -6431,7 +6670,7 @@ msgstr ""
 "**Watch PR and merge**：一条后续消息，agent "
 "在其中关注检查和审查结果，把修复推送到拉取请求的分支，并在最新提交满足必需的检查和审查后合并。它随轮次超时结束。"
 
-#: ../developer/web-app.md:2770
+#: ../developer/web-app.md:2805
 msgid ""
 "**A new version is available**: an open page keeps running the code it "
 "loaded. When the tab is shown, the window is focused, the browser comes "
@@ -6450,7 +6689,7 @@ msgstr ""
 "`AGENT_DEPLOYMENT_SHA` 不同时，页头下方会出现一条提示，提供 "
 "**Reload**。输入框里的文字在输入时就已保存，重新加载后仍在；已添加但还没发送的文件不会保留。渲染时没有版本的页面从不读取。页面显示正在重新连接时，这条提示会等到服务器有应答后再出现。"
 
-#: ../developer/web-app.md:2779
+#: ../developer/web-app.md:2814
 msgid ""
 "**This page is from an earlier version**: when a script or style of the "
 "page cannot be loaded, the page reads `GET /deployment` at once. If the "
@@ -6471,7 +6710,7 @@ msgstr ""
 "rollback)），因此更新后很少有部分加载失败。如果某个部分是因为连接短暂中断而失败，一旦服务器应答并表明运行的是另一个版本，也会显示 "
 "**Reload**。在单独标签页中打开的编辑器，以及没有任务列表的页面，不会显示该提示。"
 
-#: ../developer/web-app.md:2790
+#: ../developer/web-app.md:2825
 msgid ""
 "**Reconnecting**: a deploy or a restart can leave the API unanswered for "
 "a while: the browser gets no response, or the edge answers 502, 503 or "
@@ -6495,7 +6734,7 @@ msgstr ""
 "提示，任务列表和打开的任务的视图在原位变暗。页头和输入框保持原有对比度，页面上的内容不会移动 "
 "([`serverReach.ts`](../../apps/frontend/src/lib/api/serverReach.ts))。服务器给出应答的错误仍显示在出错的位置。"
 
-#: ../developer/web-app.md:2805
+#: ../developer/web-app.md:2840
 msgid ""
 "Watch PR and merge works as the owner through the GitHub relay, with git "
 "and `gh api` REST calls, so the owner needs a GitHub account that may "
@@ -6505,4 +6744,18 @@ msgstr ""
 "Watch PR and merge 以所有者的身份通过 GitHub 中继工作，使用 git 和 `gh api` REST "
 "调用，所以所有者需要一个有权推送到该仓库的 GitHub 账号。中继拒绝 GraphQL，因此 agent "
 "会请所有者把草稿标记为就绪，并且从不合并草稿。"
+
+msgid ""
+"A task whose agent session is lost can still restore its files. The host "
+"first ends everything that the task's agent left running, commands in the"
+" background of its earlier runs included, such as a development server. A"
+" sign-in that is open in the Terminal stays. Until the lost run has ended"
+" on the server, the restore is refused (`files_in_use`) and can be tried "
+"again."
+msgstr ""
+"Agent 会话已丢失的任务仍可以恢复文件。主机会先结束该任务的 Agent 留下的所有进程，包括此前运行留在后台的命令，例如开发服务器。在 "
+"Terminal 中打开的登录会保留。丢失的运行在服务器上结束之前，恢复会被拒绝（`files_in_use`），可以稍后再试。"
+
+msgid "The session is lost and the task's [files are restored](#restoring-files)."
+msgstr "会话已丢失，并且[恢复了该任务的文件](#restoring-files)。"
 

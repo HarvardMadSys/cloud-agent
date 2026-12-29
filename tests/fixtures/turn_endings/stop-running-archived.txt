@@ -1,0 +1,14 @@
+The owner stops a running turn whose chat is archived, which has paused the queue.
+
+locks, in order
+  - agent_threads chat-1: no key update
+  - agent_jobs turn-2: no key update
+  - agent_environment_bindings #1: key share
+    agent_notification_changes turn-2 job: no key update
+
+rows
+agent_jobs turn-2: updated
+  cancel_requested: false -> true
+  renewed updated_at, revision
+agent_notification_changes turn-2 job: renewed change_xid, changed_at
+agent_threads chat-1: renewed last_activity_at

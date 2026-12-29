@@ -497,10 +497,16 @@ def test_a_broken_server_listed_first_cannot_answer_for_a_good_one(served):
     asyncio.run(scenario())
 
 
-def _launcher(served, install_s, program):
-    """An ``uvx`` that installs for ``install_s`` and then runs ``program`` as its child."""
+def _launcher(served, install_s, program, *, installed=None):
+    """An ``uvx`` that installs and then runs ``program`` as its child.
+
+    The install takes ``install_s``, or lasts until the file ``installed`` exists.
+    """
+    install = f"time.sleep({install_s})"
+    if installed is not None:
+        install = f"while not os.path.exists({str(installed)!r}): time.sleep(0.02)"
     Path(gateway.SANDBOX_PATH, "uvx").write_text(
-        f"#!{sys.executable}\nimport subprocess, sys, time\ntime.sleep({install_s})\n"
+        f"#!{sys.executable}\nimport os, subprocess, sys, time\n{install}\n"
         f"sys.exit(subprocess.call([sys.executable, '-c', {program!r}]))\n"
     )
 
@@ -545,11 +551,12 @@ def test_a_server_that_is_not_ready_does_not_hold_back_the_others_tools(
     assert took < at_most
 
 
-def test_a_server_left_out_goes_on_starting_and_is_in_a_later_list(served, monkeypatch):
+def test_a_server_left_out_goes_on_starting_and_is_in_a_later_list(served, monkeypatch, tmp_path):
     """A start ended with its list would install again from nothing, and never be done."""
     monkeypatch.setattr(gateway, "LIST_WAIT_S", 0.2)
     monkeypatch.setattr(gateway, "INSTALL_WAIT_S", 0.5)
-    _launcher(served, 2, FAKE_SERVER)
+    installed = tmp_path / "installed"
+    _launcher(served, 0, FAKE_SERVER, installed=installed)
     _admit(served, 0, _server("late", command="uvx"))
 
     async def scenario():
@@ -558,9 +565,14 @@ def test_a_server_left_out_goes_on_starting_and_is_in_a_later_list(served, monke
             assert await runner.list_tools() == []
             [backend] = runner.backends.values()
             process = backend.process
+            installed.touch()
             await asyncio.wait_for(asyncio.shield(backend.listing()), 30)
             assert backend.process is process
+            # A busy machine can take longer than the short waits to look at what is ready.
+            monkeypatch.setattr(gateway, "LIST_WAIT_S", 30)
+            monkeypatch.setattr(gateway, "INSTALL_WAIT_S", 30)
             assert len(await runner.list_tools()) == 2
+            assert backend.process is process
         finally:
             _stop_all(runner)
 
@@ -584,8 +596,14 @@ def test_a_server_that_hangs_costs_the_full_wait_once(served, monkeypatch):
         runner = gateway.Runner(served, 0, idle_s=60)
         try:
             assert await took(runner) >= 2.5
-            # Another list during the same start, which has had its time.
-            assert await took(runner) < 0.5
+            # Another list during the same start, which has had its time. One that waited for
+            # that server again, in whatever way, would now take far longer than is given here.
+            [late] = [one for one in runner.backends.values() if one.spec.alias == "late"]
+            listing = late.listing()
+            with monkeypatch.context() as patch:
+                patch.setattr(gateway, "LIST_WAIT_S", 120)
+                assert len(await asyncio.wait_for(runner.list_tools(), 30)) == 2
+            assert late.listing() is listing
         finally:
             _stop_all(runner)
         # The runner starts again with its container, and the server with it.
@@ -598,10 +616,11 @@ def test_a_server_that_hangs_costs_the_full_wait_once(served, monkeypatch):
     asyncio.run(scenario())
 
 
-def test_a_server_that_answers_again_is_waited_for_again(served, monkeypatch):
+def test_a_server_that_answers_again_is_waited_for_again(served, monkeypatch, tmp_path):
     monkeypatch.setattr(gateway, "LIST_WAIT_S", 0.5)
     monkeypatch.setattr(gateway, "INSTALL_WAIT_S", 0.5)
-    _launcher(served, 2, FAKE_SERVER)
+    installed = tmp_path / "installed"
+    _launcher(served, 0, FAKE_SERVER, installed=installed)
     _admit(served, 0, _server("late", command="uvx"))
 
     async def scenario():
@@ -610,6 +629,7 @@ def test_a_server_that_answers_again_is_waited_for_again(served, monkeypatch):
             assert await runner.list_tools() == []
             assert gateway.Runner(served, 0, idle_s=60).silent == runner.silent != set()
             [backend] = runner.backends.values()
+            installed.touch()
             await asyncio.wait_for(asyncio.shield(backend.listing()), 30)
             await asyncio.sleep(0)
             assert gateway.Runner(served, 0, idle_s=60).silent == runner.silent == set()

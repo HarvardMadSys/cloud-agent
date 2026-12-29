@@ -18,8 +18,10 @@ from typing import TYPE_CHECKING
 
 import cloud_agent_host
 import cloud_agent_host.model_passthrough as model_passthrough
+import cloud_agent_host.model_request_log as model_request_log
 import cloud_agent_host.protocol_translator as protocol_translator
 import cloud_agent_shared
+import cloud_agent_shared.model_request as model_request
 import cloud_agent_shared.protocol_compat as protocol_compat
 import cloud_agent_shared.request_prefix as request_prefix
 import cloud_agent_shared.text_tokens as text_tokens
@@ -59,9 +61,11 @@ def _sources() -> list[tuple[str, Path]]:
     return [
         ("cloud_agent_host/__init__.py", Path(cloud_agent_host.__file__)),
         ("cloud_agent_host/model_passthrough.py", Path(model_passthrough.__file__)),
+        ("cloud_agent_host/model_request_log.py", Path(model_request_log.__file__)),
         ("cloud_agent_host/protocol_translator.py", Path(protocol_translator.__file__)),
         ("cloud_agent_shared/__init__.py", Path(cloud_agent_shared.__file__)),
         *((f"cloud_agent_shared/protocol_compat/{path.name}", path) for path in package),
+        ("cloud_agent_shared/model_request.py", Path(model_request.__file__)),
         ("cloud_agent_shared/request_prefix.py", Path(request_prefix.__file__)),
         ("cloud_agent_shared/text_tokens.py", Path(text_tokens.__file__)),
     ]

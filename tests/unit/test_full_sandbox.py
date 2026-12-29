@@ -8,6 +8,7 @@ import resource
 import signal
 import subprocess
 import sys
+import time
 from types import SimpleNamespace
 from typing import Any
 from unittest.mock import Mock
@@ -412,6 +413,11 @@ def test_the_wait_for_a_command_that_does_not_end_rests_while_there_is_room(tmp_
     assert set(rests.read_text().split()) == {"0.05"}
 
 
+def _state(pid: int) -> str:
+    with open(f"/proc/{pid}/stat") as handle:
+        return handle.read().rsplit(") ", 1)[1][0]
+
+
 def test_a_terminal_is_paused_and_closed_in_a_sandbox_without_a_process_left(
     tmp_path: Any, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -434,8 +440,11 @@ def test_a_terminal_is_paused_and_closed_in_a_sandbox_without_a_process_left(
     )
     try:
         terminal.suspend()
-        with open(f"/proc/{shell.pid}/stat") as handle:
-            assert handle.read().rsplit(") ", 1)[1].startswith("T")
+        # A stop is acted on when the process is next run.
+        deadline = time.monotonic() + 10
+        while (state := _state(shell.pid)) != "T" and time.monotonic() < deadline:
+            time.sleep(0.01)
+        assert state == "T"
         terminal.resume()
         terminal.kill()
         assert shell.returncode == -signal.SIGHUP

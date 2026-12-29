@@ -1,0 +1,7 @@
+The owner stops a turn that has ended.
+
+locks, in order
+  - agent_threads chat-1: no key update
+  - agent_jobs turn-1: no key update
+
+writes nothing

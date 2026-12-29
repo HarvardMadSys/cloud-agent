@@ -233,6 +233,18 @@ function EmailRow({ account, options }: Omit<RowProps, 'onChanged'>) {
 function PasswordRow({ account, options, onChanged }: RowProps) {
   const t = useT();
   if (!account.has_password && !account.phone && !account.provider_linked) return null;
+  // A password signs in with an email or a username. Without either it would only be asked for at
+  // every change, before a phone code, and a forgotten one could not be reset.
+  if (!account.has_password && !account.email && !account.login_name)
+    return (
+      <AccountRow
+        label={t('security.passwordLabel')}
+        value={t('security.passwordUnset')}
+        description={
+          options?.email_delivery === false ? undefined : t('security.emailBeforePassword')
+        }
+      />
+    );
   return (
     <AccountRow
       label={t('security.passwordLabel')}

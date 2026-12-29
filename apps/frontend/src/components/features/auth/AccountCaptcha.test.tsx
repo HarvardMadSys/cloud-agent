@@ -113,8 +113,8 @@ describe('phone codes with Turnstile on', () => {
     expect(code).not.toHaveAttribute('maxlength');
   });
 
-  it('proves a phone-only owner with a token, and binds a number with one', async () => {
-    vi.mocked(self.getOwnAccount).mockResolvedValue(PHONE_ONLY);
+  it('proves an owner without a password with a token, and binds a number with one', async () => {
+    vi.mocked(self.getOwnAccount).mockResolvedValue({ ...PHONE_ONLY, login_name: 'me' });
     render(<AccountSecurity />);
     fireEvent.click(await screen.findByRole('button', { name: 'Set a password' }));
     fireEvent.click(screen.getByRole('button', { name: 'Add email' }));
