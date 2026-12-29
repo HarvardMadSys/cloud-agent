@@ -11,6 +11,8 @@ from contextlib import asynccontextmanager
 from typing import TYPE_CHECKING, Any
 
 import pytest
+from tests.support.agent_jobs import create_job
+from tests.support.goal_wakeups import arm_test_wakeup
 
 from cloud_agent.storage.assembly import Storage
 
@@ -55,6 +57,43 @@ async def _operations(conn: Any, prefix: str, state: str, *, servers: int = _ROW
         kind="'inspect'",
         allocation_id=f"'{prefix}-server-' || n % {servers}",
         state=f"'{state}'",
+    )
+
+
+async def _chats(conn: Any, prefix: str, *, turns: str, wakeups: str) -> None:
+    """Chats of 50 owners, each with a turn and a goal wakeup in these states."""
+    owner, chat = f"'{prefix}-owner-' || n % 50", f"'{prefix}-' || n"
+    await _fill(
+        conn,
+        "agent_threads",
+        prefix,
+        user_id=owner,
+        title="'chat'",
+        title_source="'fallback'",
+        execution_profile="'trusted-v1'",
+    )
+    await _fill(
+        conn,
+        "agent_jobs",
+        prefix,
+        thread_id=chat,
+        user_id=owner,
+        turn_no="1",
+        native_turn_no="1",
+        task_prompt="'go on'",
+        runtime="'claude-code'",
+        model="'glm-5.1'",
+        state=f"'{turns}'",
+    )
+    await _fill(
+        conn,
+        "agent_goal_wakeups",
+        prefix,
+        thread_id=chat,
+        revision="1",
+        trigger="'owner'",
+        trigger_ref=chat,
+        state=f"'{wakeups}'",
     )
 
 
@@ -127,3 +166,36 @@ async def test_a_server_operation_is_checked_against_those_of_its_server_alone(
     )
     assert claimed is not None and claimed["id"].startswith("due-")
     assert read < 10 * _ROWS
+
+
+@pytest.mark.usefixtures("new_table_files")
+@pytest.mark.parametrize("counted_since", [False, True])
+@pytest.mark.parametrize(("limit", "taken"), [(20, 0), (21, 1)])
+async def test_a_claim_reads_each_goal_wakeup_once(job_pool, limit, taken, counted_since) -> None:
+    """Also while every owner has as many queued turns as they may, 20 of them."""
+    claimed, read = await _claim_at_a_backlog(
+        job_pool,
+        lambda store: store.goal_wakeups.claim_wakeups(max_queued_turns_per_user=limit, limit=1),
+        "UPDATE agent_goal_wakeups",
+        ended=lambda conn: _chats(conn, "ended", turns="succeeded", wakeups="processed"),
+        due=lambda conn: _chats(conn, "due", turns="queued", wakeups="pending"),
+        counted_since=counted_since,
+    )
+    assert len(claimed) == taken
+    assert read < 10 * _ROWS
+
+
+@pytest.mark.parametrize("per_user", [0, 5])
+async def test_a_claim_holds_only_the_goal_wakeup_it_takes(job_pool, job_store, per_user) -> None:
+    """Other claims, before the first is written, take the next ones."""
+    armed = [
+        await arm_test_wakeup(job_pool, job=await create_job(job_store, user_id=f"owner-{n}"))
+        for n in range(3)
+    ]
+    options = {"limit": 1, "max_queued_turns_per_user": per_user}
+    async with job_pool.acquire() as conn, conn.transaction():
+        [first] = await Storage(_OnePool(conn)).goal_wakeups.claim_wakeups(**options)
+        [second] = await job_store.goal_wakeups.claim_wakeups(**options)
+        [third] = await job_store.goal_wakeups.claim_wakeups(**options)
+        assert await job_store.goal_wakeups.claim_wakeups(**options) == []
+    assert [first["id"], second["id"], third["id"]] == armed
