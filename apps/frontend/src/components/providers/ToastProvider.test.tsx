@@ -53,11 +53,11 @@ describe('ToastProvider', () => {
     expect(place.style.transform).toBe('translateY(94px)');
   });
 
-  it('stands under the app’s bar where the task list has taken the page’s place', () => {
-    const row = document.createElement('div');
-    row.getBoundingClientRect = () => new DOMRect(0, 52, 390, 748);
-    row.innerHTML = '<main id="agents-workspace" hidden></main>';
-    document.body.append(row);
+  it('stands under the app’s bar on a phone', () => {
+    const page = document.createElement('main');
+    page.id = 'agents-workspace';
+    page.getBoundingClientRect = () => new DOMRect(0, 52, 390, 748);
+    document.body.append(page);
     render(<ToastProvider />);
     act(() => void toast.error('Failed'));
     expect(shell('Failed').parentElement!.style.transform).toBe('translateY(68px)');
