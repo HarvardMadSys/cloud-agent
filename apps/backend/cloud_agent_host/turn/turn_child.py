@@ -38,7 +38,7 @@ from cloud_agent_host.service.measurement_sender import enqueue_delivery
 from cloud_agent_host.service.runner_stop import drain_on_sigterm as _drain_on_sigterm
 from cloud_agent_host.service.turn_launch import CLAIM_KEY, handed_worker_id, read_turn_input
 from cloud_agent_host.turn.shared_live_attempt import _run_shared_live_attempt
-from cloud_agent_host.turn.startup_requests import fails_instead, release_to_queue, unserved
+from cloud_agent_host.turn.startup_requests import ask_next_try, release_to_queue, unserved
 from cloud_agent_host.turn.startup_stages import StartupStages
 from cloud_agent_shared import operation_profiling
 from cloud_agent_shared.host_settings import (
@@ -139,12 +139,13 @@ def _returned_to_queue(
         return False
     try:
         with contextlib.closing(sandbox_manager_from_env()) as manager:
-            back = unserved(exc, job, manager)
+            back = unserved(exc, manager)
     except SandboxError:
         return False  # this host has none
-    if back is None or fails_instead(job, back):
+    if back is None:
         return False
-    return release_to_queue(control, job, back.reason, heart=heart)
+    next_try = ask_next_try(control, job, back.reason, heart=heart)
+    return next_try.goes_back and release_to_queue(control, job, next_try, heart=heart)
 
 
 def _turn_host_settings(raw: Any) -> dict[str, float]:

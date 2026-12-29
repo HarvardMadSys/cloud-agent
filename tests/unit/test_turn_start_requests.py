@@ -9,6 +9,7 @@ from typing import TYPE_CHECKING, Any
 import httpx
 import pytest
 from tests.support.owners import residency_connection
+from tests.support.runner_fakes import LAST_UNANSWERED_ATTEMPT
 from tests.unit.test_agent_runner import (
     _JOB,
     _LEASE_TTL_S,
@@ -20,7 +21,6 @@ from tests.unit.test_agent_runner import (
 )
 
 from cloud_agent_host.claimed_job import LeaseLost
-from cloud_agent_host.turn import startup_requests
 
 if TYPE_CHECKING:
     from collections.abc import Callable
@@ -194,7 +194,7 @@ def test_a_request_unanswered_in_every_attempt_fails_the_turn_in_the_end(monkeyp
     """A hand-back spends no attempt, so the turn would otherwise go round for ever."""
     _virtual_clock(monkeypatch)
 
-    turn = start(path, _unanswered(path), attempt_no=startup_requests.LAST_UNANSWERED_ATTEMPT)
+    turn = start(path, _unanswered(path), attempt_no=LAST_UNANSWERED_ATTEMPT)
 
     assert turn.result == 2
     turn.control.release_turn.assert_not_called()
@@ -216,7 +216,7 @@ def test_a_control_plane_error_reaches_the_owner_without_its_address(monkeypatch
         _DONE,
         "claude-code",
         configure=configure,
-        job_changes={"attempt_no": startup_requests.LAST_UNANSWERED_ATTEMPT},
+        job_changes={"attempt_no": LAST_UNANSWERED_ATTEMPT},
     )
 
     assert result == 2
