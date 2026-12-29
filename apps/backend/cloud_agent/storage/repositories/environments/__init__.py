@@ -16,6 +16,7 @@ import asyncpg
 from cloud_agent.domain.execution_profiles import default_execution_profile
 from cloud_agent.environments.environments import (
     EnvironmentBusy,
+    EnvironmentChanged,
     EnvironmentConflict,
     EnvironmentEncryptionError,
     EnvironmentNotFound,
@@ -305,7 +306,7 @@ async def bind_environment(
     )
     for key, row in (("environment_revision", env), ("global_revision", global_row)):
         if selection.get(key) is not None and selection[key] != (row["revision"] if row else 0):
-            raise EnvironmentConflict(
+            raise EnvironmentChanged(
                 "Environment version changed; refresh before creating",
                 current_revision=row["revision"] if row else 0,
             )

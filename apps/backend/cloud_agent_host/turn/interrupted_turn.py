@@ -6,7 +6,7 @@ from typing import TYPE_CHECKING, Any
 
 from cloud_agent_host.control_plane_client import _log_control_failure
 from cloud_agent_host.service.attempt_lease import _retry_control_receipt
-from cloud_agent_shared.interrupted_runs import interrupted_detail
+from cloud_agent_shared.interrupted_runs import interrupted_detail, message_not_sent_detail
 from cloud_agent_shared.runtime_catalog import runtime_resumes_interrupted
 
 if TYPE_CHECKING:
@@ -21,7 +21,7 @@ def can_go_on(attempt: _SharedLiveAttempt) -> bool:
     The control plane has the last word: it knows if the lease still holds.
     """
     if (
-        not attempt.turn_admitted
+        not attempt.admission_asked
         or attempt.context_invalid
         or attempt.heart.lease_lost
         or not (attempt.native_session_id if attempt.has_context else attempt.saved_session_id)
@@ -42,11 +42,15 @@ def tell_control_plane(
 ) -> dict[str, Any]:
     """Report the release of the activation; the group as it is left, ``{}`` if unknown.
 
-    ``goes_on`` is what :func:`can_go_on` said of a chat that would be lost.
+    ``goes_on`` is what :func:`can_go_on` said of a chat that would be lost. It would be too
+    without ``lost`` if the turn was admitted unheard, which only the control plane knows.
     """
     # A Stop needs no reason: the page says that the owner stopped the run.
     stopped = str(detail).startswith("cancelled by owner")
-    said = interrupted_detail(None if stopped else detail) if goes_on else detail
+    said = detail
+    if goes_on:
+        in_words = interrupted_detail if attempt.turn_admitted else message_not_sent_detail
+        said = in_words(None if stopped else detail)
 
     going_on: dict[str, Any] = {"interrupted": True} if goes_on else {}
     if goes_on and not attempt.has_context:
@@ -78,6 +82,25 @@ def tell_control_plane(
     if not isinstance(group, dict):
         return {}
     # An older control plane gives the chat up, and then nothing here says that it goes on.
-    if goes_on and group.get("context_status") == "restored":
+    ended = lost or group.get("last_settled_job_id") == attempt.job.job_id
+    if goes_on and ended and group.get("context_status") == "restored":
         attempt.failure_detail = said
     return group
+
+
+def leave_sandbox_manager(attempt: _SharedLiveAttempt, *, lost: bool, settled: bool) -> None:
+    """Release the activation there. ``settled`` is whether the control plane counts the turn so.
+
+    A checkpoint that names a turn as settled which never was could not move the chat.
+    """
+    if attempt.supervisor is None or attempt.lease_token is None:
+        return
+    try:
+        attempt.supervisor.abandon_shared(
+            attempt.job.thread_id,
+            token=attempt.lease_token,
+            lost=lost,
+            **({"interrupted_job_id": attempt.job.job_id} if settled else {}),
+        )
+    except Exception as exc:
+        _log_control_failure("supervisor_abandon", attempt.job.job_id, exc)

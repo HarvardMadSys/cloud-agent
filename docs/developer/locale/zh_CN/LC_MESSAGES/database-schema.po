@@ -1228,7 +1228,7 @@ msgstr ""
 
 #: ../developer/database-schema.md
 msgid "What the records of one span add up to: one answer, text, tool call, request or process of an attempt, with its kind, name, times, state and facts. `opened` and `ended` name its records in the log, which has its text."
-msgstr "一个 span 的各条记录合成的结果：attempt 中的一次回答、一段文本、一次工具调用、一次请求或一个进程，包括它的类型、名称、时间、状态和各项数值。`opened` 和 `ended` 指出它在日志中的记录，其文本保存在日志中。"
+msgstr "一个 span 的各条记录合成的结果：attempt 中的一次回答、一段文本、一次工具调用、一次请求或一个进程，包括它的类型、名称、时间、状态和各项事实（fact）。`opened` 和 `ended` 指出它在日志中的记录，其文本保存在日志中。"
 
 #: ../developer/database-schema.md
 msgid "`agent_attempt_resources`"

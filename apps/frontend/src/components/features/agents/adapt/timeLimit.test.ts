@@ -33,8 +33,13 @@ describe('a run that was cut short in a chat that goes on', () => {
   const shown =
     'This run was interrupted. The agent may have worked on for a while, and commands it started may go on until your next message. It may not remember your message or its last steps. Check the files, then send a message to go on.';
 
+  const notSent =
+    'This run was interrupted. Your message did not reach the agent. Send it again to go on.';
+
   it.each([
     [told, shown],
+    [notSent, notSent],
+    [`${notSent} (no answer)`, `${notSent} Reason: no answer`],
     [`Your model was removed. ${told}`, `Your model was removed. ${shown}`],
     [`${told} (agent reported an error: overloaded (529))`, `${shown} Reason: overloaded (529)`],
   ])('says what may be missing and how to go on: %s', (detail, expected) => {

@@ -7,7 +7,7 @@ from datetime import UTC, datetime, timedelta
 from typing import Any
 
 import pytest
-from tests.integration.storage.test_trajectory_events import NOON, TURNS, _events, _fence, _log
+from tests.integration.storage.test_recorded_events import NOON, TURNS, _events, _fence, _log
 
 from cloud_agent.domain.execution import ReportedEvent
 from cloud_agent.schemas.resources import WorkerResourcesRequest

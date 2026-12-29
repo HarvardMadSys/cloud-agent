@@ -108,8 +108,8 @@ _STORED_FORMS: Final[Mapping[str, Callable[[Any], Any]]] = {
 def _settle(record: Open | Grow | Note | End) -> None:
     """Refuse a record that cannot be, and bring the values of any other into their stored form.
 
-    A record is therefore equal to what is read back of it, whoever made it. Only a number may
-    be written another way: Postgres keeps ``1e23`` as a whole number.
+    A record is therefore equal to what is read back of it, whoever made it. The exception is a
+    float of 1e16 or more in a text's place: Postgres gives ``1e23`` back as the whole number.
     """
     for each in fields(record):
         held = getattr(record, each.name)

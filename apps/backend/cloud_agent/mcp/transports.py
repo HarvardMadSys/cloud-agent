@@ -228,6 +228,18 @@ class ReplyBroken(TransportError):
     """The connection failed in the middle of a reply."""
 
 
+class CredentialRefused(TransportError):
+    """The server refused the credential of a request; ``for_session`` if perhaps only in its session."""
+
+    def __init__(self, status: int, *, for_session: bool) -> None:
+        super().__init__(
+            "the server rejected this connection's credential; reconnect it",
+            kind="needs_authorization",
+            status=status,
+        )
+        self.for_session = for_session
+
+
 class SessionEnded(TransportError):
     """The server refused a request, without running it, because it has ended ``session_id``."""
 
@@ -290,8 +302,9 @@ class _Call:
         self.method = method
         self.allowance = allowance or Allowance()
         self.request_id = ""
-        #: The session the request was sent in.
+        #: The session the request was sent in, and with what secret.
         self.session_id: str | None = None
+        self.secret: str | None = None
         #: Whether the server may still be at work on it: it was sent, and not answered or refused.
         self.running = False
         #: Where the answer's stream can be taken up again: the last event the server numbered.
@@ -400,6 +413,8 @@ class StreamableHttpTransport:
         self._closed = False
         #: Held while a new session replaces one the server ended.
         self._replacing = asyncio.Lock()
+        #: A renewed secret that the server has not yet taken in the session it did not open.
+        self._untried: str | None = None
         #: Whether each request carries its version and capabilities (the
         #: 2026-07-28 shape), rather than an ``initialize`` handshake.
         self.stateless = True
@@ -422,6 +437,11 @@ class StreamableHttpTransport:
     def set_protocol_version(self, version: str) -> None:
         """Record the revision the handshake or discovery agreed to."""
         self._config = replace(self._config, protocol_version=version)
+
+    def renew_secret(self, secret: str | None) -> None:
+        """Send the next requests with ``secret``, in the same session."""
+        self._config = replace(self._config, secret=secret)
+        self._untried = secret if self.session_id else None
 
     def _capture(self, response: httpx.Response) -> None:
         """Take the session and revision a reply names, unless a newer session is in force."""
@@ -503,8 +523,11 @@ class StreamableHttpTransport:
                 async with call.limit:
                     try:
                         return await self._exchange(call, params, input_schema)
-                    except SessionEnded as exc:
-                        await self._replace_session(exc.session_id)
+                    except TransportError as exc:
+                        session_id = self._refused_session(call, exc)
+                        if session_id is None:
+                            raise
+                        await self._replace_session(session_id)
                     return await self._exchange(call, params, input_schema)
             except TimeoutError as exc:
                 raise TransportError(call.overdue()) from exc
@@ -548,6 +571,20 @@ class StreamableHttpTransport:
             await asyncio.shield(telling)
             raise
 
+    def _refused_session(self, call: _Call, exc: TransportError) -> str | None:
+        """The session to replace before ``call`` is sent again, or None if ``exc`` is final.
+
+        A server may tie a session to the token that opened it, and refuse a renewed one there.
+        One that does so with a 400 or a 404 is dealt with as one that has ended the session.
+        """
+        if isinstance(exc, SessionEnded):
+            return exc.session_id
+        if not isinstance(exc, CredentialRefused) or not exc.for_session:
+            return None
+        untried = self._untried is not None and call.secret == self._untried
+        # Another call may have had the session replaced meanwhile.
+        return call.session_id if untried or call.session_id != self.session_id else None
+
     async def _replace_session(self, ended: str) -> None:
         """Agree a new session in place of ``ended``, unless a concurrent call already has.
 
@@ -567,7 +604,9 @@ class StreamableHttpTransport:
                     f"the server ended this session and refused a new one: {exc}",
                     kind="protocol_incompatible",
                 ) from exc
-            self._config = fresh._config
+            # The secret may have been renewed meanwhile.
+            self._config = replace(fresh._config, secret=self._config.secret)
+            self._untried = None
 
     async def _exchange(
         self,
@@ -599,6 +638,8 @@ class StreamableHttpTransport:
             await self._raise_for_status(response, method, request_id=request_id)
             self._capture(response)
             call.session_id = response.headers.get(SESSION_ID_HEADER) or call.session_id
+            if call.secret == self._untried:
+                self._untried = None
             content_type = response.headers.get("content-type", "")
             if content_type.startswith("text/event-stream"):
                 answer = await self._streamed_answer(response, call=call, limit=limit, poster=post)
@@ -737,6 +778,7 @@ class StreamableHttpTransport:
         )
         if call is not None:
             call.running, call.session_id = True, config.session_id
+            call.secret = config.secret
         try:
             # Streamed: read_bounded bounds the body, and a server may hold it open for an answer to
             # its own request.
@@ -753,10 +795,11 @@ class StreamableHttpTransport:
     ) -> None:
         """Turn an HTTP failure into a diagnosis."""
         if response.status_code in (401, 403):
-            raise TransportError(
-                "the server rejected this connection's credential; reconnect it",
-                kind="needs_authorization",
-                status=response.status_code,
+            in_session = not self.stateless and SESSION_ID_HEADER in response.request.headers
+            raise CredentialRefused(
+                response.status_code,
+                for_session=in_session
+                and (response.status_code == 401 or await _is_about_session(response)),
             )
         session_id = None if self.stateless else response.request.headers.get(SESSION_ID_HEADER)
         if response.status_code == 404 and session_id:
@@ -826,6 +869,19 @@ def _answer(message: Incoming) -> bytes:
         message.raw_id,
         JsonRpcError(METHOD_NOT_FOUND, f"this platform does not handle {message.method!r}"),
     )
+
+
+async def _is_about_session(response: httpx.Response) -> bool:
+    """Whether a 403 speaks of the session, rather than of a permission the token lacks.
+
+    One that gives no reason is taken to be about a permission: a new session would not help, and
+    what the server keeps in the present one would be lost.
+    """
+    if "insufficient_scope" in response.headers.get("www-authenticate", ""):
+        return False
+    with contextlib.suppress(TransportError):
+        return b"session" in (await read_bounded(response, MAX_EXCHANGE_BYTES)).lower()
+    return False
 
 
 async def _may_answer(response: httpx.Response, request_id: str) -> bool:

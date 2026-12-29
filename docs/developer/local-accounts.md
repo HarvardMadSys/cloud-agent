@@ -425,13 +425,18 @@ The provider implements the contract in the design:
 
 - an authorization page that sends `code` and `state` back to the redirect;
 - a token URL that takes `{code, code_verifier, client_id, redirect_uri}` as
-  JSON and answers `{access_token}`;
+  JSON and answers `{access_token}`, or 403 with
+  `{"detail": {"error": {"type": "account_unavailable"}}}` when the person's
+  account there may not sign in;
 - an RS256 token carrying `iss` (the issuer), `aud` (the client id), `sub`,
   `iat` and `exp`, signed with a key of at least 2048 bits that the keys URL
   publishes as a JWKS.
 
 The keys are kept for five minutes and fetched again for an unknown key id at
-most every 30 seconds. The token is checked once and never stored. The token
+most every 30 seconds. While the keys URL cannot be reached or answers with an
+outage, keys fetched in the last hour are still used, and it is asked again
+every 30 seconds. Any other answer without keys, or an address the rules below
+refuse, drops the kept ones. The token is checked once and never stored. The token
 and keys URLs are dialled under the address rules model connections are checked
 with, without following redirects. A HybridInference Gateway implements this
 contract: set `IDENTITY_ISSUER`, `IDENTITY_JWT_PRIVATE_KEY` and
@@ -707,7 +712,7 @@ reset would not take away. Each code is bound to the change it confirms
 
 | Change | Rules |
 |---|---|
-| Password | Change it, or set a phone or provider account's first one. Other sessions end, open reset and email-change links stop working, and a verified email is told |
+| Password | Change it, or set a phone or provider account's first one. The Account page offers a first password only once the account has an email or login name to sign in with: from then on every change asks for the password, never for a phone code, and only an email can reset a forgotten one. Other sessions end, open reset and email-change links stop working, and a verified email is told |
 | Email | A link goes to the new address, which replaces the old one only when followed. The old address is told and its reset links stop working. Whether an address is taken is answered only after the proof |
 | Phone | Bind a number to an account that has none, with the code sent to it and the proof (the number has no code for that yet). Remove it with the proof while another way in remains, which ends the other sessions; a number is never replaced, so another is bound after removing it |
 | Sign-in provider | Link with the proof and a sign-in at the provider; unlink with the proof while another way in remains, which ends the other sessions |

@@ -613,7 +613,7 @@ class TestSessions:
         assert built.session(second) is not None
 
     @pytest.mark.asyncio
-    async def test_a_rotated_credential_rebuilds_the_session(self) -> None:
+    async def test_a_rotated_credential_is_given_to_the_session(self) -> None:
         """The key cannot carry the token, so a cache keyed on it must compare."""
         built = host.McpHost()
         opened: list[tuple[object, object]] = []
@@ -629,8 +629,13 @@ class TestSessions:
         assert len(opened) == 1, "an unchanged session should be reused"
 
         second = await built.open(self._connection(), secret="token-v2", key=key)
-        assert second is not first
-        assert [secret for _, secret in opened] == ["token-v1", "token-v2"]
+        assert second is first
+        first.transport.renew_secret.assert_called_once_with("token-v2")
+
+        signed_in_again = self._connection(oauth_generation=1)
+        third = await built.open(signed_in_again, secret="token-v3", key=key)
+        assert third is not first
+        assert [secret for _, secret in opened] == ["token-v1", "token-v3"]
 
     @pytest.mark.asyncio
     async def test_a_repointed_connection_rebuilds_the_session(self) -> None:

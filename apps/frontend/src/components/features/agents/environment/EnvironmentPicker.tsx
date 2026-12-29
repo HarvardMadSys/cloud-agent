@@ -1,17 +1,16 @@
 'use client';
 
 import { Disclosure } from '@/components/ui/Disclosure';
-import { useEffect, useId, useRef, useState, type ReactNode } from 'react';
+import { useId, useState, type ReactNode } from 'react';
 import { useT } from '@/components/providers';
 import { DialogFrame } from '@/components/ui/DialogFrame';
-import { getGlobalEnvironment, listEnvironments } from '@/lib/api/environments';
-import { getErrorMessage } from '@/lib/utils/errors';
-import type {
-  EnvironmentConfig,
-  EnvironmentVariable,
-  ListedEnvironment,
-} from '@/lib/api/environments';
+import type { EnvironmentConfig, EnvironmentVariable } from '@/lib/api/environments';
 import { DeferredEnvironmentDialog } from './DeferredEnvironmentDialog';
+import {
+  NO_ENVIRONMENT,
+  useEnvironmentChoice,
+  type EnvironmentSelection,
+} from './useEnvironmentChoice';
 import { emptyEnvironment } from './emptyEnvironment';
 import { TeamBadge, TestBadge, variableCount } from './EnvironmentStatus';
 import { Badge } from '@/components/ui/Badge';
@@ -19,12 +18,6 @@ import { useLoadWhen } from '@/lib/onDemand';
 import { RetryNotice } from '@/components/ui/RetryNotice';
 import { LoadingLine } from '@/components/ui/LoadingLine';
 import { CodeBox } from '@/components/ui/CodeBox';
-
-export interface EnvironmentSelection {
-  environment_id: string | null;
-  environment_revision: number;
-  global_revision: number;
-}
 
 /**
  * What the task will run with, after an environment's variables replace global ones. A team
@@ -81,10 +74,44 @@ function EffectiveConfiguration({
   );
 }
 
+/** The environments could not be read, or the one chosen, `gone`, is no longer there. */
+function ChoiceNotice({
+  error,
+  gone,
+  onRetry,
+  onChoose,
+}: {
+  error: string;
+  gone: string | null;
+  onRetry: () => void;
+  onChoose?: () => void;
+}) {
+  const t = useT();
+  if (error)
+    return (
+      <RetryNotice
+        className="text-sm"
+        message={`${t('environment.loadFailed')} ${error}`}
+        onRetry={onRetry}
+      />
+    );
+  if (gone === null) return null;
+  return (
+    <RetryNotice
+      className="text-sm"
+      message={t('environment.gone', { name: gone })}
+      label={t('environment.choose')}
+      onRetry={onChoose}
+    />
+  );
+}
+
 export function EnvironmentPicker({
   repo,
   temporary = false,
   open,
+  reread = 0,
+  onOpen,
   onClose,
   onChange,
   onStatusChange,
@@ -97,6 +124,9 @@ export function EnvironmentPicker({
    */
   temporary?: boolean;
   open: boolean;
+  /** Counts the refusals that said the environments are not as last read here. */
+  reread?: number;
+  onOpen?: () => void;
   onClose: () => void;
   onChange: (selection: EnvironmentSelection | null) => void;
   onStatusChange?: (status: 'loading' | 'ready' | 'error') => void;
@@ -105,99 +135,31 @@ export function EnvironmentPicker({
 }) {
   const t = useT();
   const titleId = useId();
-  const [items, setItems] = useState<ListedEnvironment[]>([]);
-  const [globals, setGlobals] = useState<EnvironmentConfig | null>(null);
-  const [selected, setSelected] = useState('');
+  const { items, globals, selected, setSelected, env, gone, error, created, readAgain } =
+    useEnvironmentChoice({ repo, temporary, reread, onChange, onStatusChange, onSummaryChange });
   // The dialog keeps the globals it opened with: a reload after its save replaces `globals` while
   // it is still open.
   const [editing, setEditing] = useState<{
     config: EnvironmentConfig;
     globals: EnvironmentConfig;
   } | null>(null);
-  const [error, setError] = useState('');
-  const [reload, setReload] = useState(0);
-  const initializedRepo = useRef<string | null>(null);
-  // An environment created from here is the one the task should use.
-  const created = useRef<string | null>(null);
-  const scope = temporary ? ':temporary' : repo;
+  const scope = temporary || repo;
   useLoadWhen(open, DeferredEnvironmentDialog);
-  useEffect(() => {
-    let active = true;
-    // A later read, such as the one after the editor closes, refreshes the list in place: the
-    // buttons that opened the editor stay enabled, so it can give focus back to them.
-    if (initializedRepo.current !== scope) {
-      onChange(null);
-      setGlobals(null);
-    }
-    onStatusChange?.(scope ? 'loading' : 'ready');
-    setError('');
-    if (!scope) return;
-    const read = temporary
-      ? getGlobalEnvironment().then((result) => ({ environments: [], globals: result }))
-      : listEnvironments(repo);
-    void read
-      .then((result) => {
-        if (!active) return;
-        const initialLoad = initializedRepo.current !== scope;
-        initializedRepo.current = scope;
-        onStatusChange?.('ready');
-        setItems(result.environments);
-        setGlobals(result.globals);
-        const exists = (id: string | null) => result.environments.some((e) => e.id === id);
-        const pending = created.current;
-        created.current = null;
-        setSelected((previous) =>
-          pending && exists(pending)
-            ? pending
-            : initialLoad
-              ? (result.environments.find((e) => e.is_default)?.id ?? '')
-              : exists(previous)
-                ? previous
-                : '',
-        );
-      })
-      .catch((e) => {
-        if (active) {
-          onChange(null);
-          onStatusChange?.('error');
-          setError(getErrorMessage(e));
-        }
-      });
-    return () => {
-      active = false;
-    };
-  }, [repo, scope, temporary, reload, onChange, onStatusChange]);
-  useEffect(() => {
-    if (!globals) return;
-    const env = items.find((e) => e.id === selected);
-    onChange({
-      environment_id: selected || null,
-      environment_revision: env?.revision ?? 0,
-      global_revision: globals.revision,
-    });
-  }, [globals, items, selected, onChange]);
-  const env = items.find((e) => e.id === selected);
-  useEffect(() => {
-    const standard = items.find((e) => e.is_default)?.id ?? '';
-    onSummaryChange?.(
-      globals ? (env?.name ?? t('environment.none')) : '',
-      Boolean(globals) && (env?.id ?? '') !== standard,
-    );
-  }, [globals, env, items, onSummaryChange, t]);
-  const errorNotice = error ? (
-    <RetryNotice
-      className="text-sm"
-      message={`${t('environment.loadFailed')} ${error}`}
-      onRetry={() => setReload((v) => v + 1)}
-    />
-  ) : null;
   if (!scope) return null;
-  if (!open) return errorNotice ? <div className="px-3 py-2">{errorNotice}</div> : null;
+  const notice = (
+    <ChoiceNotice
+      error={error}
+      gone={gone ? selected.name : null}
+      onRetry={readAgain}
+      onChoose={open ? undefined : onOpen}
+    />
+  );
+  if (!open) return <div className="px-3 py-2 empty:hidden">{notice}</div>;
   const option = (id: string, title: string, children?: ReactNode) => (
     <label
       key={id || 'none'}
       className={`flex cursor-pointer items-start gap-3 rounded-lg border px-3 py-2.5 transition-colors ${
-        selected === id
+        selected.id === id
           ? 'border-accent bg-accent-subtle/40'
           : 'border-border hover:bg-surface-hover'
       }`}
@@ -206,9 +168,9 @@ export function EnvironmentPicker({
         type="radio"
         name={`${titleId}-environment`}
         value={id}
-        checked={selected === id}
+        checked={selected.id === id}
         disabled={!globals}
-        onChange={() => setSelected(id)}
+        onChange={() => setSelected(id ? { id, name: title } : NO_ENVIRONMENT)}
         className="mt-1"
       />
       <span className="min-w-0 flex-1">
@@ -282,7 +244,7 @@ export function EnvironmentPicker({
         }
       >
         <div className="space-y-4 text-sm">
-          {errorNotice}
+          {notice}
           {!globals && !error ? <LoadingLine>{t('environment.loading')}</LoadingLine> : null}
           {temporary ? (
             globals ? (
@@ -329,12 +291,12 @@ export function EnvironmentPicker({
           globals={editing.globals}
           onSaved={(next) => {
             if (next.repo !== null && !editing.config.id) created.current = next.id;
-            setReload((v) => v + 1);
+            readAgain();
           }}
           onClose={() => {
             setEditing(null);
             // A test run in the editor changes its result here.
-            setReload((v) => v + 1);
+            readAgain();
           }}
         />
       ) : null}

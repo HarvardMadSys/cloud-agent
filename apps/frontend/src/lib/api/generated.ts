@@ -365,7 +365,7 @@ export interface ApiSchemas {
     /** Empty when turns are starting; otherwise `execution_unconfigured`, `queued_without_host`, `queue_not_starting`, `queued_for_server_update`, `queued_without_storage`, `sandbox_restore_failing` or `queue_health_unavailable` (the queue could not be read). */
     alarm: string;
     checked_at: string;
-    /** `queued` (turns waiting past the alert age), `unavailable` (of those, turns no serving host may take), `storage_low` (turns that only hosts short of storage could take), `update_outstanding` (turns that wait for a server that takes none until it is updated), `restore_failing` (sandboxes with a waiting turn that several restores have failed), `running`, and when the host and worker signing key is empty `control_signing_key_missing` and `control_signing_key_in_environment`. */
+    /** `queued` (turns waiting past the alert age), `unavailable` (of those, turns no serving host may take), `storage_low` (turns that only hosts short of storage or memory could take), `update_outstanding` (turns that wait for a server that takes none until it is updated), `restore_failing` (sandboxes with a waiting turn that several restores have failed), `running`, and when the host and worker signing key is empty `control_signing_key_missing` and `control_signing_key_in_environment`. */
     queue: Record<string, number>;
     /** The servers that turns wait for and that take none until they are updated, by name. Empty while `update_outstanding` is 0. */
     servers_to_update: string[];
@@ -3565,7 +3565,7 @@ export interface ApiSchemas {
     config_reports?: Record<string, string> | null;
     /** Why this host claims nothing despite having room; an empty string clears it. */
     launch_error?: string | null;
-    /** Why this host takes only turns of sandboxes it holds, such as low storage. Left out or empty, it takes new sandboxes too. */
+    /** Why this host takes only turns of sandboxes it holds, such as low storage or memory. Left out or empty, it takes new sandboxes too. */
     new_sandbox_error?: string | null;
     /** Physical server name for admin grouping only, never an identity. */
     physical_host?: string | null;
@@ -4454,7 +4454,7 @@ export interface ApiSchemas {
     stalled: 'execution_unconfigured' | 'queued_without_host' | 'queue_not_starting' | null;
     /** Whether the turn named by `job_id` waits because its server has no room to save the chat's files from its last run, which happens before the chat runs again. It says what the server found in the last 150 seconds, also while it tries the turn again. Always false while `stalled` is set. */
     waits_for_disk_space: boolean;
-    /** Whether the turn named by `job_id` needs a new sandbox and waits because every server that could run it is short of storage. Always false while `stalled` or `at_running_turn_cap` is set. */
+    /** Whether the turn named by `job_id` needs a new sandbox and waits because every server that could run it is short of storage or memory. Always false while `stalled` or `at_running_turn_cap` is set. */
     waits_for_sandbox_storage: boolean;
     /** Whether the server of the chat of the turn named by `job_id` takes no turns until it is updated. May be true while `stalled` is set, and is then the reason to show. */
     waits_for_server_update: boolean;
@@ -6321,7 +6321,7 @@ export interface ApiSchemas {
     checkpoint_valid?: boolean | null;
     detail?: string | null;
     idle_timeout_seconds?: number;
-    /** With lost: the agent can go on from its saved session, so the chat is kept if that session is known. */
+    /** The agent can go on from its saved session, so the chat of an admitted turn is kept if that session is known. Without lost, the turn may not have been admitted. */
     interrupted?: boolean;
     lost: boolean;
     /** With interrupted, for a chat no turn of which has settled: the session its agent saved the prompt in. */

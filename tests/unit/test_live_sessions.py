@@ -44,6 +44,7 @@ from cloud_agent_host.runtimes.live import driver_for, get_driver
 from cloud_agent_host.runtimes.pi.session import PiRpcSession
 from cloud_agent_host.shortened_record import LISTS_CUT, SHORTENED
 from cloud_agent_shared.event_payloads import SESSION_TITLE
+from cloud_agent_shared.interrupted_runs import NumberedTurns
 
 _FIXTURES = Path(__file__).resolve().parents[1] / "fixtures" / "agent_runtime_streams"
 
@@ -1672,7 +1673,7 @@ def test_http_server_bridge_two_turns_and_native_fork(tmp_path, runtime, runtime
             source_session_id="ses-a",
             operation_id="op",
             source_native_turn_no=1,
-            latest_native_turn_no=2,
+            numbered=NumberedTurns(2, 0, 1),
         )
         == "ses-child"
     )
@@ -1682,6 +1683,7 @@ def test_http_server_bridge_two_turns_and_native_fork(tmp_path, runtime, runtime
     assert env["AGENT_LIVE_WORKDIR"] == "/w"
     sent = json.loads(process.sent[-1])
     assert (sent["source_native_turn_no"], sent["latest_native_turn_no"]) == (1, 2)
+    assert (sent["interrupted_to"], sent["interrupted_after"]) == (0, 1)
 
     process.feed = _turn_lines(
         {

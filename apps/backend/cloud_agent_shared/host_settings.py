@@ -40,6 +40,8 @@ class HostSetting:
     minimum: int
     maximum: int
     scope: SettingScope
+    #: Earlier defaults, which a host of an earlier release reports as its own value.
+    former_defaults: tuple[int, ...] = ()
     #: The guide section that explains the setting.
     guide: str = "operations.md#sandbox-settings"
 
@@ -161,12 +163,16 @@ HOST_SETTINGS: tuple[HostSetting, ...] = (
         env="AGENT_STORAGE_MIN_AVAILABLE_MIB",
         label="Storage reserve for new sandboxes",
         description=(
-            "New sandboxes are declined while the server's sandbox storage has less free space "
-            "than this. Existing sessions can resume."
+            "New sandboxes are declined below this much free sandbox storage. Existing sessions "
+            "can resume. Raise it with the repository size limit."
         ),
         guide="configuration.md#sandbox-manager-runtime-and-reporting",
         unit="MiB",
-        default=1024,
+        # A start holds the checkout and its archive or copy at once, up to twice
+        # ``source_import_max_mib``. This covers two of the largest at a time. A host may run
+        # more turns, but it reads the free space again before each one it takes.
+        default=5120,
+        former_defaults=(1024,),
         minimum=1,
         maximum=1048576,
         scope="runner",

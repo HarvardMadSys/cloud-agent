@@ -21,6 +21,11 @@ if TYPE_CHECKING:
 
 IMAGE = "a" * 64
 KEPT = f"test-retained-serving:{IMAGE}"
+SANDBOX = "b" * 64
+#: In the sandbox image's own repository, or a chat's ``name@digest`` is not found.
+KEPT_SANDBOX = f"test-sandbox:test-retained-serving-{'b' * 12}"
+#: What a release leaves alone: other deployments' names, and images in use by name.
+OTHERS = ("other-serving:1", "test-sandbox:other-serving-1", "test-sandbox:latest")
 _INSPECT_FAILS = f"  'image inspect '*' sha256:{IMAGE}') echo 'Error response from daemon: {{}}' >&2; exit 1 ;;\n"
 
 
@@ -42,7 +47,8 @@ def _update(
         f"{answers}"
         "  *' ps -q runner sandbox-manager') printf 'runner-1\\nsandbox-manager-1\\n' ;;\n"
         f"  'container inspect --format {{{{.Image}}}} '*) echo sha256:{IMAGE} ;;\n"
-        f"  'image ls '*) echo {KEPT} ;;\n"
+        f"  'image inspect --format {{{{.Id}}}} test-sandbox:latest') echo sha256:{SANDBOX} ;;\n"
+        f"  'image ls '*) printf '%s\\n' {' '.join((KEPT, KEPT_SANDBOX, *OTHERS))} ;;\n"
         '  *) exec "$0-base" "$@" ;;\n'
         "esac\n"
         'printf \'%s\\n\' "$*" >> "$DOCKER_CALL_LOG"\n',
@@ -65,12 +71,83 @@ def test_an_update_names_the_serving_images_before_it_builds_and_lets_go_after(t
     assert _position(calls, " up -d ") < released
 
 
+def test_an_update_holds_the_sandbox_image_until_it_is_activated(tmp_path) -> None:
+    status, stderr, calls = _update(tmp_path, "up")
+
+    assert status == 0, stderr
+    kept = calls.index(f"tag sha256:{SANDBOX} {KEPT_SANDBOX}")
+    assert kept < _position(calls, "build --provenance=false", "-t test-sandbox:latest")
+    assert _position(calls, " up -d ") < calls.index(f"image rm {KEPT_SANDBOX}")
+    assert not any(call == f"image rm {name}" for call in calls for name in OTHERS)
+
+
+@pytest.mark.parametrize(
+    ("name", "repository"),
+    [
+        ("sandbox", "sandbox"),
+        ("registry.test:5000/team/sandbox", "registry.test:5000/team/sandbox"),
+        ("registry.test:5000/team/sandbox:staging", "registry.test:5000/team/sandbox"),
+    ],
+)
+def test_the_sandbox_image_is_held_in_its_own_repository(
+    tmp_path, name: str, repository: str
+) -> None:
+    status, stderr, calls = _update(
+        tmp_path,
+        "prepare",
+        f"  'image inspect --format {{{{.Id}}}} {name}') echo sha256:{SANDBOX} ;;\n",
+        AGENT_SANDBOX_IMAGE=name,
+    )
+
+    assert status == 0, stderr
+    assert f"tag sha256:{SANDBOX} {repository}:test-retained-serving-{'b' * 12}" in calls
+
+
+def test_a_new_host_has_no_sandbox_image_to_hold(tmp_path) -> None:
+    status, stderr, calls = _update(
+        tmp_path,
+        "prepare",
+        "  'image inspect '*' test-sandbox:latest') echo 'No such image: x' >&2; exit 1 ;;\n",
+    )
+
+    assert status == 0, stderr
+    assert not any(call.startswith("tag ") and "test-sandbox:" in call for call in calls)
+
+
+@pytest.mark.parametrize(
+    "answer",
+    [
+        "  'image inspect '*' test-sandbox:latest') echo 'i/o timeout' >&2; exit 1 ;;\n",
+        f"  'tag sha256:{SANDBOX} '*) exit 1 ;;\n",
+    ],
+)
+def test_a_sandbox_image_that_cannot_be_held_stops_the_update(tmp_path, answer: str) -> None:
+    status, stderr, calls = _update(tmp_path, "up", answer)
+
+    assert status != 0
+    assert "refusing to build over it" in stderr
+    assert not any(call.startswith(("build ", "stop ")) for call in calls)
+
+
+def test_a_sandbox_image_that_a_chat_uses_stays(tmp_path) -> None:
+    refuses = (
+        "echo 'conflict: unable to delete x (must be forced) - container 1 is using its "
+        "referenced image 2' >&2; exit 1"
+    )
+    status, stderr, _ = _update(
+        tmp_path, "activate", f"  'image rm {KEPT_SANDBOX}') {refuses} ;;\n"
+    )
+
+    assert status == 0, stderr
+    assert KEPT_SANDBOX not in stderr
+
+
 def test_an_image_docker_has_lost_does_not_stop_the_update(tmp_path) -> None:
     status, stderr, calls = _update(tmp_path, "up", _INSPECT_FAILS.format("No such image: x"))
 
     assert status == 0, stderr
     assert "its sandbox network check will fail" in stderr
-    assert not any(call.startswith("tag ") for call in calls)
+    assert not any(call.startswith(f"tag sha256:{IMAGE}") for call in calls)
 
 
 @pytest.mark.parametrize(
@@ -82,7 +159,7 @@ def test_an_image_docker_has_lost_does_not_stop_the_update(tmp_path) -> None:
         ),
         ("  'container inspect '*) exit 1 ;;\n", "could not read the image of serving container"),
         (_INSPECT_FAILS.format("i/o timeout"), "could not look up sha256:"),
-        ("  'tag '*) exit 1 ;;\n", "could not keep sha256:"),
+        (f"  'tag sha256:{IMAGE} '*) exit 1 ;;\n", "could not keep sha256:"),
     ],
 )
 def test_an_image_that_cannot_be_kept_stops_the_update_before_it_builds(
