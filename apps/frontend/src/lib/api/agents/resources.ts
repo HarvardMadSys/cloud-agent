@@ -1,7 +1,7 @@
-import type { Span } from '@/lib/trajectory/spans';
 import type { ApiSchemas } from '../generated';
 import { jsonRequest, requestJson, withQuery } from '../request';
 import type { Sent } from '../sent';
+import type { Span } from './spans';
 
 /** The control plane's bound for one request. */
 export const AGENT_TRAJECTORY_TIMING_BATCH_SIZE = 100;
