@@ -642,6 +642,41 @@ pull_published_sandbox_image() {
   docker pull "$SANDBOX_IMAGE"
 }
 
+# The serving containers start helpers from their own image by its id, the sandbox
+# manager's network check among them, and that check failing stops every running
+# sandbox. Docker's containerd image store can forget an image whose name a build
+# takes over (moby/moby#48907), so a second name holds it until `activate` has
+# replaced the containers.
+keep_serving_images() {
+  local ids_text id image
+  ids_text="$(compose ps -q runner sandbox-manager)" \
+    || die "could not list the serving containers; refusing to build over their images"
+  while read -r id; do
+    [[ -n "$id" ]] || continue
+    image="$(docker container inspect --format '{{.Image}}' "$id")" \
+      || die "could not read the image of serving container ${id}; refusing to build over it"
+    if ! docker image inspect "$image" >/dev/null 2>&1; then
+      # An update must still go through: it is what ends this.
+      warn "Docker no longer has ${image}, which container ${id} runs: its sandbox network check will fail and stop the running sandboxes"
+      continue
+    fi
+    docker tag "$image" "${COMPOSE_PROJECT}-serving:${image#sha256:}" \
+      || die "could not keep ${image}, which container ${id} runs; refusing to build over it"
+  done <<< "$ids_text"
+}
+
+# Gives back what `keep_serving_images` held, for an earlier update that failed too.
+release_serving_images() {
+  local names_text name
+  names_text="$(docker image ls --filter "reference=${COMPOSE_PROJECT}-serving" \
+    --format '{{.Repository}}:{{.Tag}}')" || names_text=""
+  while read -r name; do
+    [[ -n "$name" ]] || continue
+    docker image rm "$name" >/dev/null \
+      || warn "could not remove ${name}; the next update tries again"
+  done <<< "$names_text"
+}
+
 # Everything a rollout does while the generation it replaces is still serving,
 # so a deployer can put something between the two halves.
 cmd_prepare() {
@@ -681,6 +716,7 @@ cmd_prepare() {
     log "pulling host release images"
     compose pull
   else
+    keep_serving_images
     log "building host services"
     AGENT_SANDBOX_IMAGE="$SANDBOX_IMAGE" \
       compose build --provenance=false
@@ -737,6 +773,7 @@ cmd_activate() {
   # of runners would claim from one host.
   AGENT_SANDBOX_IMAGE="$SANDBOX_IMAGE" \
     compose up -d --no-build --remove-orphans
+  release_serving_images
 
   # In a subshell, because `die` exits and the logs below explain a failed
   # probe.

@@ -556,6 +556,19 @@ jobs:
             --junitxml="${RUNNER_TEMP}/host-release.xml"
           uv run python scripts/ci_tests_ran.py "${RUNNER_TEMP}/host-release.xml"
 
+      # On the Docker version of Ubuntu's own package, which forgets an image
+      # whose name a build takes over.
+      - name: An update keeps the images its serving containers run
+        timeout-minutes: 8
+        env:
+          AGENT_HOST_NODE_TEST_IMAGE: alpine:3.20
+        run: |
+          set -euo pipefail
+          docker pull "${AGENT_HOST_NODE_TEST_IMAGE}"
+          uv run pytest -q -m external tests/external/test_update_keeps_serving_images.py \
+            --junitxml="${RUNNER_TEMP}/serving-images.xml"
+          uv run python scripts/ci_tests_ran.py "${RUNNER_TEMP}/serving-images.xml"
+
       # `config` renders a tunnel with no way out without complaint, and on a
       # host it restarts forever. Start the tunnels as the shipped Compose file
       # wires them.
