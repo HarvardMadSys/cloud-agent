@@ -197,7 +197,7 @@ class GuestRootExec:
         """Do :meth:`sync_guest_network`, then run ``argv`` as the sandbox user, in one exec.
 
         ``argv`` runs only after both files are written, without root, its capabilities or a way to
-        regain them, as :meth:`MemberExecMixin.build_exec_command` would run it. A failed write
+        regain them, as :meth:`SandboxCommands.build_exec_command` would run it. A failed write
         exits with :data:`GUEST_SYNC_FAILED`.
         """
         command, proven = self._guest_root_command(

@@ -197,8 +197,11 @@ def _link_once_unpacked(
     stub.write_text(
         "#!/bin/sh\n"
         "set -eu\n"
+        # A step before the unpack uses Python too.
+        f"if test -d {shlex.quote(str(link.parent))}; then\n"
         f"rm -f -- {shlex.quote(str(link))}\n"
         f"ln -s -- {shlex.quote(str(target))} {shlex.quote(str(link))}\n"
+        "fi\n"
         f'exec {shlex.quote(interpreter)} "$@"\n'
     )
     stub.chmod(0o755)

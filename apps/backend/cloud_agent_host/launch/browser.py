@@ -18,4 +18,4 @@ class BrowserFacet(LaunchFacet):
 
     @override
     def prepare(self, context: PrepareContext) -> None:
-        ensure_browser_service(context.manager, context.spec)
+        ensure_browser_service(context.commands, context.spec)

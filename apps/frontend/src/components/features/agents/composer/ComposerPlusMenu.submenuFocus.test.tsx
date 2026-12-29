@@ -1,9 +1,12 @@
 // @vitest-environment jsdom
 import '@testing-library/jest-dom/vitest';
 import { cleanup, fireEvent, render, screen } from '@testing-library/react';
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 import type { McpChoice } from '../mcp/useComposerMcp';
 import { ComposerPlusMenu } from './ComposerPlusMenu';
+import { loadPopupParts } from '@/test/popupParts';
+
+beforeAll(loadPopupParts);
 
 // Where focus is in the MCP list as it opens, loads and changes. Escape only
 // works while focus is inside the menu.

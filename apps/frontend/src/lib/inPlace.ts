@@ -3,7 +3,8 @@
 import { exitCopy, inertCopy, placeCopy } from '@/lib/exitGhost';
 import { playExit, playFadeIn } from '@/lib/fade';
 import type { PlaceIn } from '@/lib/geometry';
-import { fadeAllowed, motionAllowed, UI_DURATION_SMOOTH_MS, UI_SPRING_SMOOTH } from '@/lib/motion';
+import { fadeAllowed, motionAllowed } from '@/lib/motion';
+import { playSlide } from '@/lib/slide';
 
 /**
  * Something in the flow of a page that opens and closes: the rows of a project
@@ -61,13 +62,6 @@ function leavingCopy(host: Element, key: string): HTMLElement | undefined {
 
 const shifted = (y: number) => ({ transform: `translateY(${y}px)` });
 
-function settle(element: HTMLElement, from: number): Animation {
-  return element.animate([shifted(from), shifted(0)], {
-    duration: UI_DURATION_SMOOTH_MS,
-    easing: UI_SPRING_SMOOTH,
-  });
-}
-
 /** `element` has just opened: it fades in, from `shift` px below its place (negative: above). */
 export function arriveInPlace(element: HTMLElement, host: Element, key: string, shift: number) {
   if (!fadeAllowed(element)) return;
@@ -75,7 +69,7 @@ export function arriveInPlace(element: HTMLElement, host: Element, key: string, 
   const from = copy ? drawn(copy) : { opacity: 0, y: shift };
   copy?.remove();
   const fade = playFadeIn(element, { from: from.opacity });
-  const move = motionAllowed(element) && from.y !== 0 ? settle(element, from.y) : null;
+  const move = motionAllowed(element) && from.y !== 0 ? playSlide(element, { y: from.y }) : null;
   playing.set(element, { from, to: AT_REST, fade, move });
 }
 

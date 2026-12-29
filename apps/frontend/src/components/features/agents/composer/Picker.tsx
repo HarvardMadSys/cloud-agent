@@ -1,13 +1,14 @@
 'use client';
 
 import { PopupChevron } from '@/components/ui/PopupChevron';
-import { useId, useRef, useState } from 'react';
+import { useId, useRef, useState, type KeyboardEvent } from 'react';
 import { createPortal } from 'react-dom';
 import { popoverContainer, useAnchoredPopover } from '@/components/ui/anchoredPopover';
 import { useDismissOutside } from '@/components/ui/useDismissOutside';
 import { useTopLayerEscape } from '@/components/ui/useTopLayerEscape';
 import { MENU_LABEL, MENU_POSITIONED, MENU_SURFACE } from '@/components/ui/menuStyles';
-import { PickerList, type PickerListProps } from './PickerList';
+import type { PickerListProps } from './PickerList';
+import { PickerList, useFocusOnArrival, usePopupPart } from './popupParts';
 import { useComposerPlacement } from './composerFrame';
 import { TOOLBAR_CONTROL } from './composerMenuStyles';
 
@@ -148,6 +149,15 @@ export function Picker({
   );
   const [container, setContainer] = useState<HTMLElement | null>(null);
 
+  const arrived = usePopupPart(PickerList);
+  useFocusOnArrival(
+    visible && style.visibility !== 'hidden',
+    arrived,
+    // The search field comes before the list, where there is one.
+    () =>
+      panel.current?.querySelector<HTMLElement>('[role="combobox"], [role="listbox"]') ??
+      panel.current,
+  );
   useDismissOutside(visible, [panel, trigger], () => setOpen(false));
   useTopLayerEscape(visible, () => close(), trigger);
 
@@ -159,6 +169,14 @@ export function Picker({
   function close() {
     setOpen(false);
     trigger.current?.focus();
+  }
+
+  /** While the list downloads, Tab goes to Retry or, as from the list, on from the trigger. */
+  function tabWhileWaiting(event: KeyboardEvent) {
+    if (arrived || event.key !== 'Tab') return;
+    const toRetry = event.target === panel.current && !event.shiftKey;
+    if (toRetry && panel.current?.querySelector('button')) return;
+    close();
   }
 
   if (!options.length) return null;
@@ -189,8 +207,11 @@ export function Picker({
             role="dialog"
             aria-label={label}
             aria-describedby={note ? `${id}-note` : undefined}
+            // Holds focus while the list downloads.
+            tabIndex={-1}
+            onKeyDown={tabWhileWaiting}
             style={style}
-            className={`${MENU_SURFACE} ${MENU_POSITIONED}`}
+            className={`${MENU_SURFACE} ${MENU_POSITIONED} outline-none`}
           >
             <span className={`shrink-0 ${MENU_LABEL}`}>{label}</span>
             <PickerList
@@ -204,7 +225,6 @@ export function Picker({
                 close();
               }}
               close={close}
-              focusNow={style.visibility !== 'hidden'}
               layout={style}
             />
             {note ? (

@@ -11,6 +11,7 @@ import { agentMemoryScope } from '@/test/responses';
 
 vi.mock('@/components/providers/AuthProvider', () => ({
   useAuth: () => ({ state: { user: { id: 'alice' } } }),
+  useSignedInAccount: () => 'alice',
 }));
 vi.mock('@/lib/api/agentMemory', () => ({
   getMemories: vi.fn(),

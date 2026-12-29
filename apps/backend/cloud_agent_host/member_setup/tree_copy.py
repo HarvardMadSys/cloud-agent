@@ -20,7 +20,8 @@ _NO_SUCH_SOURCE = b"could not find the file"
 if TYPE_CHECKING:
     from collections.abc import Callable, Iterator
 
-    from cloud_agent_host.container.chat_sandbox import ChatSandboxManager, ChatSandboxSpec
+    from cloud_agent_host.container.chat_sandbox_models import ChatSandboxSpec
+    from cloud_agent_host.container.sandbox_commands import SandboxCommands
 
 
 class DiskFull(SandboxError):
@@ -37,10 +38,10 @@ def says_disk_full(output: str) -> bool:
 
 
 def has_root_marker(
-    manager: ChatSandboxManager, spec: ChatSandboxSpec, path: str, content: str
+    commands: SandboxCommands, spec: ChatSandboxSpec, path: str, content: str
 ) -> bool:
     """Whether ``path`` in the chat is root's, mode 0644, and holds exactly ``content``."""
-    probe = manager.exec_capture(
+    probe = commands.exec_capture(
         spec,
         [
             "/bin/sh",
@@ -59,7 +60,7 @@ def has_root_marker(
 
 
 def copy_tree(
-    manager: ChatSandboxManager,
+    commands: SandboxCommands,
     *,
     source_id: str,
     source: str,
@@ -77,7 +78,7 @@ def copy_tree(
     workspace can be far larger. With ``may_be_missing``, a ``source`` that does not exist is no
     failure.
     """
-    docker = manager.backend.docker_binary
+    docker = commands.backend.docker_binary
     failure = f"could not copy {what} into this chat"
     try:
         reader = subprocess.Popen(
@@ -89,7 +90,7 @@ def copy_tree(
         raise SandboxError(failure) from exc
     said = b""
     try:
-        copied = manager.exact.run_bytes(
+        copied = commands.exact.run_bytes(
             [docker, "cp", "-", f"{target_id}:{target}"],
             timeout=timeout_s,
             stdin=cast("BinaryIO", reader.stdout),
@@ -120,7 +121,7 @@ def copy_tree(
 
 @contextmanager
 def staged_tree(
-    manager: ChatSandboxManager,
+    commands: SandboxCommands,
     spec: ChatSandboxSpec,
     *,
     image: Callable[[], str],
@@ -135,9 +136,9 @@ def staged_tree(
     reported as gone. The caller's block activates the tree; ``stage`` and the
     source container are then removed, and a failed removal hides no earlier failure.
     """
-    docker = manager.backend.docker_binary
-    current = manager.exact.require(spec)
-    created = manager.exact.run(
+    docker = commands.backend.docker_binary
+    current = commands.exact.require(spec)
+    created = commands.exact.run(
         [
             docker,
             "create",
@@ -145,7 +146,7 @@ def staged_tree(
             "none",
             # Removed later if this process dies before it removes it.
             "--label",
-            f"{SOURCE_LABEL}={manager.backend.sandbox_namespace}",
+            f"{SOURCE_LABEL}={commands.backend.sandbox_namespace}",
             "--entrypoint",
             "/bin/true",
             image(),
@@ -156,7 +157,7 @@ def staged_tree(
         raise SandboxError(f"could not read {what}")
     source_id = created.stdout.strip()
     try:
-        made = manager.exec_capture(
+        made = commands.exec_capture(
             spec,
             ["mkdir", "-m", "0755", stage],
             workdir="/",
@@ -167,7 +168,7 @@ def staged_tree(
         if made.returncode != 0:
             raise SandboxError(f"could not prepare {what} in this chat")
         copy_tree(
-            manager,
+            commands,
             source_id=source_id,
             source=source,
             target_id=current.container_id,
@@ -178,16 +179,16 @@ def staged_tree(
         yield
     except BaseException:
         with suppress(Exception):
-            _remove(manager, spec, stage, source_id)
+            _remove(commands, spec, stage, source_id)
         raise
-    _remove(manager, spec, stage, source_id)
+    _remove(commands, spec, stage, source_id)
 
 
-def _remove(manager: ChatSandboxManager, spec: ChatSandboxSpec, stage: str, source_id: str) -> None:
+def _remove(commands: SandboxCommands, spec: ChatSandboxSpec, stage: str, source_id: str) -> None:
     """Remove ``stage`` from the chat, then the source container even if that failed."""
     try:
-        manager.exec_capture(
+        commands.exec_capture(
             spec, ["rm", "-rf", stage], workdir="/", timeout_s=60, user_uid=0, user_gid=0
         )
     finally:
-        manager.exact.run([manager.backend.docker_binary, "rm", source_id], timeout=30)
+        commands.exact.run([commands.backend.docker_binary, "rm", source_id], timeout=30)
