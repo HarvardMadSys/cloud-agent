@@ -6,6 +6,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { getAgentAdminSettings, setAgentAdminSettings } from '@/lib/api/adminSettings';
 import { getRuntimeUpgrades, getRuntimeVersions } from '@/lib/api/adminRuntimeUpgrades';
 import { UpdateControls } from './AgentVersions';
+import { openReview, saveIn } from '@/components/features/admin/values/editingTestHelpers';
 import AdminSettingsPage from './page';
 import { applicationSnapshot } from './settingsTestFixtures';
 import { followAddressBar } from '../searchParamsTestFixtures';
@@ -70,16 +71,7 @@ afterEach(() => {
   window.history.replaceState(null, '', '/');
 });
 
-async function registryField(): Promise<HTMLElement> {
-  let field = await screen.findByLabelText(REGISTRY);
-  if (!field.matches('input')) {
-    const group = field.closest('form')!.parentElement!;
-    const edit = within(group).queryByRole('button', { name: /^Edit .* settings$/ });
-    if (edit) fireEvent.click(edit);
-    field = screen.getByLabelText(REGISTRY);
-  }
-  return field;
-}
+const registryField = () => screen.findByRole('textbox', { name: REGISTRY });
 
 describe('the agent package registry', () => {
   it('is edited on the existing Agent versions tab rather than a second one', async () => {
@@ -100,7 +92,7 @@ describe('the agent package registry', () => {
       'true',
     );
     const panel = screen.getByRole('tabpanel', { name: 'Agent versions' });
-    const registry = within(panel).getByRole('form', { name: 'Package registry' });
+    const registry = within(panel).getByRole('group', { name: 'Package registry' });
     expect(registry).toContainElement(input);
     const versions = within(panel).getByRole('heading', { name: 'Default versions' });
     expect(
@@ -108,10 +100,7 @@ describe('the agent package registry', () => {
     ).toBeTruthy();
 
     fireEvent.change(input, { target: { value: 'http://verdaccio:4873' } });
-    fireEvent.submit(input.closest('form')!);
-    const review = screen.queryByRole('dialog', { name: 'Review changes' });
-    const apply = review && within(review).queryByRole('button', { name: 'Apply changes' });
-    if (apply) fireEvent.click(apply);
+    saveIn(await openReview());
     await waitFor(() =>
       expect(setAgentAdminSettings).toHaveBeenCalledWith(
         { runtime_registry_url: 'http://verdaccio:4873' },
@@ -153,10 +142,7 @@ describe('the agent package registry', () => {
     await waitFor(() => expect(getRuntimeVersions).toHaveBeenCalledTimes(1));
     const input = await registryField();
     fireEvent.change(input, { target: { value: 'http://verdaccio:4873' } });
-    fireEvent.submit(input.closest('form')!);
-    const review = screen.queryByRole('dialog', { name: 'Review changes' });
-    const apply = review && within(review).queryByRole('button', { name: 'Apply changes' });
-    if (apply) fireEvent.click(apply);
+    saveIn(await openReview());
     await waitFor(() => expect(getRuntimeVersions).toHaveBeenCalledTimes(2));
   });
 

@@ -170,7 +170,7 @@ function PasteCodePanel({
                   placeholder={t('subscription.guidedPastePlaceholder')}
                   autoComplete="off"
                   spellCheck={false}
-                  className="ui-input h-9 min-w-0 flex-1 font-mono text-xs"
+                  className="ui-input ui-input-code h-9 min-w-0 flex-1"
                 />
                 <button
                   type="submit"
@@ -263,7 +263,7 @@ export function GuidedSignInCard({
       >
         <span
           aria-hidden="true"
-          className="inline-flex h-5 w-5 shrink-0 items-center justify-center rounded-full bg-emerald-500/15 text-xs font-semibold text-emerald-800 dark:text-emerald-300"
+          className="inline-flex h-5 w-5 shrink-0 items-center justify-center rounded-full bg-emerald-500/15 text-xs font-semibold text-status-success"
         >
           ✓
         </span>

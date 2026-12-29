@@ -16,6 +16,7 @@ import pytest
 from fastapi import FastAPI
 from httpx import ASGITransport, AsyncClient
 from tests.support.saved_settings import adopt_settings
+from tests.support.services import use_services
 
 from cloud_agent.api import admin_compute
 from cloud_agent.application import compute_resources
@@ -87,6 +88,9 @@ class MemoryResources:
         #: The one SSH key every server signs in with.
         self.key: str | None = None
         self.audit_rows: list[dict[str, Any]] = []
+        #: The saved forms the store was asked to record itself: the form and its author. The
+        #: records are checked in ``tests/integration/storage/test_configuration_audit.py``.
+        self.recorded: list[tuple[str, str, str]] = []
 
     async def list_deployment_profiles(self):
         return [
@@ -132,14 +136,18 @@ class MemoryResources:
     async def provider_defaults(self, provider_id):
         return self.defaults.get(provider_id, {})
 
-    async def set_provider_defaults(self, provider_id, defaults):
+    async def set_provider_defaults(self, provider_id, defaults, *, actor_id, admin_ip):
         self.defaults[provider_id] = defaults
+        self.recorded.append((f"{provider_id} defaults", actor_id, admin_ip))
         return defaults
+
+    async def save_setup_request(self, saved):
+        self.defaults["automatic_setup"] = saved
 
     async def sign_in_key(self):
         return self.key
 
-    async def set_sign_in_key(self, connection_id):
+    async def set_sign_in_key(self, connection_id, *, actor_id, admin_ip):
         # As the store does: only a saved SSH key is named.
         key = self.connections.get(connection_id) or {}
         if key.get("provider_id") != "existing_ssh":
@@ -147,6 +155,7 @@ class MemoryResources:
         if key.get("status") != "verified" and self.autoscaling["policy"]["enabled"]:
             raise StorageConflict(ConflictCode.AUTOSCALING_CONNECTION_UNVERIFIED)
         self.key = connection_id
+        self.recorded.append(("SSH key", actor_id, admin_ip))
         return connection_id
 
     async def list_connections(self):
@@ -171,11 +180,12 @@ class MemoryResources:
         return self.autoscaling
 
     async def update_cloudlab_autoscaling(
-        self, *, expected_revision, policy, profile_snapshots, requested_by
+        self, *, expected_revision, policy, profile_snapshots, actor_id, admin_ip
     ):
         if expected_revision != self.autoscaling["policy"]["revision"]:
             raise StorageConflict(ConflictCode.REVISION_CONFLICT)
         revision = expected_revision + 1
+        self.recorded.append(("autoscaling", actor_id, admin_ip))
         self.reserved_profiles.update(policy["deployment_profiles"])
         self.autoscaling["policy"] = {
             **policy,
@@ -398,8 +408,9 @@ async def compute_api(monkeypatch):
         cloudlab_inventory=cast("Any", cloudlab_inventory),
     )
     app = FastAPI()
-    app.state.compute_commands = commands
-    app.state.storage = SimpleNamespace(audit=repo, audit_log=repo)
+    use_services(
+        app, compute_commands=commands, storage=SimpleNamespace(audit=repo, audit_log=repo)
+    )
     app.include_router(admin_compute.router)
     async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
         yield client, repo, app
@@ -454,20 +465,13 @@ async def test_every_route_requires_real_admin_gate(compute_api):
 
 
 @pytest.mark.asyncio
-async def test_missing_runtime_is_unavailable_after_authentication(compute_api):
-    client, _, app = compute_api
-    app.state.compute_commands = None
-    response = await client.get("/admin/agent/compute-providers", headers=ADMIN)
-    assert response.status_code == 503
-    assert response.headers["cache-control"] == "no-store"
-
-
-@pytest.mark.asyncio
 async def test_remove_is_available_when_provider_is_unconfigured(compute_api):
     client, _, app = compute_api
     _, operation = await allocation(client)
-    app.state.compute_commands.registry = compute_registry.ComputeProviderRegistry([])
-    app.state.compute_commands.queries.registry = app.state.compute_commands.registry
+    app.state.services.compute_commands.registry = compute_registry.ComputeProviderRegistry([])
+    app.state.services.compute_commands.queries.registry = (
+        app.state.services.compute_commands.registry
+    )
 
     response = await client.get("/admin/agent/servers", headers=ADMIN)
 
@@ -545,7 +549,7 @@ async def test_cloudlab_autoscaling_revision_zero_is_safe_and_defaulted(compute_
 @pytest.mark.asyncio
 async def test_cloudlab_preferred_nodes_fail_closed_with_safe_error(compute_api):
     client, _, app = compute_api
-    app.state.compute_commands.cloudlab_inventory.preferred_nodes.side_effect = (
+    app.state.services.compute_commands.cloudlab_inventory.preferred_nodes.side_effect = (
         CloudLabInventoryUnavailable()
     )
 
@@ -589,7 +593,7 @@ async def test_cloudlab_autoscaling_v1_rejects_rotation_enabled(compute_api):
 @pytest.mark.asyncio
 async def test_cloudlab_autoscaling_put_is_canonical_revisioned_audited_and_pausable(compute_api):
     client, repo, app = compute_api
-    commands = app.state.compute_commands
+    commands = app.state.services.compute_commands
     cloudlab = commands.registry.get("cloudlab")
     commands.registry = compute_registry.ComputeProviderRegistry(
         [
@@ -681,9 +685,9 @@ async def test_cloudlab_autoscaling_put_is_canonical_revisioned_audited_and_paus
     assert "credential_ref" not in response.text
     assert "private-canary" not in response.text
     assert repo.autoscaling["profile_reservations"][0]["deployment_profile"] == "kata"
-    assert repo.audit_rows[-1]["action"] == "agent.compute.cloudlab_autoscaling.set"
-    assert repo.audit_rows[-1]["actor_id"] == "admin-token"
-    assert repo.audit_rows[-1]["details"] == {}
+    assert repo.recorded == [("autoscaling", "admin-token", "127.0.0.1")]
+    # The store wrote the record with the change; a second one here would show it twice.
+    assert repo.audit_rows == []
 
     conflict = await client.put(
         "/admin/agent/compute-autoscaling/cloudlab",
@@ -763,7 +767,7 @@ async def test_automatic_setup_readiness_is_awaited_and_not_audited(compute_api)
         "pending_request_id": "automatic-setup-once",
     }
     service = SimpleNamespace(read_status=AsyncMock(return_value=status), create=AsyncMock())
-    app.state.compute_commands.automatic_setup = service
+    app.state.services.compute_commands.automatic_setup = service
 
     response = await client.get("/admin/agent/compute-automatic-setup", headers=ADMIN)
 
@@ -789,7 +793,7 @@ async def test_automatic_setup_parses_targets_and_audits_only_profile_ids(comput
         create=AsyncMock(return_value=public_result),
         private_key="generated-private-key-canary",
     )
-    app.state.compute_commands.automatic_setup = service
+    app.state.services.compute_commands.automatic_setup = service
     body = automatic_setup_request()
 
     response = await client.post(
@@ -833,7 +837,7 @@ async def test_automatic_setup_parses_targets_and_audits_only_profile_ids(comput
 async def test_automatic_setup_network_validation_precedes_external_work(compute_api, invalid):
     client, repo, app = compute_api
     service = SimpleNamespace(read_status=AsyncMock(), create=AsyncMock())
-    app.state.compute_commands.automatic_setup = service
+    app.state.services.compute_commands.automatic_setup = service
     body = {**automatic_setup_request(), **invalid}
 
     response = await client.post(
@@ -866,7 +870,7 @@ async def test_automatic_setup_refusal_returns_safe_503_without_input_or_audit(c
             )
         ),
     )
-    app.state.compute_commands.automatic_setup = service
+    app.state.services.compute_commands.automatic_setup = service
 
     response = await client.post(
         "/admin/agent/compute-deployment-profiles/automatic",
@@ -888,7 +892,7 @@ async def test_automatic_setup_refusal_returns_safe_503_without_input_or_audit(c
 
 
 @pytest.mark.asyncio
-async def test_cloudlab_defaults_are_saved_audited_and_exposed_in_the_catalog(compute_api):
+async def test_cloudlab_defaults_are_saved_and_exposed_in_the_catalog(compute_api):
     client, repo, _ = compute_api
     defaults = {
         "project": "mad-cloudlab",
@@ -913,8 +917,8 @@ async def test_cloudlab_defaults_are_saved_audited_and_exposed_in_the_catalog(co
     }
     assert saved.json() == {"defaults": effective}
     assert repo.defaults == {"cloudlab": effective}
-    assert repo.audit_rows[-1]["action"] == "agent.compute.cloudlab_defaults.set"
-    assert repo.audit_rows[-1]["details"] == {}
+    assert repo.recorded == [("cloudlab defaults", "admin-token", "127.0.0.1")]
+    assert repo.audit_rows == []
 
     catalog = (await client.get("/admin/agent/compute-providers", headers=ADMIN)).json()
     fields = {field["key"]: field for field in catalog["providers"][0]["fields"]}
@@ -924,7 +928,7 @@ async def test_cloudlab_defaults_are_saved_audited_and_exposed_in_the_catalog(co
 @pytest.mark.asyncio
 async def test_every_server_signs_in_with_the_one_key_settings_name(compute_api):
     client, repo, app = compute_api
-    commands = app.state.compute_commands
+    commands = app.state.services.compute_commands
     cloudlab = commands.registry.get("cloudlab")
     commands.registry = compute_registry.ComputeProviderRegistry(
         [
@@ -990,8 +994,8 @@ async def test_every_server_signs_in_with_the_one_key_settings_name(compute_api)
     )
     assert saved.status_code == 200, saved.text
     assert saved.json() == {"ssh_connection_id": "node-key"}
-    assert repo.audit_rows[-1]["action"] == "agent.compute.ssh_key.set"
-    assert repo.audit_rows[-1]["details"] == {"connection_id": "node-key"}
+    assert repo.recorded == [("SSH key", "admin-token", "127.0.0.1")]
+    assert [row["action"] for row in repo.audit_rows] == ["agent.compute.connection.create"]
     catalog = (await client.get("/admin/agent/compute-providers", headers=ADMIN)).json()
     assert catalog["ssh_connection_id"] == "node-key"
     assert all("ssh_connection_id" not in provider for provider in catalog["providers"])
@@ -1366,7 +1370,7 @@ async def test_concurrent_setup_selection_recovers_duplicate_before_capacity_ref
     compute_api, monkeypatch, changed_input
 ):
     client, repo, app = compute_api
-    commands = app.state.compute_commands
+    commands = app.state.services.compute_commands
     configure = commands._configuration
     allocate = repo.create_allocation_operation
     first_request_entered = asyncio.Event()
@@ -1469,7 +1473,9 @@ async def test_automatic_server_setup_prefers_a_free_setup_on_the_running_releas
         return None if running is None else SimpleNamespace(sha=running)
 
     monkeypatch.setattr(compute_resources, "load_control_plane_host_release", release)
-    app.state.compute_commands.automatic_setup = SimpleNamespace(release_directory=Path("/release"))
+    app.state.services.compute_commands.automatic_setup = SimpleNamespace(
+        release_directory=Path("/release")
+    )
     del body["deployment_profile"]
     body["request_id"] = "automatic-running-release"
 

@@ -8,23 +8,18 @@ from urllib.parse import urlsplit
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 
+from cloud_agent_shared.runtime_catalog import RUNTIME_CATALOG, runtime_definition
+
 if TYPE_CHECKING:
     from collections.abc import Sequence
 
 MAX_SANDBOX_PLUGINS = 8
-PLUGIN_PATTERN = r"[A-Za-z0-9][A-Za-z0-9._-]*@[A-Za-z0-9][A-Za-z0-9._-]*"
-CODEX_PLUGIN_PATTERN = r"[A-Za-z0-9][A-Za-z0-9_-]*@[A-Za-z0-9][A-Za-z0-9_-]*"
 GITHUB_MARKETPLACE_PATTERN = r"[A-Za-z0-9][A-Za-z0-9-]{0,38}/[A-Za-z0-9][A-Za-z0-9._-]{0,99}"
-NPM_PLUGIN_PATTERN = (
-    r"(?:@[a-z0-9][a-z0-9._-]*/)?[a-z0-9][a-z0-9._-]*"
-    r"(?:@(?:0|[1-9][0-9]*)\.(?:0|[1-9][0-9]*)\.(?:0|[1-9][0-9]*)"
-    r"(?:-[0-9A-Za-z.-]+)?(?:\+[0-9A-Za-z.-]+)?)?"
-)
 
 
 def supported_plugin_runtimes() -> list[str]:
     """Return runtimes with an explicit sandbox plugin installation path."""
-    return ["claude-code", "codex", "pi", "opencode", "kilo"]
+    return [entry.name for entry in RUNTIME_CATALOG if entry.plugins]
 
 
 class SandboxPlugin(BaseModel):
@@ -91,7 +86,9 @@ def validate_sandbox_plugins(
     """Validate and normalize selections for the runtime that will load them."""
     if not selections:
         return []
-    if runtime not in supported_plugin_runtimes():
+    definition = runtime_definition(runtime)
+    support = definition.plugins if definition else None
+    if support is None:
         raise ValueError(f"Plugins are not supported for runtime {runtime!r}.")
     if len(selections) > MAX_SANDBOX_PLUGINS:
         raise ValueError(f"Select at most {MAX_SANDBOX_PLUGINS} plugins.")
@@ -101,9 +98,8 @@ def validate_sandbox_plugins(
     for selection in selections:
         selected = SandboxPlugin.model_validate(selection)
         name = selected.plugin
-        if runtime in {"claude-code", "codex"}:
-            pattern = CODEX_PLUGIN_PATTERN if runtime == "codex" else PLUGIN_PATTERN
-            if re.fullmatch(pattern, name) is None or not selected.marketplace:
+        if support.marketplace:
+            if re.fullmatch(support.name_pattern, name) is None or not selected.marketplace:
                 raise ValueError(
                     "Marketplace plugins require name@marketplace and a marketplace source."
                 )
@@ -114,17 +110,13 @@ def validate_sandbox_plugins(
             sources[marketplace_name] = selected.marketplace
         else:
             name = name.removeprefix("npm:")
-            if selected.marketplace is not None or re.fullmatch(NPM_PLUGIN_PATTERN, name) is None:
+            if selected.marketplace is not None or re.fullmatch(support.name_pattern, name) is None:
                 raise ValueError(
                     "This runtime requires an npm package, optionally with an exact version, and no marketplace."
                 )
             entry = {"plugin": name}
         identity = (
-            name
-            if runtime in {"claude-code", "codex"}
-            else name.rsplit("@", 1)[0]
-            if "@" in name[1:]
-            else name
+            name if support.marketplace else name.rsplit("@", 1)[0] if "@" in name[1:] else name
         )
         if identity in names:
             raise ValueError(f"Plugin {name!r} is selected more than once.")

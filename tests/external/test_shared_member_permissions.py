@@ -136,7 +136,7 @@ def test_claude_process_registry_does_not_break_member_settlement(
         commands.append(command)
         return SimpleNamespace(returncode=0, stdout=b"", stderr=b"")
 
-    monkeypatch.setattr(manager, "exec_capture", capture)
+    monkeypatch.setattr(manager.commands, "exec_capture", capture)
     manager.normalize_member_files(
         spec,
         slot_id=slot_id,
@@ -311,7 +311,7 @@ def test_a_closed_clis_commands_end_and_the_owners_sign_in_does_not(
         return {pid: (*of_it,) for pid, *of_it in json.loads(answer.stdout)}
 
     monkeypatch.setattr(
-        manager,
+        manager.commands,
         "exec_capture",
         lambda _spec, argv, *, input_bytes=b"", **_kwargs: run(list(argv), input_bytes),
     )

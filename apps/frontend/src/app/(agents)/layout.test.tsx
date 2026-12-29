@@ -62,7 +62,7 @@ vi.mock('@/components/features/auth/ProtectedRoute', () => ({
 
 // What the layout tells the first-run answer: whether the page is out of sight.
 const firstRun = vi.hoisted(() => ({ pageHidden: undefined as boolean | undefined }));
-vi.mock('@/components/features/agents/firstRun', () => ({
+vi.mock('@/components/features/agents/composer/firstRun', () => ({
   FirstRunProvider: ({
     children,
     pageHidden,
@@ -876,6 +876,14 @@ describe('AgentsLayout mobile task list', () => {
     fireEvent.keyDown(screen.getByRole('main'), { key: 'b', ctrlKey: true });
 
     expect(screen.getByTestId('sidebar-stub')).toBeVisible();
+    expect(toggle()).toHaveAttribute('aria-expanded', 'true');
+  });
+
+  it('keeps the task list open when Escape ends a word typed with an input method', () => {
+    renderLayout();
+    fireEvent.click(toggle());
+    const search = screen.getByRole('textbox', { name: 'Task search' });
+    fireEvent.keyDown(search.parentElement!, { key: 'Escape', isComposing: true });
     expect(toggle()).toHaveAttribute('aria-expanded', 'true');
   });
 

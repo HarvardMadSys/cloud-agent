@@ -15,6 +15,7 @@ from typing import Any
 import pytest
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
+from tests.support.services import use_services
 
 from cloud_agent.api import admin_accounts
 from cloud_agent.api.deps import verify_admin_access
@@ -190,7 +191,7 @@ class _Accounts:
 def _client(store: _Store, *, admin: bool = True) -> TestClient:
     app = FastAPI()
     app.include_router(admin_accounts.router)
-    app.state.storage = store
+    use_services(app, storage=store)
     store.local_accounts = _Accounts()  # type: ignore[attr-defined]
     if admin:
         app.dependency_overrides[verify_admin_access] = lambda: "admin-token"

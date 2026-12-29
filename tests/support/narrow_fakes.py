@@ -1,19 +1,15 @@
-"""Fakes for capabilities the storage assembly types with their repository class.
+"""Mocks of one capability that answer from the in-memory state a test arranged.
 
-Such a capability has no port that mirrors its repository: each caller declares
-the narrow Protocol it uses, and the repository satisfies it structurally. Its
-name is therefore not one :class:`tests.support.storage.AllCapabilities`
-resolves. A fake for it is ``create_autospec`` of the caller's Protocol, so a
-call that drifts from that Protocol's signature fails here as it would under
-mypy, and the answers come from the in-memory state the test arranged.
+Each starts as :func:`tests.support.storage.capability_mock`, so a call the
+repository's method would not take fails here too.
 """
 
 from __future__ import annotations
 
 from typing import TYPE_CHECKING, Any
-from unittest.mock import create_autospec
 
-from cloud_agent.api.config import ModelPreferenceReader
+from tests.support.storage import capability_mock
+
 from cloud_agent.schemas.model_preferences import ModelPreferenceView
 
 if TYPE_CHECKING:
@@ -21,7 +17,7 @@ if TYPE_CHECKING:
 
 
 def newest_turn_preferences(jobs: Mapping[str, Mapping[str, Any]]) -> Any:
-    """A :class:`ModelPreferenceReader` answering from a fake's jobs.
+    """The ``model_preferences`` capability, answering from a fake's jobs.
 
     The newest owned turn's model and connection, as the repository derives
     them. ``jobs`` is read on every call, so turns created later count.
@@ -37,6 +33,6 @@ def newest_turn_preferences(jobs: Mapping[str, Mapping[str, Any]]) -> Any:
             last_model=newest["model"], last_model_connection_id=newest.get("model_connection_id")
         )
 
-    reader = create_autospec(ModelPreferenceReader, instance=True)
+    reader = capability_mock("model_preferences")
     reader.get_model_preference.side_effect = get_model_preference
     return reader

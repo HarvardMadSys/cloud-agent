@@ -11,6 +11,8 @@ and ``/rate_limit``: GitHub cannot narrow a user token to one repository, so
 :mod:`cloud_agent.source_control.github_relay_policy` does, and any other page goes to GitHub
 with no credential. A write whose JSON body the relay checks goes to GitHub as the document the
 checks read, written out again. Credentials the sandbox brought itself pass through untouched.
+In GitHub's answer about the conversation's repository, the addresses of a list's other pages
+name it by its name, so that they are asked for with the credential too.
 """
 
 from __future__ import annotations
@@ -69,6 +71,7 @@ from cloud_agent.source_control.github_relay_policy import (
     decide,
     is_lfs_request,
     lfs_download_answer,
+    links_by_name,
     push_refusal_answer,
     split_push_commands,
 )
@@ -79,6 +82,7 @@ from cloud_agent.source_control.github_user_token import (
 )
 from cloud_agent.source_control.source_control import SourceControlError
 from cloud_agent.tokens import InvalidAgentToken, SigningKeyMissing, parse_residency_github_token
+from cloud_agent.workers.process_services import GitHubRelayServices, services_of
 from cloud_agent.workers.stop_notice import STOP_NOTICE, ProcessStopping
 from cloud_agent_shared.json_values import count_values
 from cloud_agent_shared.shared_protocol import is_residency_github_credential
@@ -172,9 +176,9 @@ class _RelayStorage(Protocol):
     source_control: SourceControlRepository
 
 
-def get_relay_client(request: Request) -> httpx.AsyncClient | None:
-    """Dependency: the listener's upstream client; ``None`` opens one for the request."""
-    return getattr(request.app.state, "github_relay_http", None)
+def get_relay_client(request: Request) -> httpx.AsyncClient:
+    """Dependency: the listener's upstream client."""
+    return services_of(request.app, GitHubRelayServices).upstream
 
 
 #: A test replaces it through :func:`get_limits`.
@@ -353,6 +357,11 @@ def _presented_credential(header: str | None) -> str | None:
     return None
 
 
+def _sent_path(request: Request) -> bytes:
+    """The request's path as it was sent, with its escapes."""
+    return (request.scope.get("raw_path") or b"").split(b"?", 1)[0]
+
+
 def _unsafe_path(request: Request, host: str) -> bool:
     """Refuse a path that could name one repository, or one page, here and another at GitHub.
 
@@ -363,7 +372,7 @@ def _unsafe_path(request: Request, host: str) -> bool:
     decoded = request.scope.get("path") or ""
     if any(segment in {".", ".."} for segment in decoded.split("/")):
         return True
-    raw = (request.scope.get("raw_path") or b"").split(b"?", 1)[0]
+    raw = _sent_path(request)
     if b"#" in raw or b"#" in (request.scope.get("query_string") or b""):
         return True
     naming = 4 if host == API_HOST else 3
@@ -375,7 +384,7 @@ def _upstream_url(request: Request, host: str) -> httpx.URL:
 
     Built from parts, so nothing in a path or query moves it to another host.
     """
-    raw_path = (request.scope.get("raw_path") or b"/").split(b"?", 1)[0]
+    raw_path = _sent_path(request) or b"/"
     query = request.scope.get("query_string") or b""
     target = raw_path + (b"?" + query if query else b"")
     return httpx.URL(scheme="https", host=host).copy_with(raw_path=target)
@@ -827,6 +836,11 @@ async def _forward_as_owner(
         if response.status_code == 401 and await _token_refused(http, token.value):
             # Forgotten, so the owner reconnects.
             await forget_revoked_token(str(caller["user_id"]), token, store=store.source_control)
+        if host == API_HOST and decision.repo is not None and "link" in response.headers:
+            # The one there is: ``_downstream_headers`` joins several of GitHub's.
+            response.headers["link"] = links_by_name(
+                response.headers["link"], _sent_path(request).decode("latin-1")
+            )
     except BaseException:
         if isinstance(response, RelayedAnswer):
             await response.close()

@@ -7,6 +7,7 @@ from datetime import UTC, datetime, timedelta
 from unittest.mock import AsyncMock
 
 import pytest
+from tests.support.audit import BY_ADMIN
 from tests.support.compute_rotation import rig
 
 from cloud_agent.application.compute_autoscale import CloudLabAutoscaler
@@ -271,7 +272,7 @@ async def test_a_pool_stopped_by_failed_servers_goes_on_once_its_settings_are_sa
         expected_revision=pool["policy"]["revision"],
         policy={**pool["policy"], "max_hosts": 2},
         profile_snapshots={"slot-a": {"id": "slot-a"}},
-        requested_by="admin",
+        **BY_ADMIN,
     )
     # The released server's record is still there, and is not counted again.
     await autoscaler.reconcile()

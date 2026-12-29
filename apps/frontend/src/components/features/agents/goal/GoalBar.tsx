@@ -5,6 +5,7 @@ import { FormField } from '@/components/ui/FormField';
 import { clearAgentGoal, pauseAgentGoal, resumeAgentGoal } from '@/lib/api/agents';
 import type { AgentGoal } from '../types';
 import { useT } from '@/components/providers';
+import { Button } from '@/components/ui/Button';
 import type { TranslationKey } from '@/lib/i18n/dictionaries/en';
 import { GoalIcon } from './GoalIcon';
 import { writeGoal } from './goalApi';
@@ -63,7 +64,8 @@ export function GoalBar({
   const clearPrompt = useId();
   const trigger = useRef<HTMLButtonElement>(null);
   const wasEditing = useRef(false);
-  const { busy, error, run, clear } = useGoalWrite(onChanged);
+  const { busy: request, error, run, clear } = useGoalWrite(onChanged);
+  const busy = request !== false;
 
   useEffect(() => {
     if (wasEditing.current && !editing) trigger.current?.focus();
@@ -103,7 +105,7 @@ export function GoalBar({
       }`}
     >
       <div className="flex items-start gap-2.5">
-        <GoalIcon className="mt-1 h-4 w-4 shrink-0 text-crimson dark:text-crimson-light" />
+        <GoalIcon className="mt-1 h-4 w-4 shrink-0 text-accent" />
         <div className="min-w-0 flex-1">
           {!editing ? (
             <button
@@ -111,7 +113,7 @@ export function GoalBar({
               onClick={() => setExpanded((value) => !value)}
               aria-expanded={expanded}
               title={goal.objective}
-              className={`block w-full min-w-0 rounded py-0.5 text-left text-sm font-medium text-gray-900 focus-visible:outline focus-visible:outline-2 focus-visible:outline-focus dark:text-gray-100 ${
+              className={`block w-full min-w-0 rounded py-0.5 text-left text-sm font-medium text-foreground focus-visible:outline focus-visible:outline-2 focus-visible:outline-focus ${
                 expanded ? 'whitespace-pre-wrap break-words' : 'truncate'
               }`}
             >
@@ -158,12 +160,16 @@ export function GoalBar({
         <div className="flex shrink-0 items-center gap-0.5">
           {can.switch && !editing ? (
             <GoalAction
-              busy={busy}
+              busy={request === 'switch'}
+              held={busy}
               tone={paused ? 'primary' : 'plain'}
               label={t(paused ? 'goal.resume' : 'goal.pause')}
               hint={paused ? resumeHint : t('goal.pauseHint')}
               onClick={() =>
-                void run(() => (paused ? resumeAgentGoal(threadId) : pauseAgentGoal(threadId)))
+                void run(
+                  () => (paused ? resumeAgentGoal(threadId) : pauseAgentGoal(threadId)),
+                  'switch',
+                )
               }
             >
               {paused ? <ResumeIcon /> : <PauseIcon />}
@@ -328,7 +334,7 @@ function GoalEditor({
               if (canSave) onSave(trimmed);
             }
           }}
-          className="ui-input w-full text-base leading-relaxed sm:text-sm"
+          className="ui-input w-full text-base leading-relaxed sm:text-sm max-md:[@media(pointer:coarse)]:text-base/relaxed"
         />
       </FormField>
       <div className="mt-2 flex flex-wrap items-center justify-end gap-2">
@@ -376,6 +382,7 @@ function GoalAction({
   children,
   onClick,
   busy,
+  held,
   label,
   hint,
   tone = 'plain',
@@ -383,24 +390,25 @@ function GoalAction({
   children: React.ReactNode;
   onClick: () => void;
   busy: boolean;
+  held: boolean;
   label: string;
   hint: string;
   tone?: 'plain' | 'primary';
 }) {
   return (
-    <button
-      type="button"
-      onClick={onClick}
-      aria-disabled={busy}
+    <Button
+      look={tone === 'primary' ? 'primary' : 'ghost'}
+      size="sm"
+      busy={busy}
+      held={held}
+      onClick={() => onClick()}
       aria-label={label}
       title={hint}
-      className={`ui-button ui-button-held shrink-0 px-2 text-[13px] [@media(pointer:coarse)]:min-w-11 ${
-        tone === 'primary' ? 'ui-button-primary' : 'ui-button-ghost'
-      }`}
+      className="shrink-0 px-2 [@media(pointer:coarse)]:min-w-11"
     >
       {children}
       <span className="hidden sm:inline">{label}</span>
-    </button>
+    </Button>
   );
 }
 

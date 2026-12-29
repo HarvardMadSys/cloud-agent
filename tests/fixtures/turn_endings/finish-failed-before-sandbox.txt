@@ -1,0 +1,27 @@
+The control plane refuses a chat's first turn as it is claimed.
+
+locks, in order
+  - agent_attempts turn-1-attempt-1: update
+  - agent_threads chat-1: no key update
+  - agent_jobs turn-1: no key update
+    agent_notification_changes turn-1 job: no key update
+  - agent_runner_hosts runner-a: no key update
+  - agent_goal_wakeups #1: no key update
+
+rows
+agent_attempts turn-1-attempt-1: updated
+  status: "running" -> "finished"
+  finished_at: null -> now
+agent_goal_wakeups #1: updated
+  waiting_job_id: "turn-1" -> null
+  renewed updated_at
+agent_jobs turn-1: updated
+  state: "running" -> "failed"
+  detail: null -> "the model connection was deleted"
+  renewed updated_at, revision
+agent_notification_changes turn-1 job: updated
+  terminal: false -> true
+  renewed change_xid, changed_at
+agent_runner_hosts runner-a: updated
+  slots_used: 1 -> 0
+agent_threads chat-1: renewed last_activity_at

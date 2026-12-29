@@ -1,7 +1,7 @@
 # When everything in a turn happened
 
 - **Date**: 2026-12-29.
-- **Status**: Part 1 (the timeline) is built with this record. Part 2 (model requests) follows in a pull request of its own.
+- **Status**: Built. Part 1 is the timeline, part 2 the model requests.
 
 ## What it is for
 
@@ -52,25 +52,26 @@ Times of two servers agree only as well as their clocks do. Within a turn that d
 
 ## Part 2: model requests
 
-One row in `agent_model_requests` for each request sent to a model provider, a failed or repeated one included. The meter that already runs beside the agent in the sandbox writes it as the request ends.
+One event of the type `model_request` for each request sent to a model provider, a failed or repeated one included. The meter that already runs beside the agent in the sandbox follows each request to its end and writes the record there.
 
-| Column | Meaning |
+| Part | Its one job |
 |---|---|
-| `attempt_id`, `request_seq` | The key. Numbered in the order the requests ended |
-| `started_at`, `duration_ms` | As everywhere |
-| `first_byte_ms` | From the start to the first byte of the answer's body |
-| `outcome` | `completed`, `failed` (no answer, an error status, or an answer that broke off) or `cancelled` (the agent hung up) |
-| `status_code` | The provider's HTTP status. Empty when it gave none |
-| `protocol`, `model` | The API that was spoken, and the model the request named |
-| `request_bytes`, `response_bytes` | Sizes of the two bodies as sent |
-| `response_id` | The provider's id of the answer, which its own logs and the `usage` events name |
-| `provider_request_id` | The provider's request id header, for a question to its support |
+| `cloud_agent_shared/model_request.py` | What a record holds: its line, and the check of each field when it is read |
+| `model_request_log.py` `RequestLog`, `ModelRequest` | Follow one request, and write its record once |
+| `model_passthrough.py`, `protocol_translator.py` | Say when the answer's head, its bytes and its end came. Both use the same `ModelRequest` |
+| `request_meter.py` `MeterRecords`, `TurnMeter` | Take the records out of the CLI's error output, and make them the turn's events |
 
-Durations are measured inside the sandbox. The start is the time the record reached the server less the duration, so no clock has to be compared across that boundary.
+The fields are listed in [operations](../../developer/operations.md#the-request-meter).
+
+**An event and not a table.** The records of a table would be sent with the report at the end of a turn, so a turn that was stopped or whose server died would have none. An event is stored as it happens, and it needs no migration, no new upload and no second masking path.
+
+**The end is stored, not the start.** This is the one exception to the first rule. The record is written when the request ends, and `occurred_at` is when the server read it. The duration is measured inside the sandbox. The start is the difference, so no clock is compared across that boundary.
+
+**Joining.** `response_id` is the provider's own id of the answer. Its logs name it. The `usage_id` of Claude Code's events is the same id, unless the turn is translated, when the CLI gets an id of the translator's own. Codex reports no such id. There a request is matched to the output around it by time.
 
 The records come from inside the sandbox, where the agent could forge them. They are for reading only. Nothing in the platform decides, bills or limits by them. Token counts stay with the `usage` events, which are the record of usage.
 
-An attempt keeps at most 2,000 requests, and `model_requests_lost` counts the rest.
+A gap in `seq` is a record that never arrived. A request still running when the CLI's process ended leaves neither a record nor a gap, since the meter ends with that process. Past 2,000 requests in a turn a `model_requests_cut` event says that the rest are not kept. A record that arrives between two turns belongs to the next one, with its own time.
 
 The relay outside the sandbox still logs nothing about the requests of an owner's own connection. What is recorded is what the sandbox itself knows, and holds no header but the request id, no address, no key and none of the text.
 

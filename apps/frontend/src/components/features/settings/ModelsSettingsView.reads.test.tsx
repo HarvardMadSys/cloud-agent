@@ -127,6 +127,28 @@ describe('the first visit', () => {
   });
 });
 
+it('goes on without offers when the first read of them fails, and has them after the next', async () => {
+  const kept = { name: 'Your subscriptions' };
+  const reads = holdReads();
+  vi.mocked(getSubscriptionState).mockResolvedValue({
+    kept: [{ runtime: 'codex', agent: 'Codex', account: 'ChatGPT' }],
+    snapshots: [],
+  });
+  render(<ModelsSettingsView />);
+  await reads.config.answer(config);
+  await reads.connections.answer(connectionList([mine]));
+  expect(screen.queryByRole('region', kept)).not.toBeInTheDocument();
+  await reads.kept.refuse(new Error('offline'));
+  expect(screen.getByRole('region', kept)).toBeInTheDocument();
+  expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+  expect(offered()).not.toBeInTheDocument();
+
+  const again = holdReads();
+  await act(async () => announceModelConnectionsChanged());
+  await again.kept.answer([offer]);
+  expect(offered()).toBeInTheDocument();
+});
+
 describe('a later visit', () => {
   it('shows the last lists at once and reads them again behind', async () => {
     await visit();
@@ -154,6 +176,16 @@ describe('a later visit', () => {
     await reads.connections.refuse(new Error('offline'));
     expect(card()).toBeInTheDocument();
     expect(screen.getByRole('alert')).toHaveTextContent('Could not load');
+  });
+
+  it('keeps the last offers, without a word, when they cannot be read again', async () => {
+    await visit();
+    const reads = holdReads();
+    render(<ModelsSettingsView />);
+    await reads.connections.answer(connectionList([mine]));
+    await reads.kept.refuse(new Error('offline'));
+    expect(offered()).toBeInTheDocument();
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument();
   });
 
   it('starts from what was saved on the last one', async () => {

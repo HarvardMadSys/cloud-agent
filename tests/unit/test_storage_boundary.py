@@ -1,12 +1,14 @@
-"""Callers use storage ports instead of private pools or concrete repositories.
+"""Callers reach storage through the assembly, and through nothing else.
 
-Three properties:
+A caller takes ``Storage`` and calls ``store.<capability>.<method>``; the
+repository's method and its docstring are the contract
+(``docs/developer/code-structure.md``). Four properties:
 
 * nothing outside the storage package reaches for a pool it was not handed,
   which is how the admin read models were built before the assembly existed;
-* the Postgres implementations are named in exactly one place. A caller that
-  imports one is a caller that cannot be given a different implementation, and
-  the point of the ports is that it can;
+* the Postgres implementations are named in exactly one place, which gives every
+  repository the same pool and change wakes. A caller that builds one of its
+  own goes past both;
 * callers cannot import the repository modules, including their helper functions
   and constants. Shared policy and vocabulary belong outside persistence;
 * nor anything else in the storage package but the assembly: its SQL helpers,
@@ -74,7 +76,7 @@ def test_storage_modules_are_imported_only_inside_storage() -> None:
         if internals := sorted(t for t in targets if _is_storage_internal(t)):
             storage_offenders.append(f"{location}: {internals}")
     assert not repository_offenders, (
-        f"a caller imports a storage implementation instead of a port: {repository_offenders}"
+        f"a caller imports a repository instead of taking Storage: {repository_offenders}"
     )
     assert not storage_offenders, (
         f"a caller imports a storage module other than the assembly: {storage_offenders}"
@@ -144,7 +146,7 @@ def test_repository_import_scanner_allows_other_modules(source: str) -> None:
 
 
 def test_only_the_storage_package_touches_a_pool_it_was_not_handed() -> None:
-    """``x._pool`` outside storage is a caller reaching past its port.
+    """``x._pool`` outside storage is a caller reaching past the repository's methods.
 
     ``self._pool`` is how every repository holds the pool it was constructed
     with, so the pattern that matters is a *different* object's: the two admin
@@ -172,7 +174,7 @@ def test_only_the_storage_package_touches_a_pool_it_was_not_handed() -> None:
 
 
 def test_the_postgres_implementations_are_named_in_one_place() -> None:
-    """Everything else depends on a port, which is what makes it a port."""
+    """Everything else reaches a repository as an attribute of ``Storage``."""
     concrete = re.compile(r"(?<![\w.])Postgres[A-Z]\w+")
     offenders = []
     for path in _python_files(PRODUCTION):
@@ -181,4 +183,6 @@ def test_the_postgres_implementations_are_named_in_one_place() -> None:
         found = sorted(set(concrete.findall(path.read_text(encoding="utf-8"))))
         if found:
             offenders.append(f"{path.relative_to(REPO_ROOT)}: {found}")
-    assert not offenders, f"a caller names an implementation instead of a port: {offenders}"
+    assert not offenders, (
+        f"a caller names a repository class instead of taking Storage: {offenders}"
+    )

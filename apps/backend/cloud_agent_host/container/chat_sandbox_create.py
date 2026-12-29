@@ -23,6 +23,7 @@ from cloud_agent_host.environment_process import ACTION_UIDS, ENVIRONMENT_UIDS
 from cloud_agent_host.network.chat_sandbox_network import CHAT_BOOTSTRAP_NETWORK, CHAT_OFFLINE_DNS
 from cloud_agent_host.observe import guest_observer
 from cloud_agent_shared.environment_snapshots import snapshot_image_reference
+from cloud_agent_shared.sandbox_restore import pullable_image
 
 if TYPE_CHECKING:
     import builtins
@@ -180,10 +181,16 @@ class ContainerCreationMixin:
             ]
         if self.backend.runtime:
             argv += ["--runtime", self.backend.runtime]
+        reference = image or spec.sandbox_image_digest
+        if reference and not pullable_image(reference):
+            # Made on this host: a locally built image, a loaded checkpoint or a snapshot. Docker
+            # would ask Docker Hub for it by name once it is gone. The configured image below may be
+            # a tag that Docker is meant to fetch.
+            argv += ["--pull", "never"]
         argv += [
             "--entrypoint",
             "/bin/sh",
-            image or spec.sandbox_image_digest or self.backend.image,
+            reference or self.backend.image,
             "-c",
             _INIT_COMMAND,
         ]

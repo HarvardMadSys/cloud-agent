@@ -20,11 +20,13 @@ from tests.servers.test_mcp_relay_host import (
     host,  # noqa: F401
     store,  # noqa: F401
 )
+from tests.support.services import use_services
 
 from cloud_agent.api import mcp_relay
 from cloud_agent.api._model_relay_limits import RelayBusy, RelayLimits
 from cloud_agent.api.deps import get_storage
 from cloud_agent.mcp import host as host_module
+from cloud_agent.workers.process_services import ListenerServices
 
 if TYPE_CHECKING:
     from collections.abc import AsyncIterator
@@ -64,6 +66,7 @@ class _SlowReader:
         self.answered = asyncio.Semaphore(0)
         self.read = asyncio.Event()
         self._app = FastAPI()
+        use_services(self._app, ListenerServices)
         self._app.include_router(mcp_relay.router)
         self._app.dependency_overrides[get_storage] = lambda: store
 

@@ -42,6 +42,7 @@
     {
       "files": [
         "src/app/(agents)/admin/measurements/Timeline.tsx",
+        "src/components/features/agents/composer/ComposerPlusMenu.tsx",
         "src/components/features/agents/conversation/recordedTurnOutputs.ts",
         "src/components/features/agents/sidebar/useConversationReadState.ts",
         "src/lib/api/agents/terminals.ts"
@@ -52,7 +53,6 @@
       "files": [
         "src/app/(agents)/admin/sandboxes/\\[sandboxId\\]/page.tsx",
         "src/components/features/agents/AgentNotifications.tsx",
-        "src/components/features/agents/composer/ComposerPlusMenu.tsx",
         "src/components/features/agents/sidebar/AccountMenu.tsx",
         "src/components/features/agents/trajectory/AssistantStepDetails.tsx",
         "src/components/features/agents/trajectory/TrajectoryInspector.tsx",
@@ -134,10 +134,6 @@
     {
       "files": ["src/components/features/agents/workspace/WorkspaceFiles.tsx"],
       "rules": { "complexity": ["error", 38] }
-    },
-    {
-      "files": ["src/app/(agents)/admin/settings/ApplicationSettingGroup.tsx"],
-      "rules": { "complexity": ["error", 40] }
     },
     {
       "files": ["src/components/features/agents/sidebar/AgentsSidebar.tsx"],

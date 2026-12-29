@@ -8,7 +8,7 @@ import { clearAgentGoal, pauseAgentGoal, resumeAgentGoal, setAgentGoal } from '@
 import { onPlatform } from '@/lib/platformTestSupport';
 import { APIError } from '@/lib/utils/errors';
 import { goalResponse } from '@/test/agentJobs';
-import { expectReady } from '@/test/heldRequest';
+import { expectReady, expectWaiting, held, press } from '@/test/heldRequest';
 
 import { GoalBar } from './GoalBar';
 import { hasActiveGoal, hasLiveWork } from './liveWork';
@@ -473,6 +473,34 @@ describe('GoalBar controls', () => {
     ).toBeInTheDocument();
     fireEvent.click(resume);
     await waitFor(() => expect(resumeAgentGoal).toHaveBeenCalledWith('thread_1'));
+  });
+
+  it('marks Resume busy while it is sent, and only held while the goal is cleared', async () => {
+    const resumed = held<ReturnType<typeof goalResponse>>();
+    const cleared = held<void>();
+    vi.mocked(resumeAgentGoal).mockReturnValueOnce(resumed.promise);
+    vi.mocked(clearAgentGoal).mockReturnValueOnce(cleared.promise);
+    render(
+      <GoalBar
+        threadId="thread_1"
+        goal={goal({ state: 'paused', pauseReason: 'user' })}
+        state={idle}
+        onChanged={() => {}}
+      />,
+    );
+    const resume = screen.getByRole('button', { name: 'Resume' });
+    press(resume);
+    expectWaiting(resume, resumeAgentGoal);
+    expect(resume).toHaveAttribute('aria-busy', 'true');
+    await resumed.answer(goalResponse(4));
+    expectReady(resume);
+
+    fireEvent.click(screen.getByRole('button', { name: 'Goal options' }));
+    fireEvent.click(screen.getByRole('menuitem', { name: 'Clear goal' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Clear goal' }));
+    expect(resume).toHaveAttribute('aria-disabled', 'true');
+    expect(resume).toHaveAttribute('aria-busy', 'false');
+    await cleared.answer();
   });
 
   it('keeps a refused write on screen and does not pretend it landed', async () => {

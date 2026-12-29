@@ -4,7 +4,7 @@ import type { RefObject } from 'react';
 import { useT } from '@/components/providers';
 import { AttachmentStrip } from '../attachments/AttachmentStrip';
 import type { useAttachments } from '../attachments/useAttachments';
-import { NEW_TASK_PROMPT_ID } from '../firstRun';
+import { NEW_TASK_PROMPT_ID } from './firstRun';
 import type { GoalCommandControls } from '../goal/useGoalCommand';
 import { ComposerCommandMenu } from './ComposerCommandMenu';
 import { isComposerSubmit } from './composerKeys';

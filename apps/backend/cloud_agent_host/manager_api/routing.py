@@ -2,10 +2,18 @@
 
 from __future__ import annotations
 
-from typing import TYPE_CHECKING, Any, TypeVar
+import functools
+from typing import TYPE_CHECKING, Any, TypeVar, get_type_hints
+
+from fastapi import HTTPException
+from fastapi.responses import Response
+from pydantic import BaseModel
+
+from cloud_agent_host.session_lifecycle import CONFLICT_HEADER
+from cloud_agent_shared.contract.call import REFUSAL_HEADER, Call, NoFields, Refusal
 
 if TYPE_CHECKING:
-    from collections.abc import Callable
+    from collections.abc import Awaitable, Callable, Mapping
 
     from fastapi import APIRouter
 
@@ -13,6 +21,8 @@ _Endpoint = TypeVar("_Endpoint", bound="Callable[..., Any]")
 
 #: Where :func:`route` records a method's verb and path.
 _ROUTE_ATTRIBUTE = "__sandbox_manager_route__"
+#: Where :func:`serves` records the call a method answers.
+_CALL_ATTRIBUTE = "__sandbox_manager_call__"
 
 
 def route(method: str, path: str) -> Callable[[_Endpoint], _Endpoint]:
@@ -25,6 +35,80 @@ def route(method: str, path: str) -> Callable[[_Endpoint], _Endpoint]:
     return declare
 
 
+class Refused(HTTPException):
+    """A route's answer that declines its call, with a sentence that says why."""
+
+    def __init__(
+        self, refusal: Refusal, detail: str, headers: Mapping[str, str] | None = None
+    ) -> None:
+        super().__init__(refusal.status, detail, dict(headers) if headers else None)
+        self.refusal = refusal
+
+
+def serves[**Params, Answer: BaseModel](
+    call: Call[Any, Answer],
+) -> Callable[[Callable[Params, Awaitable[Answer]]], Callable[Params, Awaitable[Response]]]:
+    """Declare that the decorated method answers ``call``.
+
+    It takes the request as ``body``, or as ``query`` for a GET. The answer goes out as the method
+    built it, without the fields it left unset: its caller validates it. A :class:`Refused` that it
+    raises is named to the caller if ``call`` declares that refusal.
+    """
+
+    def declare(
+        endpoint: Callable[Params, Awaitable[Answer]],
+    ) -> Callable[Params, Awaitable[Response]]:
+        @functools.wraps(endpoint)
+        async def answer(*args: Params.args, **kwargs: Params.kwargs) -> Response:
+            try:
+                built = await endpoint(*args, **kwargs)
+            except Refused as exc:
+                exc.headers = _headers_naming(exc, call)
+                raise
+            # A warning would quote a value of the answer.
+            content = built.model_dump_json(exclude_unset=True, warnings=False)
+            return Response(content, media_type="application/json")
+
+        setattr(answer, _CALL_ATTRIBUTE, call)
+        return route(call.method, call.path)(answer)
+
+    return declare
+
+
+def _headers_naming(exc: Refused, call: Call[Any, Any]) -> dict[str, str]:
+    """The headers of ``exc`` as the answer to ``call``.
+
+    They name the refusal if ``call`` declares it, in place of :data:`CONFLICT_HEADER`. A runner of
+    a build that reads only that one never sees the change: ``deploy/host/sandbox_host.sh`` stops
+    the runner and every turn before it replaces the manager. If the manager were replaced alone, a
+    turn already running would no longer learn that the new one does not know its activation. Its
+    point before the run would count as failed, and a refused ``forget-installation`` would fail
+    the turn, where both now give it back to the queue.
+    """
+    headers = dict(exc.headers or {})
+    if exc.refusal in call.refusals:
+        headers.pop(CONFLICT_HEADER, None)
+        headers[REFUSAL_HEADER] = exc.refusal.code
+    return headers
+
+
+def served_call(endpoint: object) -> Call[Any, Any] | None:
+    """The call ``endpoint`` was declared to answer with :func:`serves`, if any."""
+    call: Call[Any, Any] | None = getattr(endpoint, _CALL_ATTRIBUTE, None)
+    return call
+
+
+def _require_types(call: Call[Any, Any], endpoint: Callable[..., Any]) -> None:
+    """Refuse a method that takes or answers another type than its ``call`` says."""
+    hints = get_type_hints(endpoint)
+    taken = hints.get("query" if call.method == "GET" else "body", NoFields)
+    if taken is not call.request or hints.get("return") is not call.answer:
+        raise TypeError(
+            f"{getattr(endpoint, '__qualname__', endpoint)} takes or answers another type than "
+            f"{call.method} {call.path} declares"
+        )
+
+
 def bind(router: APIRouter, routes: object) -> None:
     """Add every route ``routes`` declares to ``router``, in the order its class declares them.
 
@@ -35,4 +119,6 @@ def bind(router: APIRouter, routes: object) -> None:
         declared = getattr(member, _ROUTE_ATTRIBUTE, None)
         if declared is not None:
             method, path = declared
+            if (call := served_call(member)) is not None:
+                _require_types(call, member)
             router.add_api_route(path, getattr(routes, name), methods=[method])

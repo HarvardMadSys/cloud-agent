@@ -23,6 +23,7 @@ from cloud_agent_shared.model_connections import (
 from cloud_agent_shared.shared_protocol import (
     CLOSED_REPOSITORIES_CAPABILITY,
     FORK_HELPER_CAPABILITY,
+    LOST_RUN_CLEANUP_CAPABILITY,
     SHARED_SANDBOX_CAPABILITY,
     SHARED_SANDBOX_HELPER_PINS,
     SHARED_SANDBOX_RUNTIME_PINS,
@@ -93,6 +94,7 @@ def _shared_live_host_capabilities(
         FORK_HELPER_CAPABILITY,
         WORKSPACE_COPY_CAPABILITY,
         CLOSED_REPOSITORIES_CAPABILITY,
+        LOST_RUN_CLEANUP_CAPABILITY,
         # Named per runtime: the sandbox manager of this same deployment takes a
         # message into a running turn only through a driver that wires it.
         *steerable,
@@ -142,8 +144,8 @@ def claim_attestation(
 ) -> dict[str, Any]:
     """Build the exact-replica proof required for every claim.
 
-    ``host_settings`` are what a turn claimed now would be handed. With ``storage_low`` the
-    claim asks only for turns of sandboxes this host already holds.
+    ``host_settings`` are what a turn claimed now would be handed. With ``storage_low``, which
+    also stands for low memory, the claim asks only for turns of sandboxes this host already holds.
     """
     stamp = backend.version_stamp()
     stamp["runner_capabilities"] = _environment_host_capabilities(backend, stamp)

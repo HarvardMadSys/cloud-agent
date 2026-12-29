@@ -89,6 +89,14 @@ running sandbox. If `prepare` cannot keep an image, it stops before it builds. I
 Docker has already lost the image, it warns and goes on, because replacing the
 containers repairs that.
 
+A source deployment that builds the sandbox image holds the image it replaces in
+the same way, as `<sandbox repository>:<project>-serving-<short image id>`. Until
+`activate`, the host starts each new chat from the image it read when it started.
+An update that fails before `activate` leaves the images held, and the next update
+that passes its readiness check releases them. Docker refuses to remove an image
+that a container uses, so the image of an existing chat stays until an update after
+its container is gone.
+
 The stop signal drains the host service: it stops claiming and waits for each
 turn child to finish its turn, without forwarding the signal to the children. A
 turn that only [waits for its owner to sign
@@ -173,7 +181,7 @@ minutes old:
 | `queued_without_host` | Waiting work has no enrolled, fresh, compatible host, accounting for retained ownership and the new-chat placement pin. A turn of a `cold` sandbox counts any Host that restores, but not the Host it left while that one still holds its container. |
 | `queue_not_starting` | Old queue heads remain, not counting those in `storage_low`, and no job is running, even if host heartbeats look healthy. |
 | `queued_for_server_update` | Some of the waiting turns can only run on a host that is online and takes no turn until it is updated, because it refuses its new sandbox manager credential. `update_outstanding` counts them. The log and the notice in Admin name the hosts. Other hosts go on. |
-| `queued_without_storage` | Some of the waiting turns need a new sandbox, for a new chat or a restore, and every host that could run them is below its [storage reserve](operations.md#how-full-is-the-sandbox-storage). `storage_low` counts them. Turns of sandboxes those hosts hold go on. |
+| `queued_without_storage` | Some of the waiting turns need a new sandbox, for a new chat or a restore, and every host that could run them is below its [storage reserve](operations.md#how-full-is-the-sandbox-storage) or [short of memory](operations.md#when-a-server-runs-short-of-memory). `storage_low` counts them. Turns of sandboxes those hosts hold go on. |
 | `sandbox_restore_failing` | Restores of at least one `cold` sandbox that a turn waits for have failed three times or more. `restore_failing` counts these sandboxes. The queue goes on; see [Restores on another host](operations.md#restoring-a-removed-hosts-sandboxes). |
 | `queue_health_unavailable` | Repeated database observations failed. |
 | `queue_recovered` | A reported problem cleared. |
@@ -309,8 +317,8 @@ metrics, as `deploy/local/docker-compose.yml` does for the MCP relay:
 `create_mcp_app`, `create_github_relay_app` or `create_model_relay_app`.
 
 **Keep it private.** No listener asks for a credential, and the API's answer
-names your Hosts and shows how busy they are. Never publish the port on a public
-address or add it to a proxy. No label holds an account, task, repository name
+names your Hosts and shows how busy they are and how many of their turns fail.
+Never publish the port on a public address or add it to a proxy. No label holds an account, task, repository name
 or raw path, or anything else a user supplies.
 
 To scrape them, run Prometheus on that network, with one job for each process:
@@ -352,7 +360,7 @@ A relay needs the same, with another port of the machine for each, such as
 | `cloud_agent_queued_turns` | Queued turns that wait for a Host. A turn behind an unfinished one of its own chat is not counted. Of a user with a limit on [running turns](operations.md#running-turns-per-user), only as many turns count as the limit lets start. |
 | `cloud_agent_oldest_queued_turn_age_seconds` | How long the turn that has waited longest for a Host has waited; 0 when none waits. A wait begins no earlier than when the turn's user was last at their limit on running turns. |
 | `cloud_agent_turn_start_wait_seconds` | Histogram: from when a turn could start (it was sent, the turn before it ended, or its user was last at their limit on running turns, whichever is latest) to when a Host first took it. |
-| `cloud_agent_turns_finished_total{result}` | Turns that ended as `succeeded`, `failed` or `cancelled`. |
+| `cloud_agent_turns_finished_total{result,host}` | Turns that ended as `succeeded`, `failed` or `cancelled`, by the Host of their last attempt. `host` is empty for a turn that ended without an attempt, or after its Host was deleted. Sum over `host` for the whole deployment. |
 | `cloud_agent_host_slots_total{host}`, `cloud_agent_host_slots_used{host}` | The slots each Host may fill, and those filled, environment runs included. Only `online` and `draining` Hosts are listed, and a draining one takes no new turns. |
 | `cloud_agent_http_requests_total{route,method,status_class}` | The process's requests by route template, method and status class (`2xx`). Requests that no route matched share `unmatched`. An upload its client abandoned counts as `client_disconnect` if no response had begun, and never as `5xx`; an abandoned upload counts as `4xx` if the process was reading a whole JSON body. A streamed answer counts by the status it began with, also when its client stops reading. The GitHub and model relays have one route for everything they forward, `/{path:path}`; a model request whose caller leaves before the provider answers counts as `4xx`. |
 | `cloud_agent_http_request_duration_seconds{route,method}` | Histogram: the time until the response starts, for requests that got one, so an event stream counts as fast however long it stays open. Hosts' long polls wait on purpose. |
@@ -392,6 +400,10 @@ next, so they miss a turn that ended between the last scrape of one process and
 the first of the next, and a turn deleted before a scrape saw it end. After more
 than an hour without a scrape they also miss turns that both began and ended
 more than an hour before the next one.
+
+`increase()` does not count the value that a series first appears with. The
+counts of a new Host are therefore 0 in the first scrape that shows them, and a
+turn that ended there before that scrape is counted in the next one.
 
 The relays serve only the `cloud_agent_http_*` and `cloud_agent_db_pool_*`
 metrics, and the GitHub relay the end of its certificate. The queue, turn and
@@ -444,6 +456,18 @@ dashboard shows those too.
 `CloudAgentHostSlotsFull` counts the free slots of a draining host, which takes
 no new turns, so it can stay silent while one drains.
 `CloudAgentQueuedTurnTooOld` still reports the turns that wait.
+
+`CloudAgentHostTurnsFailing` fires when at least five turns failed on one host in
+30 minutes and they are more than half of the turns that ended there. A turn that
+failed on one host and was run again on another counts only for the last one.
+When it fires, look in this order:
+
+1. The dashboard shows the failed turns of each host. If other hosts fail too,
+   the cause is probably a model provider.
+2. If the failed turns are all of one chat, the cause is probably that chat's
+   model key.
+3. Otherwise look for the cause on the host, in the logs of its runner and
+   sandbox manager.
 
 The API error alerts do not count the errors that a route already had when its
 first error was scraped, so a single short burst can go unreported. Errors that

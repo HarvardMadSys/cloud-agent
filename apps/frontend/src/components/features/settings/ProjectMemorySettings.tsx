@@ -1,14 +1,17 @@
 'use client';
 
 import { ErrorText } from '@/components/ui/ErrorText';
-import { useCallback, useEffect, useId, useRef, useState } from 'react';
+import { useId, useState } from 'react';
 import { useAuth, useLocale } from '@/components/providers';
+import { useRead } from '@/components/providers/useRead';
 import { Select } from '@/components/ui/Select';
 import { RefreshButton } from '@/components/ui/RefreshButton';
 import { memoryProjectLabel } from '@/lib/api/memoryProjectLabels';
 import { MemoryScopePanel } from './MemoryScopePanel';
 import { SettingsGroup, SettingsRow, SettingsSection } from './layout';
 import { memoryProjects } from './settingsReads';
+
+const NONE: string[] = [];
 
 /** Per-repository or Named Project memory, chosen from scopes the user works in. */
 export function ProjectMemorySettings() {
@@ -29,44 +32,19 @@ export function ProjectMemorySettings() {
 
 function ProjectMemorySelector({ account }: { account: string }) {
   const { t } = useLocale();
-  const [projects, setProjects] = useState(() => memoryProjects.last(account) ?? []);
-  const [repo, setRepo] = useState(projects[0] ?? '');
-  const [loading, setLoading] = useState(false);
-  const [error, setError] = useState(false);
-  /** The read sent last: the only one that may land, and none once the page is left. */
-  const latest = useRef(0);
+  const read = useRead(memoryProjects, []);
+  const projects = read.data ?? NONE;
+  const loading = read.loading || read.refreshing;
+  const [chosen, setChosen] = useState(projects[0] ?? '');
+  // One that is no longer listed gives way to the first, for good.
+  const repo = projects.includes(chosen) ? chosen : (projects[0] ?? '');
+  if (repo !== chosen) setChosen(repo);
   const selectId = useId();
   const [slot, setSlot] = useState<HTMLElement | null>(null);
 
-  const loadProjects = useCallback(
-    async (opening = false) => {
-      const request = ++latest.current;
-      setLoading(!opening || memoryProjects.last(account) === null);
-      setError(false);
-      try {
-        const next = await (opening ? memoryProjects.read : memoryProjects.reread)(account);
-        if (request !== latest.current) return;
-        setProjects(next);
-        setRepo((current) => (next.includes(current) ? current : (next[0] ?? '')));
-      } catch {
-        if (request === latest.current) setError(true);
-      } finally {
-        if (request === latest.current) setLoading(false);
-      }
-    },
-    [account],
-  );
-
-  useEffect(() => {
-    void loadProjects(true);
-    return () => {
-      latest.current += 1;
-    };
-  }, [loadProjects]);
-
   const notice = loading ? (
     <span role="status">{t('settings.projectMemory.loadingProjects')}</span>
-  ) : error ? (
+  ) : read.error !== null ? (
     <ErrorText as="span" role="alert">
       {t('settings.projectMemory.projectsError')}
     </ErrorText>
@@ -86,7 +64,7 @@ function ProjectMemorySelector({ account }: { account: string }) {
           <Select
             id={selectId}
             value={repo}
-            onValueChange={setRepo}
+            onValueChange={setChosen}
             disabled={loading || projects.length === 0}
             className="ui-input w-56 max-w-full text-[13px]"
             options={[
@@ -102,7 +80,7 @@ function ProjectMemorySelector({ account }: { account: string }) {
           <RefreshButton
             label={t('settings.projectMemory.refreshProjects')}
             busy={loading}
-            onClick={() => void loadProjects()}
+            onClick={() => void read.refresh()}
           />
           <span ref={setSlot} className="contents" />
         </>

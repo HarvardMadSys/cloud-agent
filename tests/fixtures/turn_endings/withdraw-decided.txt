@@ -1,0 +1,24 @@
+The controller decides that the goal is complete while a round is queued.
+
+locks, in order
+  - agent_threads chat-1: no key update
+  - agent_environment_bindings #1: key share
+    agent_jobs turn-2: no key update
+    agent_notification_changes turn-2 job: no key update
+
+rows
+agent_jobs turn-2: updated
+  state: "queued" -> "cancelled"
+  cancel_requested: false -> true
+  terminal_resume_pending: false -> true
+  renewed updated_at, revision
+agent_notification_changes turn-2 job: updated
+  terminal: false -> true
+  renewed change_xid, changed_at
+agent_threads chat-1: updated
+  goal_state: "active" -> "complete"
+  goal_revision: 1 -> 2
+  goal_completion_basis: null -> "agent_reported"
+  goal_completed_by_job_id: null -> "turn-1"
+  queue_settled_job_id: null -> "turn-2"
+  renewed updated_at, goal_updated_at, revision, last_activity_at

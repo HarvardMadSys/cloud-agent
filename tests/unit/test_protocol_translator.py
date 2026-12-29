@@ -23,6 +23,7 @@ from tests.support.compat_cli import write_wrapper
 from cloud_agent_host import protocol_translator as compat_server
 from cloud_agent_host.member_setup.compat_helper import helper_archive
 from cloud_agent_host.protocol_translator import Binding, LaunchError, _Server
+from cloud_agent_shared.model_request import read_model_request
 from cloud_agent_shared.protocol_compat import (
     CATALOG_PLACEHOLDER,
     ORIGIN_PLACEHOLDER,
@@ -252,11 +253,16 @@ def test_a_translated_request_is_measured_as_the_cli_sent_it(service, upstream, 
     else:
         body = _body(binding, instructions="be brief", tools=tools)
     assert _call(port, _path(binding), token=_TOKEN, body=body)[0] == 200
-    (line,) = written
-    record = read_record(line.decode().rstrip("\n"))
+    prefix, ended = (line.decode().rstrip("\n") for line in written)
+    record = read_record(prefix)
     assert record["mode"] == "translated" and record["protocol"] == binding.client
     assert record["system"]["chars"] == len("be brief")
     assert record["entries"][0][0] == "shell"
+    # What went to the provider is another request: in its own protocol, for the bound model.
+    request = read_model_request(ended)
+    assert request["mode"] == "translated" and request["protocol"] == "chat_completions"
+    assert request["model"] == binding.model and request["outcome"] == "completed"
+    assert request["request_bytes"] == len(json.dumps(upstream.requests[-1]["body"]))
 
 
 def test_the_model_cannot_be_chosen_by_the_caller(service, upstream):
@@ -280,7 +286,8 @@ def test_the_model_cannot_be_chosen_by_the_caller(service, upstream):
     ],
     ids=["truncated", "malformed-after-finish", "non-object-after-finish"],
 )
-def test_a_broken_stream_is_a_failure_not_a_success(service, upstream, data):
+def test_a_broken_stream_is_a_failure_not_a_success(service, upstream, data, monkeypatch):
+    requests = _request_records(monkeypatch)
     binding, port = service
     upstream.respond = lambda handler, body: upstream.stream(handler, data)
     _status, text = _call(port, _path(binding), token=_TOKEN, body=_body(binding))
@@ -288,6 +295,87 @@ def test_a_broken_stream_is_a_failure_not_a_success(service, upstream, data):
         assert "response.failed" in text and "response.completed" not in text
     else:
         assert "event: error" in text and "message_stop" not in text
+    _wait_until(requests)
+    assert [(one["outcome"], one["status_code"]) for one in requests] == [("failed", 200)]
+
+
+@pytest.mark.parametrize("client", ["responses", "anthropic_messages"])
+@pytest.mark.parametrize(
+    ("answer", "status"),
+    [("refusal", 429), ("broken stream", 200)],
+    ids=["refusal", "broken-stream"],
+)
+def test_a_request_is_recorded_before_the_cli_hears_that_it_failed(
+    upstream, monkeypatch, client, answer, status
+):
+    requests = _request_records(monkeypatch)
+    emit = compat_server.emit_record
+
+    def slow(line: bytes) -> bool:
+        time.sleep(0.2)
+        return emit(line)
+
+    monkeypatch.setattr(compat_server, "emit_record", slow)
+
+    def refused(handler, body):
+        handler.send_response(429)
+        handler.send_header("content-length", "2")
+        handler.end_headers()
+        handler.wfile.write(b"{}")
+
+    def broken(handler, body):
+        upstream.stream(handler, _sse(_chunk("partial"), done=False))
+
+    upstream.respond = refused if answer == "refusal" else broken
+    binding = _binding(client)
+    server, port = _serve(binding)
+    connection = http.client.HTTPConnection("127.0.0.1", port, timeout=10)
+    try:
+        connection.request(
+            "POST",
+            _path(binding),
+            body=json.dumps(_body(binding)),
+            headers={"authorization": f"Bearer {_TOKEN}"},
+        )
+        response = connection.getresponse()
+        if answer == "refusal":
+            response.read()
+        else:
+            # As far as the event a CLI takes for the end, not to the end of the connection.
+            last = b"response.failed" if client == "responses" else b"event: error"
+            text = b""
+            while last not in text or not text.endswith(b"\n\n"):
+                piece = response.read1(65536)
+                assert piece, text
+                text += piece
+        # The CLI's turn can end here.
+        assert [(one["outcome"], one["status_code"]) for one in requests] == [("failed", status)]
+    finally:
+        connection.close()
+        server.shutdown()
+        server.server_close()
+
+
+def _request_records(monkeypatch) -> list[dict[str, Any]]:
+    """The records of ended requests, as the service writes them."""
+    requests: list[dict[str, Any]] = []
+
+    def emit(line: bytes) -> bool:
+        record = read_model_request(line.decode().rstrip("\n"))
+        if record is not None:
+            requests.append(record)
+        return True
+
+    monkeypatch.setattr(compat_server, "emit_record", emit)
+    return requests
+
+
+def _wait_until(filled: list[Any], count: int = 1) -> None:
+    """Wait for ``count`` records: the service writes one after it has answered."""
+    deadline = time.monotonic() + 10
+    while len(filled) < count:
+        assert time.monotonic() < deadline
+        time.sleep(0.01)
 
 
 @pytest.mark.parametrize("client", ["responses", "anthropic_messages"])
@@ -458,12 +546,15 @@ def _assert_seen_soon(seen: list[float], closed_at: float) -> None:
     assert seen[0] - closed_at < 3.0
 
 
-def test_a_cancel_before_the_provider_answers_closes_its_request(service, upstream):
+def test_a_cancel_before_the_provider_answers_closes_its_request(service, upstream, monkeypatch):
+    requests = _request_records(monkeypatch)
     binding, port = service
     seen: list[float] = []
     # A provider still prefilling: no headers yet.
     upstream.respond = lambda handler, body: _wait_for_client_close(handler, seen)
     _assert_seen_soon(seen, _cancel_after(port, binding, None))
+    _wait_until(requests)
+    assert [(one["outcome"], one["status_code"]) for one in requests] == [("cancelled", None)]
 
 
 def _chunk_until_closed(handler, data: bytes, seen: list[float]) -> None:
@@ -577,7 +668,10 @@ def test_an_answer_that_ends_with_its_connection_is_not_kept(service, upstream, 
     assert upstream.ports()[2] != first
 
 
-def test_an_error_answer_is_relayed_without_its_body_and_not_kept(service, upstream, kept):
+def test_an_error_answer_is_relayed_without_its_body_and_not_kept(
+    service, upstream, kept, monkeypatch
+):
+    requests = _request_records(monkeypatch)
     binding, port = service
     upstream.respond = _kept
     _answered(port, binding)
@@ -595,6 +689,11 @@ def test_an_error_answer_is_relayed_without_its_body_and_not_kept(service, upstr
     status, text = _call(port, _path(binding), token=_TOKEN, body=_body(binding))
     assert status == 429 and "answered HTTP 429" in text
     assert "slow down" not in text and _KEY not in text
+    _wait_until(requests, 2)
+    assert [(one["outcome"], one["status_code"]) for one in requests] == [
+        ("completed", 200),
+        ("failed", 429),
+    ]
     # Its body unread, the connection is closed, though the provider kept it.
     upstream.wait_until(lambda: first in upstream.ended)
     upstream.respond = _kept
