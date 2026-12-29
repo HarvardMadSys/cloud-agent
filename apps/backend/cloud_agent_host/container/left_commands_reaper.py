@@ -36,6 +36,8 @@ if TYPE_CHECKING:
 
 MAX_PROCESSES = 4096
 MAX_REQUEST_BYTES = 2_000_000
+#: How often an empty environment is read, 10 ms apart, before it counts as one.
+ENVIRONMENT_READS = 20
 
 #: A process: its PID and start time, which a later process given the same PID does not share.
 Identity = tuple[int, int]
@@ -135,12 +137,21 @@ def open_sign_ins(processes: dict[int, Process], *, resident: set[Identity]) -> 
 
 
 def has_environment(pid: int, entry: str) -> bool:
-    """Whether process ``pid`` was started with ``entry`` (``NAME=value``) in its environment."""
-    try:
-        with open(f"/proc/{pid}/environ", "rb") as handle:
-            return entry.encode() in handle.read().split(b"\0")
-    except OSError:
-        return False
+    """Whether process ``pid`` was started with ``entry`` (``NAME=value``) in its environment.
+
+    The kernel shows an empty environment while a process is in an exec, so an empty one is read
+    again. One that stays empty has no entry.
+    """
+    for _ in range(ENVIRONMENT_READS):
+        try:
+            with open(f"/proc/{pid}/environ", "rb") as handle:
+                environment = handle.read()
+        except OSError:
+            return False
+        if environment:
+            return entry.encode() in environment.split(b"\0")
+        time.sleep(0.01)
+    return False
 
 
 def kept_by_census(processes: dict[int, Process], *, baseline: set[Identity]) -> set[int]:

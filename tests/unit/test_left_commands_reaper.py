@@ -377,6 +377,25 @@ def test_a_process_tells_the_environment_it_was_started_with():
     assert not reaper.has_environment(process.pid, "SIGN_IN=/logins/one"), "it has ended"
 
 
+@pytest.mark.parametrize(
+    ("reads", "found"),
+    [
+        ([b"", b"", b"PATH=/bin\0SIGN_IN=/logins/one\0"], True),
+        ([b"", b"PATH=/bin\0SIGN_IN=/logins/two\0"], False),
+        ([b""] * reaper.ENVIRONMENT_READS, False),
+    ],
+)
+def test_an_environment_that_an_exec_hides_is_read_again(monkeypatch, reads, found):
+    """A sign-in whose program is just starting would otherwise end as an earlier chat's."""
+    left = list(reads)
+    pauses: list[float] = []
+    monkeypatch.setattr(reaper.time, "sleep", pauses.append)
+    monkeypatch.setattr(reaper, "open", lambda _path, _mode: io.BytesIO(left.pop(0)), raising=False)
+    assert reaper.has_environment(30, "SIGN_IN=/logins/one") is found
+    assert left == []
+    assert pauses == [0.01] * reads.count(b""), "reads in a row could all fall in one exec"
+
+
 def test_before_a_new_cli_only_an_open_sign_in_and_the_launch_itself_stay(monkeypatch):
     """The steps of a launch run in one exec: this program ends neither them nor the sign-in."""
     left = {50: Process(500, _CLI, 50), 60: Process(600, _INIT, 60)}
