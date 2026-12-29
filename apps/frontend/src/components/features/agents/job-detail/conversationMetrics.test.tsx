@@ -193,6 +193,7 @@ describe('ConversationMetricsProvider', () => {
             status: 'finished',
             tool_time_ms: 1_000,
             tool_timing_exact: true,
+            whole: true,
           },
         ],
       })),

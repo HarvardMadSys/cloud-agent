@@ -58,6 +58,7 @@ const TIMED: AgentTrajectoryAttemptTimingApi = {
   status: 'finished',
   tool_time_ms: 16_000,
   tool_timing_exact: true,
+  whole: true,
 };
 
 const JOB = {

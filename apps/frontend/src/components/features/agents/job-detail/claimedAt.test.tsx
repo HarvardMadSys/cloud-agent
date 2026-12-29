@@ -43,6 +43,7 @@ function timing(job_id: string, claims: number[]): AgentTrajectoryJobTimingApi {
       duration_ms: 60_000,
       tool_time_ms: null,
       tool_timing_exact: false,
+      whole: true,
     })),
   };
 }

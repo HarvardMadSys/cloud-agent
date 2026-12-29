@@ -126,6 +126,7 @@ async function show(ids: number[], shown: Shown = {}) {
         duration_ms: 10_000,
         tool_time_ms: null,
         tool_timing_exact: false,
+        whole: true,
       })),
     })),
   }));

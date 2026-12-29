@@ -47,6 +47,7 @@ const timed = (
   status: 'finished',
   tool_time_ms: 15_000,
   tool_timing_exact: true,
+  whole: true,
   ...fields,
 });
 

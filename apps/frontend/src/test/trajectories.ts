@@ -42,6 +42,7 @@ export function attemptTrajectory(
     status: 'finished',
     tool_time_ms: null,
     tool_timing_exact: false,
+    whole: true,
     spans: [],
     spans_cut: false,
     ...fields,
