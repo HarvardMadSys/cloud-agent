@@ -1,5 +1,6 @@
 'use client';
 
+import { buttonClass } from '@/components/ui/Button';
 import { useT } from '@/components/providers';
 import type { AgentConfigApi } from '@/lib/api/agents';
 import type { ModelSignInOffer } from '@/lib/api/modelConnections';
@@ -80,7 +81,9 @@ export function ModelConnectionNotice({
       <p className="text-sm leading-6 text-secondary">{copy.description}</p>
       {copy.signIn ? <ModelSignInButton offer={copy.signIn} /> : null}
       {copy.action ? (
-        <ModelConnectionsLink className="ui-button ui-button-secondary max-w-full whitespace-normal">
+        <ModelConnectionsLink
+          className={`${buttonClass('secondary')} max-w-full whitespace-normal`}
+        >
           {t(copy.action)}
         </ModelConnectionsLink>
       ) : null}

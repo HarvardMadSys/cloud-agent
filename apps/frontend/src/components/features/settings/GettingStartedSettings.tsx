@@ -14,7 +14,7 @@ import { lastAgentConfig } from '@/components/features/agents/lastAgentConfig';
 import { useT } from '@/components/providers';
 import { useSignedInAccount } from '@/components/providers/AuthProvider';
 import { useSiteConfig } from '@/components/providers/SiteConfigProvider';
-import { Button } from '@/components/ui/Button';
+import { Button, buttonClass } from '@/components/ui/Button';
 import { SettingsGroup, SettingsRow } from '@/components/ui/SettingsRows';
 import { StatusText } from '@/components/ui/StatusText';
 import '@/lib/i18n/dictionaries/settings';
@@ -32,8 +32,6 @@ const GITHUB_ABOUT = {
   connect: 'gettingStarted.connectAbout',
   repository: 'gettingStarted.repositoryAbout',
 } as const;
-
-const ACTION = 'ui-button shrink-0 ui-button-held';
 
 /** The steps; until `/config` is read for them, as the app's last read of it has them. */
 function useSteps() {
@@ -98,7 +96,8 @@ function StepRow({
     );
   }
 
-  const className = `${ACTION} ${next ? 'ui-button-secondary' : 'ui-button-ghost ui-ghost-end'}`;
+  const look = next ? 'secondary' : 'ghost';
+  const place = next ? 'shrink-0' : 'shrink-0 ui-ghost-end';
   const verb = (
     <>
       <span aria-hidden="true">
@@ -123,7 +122,7 @@ function StepRow({
                 step={step.id}
                 describedBy={aboutId}
                 trip={trip}
-                className={`${ACTION} ui-button-secondary mt-3`}
+                className={`${buttonClass('secondary')} ui-button-held mt-3 shrink-0`}
               >
                 {(leaving) =>
                   leaving ? t('connect.leaving') : t('gettingStarted.continueToGitHub')
@@ -133,23 +132,23 @@ function StepRow({
           ) : null
         }
       >
-        <button
-          type="button"
+        <Button
+          look={look}
           aria-expanded={open}
           aria-controls={open ? panelId : undefined}
           onClick={onToggle}
-          className={`${className} gap-1.5`}
+          className={`${place} gap-1.5`}
         >
           {verb}
           <DisclosureChevron open={open} className="text-muted" />
-        </button>
+        </Button>
       </SettingsRow>
     );
   }
 
   return (
     <SettingsRow as="li" title={title}>
-      <StepAction step={step.id} className={className}>
+      <StepAction step={step.id} className={`${buttonClass(look)} ui-button-held ${place}`}>
         {() => verb}
       </StepAction>
     </SettingsRow>

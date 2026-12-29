@@ -10,6 +10,7 @@ import {
   type RefObject,
 } from 'react';
 import { useLocale, useT } from '@/components/providers';
+import { Button, buttonClass } from '@/components/ui/Button';
 import { useApplePlatform } from '@/lib/keyboardShortcutPreferences';
 import { Tooltip } from '@/components/ui/Tooltip';
 import {
@@ -225,8 +226,9 @@ export function ChangesSlot({ count, onOpen }: { count: ShownChangeCount; onOpen
   );
 }
 
-const STOP_BUTTON =
-  'ui-button ui-button-secondary min-h-9 min-w-9 whitespace-nowrap text-[13px] [@media(pointer:coarse)]:min-h-11 [@media(pointer:coarse)]:min-w-11';
+const STOP_PLACE =
+  'min-h-9 min-w-9 whitespace-nowrap [@media(pointer:coarse)]:min-h-11 [@media(pointer:coarse)]:min-w-11';
+const STOP_SIZE = `${buttonClass('secondary', 'sm')} ${STOP_PLACE}`;
 
 function StopFace({ label, shortcut }: { label: string; shortcut: boolean }) {
   return (
@@ -285,26 +287,26 @@ export function StopSlot({
     };
   }, [live, said]);
   const sizes = [
-    <span key="stop" className={STOP_BUTTON}>
+    <span key="stop" className={STOP_SIZE}>
       <StopFace label={t('jobPage.stop')} shortcut />
     </span>,
-    <span key="stopping" className={`agent-conversation-stopping-size ${STOP_BUTTON}`}>
+    <span key="stopping" className={`agent-conversation-stopping-size ${STOP_SIZE}`}>
       <StopFace label={t('jobPage.stopping')} shortcut={false} />
     </span>,
   ];
   return (
     <HeaderSlot shown={live} sizes={sizes}>
       {/* Held while it stops, not disabled: a browser takes focus from a disabled control. */}
-      <button
+      <Button
+        size="sm"
         ref={button}
-        type="button"
-        onClick={held ? undefined : onStop}
-        aria-disabled={held || undefined}
+        onClick={onStop}
+        held={held || undefined}
         title={t('jobPage.stopTitle')}
-        className={`${STOP_BUTTON} ui-button-held w-full`}
+        className={`${STOP_PLACE} w-full`}
       >
         <StopFace label={t(held ? 'jobPage.stopping' : 'jobPage.stop')} shortcut={!held} />
-      </button>
+      </Button>
     </HeaderSlot>
   );
 }
