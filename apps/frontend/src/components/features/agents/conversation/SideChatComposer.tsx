@@ -20,7 +20,7 @@ import { sideChatBusy } from './sideChatState';
 export function SideChatComposer({
   send,
   attachments,
-  setActionError,
+  onError,
   draft,
   text,
   userId,
@@ -46,7 +46,7 @@ export function SideChatComposer({
     ReturnType<typeof useAttachments>,
     'entries' | 'remove' | 'onPaste' | 'addDropped' | 'uploading'
   >;
-  setActionError: (error: string | null) => void;
+  onError: (error: string | null) => void;
   draft: ComposerDraftStore;
   /** What the draft says now. */
   text: string;
@@ -77,7 +77,7 @@ export function SideChatComposer({
   const takesFiles = ready && !unavailable && Boolean(userId) && !submitting;
   const drop = useFileDrop({
     disabled: !takesFiles,
-    onDrop: (files) => void attachments.addDropped(files, setActionError),
+    onDrop: (files) => void attachments.addDropped(files, onError),
   });
   return (
     <form
