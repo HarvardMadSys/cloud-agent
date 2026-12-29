@@ -421,7 +421,10 @@ async def _alert_test(monkeypatch):
         {"alert_webhook_url": f"https://alerts.example/hooks/{SECRET}"}
     )
     app = FastAPI()
-    app.state.storage = SimpleNamespace(settings=repository, audit=audit, local_accounts=attempts)
+    use_services(
+        app,
+        storage=SimpleNamespace(settings=repository, audit=audit, local_accounts=attempts),
+    )
     app.include_router(admin_settings.router)
     async with AsyncClient(
         transport=ASGITransport(app=app), base_url="http://test", headers=ADMIN
