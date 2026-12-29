@@ -18542,6 +18542,12 @@
         "title": "EnvironmentListEntry",
         "type": "object"
       },
+      "EnvironmentPreparationReceipt": {
+        "additionalProperties": true,
+        "description": "What the workspace host answers a preparation with.",
+        "title": "EnvironmentPreparationReceipt",
+        "type": "object"
+      },
       "EnvironmentRunView": {
         "additionalProperties": false,
         "description": "An environment test or snapshot build.",
@@ -51919,7 +51925,7 @@
     },
     "/v1/agent/jobs/{job_id}/thread/environment/retry": {
       "post": {
-        "description": "Retry failed preparation using the same workspace binding.",
+        "description": "Retry failed preparation using the same workspace binding.\n\nThe scripts run before the answer, which can take minutes.",
         "operationId": "retry_preparation_v1_agent_jobs__job_id__thread_environment_retry_post",
         "parameters": [
           {
@@ -51953,13 +51959,16 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "additionalProperties": true,
-                  "title": "Response Retry Preparation V1 Agent Jobs  Job Id  Thread Environment Retry Post",
-                  "type": "object"
+                  "$ref": "#/components/schemas/EnvironmentPreparationReceipt"
+                }
+              },
+              "text/event-stream": {
+                "schema": {
+                  "type": "string"
                 }
               }
             },
-            "description": "Successful Response"
+            "description": "What the host answered. A client that accepts `text/event-stream` is sent, once the host is asked, a `progress` event `{\"state\": \"preparing\"}`, and then one `answer` event with the `status` and `body` of the answer."
           },
           "422": {
             "content": {

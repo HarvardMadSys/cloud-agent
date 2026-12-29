@@ -22,6 +22,7 @@
         "src/app/(agents)/admin/conversations/filters.ts",
         "src/app/(agents)/admin/hosts/CapacityChart.tsx",
         "src/components/features/agents/composer/PendingMessageQueue.tsx",
+        "src/components/features/agents/environment/WorkspaceEnvironment.tsx",
         "src/components/features/settings/ProfileSettings.tsx"
       ],
       "rules": { "complexity": ["error", 18] }
@@ -62,7 +63,6 @@
     {
       "files": [
         "src/components/features/agents/composer/TaskComposer.tsx",
-        "src/components/features/agents/environment/WorkspaceEnvironment.tsx",
         "src/components/features/agents/mcp/McpAddDialog.tsx"
       ],
       "rules": { "complexity": ["error", 22] }

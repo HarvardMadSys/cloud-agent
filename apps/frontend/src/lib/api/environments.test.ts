@@ -1,6 +1,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import {
   copyEnvironment,
+  retryWorkspaceEnvironment,
   saveEnvironment,
   saveGlobalVariables,
   startEnvironmentAction,
@@ -8,6 +9,7 @@ import {
 } from './environments';
 import { variableEdits } from '@/components/features/agents/environment/VariableEditor';
 import * as client from './client';
+import { sseResponse } from './responseTestSupport';
 
 afterEach(() => vi.restoreAllMocks());
 const variables = [
@@ -164,5 +166,25 @@ describe('environment credentials and commands', () => {
     );
     expect(keys[1]).toBe(keys[0]);
     expect(new Set(keys).size).toBe(3);
+  });
+});
+
+describe('retrying the preparation of a workspace', () => {
+  it('reads a stream, which a proxy does not give up while the scripts run', async () => {
+    const answer = (status: number, body: unknown) =>
+      sseResponse([
+        'event: progress\ndata: {"state":"preparing"}\n\n',
+        ': keepalive\n\n',
+        `event: answer\ndata: ${JSON.stringify({ status, body })}\n\n`,
+      ]);
+    const fetch = vi
+      .spyOn(client, 'fetchWithAuth')
+      .mockResolvedValueOnce(answer(200, { steps: [] }))
+      .mockResolvedValueOnce(answer(503, { detail: 'Host is unavailable' }));
+    expect(await retryWorkspaceEnvironment('job')).toEqual({ steps: [] });
+    const [path, init] = fetch.mock.calls[0];
+    expect(path).toBe('/v1/agent/jobs/job/thread/environment/retry');
+    expect(new Headers(init?.headers).get('Accept')).toBe('text/event-stream');
+    await expect(retryWorkspaceEnvironment('job')).rejects.toThrow('Host is unavailable');
   });
 });

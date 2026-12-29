@@ -444,3 +444,58 @@ describe('an action outliving its panel', () => {
     expect(keys[1]).not.toBe(keys[0]);
   });
 });
+
+it('follows a retry whose connection was lost, and shows no failure once it has worked', async () => {
+  vi.useFakeTimers({ shouldAdvanceTime: true });
+  try {
+    const at = (state: EnvironmentBinding['steps'][number]['state']) => ({
+      ...binding,
+      steps: [{ phase: 'setup' as const, state, output: '' }],
+    });
+    vi.mocked(getWorkspaceEnvironment).mockResolvedValue(at('failed'));
+    vi.mocked(retryWorkspaceEnvironment).mockRejectedValue(new Error('Connection lost'));
+    render(<WorkspaceEnvironment jobId="job" repo="org/repo" onTerminal={() => {}} />);
+    fireEvent.click(await screen.findByRole('button', { name: 'environment.retryPreparation' }));
+    expect(await screen.findByRole('alert')).toHaveTextContent('Connection lost');
+
+    vi.mocked(retryWorkspaceEnvironment).mockImplementation(async () => {
+      vi.mocked(getWorkspaceEnvironment).mockResolvedValue(at('running'));
+      throw new Error('Connection lost');
+    });
+    fireEvent.click(screen.getByRole('button', { name: 'environment.retryPreparation' }));
+    // Read again at once, not at the next poll.
+    expect(await screen.findByText('environment.status.preparing')).toBeInTheDocument();
+    expect(screen.queryByRole('alert')).toBeNull();
+    vi.mocked(getWorkspaceEnvironment).mockResolvedValue(at('succeeded'));
+    await act(() => vi.advanceTimersByTimeAsync(5_000));
+    expect(screen.getByText('environment.status.ready')).toBeInTheDocument();
+    expect(screen.queryByRole('alert')).toBeNull();
+  } finally {
+    vi.useRealTimers();
+  }
+});
+
+it('shows the steps while a retry is out, and holds no other button for it', async () => {
+  vi.useFakeTimers({ shouldAdvanceTime: true });
+  try {
+    vi.mocked(getWorkspaceEnvironment).mockResolvedValue({
+      ...binding,
+      steps: [{ phase: 'setup', state: 'failed', output: '' }],
+    });
+    vi.mocked(retryWorkspaceEnvironment).mockReturnValue(new Promise(() => {}));
+    render(<WorkspaceEnvironment jobId="job" repo="org/repo" onTerminal={() => {}} />);
+    fireEvent.click(await screen.findByRole('button', { name: 'environment.retryPreparation' }));
+    vi.mocked(getWorkspaceEnvironment).mockResolvedValue({
+      ...binding,
+      steps: [{ phase: 'setup', state: 'running', output: '' }],
+    });
+    await act(() => vi.advanceTimersByTimeAsync(5_000));
+    expect(screen.getByText('environment.status.preparing')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'environment.editSaved' })).toHaveAttribute(
+      'aria-disabled',
+      'false',
+    );
+  } finally {
+    vi.useRealTimers();
+  }
+});

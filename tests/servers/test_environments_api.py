@@ -2,10 +2,11 @@
 
 from __future__ import annotations
 
+import json
 from datetime import UTC, datetime
 from types import SimpleNamespace
 from typing import Any
-from unittest.mock import AsyncMock
+from unittest.mock import AsyncMock, call
 
 import pytest
 from fastapi import FastAPI
@@ -453,16 +454,27 @@ async def test_a_preparation_retry_counts_its_start_once_the_host_answered(monke
     app.dependency_overrides[require_agent_owner] = lambda: {"user_id": "alice"}
 
     async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as http:
-        response = await http.post("/v1/agent/jobs/job/thread/environment/retry")
+        path = "/v1/agent/jobs/job/thread/environment/retry"
+        response = await http.post(path)
+        streamed = await http.post(path, headers={"Accept": "text/event-stream"})
 
-    broker.register_shared_sandbox.assert_awaited_once()
+    assert broker.register_shared_sandbox.await_count == 2
     if answers:
         assert (response.status_code, response.json()) == (200, receipt)
-        sandbox.fence_workspace_start.assert_awaited_once_with(
-            thread_id="thread", host="runner-a", generation=3
+        # A client that reads a stream hears at once that the scripts run, which can take minutes.
+        assert streamed.headers["content-type"].startswith("text/event-stream")
+        progress, answer = (
+            json.loads(frame.partition("data: ")[2])
+            for frame in streamed.text.strip().split("\n\n")
+        )
+        assert progress == {"state": "preparing"}
+        assert answer == {"status": 200, "body": receipt}
+        assert (
+            sandbox.fence_workspace_start.await_args_list
+            == [call(thread_id="thread", host="runner-a", generation=3)] * 2
         )
     else:
-        assert response.status_code == 503
+        assert response.status_code == streamed.status_code == 503
         sandbox.fence_workspace_start.assert_not_awaited()
 
 
