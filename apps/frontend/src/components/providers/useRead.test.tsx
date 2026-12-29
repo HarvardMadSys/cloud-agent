@@ -2,6 +2,7 @@
 import { act, cleanup, renderHook } from '@testing-library/react';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { clearAccountResources } from '@/components/features/profile/accountResource';
+import { appQueryClient } from '@/lib/query/appQueryClient';
 import { keptRead } from '@/lib/query/keptRead';
 import { held } from '@/test/heldRequest';
 import { useRead } from './useRead';
@@ -118,6 +119,19 @@ it('does not show the failure of an earlier visit while it reads', async () => {
   expect(next.shown()).toMatchObject({ error: new Error('still offline'), failures: 1 });
 });
 
+it('shows a failure after the cache has let the read go and begun it anew', async () => {
+  const first = await open();
+  await sent[0].refuse(new Error('offline'));
+  first.unmount();
+  const next = await open();
+  await act(async () => {
+    appQueryClient.removeQueries({ queryKey: rows.keyOf('alice', 'a') });
+    void rows.read('alice', 'a').catch(() => undefined);
+  });
+  await sent.at(-1)!.refuse(new Error('still offline'));
+  expect(next.shown()).toMatchObject({ error: new Error('still offline'), failures: 1 });
+});
+
 it('shows what a change left, not the answer of a read sent before it', async () => {
   const view = await open();
   await sent[0].answer(['one', 'two']);
@@ -129,6 +143,25 @@ it('shows what a change left, not the answer of a read sent before it', async ()
   expect(view.shown().data).toEqual(['two']);
   await act(async () => view.shown().replace(['three']));
   expect(view.shown()).toMatchObject({ data: ['three'], refreshing: false });
+});
+
+it('shows a change to rows it could not read again, but not on the next visit', async () => {
+  const view = await open();
+  await sent[0].answer(['one', 'two']);
+  act(() => void view.shown().refresh());
+  await act(async () => {});
+  await sent[1].refuse(new Error('offline'));
+  await act(async () => view.shown().replace((old) => old.filter((row) => row !== 'one')));
+  expect(view.shown()).toMatchObject({ data: ['two'], error: new Error('offline') });
+
+  // A read sent before a change does not bring the row back.
+  act(() => void view.shown().refresh());
+  await act(async () => {});
+  await act(async () => view.shown().replace((old) => [...old, 'three']));
+  await sent[2].answer(['one', 'two']);
+  expect(view.shown().data).toEqual(['two', 'three']);
+  view.unmount();
+  expect((await open()).shown()).toMatchObject({ data: null, loading: true });
 });
 
 it('reads again after a change to rows it has not read', async () => {

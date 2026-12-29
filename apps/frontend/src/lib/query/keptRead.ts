@@ -38,7 +38,8 @@ export interface KeptRead<T, A extends readonly unknown[]> {
 /**
  * A read whose last answer its view shows at once on the next visit, while it reads again. The
  * answers are in the app's query cache, under `name` and the account they were read for, and a
- * change of session empties it. Without an account nothing is kept, and each read asks the server.
+ * change of session empties it. Without an account nothing is kept, and each read asks the server;
+ * `useRead` then keeps the answer for as long as its view.
  *
  * `most` is how many answers are kept, the latest ones, where the arguments can be anything, such
  * as the words of a search. `key` is which of them tell two answers apart, where not all do: of a

@@ -55,9 +55,9 @@ function useHistory(range: UsageRangePreset) {
     reading: loading || retrying,
     settled,
     retrying,
+    // One outage fails both, and one press reads both again.
     retry: () => {
-      void tokens.refresh();
-      void resources.refresh();
+      for (const half of [tokens, resources]) if (half.error !== null) void half.refresh();
     },
   };
 }

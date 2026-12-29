@@ -29,7 +29,8 @@ export interface Read<T> extends Shown<T> {
   refresh: () => Promise<T | null>;
   /**
    * Shows what a change left, ahead of a read under way. Where `next` is made from the answer
-   * before and there is none, it reads instead.
+   * before and there is none, it reads instead. Made from one that could not be read again, it is
+   * shown until the view closes, and not kept.
    */
   replace: (next: T | ((old: T) => T)) => void;
 }
@@ -57,6 +58,7 @@ export function useRead<T, A extends readonly unknown[]>(
     const answers = appQueryClient.getQueryCache();
     let failedBefore = answers.get(id)?.state.errorUpdateCount ?? 0;
     let shown: Shown<T> = UNREAD;
+    let changed = () => {};
     const refresh = async () => {
       setRefreshing(id);
       try {
@@ -68,12 +70,15 @@ export function useRead<T, A extends readonly unknown[]>(
       }
     };
     return {
-      subscribe: (changed: () => void) =>
-        answers.subscribe(({ query }) => {
+      subscribe: (listener: () => void) => {
+        changed = listener;
+        return answers.subscribe(({ query }) => {
           if (query.queryHash === id) changed();
-        }),
+        });
+      },
       state: () => {
         const state = answers.get(id)?.state;
+        // The cache tells of a removal at once, so one made again after it counts from nothing.
         if (!state) {
           failedBefore = 0;
           return UNREAD;
@@ -100,10 +105,15 @@ export function useRead<T, A extends readonly unknown[]>(
       },
       refresh,
       replace: (next: T | ((old: T) => T)) => {
-        const old = resource.last(account, ...args) ?? shown.data;
+        const old = resource.last(account, ...args);
         if (!(next instanceof Function)) resource.keep(account, next, ...args);
         else if (old !== null) resource.keep(account, next(old), ...args);
-        else void refresh();
+        else if (shown.data === null) void refresh();
+        else {
+          resource.forget(account, ...args);
+          shown = { ...shown, data: next(shown.data) };
+          changed();
+        }
       },
     };
     // `id` stands for the resource, the account and the arguments.

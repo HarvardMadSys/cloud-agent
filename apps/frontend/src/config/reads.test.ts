@@ -22,10 +22,13 @@ function readsElsewhere(source: string): string[] {
     if (ts.isImportDeclaration(node)) {
       const names = node.importClause?.namedBindings;
       const from = (node.moduleSpecifier as ts.StringLiteral).text;
-      if (!/(^|\/)lib\/api(\/|$)/.test(from) || !names || !ts.isNamedImports(names)) return;
-      for (const { name, propertyName } of names.elements) {
-        if (READS.test((propertyName ?? name).text)) imported.add(name.text);
-      }
+      if (!/(^|\/)lib\/api(\/|$)/.test(from) || !names) return;
+      // Through `import * as api` a read could not be told from the rest.
+      if (ts.isNamespaceImport(names)) found.add(names.name.text);
+      else
+        for (const { name, propertyName } of names.elements) {
+          if (READS.test((propertyName ?? name).text)) imported.add(name.text);
+        }
       return;
     }
     if (ts.isTypeNode(node)) return;
@@ -55,6 +58,7 @@ describe('reads of the server', () => {
       readsElsewhere(`import { ${names} } from '${path}';\n${code}`);
     expect(from('listTeams', 'const teams = await listTeams();')).toEqual(['listTeams']);
     expect(from('listTeams as teamsOf', 'const load = teamsOf;')).toEqual(['teamsOf']);
+    expect(readsElsewhere("import * as teams from '@/lib/api/teams';")).toEqual(['teams']);
 
     expect(from('listTeams', "export const teams = keptRead('teams', () => listTeams());")).toEqual(
       [],

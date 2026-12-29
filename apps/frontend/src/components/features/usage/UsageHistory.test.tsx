@@ -143,11 +143,12 @@ it('keeps the notice and the focus on Retry while it reads again, until it has t
   await first.tokenRead.refuse(new Error('offline'));
   await first.resourceRead.answer(resources('7d', 10));
 
+  // The half that was read is not asked for again.
   const again = nextReads();
   const retry = screen.getByRole('button', { name: 'Retry' });
   press(retry);
   expectWaiting(retry, getOwnerTokens, 2);
-  await again.resourceRead.answer(resources('7d', 10));
+  expect(getOwnerResources).toHaveBeenCalledTimes(1);
   await again.tokenRead.answer(tokens('7d', 120_000));
   expect(screen.queryByRole('alert')).toBeNull();
   expect(figures()).toEqual(['120K', '10 h']);
