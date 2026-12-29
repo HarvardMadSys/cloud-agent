@@ -13,12 +13,11 @@ from types import SimpleNamespace
 from typing import Any
 
 import pytest
-from cloud_agent.ports.trajectories import OwnTurn
 from tests.support.observers import subscribers
 from tests.support.trajectories import NOON, attempt
 
 from cloud_agent.api import _live_stream, turn_stream
-from cloud_agent.domain.trajectory import LogPlace, StoredRecord, TurnNews, TurnState
+from cloud_agent.domain.trajectory import LogPlace, OwnTurn, StoredRecord, TurnNews, TurnState
 from cloud_agent.workers.change_wakes import NotifyOutbox, ProcessWakes
 from cloud_agent.workers.job_event_signal import JobEventSignal
 from cloud_agent.workers.stop_notice import STOP_NOTICE
