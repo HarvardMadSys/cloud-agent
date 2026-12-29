@@ -385,8 +385,8 @@ def execute_test(
             gid=backend.gid,
             max_bytes=source_import_max_bytes(settings),
         )
-        source_sha = source.import_into(manager, spec)
-        manager.prepare_shared_workspace(spec)
+        source_sha = source.import_into(manager.files, spec)
+        manager.files.prepare_shared_workspace(spec)
         retained = RetainedChatBackend(manager, spec)
         EnvironmentPreparation().prepare(
             retained, prepared, callback=reporter.step, cancel=cancelled
@@ -473,7 +473,7 @@ def _save_snapshot(
     if lockfiles is None:
         raise RuntimeError("the checkout's dependency manifests are unknown")
     write_setup_marker(
-        manager.write_environment_setup_marker,
+        manager.markers,
         spec,
         container_id,
         setup_fingerprint=bound.setup_fingerprint,

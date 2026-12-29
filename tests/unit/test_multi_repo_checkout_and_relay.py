@@ -30,7 +30,7 @@ from cloud_agent.source_control.github_relay_policy import (
 from cloud_agent.tokens import mint_residency_github_token
 from cloud_agent.workers.process_services import GitHubRelayServices
 from cloud_agent_host.claimed_job import ClaimedJob, ClaimedRepository
-from cloud_agent_host.container.chat_sandbox_workspace import (
+from cloud_agent_host.container.sandbox_files import (
     SHARED_WORKSPACE_PERMISSIONS_SCRIPT,
 )
 from cloud_agent_host.github_relay_env import residency_github_launch

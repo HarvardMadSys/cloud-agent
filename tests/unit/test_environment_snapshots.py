@@ -203,8 +203,8 @@ class _MarkedBackend(_Backend):
         super().__init__()
         self.written: list[dict[str, Any]] = []
         raw = json.dumps(marker).encode() if marker is not None else None
-        self.manager.read_environment_setup_marker = lambda spec, **_: raw
-        self.manager.write_environment_setup_marker = lambda spec, payload, **_: (
+        self.manager.markers.read_environment_setup_marker = lambda spec, **_: raw
+        self.manager.markers.write_environment_setup_marker = lambda spec, payload, **_: (
             self.written.append(json.loads(payload))
         )
 
@@ -310,8 +310,8 @@ def test_a_marker_that_cannot_be_used_costs_no_turn(tmp_path, caplog):
         raise SandboxError("marker directory cannot be trusted")
 
     backend = _MarkedBackend(None)
-    backend.manager.read_environment_setup_marker = refuse
-    backend.manager.write_environment_setup_marker = refuse
+    backend.manager.markers.read_environment_setup_marker = refuse
+    backend.manager.markers.write_environment_setup_marker = refuse
     prepare = EnvironmentPreparation(tmp_path)
 
     prepare.prepare(backend, _bound())
@@ -416,8 +416,10 @@ def test_a_snapshot_is_marked_emptied_of_the_repository_stopped_then_uploaded(mo
     events: list[Any] = []
     manager = SimpleNamespace(
         backend=SimpleNamespace(uid=1000, gid=1000),
-        write_environment_setup_marker=lambda spec, payload, **kw: events.append(
-            ("marker", json.loads(payload), kw["expected_container_id"])
+        markers=SimpleNamespace(
+            write_environment_setup_marker=lambda spec, payload, **kw: events.append(
+                ("marker", json.loads(payload), kw["expected_container_id"])
+            )
         ),
         exec_capture=lambda spec, argv, **kw: (
             events.append(("exec", argv[-1], kw["user_uid"], kw["user_gid"], kw["env"]))
@@ -511,6 +513,7 @@ class _SnapshotContainer:
         self.workspace = workspace
         self.as_user = as_user
         self.backend = SimpleNamespace(uid=SANDBOX_UID, gid=SANDBOX_GID)
+        self.markers = self
 
     def write_environment_setup_marker(self, spec, payload, **kw):
         pass
@@ -665,7 +668,7 @@ def _execute(
 
     class _RunManager:
         def __init__(self, backend):
-            self.backend = backend
+            self.backend, self.files = backend, self
 
         def create(self, spec):
             events.append("create")
@@ -689,7 +692,7 @@ def _execute(
             if limits is not None:
                 limits.append(max_bytes)
 
-        def import_into(self, manager, spec):
+        def import_into(self, files, spec):
             return "c" * 40
 
         def lockfiles(self):

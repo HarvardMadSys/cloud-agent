@@ -19,8 +19,8 @@ from cloud_agent_host.archive.sandbox_checkpoints import (
     SandboxCheckpointCapture,
     SandboxCheckpointStore,
 )
-from cloud_agent_host.container.chat_sandbox_markers import FINAL_ARCHIVE_MARKER_MAX_BYTES
 from cloud_agent_host.container.sandbox import SandboxError
+from cloud_agent_host.container.sandbox_markers import FINAL_ARCHIVE_MARKER_MAX_BYTES
 from cloud_agent_shared.sandbox_archive_settings import SandboxArchivePolicy
 
 if TYPE_CHECKING:
@@ -113,6 +113,7 @@ class _Service:
 
 class _MarkerManager:
     def __init__(self) -> None:
+        self.markers = self
         self.marker: bytes | None = None
         self.initial_marker: bytes | None = None
         self.writes: list[bytes] = []

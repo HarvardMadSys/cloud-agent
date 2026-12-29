@@ -32,6 +32,7 @@ from cloud_agent_host.container.chat_sandbox_models import ArchiveExportTooLarge
 from cloud_agent_host.container.sandbox import SandboxError
 from cloud_agent_host.session_lifecycle import SessionBusy, SessionLeaseLost
 from cloud_agent_host.upload_import import forget_deleted_container_uploads
+from cloud_agent_shared.log_context import carry
 from cloud_agent_shared.sandbox_archive_settings import GIB, MAX_DELETION_ARCHIVE_BYTES
 
 if TYPE_CHECKING:
@@ -277,7 +278,9 @@ class SandboxDeletionBackupService:
                 self._go_on_exporting(identity.request_id, missing_bytes, written_bytes)
 
             os.chmod(rootfs, 0o600)
-            follower = threading.Thread(target=follow, name="sandbox-archive-digest", daemon=True)
+            follower = threading.Thread(
+                target=carry(follow), name="sandbox-archive-digest", daemon=True
+            )
             follower.start()
             try:
                 docker_metadata = self._supervisor.backend(

@@ -70,6 +70,7 @@ from cloud_agent_host.supervisor.shared_session_state import (
     _SameRun,
 )
 from cloud_agent_host.upload_import import forget_deleted_container_uploads
+from cloud_agent_shared.log_context import carry
 
 if TYPE_CHECKING:
     import builtins
@@ -202,7 +203,7 @@ class GroupLifecycleController:
             max_workers=MAX_SHUTDOWN_STOPS, thread_name_prefix="shared-sandbox-shutdown-stop"
         ) as stops:
             for thread_id, generation in groups:
-                stops.submit(stop, thread_id, generation)
+                stops.submit(carry(stop), thread_id, generation)
         return refused
 
     def stop_all_for_shutdown(self) -> None:
@@ -296,11 +297,11 @@ class GroupLifecycleController:
         A marker carried in with a restored checkpoint reads as absent.
         """
         if inspection.running:
-            return self._manager.read_running_final_archive_marker(
+            return self._manager.markers.read_running_final_archive_marker(
                 spec,
                 expected_container_id=inspection.container_id,
             )
-        payload = self._manager.read_stopped_final_archive_marker_optional(
+        payload = self._manager.markers.read_stopped_final_archive_marker_optional(
             spec,
             expected_container_id=inspection.container_id,
         )

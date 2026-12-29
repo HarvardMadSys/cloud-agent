@@ -47,6 +47,7 @@ block error reporting too. Use these log records:
 | Record | Evidence |
 | --- | --- |
 | `agent_attempt_claimed` | Job, attempt, worker and host identifiers. |
+| `agent_attempt_placed` | Job, attempt, conversation, sandbox and host identifiers, once the sandbox is reserved. |
 | `agent_control_failure` | Failed operation/stage, job ID, exception class and HTTP status when available. |
 | `agent_heartbeat_retry` | Consecutive failures, time since the last acknowledgement (or heartbeat start), and next retry delay. |
 | `agent_heartbeat_recovered` | Renewal succeeded after failures. |
@@ -67,6 +68,69 @@ An `attempt_superseded` event does not mean another attempt ran. A retained
 session can become lost without a replacement, for example when activation
 ownership was uncertain during preparation. The UI shows another attempt only
 when its events exist.
+
+## From a turn to its logs
+
+Each line that a turn causes names the turn, as far as the process that logs it
+knows it: `job_id`, `attempt_id`, `thread_id` (the conversation) and
+`sandbox_id`. A line can lack an id. It never has the id of another turn.
+
+1. Open the turn from its conversation in the admin pages. Under its title is its
+   ID, which is its `job_id`. **Session** is its `thread_id`, and **Sandbox** and
+   **Server** say where it ran last.
+2. On that server, search the runner's log for the `job_id`. The record
+   `agent_attempt_placed` names the job, attempt, conversation, sandbox and host
+   of one attempt in one line. A turn that went back to the queue has one for
+   each attempt that got a sandbox, on the server of that attempt.
+3. Search each service below for the `job_id`. To see one attempt of the turn,
+   search for its `attempt_id`: a request of the owner has none, because it is
+   about the turn.
+
+| Service | Where | What it logs of a turn |
+| --- | --- | --- |
+| `runner` | The turn's server | Its handover, all that its own process logs, and its end. |
+| `sandbox-manager` | The turn's server | The requests of the turn's process, and what they did to the sandbox and the agent. |
+| `control-plane` | The control plane | The requests of the turn's process and of its owner, and what the control plane did about it later. |
+| `mcp-relay`, `github-relay`, `model-relay` | The control plane | The agent's calls. |
+
+On the control plane, run this beside its Compose file, for each service. The
+second command is for `AGENT_LOG_FORMAT=json`:
+
+```bash
+docker compose logs --no-log-prefix control-plane | grep -w job_id=ajob_0123456789abcdef
+docker compose logs --no-log-prefix control-plane | jq -Rc 'fromjson? | objects | select(.job_id == "ajob_0123456789abcdef")'
+```
+
+On a server, find the container by its service first:
+
+```bash
+container=$(docker ps -q --filter label=com.docker.compose.service=sandbox-manager)
+docker logs "$container" 2>&1 | grep -w job_id=ajob_0123456789abcdef
+docker logs "$container" 2>&1 | jq -Rc 'fromjson? | objects | select(.job_id == "ajob_0123456789abcdef")'
+```
+
+A server that runs several deployments prints several containers: take the one
+whose `docker inspect` names your Compose project. In the text format, an
+access line also contains the address that its caller wrote, which can hold any
+id. Only the fields after the status are the line's own.
+
+Work that outlasts a turn names no turn, also while one runs: reading what the
+agent's process writes, a terminal, archiving a stopped sandbox. Search for the
+`thread_id` or the `sandbox_id` instead.
+
+**When the log has rotated.** Docker keeps five files of 100 MB per service, and
+deletes them all with their container, which a deployment can replace. The first
+line of a log says how far it goes back:
+
+```bash
+docker logs "$container" 2>&1 | head -n 1
+```
+
+If it is later than the turn, these lines are gone. Look at the services that
+log less, whose logs go back further. The database still has the turn's events,
+the error it ended with, and the times and host of each attempt: the turn's
+page shows them. To have the lines next time, ship the logs elsewhere
+([Request logs](operations.md#the-edge-and-request-logs) says how).
 
 ## Reporting and acknowledgement failures
 

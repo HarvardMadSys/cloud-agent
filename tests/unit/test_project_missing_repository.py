@@ -138,15 +138,15 @@ def test_only_the_repository_that_lost_its_base_is_fetched_again(project, monkey
     # Its starting commit was never recorded: there is none to fetch.
     request = replace(project.request, repositories=(replace(api, base_sha=None), web))
     imported: list[str] = []
-    real = project.manager.import_base_bundle
+    real = project.manager.files.import_base_bundle
     monkeypatch.setattr(
-        project.manager,
+        project.manager.files,
         "import_base_bundle",
         lambda *args, **kwargs: (imported.append(kwargs["workdir"]), real(*args, **kwargs)),
     )
 
     import_retained_base(
-        request=request, manager=project.manager, spec=project.spec, backend=project.backend
+        request=request, files=project.manager.files, spec=project.spec, backend=project.backend
     )
 
     assert imported == ["/workspace/web"]
@@ -245,7 +245,10 @@ def test_a_repository_around_the_projects_does_not_stand_in_for_one(project, cha
     ]
     assert not _resident_base_ready("/workspace", project.request, project.backend)
     import_retained_base(
-        request=project.request, manager=project.manager, spec=project.spec, backend=project.backend
+        request=project.request,
+        files=project.manager.files,
+        spec=project.spec,
+        backend=project.backend,
     )
 
     assert _resident_base_ready("/workspace", project.request, project.backend)
@@ -307,7 +310,10 @@ def test_a_repository_that_lost_its_objects_gets_its_commit_back(project):
 
     assert not _resident_base_ready("/workspace", project.request, project.backend)
     import_retained_base(
-        request=project.request, manager=project.manager, spec=project.spec, backend=project.backend
+        request=project.request,
+        files=project.manager.files,
+        spec=project.spec,
+        backend=project.backend,
     )
 
     assert _resident_base_ready("/workspace", project.request, project.backend)
@@ -378,7 +384,10 @@ def test_a_repository_cloned_anew_is_measured_from_the_projects_commit(project, 
     # A full clone holds the commit. A shallow one lacks it, and only that commit is brought in.
     assert _resident_base_ready("/workspace", project.request, project.backend) is not bool(depth)
     import_retained_base(
-        request=project.request, manager=project.manager, spec=project.spec, backend=project.backend
+        request=project.request,
+        files=project.manager.files,
+        spec=project.spec,
+        backend=project.backend,
     )
 
     assert _resident_base_ready("/workspace", project.request, project.backend)

@@ -115,7 +115,7 @@ class InitialArchiveCapture:
                 expected_container_id=expected_container_id,
             ),
             functools.partial(
-                self._manager.read_initial_archive_marker,
+                self._manager.markers.read_initial_archive_marker,
                 spec,
                 expected_container_id=expected_container_id,
             ),
@@ -240,7 +240,7 @@ class InitialArchiveCapture:
         preservation_inspection_error: BaseException | None = None
         if capture_error is not None and manifest is not None:
             try:
-                initial_marker = self._manager.read_initial_archive_marker(
+                initial_marker = self._manager.markers.read_initial_archive_marker(
                     authoritative_spec,
                     expected_container_id=expected_container_id,
                 )
