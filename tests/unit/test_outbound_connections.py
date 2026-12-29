@@ -27,12 +27,16 @@ _OPENS = {
     *("httpcore.AsyncConnectionPool", "httpcore.ConnectionPool", "httpcore.request"),
     *("httpcore.AsyncHTTPProxy", "httpcore.HTTPProxy", "httpcore.stream"),
     *("socket.socket", "socket.create_connection", "asyncio.open_connection"),
-    *("smtplib.SMTP", "smtplib.SMTP_SSL"),
+    *("smtplib.SMTP", "smtplib.SMTP_SSL", "smtplib.LMTP", "anyio.connect_tcp"),
     *("boto3.client", "boto3.resource", "boto3.Session"),
     "sigstore.verify.Verifier.production",
 }
 #: Libraries that are only for requests: whatever is used of them counts.
-_ONLY_FOR_REQUESTS = ("urllib.request.", "http.client.", "requests.", "aiohttp.", "urllib3.")
+_ONLY_FOR_REQUESTS = (
+    *("urllib.request.", "http.client.", "requests.", "aiohttp.", "urllib3.", "websockets."),
+)
+#: What an event loop opens a connection with.
+_LOOP_OPENS = frozenset({"create_connection", "sock_connect"})
 
 
 def _full_names(tree: ast.AST) -> dict[str, str]:
@@ -72,6 +76,18 @@ def _compares_types(node: ast.AST) -> bool:
     )
 
 
+def _is_loop(node: ast.expr) -> bool:
+    """Whether ``node`` is an event loop: the call that gives it, or a name for one."""
+    if isinstance(node, ast.Call):
+        node = node.func
+        return isinstance(node, ast.Attribute | ast.Name) and _last(node).endswith("_loop")
+    return isinstance(node, ast.Attribute | ast.Name) and _last(node).endswith("loop")
+
+
+def _last(node: ast.Attribute | ast.Name) -> str:
+    return node.attr if isinstance(node, ast.Attribute) else node.id
+
+
 def connections(source: str) -> set[str]:
     """What ``source`` opens connections with, by full name."""
     tree = ast.parse(source)
@@ -79,6 +95,8 @@ def connections(source: str) -> set[str]:
     found = set()
     for value in _values(tree):
         attributes: list[str] = []
+        if isinstance(value, ast.Attribute) and value.attr in _LOOP_OPENS and _is_loop(value.value):
+            found.add(f"loop.{value.attr}")
         while isinstance(value, ast.Attribute):
             attributes.append(value.attr)
             value = value.value
@@ -137,6 +155,17 @@ def test_only_outbound_opens_connections() -> None:
         ("import httpx\ndef f(build=httpx.AsyncClient): ...", {"httpx.AsyncClient"}),
         ("import asyncio\nasyncio.open_connection('a', 1)", {"asyncio.open_connection"}),
         ("import socket\nsocket.socket()", {"socket.socket"}),
+        ("import anyio\nanyio.connect_tcp('a', 1)", {"anyio.connect_tcp"}),
+        (
+            "from websockets.asyncio.client import connect\nconnect('wss://a')",
+            {"websockets.asyncio.client.connect"},
+        ),
+        (
+            "import asyncio\nasyncio.get_running_loop().create_connection(p, 'a', 1)",
+            {"loop.create_connection"},
+        ),
+        ("def f(loop): return loop.sock_connect(s, a)", {"loop.sock_connect"}),
+        ("def f(commands): return commands.create_connection(payload)", set()),
         ("import httpx\ndef f(c: httpx.AsyncClient): isinstance(c, httpx.AsyncClient)", set()),
         ("import httpx\nhttpx.Timeout(5)\nraise httpx.ConnectError('a')", set()),
         ("import socket\nsocket.create_server(('', 1))\nsocket.getaddrinfo('a', 1)", set()),
