@@ -24,6 +24,7 @@ import { agentConfig, offering, repoBranches, TEST_CONNECTION } from '@/test/con
 import { environmentList, globalEnvironment } from '@/test/environments';
 
 import { TaskComposer } from './TaskComposer';
+import '@/test/composerParts';
 
 // New task while GitHub does not answer for all of the account's repositories.
 
