@@ -404,7 +404,9 @@ def _receiver(monkeypatch: pytest.MonkeyPatch, answer: Any) -> list[httpx.Reques
             raise answer
         return answer
 
-    monkeypatch.setattr(health, "pinned_transport", lambda **_: httpx.MockTransport(handle))
+    monkeypatch.setattr(
+        "cloud_agent.outbound.clients.pinned_transport", lambda **_: httpx.MockTransport(handle)
+    )
     return received
 
 
@@ -550,7 +552,9 @@ async def test_a_test_alert_changes_nothing_about_the_real_ones(monkeypatch, sta
         return httpx.Response(status if event == "test_alert" else 200)
 
     _receiver(monkeypatch, None)
-    monkeypatch.setattr(health, "pinned_transport", lambda **_: httpx.MockTransport(handle))
+    monkeypatch.setattr(
+        "cloud_agent.outbound.clients.pinned_transport", lambda **_: httpx.MockTransport(handle)
+    )
     stranded = {"queued": 1, "unavailable": 1, "running": 0}
     healthy = {"queued": 0, "unavailable": 0, "running": 0}
     looks = iter([stranded, stranded, stranded, healthy, healthy, stranded, stranded])

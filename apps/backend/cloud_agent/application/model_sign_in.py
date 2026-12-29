@@ -52,11 +52,11 @@ from cloud_agent.domain.model_sign_in import (
     configured_provider,
 )
 from cloud_agent.logging_utils import get_logger
+from cloud_agent.outbound.clients import AddressPolicy, outbound_client
 from cloud_agent.outbound.http_body import (
     IDENTITY_ENCODING_HEADERS,
     iter_response_bytes,
 )
-from cloud_agent.outbound.pinned_dial import pinned_transport
 from cloud_agent.outbound.tls import shared_tls_context
 from cloud_agent.settings import setting_env, text_setting
 from cloud_agent.source_control.source_control import (
@@ -433,9 +433,10 @@ async def bounded_request(
         async with asyncio.timeout(_REQUEST_SECONDS):
             await guard_base_url(url, resolve=resolve)
             async with (
-                httpx.AsyncClient(
-                    transport=transport or pinned_transport(verify=shared_tls_context()),
-                    follow_redirects=False,
+                outbound_client(
+                    AddressPolicy.USER_NAMED,
+                    transport=transport,
+                    verify=shared_tls_context(),
                     trust_env=False,
                     timeout=_EXCHANGE_TIMEOUT,
                     headers={**IDENTITY_ENCODING_HEADERS, **(headers or {})},

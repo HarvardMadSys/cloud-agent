@@ -22,13 +22,9 @@ import httpx
 
 from cloud_agent.application.running_turn_exceptions import running_turn_exceptions_may_exist
 from cloud_agent.domain.loop_passes import pass_recorder
-from cloud_agent.mcp.transports import (
-    TransportError,
-    guard_target,
-)
-from cloud_agent.outbound.addresses import protected_policy
+from cloud_agent.outbound.addresses import EndpointRejected, checked_endpoint, protected_policy
+from cloud_agent.outbound.clients import AddressPolicy, outbound_client
 from cloud_agent.outbound.network_failure import network_failure
-from cloud_agent.outbound.pinned_dial import pinned_transport
 from cloud_agent.outbound.tls import shared_tls_context
 from cloud_agent.sandbox_manager.sandbox_manager_routing import refuses_our_credential
 from cloud_agent.settings import integer_setting, number_setting, setting_env
@@ -59,8 +55,8 @@ async def guard_webhook(url: str) -> NormalizedEndpoint:
     """
     try:
         async with asyncio.timeout(WEBHOOK_TIMEOUT_S):
-            return await guard_target(url, protected_policy(allow_plain_http=True))
-    except TransportError as exc:
+            return await checked_endpoint(url, protected_policy(allow_plain_http=True))
+    except EndpointRejected as exc:
         raise WebhookRefused(str(exc)) from None
     except TimeoutError:
         raise WebhookRefused("the webhook's host was not resolved in time") from None
@@ -347,10 +343,8 @@ async def _post(payload: dict[str, object]) -> httpx.Response | None:
     async with asyncio.timeout(WEBHOOK_DELIVERY_TIMEOUT_S):
         endpoint = await guard_webhook(url)
         async with (
-            httpx.AsyncClient(
-                timeout=WEBHOOK_TIMEOUT_S,
-                follow_redirects=False,
-                transport=pinned_transport(verify=shared_tls_context()),
+            outbound_client(
+                AddressPolicy.USER_NAMED, timeout=WEBHOOK_TIMEOUT_S, verify=shared_tls_context()
             ) as client,
             client.stream("POST", endpoint.url, json=payload) as response,
         ):

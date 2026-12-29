@@ -59,16 +59,12 @@ from cloud_agent.outbound.addresses import (
     EndpointRejected,
     NormalizedEndpoint,
     check_addresses,
+    checked_endpoint,
     pinned_addresses,
-    resolve_checked,
-    validate_endpoint,
 )
-from cloud_agent.outbound.http_body import (
-    IDENTITY_ENCODING_HEADERS,
-    iter_response_bytes,
-)
+from cloud_agent.outbound.clients import AddressPolicy, outbound_client
+from cloud_agent.outbound.http_body import IDENTITY_ENCODING_HEADERS, iter_response_bytes
 from cloud_agent.outbound.network_failure import network_failure
-from cloud_agent.outbound.pinned_dial import pinned_transport
 from cloud_agent.outbound.tls import shared_tls_context
 from cloud_agent.settings import number_setting
 
@@ -972,32 +968,11 @@ async def guard_target(
     *,
     origin: str | None = None,
 ) -> NormalizedEndpoint:
-    """Validate a URL and every address it resolves to before anything dials it.
-
-    ``origin`` binds the target to the one the credential belongs to.
-    """
+    """:func:`checked_endpoint`, whose refusal is a :class:`TransportError` here."""
     try:
-        endpoint = validate_endpoint(url, policy)
+        return await checked_endpoint(url, policy, origin=origin)
     except EndpointRejected as exc:
         raise TransportError(str(exc), kind=exc.kind) from exc
-    if origin is not None and endpoint.origin != origin:
-        raise TransportError(
-            f"{endpoint.origin} is not the origin this connection's credential belongs to",
-            kind="blocked_target",
-        )
-    await _resolve_or_refuse(endpoint, policy)
-    return endpoint
-
-
-async def _resolve_or_refuse(endpoint: NormalizedEndpoint, policy: EgressPolicy) -> None:
-    try:
-        await resolve_checked(endpoint, policy)
-    except EndpointRejected as exc:
-        raise TransportError(str(exc), kind=exc.kind) from exc
-    except OSError as exc:
-        raise TransportError(
-            f"{endpoint.host} could not be resolved: {network_failure(exc)}"
-        ) from exc
 
 
 def build_client() -> httpx.AsyncClient:
@@ -1011,11 +986,11 @@ def pinned_client(timeout: httpx.Timeout) -> httpx.AsyncClient:
     It follows no redirect: one would re-send the credential to whatever host
     the response names.
     """
-    return httpx.AsyncClient(
+    return outbound_client(
+        AddressPolicy.USER_NAMED,
         timeout=timeout,
-        follow_redirects=False,
         headers=IDENTITY_ENCODING_HEADERS,
-        transport=pinned_transport(verify=shared_tls_context()),
+        verify=shared_tls_context(),
     )
 
 

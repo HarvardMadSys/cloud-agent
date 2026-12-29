@@ -33,13 +33,13 @@ from cloud_agent.application.runtime_upgrades import RegistryClient
 from cloud_agent.deployment import operational_health
 from cloud_agent.domain.errors import Unavailable
 from cloud_agent.environments import environment_source
-from cloud_agent.mcp import transports
 from cloud_agent.mcp.package_pins import Releases
 from cloud_agent.mcp.transports import (
     TransportError,
     build_client,
     fetch_metadata,
 )
+from cloud_agent.outbound import clients
 from cloud_agent.outbound.addresses import EgressPolicy
 from cloud_agent.outbound.pinned_dial import _PinnedNetworkBackend
 from cloud_agent.outbound.tls import shared_tls_context
@@ -298,13 +298,13 @@ async def test_the_checked_name_is_dialled_at_its_pinned_address_and_verified_by
     monkeypatch.setenv("SSL_CERT_FILE", str(tls_files.ca))
     monkeypatch.delenv("SSL_CERT_DIR", raising=False)
     shared: list[Any] = []
-    real = transports.pinned_transport
+    real = clients.pinned_transport
 
     def recording(**kwargs: Any) -> httpx.AsyncHTTPTransport:
         shared.append(kwargs.get("verify"))
         return real(**kwargs)
 
-    monkeypatch.setattr(transports, "pinned_transport", recording)
+    monkeypatch.setattr(clients, "pinned_transport", recording)
     served: list[str] = []
     async with _tls_server(tls_files.checked, served) as port:
         document = await _fetch(port)

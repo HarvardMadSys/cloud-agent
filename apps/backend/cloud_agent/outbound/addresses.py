@@ -19,6 +19,7 @@ from urllib.parse import urlsplit, urlunsplit
 
 import httpx
 
+from cloud_agent.outbound.network_failure import network_failure
 from cloud_agent_shared.egress import PROTECTED_CIDRS_ENV, SandboxNetworkError, protected_cidrs
 
 if TYPE_CHECKING:
@@ -376,6 +377,28 @@ async def resolve_checked(endpoint: NormalizedEndpoint, policy: EgressPolicy) ->
     # In the resolver's order, once each.
     addresses = dict.fromkeys(str(info[4][0]) for info in infos)
     return check_addresses(endpoint.host, addresses, policy)
+
+
+async def checked_endpoint(
+    url: str, policy: EgressPolicy, *, origin: str | None = None
+) -> NormalizedEndpoint:
+    """Validate a URL and every address it resolves to before anything dials it.
+
+    ``origin`` binds the target to the one a credential belongs to. Raises
+    :class:`EndpointRejected`, also when the name cannot be looked up.
+    """
+    endpoint = validate_endpoint(url, policy)
+    if origin is not None and endpoint.origin != origin:
+        raise EndpointRejected(
+            f"{endpoint.origin} is not the origin this connection's credential belongs to"
+        )
+    try:
+        await resolve_checked(endpoint, policy)
+    except OSError as exc:
+        raise EndpointRejected(
+            f"{endpoint.host} could not be resolved: {network_failure(exc)}", kind="unreachable"
+        ) from exc
+    return endpoint
 
 
 def protected_policy(

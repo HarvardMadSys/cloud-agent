@@ -26,7 +26,6 @@ import asyncio
 import time
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
-from http.cookiejar import CookieJar, DefaultCookiePolicy
 from typing import TYPE_CHECKING, Any, Protocol
 
 import httpx
@@ -74,7 +73,7 @@ from cloud_agent.domain.operator_models import (
     request_cost,
 )
 from cloud_agent.logging_utils import get_logger
-from cloud_agent.outbound.pinned_dial import pinned_transport
+from cloud_agent.outbound.clients import AddressPolicy, no_cookies, outbound_client
 from cloud_agent.ports.operator_models import ChargeOutcomeUnknown
 from cloud_agent.tokens import InvalidAgentToken, SigningKeyMissing, parse_residency_model_token
 from cloud_agent.workers.process_services import services_of
@@ -238,15 +237,15 @@ def relay_client(transport: httpx.AsyncBaseTransport | None = None) -> httpx.Asy
     """The client the relay forwards with: pinned dials, no proxy, no redirects, no cookies.
 
     It forwards every owner's requests: a kept cookie would be sent with another owner's next
-    request. The pool's limits are the transport's, because httpx ignores a client's when given
-    one. ``transport`` replaces the pinned dial in a test.
+    request. ``transport`` replaces the pinned dial in a test.
     """
-    client = httpx.AsyncClient(
-        transport=transport if transport is not None else pinned_transport(limits=_UPSTREAM_LIMITS),
-        follow_redirects=False,
+    client = outbound_client(
+        AddressPolicy.USER_NAMED,
+        transport=transport,
+        limits=_UPSTREAM_LIMITS,
         trust_env=False,
         timeout=_UPSTREAM_TIMEOUT,
-        cookies=CookieJar(policy=DefaultCookiePolicy(allowed_domains=[])),
+        cookies=no_cookies(),
     )
     return client if transport is not None else limit_idle_connections(client)
 

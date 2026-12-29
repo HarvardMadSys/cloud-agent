@@ -111,8 +111,7 @@ def issuer(monkeypatch: pytest.MonkeyPatch) -> Issuer:
     async def resolved(*_: Any) -> None:
         return None
 
-    for module in (addresses, transports):
-        monkeypatch.setattr(module, "resolve_checked", resolved)
+    monkeypatch.setattr(addresses, "resolve_checked", resolved)
     monkeypatch.setattr(
         transports,
         "pinned_client",
@@ -177,7 +176,7 @@ async def test_an_account_starts_two_sign_ins_at_a_time(
         waiting.release()
         await answered.wait()
 
-    monkeypatch.setattr(transports, "resolve_checked", slow)
+    monkeypatch.setattr(addresses, "resolve_checked", slow)
 
     def start() -> asyncio.Task[Any]:
         return asyncio.create_task(
