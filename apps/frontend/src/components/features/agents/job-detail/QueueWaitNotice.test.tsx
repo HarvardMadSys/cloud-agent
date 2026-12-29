@@ -98,22 +98,26 @@ it('says the server of the chat is being updated, before any other reason', asyn
   expect(await screen.findByRole('status')).toHaveTextContent('Its server is being updated.');
 });
 
-it('names the way out for a chat whose server was removed, before any other reason', async () => {
-  vi.mocked(getQueueStatus).mockResolvedValue({
-    stalled: 'queued_without_host',
-    at_running_turn_cap: true,
-    waits_for_server_update: false,
-    waits_for_removed_server: true,
-    waits_for_disk_space: false,
-    waits_for_sandbox_storage: false,
-    sandbox_restore_failed: false,
-  });
-  renderNotice(true);
-  const notice = await screen.findByRole('status');
-  expect(notice).toHaveAttribute('data-stall', 'server_removed');
-  expect(notice).toHaveTextContent('Its server was removed');
-  expect(notice).toHaveTextContent('To go on now, start a new task.');
-});
+it.each([null, 'queued_without_host', 'execution_unconfigured'] as const)(
+  'names a removed server first, and a new task only where one would start (stalled: %s)',
+  async (stalled) => {
+    vi.mocked(getQueueStatus).mockResolvedValue({
+      stalled,
+      at_running_turn_cap: true,
+      waits_for_server_update: false,
+      waits_for_removed_server: true,
+      waits_for_disk_space: false,
+      waits_for_sandbox_storage: false,
+      sandbox_restore_failed: false,
+    });
+    renderNotice(true);
+    const notice = await screen.findByRole('status');
+    expect(notice).toHaveAttribute('data-stall', 'server_removed');
+    expect(notice).toHaveTextContent('Its server was removed');
+    if (stalled) expect(notice).not.toHaveTextContent('new task');
+    else expect(notice).toHaveTextContent('back. To go on now, start a new task.');
+  },
+);
 
 it('says the server has no room for the files of the chat, before the owner limit', async () => {
   vi.mocked(getQueueStatus).mockResolvedValue({

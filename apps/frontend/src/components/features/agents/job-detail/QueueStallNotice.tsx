@@ -18,14 +18,18 @@ const STALL_TEXT = {
 
 export type QueueStall = keyof typeof STALL_TEXT;
 
-/** Why a queued turn is not starting, which an administrator has to put right. */
-export function QueueStallNotice({ stall }: { stall: QueueStall }) {
+/**
+ * Why a queued turn is not starting, which an administrator has to put right. `elsewhere`: a new
+ * task would start, so a turn whose server was removed names that way out.
+ */
+export function QueueStallNotice({ stall, elsewhere }: { stall: QueueStall; elsewhere: boolean }) {
   const t = useT();
   return (
     <Callout role="status" data-stall={stall} className="my-1 flex items-start gap-2 text-[13px]">
       <span className="mt-1.5 h-2 w-2 shrink-0 rounded-full bg-amber-500" />
       <span>
         <span className="font-medium">{t('jobPage.queueStall.title')}</span> {t(STALL_TEXT[stall])}
+        {stall === 'server_removed' && elsewhere && <> {t('jobPage.queueStall.newTask')}</>}
       </span>
     </Callout>
   );

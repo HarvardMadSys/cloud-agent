@@ -10,6 +10,6 @@ export const queueStallZhCN: Record<keyof typeof queueStallEn, string> = {
   'jobPage.queueStall.storageLow':
     '服务器的存储空间不足，无法创建新沙箱。有服务器腾出空间后即开始。',
   'jobPage.queueStall.restoreFailed': '有服务器未能从保存的副本恢复此对话的沙箱。系统会再次尝试。',
-  'jobPage.queueStall.serverRemoved':
-    '所在服务器已被移除，只有管理员重新添加该服务器后才会开始。要现在继续，请新建任务。',
+  'jobPage.queueStall.serverRemoved': '所在服务器已被移除，只有管理员重新添加该服务器后才会开始。',
+  'jobPage.queueStall.newTask': '要现在继续，请新建任务。',
 };

@@ -57,7 +57,7 @@ export function QueueWaitNotice({ jobId, waiting }: { jobId: string; waiting: bo
   const status = useQueueStatus(jobId, waiting);
   const stall = stallOf(status);
   if (!waiting) return null;
-  if (stall) return <DeferredQueueStallNotice stall={stall} />;
+  if (stall) return <DeferredQueueStallNotice stall={stall} elsewhere={!status.stalled} />;
   return (
     <WaitingLine>
       {t(status.at_running_turn_cap ? 'jobPage.waitingForOwnTasks' : 'jobPage.waitingToStart')}
