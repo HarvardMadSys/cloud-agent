@@ -252,8 +252,7 @@ host POST /shared-sandboxes/{chat}/register, for 60 s
 store environments.get_environment_binding
 host GET /health, for 5 s
 store local_accounts.get_account
-store sandbox.fence_workspace_start of runner-a, generation 3
-host GET /workspaces/{chat}/terminals/term_run/output, start 27, for 30 s, in a place of {chat}
+host GET /workspaces/{chat}/terminals/term_run/output, for 30 s, in a place of {chat}
 store environments.update_environment_action_run: {"state": "running", "exit_code": null, "output": "so far"}
 answer 200 {"id":"run","binding_id":"bind","terminal_id":null,"output":"so far","state":"running","exit_code":null}
   with {"cache-control": "no-store"}
