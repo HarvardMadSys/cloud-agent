@@ -400,8 +400,8 @@ gh attestation verify oci://ghcr.io/harvardmadsys/cloud-agent-sandbox@sha256:<di
   --source-ref refs/heads/dev --source-digest <commit>
 ```
 
-Automatic setup needs a control-plane image built with its full release revision, plus the compute
-encryption key and the server signing key, which a new deployment generates. The page shows what is
+Automatic setup needs a control-plane image built with its full release revision, plus the server
+credential key and the server signing key, which a new deployment generates. The page shows what is
 missing, with the way to it; deploy an image built with its release revision, or use manual setup.
 
 ### Manual setup
@@ -858,7 +858,7 @@ chosen under **SSH key**.
 2. In **Admin → Servers**, choose **Add server**, then **CloudLab**,
    **Chameleon** or **Own server**, and for a cloud server the saved account.
    While a part is missing, **Needed first** lists it with the button that makes
-   it: the encryption key for saved credentials, the SSH key, the server setup
+   it: the server credential key, the SSH key, the server setup
    and the account. Every server signs in with the one SSH key, which Add server
    shows and does not ask for.
 3. Enter the details: for your own server, an address, port and user; for

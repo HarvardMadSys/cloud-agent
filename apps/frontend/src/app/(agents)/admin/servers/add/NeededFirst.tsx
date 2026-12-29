@@ -64,7 +64,7 @@ function EncryptionKey({ onAnswer }: { onAnswer: () => void }) {
   const account = useSignedInAccount();
   const { busy, error, run } = useAction();
   return (
-    <Line label="Encryption key for server secrets" error={error}>
+    <Line label="Server credential key" error={error}>
       <Button
         size="sm"
         busy={busy !== false}
@@ -72,7 +72,7 @@ function EncryptionKey({ onAnswer }: { onAnswer: () => void }) {
           void run(async () => {
             try {
               await createEncryptionKey(account);
-              toast.success('Encryption key created');
+              toast.success('Server credential key created');
             } finally {
               // It is also refused where somebody else has made the key by now.
               onAnswer();
@@ -205,7 +205,7 @@ export function NeededFirst({
               />
             ) : (
               <Line label={keyLabel}>
-                <After>the encryption key</After>
+                <After>the server credential key</After>
               </Line>
             ))}
           {missing.setup && (
@@ -222,7 +222,7 @@ export function NeededFirst({
                   Add
                 </Button>
               ) : (
-                <After>the encryption key</After>
+                <After>the server credential key</After>
               )}
             </Line>
           )}

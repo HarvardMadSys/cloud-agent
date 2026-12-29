@@ -1086,12 +1086,12 @@ msgstr "要在手动配置的 Host 上拉取已发布的沙箱，先做同样的
 #: ../developer/operations-compute.md:407
 msgid ""
 "Automatic setup needs a control-plane image built with its full release "
-"revision, plus the compute encryption key and the server signing key, "
+"revision, plus the server credential key and the server signing key, "
 "which a new deployment generates. The page shows what is missing, with "
 "the way to it; deploy an image built with its release revision, or use "
 "manual setup."
 msgstr ""
-"自动设置要求控制平面镜像在构建时带有完整的版本号，还需要计算凭据加密密钥以及服务器签名密钥，新部署会自动生成这两者。页面会列出缺少的部分以及补上它的入口；请部署构建时带有版本号的镜像，或改用手动设置。"
+"自动设置要求控制平面镜像在构建时带有完整的版本号，还需要服务器凭据密钥以及服务器签名密钥，新部署会自动生成这两者。页面会列出缺少的部分以及补上它的入口；请部署构建时带有版本号的镜像，或改用手动设置。"
 
 #: ../developer/operations-compute.md:412
 msgid "Manual setup"
@@ -2074,13 +2074,13 @@ msgid ""
 "In **Admin → Servers**, choose **Add server**, then **CloudLab**, "
 "**Chameleon** or **Own server**, and for a cloud server the saved "
 "account. While a part is missing, **Needed first** lists it with the "
-"button that makes it: the encryption key for saved credentials, the SSH "
+"button that makes it: the server credential key, the SSH "
 "key, the server setup and the account. Every server signs in with the one"
 " SSH key, which Add server shows and does not ask for."
 msgstr ""
 "在 **Admin → Servers** 中选择 **Add server**，再选择 **CloudLab**、**Chameleon** 或"
 " **Own server**；云服务器还要选择已保存的账号。缺少某个部分时，**Needed first** "
-"会列出它，并附上创建它的按钮：用于加密已保存凭据的密钥、SSH 密钥、Server setup 和账号。每台服务器都用那把统一的 SSH "
+"会列出它，并附上创建它的按钮：服务器凭据密钥、SSH 密钥、Server setup 和账号。每台服务器都用那把统一的 SSH "
 "密钥登录，Add server 只显示这把密钥，不再询问。"
 
 #: ../developer/operations-compute.md:876

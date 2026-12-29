@@ -93,9 +93,9 @@ export default function ComputeResources({
       {banners}
       {catalog?.secret_store_configured === false && (
         <Notice warning>
-          No server can be added before there is an encryption key for its credentials.{' '}
+          No server can be added before the server credential key is set.{' '}
           <Link href={ADD_SERVER_HREF} className={`${TEXT_LINK} ${LINK_REACH}`}>
-            Create the encryption key
+            Create the server credential key
           </Link>
         </Notice>
       )}

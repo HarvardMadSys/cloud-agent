@@ -268,10 +268,10 @@ describe('what a server needs first', () => {
     render(<AddServerPage />);
     await screen.findByRole('region', { name: 'Needed first' });
     expect(lines()).toEqual([
-      'Encryption key for server secretsCreate',
-      'SSH key that new servers acceptAfter the encryption key',
+      'Server credential keyCreate',
+      'SSH key that new servers acceptAfter the server credential key',
       'Server setupAfter the keys',
-      'CloudLab accountAfter the encryption key',
+      'CloudLab accountAfter the server credential key',
     ]);
     expect(screen.getByRole('button', { name: 'Create server' })).toBeDisabled();
 

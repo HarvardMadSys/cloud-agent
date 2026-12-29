@@ -117,11 +117,11 @@ describe('AdminServersPage', () => {
     vi.mocked(getComputeProviders).mockResolvedValue(answer);
     renderPage();
     await screen.findByRole('row', { name: 'runner-a' });
-    expect(screen.queryByText(/encryption key/)).not.toBeInTheDocument();
+    expect(screen.queryByText(/credential key/)).not.toBeInTheDocument();
     cleanup();
     vi.mocked(getComputeProviders).mockResolvedValue({ ...answer, secret_store_configured: false });
     renderPage();
-    expect(await screen.findByRole('link', { name: 'Create the encryption key' })).toHaveAttribute(
+    expect(await screen.findByRole('link', { name: 'Create the server credential key' })).toHaveAttribute(
       'href',
       '/admin/servers/add',
     );
