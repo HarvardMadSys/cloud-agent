@@ -10,6 +10,7 @@ import { loadDictionary } from '@/lib/i18n/translate';
 import { APIError } from '@/lib/utils/errors';
 import { expectReady, expectWaiting, held, press } from '@/test/heldRequest';
 import { LanguageMenu } from '@/test/locale';
+import { fakePollTimers } from '@/test/pollTimers';
 import { openAbout } from '../../aboutTestFixtures';
 import { clearAccountDrafts } from '@/components/features/auth/accountDrafts';
 import { keepAnnouncementDraft, readAnnouncementDraft } from '@/lib/announcementDraft';
@@ -80,6 +81,9 @@ beforeAll(async () => {
   await loadDictionary('zh-CN');
 });
 beforeEach(() => {
+  // A preview is asked for a moment after the last change. `findBy…` and `waitFor` move this clock
+  // rather than wait for it.
+  fakePollTimers();
   vi.resetAllMocks();
   vi.mocked(admin.mailAudience).mockRejectedValue(
     new APIError('not_found', 'No such message.', 404),
@@ -411,7 +415,7 @@ describe('a server that takes a key for each message', () => {
 
   /** A scheduled send whose answer was lost, looked at again after its time. */
   async function scheduledBefore() {
-    vi.useFakeTimers({ toFake: ['Date'], now: new Date(2026, 11, 1, 9, 0) });
+    vi.setSystemTime(new Date(2026, 11, 1, 9, 0));
     vi.mocked(admin.previewMail).mockClear();
     const written = await write({ at: '2026-12-01T10:00' });
     vi.mocked(admin.previewMail).mockResolvedValue(answer(4, KNOWS));
@@ -873,7 +877,6 @@ describe('scheduling', () => {
 
   it('checks the time again at the answer, as the server measures it then', async () => {
     // 50 s into 10:00, the current minute can still be scheduled.
-    vi.useFakeTimers({ toFake: ['Date'] });
     vi.setSystemTime(new Date(2026, 11, 1, 10, 0, 50));
     const { name } = await write({ at: '2026-12-01T10:00' });
     fireEvent.click(button(name));
