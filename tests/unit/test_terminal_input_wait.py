@@ -441,6 +441,22 @@ def test_a_terminal_whose_shell_is_gone_closes_although_its_client_stays(tmp_pat
     assert shell.wait(5) == 0
 
 
+def test_a_terminal_closed_before_its_shell_wrote_the_pidfile_waits_for_it(tmp_path):
+    """The shell creates the file empty and writes its number a moment later."""
+    pidfile = tmp_path / "terminal-1.pid"
+    pidfile.touch()
+    with _terminal("sleep", "60") as session:
+        process = session._process
+        process._pidfile = str(pidfile)
+        process._manager.exec_capture = _run_here
+        closing = _started(session.close)
+        assert not _ends(closing, 0.5)
+        pidfile.write_text(f"{process._process.pid}\n")
+        assert _ends(closing, 10)
+        assert session.state == "closed"
+        assert process._process.wait() == -signal.SIGHUP
+
+
 def test_a_terminal_whose_shell_ended_by_itself_closes_although_its_client_stays(tmp_path):
     shell = subprocess.Popen(["true"], start_new_session=True)
     shell.wait()

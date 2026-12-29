@@ -170,7 +170,7 @@ function PasteCodePanel({
                   placeholder={t('subscription.guidedPastePlaceholder')}
                   autoComplete="off"
                   spellCheck={false}
-                  className="ui-input h-9 min-w-0 flex-1 font-mono text-xs"
+                  className="ui-input ui-input-code h-9 min-w-0 flex-1"
                 />
                 <button
                   type="submit"

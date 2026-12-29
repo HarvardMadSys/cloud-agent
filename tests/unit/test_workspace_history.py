@@ -24,9 +24,11 @@ from types import SimpleNamespace
 from typing import TYPE_CHECKING, Any
 
 import pytest
+from tests.support.disk_waits import real_fsync, real_syncfs
 
 from cloud_agent_host.workspace_history import (
     ended,
+    guest_files,
     program,
     restoring,
     store as store_module,
@@ -352,14 +354,34 @@ def test_changes_that_leave_no_trace_in_a_files_times_are_seen(sandbox: Sandbox)
         file.write_text(f"{number + 5000:04}")
         assert sandbox.capture() != before
 
+
+def test_mapped_writes_after_a_capture_are_seen(
+    sandbox: Sandbox, monkeypatch: pytest.MonkeyPatch
+) -> None:
     file = sandbox.write("mapped", b"a" * 4096)
     with file.open("r+b") as opened, mmap.mmap(opened.fileno(), 4096) as shared:
+        # What the real call does to this file, without the wait for every other one.
+        monkeypatch.setattr(guest_files._libc, "syncfs", lambda _: real_fsync(opened.fileno()) or 0)
         shared[0] = 1
         for number in range(5):
             before = sandbox.capture()
             time.sleep(0.03)
             shared[1] = number + 10
             assert sandbox.capture() != before
+
+
+def test_a_flush_lets_the_next_mapped_write_move_the_files_times(
+    sandbox: Sandbox, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(guest_files._libc, "syncfs", real_syncfs)
+    file = sandbox.write("mapped", b"a" * 4096)
+    with file.open("r+b") as opened, mmap.mmap(opened.fileno(), 4096) as shared:
+        shared[0] = 1
+        before = file.stat().st_mtime_ns
+        guest_files.flush(opened.fileno())
+        time.sleep(0.03)
+        shared[1] = 1
+        assert file.stat().st_mtime_ns > before
 
 
 def test_a_write_in_the_same_tick_as_the_reading_is_seen(
@@ -402,9 +424,10 @@ def test_mapped_writes_reach_the_file_before_its_times_are_read(
 _KILLED = """
 import json, os, sys
 step, done = int(sys.argv[1]), 0
-sys.path.insert(0, sys.argv[2])
+sys.path[:0] = sys.argv[2:4]
 from cloud_agent_host.workspace_history import program
 from cloud_agent_host.workspace_history.store import Store
+from tests.support.disk_waits import skip_disk_waits
 
 def counted(real):
     def call(*args, **kwargs):
@@ -418,7 +441,8 @@ def counted(real):
 for name in ("rename", "unlink", "rmdir", "mkdir", "symlink", "chmod", "link"):
     setattr(os, name, counted(getattr(os, name)))
 Store.commit = counted(Store.commit)
-program.run(json.loads(sys.argv[3]))
+skip_disk_waits()  # The machine goes on when the program is killed.
+program.run(json.loads(sys.argv[4]))
 """
 
 
@@ -427,7 +451,10 @@ def _killed_at(step: int, sandbox: Sandbox, command: str, **request: Any) -> boo
     request |= {"command": command}
     request |= {"workspace": str(sandbox.workspace), "store": str(sandbox.store)}
     done = subprocess.run(
-        [sys.executable, "-c", _KILLED, str(step), str(BACKEND), json.dumps(request)]
+        [
+            *(sys.executable, "-c", _KILLED, str(step)),
+            *(str(BACKEND), str(BACKEND.parents[1]), json.dumps(request)),
+        ]
     )
     assert done.returncode in (0, 9)
     return done.returncode == 9

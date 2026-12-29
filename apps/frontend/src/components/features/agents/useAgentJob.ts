@@ -59,6 +59,20 @@ function endsStreamingTurn(current: AgentJobApi | null, latest: AgentJobApi): bo
   );
 }
 
+/** How far a turn's row had got when it was read. */
+type RowRead = Pick<AgentJobApi, 'id' | 'revision' | 'thread_revision'>;
+
+/**
+ * Whether `row` is from before `last`. The poll, the pushes and the full read each ask by
+ * themselves, so an answer can arrive after a newer one. A row at the same revisions is not older:
+ * they do not count what comes from beside it, such as the sandbox or the conversation's other
+ * turns.
+ */
+function isOlderRow(row: AgentJobApi, last: RowRead | null): boolean {
+  if (last?.id !== row.id) return false;
+  return row.revision < last.revision || row.thread_revision < last.thread_revision;
+}
+
 /**
  * Read the turn's row on an interval and when the page is shown again: one read at a time, none
  * while the page is hidden, and none applied after the conversation is read again.
@@ -169,6 +183,11 @@ export function useAgentJob(
     lifecycleEvents: Map<number, AgentThreadEventApi>;
   } | null>(null);
   const generation = useRef(0);
+  /**
+   * The row on screen as the server sent it. The one drawn can have higher revisions, which a push
+   * put there without the rest of its row.
+   */
+  const rowRead = useRef<RowRead | null>(null);
   // The conversation's log as of its last complete read: reading again reads only what was added
   // since and what could still change.
   const heldLog = useRef<HeldThreadLog | null>(start.heldLog);
@@ -314,6 +333,7 @@ export function useAgentJob(
         prompts.current.set(job.id, job.task_prompt);
         // Keep a live same-turn row until the complete snapshot below can end it with all of its
         // final events.
+        if (shownApi.current?.id !== jobId) rowRead.current = job;
         setApi((current) =>
           current?.id === jobId ? current : preserveResolvedTaskTitle(current, overlayPushed(job)),
         );
@@ -372,7 +392,14 @@ export function useAgentJob(
             latest = applyAgentLifecycleEvent(latest, event);
           }
         }
-        setApi((current) => preserveResolvedTaskTitle(current, latest));
+        // Meanwhile the turn may have been read by itself, and further on. Then only this row is
+        // left out: nothing else writes the conversation, the log was read after this row, and the
+        // row shown has had the stream's events.
+        const older = isOlderRow(job, rowRead.current);
+        if (!older) rowRead.current = job;
+        setApi((current) =>
+          older && current?.id === jobId ? current : preserveResolvedTaskTitle(current, latest),
+        );
         stream.settle(completeEvents);
         setThread(foundThread);
         ownEvents.forEach((event) => seen.current.set(event.id, event));
@@ -445,7 +472,12 @@ export function useAgentJob(
         if (!historyRead.current) reload();
         return;
       }
-      if (!streaming.current && endsStreamingTurn(shownApi.current, latest)) return reload();
+      if (isOlderRow(latest, rowRead.current)) return;
+      if (endsStreamingTurn(shownApi.current, latest)) {
+        if (!streaming.current) reload();
+        return;
+      }
+      rowRead.current = latest;
       setApi((current) =>
         endsStreamingTurn(current, latest)
           ? current
@@ -552,6 +584,7 @@ export function useAgentJob(
   useEffect(() => {
     if (!active || !awaitingTitle || pushLive) return undefined;
     return pollRow(jobId, { intervalMs: 2_000, limit: 65, generation }, (latest) => {
+      if (isOlderRow(latest, rowRead.current)) return;
       setApi((current) => {
         if (current?.id !== latest.id) return current;
         return preserveResolvedTaskTitle(current, {
