@@ -17,7 +17,7 @@ import { cacheUserProfile, lastUserProfile } from '@/components/features/profile
 import { Button } from '@/components/ui/Button';
 import { RetryNotice } from '@/components/ui/RetryNotice';
 import { SECTION_HEADING } from '@/components/ui/Section';
-import { SettingsGroup, SettingsRow } from './layout';
+import { SettingsGroup, SettingsRow } from '@/components/ui/SettingsRows';
 
 const MAX_IMAGE_BYTES = 2 * 1024 * 1024;
 /**

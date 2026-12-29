@@ -1,6 +1,7 @@
 'use client';
 
 import { About } from '@/components/ui/About';
+import { Button } from '@/components/ui/Button';
 import { Switch } from '@/components/ui/Switch';
 import { Disclosure } from '@/components/ui/Disclosure';
 import { EmptyState } from '@/components/ui/EmptyState';
@@ -399,15 +400,15 @@ function McpSessionPanelContent({ threadId }: McpSessionPanelProps) {
                     }
                   />
                   <div className="mt-3 flex flex-wrap gap-3">
-                    <button
-                      type="button"
-                      aria-disabled={busy !== false}
-                      aria-busy={busy === 'save'}
+                    <Button
+                      look="primary"
+                      size="sm"
+                      busy={busy === 'save'}
+                      held={busy !== false}
                       onClick={() => savePermissions(binding)}
-                      className="ui-button ui-button-primary ui-button-held text-[13px]"
                     >
                       {t('mcpSession.save')}
-                    </button>
+                    </Button>
                     <button
                       type="button"
                       aria-disabled={busy !== false}

@@ -20,11 +20,13 @@ from cloud_agent.logging_utils import get_logger
 from cloud_agent.schemas.admin_observability import (
     AdminAttempt,
     AdminRun,
+    AdminRunCounts,
     AdminRunDetail,
     AdminRunFailure,
     AdminRunList,
     RunCursor,
     RunFilters,
+    check_run_steps,
     resolve_run_window,
 )
 from cloud_agent.schemas.resources import (
@@ -113,6 +115,36 @@ async def list_admin_runs(
         raise HTTPException(status_code=422, detail=str(exc)) from None
     return await queries.list_runs(
         filters=filters, since=since, until=until, cursor=parsed, limit=limit
+    )
+
+
+@router.get("/counts", response_model=AdminRunCounts)
+async def count_admin_runs(
+    since: AwareDatetime | None = None,
+    until: AwareDatetime | None = None,
+    user_id: str | None = Query(None, max_length=256),
+    repo: str | None = Query(None, max_length=256),
+    runtime: str | None = Query(None, max_length=128),
+    model: str | None = Query(None, max_length=256),
+    host: str | None = Query(None, max_length=256),
+    step_hours: int = Query(6, ge=1, le=24 * 7),
+    _admin: str = Depends(verify_admin_access),
+    queries: AdminRunQueries = Depends(get_admin_run_queries),
+) -> AdminRunCounts:
+    """Count the turns of the list by when they were created, and how many of them failed.
+
+    It takes no state: what failed is told beside all that were created.
+    """
+    filters = RunFilters(
+        user_id=user_id, repo=repo, state=None, runtime=runtime, model=model, host=host
+    )
+    try:
+        since, until = resolve_run_window(since=since, until=until, cursor=None)
+        check_run_steps(since=since, until=until, step_hours=step_hours)
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from None
+    return await queries.count_runs(
+        filters=filters, since=since, until=until, step_hours=step_hours
     )
 
 

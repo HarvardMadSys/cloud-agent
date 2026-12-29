@@ -210,6 +210,8 @@ async def test_a_move_under_faults(
 
     monkeypatch.setattr("cloud_agent.application.compute_gone._FIRST_LOOK", timedelta(0))
     monkeypatch.setattr("cloud_agent.application.compute_gone._LOOK_SECONDS", 1e-3)
+    # Waits are ended at once here, so the time after which a DELETE is sent again must be over.
+    monkeypatch.setattr("cloud_agent.application.compute_release._ASK_AGAIN", timedelta(0))
     alerts = []
 
     async def alert(event, details=None, **more):

@@ -9,7 +9,7 @@ import {
   ownTeams,
   sshServers,
   teamDetails,
-} from './settingsReads';
+} from '@/components/features/agents/settingsReads';
 
 type Sent = { path: string; answer: (body: unknown, status?: number) => void };
 /** The requests sent, each held until it is answered. */

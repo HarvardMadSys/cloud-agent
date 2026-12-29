@@ -16,7 +16,7 @@ import { useJobCommandActions } from './useJobCommandActions';
 import { runRecovery } from './runRecovery';
 import { useSignInAgain } from './useSignInAgain';
 import { useViewKeys } from './singleKeys';
-import { useSingleKeysPreference } from '@/components/features/settings/singleKeysPreference';
+import { useSingleKeysPreference } from '@/lib/singleKeysPreference';
 import { useTerminalWorkspaceReady } from './terminalWorkspaceReady';
 import { JobActivityPane, useActivityPane, useActivityPaneEscape } from './JobActivityPane';
 import { JobMainPane } from './JobMainPane';

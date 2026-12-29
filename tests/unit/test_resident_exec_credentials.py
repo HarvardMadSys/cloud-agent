@@ -10,13 +10,15 @@ from tests.support.model_urls import connection_url
 from tests.unit.test_chat_sandbox import _inspect_payload
 
 from cloud_agent_host.container.chat_sandbox import (
-    ACTIVATION_TMPFS,
     CHAT_STATE_DIR,
     CHAT_WORKDIR,
-    MEMBER_TMPFS_ROOT,
-    MEMBER_UID_BASE,
     ChatSandboxManager,
     ChatSandboxSpec,
+)
+from cloud_agent_host.container.chat_sandbox_models import (
+    ACTIVATION_TMPFS,
+    MEMBER_TMPFS_ROOT,
+    MEMBER_UID_BASE,
 )
 from cloud_agent_host.container.sandbox import ContainerBackend
 from cloud_agent_host.runtimes import RuntimeMCPConfig, get_runtime, registered_runtimes

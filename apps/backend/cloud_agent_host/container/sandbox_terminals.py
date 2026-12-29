@@ -6,6 +6,7 @@ import contextlib
 import errno
 import fcntl
 import os
+import secrets
 import select
 import shlex
 import signal
@@ -14,16 +15,23 @@ import subprocess
 import termios
 import threading
 import time
-from typing import TYPE_CHECKING
+import tty
+from typing import TYPE_CHECKING, Protocol
 
-from cloud_agent_host.container.retained_backend import RetainedChatBackend
+from cloud_agent_host.container.chat_sandbox_exec import spawn_target
+from cloud_agent_host.container.chat_sandbox_models import (
+    ACTIVATION_TMPFS,
+    CHAT_WORKDIR,
+    MEMBER_TMPFS_ROOT,
+    MEMBER_UID_BASE,
+)
 from cloud_agent_host.container.sandbox import SandboxError, TerminalProcess
 
 if TYPE_CHECKING:
     from collections.abc import Iterator
 
-    from cloud_agent_host.container.chat_sandbox import ChatSandboxManager
     from cloud_agent_host.container.chat_sandbox_models import ChatSandboxSpec
+    from cloud_agent_host.container.sandbox_commands import SandboxCommands
 
 
 #: How long input may wait for a program that takes none of it, and one input in all. The next turn
@@ -309,6 +317,20 @@ def _terminal_bashrc(pidfile: str, rcfile: str) -> str:
     return "\n".join(lines) + "\n"
 
 
+class TerminalUser(Protocol):
+    """A user that runs one terminal's command, and has no other process in the container."""
+
+    @property
+    def uid(self) -> int:
+        """Its UID."""
+
+    def prepare(self, env: dict[str, str]) -> tuple[str, dict[str, str]]:
+        """Make it ready; return its private directory, and its environment with ``env`` in it."""
+
+    def reap(self) -> None:
+        """End every process it has, or raise :class:`SandboxError`."""
+
+
 class _RetainedTerminalProcess(TerminalProcess):
     """One Docker-exec PTY whose lifecycle never removes the chat container."""
 
@@ -319,18 +341,18 @@ class _RetainedTerminalProcess(TerminalProcess):
         self,
         process: subprocess.Popen[bytes],
         *,
-        manager: ChatSandboxManager,
+        commands: SandboxCommands,
         spec: ChatSandboxSpec,
         pidfile: str,
         input_fd: int,
-        operation_uid: int | None = None,
+        user: TerminalUser | None = None,
         member_uid: int | None = None,
     ) -> None:
         self._process = process
-        self._manager = manager
+        self._commands = commands
         self._spec = spec
         self._pidfile = pidfile
-        self._operation_uid = operation_uid
+        self._user = user
         # Only the member's UID can signal its sign-in terminal's process group.
         self._member_uid = member_uid
         # A blocking write would wait for good on a program that never reads its input.
@@ -458,13 +480,13 @@ class _RetainedTerminalProcess(TerminalProcess):
 
     def _exec_beside(self, argv: list[str], *, timeout_s: float) -> int:
         """Run ``argv`` in the sandbox as the terminal's own user; its exit status."""
-        signal_uid = self._operation_uid if self._operation_uid is not None else self._member_uid
-        return self._manager.exec_capture(
+        signal_uid = self._user.uid if self._user is not None else self._member_uid
+        return self._commands.exec_capture(
             self._spec,
             argv,
             timeout_s=timeout_s,
             user_uid=signal_uid,
-            user_gid=self._manager.backend.gid if signal_uid is not None else None,
+            user_gid=self._commands.backend.gid if signal_uid is not None else None,
         ).returncode
 
     def _signal_tree(self, signal_name: str, *, hung_up: bool = False) -> None:
@@ -550,19 +572,15 @@ class _RetainedTerminalProcess(TerminalProcess):
         with self._state_lock:
             if self._killed:
                 return
-            if self._operation_uid is not None:
-                # The reap below asks every process of the action to end, and then ends it.
+            if self._user is not None:
+                # The reap below asks every process of the user to end, and then ends it.
                 self._end_with_input("")
                 self._let_go_on()
-                from cloud_agent_host.environment_process import kill_identity
-
                 try:
-                    kill_identity(
-                        RetainedChatBackend(self._manager, self._spec), self._operation_uid
-                    )
+                    self._user.reap()
                 except SandboxError:
                     # It runs in the container, and one that has stopped has nothing left to end.
-                    current = self._manager.inspect(self._spec.container_name)
+                    current = self._commands.exact.inspect(self._spec.container_name)
                     if current is not None and current.running:
                         raise
                 self._close_input()
@@ -600,3 +618,124 @@ class _RetainedTerminalProcess(TerminalProcess):
             return self._process.wait()
         finally:
             self._close_input()
+
+
+class SandboxTerminals:
+    """Open terminals in a chat's running container."""
+
+    def __init__(self, commands: SandboxCommands) -> None:
+        self.commands = commands
+
+    def spawn(
+        self,
+        spec: ChatSandboxSpec,
+        *,
+        env: dict[str, str] | None = None,
+        workdir: str = CHAT_WORKDIR,
+        rows: int,
+        cols: int,
+        argv: list[str] | None = None,
+        user: TerminalUser | None = None,
+        member_slot: int | None = None,
+    ) -> TerminalProcess:
+        """Attach a PTY to one shell without creating or killing a container.
+
+        ``user`` runs ``argv`` as a user of its own. ``member_slot`` runs it as that member instead,
+        with only the environment given: a member's sign-in, which writes its login into the
+        member's private home.
+        """
+        current, env = spawn_target(
+            self.commands,
+            spec,
+            env,
+            not_running="chat sandbox must be started before terminal exec",
+        )
+        token = secrets.token_hex(16)
+        member_uid: int | None = None
+        if member_slot is not None:
+            if user is not None or not argv:
+                raise SandboxError("a member terminal runs one command as that member only")
+            if not 0 <= member_slot < spec.resident_slot_capacity:
+                raise SandboxError("member terminal slot is outside sandbox capacity")
+            member_uid = MEMBER_UID_BASE + member_slot
+            pidfile = f"{MEMBER_TMPFS_ROOT}/{member_slot}/terminal-{token}.pid"
+        elif user is not None:
+            directory, env = user.prepare(env or {})
+            pidfile = f"{directory}/terminal-{token}.pid"
+        else:
+            pidfile = f"{ACTIVATION_TMPFS}/terminal-{token}.pid"
+        uid = user.uid if user is not None else member_uid
+        rcfile = _terminal_rcfile(pidfile)
+        # Docker's TTY exec starts this wrapper as the foreground process-group leader, and the
+        # pidfile names that group, which suspend and kill signal. Every shell command has to stay
+        # in it. bash always turns job control on and leads its own group, so it replaces the
+        # wrapper instead of running under it, and its rcfile turns job control off before every
+        # prompt. Nothing in the group can resume a stopped job, so SIGTSTP is ignored. The ``sh``
+        # fallback outlives Ctrl-C and Ctrl-\ to remove its pidfile.
+        script = (
+            'pidfile="$1"; rcfile="$2"; '
+            'printf "%s\\n" "$$" > "$pidfile" || exit 126; '
+            "umask 0002; "
+            "trap '' TSTP TTIN TTOU; "
+            'if [ "$#" -gt 3 ]; then shift 3; exec "$@"; fi; '
+            "if command -v bash >/dev/null 2>&1; then "
+            'if printf "%s" "$3" > "$rcfile"; then '
+            "SHELL=$(command -v bash); export SHELL; "
+            'exec bash --rcfile "$rcfile" -i; fi; fi; '
+            'rm -f "$rcfile"; '
+            'cleanup() { rm -f "$pidfile"; }; '
+            "trap 'cleanup' EXIT; "
+            "trap : INT QUIT; "
+            '/bin/sh +m -i; status=$?; exit "$status"'
+        )
+        command = self.commands.build_exec_command(
+            spec,
+            [
+                "/bin/sh",
+                "-c",
+                script,
+                "sh",
+                pidfile,
+                rcfile,
+                _terminal_bashrc(pidfile, rcfile),
+                *(argv or []),
+            ],
+            env=env,
+            workdir=workdir,
+            interactive=True,
+            tty=True,
+            user_uid=uid,
+            user_gid=self.commands.backend.gid if uid is not None else None,
+            container_id=current.container_id,
+        )
+        master_fd, slave_fd = os.openpty()
+        try:
+            _set_pty_size(slave_fd, rows, cols)
+            tty.setraw(slave_fd)
+            # The Docker CLI reads the window size from its *stdout*: with a pipe there it drops
+            # every SIGWINCH and the shell never learns the browser's dimensions.
+            process = subprocess.Popen(
+                command,
+                env=self.commands.exec_client_env(env),
+                stdin=slave_fd,
+                stdout=slave_fd,
+                stderr=slave_fd,
+                bufsize=0,
+                start_new_session=True,
+            )
+        except Exception:
+            with contextlib.suppress(OSError):
+                os.close(master_fd)
+            raise
+        finally:
+            with contextlib.suppress(OSError):
+                os.close(slave_fd)
+        return _RetainedTerminalProcess(
+            process,
+            commands=self.commands,
+            spec=spec,
+            pidfile=pidfile,
+            input_fd=master_fd,
+            user=user,
+            member_uid=member_uid,
+        )

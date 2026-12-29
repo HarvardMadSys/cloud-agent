@@ -25,7 +25,6 @@ from cloud_agent.api._body_limits import (
 )
 from cloud_agent.api._database_unavailable import RETRY_AFTER_SECONDS, database_unavailable
 from cloud_agent.api._sensitive_routes import no_store, no_store_exception
-from cloud_agent.api._workspace_access import _workspace_id, _workspace_not_ready
 from cloud_agent.api.deps import (
     bearer_token,
     credentials_unverifiable,
@@ -39,6 +38,7 @@ from cloud_agent.api.deps import (
 from cloud_agent.api.errors import as_http_exception, error_response, typed_error
 from cloud_agent.api.hosts import authenticate_host
 from cloud_agent.api.workspace_errors import _sandbox_manager_http_error
+from cloud_agent.application.chat_workspace import WorkspaceNotReady, chat_workspace_id
 from cloud_agent.application.file_restores import record_ended_restore
 from cloud_agent.application.model_connections import residency_credential
 from cloud_agent.application.pending_messages import settle_queue_when_possible
@@ -282,7 +282,7 @@ async def _required_sandbox_manager(
     except SandboxManagerError as exc:
         raise _sandbox_manager_http_error(exc) from exc
     if sandbox_manager is None:
-        raise _workspace_not_ready()
+        raise WorkspaceNotReady
     return sandbox_manager
 
 
@@ -299,7 +299,7 @@ async def _resume_before_finish(
     is done, and the outcome does not depend on the terminals. The replay asks until the manager
     confirms, and a manager that restarts holds no terminal.
     """
-    workspace_id, job_id = _workspace_id(job), str(job["id"])
+    workspace_id, job_id = chat_workspace_id(job), str(job["id"])
     sandbox_manager = None
     try:
         async with asyncio.timeout(_FINISH_RESUME_TIMEOUT_S):
@@ -1080,7 +1080,7 @@ async def worker_suspend_terminals(
     job = await job_store.conversation_queries.get_job(job_id)
     if job is None:
         raise _lease_lost()
-    workspace_id = _workspace_id(job)
+    workspace_id = chat_workspace_id(job)
     event_id = await job_store.attempt_commands.append_event(
         **claims,
         event_type="lifecycle",
@@ -1110,7 +1110,7 @@ async def worker_resume_terminals(
     job = await job_store.conversation_queries.get_job(job_id)
     if job is None:
         raise _lease_lost()
-    workspace_id = _workspace_id(job)
+    workspace_id = chat_workspace_id(job)
     fenced = await job_store.sandbox.fence_terminal_workspace(
         **claims,
     )
@@ -1223,7 +1223,7 @@ async def worker_finish(
     job = await job_store.conversation_queries.get_job(job_id)
     if job is None:
         raise _lease_lost()
-    workspace_id = _workspace_id(job)
+    workspace_id = chat_workspace_id(job)
     if body.state not in TERMINAL_STATES:
         raise typed_error(400, "invalid_request", f"state must be one of {list(TERMINAL_STATES)}")
     fenced = await job_store.sandbox.fence_terminal_workspace(

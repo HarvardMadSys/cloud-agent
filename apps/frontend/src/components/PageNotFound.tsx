@@ -1,7 +1,7 @@
 'use client';
 
 import Link from 'next/link';
-import { useDocumentTitle } from '@/components/DocumentTitle';
+import { useDocumentTitle } from '@/components/ui/DocumentTitle';
 import { Nimbo } from '@/components/features/agents/composer/nimbo/Nimbo';
 import { useT } from '@/components/providers/LocaleProvider';
 import { buttonClass } from '@/components/ui/Button';
