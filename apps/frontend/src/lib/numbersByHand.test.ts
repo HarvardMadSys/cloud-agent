@@ -76,6 +76,8 @@ describe('numbers written for a reader', () => {
       'app/(agents)/admin/servers/[id]/ServerPage.tsx',
       // The tab that is open, not a filter.
       'app/(agents)/admin/settings/page.tsx',
+      // Takes away what a link opened, so that a reload does not open it again.
+      'app/(agents)/admin/settings/servers/cloud-accounts/page.tsx',
       'app/(agents)/admin/useQueryFilters.ts',
       // The row to return to, in the state of the entry. The address stays as it is.
       'components/features/admin/list/openedRow.ts',

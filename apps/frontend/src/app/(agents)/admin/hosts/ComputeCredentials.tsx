@@ -1,7 +1,7 @@
 import Link from 'next/link';
 import { useEffect, useRef, useState } from 'react';
 
-import { FormField } from '@/components/ui/FormField';
+import { FormField, type FieldLayout } from '@/components/ui/FormField';
 import { Select } from '@/components/ui/Select';
 import {
   saveComputeConnection,
@@ -12,6 +12,7 @@ import { EmptyState } from '@/components/ui/EmptyState';
 import { SECTION_HEADING } from '@/components/ui/Section';
 
 import { Notice } from '../console';
+import { addAccountHref } from '../settings/servers/addresses';
 import {
   initialFields,
   inputClass,
@@ -35,21 +36,13 @@ export function initialCredential(provider: ComputeProvider | undefined): Creden
   return { name: '', values: initialFields(provider?.connection_fields ?? []), secret: '' };
 }
 
-/** Where every account and SSH key is added, checked and edited. */
+/** Settings' Compute tab. */
 export const CREDENTIALS_SETUP = '/admin/settings?tab=compute';
-/** The Compute tab's sections, as its links and Settings search name them. */
-export const SETUP_SECTION = 'compute-setting-setup';
-export const ACCOUNTS_SECTION = 'compute-setting-accounts';
 /** The one SSH key every server and Server setup's machine sign in with. */
 export const SSH_KEY_SECTION = 'compute-setting-ssh-key';
 /** A provider's saved defaults in the Compute tab, such as CloudLab's. */
 export function providerSettingsSection(providerId: string): string {
   return `compute-setting-${providerId}`;
-}
-
-/** Settings' Compute tab, opening its form to add an account of this provider. */
-function credentialSetupHref(providerId: string): string {
-  return `${CREDENTIALS_SETUP}&add=${encodeURIComponent(providerId)}#${ACCOUNTS_SECTION}`;
 }
 
 /**
@@ -82,23 +75,59 @@ export async function saveNewCredential(
   return connection;
 }
 
+/** Save what an account's or SSH key's form changed. An empty credential keeps the one it has. */
+export async function saveCredential(
+  provider: ComputeProvider,
+  id: string,
+  revision: number,
+  draft: CredentialDraft,
+  { configuration = true }: { configuration?: boolean } = {},
+): Promise<ComputeConnection> {
+  const { connection } = await saveComputeConnection(
+    {
+      name: draft.name,
+      provider_id: provider.id,
+      ...(draft.secret ? { secret: draft.secret } : {}),
+      expected_revision: revision,
+      ...(configuration
+        ? { configuration: parseFields(provider.connection_fields, draft.values) }
+        : {}),
+    },
+    id,
+  );
+  return connection;
+}
+
+/** An account or key as its form starts out: without its credential, which is never sent back. */
+export function savedCredential(connection: ComputeConnection): CredentialDraft {
+  return {
+    name: connection.name,
+    values: Object.fromEntries(
+      Object.entries(connection.configuration).map(([key, value]) => [key, String(value)]),
+    ),
+    secret: '',
+  };
+}
+
 export function CredentialFields({
   provider,
   value,
   onChange,
   editing = false,
   suggestedName,
+  layout = 'setting',
 }: {
   provider: ComputeProvider;
   value: CredentialDraft;
   onChange: (value: CredentialDraft) => void;
   editing?: boolean;
   suggestedName?: string;
+  layout?: FieldLayout;
 }) {
   const ssh = provider.id === 'existing_ssh';
   return (
-    <div>
-      <FormField layout="setting" label={ssh ? 'Key name' : 'Account name'}>
+    <div className={layout === 'stacked' ? 'space-y-4' : undefined}>
+      <FormField layout={layout} label={ssh ? 'Key name' : 'Account name'}>
         <input
           className={inputClass}
           value={value.name}
@@ -107,7 +136,7 @@ export function CredentialFields({
           onChange={(event) => onChange({ ...value, name: event.target.value })}
         />
       </FormField>
-      <FormField layout="setting" label={provider.secret_label ?? 'Credential'}>
+      <FormField layout={layout} label={provider.secret_label ?? 'Credential'}>
         {ssh ? (
           <textarea
             className={`${inputClass} font-mono`}
@@ -136,6 +165,7 @@ export function CredentialFields({
         fields={provider.connection_fields}
         values={value.values}
         onChange={(values) => onChange({ ...value, values })}
+        layout={layout}
       />
     </div>
   );
@@ -242,10 +272,10 @@ export function CredentialPicker({
   );
 }
 
-/** The link to Settings' Compute tab, where an account of this provider is added. */
+/** The link to where an account of this provider is added. */
 function AddInSettings({ providerId, another }: { providerId: string; another: boolean }) {
   return (
-    <Link href={credentialSetupHref(providerId)} className={`inline-block text-sm ${TEXT_LINK}`}>
+    <Link href={addAccountHref(providerId)} className={`inline-block text-sm ${TEXT_LINK}`}>
       {another ? 'Add another account' : 'Add an account'} in Settings
     </Link>
   );
