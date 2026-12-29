@@ -13,10 +13,11 @@ is why these are tests and not a comment.
 from __future__ import annotations
 
 import asyncio
+import json
 import re
 from contextlib import AsyncExitStack
 from types import SimpleNamespace
-from typing import Any
+from typing import TYPE_CHECKING, Any
 from unittest.mock import AsyncMock
 
 import asyncpg
@@ -30,6 +31,12 @@ from cloud_agent.application.chat_workspace import registered_host
 from cloud_agent.ports.sandbox import TerminalControlRoute
 from cloud_agent.sandbox_manager import sandbox_manager_routing
 from cloud_agent.source_control.github_app import AppConfig, GitHubAppCredentials
+from cloud_agent_shared.contract.manager_files import OPEN_PATH, WorkspacePathRequest
+
+if TYPE_CHECKING:
+    from collections.abc import Awaitable
+
+    from cloud_agent.sandbox_manager.sandbox_manager_client import SandboxManagerClient
 
 _KEY = "-----BEGIN RSA PRIVATE KEY-----\nnot-a-real-key\n-----END RSA PRIVATE KEY-----"
 
@@ -263,6 +270,15 @@ async def test_idle_sweep_expires_missed_removals_but_keeps_active_requests(
         assert not sandbox_manager_routing._PROBE_CACHE
 
 
+_FOLDER = {"path": "", "kind": "directory", "entries": []}
+
+
+def _folder(client: SandboxManagerClient, chat: str) -> Awaitable[Any]:
+    """The listing of a chat's workspace, which takes one of its places."""
+    asked = WorkspacePathRequest(path="")
+    return client.send(OPEN_PATH, asked, workspace_id=chat)
+
+
 class _SilentManager:
     """A sandbox manager on a loopback port. Requests to ``route`` end only once ``answer`` is set."""
 
@@ -282,7 +298,9 @@ class _SilentManager:
                     self.open += 1
                     await self.answer.wait()
                     self.open -= 1
-                writer.write(b"HTTP/1.1 200 OK\r\ncontent-length: 2\r\n\r\n{}")
+                body = json.dumps(_FOLDER).encode()
+                writer.write(b"HTTP/1.1 200 OK\r\ncontent-length: %d\r\n\r\n" % len(body))
+                writer.write(body)
                 await writer.drain()
         except (asyncio.IncompleteReadError, ConnectionError):
             return
@@ -305,7 +323,7 @@ async def test_a_chats_waiting_reads_leave_connections_for_every_other_call(
         client = sandbox_manager_routing._client_for(_row("host-a", f"http://127.0.0.1:{port}"))
         count_start = AsyncMock(return_value=27)
         reads = [
-            asyncio.create_task(client.with_start_fence(count_start).files("athr_one", ""))
+            asyncio.create_task(_folder(client.with_start_fence(count_start), "athr_one"))
             for _ in range(120)
         ]
         try:
@@ -313,7 +331,7 @@ async def test_a_chats_waiting_reads_leave_connections_for_every_other_call(
             await client.health()
             await client.stop_shared_turn("athr_two", owner="attempt:2")
             await client.delete_terminal("athr_one", "term_a")
-            reads.append(asyncio.create_task(client.files("athr_two", "")))
+            reads.append(asyncio.create_task(_folder(client, "athr_two")))
             await manager.opened(9)
             assert manager.open == 9, "one chat took more connections than its places"
             # The manager never hears of a read that gives up while it waits here.
@@ -323,7 +341,7 @@ async def test_a_chats_waiting_reads_leave_connections_for_every_other_call(
                 read.cancel()
             await asyncio.gather(*reads, return_exceptions=True)
             manager.answer.set()
-            assert await client.files("athr_one", "") == {}
+            assert (await _folder(client, "athr_one")).model_dump(exclude_unset=True) == _FOLDER
         finally:
             manager.answer.set()
             for read in reads:
