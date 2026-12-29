@@ -310,6 +310,7 @@ function Figures({
     body = (
       <WindowFigures
         usage={current.usage}
+        readAt={current.read_at}
         previous={previous}
         filters={shownFilters}
         onNarrow={onNarrow}

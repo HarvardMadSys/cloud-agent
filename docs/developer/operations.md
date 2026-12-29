@@ -1180,14 +1180,19 @@ shows:
   so it leaves out a model that got a price since, one taken off its
   connection, and a request on the same day as a priced one of the same
   account, model and connection. It counts a model that was listed at a price
-  of zero and is listed without one now. The cost is not a bill, and a turn on
-  an owner's own connection
-  is not in it. A selection narrowed by agent or repository has no cost,
-  because the relay records neither. The cost's change is from as many whole
-  UTC days just before its own (`provided_cost.previous`): the window before a
-  window that starts during a day ends in that day, so comparing with it would
-  count that day on both sides. The page shows the cost, and a cost column in
-  both rankings, only where the relay recorded a request on either set of days.
+  of zero and is listed without one now. Where no request of a day or of the
+  window has a price, the page shows a dash and the number of requests instead
+  of a cost of zero. Where only some have none, it says how many, for a day in
+  the chart's reading and for the window under the figures, and each ranking
+  says behind its information icon that a cost there can leave some out. The
+  cost is not a bill, and a turn on an owner's own connection is not in it. A
+  selection narrowed by agent or repository has no cost, because the relay
+  records neither. The cost's change is from as many whole UTC days just before
+  its own (`provided_cost.previous`): the window before a window that starts
+  during a day ends in that day, so comparing with it would count that day on
+  both sides. The page shows the cost, a cost column in both rankings and
+  **Cost** in the chart of days only where the relay recorded a request on
+  either set of days.
 - **Change from the window before.** A percentage (a multiple such as `10×`
   at tenfold), or, when the previous value is below a tenth of the current one,
   the previous value itself (`from 7`), with the change in its tooltip: a

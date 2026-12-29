@@ -63,16 +63,22 @@ interface RankingProps {
   accounts?: Record<string, AdminUsageAccount>;
   costs: RankedCosts | null;
   costHint: string;
+  /** Some requests have no price. The answer does not say of which rows. */
+  unpriced: boolean;
   onNarrow: (dimension: RankedDimension, key: string) => void;
 }
 
 export function Ranking(props: RankingProps) {
-  const { title, noun, dimension, breakdown, filters, onNarrow } = props;
+  const { title, noun, dimension, breakdown, filters, unpriced, onNarrow } = props;
   const rows = rankingRows(breakdown, noun);
   const nameOf = useAccountNames(dimension === 'user_id' ? rows.map((row) => row.key) : []);
   return (
     <Section
       title={title}
+      about={
+        unpriced &&
+        `The estimated cost of a ${noun} leaves out requests without a price. It is a dash where none has one.`
+      }
       ruled={false}
       actions={rows.length > 0 && <DownloadRows ranking={props} rows={rows} />}
       className={RANKING}
