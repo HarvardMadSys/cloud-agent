@@ -36,7 +36,7 @@ if TYPE_CHECKING:
 
     from cloud_agent.domain.execution import ReportedEvent
     from cloud_agent_shared.trajectory.facts import Kind
-    from cloud_agent_shared.trajectory.records import Clock, Ending, Record
+    from cloud_agent_shared.trajectory.records import Clock, Ending, Record, State
 
 #: The protocol of a ``raw`` event that is a piece of an answer.
 _REPLY_PREVIEW: Final = "reply-preview"
@@ -411,12 +411,13 @@ class EventReader:
         if begun is not None:
             self._end_call(begun, payload, output=payload.get("output"), data=said.less("output"))
             return
+        state = self._ending(payload) if over else "open"
         self._open(
             "tool",
             name=payload.get("name"),
             parent=self._answer(agent, payload),
             agent=agent,
-            state=self._ending(payload) if over else "open",
+            state=state,
             input=payload.get("input"),
             output=payload.get("output") if over else None,
             facts={
@@ -425,7 +426,7 @@ class EventReader:
                 "status": status,
                 "input_truncated": payload.get("truncated"),
             },
-            data=said.less("output") if over else said.else_,
+            data=said.less("output") | _error_of(state, payload) if over else said.else_,
         )
 
     def _tool_result(self, event_type: str, payload: Mapping[str, Any]) -> None:
@@ -465,14 +466,15 @@ class EventReader:
             "exit_code": code if is_integer(code) else None,
             "output_truncated": truncated,
         }
+        state = self._ending(payload)
         self._write(
             End(
                 no=call.no,
                 at=self._at,
-                state=self._ending(payload),
+                state=state,
                 output=output,
                 facts=_held(facts),
-                data=data,
+                data={**data, **_error_of(state, payload)},
             )
         )
         if call.name != _RETURNS_AT_ONCE:
@@ -826,6 +828,11 @@ def _stored_as_told(
 
 def _held(facts: Mapping[str, Any]) -> dict[str, Any]:
     return {name: value for name, value in facts.items() if value is not None}
+
+
+def _error_of(state: State, payload: Mapping[str, Any]) -> dict[str, Any]:
+    """That a call's result was an error, where it was stopped and its state does not say so."""
+    return {"is_error": True} if state == "stopped" and payload.get("is_error") else {}
 
 
 def _news(answer: Span, facts: Mapping[str, Any]) -> dict[str, Any]:

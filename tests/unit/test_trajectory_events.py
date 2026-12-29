@@ -372,6 +372,48 @@ def _codex_item(stage: str, item: dict[str, Any], **owner: str) -> tuple[str, di
     return "raw", {"protocol": "codex-app-server", "notification": told, **owner}
 
 
+def _codex_call(stage: str, **said: Any) -> tuple[str, dict[str, Any]]:
+    return _codex_item(stage, {"type": "dynamicToolCall", "id": "c", **said})
+
+
+_STOP = ("lifecycle", {"phase": "cancelled_by_owner"})
+
+
+@pytest.mark.parametrize(
+    ("runtime", "events", "state", "error"),
+    [
+        (
+            "claude-code",
+            [_CALL, _result("Not run.", is_error=True, native_tool_status="cancelled")],
+            "stopped",
+            True,
+        ),
+        ("claude-code", [_CALL, _STOP, _result("Exit code 1", is_error=True)], "stopped", True),
+        ("claude-code", [_CALL, _result("Exit code 1", is_error=True)], "failed", False),
+        (
+            "codex",
+            [_codex_call("started"), _codex_call("completed", status="interrupted")],
+            "stopped",
+            False,
+        ),
+        # Told of only once it was over.
+        ("codex", [_codex_call("completed", status="interrupted")], "stopped", False),
+        ("codex", [_STOP, _codex_call("completed", status="failed")], "stopped", True),
+        ("codex", [_codex_call("completed", status="failed")], "failed", False),
+    ],
+)
+def test_a_stopped_call_says_whether_its_result_was_an_error(
+    runtime: str, events: list[tuple[str, dict[str, Any]]], state: str, error: bool
+) -> None:
+    log = _records(
+        runtime,
+        [ReportedEvent(name, payload, n, NOON) for n, (name, payload) in enumerate(events)],
+    )
+    [call] = [span for span in fold(log).values() if span.kind == "tool"]
+    assert call.state == state
+    assert ("is_error" in contents(log)[call.no].data) is error
+
+
 def test_a_codex_agent_goes_on_after_the_call_that_started_it() -> None:
     spans = _read(
         "codex",
