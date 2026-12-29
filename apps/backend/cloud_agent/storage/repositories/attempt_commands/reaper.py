@@ -9,7 +9,7 @@ import asyncpg
 from cloud_agent.domain.execution import EVENT_ATTEMPT_SUPERSEDED, ReportedEvent
 from cloud_agent.ports.attempt_commands import AttemptCommands
 from cloud_agent.storage._sql.events import insert_events
-from cloud_agent.storage._sql.turn_ledger import LeaseExpired, requeue_turn
+from cloud_agent.storage._sql.turn_ledger import LeaseExpired, end_attempt
 from cloud_agent.storage.repositories.attempt_commands._common import AttemptCommandsBase, logger
 
 #: The action of an attempt whose turn had already moved on.
@@ -96,7 +96,7 @@ class ReaperMixin(AttemptCommandsBase, AttemptCommands):
             attempt_id=attempt_id,
             events=[ReportedEvent.now(EVENT_ATTEMPT_SUPERSEDED, superseded)],
         )
-        returned = await requeue_turn(
+        ended = await end_attempt(
             conn,
             LeaseExpired(
                 job_id=row["job_id"],
@@ -114,10 +114,10 @@ class ReaperMixin(AttemptCommandsBase, AttemptCommands):
             ),
         )
         action: dict[str, Any] = {
-            "job_id": returned.job_id,
+            "job_id": ended.job_id,
             "attempt_id": attempt_id,
-            "action": returned.state or _CLOSED_STALE,
+            "action": ended.state or _CLOSED_STALE,
         }
-        if returned.cleanup_residency is not None:
-            action["cleanup_residency"] = returned.cleanup_residency
+        if ended.cleanup_residency is not None:
+            action["cleanup_residency"] = ended.cleanup_residency
         return action

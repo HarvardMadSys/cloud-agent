@@ -22,6 +22,14 @@ membership and group, the goal, the turns queued behind it, the messages sent in
 host's slot. The caller keeps the fence, the first locks, the attempt's event and waking the turn's
 readers after the commit. The locks follow the order in :mod:`cloud_agent.storage`.
 
+The three causes differ in three ways that nobody chose. Each is kept as it was:
+
+- A finish closes the attempt and gives back the slot in the middle, the others first and last.
+- A turn that goes back to the queue forgets its attempt when it is handed back, and names it still
+  when the lease expired.
+- The reaper decides by a membership that it read without a lock, and looks again when its write
+  finds nothing.
+
 Turns that end in the queue are written elsewhere: ``tests/unit/test_job_state_transitions.py``
 lists every statement that writes a turn's state.
 """
@@ -45,6 +53,7 @@ from cloud_agent.storage._sql.fences import leased_attempt_sql
 from cloud_agent.storage._sql.goals import arm_finish_wakeup, goal_after_terminal
 from cloud_agent.storage._sql.hosts import release_host_slot
 from cloud_agent.storage._sql.jobs import (
+    ChangedTurn,
     fail_discontinuous_follow_ups,
     fail_unrunnable_follow_ups,
     lock_conversation_by_job,
@@ -134,20 +143,27 @@ class LeaseExpired:
 
 
 @dataclass(frozen=True, slots=True)
-class Returned:
-    """What became of a turn whose attempt ended without saying."""
+class Ended:
+    """What a call wrote."""
 
+    #: The turn whose attempt ended.
     job_id: str
-    #: ``None`` when the attempt was no longer the turn's, or the turn had ended: it stays as it is.
-    state: str | None
+    #: Every turn whose state the call changed: that one, unless it had moved on or ended before,
+    #: and those that failed behind it.
+    turns: tuple[ChangedTurn, ...]
     #: The residency whose process its host still has to end, if any.
     cleanup_residency: dict[str, Any] | None = None
 
+    @property
+    def state(self) -> str | None:
+        """What became of the turn whose attempt ended. ``None`` if the call left it as it was."""
+        return next((turn.state for turn in self.turns if turn.job_id == self.job_id), None)
 
-async def end_turns(conn: Any, cause: Finished) -> list[str]:
-    """End the turns that ``cause`` says have ended, and return their ids.
 
-    None when the turn no longer runs under the attempt's lease. Raises
+async def end_turns(conn: Any, cause: Finished) -> Ended | None:
+    """End the turns that ``cause`` says have ended.
+
+    ``None``, with nothing written, when the turn no longer runs under the attempt's lease. Raises
     :class:`~cloud_agent.domain.conversation_refusals.TurnNotSettled` for a success that never
     settled.
     """
@@ -161,7 +177,7 @@ async def end_turns(conn: Any, cause: Finished) -> list[str]:
             raise
         raise TurnNotSettled from exc
     if ended is None:
-        return []
+        return None
     if cause.goal_report is not None:
         # One commit, or the goal decision would judge the turn without its report.
         await conn.execute(
@@ -202,7 +218,7 @@ async def end_turns(conn: Any, cause: Finished) -> list[str]:
     if context_lost:
         await _lose_attempt_context(conn, attempt_id)
         await say_chat_lost(conn, job_id)
-        await fail_unrunnable_follow_ups(conn, thread_id=thread_id)
+        failed = await fail_unrunnable_follow_ups(conn, thread_id=thread_id)
     finished = await conn.fetchrow(
         "UPDATE agent_attempts SET status = 'finished', finished_at = NOW() "
         "WHERE id = $1 AND status = 'running' RETURNING host_id",
@@ -217,19 +233,19 @@ async def end_turns(conn: Any, cause: Finished) -> list[str]:
         cause.terminals_left,
     )
     if not context_lost:
-        await fail_discontinuous_follow_ups(conn, parent_job_id=job_id)
+        failed = await fail_discontinuous_follow_ups(conn, parent_job_id=job_id)
     await arm_finish_wakeup(conn, ended, job_id=job_id)
-    return [job_id]
+    return Ended(job_id, (ChangedTurn(job_id, thread_id, cause.state), *failed))
 
 
 @overload
-async def requeue_turn(conn: Any, cause: HandedBack) -> Returned | None: ...
+async def end_attempt(conn: Any, cause: HandedBack) -> Ended | None: ...
 @overload
-async def requeue_turn(conn: Any, cause: LeaseExpired) -> Returned: ...
-async def requeue_turn(conn: Any, cause: HandedBack | LeaseExpired) -> Returned | None:
-    """Close an attempt that did not say how its turn ended, and put the turn back in the queue.
+async def end_attempt(conn: Any, cause: LeaseExpired) -> Ended: ...
+async def end_attempt(conn: Any, cause: HandedBack | LeaseExpired) -> Ended | None:
+    """End an attempt that did not say how its turn ended, and put the turn back in the queue.
 
-    The turn ends instead if it may not run again. ``None``, with nothing written, when a claim is
+    The turn ends too if it may not run again. ``None``, with nothing written, when a claim is
     handed back whose prompt was admitted.
     """
     if isinstance(cause, HandedBack):
@@ -275,7 +291,7 @@ async def _lose_attempt_context(conn: Any, attempt_id: int) -> None:
 # -- a claim that is handed back ----------------------------------------------
 
 
-async def _hand_back(conn: Any, cause: HandedBack) -> Returned | None:
+async def _hand_back(conn: Any, cause: HandedBack) -> Ended | None:
     attempt_id, reason = cause.attempt_id, cause.reason
     aborted = await conn.fetchrow(
         """
@@ -333,6 +349,7 @@ async def _hand_back(conn: Any, cause: HandedBack) -> Returned | None:
         in (RESTORE_FAILED_RELEASE_REASON, CHECKPOINT_INVALID_RELEASE_REASON),
         checkpoint_valid=False if reason == CHECKPOINT_INVALID_RELEASE_REASON else None,
     )
+    failed: list[ChangedTurn] = []
     if restored_state == "lost":
         # Its checkpoint is invalid: this turn and those behind it can never run.
         if state == QUEUED:
@@ -344,11 +361,9 @@ async def _hand_back(conn: Any, cause: HandedBack) -> Returned | None:
                 state=FAILED,
                 detail="the automatic round could not run: its sandbox could not be restored",
             )
-        await fail_unrunnable_follow_ups(
+        failed = await fail_unrunnable_follow_ups(
             conn, thread_id=thread_id, cause="the sandbox could not be restored"
         )
-        if state == QUEUED:
-            state = FAILED
     if state == CANCELLED:
         # As a cancel in the queue: an automatic round stops its goal with it, or the scheduling
         # sweep would arm the goal again.
@@ -359,12 +374,15 @@ async def _hand_back(conn: Any, cause: HandedBack) -> Returned | None:
             state=CANCELLED,
             detail="the automatic round was cancelled before it ran",
         )
-        await fail_discontinuous_follow_ups(conn, parent_job_id=job_id)
+        failed += await fail_discontinuous_follow_ups(conn, parent_job_id=job_id)
     # The slot last, as in :func:`_expire`: the host row comes after the group, which the restore
     # above may take. Hung off the guarded attempt UPDATE, so it runs once even when the job UPDATE
     # changed no row.
     await release_host_slot(conn, aborted["host_id"])
-    return Returned(job_id, state)
+    # The turn itself is among those that failed, if it was in the queue again.
+    if state is not None and all(turn.job_id != job_id for turn in failed):
+        failed.insert(0, ChangedTurn(job_id, thread_id, state))
+    return Ended(job_id, tuple(failed))
 
 
 # -- a lease that expired -----------------------------------------------------
@@ -390,20 +408,22 @@ class _Outcome:
     detail: str | None = None
 
 
-async def _expire(conn: Any, cause: LeaseExpired) -> Returned:
+async def _expire(conn: Any, cause: LeaseExpired) -> Ended:
     job_id, attempt_id = cause.job_id, cause.attempt_id
+    changed: list[ChangedTurn] = []
     await conn.execute(
         "UPDATE agent_attempts SET status = 'superseded', finished_at = NOW() WHERE id = $1",
         attempt_id,
     )
     lapsed = await _end_lapsed_restore(conn, cause, _lapsed_turn(cause))
-    lapsed, cleanup_residency = await _end_member_turn(conn, cause, lapsed)
+    lapsed, cleanup_residency = await _end_member_turn(conn, cause, lapsed, failed=changed)
     state: str | None = None
     # Closing a stale attempt of an already-moved-on job is enough.
     if cause.current_attempt_id == attempt_id and cause.state not in TERMINAL_STATES:
         outcome = _final_outcome(cause, lapsed) or await _retry_outcome(conn, cause)
         await _write_outcome(conn, job_id, outcome)
         state = outcome.state
+        changed.insert(0, ChangedTurn(job_id, cause.thread_id, state))
     if state in TERMINAL_STATES:
         # A reaped turn never reaches ``arm_finish_wakeup``, so its goal stops here.
         await goal_after_terminal(conn, job_id=job_id, thread_id=cause.thread_id, state=state)
@@ -411,10 +431,10 @@ async def _expire(conn: Any, cause: LeaseExpired) -> Returned:
             await say_chat_lost(conn, job_id)
         else:
             # Ending an indeterminate turn has already failed every unrunnable descendant.
-            await fail_discontinuous_follow_ups(conn, parent_job_id=job_id)
+            changed += await fail_discontinuous_follow_ups(conn, parent_job_id=job_id)
     # The slot last: claiming or finishing a sibling takes the group before the host row.
     await release_host_slot(conn, cause.host_id)
-    return Returned(job_id, state, cleanup_residency)
+    return Ended(job_id, tuple(changed), cleanup_residency)
 
 
 def _lapsed_turn(cause: LeaseExpired) -> _LapsedTurn:
@@ -438,12 +458,12 @@ async def _end_lapsed_restore(conn: Any, cause: LeaseExpired, lapsed: _LapsedTur
 
 
 async def _end_member_turn(
-    conn: Any, cause: LeaseExpired, lapsed: _LapsedTurn
+    conn: Any, cause: LeaseExpired, lapsed: _LapsedTurn, *, failed: list[ChangedTurn]
 ) -> tuple[_LapsedTurn, dict[str, Any] | None]:
     """Take the turn off its chat's membership, losing the context it left unknown.
 
     Returns what the membership then says of the turn, and the residency whose process the
-    host still has to clean up, if any.
+    host still has to clean up, if any. Adds the turns that fail with the context to ``failed``.
     """
     if lapsed.indeterminate:
         # Even before admission, an expired runner may have created a container without
@@ -460,7 +480,10 @@ async def _end_member_turn(
             # locking read: nothing was marked lost, so the turn ends as any expired one.
             return replace(lapsed, indeterminate=False), None
         return lapsed, await _lose_member_context(
-            conn, cause, residency_generation=int(lost_member["residency_generation"] or 0)
+            conn,
+            cause,
+            residency_generation=int(lost_member["residency_generation"] or 0),
+            failed=failed,
         )
     if lapsed.settled:
         # Only the final job transition was lost: never replay this prompt, nor relabel its
@@ -473,7 +496,7 @@ async def _end_member_turn(
 
 
 async def _lose_member_context(
-    conn: Any, cause: LeaseExpired, *, residency_generation: int
+    conn: Any, cause: LeaseExpired, *, residency_generation: int, failed: list[ChangedTurn]
 ) -> dict[str, Any] | None:
     """Carry a member just marked lost to its group, residency, attempt and follow-ups."""
     cleanup_residency: dict[str, Any] | None = None
@@ -485,7 +508,7 @@ async def _lose_member_context(
         if released is not None:
             cleanup_residency = dict(released)
     await _lose_attempt_context(conn, cause.attempt_id)
-    await fail_unrunnable_follow_ups(conn, thread_id=cause.thread_id)
+    failed += await fail_unrunnable_follow_ups(conn, thread_id=cause.thread_id)
     return cleanup_residency
 
 

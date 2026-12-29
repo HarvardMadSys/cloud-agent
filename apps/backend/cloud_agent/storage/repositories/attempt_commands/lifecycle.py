@@ -97,7 +97,7 @@ class LifecycleMixin(AttemptCommandsBase, AttemptCommands):
                     terminals_left=terminals_left,
                 ),
             )
-        return bool(ended)
+        return ended is not None
 
     @override
     async def request_cancel(self, *, job_id: str, user_id: str | None = None) -> str | None:

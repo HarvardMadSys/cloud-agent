@@ -64,7 +64,7 @@ from cloud_agent.storage._sql.turn_caps import (
     owner_has_running_place,
     owners_at_running_cap,
 )
-from cloud_agent.storage._sql.turn_ledger import HandedBack, requeue_turn
+from cloud_agent.storage._sql.turn_ledger import HandedBack, end_attempt
 from cloud_agent.storage.repositories.attempt_commands._common import AttemptCommandsBase
 from cloud_agent_shared.sandbox_archive_settings import SandboxArchivePolicyError
 from cloud_agent_shared.shared_protocol import (
@@ -955,19 +955,19 @@ class ClaimsMixin(AttemptCommandsBase, AttemptCommands):
         async with self._pool.acquire() as conn, conn.transaction():
             if not await self._lock_live_attempt(conn, attempt_id, lease_generation):
                 return False
-            returned = await requeue_turn(
+            ended = await end_attempt(
                 conn, HandedBack(attempt_id, reason, retry_after_seconds=retry_after_seconds)
             )
-            if returned is None:
+            if ended is None:
                 return False
             # The store's own job id, not the caller's: `agent_job_events.job_id` has no
             # foreign key, so a mismatched pair would write into another tenant's stream.
             # The batch insert (``_sql/events.py``) relies on the attempt's row being locked.
             await insert_events(
                 conn,
-                job_id=returned.job_id,
+                job_id=ended.job_id,
                 attempt_id=attempt_id,
                 events=[ReportedEvent.now(EVENT_ATTEMPT_ABORTED, {"reason": reason})],
             )
-        await self._wakes.committed(job_events=(returned.job_id,))
+        await self._wakes.committed(job_events=(ended.job_id,))
         return True
