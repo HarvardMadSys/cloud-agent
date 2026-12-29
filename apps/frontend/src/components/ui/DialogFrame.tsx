@@ -129,7 +129,7 @@ export interface DialogFrameProps extends Omit<ModalProps, 'children'> {
   /** A mark beside the title, red for a dialog about to take something away. */
   icon?: ReactNode;
   iconTone?: 'neutral' | 'danger';
-  /** Above the title, such as the way back to the dialog before this one. */
+  /** Before the title: the way back to what the dialog showed first. */
   back?: ReactNode;
   description?: ReactNode;
   /** Beside the close button: a count, or a menu of further actions. */
@@ -152,20 +152,28 @@ export interface DialogFrameProps extends Omit<ModalProps, 'children'> {
   tall?: boolean;
   /** On a narrow screen it comes up from the bottom edge, the width of the screen. */
   sheet?: boolean;
+  /** `cards` is a shade off the cards its content stands on (`SheetList`). */
+  ground?: keyof typeof GROUNDS;
 }
+
+const GROUNDS = {
+  page: { panel: 'bg-surface', head: 'px-6 pb-4 pt-5', body: 'px-6 pb-5' },
+  cards: {
+    panel: 'bg-surface-hover dark:bg-surface',
+    head: 'px-5 pb-1 pt-4 [&>:first-child]:items-center',
+    body: 'px-4 pb-4',
+  },
+};
 
 // Its ground reaches the screen's edge, under what covers it there.
 const SHEET =
-  'max-[899px]:-mb-safe-b max-[899px]:max-h-[min(92dvh,100%)] max-[899px]:max-w-none max-[899px]:rounded-b-none max-[899px]:pb-safe-b';
+  'ui-sheet-panel max-[899px]:-mb-safe-b max-[899px]:max-h-[min(92dvh,100%)] max-[899px]:max-w-none max-[899px]:rounded-b-none max-[899px]:rounded-t-[20px] max-[899px]:border-x-0 max-[899px]:border-b-0 max-[899px]:pb-safe-b';
 
 const shape = ({ size = 'xl', tall, sheet }: Pick<DialogFrameProps, 'size' | 'tall' | 'sheet'>) =>
   `${SIZES[size]} ${tall ? 'h-[min(46rem,100%)]' : ''} ${sheet ? SHEET : ''}`;
 
-/**
- * The app's one dialog: a title and its close button that stay in view, a body that scrolls, and a
- * footer with the answers.
- */
-export function DialogFrame({
+function DialogHead({
+  id,
   title,
   icon,
   iconTone = 'neutral',
@@ -174,6 +182,79 @@ export function DialogFrame({
   headerEnd,
   closeLabel,
   closeButton = true,
+  className,
+  busy,
+  onClose,
+}: Pick<
+  DialogFrameProps,
+  | 'title'
+  | 'icon'
+  | 'iconTone'
+  | 'back'
+  | 'description'
+  | 'headerEnd'
+  | 'closeLabel'
+  | 'closeButton'
+  | 'busy'
+  | 'onClose'
+> & { id: string; className: string }) {
+  return (
+    <div className={`shrink-0 ${className}`}>
+      <div className="flex items-start justify-between gap-4">
+        <div className="flex min-w-0 items-center gap-3">
+          {back}
+          {icon ? (
+            <span
+              className={`flex h-9 w-9 shrink-0 items-center justify-center rounded-lg ${iconTone === 'danger' ? 'bg-status-error/10 text-status-error' : 'bg-surface-muted text-foreground'}`}
+            >
+              {icon}
+            </span>
+          ) : null}
+          <div className="min-w-0">
+            <h2 id={`${id}-title`} className="break-words text-lg font-semibold text-foreground">
+              {title}
+            </h2>
+          </div>
+        </div>
+        {headerEnd || closeButton ? (
+          <div className="flex shrink-0 items-center gap-1">
+            {headerEnd}
+            {closeButton ? (
+              <DialogCloseButton
+                label={closeLabel}
+                data-close=""
+                disabled={busy}
+                onClick={onClose}
+              />
+            ) : null}
+          </div>
+        ) : null}
+      </div>
+      {description ? (
+        <div
+          id={`${id}-description`}
+          className={`mt-1 text-sm text-secondary ${icon ? 'sm:pl-12' : ''}`}
+        >
+          {description}
+        </div>
+      ) : null}
+    </div>
+  );
+}
+
+/**
+ * The app's one dialog: a title and its close button that stay in view, a body that scrolls, and a
+ * footer with the answers.
+ */
+export function DialogFrame({
+  title,
+  icon,
+  iconTone,
+  back,
+  description,
+  headerEnd,
+  closeLabel,
+  closeButton,
   toolbar,
   children,
   bodyDescribes = false,
@@ -183,6 +264,7 @@ export function DialogFrame({
   size,
   tall,
   sheet,
+  ground = 'page',
   initialFocus = 'button[data-close]',
   ...modal
 }: DialogFrameProps) {
@@ -192,7 +274,10 @@ export function DialogFrame({
     <>
       {toolbar ? <div className="shrink-0">{toolbar}</div> : null}
       {children ? (
-        <div id={`${id}-body`} className={`min-h-0 flex-auto px-6 pb-5 ${SCROLL_AREA}`}>
+        <div
+          id={`${id}-body`}
+          className={`min-h-0 flex-auto ${GROUNDS[ground].body} ${SCROLL_AREA}`}
+        >
           {children}
         </div>
       ) : null}
@@ -210,48 +295,14 @@ export function DialogFrame({
       labelledBy={`${id}-title`}
       describedBy={describedBy}
       layerClassName={sheet ? 'p-4 max-[899px]:items-end max-[899px]:p-0' : undefined}
-      className={`${shape({ size, tall, sheet })} overflow-hidden rounded-2xl border border-border bg-surface text-foreground shadow-card`}
+      className={`${shape({ size, tall, sheet })} overflow-hidden rounded-2xl border border-border text-foreground shadow-card ${GROUNDS[ground].panel}`}
     >
-      <div className="shrink-0 px-6 pb-4 pt-5">
-        <div className="flex items-start justify-between gap-4">
-          <div className="flex min-w-0 items-center gap-3">
-            {icon ? (
-              <span
-                className={`flex h-9 w-9 shrink-0 items-center justify-center rounded-lg ${iconTone === 'danger' ? 'bg-status-error/10 text-status-error' : 'bg-surface-muted text-foreground'}`}
-              >
-                {icon}
-              </span>
-            ) : null}
-            <div className="min-w-0">
-              {back}
-              <h2 id={`${id}-title`} className="break-words text-lg font-semibold text-foreground">
-                {title}
-              </h2>
-            </div>
-          </div>
-          {headerEnd || closeButton ? (
-            <div className="flex shrink-0 items-center gap-1">
-              {headerEnd}
-              {closeButton ? (
-                <DialogCloseButton
-                  label={closeLabel}
-                  data-close=""
-                  disabled={modal.busy}
-                  onClick={modal.onClose}
-                />
-              ) : null}
-            </div>
-          ) : null}
-        </div>
-        {description ? (
-          <div
-            id={`${id}-description`}
-            className={`mt-1 text-sm text-secondary ${icon ? 'sm:pl-12' : ''}`}
-          >
-            {description}
-          </div>
-        ) : null}
-      </div>
+      <DialogHead
+        {...{ id, title, icon, iconTone, back, description, headerEnd, closeLabel, closeButton }}
+        className={GROUNDS[ground].head}
+        busy={modal.busy}
+        onClose={modal.onClose}
+      />
       {onSubmit ? (
         <form
           onSubmit={onSubmit}

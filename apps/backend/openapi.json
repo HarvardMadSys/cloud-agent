@@ -32675,6 +32675,10 @@
             "title": "Calls",
             "type": "array"
           },
+          "container_action": {
+            "title": "Container Action",
+            "type": "string"
+          },
           "context_window": {
             "title": "Context Window",
             "type": "integer"
@@ -32787,6 +32791,10 @@
             "title": "Request Bytes",
             "type": "integer"
           },
+          "resident_action": {
+            "title": "Resident Action",
+            "type": "string"
+          },
           "response_bytes": {
             "title": "Response Bytes",
             "type": "integer"
@@ -32805,6 +32813,10 @@
           },
           "server": {
             "title": "Server",
+            "type": "string"
+          },
+          "startup_path": {
+            "title": "Startup Path",
             "type": "string"
           },
           "status": {
@@ -32826,6 +32838,10 @@
           "uid": {
             "title": "Uid",
             "type": "integer"
+          },
+          "workspace_action": {
+            "title": "Workspace Action",
+            "type": "string"
           }
         },
         "title": "SpanFacts",
@@ -36633,6 +36649,11 @@
             },
             "title": "Plugins",
             "type": "array"
+          },
+          "reads_stages": {
+            "default": false,
+            "title": "Reads Stages",
+            "type": "boolean"
           },
           "reasoning_effort": {
             "anyOf": [

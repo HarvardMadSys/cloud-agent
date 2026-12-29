@@ -10,6 +10,7 @@ export const composerZhCN: Record<keyof typeof composerEn, string> = {
   'composer.options': '提示词选项',
   'composer.followUp': '添加后续消息',
   'composer.followUpPlaceholder': '给 Agent 添加消息；/ 输入命令',
+  'composer.phonePlaceholder': '输入消息',
   'composer.sandboxAsleep': '发送后会重启沙箱，文件都还在。',
   'composer.continueRepository':
     '此任务无法再接收消息。新任务会沿用它的仓库、Agent 和模型，但不包括这段对话和尚未推送的更改。',

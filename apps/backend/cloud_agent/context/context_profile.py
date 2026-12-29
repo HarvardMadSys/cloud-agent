@@ -45,6 +45,7 @@ from cloud_agent_shared.event_payloads import codex_usage_is_estimate
 from cloud_agent_shared.model_request import MODEL_REQUEST
 from cloud_agent_shared.step_usage import STEP_USAGE_ID
 from cloud_agent_shared.text_tokens import ESTIMATE_BASIS, estimate_from_counts
+from cloud_agent_shared.trajectory.stages import STAGE
 
 #: A semantic change bumps this so every stored profile is rebuilt from the ledger.
 CONTEXT_PROFILE_VERSION = 10
@@ -296,7 +297,11 @@ class ContextProfileAccumulator:
             self.add(event)
 
     def add(self, event: Mapping[str, Any]) -> None:
-        """Fold one next-sequence event into the attempt."""
+        """Fold one next-sequence event into the attempt. A stage of its startup is no part of it."""
+        if event.get("event_type") != STAGE:
+            self._add(event)
+
+    def _add(self, event: Mapping[str, Any]) -> None:
         payload = event.get("payload")
         payload = payload if isinstance(payload, Mapping) else {}
         event_type = str(event.get("event_type") or "")

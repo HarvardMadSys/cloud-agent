@@ -76,6 +76,10 @@ class SpanFacts(TypedDict, total=False):
     mem_peak_bytes: int
     io_read_bytes: int
     io_write_bytes: int
+    startup_path: str
+    container_action: str
+    resident_action: str
+    workspace_action: str
 
 
 class SpanView(BaseModel):

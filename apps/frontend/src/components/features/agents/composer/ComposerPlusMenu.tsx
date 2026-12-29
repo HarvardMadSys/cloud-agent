@@ -5,6 +5,7 @@ import {
   useRef,
   useState,
   type ButtonHTMLAttributes,
+  type ComponentProps,
   type ReactNode,
   type RefObject,
 } from 'react';
@@ -35,7 +36,7 @@ const MENU_PLACEMENT = { width: 280, maxHeight: 480 } as const;
 const GROUP_HEADING = `${MENU_HEADING} !pb-0.5 !pt-1`;
 
 /** A row's 16px line icon. */
-function RowIcon({ children }: { children: ReactNode }) {
+export function RowIcon({ children }: { children: ReactNode }) {
   return (
     <svg
       viewBox="0 0 24 24"
@@ -52,7 +53,7 @@ function RowIcon({ children }: { children: ReactNode }) {
   );
 }
 
-const MCP_ICON = (
+export const MCP_ICON = (
   <RowIcon>
     <path {...MCP_LOGO} />
   </RowIcon>
@@ -62,7 +63,7 @@ const PLUGIN_ICON = (
     <path d="M3 3h7v7H3zM14 3h7v7h-7zM3 14h7v7H3zM17.5 14v7M14 17.5h7" />
   </RowIcon>
 );
-const SSH_ICON = (
+export const SSH_ICON = (
   <RowIcon>
     <rect x="3" y="4" width="18" height="7" rx="2" />
     <rect x="3" y="13" width="18" height="7" rx="2" />
@@ -75,7 +76,7 @@ const ENVIRONMENT_ICON = (
     <path d="m7 9 3 3-3 3m6 0h4" />
   </RowIcon>
 );
-const FILE_ICON = (
+export const FILE_ICON = (
   <RowIcon>
     <path d="M21.4 11.1 12.3 20a5.5 5.5 0 0 1-7.8-7.8l9.2-9.1a3.7 3.7 0 0 1 5.2 5.2l-9.2 9.1a1.8 1.8 0 0 1-2.6-2.6l8.5-8.4" />
   </RowIcon>
@@ -135,25 +136,59 @@ function useSubmenuArrival(
   };
 }
 
-export function ComposerPlusMenu({
-  onFiles,
-  onOpenSkills,
-  skillSummary,
-  goalSummary,
-  onOpenGoal,
-  mcp,
-  mcpBlockedReason,
-  onMcpPermissions,
-  ssh,
-  onOpenPlugins,
-  pluginSummary,
-  onOpenEnvironment,
-  environmentSummary,
-  onOpen,
-  disabled = false,
+/** The hidden field that opens the browser's file picker, and what opens it. */
+export function useFilePicker(onFiles: (files: File[]) => void) {
+  const field = useRef<HTMLInputElement>(null);
+  return {
+    pick: () => field.current?.click(),
+    input: (
+      <input
+        ref={field}
+        type="file"
+        multiple
+        hidden
+        aria-hidden="true"
+        tabIndex={-1}
+        onChange={(event) => {
+          const picked = Array.from(event.target.files ?? []);
+          event.target.value = '';
+          if (picked.length) onFiles(picked);
+        }}
+      />
+    ),
+  };
+}
+
+export function PlusButton({
+  open,
   tooltipSide,
   toolbar,
-}: {
+  ...button
+}: ComponentProps<'button'> & {
+  open: boolean;
+  /** Where the button's tooltip goes when it fits: away from the controls beside it. */
+  tooltipSide?: TooltipSide;
+  /** In the new task's toolbar, at its controls' height. */
+  toolbar?: boolean;
+}) {
+  const t = useT();
+  return (
+    <Tooltip content={t('attach.open')} side={tooltipSide}>
+      <button
+        type="button"
+        aria-expanded={open}
+        aria-label={t('attach.open')}
+        {...button}
+        className={`ui-focus-ring ui-press inline-flex shrink-0 items-center justify-center disabled:cursor-not-allowed disabled:opacity-50 ${iconButtonSize(toolbar)} ${iconButtonTone(open, toolbar)}`}
+      >
+        <PlusIcon />
+      </button>
+    </Tooltip>
+  );
+}
+
+/** What the + menu offers for the message. */
+export interface PlusMenuProps {
   onFiles: (files: File[]) => void;
   onOpenSkills: () => void;
   /** The number selected, or a note while defaults load. */
@@ -174,6 +209,27 @@ export function ComposerPlusMenu({
   onMcpPermissions?: () => void;
   /** Absent hides the row. */
   ssh?: ComposerSsh;
+}
+
+export function ComposerPlusMenu({
+  onFiles,
+  onOpenSkills,
+  skillSummary,
+  goalSummary,
+  onOpenGoal,
+  mcp,
+  mcpBlockedReason,
+  onMcpPermissions,
+  ssh,
+  onOpenPlugins,
+  pluginSummary,
+  onOpenEnvironment,
+  environmentSummary,
+  onOpen,
+  disabled = false,
+  tooltipSide,
+  toolbar,
+}: PlusMenuProps & {
   onOpenPlugins?: () => void;
   pluginSummary?: string;
   onOpenEnvironment?: () => void;
@@ -193,7 +249,7 @@ export function ComposerPlusMenu({
   const mcpTrigger = useRef<HTMLButtonElement>(null);
   const sshTrigger = useRef<HTMLButtonElement>(null);
   const menu = useRef<HTMLDivElement>(null);
-  const filePicker = useRef<HTMLInputElement>(null);
+  const files = useFilePicker(onFiles);
 
   function changeOpen(next: boolean) {
     if (next) onOpen?.();
@@ -230,39 +286,17 @@ export function ComposerPlusMenu({
     );
   }
 
-  function take(event: React.ChangeEvent<HTMLInputElement>) {
-    const picked = Array.from(event.target.files ?? []);
-    event.target.value = '';
-    if (picked.length) onFiles(picked);
-  }
-
   return (
     <>
-      <Tooltip content={t('attach.open')} side={tooltipSide}>
-        <button
-          ref={trigger}
-          type="button"
-          disabled={disabled}
-          aria-haspopup={role}
-          aria-expanded={open}
-          aria-controls={open ? id : undefined}
-          aria-label={t('attach.open')}
-          onClick={() => (open ? close() : changeOpen(true))}
-          onKeyDown={popup.triggerKeyDown}
-          className={`ui-focus-ring ui-press inline-flex shrink-0 items-center justify-center disabled:cursor-not-allowed disabled:opacity-50 ${iconButtonSize(toolbar)} ${iconButtonTone(open, toolbar)}`}
-        >
-          <PlusIcon />
-        </button>
-      </Tooltip>
-      <input
-        ref={filePicker}
-        type="file"
-        multiple
-        hidden
-        aria-hidden="true"
-        tabIndex={-1}
-        onChange={take}
+      <PlusButton
+        ref={trigger}
+        {...{ open, disabled, tooltipSide, toolbar }}
+        aria-haspopup={role}
+        aria-controls={open ? id : undefined}
+        onClick={() => (open ? close() : changeOpen(true))}
+        onKeyDown={popup.triggerKeyDown}
       />
+      {files.input}
       {open ? (
         <div
           ref={menu}
@@ -314,7 +348,7 @@ export function ComposerPlusMenu({
                   label={t('attach.file')}
                   aria-label={t('attach.upload')}
                   chevron={false}
-                  onClick={closeThen(() => filePicker.current?.click())}
+                  onClick={closeThen(() => files.pick())}
                 />
                 {onOpenGoal && (
                   <MenuRow
