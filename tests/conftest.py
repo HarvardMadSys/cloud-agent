@@ -57,8 +57,16 @@ def pytest_configure() -> None:
 
 
 @pytest.fixture(autouse=True)
-def _ci_environment(monkeypatch: pytest.MonkeyPatch) -> Iterator[None]:
-    """Give each test CI's values, and leave them for whatever runs next."""
+def _ci_environment(request: pytest.FixtureRequest) -> Iterator[None]:
+    """Give each test CI's values, and leave them for whatever runs next.
+
+    The first fixture that asks for ``monkeypatch``. It asks for ``tmp_path`` before that, so
+    a test's patches are undone before pytest removes its directory: one that replaces
+    ``os.unlink`` would otherwise break the removal.
+    """
+    if "tmp_path" in request.fixturenames:
+        request.getfixturevalue("tmp_path")
+    monkeypatch: pytest.MonkeyPatch = request.getfixturevalue("monkeypatch")
     os.umask(0o022)
     monkeypatch.delenv("CODEX_VERSION", raising=False)
     yield
