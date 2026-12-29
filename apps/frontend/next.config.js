@@ -137,6 +137,19 @@ const VSCODE_WORKER_RULE = {
   loader: require.resolve('./scripts/vscode-worker-loader.js'),
 };
 
+/**
+ * The server never draws the editor (`ssr: false`), but would compile it all the same: more than
+ * half of its modules. What is left out rejects if it is ever loaded.
+ */
+function leaveOutVsCode(config, webpack) {
+  config.plugins.push(
+    new webpack.IgnorePlugin({
+      resourceRegExp: /^\.\/VsCodeEditor$/,
+      contextRegExp: /[\\/]agents[\\/]vscode$/,
+    }),
+  );
+}
+
 /** The page of the frame that extensions run in, as the route that serves it reads it. */
 const EXTENSION_HOST_PAGE = require
   .resolve('@codingame/monaco-vscode-extensions-service-override')
@@ -172,6 +185,7 @@ const nextConfig = {
   typescript: { ignoreBuildErrors: skipBuildChecks },
   webpack(config, { dev, isServer, webpack }) {
     leaveOutNodeParts(config, webpack);
+    if (isServer) leaveOutVsCode(config, webpack);
     if (!dev && !isServer) {
       sendShellOnce(config);
       sendVsCodeAsOne(config);
