@@ -106,7 +106,7 @@ interface TriggerProps {
   onPointerEnter?: (event: PointerEvent<HTMLElement>) => void;
   onPointerLeave?: (event: PointerEvent<HTMLElement>) => void;
   onPointerDown?: (event: PointerEvent<HTMLElement>) => void;
-  onClick?: (event: MouseEvent<HTMLElement>) => void;
+  onClickCapture?: (event: MouseEvent<HTMLElement>) => void;
   onFocus?: (event: FocusEvent<HTMLElement>) => void;
   onBlur?: (event: FocusEvent<HTMLElement>) => void;
 }
@@ -270,8 +270,9 @@ export function Tooltip({
       pressedByTouch.current = event.pointerType === 'touch';
       self.hide();
     },
-    onClick(event: MouseEvent<HTMLElement>) {
-      props.onClick?.(event);
+    // On its way down: a `Button` that waits takes no `onClick`, and a press on it still says why.
+    onClickCapture(event: MouseEvent<HTMLElement>) {
+      props.onClickCapture?.(event);
       const byTouch = pressedByTouch.current;
       pressedByTouch.current = false;
       if (!onTouch || !byTouch) {
