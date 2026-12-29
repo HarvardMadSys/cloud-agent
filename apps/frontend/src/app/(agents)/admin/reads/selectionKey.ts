@@ -3,7 +3,7 @@ import { type AdminUsageFilters } from '@/lib/api/adminUsage';
 
 /**
  * What tells one selection from another: of a window that ends now, how many days long it is or the
- * day it starts on, and of any other, its ends.
+ * day it starts on, with the hours of it that are read, and of any other, its ends.
  */
 export function selectionKey(
   days: number | string | null,
