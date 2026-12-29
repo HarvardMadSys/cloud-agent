@@ -1472,6 +1472,17 @@ servers did before the revision 2025-06-18. Where the authorization server
 registers clients, the platform registers one: without a secret if the server
 lists `none`, else with the secret that the server issues.
 
+A sign-in asks for the scopes that the server's metadata names at that time, or
+else the authorization server's, and registers the client for the same ones.
+It adds `offline_access`, with `prompt=consent`, where the authorization server
+lists that scope: such a server gives a refresh token only for it. When the
+authorization server sends the browser back with `invalid_scope`, as it may for
+a client that was registered by hand for fewer scopes, the platform sends the
+browser there again at once to ask for less: without `offline_access`, then for
+what the connection was granted before, and then, unless the server's own
+metadata names scopes, for none by name. An authorization server that reports the
+refusal on a page of its own, or as `access_denied`, is not asked again.
+
 The platform offers a server none of the optional protocol capabilities:
 elicitation, sampling, resource subscriptions, tasks or MCP Apps. The one
 exception is `roots` in the stateless revision (2026-07-28), where a server asks

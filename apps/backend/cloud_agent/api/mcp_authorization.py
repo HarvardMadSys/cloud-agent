@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any, NamedTuple
 from urllib.parse import urlencode, urlsplit
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Request, Response
@@ -117,30 +117,19 @@ _CALLBACK_NEEDS_SESSION = (
 )
 
 
-@router.get("/oauth/callback/{provider}", response_model=None)
-async def oauth_callback(
-    provider: str,
-    request: Request,
-    state: str = Query(""),
-    code: str = Query(""),
-    error: str = Query(""),
-    store: _McpConnectionsStorage | None = Depends(get_storage),
-    session_user: str | None = Depends(_callback_session_user),
-) -> Response:
-    """Complete a browser authorization, fenced to the flow that started it.
+class _StartedFlow(NamedTuple):
+    """The flow a returning browser completes, and the connection it is for."""
 
-    A flow is consumed only for the account that started it, before any code is exchanged.
-    Otherwise a consent URL started by one user and approved in another person's browser would
-    store that person's grant on the first user's connection (RFC 9700's code injection, which
-    PKCE does not stop because the platform holds the verifier).
-    """
-    job_store = _require_store(store)
-    refusal = _callback_request_refusal(provider, error=error, state=state, code=code)
-    if refusal is not None:
-        return _callback_redirect(provider, ok=False, message=refusal)
-    if session_user is None:
-        return _callback_redirect(provider, ok=False, message=_CALLBACK_NEEDS_SESSION)
+    provider: str
+    flow: dict[str, Any]
+    row: dict[str, Any]
+    uses_github_client: bool
 
+
+async def _started_flow(
+    job_store: _McpConnectionsStorage, provider: str, *, state: str, session_user: str
+) -> _StartedFlow | Response:
+    """Consume the flow that ``state`` names for this account, or the redirect that refuses it."""
     flow = await job_store.mcp.consume_mcp_oauth_flow(
         state_hash=oauth.state_hash(state), user_id=session_user
     )
@@ -173,15 +162,13 @@ async def oauth_callback(
     stale = _stale_flow_refusal(row, flow)
     if stale is not None:
         return _callback_redirect(provider, ok=False, message=stale)
+    return _StartedFlow(provider, flow, row, uses_github_client)
 
-    cipher = oauth_cipher()
-    try:
-        verifier = cipher.decrypt(str(flow["code_verifier_ciphertext"]))
-    except CredentialCipherError:
-        return _callback_redirect(provider, ok=False, message="this flow could not be read")
 
-    from cloud_agent.mcp.transports import TransportError
-
+def _parties(
+    flow: Mapping[str, Any],
+) -> tuple[oauth.AuthorizationServerMetadata, oauth.ClientIdentity]:
+    """The issuer and the client that a stored flow was started with."""
     metadata = oauth.AuthorizationServerMetadata(
         issuer=str(flow["issuer"]),
         authorization_endpoint=str(flow["authorization_endpoint"]),
@@ -192,12 +179,89 @@ async def oauth_callback(
         client_id=str(flow["client_id"]),
         registration=flow.get("registration") or "dcr",
         client_secret=(
-            cipher.decrypt(str(flow["client_secret_ciphertext"]))
+            oauth_cipher().decrypt(str(flow["client_secret_ciphertext"]))
             if flow.get("client_secret_ciphertext")
             else None
         ),
         auth_method=str(flow["client_auth_method"]),
     )
+    return metadata, identity
+
+
+async def _asked_again(
+    job_store: _McpConnectionsStorage, provider: str, *, error: str, state: str, session_user: str
+) -> Response | None:
+    """The browser sent back to the issuer to ask for less, or ``None`` to show its error."""
+    started = await _started_flow(job_store, provider, state=state, session_user=session_user)
+    if isinstance(started, Response) or started.uses_github_client:
+        return None
+    try:
+        slot = MCP_SIGN_IN_SLOTS.acquire(session_user)
+    except HTTPException:
+        return None
+    try:
+        _, identity = _parties(started.flow)
+        url = await oauth_authorization.ask_again_for_less(
+            job_store.mcp,
+            started.flow,
+            started.row,
+            identity=identity,
+            error=error,
+            policy=_policy(),
+        )
+    except (CredentialCipherError, oauth.OAuthError, Refused, Unavailable):
+        return None
+    finally:
+        slot.release()
+    if url is None:
+        return None
+    return RedirectResponse(url=url, status_code=302)
+
+
+@router.get("/oauth/callback/{provider}", response_model=None)
+async def oauth_callback(
+    provider: str,
+    request: Request,
+    state: str = Query(""),
+    code: str = Query(""),
+    error: str = Query(""),
+    store: _McpConnectionsStorage | None = Depends(get_storage),
+    session_user: str | None = Depends(_callback_session_user),
+) -> Response:
+    """Complete a browser authorization, fenced to the flow that started it.
+
+    A flow is consumed only for the account that started it, before any code is exchanged.
+    Otherwise a consent URL started by one user and approved in another person's browser would
+    store that person's grant on the first user's connection (RFC 9700's code injection, which
+    PKCE does not stop because the platform holds the verifier).
+    """
+    job_store = _require_store(store)
+    if error in ("invalid_scope", "invalid_request") and state and session_user is not None:
+        again = await _asked_again(
+            job_store, provider, error=error, state=state, session_user=session_user
+        )
+        if again is not None:
+            return again
+    refusal = _callback_request_refusal(provider, error=error, state=state, code=code)
+    if refusal is not None:
+        return _callback_redirect(provider, ok=False, message=refusal)
+    if session_user is None:
+        return _callback_redirect(provider, ok=False, message=_CALLBACK_NEEDS_SESSION)
+
+    started = await _started_flow(job_store, provider, state=state, session_user=session_user)
+    if isinstance(started, Response):
+        return started
+    provider, flow, row, uses_github_client = started
+
+    cipher = oauth_cipher()
+    try:
+        verifier = cipher.decrypt(str(flow["code_verifier_ciphertext"]))
+    except CredentialCipherError:
+        return _callback_redirect(provider, ok=False, message="this flow could not be read")
+
+    from cloud_agent.mcp.transports import TransportError
+
+    metadata, identity = _parties(flow)
     token_request = oauth.TokenRequest(
         url=metadata.token_endpoint,
         data={
