@@ -278,19 +278,43 @@ restored and before the API starts.
    SET active_attempt_id = NULL, admitted_job_id = NULL, admitted_at = NULL
    WHERE active_attempt_id IS NOT NULL OR admitted_job_id IS NOT NULL;
    ```
-6. In one `psql` session, load the list, bind each sandbox to the newest container a
-   host holds, and raise the start counts. A host keeps the start count of each
-   sandbox's last [checkpoint](operations.md#restoring-a-removed-hosts-sandboxes) on
-   disk, so stopping the stack does not clear it.
+6. In one interactive `psql` session, load the list, bind each sandbox to the newest
+   container a host holds, and raise the start counts. A host keeps the start count of
+   each sandbox's last [checkpoint](operations.md#restoring-a-removed-hosts-sandboxes) on
+   disk, so stopping the stack does not clear it. Name the hosts enrolled after the dump
+   in `new_hosts`:
 
    ```sql
    BEGIN;
+   CREATE TEMP TABLE new_hosts (host text NOT NULL);
+   -- INSERT INTO new_hosts VALUES ('host-c');
    CREATE TEMP TABLE held (
-       host text, sandbox_id text, generation bigint, container_id text
+       host text NOT NULL,
+       sandbox_id text NOT NULL,
+       generation bigint NOT NULL CHECK (generation > 0),
+       container_id text NOT NULL CHECK (container_id ~ '^[0-9a-f]{64}$'),
+       PRIMARY KEY (sandbox_id, generation)
    );
    \copy held FROM 'held.csv' WITH (FORMAT csv)
-   DELETE FROM held older USING held newer
-   WHERE older.sandbox_id = newer.sandbox_id AND older.generation < newer.generation;
+   DO $$
+   DECLARE wrong text;
+   BEGIN
+       IF NOT EXISTS (SELECT 1 FROM held) THEN
+           RAISE EXCEPTION 'the list is empty';
+       END IF;
+       SELECT string_agg(DISTINCT h.host, ', ') INTO wrong FROM held h
+       WHERE NOT EXISTS (SELECT 1 FROM agent_runner_hosts r WHERE r.host = h.host)
+         AND NOT EXISTS (SELECT 1 FROM new_hosts n WHERE n.host = h.host);
+       IF wrong IS NOT NULL THEN
+           RAISE EXCEPTION 'hosts the database does not know: %', wrong;
+       END IF;
+       SELECT string_agg(format('%s is on %s, not %s', g.id, g.host, h.host), '; ')
+       INTO wrong FROM held h JOIN agent_sandboxes g
+         ON g.id = h.sandbox_id AND g.generation = h.generation AND g.host <> h.host;
+       IF wrong IS NOT NULL THEN
+           RAISE EXCEPTION 'wrong host in the list: %', wrong;
+       END IF;
+   END $$;
    UPDATE agent_sandboxes g
    SET host = held.host, generation = held.generation, container_id = held.container_id,
        state = 'stopped', restore_checkpoint_id = NULL, restore_attempt_id = NULL,
@@ -298,20 +322,68 @@ restored and before the API starts.
    FROM held
    WHERE g.id = held.sandbox_id AND g.deletion_state IN ('none', 'failed')
      AND (held.generation > g.generation
-          OR (held.generation = g.generation AND g.state = 'restoring'));
-   UPDATE agent_sandboxes g
-   SET start_seq = g.start_seq + 1000000
+          OR (held.generation = g.generation AND g.state = 'restoring'))
+     AND NOT EXISTS (SELECT 1 FROM held newer WHERE newer.sandbox_id = held.sandbox_id
+                     AND newer.generation > held.generation);
+   WITH changed AS (
+       UPDATE agent_sandboxes g
+       SET start_seq = g.start_seq + 1000000
+       FROM held
+       WHERE g.id = held.sandbox_id AND g.host = held.host
+         AND g.generation = held.generation
+       RETURNING g.id, g.generation
+   )
+   SELECT held.host, count(*) AS listed, count(changed.id) AS changed,
+          count(*) FILTER (WHERE g.id IS NULL) AS not_in_database
    FROM held
-   WHERE g.id = held.sandbox_id AND g.host = held.host AND g.generation = held.generation;
-   COMMIT;
+   LEFT JOIN changed ON changed.id = held.sandbox_id
+     AND changed.generation = held.generation
+   LEFT JOIN agent_sandboxes g ON g.id = held.sandbox_id
+   GROUP BY held.host ORDER BY held.host;
+   SELECT host, count(*) AS not_listed FROM agent_sandboxes g
+   WHERE deletion_state <> 'deleted' AND host NOT IN (SELECT host FROM held)
+   GROUP BY host ORDER BY host;
    ```
 
-   A sandbox that no intact host holds keeps its row, so it can still be restored from
-   its checkpoint where the dump allows that.
-7. Start the API and the relays, then each host stack with
+   After an error, enter `ROLLBACK`, correct the list and start this step again. A
+   sandbox and generation can be listed only once, so remove the line of a copy that is
+   not in use. Otherwise compare the counts before you commit:
+
+   - `listed` is the number of lines `docker ps` printed on that host.
+   - `changed` and `not_in_database` add up to `listed`, except for older copies of a
+     moved sandbox and sandboxes the dump was deleting.
+   - The second table names hosts that are missing from the list. Only a host that is
+     gone, or holds no container, may appear there.
+
+   Then enter `COMMIT`, or `ROLLBACK` if a count is wrong. A sandbox that no intact host
+   holds keeps its row, so it can still be restored from its checkpoint where the dump
+   allows that.
+7. In the same session, list the containers of chats made after the dump:
+
+   ```sql
+   SELECT host, sandbox_id, container_id FROM held
+   WHERE NOT EXISTS (SELECT 1 FROM agent_sandboxes g WHERE g.id = held.sandbox_id)
+   ORDER BY host, sandbox_id;
+   ```
+
+   Their messages, answers and owners are not in the database, and no chat can use them
+   again. They take only disk space, so they can stay. To keep the files of one, or to
+   remove it, work on its host while the host stack is stopped, one container at a time.
+   Look at it first, and keep the saved files private. `docker rm` deletes its files:
+
+   ```bash
+   CONTAINER=container-id-from-the-list
+   docker container inspect --format '{{.Name}} {{.State.Status}} {{.Created}}' "$CONTAINER"
+   docker cp "$CONTAINER:/workspace" - > "$CONTAINER.tar"
+   ```
+
+   ```bash
+   docker rm "$CONTAINER"
+   ```
+8. Start the API and the relays, then each host stack with
    `deploy/host/sandbox_host.sh activate`. Enroll a host again, under the same name, if
    it was enrolled, or got a new credential, after the dump.
-8. Continue a chat on each host before you reopen ingress.
+9. Continue a chat on each host before you reopen ingress.
 
 The checkpoints in the dump no longer count as current for the sandboxes in the list,
 because a host may hold newer files. This includes a sandbox that has not changed since.
