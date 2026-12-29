@@ -1378,7 +1378,8 @@ class _SharedLiveAttempt:
         """Release the activation; the group as the control plane left it, ``{}`` if unknown."""
         if self.abandoned or self.settled:
             return {}
-        goes_on = lost and can_go_on(self)
+        unheard = self.admission_asked and not self.turn_admitted
+        goes_on = (lost or unheard) and can_go_on(self)
         if self.workspace_prepared and not (lost or self.turn_admitted or self.heart.lease_lost):
             prepared_workspace.leave_from(self)  # still under the lease
         if (

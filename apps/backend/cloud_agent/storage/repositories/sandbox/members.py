@@ -661,7 +661,7 @@ class MemberLifecycleMixin(SandboxRepositoryBase, SandboxRepository):
         native_session_id: str | None = None,
     ) -> ThreadSandboxRow | None:
         async with self._pool.acquire() as conn, conn.transaction():
-            if lost and interrupted:
+            if interrupted:
                 kept = await _interrupt_turn(
                     conn,
                     thread_id=thread_id,

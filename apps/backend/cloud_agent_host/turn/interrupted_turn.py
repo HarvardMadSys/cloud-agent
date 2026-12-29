@@ -21,7 +21,7 @@ def can_go_on(attempt: _SharedLiveAttempt) -> bool:
     The control plane has the last word: it knows if the lease still holds.
     """
     if (
-        not attempt.turn_admitted
+        not attempt.admission_asked
         or attempt.context_invalid
         or attempt.heart.lease_lost
         or not (attempt.native_session_id if attempt.has_context else attempt.saved_session_id)
@@ -42,7 +42,8 @@ def tell_control_plane(
 ) -> dict[str, Any]:
     """Report the release of the activation; the group as it is left, ``{}`` if unknown.
 
-    ``goes_on`` is what :func:`can_go_on` said of a chat that would be lost.
+    ``goes_on`` is what :func:`can_go_on` said of a chat that would be lost. It would be too
+    without ``lost`` if the turn was admitted unheard, which only the control plane knows.
     """
     # A Stop needs no reason: the page says that the owner stopped the run.
     stopped = str(detail).startswith("cancelled by owner")
@@ -78,6 +79,7 @@ def tell_control_plane(
     if not isinstance(group, dict):
         return {}
     # An older control plane gives the chat up, and then nothing here says that it goes on.
-    if goes_on and group.get("context_status") == "restored":
+    ended = lost or group.get("last_settled_job_id") == attempt.job.job_id
+    if goes_on and ended and group.get("context_status") == "restored":
         attempt.failure_detail = said
     return group

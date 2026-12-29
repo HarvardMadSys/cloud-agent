@@ -252,6 +252,56 @@ async def test_a_chat_with_no_settled_turn_is_archived_and_opened_again(job_pool
     assert sandbox["native_session_id"] == "native-1"
 
 
+async def _abandon_unheard(store: Any, job: Any, claim: Any, sandbox: Any) -> Any:
+    """What a runner reports that sent no prompt, as it never heard of the turn's admission."""
+    return await store.sandbox.abandon_thread_sandbox(
+        **_fence(job, claim, sandbox),
+        lost=False,
+        interrupted=True,
+        detail=RUN_INTERRUPTED_GUIDANCE,
+        idle_timeout_seconds=IDLE_TIMEOUT_S,
+    )
+
+
+async def _release(store: Any, job: Any, claim: Any) -> bool:
+    return await store.attempt_commands.release_claim(
+        job_id=job["id"],
+        attempt_id=claim["attempt_id"],
+        lease_generation=claim["lease_generation"],
+        reason="control_plane_unavailable",
+    )
+
+
+async def test_a_chat_goes_on_when_its_runner_never_heard_of_the_admission(job_pool, job_store):
+    first, job, claim, sandbox = await _running_second_turn(job_pool, job_store)
+
+    for _ in range(2):
+        left = await _abandon_unheard(job_store, job, claim, sandbox)
+        assert (left["context_status"], left["last_settled_job_id"]) == ("restored", job["id"])
+    # An admitted turn is never run again, whatever its runner says.
+    assert not await _release(job_store, job, claim)
+    await _finish(job_store, job, claim, "failed")
+
+    after, claim, sandbox = await _next_turn(job_pool, job_store, job, sandbox)
+    assert sandbox["native_session_id"] == "native-1"
+    await _settle(job_store, after, claim, sandbox, lost=False)
+    assert await _numbers(job_pool, first) == [1, 2, 3]
+
+
+async def test_a_turn_that_was_not_admitted_goes_back_to_the_queue(job_pool, job_store):
+    first, claim, sandbox = await _first_turn(job_store)
+    await _settle(job_store, first, claim, sandbox, lost=False)
+    job, claim, sandbox = await _next_turn(job_pool, job_store, first, sandbox)
+
+    left = await _abandon_unheard(job_store, job, claim, sandbox)
+
+    assert left["context_status"] != "lost"
+    assert left["last_settled_job_id"] == first["id"]
+    assert await _release(job_store, job, claim)
+    again = await _claim(job_store)
+    assert again is not None and again["id"] == job["id"]
+
+
 @pytest.mark.parametrize("why", ["expired", "container gone", "not admitted"])
 async def test_a_chat_is_lost_when_nothing_vouches_for_its_session(job_pool, job_store, why):
     first, claim, sandbox = await _first_turn(job_store)

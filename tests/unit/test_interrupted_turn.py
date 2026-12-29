@@ -5,7 +5,11 @@ from __future__ import annotations
 from types import SimpleNamespace
 
 import pytest
-from tests.unit.test_agent_runner import _run_shared_boundary_case
+from tests.unit.test_agent_runner import (
+    _run_shared_boundary_case,
+    _status_error,
+    _virtual_clock,
+)
 
 from cloud_agent_host.container.sandbox import SandboxError
 from cloud_agent_host.turn import (
@@ -197,3 +201,94 @@ def test_an_agent_that_answers_from_another_session_loses_the_chat(monkeypatch):
     _result, control, _supervisor, _finish = _cut_short(monkeypatch, code=0, configure=configure)
 
     assert "interrupted" not in control.abandon_chat_sandbox.call_args.kwargs
+
+
+def _unheard_admission(monkeypatch, *, status, admitted, found="same-container"):
+    """Run a turn whose admission gets ``status`` for an answer, though it may have landed."""
+    _virtual_clock(monkeypatch)
+
+    def configure(control, _supervisor, _finish):
+        control.admit_chat_turn.side_effect = _status_error(status)
+        if admitted:
+            control.release_turn.side_effect = _status_error(409)
+
+    settled = "ajob_1" if admitted else "ajob_previous"
+    kept = {"context_status": "restored", "last_settled_job_id": settled}
+    return _cut_short(monkeypatch, configure=configure, kept=kept, found=found)
+
+
+@pytest.mark.parametrize("status", [504, 500])
+def test_a_chat_goes_on_after_a_turn_that_was_admitted_unheard(monkeypatch, status):
+    """No prompt was sent, but the control plane counts the turn and nobody runs it again."""
+    result, control, supervisor, finish = _unheard_admission(
+        monkeypatch, status=status, admitted=True
+    )
+
+    assert result == 2
+    assert supervisor.abandon_shared.call_args.kwargs["lost"] is False
+    sent = control.abandon_chat_sandbox.call_args.kwargs
+    assert (sent["lost"], sent["interrupted"]) == (False, True)
+    finish.assert_called_once()
+    assert finish.call_args.args[0] == "failed"
+    assert finish.call_args.args[1].startswith(RUN_INTERRUPTED_GUIDANCE)
+
+
+def test_a_turn_whose_admission_never_landed_goes_back_to_the_queue(monkeypatch):
+    result, control, _supervisor, finish = _unheard_admission(
+        monkeypatch, status=504, admitted=False
+    )
+
+    assert result == 0
+    control.release_turn.assert_called_once_with("control_plane_unavailable")
+    finish.assert_not_called()
+
+
+def test_a_turn_that_was_not_admitted_does_not_say_that_it_was_interrupted(monkeypatch):
+    _result, control, _supervisor, finish = _unheard_admission(
+        monkeypatch, status=500, admitted=False
+    )
+
+    control.release_turn.assert_not_called()
+    assert finish.call_args.args[0] == "failed"
+    assert RUN_INTERRUPTED_GUIDANCE not in finish.call_args.args[1]
+
+
+def test_a_stop_during_an_unheard_admission_keeps_the_chat(monkeypatch):
+    _virtual_clock(monkeypatch)
+
+    class _Stopped:
+        lease_lost = False
+        ttl = 30.0
+        asked = False
+
+        @property
+        def cancel_requested(self) -> bool:
+            return self.asked
+
+    heart = _Stopped()
+
+    def configure(control, _supervisor, _finish):
+        def unanswered(**_kwargs):
+            heart.asked = True
+            raise _status_error(504)
+
+        control.admit_chat_turn.side_effect = unanswered
+
+    _result, control, _supervisor, finish = _cut_short(
+        monkeypatch, configure=configure, heart=heart
+    )
+
+    sent = control.abandon_chat_sandbox.call_args.kwargs
+    assert (sent["lost"], sent["interrupted"]) == (False, True)
+    assert sent["detail"] == RUN_INTERRUPTED_GUIDANCE
+    assert finish.call_args.args[0] == "cancelled"
+
+
+def test_a_chat_whose_container_is_gone_is_not_said_to_go_on(monkeypatch):
+    _result, control, _supervisor, _finish = _unheard_admission(
+        monkeypatch, status=504, admitted=True, found=None
+    )
+
+    sent = control.abandon_chat_sandbox.call_args.kwargs
+    assert sent["lost"] is False
+    assert "interrupted" not in sent
