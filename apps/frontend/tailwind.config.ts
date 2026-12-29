@@ -1,7 +1,7 @@
 import type { Config } from 'tailwindcss';
 import colors from 'tailwindcss/colors';
 import plugin from 'tailwindcss/plugin';
-import { PHONE_QUERY } from './src/lib/phoneQuery';
+import { COMPACT_QUERY, PHONE_QUERY } from './src/lib/phoneQuery';
 import { ERROR_SCALE } from './src/styles/errorPalette';
 
 export default {
@@ -141,7 +141,10 @@ export default {
   },
   plugins: [
     // After a control's own classes and before `sm:`, which a phone on its side has too.
-    plugin(({ addVariant }) => addVariant('phone', `@media ${PHONE_QUERY}`)),
+    plugin(({ addVariant }) => {
+      addVariant('compact', `@media ${COMPACT_QUERY}`);
+      addVariant('phone', `@media ${PHONE_QUERY}`);
+    }),
     // The width of a list's own column (components/features/admin/list/listFolds.ts): the sidebar
     // beside it can be open, closed or dragged. `list-narrow` is a window of some 1,180px with it.
     plugin(({ addVariant }) => {

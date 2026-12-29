@@ -3,9 +3,9 @@
 import type { ReactNode } from 'react';
 
 import { useT } from '@/components/providers';
+import { Button } from '@/components/ui/Button';
 import { RestoredLines, RestoreFilesAction } from '../restore/RunFiles';
 import { ReplyActionsPlace, useHasReplyActionsRoom } from './replyActions';
-import { TURN_ACTION } from './turnAction';
 
 /**
  * The row every turn ends with, whether stored or newest: its actions, its reply's Copy and Fork
@@ -41,14 +41,14 @@ export function TurnActionRow({
         <ReplyActionsPlace />
         <RestoreFilesAction jobId={jobId} />
         {onOpenRun ? (
-          <button type="button" onClick={onOpenRun} className={TURN_ACTION}>
+          <Button look="quiet" onClick={onOpenRun}>
             {t('transcript.viewExecution')}
-          </button>
+          </Button>
         ) : null}
         {onOpenMeasurements ? (
-          <button type="button" onClick={onOpenMeasurements} className={TURN_ACTION}>
+          <Button look="quiet" onClick={onOpenMeasurements}>
             {t('stepDetails.tab.measurements')}
-          </button>
+          </Button>
         ) : null}
       </div>
       <RestoredLines jobId={jobId} />

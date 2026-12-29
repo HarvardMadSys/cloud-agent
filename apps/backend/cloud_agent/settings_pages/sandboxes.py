@@ -2,13 +2,42 @@
 
 from __future__ import annotations
 
+from typing import TYPE_CHECKING
+
 from cloud_agent.setting_definition import Setting, SettingGroup, SettingsPage
 from cloud_agent_shared.host_settings import HOST_SETTINGS_BY_KEY, Consequence, HostSetting
+from cloud_agent_shared.s3_bucket_name import is_s3_bucket_name
+from cloud_agent_shared.sandbox_archive_settings import (
+    DEFAULT_MAX_ARCHIVE_BYTES,
+    DEFAULT_MULTIPART_PART_BYTES,
+    DEFAULT_MULTIPART_THRESHOLD_BYTES,
+    MAX_ARCHIVE_BYTES,
+    MAX_MULTIPART_PART_BYTES,
+    MAX_SINGLE_UPLOAD_BYTES,
+    MIN_MULTIPART_PART_BYTES,
+    SANDBOX_ARCHIVE_BUCKET,
+    is_access_key_id,
+    is_account_id,
+    is_kms_key_arn,
+    is_secret_access_key,
+)
+
+if TYPE_CHECKING:
+    from collections.abc import Callable
 
 
 def _server_settings(*keys: str) -> tuple[HostSetting, ...]:
     """Settings of every server, which ``cloud_agent_shared.host_settings`` declares."""
     return tuple(HOST_SETTINGS_BY_KEY[key] for key in keys)
+
+
+def _empty_or(check: Callable[[str], bool]) -> Callable[[str], bool]:
+    """``check`` for a text that may be left empty."""
+    return lambda value: not value or check(value)
+
+
+def _trimmed(value: str) -> bool:
+    return value == value.strip()
 
 
 PAGE = SettingsPage(
@@ -19,6 +48,16 @@ PAGE = SettingsPage(
         SettingGroup(
             "New sandboxes",
             (
+                Setting(
+                    "active_host",
+                    "Start on",
+                    document="servers",
+                    default="",
+                    refers_to="server",
+                    description=(
+                        "Every new sandbox goes there. Existing sandboxes stay on their server."
+                    ),
+                ),
                 Setting(
                     "default_execution_profile",
                     "Isolation",
@@ -58,6 +97,125 @@ PAGE = SettingsPage(
                 "source_import_max_mib",
                 "restore_points_per_sandbox",
             ),
+        ),
+        SettingGroup(
+            "Archives",
+            (
+                Setting(
+                    "enabled",
+                    "Archive to S3",
+                    document="sandbox-archive",
+                    default=False,
+                    consequence=Consequence(
+                        "Sandboxes deleted from now on leave no copy.", to=False
+                    ),
+                    description=(
+                        "Keeps a first and a last copy of each sandbox in S3. While off, a deleted "
+                        "task's sandbox is removed without a copy."
+                    ),
+                ),
+            ),
+        ),
+        SettingGroup(
+            "Archives",
+            (
+                Setting(
+                    "checkpoints_enabled",
+                    "Restorable checkpoints",
+                    document="sandbox-archive",
+                    default=True,
+                    description="Each clean stop also keeps a copy to restore the sandbox from.",
+                ),
+                Setting(
+                    "bucket",
+                    "Bucket",
+                    document="sandbox-archive",
+                    default=SANDBOX_ARCHIVE_BUCKET,
+                    check=is_s3_bucket_name,
+                    hint="Use 3 to 63 lowercase letters, digits, dots or hyphens.",
+                    description="Cannot be changed once a copy is stored there.",
+                ),
+                Setting(
+                    "region",
+                    "Region",
+                    document="sandbox-archive",
+                    default="",
+                    maximum_length=128,
+                    check=_trimmed,
+                    hint="Remove leading or trailing spaces.",
+                ),
+                Setting(
+                    "aws_access_key_id",
+                    "Access key ID",
+                    document="sandbox-archive",
+                    default="",
+                    check=_empty_or(is_access_key_id),
+                    hint="Enter a 20-character AWS access key ID.",
+                    description="Without one, the control plane uses its own workload identity.",
+                ),
+                Setting(
+                    "aws_secret_access_key",
+                    "Secret access key",
+                    document="sandbox-archive",
+                    default="",
+                    secret=True,
+                    maximum_length=40,
+                    check=_empty_or(is_secret_access_key),
+                    hint="Enter a 40-character AWS secret access key.",
+                    sent_to=("aws_access_key_id",),
+                ),
+                Setting(
+                    "expected_bucket_owner",
+                    "Bucket owner",
+                    document="sandbox-archive",
+                    default="",
+                    check=_empty_or(is_account_id),
+                    hint="Enter a 12-digit AWS account ID.",
+                ),
+                Setting(
+                    "kms_key_arn",
+                    "KMS key ARN",
+                    document="sandbox-archive",
+                    default="",
+                    maximum_length=2048,
+                    check=_empty_or(is_kms_key_arn),
+                    hint="Enter a KMS key ARN ending in key/<key-id>; aliases are not accepted.",
+                ),
+            ),
+            when=({"enabled": True},),
+        ),
+        SettingGroup(
+            "Archive upload",
+            (
+                Setting(
+                    "max_archive_bytes",
+                    "Largest archive",
+                    document="sandbox-archive",
+                    default=DEFAULT_MAX_ARCHIVE_BYTES,
+                    minimum=1,
+                    maximum=MAX_ARCHIVE_BYTES,
+                    unit="bytes",
+                ),
+                Setting(
+                    "multipart_threshold_bytes",
+                    "Upload in parts from",
+                    document="sandbox-archive",
+                    default=DEFAULT_MULTIPART_THRESHOLD_BYTES,
+                    minimum=1,
+                    maximum=MAX_SINGLE_UPLOAD_BYTES,
+                    unit="bytes",
+                ),
+                Setting(
+                    "multipart_part_bytes",
+                    "Part size",
+                    document="sandbox-archive",
+                    default=DEFAULT_MULTIPART_PART_BYTES,
+                    minimum=MIN_MULTIPART_PART_BYTES,
+                    maximum=MAX_MULTIPART_PART_BYTES,
+                    unit="bytes",
+                ),
+            ),
+            advanced=True,
         ),
         SettingGroup(
             "Terminals",

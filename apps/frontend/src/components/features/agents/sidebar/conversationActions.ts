@@ -19,6 +19,7 @@ import {
 import { failure, say, type Message, type Translator } from '@/lib/i18n/translate';
 import { useAction } from '@/lib/useAction';
 import { APIError } from '@/lib/utils/errors';
+import { taskList } from '../taskList';
 import { SESSION_ERROR_KEYS } from './ArchiveControls';
 import type { SidebarPinUpdate } from './SidebarRows';
 import type { SidebarConversation } from './useConversationList';
@@ -103,6 +104,31 @@ function focusRowBeside(): () => void {
   };
 }
 
+/** Gives a task's page the list's own way to archive or delete it. */
+export function usePageActions({
+  archiveConversation,
+  requestDelete,
+}: Pick<ReturnType<typeof conversationActions>, 'archiveConversation' | 'requestDelete'>) {
+  useEffect(() => {
+    taskList.archive = (job) => void archiveConversation(job.threadId, job.id, job.title);
+    taskList.remove = (job) =>
+      requestDelete({
+        key: job.threadId,
+        job,
+        jobIds: [job.id],
+        archived: false,
+        lastActivityAt: null,
+      });
+  });
+  useEffect(
+    () => () => {
+      taskList.archive = undefined;
+      taskList.remove = undefined;
+    },
+    [],
+  );
+}
+
 /** Archive, pin and delete for the sidebar's rows, over the rows of the render that built them. */
 export function conversationActions(
   {
@@ -127,7 +153,10 @@ export function conversationActions(
     setSelected,
     setHiddenThreads,
     holdRows,
+    listShown,
   }: {
+    /** Whether the reader sees the list, where a failure is said. */
+    listShown: boolean;
     activeKey: string | null;
     current: SidebarConversation | undefined;
     search: { rows: SidebarConversation[] };
@@ -195,7 +224,19 @@ export function conversationActions(
         returnFocus,
       });
     } catch (cause) {
-      setActionError(failure(cause, 'sidebar.archiveFailed'));
+      const failed = failure(cause, 'sidebar.archiveFailed');
+      if (listShown) setActionError(failed);
+      else
+        showToast({
+          id: `archived:${key}`,
+          kind: 'error',
+          message: say(t, failed),
+          subject,
+          action: {
+            label: t('sidebar.retry'),
+            run: () => void archiveConversation(key, jobId, subject),
+          },
+        });
     } finally {
       setArchiving(null);
     }

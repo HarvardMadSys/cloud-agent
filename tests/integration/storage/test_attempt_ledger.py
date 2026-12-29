@@ -10,12 +10,10 @@ import pytest
 from tests.support.agent_jobs import (
     reserve_shared_chat as _reserve_shared_chat,
 )
-from tests.support.attempt_ledger import seed_attempt as _seed_attempt
+from tests.support.attempt_ledger import read_events, seed_attempt as _seed_attempt
 from tests.support.follow_ups import append_follow_up
-from tests.support.usage import job_usage_inputs
 
-from cloud_agent.domain.thread_stats import reduce_attempts, summarize_thread
-from cloud_agent.usage.turn_report import summarize_job_rollups
+from cloud_agent.domain.attempt_totals import sum_tokens
 
 if TYPE_CHECKING:
     from cloud_agent.storage.assembly import Storage
@@ -56,16 +54,21 @@ async def test_a_stale_residency_generation_is_refused_at_record(ledger_store):
 
 
 async def test_job_runtime_usage_includes_retries_but_excludes_other_turns(ledger_db, ledger_store):
-    """Comparison data retains usage identities and output detection without transcript text."""
-    job, first = await _seed_attempt(ledger_db, ledger_store)
-    _, retry = await _seed_attempt(ledger_db, ledger_store, job=job, attempt_no=2)
+    """The same response id in each attempt, and an output of 0 beside a text."""
+    ended = datetime.now(UTC)
+    job, first = await _seed_attempt(ledger_db, ledger_store, finished_at=ended)
+    _, retry = await _seed_attempt(
+        ledger_db, ledger_store, job=job, attempt_no=2, finished_at=ended
+    )
     # A real second turn of the same thread: the schema ties a job's messages
     # and parent to its thread, so a job cannot simply be re-pointed.
     sibling = await append_follow_up(
         ledger_db, parent_job_id=job["id"], user_id=job["user_id"], prompt="a sibling turn"
     )
     assert sibling is not None and sibling.get("error") is None
-    _, sibling_attempt = await _seed_attempt(ledger_db, ledger_store, job=sibling)
+    _, sibling_attempt = await _seed_attempt(
+        ledger_db, ledger_store, job=sibling, finished_at=ended
+    )
     async with ledger_db.acquire() as conn:
         for event_job, attempt_id, tokens, text in [
             (job["id"], first, 10, " \n\t"),
@@ -90,32 +93,29 @@ async def test_job_runtime_usage_includes_retries_but_excludes_other_turns(ledge
                     }
                 ),
             )
-    inputs = await job_usage_inputs(ledger_db, job_id=job["id"])
-    assert inputs["job_ids"] == [job["id"]]
-    assert len(inputs["attempts"]) == 2
-    assert [event["attempt_id"] for event in inputs["events"]] == [first, retry]
-    assert [event["payload"]["has_text"] for event in inputs["events"]] == [False, True]
-    assert all(
-        not {"text", "input", "content"}.intersection(event["payload"])
-        for event in inputs["events"]
-    )
-    summary = summarize_thread(**inputs)
-    assert summary.input_tokens == 30
-    assert summary.output_tokens is None
+    await read_events(ledger_store)
+    turn = await ledger_store.trajectories.own_turn(job["id"], user_id=job["user_id"])
+    assert turn is not None
+    assert [attempt.id for attempt in turn.attempts] == [first, retry]
+    tokens = sum_tokens(turn.attempts)
+    assert (tokens.input_tokens, tokens.output_tokens) == (30, None)
 
 
-async def test_usage_reads_fetch_only_what_their_summaries_read(ledger_db, ledger_store):
-    """A turn's tool output stays in Postgres, and its usage adds up as before."""
+async def test_usage_counts_in_each_place_an_agent_puts_it(ledger_db, ledger_store):
+    """Beside an answer's blocks, as an event of its own, and as the total a retry ends with."""
     base = datetime.now(UTC) - timedelta(minutes=10)
     job, first = await _seed_attempt(
         ledger_db, ledger_store, started_at=base, finished_at=base + timedelta(seconds=60)
     )
     _, retry = await _seed_attempt(
-        ledger_db, ledger_store, job=job, attempt_no=2, started_at=base + timedelta(seconds=90)
+        ledger_db,
+        ledger_store,
+        job=job,
+        attempt_no=2,
+        started_at=base + timedelta(seconds=90),
+        finished_at=base + timedelta(seconds=120),
     )
     output = "x = 1\n" * 5000
-    # Usage in each place a runtime puts it, tool calls with large results,
-    # and a retry whose last event totals its own usage.
     events = [
         (
             first,
@@ -158,7 +158,11 @@ async def test_usage_reads_fetch_only_what_their_summaries_read(ledger_db, ledge
                 "structured_output": {"stdout": output},
             },
         ),
-        (first, "usage", {"input_tokens": 7, "output_tokens": 3, "cache_read_tokens": 1}),
+        (
+            first,
+            "usage",
+            {"input_tokens": 7, "output_tokens": 3, "cache_read_tokens": 1, "usage_id": "call_1"},
+        ),
         (first, "thinking", {"text": "Nearly there.", "signature": output}),
         (
             first,
@@ -209,38 +213,8 @@ async def test_usage_reads_fetch_only_what_their_summaries_read(ledger_db, ledge
                 json.dumps(payload),
                 base + timedelta(seconds=5 * n + 1),
             )
-        full = [
-            {**dict(row), "payload": json.loads(row["payload"])}
-            for row in await conn.fetch(
-                "SELECT job_id, attempt_id, seq, event_type, created_at, payload "
-                "FROM agent_job_events WHERE job_id = $1 ORDER BY attempt_id, seq",
-                job["id"],
-            )
-        ]
-    reads = await ledger_store.ledger.job_usage_reads(job_id=job["id"], user_id=job["user_id"])
-    thread = await ledger_store.execution_queries.thread_stats(
-        job_id=job["id"], user_id=job["user_id"]
-    )
-    assert reads is not None and thread is not None
-
-    # The projection the rollups read each event through.
-    inputs = await job_usage_inputs(ledger_db, job_id=job["id"])
-    assert max(len(json.dumps(event["payload"])) for event in inputs["events"]) < 256
-    expected = summarize_thread(job_ids=inputs["job_ids"], attempts=inputs["attempts"], events=full)
-    assert summarize_thread(**inputs) == expected
-    assert thread["stats"] == expected
-    async with ledger_db.acquire() as conn:
-        cached = await conn.fetch(
-            "SELECT rollup::text AS rollup FROM agent_attempt_thread_stats "
-            "WHERE attempt_id = ANY($1::bigint[]) ORDER BY attempt_id",
-            [first, retry],
-        )
-    assert len(cached) == 2
-    assert all(len(row["rollup"]) < 512 for row in cached)
-    assert all(output not in row["rollup"] for row in cached)
-    usage = summarize_job_rollups(rollups=reads["rollups"], runtime="claude-code")
-    assert usage == summarize_job_rollups(rollups=reduce_attempts(full), runtime="claude-code")
-    assert usage == summarize_job_rollups(
-        rollups=reduce_attempts(inputs["events"]), runtime="claude-code"
-    )
-    assert (usage.runtime.input_tokens, usage.runtime.output_tokens) == (142, 60)
+    await read_events(ledger_store)
+    [ran, retried] = await ledger_store.trajectories.turn(job["id"])
+    assert ran.totals is not None and retried.totals is not None
+    assert (ran.totals.input_tokens, ran.totals.output_tokens) == (100 + 7 + 5, 40 + 3 + 9)
+    assert (retried.totals.input_tokens, retried.totals.output_tokens) == (30, 8)

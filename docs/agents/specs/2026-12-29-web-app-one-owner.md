@@ -152,7 +152,7 @@ The files that cause most wrong-way imports move by script in three pull request
 | # | Pull request | Number that falls |
 |---|---|---|
 | 3.1 | `useMessageSend` for the main chat, then for the side chat | Setters and refs handed over (107) |
-| 3.2 | One value for which popup or panel is open, in `TaskComposer` (nine states) and `useJobDetailPanels`. Each panel keeps its own `useEscape`, and closing names the panel it closes | `useState` in the two |
+| 3.2 | One value for which popup or panel is open, in `TaskComposer` (nine states) and `useJobDetailPanels`. Each panel keeps its own `useEscape`, and closing names the panel it closes. New task's sending owns its busy flag and its error. Three other states stay in `TaskComposer`. `config` and `provisional`: the read of the choices, the repository, the model and the agent each need what the others found, and taking them apart would change the order of the first draw. `task`: it is the text of the box, which the starters, `/goal` and what was typed before the page was ready all write | `useState` in the two (`TaskComposer` 21 to 10, `useJobDetailPanels` 14 to 11) |
 
 ### 4. After records and spans
 

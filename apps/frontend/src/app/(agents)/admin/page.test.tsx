@@ -141,10 +141,18 @@ function week({ since, until }: { since?: string; until?: string }): AdminUsage 
       last_day: '2026-12-21',
       requests: 9,
       estimated_requests: 0,
+      unpriced_requests: 0,
       cost_microusd: 61_400_000,
       by_user: {},
       by_model: {},
-      previous: { cost_microusd: 0, first_day: '2026-12-06', last_day: '2026-12-13', requests: 0 },
+      by_day: [],
+      previous: {
+        cost_microusd: 0,
+        first_day: '2026-12-06',
+        last_day: '2026-12-13',
+        requests: 0,
+        unpriced_requests: 0,
+      },
     },
     accounts: {},
   };
@@ -173,6 +181,8 @@ const sandboxes = (...busy: [turns: number, operations: number][]) =>
       state: 'running',
       active_attempt_count: turns,
       active_operation_count: operations,
+      host: 'elm-host',
+      host_last_heartbeat_at: iso(NOW),
     })),
     next_cursor: null,
     change_cursor: null,
@@ -322,6 +332,19 @@ describe('the admin Overview', () => {
     expect(cost.title).toMatch(/An estimate, not a bill/);
     const notes = [...strip.querySelectorAll('dd:last-child')].map((note) => note.textContent);
     expect(notes).toEqual(['1 waiting', '1 idle', '1 paused', ...Array(3).fill('Last 7 days')]);
+  });
+
+  it('does not call a sandbox idle whose server has stopped answering', async () => {
+    const answer = sandboxes([0, 0], [0, 0]);
+    answer.sandboxes[1] = {
+      ...answer.sandboxes[1],
+      host: 'maple-host',
+      host_last_heartbeat_at: iso(NOW - HOUR),
+    };
+    vi.mocked(getAdminSandboxes).mockResolvedValue(answer);
+    render(<AdminOverviewPage />);
+    const strip = await screen.findByLabelText('Headline figures');
+    expect(await within(strip).findByText('1 idle')).toBeInTheDocument();
   });
 
   it('draws one bar for each day, with its count, that opens those turns', async () => {

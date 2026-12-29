@@ -1,7 +1,8 @@
 """Attempts seeded straight into the ledger, for the usage and residency tests.
 
 :func:`seed_attempt` writes one attempt of a job, a new job when none is
-given, started and finished when the test says.
+given, started and finished when the test says. :func:`read_events` makes the
+spans of attempts whose events a test inserted with SQL of its own.
 """
 
 from __future__ import annotations
@@ -44,3 +45,9 @@ async def seed_attempt(
             job["thread_id"],
         )
     return job, attempt_id
+
+
+async def read_events(store: Storage) -> None:
+    """Make the spans and totals of every attempt that is over, from its stored events."""
+    made = await store.trajectory_conversion.convert(before=None, window=10_000, max_events=100_000)
+    assert made.settled

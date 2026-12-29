@@ -15,6 +15,7 @@ from cloud_agent.storage.repositories.command_execution_queries import (
     PostgresCommandExecutionQueries,
 )
 from cloud_agent.storage.repositories.compute import PostgresComputeResourceRepository
+from cloud_agent.storage.repositories.configuration import PostgresConfigurationRepository
 from cloud_agent.storage.repositories.context_queries import PostgresContextQueries
 from cloud_agent.storage.repositories.conversation_commands import PostgresConversationCommands
 from cloud_agent.storage.repositories.conversation_queries import PostgresConversationQueries
@@ -27,7 +28,6 @@ from cloud_agent.storage.repositories.goal_wakeups import PostgresGoalWakeupRepo
 from cloud_agent.storage.repositories.goals import PostgresGoalRepository
 from cloud_agent.storage.repositories.host_capacity import PostgresHostCapacityRepository
 from cloud_agent.storage.repositories.host_pool import PostgresHostPoolRepository
-from cloud_agent.storage.repositories.ledger import PostgresLedgerRepository
 from cloud_agent.storage.repositories.mcp import PostgresMcpConnectionRepository
 from cloud_agent.storage.repositories.mcp_catalog import PostgresMcpCatalogRepository
 from cloud_agent.storage.repositories.metrics import PostgresMetricsQueries
@@ -67,6 +67,7 @@ from cloud_agent.storage.repositories.subscription_models import (
 )
 from cloud_agent.storage.repositories.team_admin import PostgresTeamAdminQueries
 from cloud_agent.storage.repositories.teams import PostgresTeamRepository
+from cloud_agent.storage.repositories.trajectories import PostgresTrajectoryRepository
 from cloud_agent.storage.repositories.trajectory_conversion import PostgresTrajectoryConversion
 from cloud_agent.storage.repositories.user_profile import PostgresUserProfileRepository
 from cloud_agent.storage.repositories.web_search import PostgresWebSearchRepository
@@ -83,6 +84,7 @@ __all__ = [
     "PostgresChangeWakes",
     "PostgresCommandExecutionQueries",
     "PostgresComputeResourceRepository",
+    "PostgresConfigurationRepository",
     "PostgresContextQueries",
     "PostgresConversationCommands",
     "PostgresConversationQueries",
@@ -95,7 +97,6 @@ __all__ = [
     "PostgresGoalWakeupRepository",
     "PostgresHostCapacityRepository",
     "PostgresHostPoolRepository",
-    "PostgresLedgerRepository",
     "PostgresLocalAccountRepository",
     "PostgresMcpCatalogRepository",
     "PostgresMcpConnectionRepository",
@@ -123,6 +124,7 @@ __all__ = [
     "PostgresTeamAdminQueries",
     "PostgresTeamRepository",
     "PostgresTrajectoryConversion",
+    "PostgresTrajectoryRepository",
     "PostgresUserProfileRepository",
     "PostgresWebSearchRepository",
     "PostgresWorkInsightsRepository",

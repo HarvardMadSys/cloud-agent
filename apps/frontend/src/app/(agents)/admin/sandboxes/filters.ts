@@ -3,12 +3,8 @@
 
 import type { AdminSandboxState } from '@/lib/api/adminSandboxes';
 
-import {
-  defaultSortDirection,
-  SORT_OPTIONS,
-  type SandboxActivityFilter,
-  type SandboxSort,
-} from './inventory';
+import { defaultSortDirection, SORT_OPTIONS, type SandboxSort } from './inventory';
+import { ACTIVITIES, type SandboxActivityFilter } from './sandboxKinds';
 
 export const STATE_OPTIONS: { value: AdminSandboxState | 'all'; label: string }[] = [
   { value: 'running', label: 'Running' },
@@ -21,8 +17,6 @@ export const STATE_OPTIONS: { value: AdminSandboxState | 'all'; label: string }[
   { value: 'cold', label: 'Checkpoint only' },
   { value: 'restoring', label: 'Restoring' },
 ];
-
-const ACTIVITIES: readonly SandboxActivityFilter[] = ['all', 'executing', 'idle'];
 
 export type RemovedFilter = 'hidden' | 'too' | 'only';
 
@@ -57,7 +51,7 @@ export function sandboxFiltersFromQuery(query: string): SandboxFilters {
     state: STATE_OPTIONS.find((option) => option.value === params.get('state'))?.value ?? 'running',
     search: params.get('q') ?? '',
     host: params.get('host') ?? '',
-    activity: ACTIVITIES.find((activity) => activity === params.get('activity')) ?? 'all',
+    activity: ACTIVITIES.find(({ value }) => value === params.get('activity'))?.value ?? 'all',
     sort: {
       key,
       direction: order === 'asc' || order === 'desc' ? order : defaultSortDirection(key),

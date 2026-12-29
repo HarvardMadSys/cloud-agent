@@ -1,7 +1,7 @@
 'use client';
 
 import Link from 'next/link';
-import type { ReactNode } from 'react';
+import type { ReactNode, Ref } from 'react';
 import { BrandMark } from '@/components/BrandMark';
 import { SIDEBAR_ICON_BUTTON } from '@/components/features/agents/sidebar/sidebarIconButton';
 import { useApplePlatform } from '@/lib/keyboardShortcutPreferences';
@@ -19,33 +19,44 @@ import { shortcutAriaLabel, shortcutKeys, type ShortcutBinding } from '@/lib/key
  * the top and left edges of the screen; the page and the task list reach the others themselves.
  */
 export const SHELL_FRAME =
-  'fixed inset-x-0 bottom-view-b top-view-t z-50 flex flex-col bg-surface-muted pl-safe-l pt-safe-t max-md:bg-surface';
+  'fixed inset-x-0 bottom-view-b top-view-t z-50 flex flex-col bg-surface-muted pl-safe-l pt-safe-t compact:bg-surface';
 
 /** The bar over the page on a phone, and at every width for an account with no task list. */
 export function ShellHeader({
   toggle,
   account,
+  pageRef,
+  page,
   className = '',
 }: {
   /** The task list's toggle; none for an account with no list. */
   toggle: ReactNode;
   account: ReactNode;
+  /** Where a page puts its own part of a phone's bar (`PhoneBar`), in place of the app's name. */
+  pageRef?: Ref<HTMLDivElement>;
+  /** That part as the opening frame draws it. */
+  page?: ReactNode;
   className?: string;
 }) {
   const { branding } = useSiteConfig();
   return (
     <header
-      className={`flex h-[52px] shrink-0 items-center gap-1 bg-surface pl-2 pr-[max(1rem,var(--ui-safe-right))] ${className}`}
+      className={`app-bar flex h-[52px] shrink-0 items-center gap-1 bg-surface pl-2 pr-[max(1rem,var(--ui-safe-right))] ${className}`}
     >
       {toggle}
+      <div ref={pageRef} data-page-bar="" className="hidden min-w-0 flex-1 items-center">
+        {page}
+      </div>
       <Link
         href="/"
-        className={`ui-focus-ring group flex min-w-0 items-center gap-[9px] rounded-md text-sm font-semibold tracking-[-0.01em] text-foreground ${toggle ? 'ml-1' : 'ml-2'}`}
+        className={`app-bar-own ui-focus-ring group flex min-w-0 items-center gap-[9px] rounded-md text-sm font-semibold tracking-[-0.01em] text-foreground ${toggle ? 'ml-1' : 'ml-2'}`}
       >
         <BrandMark className="h-[22px] w-[22px] transition-transform group-hover:-rotate-6" />
         <span className="truncate">{branding.appName}</span>
       </Link>
-      {account ? <span className="ml-auto flex shrink-0 items-center pl-2">{account}</span> : null}
+      {account ? (
+        <span className="app-bar-own ml-auto flex shrink-0 items-center pl-2">{account}</span>
+      ) : null}
     </header>
   );
 }

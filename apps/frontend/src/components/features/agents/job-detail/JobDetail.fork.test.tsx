@@ -26,6 +26,9 @@ import { composerDraftStorageKey } from '@/components/features/agents/composer/u
 import { JobDetail } from './JobDetail';
 import type { AgentJob } from '@/components/features/agents/types';
 import { ForkConfirmDialog } from '@/components/features/agents/fork/DeferredForkDialog';
+// Loaded on first use: here before the first test, so that no wait includes it.
+import '../fork/forkRefused';
+import '../fork/lostFork';
 
 answerQueue('ajob_1', 'succeeded');
 

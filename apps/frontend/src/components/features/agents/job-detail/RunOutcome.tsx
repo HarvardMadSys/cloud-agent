@@ -5,6 +5,7 @@ import { isTemporaryWorkspace } from '@/lib/temporaryWorkspace';
 import { changedFileCount, knownChangeCount } from '../workspace/workspaceGitMetadata';
 import { useT } from '@/components/providers';
 import { About } from '@/components/ui/About';
+import { Button, buttonClass } from '@/components/ui/Button';
 import { Callout } from '@/components/ui/Callout';
 import { CheckIcon } from '@/components/ui/icons';
 import type { TranslationKey } from '@/lib/i18n/translate';
@@ -15,7 +16,6 @@ import {
   TurnBackgroundCommands,
   useBackgroundCommands,
 } from '../conversation/TurnBackgroundCommands';
-import { TURN_ACTION } from '../conversation/turnAction';
 import { TurnActionRow } from '../conversation/TurnActionRow';
 import {
   hasLostContext,
@@ -79,58 +79,57 @@ function RunGuidance({
   return null;
 }
 
-const PANEL_BUTTON = 'ui-button ui-button-secondary text-[13px]';
+const QUIET = { look: 'quiet' } as const;
+const PANEL = { size: 'sm' } as const;
 
 /** Outlined in the workspace's Git panel, and quiet in the row a turn ends with. */
 export function ReviewButton({
   onReview,
-  className = PANEL_BUTTON,
+  quiet = false,
 }: {
   onReview?: () => void;
-  className?: string;
+  quiet?: boolean;
 }) {
   const t = useT();
   return (
-    <button
-      type="button"
+    <Button
+      {...(quiet ? QUIET : PANEL)}
       onClick={onReview}
       disabled={!onReview}
       title={t(onReview ? 'review.start' : 'review.unavailable')}
-      className={className}
     >
       {t('review.tab')}
-    </button>
+    </Button>
   );
 }
 
 export function WatchPullRequestButton({
   onWatchPr,
-  className = PANEL_BUTTON,
+  quiet = false,
 }: {
   onWatchPr?: () => void;
-  className?: string;
+  quiet?: boolean;
 }) {
   const t = useT();
   return (
-    <button
-      type="button"
+    <Button
+      {...(quiet ? QUIET : PANEL)}
       onClick={onWatchPr}
-      disabled={!onWatchPr}
+      held={!onWatchPr}
       title={t(onWatchPr ? 'watchPr.start' : 'watchPr.unavailable')}
-      className={className}
     >
       {t('watchPr.action')}
-    </button>
+    </Button>
   );
 }
 
 function ViewChangesButton({ onOpenDiff }: { onOpenDiff: () => void }) {
   const t = useT();
   return (
-    <button type="button" onClick={onOpenDiff} className={TURN_ACTION}>
+    <Button look="quiet" onClick={onOpenDiff}>
       <ChangesIcon />
       {t('outcome.viewChanges')}
-    </button>
+    </Button>
   );
 }
 
@@ -209,23 +208,28 @@ function RunActions({
               href={pr.url}
               target="_blank"
               rel="noopener noreferrer"
-              className={TURN_ACTION}
+              className={buttonClass('quiet')}
             >
               <OpenPageIcon />
               {t('outcome.openPrFor', { repo: pr.repo, number: pr.number })}
             </a>
           ))}
-          <ReviewButton onReview={onReview} className={TURN_ACTION} />
-          <WatchPullRequestButton onWatchPr={onWatchPr} className={TURN_ACTION} />
+          <ReviewButton onReview={onReview} quiet />
+          <WatchPullRequestButton onWatchPr={onWatchPr} quiet />
         </>
       ) : prUrl ? (
         <>
-          <a href={prUrl} target="_blank" rel="noopener noreferrer" className={TURN_ACTION}>
+          <a
+            href={prUrl}
+            target="_blank"
+            rel="noopener noreferrer"
+            className={buttonClass('quiet')}
+          >
             <OpenPageIcon />
             {t('outcome.openPr')}
           </a>
-          <ReviewButton onReview={onReview} className={TURN_ACTION} />
-          <WatchPullRequestButton onWatchPr={onWatchPr} className={TURN_ACTION} />
+          <ReviewButton onReview={onReview} quiet />
+          <WatchPullRequestButton onWatchPr={onWatchPr} quiet />
         </>
       ) : null}
     </>
@@ -336,13 +340,9 @@ function SignInRequiredCard({
         {retry && refusal?.mayPass ? (
           <RetryButton action={retry} label="subscription.sendAgain" />
         ) : null}
-        <button
-          type="button"
-          onClick={signIn.onSignIn}
-          className="ui-button ui-button-primary text-[13px]"
-        >
+        <Button look="primary" size="sm" onClick={signIn.onSignIn}>
           {t('subscription.signIn', { account: signIn.account })}
-        </button>
+        </Button>
       </div>
     </div>
   );
@@ -352,9 +352,9 @@ function SignInRequiredCard({
 function LookButton({ label, onClick }: { label: TranslationKey; onClick: () => void }) {
   const t = useT();
   return (
-    <button type="button" onClick={onClick} className="ui-button ui-button-ghost text-[13px]">
+    <Button look="ghost" size="sm" onClick={onClick}>
       {t(label)}
-    </button>
+    </Button>
   );
 }
 

@@ -160,7 +160,7 @@ async function asAdministrator(page: Page) {
   await page.route('**/api/admin/agent/runs/ajob_failed', (route) =>
     route.fulfill({ json: failedTurn }),
   );
-  await page.route('**/api/admin/agent/runs/ajob_failed/attempts/7/resources', (route) =>
+  await page.route('**/api/admin/agent/runs/ajob_failed/attempts/7/trajectory', (route) =>
     route.fulfill({
       json: {
         attempt_id: 7,
@@ -168,7 +168,11 @@ async function asAdministrator(page: Page) {
         continuity_mode: 'cold',
         context_status: 'live',
         duration_ms: 50_000,
-        resources: null,
+        tool_time_ms: null,
+        tool_timing_exact: false,
+        spans: [],
+        spans_cut: false,
+        member_window: null,
       },
     }),
   );

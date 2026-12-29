@@ -12,7 +12,8 @@ HandedBack    Queued. Cancelled if a Stop waits.     Its checkpoint is given up
               Failed if the checkpoint is given up
 LeaseExpired  Queued, or failed after the last try,  Its membership names the turn or its attempt,
               if at most a restore had begun.        the turn never settled, and more than a
-              Failed if more had.                    restore had begun
+              Failed if more had. As its host had    restore had begun
+              decided if it settled and said so.
               Cancelled if a Stop waits
 ============  =====================================  =============================================
 
@@ -42,8 +43,9 @@ lists every statement that writes a turn's state.
 
 from __future__ import annotations
 
-from dataclasses import dataclass
-from typing import TYPE_CHECKING, Any, overload
+import json
+from dataclasses import dataclass, replace
+from typing import Any, overload
 
 import asyncpg
 
@@ -58,16 +60,20 @@ from cloud_agent.domain.execution import (
     TERMINAL_STATES,
     ReportedEvent,
 )
+from cloud_agent.domain.goals import GoalReportEnvelope
+from cloud_agent.domain.pending_messages import QUEUE_PAUSED_FAILED
 from cloud_agent.domain.turn_endings import (
     Ending,
     Goal,
     Reached,
     RunningTurn,
+    SettledOutcome,
     finished,
     handed_back,
     how_far,
     lease_expired,
 )
+from cloud_agent.logging_utils import get_logger
 from cloud_agent.storage._sql.events import insert_events
 from cloud_agent.storage._sql.fences import leased_attempt_sql
 from cloud_agent.storage._sql.goals import (
@@ -83,8 +89,9 @@ from cloud_agent.storage._sql.jobs import (
     lock_conversation_by_job,
     pause_goal_without_context,
 )
-from cloud_agent.storage._sql.pending_messages import HAND_OVER_AGAIN_SQL
+from cloud_agent.storage._sql.pending_messages import HAND_OVER_AGAIN_SQL, PAUSE_QUEUE_SQL
 from cloud_agent.storage._sql.residency_ends import release_due_residencies
+from cloud_agent.storage._sql.rows import load_json
 from cloud_agent.storage._sql.sandbox import release_restore
 from cloud_agent.storage._sql.sandbox_transitions import (
     REAP_ATTEMPT_GROUP_SQL,
@@ -95,13 +102,13 @@ from cloud_agent.storage._sql.sandbox_transitions import (
     TRANSITION_GROUP_SQL,
     TRANSITION_MEMBERS_SQL,
 )
+from cloud_agent.storage._sql.trajectory_events import record_end
 from cloud_agent_shared.sandbox_restore import (
     CHECKPOINT_INVALID_RELEASE_REASON,
     RESTORE_FAILED_RELEASE_REASON,
 )
 
-if TYPE_CHECKING:
-    from cloud_agent.domain.goals import GoalReportEnvelope
+logger = get_logger(__name__)
 
 
 @dataclass(frozen=True, slots=True)
@@ -215,20 +222,7 @@ async def end_turns(conn: Any, cause: Finished) -> Ended | None:
         return None
     if cause.goal_report is not None:
         # One commit, or the goal decision would judge the turn without its report.
-        await conn.execute(
-            """
-            UPDATE agent_jobs
-            SET goal_report_parse = $2, goal_report_outcome = $3,
-                goal_report_reason = $4, goal_report_detail = $5,
-                updated_at = NOW()
-            WHERE id = $1
-            """,
-            job_id,
-            cause.goal_report.parse_result,
-            cause.goal_report.outcome,
-            cause.goal_report.reason,
-            cause.goal_report.detail,
-        )
+        await _write_goal_report(conn, job_id, cause.goal_report)
     thread_id = ended["thread_id"]
     if facts.restoring:
         # The turn admitted nothing: hand the group back to its checkpoint first, so the backstop
@@ -265,7 +259,7 @@ async def end_turns(conn: Any, cause: Finished) -> Ended | None:
     )
     # Only the call that closed the attempt gives its slot back.
     if closed is not None:
-        await _attempt_ended(conn, host_id=closed["host_id"])
+        await _attempt_ended(conn, attempt_id, host_id=closed["host_id"])
     await conn.execute(
         "UPDATE agent_jobs SET terminal_resume_pending = $2 WHERE id = $1",
         job_id,
@@ -296,7 +290,7 @@ async def end_attempt(conn: Any, cause: HandedBack | LeaseExpired) -> Ended | No
 
 
 #: The columns of a turn ``j`` that :func:`running_turn` reads.
-RUNNING_TURN_SQL = "j.cancel_requested, j.stop_reason, j.detail"
+RUNNING_TURN_SQL = "j.cancel_requested, j.stop_reason, j.detail, j.settled_outcome"
 
 
 def running_turn(row: Any) -> RunningTurn:
@@ -305,7 +299,40 @@ def running_turn(row: Any) -> RunningTurn:
         cancel_requested=row["cancel_requested"],
         stop_reason=row["stop_reason"],
         detail=row["detail"],
+        outcome=_outcome_of(load_json(row["settled_outcome"])),
     )
+
+
+def _outcome_of(stored: Any) -> SettledOutcome | None:
+    """The outcome in the form :func:`store_outcome` writes. ``None`` for any other form.
+
+    A later release may have written it before this one was started again.
+    """
+    if not isinstance(stored, dict) or stored.get("state") not in TERMINAL_STATES:
+        return None
+    detail = stored.get("detail")
+    return SettledOutcome(stored["state"], detail if isinstance(detail, str) else None)
+
+
+async def store_outcome(conn: Any, job_id: str, outcome: SettledOutcome) -> None:
+    """Keep how the host decided that the turn ends, in the transaction that settles it.
+
+    The caller holds the turn's lock. An outcome that the database refuses is left out: without
+    it an expired lease fails the turn, but without the settlement the chat would lose its context.
+    """
+    try:
+        async with conn.transaction():
+            await conn.execute(
+                "UPDATE agent_jobs SET settled_outcome = $2::jsonb WHERE id = $1",
+                job_id,
+                json.dumps({"state": outcome.state, "detail": outcome.detail}),
+            )
+    except asyncpg.PostgresError:
+        logger.warning(
+            "agent_settled_outcome_not_stored",
+            exc_info=True,
+            extra={"event": "agent_settled_outcome_not_stored", "job_id": job_id},
+        )
 
 
 @dataclass(frozen=True, slots=True)
@@ -363,6 +390,23 @@ async def _tell_goal(
         )
 
 
+async def _write_goal_report(conn: Any, job_id: str, report: GoalReportEnvelope) -> None:
+    await conn.execute(
+        """
+        UPDATE agent_jobs
+        SET goal_report_parse = $2, goal_report_outcome = $3,
+            goal_report_reason = $4, goal_report_detail = $5,
+            updated_at = NOW()
+        WHERE id = $1
+        """,
+        job_id,
+        report.parse_result,
+        report.outcome,
+        report.reason,
+        report.detail,
+    )
+
+
 async def _write_detail(conn: Any, job_id: str, ending: Ending) -> None:
     await conn.execute(
         "UPDATE agent_jobs SET detail = $2, updated_at = NOW() WHERE id = $1",
@@ -407,11 +451,12 @@ async def _write_finished_turn(conn: Any, cause: Finished, ending: Ending) -> An
     )
 
 
-async def _attempt_ended(conn: Any, *, host_id: str | None) -> None:
+async def _attempt_ended(conn: Any, attempt_id: int, *, host_id: str | None) -> None:
     """Every attempt passes here once, whoever ended it, after its row and its group are written.
 
     The host's row is the last in the lock order, so nothing here may lock one that comes before.
     """
+    await record_end(conn, attempt_id)
     await release_host_slot(conn, host_id)
 
 
@@ -508,7 +553,7 @@ async def _hand_back(conn: Any, cause: HandedBack) -> Ended | None:
     # The slot last, as in :func:`_expire`: the host row comes after the group, which the restore
     # above may take. Hung off the guarded attempt UPDATE, so it runs once even when the job UPDATE
     # changed no row.
-    await _attempt_ended(conn, host_id=aborted["host_id"])
+    await _attempt_ended(conn, attempt_id, host_id=aborted["host_id"])
     if current:
         failed.insert(0, ChangedTurn(job_id, thread_id, ending.state))
     return Ended(job_id, tuple(failed))
@@ -538,9 +583,12 @@ async def _give_sandbox_back(
 
 # -- a lease that expired -----------------------------------------------------
 
+#: What the goal of a round says whose last events may be missing.
+_REPORT_UNREAD = "the end of the round did not arrive, so its report was not read"
+
 
 async def _expire(conn: Any, cause: LeaseExpired) -> Ended:
-    job_id, attempt_id, thread_id = cause.job_id, cause.attempt_id, cause.thread_id
+    job_id, attempt_id = cause.job_id, cause.attempt_id
     attempt_no = await conn.fetchval(
         "UPDATE agent_attempts SET status = 'superseded', finished_at = NOW() WHERE id = $1 "
         "RETURNING attempt_no",
@@ -565,23 +613,87 @@ async def _expire(conn: Any, cause: LeaseExpired) -> Ended:
     got, cleanup_residency = await _end_member_turn(conn, cause, got, failed=changed)
     # Closing a stale attempt of an already-moved-on job is enough.
     if cause.current_attempt_id == attempt_id and cause.state not in TERMINAL_STATES:
-        ending = lease_expired(
-            cause.turn, got, attempts=cause.attempts, max_attempts=cause.max_attempts
-        )
-        await _write_expired_turn(conn, job_id, ending)
-        changed.insert(0, ChangedTurn(job_id, thread_id, ending.state))
-        if ending.state == QUEUED:
-            await conn.execute(HAND_OVER_AGAIN_SQL, job_id)
-        else:
-            await _tell_goal(conn, ending, job_id=job_id, thread_id=thread_id)
-            # Those of a chat that was lost have failed already.
-            if ending.chat_ends is None:
-                changed += await _fail_turns_behind(
-                    conn, ending, job_id=job_id, thread_id=thread_id
-                )
+        changed = [*await _end_expired_turn(conn, cause, got), *changed]
     # The slot last: claiming or finishing a sibling takes the group before the host row.
-    await _attempt_ended(conn, host_id=cause.host_id)
+    await _attempt_ended(conn, attempt_id, host_id=cause.host_id)
     return Ended(job_id, tuple(changed), cleanup_residency)
+
+
+#: Errors that the next pass may not meet, so it ends the attempt instead.
+_MAY_PASS = (
+    asyncpg.TransactionRollbackError,
+    asyncpg.LockNotAvailableError,
+    asyncpg.QueryCanceledError,
+)
+
+
+async def _end_expired_turn(conn: Any, cause: LeaseExpired, got: Reached) -> list[ChangedTurn]:
+    """Write what becomes of the turn, and of what waits for it.
+
+    An outcome that the database refuses, such as the success of a turn without a native number,
+    counts as none: the attempt has to close.
+    """
+
+    def decide(turn: RunningTurn) -> Ending:
+        return lease_expired(turn, got, attempts=cause.attempts, max_attempts=cause.max_attempts)
+
+    if cause.turn.outcome is not None:
+        try:
+            async with conn.transaction():
+                return await _write_expired_turn(conn, cause, decide(cause.turn))
+        except asyncpg.PostgresError as exc:
+            if isinstance(exc, _MAY_PASS):
+                raise
+            logger.warning(
+                "agent_settled_outcome_refused",
+                exc_info=True,
+                extra={"event": "agent_settled_outcome_refused", "job_id": cause.job_id},
+            )
+    return await _write_expired_turn(conn, cause, decide(replace(cause.turn, outcome=None)))
+
+
+async def _write_expired_turn(conn: Any, cause: LeaseExpired, ending: Ending) -> list[ChangedTurn]:
+    job_id, thread_id = cause.job_id, cause.thread_id
+    ended = await conn.fetchrow(
+        """
+        UPDATE agent_jobs
+        SET state = $2, detail = $3,
+            terminal_resume_pending = terminal_resume_pending OR $4,
+            updated_at = NOW()
+        WHERE id = $1
+        RETURNING thread_id, turn_source, goal_id, goal_revision
+        """,
+        job_id,
+        ending.state,
+        ending.detail,
+        ending.terminals_left,
+    )
+    changed = [ChangedTurn(job_id, thread_id, ending.state)]
+    if ending.state == QUEUED:
+        await conn.execute(HAND_OVER_AGAIN_SQL, job_id)
+        return changed
+    if ending.events_missing:
+        await _allow_for_missing_events(conn, ended, job_id=job_id)
+    await _tell_goal(conn, ending, job_id=job_id, thread_id=thread_id, round_=ended)
+    # Those of a chat that was lost have failed already.
+    if ending.chat_ends is None:
+        changed += await _fail_turns_behind(conn, ending, job_id=job_id, thread_id=thread_id)
+    return changed
+
+
+async def _allow_for_missing_events(conn: Any, turn: Any, *, job_id: str) -> None:
+    """Keep what the turn's missing events would have said from being taken for granted."""
+    if turn["turn_source"] == "goal" and turn["goal_id"] is not None:
+        report = GoalReportEnvelope("unavailable", detail=_REPORT_UNREAD)
+        await _write_goal_report(conn, job_id, report)
+    # The message goes back in line, and only the owner knows whether to send it again.
+    await conn.execute(
+        PAUSE_QUEUE_SQL + " AND EXISTS (SELECT 1 FROM agent_pending_messages s "
+        "WHERE s.send_now_job_id = $3 AND s.state = 'sending')",
+        [turn["thread_id"]],
+        QUEUE_PAUSED_FAILED,
+        job_id,
+    )
 
 
 async def _end_member_turn(
@@ -637,19 +749,3 @@ async def _lose_member_context(
     await _lose_attempt_context(conn, cause.attempt_id)
     failed += await fail_unrunnable_follow_ups(conn, thread_id=cause.thread_id)
     return cleanup_residency
-
-
-async def _write_expired_turn(conn: Any, job_id: str, ending: Ending) -> None:
-    await conn.execute(
-        """
-        UPDATE agent_jobs
-        SET state = $2, detail = $3,
-            terminal_resume_pending = terminal_resume_pending OR $4,
-            updated_at = NOW()
-        WHERE id = $1
-        """,
-        job_id,
-        ending.state,
-        ending.detail,
-        ending.terminals_left,
-    )

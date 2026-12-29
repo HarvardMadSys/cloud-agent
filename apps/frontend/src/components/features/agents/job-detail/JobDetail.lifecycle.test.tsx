@@ -66,6 +66,7 @@ import {
   resetJobDetailMocks,
   showStandardActivity,
 } from '@/test/jobDetailTestFixtures';
+import '@/test/composerParts';
 
 beforeEach(resetJobDetailMocks);
 afterEach(() => cleanup());
@@ -783,7 +784,10 @@ describe('JobDetail lifecycle and actions', () => {
     expect(within(workspace).getByRole('link', { name: 'Open PR' })).toHaveAttribute('href', prUrl);
     expect(within(workspace).getByRole('button', { name: 'View changes' })).toBeInTheDocument();
     await waitFor(() =>
-      expect(within(workspace).getByRole('button', { name: 'Watch PR and merge' })).toBeEnabled(),
+      expect(within(workspace).getByRole('button', { name: 'Watch PR and merge' })).toHaveAttribute(
+        'aria-disabled',
+        'false',
+      ),
     );
   });
 

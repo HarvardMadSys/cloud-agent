@@ -1,108 +1,18 @@
 // @vitest-environment jsdom
 import '@testing-library/jest-dom/vitest';
 import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react';
-import { createRef, type ComponentProps } from 'react';
 import { afterEach, beforeAll, beforeEach, expect, it, vi } from 'vitest';
 
-import { LocaleProvider } from '@/components/providers/LocaleProvider';
 import { LOCALE_STORAGE_KEY } from '@/lib/i18n/locales';
 import { loadDictionary } from '@/lib/i18n/translate';
-import { stubMedia } from '@/lib/mediaTestSupport';
-import { PHONE_QUERY } from '@/lib/phoneQuery';
 import { UI_DURATION_ENTER_MS, UI_DURATION_FAST_MS } from '@/lib/motion';
-import type { RunState } from '../runState';
 import type { AgentJob } from '../types';
-import { JobDetailHeader } from './JobDetailHeader';
-import type { JobDetailPanels } from './useJobDetailPanels';
+import { header, job } from './headerTestSupport';
 
 // Loaded first: these tests read Chinese synchronously.
 beforeAll(async () => {
   await loadDictionary('zh-CN');
 });
-
-// The parts of the panels the header reads; the rest is unused here.
-function panelsOn(tab: JobDetailPanels['tab'], wideLayout = true) {
-  return {
-    tab,
-    setTab: vi.fn(),
-    openWorkspace: vi.fn(),
-    workspaceOpen: false,
-    toggleWorkspace: vi.fn(),
-    workspaceShortcut: null,
-    wideLayout,
-  } as unknown as JobDetailPanels;
-}
-
-/** A queued first turn, so the header offers Stop, with one changed file. */
-const job: AgentJob = {
-  id: 'job-a',
-  threadId: 'thread-a',
-  title: 'Fix the issue',
-  repo: 'owner/repository',
-  state: 'queued',
-  conversationState: 'queued',
-  archivedAt: null,
-  baseSha: 'abcdef1',
-  branch: 'agent/task',
-  runtime: 'claude-code',
-  model: 'qwen-test',
-  attempts: [],
-  turnNo: 1,
-  events: [],
-  diffFiles: ['src/app.ts'],
-};
-
-interface Lists {
-  wideLayout?: boolean;
-  subagent?: JobDetailPanels['subagent'];
-  activity?: Partial<ComponentProps<typeof JobDetailHeader>['activity']>;
-  subagentPane?: { count: number };
-  sending?: boolean;
-}
-
-function header(
-  title = 'Fix the issue',
-  shown: AgentJob = job,
-  run: RunState = 'queued',
-  tab: JobDetailPanels['tab'] = 'chat',
-  stopping = false,
-  onStop: () => void = vi.fn(),
-  lists: Lists = {},
-) {
-  return (
-    <LocaleProvider>
-      <JobDetailHeader
-        panels={{ ...panelsOn(tab, lists.wideLayout), subagent: lists.subagent ?? null }}
-        job={shown}
-        title={title}
-        forkBlocked="fork.blocked.workspace"
-        making={null}
-        onFork={vi.fn()}
-        onRename={vi.fn()}
-        presentation={{ mode: 'standard', defaultMode: 'standard', taskOnly: false }}
-        onPresentationChange={vi.fn()}
-        activity={{
-          hasTodos: true,
-          // The to-dos' toggle shows on Chat, with or without to-dos.
-          todosShown: tab === 'chat',
-          hasSubagents: false,
-          todosDone: 0,
-          todosTotal: 1,
-          subagentCount: 0,
-          shownKind: null,
-          toggleActivity: vi.fn(),
-          ...lists.activity,
-        }}
-        activityToggleRef={createRef()}
-        subagentPane={{ count: 2, visible: false, toggle: vi.fn(), ...lists.subagentPane }}
-        run={run}
-        sending={lists.sending ?? false}
-        stopping={stopping}
-        onStop={onStop}
-      />
-    </LocaleProvider>
-  );
-}
 
 beforeEach(() => localStorage.clear());
 afterEach(cleanup);
@@ -126,16 +36,6 @@ it('names the views, Stop, the workspace toggle and Changes in Chinese', async (
   );
   expect(screen.getByRole('button', { name: /更改/ })).toBeInTheDocument();
   expect(screen.getByRole('group', { name: '运行状态' })).toHaveTextContent('排队中');
-});
-
-it('leaves Stop to a phone’s message box, and has it while no message box shows', () => {
-  stubMedia((query) => query === PHONE_QUERY);
-  const running: AgentJob = { ...job, state: 'running' };
-  const { rerender } = render(header(undefined, running, 'thinking'));
-  expect(screen.queryByRole('button', { name: 'Stop' })).not.toBeInTheDocument();
-  rerender(header(undefined, { ...running, archivedAt: '2026-01-01T00:00:00Z' }, 'thinking'));
-  expect(screen.getByRole('button', { name: 'Stop' })).toBeInTheDocument();
-  vi.unstubAllGlobals();
 });
 
 it('says the run’s state and time in one pill, and offers Stop until the run has ended', () => {

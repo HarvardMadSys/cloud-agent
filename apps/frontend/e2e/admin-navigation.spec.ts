@@ -155,7 +155,7 @@ test('the sections are in named groups, and Servers keeps what its old address s
   await expect(servers).toHaveAttribute('aria-current', 'page');
   await expect(
     sections(page).getByRole('group', { name: 'Infrastructure' }).getByRole('link'),
-  ).toHaveText(['Servers', 'Sandboxes', 'Models']);
+  ).toHaveText(['Servers', 'Sandboxes', 'Agents', 'Models']);
   await expect(
     sections(page).getByRole('group', { name: 'Diagnostics' }).getByRole('link'),
   ).toHaveText(['Activity', 'Measurements', 'Database']);
@@ -225,19 +225,12 @@ test.describe('at 1,084px', () => {
     expect(new Set(Object.values(tops)).size, JSON.stringify(tops)).toBe(1);
   });
 
-  test('Add server says why it is unavailable, and the retry it names is below it', async ({
-    page,
-  }) => {
+  test('Add server opens its page also when the servers could not be read', async ({ page }) => {
     await page.goto('/admin/servers');
-    const add = page.getByRole('button', { name: 'Add server' });
-    await expect(add).toHaveAttribute('aria-disabled', 'true');
-    await expect(add).toHaveAccessibleDescription(
-      /Use Refresh resource state, below, to try again/,
-    );
-    const retry = page.getByRole('button', { name: 'Refresh resource state' });
-    await expect(retry).toBeVisible();
-    const above = (await add.boundingBox())!;
-    expect((await retry.boundingBox())!.y).toBeGreaterThan(above.y + above.height);
+    await page.getByRole('link', { name: 'Add server' }).click();
+    await expect(page).toHaveURL(/\/admin\/servers\/add$/);
+    await expect(page.getByRole('heading', { level: 1, name: 'Add server' })).toBeVisible();
+    await expect(page.getByRole('button', { name: 'Retry' })).toBeVisible();
   });
 
   test("a page's (i) opens what its figures cover", async ({ page }) => {
@@ -285,6 +278,7 @@ test.describe('at 1,440px', () => {
       }),
     );
     await page.goto('/admin/servers');
+    await page.getByRole('button', { name: 'Table', exact: true }).click();
     const row = page.getByRole('table', { name: 'Server inventory' }).getByRole('row').nth(1);
     await expect(row).toContainText('33%');
     const tops = await row.evaluate((element) =>

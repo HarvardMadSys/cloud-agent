@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from datetime import timedelta
 from typing import TYPE_CHECKING, Any, Protocol
 
 from fastapi import Depends, HTTPException, Query, Request
@@ -13,24 +14,24 @@ from cloud_agent.api.owner_usage import usage_error
 from cloud_agent.logging_utils import get_logger
 from cloud_agent.ports.admin_queries import (
     AdminUsageQueries,
-    UsageQueryTooLarge,
     UsageQueryUnavailable,
+    UsageSelection,
 )
 from cloud_agent.usage.admin_usage import (
     MAX_USAGE_RESPONSE_BYTES,
     AdminUsageAccount,
     AdminUsageBreakdown,
+    AdminUsageDayCost,
     AdminUsagePreviousCost,
     AdminUsageProvidedCost,
     AdminUsageResponse,
-    day_buckets,
+    bucket_days,
     days_before,
-    days_breakdown,
     ranked_breakdown,
     resolve_usage_window,
     window_days,
 )
-from cloud_agent.usage.usage_batches import window_usage
+from cloud_agent.usage.usage_range import buckets
 
 if TYPE_CHECKING:
     from datetime import date
@@ -70,7 +71,7 @@ async def get_admin_usage(
     repo: str | None = Query(None, max_length=256),
     queries: AdminUsageQueries = Depends(get_admin_usage_queries),
 ) -> AdminUsageResponse:
-    """Aggregate cached usage for runs created in ``[since, until)``."""
+    """Sum the usage of runs created in ``[since, until)``."""
     # Dropping an unsupported filter would answer for a wider cohort than the one asked for.
     unknown = sorted(set(request.query_params) - _SUPPORTED_QUERY_KEYS)
     if unknown:
@@ -85,19 +86,17 @@ async def get_admin_usage(
     since, until = window
 
     try:
-        usage = await window_usage(
-            queries,
-            since=since,
-            until=until,
-            user_id=user_id,
-            model=model,
-            runtime=runtime,
-            repo=repo,
+        usage = await queries.sums(
+            UsageSelection(
+                since=since,
+                until=until,
+                user_id=user_id,
+                model=model,
+                runtime=runtime,
+                repo=repo,
+            ),
+            by=("bucket", "user_id", "model"),
         )
-    except UsageQueryTooLarge:
-        raise usage_error(
-            422, _TOO_LARGE, "Narrow the time range or add a user or model filter."
-        ) from None
     except UsageQueryUnavailable:
         logger.warning("agent_admin_usage_read_failed")
         raise usage_error(
@@ -105,10 +104,10 @@ async def get_admin_usage(
         ) from None
 
     response = AdminUsageResponse(
-        summary=usage.summary,
-        days=days_breakdown(usage.by_day, buckets=day_buckets(since=since, until=until)),
-        by_user=ranked_breakdown(usage.by_user),
-        by_model=ranked_breakdown(usage.by_model),
+        summary=usage.total,
+        days=bucket_days(usage.by["bucket"], buckets(since, until, "day")),
+        by_user=ranked_breakdown(usage.by["user_id"]),
+        by_model=ranked_breakdown(usage.by["model"]),
     )
     try:
         await _add_accounts(response, queries)
@@ -160,6 +159,7 @@ async def _add_provided_cost(
         model=model,
         user_ids=_ranked_keys(response.by_user),
         models=_ranked_keys(response.by_model),
+        by_day=True,
     )
     # Whole UTC days before this window's: the previous window would share the day this one
     # starts in.
@@ -171,6 +171,7 @@ async def _add_provided_cost(
         model=model,
         user_ids=[],
         models=[],
+        by_day=False,
     )
     response.provided_cost = _provided_cost(rows, days, before_rows, before)
 
@@ -178,7 +179,34 @@ async def _add_provided_cost(
 def _total(rows: list[dict[str, Any]]) -> dict[str, Any]:
     """The relay rows' sum, zero where it recorded nothing."""
     total = next((row for row in rows if row["level"] == "total"), None)
-    return total or {"cost_microusd": 0, "requests": 0, "estimated_requests": 0}
+    return total or dict.fromkeys(
+        ("cost_microusd", "requests", "estimated_requests", "unpriced_requests"), 0
+    )
+
+
+def _cost_by_day(rows: list[dict[str, Any]], days: tuple[date, date]) -> list[AdminUsageDayCost]:
+    """Every day of ``days``, one without a recorded request included."""
+    recorded = {row["day"]: row for row in rows if row["level"] == "day"}
+    nothing = {"cost_microusd": 0, "requests": 0, "unpriced_requests": 0}
+    count = (days[1] - days[0]).days + 1
+    return [
+        AdminUsageDayCost(
+            date=day.isoformat(),
+            cost_microusd=int(recorded.get(day, nothing)["cost_microusd"]),
+            requests=int(recorded.get(day, nothing)["requests"]),
+            unpriced_requests=int(recorded.get(day, nothing)["unpriced_requests"]),
+        )
+        for day in (days[0] + timedelta(days=at) for at in range(count))
+    ]
+
+
+def _cost_by(level: str, column: str, rows: list[dict[str, Any]]) -> dict[str, int]:
+    """The cost of each account or model, without one that no price is known for."""
+    return {
+        str(row[column]): int(row["cost_microusd"])
+        for row in rows
+        if row["level"] == level and row["unpriced_requests"] < row["requests"]
+    }
 
 
 def _provided_cost(
@@ -187,7 +215,7 @@ def _provided_cost(
     before_rows: list[dict[str, Any]],
     before: tuple[date, date],
 ) -> AdminUsageProvidedCost:
-    """Shape the relay's rows: their sum, each ranked account's and model's part, the days before."""
+    """Shape the relay's rows: their sum, its part of each ranked key and day, the days before."""
     total = _total(rows)
     previous = _total(before_rows)
     return AdminUsageProvidedCost(
@@ -196,16 +224,15 @@ def _provided_cost(
         cost_microusd=int(total["cost_microusd"]),
         requests=int(total["requests"]),
         estimated_requests=int(total["estimated_requests"]),
-        by_user={
-            str(row["user_id"]): int(row["cost_microusd"]) for row in rows if row["level"] == "user"
-        },
-        by_model={
-            str(row["model"]): int(row["cost_microusd"]) for row in rows if row["level"] == "model"
-        },
+        unpriced_requests=int(total["unpriced_requests"]),
+        by_user=_cost_by("user", "user_id", rows),
+        by_model=_cost_by("model", "model", rows),
+        by_day=_cost_by_day(rows, days),
         previous=AdminUsagePreviousCost(
             first_day=before[0],
             last_day=before[1],
             cost_microusd=int(previous["cost_microusd"]),
             requests=int(previous["requests"]),
+            unpriced_requests=int(previous["unpriced_requests"]),
         ),
     )

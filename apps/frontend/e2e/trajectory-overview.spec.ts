@@ -1,5 +1,5 @@
 import { type Locator, type Page } from '@playwright/test';
-import { box, configure, noUnknownCalls } from './fixture';
+import { box, configure, noUnknownCalls, openView } from './fixture';
 import { expect, test } from './network-change';
 
 const T0 = Date.parse('2026-10-17T00:00:05.000Z');
@@ -61,17 +61,13 @@ function attempt(attempt_id: number, duration_ms: number | null, tool_time_ms: n
     context_status: null,
     duration_ms,
     tool_time_ms,
-    tool_calls_truncated: false,
     tool_timing_exact: false,
   };
 }
 
 async function openTrajectory(page: Page) {
   await page.goto('/source');
-  await page
-    .getByRole('navigation', { name: 'Run views' })
-    .getByRole('button', { name: 'trajectory' })
-    .click();
+  await openView(page, 'trajectory');
   await expect(page.locator('[data-step-key]').first()).toBeVisible();
 }
 

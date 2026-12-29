@@ -5,6 +5,7 @@ import '@/styles/terminal.css';
 import { useEffect, useId, useMemo, useRef, useState } from 'react';
 
 import { useT } from '@/components/providers';
+import { Button } from '@/components/ui/Button';
 import { failure, say, type Message } from '@/lib/i18n/translate';
 import {
   deleteAgentTerminal,
@@ -119,27 +120,23 @@ function TerminalEmptyState({
         {t(loading ? 'terminal.loading' : 'terminal.none')}
       </p>
       {loadFailed ? (
-        <button
-          type="button"
-          onClick={onRetry}
-          className="ui-button ui-button-secondary mt-4 text-[13px]"
-        >
+        <Button size="sm" onClick={onRetry} className="mt-4">
           {t('common.retry')}
-        </button>
+        </Button>
       ) : (
-        <button
-          type="button"
+        <Button
+          size="sm"
           aria-label={t('terminal.new')}
           onClick={onNew}
           disabled={!canCreate}
-          aria-disabled={busy}
-          className="ui-button ui-button-secondary mt-4 text-[13px] ui-button-held"
+          held={busy}
+          className="mt-4"
         >
           <span aria-hidden="true" className="text-base leading-none">
             +
           </span>
           {t(busy ? 'terminal.starting' : 'terminal.new')}
-        </button>
+        </Button>
       )}
     </div>
   );

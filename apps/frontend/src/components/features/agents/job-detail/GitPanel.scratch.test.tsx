@@ -15,6 +15,8 @@ import { expectReady } from '@/test/heldRequest';
 import { loadWorkspaceGit } from '../workspace/workspaceGitCache';
 import { GitPanel } from './GitPanel';
 import { gitView, workspaceFile } from '@/test/workspace';
+// Loaded on first use: here before the first test, so that no wait includes it.
+import '../workspace/ChangedFilePreview';
 
 vi.mock('../workspace/workspaceGitCache', async (importOriginal) => ({
   ...(await importOriginal<typeof import('../workspace/workspaceGitCache')>()),

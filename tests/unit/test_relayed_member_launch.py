@@ -27,7 +27,7 @@ from cloud_agent_host.container.sandbox import ContainerBackend, SandboxError
 from cloud_agent_host.launch.inference import InferenceFacet
 from cloud_agent_host.model_passthrough import PassthroughBinding, _PassthroughServer
 from cloud_agent_host.protocol_translator import Binding, LaunchError
-from cloud_agent_host.resident_launch_config import SharedResidentLaunchConfig, resident_launch
+from cloud_agent_host.resident_launch_config import resident_launch
 from cloud_agent_host.resident_transport import ResidentLaunch, ResidentTransport
 from cloud_agent_host.runtimes import meter_launch, meters_direct_plan
 from cloud_agent_host.runtimes.base import (
@@ -36,6 +36,7 @@ from cloud_agent_host.runtimes.base import (
     metered_cli_url,
 )
 from cloud_agent_host.service import host_capabilities
+from cloud_agent_shared.contract.manager_start import SharedResidentLaunchConfig
 from cloud_agent_shared.egress import RelayEndpoint, SandboxNetworkError, network_from_env
 from cloud_agent_shared.model_connections import ModelConnectionAccess
 from cloud_agent_shared.protocol_compat import (

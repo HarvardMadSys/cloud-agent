@@ -8,6 +8,9 @@ import { openSection } from '@/components/features/agents/sectionOpening';
 import { openTask, resetTaskOpenings } from '@/components/features/agents/taskOpening';
 import { DeferredAdminOutline } from './admin/DeferredAdminOutline';
 import { SectionStage } from './SectionStage';
+// Loaded on first use: here before the first test, so that no wait includes it.
+import './admin/AdminOutline';
+import '@/components/features/agents/job-detail/TaskOpeningView';
 
 const router = vi.hoisted(() => ({ push: vi.fn() }));
 /** The route the router is at, which stays while a section is on its way. */

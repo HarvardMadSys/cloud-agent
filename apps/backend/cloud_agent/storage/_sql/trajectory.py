@@ -14,6 +14,7 @@ from __future__ import annotations
 import json
 from typing import TYPE_CHECKING, Any, Final
 
+from cloud_agent.storage._sql.attempt_totals import keep_totals
 from cloud_agent.storage._sql.rows import load_json
 from cloud_agent_shared.trajectory.records import Grow, read_record, write_record
 from cloud_agent_shared.trajectory.spans import Span, apply, fold
@@ -39,10 +40,11 @@ _SPAN_COLUMNS: Final = {
     "opened": "integer",
     "ended": "integer",
 }
+SPAN_COLUMNS_SQL: Final = ", ".join(_SPAN_COLUMNS)
 
 #: Adds the records ``$2`` to ``$5`` (numbers, names, times, values, in order) after the newest one,
-#: and answers with that one's place and the spans ``$6`` as they were: always one row, without a
-#: span when there is none.
+#: and answers with that one's place, whether the attempt is over and the spans ``$6`` as they were:
+#: always one row, without a span when there is none.
 _APPEND_SQL = """
     WITH newest AS MATERIALIZED (
         SELECT COALESCE(MAX(seq), 0) AS seq FROM agent_records WHERE attempt_id = $1
@@ -52,12 +54,13 @@ _APPEND_SQL = """
         FROM newest, unnest($2::integer[], $3::text[], $4::timestamptz[], $5::jsonb[])
                  WITH ORDINALITY AS r(no, record, at, value, place)
     )
-    SELECT newest.seq, s.*
+    SELECT newest.seq,
+           (SELECT status <> 'running' FROM agent_attempts WHERE id = $1) AS over, s.*
     FROM newest LEFT JOIN agent_spans s ON s.attempt_id = $1 AND s.no = ANY($6::integer[])
 """
 
 _KEEP_SPANS_SQL = f"""
-    INSERT INTO agent_spans (attempt_id, {", ".join(_SPAN_COLUMNS)})
+    INSERT INTO agent_spans (attempt_id, {SPAN_COLUMNS_SQL})
     SELECT $1, span.*
     FROM unnest({", ".join(f"${n}::{kind}[]" for n, kind in enumerate(_SPAN_COLUMNS.values(), 2))})
          AS span
@@ -73,15 +76,18 @@ _RECORDS_SQL = """
 """
 
 _SPANS_SQL = f"""
-    SELECT {", ".join(_SPAN_COLUMNS)} FROM agent_spans WHERE attempt_id = $1 ORDER BY opened, no
+    SELECT {SPAN_COLUMNS_SQL} FROM agent_spans WHERE attempt_id = $1 ORDER BY opened, no
 """
 
 
-async def append_records(conn: Any, attempt_id: int, records: Sequence[Record]) -> None:
+async def append_records(
+    conn: Any, attempt_id: int, records: Sequence[Record], *, sum_up: bool = True
+) -> None:
     """Add ``records`` to the attempt's log, in order, and to its spans.
 
     The caller holds the attempt's row lock, as every writer of its log must. Records that only
-    grow texts, which most are, cost one statement and touch no span.
+    grow texts, which most are, cost one statement and touch no span. What an attempt that is over
+    adds up to is kept with them, unless the caller has more records and does so after the last.
     """
     if not records:
         return
@@ -103,6 +109,8 @@ async def append_records(conn: Any, attempt_id: int, records: Sequence[Record]) 
             attempt_id,
             *([_stored(span, name) for span in changed] for name in _SPAN_COLUMNS),
         )
+        if sum_up and rows[0]["over"]:
+            await keep_totals(conn, attempt_id)
 
 
 async def read_records(

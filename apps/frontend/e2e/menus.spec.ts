@@ -123,9 +123,8 @@ for (const variant of variants) {
     await page.keyboard.press('Escape');
     await expect(viewMenu).toHaveCount(0);
 
-    if (variant.name === 'mobile dark') {
-      await page.getByRole('button', { name: 'Collapse task list', exact: true }).click();
-    }
+    // On a phone a sheet holds them (`phone-bar.spec.ts`).
+    if (variant.name === 'mobile dark') return;
     const actions = page.getByRole('button', { name: 'Task actions', exact: true });
     await actions.click();
     const actionsMenu = page.getByRole('menu', { name: 'Task actions' });
@@ -195,10 +194,10 @@ for (const variant of variants) {
   });
 }
 
-for (const variant of variants) {
-  test(`action menus focus their first and last row (${variant.name})`, async ({ page }) => {
-    await page.setViewportSize({ width: variant.width, height: variant.height });
-    await page.addInitScript((theme) => localStorage.setItem('agents.theme', theme), variant.theme);
+for (const theme of ['light', 'dark'] as const) {
+  test(`action menus focus their first and last row (${theme})`, async ({ page }) => {
+    await page.setViewportSize({ width: 1440, height: 900 });
+    await page.addInitScript((value) => localStorage.setItem('agents.theme', value), theme);
     await page.emulateMedia({ reducedMotion: 'reduce' });
     await page.goto('/source');
     await expect(page.getByLabel('Add a follow-up', { exact: true })).toBeVisible();

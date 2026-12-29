@@ -1,6 +1,7 @@
 import type { Locator, Page } from '@playwright/test';
 import { EVENTS } from './contextFixture';
-import { box, configure, messageBox, noUnknownCalls, state } from './fixture';
+import { box, configure, messageBox, noUnknownCalls, openTaskSheet, state } from './fixture';
+import { settled } from './motion';
 import { expect, test } from './network-change';
 
 // What a phone does to a window: a camera and a home bar over its edges, a keyboard over its lower
@@ -79,7 +80,15 @@ test('nothing is under the camera or the home bar, and the page is drawn there',
   await page.goto('/source');
   await expect(messageBox(page)).toBeVisible();
   expect(await covered(page)).toEqual([]);
-  await page.getByRole('button', { name: 'Open workspace' }).tap();
+  const sheet = await openTaskSheet(page);
+  await settled(sheet);
+  // Its rows scroll under the home bar, and the last one stops above it.
+  await sheet.getByRole('button', { name: 'Permanently delete…' }).scrollIntoViewIfNeeded();
+  await sheet.evaluate((node) =>
+    [node, ...node.querySelectorAll('*')].forEach((part) => (part.scrollTop = part.scrollHeight)),
+  );
+  expect(await covered(page)).toEqual([]);
+  await sheet.getByRole('button', { name: /^Changes/ }).tap();
   const workspace = page.getByRole('dialog', { name: 'Workspace' });
   await expect(workspace).toBeVisible();
   expect(await box(workspace)).toMatchObject({ y: 0, height: PHONE.height });
@@ -130,8 +139,7 @@ test('the message box stays over a keyboard that covers the window', async ({ pa
 test('a dialog is over the keyboard too', async ({ page }) => {
   const show = await keyboardOverWindow(page);
   await page.goto('/source');
-  await page.getByRole('button', { name: 'Task actions' }).tap();
-  await page.getByRole('menuitem', { name: 'Rename' }).tap();
+  await (await openTaskSheet(page)).getByRole('button', { name: 'Rename' }).tap();
   const field = page.getByRole('textbox', { name: 'Task name' });
   await expect(field).toBeFocused();
   await show(384);
@@ -163,7 +171,9 @@ test('a control answers a press, and shows nothing of it afterwards', async ({ p
 
 test('a menu that a tap opened marks no row until a key is pressed', async ({ page }) => {
   await page.goto('/source');
-  const actions = page.getByRole('button', { name: 'Task actions' });
+  await page.getByRole('button', { name: 'Expand task list' }).tap();
+  const actions = page.getByRole('button', { name: 'More actions for Other conversation' });
+  await expect(actions).toBeVisible();
   const before = await drawn(actions);
   await actions.tap();
   const rows = page.getByRole('menuitem');

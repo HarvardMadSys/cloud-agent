@@ -7,7 +7,7 @@ import { Tooltip } from '@/components/ui/Tooltip';
 import type { TranslationKey } from '@/lib/i18n/translate';
 import type { ForkKind } from './forkKinds';
 
-const WORDS = {
+export const FORK_WORDS = {
   fork: { label: 'taskActions.fork', creating: 'fork.creating' },
   join: { label: 'taskActions.join', creating: 'fork.creatingChat' },
 } as const;
@@ -23,7 +23,7 @@ export function ForkMenuItem({
   busy,
   onSelect,
 }: {
-  kind: keyof typeof WORDS;
+  kind: keyof typeof FORK_WORDS;
   blocked: TranslationKey | null;
   /** What is being made of the task now. */
   making: ForkKind | null;
@@ -33,7 +33,7 @@ export function ForkMenuItem({
   const t = useT();
   const inactive = Boolean(blocked) || busy;
   const pending = making === kind;
-  const label = t(WORDS[kind][pending ? 'creating' : 'label']);
+  const label = t(FORK_WORDS[kind][pending ? 'creating' : 'label']);
   const item = (
     <button
       type="button"
