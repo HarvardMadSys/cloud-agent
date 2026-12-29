@@ -5,7 +5,7 @@ import { act, cleanup, fireEvent, render, screen, within } from '@testing-librar
 import toast from 'react-hot-toast';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
-import { readAttemptRecords } from '@/lib/api/agents';
+import { readAttemptRecords, type AttemptRecords } from '@/lib/api/agents';
 import { saveFile } from '@/lib/saveFile';
 import type { AttemptLog, TrajectoryRecord } from '@/lib/api/agents/spans';
 import { APIError } from '@/lib/utils/errors';
@@ -95,10 +95,10 @@ describe('the list of a run’s records', () => {
 describe('the download of a run', () => {
   it('saves every record the server has of each attempt, and says so', async () => {
     const started = vi.spyOn(toast, 'success').mockReturnValue('');
-    vi.mocked(readAttemptRecords).mockImplementation(async (_job, attempt) => [
-      stored(attempt, 1),
-      stored(attempt, 2),
-    ]);
+    vi.mocked(readAttemptRecords).mockImplementation(async (_job, attempt) => ({
+      records: [stored(attempt, 1), stored(attempt, 2)],
+      whole: true,
+    }));
     render(<Raw attempts={ATTEMPTS} />);
     await act(async () => fireEvent.click(download()));
 
@@ -118,7 +118,7 @@ describe('the download of a run', () => {
   });
 
   it('is held while it runs, without losing the focus, and says why it failed', async () => {
-    const records = deferred<TrajectoryRecord[]>();
+    const records = deferred<AttemptRecords>();
     vi.mocked(readAttemptRecords).mockReturnValueOnce(records.promise);
     render(<Raw attempts={ATTEMPTS} />);
     const button = download();

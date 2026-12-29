@@ -180,6 +180,7 @@ export const taskPageZhCN: Record<keyof typeof taskPageEn, string> = {
   'taskActions.join': '在此工作区新建对话',
   'taskActions.downloadLog': '下载日志',
   'taskActions.downloadLogStarted': '已开始下载：{file}',
+  'taskActions.downloadLogPartial': '已开始下载：{file}。部分早先运行的记录尚未包含在内。',
   'taskActions.downloadingLog': '下载中…',
   'taskActions.cancel': '取消',
   'taskActions.close': '关闭',

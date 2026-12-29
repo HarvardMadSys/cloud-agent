@@ -189,8 +189,9 @@ function statusOfCall(span: ToldSpan, running: boolean): StepStatus {
 /** What a call sent to the background, which goes on once the call has returned. */
 function backgroundWork(span: ToldSpan, running: boolean): StepTiming['background'] {
   if (!startsWork(span)) return null;
+  const goesOn = running ? 'running' : 'left';
   return {
-    running: running && span.state === 'open',
+    status: span.state === 'open' ? goesOn : 'ended',
     endedAt: endOf(span),
     durationMs: span.duration_ms,
   };

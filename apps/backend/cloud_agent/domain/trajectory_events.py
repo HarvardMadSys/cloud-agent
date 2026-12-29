@@ -140,7 +140,7 @@ def named_ids(events: Iterable[ReportedEvent]) -> list[str]:
         found = _stored_as_told(event.event_type, payload)
         for named in (payload, found[1] if found else {}):
             given = named.get("input")
-            told = [named.get(key) for key in _NAMING]
+            told = [named.get(key) for key in (*_NAMING, "task_id")]
             told += [given.get(key) for key in _TASK_KEYS] if isinstance(given, dict) else []
             ids.update((name, None) for name in told if is_name(name))
     # No span has an id that cannot be stored.
@@ -653,21 +653,24 @@ class EventReader:
 
     def _background_end(self, event_type: str, payload: Mapping[str, Any]) -> None:
         """The end of work that went on after its call returned."""
-        call_id = payload.get("tool_use_id")
+        call_id, task_id = payload.get("tool_use_id"), payload.get("task_id")
         call = self._open_call(call_id, self._agent(payload))
         said = _Said(payload, "phase", "tool_use_id")
         status = payload.get("status")
+        # Some ends name the work alone.
+        known = self._having("call_id", call_id) or self._having("task_id", task_id)
+        if call is None and call_id is None and known is not None and known.state == "open":
+            call = known
         if call is None:
-            known = self._having("call_id", call_id)
             if known is not None:
                 self._end_agent(known.no)
-                if known.facts.get("task_id") == payload.get("task_id"):
+                if known.facts.get("task_id") == task_id:
                     # The agent stopped it, or read that it was over, which said not since when.
                     window = self._window_until_now(known) if known.duration_ms is None else None
                     self._write(Note(no=known.no, at=self._at, window=window, data=said.else_))
                     return None
             # Its call was made in an earlier turn.
-            told_of = {"call_id": call_id, "task_id": payload.get("task_id")}
+            told_of = {"call_id": call_id, "task_id": task_id}
             return self._other(event_type, payload, state=self._ending(payload), facts=told_of)
         if "returned_ms" not in call.facts:
             # What the call returned is still to come, and ends it.

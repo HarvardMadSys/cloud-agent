@@ -20,8 +20,11 @@ export function readThrough(trajectory: Trajectory): number {
   return whole;
 }
 
-/** The place in a turn's log after which its stream goes on, as the stream is asked for it. */
+/**
+ * The place in a turn's log after which its stream goes on, as the stream is asked for it: that of
+ * the newest record here. An attempt without any can stand after one that is not here whole.
+ */
 export function streamPlace(attempts: readonly AttemptLog[]): string {
-  const newest = attempts.at(-1);
+  const newest = attempts.findLast(({ seq }) => seq > 0);
   return newest ? `${newest.attempt_id}.${newest.seq}` : '0.0';
 }

@@ -80,6 +80,10 @@ describe('what the page holds of a conversation', () => {
 
     expect(outputs(withRead(held, [whole]))).toEqual([['one', 'two']]);
     expect(outputs(withRead(withRead(held, [whole]), [half]))).toEqual([['one', 'two']]);
+    const later = attemptLog([text('one')], { seq: 12 });
+    const kept = withRead(withRead(held, [whole]), [later]);
+    expect(outputs(kept)).toEqual([['one', 'two']]);
+    expect(attemptsOf(kept, 'ajob_1')[0].seq).toBe(9);
   });
 
   it('starts an attempt that the stream tells of, after those before it', () => {

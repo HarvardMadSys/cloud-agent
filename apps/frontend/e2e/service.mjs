@@ -663,7 +663,7 @@ export function createFixture() {
       const asked = records.filter(
         ({ seq, no }) => seq > after && (spans.length === 0 || spans.includes(no)),
       );
-      json(res, { records: asked, has_more: false });
+      json(res, { records: asked, has_more: false, whole: true });
     } else if (/\/thread\/environment$/.test(api))
       json(res, {
         binding_id: 'binding-source',

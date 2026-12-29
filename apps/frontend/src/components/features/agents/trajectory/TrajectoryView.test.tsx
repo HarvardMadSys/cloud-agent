@@ -180,6 +180,13 @@ describe('TrajectoryView', () => {
     expect(screen.getByText('This task stored no records.')).toBeInTheDocument();
   });
 
+  it('says that an empty trajectory lacks what could not be read', () => {
+    render(<Harness attempts={[]} incomplete />);
+
+    expect(screen.getByText(/records could not all be read/)).toBeInTheDocument();
+    expect(screen.queryByText('This task stored no records.')).toBeNull();
+  });
+
   it('shows an event it has no words for by its name and what it holds', () => {
     render(
       <Harness
@@ -225,10 +232,10 @@ describe('the download of the log', () => {
   it('saves every record of the conversation, oldest first, and is held while it reads them', async () => {
     const read = deferred<typeof CONVERSATION>();
     vi.mocked(readTrajectory).mockReturnValue(read.promise);
-    vi.mocked(readAttemptRecords).mockImplementation(async (_job, attempt) => [
-      stored(attempt, 1),
-      stored(attempt, 2),
-    ]);
+    vi.mocked(readAttemptRecords).mockImplementation(async (_job, attempt) => ({
+      records: [stored(attempt, 1), stored(attempt, 2)],
+      whole: true,
+    }));
     const started = vi.spyOn(toast, 'success').mockReturnValue('');
     render(<Harness attempts={[BUILT]} />);
     expect(button()).toHaveAttribute(

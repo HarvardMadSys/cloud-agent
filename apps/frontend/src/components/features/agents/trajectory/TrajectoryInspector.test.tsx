@@ -246,6 +246,12 @@ describe('the timing of a call', () => {
     expect(fact('Finished')).toBeInTheDocument();
   });
 
+  it('says of work without a recorded end that the run left it running', () => {
+    timed({ state: 'open', facts: { task_id: 'b1', returned_ms: 1200 } });
+    expect(fact('Background work')).toHaveTextContent('Left running');
+    expect(screen.queryByText('Background work ended')).toBeNull();
+  });
+
   it('claims nothing where nothing was recorded', () => {
     timed({ started_at: null });
 

@@ -5,7 +5,11 @@ import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vite
 
 import { LocaleProvider } from '@/components/providers/LocaleProvider';
 import type { ThreadCommandsApi } from '@/lib/api/agents';
-import { getThreadContextCommands, readAttemptRecords } from '@/lib/api/agents';
+import {
+  getThreadContextCommands,
+  readAttemptRecords,
+  type AttemptRecords,
+} from '@/lib/api/agents';
 import { loadDictionary } from '@/lib/i18n/translate';
 import type { TrajectoryRecord } from '@/lib/api/agents/spans';
 import { command, commandsPage } from '@/test/contextCalls';
@@ -304,11 +308,14 @@ describe('CommandExecutions', () => {
     expect(within(details).getByText('The stored text is clipped.')).toBeInTheDocument();
     expect(mockedRecords).not.toHaveBeenCalled();
     const output = '<script>alert(1)</script>';
-    mockedRecords.mockResolvedValue([
-      opened,
-      { record: 'grow', seq: 6, attempt_id: 7, no: 3, text: 'as it ran' },
-      { record: 'end', seq: 7, attempt_id: 7, no: 3, state: 'done', output },
-    ]);
+    mockedRecords.mockResolvedValue({
+      records: [
+        opened,
+        { record: 'grow', seq: 6, attempt_id: 7, no: 3, text: 'as it ran' },
+        { record: 'end', seq: 7, attempt_id: 7, no: 3, state: 'done', output },
+      ],
+      whole: true,
+    });
     loadFull(details);
     expect(await within(details).findByText(output)).toBeInTheDocument();
     expect(details.querySelector('script')).toBeNull();
@@ -320,10 +327,13 @@ describe('CommandExecutions', () => {
   it('says that a result was stored cut, also after all of it is loaded', async () => {
     const details = await longResult();
     const facts = { output_truncated: true };
-    mockedRecords.mockResolvedValue([
-      opened,
-      { record: 'end', seq: 7, attempt_id: 7, no: 3, state: 'done', output: 'all', facts },
-    ]);
+    mockedRecords.mockResolvedValue({
+      records: [
+        opened,
+        { record: 'end', seq: 7, attempt_id: 7, no: 3, state: 'done', output: 'all', facts },
+      ],
+      whole: true,
+    });
     loadFull(details);
     expect(await within(details).findByText('all')).toBeInTheDocument();
     expect(within(details).getByText('The stored text is clipped.')).toBeInTheDocument();
@@ -332,18 +342,21 @@ describe('CommandExecutions', () => {
 
   it('adds up what a command has printed so far', async () => {
     const details = await longResult();
-    mockedRecords.mockResolvedValue([
-      opened,
-      { record: 'grow', seq: 6, attempt_id: 7, no: 3, text: 'one ' },
-      { record: 'grow', seq: 8, attempt_id: 7, no: 3, text: 'two' },
-    ]);
+    mockedRecords.mockResolvedValue({
+      records: [
+        opened,
+        { record: 'grow', seq: 6, attempt_id: 7, no: 3, text: 'one ' },
+        { record: 'grow', seq: 8, attempt_id: 7, no: 3, text: 'two' },
+      ],
+      whole: true,
+    });
     loadFull(details);
     expect(await within(details).findByText('one two')).toBeInTheDocument();
   });
 
   it.each([
     ['cannot be read', () => Promise.reject(new Error('offline'))],
-    ['is gone', () => Promise.resolve([])],
+    ['is gone', () => Promise.resolve({ records: [], whole: true })],
   ])('keeps the row when the longer result %s', async (_why, answer) => {
     const details = await longResult();
     mockedRecords.mockImplementation(answer);
@@ -528,7 +541,7 @@ it('reads once more when a turn stops running, so a settled command is not left 
 it('drops the longer result of a command that went on', async () => {
   const printing = { status: 'running', output_truncated: true } as const;
   mocked.mockResolvedValueOnce(commandsPage([command({ ...printing, output_preview: 'old' })]));
-  const records = deferred<TrajectoryRecord[]>();
+  const records = deferred<AttemptRecords>();
   mockedRecords.mockReturnValue(records.promise);
   vi.useFakeTimers({ shouldAdvanceTime: true });
   try {
@@ -542,7 +555,7 @@ it('drops the longer result of a command that went on', async () => {
     await vi.advanceTimersByTimeAsync(5_100);
     expect(await screen.findByText('new')).toBeInTheDocument();
     const stale = { record: 'end', seq: 2, attempt_id: 1, no: 1, output: 'stale' } as const;
-    await act(async () => records.resolve([stale]));
+    await act(async () => records.resolve({ records: [stale], whole: true }));
     expect(screen.queryByText('stale')).toBeNull();
   } finally {
     vi.useRealTimers();

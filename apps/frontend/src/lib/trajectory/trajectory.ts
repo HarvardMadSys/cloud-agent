@@ -32,7 +32,8 @@ export function areWhole(attempts: readonly Pick<AttemptHead, 'whole'>[]): boole
 
 /**
  * `held` with the attempts that were read, each as whichever of the two knows more of it: a stream
- * can be ahead of a read, and a read ahead of a stream.
+ * can be ahead of a read, and a read ahead of a stream. A read that has fewer spans has only the
+ * first part of an attempt so far.
  */
 export function withRead(held: Trajectory, read: Iterable<AttemptLog>): Trajectory {
   let next = held;
@@ -106,8 +107,8 @@ function laterLog(held: AttemptLog, read: AttemptLog): AttemptLog {
 function joined(held: AttemptLog | undefined, read: AttemptLog): AttemptLog {
   if (!held) return read;
   if (held.whole !== read.whole) return laterLog(held, read);
-  const ahead =
-    read.seq > held.seq || (read.seq === held.seq && read.spans.length > held.spans.length);
+  const more = read.spans.length - held.spans.length;
+  const ahead = read.seq > held.seq ? more >= 0 : read.seq === held.seq && more > 0;
   const { spans: _read, seq: _through, ...head } = isOver(held) && !isOver(read) ? held : read;
   const next: AttemptLog = {
     ...head,

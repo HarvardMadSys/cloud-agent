@@ -309,14 +309,14 @@ describe('a call', () => {
     const started = { started_at: at(1), facts: { task_id: 'b7', returned_ms: 300 } };
     const { timing } = calls({ ...started, duration_ms: 28_000 });
     expect(timing).toMatchObject({ finishedAt: at(1.3), durationMs: 300 });
-    expect(timing.background).toEqual({ running: false, endedAt: at(29), durationMs: 28_000 });
+    expect(timing.background).toEqual({ status: 'ended', endedAt: at(29), durationMs: 28_000 });
     const unknown = { endedAt: null, durationMs: null };
-    for (const [attempt, running] of [
-      ['running', true],
-      ['finished', false],
+    for (const [attempt, status] of [
+      ['running', 'running'],
+      ['finished', 'left'],
     ] as const) {
       const open = calls({ ...OPEN, ...started }, attempt).timing.background;
-      expect(open).toEqual({ ...unknown, running });
+      expect(open).toEqual({ ...unknown, status });
     }
   });
 
