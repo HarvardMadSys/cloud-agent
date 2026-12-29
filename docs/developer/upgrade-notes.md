@@ -1111,8 +1111,8 @@ reports it stores as before. A worker fills them for the turns that have ended,
 those from before the update included, newest first: up to about 10,000 events every
 15 seconds, and one attempt per transaction. They take about as much space as the
 events of the same turns, so have that much free before the update. A turn that
-cannot be read is logged as `agent_trajectory_conversion_failed` and left without
-rows until the control plane starts again.
+cannot be converted is logged as `agent_trajectory_conversion_failed` and left as it
+is until the control plane starts again.
 
 The measurements in a run's details, the time its tools took, and the resources of a
 run in Admin read the new tables. For a turn from before the update they stay empty

@@ -180,3 +180,28 @@ async def test_a_log_that_lacks_an_event_is_not_kept(
     assert await job_pool.fetchval("SELECT COUNT(*) FROM agent_job_events") == 3
     assert await job_pool.fetchval("SELECT COUNT(*) FROM agent_records") == 0
     assert await job_pool.fetchval("SELECT COUNT(*) FROM agent_spans") == 0
+
+
+async def test_a_turn_that_ends_none_of_its_calls_costs_later_uploads_nothing(
+    job_store, job_pool, monkeypatch
+) -> None:
+    """A sandbox could open calls without end, and every upload reads all that are open."""
+    monkeypatch.setattr(stored_events, "_MOST_KNOWN", 10)
+    fence = await _fence(job_store)
+
+    async def call(*numbers: int) -> int:
+        calls = [
+            ReportedEvent("tool_use", {"name": "Bash", "id": str(no)}, no, NOON) for no in numbers
+        ]
+        assert await job_store.attempt_commands.append_events(**fence, events=calls)
+        return await job_pool.fetchval("SELECT COUNT(*) FROM agent_records")
+
+    assert await call(*range(1, 11)) > 0
+    assert await call(11) == 0
+    assert await call(12) == 0
+
+    # Once it is over nobody waits for its log.
+    await job_pool.execute("UPDATE agent_attempts SET status = 'finished', finished_at = NOW()")
+    done = await job_store.trajectory_conversion.convert(before=None, window=10, max_events=100)
+    assert done.attempts == 1
+    assert await job_pool.fetchval("SELECT COUNT(*) FROM agent_spans WHERE kind = 'tool'") == 12
