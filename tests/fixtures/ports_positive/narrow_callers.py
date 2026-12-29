@@ -16,12 +16,12 @@ if TYPE_CHECKING:
     from cloud_agent.api.config import ModelPreferenceReader
     from cloud_agent.api.work_insights import RecentRequests
     from cloud_agent.storage.assembly import Storage
-    from cloud_agent.workers.notification_maintenance import NotificationPruning
+    from cloud_agent.workers.notification_maintenance import MarkerMaintenance
 
 
 def wired(storage: Storage) -> None:
     """Each capability is assignable to the Protocol its caller declares."""
     preferences: ModelPreferenceReader = storage.model_preferences
     requests: RecentRequests = storage.work_insights
-    pruning: NotificationPruning = storage.notification_maintenance
-    del preferences, requests, pruning
+    markers: MarkerMaintenance = storage.notification_maintenance
+    del preferences, requests, markers

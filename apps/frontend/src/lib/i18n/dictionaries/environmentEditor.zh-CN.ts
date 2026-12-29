@@ -20,6 +20,7 @@ export const environmentEditorZhCN: Record<keyof typeof environmentEditorEn, str
     '「{team}」的所有成员都能使用这些 Secret，他们任务里的 agent 能读取它们的值。',
   'environment.teamGlobals':
     '每位成员的个人全局变量只在任务运行时生效，安装阶段不使用。同名时以这个环境的值为准。',
+  'environment.changedElsewhere': '此环境已在别处更改。请重新打开后再测试。',
   'environment.copy': '复制',
   'environment.copyName': '{name} 副本',
   'environment.copySecrets': '副本包含 Secret。',

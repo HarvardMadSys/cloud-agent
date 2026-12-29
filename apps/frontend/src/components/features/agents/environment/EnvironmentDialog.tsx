@@ -9,7 +9,6 @@ import {
   getEnvironmentRun,
   saveEnvironment,
   saveGlobalVariables,
-  testEnvironment,
 } from '@/lib/api/environments';
 import type {
   EnvironmentConfig,
@@ -20,6 +19,7 @@ import type {
 import { failure, say, type TranslationKey } from '@/lib/i18n/translate';
 import { useAction } from '@/lib/useAction';
 import { Refusal } from '@/lib/utils/errors';
+import { testCurrentVersion, useNewestGlobals } from './testCurrentVersion';
 import { ACTIVE_STATES } from './EnvironmentStatus';
 import { keepTyped, savedForm, type EnvironmentForm } from './keepTyped';
 import { useNewestVersion } from './useNewestVersion';
@@ -50,7 +50,7 @@ const TAB_LABELS: Record<Tab, TranslationKey> = {
  */
 export function EnvironmentDialog({
   initial,
-  globals,
+  globals: openedWith,
   repos = [],
   teams = [],
   snapshotsEnabled = false,
@@ -70,6 +70,7 @@ export function EnvironmentDialog({
   const t = useT();
   const titleId = useId();
   const global = initial.repo === null;
+  const [globals, setGlobals] = useNewestGlobals(openedWith);
   const [value, setValue] = useState(initial);
   const [opened] = useState(() => savedForm(initial));
   const [variables, setVariables] = useState<VariableEdit[]>(opened.variables);
@@ -211,8 +212,10 @@ export function EnvironmentDialog({
     performOnNewest(async () => {
       const current = await ensureSaved();
       setTab('test');
-      setRun(await testEnvironment(current.id!, current.revision, globals.revision));
-      setRunVersion({ revision: current.revision, global: globals.revision });
+      const { run: started, globals: used } = await testCurrentVersion(current, globals);
+      setRun(started);
+      setGlobals(used);
+      setRunVersion({ revision: current.revision, global: used.revision });
     });
   const testing = !!run && ACTIVE_STATES.includes(run.state);
 
