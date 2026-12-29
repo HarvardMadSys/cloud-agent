@@ -4,7 +4,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: HybridInference Cloud Agent \n"
 "Report-Msgid-Bugs-To: \n"
-"POT-Creation-Date: 2026-12-29 00:28+0000\n"
+"POT-Creation-Date: 2026-12-29 06:49+0000\n"
 "PO-Revision-Date: YEAR-MO-DA HO:MI+ZONE\n"
 "Last-Translator: The HybridInference contributors\n"
 "Language: zh_CN\n"
@@ -943,8 +943,9 @@ msgid ""
 "composer-picker)). **Improve prompt** and its clarifying questions are "
 "behind **Prompt options**, as in a conversation."
 msgstr ""
-"文本框底部的一行依次是 **+** 菜单、**Prompt options**、一个运行设置按钮和 **Run**。文本框下方另有一行，左侧是项目和它的分支；提供订阅时，右侧是任务使用的账号（[`TaskRow.tsx`](../../apps/frontend/src/components/features/agents/composer/TaskRow.tsx)）。运行设置按钮写明 "
-"agent、模型，以及模型支持时的推理强度（*Claude Code · glm-5.4 · Auto*）。点开后是一个 520px "
+"文本框底部的一行依次是 **+** 菜单、**Prompt options**、一个运行设置按钮和 "
+"**Run**。文本框下方另有一行，左侧是项目和它的分支；提供订阅时，右侧是任务使用的账号（[`TaskRow.tsx`](../../apps/frontend/src/components/features/agents/composer/TaskRow.tsx)）。运行设置按钮写明"
+" agent、模型，以及模型支持时的推理强度（*Claude Code · glm-5.4 · Auto*）。点开后是一个 520px "
 "宽的面板：左侧是 agent 列表，每个 agent "
 "一行；右侧是一个可搜索的模型列表；两者下方的一行用分段按钮选择推理强度。两个列表都没有标题，空间留给模型。窗口较矮时两个列表各自滚动，推理强度那一行始终看得见。在手机上面板占满窗口宽度，agent"
 " "
@@ -966,8 +967,8 @@ msgid ""
 "are a row over the models, the run settings panel needs 302px: 180px for "
 "its models and 122px for its other rows."
 msgstr ""
-"输入框里每个控件的弹出层都按同一条规则打开（`useComposerPlacement`），项目和分支的弹出层则以它们所在的那一行为准：在输入框下方，相距 "
-"8px，与控件的左边缘对齐；如果这样会超出输入框的右边缘或窗口的右边缘，就向左移。弹出层比可用空间高时，在内部滚动。它需要 160px "
+"输入框里每个控件的弹出层都按同一条规则打开（`useComposerPlacement`），项目和分支的弹出层则以它们所在的那一行为准：在输入框下方，相距"
+" 8px，与控件的左边缘对齐；如果这样会超出输入框的右边缘或窗口的右边缘，就向左移。弹出层比可用空间高时，在内部滚动。它需要 160px "
 "的空间，自身高度不足 160px 时只需要自身的高度。在手机上，agent 排成模型上方的一行，运行设置面板需要 302px：模型 "
 "180px，其余各行 122px。"
 
@@ -5870,6 +5871,20 @@ msgid ""
 msgstr "前者在对话框中询问，后者在相关的那一行里询问。焦点起始于 Cancel"
 
 #: ../developer/web-app.md
+msgid "What Escape closes"
+msgstr "按 Escape 关闭什么"
+
+#: ../developer/web-app.md
+msgid "[`useEscape`](../../apps/frontend/src/components/ui/escapeLayers.ts)"
+msgstr ""
+
+#: ../developer/web-app.md
+msgid ""
+"One press closes one layer. Popups are asked first, then panes, then the "
+"page, which stops the run. `DialogFrame` and the menus are layers already"
+msgstr "每按一次只关闭一层：先是弹出层，然后是侧边面板，最后由页面处理，停止运行。`DialogFrame` 和各种菜单已经接入"
+
+#: ../developer/web-app.md
 msgid "The top of a page"
 msgstr "页面顶部"
 
@@ -6122,7 +6137,7 @@ msgstr "图标"
 msgid "[`icons`](../../apps/frontend/src/components/ui/icons.tsx)"
 msgstr ""
 
-#: ../developer/web-app.md:2710
+#: ../developer/web-app.md:2711
 msgid ""
 "Motion comes from [`motion.ts`](../../apps/frontend/src/lib/motion.ts), "
 "and every part keeps still for a reader who asked for less of it. A part "
@@ -6131,7 +6146,7 @@ msgstr ""
 "动效来自 "
 "[`motion.ts`](../../apps/frontend/src/lib/motion.ts)；如果读者要求减少动效，每个部件都保持静止。部件缺少某项功能时，为它增加一个属性，不要复制一份。"
 
-#: ../developer/web-app.md:2714
+#: ../developer/web-app.md:2715
 msgid ""
 "An admin page is an "
 "[`AdminPage`](../../apps/frontend/src/app/(agents)/admin/AdminPage.tsx). "
@@ -6145,7 +6160,7 @@ msgstr ""
 " `ReadNotice`；如果页面仍在显示之前的应答，它会说明这一点。逐页读取的列表使用 `CursorList`；按偏移量分页的列表使用 "
 "`OffsetPager`。列表的筛选条件由 `useQueryFilters` 保存在地址中。"
 
-#: ../developer/web-app.md:2719
+#: ../developer/web-app.md:2720
 msgid "What parts and pages do is shared too:"
 msgstr "组件和页面的行为也是共用的："
 
@@ -6355,7 +6370,7 @@ msgid ""
 "`exitGhost.tsx` for what has left the page"
 msgstr "`glide.ts` 用于移动的内容，`fade.ts` 用于出现和消失的内容，`exitGhost.tsx` 用于已经离开页面的内容"
 
-#: ../developer/web-app.md:2739
+#: ../developer/web-app.md:2740
 msgid ""
 "Tests beside the parts and in `src/styles` read the source and fail on a "
 "copy made by hand. Each lists the few places that differ on purpose, with"
@@ -6365,11 +6380,11 @@ msgstr ""
 "部件旁边和 `src/styles` "
 "中的测试会读取源码，发现手写的副本就会失败。每个测试都列出少数有意不同的地方及其原因。只有当某个控件确实是另一种东西时，才把它加入列表。"
 
-#: ../developer/web-app.md:2743
+#: ../developer/web-app.md:2744
 msgid "Smaller features"
 msgstr "其他小功能"
 
-#: ../developer/web-app.md:2745
+#: ../developer/web-app.md:2746
 msgid ""
 "**Tooltips**: the icon-only buttons of the task header, the composers and"
 " the sidebar's header show their name in a tooltip, with the shortcut in "
@@ -6390,7 +6405,7 @@ msgstr ""
 "`aria-keyshortcuts` "
 "已经给出了按键（[`Tooltip.tsx`](../../apps/frontend/src/components/ui/Tooltip.tsx)）。"
 
-#: ../developer/web-app.md:2756
+#: ../developer/web-app.md:2757
 msgid ""
 "**Notifications** (**My settings → Notifications**): browser "
 "notifications for agent questions and finished turns, per account, while "
@@ -6399,7 +6414,7 @@ msgstr ""
 "**Notifications**（**My settings → Notifications**）：应用打开期间，针对 agent "
 "提问和已完成轮次的浏览器通知，按账号设置。"
 
-#: ../developer/web-app.md:2758
+#: ../developer/web-app.md:2759
 msgid ""
 "**Plugins** (**+ → Plugins**, before a chat's first task, up to eight): "
 "Claude Code and Codex take `name@marketplace` from a GitHub repository or"
@@ -6411,7 +6426,7 @@ msgstr ""
 "GitHub 仓库或公开 HTTPS marketplace 的 `name@marketplace`；pi、OpenCode 和 Kilo 接受"
 " npm 包名，可固定版本（`@example/plugin@1.2.3`）。安装失败会中止启动，Fork 会继承所选插件。"
 
-#: ../developer/web-app.md:2763
+#: ../developer/web-app.md:2764
 msgid ""
 "**Review**: an independent code-review subagent in a workspace tab, "
 "covering every change since the conversation's original base, told not to"
@@ -6421,7 +6436,7 @@ msgstr ""
 "**Review**：在工作区标签页中启动一个独立的代码审查子 agent，审查对话原始基线以来的所有改动，并要求它不要编辑文件。它需要原生 "
 "Fork，所以不能从已归档的对话或上下文已丢失的对话启动。"
 
-#: ../developer/web-app.md:2767
+#: ../developer/web-app.md:2768
 msgid ""
 "**Watch PR and merge**: a follow-up in which the agent watches checks and"
 " reviews, pushes fixes to the pull request's branch, and merges once the "
@@ -6431,7 +6446,7 @@ msgstr ""
 "**Watch PR and merge**：一条后续消息，agent "
 "在其中关注检查和审查结果，把修复推送到拉取请求的分支，并在最新提交满足必需的检查和审查后合并。它随轮次超时结束。"
 
-#: ../developer/web-app.md:2770
+#: ../developer/web-app.md:2771
 msgid ""
 "**A new version is available**: an open page keeps running the code it "
 "loaded. When the tab is shown, the window is focused, the browser comes "
@@ -6450,7 +6465,7 @@ msgstr ""
 "`AGENT_DEPLOYMENT_SHA` 不同时，页头下方会出现一条提示，提供 "
 "**Reload**。输入框里的文字在输入时就已保存，重新加载后仍在；已添加但还没发送的文件不会保留。渲染时没有版本的页面从不读取。页面显示正在重新连接时，这条提示会等到服务器有应答后再出现。"
 
-#: ../developer/web-app.md:2779
+#: ../developer/web-app.md:2780
 msgid ""
 "**This page is from an earlier version**: when a script or style of the "
 "page cannot be loaded, the page reads `GET /deployment` at once. If the "
@@ -6471,7 +6486,7 @@ msgstr ""
 "rollback)），因此更新后很少有部分加载失败。如果某个部分是因为连接短暂中断而失败，一旦服务器应答并表明运行的是另一个版本，也会显示 "
 "**Reload**。在单独标签页中打开的编辑器，以及没有任务列表的页面，不会显示该提示。"
 
-#: ../developer/web-app.md:2790
+#: ../developer/web-app.md:2791
 msgid ""
 "**Reconnecting**: a deploy or a restart can leave the API unanswered for "
 "a while: the browser gets no response, or the edge answers 502, 503 or "
@@ -6495,7 +6510,7 @@ msgstr ""
 "提示，任务列表和打开的任务的视图在原位变暗。页头和输入框保持原有对比度，页面上的内容不会移动 "
 "([`serverReach.ts`](../../apps/frontend/src/lib/api/serverReach.ts))。服务器给出应答的错误仍显示在出错的位置。"
 
-#: ../developer/web-app.md:2805
+#: ../developer/web-app.md:2806
 msgid ""
 "Watch PR and merge works as the owner through the GitHub relay, with git "
 "and `gh api` REST calls, so the owner needs a GitHub account that may "

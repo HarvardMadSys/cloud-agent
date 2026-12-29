@@ -747,6 +747,17 @@ describe('JobDetail', () => {
     await waitFor(() => expect(cancelAgentJob).toHaveBeenCalledExactlyOnceWith('running-side'));
   });
 
+  it('keeps a workspace opened again on a side chat when Escape is pressed on its tab', async () => {
+    render(<JobDetail job={makeJob()} />);
+    openWorkspace();
+    addSideChat();
+    await screen.findByRole('textbox', { name: 'Message side chat' });
+    fireEvent.click(screen.getByRole('button', { name: 'Close workspace' }));
+    openWorkspace();
+    fireEvent.keyDown(screen.getByRole('tab', { name: 'Side chat' }), { key: 'Escape' });
+    expect(screen.getByRole('region', { name: 'Task workspace' })).toBeVisible();
+  });
+
   it('keeps Side Chat in the existing workspace without handling its Escape as a main stop', async () => {
     render(<JobDetail job={makeJob()} />);
     openWorkspace();

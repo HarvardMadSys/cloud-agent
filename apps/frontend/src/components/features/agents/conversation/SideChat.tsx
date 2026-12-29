@@ -1,5 +1,6 @@
 'use client';
 
+import { useEscape } from '@/components/ui/escapeLayers';
 import { KEYBOARD_INPUT_SELECTOR, isFreshEscape } from '@/lib/keyboardShortcuts';
 import { memo, useEffect, useMemo, useRef, useState } from 'react';
 
@@ -245,20 +246,14 @@ function SideChatContent({
     setSendWhenReady,
   });
 
-  useEffect(() => {
-    if (!active) return;
-    const onEscape = (event: KeyboardEvent) => {
-      const target = event.target instanceof Element ? event.target : null;
-      const ownsFocus =
-        target === document.body ||
-        target?.closest('[data-side-chat-id]')?.getAttribute('data-side-chat-id') === tab.id;
-      if (!isFreshEscape(event) || !ownsFocus || target?.closest(KEYBOARD_INPUT_SELECTOR)) return;
-      event.preventDefault();
-      void stop();
-    };
-    window.addEventListener('keydown', onEscape, true);
-    return () => window.removeEventListener('keydown', onEscape, true);
-  }, [active, stop, tab]);
+  useEscape(active, 'part', ({ target }) => {
+    const from = target instanceof Element ? target : null;
+    const chat = from?.closest('[data-side-chat-id]')?.getAttribute('data-side-chat-id');
+    if (from !== document.body && chat !== tab.id) return false;
+    if (from?.closest(KEYBOARD_INPUT_SELECTOR)) return false;
+    void stop();
+    return undefined;
+  });
   useEffect(() => {
     const clear = (event: Event) => {
       if ((event as CustomEvent).detail === userId) {

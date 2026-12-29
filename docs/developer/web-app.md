@@ -2687,6 +2687,7 @@ drawing one by hand:
 | A search box | [`SearchField`](../../apps/frontend/src/components/ui/SearchField.tsx) | [`useSearchText`](../../apps/frontend/src/lib/useSearchText.ts) sends what is typed: after a pause, without the spaces around it, and at once when the box is emptied |
 | A dialog | [`DialogFrame`](../../apps/frontend/src/components/ui/DialogFrame.tsx) | A press outside closes it until something is typed; `closeOnScrim={false}` never lets it |
 | A question before an action | [`useConfirm`](../../apps/frontend/src/components/ui/useConfirm.tsx), [`ConfirmInline`](../../apps/frontend/src/components/ui/ConfirmInline.tsx) | The first asks in a dialog, the second in the row it is about. Focus starts on Cancel |
+| What Escape closes | [`useEscape`](../../apps/frontend/src/components/ui/escapeLayers.ts) | One press closes one layer. Popups are asked first, then panes, then the page, which stops the run. `DialogFrame` and the menus are layers already |
 | The top of a page | [`PageHeader`](../../apps/frontend/src/components/ui/PageHeader.tsx) | The title, what the page is for, `BackLink` and the actions |
 | A group on a page, and its values | [`Section`](../../apps/frontend/src/components/ui/Section.tsx), [`Facts`](../../apps/frontend/src/components/ui/Facts.tsx) | `look` sets the values in rows, in columns, as tiles or in one line |
 | A page that only says something | [`ScreenMessage`](../../apps/frontend/src/components/ui/ScreenMessage.tsx) | Not found, no access, an error |
