@@ -13,6 +13,7 @@ import { compactCount } from '@/lib/metricFormat';
 
 import { number } from '../shared';
 import { dayBarClass, isPartialDay, metricValue, shortDay, type UsageMetric } from './dashboard';
+import { FittedFigure } from './FittedFigure';
 import { activityHref, runsHref } from './present';
 
 const CHART_METRICS: { value: UsageMetric; label: string }[] = [
@@ -23,10 +24,8 @@ const CHART_METRICS: { value: UsageMetric; label: string }[] = [
 
 /** So many days have the room to say each one's value over its bar. */
 const FEW_DAYS = 8;
-/** From this width of the chart up, each of them also has the room for a long number in full. */
+/** What `FittedFigure` over a bar goes by. */
 const CHART = '[container-type:inline-size]';
-const WIDE_ONLY = 'hidden [@container(min-width:40rem)]:inline';
-const NARROW_ONLY = '[@container(min-width:40rem)]:hidden';
 
 export function MeasureControl({
   value,
@@ -153,13 +152,7 @@ export function DailyChart({
 function BarValue({ value, metric }: { value: number | null; metric: UsageMetric }) {
   const short = compactCount(value);
   const full = metric === 'turns' && value !== null ? number(value) : short;
-  if (full === short) return short;
-  return (
-    <>
-      <span className={WIDE_ONLY}>{full}</span>
-      <span className={NARROW_ONLY}>{short}</span>
-    </>
-  );
+  return <FittedFigure full={full} short={short} />;
 }
 
 /** At both ends the label's box is as wide as its day, so a wider label stays inside the chart. */

@@ -21,9 +21,11 @@ import {
   metricValue,
   previousDaysName,
   previousLabel,
+  shortUsd,
   type ChangeReading,
   type UsageMetric,
 } from './dashboard';
+import { FittedFigure } from './FittedFigure';
 
 const HEADLINE: { metric: UsageMetric; label: string; hint: string }[] = [
   { metric: 'turns', label: 'Turns', hint: 'Turns created in this window, from every session.' },
@@ -38,6 +40,9 @@ const HEADLINE: { metric: UsageMetric; label: string; hint: string }[] = [
     hint: 'Output tokens these turns’ agents reported, reasoning included.',
   },
 ];
+
+/** Below it a cost with its cents fits a strip of any width. */
+const HUNDRED_THOUSAND_DOLLARS = 100_000_000_000;
 
 const COST_NOTES = ['provided models', 'whole UTC days'];
 const NOTES = 'flex min-h-5 flex-wrap gap-x-2 tabular-nums';
@@ -104,6 +109,9 @@ export function Headline({
           label="Estimated cost"
           hint={costHint(cost)}
           display={formatUsd(cost.cost_microusd)}
+          short={
+            cost.cost_microusd < HUNDRED_THOUSAND_DOLLARS ? undefined : shortUsd(cost.cost_microusd)
+          }
           exact={formatUsd(cost.cost_microusd, { precise: true })}
           change={changeReading(cost.cost_microusd, cost.previous.cost_microusd, formatUsd)}
           before={formatUsd(cost.previous.cost_microusd)}
@@ -120,6 +128,7 @@ function Tile({
   label,
   hint,
   display,
+  short = display,
   exact,
   change,
   before,
@@ -130,6 +139,8 @@ function Tile({
   label: string;
   hint: string;
   display: string;
+  /** For a strip with no room for it. */
+  short?: string;
   exact: string | null;
   change: ChangeReading | null;
   before: string | null;
@@ -144,7 +155,14 @@ function Tile({
   return (
     <Stat
       label={<span title={hint}>{label}</span>}
-      value={<span title={exact !== null && exact !== display ? exact : undefined}>{display}</span>}
+      value={
+        <span
+          title={exact !== null && exact !== short ? exact : undefined}
+          className="whitespace-nowrap"
+        >
+          <FittedFigure room="headline" full={display} short={short} />
+        </span>
+      }
       note={
         <span className={NOTES}>
           {change && before !== null && (

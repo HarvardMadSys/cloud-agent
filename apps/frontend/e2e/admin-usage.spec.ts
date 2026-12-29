@@ -374,6 +374,58 @@ test.describe('on a phone', () => {
     await expect(days.getByText('12.3M', { exact: true }).first()).toBeHidden();
   });
 
+  test('large totals are shortened where they have no room, and in full where they do', async ({
+    page,
+  }) => {
+    await routeAdminUsage(page, (answer, previous) => {
+      if (previous) return;
+      const [first] = answer.by_user.groups;
+      first.usage.run_count = 98_765_432;
+      answer.provided_cost.by_user[first.key] = 1_234_567_890;
+      answer.provided_cost.cost_microusd = 98_765_432_120_000;
+    });
+    await page.goto('/admin/usage');
+    const cost = page.locator('dt', { hasText: /^Estimated cost$/ }).locator('xpath=../dd[1]');
+    const row = ranked(users(page)).first();
+    const [turns, rowCost] = [row.locator('td').nth(1), row.locator('td').nth(3)];
+    /** On one line, and inside the padding of its cell. */
+    const fits = async (value: Locator, line: number) => {
+      expect((await value.boundingBox())!.height).toBeLessThanOrEqual(line + 0.5);
+      const spill = await value.evaluate((element) => {
+        const words = document.createRange();
+        words.selectNodeContents(element);
+        const { paddingRight } = getComputedStyle(element);
+        const edge = element.getBoundingClientRect().right - parseFloat(paddingRight);
+        return words.getBoundingClientRect().right - edge;
+      });
+      expect(spill).toBeLessThanOrEqual(0.5);
+    };
+    await expect(turns).toHaveText('98.8M', { useInnerText: true });
+    await expect(row).toHaveAttribute('title', /98,765,432 turns/);
+    await expect(cost).toHaveText('$98.8M', { useInnerText: true });
+    await expect(cost.locator('[title]')).toHaveAttribute('title', '$98,765,432.12');
+    await fits(cost, 28);
+    await fits(turns, 100);
+    await expect(row).toContainText('$1,234.5679 est. cost');
+    await expectNoSpill(page);
+
+    // Two rankings side by side, whose columns are as narrow.
+    await page.setViewportSize({ width: 1440, height: 900 });
+    await expect(cost).toHaveText('$98,765,432.12', { useInnerText: true });
+    await fits(cost, 28);
+    await expect(turns).toHaveText('98.8M', { useInnerText: true });
+    await expect(rowCost).toHaveText('$1,235', { useInnerText: true });
+    for (const cell of [turns, rowCost]) await fits(cell, 60);
+
+    // One over the other.
+    await page.setViewportSize({ width: 1024, height: 768 });
+    await expect(cost).toHaveText('$98.8M', { useInnerText: true });
+    await expect(turns).toHaveText('98,765,432', { useInnerText: true });
+    await expect(rowCost).toHaveText('$1,234.5679', { useInnerText: true });
+    for (const cell of [turns, rowCost]) await fits(cell, 60);
+    await expectNoSpill(page);
+  });
+
   test('a status fits beside a long name, and the cost stays in the headline', async ({ page }) => {
     await page.goto('/admin/usage');
     await expect(users(page).getByText('Suspended', { exact: true })).toBeVisible();
