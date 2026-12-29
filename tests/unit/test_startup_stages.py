@@ -115,17 +115,22 @@ def test_the_profiler_and_the_trajectory_have_one_time_for_a_stage() -> None:
 
 
 def test_every_stage_that_a_startup_times_is_in_the_list() -> None:
-    """What the sandbox manager times for a terminal or a file is no part of a startup."""
-    elsewhere = {"exec"}
+    """What the sandbox manager times for a terminal or a file is no part of a startup, and neither
+    is what the runner does once the prompt has reached the agent."""
+    elsewhere = {"exec", "settlement"}
     named = set()
     for path in HOST.rglob("*.py"):
         for node in ast.walk(ast.parse(path.read_text())):
             if not isinstance(node, ast.Call):
                 continue
             called = getattr(node.func, "id", None) or getattr(node.func, "attr", None)
-            if called == "substage" and isinstance(name := node.args[1], ast.Constant):
+            if called not in {"substage", "mark", "begin_stage"}:
+                continue
+            if isinstance(name := node.args[-1], ast.Constant):
                 named.add(name.value)
-    assert {"container_create", "cli_spawn", "source_wait"} <= named, "they are still found"
+    assert {"cli_spawn", "source_wait", "uploads", "sign_in_wait", "reserve"} <= named, (
+        "they are found"
+    )
     assert named - elsewhere <= STAGE_NAMES
 
 

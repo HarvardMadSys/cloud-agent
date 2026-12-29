@@ -519,8 +519,8 @@ class MemberSessions:
     ) -> SharedSessionDescriptor:
         """Open, or with ``borrow_only`` only reuse, the member's transport.
 
-        ``stages`` times what it does. Given up before the runner stops waiting: neither a turn lock another call holds nor
-        a CLI that never answers may keep this thread.
+        Given up before the runner stops waiting: neither a turn lock another call holds nor
+        a CLI that never answers may keep this thread. ``stages`` times what it does.
         """
         deadline = resident_start_deadline(plugins=bool(launch.plugins))
         recorder = start_stage_recording(profiling)

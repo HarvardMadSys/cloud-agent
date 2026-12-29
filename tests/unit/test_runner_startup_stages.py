@@ -34,6 +34,7 @@ from cloud_agent_host.service.host_runtime import LAUNCH_STARTED, LaunchResult
 from cloud_agent_host.service.turn_launch import CLAIM_KEY, child_turn_payload
 from cloud_agent_host.session_lifecycle import MANAGER_STOPPING
 from cloud_agent_host.turn import shared_live_attempt, turn_child, turn_stream
+from cloud_agent_host.turn.startup_requests import SANDBOX_STOPPED, HandBack
 from cloud_agent_host.turn.startup_stages import StartupStages
 from cloud_agent_shared import operation_profiling
 from cloud_agent_shared.trajectory.spans import fold
@@ -129,6 +130,8 @@ def _to_the_prompt(
         frames = [{"kind": "result", "status": "completed", "exit_code": 0}]
         supervisor.start_shared_turn = _Supervisor(frames).start_shared_turn
         monkeypatch.setattr(shared_live_attempt, "_stream_shared_agent_turn", stream)
+        # Its thread would try again, and sleep, into the tests after this one.
+        monkeypatch.setattr(shared_live_attempt, "enqueue_delivery", Mock())
         if then is not None:
             then(control, supervisor, finish)
 
@@ -200,6 +203,17 @@ def test_a_turn_tells_the_stages_of_its_startup_and_those_of_the_sandbox_manager
     then.append(startup.started_at + timedelta(milliseconds=startup.duration_ms))
     for end, following in zip(ends, then, strict=True):
         assert abs(end - following) < timedelta(milliseconds=1)
+
+
+def test_the_owners_environment_is_a_stage_of_its_own(monkeypatch) -> None:
+    told = _Told()
+    monkeypatch.setattr(
+        shared_live_attempt._SharedLiveAttempt, "_prepare_environment", lambda *_args: None
+    )
+    _follow_up(monkeypatch, startup=_startup(told), job_changes={"environment": object()})
+    stages = told.tree()["startup"]
+    at = stages.index("agent_network")
+    assert stages[at : at + 3] == ["agent_network", "environment", "terminal_resume"]
 
 
 def test_a_startup_is_over_before_the_agents_first_event(monkeypatch) -> None:
@@ -468,6 +482,45 @@ def test_a_startup_ends_before_the_attempt_does(monkeypatch, stopped, state) -> 
 
     assert at_the_end == [state]
     assert told.states()["supervisor_acquire"] == state
+
+
+def test_a_stage_is_no_longer_for_what_its_end_asks_of_the_control_plane(monkeypatch) -> None:
+    """That can take long: a turn often goes back because a server does not answer."""
+    told = _Told()
+    before_it_asked: list[str] = []
+
+    def configure(control: Any, _supervisor: Any, _finish: Any) -> None:
+        control.resume_terminals.side_effect = lambda: before_it_asked.append(
+            told.states()["runtime_preflight"]
+        )
+
+    monkeypatch.setattr(
+        shared_live_attempt._SharedLiveAttempt,
+        "_preflight_runtime",
+        lambda attempt: attempt.begin_stage("runtime_preflight") or _goes_back(),
+    )
+    _follow_up(monkeypatch, startup=_startup(told), configure=configure)
+
+    assert before_it_asked == ["failed"]
+
+
+def _goes_back() -> None:
+    raise HandBack(SANDBOX_STOPPED, "The sandbox stopped.")
+
+
+def test_a_startup_without_a_sandbox_group_ends_before_its_attempt(monkeypatch) -> None:
+    told = _Told()
+    at_the_end: list[str] = []
+
+    def configure(control: Any, _supervisor: Any, finish: Any) -> None:
+        control.reserve_chat_sandbox.side_effect = RuntimeError("no such group")
+        finish.side_effect = lambda *_args: at_the_end.append(told.states()["startup"])
+
+    result, *_ = _follow_up(monkeypatch, startup=_startup(told), configure=configure)
+
+    assert result == 2
+    assert at_the_end == ["failed"]
+    assert told.states()["reserve"] == "failed"
 
 
 def test_a_turn_that_lost_its_lease_leaves_its_stage_open(monkeypatch) -> None:

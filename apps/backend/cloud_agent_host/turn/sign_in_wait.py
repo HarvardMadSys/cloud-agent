@@ -54,7 +54,7 @@ def open_resident_signed_in(attempt: _SharedLiveAttempt, launch: ResidentLaunch)
     runtime = attempt.job.runtime
     while True:
         attempt._lifecycle(SIGN_IN_WAITING, runtime=runtime, expires_at=expires_at)
-        _enter(attempt, "sign_in_wait")
+        attempt.begin_stage("sign_in_wait")
         outcome = _wait(attempt, first, finished=finished, ends_at=ends_at)
         logger.info(
             "sign-in wait ended",
@@ -67,7 +67,7 @@ def open_resident_signed_in(attempt: _SharedLiveAttempt, launch: ResidentLaunch)
         )
         if outcome == "stopped":
             return None
-        _enter(attempt, "resident_start")
+        attempt.begin_stage("resident_start")
         if outcome == "timed_out":
             raise first
         attempt._lifecycle(SIGNED_IN, runtime=runtime)
@@ -79,10 +79,6 @@ def open_resident_signed_in(attempt: _SharedLiveAttempt, launch: ResidentLaunch)
             if exc.sign_ins is None:
                 raise
             finished = exc.sign_ins
-
-
-def _enter(attempt: _SharedLiveAttempt, stage: str) -> None:
-    attempt.begin_stage(stage)
 
 
 def _wait(
