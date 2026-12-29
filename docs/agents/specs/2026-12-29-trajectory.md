@@ -77,7 +77,7 @@ class Span:
 
 **Some relations are not a parent.** A process can have run during several calls: its facts list them. A request and its answer are joined by the provider's id, which is known only when the request ends. A join that cannot be made is left empty and never guessed from times.
 
-**The attempt is the root.** Span number 0 is the attempt itself: totals, resources and what was cut are notes on it. They are stored in one row beside the attempt.
+**The attempt is the root.** Span number 0 is the attempt itself: totals, resources and what was cut are notes on it. They are stored in one row beside the attempt. Tokens stand on answers. Where a runtime counts a whole turn, that count is on the attempt and says up to which span it covers the answers, so a sum never counts one twice.
 
 **Four states are stored.** A span still open in an attempt that is no longer running did not end: `left` if the attempt finished, such as a background command, and `lost` if it was cut off. Both follow from the attempt, so neither is stored, and nothing has to visit the open spans of a crashed turn.
 

@@ -579,7 +579,8 @@ class EventReader:
             attempt = self._spans.get(ATTEMPT)
             total = attempt.facts if attempt is not None else {}
             summed = {name: total.get(name, 0) + count for name, count in tokens.items()}
-            self._write(Note(no=ATTEMPT, at=self._at, facts=summed))
+            covered = {"counted_through": self._last_no}
+            self._write(Note(no=ATTEMPT, at=self._at, facts=summed | covered))
             tokens = {}
         name = payload.get("phase") if event_type == "lifecycle" else event_type
         said = _Said(payload, "truncated", *(("phase",) if event_type == "lifecycle" else ()))

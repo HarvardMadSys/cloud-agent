@@ -55,14 +55,17 @@ READ_MS: Final = "read_ms"
 
 #: Every fact by name, and what counts as one. A name means the same on every kind of span.
 FACTS: Final[Mapping[str, Check]] = {
-    # Tokens as the runtime reported them, on an answer, or on the attempt or an event for a
-    # runtime that reports only a total. ``input_tokens`` is what the runtime calls input, which
-    # includes the cached part for Codex and leaves it out for Claude Code and pi.
+    # Tokens as the runtime reported them, on an answer, or on the attempt for a runtime that
+    # reports a total. ``input_tokens`` is what the runtime calls input, which includes the cached
+    # part for Codex and leaves it out for Claude Code and pi.
     "input_tokens": is_count,
     "output_tokens": is_count,
     "cache_read_tokens": is_count,
     "cache_write_tokens": is_count,
     "reasoning_tokens": is_count,
+    # The attempt. Its own tokens take the place of those of its answers up to this number, and
+    # the later ones add to them.
+    "counted_through": is_count,
     # An answer.
     "model": is_name,
     "stop_reason": is_name,
