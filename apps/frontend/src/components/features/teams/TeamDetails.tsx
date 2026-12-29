@@ -3,7 +3,7 @@
 import { ConfirmInline } from '@/components/ui/ConfirmInline';
 import { CopyButton } from '@/components/ui/CopyButton';
 import { ErrorText } from '@/components/ui/ErrorText';
-import { useEffect, useId, useRef, useState } from 'react';
+import { useEffect, useId, useRef, useState, type ReactNode } from 'react';
 import { useLocale, useT } from '@/components/providers';
 import { SettingsGroup, SettingsRow, SettingsSection } from '@/components/features/settings/layout';
 import { manages, teamDetails } from '@/components/features/settings/settingsReads';
@@ -68,6 +68,21 @@ type MemberAction = 'remove' | 'transfer' | 'promote' | 'demote';
 
 type Confirming = { kind: MemberAction; userId: string } | { kind: 'leave' | 'delete' } | null;
 
+/** Why the last change failed, and that the details under it could not be read again. */
+function Problems({ error, children }: { error: string | null; children: ReactNode }) {
+  if (!error && !children) return null;
+  return (
+    <div className="mb-4 space-y-3">
+      {error ? (
+        <ErrorText role="alert" className="text-[13px] leading-5">
+          {error}
+        </ErrorText>
+      ) : null}
+      {children}
+    </div>
+  );
+}
+
 export function TeamDetails({
   account,
   team,
@@ -85,6 +100,8 @@ export function TeamDetails({
   );
   const [loadFailed, setLoadFailed] = useState(false);
   const [reload, setReload] = useState(0);
+  /** A change made here has gone through since the details on screen were read. */
+  const outdated = useRef(false);
   const { busy, error, run: send } = useAction((cause) => teamErrorMessage(t, cause));
   const [confirming, setConfirming] = useState<Confirming>(null);
   const [newLink, setNewLink] = useState<CreatedLink | null>(null);
@@ -98,19 +115,18 @@ export function TeamDetails({
     void (reload === 0 ? teamDetails.read : teamDetails.reread)(account, team.id, manager)
       .then((answer) => {
         if (!current) return;
+        outdated.current = false;
         setDetails(answer);
       })
       .catch((cause) => {
         if (!current) return;
         setLoadFailed(true);
+        const refused =
+          cause instanceof APIError && (cause.code === 'forbidden' || cause.code === 'not_found');
+        if (refused || outdated.current) setDetails(UNREAD);
         // The role or membership this team was opened with is out of date: re-read the list, since
         // a retry here would ask again as that role.
-        if (
-          cause instanceof APIError &&
-          (cause.code === 'forbidden' || cause.code === 'not_found')
-        ) {
-          onChanged();
-        }
+        if (refused) onChanged();
       });
     return () => {
       current = false;
@@ -132,6 +148,7 @@ export function TeamDetails({
         await action();
         // Also where this team has been closed meanwhile, and nothing here reads it again.
         teamDetails.forget(account, team.id, manager);
+        outdated.current = true;
         if (!ownRoleChanged) setReload((value) => value + 1);
       } catch (cause) {
         // A refusal can mean the page is stale; show what is true now.
@@ -144,28 +161,24 @@ export function TeamDetails({
       }
     });
 
-  if (loadFailed) {
-    return (
-      <RetryNotice
-        className="text-sm"
-        message={t('teams.loadFailed')}
-        onRetry={() => setReload((v) => v + 1)}
-      />
-    );
-  }
+  const unread = loadFailed && (
+    <RetryNotice
+      className="text-sm"
+      message={t('teams.loadFailed')}
+      onRetry={() => setReload((v) => v + 1)}
+    />
+  );
   if (members === null) {
-    return <LoadingLine className="text-[13px] leading-5">{t('teams.loading')}</LoadingLine>;
+    return (
+      unread || <LoadingLine className="text-[13px] leading-5">{t('teams.loading')}</LoadingLine>
+    );
   }
 
   return (
     <div aria-busy={busy}>
-      {error ? (
-        <ErrorText role="alert" className="text-[13px] leading-5">
-          {error}
-        </ErrorText>
-      ) : null}
+      <Problems error={error}>{unread}</Problems>
 
-      <SettingsSection title={t('teams.members.title')} className={error ? '!mt-4' : '!mt-0'}>
+      <SettingsSection title={t('teams.members.title')} className="!mt-0">
         <SettingsGroup as="ul" rows={members.map((member) => member.user_id)}>
           {members.map((member) => {
             const name = nameOf(member);

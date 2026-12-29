@@ -175,6 +175,43 @@ describe('TeamsSettingsView', () => {
     expect(screen.getByRole('button', { name: /^Platform/ })).toBeVisible();
   });
 
+  it('keeps an open team’s last details on screen when reading them again fails', async () => {
+    view();
+    expect(await screen.findByRole('region', { name: 'Members' })).toBeVisible();
+    cleanup();
+
+    vi.mocked(listMembers).mockRejectedValueOnce(new Error('offline'));
+    view();
+    expect(await screen.findByRole('alert')).toHaveTextContent('Teams could not be loaded.');
+    expect(screen.getByRole('region', { name: 'Members' })).toHaveTextContent('Alice');
+    fireEvent.click(screen.getByRole('button', { name: 'Retry' }));
+    await waitFor(() => expect(screen.queryByRole('alert')).not.toBeInTheDocument());
+    expect(screen.getByRole('region', { name: 'Members' })).toHaveTextContent('Alice');
+  });
+
+  it('says why a change failed when the team cannot be read again either', async () => {
+    vi.mocked(listJoinRequests).mockResolvedValue([bobAsks]);
+    vi.mocked(decideJoinRequest).mockRejectedValue(new Error('offline'));
+    view();
+    const approve = await screen.findByRole('button', { name: 'Approve' });
+    vi.mocked(listMembers).mockRejectedValueOnce(new Error('offline'));
+    fireEvent.click(approve);
+    expect(await screen.findByRole('button', { name: 'Retry' })).toBeVisible();
+    expect(screen.getAllByRole('alert')).toHaveLength(2);
+    expect(screen.getByRole('region', { name: 'Members' })).toBeVisible();
+  });
+
+  it('does not show a team as it was before a change that went through', async () => {
+    vi.mocked(listJoinRequests).mockResolvedValue([bobAsks]);
+    vi.mocked(decideJoinRequest).mockResolvedValue(undefined as never);
+    view();
+    const approve = await screen.findByRole('button', { name: 'Approve' });
+    vi.mocked(listMembers).mockRejectedValueOnce(new Error('offline'));
+    fireEvent.click(approve);
+    expect(await screen.findByRole('button', { name: 'Retry' })).toBeVisible();
+    expect(screen.queryByRole('region', { name: 'Members' })).not.toBeInTheDocument();
+  });
+
   it('lists your own requests that wait for approval', async () => {
     vi.mocked(listOwnJoinRequests).mockResolvedValue([
       {
