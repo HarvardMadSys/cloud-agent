@@ -107,7 +107,8 @@ async def test_a_conversations_files_across_runtimes_and_turns(ledger_db, ledger
     # so the Written filter shows a file an edit changed.
     assert (app.reads, app.writes, app.images, app.searches) == (2, 1, 0, 0)
     assert app.operations == 3  # two reads and the edit
-    assert app.added == 2 and app.removed == 1
+    # The edit repeats a line it was given and adds one.
+    assert app.added == 1 and app.removed == 0
     assert rows["/workspace/docs/readme.md"].writes == 1
     assert rows["/workspace/docs/readme.md"].added == 2
     # A write's removed side is unknown, never zero.
@@ -309,8 +310,8 @@ async def test_a_multiedit_reads_its_pairs_from_the_real_projection(ledger_db, l
     view = await _view(ledger_store, job)
     assert view is not None
     row = view.files[0]
-    # 2 + 1 lines added, 1 + 2 removed, from the pairs the projection kept.
-    assert (row.added, row.removed) == (3, 3)
+    # One line added by the first pair, one removed by the second.
+    assert (row.added, row.removed) == (1, 1)
     assert (row.added_unknown_ops, row.removed_unknown_ops) == (0, 0)
 
 
@@ -867,3 +868,35 @@ async def test_a_valid_unicode_escape_before_a_big_image_still_counts(ledger_db,
         '{"type":"image","source":{"media_type":"image/png","data":"' + "D" * 120_000 + '"}}]'
     )
     assert await _read_result(ledger_db, ledger_store, "fa_unicode_ok", content) == (1, 0)
+
+
+@pytest.mark.parametrize("tool", ["Edit", "MultiEdit"])
+async def test_an_edit_counts_only_the_lines_it_changed(ledger_db, ledger_store, tool):
+    """The rest of what an edit names only says where it goes."""
+    [job] = await conversation(ledger_db, ledger_store, "fa_context_lines")
+    pair = {"old_string": "one\ntwo\nthree\n", "new_string": "one\n2\nthree\n"}
+    arguments = pair if tool == "Edit" else {"edits": [pair]}
+    # Too long to be read, so what the two sides share is not known.
+    long = {"old_string": "a" * 60_001, "new_string": "a" * 60_001 + "\nb"}
+    await events(
+        ledger_db,
+        job,
+        [
+            call(tool, "e1", file_path="/w/short.py", **arguments),
+            result("e1"),
+            call(
+                tool,
+                "e2",
+                file_path="/w/long.py",
+                **(long if tool == "Edit" else {"edits": [long]}),
+            ),
+            result("e2"),
+        ],
+    )
+
+    view = await _view(ledger_store, job)
+
+    assert view is not None
+    rows = {row.path: row for row in view.files}
+    assert (rows["/w/short.py"].added, rows["/w/short.py"].removed) == (1, 1)
+    assert (rows["/w/long.py"].added_unknown_ops, rows["/w/long.py"].removed_unknown_ops) == (1, 1)
