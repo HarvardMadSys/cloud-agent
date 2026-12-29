@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from datetime import UTC, datetime, timedelta
 from types import SimpleNamespace
+from typing import Any
 
 import pytest
 from fastapi import FastAPI
@@ -20,9 +21,37 @@ from cloud_agent.domain.admin_overview import (
     UnfinishedDeletions,
     UnfinishedTurns,
 )
+from cloud_agent.domain.audit import ACTIONS, PEOPLE, SENSITIVE_ACTIONS, actions_in
 
 ADMIN = {"Authorization": "Bearer test-overview-admin"}
 SUBMITTED = datetime(2026, 12, 11, 9, 30, tzinfo=UTC)
+
+
+def _row(row_id: int, action: str, **over: Any) -> dict[str, Any]:
+    return {
+        "id": row_id,
+        "action": action,
+        "actor_id": "admin:u-1",
+        "actor_type": "admin",
+        "actor_label": "Ada",
+        "actor_deleted": False,
+        "admin_ip": "203.0.113.9",
+        "target_user_id": "acct-7",
+        "subject_label": "probe@example.com",
+        "subject_deleted": False,
+        "target_type": "account",
+        "target_id": "acct-7",
+        "target_label": None,
+        "details": None,
+        "success": True,
+        "outcome": "applied",
+        "reason": "probe campaign",
+        "correlation_id": None,
+        "result": None,
+        "result_at": None,
+        "created_at": datetime(2026, 12, 20, 12, 0, tzinfo=UTC),
+        **over,
+    }
 
 
 class FakeOverview:
@@ -52,27 +81,33 @@ class FakeOverview:
         return UnfinishedDeletions(count=5, oldest=[SandboxDeletion("asbx_1", SUBMITTED)])
 
 
-class NoTrail:
-    """An audit trail without rows."""
+class FakeTrail:
+    """Canned rows, newest first, remembering how it was asked."""
 
-    async def list_admin_actions(self, **_kwargs: object) -> list[dict[str, object]]:
-        return []
+    def __init__(self) -> None:
+        self.rows: list[dict[str, Any]] = []
+        self.calls: list[dict[str, Any]] = []
+
+    async def list_admin_actions(self, **kwargs: Any) -> list[dict[str, Any]]:
+        self.calls.append(kwargs)
+        return self.rows[: kwargs["limit"]]
 
 
 @pytest.fixture
 async def overview_api(monkeypatch):
     monkeypatch.setenv("ADMIN_TOKEN", "test-overview-admin")
     overview = FakeOverview()
+    trail = FakeTrail()
     app = FastAPI()
-    use_services(app, storage=SimpleNamespace(admin_overview=overview, audit_log=NoTrail()))
+    use_services(app, storage=SimpleNamespace(admin_overview=overview, audit_log=trail))
     app.include_router(admin_overview.router)
     async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
-        yield client, overview, app
+        yield client, overview, trail, app
 
 
 @pytest.mark.asyncio
 async def test_only_an_admin_reads_the_overview(overview_api) -> None:
-    client, overview, _ = overview_api
+    client, overview, _, _ = overview_api
     response = await client.get("/admin/agent/overview")
     assert response.status_code in {401, 403}
     assert overview.windows == []
@@ -80,7 +115,7 @@ async def test_only_an_admin_reads_the_overview(overview_api) -> None:
 
 @pytest.mark.asyncio
 async def test_the_overview_counts_what_an_administrator_acts_on(overview_api) -> None:
-    client, overview, _ = overview_api
+    client, overview, _, _ = overview_api
 
     response = await client.get("/admin/agent/overview", headers=ADMIN)
 
@@ -114,7 +149,7 @@ async def test_the_overview_counts_what_an_administrator_acts_on(overview_api) -
 
 @pytest.mark.asyncio
 async def test_a_named_token_reads_how_many_wait_but_not_who(overview_api) -> None:
-    client, _, app = overview_api
+    client, _, _, app = overview_api
     app.dependency_overrides[verify_admin_access] = lambda: "token:atok_1"
 
     body = (await client.get("/admin/agent/overview")).json()
@@ -125,7 +160,7 @@ async def test_a_named_token_reads_how_many_wait_but_not_who(overview_api) -> No
 
 @pytest.mark.asyncio
 async def test_failures_that_no_server_had_name_none(overview_api) -> None:
-    client, overview, _ = overview_api
+    client, overview, _, _ = overview_api
     overview.failed = FailedTurns(count=1, most_on=None)
 
     body = (await client.get("/admin/agent/overview", headers=ADMIN)).json()
@@ -136,7 +171,64 @@ async def test_failures_that_no_server_had_name_none(overview_api) -> None:
 
 @pytest.mark.asyncio
 async def test_without_a_database_the_route_says_so(overview_api) -> None:
-    client, _, app = overview_api
+    client, _, _, app = overview_api
     use_services(app, storage=None)
     response = await client.get("/admin/agent/overview", headers=ADMIN)
     assert response.status_code == 503
+
+
+@pytest.mark.asyncio
+async def test_sensitive_actions_are_the_named_list_by_people(overview_api) -> None:
+    """The same people the Audit log shows by default, and only the listed actions."""
+    client, _, trail, _ = overview_api
+    trail.rows = [_row(9, "agent.local_account.suspend"), _row(8, "agent.settings.update")]
+
+    body = (await client.get("/admin/agent/overview", headers=ADMIN)).json()
+
+    # Read as the Audit log reads a row.
+    first, second = body["sensitive_events"]
+    assert (first["id"], second["id"]) == (9, 8)
+    assert (first["category"], first["actor_account_id"]) == ("accounts", "u-1")
+    assert (first["subject_label"], first["reason"]) == ("probe@example.com", "probe campaign")
+    (call,) = trail.calls
+    # Nothing else narrows it: no user, target or page.
+    assert call == {
+        "actions": SENSITIVE_ACTIONS,
+        "actor_types": PEOPLE,
+        "limit": admin_overview.SENSITIVE_EVENTS,
+    }
+
+
+def test_every_sensitive_action_is_one_the_trail_declares() -> None:
+    """A misspelled name would match no row and quietly drop out of the card."""
+    assert len(set(SENSITIVE_ACTIONS)) == len(SENSITIVE_ACTIONS)
+    assert set(SENSITIVE_ACTIONS) <= set(ACTIONS)
+
+
+def test_sensitive_actions_cover_what_the_list_promises() -> None:
+    """Suspensions, deletions, roles, access, every settings change, removal and lease policy."""
+    sensitive = set(SENSITIVE_ACTIONS)
+    assert set(actions_in("settings")) <= sensitive
+    assert set(actions_in("access_control")) <= sensitive
+    for name in (
+        "agent.local_account.suspend",
+        "agent.local_account.revoke",
+        "agent.local_account.delete",
+        "agent.local_account.erase",
+        "agent.local_account.grant_admin",
+        "agent.local_account.revoke_admin",
+        "agent.runner_host.remove",
+        "agent.compute.server.remove",
+        "agent.compute.server.force_remove",
+        "agent.compute.allocation.policy",
+    ):
+        assert name in sensitive, name
+    # Routine work stays on the Audit log only.
+    for name in (
+        "agent.local_account.approve",
+        "agent.local_account.reject",
+        "agent.local_account.annotate",
+        "agent.sandbox.stop",
+        "agent.database.query",
+    ):
+        assert name not in sensitive, name

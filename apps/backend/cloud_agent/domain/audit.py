@@ -250,8 +250,8 @@ ACTIONS: dict[str, AuditAction] = {action.name: action for action in _DECLARED}
 if len(ACTIONS) != len(_DECLARED):  # pragma: no cover - a declaration typo
     raise RuntimeError("an audit action is declared twice")
 
-#: What the Overview of the release before listed as sensitive. Only ``sensitive_events``, which step
-#: Z1 of the admin redesign removes, still reads this.
+#: The changes that the Overview lists: those that decide who gets in and what the deployment does,
+#: and those that take something away.
 SENSITIVE_ACTIONS: tuple[str, ...] = (
     "agent.local_account.suspend",
     "agent.local_account.restore",

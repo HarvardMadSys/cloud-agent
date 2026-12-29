@@ -2014,7 +2014,7 @@
         "type": "object"
       },
       "AdminOverview": {
-        "description": "The admin Overview's counts.",
+        "description": "The admin Overview's counts, and the newest changes that matter most.",
         "properties": {
           "failed_turns": {
             "$ref": "#/components/schemas/OverviewFailedTurns"
@@ -2028,7 +2028,7 @@
             "$ref": "#/components/schemas/OverviewPendingApplications"
           },
           "sensitive_events": {
-            "description": "Replaced by the Audit log's ``kind=change`` and removed soon: the latest ``SENSITIVE_ACTIONS`` taken by people, newest first.",
+            "description": "The latest changes by people to access, roles, sign-up domains, settings, leases and servers, newest first. The Audit log has every change.",
             "items": {
               "$ref": "#/components/schemas/AdminAuditLogEntry"
             },
@@ -15288,6 +15288,37 @@
         "title": "ComputeProvider",
         "type": "object"
       },
+      "ComputeReleaseBlock": {
+        "description": "What the release of a server waits for, or first reads anew.",
+        "properties": {
+          "code": {
+            "enum": [
+              "unmanaged_scope",
+              "placement_pinned",
+              "deployment_drain_active",
+              "retained_groups_present",
+              "workspace_operations_present",
+              "active_attempts_present",
+              "forks_present",
+              "inventory_unverified",
+              "observation_stale",
+              "host_observation_stale"
+            ],
+            "title": "Code",
+            "type": "string"
+          },
+          "message": {
+            "title": "Message",
+            "type": "string"
+          }
+        },
+        "required": [
+          "code",
+          "message"
+        ],
+        "title": "ComputeReleaseBlock",
+        "type": "object"
+      },
       "ComputeRemoved": {
         "description": "The records are gone.",
         "properties": {
@@ -15324,7 +15355,7 @@
           },
           "blocked_reasons": {
             "items": {
-              "$ref": "#/components/schemas/ComputeBlockedReason"
+              "$ref": "#/components/schemas/ComputeReleaseBlock"
             },
             "title": "Blocked Reasons",
             "type": "array"

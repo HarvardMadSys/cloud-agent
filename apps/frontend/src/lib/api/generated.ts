@@ -353,12 +353,12 @@ export interface ApiSchemas {
     updated_at: string;
     user_id: string;
   };
-  /** The admin Overview's counts. */
+  /** The admin Overview's counts, and the newest changes that matter most. */
   AdminOverview: {
     failed_turns: ApiSchemas['OverviewFailedTurns'];
     generated_at: string;
     pending_applications: ApiSchemas['OverviewPendingApplications'];
-    /** Replaced by the Audit log's ``kind=change`` and removed soon: the latest ``SENSITIVE_ACTIONS`` taken by people, newest first. */
+    /** The latest changes by people to access, roles, sign-up domains, settings, leases and servers, newest first. The Audit log has every change. */
     sensitive_events: ApiSchemas['AdminAuditLogEntry'][];
     turns: ApiSchemas['OverviewTurns'];
     unfinished_deletions: ApiSchemas['OverviewUnfinishedDeletions'];
@@ -2574,6 +2574,11 @@ export interface ApiSchemas {
     requires_ssh_connection: boolean;
     secret_label: string;
   };
+  /** What the release of a server waits for, or first reads anew. */
+  ComputeReleaseBlock: {
+    code: 'unmanaged_scope' | 'placement_pinned' | 'deployment_drain_active' | 'retained_groups_present' | 'workspace_operations_present' | 'active_attempts_present' | 'forks_present' | 'inventory_unverified' | 'observation_stale' | 'host_observation_stale';
+    message: string;
+  };
   /** The records are gone. */
   ComputeRemoved: {
     removed: true;
@@ -2583,7 +2588,7 @@ export interface ApiSchemas {
     active_attempts: number;
     allocation_id: string;
     allowed_actions: 'retire'[];
-    blocked_reasons: ApiSchemas['ComputeBlockedReason'][];
+    blocked_reasons: ApiSchemas['ComputeReleaseBlock'][];
     global_active_host: string | null;
     hosts: string[];
     nodes: ApiSchemas['ComputeRetirementNode'][];

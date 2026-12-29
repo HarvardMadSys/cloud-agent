@@ -40,8 +40,9 @@ UNFINISHED_AFTER = timedelta(hours=6)
 #: How many applicants and how many sandboxes are named.
 NAMED = 3
 
-# Step Z1 of the admin redesign removes these three, with ``sensitive_events`` and ``/top-users``.
 SENSITIVE_EVENTS = 6
+
+# Step Z1 of the admin redesign removes these two, with ``/top-users``.
 TOP_USERS_WINDOW = timedelta(days=DEFAULT_USAGE_WINDOW_DAYS)
 TOP_USERS = 5
 

@@ -73,18 +73,16 @@ class OverviewUnfinishedDeletions(BaseModel):
 
 
 class AdminOverview(BaseModel):
-    """The admin Overview's counts."""
+    """The admin Overview's counts, and the newest changes that matter most."""
 
     generated_at: datetime
     pending_applications: OverviewPendingApplications
     turns: OverviewTurns
     failed_turns: OverviewFailedTurns
     unfinished_deletions: OverviewUnfinishedDeletions
-    # The page of the release before reads this, and may be open while the service is updated.
-    # Step Z1 of the admin redesign removes it.
     sensitive_events: list[AdminAuditLogEntry] = Field(
-        description="Replaced by the Audit log's ``kind=change`` and removed soon: the latest "
-        "``SENSITIVE_ACTIONS`` taken by people, newest first."
+        description="The latest changes by people to access, roles, sign-up domains, settings, "
+        "leases and servers, newest first. The Audit log has every change."
     )
 
 

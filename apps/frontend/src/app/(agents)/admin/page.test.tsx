@@ -4,7 +4,7 @@ import '@testing-library/jest-dom/vitest';
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
-import type { AdminAuditLogEntry, AdminAuditLogResponse } from '@/lib/api/admin';
+import type { AdminAuditLogResponse } from '@/lib/api/admin';
 import type { AgentAdminSettings } from '@/lib/api/adminSettings';
 import type { AdminOverview } from '@/lib/api/adminOverview';
 import type { AdminSandboxesPage } from '@/lib/api/adminSandboxes';
@@ -158,18 +158,11 @@ function week({ since, until }: { since?: string; until?: string }): AdminUsage 
   };
 }
 
-const log = (entries: AdminAuditLogEntry[]): AdminAuditLogResponse => ({
-  entries,
+const NOTHING_LOST: AdminAuditLogResponse = {
+  entries: [],
   next_before: null,
   write_failures: { count: 0, latest_at: null },
-});
-
-/** Answers from these rows, newest first, as the server's own filters do. */
-function trail(rows: AdminAuditLogEntry[]) {
-  vi.mocked(listAdminAuditLog).mockImplementation(async ({ kind, limit } = {}) =>
-    log(rows.filter((row) => !kind || row.kind === kind).slice(0, limit ?? 50)),
-  );
-}
+};
 
 /** Running sandboxes, each by the turns and the operations at work in it. */
 const sandboxes = (...busy: [turns: number, operations: number][]) =>
@@ -202,7 +195,7 @@ beforeEach(() => {
   vi.useFakeTimers({ toFake: ['Date'] });
   vi.setSystemTime(NOW);
   vi.mocked(getAdminOverview).mockResolvedValue(
-    quietOverview({ turns: { running: 2, waiting: 1 } }),
+    quietOverview({ turns: { running: 2, waiting: 1 }, sensitive_events: [auditEntry(9)] }),
   );
   vi.mocked(getSecurityChecks).mockResolvedValue(securityChecks());
   vi.mocked(getAgentAdminSettings).mockResolvedValue(SETTINGS);
@@ -215,7 +208,7 @@ beforeEach(() => {
       hosts: ['elm-host', 'oak-host', 'lab-box'].map((host) => runnerHost({ host })),
     }),
   );
-  vi.mocked(listAdminAuditLog).mockResolvedValue(log([auditEntry(9)]));
+  vi.mocked(listAdminAuditLog).mockResolvedValue(NOTHING_LOST);
   vi.mocked(getAdminSandboxes).mockResolvedValue(sandboxes([1, 0], [0, 0], [0, 2]));
   vi.mocked(getAdminUsage).mockImplementation(async (filters) => week(filters));
 });
@@ -423,28 +416,24 @@ describe('the admin Overview', () => {
     expect(said('5 days left')).not.toHaveClass('text-status-warning');
   });
 
-  it('lists the newest five changes, however often something was only looked at since', async () => {
-    trail([
-      ...Array.from({ length: 60 }, (_, row) =>
-        auditEntry(90 - row, { kind: 'access', action: 'agent.database.query' }),
-      ),
-      ...[
-        auditEntry(19, {
-          action: 'agent.settings.update',
-          target_user_id: null,
-          subject_label: null,
-          target_type: 'setting',
-          target_id: 'application',
-          actor_type: 'break_glass',
-          actor_id: 'admin-token',
-          actor_account_id: null,
-          actor_label: null,
-          details: { changes: { 'accounts.signup_enabled': { previous: false, value: true } } },
-          created_at: iso(NOW - 2 * DAY),
-        }),
-        ...[18, 17, 16, 15, 14].map((id) => auditEntry(id, { outcome: 'refused' })),
-      ],
-    ]);
+  it('lists the changes that matter most, and leads to the others', async () => {
+    const sent = [
+      auditEntry(19, {
+        action: 'agent.settings.update',
+        target_user_id: null,
+        subject_label: null,
+        target_type: 'setting',
+        target_id: 'application',
+        actor_type: 'break_glass',
+        actor_id: 'admin-token',
+        actor_account_id: null,
+        actor_label: null,
+        details: { changes: { 'accounts.signup_enabled': { previous: false, value: true } } },
+        created_at: iso(NOW - 2 * DAY),
+      }),
+      ...[18, 17, 16, 15, 14].map((id) => auditEntry(id, { outcome: 'refused' })),
+    ];
+    vi.mocked(getAdminOverview).mockResolvedValue(quietOverview({ sensitive_events: sent }));
     vi.mocked(getAgentAdminSettings).mockResolvedValue({
       ...SETTINGS,
       definitions: [
@@ -454,7 +443,11 @@ describe('the admin Overview', () => {
     render(<AdminOverviewPage />);
     const changes = await part('Recent changes');
     const rows = texts(changes);
-    expect(rows).toHaveLength(5);
+    expect(rows).toHaveLength(6);
+    expect(within(changes).getByRole('link', { name: /^All changes/ })).toHaveAttribute(
+      'href',
+      '/admin/audit',
+    );
     // Access that belongs to no account is the shared ADMIN_TOKEN.
     expect(rows[0]).toMatch(/^Changed Public sign-upOff → OnShared recovery tokenDec 19, \d\d:00$/);
     expect(rows[1]).toMatch(/^RefusedSuspended probe@example\.com \(…robe-1\)Ada/);
@@ -467,7 +460,7 @@ describe('the admin Overview', () => {
 
   it('says so when there is nothing to show', async () => {
     vi.mocked(getComputeServers).mockResolvedValue({ ...inventory(), allocations: [], hosts: [] });
-    vi.mocked(listAdminAuditLog).mockResolvedValue(log([]));
+    vi.mocked(getAdminOverview).mockResolvedValue(quietOverview());
     vi.mocked(getAdminUsage).mockImplementation(async (filters) => ({
       ...week(filters),
       summary: aggregate(0, null),
@@ -482,10 +475,6 @@ describe('the admin Overview', () => {
 });
 
 describe('the Overview while the service is updated', () => {
-  const QUERIED = [9, 8, 7, 6].map((id) =>
-    auditEntry(id, { action: 'agent.database.query', kind: 'access' }),
-  );
-
   it('stands an answer of the release before, and says what it leaves out', async () => {
     const { turns: _turns, unfinished_deletions: _deletions, ...before } = quietOverview();
     vi.mocked(getAdminOverview).mockResolvedValueOnce({
@@ -509,18 +498,6 @@ describe('the Overview while the service is updated', () => {
 
     expect(await screen.findByText('Nothing needs attention')).toBeInTheDocument();
     expect(screen.queryByRole('alert')).toBeNull();
-  });
-
-  it('leaves out what was only read, which the release before sends too', async () => {
-    vi.mocked(listAdminAuditLog).mockResolvedValue(log([...QUERIED, auditEntry(5)]));
-    render(<AdminOverviewPage />);
-    expect(texts(await part('Recent changes'))).toEqual([expect.not.stringContaining('Queried')]);
-  });
-
-  it('does not say that nothing was changed when it was sent only reads', async () => {
-    vi.mocked(listAdminAuditLog).mockResolvedValue(log(QUERIED));
-    render(<AdminOverviewPage />);
-    expect((await part('Recent changes')).textContent).toMatch(/No changes in the newest records$/);
   });
 
   it('does not say that nothing needs attention when it was not sent all of it', async () => {

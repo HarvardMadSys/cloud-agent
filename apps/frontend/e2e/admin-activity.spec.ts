@@ -1,4 +1,4 @@
-import { type Page } from '@playwright/test';
+import { type Locator, type Page } from '@playwright/test';
 import { noUnknownCalls } from './fixture';
 import { hintRoom } from './hintRoom';
 import { expect, test } from './network-change';
@@ -196,6 +196,12 @@ const sideways = (page: Page) =>
     return scrollWidth - clientWidth;
   });
 
+/** The last cell has the row's menu, whose button reaches past the edge by its padding. */
+async function fitsItsCells(table: Locator) {
+  for (const cell of await table.locator(':is(th, td):not(:last-child):visible').all())
+    expect(await cell.evaluate((box) => box.scrollWidth - box.clientWidth)).toBeLessThan(2);
+}
+
 test.describe('on a phone', () => {
   test.use({ viewport: { width: 390, height: 760 }, isMobile: true, hasTouch: true });
 
@@ -204,7 +210,11 @@ test.describe('on a phone', () => {
   }) => {
     await page.goto('/admin/activity');
     await expect(rows(page)).toHaveCount(2);
-    await expect(tasks(page).getByRole('columnheader')).toHaveText(['Task', 'Last active']);
+    await expect(tasks(page).getByRole('columnheader')).toHaveText([
+      'Task',
+      'Last active',
+      'Actions',
+    ]);
     await expect(rows(page).first().getByText('Failed')).toBeVisible();
     expect(await sideways(page)).toBe(0);
     const field = page.getByRole('searchbox', { name: 'User' });
@@ -351,8 +361,7 @@ test.describe('beside the task list at 1,100px', () => {
     await expect(page).toHaveURL(new RegExp(`user_id=${VISITOR}`));
     await expect(rows(page)).toHaveCount(1);
     expect(await sideways(page)).toBe(0);
-    for (const cell of await tasks(page).locator('th, td').all())
-      expect(await cell.evaluate((box) => box.scrollWidth - box.clientWidth)).toBeLessThan(2);
+    await fitsItsCells(tasks(page));
   });
 
   test('an email with room for only a few letters is left out, and the card has it', async ({
@@ -510,14 +519,14 @@ test.describe('beside the task list at 1,280px', () => {
 const WEEK = `since=${iso(now - 7 * 86_400_000)}&until=${iso(now)}`;
 
 /** Answers the turns of whatever window is asked for, and keeps what was asked. */
-async function serveTurns(page: Page) {
+async function serveTurns(page: Page, turn: object = run) {
   const asked: URLSearchParams[] = [];
   await page.route('**/api/admin/agent/runs?*', (route) => {
     const query = new URL(route.request().url()).searchParams;
     asked.push(query);
     return route.fulfill({
       json: {
-        runs: [run],
+        runs: [turn],
         next_cursor: null,
         since: query.get('since'),
         until: query.get('until'),
@@ -526,6 +535,48 @@ async function serveTurns(page: Page) {
   });
   return asked;
 }
+
+const METRIC = { status: 'available', reason_codes: [] };
+const USED = {
+  state: 'final',
+  observed_through_ms: 130_000,
+  cpu_usec: 1_482_300_000,
+  cpu: METRIC,
+  memory_peak_bytes: 3_650_722_201,
+  memory: METRIC,
+  storage_io: METRIC,
+};
+
+for (const [width, wide] of [
+  [1440, true],
+  [1210, true],
+  [1180, false],
+  [390, false],
+] as const)
+  test(`what each turn used is ${wide ? 'in' : 'not in'} the list at ${width} px, and its menu is`, async ({
+    page,
+  }) => {
+    await page.setViewportSize({ width, height: 900 });
+    await serveTurns(page, { ...run, resource_summary: USED });
+    await page.goto(`/admin/activity?level=turns&${WEEK}`);
+    const table = page.getByRole('table', { name: 'Turns' });
+    await expect(table.getByRole('rowheader')).toHaveCount(1);
+    await expect(table.getByText('1482 CPU-s')).toBeVisible({ visible: wide });
+    await expect(table.getByText('3.4 GiB')).toBeVisible({ visible: wide });
+    await fitsItsCells(table);
+    // Two lines, so neither a figure nor a name is broken.
+    const row = table.getByRole('row').filter({ has: page.getByRole('rowheader') });
+    if (wide) expect((await row.boundingBox())!.height).toBeLessThan(62);
+    expect(await sideways(page)).toBe(0);
+
+    await page.getByRole('button', { name: 'Actions for Untitled' }).click();
+    await page.getByRole('menuitem', { name: 'Show only this server' }).click();
+    await expect(page).toHaveURL(/host=runner-host-a/);
+    await expect(page.getByRole('button', { name: 'Actions for Untitled' })).toBeFocused();
+    await page.keyboard.press('Enter');
+    await page.getByRole('menuitem', { name: 'Open task' }).click();
+    await expect(page).toHaveURL(/\/admin\/sessions\/thread_0\?.*host=runner-host-a/);
+  });
 
 test('hours pressed in the chart hold the turns, and an address keeps them', async ({ page }) => {
   const asked = await serveTurns(page);

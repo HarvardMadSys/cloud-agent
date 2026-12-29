@@ -7,7 +7,7 @@ import { sessions } from './reads/activity';
 import { auditLog } from './reads/audit';
 import { databaseBackup, databaseTables } from './reads/database';
 import { measurementWriter, profilingControl, profilingRuns, samples } from './reads/measurements';
-import { overviewSummary, recentChanges, securityChecks } from './reads/overview';
+import { auditLosses, overviewSummary, securityChecks } from './reads/overview';
 import { sandboxInventory } from './reads/sandboxes';
 import {
   computeConnections,
@@ -33,7 +33,7 @@ import { EMPTY_SELECTION, sampleFilters } from './measurements/selection';
 const PRELOADS: Preload[] = [
   (account) => overviewSummary.preload(account),
   (account) => securityChecks.preload(account),
-  (account) => recentChanges.preload(account),
+  (account) => auditLosses.preload(account),
   (account) => computeServers.preload(account),
   (account) => runnerPool.preload(account),
   (account) => people.preload(account, '', 0),

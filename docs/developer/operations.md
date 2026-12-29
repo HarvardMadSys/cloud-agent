@@ -82,21 +82,21 @@ each linked to the original. **Tasks** lists a Fork by its own turns. It
 lists a Fork without any as well, unless a turn result is selected.
 
 Then come four parts: turns per day, the most active users, the five leases that
-end first, and the five latest changes from the Audit log, with the old and the
-new value where the record has them. **Security checklist** at the foot opens to
-the checks below.
+end first, and the six latest changes to access, roles, sign-up domains, settings,
+leases and servers, with the old and the new value where the record has them.
+**Security checklist** at the foot opens to the checks below.
 
 `GET /admin/agent/overview` returns the people waiting, the turns running and
-waiting, the failed turns and the unfinished sandbox deletions. The latest changes
-are the Audit log's with `kind=change`, which leaves out reads of stored data.
+waiting, the failed turns, the unfinished sandbox deletions and the latest changes
+that people made (`sensitive_events`). Which actions count is listed once, in
+`SENSITIVE_ACTIONS` in `cloud_agent/domain/audit.py`; the Audit log has the others.
 Everything else comes from the read of the page it belongs to: Servers, Sandboxes,
-Settings, and Usage for the last 7 days. The sums of a week take longest, so nothing waits for them. When a read
-fails, the rest of the page still shows, with a notice and **Try again** under
-the title.
+Settings, and Usage for the last 7 days. The sums of a week take longest, so nothing
+waits for them. When a read fails, the rest of the page still shows, with a notice
+and **Try again** under the title.
 
-A page that was open before an update still asks for what the former Overview
-showed: `sensitive_events`, and `GET /admin/agent/overview/top-users`. Both stay
-for now and will be removed.
+A page that was open before an update still asks for
+`GET /admin/agent/overview/top-users`. It stays for now and will be removed.
 
 ### The security checklist
 

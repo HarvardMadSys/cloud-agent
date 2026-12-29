@@ -378,6 +378,46 @@ export function runResourceCells(summary: RunResourceSummaryApi | null): TurnRes
   };
 }
 
+export interface TurnResourceBrief {
+  /** Null where it was not measured. */
+  cpu: string | null;
+  memory: string | null;
+  /** That these are not the whole turn's, or that nothing was measured; null where they are. */
+  short: string | null;
+  /** All that `runResourceCells` says, a line each. */
+  title: string;
+}
+
+/** Whether CPU and memory are known in full, of every execution of the run. */
+function isWhole(summary: RunResourceSummaryApi): boolean {
+  const { cpu, memory, attempts_measured, attempts_total } = summary;
+  return (
+    cpu.status === 'available' &&
+    memory.status === 'available' &&
+    attemptCoverageNote(attempts_measured, attempts_total) === null
+  );
+}
+
+/** What one run used in the least words, for a list to be looked through. */
+export function runResourceBrief(summary: RunResourceSummaryApi | null): TurnResourceBrief {
+  const cells = runResourceCells(summary);
+  const line = (label: string, { text, title }: ResourceCell) =>
+    `${label}: ${text}${title ? `. ${title}` : ''}`;
+  if (!summary)
+    return { cpu: null, memory: null, short: cells.state.text, title: cells.state.title ?? '' };
+  const { cpu, memory, state } = summary;
+  return {
+    cpu: cpu.status === 'unavailable' ? null : formatCpuSeconds(summary.cpu_usec),
+    memory: memory.status === 'unavailable' ? null : formatBinaryBytes(summary.memory_peak_bytes),
+    short: state !== 'final' ? cells.state.text : isWhole(summary) ? null : 'Partial',
+    title: [
+      line('CPU time', cells.cpu),
+      line('Peak memory', cells.memory),
+      line('Measured', cells.state),
+    ].join('\n'),
+  };
+}
+
 /** What a peak is, so a sampled maximum is never mistaken for a physical total. */
 const MEMORY_BASIS =
   'Proportional resident memory, shared between users of the same pages; it is not machine memory and not a sum over executions';

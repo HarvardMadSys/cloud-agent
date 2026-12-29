@@ -162,6 +162,21 @@ def fingerprint(kind: str, parameters: dict[str, Any]) -> str:
 #: Why a move's replacement may hold the last copy of the Host's files: the old server has ended, or
 #: the Host there no longer answers. Cancelling the move deletes that copy.
 LastCopyReason = Literal["source_ended_copy_kept", "source_silent_copy_kept"]
+
+#: What a server's release still waits for, or first reads anew. The admin console has words for
+#: each.
+ReleaseBlock = Literal[
+    "unmanaged_scope",
+    "placement_pinned",
+    "deployment_drain_active",
+    "retained_groups_present",
+    "workspace_operations_present",
+    "active_attempts_present",
+    "forks_present",
+    "inventory_unverified",
+    "observation_stale",
+    "host_observation_stale",
+]
 SOURCE_ENDED_COPY_KEPT: LastCopyReason = "source_ended_copy_kept"
 #: How to end a server that a move left with a copy. Its Docker is stopped and has the copied
 #: containers, so a release of it waits, or stops at them.

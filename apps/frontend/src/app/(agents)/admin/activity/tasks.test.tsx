@@ -40,7 +40,9 @@ vi.mock('@/lib/api/accounts', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@/lib/api/accounts')>()),
   listAccounts: vi.fn(async () => ({ accounts: [], total: 0 })),
 }));
+const router = vi.hoisted(() => ({ push: vi.fn() }));
 vi.mock('next/navigation', () => ({
+  useRouter: () => router,
   useSearchParams: () => new URLSearchParams(context.query),
   useParams: () => ({ threadId: context.threadId }),
 }));
@@ -351,6 +353,21 @@ describe('what the tasks are held to', () => {
     };
     expect(await result('Fix login')).toHaveTextContent(/^DoneFailed turn 3h ago$/i);
     expect(await result('Fails now')).toHaveTextContent(/^Failed$/i);
+  });
+
+  it('has a menu in each row, with filters by what the row has', async () => {
+    render(<ActivityPage />);
+    fireEvent.click(await screen.findByRole('button', { name: 'Actions for Fix login' }));
+    expect(screen.getAllByRole('menuitem').map((item) => item.textContent)).toEqual([
+      'Show only this user',
+      'Show only this agent',
+      'Open user',
+    ]);
+    fireEvent.click(screen.getByRole('menuitem', { name: 'Show only this agent' }));
+    await waitFor(() => expect(getAdminConversations).toHaveBeenCalledTimes(2));
+    expect(vi.mocked(getAdminConversations).mock.lastCall![0]).toMatchObject({
+      runtime: 'claude-code',
+    });
   });
 
   it('goes along to the turns and back', async () => {

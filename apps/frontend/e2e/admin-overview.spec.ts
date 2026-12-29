@@ -204,7 +204,7 @@ test.describe('beside the task list at 1,100px', () => {
         by_user: { group_count: 0, groups: [], other: null },
       });
       await page.goto('/admin');
-      await expect(part(page, 'Recent changes').getByRole('listitem')).toHaveCount(5);
+      await expect(part(page, 'Recent changes').getByRole('listitem')).toHaveCount(6);
       const [, waiting] = await boxes(page, LOWER);
       answer();
       await expect(page.getByText('No turns in the last 7 days')).toHaveCount(2);
@@ -235,7 +235,7 @@ test.describe('beside the task list at 1,100px', () => {
     const answer = await holdUsage(page, overviewAnswers()[USAGE]);
     await page.goto('/admin');
     await expect(page.getByRole('link', { name: 'Turns running 14 of 60' })).toBeVisible();
-    await expect(part(page, 'Recent changes').getByRole('listitem')).toHaveCount(5);
+    await expect(part(page, 'Recent changes').getByRole('listitem')).toHaveCount(6);
     const before = await boxes(page, LOWER);
     await expect(part(page, 'Most active users').getByRole('listitem')).toHaveCount(0);
     answer();

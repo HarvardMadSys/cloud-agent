@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from typing import Any, override
 
-from cloud_agent.domain.compute import provider_resource_absent
+from cloud_agent.domain.compute import ReleaseBlock, provider_resource_absent
 from cloud_agent.domain.sandbox_group import DeletionState
 from cloud_agent.ports.compute_resources import ComputeResourceRepository
 from cloud_agent.ports.errors import ConflictCode, StorageConflict
@@ -56,7 +56,7 @@ class RetirementMixin(ComputeRepositoryBase, ComputeResourceRepository):
         if allocation is None:
             raise StorageConflict(ConflictCode.ALLOCATION_NOT_FOUND)
         hosts = [h["host"] for h in allocation["hosts"]]
-        reasons: list[str] = []
+        reasons: list[ReleaseBlock] = []
         now = await conn.fetchval("SELECT NOW()")
         # Without a provider resource, no scope or observation can ever become fresh.
         uncreated = provider_resource_absent(allocation)

@@ -56,7 +56,9 @@ vi.mock('@/lib/api/accounts', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@/lib/api/accounts')>()),
   listAccounts: vi.fn(async () => ({ accounts: [], total: 0 })),
 }));
+const router = vi.hoisted(() => ({ push: vi.fn() }));
 vi.mock('next/navigation', () => ({
+  useRouter: () => router,
   useParams: () => ({}),
   useSearchParams: () => {
     const query = useSyncExternalStore(search.subscribe, search.read);
@@ -216,6 +218,70 @@ describe('the turns of Activity', () => {
     await waitFor(() => expect(getAdminRuns).toHaveBeenCalledTimes(4));
     const last = vi.mocked(getAdminRuns).mock.lastCall![0];
     expect([last.user_id, last.runtime]).toEqual([undefined, 'codex']);
+  });
+
+  it('is held to what is chosen in the menu of a row, and freed there again', async () => {
+    render(<ActivityPage />);
+    await findRow('job-1');
+    const menu = () => {
+      fireEvent.click(within(row('job-1')).getByRole('button', { name: /^Actions for Inspect/ }));
+      return screen.getAllByRole('menuitem').map((item) => item.textContent);
+    };
+    const choose = (name: string) => fireEvent.click(screen.getByRole('menuitem', { name }));
+    expect(menu()).toEqual([
+      'Show only this user',
+      'Show only this agent',
+      'Show only this server',
+      'Open user',
+      'Open task',
+      'Open server',
+    ]);
+    choose('Show only this server');
+    await waitFor(() => expect(getAdminRuns).toHaveBeenCalledTimes(2));
+    expect(vi.mocked(getAdminRuns).mock.lastCall![0]).toMatchObject({ host: 'host-a' });
+    expect(router.push).not.toHaveBeenCalled();
+    expect(menu()).toContain('Show every server');
+    choose('Show only this user');
+    await waitFor(() => expect(getAdminRuns).toHaveBeenCalledTimes(3));
+    menu();
+    choose('Show every server');
+    await waitFor(() => expect(getAdminRuns).toHaveBeenCalledTimes(4));
+    const last = vi.mocked(getAdminRuns).mock.lastCall![0];
+    expect([last.user_id, last.host]).toEqual(['other-user', undefined]);
+  });
+
+  it('opens the task, the user and each server of a turn from its menu', async () => {
+    vi.mocked(getAdminRuns).mockResolvedValue(page([run({ hosts: ['host-a', 'host-b'] })]));
+    render(<ActivityPage />);
+    await findRow('job-1');
+    for (const [name, path] of [
+      ['Open user', '/admin/users/other-user'],
+      ['Open task', '/admin/sessions/thread-1'],
+      ['Open host-b', '/admin/servers/host-b'],
+    ]) {
+      fireEvent.click(screen.getByRole('button', { name: /^Actions for Inspect/ }));
+      fireEvent.click(screen.getByRole('menuitem', { name }));
+      expect(router.push.mock.lastCall![0].split('?')[0]).toBe(path);
+    }
+  });
+
+  it('says what each turn used, and what was not measured', async () => {
+    const measured = { status: 'available', reason_codes: [] } as const;
+    const resource_summary = {
+      state: 'final',
+      observed_through_ms: 130_000,
+      cpu_usec: 18_200_000,
+      cpu: measured,
+      memory_peak_bytes: 1_288_490_189,
+      memory: measured,
+      storage_io: measured,
+    } as unknown as AdminRun['resource_summary'];
+    vi.mocked(getAdminRuns).mockResolvedValue(page([run({ resource_summary }), run({ id: 'b' })]));
+    render(<ActivityPage />);
+    await findRow('job-1');
+    const used = within(row('job-1')).getByTitle(/^CPU time: 18\.2 CPU-s Peak memory: 1\.2 GiB/);
+    expect(used).toHaveTextContent('18.2 CPU-s1.2 GiB');
+    expect(within(row('b')).getByText('Not collected')).toBeInTheDocument();
   });
 
   it('counts tool calls in English, as the page is, in a German browser', async () => {
