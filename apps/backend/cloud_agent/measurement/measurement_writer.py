@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import asyncio
 import contextlib
+import contextvars
 import json
 import threading
 from dataclasses import dataclass, field
@@ -167,8 +168,12 @@ class MeasurementWriter:
             self._running = True
         self._loop = loop
         self._wake = asyncio.Event()
+        # In a context of their own: they outlive the request that starts them, and would log
+        # everybody's records with its ids.
         self._workers = [
-            loop.create_task(self._work(), name=f"measurement-writer-{index}")
+            loop.create_task(
+                self._work(), name=f"measurement-writer-{index}", context=contextvars.Context()
+            )
             for index in range(self._max_concurrent)
         ]
 

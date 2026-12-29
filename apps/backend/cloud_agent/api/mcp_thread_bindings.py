@@ -23,6 +23,7 @@ from cloud_agent.logging_utils import get_logger
 from cloud_agent.mcp.models import CapabilityKind, ConnectionStatus, ExecutionLocation, ToolPolicy
 from cloud_agent.mcp.registry import binding_from_row, resolve_connection
 from cloud_agent.schemas.mcp import McpBindingInput  # noqa: TC001 — FastAPI resolves it.
+from cloud_agent_shared import log_context
 
 logger = get_logger(__name__)
 
@@ -60,6 +61,7 @@ async def _require_thread(
     thread = await job_store.conversation_queries.get_thread(thread_id)
     if thread is None or str(thread.get("user_id")) != user_id:
         raise _not_found("no such conversation")
+    log_context.add(thread_id=thread_id)
 
 
 @router.get("/threads/{thread_id}/bindings", response_model=BindingsResponse)

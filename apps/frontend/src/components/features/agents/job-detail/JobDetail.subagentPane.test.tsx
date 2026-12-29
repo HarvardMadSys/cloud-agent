@@ -207,6 +207,14 @@ describe('the subagent pane', () => {
     expect(screen.getByRole('button', { name: 'Hide subagents (2)' })).toBeInTheDocument();
   });
 
+  it('comes back when the workspace opened over it closes', () => {
+    const page = renderPage();
+    fireEvent.click(screen.getByRole('button', { name: 'Open workspace' }));
+    expect(page.pane()).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Close workspace' }));
+    expect(boxes(page.pane()!)).toHaveLength(2);
+  });
+
   it('leaves the subagents to their own sheet where the page is too narrow for it', () => {
     wide = false;
     const page = renderPage();

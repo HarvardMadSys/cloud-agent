@@ -67,6 +67,7 @@ from cloud_agent.schemas.resources import (
 from cloud_agent.source_control.source_control_runtime import (
     SourceControlRuntime,  # noqa: TC001 — FastAPI resolves it.
 )
+from cloud_agent_shared import log_context
 
 if TYPE_CHECKING:
     from cloud_agent.domain.execution import JobRow
@@ -139,6 +140,7 @@ async def create_agent_job(
         app_credentials=app_credentials,
         client_request_id=idempotency_key,
     )
+    log_context.add(job_id=job["id"], thread_id=job.get("thread_id"))
     return _job_response(job)
 
 
@@ -360,6 +362,7 @@ async def _set_agent_thread_archived(
     )
     if result is None:
         raise typed_error(404, "not_found", f"No such agent job: {job_id}")
+    log_context.add(job_id=job_id, thread_id=result["thread_id"])
     return AgentThreadArchiveResponse(
         thread_id=result["thread_id"],
         archived=archived,
@@ -400,6 +403,7 @@ async def rename_agent_thread(
     )
     if result is None:
         raise typed_error(404, "not_found", f"No such agent job: {job_id}")
+    log_context.add(job_id=job_id, thread_id=result["thread_id"])
     return AgentThreadRenameResponse(**result)
 
 
@@ -419,6 +423,7 @@ async def _set_agent_thread_pinned(
     )
     if result is None:
         raise typed_error(404, "not_found", f"No such agent job: {job_id}")
+    log_context.add(job_id=job_id, thread_id=result["thread_id"])
     return AgentThreadPinResponse(
         thread_id=result["thread_id"],
         pinned=pinned,
@@ -444,6 +449,7 @@ async def _require_goal_support(
     )
     if state is None:
         raise no_such_thread_error(thread_id)
+    log_context.add(thread_id=thread_id)
     if state["runtime"] not in GOAL_REPORT_RUNTIMES:
         raise typed_error(400, "goal_unsupported", GOAL_UNSUPPORTED)
 
@@ -464,6 +470,7 @@ async def _goal_to_change(
     )
     if state is None:
         raise no_such_thread_error(thread_id)
+    log_context.add(thread_id=thread_id)
     goal: dict[str, Any] | None = state["goal"]
     if goal is None:
         raise typed_error(
@@ -487,6 +494,7 @@ async def get_agent_goal(
     )
     if state is None:
         raise no_such_thread_error(thread_id)
+    log_context.add(thread_id=thread_id)
     return GoalResponse(
         thread_id=thread_id,
         goal=_goal_view(state["goal"]),
@@ -649,6 +657,7 @@ async def clear_agent_goal(
     )
     if state is None:
         raise no_such_thread_error(thread_id)
+    log_context.add(thread_id=thread_id)
     logger.info(
         "agent_goal_cleared",
         extra={"event": "agent_goal_cleared", "thread_id": thread_id, "cleared": cleared},
