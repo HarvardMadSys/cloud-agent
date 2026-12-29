@@ -157,6 +157,7 @@ def setup_view(
         "ready": ready,
         "pending": pending,
         "created_at": row.get("created_at"),
+        "deployment_sha": row["configuration"].get("deployment_sha"),
         "servers": servers,
         "autoscaling": autoscaling,
         "removable": not servers and not autoscaling and not pending,

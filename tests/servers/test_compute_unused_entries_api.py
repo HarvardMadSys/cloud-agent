@@ -208,6 +208,8 @@ async def test_setups_say_what_keeps_them_and_never_show_their_inputs(compute_ap
 
     assert setups["kata"]["servers"] and not setups["kata"]["removable"]
     assert (setups["kata"]["automatic"], setups["kata"]["control_plane"]) == (False, None)
+    # Which release a server that takes the setup would run.
+    assert setups["kata"]["deployment_sha"] == "b" * 40
     assert setups["auto-autoscaled"]["autoscaling"] is True
     assert setups["auto-autoscaled"]["removable"] is False
     unused = setups["auto-unused"]

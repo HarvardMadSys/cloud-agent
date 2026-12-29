@@ -465,14 +465,15 @@ never sourced as shell. The supported substitutions are `{deploy_root}`,
 ### Removing an unused setup or account
 
 `GET /admin/agent/compute-deployment-profiles` lists every saved setup, ready or
-not, with its `revision` and what keeps it: the servers that use it, whether
-CloudLab autoscaling lists or reserves it, and whether a setup run is still
-preparing it (`pending`). It never shows the settings. The Servers form picks
-a free setup on the running release, or else the oldest free setup, so remove
-one whose tunnels no longer work. A setup moves to a new release only when a
-server using it upgrades, so an idle one can fall behind, to a release whose
-sandbox image has no provenance attestation (`sandbox_image_unverified`).
-`DELETE /admin/agent/compute-deployment-profiles/{profile_id}` with
+not, with its `revision`, its release (`deployment_sha`) and what keeps it: the
+servers that use it, whether CloudLab autoscaling lists or reserves it, and
+whether a setup run is still preparing it (`pending`). It never shows the
+settings. The Servers form picks a free setup on the running release, or else
+the oldest free setup, so remove one whose tunnels no longer work. A setup moves
+to a new release only when a server using it upgrades, so an idle one can fall
+behind, to a release whose sandbox image has no provenance attestation
+(`sandbox_image_unverified`). `DELETE
+/admin/agent/compute-deployment-profiles/{profile_id}` with
 `{"expected_revision": N}` removes a setup marked `removable`.
 
 A server's record names its setup; it does not hold the setup's bundle, inputs
