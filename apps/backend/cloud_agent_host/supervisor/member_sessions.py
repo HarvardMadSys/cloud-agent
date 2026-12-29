@@ -34,6 +34,7 @@ from cloud_agent_host.kept_logins import (
     leased_kept_login,
     take_new_sign_in,
 )
+from cloud_agent_host.launch.first_launch_warmup import warm_first_launch
 from cloud_agent_host.native_memories import leased_member_notes
 from cloud_agent_host.observe.guest_observer import (
     GUEST_OBSERVER_SOURCE,
@@ -288,7 +289,7 @@ class MemberSessions:
             # This activation booted the guest: warm its observer, and what its first agent
             # launch needs, beside the preparation.
             self._manager.warm_guest_observer(group.spec, inspection.container_id)
-            self._manager.warm_first_launch(group.spec, inspection.container_id)
+            warm_first_launch(self._manager, group.spec, inspection.container_id)
         finish_thaw(self._state, group, until=conflict_deadline(wait_until))
         with self._closing_ended() as ended, self._state.lock:
             if not self._state.holds_locked(group, member):

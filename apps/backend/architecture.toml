@@ -120,7 +120,7 @@ modules = [
 [host]
 title = "Host"
 package = "cloud_agent_host"
-max_exceptions = 58
+max_exceptions = 54
 layers = [
     { name = "programs", holds = "The runner and the Sandbox Manager: their commands, routes, claims and turns", modules = [
         "archive_relay", "candidate_check", "claimed_job", "control_plane_answers", "control_plane_client",
@@ -200,16 +200,12 @@ sessions = [
     # is installed into a member. What each launch is described by moves down.
     # Step 4, the facts of a CLI in the catalog.
     "drivers -> runtimes",
-    "member_setup.first_launch_warmup -> runtimes",
-    "subscription_sign_in -> runtimes",
     # Helpers that two modules share move to one of their own.
-    "github_relay_trust -> member_setup.install_locks",
     "model_passthrough -> protocol_translator",
 ]
 sandbox = [
     # Step 1, the splits of `ChatSandboxManager`.
     "container.chat_sandbox -> archive.sandbox_checkpoints",
-    "container.chat_sandbox -> member_setup.first_launch_warmup",
     "container.chat_sandbox_create -> archive.sandbox_checkpoints",
     "container.chat_sandbox_create -> environment_process",
     "container.chat_sandbox_exec -> github_relay_trust",
