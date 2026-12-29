@@ -5,9 +5,9 @@ from __future__ import annotations
 import time
 from typing import TYPE_CHECKING, Any
 
+from cloud_agent_host.control_plane_client import pause_unless
 from cloud_agent_host.logging_utils import get_logger
 from cloud_agent_host.sandbox_manager_client import SandboxManagerError
-from cloud_agent_host.service.attempt_lease import pause_unless
 from cloud_agent_host.session_lifecycle import CONFLICT_CHANGED, CONFLICT_TRANSITION
 
 if TYPE_CHECKING:

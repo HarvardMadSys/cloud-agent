@@ -95,7 +95,7 @@ async def test_a_host_writes_only_for_the_group_it_holds_at_its_generation(
 
     # Another host claims the group to restore it: the generation moves with it.
     assert await append_follow_up(job_pool, parent_job_id=job["id"], user_id="user-1", prompt="go")
-    assert await hosts.remove_host(host="runner-a") == "ok"
+    assert await hosts.remove_host(host="runner-a", allow_unmoved=True) == "ok"
     await enrol_host(job_store, "runner-c", ARCHIVE_HOST)
     assert await claim_on_host(job_store, "runner-c", ARCHIVE_HOST) is not None
     assert not await hosts.holds_sandbox(
@@ -127,7 +127,7 @@ async def test_a_checkpoint_is_read_only_by_its_restoring_host_under_a_live_leas
         host="runner-a", key=CHECKPOINT_KEY, version_id="version-1"
     )
 
-    assert await hosts.remove_host(host="runner-a") == "ok"
+    assert await hosts.remove_host(host="runner-a", allow_unmoved=True) == "ok"
     await enrol_host(job_store, "runner-c", ARCHIVE_HOST)
     claim = await claim_on_host(job_store, "runner-c", ARCHIVE_HOST)
     assert claim is not None and claim["thread_sandbox"]["state"] == "restoring"
@@ -179,7 +179,7 @@ async def test_the_sql_checkpoint_key_is_the_one_the_hosts_builder_makes(
         generation=1,
     )
     assert await append_follow_up(job_pool, parent_job_id=job["id"], user_id="user-1", prompt="go")
-    assert await job_store.host_pool.remove_host(host="runner-a") == "ok"
+    assert await job_store.host_pool.remove_host(host="runner-a", allow_unmoved=True) == "ok"
     await enrol_host(job_store, "runner-c", ARCHIVE_HOST)
     claim = await claim_on_host(job_store, "runner-c", ARCHIVE_HOST)
     assert claim is not None and claim["thread_sandbox"]["state"] == "restoring"
@@ -198,7 +198,7 @@ async def test_a_restore_never_reads_a_key_its_receipt_does_not_own(job_pool, jo
             "UPDATE agent_sandbox_checkpoints SET object_key = $1 WHERE id = $2", foreign, "c" * 32
         )
     assert await append_follow_up(job_pool, parent_job_id=job["id"], user_id="user-1", prompt="go")
-    assert await job_store.host_pool.remove_host(host="runner-a") == "ok"
+    assert await job_store.host_pool.remove_host(host="runner-a", allow_unmoved=True) == "ok"
     await enrol_host(job_store, "runner-c", ARCHIVE_HOST)
     claim = await claim_on_host(job_store, "runner-c", ARCHIVE_HOST)
     assert claim is not None and claim["thread_sandbox"]["state"] == "restoring"
@@ -211,7 +211,7 @@ async def test_a_restore_never_reads_a_key_its_receipt_does_not_own(job_pool, jo
 async def test_a_restore_whose_lease_ran_out_reads_nothing(job_pool, job_store: Storage):
     job, _group = await covered(job_pool, job_store)
     assert await append_follow_up(job_pool, parent_job_id=job["id"], user_id="user-1", prompt="go")
-    assert await job_store.host_pool.remove_host(host="runner-a") == "ok"
+    assert await job_store.host_pool.remove_host(host="runner-a", allow_unmoved=True) == "ok"
     await enrol_host(job_store, "runner-c", ARCHIVE_HOST)
     claim = await claim_on_host(job_store, "runner-c", ARCHIVE_HOST)
     assert claim is not None

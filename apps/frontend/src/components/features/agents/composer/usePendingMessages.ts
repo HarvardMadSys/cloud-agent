@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useRef, useSyncExternalStore } from 'react';
 
+import { onAgentSessionsChanged } from '@/lib/api/agentSessionEvents';
 import type {
   PendingMessageApi,
   QueuePausedReason,
@@ -123,6 +124,15 @@ export function usePendingMessages({
         void refresh();
     });
   }, [refresh, threadId]);
+  // A send answered after its page was left tells the page opened since. A new title moves nothing.
+  useEffect(
+    () =>
+      onAgentSessionsChanged(({ threadIds, title, deleted }) => {
+        if (threadId && threadIds.includes(threadId) && title === undefined && !deleted)
+          void refresh();
+      }),
+    [refresh, threadId],
+  );
   useEffect(() => {
     if (interval === null) return undefined;
     const timer = setInterval(store.tick, interval);

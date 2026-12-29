@@ -108,7 +108,7 @@ async def test_a_chat_forked_and_left_alone_can_move_with_its_source(
     assert _settled(members) == {job["thread_id"]: job["id"], child: None}
     assert await _stop(api, members)
     source_host = await api.pool.fetchval("SELECT host FROM agent_sandboxes")
-    assert await api.store.host_pool.remove_host(host=source_host) == "ok"
+    assert await api.store.host_pool.remove_host(host=source_host, allow_unmoved=True) == "ok"
     assert await api.pool.fetchval("SELECT state FROM agent_sandboxes") == "cold"
 
 

@@ -89,6 +89,17 @@ class HostPoolRepository(Protocol):
         """
         ...
 
+    async def waits_for_removed_host(self, *, job_id: str, user_id: str) -> bool:
+        """Whether this owner's queued turn can run only on a host that was removed from the pool.
+
+        That is a turn that ``host_removed`` of :meth:`queue_health` counts, whatever its age.
+        """
+        ...
+
+    async def removed_hosts_waited_for(self, *, queue_alert_after_s: float) -> list[str]:
+        """The names of the hosts of the turns that ``host_removed`` of :meth:`queue_health` counts."""
+        ...
+
     async def hosts_waited_for(self, *, job_id: str | None = None) -> list[dict[str, Any]]:
         """The hosts that queued turns can only run on, by name; with ``job_id``, that turn's.
 
@@ -121,6 +132,10 @@ class HostPoolRepository(Protocol):
         free place would not start them. Of the others, ``queued`` leaves out
         those whose owner is at their cap, or was within
         ``queue_alert_after_s``: they have not waited that long for a host.
+
+        ``host_removed`` are the waiting turns of chats whose sandbox only a host
+        that was removed can run. No other count includes them: they say
+        nothing about the pool.
 
         ``update_outstanding`` are the turns of ``queued`` that can only run on
         one of ``refusing_hosts``, which take none until they are updated,
@@ -430,7 +445,8 @@ class HostPoolRepository(Protocol):
         """Take a host out of the pool, moving its groups out first when they can.
 
         Returns ``"ok"``, ``"unknown"``, ``"fenced"``, ``"moving_out"``,
-        ``"draining"``, ``"no_move_target"``, ``"cannot_move"``, ``"busy"``, or for a refused
+        ``"draining"``, ``"no_move_target"``, ``"checkpoints_off"``,
+        ``"settings_not_applied"``, ``"cannot_move"``, ``"busy"``, or for a refused
         ``force`` ``"still_reporting"``, ``"not_removing"`` or ``"not_held"``.
 
         A stopped group its checkpoint covers moves on revocation. When other
@@ -448,11 +464,17 @@ class HostPoolRepository(Protocol):
 
         A removal that would leave groups bound to the host needs
         ``allow_unmoved``: ``"no_move_target"`` when groups could move but no
-        host or checkpoint is there to take them, ``"cannot_move"`` when some
+        other host is there to take them, also when their checkpoints cover them
+        already (no host restores a group it still has the container of, so
+        enrolling this one again is no help) or when they left another host and
+        this is the last that could restore them; ``"checkpoints_off"`` when
+        archives or checkpoints are; ``"settings_not_applied"`` while this host
+        still works with older archive settings; ``"cannot_move"`` when some
         never can (``UNMOVABLE_GROUP_SQL``: a stopped group whose checkpoint
-        failed, say). With it, whatever can move still moves first; then a
-        host still running turns or environment runs drains (``"draining"``)
-        and is revoked once they end, and an idle one is revoked now. A group that
+        failed, say) or cannot stop now, as on a silent host. With it, whatever
+        can move still moves first; then a host still running turns or
+        environment runs drains (``"draining"``) and is revoked once they end,
+        and an idle one is revoked now. A group that
         stops moving during the move, as when its checkpoint fails, holds the
         removal until the administrator repeats it with ``allow_unmoved``.
         ``"busy"`` is left for the busy host that cannot drain at all.
@@ -515,9 +537,10 @@ class HostPoolRepository(Protocol):
         A compute node's placeholder row has none until its machine enrolls:
         it is waiting for a machine, not missing heartbeats.
 
-        ``COALESCE(last_heartbeat_at, first_seen_at)`` so a machine that
-        registered and then never came up ages out of ``enrolling`` too,
-        instead of sitting there looking like it is mid-setup forever.
+        Silence counts from the last heartbeat or, without one, from the last
+        registration, so a machine that registered and then never came up ages
+        out of ``enrolling`` too, instead of sitting there looking like it is
+        mid-setup forever.
 
         **``draining`` is not a candidate, and that is the point.** Were it
         one, an operator's drain would undo itself: this pass would move

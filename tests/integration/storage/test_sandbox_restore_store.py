@@ -82,7 +82,7 @@ async def test_a_removed_hosts_covered_group_is_restored_on_another_host(
     )
     assert follow_up is not None
 
-    assert await job_store.host_pool.remove_host(host="runner-a") == "ok"
+    assert await job_store.host_pool.remove_host(host="runner-a", allow_unmoved=True) == "ok"
     assert (await _state(job_pool))["state"] == "cold"
 
     # A host whose own row does not say it is shared-live never takes the group.
@@ -198,7 +198,7 @@ async def test_a_host_that_may_take_no_new_group_does_not_restore_one(job_pool, 
         job_pool, parent_job_id=job["id"], user_id="user-1", prompt="continue"
     )
     assert follow_up is not None
-    assert await job_store.host_pool.remove_host(host="runner-a") == "ok"
+    assert await job_store.host_pool.remove_host(host="runner-a", allow_unmoved=True) == "ok"
 
     # Restoring creates the group's only container on the claiming machine.
     # One about to expire would take the chat down with it.
@@ -217,7 +217,7 @@ async def test_a_host_that_may_take_no_new_group_does_not_restore_one(job_pool, 
 async def test_a_stale_host_cannot_touch_a_rehomed_group(job_pool, job_store: Storage):
     job, group = await _covered(job_pool, job_store)
     await append_follow_up(job_pool, parent_job_id=job["id"], user_id="user-1", prompt="continue")
-    assert await job_store.host_pool.remove_host(host="runner-a") == "ok"
+    assert await job_store.host_pool.remove_host(host="runner-a", allow_unmoved=True) == "ok"
     await _host(job_store, "runner-c", _RESTORE_HOST)
     assert await _claim(job_store, "runner-c", _RESTORE_HOST) is not None
 
@@ -281,7 +281,7 @@ async def test_a_group_its_restores_lost_fails_every_chats_queued_turns(
         job_pool, parent_job_id=job["id"], user_id="user-1", prompt="continue"
     )
     assert follow_up is not None
-    assert await job_store.host_pool.remove_host(host="runner-a") == "ok"
+    assert await job_store.host_pool.remove_host(host="runner-a", allow_unmoved=True) == "ok"
     assert (await _state(job_pool))["state"] == "cold"
     waiting = await append_follow_up(
         job_pool, parent_job_id=sibling["id"], user_id="user-1", prompt="try the sibling again"
@@ -337,7 +337,7 @@ async def test_a_goal_round_its_last_restore_failed_under_pauses_its_goal(
             client_request_fingerprint="goal-round:work:1",
         )
     assert round_job is not None
-    assert await job_store.host_pool.remove_host(host="runner-a") == "ok"
+    assert await job_store.host_pool.remove_host(host="runner-a", allow_unmoved=True) == "ok"
     await _host(job_store, "runner-c", _RESTORE_HOST)
 
     for attempt in range(1, INVALID_REPORTS_OF_ONE_HOST + 1):
@@ -370,7 +370,7 @@ async def test_restore_failures_during_a_short_outage_do_not_lose_the_chat(
         job_pool, parent_job_id=job["id"], user_id="user-1", prompt="continue"
     )
     assert follow_up is not None
-    assert await job_store.host_pool.remove_host(host="runner-a") == "ok"
+    assert await job_store.host_pool.remove_host(host="runner-a", allow_unmoved=True) == "ok"
     await _host(job_store, "runner-c", _RESTORE_HOST)
 
     # A claim every ten seconds, as fast as the queue hands the turn out, and
@@ -423,7 +423,7 @@ async def test_claims_handed_back_before_the_restore_began_spend_no_attempt(
         job_pool, parent_job_id=job["id"], user_id="user-1", prompt="continue"
     )
     assert follow_up is not None
-    assert await job_store.host_pool.remove_host(host="runner-a") == "ok"
+    assert await job_store.host_pool.remove_host(host="runner-a", allow_unmoved=True) == "ok"
     await _host(job_store, "runner-c", _RESTORE_HOST)
     # One restore did fail, and its wait has passed.
     claim = await _claim(job_store, "runner-c", _RESTORE_HOST)
@@ -481,7 +481,7 @@ async def test_a_claim_handed_back_after_its_host_reserved_the_group_counts(
         job_pool, parent_job_id=job["id"], user_id="user-1", prompt="continue"
     )
     assert follow_up is not None
-    assert await job_store.host_pool.remove_host(host="runner-a") == "ok"
+    assert await job_store.host_pool.remove_host(host="runner-a", allow_unmoved=True) == "ok"
     await _host(job_store, "runner-c", _RESTORE_HOST)
     claim = await _claim(job_store, "runner-c", _RESTORE_HOST)
     assert claim is not None
@@ -516,7 +516,7 @@ async def test_an_expired_restore_returns_the_group_and_requeues_the_turn(
         job_pool, parent_job_id=job["id"], user_id="user-1", prompt="continue"
     )
     assert follow_up is not None
-    assert await job_store.host_pool.remove_host(host="runner-a") == "ok"
+    assert await job_store.host_pool.remove_host(host="runner-a", allow_unmoved=True) == "ok"
     await _host(job_store, "runner-c", _RESTORE_HOST)
     claim = await _claim(job_store, "runner-c", _RESTORE_HOST)
     assert claim is not None
@@ -573,7 +573,7 @@ async def test_a_restore_its_runner_left_unconfirmed_is_replaced_by_the_next_cla
         job_pool, parent_job_id=job["id"], user_id="user-1", prompt="continue"
     )
     assert follow_up is not None
-    assert await job_store.host_pool.remove_host(host="runner-a") == "ok"
+    assert await job_store.host_pool.remove_host(host="runner-a", allow_unmoved=True) == "ok"
     await _host(job_store, "runner-c", _RESTORE_HOST)
     claim = await _claim(job_store, "runner-c", _RESTORE_HOST)
     assert claim is not None
@@ -614,7 +614,7 @@ async def test_a_turn_finished_during_restore_keeps_the_context(job_pool, job_st
         job_pool, parent_job_id=job["id"], user_id="user-1", prompt="continue"
     )
     assert follow_up is not None
-    assert await job_store.host_pool.remove_host(host="runner-a") == "ok"
+    assert await job_store.host_pool.remove_host(host="runner-a", allow_unmoved=True) == "ok"
     await _host(job_store, "runner-c", _RESTORE_HOST)
     claim = await _claim(job_store, "runner-c", _RESTORE_HOST)
     assert claim is not None
@@ -883,7 +883,7 @@ async def test_a_running_observation_drops_the_restore_point(job_pool, job_store
 
 async def test_workspace_requests_wait_for_a_cold_group(job_pool, job_store: Storage):
     job, _ = await _covered(job_pool, job_store)
-    assert await job_store.host_pool.remove_host(host="runner-a") == "ok"
+    assert await job_store.host_pool.remove_host(host="runner-a", allow_unmoved=True) == "ok"
 
     assert await _count_start(job_store, job) == ("cold", 2)
     # The fence never discards the checkpoint a cold group is restored from.
@@ -996,7 +996,7 @@ async def test_forgetting_a_removed_host_leaves_its_cold_groups_restorable(
         job_pool, parent_job_id=job["id"], user_id="user-1", prompt="continue"
     )
     assert follow_up is not None
-    assert await job_store.host_pool.remove_host(host="runner-a") == "ok"
+    assert await job_store.host_pool.remove_host(host="runner-a", allow_unmoved=True) == "ok"
     assert (await _state(job_pool))["state"] == "cold"
 
     # The group no longer needs this machine: any restore-capable host takes it.

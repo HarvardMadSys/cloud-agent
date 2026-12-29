@@ -17,6 +17,7 @@ import {
 } from '@/lib/api/mcp';
 import { useAction } from '@/lib/useAction';
 import { useT } from '@/components/providers';
+import { Button } from '@/components/ui/Button';
 import { serviceText } from '@/lib/i18n/mcpServiceText';
 import { failure, say, type Translator } from '@/lib/i18n/translate';
 import { ErrorText } from '@/components/ui/ErrorText';
@@ -176,20 +177,19 @@ export function McpAddDialog({
               {error}
             </ErrorText>
           ) : null}
-          <button
-            type="button"
+          <Button
+            look="primary"
             disabled={authKind === 'static' && !secret.trim()}
-            aria-disabled={saving}
-            aria-busy={saving}
+            busy={saving}
             onClick={() => void run(() => connect(selected))}
-            className="ui-button ui-button-primary ui-button-held mt-4"
+            className="mt-4"
           >
             {saving
               ? t('mcpServers.state.connecting')
               : selected.name === 'github' && authKind === 'oauth'
                 ? t('mcpServers.signInGitHub')
                 : t('mcpAdd.connect', { name: selected.label })}
-          </button>
+          </Button>
         </div>
       ) : null}
     </div>
