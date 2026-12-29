@@ -7,13 +7,13 @@ import { Markdown } from '@/components/ui/Markdown';
 import { CopyMark, useCopy } from '@/components/ui/CopyFeedback';
 import { Tooltip } from '@/components/ui/Tooltip';
 import { useT } from '@/components/providers';
+import { Button } from '@/components/ui/Button';
 import { announce } from '@/lib/announce';
 import type { AttachedFile } from '../types';
 import { RewindIcon } from './messageIcons';
 import { ForkActionButton } from '../fork/ForkActionButton';
 import { ReplyActions } from './replyActions';
 import { SentAttachments } from './SentAttachments';
-import { TURN_ACTION } from './turnAction';
 import { useTextReveal } from './useTextReveal';
 import { IconButton } from '@/components/ui/IconButton';
 
@@ -113,14 +113,14 @@ export function AssistantMessage({
       )}
     >
       <Tooltip content={t('transcript.copyMessage')}>
-        <button
-          type="button"
+        <Button
+          look="quiet"
           aria-label={t('transcript.copyMessage')}
           onClick={() => void press()}
-          className={`${TURN_ACTION} ui-button-quiet-icon`}
+          className="ui-button-quiet-icon"
         >
           <CopyMark copied={copied} />
-        </button>
+        </Button>
       </Tooltip>
       {extraActions}
     </ReplyActions>

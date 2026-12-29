@@ -1,6 +1,7 @@
 'use client';
 
 import { useT } from '@/components/providers';
+import { Button } from '@/components/ui/Button';
 import type { AgentGitWorkspaceApi } from '@/lib/api/agents';
 import { failure, say, type Message, type TranslationKey } from '@/lib/i18n/translate';
 import { ownerFailureMessage } from '../adapt/jobState';
@@ -65,13 +66,9 @@ export function GitReadNotice({
         {t(scratch ? 'gitPanel.tooLargeNextScratch' : 'gitPanel.tooLargeNext')}
       </p>
       {onShowFiles ? (
-        <button
-          type="button"
-          onClick={onShowFiles}
-          className="ui-button ui-button-secondary mt-4 text-[13px]"
-        >
+        <Button size="sm" onClick={onShowFiles} className="mt-4">
           {t('gitPanel.openFiles')}
-        </button>
+        </Button>
       ) : null}
     </div>
   );

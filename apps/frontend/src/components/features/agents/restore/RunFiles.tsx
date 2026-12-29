@@ -3,11 +3,11 @@
 import type { ComponentProps } from 'react';
 
 import { useT } from '@/components/providers';
+import { Button } from '@/components/ui/Button';
 import { PartWaiting } from '@/components/ui/PartWaiting';
 import { Tooltip } from '@/components/ui/Tooltip';
 import type { TranslationKey } from '@/lib/i18n/translate';
 import { onDemand } from '@/lib/onDemand';
-import { TURN_ACTION } from '../conversation/turnAction';
 import { isActiveJobState } from '../conversationJob';
 import { useRestores } from './FileRestoresProvider';
 import { RestoreIcon } from './RestoreIcon';
@@ -26,23 +26,21 @@ export function RestoreFilesAction({ jobId }: { jobId: string }) {
     : `restore.notSaved.${run.files_not_saved ?? 'failed'}`;
   return (
     <Tooltip content={t(reason ?? 'restore.tip')} onTouch={reason !== null}>
-      <button
-        type="button"
-        aria-disabled={reason ? true : undefined}
-        onClick={() => {
-          if (!reason)
-            restores.ask({
-              kind: 'restore',
-              id: crypto.randomUUID(),
-              jobId,
-              turn: run.turn_no ?? 1,
-            });
-        }}
-        className={`${TURN_ACTION} ui-button-held`}
+      <Button
+        look="quiet"
+        held={reason ? true : undefined}
+        onClick={() =>
+          restores.ask({
+            kind: 'restore',
+            id: crypto.randomUUID(),
+            jobId,
+            turn: run.turn_no ?? 1,
+          })
+        }
       >
         <RestoreIcon />
         {t('restore.action')}
-      </button>
+      </Button>
     </Tooltip>
   );
 }

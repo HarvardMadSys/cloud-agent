@@ -37716,6 +37716,17 @@
             ],
             "title": "Native Session Id"
           },
+          "outcome": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/WorkerSettledOutcome"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "How the turn ends if the lease expires before the finish. One that cannot be read is left out; without it, an expired lease fails the turn."
+          },
           "prompt_lost": {
             "default": false,
             "title": "Prompt Lost",
@@ -37759,6 +37770,36 @@
           "context_status"
         ],
         "title": "WorkerSandboxSettleRequest",
+        "type": "object"
+      },
+      "WorkerSettledOutcome": {
+        "description": "How the worker has decided that a turn ends, before its finish says the same.",
+        "properties": {
+          "detail": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Detail"
+          },
+          "state": {
+            "enum": [
+              "succeeded",
+              "failed",
+              "cancelled"
+            ],
+            "title": "State",
+            "type": "string"
+          }
+        },
+        "required": [
+          "state"
+        ],
+        "title": "WorkerSettledOutcome",
         "type": "object"
       },
       "WorkerTerminalSuspendRequest": {
