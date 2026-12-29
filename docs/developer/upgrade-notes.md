@@ -1078,8 +1078,11 @@ affected.
 `compute_defaults_revision` on `agent_runner_policy` and `settings_revision` on
 `agent_runner_hosts`, 0 for every row. The revision changes only the catalog and
 waits at most five seconds for each table's lock. The control plane being replaced
-serves on it, and what it saves meanwhile raises none of the three. The downgrade
-drops the columns.
+serves on it, and what it saves meanwhile raises none of the three. On each of its
+database connections, the first claim of an environment test or prebuild after the
+migration can fail once with `InvalidCachedStatementError`, and so can the step that
+binds a new compute server to its node. The server asks again, and the step is
+tried again from there. The downgrade drops the columns.
 
 ### Servers keep 5 GiB free for new sandboxes
 

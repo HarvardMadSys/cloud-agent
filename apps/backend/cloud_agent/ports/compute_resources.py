@@ -97,6 +97,7 @@ class ComputeResourceRepository(Protocol):
     async def compute_defaults_revision(self) -> int:
         """How often a saved compute default changed: a provider's form, the SSH key, Server setup.
 
+        A change whose record could not be written stands and is counted too.
         Read it before the values: they may be newer than the revision, never older.
         """
         ...

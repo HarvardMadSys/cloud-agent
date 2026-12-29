@@ -1231,10 +1231,12 @@ its target (`target_type`, `target_id`) and the user it affected
   server's turns at once, compute defaults, the SSH key, the Server setup values
   and autoscaling) is saved in one transaction with its row, which holds the
   fields that changed as `changes: {field: {previous, value}}` and the new
-  `revision` of what was changed. Of a secret it says only whether it was set,
-  replaced or cleared, and a text over 4,096 characters is cut there, with its
-  length and a hash. A save that changes no value adds no row and raises no
-  revision, except for autoscaling, whose every save starts a new revision.
+  `revision` of what was changed. When the row cannot be written, the change
+  stands and its revision is missing among the rows. Of a secret it says only
+  whether it was set, replaced or cleared, and a text over 4,096 characters is
+  cut there, with its length and a hash. A save that changes no value adds no
+  row and raises no revision, except for autoscaling, whose every save starts a
+  new revision.
   Values imported from a server's environment at its first contact are recorded
   as a service's change, by `service:host-settings-import`.
 - **Export.** The page's export reads the same route a page of 100 at a time
