@@ -186,6 +186,123 @@ def close_member_home_step(slot_id: int) -> MemberStep:
     )
 
 
+#: Set aside in one directory per root, by a name that nothing in the place could have foreseen.
+_SET_ASIDE = ".earlier-chat-"
+#: Within the limit of its step, so that the program is over once the step is, whoever ran it.
+_EMPTYING_S = 50
+
+#: Common to the two programs below. Neither starts a process: one that outlived the program would
+#: go on removing files of the chat that has the place by then.
+_EMPTYING = f"""\
+import errno, os, secrets, shutil, signal, stat, sys
+signal.alarm({_EMPTYING_S})
+os.umask(0o077)
+uid = os.getuid()
+def directory(path):
+    return stat.S_ISDIR(os.lstat(path).st_mode)
+def mine(path):
+    try:
+        return os.lstat(path).st_uid == uid
+    except FileNotFoundError:
+        # Another member's own, removed meanwhile.
+        return False
+def remove(path):
+    shutil.rmtree(path, ignore_errors=True)
+    if not os.path.lexists(path):
+        return
+    # A directory its owner may not write to, as in Go's module cache.
+    os.chmod(path, 0o700)
+    for folder, names, _ in os.walk(path):
+        for name in names:
+            inner = os.path.join(folder, name)
+            if directory(inner) and mine(inner):
+                os.chmod(inner, 0o700)
+    shutil.rmtree(path)
+"""
+
+#: Renames never follow a link, and take no time however much is there. A directory that an image
+#: layer holds, as after a checkpoint, cannot be renamed on overlayfs: it is removed at once.
+_SET_PLACE_ASIDE = (
+    _EMPTYING
+    + f"""\
+def set_aside(root, names):
+    if not names:
+        return
+    aside = os.path.join(root, {_SET_ASIDE!r} + secrets.token_hex(16))
+    os.mkdir(aside)
+    for number, name in enumerate(names):
+        path = os.path.join(root, name)
+        if directory(path) and not mine(path):
+            # Another user's directory can be renamed only where it is.
+            os.rename(path, f"{{aside}}-{{number}}")
+            continue
+        if directory(path):
+            os.chmod(path, 0o700)
+        try:
+            os.rename(path, os.path.join(aside, str(number)))
+        except OSError as exc:
+            if exc.errno != errno.EXDEV:
+                raise
+            remove(path)
+home, *collections = sys.argv[1:]
+if not os.path.lexists(home):
+    # The image makes every home: without one, no chat had the place.
+    sys.exit()
+if not directory(home) or not mine(home):
+    raise RuntimeError('member home is not private')
+os.chmod(home, 0o700)
+set_aside(home, os.listdir(home))
+if os.path.isdir('/etc/skel'):
+    shutil.copytree('/etc/skel', home, symlinks=True, dirs_exist_ok=True)
+    os.chmod(home, 0o700)
+for root in collections:
+    if os.path.lexists(root) and directory(root):
+        set_aside(root, [name for name in os.listdir(root) if mine(os.path.join(root, name))])
+"""
+)
+_REMOVE_SET_ASIDE = (
+    _EMPTYING
+    + f"""\
+for root in sys.argv[1:]:
+    if not os.path.lexists(root) or not directory(root):
+        continue
+    for name in os.listdir(root):
+        path = os.path.join(root, name)
+        if name.startswith({_SET_ASIDE!r}) and directory(path) and mine(path):
+            remove(path)
+"""
+)
+
+
+def empty_place_steps(slot_id: int) -> tuple[MemberStep, MemberStep]:
+    """Take what the chat that had a member slot before left in the homes private to its UID.
+
+    Only a chat that was deleted, or a Fork that failed, gives its slot back. Its settings, such
+    as a ``.gitconfig``, would apply to the next chat, whose CLI has the same UID and ``HOME``.
+    The first step sets everything aside and restores the home the image made, and the place is
+    not given to a chat without it. The second removes what was set aside. What it has no time
+    for is used by nothing, and goes the next time the place is emptied, or with the sandbox.
+    """
+    # The earlier chat may have run another CLI.
+    roots = (member_home(slot_id), *PRIVATE_MEMBER_HOME_COLLECTIONS)
+
+    def failed(stderr: bytes) -> DriverError:
+        return DriverError(
+            "member home could not be emptied: " + stderr.decode("utf-8", "replace")[-300:]
+        )
+
+    limit = _EMPTYING_S + 10
+    return (
+        MemberStep(("python3", "-I", "-c", _SET_PLACE_ASIDE, *roots), limit, failed),
+        MemberStep(
+            ("python3", "-I", "-c", _REMOVE_SET_ASIDE, *roots),
+            limit,
+            failed,
+            soft="files of an earlier chat not removed",
+        ),
+    )
+
+
 # The member's own home is image-created and must be its UID's alone. The CLI's homes beneath
 # it are created private, and one that is not the member's own (a link, another owner) is
 # refused rather than used.

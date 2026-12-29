@@ -13,16 +13,20 @@ const AHEAD = ['/v1/admin/accounts/signup-domains', '/v1/admin/account-mail'];
 
 /**
  * Not read ahead: they add up many records, or ask another service. So Usage is outlined on a first
- * visit, and Measurements opens with its samples and Overview without the week's usage.
+ * visit, Measurements opens with its samples, Models with its prices and without what a week cost,
+ * and Overview without the week's usage.
  */
 const HEAVY = [
   '/admin/agent/usage',
   '/admin/agent/profiling-runs/prun-1/summary',
+  '/admin/agent/operator-model-connections/oconn_0/usage',
   '/admin/agent/database-tools',
 ];
-const AHEAD_OF = ADMIN_TABS.filter(({ name }) => name !== 'Usage').map((tab) =>
-  tab.name === 'Measurements' ? { ...tab, answered: '2.5 ms' } : tab,
-);
+const FIRST: Record<string, string> = { Measurements: '2.5 ms', Models: '$3.00 / $15.00' };
+const AHEAD_OF = ADMIN_TABS.filter(({ name }) => name !== 'Usage').map((tab) => ({
+  ...tab,
+  answered: FIRST[tab.name] ?? tab.answered,
+}));
 
 /** Opens the Audit log, and waits until the other pages' reads have been sent. */
 async function openAdmin(page: Page) {

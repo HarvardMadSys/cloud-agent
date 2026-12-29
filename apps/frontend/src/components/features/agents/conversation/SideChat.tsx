@@ -299,7 +299,7 @@ function SideChatContent({
           current={current}
           presentation={presentation}
         />
-        <div ref={scroll.composerRef} className="sticky bottom-0 bg-white p-3 dark:bg-gray-900">
+        <div ref={scroll.composerRef} className="sticky bottom-0 bg-surface p-3">
           {scroll.awayFromBottom ? (
             <div className="mb-2 flex justify-end">
               <BackToBottom hasNewContent={scroll.hasNewContent} onReturn={scroll.returnToBottom} />

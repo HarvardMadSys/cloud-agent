@@ -33,8 +33,6 @@ export function useCollapseHeight(count: number, shape: unknown = 0) {
    * strip mounting with contents does not animate in.
    */
   const resting = useRef<number | null>(null);
-  /** Set from when an emptied strip has closed until it is unmounted or filled again. */
-  const closing = useRef(false);
   const counted = useRef(count);
   counted.current = count;
   /** Bumped when the contents resized on their own, to run the motion again. */
@@ -57,7 +55,6 @@ export function useCollapseHeight(count: number, shape: unknown = 0) {
 
   useLayoutEffect(() => {
     if (!mounted) {
-      closing.current = false;
       // The contents must exist to be measured: mount them, and grow from nothing in the next
       // effect.
       if (count > 0) {
@@ -69,11 +66,6 @@ export function useCollapseHeight(count: number, shape: unknown = 0) {
     const frame = frameRef.current;
     const content = contentRef.current;
     if (!frame || !content) return;
-    if (closing.current) {
-      // Something was attached after the strip closed but before it was unmounted: keep it mounted.
-      closing.current = false;
-      setMounted(true);
-    }
 
     // The ResizeObserver asks once the browser has drawn the new contents. With no motion to
     // follow, holding the old height would lay the composer out at a height it no longer has.
@@ -111,7 +103,6 @@ export function useCollapseHeight(count: number, shape: unknown = 0) {
       if (count === 0) {
         frame.style.height = '0px';
         frame.style.overflow = 'hidden';
-        closing.current = true;
         setMounted(false);
         return;
       }
