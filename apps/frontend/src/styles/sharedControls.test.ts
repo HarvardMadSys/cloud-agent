@@ -181,7 +181,7 @@ const RULES: { name: string; use: string; pattern: RegExp; allowed: Record<strin
     use: 'the coarse pointer rule in touch.css',
     // Written out only where the control is made smaller than its own 32px for a mouse.
     pattern:
-      /(?:["'`](?=[^"'`]*\bui-(?:button|icon-button|tab|input)\b)|<Button\b(?:(?!<\/?[A-Za-z])[\s\S])*?className=\{?["'`])(?=[^"'`]*pointer:coarse\)\]:min-h-11)(?![^"'`]*(?<=[\s"'`])min-h-\d)[^"'`]*["'`]/,
+      /["'`](?=[^"'`]*\bui-(?:button|icon-button|tab|input)\b)(?=[^"'`]*pointer:coarse\)\]:min-h-11)(?![^"'`]*\smin-h-\d)[^"'`]*["'`]/,
     allowed: {
       'components/features/settings/OfferedModels.tsx': 'one of its two sizes is smaller',
     },
@@ -189,17 +189,36 @@ const RULES: { name: string; use: string; pattern: RegExp; allowed: Record<strin
   {
     name: 'a height that a touch cannot enlarge',
     use: 'the 32px of the control itself',
-    pattern:
-      /(?:["'`][^"'`]*\bui-(?:button|icon-button|tab|input)\b|<Button\b(?:(?!<\/?[A-Za-z])[\s\S])*?className=\{?["'`])[^"'`]*(?<=[\s"'`])min-h-8\b/,
+    pattern: /["'`][^"'`]*\bui-(?:button|icon-button|tab|input)\b[^"'`]*\smin-h-8\b/,
     allowed: {},
   },
 ];
 
 /** A file without its comments, which may name what they describe. */
 const code = (file: string) =>
-  read(file)
-    .replace(/\/\*[\s\S]*?\*\//g, '')
-    .replace(/^\s*\/\/.*$/gm, '');
+  inFull(
+    read(file)
+      .replace(/\/\*[\s\S]*?\*\//g, '')
+      .replace(/^\s*\/\/.*$/gm, ''),
+  );
+
+/**
+ * The code with its class lists written out: the constants of the same file, and `ui-button` where
+ * `Button` or `buttonClass` adds it.
+ */
+function inFull(text: string) {
+  let full = text;
+  const constants = [...text.matchAll(/\bconst (\w+) =\s*["'`]([^"'`]*)["'`];/g)];
+  // The last first, since one may be made of those before it.
+  for (const [, name, list] of constants.reverse()) {
+    full = full
+      .replaceAll(`className={${name}}`, `className="${list}"`)
+      .replaceAll(`\${${name}}`, list);
+  }
+  return full
+    .replace(/\$\{buttonClass\([^)]*\)\}/g, 'ui-button')
+    .replace(/<Button\b(?:(?!<\/?[A-Za-z])[\s\S])*?className=\{?["'`]/g, '$&ui-button ');
+}
 
 const files = sources();
 
