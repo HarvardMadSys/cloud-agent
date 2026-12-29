@@ -7,8 +7,6 @@ export type FileChangesApi = Sent<ApiSchemas['FileChanges']>;
 
 export type FileRestoreApi = Sent<ApiSchemas['FileRestore']>;
 
-export type FilesNotSavedApi = NonNullable<ApiSchemas['AgentJobResponse']['files_not_saved']>;
-
 const path = (jobId: string) => `/v1/agent/jobs/${encodeURIComponent(jobId)}/files/restore`;
 
 const REFUSALS = {

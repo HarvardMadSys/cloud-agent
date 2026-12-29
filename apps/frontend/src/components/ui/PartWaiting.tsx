@@ -1,6 +1,7 @@
 'use client';
 
 import { useT } from '@/components/providers';
+import { Button } from '@/components/ui/Button';
 import { StatusLine } from '@/components/ui/ErrorText';
 import { usePageIsEarlier } from '@/lib/earlierRelease';
 import type { Waiting } from '@/lib/onDemand';
@@ -15,13 +16,9 @@ export function PartWaiting({ failed, retry }: Waiting) {
         {t(earlier ? 'deployment.earlier' : failed ? 'common.partFailed' : 'common.loading')}
       </StatusLine>
       {retry ? (
-        <button
-          type="button"
-          onClick={earlier ? () => window.location.reload() : retry}
-          className="ui-button ui-button-secondary mt-3"
-        >
+        <Button onClick={earlier ? () => window.location.reload() : retry} className="mt-3">
           {t(earlier ? 'deployment.reload' : 'common.retry')}
-        </button>
+        </Button>
       ) : null}
     </div>
   );

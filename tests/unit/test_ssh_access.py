@@ -291,8 +291,9 @@ def _servers(target: Path) -> list[str]:
 
 def _localize(payload: dict[str, Any], tmp_path: Path) -> dict[str, Any]:
     text = json.dumps(payload)
-    text = text.replace("/run/agent-members", str(tmp_path / "members"))
-    return json.loads(text.replace("/home/", str(tmp_path / "home") + "/"))
+    # First, as the test's own folder may be below /home.
+    text = text.replace("/home/", str(tmp_path / "home") + "/")
+    return json.loads(text.replace("/run/agent-members", str(tmp_path / "members")))
 
 
 def test_a_starting_member_gets_private_files_and_the_include_comes_first(

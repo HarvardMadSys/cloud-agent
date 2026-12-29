@@ -21,9 +21,16 @@ if TYPE_CHECKING:
     from collections.abc import AsyncIterator
 
 from cloud_agent.mcp.jsonrpc import JsonRpcError, MessageTooLarge
-from cloud_agent.mcp.models import AuthKind, AuthProfile, HeaderAuth
+from cloud_agent.mcp.models import (
+    HANDSHAKE_PROTOCOL_VERSIONS,
+    PREFERRED_PROTOCOL_VERSION,
+    SUPPORTED_PROTOCOL_VERSIONS,
+    AuthKind,
+    AuthProfile,
+    HeaderAuth,
+)
 from cloud_agent.mcp.net_policy import EgressPolicy, normalize_url
-from cloud_agent.mcp.protocol import ProtocolError
+from cloud_agent.mcp.protocol import ProtocolError, initialize_params, negotiate_version
 from cloud_agent.mcp.transports import (
     NOT_STREAMABLE_HTTP,
     RemoteTransportConfig,
@@ -275,6 +282,84 @@ class TestEraDetection:
         assert confirmed[0].headers["mcp-protocol-version"] == "2025-06-18"
         assert confirmed[0].headers["mcp-session-id"] == "sess-7"
         assert not transport.stateless
+        await client.aclose()
+
+    @pytest.mark.parametrize(
+        "answers", ["2025-06-18", "2025-03-26", "2024-11-05", None], ids=lambda v: v or "as asked"
+    )
+    async def test_a_server_of_an_earlier_revision_is_usable(self, answers: str | None) -> None:
+        """Servers built on an earlier SDK name their own revision; others repeat the client's."""
+        sent: list[tuple[str, str | None]] = []
+
+        def handler(request: httpx.Request) -> httpx.Response:
+            body = _json_body(request)
+            method = str(body.get("method"))
+            sent.append((method, request.headers.get("mcp-protocol-version")))
+            if method == "server/discover":
+                return httpx.Response(400, text="Bad Request: no session")
+            if method == "initialize":
+                agreed = answers or body["params"]["protocolVersion"]
+                return _reply(request, {"protocolVersion": agreed, "capabilities": {"tools": {}}})
+            if "id" not in body:
+                return httpx.Response(202)
+            return _reply(request, {"tools": []})
+
+        client = _client(handler)
+        transport, handshake = await connect_streamable(_config(), client=client)
+        expected = answers or "2025-11-25"
+        assert handshake.protocol_version == expected
+        assert await transport.request("tools/list") == {"tools": []}
+        assert sent[-1] == ("tools/list", expected)
+        await client.aclose()
+
+    @pytest.mark.parametrize("refuses", [True, False])
+    async def test_a_server_that_names_only_handshake_revisions_gets_the_handshake(
+        self, refuses: bool
+    ) -> None:
+        """It knows ``server/discover``, and says there what it speaks."""
+        methods: list[str] = []
+
+        def handler(request: httpx.Request) -> httpx.Response:
+            body = _json_body(request)
+            methods.append(str(body.get("method")))
+            if methods[-1] == "server/discover" and refuses:
+                error = {"code": -32022, "message": "no", "data": {"supported": ["2025-03-26"]}}
+                return httpx.Response(
+                    400, json={"jsonrpc": "2.0", "id": body["id"], "error": error}
+                )
+            if methods[-1] == "server/discover":
+                return _reply(request, {"supportedVersions": ["2025-03-26"], "capabilities": {}})
+            if methods[-1] == "initialize":
+                return _reply(request, {"protocolVersion": "2025-03-26", "capabilities": {}})
+            return httpx.Response(202)
+
+        client = _client(handler)
+        transport, handshake = await connect_streamable(_config(), client=client)
+        assert methods == ["server/discover", "initialize", "notifications/initialized"]
+        assert handshake.protocol_version == "2025-03-26"
+        assert not transport.stateless
+        await client.aclose()
+
+    def test_the_stateless_revision_is_never_offered_in_the_handshake(self) -> None:
+        assert PREFERRED_PROTOCOL_VERSION not in HANDSHAKE_PROTOCOL_VERSIONS
+        assert initialize_params()["protocolVersion"] == HANDSHAKE_PROTOCOL_VERSIONS[0]
+
+    def test_a_refusal_names_every_revision_the_platform_implements(self) -> None:
+        with pytest.raises(ProtocolError) as raised:
+            negotiate_version(["1999-01-01"])
+        for version in (*SUPPORTED_PROTOCOL_VERSIONS, *HANDSHAKE_PROTOCOL_VERSIONS):
+            assert version in str(raised.value)
+
+    @pytest.mark.parametrize("answers", ["2026-07-28", "1999-01-01", ""])
+    async def test_a_revision_without_a_known_handshake_is_refused(self, answers: str) -> None:
+        def handler(request: httpx.Request) -> httpx.Response:
+            if _json_body(request).get("method") != "initialize":
+                return httpx.Response(400, text="Bad Request: no session")
+            return _reply(request, {"protocolVersion": answers, "capabilities": {}})
+
+        client = _client(handler)
+        with pytest.raises(ProtocolError):
+            await connect_streamable(_config(), client=client)
         await client.aclose()
 
     async def test_an_unsupported_version_is_retried_once_with_one_it_offers(self) -> None:

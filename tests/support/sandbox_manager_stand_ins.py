@@ -180,6 +180,11 @@ class QuestionlessTurn:
         return []
 
     @staticmethod
+    def metered_events() -> list[object]:
+        """No request meter runs beside it."""
+        return []
+
+    @staticmethod
     def take_question_change() -> bool:
         """No question opened or closed."""
         return False

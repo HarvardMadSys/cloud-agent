@@ -40,6 +40,7 @@ from cloud_agent_host.archive.sandbox_archive_runtime import (
     _FinalArchiveMarker,
 )
 from cloud_agent_host.container.sandbox import SandboxError
+from cloud_agent_host.harness_event import HarnessEvent
 from cloud_agent_host.manager_api import terminal_manager
 from cloud_agent_host.resident_transport import ResidentTransport
 
@@ -856,7 +857,7 @@ class _WorkingTurn(QuestionlessTurn):
         self.ended = threading.Event()
 
     def lines(self) -> Iterator[Any]:
-        yield SimpleNamespace(event_type="message", payload={"text": "on it"}, raw_line="on it")
+        yield HarnessEvent(event_type="message", payload={"text": "on it"}, raw_line="on it")
         assert self.ended.wait(timeout=_WAIT_S)
 
     def interrupt(self) -> None:
