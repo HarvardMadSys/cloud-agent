@@ -1,15 +1,16 @@
 'use client';
 
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useState } from 'react';
 import { useRead } from '@/components/providers/useRead';
 import {
   getSshThreadBindings,
   replaceSshThreadBindings,
-  type SshBindingApi,
   type SshServerApi,
 } from '@/lib/api/sshServers';
+import { keptRead } from '@/lib/query/keptRead';
 import { getErrorMessage } from '@/lib/utils/errors';
 import { sshServers } from '../composerReads';
+import { useChatChoices } from '../useChatChoices';
 
 /**
  * One server in the composer's SSH list. Only one whose check passed can be turned on: until then
@@ -104,75 +105,26 @@ export function useComposerSsh(): ComposerSsh & { serverIds: string[] } {
   };
 }
 
+const chatBindings = keptRead(
+  'ssh-chat-bindings',
+  (_signal, threadId: string) => getSshThreadBindings(threadId),
+  { most: 0 },
+);
+
 /** An existing chat: each switch replaces its selection on the server, effective at once. */
 export function useThreadComposerSsh(threadId?: string): ComposerSsh {
-  const {
-    servers,
-    loading: serversLoading,
-    error: serversError,
-    reload: reloadServers,
-  } = useServers();
-  /** Null until they are read: no switch is shown before it is known. */
-  const [bindings, setBindings] = useState<SshBindingApi[] | null>(null);
-  const [loading, setLoading] = useState(false);
-  const [saving, setSaving] = useState(false);
-  const [error, setError] = useState<string | null>(null);
-  const generation = useRef(0);
-  const operation = useRef(false);
+  const account = useServers();
+  // Read when the menu opens, with the servers.
+  const chat = useChatChoices(chatBindings, threadId, { atOnce: false });
+  const enabled = new Set(chat.data?.filter((b) => b.enabled).map((b) => b.server_id));
 
-  const reloadBindings = useCallback(async () => {
-    if (!threadId || operation.current) return;
-    const request = ++generation.current;
-    setLoading(true);
-    setError(null);
-    try {
-      const found = await getSshThreadBindings(threadId);
-      if (request === generation.current) setBindings(found);
-    } catch (cause) {
-      if (request === generation.current) setError(getErrorMessage(cause));
-    } finally {
-      if (request === generation.current) setLoading(false);
-    }
-  }, [threadId]);
-
-  // A different chat starts empty; its selection is read when the menu opens.
-  useEffect(() => {
-    setBindings(null);
-    setSaving(false);
-    setError(null);
-    operation.current = false;
-    return () => {
-      generation.current += 1;
-    };
-  }, [threadId]);
-
-  const enabled = new Set(bindings?.filter((b) => b.enabled).map((b) => b.server_id));
-
-  const toggle = useCallback(
-    async (id: string, on: boolean) => {
-      if (!threadId || !bindings || operation.current) return;
-      operation.current = true;
-      const request = ++generation.current;
-      const next = new Set(bindings.filter((b) => b.enabled).map((b) => b.server_id));
-      if (on) next.add(id);
-      else next.delete(id);
-      setLoading(false);
-      setSaving(true);
-      setError(null);
-      try {
-        const result = await replaceSshThreadBindings(threadId, [...next]);
-        if (request === generation.current) setBindings(result);
-      } catch (cause) {
-        if (request === generation.current) setError(getErrorMessage(cause));
-      } finally {
-        if (request === generation.current) {
-          operation.current = false;
-          setSaving(false);
-        }
-      }
-    },
-    [bindings, threadId],
-  );
+  function toggle(id: string, on: boolean) {
+    if (!chat.data) return;
+    const next = new Set(enabled);
+    if (on) next.add(id);
+    else next.delete(id);
+    void chat.change((thread) => replaceSshThreadBindings(thread, [...next]));
+  }
 
   function asChoice(server: SshServerApi) {
     const selected = enabled.has(server.id);
@@ -181,15 +133,15 @@ export function useThreadComposerSsh(threadId?: string): ComposerSsh {
   }
 
   return {
-    choices: bindings ? servers.map(asChoice) : [],
-    loading: serversLoading || loading,
-    saving,
-    error: error ?? serversError,
+    choices: chat.data ? account.servers.map(asChoice) : [],
+    loading: account.loading || chat.loading,
+    saving: chat.saving,
+    error: chat.error ?? account.error,
     count: enabled.size,
     reload: () => {
-      reloadServers();
-      void reloadBindings();
+      account.reload();
+      chat.reload();
     },
-    toggle: (id, on) => void toggle(id, on),
+    toggle,
   };
 }
