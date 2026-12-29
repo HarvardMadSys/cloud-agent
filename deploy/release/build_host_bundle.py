@@ -1,8 +1,9 @@
 """Embed the reviewed Host build inputs with their control-plane release.
 
 A source archive for SSH bootstrap, not the artifact recipe. Holds only the
-backend packages and the Host build assets listed here, and needs only the
-standard library, so it runs in a clean Docker build stage.
+backend packages, the Host build assets listed here and the files that the
+sandbox image's Dockerfile copies, and needs only the standard library, so it
+runs in a clean Docker build stage.
 """
 
 from __future__ import annotations
@@ -11,9 +12,11 @@ import argparse
 import gzip
 import hashlib
 import io
+import itertools
 import json
 import os
 import re
+import shlex
 import sys
 import tarfile
 from pathlib import Path
@@ -28,6 +31,8 @@ PACKAGE_ROOTS = (
     "apps/backend/cloud_agent_host",
     "apps/backend/cloud_agent_shared",
 )
+#: Names the sandbox image's own inputs in its COPY instructions; see :func:`host_files`.
+SANDBOX_DOCKERFILE = "deploy/sandbox/Dockerfile.agent-sandbox"
 HOST_FILES = (
     ".dockerignore",
     "pyproject.toml",
@@ -43,28 +48,7 @@ HOST_FILES = (
     "deploy/host/agent-ssh-tunnel.sh",
     "deploy/host/Dockerfile.agent-runner",
     "deploy/host/Dockerfile.agent-ssh-tunnel",
-    "deploy/sandbox/Dockerfile.agent-sandbox",
-    "deploy/sandbox/build-kilo.sh",
-    "deploy/sandbox/kilo-project-config.patch",
-    "deploy/sandbox/install-runtimes.sh",
-    "deploy/sandbox/guest-observer.h",
-    "deploy/sandbox/guest-observer.bpf.c",
-    "deploy/sandbox/guest-observer.c",
-    "deploy/sandbox/member-window.c",
-    "deploy/sandbox/tool-mark.h",
-    "deploy/sandbox/tool-mark.c",
-    "deploy/sandbox/pi-freeinference",
-    "deploy/sandbox/opencode-freeinference",
-    "deploy/sandbox/kilo-freeinference",
-    "deploy/sandbox/pi-mcp-bridge.ts",
-    "deploy/sandbox/opencode-summary-pieces.ts",
-    "deploy/sandbox/provider-refusals.ts",
-    "deploy/sandbox/http-agent-live-bridge",
-    "deploy/sandbox/claude-session-fork",
-    "deploy/sandbox/member-process-reaper",
-    "deploy/sandbox/cloud-agent-browser",
-    "deploy/sandbox/cloud-agent-mcp",
-    "deploy/sandbox/codex-requirements.toml",
+    SANDBOX_DOCKERFILE,
 )
 _EXCLUDED_PART = re.compile(
     r"^(?:\.git|\.compute-secrets|\.env(?:\..*)?|__pycache__|"
@@ -99,9 +83,61 @@ def _checked_file(root: Path, name: str) -> Path:
     return path
 
 
+def _instructions(dockerfile: str) -> list[tuple[str, str]]:
+    """Each instruction's name in capitals and the rest of it, on one line."""
+    if re.search(r"(?im)^\s*#\s*escape\s*=", dockerfile):
+        raise HostBundleError(f"{SANDBOX_DOCKERFILE} sets another escape character")
+    # Docker drops comments and blank lines inside a continued instruction too.
+    lines = [line for line in dockerfile.splitlines() if re.match(r"\s*[^\s#]", line)]
+    joined = re.sub(r"\\[ \t]*\n", " ", "\n".join(lines))
+    split = [line.split(maxsplit=1) for line in joined.splitlines()]
+    return [(words[0].upper(), words[-1]) for words in split]
+
+
+def _mounts_the_tree(run: str) -> bool:
+    """Whether a RUN instruction binds the source tree: a mount of no other kind or stage."""
+    flags = itertools.takewhile(lambda word: word.startswith("--"), run.split())
+    mounts = [f",{flag.removeprefix('--mount=')}" for flag in flags if flag.startswith("--mount=")]
+    return any(
+        ",from=" not in mount and (",type=" not in mount or ",type=bind" in mount)
+        for mount in mounts
+    )
+
+
+def _copied_files(dockerfile: str) -> set[str]:
+    """The files of the source tree that the image takes.
+
+    Any other form of taking files raises, because the bundle would lack them.
+    """
+    names: set[str] = set()
+    for name, rest in _instructions(dockerfile):
+        words = shlex.split(rest) if name == "COPY" else []
+        if any(word.startswith("--from=") for word in words):
+            continue
+        sources = [word for word in words if not word.startswith("--")][:-1]
+        if (
+            name in {"ADD", "ONBUILD"}
+            or (name == "RUN" and _mounts_the_tree(rest))
+            or (name == "COPY" and not sources)
+            or any(re.search(r"[*?$<\[\\]", source) for source in sources)
+        ):
+            raise HostBundleError(
+                f"{SANDBOX_DOCKERFILE} may take files that the bundle would lack: {name} {rest}. "
+                "Name each file in a COPY instruction."
+            )
+        names.update(sources)
+    return names
+
+
+def host_files(root: Path) -> set[str]:
+    """The build assets: the listed ones, and those the sandbox image copies from the tree."""
+    dockerfile = _checked_file(root, SANDBOX_DOCKERFILE).read_text(encoding="utf-8")
+    return {*HOST_FILES, *_copied_files(dockerfile)}
+
+
 def source_files(root: Path) -> list[Path]:
     """Select only build assets and Python source within the approved packages."""
-    names = set(HOST_FILES)
+    names = host_files(root)
     for package in PACKAGE_ROOTS:
         _checked_file(root, f"{package}/__init__.py")
         for directory, children, files in os.walk(root / package, followlinks=False):

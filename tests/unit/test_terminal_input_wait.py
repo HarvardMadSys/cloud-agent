@@ -19,7 +19,7 @@ from types import SimpleNamespace
 import pytest
 from fastapi import HTTPException
 
-from cloud_agent_host.container import chat_sandbox_terminal
+from cloud_agent_host.container import sandbox_terminals
 from cloud_agent_host.container.sandbox import SandboxError
 from cloud_agent_host.manager_api import terminal_manager
 from cloud_agent_host.terminal_session import _TerminalSession
@@ -34,12 +34,12 @@ def _a_close_with_time(monkeypatch):
     """A close looks through every process of this machine, thousands of them where a sandbox has
     few, and a busy one runs the writer of a paste again late. A close that gives up on either
     leaves the writer of these tests waiting for good."""
-    monkeypatch.setattr(chat_sandbox_terminal, "_END_INPUT_S", 60)
-    program = chat_sandbox_terminal._END_WITH_INPUT
+    monkeypatch.setattr(sandbox_terminals, "_END_INPUT_S", 60)
+    program = sandbox_terminals._END_WITH_INPUT
     pause = "time.sleep(0.001 if unread else 0.02)"
     assert pause in program
     monkeypatch.setattr(
-        chat_sandbox_terminal,
+        sandbox_terminals,
         "_END_WITH_INPUT",
         program.replace(pause, "time.sleep(0.001 if unread else 0.5)"),
     )
@@ -54,12 +54,12 @@ def _terminal(*command: str):
         command, stdin=theirs, stdout=theirs, stderr=theirs, start_new_session=True
     )
     os.close(theirs)
-    manager = SimpleNamespace(
+    commands = SimpleNamespace(
         exec_capture=lambda *_a, **_k: SimpleNamespace(returncode=0),
         backend=SimpleNamespace(gid=os.getgid()),
     )
-    process = chat_sandbox_terminal._RetainedTerminalProcess(
-        child, manager=manager, spec=None, pidfile="/unused", input_fd=ours
+    process = sandbox_terminals._RetainedTerminalProcess(
+        child, commands=commands, spec=None, pidfile="/unused", input_fd=ours
     )
     session = _TerminalSession(
         terminal_id="term_1", process=process, rows=24, cols=80, now=time.monotonic()
@@ -107,7 +107,7 @@ def _reader(count: int, *, each: int, pause: float, first: float = 0.0) -> tuple
 
 def test_a_paste_nothing_reads_is_reported_and_the_terminal_can_be_paused(monkeypatch):
     """``sleep`` stands for a dev server: it runs in the foreground and never reads its input."""
-    monkeypatch.setattr(chat_sandbox_terminal, "_INPUT_WAIT_S", 0.5)
+    monkeypatch.setattr(sandbox_terminals, "_INPUT_WAIT_S", 0.5)
     refused: list[str] = []
     with _terminal("sleep", "60") as session:
         assert _ends(_started(_refused, session, _PASTE * 10, refused), 10)
@@ -119,7 +119,7 @@ def test_a_paste_nothing_reads_is_reported_and_the_terminal_can_be_paused(monkey
 
 def test_a_program_that_reads_slowly_gets_the_whole_paste(monkeypatch):
     """It takes longer than input waits for one that takes nothing, and never stops that long."""
-    monkeypatch.setattr(chat_sandbox_terminal, "_INPUT_WAIT_S", 1.0)
+    monkeypatch.setattr(sandbox_terminals, "_INPUT_WAIT_S", 1.0)
     paste = _PASTE * 4
     with _terminal(*_reader(len(paste), each=4096, pause=0.05, first=0.4)) as session:
         began = time.monotonic()
@@ -130,7 +130,7 @@ def test_a_program_that_reads_slowly_gets_the_whole_paste(monkeypatch):
 
 
 def test_a_paste_that_is_read_too_slowly_ends_at_the_limit(monkeypatch):
-    monkeypatch.setattr(chat_sandbox_terminal, "_INPUT_LIMIT_S", 0.5)
+    monkeypatch.setattr(sandbox_terminals, "_INPUT_LIMIT_S", 0.5)
     refused: list[str] = []
     with _terminal(*_reader(10**9, each=1024, pause=0.05)) as session:
         assert _ends(_started(_refused, session, _PASTE * 20, refused), 10)
@@ -139,13 +139,13 @@ def test_a_paste_that_is_read_too_slowly_ends_at_the_limit(monkeypatch):
 
 def test_what_was_cut_is_ended_before_any_further_input(monkeypatch):
     """The rest of a character and the end of the paste go out as soon as there is room."""
-    monkeypatch.setattr(chat_sandbox_terminal, "_INPUT_WAIT_S", 0.2)
+    monkeypatch.setattr(sandbox_terminals, "_INPUT_WAIT_S", 0.2)
     paste = b"\x1b[200~" + "\u20ac".encode() * 100_000 + b"\x1b[201~"
     # A pipe is full to the byte, where a PTY may still take a few.
     theirs, ours = os.pipe()
     child = subprocess.Popen(["sleep", "60"])
-    process = chat_sandbox_terminal._RetainedTerminalProcess(
-        child, manager=None, spec=None, pidfile="/unused", input_fd=ours
+    process = sandbox_terminals._RetainedTerminalProcess(
+        child, commands=None, spec=None, pidfile="/unused", input_fd=ours
     )
     try:
         with pytest.raises(SandboxError, match="Part of what"):
@@ -179,7 +179,7 @@ def test_what_was_cut_is_ended_before_any_further_input(monkeypatch):
     ],
 )
 def test_the_end_that_cut_input_needs(before, data, sent, ending):
-    typed = chat_sandbox_terminal._TypedInput()
+    typed = sandbox_terminals._TypedInput()
     typed.sent(before)
     assert typed.cut(data, sent) == ending
     assert not typed.pasting
@@ -208,7 +208,7 @@ def test_closing_a_terminal_does_not_wait_for_its_input():
             process._process.kill()
             return SimpleNamespace(returncode=0)
 
-        process._manager.exec_capture = hang_up
+        process._commands.exec_capture = hang_up
         assert _ends(_started(session.close), 10)
         assert ended == [True]
     assert refused == ["terminal is closed"]
@@ -230,7 +230,7 @@ def _closable(tmp_path, *command: str, canonical: bool = False):
             subprocess.run(["stty", "sane", "-echo"], stdin=process._input_fd, check=True)
         pidfile.write_text(f"{process._process.pid}\n")
         process._pidfile = str(pidfile)
-        process._manager.exec_capture = _run_here
+        process._commands.exec_capture = _run_here
         yield session
 
 
@@ -407,10 +407,10 @@ def test_a_close_of_a_paused_terminal_leaves_nothing_paused(tmp_path, cut):
 
 @pytest.mark.parametrize("fault", ["raise MemoryError", "os.kill(os.getpid(), signal.SIGKILL)"])
 def test_nothing_stays_stopped_when_the_close_is_interrupted(tmp_path, monkeypatch, fault):
-    program = chat_sandbox_terminal._END_WITH_INPUT
+    program = sandbox_terminals._END_WITH_INPUT
     assert "    cut = discard()\n" in program
     monkeypatch.setattr(
-        chat_sandbox_terminal,
+        sandbox_terminals,
         "_END_WITH_INPUT",
         program.replace("    cut = discard()\n", f"    {fault}\n"),
     )
@@ -421,7 +421,7 @@ def test_nothing_stays_stopped_when_the_close_is_interrupted(tmp_path, monkeypat
 
 
 def test_input_stays_when_its_readers_cannot_be_stopped(tmp_path, monkeypatch):
-    monkeypatch.setattr(chat_sandbox_terminal, "_END_INPUT_S", 0)
+    monkeypatch.setattr(sandbox_terminals, "_END_INPUT_S", 0)
     got = tmp_path / "got"
     with _closable(
         tmp_path, "sh", "-c", 'sleep 1; head -c 5 > "$0"; sleep 60', str(got)
@@ -468,7 +468,7 @@ def test_a_terminal_whose_shell_is_gone_closes_although_its_client_stays(tmp_pat
     with _terminal("sleep", "60") as client:
         process = client._process
         process._pidfile = str(pidfile)
-        process._manager.exec_capture = _run_here
+        process._commands.exec_capture = _run_here
         client.close()
         assert client.state == "closed"
         assert process._process.poll() is not None
@@ -482,7 +482,7 @@ def test_a_terminal_closed_before_its_shell_wrote_the_pidfile_waits_for_it(tmp_p
     with _terminal("sleep", "60") as session:
         process = session._process
         process._pidfile = str(pidfile)
-        process._manager.exec_capture = _run_here
+        process._commands.exec_capture = _run_here
         closing = _started(session.close)
         assert not _ends(closing, 0.5)
         pidfile.write_text(f"{process._process.pid}\n")
@@ -498,7 +498,7 @@ def test_a_terminal_whose_shell_ended_by_itself_closes_although_its_client_stays
     pidfile.write_text(f"{shell.pid}\n")
     with _terminal("sleep", "60") as client:
         client._process._pidfile = str(pidfile)
-        client._process._manager.exec_capture = _run_here
+        client._process._commands.exec_capture = _run_here
         client.close()
         assert client.state == "closed"
 

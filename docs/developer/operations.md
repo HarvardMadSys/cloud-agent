@@ -3245,7 +3245,12 @@ lost needs no record. For a chat whose last run was cut short, a checkpoint that
 the turn before that run is enough: the start fence shows that it was taken after the
 run, and the new host goes on from the session the control plane recorded. Other groups stay bound to the removed host and
 continue only if it is enrolled again; the admin sandbox page shows which is
-which. A provider confirming that a node terminated, or a host
+which. **Remove server** asks first when no other host can restore the covered groups now,
+and when groups that left another host would lose the last host that can.
+Add another host before you remove the last one, also when that one is dead: its
+chats then go on from their checkpoints. A host never takes back a group it left,
+so chats that wait after the only host was removed and enrolled again go on by
+themselves once another host is there. A provider confirming that a node terminated, or a host
 [moving out before its lease ends](operations-compute.md#moving-sandboxes-out-before-a-lease-ends),
 also turns covered groups `cold`.
 

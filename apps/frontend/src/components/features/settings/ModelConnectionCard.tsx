@@ -30,7 +30,11 @@ import { useMountedRef } from '@/lib/useMountedRef';
 
 import { canRecheck, RecheckButton, recheckFailure, type RecheckError } from './ModelRecheck';
 import { ModelRows } from './ModelStatusList';
-import { nearby, OfferedModels, type AddFailure } from '@/components/features/agents/models/OfferedModels';
+import {
+  nearby,
+  OfferedModels,
+  type AddFailure,
+} from '@/components/features/agents/models/OfferedModels';
 import type { Operate } from '@/components/features/agents/models/connectionOps';
 import { StatusText } from '@/components/ui/StatusText';
 

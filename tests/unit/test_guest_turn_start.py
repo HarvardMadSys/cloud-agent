@@ -25,7 +25,8 @@ from tests.unit.test_guest_observer import (
 )
 from tests.unit.test_member_process_reaper import HELPER as REAPER
 
-from cloud_agent_host.container.chat_sandbox import MEMBER_UID_BASE, ChatSandboxManager
+from cloud_agent_host.container.chat_sandbox import ChatSandboxManager
+from cloud_agent_host.container.chat_sandbox_models import MEMBER_UID_BASE
 from cloud_agent_host.container.sandbox import KATA_RUNTIME, ContainerBackend, SandboxError
 from cloud_agent_host.observe import guest_observer
 from cloud_agent_host.observe.guest_observer import (

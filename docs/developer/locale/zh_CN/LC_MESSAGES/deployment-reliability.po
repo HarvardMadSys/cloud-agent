@@ -1654,3 +1654,26 @@ msgstr ""
 "自己的拒绝，比如分支保护、推送保护或缺少 App 权限，只会出现在对话记录中。见 [GitHub 中继](operations.md#the-"
 "github-relay)。"
 
+msgid "`queued_for_removed_host`"
+msgstr "`queued_for_removed_host`"
+
+msgid ""
+"At least one waiting turn belongs to a chat whose sandbox is on a host "
+"that was removed before the sandbox was saved. `host_removed` counts "
+"these turns, and no other count includes them. The admin console and the "
+"log line (`removed_servers`) name the hosts. Such a turn starts only if "
+"that host is enrolled again, and its owner is told so. Other alarms are "
+"reported first."
+msgstr ""
+"至少有一个等待中的轮次属于这样的对话：它的沙箱所在的主机在沙箱保存之前就被移除了。`host_removed` "
+"是这些轮次的数量，其他计数都不包含它们。管理后台和日志行（`removed_servers`）会列出这些主机的名字。只有该主机重新注册后，这样的轮次才会开始，其所有者会看到这一说明。其他告警优先报告。"
+
+msgid "`removed_host_not_waited_for`"
+msgstr "`removed_host_not_waited_for`"
+
+msgid ""
+"`queued_for_removed_host` ended: no turn waits for a removed host any "
+"more. The host was enrolled again, or the waiting messages were "
+"cancelled."
+msgstr "`queued_for_removed_host` 已结束：不再有轮次等待已移除的主机。该主机已重新注册，或者等待中的消息已被取消。"
+

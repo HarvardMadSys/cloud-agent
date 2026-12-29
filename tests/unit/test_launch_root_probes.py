@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import io
+import re
 import tarfile
 import threading
 from pathlib import Path
@@ -311,13 +312,15 @@ def test_a_retained_container_gets_this_hosts_program_whatever_its_image_holds(
 
 
 def test_the_runner_image_holds_every_helper_it_installs():
-    copied = (REPO_ROOT / "deploy/host/Dockerfile.agent-runner").read_text()
+    dockerfile = (REPO_ROOT / "deploy/host/Dockerfile.agent-runner").read_text()
+    sources = re.findall(r"deploy/sandbox/[^\s\\]+", dockerfile)
+    copied = {path.name for source in sources for path in REPO_ROOT.glob(source)}
     names = {
         FORK_HELPER,
         Path(GATEWAY).name,
         *(name for names in mcp_helpers._HELPERS.values() for name in names),
     }
-    assert [name for name in sorted(names) if f"deploy/sandbox/{name}" not in copied] == []
+    assert copied == names
 
 
 def test_a_failed_adapter_install_is_not_remembered(monkeypatch):

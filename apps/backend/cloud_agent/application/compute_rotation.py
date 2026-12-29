@@ -31,6 +31,7 @@ from cloud_agent.application.compute_archive_room import (
 )
 from cloud_agent.application.compute_clock import moment as _moment, now as _now
 from cloud_agent.application.compute_creation_progress import UNLISTED_SINCE
+from cloud_agent.application.compute_drain import work_left
 from cloud_agent.application.compute_release import (
     NEVER_CREATED,
     recorded_evidence,
@@ -866,7 +867,7 @@ class ComputeRotation:
         slot: dict[str, Any],
         fits: Callable[[], Awaitable[bool]],
     ) -> bool:
-        """Pause claims at a quiet moment, or at the deadline, and wait for running turns.
+        """Pause claims at a quiet moment, or at the deadline, and wait for what runs.
 
         ``fits`` asks the servers, which may hang, so it goes before the pause where it can.
         """
@@ -876,33 +877,33 @@ class ComputeRotation:
         now = _now()
         expires = _moment(allocation.get("expires_at"))
         deadline = await self._drain_deadline(host, expires) if expires is not None else now
-        running = await self.repository.running_attempts(host=host)
+        switch_by = self.switch_deadline(expires) if expires is not None else None
+        running = await work_left(self.repository, host, switch_by=switch_by)
         if not result.get("hold_set"):
-            if running and now < deadline:
+            if any(running) and now < deadline:
                 await self.steps.wait(
                     operation,
                     "waiting_for_idle",
-                    f"Waiting for a moment with no running turn (until {deadline:%H:%M} UTC).",
+                    f"Waiting for {running} to finish (until {deadline:%H:%M} UTC).",
                     retry=15,
                 )
                 return False
             if not await fits():
                 return False
             await self._pause_claims(operation, allocation, slot)
-            running = await self.repository.running_attempts(host=host)
-        if running:
+            running = await work_left(self.repository, host, switch_by=switch_by)
+        if any(running):
             if expires is not None and expires - now <= _LATE_DRAIN:
                 await self.steps.alert(
                     operation,
                     "compute_rotation_drain_overdue",
                     host=host,
-                    reason=f"{running}_running",
+                    reason=f"{running.turns}_running",
                 )
             await self.steps.wait(
                 operation,
                 "draining",
-                f"New work is paused; waiting for {running} running "
-                f"{'turn' if running == 1 else 'turns'} to finish.",
+                f"New work is paused; waiting for {running} to finish.",
                 retry=15,
             )
             return False
