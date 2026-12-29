@@ -14,7 +14,7 @@ from cloud_agent.api import usage
 from cloud_agent.api._owner_auth import require_agent_owner
 from cloud_agent.api.deps import get_storage
 from cloud_agent.domain.attempt_totals import TOKEN_COUNTS
-from cloud_agent.ports.trajectories import OwnTurn
+from cloud_agent.domain.trajectory import OwnTurn
 
 VERSION = "00000000000000000042.999999"
 
