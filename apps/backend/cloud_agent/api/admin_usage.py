@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from datetime import timedelta
 from typing import TYPE_CHECKING, Any, Protocol
 
 from fastapi import Depends, HTTPException, Query, Request
@@ -20,6 +21,7 @@ from cloud_agent.usage.admin_usage import (
     MAX_USAGE_RESPONSE_BYTES,
     AdminUsageAccount,
     AdminUsageBreakdown,
+    AdminUsageDayCost,
     AdminUsagePreviousCost,
     AdminUsageProvidedCost,
     AdminUsageResponse,
@@ -160,6 +162,7 @@ async def _add_provided_cost(
         model=model,
         user_ids=_ranked_keys(response.by_user),
         models=_ranked_keys(response.by_model),
+        by_day=True,
     )
     # Whole UTC days before this window's: the previous window would share the day this one
     # starts in.
@@ -171,6 +174,7 @@ async def _add_provided_cost(
         model=model,
         user_ids=[],
         models=[],
+        by_day=False,
     )
     response.provided_cost = _provided_cost(rows, days, before_rows, before)
 
@@ -181,13 +185,28 @@ def _total(rows: list[dict[str, Any]]) -> dict[str, Any]:
     return total or {"cost_microusd": 0, "requests": 0, "estimated_requests": 0}
 
 
+def _cost_by_day(rows: list[dict[str, Any]], days: tuple[date, date]) -> list[AdminUsageDayCost]:
+    """Every day of ``days``, one without a recorded request included."""
+    recorded = {row["day"]: row for row in rows if row["level"] == "day"}
+    nothing = {"cost_microusd": 0, "requests": 0}
+    count = (days[1] - days[0]).days + 1
+    return [
+        AdminUsageDayCost(
+            date=day.isoformat(),
+            cost_microusd=int(recorded.get(day, nothing)["cost_microusd"]),
+            requests=int(recorded.get(day, nothing)["requests"]),
+        )
+        for day in (days[0] + timedelta(days=at) for at in range(count))
+    ]
+
+
 def _provided_cost(
     rows: list[dict[str, Any]],
     days: tuple[date, date],
     before_rows: list[dict[str, Any]],
     before: tuple[date, date],
 ) -> AdminUsageProvidedCost:
-    """Shape the relay's rows: their sum, each ranked account's and model's part, the days before."""
+    """Shape the relay's rows: their sum, its part of each ranked key and day, the days before."""
     total = _total(rows)
     previous = _total(before_rows)
     return AdminUsageProvidedCost(
@@ -202,6 +221,7 @@ def _provided_cost(
         by_model={
             str(row["model"]): int(row["cost_microusd"]) for row in rows if row["level"] == "model"
         },
+        by_day=_cost_by_day(rows, days),
         previous=AdminUsagePreviousCost(
             first_day=before[0],
             last_day=before[1],

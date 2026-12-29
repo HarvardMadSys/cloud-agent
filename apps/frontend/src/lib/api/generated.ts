@@ -763,6 +763,12 @@ export interface ApiSchemas {
     until: string;
     usage: ApiSchemas['AdminUsageAggregate'];
   };
+  /** The provided models' cost of one whole UTC day, up to now for today. */
+  AdminUsageDayCost: {
+    cost_microusd: number;
+    date: string;
+    requests: number;
+  };
   /** One breakdown row; its key is the complete stored identity. */
   AdminUsageGroup: {
     key?: string | null;
@@ -785,6 +791,7 @@ export interface ApiSchemas {
    * connection is billed by that owner's provider and is not in it.
    */
   AdminUsageProvidedCost: {
+    by_day?: ApiSchemas['AdminUsageDayCost'][];
     by_model?: Record<string, number>;
     by_user?: Record<string, number>;
     cost_microusd: number;
