@@ -2706,6 +2706,7 @@ drawing one by hand:
 | A list of short entries | [`ListField`](../../apps/frontend/src/components/ui/ListField.tsx) | Enter or a comma adds an entry, and pasted text adds each of its parts. `ordered` lets an entry be moved |
 | A search box | [`SearchField`](../../apps/frontend/src/components/ui/SearchField.tsx) | [`useSearchText`](../../apps/frontend/src/lib/useSearchText.ts) sends what is typed: after a pause, without the spaces around it, and at once when the box is emptied |
 | A dialog | [`DialogFrame`](../../apps/frontend/src/components/ui/DialogFrame.tsx) | A press outside closes it until something is typed; `closeOnScrim={false}` never lets it |
+| One entry of a list, over its page | [`Drawer`](../../apps/frontend/src/components/ui/Drawer.tsx) | A dialog at the window's right edge, which covers a phone |
 | A question before an action | [`useConfirm`](../../apps/frontend/src/components/ui/useConfirm.tsx), [`ConfirmInline`](../../apps/frontend/src/components/ui/ConfirmInline.tsx) | The first asks in a dialog, the second in the row it is about. Focus starts on Cancel |
 | What Escape closes | [`useEscape`](../../apps/frontend/src/components/ui/escapeLayers.ts) | One press closes one layer. Popups are asked first, then panes, then the page, which stops the run. `DialogFrame` and the menus are layers already |
 | The top of a page | [`PageHeader`](../../apps/frontend/src/components/ui/PageHeader.tsx) | The title, what the page is for, `BackLink` and the actions |
@@ -2722,6 +2723,7 @@ drawing one by hand:
 | A data table | [`TableScroll`](../../apps/frontend/src/components/ui/TableScroll.tsx), [`dataTable`](../../apps/frontend/src/components/ui/dataTable.ts), [`SortMark`](../../apps/frontend/src/components/ui/SortMark.tsx) | The box scrolls sideways and keeps the first column in view |
 | The menu of a section, such as Settings and Admin | [`SectionSidebar`](../../apps/frontend/src/components/features/agents/sidebar/SectionSidebar.tsx) | The bar beside the current row slides to the next one |
 | A button that is only an icon | [`IconButton`](../../apps/frontend/src/components/ui/IconButton.tsx), [`RefreshButton`](../../apps/frontend/src/components/ui/RefreshButton.tsx), [`RowMenu`](../../apps/frontend/src/components/ui/RowMenu.tsx) | 32px, or 44px under a finger. `RowMenu` holds a row's less frequent actions |
+| A button with words that opens a menu | [`MenuButton`](../../apps/frontend/src/components/ui/MenuButton.tsx) | For the ways to do one thing, such as Export. `note` is a line that holds for all of them |
 | Copying | [`CopyButton`](../../apps/frontend/src/components/ui/CopyButton.tsx) | `useCopy` in `CopyFeedback.tsx` for a button of its own |
 | A script, an output or a record | [`CodeBox`](../../apps/frontend/src/components/ui/CodeBox.tsx) | Scrolls once it is too long, and Tab then stops at it |
 | The head of a side pane | [`PaneHeader`](../../apps/frontend/src/components/ui/PaneHeader.tsx) |  |
@@ -2736,6 +2738,28 @@ An admin page is an [`AdminPage`](../../apps/frontend/src/app/(agents)/admin/Adm
 a `ReadNotice`, which says so when the page still shows the answer from before.
 A list read page by page is a `CursorList`, or has an `OffsetPager` where the
 page is an offset into it. Its filters are kept in the address by `useQueryFilters`.
+Where a row opens in a drawer, its third argument names the open row, and Back
+then closes the drawer.
+
+A list that is a page of its own is put together from
+[`components/features/admin/list`](../../apps/frontend/src/components/features/admin/list).
+`ListHead` is the title with its actions and tabs. Under it a `ListArea` holds
+the `ListToolbar` and the `ListTable`:
+
+- The toolbar is one line: the search, the views, and at the far end Filter and
+  Refresh. Whatever else narrows or orders the list is a `ListFilter`, made by
+  `choiceFilter`, `textFilter` or `linkFilter`. It stands in the panel behind
+  Filter, applies at once, and is named under the bar while it applies.
+- The table has the outline, the failure and the empty list too. While other
+  rows are read, the ones on screen stay, dimmed. A row opens where its
+  `RowName` leads, wherever it is pressed: a page, or a `Drawer` whose entry is
+  in the address.
+- A column with `folds` goes in a narrower list. The Tailwind variants
+  `list-narrow` and `list-phone` follow the width of the `ListArea`, not of the
+  window, because the sidebar can be open, closed or dragged.
+- `ListStale` stands over rows from an earlier read once a later one failed.
+- `ListWordsProvider` gives the parts their words on a page in the
+  administrator's language.
 
 Values that an administrator changes use the parts in
 [`features/admin/values`](../../apps/frontend/src/components/features/admin/values).
