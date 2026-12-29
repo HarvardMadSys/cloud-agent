@@ -45,6 +45,20 @@ class Span:
     ended: int | None = None
 
 
+@dataclass(frozen=True, slots=True, kw_only=True)
+class Content:
+    """What went into a span, what came out of it, and what else its records say, by name.
+
+    These can be large, so a span itself has none of them.
+    """
+
+    input: Any = None
+    #: Of an open span, the text it has grown so far.
+    output: Any = None
+    #: A later value counts, as it does for a fact.
+    data: Mapping[str, Any] = field(default_factory=dict)
+
+
 def fold(records: Iterable[tuple[int, Record]]) -> dict[int, Span]:
     """The spans, by number, that an attempt's records add up to, each with its place in the log."""
     spans = {ATTEMPT: _unopened(ATTEMPT, 0)}
@@ -129,24 +143,43 @@ def _milliseconds(moment: datetime) -> int:
     return (moment - _EPOCH) // _MILLISECOND
 
 
-def outputs(records: Iterable[tuple[int, Record]]) -> dict[int, Any]:
-    """What came out of each span that has an output: that of its end, or else the text it grew."""
-    pieces: dict[int, list[str]] = {}
-    held: dict[int, Any] = {}
-    known, over = {ATTEMPT}, set()
-    for _, record in records:
-        no = record.no
+def contents(records: Iterable[tuple[int, Record]]) -> dict[int, Content]:
+    """What each span that an attempt's records add up to has beside its times and facts.
+
+    Its output is that of its end, or else the text it grew. A record that changes nothing of a
+    span says nothing here either.
+    """
+    spans = {ATTEMPT: _unopened(ATTEMPT, 0)}
+    held: dict[int, Content] = {ATTEMPT: Content()}
+    pieces: dict[int, list[tuple[str, bool]]] = {}
+    for position, record in records:
+        no, span = record.no, spans.get(record.no)
         if isinstance(record, Grow):
-            if no in known and no not in over:
-                kept = [] if record.reset else pieces.get(no, [])
-                kept.append(record.text)
-                pieces[no] = kept
+            if span is not None and span.state == "open":
+                pieces.setdefault(no, []).append((record.text, record.reset))
             continue
-        counts = no not in known if isinstance(record, Open) else no not in over
-        known.add(no)
-        if isinstance(record, Note) or not counts or record.state == "open":
-            continue
-        over.add(no)
-        if record.output is not None:
-            held[no] = record.output
-    return {no: "".join(texts) for no, texts in pieces.items()} | held
+        spans[no] = apply(span, record, position)
+        content = held.get(no, Content())
+        if isinstance(record, Open):
+            if span is None:
+                held[no] = Content(input=record.input, output=record.output, data=record.data)
+        elif isinstance(record, Note):
+            held[no] = replace(content, data={**content.data, **record.data})
+        elif span is None or span.state == "open":
+            data = {**content.data, **record.data}
+            held[no] = replace(content, output=record.output, data=data)
+    for no, texts in pieces.items():
+        if held[no].output is None:
+            held[no] = replace(held[no], output=grown(texts))
+    return held
+
+
+def grown(pieces: Iterable[tuple[str, bool]]) -> str:
+    """The text that a span's pieces add up to, each with whether it replaces those before it."""
+    kept: list[str] = []
+    for text, reset in pieces:
+        if reset:
+            kept.clear()
+        kept.append(text)
+    # Once, since joining at each piece copies a long text every time.
+    return "".join(kept)

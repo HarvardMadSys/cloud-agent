@@ -443,7 +443,7 @@ async def test_event_streams_also_tell_nginx_not_to_buffer_them() -> None:
         assert response.media_type == "text/event-stream"
         assert response.headers["x-accel-buffering"] == "no"
     # The terminal relay answers with the job stream's headers.
-    assert workspace._SSE_HEADERS is threads._SSE_HEADERS
+    assert workspace.SSE_HEADERS is threads.SSE_HEADERS
 
 
 # --- Compression --------------------------------------------------------------

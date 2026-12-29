@@ -2,11 +2,28 @@
 
 from __future__ import annotations
 
-from typing import TYPE_CHECKING, Any, override
+import json
+from itertools import groupby
+from operator import itemgetter
+from typing import TYPE_CHECKING, Any, Final, override
 
-from cloud_agent.domain.trajectory import AttemptTime, AttemptTrajectory
+from cloud_agent.domain.trajectory import (
+    AttemptLog,
+    AttemptTime,
+    AttemptTrajectory,
+    HistoryPage,
+    HistoryPlace,
+    LogPlace,
+    StoredRecord,
+    ToldSpan,
+    TurnNews,
+    TurnState,
+)
 from cloud_agent.ports.trajectories import Trajectories
+from cloud_agent.storage._sql.jobs import WAITING_FOR_SIGN_IN_SQL
 from cloud_agent.storage._sql.trajectory import SPAN_COLUMNS_SQL, span_of_row
+from cloud_agent_shared.storable_fields import BIGINT_MAX
+from cloud_agent_shared.trajectory.spans import grown
 
 if TYPE_CHECKING:
     from collections.abc import Collection, Sequence
@@ -72,6 +89,136 @@ _SPANS_SQL = f"""
     LIMIT $3
 """
 
+#: What a conversation is read without: there can be more of these than of all else, and the
+#: measurements of an attempt show them.
+_NOT_TOLD: Final = ("process", "request")
+#: What has a text that arrives in pieces. An event can have one too, which nobody is shown before
+#: they ask for its records.
+_GROWS: Final = frozenset({"text", "thinking", "tool"})
+#: A page ends with the span or record that takes its texts past this many bytes. It is held until
+#: its reader has it.
+_PAGE_BYTES: Final = 4 * 1024 * 1024
+#: The same limit for a live stream's page, which a slow reader keeps for longer. An account may
+#: have many streams open, and Python keeps text with an emoji at four bytes a character.
+_NEWS_BYTES: Final = 1024 * 1024
+#: How many rows a page reads at a time, each of which can be large.
+_ROWS_PER_READ: Final = 50
+#: The same for a stream. One that keeps up needs one read.
+_RECORDS_PER_READ: Final = 16
+#: The most attempts of one page. A turn has one, unless its host was lost.
+_ATTEMPTS_PER_PAGE: Final = 100
+
+_OWNED_THREAD_SQL = """
+    SELECT job.thread_id FROM agent_jobs job
+    JOIN agent_threads thread ON thread.id = job.thread_id
+    WHERE job.id = $1 AND job.user_id = $2 AND thread.deleted_at IS NULL
+"""
+
+#: The attempts a page may have, the newest first, and where the log of each ends.
+_LOGS_SQL = """
+    SELECT a.id, COALESCE(
+        (SELECT MAX(seq) FROM agent_records WHERE attempt_id = a.id), 0
+    ) AS seq
+    FROM agent_attempts a
+    WHERE a.thread_id = $1 AND a.id > $2 AND a.id <= $3
+    ORDER BY a.id DESC
+    LIMIT $4
+"""
+
+_HEADS_SQL = f"""
+    SELECT a.job_id, job.turn_no, {_TIME_COLUMNS}
+    FROM agent_attempts a
+    JOIN agent_jobs job ON job.id = a.job_id
+    LEFT JOIN {_TOOLS_SQL} ON TRUE
+    WHERE a.id = ANY($1::bigint[])
+    ORDER BY a.id DESC
+"""
+
+#: Spans of the attempts ``$1`` with their texts, past the place ``$3`` and ``$4`` of the first and
+#: not past ``$5`` of its log. The spans are picked before a text is read. What a span says by name
+#: adds up in the order of its records, as ``cloud_agent_shared.trajectory.spans.contents`` has it.
+_TOLD_SPANS_SQL = f"""
+    SELECT s.*, opening.value->'input' AS input, ending.value->'output' AS output,
+           COALESCE(opening.value->'data', '{{}}') || COALESCE(noted.before, '{{}}')
+               || COALESCE(ending.value->'data', '{{}}') || COALESCE(noted.after, '{{}}') AS data
+    FROM (
+        SELECT attempt_id, {SPAN_COLUMNS_SQL} FROM agent_spans
+        WHERE attempt_id = ANY($1::bigint[]) AND kind <> ALL($2::text[])
+          AND (attempt_id < $3 OR (opened > $4 AND opened <= $5))
+        ORDER BY attempt_id DESC, opened
+        LIMIT $6
+    ) AS s
+    LEFT JOIN agent_records opening ON opening.attempt_id = s.attempt_id AND opening.seq = s.opened
+    LEFT JOIN agent_records ending ON ending.attempt_id = s.attempt_id AND ending.seq = s.ended
+    LEFT JOIN LATERAL (
+        SELECT JSONB_OBJECT_AGG(said.key, said.value ORDER BY note.seq)
+                   FILTER (WHERE s.ended IS NULL OR note.seq < s.ended) AS before,
+               JSONB_OBJECT_AGG(said.key, said.value ORDER BY note.seq)
+                   FILTER (WHERE note.seq > s.ended) AS after
+        FROM agent_records note, JSONB_EACH(note.value->'data') AS said
+        WHERE note.attempt_id = s.attempt_id AND note.no = s.no AND note.record = 'note'
+    ) AS noted ON TRUE
+    ORDER BY s.attempt_id DESC, s.opened
+"""
+
+#: The pieces of texts, each of a span that was open from one place of its log to another.
+_PIECES_SQL = """
+    SELECT piece.attempt_id, piece.no, piece.value->>'text' AS text,
+           piece.value ? 'reset' AS reset
+    FROM UNNEST($1::bigint[], $2::integer[], $3::integer[], $4::integer[])
+             AS s(attempt_id, no, opened, ended)
+    JOIN agent_records piece ON piece.attempt_id = s.attempt_id AND piece.no = s.no
+        AND piece.seq > s.opened AND piece.seq <= s.ended AND piece.record = 'grow'
+    ORDER BY piece.attempt_id, piece.no, piece.seq
+"""
+
+#: What the sandbox measured of its processes together, which only the admin pages show, in a form
+#: of its own.
+_OPEN_VALUE = "r.value #- '{facts,member_window}'"
+
+_RECORD_COLUMNS = "r.attempt_id, r.seq, r.no, r.record, r.at, r.stored_at"
+
+#: The turn, a word for how its attempts stand, and up to ``$5`` records after the one at ``$3`` and
+#: ``$4``: one row without a record when there is none. A record nobody is shown has no value.
+_NEWS_SQL = f"""
+    SELECT j.state, j.current_attempt_id, j.published_pr_url,
+           {WAITING_FOR_SIGN_IN_SQL} AS waiting_for_sign_in,
+           (
+               SELECT STRING_AGG(CONCAT_WS(
+                   ' ', id, status, finished_at, continuity_mode, context_status
+               ), ',' ORDER BY id)
+               FROM agent_attempts WHERE job_id = j.id
+           ) AS attempts,
+           {_RECORD_COLUMNS},
+           CASE WHEN s.kind = ANY($6::text[]) OR (s.kind = 'event' AND r.record = 'grow') THEN NULL
+                ELSE {_OPEN_VALUE} END AS value
+    FROM agent_jobs j
+    LEFT JOIN LATERAL (
+        SELECT own.* FROM agent_attempts a
+        CROSS JOIN LATERAL (
+            SELECT * FROM agent_records
+            WHERE attempt_id = a.id AND seq > CASE WHEN a.id = $3 THEN $4 ELSE 0 END
+            ORDER BY seq
+            LIMIT $5
+        ) AS own
+        WHERE a.job_id = j.id AND a.id >= $3
+        ORDER BY own.attempt_id, own.seq
+        LIMIT $5
+    ) AS r ON TRUE
+    LEFT JOIN agent_spans s ON s.attempt_id = r.attempt_id AND s.no = r.no
+    WHERE j.id = $1 AND j.user_id = $2
+    ORDER BY r.attempt_id, r.seq
+"""
+
+_WHOLE_RECORDS_SQL = f"""
+    SELECT {_RECORD_COLUMNS}, {_OPEN_VALUE} AS value
+    FROM agent_records r JOIN agent_attempts a ON a.id = r.attempt_id
+    WHERE a.id = $1 AND a.job_id = $2 AND r.seq > $3
+      AND ($4::integer[] IS NULL OR r.no = ANY($4))
+    ORDER BY r.seq
+    LIMIT $5
+"""
+
 
 class PostgresTrajectoryRepository(Trajectories):
     """Reads the spans that are kept with every record."""
@@ -109,6 +256,175 @@ class PostgresTrajectoryRepository(Trajectories):
             spans=tuple(map(span_of_row, spans[:limit])),
             cut=len(spans) > limit,
         )
+
+    @override
+    async def history(
+        self,
+        *,
+        job_id: str,
+        user_id: str,
+        after: int = 0,
+        before: HistoryPlace | None = None,
+        limit: int,
+    ) -> HistoryPage | None:
+        start = before or HistoryPlace(BIGINT_MAX, 0, 0)
+        # One moment for all of it, so that a log ends where its spans say.
+        async with (
+            self._pool.acquire() as conn,
+            conn.transaction(isolation="repeatable_read", readonly=True),
+        ):
+            thread_id = await conn.fetchval(_OWNED_THREAD_SQL, job_id, user_id)
+            if thread_id is None:
+                return None
+            found = await conn.fetch(
+                _LOGS_SQL, thread_id, after, start.attempt_id, _ATTEMPTS_PER_PAGE
+            )
+            ends = {row["id"]: row["seq"] for row in found}
+            if start.attempt_id in ends:
+                ends[start.attempt_id] = start.seq
+            rows, cut = await _bounded(
+                conn,
+                _TOLD_SPANS_SQL,
+                list(ends),
+                _NOT_TOLD,
+                start.attempt_id,
+                start.opened,
+                start.seq,
+                limit=limit,
+                texts=("input", "output", "data"),
+            )
+            last = rows[-1] if cut else None
+            oldest = last["attempt_id"] if last is not None else 0
+            spans = {
+                attempt_id: tuple(told)
+                for attempt_id, told in groupby(await _told(conn, rows, ends), key=itemgetter(0))
+            }
+            shown = [
+                attempt_id
+                for attempt_id in ends
+                if attempt_id in spans or oldest <= attempt_id < start.attempt_id
+            ]
+            heads = await conn.fetch(_HEADS_SQL, shown)
+        if last is not None:
+            place = HistoryPlace(oldest, last["opened"], ends[oldest])
+        elif len(found) == _ATTEMPTS_PER_PAGE:
+            oldest = found[-1]["id"]
+            place = HistoryPlace(oldest, ends[oldest], ends[oldest])
+        else:
+            place = None
+        return HistoryPage(
+            attempts=tuple(
+                AttemptLog(
+                    job_id=row["job_id"],
+                    turn_no=row["turn_no"],
+                    time=_time_of_row(row),
+                    seq=ends[row["id"]],
+                    spans=tuple(told for _, told in spans.get(row["id"], ())),
+                )
+                for row in heads
+            ),
+            next=place,
+        )
+
+    @override
+    async def news(
+        self, *, job_id: str, user_id: str, after: LogPlace, limit: int
+    ) -> TurnNews | None:
+        records: list[StoredRecord] = []
+        size, looked = 0, 0
+        async with self._pool.acquire() as conn:
+            while True:
+                wanted = min(_RECORDS_PER_READ, limit - looked)
+                rows = await conn.fetch(
+                    _NEWS_SQL, job_id, user_id, after.attempt_id, after.seq, wanted, _NOT_TOLD
+                )
+                if not rows:
+                    return None
+                turn = rows[0]
+                found = [row for row in rows if row["seq"] is not None]
+                for row in found:
+                    after = LogPlace(row["attempt_id"], row["seq"])
+                    if row["value"] is not None:
+                        records.append(_record_of_row(row))
+                        size += len(row["value"].encode())
+                    if size >= _NEWS_BYTES:
+                        break
+                looked += len(found)
+                full = size >= _NEWS_BYTES or looked >= limit
+                if full or len(found) < wanted:
+                    break
+        return TurnNews(
+            records=records,
+            through=after,
+            more=full,
+            turn=TurnState(**{name: turn[name] for name in TurnState.__slots__}),
+            attempts=turn["attempts"] or "",
+        )
+
+    @override
+    async def records(
+        self, *, job_id: str, attempt_id: int, spans: Sequence[int] | None, after: int, limit: int
+    ) -> tuple[list[StoredRecord], bool]:
+        asked = None if spans is None else list(spans)
+        async with self._pool.acquire() as conn, conn.transaction(readonly=True):
+            rows, more = await _bounded(
+                conn,
+                _WHOLE_RECORDS_SQL,
+                attempt_id,
+                job_id,
+                after,
+                asked,
+                limit=limit,
+                texts=("value",),
+            )
+        return list(map(_record_of_row, rows)), more
+
+
+async def _bounded(
+    conn: Any, statement: str, *args: Any, limit: int, texts: Collection[str]
+) -> tuple[list[Any], bool]:
+    """The statement's rows up to ``limit`` or ``_PAGE_BYTES`` of ``texts``, and if more may follow.
+
+    Through a cursor, so that few texts are read and sent that the page does not take.
+    """
+    rows: list[Any] = []
+    size = 0
+    async for row in conn.cursor(statement, *args, limit, prefetch=_ROWS_PER_READ):
+        rows.append(row)
+        size += sum(len(row[text].encode()) for text in texts if row[text] is not None)
+        if size >= _PAGE_BYTES:
+            return rows, True
+    return rows, len(rows) == limit
+
+
+async def _told(conn: Any, rows: list[Any], ends: dict[int, int]) -> list[tuple[int, ToldSpan]]:
+    """The spans of ``rows``, each after its attempt, with the texts that they grew."""
+    growing = [
+        (row["attempt_id"], row["no"], row["opened"], row["ended"] or ends[row["attempt_id"]])
+        for row in rows
+        if row["output"] is None and row["kind"] in _GROWS
+    ]
+    pieces = await conn.fetch(_PIECES_SQL, *zip(*growing, strict=True)) if growing else ()
+    texts = {
+        span: json.dumps(grown((piece["text"], piece["reset"]) for piece in told))
+        for span, told in groupby(pieces, key=itemgetter("attempt_id", "no"))
+    }
+    return [
+        (
+            row["attempt_id"],
+            ToldSpan(
+                span=span_of_row(row),
+                input=row["input"],
+                output=row["output"] or texts.get((row["attempt_id"], row["no"])),
+                data=row["data"],
+            ),
+        )
+        for row in rows
+    ]
+
+
+def _record_of_row(row: Any) -> StoredRecord:
+    return StoredRecord(**{name: row[name] for name in StoredRecord.__slots__})
 
 
 def _time_of_row(row: Any) -> AttemptTime:

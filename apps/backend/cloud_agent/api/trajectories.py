@@ -1,25 +1,41 @@
-"""What an owner's turns did: when their attempts ran, and the spans of one of them."""
+"""What an owner's turns did: a conversation's trajectory, and the parts of it read alone."""
 
 from __future__ import annotations
 
-from typing import TYPE_CHECKING, Any, Protocol
+from typing import TYPE_CHECKING, Annotated, Any, Final, Protocol
 
-from fastapi import APIRouter, Depends, HTTPException, Path, Query
+from fastapi import APIRouter, Depends, HTTPException, Path, Query, Request
+from fastapi.responses import Response
 
 from cloud_agent.api._owner_auth import _require_owned_job, require_agent_owner
-from cloud_agent.api._trajectory_views import timing_fields, trajectory_fields
+from cloud_agent.api._revalidation import revalidated_json
+from cloud_agent.api._trajectory_views import (
+    history_json,
+    record_json,
+    timing_fields,
+    trajectory_fields,
+)
 from cloud_agent.api.deps import get_storage, require_store
+from cloud_agent.domain.trajectory import HistoryPlace
 from cloud_agent.schemas.trajectory import (
     MAX_SPANS,
     MAX_TIMED_ATTEMPTS,
+    AgentAttemptRecords,
     AgentAttemptTrajectory,
+    AgentThreadTrajectory,
     AgentTrajectoryAttemptTiming,
     AgentTrajectoryJobTiming,
     AgentTrajectoryTimingRequest,
     AgentTrajectoryTimingResponse,
 )
+from cloud_agent_shared.storable_fields import (
+    BIGINT_MAX,
+    INTEGER_MAX,
+    DbBigint,
+    DbInteger,
+)
 from cloud_agent_shared.trajectory.facts import (
-    Kind,  # noqa: TC001 — FastAPI resolves it.
+    Kind,  # noqa: TC001 — as above.
 )
 
 if TYPE_CHECKING:
@@ -34,6 +50,78 @@ class _TrajectoryStorage(Protocol):
 
 
 router = APIRouter(prefix="/v1/agent", tags=["trajectory"])
+
+#: The spans of a page of history, and the records of a page of a log.
+_PAGE_SIZE: Final = 1_000
+#: A place in a history, as a page names the next one.
+_PLACE_PATTERN: Final = r"^[0-9]{1,19}\.[0-9]{1,10}\.[0-9]{1,10}$"
+
+
+def _place(text: str) -> HistoryPlace:
+    attempt_id, opened, seq = map(int, text.split("."))
+    if attempt_id > BIGINT_MAX or max(opened, seq) > INTEGER_MAX:
+        raise HTTPException(status_code=422, detail="No page is before this place")
+    return HistoryPlace(attempt_id, opened, seq)
+
+
+@router.get("/jobs/{job_id}/thread/trajectory", response_model=AgentThreadTrajectory)
+async def read_thread_trajectory(
+    request: Request,
+    job_id: str,
+    after: Annotated[
+        DbBigint, Query(ge=0, description="Return only attempts with a higher id than this.")
+    ] = 0,
+    before: Annotated[
+        str | None,
+        Query(pattern=_PLACE_PATTERN, description="The `next` of the page before this one."),
+    ] = None,
+    limit: int = Query(_PAGE_SIZE, ge=1, le=_PAGE_SIZE),
+    user: dict[str, Any] = Depends(require_agent_owner),
+    store: _TrajectoryStorage | None = Depends(get_storage),
+) -> Response:
+    """What was done in the conversation that a turn is in, the newest attempts first.
+
+    Each attempt comes with its spans and their texts, up to ``limit`` spans in a page. Processes
+    and the requests to a model's provider are left out; an attempt's own read has them.
+    """
+    page = await require_store(store).trajectories.history(
+        job_id=job_id,
+        user_id=user["user_id"],
+        after=after,
+        before=None if before is None else _place(before),
+        limit=limit,
+    )
+    if page is None:
+        raise HTTPException(status_code=404, detail="Job not found")
+    return revalidated_json(request, history_json(page).encode())
+
+
+@router.get(
+    "/jobs/{job_id}/attempts/{attempt_id}/records",
+    response_model=AgentAttemptRecords,
+)
+async def read_attempt_records(
+    job_id: str,
+    attempt_id: int = Path(ge=1, le=BIGINT_MAX),
+    span: Annotated[
+        list[DbInteger] | None, Query(description="Return only the records of these spans.")
+    ] = None,
+    after: Annotated[
+        DbInteger, Query(ge=0, description="Return records with a higher `seq` than this.")
+    ] = 0,
+    limit: int = Query(_PAGE_SIZE, ge=1, le=_PAGE_SIZE),
+    user: dict[str, Any] = Depends(require_agent_owner),
+    store: _TrajectoryStorage | None = Depends(get_storage),
+) -> Response:
+    """The log of one attempt of the caller's turn, as it is stored."""
+    trajectory_store = require_store(store)
+    await _require_owned_job(trajectory_store.conversation_queries, job_id, user)
+    records, more = await trajectory_store.trajectories.records(
+        job_id=job_id, attempt_id=attempt_id, spans=span, after=after, limit=limit
+    )
+    items = ",".join(record_json(record, stored_at=True) for record in records)
+    content = f'{{"records":[{items}],"has_more":{"true" if more else "false"}}}'
+    return Response(content, media_type="application/json")
 
 
 @router.post("/jobs/trajectory-telemetry", response_model=AgentTrajectoryTimingResponse)

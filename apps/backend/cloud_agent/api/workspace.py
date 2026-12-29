@@ -21,6 +21,7 @@ from fastapi import APIRouter, Depends, HTTPException, Path, Query, Request, Res
 from fastapi.responses import JSONResponse, StreamingResponse
 
 from cloud_agent.api._admitted_bodies import AdmittedBodyRoute
+from cloud_agent.api._live_stream import SSE_HEADERS
 from cloud_agent.api._local_auth import terminal_open_fence
 from cloud_agent.api._operation_measurements import (
     FILE_READ_STAGE,
@@ -63,7 +64,6 @@ from cloud_agent.api._workspace_repositories import (
 )
 from cloud_agent.api.deps import get_agent_app_credentials, get_storage, require_store
 from cloud_agent.api.errors import typed_error
-from cloud_agent.api.threads import _SSE_HEADERS
 from cloud_agent.api.workspace_errors import (
     _sandbox_manager_http_error,
     _workspace_not_materialized,
@@ -1072,9 +1072,9 @@ async def _attach_terminal_stream(
                 measure.record_answer(TERMINAL_STREAM, stream_call, upstream.profiling_answer)
                 measure.outcome = "completed"
             headers = (
-                _SSE_HEADERS
+                SSE_HEADERS
                 if measure is None
-                else {**_SSE_HEADERS, **profiling_answer_headers(measure)}
+                else {**SSE_HEADERS, **profiling_answer_headers(measure)}
             )
             # The attach handshake alone is measured, so record it now: an hour-long SSE would
             # deliver it too late.

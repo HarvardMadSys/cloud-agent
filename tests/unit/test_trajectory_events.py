@@ -15,7 +15,7 @@ from cloud_agent.domain.codex_notifications import codex_event
 from cloud_agent.domain.execution import ReportedEvent
 from cloud_agent.domain.trajectory_events import EventReader, named_ids
 from cloud_agent_shared.trajectory.records import read_record, write_record
-from cloud_agent_shared.trajectory.spans import fold, outputs
+from cloud_agent_shared.trajectory.spans import contents, fold
 
 TURNS = sorted((Path(__file__).parents[1] / "fixtures" / "trajectory_events").glob("*.json"))
 NOON = datetime(2026, 12, 29, 12, tzinfo=UTC)
@@ -43,7 +43,7 @@ def _records(runtime: str, events: list[ReportedEvent]) -> list[tuple[int, Any]]
 def spans_of(turn: dict[str, Any]) -> list[dict[str, Any]]:
     """The spans of a turn, each with what it says beside a span's defaults."""
     log = _records(turn["runtime"], _events(turn))
-    told = outputs(log)
+    told = contents(log)
     spans = []
     for span in fold(log).values():
         shown = {
@@ -56,7 +56,7 @@ def spans_of(turn: dict[str, Any]) -> list[dict[str, Any]]:
             "started_at": span.started_at and span.started_at.isoformat(),
             "duration_ms": span.duration_ms,
             "facts": dict(span.facts) or None,
-            "output": told.get(span.no),
+            "output": told[span.no].output,
         }
         spans.append({name: value for name, value in shown.items() if value is not None})
     return spans

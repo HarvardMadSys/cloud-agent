@@ -18,6 +18,7 @@ from typing import TYPE_CHECKING, Annotated, Any, Protocol
 from fastapi import APIRouter, Depends, Header, HTTPException, Path, Query, Request
 from fastapi.responses import Response, StreamingResponse
 
+from cloud_agent.api import _live_stream
 from cloud_agent.api._job_views import _EVENT_PAGE_SIZE, _SAFE_EVENT_TYPE, _iso
 from cloud_agent.api._owner_auth import (
     OWNER_STREAM_MAX_S,
@@ -45,7 +46,7 @@ from cloud_agent_shared.event_payloads import MAX_EVENT_BATCH_EVENTS
 from cloud_agent_shared.storable_fields import BIGINT_MAX, DbBigint
 
 if TYPE_CHECKING:
-    from collections.abc import AsyncIterator, Iterator
+    from collections.abc import AsyncIterator
 
     from cloud_agent.domain.execution import JobStreamState
     from cloud_agent.ports import ConversationQueries, ExecutionQueries
@@ -63,47 +64,9 @@ class _ThreadsStorage(Protocol):
     execution_queries: ExecutionQueries
 
 
-# ``no-transform`` stops CDNs from buffering to compress; ``X-Accel-Buffering: no`` stops nginx.
-_SSE_HEADERS = {
-    "Cache-Control": "no-cache, no-transform",
-    "Connection": "keep-alive",
-    "X-Accel-Buffering": "no",
-}
-
 #: How many events a stream reads at a time. One upload brings no more, so a stream that keeps up
 #: needs one read.
 _STREAM_PAGE_SIZE = MAX_EVENT_BATCH_EVENTS
-#: How long a stream holds the rest of a page for a client that takes nothing.
-_PAGE_HELD_S = 5.0
-#: How long a stream waits for its job's notification before it reads anyway.
-_IDLE_READ_S = 15.0
-#: The clock a stream reads on while nothing listens for job events.
-_POLL_INTERVAL_S = 1.0
-#: Two comment frames can be up to this plus ``_IDLE_READ_S`` apart. The web client gives up a
-#: stream that delivers nothing for 45 s (``STREAM_IDLE_TIMEOUT_MS``), so keep that sum well
-#: under it.
-_KEEPALIVE_S = 15.0
-#: After this many frames, or this many characters, a catch-up page lets the loop run other
-#: work.
-_FRAMES_PER_BATCH = 50
-_CHARS_PER_BATCH = 1 << 20
-
-
-class _Pace:
-    """Returns a stream to the loop between batches of one page's frames."""
-
-    __slots__ = ("chars", "frames")
-
-    def __init__(self) -> None:
-        self.frames = self.chars = 0
-
-    async def sent(self, frame: str) -> None:
-        """Count ``frame``, and let other tasks run once a batch is full."""
-        self.frames += 1
-        self.chars += len(frame)
-        if self.frames >= _FRAMES_PER_BATCH or self.chars >= _CHARS_PER_BATCH:
-            self.frames = self.chars = 0
-            await asyncio.sleep(0)
 
 
 def _payload_json(stored: str | None) -> str:
@@ -294,21 +257,6 @@ def _events_page(
     return revalidated_json(request, content.encode())
 
 
-def _taken(events: list[Any]) -> Iterator[Any]:
-    """The events of a page, each let go as it is taken.
-
-    Once ``_PAGE_HELD_S`` pass without one, the rest is dropped and the iteration ends early: a
-    client that stopped reading costs one frame, and the stream reads on from its cursor.
-    """
-    loop = asyncio.get_running_loop()
-    while events:
-        drop = loop.call_later(_PAGE_HELD_S, events.clear)
-        try:
-            yield events.pop(0)
-        finally:
-            drop.cancel()
-
-
 async def _finished_job_frames(
     job_store: _ThreadsStorage,
     job_id: str,
@@ -324,8 +272,8 @@ async def _finished_job_frames(
         tail = page[0] if page is not None else []
         if not tail:
             break
-        pace = _Pace()
-        for event in _taken(tail):
+        pace = _live_stream.Pace()
+        for event in _live_stream.taken(tail):
             cursor, frame = event["id"], _sse_frame(event)
             del event  # not held while the client takes its frame
             yield frame
@@ -339,19 +287,6 @@ async def _finished_job_frames(
         separators=(",", ":"),
     )
     yield f"event: job_finished\ndata: {final}\n\n"
-
-
-async def _await_next_read(
-    signal: JobEventSignal | None, woken: asyncio.Event | None, remaining: float
-) -> None:
-    """Wait for the job's notification, or the poll clock, never past ``remaining``."""
-    if signal is None or woken is None:
-        await asyncio.sleep(min(_POLL_INTERVAL_S, remaining))
-    else:
-        await signal.wait(
-            woken,
-            min(_IDLE_READ_S if signal.listening else _POLL_INTERVAL_S, remaining),
-        )
 
 
 @router.get("/jobs/{job_id}/stream")
@@ -407,8 +342,8 @@ async def stream_agent_job_events(
                     return
                 events, stream_state, more = page
                 if events:
-                    pace, last = _Pace(), events[-1]["id"]
-                    for event in _taken(events):
+                    pace, last = _live_stream.Pace(), events[-1]["id"]
+                    for event in _live_stream.taken(events):
                         cursor, frame = event["id"], _sse_frame(event)
                         del event  # not held while the client takes its frame
                         yield frame
@@ -416,7 +351,7 @@ async def stream_agent_job_events(
                     last_frame = clock()
                     if more or cursor < last:
                         continue
-                elif clock() - last_frame >= _KEEPALIVE_S:
+                elif clock() - last_frame >= _live_stream.KEEPALIVE_S:
                     yield ": keepalive\n\n"
                     last_frame = clock()
 
@@ -429,12 +364,12 @@ async def stream_agent_job_events(
 
                 try:
                     async with STOP_NOTICE.ends_wait():
-                        await _await_next_read(signal, woken, closes_at - clock())
+                        await _live_stream.next_read(signal, woken, closes_at - clock())
                 except ProcessStopping:
                     return
 
     return StreamingResponse(
         slot.hold(event_source()),
         media_type="text/event-stream",
-        headers=_SSE_HEADERS,
+        headers=_live_stream.SSE_HEADERS,
     )

@@ -82,7 +82,7 @@ async def test_open_answers_the_create_body_and_then_the_terminals_own_stream(
 
     assert opened.status_code == 200
     assert opened.headers["content-type"].startswith("text/event-stream")
-    for name, value in agent_workspace._SSE_HEADERS.items():
+    for name, value in agent_workspace.SSE_HEADERS.items():
         assert opened.headers[name] == value
     assert not [name for name in opened.headers if name.startswith("x-agent-profiling")]
     assert opened.content == (
