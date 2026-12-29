@@ -1,21 +1,38 @@
-"""One administrator setting's definition and the rules its values must meet."""
+"""What declares an administrator setting, its rules, and its place on the Settings pages.
+
+The settings themselves are in ``cloud_agent.settings_pages``, one module for each page.
+"""
 
 from __future__ import annotations
 
-import ipaddress
 import math
 import re
-from dataclasses import dataclass
-from typing import TYPE_CHECKING, Any, Literal
+from dataclasses import KW_ONLY, dataclass, field
+from typing import TYPE_CHECKING, Any, ClassVar, Literal
 from urllib.parse import SplitResult, urlsplit
 
 from pydantic import AnyHttpUrl, ValidationError
 
 if TYPE_CHECKING:
-    from collections.abc import Callable
+    from collections.abc import Callable, Mapping
+
+    from cloud_agent_shared.host_settings import AppliesTo, Consequence, HostSetting
 
 SettingValue = str | int | float | bool
 SettingKind = Literal["string", "boolean", "integer", "number"]
+#: The unit a number is stored in. The admin pages write 86400 seconds as "1 day".
+SettingUnit = Literal[
+    "seconds",
+    "hours",
+    "days",
+    "bytes",
+    "KiB",
+    "MiB",
+    "millicores",
+    "per 15 minutes",
+    "per hour",
+    "per day",
+]
 
 
 class InvalidSetting(ValueError):
@@ -47,20 +64,37 @@ _CONTACT_MAILTO = re.compile(
 
 @dataclass(frozen=True)
 class Setting:
-    """An admin-editable value and its public validation rules."""
+    """One value administrators can change, with its rules and the words the admin pages show."""
+
+    #: The settings that are stored, given a revision and saved together with this one.
+    document: ClassVar[Literal["application"]] = "application"
 
     key: str
     label: str
-    category: str
+    _: KW_ONLY
     default: SettingValue
     minimum: float | None = None
     maximum: float | None = None
+    #: The environment variable a first start imports the value from.
     env: str | None = None
     #: What the administrator needs to know beyond the label, in one short sentence.
     description: str = ""
     #: The section that explains the setting, as ``page.md#section`` under ``docs/developer``.
     guide: str = ""
-    choices: tuple[str, ...] = ()
+    #: The texts it takes, each with the name the admin pages show for it.
+    choices: Mapping[str, str] = field(default_factory=dict)
+    #: The unit of an amount; a plain count has none.
+    unit: SettingUnit | None = None
+    #: What 0 means where it is not an amount, such as "No limit".
+    zero: str = ""
+    #: What a change applies to, where it does not apply at once.
+    applies_to: AppliesTo | None = None
+    #: What follows from a change, said before it is saved.
+    consequence: Consequence | None = None
+    #: A text of entries separated by commas.
+    comma_separated: bool = False
+    #: A text of several lines.
+    multiline: bool = False
     secret: bool = False
     url: bool = False
     minimum_bytes: int = 0
@@ -175,7 +209,7 @@ class Setting:
     def _accepts_link(self, value: str, *, saved: bool) -> bool:
         if self.mailto and value[:7].lower() == "mailto:":
             return bool(_CONTACT_MAILTO.fullmatch(value))
-        parsed = _web_url(value)
+        parsed = web_url(value)
         return parsed is not None and (
             not self.https_only or (parsed.scheme == "https" and not parsed.query)
         )
@@ -185,7 +219,6 @@ class Setting:
         result: dict[str, Any] = {
             "key": self.key,
             "label": self.label,
-            "category": self.category,
             "description": self.description,
             "kind": self.kind,
             "default": self.default,
@@ -208,7 +241,47 @@ class Setting:
         return result
 
 
-def _web_url(value: str) -> SplitResult | None:
+type When = tuple[Mapping[str, SettingValue], ...]
+"""Alternatives, each naming the application settings it needs and their values."""
+
+
+@dataclass(frozen=True)
+class SettingGroup:
+    """Settings shown together under one title, in the order shown.
+
+    ``advanced`` and ``when`` hold for the whole group. Settings under one title that differ in
+    them are groups of the same title, one after the other.
+    """
+
+    title: str
+    settings: tuple[Setting | HostSetting, ...]
+    #: Tuning most deployments leave alone, shown folded.
+    advanced: bool = False
+    #: Shown only while one of these holds; always without any.
+    when: When = ()
+
+
+@dataclass(frozen=True)
+class Ordered:
+    """A rule between two settings: the first may not exceed the second."""
+
+    smaller: str
+    larger: str
+
+
+@dataclass(frozen=True)
+class SettingsPage:
+    """One page of Admin → Settings."""
+
+    #: Its address: ``/admin/settings/<key>``.
+    key: str
+    title: str
+    section: Literal["Service", "Work", "Infrastructure", "Administration"]
+    groups: tuple[SettingGroup, ...]
+    ordered: tuple[Ordered, ...] = ()
+
+
+def web_url(value: str) -> SplitResult | None:
     """``value`` parsed, if it is an absolute HTTP(S) URL a browser can use as written."""
     if any(char.isspace() or ord(char) < 32 or 127 <= ord(char) <= 159 for char in value):
         return None
@@ -229,53 +302,6 @@ def _web_url(value: str) -> SplitResult | None:
     ):
         return None
     return parsed
-
-
-def _package_registry_url(value: str) -> bool:
-    """Empty, or an HTTPS registry; plain HTTP only to this machine or a private name.
-
-    A package's integrity hash comes from the same registry.
-    """
-    if not value:
-        return True
-    parsed = _web_url(value)
-    if parsed is None or parsed.query:
-        return False
-    return parsed.scheme == "https" or _private_host(parsed.hostname or "")
-
-
-def _private_host(host: str) -> bool:
-    """Whether plain HTTP to ``host`` stays on this machine or a private network.
-
-    That is loopback, or a single-label name such as a Compose service, which public DNS cannot
-    answer.
-    """
-    host = host.lower().rstrip(".")
-    if host == "localhost" or host.endswith(".localhost"):
-        return True
-    try:
-        return ipaddress.ip_address(host).is_loopback
-    except ValueError:
-        return bool(host) and "." not in host
-
-
-def _github_install_url(value: str) -> bool:
-    from cloud_agent.source_control.source_control import github_install_url_is_usable
-
-    return not value or github_install_url_is_usable(value)
-
-
-def _gitlab_redirect_uri(value: str) -> bool:
-    from cloud_agent.source_control.source_control import gitlab_redirect_uri_is_usable
-
-    return not value or gitlab_redirect_uri_is_usable(value)
-
-
-def _github_api_url(value: str) -> bool:
-    # Never empty: the App needs an API to send requests to.
-    from cloud_agent.source_control.source_control import github_api_url_is_usable
-
-    return github_api_url_is_usable(value)
 
 
 #: RFC 7518 §3.2's floor for an HS256 key. Below it a signing key is brute-forceable offline from

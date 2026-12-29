@@ -21,7 +21,7 @@ import ActivityPage from './activity/page';
 import AuditPage from './audit/page';
 import SessionPage from './conversations/[threadId]/page';
 import DatabasePage from './database/page';
-import ServersPage from './hosts/page';
+import ServersPage from './servers/page';
 import AdminLayout from './layout';
 import MeasurementsPage from './measurements/page';
 import OverviewPage from './page';

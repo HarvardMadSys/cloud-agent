@@ -134,7 +134,7 @@ export default function SandboxDefaults({
         about={
           <>
             Every server uses these. To give one server its own value, open it under{' '}
-            <Link href="/admin/hosts" className={DETAIL_LINK}>
+            <Link href="/admin/servers" className={DETAIL_LINK}>
               Servers
             </Link>
             .

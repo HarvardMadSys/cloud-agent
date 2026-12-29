@@ -1,5 +1,38 @@
+@layer base {
+  /*
+   * A finger has no pointer to show what it is over, so a control answers the press itself: it is
+   * tinted while held, over whatever ground it has. That replaces the flash that phones draw over
+   * a link, and a second press soon after the first is a press, not a zoom.
+   */
+  @media (pointer: coarse) {
+    html {
+      -webkit-tap-highlight-color: transparent;
+    }
+
+    :where(a, button, summary, label, [role='button'], [role='option'], [role^='menuitem']) {
+      touch-action: manipulation;
+    }
+
+    /* `html` outweighs preflight's rule for a button, and no class. */
+    html
+      :where(a[href], button, summary, [role='button'], [role='option'], [role^='menuitem']):where(
+        :active:not(:disabled, [aria-disabled='true'], :has(:is(a, button):active))
+      ) {
+      background-image: linear-gradient(
+        rgb(var(--ui-foreground) / 0.07),
+        rgb(var(--ui-foreground) / 0.07)
+      );
+    }
+  }
+}
+
 @layer components {
   @media (pointer: coarse) {
+    /* A menu opens with the focus on its first row. Under a finger that row would look chosen. */
+    [role^='menuitem']:focus:not(:focus-visible, :active, [aria-checked='true']) {
+      background-color: transparent;
+    }
+
     .ui-button,
     .ui-icon-button,
     .ui-tab,

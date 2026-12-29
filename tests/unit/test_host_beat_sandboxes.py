@@ -23,7 +23,7 @@ from tests.unit.test_runner_host_service import (
 )
 
 from cloud_agent_host import sandbox_manager_client
-from cloud_agent_host.sandbox_manager_client import SandboxManagerError
+from cloud_agent_host.sandbox_manager_client import HostObservation, SandboxManagerError
 from cloud_agent_host.service import host_service, runner_stop
 from cloud_agent_host.service.host_runtime import LAUNCH_STARTED, LaunchResult
 from cloud_agent_shared.contract.manager_host import CONFIRM_INCIDENTS, READ_INVENTORY
@@ -99,19 +99,22 @@ def test_retained_heartbeat_passes_group_resources_and_terminal_count(
         "cpu_cores": 1.5,
     }
     supervisor = SimpleNamespace(
-        list=lambda: [
-            {
-                "thread_id": "athr_source",
-                "sandbox_id": "asbx_source",
-                "container_id": "container-source",
-                "generation": 1,
-                "activation_generation": 1,
-                "running": True,
-                "terminal_count": terminal_count,
-                "members": [],
-                "resource_usage": sample,
-            }
-        ],
+        observe=lambda: HostObservation(
+            [
+                {
+                    "thread_id": "athr_source",
+                    "sandbox_id": "asbx_source",
+                    "container_id": "container-source",
+                    "generation": 1,
+                    "activation_generation": 1,
+                    "running": True,
+                    "terminal_count": terminal_count,
+                    "members": [],
+                    "resource_usage": sample,
+                }
+            ],
+            {},
+        ),
         close=Mock(),
     )
     monkeypatch.setattr(host_service, "sandbox_manager_from_env", lambda **_kwargs: supervisor)
@@ -262,18 +265,21 @@ def test_retained_heartbeat_forwards_the_latest_checkpoint_receipt(
     monkeypatch, beat_client, checkpoint
 ):
     supervisor = SimpleNamespace(
-        list=lambda: [
-            {
-                "thread_id": "athr_source",
-                "sandbox_id": "asbx_source",
-                "container_id": "container-source",
-                "generation": 1,
-                "activation_generation": 1,
-                "running": False,
-                "members": [],
-                "checkpoint": checkpoint,
-            }
-        ],
+        observe=lambda: HostObservation(
+            [
+                {
+                    "thread_id": "athr_source",
+                    "sandbox_id": "asbx_source",
+                    "container_id": "container-source",
+                    "generation": 1,
+                    "activation_generation": 1,
+                    "running": False,
+                    "members": [],
+                    "checkpoint": checkpoint,
+                }
+            ],
+            {},
+        ),
         close=Mock(),
     )
     monkeypatch.setattr(host_service, "sandbox_manager_from_env", lambda **_kwargs: supervisor)
@@ -353,14 +359,14 @@ def test_a_beat_without_the_sandbox_manager_settings_is_unobserved_and_the_next_
 def test_a_beat_in_flight_keeps_its_client_until_it_returns(monkeypatch):
     """The service's stop waits for the heartbeat thread only so long; it never closes under it."""
     listing, release = threading.Event(), threading.Event()
-    client = SimpleNamespace(list=Mock(), close=Mock())
+    client = SimpleNamespace(observe=Mock(), close=Mock())
 
-    def held_list() -> list[dict[str, Any]]:
+    def held_list() -> HostObservation:
         listing.set()
         assert release.wait(timeout=10)
-        return []
+        return HostObservation([], {})
 
-    client.list.side_effect = held_list
+    client.observe.side_effect = held_list
     monkeypatch.setattr(host_service, "sandbox_manager_from_env", lambda **_kwargs: client)
     beat_client = host_service._HostBeatSandboxManager()
     observed: list[Any] = []
@@ -389,8 +395,8 @@ def test_the_host_service_closes_its_beat_client_as_it_stops(service, monkeypatc
         def __init__(self) -> None:
             self.closed = 0
 
-        def list(self) -> list[dict[str, Any]]:
-            return []
+        def observe(self) -> HostObservation:
+            return HostObservation([], {})
 
         def close(self) -> None:
             self.closed += 1

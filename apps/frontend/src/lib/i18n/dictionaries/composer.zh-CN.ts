@@ -6,7 +6,7 @@ export const composerZhCN: Record<keyof typeof composerEn, string> = {
   'composer.queue': '排队',
   'composer.queueHint': '当前运行结束后发送',
   'composer.steer': '立即引导',
-  'composer.steerHint': '立即引导 Agent：它会在下一次调用工具前读到这条消息 — {keys}',
+  'composer.steerHint': '立即引导 Agent：它会在下一次调用工具前读到这条消息',
   'composer.options': '提示词选项',
   'composer.followUp': '添加后续消息',
   'composer.followUpPlaceholder': '给 Agent 添加消息；/ 输入命令',

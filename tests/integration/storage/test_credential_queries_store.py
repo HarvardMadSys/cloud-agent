@@ -64,7 +64,7 @@ async def _expired(db, store: Storage, job: dict, fence: dict) -> None:
 async def _settled_turn(db, store: Storage, job: dict, fence: dict) -> None:
     """Once the turn is over there is nothing left to authorize."""
     await _settled(db, store, job["id"])
-    await store.attempt_commands.transition(**fence, from_states=("running",), to_state="succeeded")
+    await store.attempt_commands.transition(**fence, to_state="succeeded")
 
 
 async def _stopped(db, store: Storage, job: dict, fence: dict) -> None:
@@ -137,7 +137,6 @@ async def _first_turn_settles(store: Storage, job: dict, claim: dict, sandbox: d
         job_id=job["id"],
         attempt_id=claim["attempt_id"],
         lease_generation=claim["lease_generation"],
-        from_states=("running",),
         to_state="succeeded",
     )
 
@@ -344,7 +343,6 @@ async def test_one_read_names_each_attempts_live_connections_as_its_own_read_did
         job_id=settled["id"],
         attempt_id=settled_claim["attempt_id"],
         lease_generation=settled_claim["lease_generation"],
-        from_states=("running",),
         to_state="succeeded",
     )
     assert (

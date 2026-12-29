@@ -128,7 +128,6 @@ async def test_sandbox_of_deleted_sessions_is_stopped_then_deleted(
         job_id=source["id"],
         attempt_id=claim["attempt_id"],
         lease_generation=claim["lease_generation"],
-        from_states=("running",),
         to_state="succeeded",
     )
     sibling = await _create_job(job_store, task_prompt="forked sibling")
@@ -297,7 +296,6 @@ async def test_a_follow_up_to_a_finished_turn_without_its_sandbox_is_refused(
             job_id=parent["id"],
             attempt_id=claim["attempt_id"],
             lease_generation=claim["lease_generation"],
-            from_states=("running",),
             to_state="succeeded",
         )
     # In its group the turn holds one membership. Without a group it holds none
@@ -364,7 +362,6 @@ async def test_queued_child_with_lost_membership_is_not_claimed_before_cleanup(
         job_id=parent["id"],
         attempt_id=claim["attempt_id"],
         lease_generation=claim["lease_generation"],
-        from_states=("running",),
         to_state="succeeded",
     )
     # Model legacy membership loss without the same-transaction tail cleanup.
@@ -399,14 +396,10 @@ async def test_a_success_that_skipped_settlement_is_refused_loudly(job_pool, job
         "lease_generation": claim["lease_generation"],
     }
     with pytest.raises(TurnNotSettled, match="settle"):
-        await job_store.attempt_commands.transition(
-            **fence, from_states=("running",), to_state="succeeded"
-        )
+        await job_store.attempt_commands.transition(**fence, to_state="succeeded")
     assert (await job_store.conversation_queries.get_job(job["id"]))["state"] == "running"
     await _settled(job_pool, job_store, job["id"])
-    assert await job_store.attempt_commands.transition(
-        **fence, from_states=("running",), to_state="succeeded"
-    )
+    assert await job_store.attempt_commands.transition(**fence, to_state="succeeded")
 
 
 async def test_conversations_activity_counts_an_earlier_turn_finishing_last(
@@ -434,7 +427,6 @@ async def test_conversations_activity_counts_an_earlier_turn_finishing_last(
         job_id=parent["id"],
         attempt_id=claim["attempt_id"],
         lease_generation=claim["lease_generation"],
-        from_states=("running",),
         to_state="succeeded",
     )
 
@@ -528,7 +520,6 @@ async def test_side_chat_follow_up_http_receipt_matches_retained_owner_read(
         job_id=job["id"],
         attempt_id=claim["attempt_id"],
         lease_generation=claim["lease_generation"],
-        from_states=("running",),
         to_state="succeeded",
     )
     command_rows = []

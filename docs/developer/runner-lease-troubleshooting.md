@@ -260,4 +260,4 @@ token. The control plane requires the same running attempt and lease generation
 that, so a wrong host observation cannot requeue admitted work.
 
 Consecutive launch failures stop claims on that host and back off. Heartbeats
-report `launch_error`, which appears beside the host on Admin → Servers.
+report `launch_error`, which appears on the server's page under Admin → Servers.

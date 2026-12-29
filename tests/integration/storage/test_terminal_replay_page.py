@@ -82,7 +82,6 @@ async def test_a_turn_that_ended_without_its_terminals_is_replayed(job_pool, job
         job_id=job["id"],
         attempt_id=claim["attempt_id"],
         lease_generation=claim["lease_generation"],
-        from_states=("running",),
         to_state="failed",
         terminals_left=left,
     )
