@@ -2117,7 +2117,6 @@
     }
   }
 
-  /* Keeps mobile Safari from zooming when a field is focused. */
   /* 16px text keeps mobile Safari from zooming when a field is focused. A size set by a utility
      beats this one, so a field smaller for a mouse says so in a class above. */
   @media (pointer: coarse) and (max-width: 767px) {
