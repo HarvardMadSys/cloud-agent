@@ -51,19 +51,22 @@ type Days = [first: string, last: string];
 /**
  * The days in the fields: the window's, or what is being typed over them. They become the window
  * once they are complete and make one; until then the figures and the fields differ, and `problem`
- * says why. A key waits for the next; a day from the calendar, Enter or leaving the field does not.
+ * says why. A key waits for the next, also in the calendar; a click on a day, Enter or leaving the
+ * field does not.
  */
-function useTypedDays(shown: Days, onChange: (days: Days) => void) {
-  const key = shown.join();
+function useTypedDays(filters: AdminUsageFilters, onChange: (days: Days) => void) {
+  const shown = daysOf(filters);
+  const key = `${filters.since} ${filters.until}`;
   const [draft, setDraft] = useState({ key, days: shown, problem: null as string | null });
   if (draft.key !== key) setDraft({ key, days: shown, problem: null });
   const keyed = useRef(false);
   const timer = useRef<ReturnType<typeof setTimeout>>(undefined);
-  useEffect(() => () => clearTimeout(timer.current), []);
+  // Another window, as Back leads to, takes the place of what was typed.
+  useEffect(() => () => clearTimeout(timer.current), [key]);
 
   function settle(days: Days) {
     clearTimeout(timer.current);
-    const changed = days.join() !== key;
+    const changed = days.join() !== shown.join();
     const problem = changed ? daysProblem(...days) : null;
     setDraft((last) => ({ ...last, problem }));
     if (changed && problem === null) onChange(days);
@@ -71,9 +74,21 @@ function useTypedDays(shown: Days, onChange: (days: Days) => void) {
   function hold(days: Days) {
     clearTimeout(timer.current);
     setDraft((last) => ({ ...last, days }));
-    if (keyed.current) timer.current = setTimeout(() => settle(days), TYPING_MS);
-    else settle(days);
+    timer.current = setTimeout(() => settle(days), TYPING_MS);
   }
+
+  // The browser's own `change`, which React does not pass on: it follows each key typed into the
+  // field, but of the calendar's days only the one it closes over.
+  const fields = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    const element = fields.current;
+    const chosen = () => {
+      if (!keyed.current) settle(draft.days);
+    };
+    element?.addEventListener('change', chosen);
+    return () => element?.removeEventListener('change', chosen);
+  });
+
   const events = {
     onPointerDown: () => {
       keyed.current = false;
@@ -84,7 +99,7 @@ function useTypedDays(shown: Days, onChange: (days: Days) => void) {
     },
     onBlur: () => settle(draft.days),
   };
-  return { days: draft.days, problem: draft.problem, hold, events };
+  return { shown, days: draft.days, problem: draft.problem, hold, fields, events };
 }
 
 /** The window's days, to choose others. A link's window can start and end within one. */
@@ -95,8 +110,9 @@ export function PeriodDays({
   filters: AdminUsageFilters;
   onChange: (first: string, last: string) => void;
 }) {
-  const shown = daysOf(filters);
-  const { days, problem, hold, events } = useTypedDays(shown, (next) => onChange(...next));
+  const { shown, days, problem, hold, fields, events } = useTypedDays(filters, (next) =>
+    onChange(...next),
+  );
   const times = windowTimes(filters);
   const problemId = useId();
   const [first, last] = days;
@@ -117,7 +133,7 @@ export function PeriodDays({
     </FormField>
   );
   return (
-    <div className="flex flex-wrap items-center gap-x-4 gap-y-2 max-sm:w-full">
+    <div ref={fields} className="flex flex-wrap items-center gap-x-4 gap-y-2 max-sm:w-full">
       {day('From', first, (value) => [value, last])}
       {day('To', last, (value) => [first, value])}
       {problem !== null ? (

@@ -26,6 +26,9 @@ const CHART_METRICS: { value: UsageMetric; label: string }[] = [
 const FEW_DAYS = 8;
 /** What `FittedFigure` over a bar goes by. */
 const CHART = '[container-type:inline-size]';
+/** On the narrowest phones seven days stand closer than their labels are wide. */
+const SECOND_LABEL = '[@container(max-width:21rem)]:hidden';
+const VALUE = '[@container(max-width:21rem)]:tracking-tighter';
 
 export function MeasureControl({
   value,
@@ -120,7 +123,7 @@ export function DailyChart({
                 )}
                 {few && (
                   <span
-                    className="absolute inset-x-0 mb-1 text-center text-xs leading-4 tabular-nums text-secondary"
+                    className={`absolute inset-x-0 mb-1 text-center text-xs leading-4 tabular-nums text-secondary ${VALUE}`}
                     style={{ bottom: `${height}%` }}
                   >
                     <BarValue value={unknown ? null : (value ?? 0)} metric={metric} />
@@ -131,12 +134,14 @@ export function DailyChart({
           })}
         </div>
       </div>
-      <div className="relative mt-1.5 h-4 text-xs tabular-nums text-muted">
+      <div className={`relative mt-1.5 h-4 text-xs tabular-nums text-muted ${CHART}`}>
         {days.map((day, index) =>
           ticks.has(index) ? (
             <span
               key={day.date}
-              className="absolute top-0 whitespace-nowrap text-center"
+              className={`absolute top-0 whitespace-nowrap text-center ${
+                few && (days.length - index) % 2 === 0 ? SECOND_LABEL : ''
+              }`}
               style={tickPosition(index, days.length)}
             >
               {shortDay(day.date)}
