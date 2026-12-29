@@ -281,7 +281,7 @@ def _main_process(
         # Only here: file and terminal requests are rooted in this process alone.
         profiling_policy_worker=ProfilingPolicyWorker(
             service=ProfilingControlService(
-                control=storage.profiling_control, deployment=profiling_control_deployment()
+                store=storage, deployment=profiling_control_deployment()
             )
         ),
         host_policy_snapshots=PolicySnapshots(),

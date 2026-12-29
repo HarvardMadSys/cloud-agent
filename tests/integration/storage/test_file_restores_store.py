@@ -210,9 +210,7 @@ async def test_the_agents_are_told_what_changed(job_store, told):
     await job_store.file_restores.finish(
         restore_id="r1", thread_id=job["thread_id"], before_point=BEFORE, result=_DONE, told=told
     )
-    notes = await sandbox_notes(
-        job_store.sandbox_incidents, {**job, **claim, "thread_id": job["thread_id"]}
-    )
+    notes = await sandbox_notes(job_store, {**job, **claim, "thread_id": job["thread_id"]})
     text = notes.incidents_text()
     if not told:
         assert text == ""
@@ -223,9 +221,7 @@ async def test_the_agents_are_told_what_changed(job_store, told):
 
 
 async def _told(job_store, job, claim) -> str:
-    notes = await sandbox_notes(
-        job_store.sandbox_incidents, {**job, **claim, "thread_id": job["thread_id"]}
-    )
+    notes = await sandbox_notes(job_store, {**job, **claim, "thread_id": job["thread_id"]})
     return notes.incidents_text()
 
 
