@@ -133,7 +133,6 @@ if TYPE_CHECKING:
     )
     from cloud_agent.ports.admin_queries import (
         AdminConversationQueries,
-        AdminCredentialQueries,
         AdminDatabaseQueries,
         AdminOverviewQueries,
         AdminRunQueries,
@@ -238,7 +237,7 @@ class Storage:
         """The admin read models, and the read behind the private metrics endpoint."""
         self.admin_account_impact = PostgresAdminAccountImpactQueries(pool)
         self.admin_conversations: AdminConversationQueries = PostgresAdminConversationQueries(pool)
-        self.admin_credentials: AdminCredentialQueries = PostgresAdminCredentialQueries(pool)
+        self.admin_credentials = PostgresAdminCredentialQueries(pool)
         self.admin_database: AdminDatabaseQueries = PostgresAdminDatabaseQueries(pool)
         self.admin_overview: AdminOverviewQueries = PostgresAdminOverviewQueries(pool)
         self.admin_runs: AdminRunQueries = PostgresAdminRunQueries(pool)

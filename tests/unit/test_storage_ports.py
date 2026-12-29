@@ -47,7 +47,6 @@ PORTS_DIR = PRODUCTION / "ports"
 #: was the first.
 PORTS_TO_FOLD = {
     "admin_conversations",
-    "admin_credentials",
     "admin_database",
     "admin_overview",
     "admin_runs",
