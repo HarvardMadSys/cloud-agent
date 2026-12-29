@@ -1,7 +1,8 @@
 'use client';
 
 import { useRouter } from 'next/navigation';
-import { useCallback, useEffect, useMemo, useState, type MouseEvent } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState, type MouseEvent } from 'react';
+import { flushSync } from 'react-dom';
 
 import { Bone } from '@/components/ui/Bone';
 import { FilterChip } from '@/components/ui/FilterChip';
@@ -147,6 +148,15 @@ function MapOf({
       all || at < SERVERS[size] || host === chosen || servers.length <= SERVERS[size],
   );
 
+  const map = useRef<HTMLDivElement>(null);
+  /** The button goes with its press, so the first server that it added takes the focus. */
+  function showAll() {
+    const before = new Set(shown.map(({ host }) => host));
+    flushSync(() => setAll(true));
+    const named = map.current?.querySelectorAll<HTMLElement>('button[data-server]') ?? [];
+    [...named].find(({ dataset }) => !before.has(dataset.server!))?.focus();
+  }
+
   /** The cells are links for a mouse, and all have one handler. */
   function press(event: MouseEvent<HTMLElement>) {
     const cell = (event.target as Element).closest<HTMLAnchorElement>('a[data-id]');
@@ -182,13 +192,13 @@ function MapOf({
   };
 
   return (
-    <Section title="By server" className="relative">
+    <Section title="By server" className="relative mt-3">
       <ReadingLine
         row={running.find(({ sandbox }) => sandbox.id === pointed) ?? null}
         silent={silent}
         rest={kept ? `${kept.size} of ${countOf(running.length, 'sandbox', 'sandboxes')}` : ''}
       />
-      <div className={`${styles.map} pt-2`}>
+      <div ref={map} className={`${styles.map} pt-2`}>
         <div
           ref={watch}
           className={styles.blocks}
@@ -203,7 +213,7 @@ function MapOf({
           {perLine > 0 && shown.map(block)}
         </div>
         {shown.length < servers.length ? (
-          <ShowMore onClick={() => setAll(true)} className="mt-2">
+          <ShowMore onClick={showAll} className="mt-2">
             Show all {servers.length} servers
           </ShowMore>
         ) : null}
@@ -267,11 +277,14 @@ function Block({
     .map((kind) => `${counts[kind]} ${WORDS[kind]}`)
     .join(', ');
   const more = sandboxes.length - room;
+  const named = useRef<HTMLButtonElement>(null);
   return (
     <div className="relative min-w-0">
       <div className="mb-1.5 flex items-baseline gap-3 text-[13px] leading-5">
         <button
           type="button"
+          ref={named}
+          data-server={host}
           aria-pressed={chosen}
           title={name === host ? name : `${name}\n${host}`}
           onClick={onChoose}
@@ -309,7 +322,14 @@ function Block({
         narrow ? (
           <p className={`mt-1.5 text-secondary ${SMALL}`}>and {more} more</p>
         ) : (
-          <ShowMore onClick={onChoose} className="mt-0.5">
+          <ShowMore
+            onClick={() => {
+              // The button goes with its press.
+              named.current?.focus();
+              onChoose();
+            }}
+            className="mt-0.5"
+          >
             and {more} more<span className="sr-only"> on {name}</span>
           </ShowMore>
         )
@@ -361,7 +381,7 @@ function Key({
 /** As tall as a few servers with a line of cells each. */
 function Outline() {
   return (
-    <Section title="By server">
+    <Section title="By server" className="mt-3">
       <div className={`${styles.map} pt-2`}>
         <div className={styles.blocks}>
           <div>

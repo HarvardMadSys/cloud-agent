@@ -318,3 +318,52 @@ for (const [name, width, columns] of [
       expect(await within()).toBe(true);
     });
   });
+
+test.describe('the map of the running sandboxes', () => {
+  /** Seven servers: a full one, then six with one sandbox each, of which the first runs a turn. */
+  const fleet = () => ({
+    rows: [
+      ...Array.from({ length: 90 }, (_, at) => row(`full-${at}`, { host: 'elm' })),
+      ...['ash', 'birch', 'cedar', 'hazel', 'maple', 'oak'].map((host, at) =>
+        row(host, { host, active_attempt_count: at === 0 ? 1 : 0 }),
+      ),
+    ],
+  });
+  const map = (page: Page) => page.getByRole('region', { name: 'By server' });
+
+  test.describe('with a mouse', () => {
+    test.use({ viewport: { width: 1440, height: 900 } });
+
+    test('what is folded opens in place and keeps the focus on its server', async ({ page }) => {
+      await serve(page, fleet());
+      await page.goto('/admin/sandboxes');
+      await map(page)
+        .getByRole('button', { name: /^and \d+ more on elm$/ })
+        .press('Enter');
+      const elm = map(page).getByRole('button', { name: 'elm', exact: true });
+      await expect(elm).toBeFocused();
+      await expect(elm).toHaveAttribute('aria-pressed', 'true');
+      await expect(map(page).locator('a[data-id^="full-"]')).toHaveCount(90);
+      await expect(page).toHaveURL(/host=elm/);
+      await expect(page.getByRole('link', { name: 'Task birch' })).toHaveCount(0);
+    });
+  });
+
+  test.describe('with a finger', () => {
+    test.use({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true });
+
+    test('a server shows its rows, and all there is to press is 44 px high', async ({ page }) => {
+      await serve(page, fleet());
+      await page.goto('/admin/sandboxes');
+      await expect(map(page).getByRole('button', { name: /^Show all/ })).toBeVisible();
+      const heights = await map(page)
+        .getByRole('button', { name: /Show all|Running a turn|In use|Idle|Silent|Incident/ })
+        .evaluateAll((all) => all.map((one) => one.getBoundingClientRect().height));
+      expect(heights).toHaveLength(3);
+      expect(Math.min(...heights)).toBeGreaterThanOrEqual(44);
+      await map(page).getByRole('button', { name: 'birch', exact: true }).tap();
+      await expect(page.getByRole('link', { name: 'Task birch' })).toBeInViewport();
+      await expect(page.getByRole('link', { name: 'Task cedar' })).toHaveCount(0);
+    });
+  });
+});

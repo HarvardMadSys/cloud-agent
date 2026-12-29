@@ -203,6 +203,16 @@ describe('the map of the running sandboxes', () => {
     expect(titles()).toEqual(['Task one']);
   });
 
+  it('focuses the first server that Show all adds', async () => {
+    await open(
+      Array.from({ length: 10 }, (_, at) => adminSandbox(`${at}`, { host: `host-${at}` })),
+    );
+    const before = within(map()).getAllByRole('button', { name: /^host-/ });
+    fireEvent.click(within(map()).getByRole('button', { name: 'Show all 10 servers' }));
+    expect(within(map()).getAllByRole('button', { name: /^host-/ })).toHaveLength(10);
+    expect(document.activeElement).toHaveAttribute('data-server', `host-${before.length}`);
+  });
+
   it('is there for the running ones alone', async () => {
     await open([adminSandbox('gone', { state: 'stopped' })]);
     expect(screen.queryByRole('region', { name: 'By server' })).toBeNull();

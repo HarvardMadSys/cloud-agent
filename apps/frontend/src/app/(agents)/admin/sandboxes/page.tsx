@@ -9,6 +9,7 @@ import { ListToolbar } from '@/components/features/admin/list/ListToolbar';
 import { useAuth } from '@/components/providers';
 import { Button, buttonClass } from '@/components/ui/Button';
 import { GearIcon } from '@/components/features/settings/icons';
+import { motionAllowed } from '@/lib/motion';
 
 import { useShownNames } from '../accountNames';
 import { AdminPage } from '../AdminPage';
@@ -295,7 +296,13 @@ function Sandboxes({ onDenied }: { onDenied: () => void }) {
         silent={silent}
         hosts={serverChoices}
         onFilter={change}
-        onChosen={() => list.current?.scrollIntoView?.({ block: 'start', behavior: 'smooth' })}
+        onChosen={() => {
+          const top = list.current;
+          top?.scrollIntoView?.({
+            block: 'start',
+            behavior: motionAllowed(top) ? 'smooth' : 'auto',
+          });
+        }}
         ticked={ticks.ids}
         onTick={ticks.tick}
       />
