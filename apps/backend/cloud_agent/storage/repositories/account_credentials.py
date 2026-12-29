@@ -30,6 +30,7 @@ from cloud_agent.storage._sql.local_accounts import (
     write_audit,
 )
 from cloud_agent.storage._sql.local_erasure import has_work
+from cloud_agent.storage._sql.model_connections import DELETE_CONNECTION_SQL
 from cloud_agent.storage._sql.subscription_logins import forget_every_login
 
 if TYPE_CHECKING:
@@ -73,7 +74,8 @@ async def _clear_claimants_details(conn: Any, account_id: str) -> None:
 
     The phone and the provider link would sign the claimant in again after the reset, to an
     address the reset has just proven and the admin and signup-domain lists trust. The kept
-    vendor sign-ins would run the holder's chats on the claimant's vendor accounts.
+    vendor sign-ins would run the holder's chats on the claimant's vendor accounts, and so would
+    the account a model setup made for the claimant, who can open it at the provider.
     """
     await conn.execute(
         "UPDATE agent_local_accounts SET user_name = NULL, tos_accepted_at = NULL, "
@@ -86,6 +88,12 @@ async def _clear_claimants_details(conn: Any, account_id: str) -> None:
         account_id,
     )
     forgotten = await forget_every_login(conn, account_id)
+    setup = await conn.fetchrow(
+        "DELETE FROM agent_model_account_handles WHERE user_id = $1 RETURNING connection_id",
+        account_id,
+    )
+    if setup is not None and setup["connection_id"] is not None:
+        await conn.execute(DELETE_CONNECTION_SQL, setup["connection_id"], account_id)
     previous = await conn.fetchval(
         "UPDATE agent_local_admissions a SET purpose = '', "
         "status = CASE WHEN a.status = 'pending' THEN 'not_applied' ELSE a.status END, "
@@ -104,6 +112,7 @@ async def _clear_claimants_details(conn: Any, account_id: str) -> None:
             "admission_before": previous,
             "identities_removed": sorted(row["kind"] for row in removed),
             "kept_sign_ins_forgotten": forgotten,
+            "model_account_forgotten": setup is not None,
         },
     )
 

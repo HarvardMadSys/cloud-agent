@@ -50,18 +50,23 @@ It applies when the token URL and the account creation URL are on one HTTPS orig
   account a setup made an email and a password, or 409 when they can sign in to it already.
   Cloud Agent sends the browser only to the authorization page's origin.
 
-A provider without these keeps working: with no `identity_token` nothing is linked, and an
-owner whose link it cannot bind sees **Allow** in **Account settings**.
+A provider without these keeps working: with no `identity_token` nothing is linked, and where
+`/link` does not exist an owner with a link is set up as before, on an account made for them.
+Update the provider first all the same: until then **Allow** in **Account settings** cannot work.
 
 ## Cloud Agent
 
 `agent_model_account_handles` keeps `identity_key`, the account the handle stands for, and
 `connection_id`, the connection the last setup saved. Comparing `identity_key` with the owner's
-link gives `given`, `needed` or `off` (`GET /v1/auth/provider/account`). A connection the owner
-added by hand keeps its key. Linking and setting up both hold the owner's setup claim.
+link gives `given`, `needed` or `off` (`GET /v1/auth/provider/account`). Linking gives a new key
+only to the connection `connection_id` names, so one the owner added by hand keeps its key. So does
+one a setup saved before this release: its owner deletes it and sets up again. Linking and setting up both hold the owner's setup claim.
 
 The new key replaces the old one in place, without raising the connection's revision: it is the
 same provider and the same models, and a running turn's next request reads the new key.
+
+A password reset that takes an address back from whoever claimed it forgets the handle and the
+connection it saved, because the claimant may have opened that account.
 
 Opening the account needs the proof that linking needs, because whoever opens it can sign in
 with it here.

@@ -88,30 +88,32 @@ class OwnerLink:
         account = await self.accounts.get_account(self.account_id)
         return account.provider_key if account is not None else None
 
-    async def learn(self, token: str) -> str | None:
-        """The account ``token`` names, linked to the owner unless they have a link.
-
-        The models work without the link, so a token that cannot be checked now, or an
-        account someone else here is linked to, leaves the owner without one.
-        """
+    async def named(self, token: str) -> str | None:
+        """The account ``token`` names; ``None`` when it cannot be checked now."""
         try:
             subject = await provider_flow.verified_subject(self.identity, token)
         except (Refused, Unavailable):
             return None
-        identity_key = self.identity.identity_key(subject)
-        if await self.held() is None:
-            try:
-                made = await self.accounts.link_provider(
-                    account_id=self.account_id,
-                    subject=subject,
-                    identity_key=identity_key,
-                    proven=False,
-                )
-            except IdentifierTaken:
-                made = False
-            if made:
-                await self.linked()
-        return identity_key
+        return self.identity.identity_key(subject)
+
+    async def make(self, identity_key: str) -> None:
+        """Link the account to the owner, unless they have a link or someone else has it.
+
+        The models work without the link, so someone else's leaves the owner without one.
+        """
+        if await self.held() is not None:
+            return
+        try:
+            made = await self.accounts.link_provider(
+                account_id=self.account_id,
+                subject=identity_key.partition(" ")[2],
+                identity_key=identity_key,
+                proven=False,
+            )
+        except IdentifierTaken:
+            return
+        if made:
+            await self.linked()
 
 
 async def models_of(
@@ -182,12 +184,12 @@ async def _rekeyed(
 ) -> bool:
     """Give the connection an earlier setup saved a key on the account the handle stands for.
 
-    One the owner added by hand keeps its key: no setup came before this link, or it saved
-    another connection. ``False`` when the connection went away meanwhile.
+    Any other keeps its key, which may be one the owner added by hand and has nowhere else.
+    ``False`` when the connection went away meanwhile.
     """
     rows = await store.model_connections.list_model_connections(user_id=user_id)
     row = model_sign_in.connected_to(provider, rows)
-    if row is None or claim.first or claim.connection_id not in (None, row["id"]):
+    if row is None or claim.connection_id != row["id"]:
         return True
     cipher = model_connection_cipher()
     issued = await model_sign_in.request_account_key(provider, handle=claim.handle)
@@ -223,8 +225,19 @@ async def open_account(store: model_sign_in.SignInStorage, *, user_id: str) -> s
         status, answer = await model_sign_in.ask_account(
             provider.models, "open", handle=claim.handle
         )
+        gone = status == 409 and isinstance(answer, dict) and answer.get("error") == "no_account"
+        if gone:
+            # Its owner disconnected this service there, so the account has to be allowed again.
+            await store.model_connections.record_model_account(
+                user_id=user_id,
+                until=claim.until,
+                identity_key=None,
+                connection_id=claim.connection_id,
+            )
     finally:
         await store.model_connections.release_model_account(user_id=user_id, until=claim.until)
+    if gone:
+        raise model_sign_in.permission_needed(provider.models)
     page = urlsplit(provider.identity.authorize_url)
     if status == 409:
         return f"{page.scheme}://{page.netloc}/"

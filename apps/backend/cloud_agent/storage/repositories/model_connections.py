@@ -16,6 +16,7 @@ from cloud_agent.domain.model_connections import (
 from cloud_agent.domain.model_sign_in import ModelAccountClaim
 from cloud_agent.ports.model_connections import ModelConnectionRepository
 from cloud_agent.storage._sql.accounts import local_access_ended
+from cloud_agent.storage._sql.model_connections import DELETE_CONNECTION_SQL
 from cloud_agent.storage._sql.rows import load_json
 from cloud_agent.storage.repositories.operator_models import (
     bind_operator_residency,
@@ -223,15 +224,7 @@ class PostgresModelConnectionRepository(ModelConnectionRepository):
     ) -> dict[str, Any] | None:
         async with self._pool.acquire() as conn:
             row = await conn.fetchrow(
-                f"""
-                UPDATE agent_model_connections
-                SET deleted_at = NOW(), enabled = FALSE, api_key_ciphertext = NULL,
-                    credential_revision = credential_revision + 1,
-                    config_revision = config_revision + 1, model_checks = '{{}}'::jsonb,
-                    updated_at = NOW()
-                WHERE id = $1 AND user_id = $2 AND deleted_at IS NULL
-                RETURNING {_COLUMNS}
-                """,
+                f"{DELETE_CONNECTION_SQL} RETURNING {_COLUMNS}",
                 connection_id,
                 user_id,
             )
@@ -289,7 +282,7 @@ class PostgresModelConnectionRepository(ModelConnectionRepository):
                     SET claimed_until = EXCLUDED.claimed_until
                     WHERE held.claimed_until IS NULL OR held.claimed_until <= NOW()
                 RETURNING held.handle, held.claimed_until, held.identity_key,
-                    held.connection_id, (xmax = 0) AS first
+                    held.connection_id
                 """,
                 user_id,
                 handle,
@@ -302,7 +295,6 @@ class PostgresModelConnectionRepository(ModelConnectionRepository):
             until=row["claimed_until"],
             identity_key=row["identity_key"],
             connection_id=row["connection_id"],
-            first=row["first"],
         )
 
     @override

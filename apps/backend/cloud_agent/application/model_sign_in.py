@@ -107,8 +107,12 @@ class AccountLink(Protocol):
         """The provider account the owner is linked to, or ``None``."""
         ...
 
-    async def learn(self, token: str) -> str | None:
-        """The account ``token`` names, linked to an owner who has no link yet."""
+    async def named(self, token: str) -> str | None:
+        """The account ``token`` names; ``None`` when it cannot be checked now."""
+        ...
+
+    async def make(self, identity_key: str) -> None:
+        """Link the account to the owner, unless they have a link or someone else has it."""
         ...
 
 
@@ -604,13 +608,23 @@ async def request_account_key(
     return IssuedKey(key, token if isinstance(token, str) and token else None)
 
 
-def _permission_needed(provider: SignInProvider) -> Refused:
+def permission_needed(provider: SignInProvider) -> Refused:
+    """An owner's linked account serves their models only once they allowed it."""
     return Refused(
         "conflict",
         "model_account_permission_needed",
         f"Your linked {provider.name} account has not been allowed to serve your models here. "
         "Allow it under Settings → Account, then set up your models again.",
     )
+
+
+async def _links_accounts(provider: SignInProvider, handle: str) -> bool:
+    """Whether the provider can put an owner's models on an account they linked.
+
+    One that cannot has no such address. One that can refuses the empty token.
+    """
+    status, _ = await ask_account(provider, "link", handle=handle, fields={"identity_token": ""})
+    return status not in (404, 405)
 
 
 async def _account_key(
@@ -625,21 +639,30 @@ async def _account_key(
     """The claim's key, once the account it is on is the owner's linked one or becomes it."""
     held = await link.held() if link is not None else None
     if held is not None and claim.identity_key != held:
-        raise _permission_needed(provider)
+        if await _links_accounts(provider, claim.handle):
+            raise permission_needed(provider)
+        link = held = None
     issued = await request_account_key(
         provider, handle=claim.handle, unlinked=link is not None and held is None
     )
-    named = (
-        await link.learn(issued.identity_token)
-        if link is not None and issued.identity_token
-        else held
-    )
+    named = held
+    if link is not None and issued.identity_token:
+        named = await link.named(issued.identity_token)
+        if held is not None and named is None:
+            # The recorded account stays: only a checked token says it is another.
+            raise _account_unavailable(provider)
+    # Before the link, so that a link made here is never one whose account is not known.
     await store.model_connections.record_model_account(
         user_id=user_id, until=claim.until, identity_key=named, connection_id=connection_id
     )
-    if held is not None and named is not None and named != held:
-        # The linked account is gone at the provider, which answered for another.
-        raise _permission_needed(provider)
+    if link is not None:
+        if named is not None:
+            await link.make(named)
+        # Read again: the owner may have linked an account meanwhile, or the linked one may be
+        # gone at the provider, which then answered for another.
+        held = await link.held()
+        if held is not None and held != named:
+            raise permission_needed(provider)
     return issued.key
 
 

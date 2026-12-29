@@ -196,9 +196,8 @@ class FakeModelConnections:
             return None
         until = datetime.now(UTC) + timedelta(seconds=seconds)
         self.claimed[user_id] = until
-        first = user_id not in self.handles
         known = self.accounts.get(user_id, (None, None))
-        return ModelAccountClaim(self.handles.setdefault(user_id, handle), until, *known, first)
+        return ModelAccountClaim(self.handles.setdefault(user_id, handle), until, *known)
 
     async def record_model_account(self, *, user_id, until, identity_key, connection_id):
         if self.claimed.get(user_id) == until:

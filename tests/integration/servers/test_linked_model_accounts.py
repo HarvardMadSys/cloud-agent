@@ -36,6 +36,8 @@ from cloud_agent.application import (
     sign_in_provider as flow,
 )
 from cloud_agent.application.model_connections import model_connection_cipher
+from cloud_agent.domain.errors import Unavailable
+from cloud_agent.storage.repositories.account_credentials import _clear_claimants_details
 
 pytestmark = [pytest.mark.dbtest, pytest.mark.asyncio]
 
@@ -60,6 +62,8 @@ class Service(Provider):
         self.keys: dict[str, str] = {}
         self.opened: set[str] = set()
         self.down: set[str] = set()
+        #: Actions the service has no address for, as before it could link accounts.
+        self.missing: set[str] = set()
         self._numbers = itertools.count(1)
 
     def token(self, subject: str, **claims: Any) -> str:
@@ -79,11 +83,15 @@ class Service(Provider):
         if head == request.url.path:
             return super().handler(request)
         assert request.headers["x-application-secret"] == _SECRET
+        if action in self.missing:
+            return httpx.Response(404, json={"detail": "Not Found"})
         if action in self.down:
             return httpx.Response(503, json={})
         body = json.loads(request.content)
         handle = body["handle"]
         if action == "/link":
+            if not body["identity_token"]:
+                return httpx.Response(400, json={"error": "invalid_grant"})
             claims = jwt.decode(
                 body["identity_token"], self.key.public_key(), ["RS256"], audience="cloud-agent"
             )
@@ -92,6 +100,8 @@ class Service(Provider):
             self.links[handle] = claims["sub"]
             return httpx.Response(200, json={"linked": True})
         if action == "/open":
+            if handle not in self.links and handle not in self.made:
+                return httpx.Response(409, json={"error": "no_account"})
             if handle in self.links or self.made[handle] in self.opened:
                 return httpx.Response(409, json={"error": "already_open"})
             url = "https://console.gateway.example/open-account?token=one-time"
@@ -242,6 +252,10 @@ async def test_an_account_linked_without_the_permission_is_asked_for_it(env, pro
 async def test_a_connection_added_by_hand_keeps_its_key(env, provider):
     async with _browser(env) as http:
         account_id = await _owner(env, http, "flo@example.org")
+        # A link that failed leaves a handle behind, and no setup.
+        provider.down = {"/link"}
+        await _link(http, provider, "own-flo")
+        provider.down = set()
         added = await http.post(
             "/v1/agent/model-connections",
             json={
@@ -316,3 +330,74 @@ async def test_an_account_nobody_opened_is_no_way_in(env, pool, provider):
         assert (await _continue_with(http, provider, "made-1")).json()["outcome"] == "signed_in"
 
         assert await accounts.remove_phone(**remove) == "removed"
+
+
+async def test_a_service_that_cannot_link_still_sets_a_linked_owner_up(env, provider):
+    provider.missing = {"/link", "/open"}
+    async with _browser(env) as http:
+        account_id = await _owner(env, http, "jo@example.org")
+        assert (await _link(http, provider, "own-jo")).json() == {"outcome": "linked"}
+        assert (await http.post(_SET_UP)).status_code == 201
+        assert await _served_by(env, provider, account_id) == "made-1"
+
+
+async def test_a_token_that_cannot_be_checked_forgets_nothing(env, provider, monkeypatch):
+    async with _browser(env) as http:
+        account_id = await _owner(env, http, "kim@example.org")
+        assert (await http.post(_SET_UP)).status_code == 201
+        connections = env.state.services.storage.model_connections
+        [row] = await connections.list_model_connections(user_id=account_id)
+        await http.delete(f"/v1/agent/model-connections/{row['id']}")
+
+        async def unchecked(*_args: Any, **_kwargs: Any) -> str:
+            raise Unavailable("provider_sign_in_unavailable", "down")
+
+        with monkeypatch.context() as outage:
+            outage.setattr(flow, "verified_subject", unchecked)
+            assert (await http.post(_SET_UP)).status_code == 503
+        assert await _models(http) == "given"
+        assert (await http.post(_SET_UP)).status_code == 201
+        assert await _served_by(env, provider, account_id) == "made-1"
+
+
+async def test_an_account_linked_during_a_setup_is_not_left_behind(env, provider, monkeypatch):
+    async with _browser(env) as http:
+        account_id = await _owner(env, http, "lee@example.org")
+        request_key = model_sign_in.request_account_key
+
+        async def slow(*args: Any, **kwargs: Any) -> Any:
+            await _link(http, provider, "own-lee")
+            return await request_key(*args, **kwargs)
+
+        with monkeypatch.context() as during:
+            during.setattr(model_sign_in, "request_account_key", slow)
+            assert (await http.post(_SET_UP)).status_code == 409
+        connections = env.state.services.storage.model_connections
+        assert await connections.list_model_connections(user_id=account_id) == []
+        assert await _models(http) == "needed"
+        assert (await _link(http, provider, "own-lee")).status_code == 200
+        assert (await http.post(_SET_UP)).status_code == 201
+        assert await _served_by(env, provider, account_id) == "own-lee"
+
+
+async def test_an_account_disconnected_at_the_service_is_asked_for_again(env, provider):
+    async with _browser(env) as http:
+        await _owner(env, http, "mia@example.org")
+        assert (await _link(http, provider, "own-mia")).status_code == 200
+        provider.links.clear()
+        gone = await http.post("/v1/auth/provider/open", json={"password": PASSWORD})
+        assert gone.status_code == 409
+        assert gone.json()["detail"]["error"]["type"] == "model_account_permission_needed"
+        assert await _models(http) == "needed"
+
+
+async def test_an_address_taken_back_leaves_the_claimants_account_behind(env, pool, provider):
+    """The claimant can open the account their setup made: no model of the holder runs on it."""
+    async with _browser(env) as http:
+        account_id = await _owner(env, http, "ned@example.org")
+        assert (await http.post(_SET_UP)).status_code == 201
+    async with pool.acquire() as conn, conn.transaction():
+        await _clear_claimants_details(conn, account_id)
+    connections = env.state.services.storage.model_connections
+    assert await connections.list_model_connections(user_id=account_id) == []
+    assert await _rows(pool, "SELECT 1 FROM agent_model_account_handles") == []
