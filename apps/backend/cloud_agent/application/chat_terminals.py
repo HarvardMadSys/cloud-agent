@@ -22,6 +22,7 @@ from cloud_agent.application.chat_workspace import (
     registered_host,
     require_workspace_started,
 )
+from cloud_agent.application.conversation_access import environment_access, require_allowed
 from cloud_agent.application.terminal_coordination import resume_settled_terminal
 from cloud_agent.application.workspace_repositories import (
     every_repository,
@@ -223,8 +224,10 @@ async def open_terminals(
     ``EnvironmentAccessRevoked`` once it ended.
     """
     if recheck_team_access and job.get("environment_binding_id"):
-        await store.environments.require_binding_access(
-            str(user["user_id"]), str(job["environment_binding_id"])
+        require_allowed(
+            await environment_access(
+                store.environments, str(user["user_id"]), str(job["environment_binding_id"])
+            )
         )
     require_workspace_started(job)
     if require_ready:

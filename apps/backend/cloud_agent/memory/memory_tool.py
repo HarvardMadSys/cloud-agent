@@ -8,7 +8,7 @@ the arguments, so a sandbox can only write memories for its own task and reposit
 from __future__ import annotations
 
 import json
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any, Protocol
 
 from cloud_agent.logging_utils import get_logger
 from cloud_agent.memory.agent_memory import (
@@ -23,7 +23,6 @@ from cloud_agent_shared.shared_protocol import PLATFORM_MCP_SERVER_PREFIX
 
 if TYPE_CHECKING:
     from cloud_agent.domain.agent_memory import MemoryTask
-    from cloud_agent.ports.agent_memory import AgentMemoryRepository
 
 logger = get_logger(__name__)
 
@@ -136,12 +135,26 @@ def _result(action: str, memory: dict[str, Any]) -> dict[str, Any]:
     return {"content": [{"type": "text", "text": json.dumps({action: shown}, ensure_ascii=False)}]}
 
 
+class _AgentMemories(Protocol):
+    """What the tools ask of ``Storage.agent_memory``."""
+
+    async def save_agent_memory(
+        self, task: MemoryTask, content: str, *, all_projects: bool
+    ) -> dict[str, Any]: ...
+
+    async def replace_agent_memory(
+        self, task: MemoryTask, memory_id: str, content: str
+    ) -> dict[str, Any]: ...
+
+    async def archive_agent_memory(self, task: MemoryTask, memory_id: str) -> dict[str, Any]: ...
+
+
 async def call(
     name: str,
     arguments: Any,
     *,
     task: MemoryTask,
-    repository: AgentMemoryRepository,
+    repository: _AgentMemories,
 ) -> dict[str, Any]:
     """Run one memory tool for the fenced task; failures are tool errors, not faults.
 

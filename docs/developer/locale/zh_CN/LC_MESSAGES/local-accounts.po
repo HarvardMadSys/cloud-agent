@@ -280,7 +280,7 @@ msgstr ""
 #: ../developer/local-accounts.md:107
 msgid ""
 "Work with no request behind it reads the account directory too "
-"(`application/owner_access.py`): a goal's automatic round, a waiting "
+"(`application/conversation_access.py`): a goal's automatic round, a waiting "
 "message sent when the turn ahead of it ends, and every turn when a host "
 "claims it. A refusal pauses the goal, holds the message or ends the turn,"
 " each with a reason the owner can read. When the account store cannot "
@@ -288,7 +288,7 @@ msgid ""
 "next check, and the claim returns to the queue without spending an "
 "attempt."
 msgstr ""
-"没有请求触发的工作同样会读取账号目录（`application/owner_access.py`）：目标的自动轮次、前一轮结束时才发出的等待中的消息，以及主机认领的每一轮。被拒绝时，目标会暂停，消息暂不发送，轮次会结束，并且都会给出所有者能看到的原因。账号存储无法应答时，这些工作都不会继续：目标和消息等待下一次检查，认领则回到队列，不消耗"
+"没有请求触发的工作同样会读取账号目录（`application/conversation_access.py`）：目标的自动轮次、前一轮结束时才发出的等待中的消息，以及主机认领的每一轮。被拒绝时，目标会暂停，消息暂不发送，轮次会结束，并且都会给出所有者能看到的原因。账号存储无法应答时，这些工作都不会继续：目标和消息等待下一次检查，认领则回到队列，不消耗"
 " attempt。"
 
 #: ../developer/local-accounts.md:115

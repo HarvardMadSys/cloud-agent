@@ -255,7 +255,7 @@ async def _provided_sources(store: Storage | None) -> list[dict[str, Any]]:
     """What the deployment provides to every owner; none without a store."""
     if store is None:
         return []
-    return await provided_sources(store.operator_models)
+    return await provided_sources(store)
 
 
 async def _listed_subscription_models(

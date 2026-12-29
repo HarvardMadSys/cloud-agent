@@ -23,7 +23,7 @@ from cloud_agent.domain.model_connections import (
     model_paths,
 )
 from cloud_agent.domain.operator_models import ModelPrices
-from cloud_agent.ports.residency import EndedResidencies
+from cloud_agent.domain.residency import EndedResidencies
 from cloud_agent.storage.repositories.model_connections import PostgresModelConnectionRepository
 from cloud_agent.storage.repositories.operator_models import PostgresOperatorModelRepository
 

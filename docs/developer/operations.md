@@ -438,7 +438,7 @@ The containers of sandboxes are not among them.
 
 ## Sandbox archive storage
 
-**Archive to S3 and delete** writes to the bucket and region of the
+**Archive and delete** writes to the bucket and region of the
 **Sandbox archives** policy ([Sandbox archives](#sandbox-archives)), so it is
 available only while that policy is enabled. While it is disabled, an
 administrator can only discard a sandbox, and a deleted chat's sandbox is retired
@@ -885,40 +885,48 @@ App revokes the platform's installation access.
 
 ## Sandbox inventory, resource usage, and controls
 
-The admin **Sandboxes** tab lists every group recorded as running, including
-containers retained between turns; the state filter adds stopped, starting,
-stopping or failed groups, and Fork members share one row. It refreshes every 30
-seconds from `GET /admin/agent/sandboxes` (default `state=running`; `state=all`
-for every state). Search covers titles, repositories, owners, hosts and their
-server names, agent versions and container identifiers, and combines with the
-host and activity filters; unchecking **Auto-refresh** pauses polling. A sandbox's details show its
-member sessions, host, runtime, container identity and lifecycle, but no native
-session identifiers, credentials, prompts or raw container diagnostics.
+The admin **Sandboxes** page lists every group recorded as running, including
+containers retained between turns; Fork members share one row. **Running**,
+**Stopped** and **Removed** choose the list, and **Sort and filter** has the other
+states, the server, the activity and the order. The search covers titles,
+repositories, owners, hosts and their server names, agent versions and container
+identifiers, and combines with the filters, which the page's address keeps. The
+list is read again every 30 seconds from `GET /admin/agent/sandboxes` (default
+`state=running`; `state=all` for every state). The figures above it always count
+the running sandboxes, without those that were removed from the list.
+
+A row opens the page of its sandbox: readings, lifecycle, container identity,
+member tasks, deletion attempts and history, but no native session identifiers,
+credentials, prompts or raw container diagnostics. The menu of a row and of the
+page holds every action below. Each action first reads the sandbox again, says
+what follows, and asks once. The request names the container, generation and last
+activity that were read, so what changed since is refused, and a list that is read
+again meanwhile changes nothing about it.
 
 ### Stopping an idle sandbox
 
-**Stop idle sandbox** stops the shared container for every member of the group
+**Stop** stops the shared container for every member of the group
 and keeps its workspace and native sessions for a later turn. The API checks the
 reviewed container, generation and last activity, and refuses a busy group, a
 group with open terminals, and one whose terminal observations are stale; the
 host repeats the idle check before stopping. When the terminal report is zero,
-missing or older than 90 seconds, the details (and a stop request) ask the owning
-sandbox manager for the group's terminal count directly. An unavailable sandbox
-manager or unknown activity keeps stopping disabled, and the page shows the
+missing or older than 90 seconds, the sandbox's page (and a stop request) asks the
+owning sandbox manager for the group's terminal count directly. An unavailable sandbox
+manager or unknown activity keeps stopping refused, and the question shows the
 recovery step. The request is audited and shown as pending until a host
 observation confirms the stop, so an offline host cannot complete it, and new
 turns wait meanwhile. Stopping neither deletes the container nor frees its disk.
 
 ### Deleting a sandbox
 
-**Archive to S3 and delete** removes a stopped or dead, idle container after its
+**Archive and delete** removes a stopped or dead, idle container after its
 whole retained filesystem (`manifest.json` and `container-rootfs.tar`, with the
 workspace and native session files) has been uploaded to the
 **Sandbox archives** bucket and verified
 ([Sandbox archive storage](#sandbox-archive-storage)). New turns, Fork and
 workspace operations wait while the archive is prepared. An archive over 100 GiB
-is refused, and so is one that the host has no disk space for; the details say
-which. A refusal or a failed upload keeps the container. The host
+is refused, and so is one that the host has no disk space for; the sandbox's
+page says which. A refusal or a failed upload keeps the container. The host
 removes the container only after the object's checksum and length match and the
 receipt is committed; if the host reports the container missing or changed first,
 the request fails for operator review. Once an archive is verified, an uncertain
@@ -929,15 +937,14 @@ across restarts.
 **Delete without archive** removes the same container without uploading
 anything, and needs no bucket. The host still refuses a running, busy or changed
 container, and native resume is marked lost only after the host confirms
-removal. While the host is offline or removed from the pool, the details say so,
+removal. While the host is offline or removed from the pool, the page says so,
 and what ends the wait: the host reconnecting, or being enrolled again. The
 exception is a host whose server its provider confirmed `terminated`: after 10
 minutes of silence, the container is taken as gone with the machine and the
 deletion finishes without it (`host_reclaimed` in the sandbox's history and
 audit), even after automatic retries have stopped. Because the workspace files
 and native session history cannot be recovered, the red button stays disabled
-until you type the phrase shown, such as `delete 1 sandbox`; the browser then
-asks once more before the request is sent.
+until you type the phrase shown, such as `delete 1 sandbox`.
 
 **Delete without archive** also takes over a request for an archive that waits for
 its turn or for its next attempt, or whose retries have stopped. The host first
@@ -947,7 +954,7 @@ verified, the request for it deletes the container, and the archive stays in S3.
 
 A `cold` sandbox lives only in its
 [checkpoint](#restoring-a-removed-hosts-sandboxes), so
-**Archive to S3 and delete** refuses it. **Delete without archive** deletes it at
+**Archive and delete** refuses it. **Delete without archive** deletes it at
 once, with no host call, once the host it names is gone (removed, forgotten, or
 silent for 30 minutes). One transaction marks it `lost` and deleted, marks its
 chats' native context lost, fails their queued turns and supersedes its
@@ -955,7 +962,7 @@ checkpoint receipts (`checkpoint_only`), so the chats cannot continue and the fi
 in the checkpoint are lost to them. The checkpoint objects stay in S3 under
 the bucket's lifecycle rules; the control plane deletes no objects. Until the
 host is gone, the next message to one of its chats restores it, and
-**Remove stale entry** can hide it.
+**Remove from the list** can hide it.
 
 A sandbox may have no container at all: its first turn failed before the host had
 made one, or its last restore failed. While one of its chats may still continue in
@@ -986,8 +993,7 @@ enabled. A sandbox that never had a container is deleted 15 minutes after its
 last change. If its host refuses, the wait doubles each time, up to a day. A
 sandbox that another chat still uses is never touched.
 
-**Verify stopped and force delete** recovers a sandbox still recorded as
-running, but only when the owning sandbox manager confirms that the container is
+Both deletions also accept a sandbox still recorded as running, but only when the owning sandbox manager confirms that the container is
 stopped or dead, and idle. On failure, the error names the cause (missing host
 registration, an absent or refused advertised URL, a missing or rejected sandbox
 manager credential, a connection failure, a timeout, or unavailable status), and
@@ -997,8 +1003,7 @@ connection failure, check the
 
 Deletion keeps chat history, memberships, execution records and audit receipts,
 but deleted native sessions cannot resume. Each row shows a deletion as pending,
-failed or deleted, and a finished one leaves the default inventory
-(**Include removed sandboxes** lists it).
+failed or deleted, and a finished one leaves the list (**Removed** has it).
 
 **How requests run.** The control plane works on two requests at a time: one that
 has its sandbox packed and sent to S3, and one of all others. Each kind is
@@ -1008,7 +1013,7 @@ answered the last of them but no archive was verified, the request fails, the
 host deletes what it had packed, and you can request either deletion again. Any
 other stopped request stays fenced. After you fix the cause, **Resume deletion**
 starts a new retry window for the same request, keeping its archive or discard
-choice and any verified receipt. The details show each request's attempts (host,
+choice and any verified receipt. The sandbox's page shows each request's attempts (host,
 last confirmed stage, outcome, failure code); this history is best-effort and
 never holds up a deletion.
 
@@ -1017,38 +1022,39 @@ during it, the host keeps what it had packed. The packed archive takes disk spac
 and one of the host's four places for pending archives until you choose
 **Resume deletion** or **Delete without archive**.
 
-### Removing a stale entry
+### Removing a sandbox from the list
 
-**Remove stale entry** is available when the owning host has not reported for
-more than 90 seconds. It hides the entry from the default inventory without
-contacting the sandbox manager, so a retired host does not leave an entry that
-can never be cleared. The server refuses it while turns, workspace operations or
-a deletion are active. It keeps every record and deletes nothing:
-no container or file is removed, no archive is made and no disk is freed, so
-restore the sandbox manager connection to finish archival and deletion. Undo it
-with **Include removed** and **Restore to inventory**; a matching host
-observation or new work also brings the entry back. **Remove from inventory** is
-the same reversible visibility control for stopped sandboxes.
+**Remove from the list** hides a stopped sandbox, or one whose owning host has not
+reported for more than 90 seconds, without contacting the sandbox manager, so a
+retired host does not leave an entry that can never be cleared. The server refuses
+it while turns, workspace operations or a deletion are active. It keeps every
+record and deletes nothing: no container or file is removed, no archive is made
+and no disk is freed, so restore the sandbox manager connection to finish archival
+and deletion. **Removed** lists these sandboxes, and **Put back on the list** in
+the menu undoes it; a matching host observation or new work also brings the entry
+back.
 
 ### Batch operations
 
-Select rows, or **Select all visible sandboxes** (only what the current filters
-show), then press an action. Pressing it reads each sandbox's current details
-and lists blockers; nothing is applied yet. The button below
-the list names the action, the number of eligible sandboxes and their owner,
-such as _Archive and delete 2 sandboxes owned by ada@example.edu_, and is red for
-the two deletions. **Delete without archive** also asks you to type
-`delete N sandboxes` first. One confirmation then applies the action to
-the eligible entries, with the same checks as the individual controls, up to
-four at a time. A stop or deletion result means the request was accepted
-(a cold sandbox's deletion is done at once). Skipped and failed entries say why
-and stay selected, and expired reviews and changed containers are refused.
+Tick rows, or the box in the heading (only what the current filters show), then
+press an action in the bar above them. Pressing it reads each sandbox and lists
+those that will be left alone, with the reason; nothing is applied yet. The button
+names the action, the number of eligible sandboxes and their owner, such as
+_Archive and delete 2 sandboxes owned by ada@example.edu_, and is red for the two
+deletions. **Delete without archive** also asks you to type `delete N sandboxes`
+first. **Archive and delete** leaves out a sandbox whose earlier deletion without
+an archive ran out of retries, because the server would go on without one. One
+confirmation then applies the action to the eligible entries, with the
+same checks as for one sandbox, up to four at a time. A stop or deletion result
+means the request was accepted (a cold sandbox's deletion is done at once).
+Skipped and failed entries say why and stay ticked, and expired reviews and
+changed containers are refused.
 
 ### Resource measurements
 
 CPU is occupied cores between Docker samples, memory excludes inactive file
 cache, and network and block I/O show cumulative counters and rates, all for the
-whole shared container. The details also show process and terminal counts,
+whole shared container. The sandbox's page also shows process and terminal counts,
 session capacity, active operations and sandbox age (counted from
 group creation, not container uptime). The sandbox manager samples Docker in the
 background and sends the observations with the heartbeat, each keeping its
@@ -2906,7 +2912,7 @@ works on them. Every agent that shares the files is told in its next prompt.
 The **Sandbox archives** card under **Admin → Settings → Sandbox** stores the
 deployment-wide archive policy. When enabled, it captures an initial and a final
 lifecycle archive of each sandbox under `s3://<bucket>/cloud-agent/sandbox`, and
-**Archive to S3 and delete** uses the same bucket
+**Archive and delete** uses the same bucket
 ([Sandbox archive storage](#sandbox-archive-storage)). The prefix is fixed; the
 bucket defaults to `freeinference`.
 

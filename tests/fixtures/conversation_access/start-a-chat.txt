@@ -1,0 +1,105 @@
+== all granted
+answer 201
+turn human queued
+github GET /repos/owner/name
+github GET /repos/owner/name
+github GET /repos/owner/name/branches/main
+github GET /repos/owner/name/installation
+github POST /app/installations/11/access_tokens
+== account withdrawn
+answer 403 Agent access has not been granted for this account.
+== account unknown
+answer 403 Agent access has not been granted for this account.
+== account store silent
+answer 503 Cannot confirm Agent access; try again shortly. (after 5 s)
+log agent_local_directory_unavailable
+log agent_access_unavailable
+== repository lost
+answer 403 repo_not_allowed: You have not connected 'owner/name' with access to push to it. Give the GitHub App access to that repository, or ask an operator to add it to this deployment's allowlist. If it was renamed or moved on GitHub, use its present name.
+github GET /repos/owner/name/installation
+== repository renamed
+answer 403 repo_not_allowed: 'owner/name' is now 'owner/new-name' on GitHub. Start a new chat with 'owner/new-name'. A chat that started under the old name cannot continue, but its files, changes and terminals stay open.
+github GET /repos/owner/name/installation
+github GET /repositories/7
+github GET /repositories/7/installation
+== repository withheld
+answer 403 repo_not_allowed: 'owner' opens 'owner/name' only after its single sign-on. Sign in on GitHub and then connect GitHub again in Settings, under Integrations.
+github GET /repos/owner/name
+github GET /repos/owner/name/installation
+== GitHub to reconnect
+answer 403 repo_not_allowed: Reconnect GitHub to work on 'owner/name': repositories are now checked against your own GitHub access, which this connection cannot show.
+== GitHub silent
+answer 503 repo_access_unavailable: Repository access is temporarily unavailable. Please try again. (after 30 s)
+github GET /repos/owner/name/installation
+== connection store silent
+answer 503 repo_access_unavailable: Repository access is temporarily unavailable. Please try again. (after 30 s)
+== on the allowlist
+answer 201
+turn human queued
+github GET /repos/owner/name
+github GET /repos/owner/name/branches/main
+github GET /repos/owner/name/installation
+github POST /app/installations/99/access_tokens
+== no App
+answer 403 repo_not_allowed: You have not connected 'owner/name' with access to push to it. Give the GitHub App access to that repository, or ask an operator to add it to this deployment's allowlist. If it was renamed or moved on GitHub, use its present name.
+== team left
+answer 404 environment_not_found: Environment or run not found.
+github GET /repos/owner/name
+github GET /repos/owner/name
+github GET /repos/owner/name/branches/main
+github GET /repos/owner/name/installation
+github POST /app/installations/11/access_tokens
+== environment store silent
+answer 500 Internal Server Error
+github GET /repos/owner/name
+github GET /repos/owner/name
+github GET /repos/owner/name/branches/main
+github GET /repos/owner/name/installation
+github POST /app/installations/11/access_tokens
+== environment unreadable
+answer 503 Environment encryption is unavailable. Contact the deployment administrator.
+github GET /repos/owner/name
+github GET /repos/owner/name
+github GET /repos/owner/name/branches/main
+github GET /repos/owner/name/installation
+github POST /app/installations/11/access_tokens
+== everything lost
+answer 403 Agent access has not been granted for this account.
+== repository lost, account store silent
+answer 503 Cannot confirm Agent access; try again shortly. (after 5 s)
+log agent_local_directory_unavailable
+log agent_access_unavailable
+== team left, GitHub silent
+answer 503 repo_access_unavailable: Repository access is temporarily unavailable. Please try again. (after 30 s)
+github GET /repos/owner/name/installation
+== no repository
+answer 201
+turn human queued
+== project: all granted
+answer 201
+turn human queued
+github GET /repos/owner/name
+github GET /repos/owner/name/installation
+github GET /repos/owner/second
+github GET /repos/owner/second/installation
+== project: one repository lost
+answer 403 repo_not_allowed: You have not connected 'owner/name' with access to push to it. Give the GitHub App access to that repository, or ask an operator to add it to this deployment's allowlist. If it was renamed or moved on GitHub, use its present name. To go on without it, remove it from the project 'Shop' and start a new chat there.
+github GET /repos/owner/name/installation
+github GET /repos/owner/second
+github GET /repos/owner/second/installation
+== project: one repository renamed
+answer 403 repo_not_allowed: 'owner/name' is now 'owner/new-name' on GitHub. Edit the project 'Shop': replace 'owner/name' with 'owner/new-name', then start a new chat in it. A chat that started under the old name cannot continue, but its files, changes and terminals stay open.
+github GET /repos/owner/name/installation
+github GET /repos/owner/second
+github GET /repos/owner/second/installation
+github GET /repositories/7
+github GET /repositories/7/installation
+== project: one repository silent
+answer 503 repo_access_unavailable: Repository access is temporarily unavailable. Please try again. (after 30 s)
+github GET /repos/owner/name
+github GET /repos/owner/name/installation
+github GET /repos/owner/second/installation
+== project: one lost and one silent
+answer 403 repo_not_allowed: You have not connected 'owner/second' with access to push to it. Give the GitHub App access to that repository, or ask an operator to add it to this deployment's allowlist. If it was renamed or moved on GitHub, use its present name. To go on without it, remove it from the project 'Shop' and start a new chat there.
+github GET /repos/owner/name/installation
+github GET /repos/owner/second/installation
