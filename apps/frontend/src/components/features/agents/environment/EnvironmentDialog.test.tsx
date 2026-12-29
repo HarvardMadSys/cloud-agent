@@ -479,6 +479,15 @@ describe('typing while a request is out', () => {
     fireEvent.click(screen.getByRole('button', { name: `environment.${label}` }));
   const plain = (variable: string, value: string) => savedVariable({ name: variable, value });
   const valueOf = (variable: string) => screen.queryByLabelText(`environment.value ${variable}`);
+  /** The button pressed is busy; Save, unless it is that one, only waits. */
+  function expectBusy(label: string) {
+    const button = (name: string) => screen.getByRole('button', { name: `environment.${name}` });
+    expect(button(label)).toHaveAttribute('aria-busy', 'true');
+    if (label !== 'save') {
+      expect(button('save')).toHaveAttribute('aria-disabled', 'true');
+      expect(button('save')).not.toHaveAttribute('aria-busy', 'true');
+    }
+  }
   /** The request `press('save')` sends once the held one has answered. */
   async function savedNext() {
     vi.mocked(saveEnvironment).mockClear().mockResolvedValue(config);
@@ -494,6 +503,7 @@ describe('typing while a request is out', () => {
     open({ ...config, id: null, revision: 0 });
     type('First');
     press('save');
+    expectBusy('save');
     type('First and more');
     await answer.answer({ ...config, name: 'First', id: 'created', revision: 1 });
     expect(name()).toHaveValue('First and more');
@@ -575,6 +585,7 @@ describe('typing while a request is out', () => {
     press('previewImport');
     fireEvent.click(await screen.findByRole('button', { name: 'environment.confirmImportOne' }));
     await waitFor(() => expect(importEnvironmentVariables).toHaveBeenCalledOnce());
+    expectBusy('confirmImportOne');
     type('Renamed');
     await answer.answer({ ...config, revision: 2, variables: [plain('DEBUG', '1')] });
     expect(name()).toHaveValue('Renamed');
@@ -602,6 +613,7 @@ describe('typing while a request is out', () => {
     restore.closest('details')!.open = true;
     fireEvent.click(restore);
     press('confirmRestore');
+    expectBusy('confirmRestore');
     type('Renamed');
     await answer.answer({ ...config, revision: 2, setup_script: 'npm ci' });
     expect(name()).toHaveValue('Renamed');
@@ -611,5 +623,28 @@ describe('typing while a request is out', () => {
       setup_script: 'npm ci',
       variables: [],
     });
+  });
+
+  it('marks a restore busy at its own version, not at another whose question opens meanwhile', async () => {
+    vi.mocked(getEnvironmentHistory).mockResolvedValue({
+      versions: [2, 1].map((revision) => ({
+        ...config,
+        changes: [],
+        created_at: config.updated_at,
+        revision,
+      })),
+    });
+    vi.mocked(restoreEnvironment).mockReturnValueOnce(held<SavedEnvironment>().promise);
+    open({ ...config, revision: 3 });
+    fireEvent.click(screen.getByRole('tab', { name: 'environment.tab.history' }));
+    const [second, first] = await screen.findAllByRole('button', { name: 'environment.restore' });
+    for (const version of [second, first]) version.closest('details')!.open = true;
+    fireEvent.click(second);
+    press('confirmRestore');
+    expectBusy('confirmRestore');
+    fireEvent.click(first);
+    const other = screen.getByRole('button', { name: 'environment.confirmRestore' });
+    expect(other).toHaveAttribute('aria-disabled', 'true');
+    expect(other).toHaveAttribute('aria-busy', 'false');
   });
 });

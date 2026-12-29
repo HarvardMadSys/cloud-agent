@@ -69,7 +69,7 @@ export const composerZhCN: Record<keyof typeof composerEn, string> = {
   'jobPage.queueStall.notStarting': '本服务目前没有任何任务在运行，恢复后即开始。',
   'jobPage.queueStall.diskFull': '服务器有空间保存此对话上次运行后的文件后即开始。',
   'jobPage.queueStall.storageLow':
-    '服务器的存储空间不足，无法创建新沙箱。有服务器腾出空间后即开始。',
+    '服务器的存储空间或内存不足，无法创建新沙箱。有服务器腾出空间后即开始。',
   'jobPage.queueStall.restoreFailed': '有服务器未能从保存的副本恢复此对话的沙箱。系统会再次尝试。',
   'jobPage.terminal': '终端',
   'jobPage.files': '文件',

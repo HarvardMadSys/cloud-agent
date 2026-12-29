@@ -78,6 +78,7 @@ class CredentialsMixin(McpRepositoryBase, McpConnectionRepository):
                     registration_endpoint = COALESCE($15, registration_endpoint),
                     auth_config = auth_config || $16::jsonb,
                     credential_version = credential_version + 1,
+                    oauth_generation = oauth_generation + $4::boolean::int,
                     authorization_epoch = authorization_epoch + CASE WHEN $17::boolean THEN 1 ELSE 0 END,
                     refresh_lease_expires_at = CASE
                         WHEN $20::bigint IS NULL THEN refresh_lease_expires_at

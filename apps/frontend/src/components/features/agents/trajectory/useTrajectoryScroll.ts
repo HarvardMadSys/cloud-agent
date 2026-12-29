@@ -94,6 +94,12 @@ interface Places {
   selected: RowPlace | null;
 }
 
+/** Where the rows stood once the list had scrolled down by `by`. */
+function scrolledPlaces({ top, selected }: Places, by: number): Places {
+  const moved = (place: RowPlace | null) => place && { ...place, offset: place.offset - by };
+  return { top: moved(top), selected: moved(selected) };
+}
+
 function placesOf({ all: rows, selected }: Rows, edge: number): Places {
   const place = (row: HTMLElement | undefined): RowPlace | null =>
     row ? { key: placeKey(row), offset: placeOf(row).top - edge } : null;
@@ -149,6 +155,8 @@ export interface TrajectoryScroll {
   holdSection: (sectionKey: string) => void;
   /** Whether a row or a section's header shows between the list's header and the composer. */
   isInView: (key: string) => boolean;
+  /** The row or section at the top of the view now, whose scroll may not be reported yet. */
+  topNow: () => string | null;
   /** The height the composer covers at the foot of the view. */
   dockHeight: number;
 }
@@ -231,11 +239,19 @@ export function useTrajectoryScroll({
     if (scrollToOffset(scroller, top)) wrote.current = true;
   }, []);
 
-  /** Before anything here moves the list: whether it was scrolled since it was last looked at. */
-  const noteMoved = useCallback((scroller: HTMLElement) => {
+  /**
+   * Before anything here moves the list: whether it was scrolled since it was last looked at.
+   * Returns how far down.
+   */
+  const noteMoved = useCallback((scroller: HTMLElement): number => {
     const now = scrollEndOf(scroller);
-    if (clampedToEnd(seen.current, now)) clamped.current = true;
-    else if (seen.current !== null && seen.current.top !== now.top) placed.current = true;
+    if (clampedToEnd(seen.current, now)) {
+      clamped.current = true;
+      return 0;
+    }
+    const by = seen.current === null ? 0 : now.top - seen.current.top;
+    if (by !== 0) placed.current = true;
+    return by;
   }, []);
 
   /** Record where the list now stands. At its end, no step it shows is new any more. */
@@ -357,7 +373,9 @@ export function useTrajectoryScroll({
       fadeIn(rows.current.all.filter((row) => arrived.has(row.dataset.stepKey ?? '')));
     const scroller = section && scrollerOf(section);
     if (!section || !scroller || scroller.clientHeight === 0) return;
-    noteMoved(scroller);
+    // The scroll event comes with the next frame: a list drawn again before it keeps the scroll.
+    const scrolled = noteMoved(scroller);
+    if (scrolled !== 0 && hadRows) places.current = scrolledPlaces(places.current, scrolled);
     if (selectedKey !== null) placed.current = true;
     following.current = follows(following.current, was, before.current, seen.current);
 
@@ -516,5 +534,20 @@ export function useTrajectoryScroll({
     [section],
   );
 
-  return { sectionRef, newSteps, goToEnd, bringIntoView, holdSection, isInView, dockHeight };
+  const topNow = useCallback(() => {
+    const scroller = section && scrollerOf(section);
+    if (!scroller) return null;
+    return placesOf(rows.current, headerBottom(section, scroller)).top?.key ?? null;
+  }, [section]);
+
+  return {
+    sectionRef,
+    newSteps,
+    goToEnd,
+    bringIntoView,
+    holdSection,
+    isInView,
+    topNow,
+    dockHeight,
+  };
 }

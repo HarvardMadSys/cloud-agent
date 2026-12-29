@@ -10,16 +10,15 @@ import {
   placeCopy,
 } from '@/lib/exitGhost';
 import { playFadeIn } from '@/lib/fade';
-import { menuOpenIn, scrollerOf, translationOf } from '@/lib/geometry';
+import { scrollerOf, translationOf } from '@/lib/geometry';
 import {
   fadeAllowed,
   motionAllowed,
   staggerOf,
   UI_DURATION_FAST_MS,
-  UI_DURATION_SMOOTH_MS,
   UI_SHIFT_SM_PX,
-  UI_SPRING_SMOOTH,
 } from '@/lib/motion';
+import { playSlide } from '@/lib/slide';
 
 /**
  * Movement for what a change displaces. Something opens, closes, arrives or
@@ -97,17 +96,12 @@ function settle(element: Element, animation: Animation) {
 
 /** Slides `element` to its place from `from` px below it (negative: above). */
 export function slideFrom(element: HTMLElement, from: number, delay = 0) {
-  glide(element, [`translateY(${from}px)`, 'translateY(0)'], delay);
+  glide(element, { y: from }, delay);
 }
 
-function glide(element: HTMLElement, [from, to]: [string, string], delay = 0) {
+function glide(element: HTMLElement, from: { y: number } | { scaleY: number }, delay = 0) {
   running.get(element)?.cancel();
-  const animation = element.animate([{ transform: from }, { transform: to }], {
-    duration: UI_DURATION_SMOOTH_MS,
-    easing: UI_SPRING_SMOOTH,
-    delay,
-    fill: 'backwards',
-  });
+  const animation = playSlide(element, from, { delay });
   if (running.size === 0) {
     window.addEventListener('wheel', finishGlides, { capture: true, passive: true });
     window.addEventListener('touchmove', finishGlides, { capture: true, passive: true });
@@ -376,7 +370,7 @@ function markWhileMoving(root: HTMLElement, mark: 'gliding' | 'rowsRising') {
 
 /**
  * A bordered list (`.ui-rows`) cuts its rows at its corners. Rows on their way up start below its
- * edge, so for that time it cuts nothing (globals.css).
+ * edge, so for that time it cuts nothing (gliding.css).
  */
 function showRising(slides: readonly Slide[]) {
   for (const { target, by } of slides) {
@@ -472,7 +466,7 @@ export function glideAround(element: HTMLElement | null, options: GlideOptions =
       return [{ target, to, by: start - to.top }];
     });
     const slides = placed.filter(({ by }) => Math.abs(by) >= 1);
-    const free = ({ target }: Slide) => !placedApart(target) && !menuOpenIn(target);
+    const free = ({ target }: Slide) => !placedApart(target);
     const own = places.length > 1 ? ownSlides(placed.filter(free), root) : slides.filter(free);
     for (const { target, by } of own) if (Math.abs(by) >= 1) slideFrom(target, by);
     const known = new Set<Element>(parts.map((part) => part.element));
@@ -518,7 +512,7 @@ export function glideGround(ground: HTMLElement | null | undefined): void {
     grounds.delete(ground);
     const to = ground.offsetHeight;
     if (to > 0 && Math.abs(height - to) >= 1) {
-      glide(ground, [`scaleY(${height / to})`, 'scaleY(1)']);
+      glide(ground, { scaleY: height / to });
     }
   });
 }

@@ -4,6 +4,7 @@
 import Link from 'next/link';
 import { useCallback, useEffect, useState } from 'react';
 import { useT } from '@/components/providers/LocaleProvider';
+import { Button } from '@/components/ui/Button';
 import {
   listBrowserAccounts,
   removeBrowserAccount,
@@ -20,7 +21,7 @@ import '@/lib/i18n/dictionaries/accountParity';
 export function BrowserAccounts() {
   const t = useT();
   const [accounts, setAccounts] = useState<Accounts | null>(null);
-  const { busy, error, run, fail } = useAction();
+  const { busy, error, run, fail } = useAction<string>();
   const load = useCallback(async () => {
     try {
       setAccounts(await listBrowserAccounts());
@@ -73,20 +74,21 @@ export function BrowserAccounts() {
               </div>
               <div className="flex gap-2">
                 {!account.active && account.signed_in && (
-                  <button
-                    className="ui-button ui-button-primary ui-button-held"
-                    aria-disabled={busy}
+                  <Button
+                    look="primary"
+                    busy={busy === account.id}
+                    held={busy !== false}
                     onClick={() =>
                       void run(async () => {
                         await switchAccount(account.id);
                         announceSession(account.id);
                         window.location.assign('/');
                         await leaving();
-                      })
+                      }, account.id)
                     }
                   >
                     {t('accounts.switch')}
-                  </button>
+                  </Button>
                 )}
                 {!account.signed_in && (
                   <Link className="ui-button ui-button-secondary" href="/login?add=1">
@@ -95,7 +97,7 @@ export function BrowserAccounts() {
                 )}
                 <button
                   className="ui-button ui-button-secondary ui-button-held"
-                  aria-disabled={busy}
+                  aria-disabled={busy !== false}
                   onClick={() =>
                     void run(async () => {
                       await removeBrowserAccount(account.id);
@@ -125,7 +127,7 @@ export function BrowserAccounts() {
         {accounts && accounts.accounts.length > 0 && (
           <button
             className="ui-button ui-button-secondary ui-button-held"
-            aria-disabled={busy}
+            aria-disabled={busy !== false}
             onClick={() =>
               void run(async () => {
                 await signOutEverywhereHere();

@@ -168,6 +168,17 @@ class ResidencyRepository(Protocol):
         """
         ...
 
+    async def deleted_members(self, *, job_id: str) -> list[dict[str, Any]]:
+        """The deleted chats that still have a place in this turn's sandbox and work on nothing.
+
+        Each with its host and its last residency, whose process may still run there.
+        """
+        ...
+
+    async def deleted_member_closed(self, *, thread_id: str, generation: int) -> None:
+        """Record that the host has closed a deleted chat's process, so its place is free."""
+        ...
+
     async def residencies_closed(self, released: Sequence[dict[str, Any]]) -> None:
         """Forget the processes whose hosts were asked to close them.
 

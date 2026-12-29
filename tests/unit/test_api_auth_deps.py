@@ -13,6 +13,7 @@ from fastapi import Depends, FastAPI, HTTPException, Request
 from httpx import ASGITransport, AsyncClient
 from starlette.datastructures import Headers
 from tests.support.owners import SESSIONS, use_session_secret
+from tests.support.services import use_services
 
 from cloud_agent.accounts.agent_access import AgentAccess
 from cloud_agent.accounts.config import ENV_LOCAL_SESSION_SECRET, LOCAL_SESSION_COOKIE
@@ -61,7 +62,7 @@ async def client():
             held = self.permissions.get(user_id, ["agent.use", "agent.admin"])
             return AgentAccess(allowed=bool(held), permissions=held)
 
-    app.state.owners = Owners()
+    use_services(app, owners=Owners())
 
     @app.get("/who")
     async def who(user: dict[str, Any] = Depends(get_current_user)) -> dict[str, Any]:
@@ -245,7 +246,7 @@ async def test_an_admin_session_opens_the_admin_door(client: AsyncClient) -> Non
 async def test_a_session_without_agent_admin_is_refused_at_the_admin_door(
     client: AsyncClient,
 ) -> None:
-    owners = client._transport.app.state.owners  # type: ignore[attr-defined]
+    owners = client._transport.app.state.services.owners  # type: ignore[attr-defined]
     owners.permissions = {"member": ["agent.use"]}
     client.cookies.set(LOCAL_SESSION_COOKIE, SESSIONS.sign_in("member"))
 

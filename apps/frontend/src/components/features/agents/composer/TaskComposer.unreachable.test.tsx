@@ -22,8 +22,10 @@ import { LOCALE_STORAGE_KEY } from '@/lib/i18n/locales';
 import { loadDictionary } from '@/lib/i18n/translate';
 import { agentConfig, offering, repoBranches, TEST_CONNECTION } from '@/test/connectionConfig';
 import { environmentList, globalEnvironment } from '@/test/environments';
+import { expectWaiting, held, press } from '@/test/heldRequest';
 
 import { TaskComposer } from './TaskComposer';
+import '@/test/composerParts';
 
 // New task while GitHub does not answer for all of the account's repositories.
 
@@ -33,6 +35,7 @@ vi.mock('next/navigation', () => ({
 }));
 vi.mock('@/components/providers/AuthProvider', () => ({
   useAuth: () => ({ state: { user: { id: 'alice' } } }),
+  useSignedInAccount: () => 'alice',
 }));
 vi.mock('@/lib/api/agents', () => ({
   createAgentJob: vi.fn(),
@@ -183,9 +186,12 @@ describe('New task while GitHub cannot be reached', () => {
   it('gives the focus to the task when a Retry that worked goes', async () => {
     render(<TaskComposer />);
     const retry = await screen.findByRole('button', { name: 'Retry' });
-    vi.mocked(getAgentConfig).mockResolvedValue(config());
-    retry.focus();
-    fireEvent.click(retry);
+    const read = held<AgentConfigApi>();
+    vi.mocked(getAgentConfig).mockReturnValue(read.promise);
+    press(retry);
+    expectWaiting(retry);
+    expect(retry).toHaveAttribute('aria-busy', 'true');
+    await read.answer(config());
     await waitFor(() => expect(notice()).toBeNull());
     expect(await box()).toHaveFocus();
   });

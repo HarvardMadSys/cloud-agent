@@ -7,24 +7,29 @@ when an administrator saves new settings. Call sites pass structured fields in `
 from __future__ import annotations
 
 import logging
-import os
 from typing import Any
 
 import httpx
 
+from cloud_agent_shared import logging_utils
 from cloud_agent_shared.logging_utils import (
+    ENV_LOG_FORMAT,
+    ENV_LOG_LEVEL,
     JsonLogFormatter,
     TextLogFormatter,
-    adopt_uvicorn_loggers,
 )
 
-ENV_LOG_LEVEL = "AGENT_LOG_LEVEL"
-
-#: ``json`` renders one JSON object per record; anything else keeps the text format.
-ENV_LOG_FORMAT = "AGENT_LOG_FORMAT"
+__all__ = [
+    "ENV_LOG_FORMAT",
+    "ENV_LOG_LEVEL",
+    "JsonLogFormatter",
+    "TextLogFormatter",
+    "apply_logging_settings",
+    "configure_process_logging",
+    "get_logger",
+]
 
 _process_handler: logging.StreamHandler[Any] | None = None
-_process_owns_uvicorn = False
 
 
 def get_logger(name: str | None = None) -> logging.Logger:
@@ -43,37 +48,22 @@ def _host_only_urls(record: logging.LogRecord) -> bool:
 
 
 def configure_process_logging(level: str | None = None, log_format: str | None = None) -> None:
-    """Configure root logging for the entrypoint, deferring to any configuration in place."""
-    global _process_handler, _process_owns_uvicorn
-    logging.getLogger("httpx").addFilter(_host_only_urls)
-    resolved = (level or os.environ.get(ENV_LOG_LEVEL) or "INFO").upper()
-    requested = (log_format or os.environ.get(ENV_LOG_FORMAT) or "text").strip().lower()
-    handler = logging.StreamHandler()
-    handler.setFormatter(JsonLogFormatter() if requested == "json" else TextLogFormatter())
-    logging.basicConfig(level=resolved, handlers=[handler])
-    if handler in logging.getLogger().handlers:
-        _process_handler = handler
-        _process_owns_uvicorn = requested == "json"
-        if requested == "json":
-            # Only the handler this process installed may adopt uvicorn.
-            adopt_uvicorn_loggers()
-    if requested not in {"text", "json"}:
-        get_logger(__name__).warning(
-            "unrecognised %s=%r; logging as text", ENV_LOG_FORMAT, requested
-        )
+    """Configure logging for the entrypoint, and keep the handler for the saved settings."""
+    global _process_handler
+    installed = logging_utils.configure_process_logging(_host_only_urls, level, log_format)
+    _process_handler = installed or _process_handler
 
 
 def apply_logging_settings(level: str, log_format: str) -> bool:
-    """Update the handler this service installed; False when an embedding process owns logging."""
-    global _process_owns_uvicorn
+    """Update the handler this service installed; False when an embedding process owns logging.
+
+    The level is the root logger's alone. uvicorn's loggers have their own, so its access log keeps
+    every request, and its errors, at any level.
+    """
     root = logging.getLogger()
     handler = _process_handler
     if handler is None or root.handlers != [handler]:
         return False
     handler.setFormatter(JsonLogFormatter() if log_format == "json" else TextLogFormatter())
-    handler.setLevel(level)
     root.setLevel(level)
-    if log_format == "json" and not _process_owns_uvicorn:
-        adopt_uvicorn_loggers()
-        _process_owns_uvicorn = True
     return True

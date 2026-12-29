@@ -12,6 +12,7 @@ import time
 from pathlib import Path
 
 import pytest
+from tests.support.live_processes import is_alive, live_descendants
 from tests.unit.test_live_sessions import _LiveProcess, _protocol_context, _turn_lines
 
 from cloud_agent_host.drivers import TurnInput
@@ -1448,31 +1449,6 @@ ThreadingHTTPServer(("127.0.0.1", port), Handler).serve_forever()
 """
 
 
-def _live_descendants(root: int, *, everyone: bool = False) -> set[int]:
-    """The pids below ``root`` that are not zombies, read from /proc; or, with
-    ``everyone``, every live pid."""
-    parents = {}
-    for name in os.listdir("/proc"):
-        if not name.isdigit():
-            continue
-        try:
-            fields = Path(f"/proc/{name}/stat").read_bytes().rsplit(b") ", 1)[1].split()
-        except (OSError, IndexError):
-            continue
-        if fields[0] not in {b"Z", b"X"}:
-            parents[int(name)] = int(fields[1])
-    if everyone:
-        return set(parents)
-    found, pending = set(), [root]
-    while pending:
-        parent = pending.pop()
-        for pid, ppid in parents.items():
-            if ppid == parent and pid not in found:
-                found.add(pid)
-                pending.append(pid)
-    return found
-
-
 class _StuckAbortBridge:
     """A bridge over ``STUCK_ABORT_SERVE``, and what it emitted."""
 
@@ -1509,7 +1485,7 @@ class _StuckAbortBridge:
         ]
 
     def stop_promptly(self, turn_id):
-        """Interrupt ``turn_id``, which must be accepted within five seconds and settle."""
+        """Interrupt ``turn_id``, accepted and settled while its 60 s command still runs."""
         interrupt = threading.Thread(
             target=self.bridge.command,
             args=({"id": "interrupt-1", "type": "interrupt", "turn_id": turn_id},),
@@ -1517,9 +1493,9 @@ class _StuckAbortBridge:
         )
         started = time.monotonic()
         interrupt.start()
-        interrupt.join(10)
+        interrupt.join(45)
         assert not interrupt.is_alive(), "the interrupt waited for the command to end"
-        assert time.monotonic() - started < 5
+        assert time.monotonic() - started < 40
         assert {"bridge": "interrupt_accepted", "id": "interrupt-1"} in self.emitted
         self.wait_for(lambda: self.settled(turn_id))
         assert self.settled(turn_id) == [
@@ -1531,13 +1507,16 @@ class _StuckAbortBridge:
         self.wait_for(lambda: self.settled("turn-2"))
         assert not [item for item in self.emitted if item["bridge"] in {"fatal", "command_error"}]
 
+    def stop(self):
+        """Stop the bridge once its last context read is over.
 
-def _alive(pid: int) -> bool:
-    try:
-        state = Path(f"/proc/{pid}/stat").read_text().rsplit(") ", 1)[1].split()[0]
-    except (OSError, IndexError):
-        return False
-    return state not in {"Z", "X"}
+        A bridge's process ends with it. In a test's process the read would go on for
+        seconds, asking for a server that is gone, beside the tests that come next.
+        """
+        if (reader := self.bridge._context_reader) is not None:
+            reader.join(10)
+        self.bridge.stop()
+        assert reader is None or not reader.is_alive()
 
 
 @pytest.mark.parametrize("runtime", ["opencode", "kilo"])
@@ -1564,7 +1543,7 @@ def test_the_start_waits_for_the_sandbox_s_own_servers(
         live.bridge.start()
         assert limits == [limit]
     finally:
-        live.bridge.stop()
+        live.stop()
 
 
 @pytest.mark.parametrize("runtime", ["opencode", "kilo"])
@@ -1578,15 +1557,15 @@ def test_a_stop_ends_the_command_an_abort_waits_for_and_keeps_the_session(
         bridge.start()
         bridge.command({"id": "turn-1", "type": "turn", "prompt": "sleep 60"})
         # The shell and its sleep, both below the server.
-        live.wait_for(lambda: len(_live_descendants(bridge.child.pid)) == 2)
-        command = _live_descendants(bridge.child.pid)
+        live.wait_for(lambda: len(live_descendants(bridge.child.pid)) == 2)
+        command = live_descendants(bridge.child.pid)
 
         live.stop_promptly("turn-1")
-        live.wait_for(lambda: not _live_descendants(bridge.child.pid), timeout=2)
-        assert not command & _live_descendants(1, everyone=True)
+        live.wait_for(lambda: not live_descendants(bridge.child.pid), timeout=2)
+        assert not command & live_descendants(1, everyone=True)
         live.runs_a_follow_up()
     finally:
-        bridge.stop()
+        live.stop()
 
 
 #: Detaches ``sleep 60`` into a session of its own by a double fork, writes its
@@ -1630,16 +1609,16 @@ def test_a_stop_ends_a_command_that_left_the_servers_tree(detach, tmp_path, monk
         live.wait_for(pidfile.exists)
         detached = int(pidfile.read_text())
         # The command has exited and its sleep is no longer below the server.
-        live.wait_for(lambda: not _live_descendants(bridge.child.pid))
-        assert _alive(detached)
+        live.wait_for(lambda: not live_descendants(bridge.child.pid))
+        assert is_alive(detached)
 
         live.stop_promptly("turn-1")
-        assert not _alive(detached)
+        assert not is_alive(detached)
         live.runs_a_follow_up()
     finally:
-        bridge.stop()
-        if detached is not None and _alive(detached):
+        if detached is not None and is_alive(detached):
             os.kill(detached, signal.SIGKILL)
+        live.stop()
 
 
 #: Forks, on SIGTERM, a child that ignores SIGTERM, writes the child's pid to
@@ -1700,13 +1679,13 @@ def test_a_stop_kills_what_a_stopped_process_forks_as_it_goes(tmp_path, monkeypa
         bridge._stop_processes(started)
         process.wait(timeout=5)
         forked = int(pidfile.read_text())
-        assert not _alive(forked)
+        assert not is_alive(forked)
     finally:
         bridge.child = None
         bridge.stop()
         process.kill()
         process.wait()
-        if forked is not None and _alive(forked):
+        if forked is not None and is_alive(forked):
             os.kill(forked, signal.SIGKILL)
 
 

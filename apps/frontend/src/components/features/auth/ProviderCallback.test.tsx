@@ -199,10 +199,13 @@ describe('what cannot be finished', () => {
   it.each([
     ['provider_sign_in_expired', 400, 'expired or was already used'],
     ['provider_sign_in_refused', 400, 'could not confirm who you are'],
+    ['provider_account_unavailable', 403, 'does not let that account sign in'],
     ['provider_sign_in_unavailable', 503, 'cannot be reached right now'],
     ['sign_in_provider_unavailable', 404, 'not available right now'],
     ['signup_disabled', 403, 'new accounts cannot be created'],
     ['provider_identity_linked', 409, 'already linked to another account here'],
+    ['provider_identity_in_use', 409, 'unlink it there first'],
+    ['provider_identity_out_of_use', 409, 'closed or suspended'],
     ['provider_already_linked', 409, 'Unlink it on your Account page first'],
     ['account_changed', 409, 'changed while this was in progress'],
     ['sign_in_provider_unconfigured', 503, 'not available right now'],

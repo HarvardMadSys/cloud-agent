@@ -8,12 +8,17 @@ import resource
 import signal
 import subprocess
 import sys
+import time
+from dataclasses import asdict
 from types import SimpleNamespace
 from typing import Any
 from unittest.mock import Mock
 
+import httpx
 import pytest
 from tests.support.archive_policy import hooked_supervisor
+from tests.support.manager_wire import client_over
+from tests.support.sandbox_manager_stand_ins import session_descriptor
 from tests.unit.test_agent_runner import _probe_then_replace, _run_shared_boundary_case
 from tests.unit.test_shared_session_supervisor import _Manager
 from tests.unit.test_shared_session_supervisor_archive_worker import _groups, _idle_groups
@@ -22,7 +27,7 @@ from cloud_agent_host.container import chat_sandbox_members, chat_sandbox_termin
 from cloud_agent_host.container.chat_sandbox_models import ChatSandboxStatus
 from cloud_agent_host.container.chat_sandbox_terminal import _RetainedTerminalProcess
 from cloud_agent_host.container.sandbox import SandboxError
-from cloud_agent_host.sandbox_manager_client import SandboxManagerClient, SandboxManagerError
+from cloud_agent_host.sandbox_manager_client import SandboxManagerError
 from cloud_agent_host.session_lifecycle import SessionBusy
 from cloud_agent_host.turn import run_failure, sandbox_room, shared_live_attempt
 from cloud_agent_host.turn.sandbox_room import SandboxRoom
@@ -379,6 +384,11 @@ def test_the_wait_for_a_command_that_does_not_end_rests_while_there_is_room(tmp_
     assert set(rests.read_text().split()) == {"0.05"}
 
 
+def _state(pid: int) -> str:
+    with open(f"/proc/{pid}/stat") as handle:
+        return handle.read().rsplit(") ", 1)[1][0]
+
+
 def test_a_terminal_is_paused_and_closed_in_a_sandbox_without_a_process_left(
     tmp_path: Any, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -401,8 +411,11 @@ def test_a_terminal_is_paused_and_closed_in_a_sandbox_without_a_process_left(
     )
     try:
         terminal.suspend()
-        with open(f"/proc/{shell.pid}/stat") as handle:
-            assert handle.read().rsplit(") ", 1)[1].startswith("T")
+        # A stop is acted on when the process is next run.
+        deadline = time.monotonic() + 10
+        while (state := _state(shell.pid)) != "T" and time.monotonic() < deadline:
+            time.sleep(0.01)
+        assert state == "T"
         terminal.resume()
         terminal.kill()
         assert shell.returncode == -signal.SIGHUP
@@ -413,17 +426,18 @@ def test_a_terminal_is_paused_and_closed_in_a_sandbox_without_a_process_left(
             shell.wait()
 
 
-def test_the_client_asks_for_a_stop_whatever_the_terminals_run(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    client = SandboxManagerClient("http://sandbox-manager", "token")
-    request = Mock(return_value={})
-    monkeypatch.setattr(client, "_shared_request", request)
+def test_the_client_asks_for_a_stop_whatever_the_terminals_run() -> None:
+    sent: list[httpx.Request] = []
 
-    client.stop_full_sandbox("athr_1", generation=2, activation_generation=3)
+    def stop(request: httpx.Request) -> httpx.Response:
+        sent.append(request)
+        return httpx.Response(200, json=asdict(session_descriptor()))
 
-    assert request.call_args.args[1] == "stop-idle"
-    assert request.call_args.args[2]["reason"] == "full"
+    client_over(stop).stop_full_sandbox("athr_1", generation=2, activation_generation=3)
+
+    (request,) = sent
+    assert request.url.path == "/shared-sandboxes/athr_1/stop-idle"
+    assert json.loads(request.content)["reason"] == "full"
 
 
 def test_a_full_sandbox_stops_with_its_terminal_open_but_not_under_a_working_chat() -> None:

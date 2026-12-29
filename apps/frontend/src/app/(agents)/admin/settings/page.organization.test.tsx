@@ -1,10 +1,11 @@
 // @vitest-environment jsdom
 import '@testing-library/jest-dom/vitest';
-import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import type { AgentAdminSettings } from '@/lib/api/adminSettings';
 import { getAgentAdminSettings, setAgentAdminSettings } from '@/lib/api/adminSettings';
+import { openReview, saveBar, saveIn } from '@/components/features/admin/values/editingTestHelpers';
 import AdminSettingsPage from './page';
 import { settingsRead } from './settingsRead';
 import { followAddressBar } from '../searchParamsTestFixtures';
@@ -63,6 +64,13 @@ const FIELDS: Field[] = [
   ['default_execution_profile', 'Execution', 'New session isolation policy'],
   ['trust_proxy_headers', 'Security', 'Trust forwarded client addresses', 'boolean'],
   ['runtime_registry_url', 'Agent versions', 'Agent package registry'],
+  ['model_sign_in.name', 'Model sign-in', 'Provider name'],
+  [
+    'subscription.codex.enabled',
+    'Bring your own subscription',
+    'Codex subscription sign-in',
+    'boolean',
+  ],
   ['accounts.signup_enabled', 'Accounts', 'Public sign-up', 'boolean'],
   ['accounts.login_per_15min', 'Accounts', 'Sign-in attempts per address (15 min)', 'integer'],
 ];
@@ -216,9 +224,10 @@ describe('important settings first, tuning under Advanced', () => {
     const tuning = within(panel(tab)).getByLabelText(advanced);
     expect(shown).toBeVisible();
     expect(section(important)).toBeNull();
+    expect(within(panel(tab)).getByRole('heading', { name: 'Advanced' })).toBeVisible();
     expect(tuning).not.toBeVisible();
     expect(section(advanced)).not.toHaveAttribute('open');
-    expect(summary(advanced)).toHaveTextContent(/^Advanced\d+ settings?$/);
+    expect(summary(advanced)).toHaveTextContent(/All at default$/);
     expect(shown.compareDocumentPosition(tuning) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
 
     fireEvent.click(summary(advanced));
@@ -293,74 +302,53 @@ describe('reaching a collapsed setting', () => {
 });
 
 describe('edits under Advanced', () => {
-  it('keeps an unsaved change and its error in view until it is saved or cancelled', async () => {
+  const label = 'Queue alert age (seconds)';
+
+  it('keeps an unsaved change and its error in view until it is taken back', async () => {
     open('/admin/settings?tab=operations');
-    const label = 'Queue alert age (seconds)';
-    await screen.findByLabelText(label);
+    const input = await screen.findByLabelText(label);
     fireEvent.click(summary(label));
-    fireEvent.click(screen.getByRole('button', { name: 'Edit Alert timing settings' }));
-    const input = screen.getByRole('spinbutton', { name: label });
     fireEvent.change(input, { target: { value: '5' } });
+    expect(within(section(label)!).getByRole('alert')).toHaveTextContent('Between 60 and 86,400.');
 
-    // Collapsing would hide the draft, so the section stays open.
+    // Closing the group would hide the change, so it stays open.
     fireEvent.click(summary(label));
     expect(input).toBeVisible();
-    expect(summary(label)).toHaveTextContent('Unsaved changes');
     expect(summary(label)).toHaveAttribute('aria-disabled', 'true');
-
-    fireEvent.click(screen.getByRole('button', { name: 'Review Alert timing changes' }));
-    expect(within(section(label)!).getByRole('alert')).toHaveTextContent(
-      'Enter a value of at least 60.',
-    );
     fireEvent.click(screen.getByRole('tab', { name: 'General' }));
-    fireEvent.click(screen.getByRole('tab', { name: 'Operations' }));
+    expect(screen.getByRole('tab', { name: 'Operations' })).toHaveTextContent('Operations1');
+    // From another tab, the bar leads to what is wrong.
+    fireEvent.click(within(saveBar()).getByRole('button', { name: 'Review' }));
+    await waitFor(() => expect(input).toHaveFocus());
     expect(input).toBeVisible();
-    expect(input).toHaveValue(5);
+    expect(input).toHaveValue('5');
 
-    fireEvent.click(screen.getByRole('button', { name: 'Cancel editing Alert timing' }));
-    expect(summary(label)).not.toHaveTextContent('Unsaved changes');
+    fireEvent.click(within(saveBar()).getByRole('button', { name: 'Discard' }));
     fireEvent.click(summary(label));
     expect(section(label)).not.toHaveAttribute('open');
     expect(setAgentAdminSettings).not.toHaveBeenCalled();
   });
 
-  it('keeps an advanced draft while another group of its category is saved', async () => {
+  it('is saved with the other changes of the page, and then counted as changed', async () => {
     open('/admin/settings?tab=operations');
-    const label = 'Queue alert age (seconds)';
-    await screen.findByLabelText(label);
-    fireEvent.click(summary(label));
-    fireEvent.click(screen.getByRole('button', { name: 'Edit Alert timing settings' }));
-    fireEvent.change(screen.getByRole('spinbutton', { name: label }), {
-      target: { value: '120' },
+    fireEvent.change(await screen.findByLabelText(label), { target: { value: '120' } });
+    fireEvent.change(screen.getByLabelText('Control-plane log level'), {
+      target: { value: 'DEBUG' },
     });
-
+    const changes = { queue_alert_after_s: 120, log_level: 'DEBUG' };
     const current = snapshot();
     vi.mocked(setAgentAdminSettings).mockResolvedValue({
       ...current,
       revision: 2,
-      values: { ...current.values, log_level: 'DEBUG' },
+      values: { ...current.values, ...changes },
     });
-    fireEvent.click(screen.getByRole('button', { name: 'Edit Logging settings' }));
-    fireEvent.change(screen.getByRole('textbox', { name: 'Control-plane log level' }), {
-      target: { value: 'DEBUG' },
-    });
-    fireEvent.click(screen.getByRole('button', { name: 'Review Logging changes' }));
-    await act(async () => {
-      fireEvent.click(
-        within(screen.getByRole('dialog')).getByRole('button', { name: 'Apply changes' }),
-      );
-    });
-
-    await waitFor(() =>
-      expect(screen.getByRole('status')).toHaveTextContent('Logging settings saved.'),
-    );
-    expect(screen.getByRole('spinbutton', { name: label })).toHaveValue(120);
-    expect(screen.getByRole('spinbutton', { name: label })).toBeVisible();
-    expect(setAgentAdminSettings).toHaveBeenCalledWith(
-      { log_level: 'DEBUG' },
-      1,
-      expect.any(AbortSignal),
-      undefined,
-    );
+    const review = await openReview();
+    expect(review).toHaveAccessibleName('Review 2 changes');
+    saveIn(review);
+    await waitFor(() => expect(review).not.toBeInTheDocument());
+    expect(vi.mocked(setAgentAdminSettings).mock.calls.map(([values]) => values)).toEqual([
+      changes,
+    ]);
+    expect(summary(label)).toHaveTextContent(/1 changed$/);
   });
 });

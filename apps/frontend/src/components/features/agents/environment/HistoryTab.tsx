@@ -8,10 +8,10 @@ import type { EnvironmentConfig } from '@/lib/api/environments';
 import { LOCALE_HTML_LANG } from '@/lib/i18n/locales';
 import { LoadingLine } from '@/components/ui/LoadingLine';
 import { EmptyState } from '@/components/ui/EmptyState';
-import type { Action } from '@/lib/useAction';
 import { variableCount } from './EnvironmentStatus';
 import { RestoreVersion } from './RestoreVersion';
 import { SCRIPTS } from './ScriptsTab';
+import type { EnvironmentRequest, Perform } from './environmentRequest';
 import { CodeBox } from '@/components/ui/CodeBox';
 
 export function HistoryTab({
@@ -30,13 +30,13 @@ export function HistoryTab({
   history: EnvironmentConfig[] | null;
   value: EnvironmentConfig;
   global: boolean;
-  busy: boolean;
+  busy: EnvironmentRequest | boolean;
   /** The revision whose restore is being confirmed. */
   restoring: number | null;
   setRestoring: (revision: number | null) => void;
   onNewest: <T>(request: Promise<T>) => Promise<T>;
   adopt: (next: EnvironmentConfig) => void;
-  perform: Action<never>['run'];
+  perform: Perform;
   /** The History tab stays while the history is read again. */
   focusHistoryTab: () => void;
 }) {
@@ -104,7 +104,8 @@ export function HistoryTab({
             {version.revision === value.revision ? null : (
               <RestoreVersion
                 confirming={restoring === version.revision}
-                busy={busy}
+                busy={busy === `restore ${version.revision}`}
+                held={busy !== false}
                 next={value.revision + 1}
                 onConfirming={(open) => setRestoring(open ? version.revision : null)}
                 onRestore={() =>
@@ -117,7 +118,7 @@ export function HistoryTab({
                     setRestoring(null);
                     // The history is read again, without the confirmation.
                     focusHistoryTab();
-                  })
+                  }, `restore ${version.revision}`)
                 }
               />
             )}

@@ -18,8 +18,10 @@ from typing import TYPE_CHECKING
 
 import cloud_agent_host
 import cloud_agent_host.model_passthrough as model_passthrough
+import cloud_agent_host.model_request_log as model_request_log
 import cloud_agent_host.protocol_translator as protocol_translator
 import cloud_agent_shared
+import cloud_agent_shared.model_request as model_request
 import cloud_agent_shared.protocol_compat as protocol_compat
 import cloud_agent_shared.request_prefix as request_prefix
 import cloud_agent_shared.text_tokens as text_tokens
@@ -28,7 +30,8 @@ from cloud_agent_host.member_setup.trusted_files import install_trusted_file
 from cloud_agent_host.runtimes.base import COMPAT_LAUNCHER
 
 if TYPE_CHECKING:
-    from cloud_agent_host.container.chat_sandbox import ChatSandboxManager, ChatSandboxSpec
+    from cloud_agent_host.container.chat_sandbox_models import ChatSandboxSpec
+    from cloud_agent_host.container.sandbox_commands import SandboxCommands
 
 HELPER_PATH = COMPAT_LAUNCHER[-1]
 HELPER_DIRECTORY, HELPER_NAME = HELPER_PATH.rsplit("/", 1)
@@ -59,9 +62,11 @@ def _sources() -> list[tuple[str, Path]]:
     return [
         ("cloud_agent_host/__init__.py", Path(cloud_agent_host.__file__)),
         ("cloud_agent_host/model_passthrough.py", Path(model_passthrough.__file__)),
+        ("cloud_agent_host/model_request_log.py", Path(model_request_log.__file__)),
         ("cloud_agent_host/protocol_translator.py", Path(protocol_translator.__file__)),
         ("cloud_agent_shared/__init__.py", Path(cloud_agent_shared.__file__)),
         *((f"cloud_agent_shared/protocol_compat/{path.name}", path) for path in package),
+        ("cloud_agent_shared/model_request.py", Path(model_request.__file__)),
         ("cloud_agent_shared/request_prefix.py", Path(request_prefix.__file__)),
         ("cloud_agent_shared/text_tokens.py", Path(text_tokens.__file__)),
     ]
@@ -84,14 +89,14 @@ def helper_key() -> str:
     return f"{HELPER_PATH}@{hashlib.sha256(helper_archive()).hexdigest()}"
 
 
-def install_compat_helper(manager: ChatSandboxManager, spec: ChatSandboxSpec) -> None:
+def install_compat_helper(commands: SandboxCommands, spec: ChatSandboxSpec) -> None:
     """Make the container's helper this host's, once per container; no member can change it."""
     install_once(
-        manager,
+        commands,
         spec,
         helper_key(),
         lambda: install_trusted_file(
-            manager,
+            commands,
             spec,
             directory=HELPER_DIRECTORY,
             name=HELPER_NAME,

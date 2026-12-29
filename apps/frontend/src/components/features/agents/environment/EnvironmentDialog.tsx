@@ -31,6 +31,7 @@ import { HistoryTab } from './HistoryTab';
 import { scriptProblem, ScriptsTab, type ScriptSuggestion } from './ScriptsTab';
 import { TestTab } from './TestTab';
 import { VariablesTab, type ImportPreview } from './VariablesTab';
+import type { EnvironmentRequest, Perform } from './environmentRequest';
 import '@/lib/i18n/dictionaries/environmentEditor';
 import '@/lib/i18n/dictionaries/environmentActions';
 
@@ -83,7 +84,7 @@ export function EnvironmentDialog({
     error,
     run: send,
     fail,
-  } = useAction((cause) => say(t, failure(cause, 'common.failed')));
+  } = useAction<EnvironmentRequest>((cause) => say(t, failure(cause, 'common.failed')));
   const [saved, setSaved] = useState(false);
   const [dirty, setDirty] = useState(false);
   const [confirmingClose, setConfirmingClose] = useState(false);
@@ -113,7 +114,7 @@ export function EnvironmentDialog({
   const testButton = useRef<HTMLButtonElement>(null);
 
   function requestClose() {
-    if (busy) return;
+    if (busy !== false) return;
     if (dirty) setConfirmingClose(true);
     else onClose();
   }
@@ -200,12 +201,12 @@ export function EnvironmentDialog({
   }
   // An unchanged environment is already the version a test or an import should use.
   const ensureSaved = async () => (dirty || !value.id ? save() : value);
-  const perform = (action: () => Promise<unknown>) =>
+  const perform: Perform = (action, request) =>
     send(() => {
       asked.current = form.current;
       setSaved(false);
       return action();
-    });
+    }, request);
   const saveAndTest = () =>
     perform(async () => {
       const current = await ensureSaved();
@@ -243,7 +244,7 @@ export function EnvironmentDialog({
     scripts: () => (
       <ScriptsTab
         value={value}
-        busy={busy}
+        busy={busy !== false}
         suggestions={suggestions}
         setSuggestions={setSuggestions}
         change={change}
@@ -295,7 +296,7 @@ export function EnvironmentDialog({
       // It asks before it drops a change.
       closeOnScrim
       onClose={requestClose}
-      busy={busy}
+      busy={busy !== false}
       initialFocus={
         isNew && !global ? '[data-environment-name]' : '[role="tab"][aria-selected="true"]'
       }

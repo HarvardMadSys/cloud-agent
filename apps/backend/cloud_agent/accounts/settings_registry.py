@@ -20,6 +20,10 @@ def _emails(value: str) -> bool:
     return all("@" in item and " " not in item.strip() for item in value.split(",") if item.strip())
 
 
+_PROVIDER_SIGNUPS = (
+    "In place of the email and phone limits. "
+    "Lower it if anyone can get an account at the provider: the default assumes not."
+)
 _TERMS_TEXT_LENGTH = 50_000
 
 ACCOUNT_SETTINGS: tuple[Setting, ...] = (
@@ -160,6 +164,26 @@ ACCOUNT_SETTINGS: tuple[Setting, ...] = (
         env="AGENT_LOCAL_SIGNUP_RATE_LIMIT_PER_DAY",
     ),
     Setting(
+        "accounts.provider_signup_per_hour",
+        "Sign-ups through the sign-in provider per address (hour)",
+        CATEGORY,
+        50,
+        1,
+        10000,
+        description=_PROVIDER_SIGNUPS,
+        guide="local-accounts.md#signing-in-with-another-service",
+    ),
+    Setting(
+        "accounts.provider_signup_per_day",
+        "Sign-ups through the sign-in provider per address (day)",
+        CATEGORY,
+        100,
+        1,
+        10000,
+        description=_PROVIDER_SIGNUPS,
+        guide="local-accounts.md#signing-in-with-another-service",
+    ),
+    Setting(
         "accounts.signup_require_resolved_ip",
         "Refuse sign-up without a client address",
         CATEGORY,
@@ -193,7 +217,9 @@ ACCOUNT_SETTINGS: tuple[Setting, ...] = (
         CATEGORY,
         "smtp",
         env="AGENT_LOCAL_EMAIL_PROVIDER",
-        description="smtp or tencent_ses. No fallback between them.",
+        choices=("smtp", "tencent_ses"),
+        keep_refused_saved_value=True,
+        description="Mail that one cannot send never goes through the other.",
     ),
     Setting("accounts.smtp_host", "SMTP host", CATEGORY, "", env="AGENT_SMTP_HOST"),
     Setting(
@@ -225,8 +251,9 @@ ACCOUNT_SETTINGS: tuple[Setting, ...] = (
         CATEGORY,
         "starttls",
         env="AGENT_SMTP_SECURITY",
-        description="starttls, tls (implicit) or none (a local relay). Anything else leaves "
-        "mail unconfigured rather than falling back to plain SMTP.",
+        choices=("starttls", "tls", "none"),
+        keep_refused_saved_value=True,
+        description="tls is implicit TLS. none sends unencrypted, for a local relay.",
     ),
     Setting(
         "accounts.tencent_ses_region",

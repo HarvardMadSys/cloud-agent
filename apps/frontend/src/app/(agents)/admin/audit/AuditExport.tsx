@@ -1,19 +1,22 @@
 import { useEffect, useRef, useState } from 'react';
 
-import type { AdminAuditLogQuery, HostSettingDefinition } from '@/lib/api/admin';
-import { About } from '@/components/ui/About';
+import { ListHead } from '@/components/features/admin/list/ListHead';
+import { MenuButton } from '@/components/ui/MenuButton';
+import type { HostSettingDefinition } from '@/lib/api/admin';
+import type { ServerName } from '@/lib/api/serverNames';
 import { saveFile } from '@/lib/saveFile';
 import { getErrorMessage } from '@/lib/utils/errors';
 
 import { FINE_PRINT } from '../console';
-import { BUTTON, number } from '../shared';
+import { number } from '../shared';
 import { auditCsv, auditJson, collectAuditRows, EXPORT_LIMIT, exportFilename } from './exportRows';
+import { auditFiltersFromQuery, auditQuery } from './filters';
 
 type Format = 'csv' | 'json';
 
 type ExportState =
   | { kind: 'idle' }
-  | { kind: 'reading'; format: Format; read: number }
+  | { kind: 'reading'; read: number }
   | { kind: 'saved'; count: number; truncated: boolean; filename: string }
   | { kind: 'failed'; message: string };
 
@@ -45,32 +48,44 @@ function ExportStatus({ state }: { state: ExportState }) {
   return null;
 }
 
-export function AuditExport({
+/**
+ * The page's title, and at its end the button that saves the rows the filters match. How that goes
+ * is said beside the button, and under the title on a phone.
+ */
+export function AuditHead({
   query,
   definitions,
+  servers,
 }: {
-  query: AdminAuditLogQuery;
+  /** The filters, as the address has them. Another query ends what an export has to say. */
+  query: string;
   definitions: HostSettingDefinition[];
+  servers: Map<string, ServerName>;
 }) {
   const [state, setState] = useState<ExportState>({ kind: 'idle' });
+  const [asked, setAsked] = useState(query);
+  if (asked !== query) {
+    setAsked(query);
+    setState({ kind: 'idle' });
+  }
   const request = useRef<AbortController | null>(null);
-  useEffect(() => () => request.current?.abort(), []);
+  useEffect(() => () => request.current?.abort(), [query]);
 
   async function run(format: Format) {
-    request.current?.abort();
     const controller = new AbortController();
     request.current = controller;
-    setState({ kind: 'reading', format, read: 0 });
+    setState({ kind: 'reading', read: 0 });
     try {
-      const collected = await collectAuditRows(query, controller.signal, (read) =>
-        setState({ kind: 'reading', format, read }),
-      );
+      const rowsAsked = auditQuery(auditFiltersFromQuery(query));
+      const collected = await collectAuditRows(rowsAsked, controller.signal, (read) => {
+        if (!controller.signal.aborted) setState({ kind: 'reading', read });
+      });
       if (controller.signal.aborted) return;
       const filename = exportFilename(format);
       const text =
         format === 'csv'
-          ? auditCsv(collected.entries, definitions)
-          : auditJson(collected, query, definitions);
+          ? auditCsv(collected.entries, definitions, servers)
+          : auditJson(collected, rowsAsked, definitions, servers);
       saveFile(new Blob([text], { type: TYPES[format] }), filename);
       setState({
         kind: 'saved',
@@ -84,39 +99,41 @@ export function AuditExport({
     }
   }
 
-  function cancel() {
-    request.current?.abort();
-    setState({ kind: 'idle' });
-  }
-
   const reading = state.kind === 'reading';
   return (
-    <div className="flex min-w-0 flex-col gap-1 sm:items-end">
-      <div className="flex flex-wrap items-center gap-2">
-        {(['csv', 'json'] as const).map((format) => (
+    <div className="relative flex flex-col gap-1">
+      <ListHead
+        title="Audit log"
+        beside
+        actions={
+          <MenuButton
+            label="Export"
+            note={`The rows these filters match, newest first, up to ${number(EXPORT_LIMIT)}.`}
+            busy={reading}
+            items={[
+              { label: 'CSV', name: 'Export CSV', onSelect: () => void run('csv') },
+              { label: 'JSON', name: 'Export JSON', onSelect: () => void run('json') },
+            ]}
+          />
+        }
+      />
+      <p
+        role="status"
+        className={`${FINE_PRINT} empty:-mt-1 sm:absolute sm:right-28 sm:top-0 sm:flex sm:min-h-9 sm:max-w-md sm:flex-wrap sm:items-center sm:justify-end sm:gap-x-2 sm:text-right sm:empty:mt-0`}
+      >
+        <ExportStatus state={state} />
+        {reading ? (
           <button
-            key={format}
             type="button"
-            className={`${BUTTON} ui-button-held`}
-            aria-disabled={reading}
             onClick={() => {
-              if (!reading) void run(format);
+              request.current?.abort();
+              setState({ kind: 'idle' });
             }}
+            className="ui-button ui-button-ghost ml-1 !px-2 text-xs [@media(pointer:fine)]:min-h-7"
           >
-            {reading && state.format === format ? 'Exporting…' : `Export ${format.toUpperCase()}`}
-          </button>
-        ))}
-        <About name="export">
-          The rows these filters match, newest first, up to {number(EXPORT_LIMIT)}.
-        </About>
-        {reading && (
-          <button type="button" className={BUTTON} onClick={cancel}>
             Cancel
           </button>
-        )}
-      </div>
-      <p role="status" className={`${FINE_PRINT} max-w-md empty:-mt-1 sm:text-right`}>
-        <ExportStatus state={state} />
+        ) : null}
       </p>
     </div>
   );

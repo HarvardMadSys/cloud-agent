@@ -17,11 +17,17 @@ export const providerSignInZhCN: Record<keyof typeof providerSignInEn, string> =
   'providerSignIn.denied': '登录服务没有让你登录。如需继续，请重新开始。',
   'providerSignIn.expired': '此次登录已过期或已被使用，请重新开始。',
   'providerSignIn.refused': '登录服务无法确认你的身份，请重新开始。',
+  'providerSignIn.accountUnavailable':
+    '登录服务不允许那个账号登录。请向登录服务方咨询，或用其他方式登录。',
   'providerSignIn.unavailable': '暂时无法连接登录服务。请几分钟后重试，或用其他方式登录。',
   'providerSignIn.signupClosed':
     '这里没有与你所登录账号关联的账号，且目前无法创建新账号。请用其他方式登录，或联系管理员。',
   'providerSignIn.identityLinked':
-    '你登录所用的账号已关联到这里的另一个账号。如要使用那个账号，请退出后再次通过登录服务继续。',
+    '你登录所用的账号已关联到这里的另一个账号。如要使用那个账号，请退出后再次通过登录服务继续。如要改为关联到此账号，请先删除那个账号。',
+  'providerSignIn.identityInUse':
+    '你登录所用的账号已关联到这里的另一个账号。如要改为关联到此账号，请先在那个账号中取消关联。如果那个账号没有其他登录方式，请先添加一种再取消关联，或联系管理员。',
+  'providerSignIn.identityOutOfUse':
+    '你登录所用的账号关联着这里一个已关闭或已停用的账号。管理员可以恢复那个账号，也可以将其彻底清除，之后你就能关联到此账号。',
   'providerSignIn.alreadyLinked': '此账号已关联登录服务的一个账号。请先在“账号”页面取消关联。',
   'providerSignIn.accountChanged': '进行期间你的账号发生了变化，请重新开始。',
   'providerSignIn.notOffered': '目前无法使用此登录服务。',

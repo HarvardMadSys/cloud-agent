@@ -1,7 +1,9 @@
 'use client';
 
-import { useEffect, useId, useRef, type ReactNode } from 'react';
+import { useEffect, useId, useRef, useState, type ReactNode } from 'react';
 import { isComposingText } from '@/lib/keyboardShortcuts';
+
+import { Button } from './Button';
 
 /**
  * One question asked where the control that raised it is, so the page around it stays in view. A
@@ -29,7 +31,10 @@ export function ConfirmInline({
   cancelLabel: string;
   /** Whether a yes takes something away: the button is red. */
   danger?: boolean;
-  /** A yes is on its way. The buttons keep focus, and neither does anything. */
+  /**
+   * A request is out, this question's or another of the page. The buttons keep focus, and neither
+   * does anything. Only a yes that sent the request keeps its colour.
+   */
   busy?: boolean;
   /** A yes has to wait, as while what it reaches is being counted. */
   held?: boolean;
@@ -41,6 +46,10 @@ export function ConfirmInline({
   const question = useRef<HTMLDivElement>(null);
   const cancel = useRef<HTMLButtonElement>(null);
   const opener = useRef<Element | null>(null);
+  // The question whose yes sent the request that is out. A page may keep this for its next one.
+  const [answered, setAnswered] = useState<string | null>(null);
+  const asked = typeof title === 'string' ? title : '';
+  if (answered !== null && !busy) setAnswered(null);
 
   useEffect(() => {
     opener.current ??= document.activeElement;
@@ -80,28 +89,21 @@ export function ConfirmInline({
         </div>
       ) : null}
       <div className="mt-3 flex flex-wrap items-center gap-2">
-        <button
-          type="button"
+        <Button
+          look={danger ? 'danger' : 'primary'}
           disabled={held}
-          aria-disabled={busy}
+          busy={busy && answered === asked}
+          held={busy}
           onClick={() => {
-            if (!busy) onConfirm();
+            setAnswered(asked);
+            onConfirm();
           }}
-          className={`ui-button ui-button-held ${danger ? 'ui-button-danger' : 'ui-button-primary'}`}
         >
           {confirmLabel}
-        </button>
-        <button
-          ref={cancel}
-          type="button"
-          aria-disabled={busy}
-          onClick={() => {
-            if (!busy) onCancel();
-          }}
-          className="ui-button ui-button-secondary ui-button-held"
-        >
+        </Button>
+        <Button ref={cancel} held={busy} onClick={() => onCancel()}>
           {cancelLabel}
-        </button>
+        </Button>
       </div>
     </div>
   );

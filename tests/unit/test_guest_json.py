@@ -28,7 +28,7 @@ from cloud_agent_host.member_setup.plugins import member_installer
 from cloud_agent_host.network.guest_network_check import GuestNetworkCheckMixin
 from cloud_agent_host.observe import guest_observer
 from cloud_agent_host.observe.member_resources import ExitTracker, parse_window_samples
-from cloud_agent_host.request_prefixes import PrefixRecords
+from cloud_agent_host.request_meter import MeterRecords
 from cloud_agent_host.resident_transport import ResidentLaunch, ResidentTransportFactory
 from cloud_agent_host.runtimes.claude import member as claude_member
 from cloud_agent_host.runtimes.codex import member as codex_member
@@ -711,7 +711,7 @@ def test_a_nested_prefix_record_is_dropped() -> None:
     line = RECORD_MARKER + "[" * 30_000
     assert read_record(line) is None
 
-    records = PrefixRecords()
+    records = MeterRecords()
     assert records.feed(line + "\nleft\n") == "left\n"
     assert records.take() == []
 

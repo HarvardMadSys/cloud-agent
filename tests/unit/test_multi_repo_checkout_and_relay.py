@@ -13,6 +13,7 @@ import pytest
 from fastapi import FastAPI
 from httpx import ASGITransport, AsyncClient
 from tests.support.claims import CLAIM_DEFAULTS
+from tests.support.services import use_services
 
 from cloud_agent.api import github_relay
 from cloud_agent.api._github_relay_limits import RelayLimits
@@ -27,6 +28,7 @@ from cloud_agent.source_control.github_relay_policy import (
     decide,
 )
 from cloud_agent.tokens import mint_residency_github_token
+from cloud_agent.workers.process_services import GitHubRelayServices
 from cloud_agent_host.claimed_job import ClaimedJob, ClaimedRepository
 from cloud_agent_host.container.chat_sandbox_workspace import (
     SHARED_WORKSPACE_PERMISSIONS_SCRIPT,
@@ -245,7 +247,7 @@ async def test_github_relay_records_pull_requests_across_multiple_bound_reposito
     upstream = github_relay.relay_client(httpx.MockTransport(_mock_github))
     app = FastAPI()
     app.include_router(github_relay.router)
-    app.state.github_relay_http = upstream
+    use_services(app, GitHubRelayServices, upstream=upstream)
     app.dependency_overrides[get_storage] = _MultiRepoRelayStore
     app.dependency_overrides[get_agent_app_credentials] = lambda: object()
     app.dependency_overrides[github_relay.get_limits] = RelayLimits

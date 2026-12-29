@@ -16,7 +16,9 @@
     "generate:api-types": "node scripts/generate-api-types.mjs",
     "pretest": "node --test test-discovery-guard.node-test.mjs",
     "test": "vitest run",
-    "test:browser": "node scripts/run-browser-tests.mjs"
+    "test:browser": "node scripts/run-browser-tests.mjs",
+    "look": "node scripts/look.mjs",
+    "look:compare": "node scripts/look-compare.mjs"
   },
   "dependencies": {
     "@codingame/monaco-vscode-all-language-default-extensions": "41.0.0",
@@ -40,8 +42,8 @@
     "@xterm/xterm": "^6.0.0",
     "next": "^15.5.29",
     "pdfjs-dist": "^6.5.438",
-    "react": "^18.2.0",
-    "react-dom": "^18.2.0",
+    "react": "~19.2.9",
+    "react-dom": "~19.2.9",
     "react-hot-toast": "^2.6.0",
     "react-markdown": "^10.1.0",
     "remark-gfm": "^4.0.1",
@@ -64,6 +66,7 @@
     "eslint-config-prettier": "^9.1.0",
     "jsdom": "^29.1.1",
     "postcss": "^8.5.10",
+    "postcss-import": "^15.1.0",
     "prettier": "3.8.3",
     "tailwindcss": "^3.4.0",
     "typescript": "^5.3.3",
