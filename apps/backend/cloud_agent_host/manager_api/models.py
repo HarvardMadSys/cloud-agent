@@ -150,6 +150,12 @@ class SharedQuestionAnswerRequest(BaseModel):
     reject: bool = False
 
 
+class SharedUnusedRequest(BaseModel):
+    """The sandbox that a new chat's turn could not get."""
+
+    sandbox_id: str = Field(..., min_length=1, max_length=256)
+
+
 class SandboxArchivePrepareRequest(BaseModel):
     """Exact stopped identity and immutable S3 object for one admin deletion."""
 

@@ -11,7 +11,11 @@ import time
 from dataclasses import dataclass
 from typing import TYPE_CHECKING
 
-from cloud_agent_host.container.chat_sandbox_models import CHAT_WORKDIR, ChatSandboxStatus
+from cloud_agent_host.container.chat_sandbox_models import (
+    CHAT_WORKDIR,
+    ChatSandboxStatus,
+    SandboxNotRunning,
+)
 from cloud_agent_host.container.process_headroom import SANDBOX_PIDS_LIMIT, refused_a_process
 from cloud_agent_host.logging_utils import get_logger
 
@@ -58,9 +62,15 @@ def _is_full(processes: int) -> bool:
     return processes >= SANDBOX_PIDS_LIMIT - _START_THREADS
 
 
-def sandbox_room(manager: ChatSandboxManager, spec: ChatSandboxSpec) -> SandboxRoom:
-    """Ask the sandbox what it has left. One that gives no answer is not said to be full."""
+def sandbox_room(
+    manager: ChatSandboxManager, spec: ChatSandboxSpec, *, container_id: str | None = None
+) -> SandboxRoom:
+    """Ask the sandbox what it has left. One that gives no answer is not said to be full.
+
+    ``container_id`` is the container the turn began in, if it knows: another one has not stopped.
+    """
     said = ""
+    answered = False
     try:
         result = manager.exec_capture(
             spec,
@@ -69,6 +79,7 @@ def sandbox_room(manager: ChatSandboxManager, spec: ChatSandboxSpec) -> SandboxR
             timeout_s=_TIMEOUT_S,
             headroom=False,
         )
+        answered = True
         if refused_a_process(result):
             # The host's own limits make Docker say the same.
             return SandboxRoom(processes=not _is_full(manager.process_count(spec) or 0))
@@ -83,23 +94,30 @@ def sandbox_room(manager: ChatSandboxManager, spec: ChatSandboxSpec) -> SandboxR
         )
     except Exception as exc:
         logger.warning("sandbox gave no answer about its limits: %s %r", type(exc).__name__, said)
-        return SandboxRoom(stopped=_has_stopped(manager, spec))
+        if answered:
+            return SandboxRoom()
+        wait_s = 0.0 if isinstance(exc, SandboxNotRunning) else _STOP_NOTICED_S
+        return SandboxRoom(stopped=_has_stopped(manager, spec, container_id, wait_s))
 
 
-def _has_stopped(manager: ChatSandboxManager, spec: ChatSandboxSpec) -> bool:
-    """Whether Docker says the sandbox does not run. One it cannot say that of has not stopped."""
-    until = time.monotonic() + _STOP_NOTICED_S
+def _has_stopped(
+    manager: ChatSandboxManager, spec: ChatSandboxSpec, container_id: str | None, wait_s: float
+) -> bool:
+    """Whether Docker says the sandbox does not run. One it cannot say that of has not stopped.
+
+    Nor has one that is dead: Docker cannot start such a container again.
+    """
+    until = time.monotonic() + wait_s
     while True:
         try:
             found = manager.inspect(spec.container_name)
         except Exception as exc:
             logger.warning("sandbox could not be inspected: %s", type(exc).__name__)
             return False
-        if found is None or found.status is not ChatSandboxStatus.RUNNING:
-            return found is not None and found.status in (
-                ChatSandboxStatus.CREATED,
-                ChatSandboxStatus.STOPPED,
-            )
+        if found is None or (container_id is not None and found.container_id != container_id):
+            return False
+        if found.status is not ChatSandboxStatus.RUNNING:
+            return found.status in (ChatSandboxStatus.CREATED, ChatSandboxStatus.STOPPED)
         if time.monotonic() >= until:
             return False
         time.sleep(_STOP_POLL_S)

@@ -16,6 +16,7 @@ from cloud_agent.sandbox_manager.sandbox_manager_client import (
     SandboxManagerError,
 )
 from cloud_agent.sandbox_manager.sandbox_manager_routing import (
+    container_not_made,
     hydrate_shared_sandbox_manager,
     sandbox_manager_for_host,
 )
@@ -145,6 +146,9 @@ async def _registered_sandbox_manager(
         return None
     if route.host["host"] != sandbox["host"]:
         raise _workspace_moved()
+    if container_not_made(sandbox):
+        _require_workspace_started(job)
+        raise _workspace_not_ready()
     manager = sandbox_manager_for_host(route.host)
     try:
         async with (
@@ -211,6 +215,12 @@ def _workspace_not_ready() -> HTTPException:
     )
 
 
+def _has_workspace(job: JobRow) -> bool:
+    """Whether the chat has a sandbox whose container was made."""
+    sandbox = job.get("thread_sandbox")
+    return sandbox is not None and not container_not_made(sandbox)
+
+
 def _require_workspace_started(job: JobRow) -> None:
     """Refuse plainly a chat that never had a sandbox and no longer waits for one.
 
@@ -218,7 +228,7 @@ def _require_workspace_started(job: JobRow) -> None:
     waiting for its sandbox.
     """
     if (
-        job.get("thread_sandbox") is None
+        not _has_workspace(job)
         and job.get("state") in TERMINAL_STATES
         and job.get("conversation_state") not in ("queued", "running")
     ):
@@ -233,5 +243,5 @@ def _require_workspace_started(job: JobRow) -> None:
 def _require_workspace_sandbox(job: JobRow) -> None:
     """Refuse a workspace request of a chat that has no sandbox yet."""
     _require_workspace_started(job)
-    if job.get("thread_sandbox") is None:
+    if not _has_workspace(job):
         raise _workspace_not_ready()
