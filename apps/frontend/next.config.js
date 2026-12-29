@@ -137,6 +137,16 @@ const VSCODE_WORKER_RULE = {
   loader: require.resolve('./scripts/vscode-worker-loader.js'),
 };
 
+/**
+ * Keeps VS Code out of both server compiles, for Node.js and for the edge. It runs in the browser
+ * alone (`ssr: false`), and was more than half of the modules compiled for the server. A module
+ * that needs it throws if a server ever loads it. The page of the extensions' frame is asked for
+ * by a name of its own (`serveExtensionHost`), so the route that serves it still gets it.
+ */
+function leaveOutVsCode(config, webpack) {
+  config.plugins.push(new webpack.IgnorePlugin({ resourceRegExp: /^@codingame\// }));
+}
+
 /** The page of the frame that extensions run in, as the route that serves it reads it. */
 const EXTENSION_HOST_PAGE = require
   .resolve('@codingame/monaco-vscode-extensions-service-override')
@@ -172,6 +182,7 @@ const nextConfig = {
   typescript: { ignoreBuildErrors: skipBuildChecks },
   webpack(config, { dev, isServer, webpack }) {
     leaveOutNodeParts(config, webpack);
+    if (isServer) leaveOutVsCode(config, webpack);
     if (!dev && !isServer) {
       sendShellOnce(config);
       sendVsCodeAsOne(config);
