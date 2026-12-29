@@ -608,7 +608,7 @@ class TokenServer(SessionServer):
         if token not in self.valid:
             return httpx.Response(401)
         if self.tied and session and self.opened_by.get(session) not in (None, token):
-            return httpx.Response(self.tied)
+            return httpx.Response(self.tied, json={"error": "this Session has another token"})
         reply = await super().__call__(request)
         if sent == "initialize" and reply.is_success:
             self.opened_by[reply.headers["mcp-session-id"]] = token
@@ -730,6 +730,32 @@ async def test_calls_that_meet_a_tied_session_together_all_run(monkeypatch, stat
     results = await asyncio.gather(*(built.call_tool(session, name="t") for _ in range(3)))
     assert all(result.content for result in results)
     assert server.ran == ["s1", "s2", "s2", "s2"]
+    await built.aclose()
+
+
+@pytest.mark.parametrize(
+    "refusal",
+    [
+        {"json": {"error": "you may not delete projects"}},
+        {},
+        {
+            "text": "the scope session:write is missing",
+            "headers": {"www-authenticate": 'Bearer error="insufficient_scope"'},
+        },
+    ],
+    ids=["reason", "silent", "scope"],
+)
+async def test_a_missing_permission_keeps_the_session_after_a_renewal(monkeypatch, refusal):
+    server = TokenServer()
+    server.valid.add("second")
+    built, session = await _open_with_token(monkeypatch, server)
+    await built.open(replace(_WITH_TOKEN, credential_version=2), secret="second", key=_KEY)
+    server.on_call = lambda _: httpx.Response(403, **refusal)
+    with pytest.raises(HostError, match="rejected this connection's credential"):
+        await built.call_tool(session, name="t")
+    server.on_call = None
+    assert (await built.call_tool(session, name="t")).content
+    assert server.ran == ["s1", "s1"] and server.live == {"s1"}
     await built.aclose()
 
 

@@ -228,6 +228,18 @@ class ReplyBroken(TransportError):
     """The connection failed in the middle of a reply."""
 
 
+class CredentialRefused(TransportError):
+    """The server refused the credential of a request; ``for_session`` if perhaps only in its session."""
+
+    def __init__(self, status: int, *, for_session: bool) -> None:
+        super().__init__(
+            "the server rejected this connection's credential; reconnect it",
+            kind="needs_authorization",
+            status=status,
+        )
+        self.for_session = for_session
+
+
 class SessionEnded(TransportError):
     """The server refused a request, without running it, because it has ended ``session_id``."""
 
@@ -567,7 +579,7 @@ class StreamableHttpTransport:
         """
         if isinstance(exc, SessionEnded):
             return exc.session_id
-        if exc.status not in (401, 403) or call.session_id is None:
+        if not isinstance(exc, CredentialRefused) or not exc.for_session:
             return None
         untried = self._untried is not None and call.secret == self._untried
         # Another call may have had the session replaced meanwhile.
@@ -783,10 +795,11 @@ class StreamableHttpTransport:
     ) -> None:
         """Turn an HTTP failure into a diagnosis."""
         if response.status_code in (401, 403):
-            raise TransportError(
-                "the server rejected this connection's credential; reconnect it",
-                kind="needs_authorization",
-                status=response.status_code,
+            in_session = not self.stateless and SESSION_ID_HEADER in response.request.headers
+            raise CredentialRefused(
+                response.status_code,
+                for_session=in_session
+                and (response.status_code == 401 or await _is_about_session(response)),
             )
         session_id = None if self.stateless else response.request.headers.get(SESSION_ID_HEADER)
         if response.status_code == 404 and session_id:
@@ -856,6 +869,19 @@ def _answer(message: Incoming) -> bytes:
         message.raw_id,
         JsonRpcError(METHOD_NOT_FOUND, f"this platform does not handle {message.method!r}"),
     )
+
+
+async def _is_about_session(response: httpx.Response) -> bool:
+    """Whether a 403 speaks of the session, rather than of a permission the token lacks.
+
+    One that gives no reason is taken to be about a permission: a new session would not help, and
+    what the server keeps in the present one would be lost.
+    """
+    if "insufficient_scope" in response.headers.get("www-authenticate", ""):
+        return False
+    with contextlib.suppress(TransportError):
+        return b"session" in (await read_bounded(response, MAX_EXCHANGE_BYTES)).lower()
+    return False
 
 
 async def _may_answer(response: httpx.Response, request_id: str) -> bool:
