@@ -110,7 +110,7 @@ function FileChip({
       <span
         title={group.label}
         className={`truncate font-mono text-[12px] ${
-          rejected ? 'text-amber-800 dark:text-amber-300' : 'text-gray-700 dark:text-gray-200'
+          rejected ? 'text-status-warning' : 'text-gray-700 dark:text-gray-200'
         }`}
       >
         {group.label}

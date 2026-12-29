@@ -15,7 +15,7 @@ import { SidebarFold } from '@/components/features/agents/sidebar/sidebarFold';
 import { SidebarMotionSignal } from '@/components/features/agents/sidebar/sidebarMotionSignal';
 import { useSidebarFoldPreference } from '@/components/features/agents/sidebar/sidebarFoldPreference';
 import { useAgentChangeStream } from '@/components/features/agents/agentPush';
-import { AgentNotifications } from '@/components/features/agents/AgentNotifications';
+import { DeferredAgentNotifications } from '@/components/features/agents/DeferredAgentNotifications';
 import { DeferredNewVersionNotice } from '@/components/features/agents/DeferredNewVersionNotice';
 import { ReconnectingNotice } from '@/components/features/agents/ReconnectingNotice';
 import { FirstRunProvider } from '@/components/features/agents/firstRun';
@@ -229,7 +229,7 @@ function AgentsShell({
     <FirstRunProvider key={state.user?.id} userId={state.user?.id} pageHidden={mobileSidebarOpen}>
       <AgentReadProvider userId={state.user?.id}>
         <AgentChangeStream userId={state.user?.id} />
-        <AgentNotifications />
+        <DeferredAgentNotifications />
         <div className="flex min-h-0 flex-1">
           {/* A row clicked in the list shows no focus ring when a key is pressed later;
               keyboard focus still does. */}
