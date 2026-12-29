@@ -5,14 +5,13 @@ import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-li
 import { useState } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
-import { optionNames } from '@/components/ui/__tests__/select';
 import * as api from '@/lib/api/compute';
 import type { ComputeAllocation, ComputeCatalog, ComputeConnection } from '@/lib/api/compute';
 import { APIError } from '@/lib/utils/errors';
 import { allocationFields, connectionFields, providerFields, renewalPolicy } from '@/test/compute';
 import { expectReady } from '@/test/heldRequest';
 
-import { CredentialPicker } from './ComputeCredentials';
+import { CredentialNotes } from './ComputeCredentials';
 import ServerAccess from './ServerAccess';
 
 vi.mock('@/lib/api/compute', () => ({
@@ -133,28 +132,8 @@ describe('an account the provider rejects', () => {
     expectReady(screen.getByRole('button', { name: 'Check' }));
   });
 
-  it('is marked in the account picker and explains itself once chosen', () => {
-    const { rerender } = render(
-      <CredentialPicker
-        provider={provider}
-        connections={[rejected, { ...account, id: 'other', name: 'agent26' }]}
-        value=""
-        onChange={() => undefined}
-      />,
-    );
-
-    expect(optionNames(screen.getByRole('combobox', { name: 'Use CloudLab account' }))).toEqual(
-      expect.arrayContaining(['cloudlab agentfi (rejected)', 'agent26']),
-    );
-
-    rerender(
-      <CredentialPicker
-        provider={provider}
-        connections={[rejected]}
-        value={rejected.id}
-        onChange={() => undefined}
-      />,
-    );
+  it('explains itself once chosen', () => {
+    render(<CredentialNotes selected={rejected} />);
     expect(screen.getByText(/The provider rejected this credential/)).toBeInTheDocument();
   });
 });

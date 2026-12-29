@@ -1,6 +1,13 @@
 import Link from 'next/link';
 
 export const SERVERS_HREF = '/admin/servers';
+export const ADD_SERVER_HREF = `${SERVERS_HREF}/add`;
+const OPERATIONS = 'operations';
+/** The list of servers with Operations open over it. */
+export const OPERATIONS_HREF = `${SERVERS_HREF}?${OPERATIONS}`;
+/** Whether an address asks for {@link OPERATIONS_HREF}. */
+export const asksForOperations = (query: { has: (name: string) => boolean } | null) =>
+  query?.has(OPERATIONS) ?? false;
 
 /** The tabs of a server's page, by the last part of its address; the first has none. */
 export type ServerTab = 'overview' | 'settings' | 'lease' | 'history';

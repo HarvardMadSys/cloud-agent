@@ -122,7 +122,7 @@ export default function ServerCheckNotice({ failed }: { failed: FailedServerChec
     >
       <p className="font-medium text-status-warning">
         {check.reachable
-          ? `${address} is not ready for server setup. Nothing was added.`
+          ? `${address} is not ready. Nothing was added.`
           : `Cloud Agent could not check ${address}. Nothing was added.`}
       </p>
       <ServerFixes
@@ -131,7 +131,7 @@ export default function ServerCheckNotice({ failed }: { failed: FailedServerChec
         path={path}
         address={address}
       />
-      <p>Fix the server, then press Add server again.</p>
+      <p>Fix the server, then press Check and add again.</p>
     </div>
   );
 }

@@ -107,10 +107,6 @@
       "rules": { "complexity": ["error", 32] }
     },
     {
-      "files": ["src/app/(agents)/admin/hosts/AddComputeServer.tsx"],
-      "rules": { "complexity": ["error", 33] }
-    },
-    {
       "files": ["src/components/features/agents/conversation/useSideChatSession.ts"],
       "rules": { "complexity": ["error", 34] }
     },

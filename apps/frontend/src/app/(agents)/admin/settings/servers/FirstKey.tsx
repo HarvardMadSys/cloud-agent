@@ -45,12 +45,15 @@ export function FirstKey({
   catalog,
   connections,
   onChanged,
+  chooseAt = `${CREDENTIALS_SETUP}#${SSH_KEY_SECTION}`,
   row,
 }: {
   catalog: ComputeCatalog;
   connections: ComputeConnection[];
   /** Read them again. */
   onChanged: () => void;
+  /** The setting that chooses one of several. */
+  chooseAt?: string;
   /** Its line on the page: the buttons, and why the last try failed. */
   row: (buttons: ReactNode, error: string | null) => ReactNode;
 }) {
@@ -78,10 +81,7 @@ export function FirstKey({
   let buttons: ReactNode;
   if (keys.length > 1)
     buttons = (
-      <Link
-        href={`${CREDENTIALS_SETUP}#${SSH_KEY_SECTION}`}
-        className={buttonClass('secondary', 'sm')}
-      >
+      <Link href={chooseAt} className={buttonClass('secondary', 'sm')}>
         Choose a key
       </Link>
     );
