@@ -392,6 +392,54 @@ def test_fewer_and_fewer_sandboxes_are_stopped_when_that_returns_no_memory(
     server.supervisor.close()
 
 
+class Late(Probe):
+    """The memory of a stopped sandbox comes back ``delay`` seconds after its stop."""
+
+    def __init__(self, server: Server, delay: float) -> None:
+        super().__init__(server.host)
+        self.server, self.delay = server, delay
+        self.stopped_at: list[float] = []
+
+    def rooms(self) -> list[MemoryRoom]:
+        self.stopped_at += [self.server.now] * (len(self.host.stopped) - len(self.stopped_at))
+        back = sum(self.server.now >= at + self.delay for at in self.stopped_at)
+        return [MemoryRoom("memory", GIB // 2 + back * 300 * 1024**2, 64 * GIB)]
+
+
+@pytest.mark.parametrize("delay", [0.0, 8.0, 20.0, 60.0])
+def test_memory_that_comes_back_late_does_not_keep_the_server_short(
+    monkeypatch: pytest.MonkeyPatch, delay: float
+) -> None:
+    server = Server(64 * GIB)
+    monkeypatch.setattr(memory_relief, "MEMORY_RETURN_S", 0.0)
+    for index in range(30):
+        server.chat(f"athr_{index}")
+    monkeypatch.setattr(server.supervisor._memory, "_probe", Late(server, delay))
+    server.now += memory_relief.RECENT_S
+    # Only the early stops, not the idle timeout.
+    for group in server.supervisor.state.groups.values():
+        group.idle_deadline = server.now + 10_000
+    for _ in range(120):
+        server.supervisor.sweep()
+        server.now += 5
+    assert server.supervisor._memory._probe.short(memory_relief.RECLAIMED_BYTES) is None
+    assert len(server.host.stopped) < 20
+    server.supervisor.close()
+
+
+def test_a_later_shortage_begins_without_a_pause(
+    short: Server, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    leak = Leak(short.host)
+    monkeypatch.setattr(short.supervisor._memory, "_probe", leak)
+    monkeypatch.setattr(memory_relief, "MEMORY_RETURN_S", 0.0)
+    assert [len(short.supervisor.sweep()) for _ in range(3)] == [1, 1, 0]
+    leak.left = 8 * GIB
+    assert short.supervisor.sweep() == []
+    leak.left = GIB
+    assert len(short.supervisor.sweep()) == 1
+
+
 def test_memory_that_another_program_takes_after_a_stop_does_not_end_the_stops(
     short: Server,
 ) -> None:

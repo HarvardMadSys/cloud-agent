@@ -110,7 +110,10 @@ class MemoryRelief:
         try:
             room = self._probe.short(RECLAIM_BYTES, before=self._short, until=RECLAIMED_BYTES)
             self._short = room
-            if room is None or self._pauses(room, MAX_SWEEP_PAUSE_S):
+            if room is None:
+                self._fruitless.clear()  # the next shortage may have another cause
+                return None
+            if self._pauses(room, MAX_SWEEP_PAUSE_S):
                 return None
             stopped = self._stop_longest_idle(room, hand_off, idle_for=RECENT_S)
             if stopped is not None:
@@ -169,7 +172,12 @@ class MemoryRelief:
 
     def _pauses(self, room: MemoryRoom, limit: float) -> bool:
         last = self._fruitless.get(room.name)
-        return last is not None and last.pauses(room, self._state.clock(), limit)
+        if last is None:
+            return False
+        if room.available >= last.available + MEMORY_RETURN_BYTES:
+            del self._fruitless[room.name]  # the memory came back later than it was waited for
+            return False
+        return last.pauses(room, self._state.clock(), limit)
 
     def _stop_longest_idle(
         self,
