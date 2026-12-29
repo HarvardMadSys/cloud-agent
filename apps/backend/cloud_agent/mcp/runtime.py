@@ -32,7 +32,7 @@ def get_host() -> McpHost:
 
 
 _HOST_INSTANCE: McpHost | None = None
-_HOST_MAINTENANCE_INTERVAL_S = 30.0
+HOST_MAINTENANCE_INTERVAL_S = 30.0
 
 
 async def reap_host_sessions(store: McpRuntimeStorage) -> None:
@@ -93,7 +93,7 @@ async def maintain_host_sessions(store: McpRuntimeStorage) -> None:
     """Keep reaping this listener's upstream sessions."""
     succeeded = pass_recorder()
     while True:
-        await asyncio.sleep(_HOST_MAINTENANCE_INTERVAL_S)
+        await asyncio.sleep(HOST_MAINTENANCE_INTERVAL_S)
         await reap_host_sessions(store)
         succeeded()
 
