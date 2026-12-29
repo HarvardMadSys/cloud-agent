@@ -13,6 +13,7 @@ import os
 import shutil
 import subprocess
 import threading
+import time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
@@ -75,10 +76,14 @@ def _package(root: Path) -> Path:
 
 
 class _Model(ThreadingHTTPServer):
-    """A Chat Completions endpoint that answers every request with one word."""
+    """A Chat Completions endpoint that answers every request with one word.
+
+    It does not finish an answer to ``LONG``, and sets ``writing`` when it has begun one.
+    """
 
     def __init__(self) -> None:
         self.asked: list[str] = []
+        self.writing = threading.Event()
         model = self
 
         class Handler(BaseHTTPRequestHandler):
@@ -91,11 +96,21 @@ class _Model(ThreadingHTTPServer):
                 self.send_response(200)
                 self.send_header("Content-Type", "text/event-stream")
                 self.end_headers()
-                for delta, finish in (({"content": "Done."}, None), ({}, "stop")):
-                    choice = {"index": 0, "delta": delta, "finish_reason": finish}
-                    chunk = {"id": "c", "object": "chat.completion.chunk", "choices": [choice]}
-                    self.wfile.write(f"data: {json.dumps(chunk)}\n\n".encode())
+                if "LONG" in json.dumps(body["messages"][-1]):
+                    self._send({"content": "The first half"}, None)
+                    model.writing.set()
+                    self.connection.settimeout(30)
+                    self.connection.recv(1)  # Until pi closes the connection.
+                    return
+                self._send({"content": "Done."}, None)
+                self._send({}, "stop")
                 self.wfile.write(b"data: [DONE]\n\n")
+
+            def _send(self, delta: dict[str, str], finish: str | None) -> None:
+                choice = {"index": 0, "delta": delta, "finish_reason": finish}
+                chunk = {"id": "c", "object": "chat.completion.chunk", "choices": [choice]}
+                self.wfile.write(f"data: {json.dumps(chunk)}\n\n".encode())
+                self.wfile.flush()
 
         super().__init__(("127.0.0.1", 0), Handler)
 
@@ -189,6 +204,20 @@ class _Chat:
         for _event in turn.iter_events():
             pass
         assert turn.wait().native_turn_settled
+
+    def stop(self, prompt: str, writing: threading.Event) -> None:
+        """Send ``prompt``, and stop it as soon as the model has begun to answer."""
+        turn = self.session.start_turn(TurnInput(prompt=prompt, model="m"))
+
+        def stop() -> None:
+            if writing.wait(30):
+                time.sleep(0.5)  # pi reads what was written.
+                turn.interrupt()
+
+        threading.Thread(target=stop, daemon=True).start()
+        for _event in turn.iter_events():
+            pass
+        assert turn.wait().status == "cancelled"
 
     def fork(self, turn_no: int) -> str:
         source = self.session.runtime.session_id
@@ -375,3 +404,24 @@ def test_a_chat_whose_first_number_fails_is_not_forked_by_its_messages(
     for turn_no in (1, 2, 4):
         with pytest.raises(DriverError, match="does not contain the requested fork turn"):
             new_chat.fork(turn_no)
+
+
+def test_the_model_is_told_of_a_stopped_message_and_of_what_the_chat_shows(new_chat, model):
+    """Also in a new process and in a Fork, where the note is no turn."""
+    note = "The previous message was stopped before it was answered."
+    new_chat.open()
+    new_chat.turn("ALPHA")
+    new_chat.stop("LONG", model.writing)
+    source = new_chat.session.runtime.session_id
+    new_chat.turn("BRAVO")
+    new_chat.open(source)
+    new_chat.turn("CHARLIE")
+    for asked in model.asked[-2:]:
+        assert asked.count(note) == 1
+        assert asked.index("LONG") < asked.index(note) < asked.index("> The first half")
+        assert asked.index("> The first half") < asked.index("BRAVO")
+
+    new_chat.open(new_chat.fork(2))
+    new_chat.turn("DELTA")
+    assert note in model.asked[-1]
+    assert "BRAVO" not in model.asked[-1]
