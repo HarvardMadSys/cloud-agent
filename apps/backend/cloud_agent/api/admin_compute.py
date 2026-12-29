@@ -8,8 +8,9 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING, Any, ClassVar
 
-from fastapi import APIRouter, Depends, HTTPException, Query, Request
+from fastapi import Depends, HTTPException, Query, Request
 
+from cloud_agent.api._admin_router import admin_router
 from cloud_agent.api._admitted_bodies import AdmittedBodyRoute
 from cloud_agent.api._compute_route_policy import (
     ComputeSensitiveRoute,
@@ -72,12 +73,7 @@ if TYPE_CHECKING:
 
 logger = get_logger(__name__)
 
-# On the router too, so a route added here cannot ship without the guard.
-router = APIRouter(
-    prefix="/admin/agent",
-    route_class=ComputeSensitiveRoute,
-    dependencies=[Depends(verify_admin_access)],
-)
+router = admin_router("/admin/agent", route_class=ComputeSensitiveRoute)
 
 
 def _answers(model: type[BaseModel], status: int = 200) -> dict[str, Any]:

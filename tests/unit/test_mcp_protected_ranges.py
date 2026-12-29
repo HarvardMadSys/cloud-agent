@@ -136,7 +136,7 @@ def test_blocks_the_control_plane_cannot_read_refuse_every_dial(unreadable) -> N
 
 def test_a_host_built_without_a_policy_still_refuses_the_blocks(protected) -> None:
     with pytest.raises(net_policy.EndpointRejected, match=_REFUSED):
-        net_policy.check_addresses("mcp.example", [_INSIDE], McpHost()._policy)
+        net_policy.check_addresses("mcp.example", [_INSIDE], McpHost()._policy())
 
 
 # -- every request built from it ------------------------------------------------------
