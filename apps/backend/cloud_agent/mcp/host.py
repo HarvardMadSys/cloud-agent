@@ -33,6 +33,7 @@ from cloud_agent.mcp.transports import (
     connect_streamable,
     reading_at_most,
 )
+from cloud_agent_shared.log_context import bind
 from cloud_agent_shared.storable_text import encodable_json, storable_text
 
 logger = get_logger(__name__)
@@ -507,30 +508,32 @@ class McpHost:
         """
 
         async def reap(session: Session) -> int:
-            try:
-                async with asyncio.timeout(SESSION_CHECK_TIMEOUT_S):
-                    live = (
-                        await is_live(session.key)
-                        and not await session.transport.refused_by_policy()
-                    )
-                if live and (session.reusable or session.busy):
+            job_id, attempt = session.key.job_attempt
+            with bind(job_id=job_id, attempt_id=int(attempt) if attempt.isdecimal() else None):
+                try:
+                    async with asyncio.timeout(SESSION_CHECK_TIMEOUT_S):
+                        live = (
+                            await is_live(session.key)
+                            and not await session.transport.refused_by_policy()
+                        )
+                    if live and (session.reusable or session.busy):
+                        return 0
+                    async with asyncio.timeout(SESSION_CHECK_TIMEOUT_S):
+                        async with self._session_lock(session.key):
+                            if session in self._draining:
+                                del self._draining[session]
+                            elif self.session(session.key) is session:
+                                del self._sessions[session.key.handle()]
+                                self._opened_with.pop(session.key.handle(), None)
+                            else:
+                                return 0
+                            await session.aclose()
+                    return 1
+                except Exception:
+                    # A failed authority lookup is not evidence of revocation, nor is a slow name lookup
+                    # evidence of a refusal.
+                    logger.warning("agent_mcp_session_reap_failed", exc_info=True)
                     return 0
-                async with asyncio.timeout(SESSION_CHECK_TIMEOUT_S):
-                    async with self._session_lock(session.key):
-                        if session in self._draining:
-                            del self._draining[session]
-                        elif self.session(session.key) is session:
-                            del self._sessions[session.key.handle()]
-                            self._opened_with.pop(session.key.handle(), None)
-                        else:
-                            return 0
-                        await session.aclose()
-                return 1
-            except Exception:
-                # A failed authority lookup is not evidence of revocation, nor is a slow name lookup
-                # evidence of a refusal.
-                logger.warning("agent_mcp_session_reap_failed", exc_info=True)
-                return 0
 
         self._draining = {item: opened for item, opened in self._draining.items() if not item.ended}
         sessions = [*self._draining, *self._sessions.values()]

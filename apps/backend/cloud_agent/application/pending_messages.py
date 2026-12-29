@@ -24,6 +24,7 @@ from cloud_agent.domain.queued_turns import MAX_QUEUED_TURNS_SETTING
 from cloud_agent.logging_utils import get_logger
 from cloud_agent.settings import integer_setting
 from cloud_agent.source_control.source_control_runtime import SourceControlUnavailable
+from cloud_agent_shared.log_context import bind
 
 if TYPE_CHECKING:
     from cloud_agent.ports import (
@@ -266,18 +267,22 @@ async def settle_waiting_queues(
         reached_end = len(page) < left
         for thread_id in page:
             over_limit = False
-            try:
-                outcome = await _settle_with(
-                    store, thread_id=thread_id, owners=owners, app_credentials=app_credentials
-                )
-                over_limit = outcome.over_limit
-                settled += 1
-            except Exception:
-                logger.warning(
-                    "agent_pending_queue_settle_failed",
-                    extra={"event": "agent_pending_queue_settle_failed", "thread_id": thread_id},
-                    exc_info=True,
-                )
+            with bind(thread_id=thread_id):
+                try:
+                    outcome = await _settle_with(
+                        store, thread_id=thread_id, owners=owners, app_credentials=app_credentials
+                    )
+                    over_limit = outcome.over_limit
+                    settled += 1
+                except Exception:
+                    logger.warning(
+                        "agent_pending_queue_settle_failed",
+                        extra={
+                            "event": "agent_pending_queue_settle_failed",
+                            "thread_id": thread_id,
+                        },
+                        exc_info=True,
+                    )
             if not over_limit:
                 left -= 1
             after = thread_id
