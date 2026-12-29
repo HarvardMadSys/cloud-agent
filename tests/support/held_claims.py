@@ -1,4 +1,4 @@
-"""Claims stopped on the wire at one statement, and claims whose statements are kept.
+"""Calls stopped on the wire at one statement, and claims whose statements are kept.
 
 For tests of what two hosts' claims do to each other, and of what a claim
 sends to the database.
@@ -17,7 +17,7 @@ from tests.support.db import db_config
 from cloud_agent.storage.assembly import Storage
 
 if TYPE_CHECKING:
-    from collections.abc import AsyncIterator
+    from collections.abc import AsyncIterator, Awaitable, Callable
 
 
 class _HeldConnection:
@@ -30,15 +30,21 @@ class _HeldConnection:
     def __getattr__(self, name: str) -> Any:
         return getattr(self._conn, name)
 
+    async def fetch(self, query: str, *args: Any) -> Any:
+        return await self._run(self._conn.fetch, query, args)
+
     async def fetchrow(self, query: str, *args: Any) -> Any:
+        return await self._run(self._conn.fetchrow, query, args)
+
+    async def _run(self, call: Callable[..., Awaitable[Any]], query: str, args: Any) -> Any:
         if self._held.marker not in query or self._held.reached.is_set():
-            return await self._conn.fetchrow(query, *args)
+            return await call(query, *args)
         if not self._held.after:
             await self._held.stop()
-        row = await self._conn.fetchrow(query, *args)
+        result = await call(query, *args)
         if self._held.after:
             await self._held.stop()
-        return row
+        return result
 
 
 class HeldPool:
