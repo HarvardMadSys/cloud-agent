@@ -279,7 +279,9 @@ async def test_a_write_of_several_groups_meets_the_rename_of_their_project(
     held = await _stopped_groups(job_pool, job_store, monkeypatch)
     writes: dict[str, Callable[[], Awaitable[Any]]] = {
         "late checkpoints": job_store.host_pool.finish_host_removals,
-        "removal of the host": lambda: job_store.host_pool.remove_host(host="runner-a"),
+        "removal of the host": lambda: job_store.host_pool.remove_host(
+            host="runner-a", allow_unmoved=True
+        ),
         "spent deletions": lambda: job_store.sandbox.claim_due_admin_sandbox_deletion(
             ttl_seconds=60
         ),
