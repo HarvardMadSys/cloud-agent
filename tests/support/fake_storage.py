@@ -5,6 +5,7 @@ The store's concurrency semantics are pinned by the ``dbtest`` suite.
 
 from __future__ import annotations
 
+from dataclasses import replace
 from datetime import UTC, datetime
 from typing import TYPE_CHECKING, Any
 
@@ -35,7 +36,10 @@ from cloud_agent.storage.repositories.goals import _pause_detail
 from cloud_agent_shared.shared_protocol import CLOSED_REPOSITORIES_CAPABILITY
 
 if TYPE_CHECKING:
-    from collections.abc import Sequence
+    from collections.abc import Collection, Sequence
+
+    from cloud_agent.domain.trajectory import AttemptTime, AttemptTrajectory
+    from cloud_agent_shared.trajectory.facts import Kind
 
 _OWNER = "user-owner"
 _OTHER = "user-other"
@@ -361,9 +365,12 @@ class FakeStorage(EmptySkillLibrary, EmptyAttachments, NoAccounts, AllCapabiliti
         self.goal_wakeups = FakeGoalWakeups()
         self.goals = FakeGoals(self)
         self.model_preferences = newest_turn_preferences(self.jobs)
-        self.turn_telemetry: dict[str, dict[str, Any]] = {}
+        #: What hosts reported of an attempt, by its id.
+        self.resource_reports: dict[int, dict[str, Any]] = {}
         self.turn_summaries: dict[int, dict[str, Any]] = {}
         self.attempt_telemetry: dict[str, list[dict[str, Any]]] = {}
+        #: The attempts of each job with their spans, oldest first.
+        self.attempt_trajectories: dict[str, list[AttemptTrajectory]] = {}
         self.attempt_jobs: dict[int, str] = {}
         self.live_fence: tuple[int, int] | None = None
         self.terminal_readiness: dict[int, bool] = {}
@@ -1468,76 +1475,40 @@ class FakeStorage(EmptySkillLibrary, EmptyAttachments, NoAccounts, AllCapabiliti
         events, more = page
         return events, more, events[-1]["id"] if events else after_id
 
-    async def job_turn_telemetry(
-        self, *, job_id: str, attempt_id: int | None = None
-    ) -> dict[str, Any] | None:
-        """Read only the selected job's requested attempt, or its newest one."""
-        rows = await self.job_attempts_telemetry(job_id=job_id)
-        if attempt_id is not None:
-            return next((row for row in rows if row["attempt_id"] == attempt_id), None)
-        return rows[-1] if rows else None
-
     async def job_attempts_telemetry(self, *, job_id: str) -> list[dict[str, Any]]:
         """All attempt windows, retaining their identity for the owner UI."""
-        recorded = self.attempt_telemetry.get(job_id)
-        if recorded is not None:
-            return recorded
-        newest = self.turn_telemetry.get(job_id)
-        if newest is None:
-            return []
-        attempt_id = self.jobs[job_id].get("current_attempt_id") or 100
-        return [{"attempt_id": attempt_id, "attempt_no": 1, **newest}]
+        return self.attempt_telemetry.get(job_id, [])
 
-    async def trajectory_timings(
-        self, *, job_ids: list[str], user_id: str, max_attempts: int
-    ) -> dict[str, Any]:
-        """Return the compact, owner-fenced projection used by the timeline."""
-        owned = [
-            job_id
-            for job_id in job_ids
-            if (job := self.jobs.get(job_id)) is not None
-            and job.get("user_id") == user_id
-            and job.get("deleted_at") is None
-        ]
-        attempts = [
-            {"job_id": job_id, **row}
-            for job_id in owned
-            for row in await self.job_attempts_telemetry(job_id=job_id)
-        ]
-        compact = []
-        if len(attempts) <= max_attempts:
-            for row in attempts:
-                tool_calls = row.get("tool_calls") or []
-                compact.append(
-                    {
-                        **row,
-                        "tool_time_ms": row.get("tool_time_ms"),
-                        "tool_calls_truncated": bool(row.get("tool_calls_truncated")),
-                        "tool_timing_exact": bool(tool_calls)
-                        and all(call.get("timing_source") == "exact" for call in tool_calls),
-                    }
-                )
-        return {
-            "owned_count": len(owned),
-            "attempt_count": len(attempts),
-            "attempts": compact,
-        }
+    async def times(
+        self, job_ids: Sequence[str], *, user_id: str, limit: int
+    ) -> dict[str, list[AttemptTime]]:
+        """The attempts of those turns that are the owner's, at most ``limit``."""
+        times: dict[str, list[AttemptTime]] = {}
+        for job_id in job_ids:
+            if await self.owns_job(job_id=job_id, user_id=user_id):
+                read = self.attempt_trajectories.get(job_id, [])[:limit]
+                times[job_id] = [trajectory.time for trajectory in read]
+                limit -= len(read)
+        return times
+
+    async def attempt(
+        self, *, job_id: str, attempt_id: int, kinds: Collection[Kind], limit: int
+    ) -> AttemptTrajectory | None:
+        """The job's attempt with its first ``limit`` spans of ``kinds``."""
+        for trajectory in self.attempt_trajectories.get(job_id, []):
+            if trajectory.time.id == attempt_id:
+                spans = tuple(span for span in trajectory.spans if span.kind in kinds)
+                return replace(trajectory, spans=spans[:limit], cut=len(spans) > limit)
+        return None
 
     async def record_attempt_resources(
         self, *, attempt_id: int, lease_generation: int, rollup: dict[str, Any]
     ) -> bool:
         """Store one window's rollup, fenced and idempotent like the real store."""
-        if not self._fenced(attempt_id, lease_generation):
+        if not self._fenced(attempt_id, lease_generation) or attempt_id not in self.attempt_jobs:
             return False
-        job_id = self.attempt_jobs.get(attempt_id)
-        if job_id is None:
-            return False
-        # Upsert: a retried post describes the same closed window.
-        self.turn_telemetry[job_id] = {
-            **self.turn_telemetry.get(job_id, {}),
-            **rollup,
-            "attempt_id": attempt_id,
-        }
+        # A retried post describes the same closed window.
+        self.resource_reports[attempt_id] = rollup
         return True
 
     async def record_attempt_turn_summary(

@@ -90,16 +90,6 @@ class AdminRunQueries(Protocol):
         """
         ...
 
-    async def resources(self, job_id: str, attempt_id: int) -> dict[str, Any] | None:
-        """Read one attempt's resource rows with their original source and gaps.
-
-        ``turn_summary`` is returned as the stored snapshot, not as the
-        response projection: the caller runs it through the shared reducer,
-        which is also what the Runs list uses. Selecting the projection here
-        would be a second implementation of the same rules.
-        """
-        ...
-
 
 class AdminUsageQueries(Protocol):
     """Bounded usage aggregation over one repeatable-read view of the database."""

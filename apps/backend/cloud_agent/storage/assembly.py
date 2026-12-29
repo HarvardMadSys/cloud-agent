@@ -61,6 +61,7 @@ from cloud_agent.storage.repositories import (
     PostgresTeamAdminQueries,
     PostgresTeamRepository,
     PostgresTrajectoryConversion,
+    PostgresTrajectoryRepository,
     PostgresUserProfileRepository,
     PostgresWebSearchRepository,
     PostgresWorkInsightsRepository,
@@ -137,7 +138,7 @@ class Storage:
         )
         self.attempt_commands: AttemptCommands = PostgresAttemptCommands(pool, wakes)
         self.attempt_summaries: AttemptSummaries = PostgresAttemptSummaryRepository(pool)
-        self.trajectory_conversion = PostgresTrajectoryConversion(pool)
+        self._trajectories(pool)
         self._admin_access(pool)
         self.compute_resources: ComputeResourceRepository = PostgresComputeResourceRepository(pool)
         self._conversations(pool)
@@ -182,6 +183,11 @@ class Storage:
         self.web_search = PostgresWebSearchRepository(pool)
         self.local_accounts: LocalAccountRepository = PostgresLocalAccountRepository(pool)
         self.owner_work = PostgresOwnerWorkRepository(pool)
+
+    def _trajectories(self, pool: asyncpg.Pool) -> None:
+        """What the runs of a turn did, and what makes it from the events of their hosts."""
+        self.trajectories = PostgresTrajectoryRepository(pool)
+        self.trajectory_conversion = PostgresTrajectoryConversion(pool)
 
     def _conversations(self, pool: asyncpg.Pool) -> None:
         """Conversations, their waiting messages, and the named projects that group them."""

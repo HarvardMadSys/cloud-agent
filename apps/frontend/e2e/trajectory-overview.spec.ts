@@ -61,7 +61,6 @@ function attempt(attempt_id: number, duration_ms: number | null, tool_time_ms: n
     context_status: null,
     duration_ms,
     tool_time_ms,
-    tool_calls_truncated: false,
     tool_timing_exact: false,
   };
 }

@@ -1,6 +1,6 @@
 import { getAdminConversation, getAdminConversations } from '@/lib/api/adminConversations';
 import {
-  getAdminAttemptResources,
+  getAdminAttemptTrajectory,
   getAdminRun,
   getAdminRunCounts,
   getAdminRuns,
@@ -38,7 +38,7 @@ export const session = adminKept('session', (signal, id: string, filters: AdminR
   getAdminConversation(id, filters, signal),
 );
 export const turn = adminKept('turn', (signal, id: string) => getAdminRun(id, signal));
-export const attemptResources = adminKept(
-  'attempt-resources',
-  (signal, jobId: string, attemptId: number) => getAdminAttemptResources(jobId, attemptId, signal),
+export const attemptTrajectory = adminKept(
+  'attempt-trajectory',
+  (signal, jobId: string, attemptId: number) => getAdminAttemptTrajectory(jobId, attemptId, signal),
 );

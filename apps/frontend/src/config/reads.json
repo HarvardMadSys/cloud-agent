@@ -67,7 +67,7 @@
   "components/features/agents/mcp/McpSessionPanel.tsx",
   "components/features/agents/mcp/useComposerMcp.ts",
   "components/features/agents/mcp/useThreadComposerMcp.ts",
-  "components/features/agents/measurements/useAttemptTelemetry.ts",
+  "components/features/agents/measurements/useAttemptTrajectory.ts",
   "components/features/agents/models/runModelSetup.ts",
   "components/features/agents/models/useConnectionList.ts",
   "components/features/agents/projects/ProjectDialog.tsx",
