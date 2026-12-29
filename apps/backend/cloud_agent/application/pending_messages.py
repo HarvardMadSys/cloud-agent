@@ -10,7 +10,7 @@ transaction then finds.
 from __future__ import annotations
 
 from dataclasses import dataclass
-from typing import TYPE_CHECKING, Any, Protocol
+from typing import TYPE_CHECKING, Any
 
 from cloud_agent.application.follow_ups import PreparedFollowUp, prepare_follow_up
 from cloud_agent.application.owner_access import (
@@ -28,15 +28,8 @@ from cloud_agent.source_control.source_control_runtime import SourceControlUnava
 from cloud_agent_shared.log_context import bind
 
 if TYPE_CHECKING:
-    from cloud_agent.ports import (
-        AttachmentRepository,
-        ConversationQueries,
-        ModelConnectionRepository,
-        PendingMessageRepository,
-        SkillRepository,
-        SourceControlRepository as SourceControlPort,
-    )
     from cloud_agent.source_control.source_control_runtime import GitHubAppSource
+    from cloud_agent.storage.assembly import Storage
 
 logger = get_logger(__name__)
 
@@ -46,17 +39,6 @@ _SETTLE_ROUNDS = 3
 
 #: A configured GitHub App this process cannot load just now, unlike having no App.
 _APP_UNAVAILABLE = object()
-
-
-class QueueStorage(Protocol):
-    """What settling a queue reaches for."""
-
-    pending_messages: PendingMessageRepository
-    conversation_queries: ConversationQueries
-    attachments: AttachmentRepository
-    skills: SkillRepository
-    source_control: SourceControlPort
-    model_connections: ModelConnectionRepository
 
 
 def prepared_head(
@@ -99,7 +81,7 @@ def _check_failed(event: str, message: dict[str, Any], **why: str) -> None:
 
 
 async def prepare_message(
-    store: QueueStorage,
+    store: Storage,
     *,
     message: dict[str, Any],
     parent_job_id: str,
@@ -155,7 +137,7 @@ async def prepare_message(
 
 
 async def settle_queue(
-    store: QueueStorage,
+    store: Storage,
     *,
     thread_id: str,
     owners: Any,
@@ -205,7 +187,7 @@ def _app_credentials(github_app: GitHubAppSource | None) -> Any:
 
 
 async def _settle_with(
-    store: QueueStorage, *, thread_id: str, owners: Any, app_credentials: Any
+    store: Storage, *, thread_id: str, owners: Any, app_credentials: Any
 ) -> SettleOutcome:
     if app_credentials is _APP_UNAVAILABLE:
         # Unprepared, the store records the ending but sends nothing. Without the App the
@@ -217,7 +199,7 @@ async def _settle_with(
 
 
 async def settle_queue_when_possible(
-    store: QueueStorage,
+    store: Storage,
     *,
     thread_id: str,
     owners: Any,
@@ -243,7 +225,7 @@ class QueueSweep:
 
 
 async def settle_waiting_queues(
-    store: QueueStorage,
+    store: Storage,
     *,
     owners: Any,
     github_app: GitHubAppSource | None,

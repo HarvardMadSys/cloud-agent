@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
-from typing import TYPE_CHECKING, Any, Protocol
+from typing import TYPE_CHECKING, Any
 
 from cloud_agent.application.job_admission import (
     model_connection_required,
@@ -26,19 +26,7 @@ from cloud_agent_shared.runtime_catalog import RUNTIME_CATALOG
 
 if TYPE_CHECKING:
     from cloud_agent.domain.execution import JobRow
-    from cloud_agent.ports import (
-        AttachmentRepository,
-        ModelConnectionRepository,
-        SkillRepository,
-        SourceControlRepository as SourceControlPort,
-    )
-
-
-class _FollowUpStorage(Protocol):
-    attachments: AttachmentRepository
-    skills: SkillRepository
-    source_control: SourceControlPort
-    model_connections: ModelConnectionRepository
+    from cloud_agent.storage.assembly import Storage
 
 
 @dataclass(frozen=True)
@@ -64,7 +52,7 @@ async def _prepare_model(
     model: str | None,
     model_connection_id: str | None,
     reasoning_effort: str | None,
-    store: _FollowUpStorage,
+    store: Storage,
 ) -> tuple[str | None, bool]:
     """The validated effort and whether it resets, for one turn.
 
@@ -106,7 +94,7 @@ async def prepare_follow_up(
     attachment_ids: list[int] | None,
     model: str | None,
     reasoning_effort: str | None,
-    store: _FollowUpStorage,
+    store: Storage,
     app_credentials: Any | None,
     model_connection_id: str | None = None,
 ) -> PreparedFollowUp:
@@ -147,7 +135,7 @@ async def prepare_follow_up(
         else None
     )
     attachments = await resolve_attachment_selection(
-        store.attachments, user_id=user["user_id"], attachment_ids=attachment_ids
+        store, user_id=user["user_id"], attachment_ids=attachment_ids
     )
     return PreparedFollowUp(
         model=model or None,

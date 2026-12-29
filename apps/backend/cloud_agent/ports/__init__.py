@@ -12,7 +12,6 @@ docstrings are its contract, and callers reach them through
 from __future__ import annotations
 
 from cloud_agent.ports.accounts import LocalAccountRepository, OwnerWorkTermination
-from cloud_agent.ports.attachments import AttachmentRepository
 from cloud_agent.ports.attempt_commands import AttemptCommands
 from cloud_agent.ports.attempt_summaries import AttemptSummaries
 from cloud_agent.ports.command_executions import CommandExecutionQueries
@@ -54,7 +53,6 @@ from cloud_agent.ports.source_control import SourceControlRepository
 from cloud_agent.ports.subscription_logins import SubscriptionLoginRepository
 
 __all__ = [
-    "AttachmentRepository",
     "AttemptCommands",
     "AttemptSummaries",
     "CommandExecutionQueries",

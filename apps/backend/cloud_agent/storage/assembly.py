@@ -86,7 +86,6 @@ if TYPE_CHECKING:
     import asyncpg
 
     from cloud_agent.ports import (
-        AttachmentRepository,
         AttemptCommands,
         AttemptSummaries,
         CommandExecutionQueries,
@@ -177,7 +176,7 @@ class Storage:
         self.session_fork: SessionForkRepository = PostgresSessionForkRepository(pool)
         self.settings: SettingsRepository = PostgresSettingsRepository(pool)
         self.skills: SkillRepository = PostgresSkillRepository(pool)
-        self.attachments: AttachmentRepository = PostgresAttachmentRepository(pool)
+        self.attachments = PostgresAttachmentRepository(pool)
         self.source_control: SourceControlRepository = PostgresSourceControlRepository(pool)
         self.ssh_servers = PostgresSshServerRepository(pool)
         self.model_connections: ModelConnectionRepository = PostgresModelConnectionRepository(pool)

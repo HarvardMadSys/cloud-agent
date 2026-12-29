@@ -48,7 +48,6 @@ PORTS_DIR = PRODUCTION / "ports"
 PORTS_TO_FOLD = {
     "admin_runs",
     "admin_usage",
-    "attachments",
     "attempt_commands",
     "attempt_summaries",
     "command_executions",

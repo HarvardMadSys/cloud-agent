@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from typing import TYPE_CHECKING, Protocol
+from typing import TYPE_CHECKING
 
 from cloud_agent.application.mcp_binding_selection import prepare_bindings
 from cloud_agent.application.model_connections import (
@@ -44,8 +44,6 @@ if TYPE_CHECKING:
 
     from cloud_agent.domain.execution import JobRow
     from cloud_agent.ports import (
-        AttachmentRepository,
-        ConversationCommands,
         McpConnectionRepository,
         ModelConnectionRepository,
         ProjectRepository,
@@ -54,22 +52,11 @@ if TYPE_CHECKING:
     )
     from cloud_agent.schemas.jobs import AgentJobCreate
     from cloud_agent.schemas.mcp import McpBindingInput
+    from cloud_agent.storage.assembly import Storage
 
 
 #: The routes' logger name, which the deployment's log pipeline selects on.
 logger = get_logger("cloud_agent.api.routes")
-
-
-class _JobCreationStorage(Protocol):
-    """What creating a job reaches for: the write surface, and MCP resolution."""
-
-    conversation_commands: ConversationCommands
-    mcp: McpConnectionRepository
-    model_connections: ModelConnectionRepository
-    projects: ProjectRepository
-    attachments: AttachmentRepository
-    skills: SkillRepository
-    source_control: SourceControlPort
 
 
 def _invalid(message: str) -> Refused:
@@ -187,11 +174,13 @@ def _attachment_selection_error(exc: AttachmentError) -> Refused:
 
 
 async def resolve_attachment_selection(
-    store: AttachmentRepository, *, user_id: str, attachment_ids: list[int] | None
+    store: Storage, *, user_id: str, attachment_ids: list[int] | None
 ) -> list[dict[str, Any]] | None:
     """Resolve staged uploads into the manifest a submission retains."""
     try:
-        return await resolve_attachments(store, user_id=user_id, attachment_ids=attachment_ids)
+        return await resolve_attachments(
+            store.attachments, user_id=user_id, attachment_ids=attachment_ids
+        )
     except AttachmentError as exc:
         raise _attachment_selection_error(exc) from exc
 
@@ -278,7 +267,7 @@ async def create_job_as(
     body: AgentJobCreate,
     user: dict[str, Any],
     *,
-    job_store: _JobCreationStorage,
+    job_store: Storage,
     app_credentials: Any | None,
     client_request_id: str | None = None,
 ) -> JobRow:
@@ -325,7 +314,7 @@ async def _admit_and_create_job(
     body: AgentJobCreate,
     user: dict[str, Any],
     *,
-    job_store: _JobCreationStorage,
+    job_store: Storage,
     app_credentials: Any | None,
     client_request_id: str | None = None,
     fingerprint: str | None = None,
@@ -383,7 +372,7 @@ async def _admit_and_create_job(
         job_store.skills, user_id=user["user_id"], skill_ids=body.skill_ids
     )
     attachments = await resolve_attachment_selection(
-        job_store.attachments, user_id=user["user_id"], attachment_ids=body.attachment_ids
+        job_store, user_id=user["user_id"], attachment_ids=body.attachment_ids
     )
     try:
         job = await job_store.conversation_commands.create_job(

@@ -21,7 +21,7 @@ from typing import Any, cast
 
 from tests.support.refusals import raises_http
 
-from cloud_agent.application import job_admission, session_fork
+from cloud_agent.application import session_fork
 from cloud_agent.storage.assembly import Storage
 from cloud_agent.workers.attempts import reap_expired_attempts
 
@@ -129,7 +129,7 @@ def test_the_assembly_satisfies_every_protocol_r4_declared() -> None:
     """The shape half, for the protocols the flows declare."""
     storage = _assembled(_RecordingPool())
 
-    for protocol in (job_admission._JobCreationStorage, session_fork._ForkMaterializationStorage):
+    for protocol in (session_fork._ForkMaterializationStorage,):
         missing = [
             attribute for attribute in protocol.__annotations__ if not hasattr(storage, attribute)
         ]
