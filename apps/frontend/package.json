@@ -16,7 +16,9 @@
     "generate:api-types": "node scripts/generate-api-types.mjs",
     "pretest": "node --test test-discovery-guard.node-test.mjs",
     "test": "vitest run",
-    "test:browser": "node scripts/run-browser-tests.mjs"
+    "test:browser": "node scripts/run-browser-tests.mjs",
+    "look": "node scripts/look.mjs",
+    "look:compare": "node scripts/look-compare.mjs"
   },
   "dependencies": {
     "@codingame/monaco-vscode-all-language-default-extensions": "41.0.0",
