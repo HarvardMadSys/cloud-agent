@@ -21,6 +21,7 @@ from cloud_agent.source_control.github_relay_policy import (
     decide,
     is_lfs_request,
     lfs_download_answer,
+    links_by_name,
     push_refusal_answer,
     split_push_commands,
 )
@@ -823,3 +824,74 @@ def test_an_unreadable_git_lfs_answer_is_withheld(answer):
 )
 def test_a_git_lfs_request_is_known_in_any_spelling(path, accept, expected):
     assert is_lfs_request(path=path, accept=accept) is expected
+
+
+_ISSUES = "https://api.github.com/repositories/77/issues"
+
+
+@pytest.mark.parametrize(
+    ("path", "link", "named"),
+    [
+        (
+            "/repos/Owner/Repo/issues",
+            f'<{_ISSUES}?per_page=2&after=Y3%3D&page=2>; rel="next", <{_ISSUES}?page=1>; rel="prev", '
+            f'<{_ISSUES}?page=9>; rel="last", <{_ISSUES}>; rel="first"',
+            "<https://api.github.com/repos/Owner/Repo/issues?per_page=2&after=Y3%3D&page=2>; "
+            'rel="next", <https://api.github.com/repos/Owner/Repo/issues?page=1>; rel="prev", '
+            '<https://api.github.com/repos/Owner/Repo/issues?page=9>; rel="last", '
+            '<https://api.github.com/repos/Owner/Repo/issues>; rel="first"',
+        ),
+        (
+            # A branch in one escaped segment, in either spelling.
+            "/repos/owner/repo/commits/a%2fb/check-runs",
+            "<https://api.github.com/repositories/77/commits/a%2Fb/check-runs?page=2>",
+            "<https://api.github.com/repos/owner/repo/commits/a%2Fb/check-runs?page=2>",
+        ),
+    ],
+)
+def test_the_pages_of_a_list_name_the_conversations_repository(path, link, named):
+    assert links_by_name(link, path) == named
+
+
+@pytest.mark.parametrize(
+    "link",
+    [
+        "",
+        "next",
+        # Another path than the one asked for.
+        "<https://api.github.com/repositories/77/pulls?page=2>",
+        "<https://api.github.com/repositories/77/issues/../hooks?page=2>",
+        "<https://api.github.com/repositories/77/issues%3Fx/hooks>",
+        "<https://api.github.com/repositories/77>",
+        "<https://api.github.com/user/repos?page=2>",
+        # Not a number, or more than one.
+        "<https://api.github.com/repositories/77x/issues>",
+        "<https://api.github.com/repositories//issues>",
+        "<https://api.github.com/repositories/77/78/issues>",
+        # Another host, or an address that a client may read as one.
+        "<http://api.github.com/repositories/77/issues>",
+        "<https://api.github.com.example.com/repositories/77/issues>",
+        "<https://api-github.com/repositories/77/issues>",
+        "<https://api.github.com:444/repositories/77/issues>",
+        "<https://api.github.com@example.com/repositories/77/issues>",
+        "<https://example.com/https://api.github.com/repositories/77/issues>",
+        # Not one whole target.
+        "https://api.github.com/repositories/77/issues",
+        "<https://api.github.com/repositories/77/issues",
+        "<https://api.github.com/repositories/77/issues#page>",
+        "<https://api.github.com/repositories/77/issues?page=<2>",
+    ],
+)
+def test_any_other_link_is_left_as_it_is(link):
+    assert links_by_name(link, "/repos/owner/repo/issues") == link
+
+
+def test_a_link_beside_the_page_of_a_list_is_left_as_it_is():
+    link = (
+        '<https://example.com/repositories/77/issues>; rel="help", '
+        '<https://api.github.com/repositories/77/issues?page=2>; rel="next"'
+    )
+    assert links_by_name(link, "/repos/owner/repo/issues") == (
+        '<https://example.com/repositories/77/issues>; rel="help", '
+        '<https://api.github.com/repos/owner/repo/issues?page=2>; rel="next"'
+    )

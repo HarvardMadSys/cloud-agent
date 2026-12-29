@@ -17,7 +17,7 @@ import unicodedata
 from dataclasses import dataclass, replace
 from enum import Enum
 from typing import TYPE_CHECKING, Any
-from urllib.parse import parse_qs, urlsplit
+from urllib.parse import parse_qs, unquote, urlsplit
 
 if TYPE_CHECKING:
     from collections.abc import Collection, Sequence
@@ -358,6 +358,37 @@ def _allowed_write(method: str, rest: str, query: str, *, repo: str) -> Decision
         # so a query could say what the body the relay checked does not.
         return Decision(Outcome.REFUSE, f"a query string is not relayed with {method} {rest}")
     return decision
+
+
+# -- pages of a list --------------------------------------------------------
+
+#: One target of a ``Link`` header that names a repository by its number, as GitHub writes them.
+_NUMBERED_TARGET = re.compile(
+    rf"<https://{re.escape(API_HOST)}/repositories/[0-9]+(?P<rest>/[^<>?#]*)(?P<query>\?[^<>#]*)?>"
+)
+
+
+def links_by_name(link: str, path: str) -> str:
+    """A ``Link`` header of GitHub's answer to ``path``, naming its repository as ``path`` does.
+
+    GitHub names the repository of a list's other pages by number. The policy knows a repository
+    only by name, so a request for such a page would go out as nobody. ``path`` is the path as it
+    was sent, of a request about the conversation's repository. Only a target that is a page of
+    that same path is changed. Nothing is allowed by it: a request for the new address is decided
+    like any other.
+    """
+    asked = _API_REPO.match(path)
+    if asked is None:
+        return link
+    owner, repo, rest = asked["owner"], asked["repo"], unquote(asked["rest"] or "")
+
+    def named(target: re.Match[str]) -> str:
+        if unquote(target["rest"]) != rest:
+            return target[0]
+        query = target["query"] or ""
+        return f"<https://{API_HOST}/repos/{owner}/{repo}{target['rest']}{query}>"
+
+    return _NUMBERED_TARGET.sub(named, link)
 
 
 # -- git push ---------------------------------------------------------------
