@@ -14,13 +14,11 @@ from tests.support.local_accounts import (
     PASSWORD,
     make_account,
 )
+from tests.support.services import use_services
 from tests.support.teams import join, new_team
 
 from cloud_agent.accounts import config, tokens
 from cloud_agent.accounts.bootstrap_admin import create_account
-from cloud_agent.accounts.directory import (
-    LocalOwnerDirectory,
-)
 from cloud_agent.api import _owner_auth, auth, auth_phone
 from cloud_agent.application import phone_accounts
 from cloud_agent.application.account_broadcasts import send_due_broadcasts
@@ -79,10 +77,9 @@ async def env(pool, monkeypatch):
 
     app = create_app()
     storage = Storage(pool)
-    app.state.storage = storage
-    app.state.owners = LocalOwnerDirectory(storage.local_accounts)
-    app.state.account_mailer = _Mailer()
-    app.state.sms_sender = _Texts()
+    use_services(
+        app, storage=storage, account_mailer=_Mailer(), sms_sender=lambda texts=_Texts(): texts
+    )
     yield app
 
 
@@ -101,7 +98,7 @@ async def _login(http: AsyncClient, identifier: str, password: str = PASSWORD) -
 
 
 async def _version(app, account_id: str) -> int:
-    record = await app.state.storage.local_accounts.get_account(account_id)
+    record = await app.state.services.storage.local_accounts.get_account(account_id)
     assert record is not None
     return record.version
 
@@ -116,7 +113,7 @@ async def _admin(http: AsyncClient, app, account_id: str, action: str, **extra: 
 
 async def test_a_login_name_account_signs_in_without_any_email(env):
     account_id = await create_account(
-        env.state.storage.local_accounts,
+        env.state.services.storage.local_accounts,
         email=None,
         login_name="ops",
         password=PASSWORD,
@@ -135,7 +132,7 @@ async def test_a_login_name_account_signs_in_without_any_email(env):
 
 
 async def test_first_run_setup_creates_the_administrator_once(env):
-    accounts = env.state.storage.local_accounts
+    accounts = env.state.services.storage.local_accounts
     async with _client(env) as http:
         assert (await http.get("/v1/auth/options")).json()["setup_required"] is True
         code = await accounts.setup_code("AAAA-BBBB-CCCC")
@@ -152,7 +149,7 @@ async def test_first_run_setup_creates_the_administrator_once(env):
 
 
 async def test_two_accounts_share_a_browser_and_a_tab_left_on_one_never_acts_as_the_other(env):
-    storage = env.state.storage
+    storage = env.state.services.storage
     first = await make_account(storage, "first@example.edu", admission="approved")
     second = await make_account(storage, "second@example.edu", admission="approved")
     async with _client(env) as http:
@@ -201,7 +198,7 @@ async def test_two_accounts_share_a_browser_and_a_tab_left_on_one_never_acts_as_
 
 
 async def test_a_full_browser_refuses_a_sixth_account_but_not_a_member_signing_in_again(env):
-    storage = env.state.storage
+    storage = env.state.services.storage
     emails = [f"member{index}@example.edu" for index in range(6)]
     for email in emails:
         await make_account(storage, email)
@@ -217,7 +214,7 @@ async def test_a_full_browser_refuses_a_sixth_account_but_not_a_member_signing_i
 
 
 async def test_a_recognized_browser_signs_in_while_its_address_is_locked_by_others(env):
-    await make_account(env.state.storage, "owner@example.edu")
+    await make_account(env.state.services.storage, "owner@example.edu")
     async with _client(env) as owner, _client(env) as stranger:
         assert (await _login(owner, "owner@example.edu")).status_code == 200
         assert any(name.endswith("cloud_agent_device") for name in owner.cookies)
@@ -230,7 +227,7 @@ async def test_a_recognized_browser_signs_in_while_its_address_is_locked_by_othe
 
 
 async def test_changing_the_password_keeps_this_browser_and_signs_out_every_other(env):
-    await make_account(env.state.storage, "change@example.edu")
+    await make_account(env.state.services.storage, "change@example.edu")
     async with _client(env) as here, _client(env) as there:
         assert (await _login(here, "change@example.edu")).status_code == 200
         assert (await _login(there, "change@example.edu")).status_code == 200
@@ -251,13 +248,13 @@ async def test_changing_the_password_keeps_this_browser_and_signs_out_every_othe
         assert changed.status_code == 200, changed.text
         assert (await here.get("/v1/session/me")).status_code == 200
         assert (await there.get("/v1/session/me")).status_code == 401
-        assert env.state.account_mailer.last("password_changed").to == "change@example.edu"
+        assert env.state.services.account_mailer.last("password_changed").to == "change@example.edu"
         assert (await _login(there, "change@example.edu", "Another1Horse")).status_code == 200
 
 
 async def test_a_new_email_takes_effect_only_from_its_link_and_the_old_one_is_told(env):
-    await make_account(env.state.storage, "old@example.edu")
-    mailer = env.state.account_mailer
+    await make_account(env.state.services.storage, "old@example.edu")
+    mailer = env.state.services.account_mailer
     async with _client(env) as http:
         assert (await _login(http, "old@example.edu")).status_code == 200
         unproven = await http.post(
@@ -291,8 +288,8 @@ async def test_a_binding_link_proves_the_address_only_for_the_account_that_asked
     The link is refused but in a browser signed in to that account or with its
     password, and a refusal leaves it as it was.
     """
-    await make_account(env.state.storage, "asker@example.edu")
-    mailer = env.state.account_mailer
+    await make_account(env.state.services.storage, "asker@example.edu")
+    mailer = env.state.services.account_mailer
     async with _client(env) as asker, _client(env) as holder, _client(env) as elsewhere:
         assert (await _login(asker, "asker@example.edu")).status_code == 200
         asked = await asker.post(
@@ -317,7 +314,7 @@ async def test_a_binding_link_proves_the_address_only_for_the_account_that_asked
 
 
 async def test_deleting_the_account_stops_everything_and_an_administrator_can_resume_it(env):
-    storage = env.state.storage
+    storage = env.state.services.storage
     account_id = await make_account(storage, "leaving@example.edu", admission="approved")
     await make_account(storage, "boss@example.edu", admission="approved", admin=True)
     async with _client(env) as http, _client(env) as boss:
@@ -338,7 +335,7 @@ async def test_deleting_the_account_stops_everything_and_an_administrator_can_re
         assert (await http.get("/v1/session/me")).status_code == 401
         again = await _login(http, "leaving@example.edu")
         assert again.json()["detail"]["error"]["type"] == "account_deleted"
-        assert env.state.account_mailer.last("account_deleted").to == "leaving@example.edu"
+        assert env.state.services.account_mailer.last("account_deleted").to == "leaving@example.edu"
         await enforce_ended_access(storage)
         resumed = await _admin(http, env, account_id, "resume")
         assert resumed.status_code == 200, resumed.text
@@ -361,7 +358,7 @@ async def test_both_sign_ups_need_every_statement_of_the_deployment(env, monkeyp
         options = (await http.get("/v1/auth/options")).json()
         assert [item["id"] for item in options["signup_confirmations"]] == ["age", "research"]
         await http.post("/v1/auth/phone/code", json={"phone": phone, "purpose": "signup"})
-        code = env.state.sms_sender.code_for(phone)
+        code = env.state.services.sms_sender().code_for(phone)
         for path, body, created in (
             ("/v1/auth/signup", {"email": "consents@example.edu", "password": PASSWORD}, 200),
             ("/v1/auth/phone/signup", {"phone": phone, "code": code}, 201),
@@ -378,7 +375,7 @@ async def test_both_sign_ups_need_every_statement_of_the_deployment(env, monkeyp
 async def test_phone_sign_up_sign_in_and_binding_through_a_fake_provider(env, pool, monkeypatch):
     monkeypatch.setenv("AGENT_LOCAL_SMS_ENABLED", "true")
     monkeypatch.setenv("AGENT_LOCAL_SMS_SEND_COOLDOWN_S", "60")
-    texts = env.state.sms_sender
+    texts = env.state.services.sms_sender()
     phone = "+8613800138000"
     async with _client(env) as http:
         options = (await http.get("/v1/auth/options")).json()
@@ -421,7 +418,7 @@ async def test_phone_sign_up_sign_in_and_binding_through_a_fake_provider(env, po
         )
         assert replay.json()["detail"]["error"]["type"] == "invalid_code"
 
-    await make_account(env.state.storage, "binder@example.edu")
+    await make_account(env.state.services.storage, "binder@example.edu")
     async with _client(env) as http:
         assert (await _login(http, "binder@example.edu")).status_code == 200
         other = "+8613800138222"
@@ -452,7 +449,7 @@ _NOBODY = "+8613800138999"
 
 async def _phone_account(env, phone: str = _NUMBER) -> str:
     account_id = tokens.new_account_id()
-    assert await env.state.storage.local_accounts.create_phone_account(
+    assert await env.state.services.storage.local_accounts.create_phone_account(
         account_id=account_id, phone=phone, user_name=None, tos_accepted=True, purpose=None
     )
     return account_id
@@ -502,7 +499,7 @@ async def test_code_requests_refused_by_the_cooldown_use_up_no_send_limit(env, p
         assert [(await _ask(http, _NUMBER)).status_code for _ in range(11)] == [429] * 11
         await _cool_down(pool)
         assert (await _ask(http, _NUMBER)).status_code == 200
-    assert len(env.state.sms_sender.sent) == 2
+    assert len(env.state.services.sms_sender().sent) == 2
 
 
 @pytest.mark.usefixtures("phone_on")
@@ -519,7 +516,7 @@ async def test_a_number_over_its_send_limit_answers_alike_and_keeps_its_open_cod
             answers.append((statuses, asked.json()))
         assert answers[0] == answers[1]
         assert answers[0][0] == [200] * 5 + [429]
-        code = env.state.sms_sender.code_for(_NUMBER)
+        code = env.state.services.sms_sender().code_for(_NUMBER)
         assert (await _phone_login(http, _NUMBER, code)).status_code == 200
 
 
@@ -532,7 +529,7 @@ async def test_guesses_before_any_code_was_asked_for_do_not_lock_the_number_out(
         # Nor does each leave a row in the sign-in history.
         assert await _phone_events(pool) == [(account_id, "invalid_code")]
         assert (await _ask(http, _NUMBER)).status_code == 200
-        code = env.state.sms_sender.code_for(_NUMBER)
+        code = env.state.services.sms_sender().code_for(_NUMBER)
         assert (await _phone_login(http, _NUMBER, code)).status_code == 200
 
 
@@ -543,7 +540,7 @@ async def test_guesses_once_a_code_was_asked_for_are_limited_alike_for_every_num
     async with _client(env) as http:
         for number in (_NUMBER, _NOBODY):
             assert (await _ask(http, number)).status_code == 200
-            sent = [code for to, code in env.state.sms_sender.sent if to == number]
+            sent = [code for to, code in env.state.services.sms_sender().sent if to == number]
             wrong = "000000" if "000000" not in sent else "111111"
             answers.append(
                 [(await _phone_login(http, number, wrong)).status_code for _ in range(12)]
@@ -564,14 +561,14 @@ async def test_a_closed_accounts_number_answers_as_one_nobody_has(env):
         assert int(closed.headers["retry-after"]) <= 61
         guessed = [await _phone_login(http, number, "000000") for number in (_NUMBER, _NOBODY)]
         assert guessed[0].json() == guessed[1].json()
-    assert env.state.sms_sender.sent == []
+    assert env.state.services.sms_sender().sent == []
 
 
 @pytest.mark.usefixtures("phone_on")
 @pytest.mark.parametrize("purpose", ["login", "signup", "bind"])
 async def test_every_number_is_answered_alike_before_a_text_goes_out(env, monkeypatch, purpose):
     await _phone_account(env)
-    await make_account(env.state.storage, "binder@example.edu")
+    await make_account(env.state.services.storage, "binder@example.edu")
     steps: list[str] = []
 
     def refuse(phone: str, code: str) -> bool:
@@ -586,7 +583,7 @@ async def test_every_number_is_answered_alike_before_a_text_goes_out(env, monkey
 
         await env(scope, receive, noted)
 
-    monkeypatch.setattr(env.state.sms_sender, "send_code", refuse)
+    monkeypatch.setattr(env.state.services.sms_sender(), "send_code", refuse)
     async with _client(watched) as http:
         assert (await _login(http, "binder@example.edu")).status_code == 200
         steps.clear()
@@ -602,7 +599,7 @@ async def test_failed_phone_sign_ins_are_in_the_accounts_history(env, pool):
     account_id = await _phone_account(env)
     async with _client(env) as http:
         assert (await _ask(http, _NUMBER)).status_code == 200
-        code = env.state.sms_sender.code_for(_NUMBER)
+        code = env.state.services.sms_sender().code_for(_NUMBER)
         wrong = "000000" if code != "000000" else "111111"
         assert (await _phone_login(http, _NUMBER, wrong)).status_code == 400
         assert (await _admin(http, env, account_id, "suspend")).status_code == 200
@@ -616,10 +613,14 @@ async def test_failed_phone_sign_ins_are_in_the_accounts_history(env, pool):
 
 async def test_applying_from_the_waiting_list_tells_the_administrators_once(env, monkeypatch):
     monkeypatch.setenv("AGENT_LOCAL_SIGNUP_NOTIFY_EMAILS", "review@example.edu")
-    account_id = await make_account(env.state.storage, "late@example.edu")
+    account_id = await make_account(env.state.services.storage, "late@example.edu")
 
     def notices() -> list[tuple[str, str]]:
-        sent = [mail for mail in env.state.account_mailer.sent if mail.kind == "new_application"]
+        sent = [
+            mail
+            for mail in env.state.services.account_mailer.sent
+            if mail.kind == "new_application"
+        ]
         return [(mail.to, mail.details["purpose"]) for mail in sent]
 
     async with _client(env) as http:
@@ -651,7 +652,7 @@ async def _sign_up(http: AsyncClient, email: str, **extra: Any) -> Any:
 
 async def test_the_domain_policy_approves_verified_accounts_from_listed_domains(env, monkeypatch):
     monkeypatch.setenv("AGENT_LOCAL_SIGNUP_APPROVAL", "domains")
-    mailer = env.state.account_mailer
+    mailer = env.state.services.account_mailer
     async with _client(env) as http:
         listed = await http.post(
             "/v1/admin/accounts/signup-domains", json={"domain": "*.lab.edu"}, headers=_ADMIN
@@ -673,7 +674,7 @@ async def test_the_domain_policy_approves_verified_accounts_from_listed_domains(
 
 async def test_the_domain_policy_leaves_withdrawn_access_to_an_administrator(env, monkeypatch):
     monkeypatch.setenv("AGENT_LOCAL_SIGNUP_APPROVAL", "domains")
-    storage, email = env.state.storage, "member@lab.edu"
+    storage, email = env.state.services.storage, "member@lab.edu"
     account_id = await make_account(storage, email, admission="approved")
     async with _client(env) as http:
         assert (await _admin(http, env, account_id, "revoke")).status_code == 200
@@ -682,7 +683,7 @@ async def test_the_domain_policy_leaves_withdrawn_access_to_an_administrator(env
         applied = await http.post("/v1/waitlist", json={"purpose": "Thesis"})
         assert applied.json()["status"] == "pending"
         await http.post("/v1/auth/forgot-password", json={"email": email})
-        token = env.state.account_mailer.token("reset_password")
+        token = env.state.services.account_mailer.token("reset_password")
         body = {"token": token, "password": "Another1Horse"}
         assert (await http.post("/v1/auth/reset-password", json=body)).status_code == 200
         waiting = await _login(http, email, "Another1Horse")
@@ -710,7 +711,7 @@ async def test_sign_up_requires_the_terms_a_captcha_and_an_allowed_domain(env, m
 
 
 async def test_without_smtp_sign_up_works_once_verification_is_off(env, monkeypatch):
-    env.state.account_mailer.configured = False
+    env.state.services.account_mailer.configured = False
     async with _client(env) as http:
         assert (await http.get("/v1/auth/config")).json()["signup_enabled"] is False
         monkeypatch.setenv("AGENT_LOCAL_SIGNUP_REQUIRE_EMAIL_VERIFICATION", "false")
@@ -727,8 +728,8 @@ async def test_a_reclaim_takes_the_claimants_phone_so_it_no_longer_signs_in(env,
     monkeypatch.setenv("AGENT_LOCAL_SIGNUP_REQUIRE_EMAIL_VERIFICATION", "false")
     monkeypatch.setenv("AGENT_LOCAL_SMS_ENABLED", "true")
     monkeypatch.setenv("AGENT_LOCAL_ADMIN_EMAILS", "boss@example.edu")
-    mailer = env.state.account_mailer
-    texts = env.state.sms_sender
+    mailer = env.state.services.account_mailer
+    texts = env.state.services.sms_sender()
     phone = "+8613800138333"
     async with _client(env) as claimant:
         assert (await _sign_up(claimant, "boss@example.edu")).status_code == 200
@@ -771,7 +772,7 @@ async def test_a_reclaim_takes_the_claimants_phone_so_it_no_longer_signs_in(env,
 
 async def test_signing_up_again_with_an_unverified_address_ends_its_first_link(env):
     """Finding 3, verification on: the first sign-up's link would prove its password."""
-    mailer = env.state.account_mailer
+    mailer = env.state.services.account_mailer
     async with _client(env) as http:
         assert (await _sign_up(http, "wanted@example.edu")).status_code == 200
         first_link = mailer.token("verify_email")
@@ -796,7 +797,7 @@ async def test_with_verification_off_a_listed_address_signed_up_by_anyone_stays_
     env, monkeypatch
 ):
     """Review N1: the no-SMTP setup and the administrator list together hand out nothing."""
-    env.state.account_mailer.configured = False
+    env.state.services.account_mailer.configured = False
     monkeypatch.setenv("AGENT_LOCAL_SIGNUP_REQUIRE_EMAIL_VERIFICATION", "false")
     monkeypatch.setenv("AGENT_LOCAL_ADMIN_EMAILS", "boss@example.edu")
     async with _client(env) as http:
@@ -811,7 +812,7 @@ async def test_a_listed_administrator_keeps_administration_until_its_address_lea
 ):
     """Review N10: the list is authoritative, so withdrawing it while listed is refused."""
     monkeypatch.setenv("AGENT_LOCAL_ADMIN_EMAILS", "Lead@Example.edu")
-    lead = await make_account(env.state.storage, "lead@example.edu")
+    lead = await make_account(env.state.services.storage, "lead@example.edu")
     async with _client(env) as http:
         # Signing in promotes a listed address, whatever the case of the list.
         signed_in = await _login(http, "lead@example.edu")
@@ -830,8 +831,8 @@ async def test_a_listed_administrator_keeps_administration_until_its_address_lea
 
 
 async def test_administrators_search_annotate_mail_outcomes_and_erase(env):
-    storage = env.state.storage
-    mailer = env.state.account_mailer
+    storage = env.state.services.storage
+    mailer = env.state.services.account_mailer
     applicant = await make_account(storage, "applicant@example.edu", admission="pending")
     async with _client(env) as http:
         found = await http.get("/v1/admin/accounts", params={"q": "APPLICANT"}, headers=_ADMIN)
@@ -881,7 +882,7 @@ async def test_administrators_search_annotate_mail_outcomes_and_erase(env):
 
 async def test_an_account_has_an_address_of_its_own_with_its_last_activity(env):
     """Admin → Users: one account as the list shows it, and access withdrawn counted apart."""
-    storage = env.state.storage
+    storage = env.state.services.storage
     member = await make_account(storage, "member@example.edu", admission="approved")
     async with _client(env) as http:
         assert (await _login(http, "member@example.edu")).status_code == 200
@@ -908,7 +909,7 @@ async def test_an_account_page_lists_what_it_connected_and_suspension_keeps_it(e
     from tests.support.model_connections import TEST_API_KEY, use_test_cipher, verified_connection
 
     use_test_cipher(monkeypatch)
-    storage = env.state.storage
+    storage = env.state.services.storage
     member = await make_account(storage, "keys@example.edu", admission="approved")
     await verified_connection(storage, member, name="Lab key")
     path = f"/v1/admin/accounts/{member}/credentials"
@@ -938,7 +939,7 @@ async def test_an_account_page_lists_what_it_connected_and_suspension_keeps_it(e
 
 async def test_an_application_with_an_administrators_name_names_that_administrator(env, pool):
     """Admin → Users → review: the applicant signed up under a name an administrator has."""
-    storage = env.state.storage
+    storage = env.state.services.storage
     lead = await make_account(storage, "lead@example.edu", admission="approved", admin=True)
     async with pool.acquire() as conn:
         await conn.execute(
@@ -963,8 +964,8 @@ async def test_an_application_with_an_administrators_name_names_that_administrat
 
 
 async def test_administrator_mail_previews_tests_and_sends_to_its_audience(env):
-    storage = env.state.storage
-    mailer = env.state.account_mailer
+    storage = env.state.services.storage
+    mailer = env.state.services.account_mailer
     await make_account(storage, "reader@example.edu", admission="approved")
     await make_account(storage, "waiter@example.edu", admission="pending")
     await make_account(storage, "sender@example.edu", admission="approved", admin=True)
@@ -998,7 +999,7 @@ async def test_administrator_mail_previews_tests_and_sends_to_its_audience(env):
 
 async def test_teams_of_a_deleted_owner_are_handed_over_before_it_is_erased(env, pool):
     """Review N3: the refusal names the team, and the administrator can act on it."""
-    storage = env.state.storage
+    storage = env.state.services.storage
     owner = await make_account(storage, "team-owner@example.edu", admission="approved")
     member = await make_account(storage, "team-member@example.edu", admission="approved")
     async with pool.acquire() as conn, conn.transaction():
@@ -1053,7 +1054,7 @@ async def test_teams_of_a_deleted_owner_are_handed_over_before_it_is_erased(env,
 @pytest.mark.parametrize("action", ["suspend", "revoke", "delete"])
 async def test_a_closed_accounts_team_goes_only_to_a_member_who_can_use_agent(env, action):
     """A new owner who cannot act for the team would leave it stuck a second time."""
-    storage = env.state.storage
+    storage = env.state.services.storage
     owner, member, other = [
         await make_account(storage, f"{name}@example.edu", admission="approved")
         for name in ("team-owner", "team-member", "team-other")
@@ -1080,7 +1081,7 @@ async def test_a_closed_accounts_team_goes_only_to_a_member_who_can_use_agent(en
 
 async def test_a_team_only_closed_accounts_are_in_goes_with_the_last_of_them(env):
     """No member can take it over; erasing the other member lets its owner be erased."""
-    storage = env.state.storage
+    storage = env.state.services.storage
     owner = await make_account(storage, "team-owner@example.edu", admission="approved")
     member = await make_account(storage, "team-member@example.edu", admission="approved")
     team = await new_team(storage, owner=owner)
@@ -1107,7 +1108,7 @@ async def test_a_team_only_closed_accounts_are_in_goes_with_the_last_of_them(env
 
 async def test_the_team_pages_say_when_its_owner_may_no_longer_use_agent(env, pool):
     """Admin → Users → Teams: a team whose owner was suspended says so, by the owner's account."""
-    storage = env.state.storage
+    storage = env.state.services.storage
     owner = await make_account(storage, "lab-owner@example.edu", admission="approved")
     member = await make_account(storage, "lab-member@example.edu", admission="approved")
     async with pool.acquire() as conn, conn.transaction():
@@ -1143,7 +1144,7 @@ async def test_the_team_pages_say_when_its_owner_may_no_longer_use_agent(env, po
 
 async def test_mail_the_transport_would_refuse_is_refused_before_it_is_queued(env, monkeypatch):
     """Review N8: a Tencent SES template bound is reported at preview, not by every recipient."""
-    await make_account(env.state.storage, "reader@example.edu", admission="approved")
+    await make_account(env.state.services.storage, "reader@example.edu", admission="approved")
     monkeypatch.setenv("AGENT_LOCAL_EMAIL_PROVIDER", "tencent_ses")
     monkeypatch.setenv("AGENT_TENCENT_SES_TEMPLATE_NOTICE", "7")
     short = {

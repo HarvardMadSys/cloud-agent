@@ -154,7 +154,10 @@ Host and sandbox reports have NUL and surrogates replaced instead. The same
 check also refuses a person's JSON body holding more than 10,000 keys and list
 items in all, before FastAPI validates it. `bootstrap/lifespan.py` builds the
 resources, and starts and stops the background loops that `bootstrap/loops.py`
-lists; route modules own no startup or shutdown.
+lists; route modules own no startup or shutdown. What routes share in memory is
+a field of their listener's class in `workers/process_services.py` or
+`api/services.py`, and a route reads it with `services_of`. A field that nobody
+fills stops the listener from starting.
 
 | Directory or module | Owns | Put a change here when |
 |---|---|---|
@@ -397,7 +400,9 @@ run now.
 ### Agent CLI adapters
 
 The adapters live in `cloud_agent_host/runtimes/`, one package per CLI
-or shared protocol:
+or shared protocol. A package lists its CLIs in its `cli` module, each with its
+adapter, live session class and launch steps, and `registry.py` finds the
+packages by itself:
 
 | Module | Responsibility |
 |---|---|
@@ -410,8 +415,8 @@ or shared protocol:
 | `pi/` | pi: its launch and event parsing (`adapter`), live session with its native Fork (`session`), and launch steps (`member`) |
 | `http_bridge/` | OpenCode and Kilo: the launch they share and each CLI's name, wrapper binary and catalog entry (`adapter`), the bridge's records and live session (`parts`, `session`), Kilo's MCP runtime (`kilo_mcp`), and member home, launch steps and server locks (`member`) |
 | `acp/` | Grok Build, Muse Code and Antigravity, over the Agent Client Protocol: their launch (`adapter`), live session (`session`), and launch steps (`member`) |
-| `registry.py` | Adapter lookup and construction |
-| `live.py` | Each CLI's live session class, the driver that opens it, and its launch steps |
+| `registry.py` | The CLIs that the packages list, and construction of their adapters |
+| `live.py` | The driver that opens a CLI's live session, and lookup of its launch steps |
 
 `drivers.py` holds the generic Driver, Session and Turn contract and the base
 classes the sessions share. `resident_transport.py` opens member processes and
@@ -423,8 +428,8 @@ the CLI. `member_setup/member_homes.py` holds the private provider homes of
 Codex, OpenCode and Kilo members.
 
 Callers import `cloud_agent_host.runtimes`, which exports the public dialect
-API; sessions, `live` and the `member` modules build on `drivers.py`, so import
-them by module name. Each CLI has one entry in
+API; sessions, `live` and the `member` and `cli` modules build on `drivers.py`, so
+import them by module name. Each CLI has one entry in
 `cloud_agent_shared/runtime_catalog.py`, with every fact that the control plane
 or the host asks for, such as the API it speaks, its reasoning efforts, whether
 it reports on goals and its version in the image, which the image's build

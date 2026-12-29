@@ -42,7 +42,7 @@ from cloud_agent.api._model_relay_charges import (
     report_unfinished,
     write_charge,
 )
-from cloud_agent.api._model_relay_key import check_key, key_checks, key_refused
+from cloud_agent.api._model_relay_key import check_key, key_refused
 from cloud_agent.api._model_relay_limits import (
     BODY_DEADLINE_S,
     MAX_BODY_BYTES,
@@ -55,6 +55,7 @@ from cloud_agent.api._model_relay_limits import (
 from cloud_agent.api._relay_pool import limit_idle_connections
 from cloud_agent.api._relay_response import RelayedAnswer
 from cloud_agent.api.deps import bearer_token, get_storage
+from cloud_agent.api.services import ModelRelayServices
 from cloud_agent.application.model_connection_check import guard_base_url
 from cloud_agent.application.model_connection_stream import CheckStop
 from cloud_agent.application.model_connections import (
@@ -76,6 +77,7 @@ from cloud_agent.logging_utils import get_logger
 from cloud_agent.mcp.transports import pinned_transport
 from cloud_agent.ports.operator_models import ChargeOutcomeUnknown
 from cloud_agent.tokens import InvalidAgentToken, SigningKeyMissing, parse_residency_model_token
+from cloud_agent.workers.process_services import services_of
 from cloud_agent_shared import log_context
 from cloud_agent_shared.shared_protocol import is_residency_model_credential
 
@@ -222,9 +224,9 @@ async def close_pending() -> None:
     await _PENDING.close()
 
 
-def get_relay_client(request: Request) -> httpx.AsyncClient | None:
-    """Dependency: the listener's upstream client; ``None`` opens one for the request."""
-    return getattr(request.app.state, "model_relay_http", None)
+def get_relay_client(request: Request) -> httpx.AsyncClient:
+    """Dependency: the listener's upstream client."""
+    return services_of(request.app, ModelRelayServices).upstream
 
 
 def get_endpoint_guard() -> Callable[[str], Awaitable[None]]:
@@ -847,7 +849,7 @@ async def _forward(
 
     async def refused() -> bool | None:
         base_url = str(admitted.connection["base_url"])
-        return await key_checks(request.app.state).refused(
+        return await services_of(request.app, ModelRelayServices).key_checks.refused(
             check_key(str(admitted.connection["id"]), base_url, api_key),
             lambda: key_refused(client, guard, base_url=base_url, api_key=api_key),
         )

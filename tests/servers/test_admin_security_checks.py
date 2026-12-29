@@ -11,6 +11,7 @@ from fastapi import FastAPI
 from httpx import ASGITransport, AsyncClient
 from starlette.requests import Request
 from tests.support.owners import FakeOwners, SessionAccounts, use_session_secret
+from tests.support.services import use_services
 
 from cloud_agent import settings
 from cloud_agent.accounts.config import LOCAL_SESSION_COOKIE
@@ -84,8 +85,11 @@ async def checks_api(monkeypatch):
     overview = FakeOverview()
     accounts = FakeAccounts()
     app = FastAPI()
-    app.state.storage = SimpleNamespace(admin_overview=overview, local_accounts=accounts)
-    app.state.owners = FakeOwners()
+    use_services(
+        app,
+        storage=SimpleNamespace(admin_overview=overview, local_accounts=accounts),
+        owners=FakeOwners(),
+    )
     app.include_router(admin_security_checks.router)
     # As create_app does: refusals of /admin routes are not cached either.
     install_admin_no_store(app)
@@ -136,7 +140,7 @@ async def test_a_signed_in_account_without_agent_admin_is_refused(checks_api) ->
     assert overview.since == []
 
     # The same session reads the checklist once the account holds agent.admin.
-    app.state.owners.grant("u-member", "agent.use", "agent.admin")
+    app.state.services.owners.grant("u-member", "agent.use", "agent.admin")
     response = await client.get(PATH)
     assert response.status_code == 200
     assert response.headers["cache-control"] == "no-store"
@@ -337,7 +341,9 @@ async def test_a_token_used_before_it_was_removed_still_counts(checks_api, monke
     monkeypatch.delenv("ADMIN_TOKEN")
     # An administrator's session, since no token is left to present.
     app = FastAPI()
-    app.state.storage = SimpleNamespace(admin_overview=overview, local_accounts=FakeAccounts())
+    use_services(
+        app, storage=SimpleNamespace(admin_overview=overview, local_accounts=FakeAccounts())
+    )
     app.include_router(admin_security_checks.router)
     app.dependency_overrides[verify_admin_access] = lambda: "admin:u-1"
     async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as other:
@@ -390,7 +396,7 @@ async def test_no_secret_the_checks_read_is_in_the_answer(checks_api, monkeypatc
 @pytest.mark.asyncio
 async def test_without_a_database_the_route_says_so(checks_api) -> None:
     client, _, _, app = checks_api
-    app.state.storage = None
+    use_services(app, storage=None)
     response = await client.get(PATH, headers=ADMIN)
     assert response.status_code == 503
     assert response.headers["cache-control"] == "no-store"

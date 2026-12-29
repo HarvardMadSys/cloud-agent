@@ -31,10 +31,10 @@ from tests.support.local_accounts import (
     PASSWORD,
     make_account,
 )
+from tests.support.services import use_services
 
 from cloud_agent import settings
 from cloud_agent.accounts import config
-from cloud_agent.accounts.directory import LocalOwnerDirectory
 from cloud_agent.application import model_sign_in, sign_in_provider as flow
 from cloud_agent.storage.assembly import Storage
 
@@ -158,8 +158,7 @@ async def env(pool, monkeypatch):
 
     app = create_app()
     storage = Storage(pool)
-    app.state.storage = storage
-    app.state.owners = LocalOwnerDirectory(storage.local_accounts)
+    use_services(app, storage=storage)
     yield app
     settings.reset_settings()
 
@@ -191,7 +190,7 @@ async def _rows(pool, sql: str, *args: Any) -> list[dict[str, Any]]:
 
 
 async def _admin(http: AsyncClient, app, account_id: str, action: str) -> Any:
-    record = await app.state.storage.local_accounts.get_account(account_id)
+    record = await app.state.services.storage.local_accounts.get_account(account_id)
     assert record is not None
     return await http.patch(
         f"/v1/admin/accounts/{account_id}",
@@ -374,7 +373,9 @@ async def test_a_suspended_account_is_refused_as_a_password_sign_in_is(env, prov
 async def test_an_owner_links_the_provider_after_confirming_and_then_signs_in_with_it(
     env, pool, provider
 ):
-    account_id = await make_account(env.state.storage, "ada@example.org", admission="approved")
+    account_id = await make_account(
+        env.state.services.storage, "ada@example.org", admission="approved"
+    )
     async with _browser(env) as http:
         signed_in = await http.post(
             "/v1/auth/login", json={"identifier": "ada@example.org", "password": PASSWORD}
@@ -412,7 +413,7 @@ async def test_an_owner_links_the_provider_after_confirming_and_then_signs_in_wi
 async def test_a_provider_account_links_to_one_account_here_only(env, provider):
     async with _browser(env) as http:
         await _continue_with(http, provider, "gateway-taken")
-    await make_account(env.state.storage, "bea@example.org")
+    await make_account(env.state.services.storage, "bea@example.org")
     async with _browser(env) as http:
         await http.post(
             "/v1/auth/login", json={"identifier": "bea@example.org", "password": PASSWORD}
@@ -426,7 +427,7 @@ async def test_a_provider_account_links_to_one_account_here_only(env, provider):
 
 
 async def test_a_link_is_finished_only_by_the_account_that_started_it(env, provider):
-    await make_account(env.state.storage, "cy@example.org")
+    await make_account(env.state.services.storage, "cy@example.org")
     async with _browser(env) as http:
         await http.post(
             "/v1/auth/login", json={"identifier": "cy@example.org", "password": PASSWORD}
@@ -440,7 +441,7 @@ async def test_a_link_is_finished_only_by_the_account_that_started_it(env, provi
 
 
 async def test_unlinking_keeps_another_way_in_and_ends_the_other_sessions(env, provider):
-    account_id = await make_account(env.state.storage, "dee@example.org")
+    account_id = await make_account(env.state.services.storage, "dee@example.org")
     async with _browser(env) as http, _browser(env) as elsewhere:
         await http.post(
             "/v1/auth/login", json={"identifier": "dee@example.org", "password": PASSWORD}
