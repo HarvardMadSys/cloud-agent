@@ -26,7 +26,8 @@ export function NewTaskDialogs({
   setPlugins: (plugins: AgentPluginInputApi[]) => void;
   pluginBlockedReason?: string;
   config: AgentConfigApi | null;
-  selectedSkills: SelectedSkillApi[];
+  /** Null while the account's defaults are not known. */
+  selectedSkills: SelectedSkillApi[] | null;
   setChosenSkills: (skills: SelectedSkillApi[]) => void;
 }) {
   const t = useT();
@@ -59,7 +60,7 @@ export function NewTaskDialogs({
           onApply={(skills) => {
             // An unchanged selection keeps `chosenSkills` null, so the request omits `skill_ids`
             // and the server resolves the account's defaults.
-            const originalIds = new Set(selectedSkills.map((skill) => skill.id));
+            const originalIds = new Set(selectedSkills?.map((skill) => skill.id));
             if (
               skills.length !== originalIds.size ||
               skills.some((skill) => !originalIds.has(skill.id))

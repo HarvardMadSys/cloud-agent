@@ -36,6 +36,10 @@ export interface Read<T> extends Shown<T> {
 /**
  * A kept read as a view shows it: the last answer at once, and a read behind it. While not
  * `active`, it sends none, and `loading` stays true where nothing is kept.
+ *
+ * A list may be old for a moment, a choice made from it may not. So what a reader has not touched
+ * is not sent as their choice, a selection whose last read failed is not changed, and what a newer
+ * list no longer has is not chosen any more, which the form shows.
  */
 export function useRead<T, A extends readonly unknown[]>(
   resource: KeptRead<T, A>,

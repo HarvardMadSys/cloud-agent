@@ -15,10 +15,10 @@ import {
   deleteSshServer,
   getSshThreadBindings,
   listSshServers,
+  replaceSshThreadBindings,
   type SshBindingApi,
 } from '@/lib/api/sshServers';
 import { deferred } from '@/test/deferred';
-import { expectWaiting, press } from '@/test/heldRequest';
 import { sshServer } from '@/test/sshServers';
 import { SshServersSection } from './SshServersSection';
 import { SshSubmenu } from './SshSubmenu';
@@ -29,6 +29,7 @@ vi.mock('@/lib/api/sshServers', () => ({
   deleteSshServer: vi.fn(),
   getSshThreadBindings: vi.fn(),
   listSshServers: vi.fn(),
+  replaceSshThreadBindings: vi.fn(),
 }));
 
 type Listed = Awaited<ReturnType<typeof listSshServers>>;
@@ -45,9 +46,11 @@ async function listedInSettings(...servers: Listed['servers']) {
   return page;
 }
 
-/** New task's menu, with its list open. */
-function Menu() {
-  const { choices, loading, saving, error, reload, toggle } = useComposerSsh();
+const never = new Promise<never>(() => undefined);
+
+/** The menu of New task or of a chat, with its list open. */
+function Menu({ use }: { use: () => ComposerSsh }) {
+  const { choices, loading, saving, error, reload, toggle } = use();
   return (
     <>
       <button type="button" onClick={reload}>
@@ -65,7 +68,7 @@ function Menu() {
   );
 }
 
-beforeEach(() => void vi.mocked(listSshServers).mockReset());
+beforeEach(() => void vi.resetAllMocks());
 afterEach(() => {
   cleanup();
   clearAccountResources();
@@ -102,23 +105,60 @@ it('does not offer a server that was deleted in Settings', async () => {
   expect(names(result.current)).toEqual(['lab']);
 });
 
-it('keeps the servers when they cannot be read again, says so, and tries again', async () => {
+it('offers no server when they cannot be read again, says so, and tries again', async () => {
   (await listedInSettings(gpu)).unmount();
   vi.mocked(listSshServers).mockRejectedValueOnce(new Error('The service is away.'));
-  render(<Menu />);
+  render(<Menu use={useComposerSsh} />);
   fireEvent.click(screen.getByRole('button', { name: 'SSH' }));
-  expect(await screen.findByRole('alert')).toHaveTextContent('The service is away.');
-  expect(screen.getByRole('switch', { name: 'gpu' })).toBeEnabled();
-
-  const again = deferred<Listed>();
-  vi.mocked(listSshServers).mockReturnValueOnce(again.promise);
-  const retry = screen.getByRole('button', { name: 'Retry' });
-  press(retry);
-  expectWaiting(retry, listSshServers, 3);
   expect(screen.getByRole('switch', { name: 'gpu' })).toBeInTheDocument();
-  await act(async () => again.resolve(listed(gpu, lab)));
+  expect(await screen.findByRole('alert')).toHaveTextContent('The service is away.');
+  expect(screen.queryByRole('switch')).not.toBeInTheDocument();
+
+  vi.mocked(listSshServers).mockResolvedValueOnce(listed(gpu, lab));
+  fireEvent.click(screen.getByRole('button', { name: 'Retry' }));
+  expect(await screen.findByRole('switch', { name: 'lab' })).toBeInTheDocument();
   expect(screen.queryByRole('alert')).not.toBeInTheDocument();
-  expect(screen.getByRole('switch', { name: 'lab' })).toBeInTheDocument();
+});
+
+const binding = (id: string, enabled = true): SshBindingApi => ({
+  server_id: id,
+  name: id,
+  status: 'ready',
+  enabled,
+});
+
+it('has no switch in a chat whose servers could not be read again', async () => {
+  vi.mocked(listSshServers).mockResolvedValue(listed(gpu, lab));
+  vi.mocked(getSshThreadBindings).mockResolvedValueOnce([binding('gpu')]);
+  render(<Menu use={() => useThreadComposerSsh('athr_1')} />);
+  const open = screen.getByRole('button', { name: 'SSH' });
+  fireEvent.click(open);
+  expect(await screen.findByRole('switch', { name: 'gpu' })).toBeChecked();
+
+  vi.mocked(getSshThreadBindings).mockRejectedValueOnce(new Error('The service is away.'));
+  fireEvent.click(open);
+  expect(await screen.findByRole('alert')).toHaveTextContent('The service is away.');
+  expect(screen.queryByRole('switch')).not.toBeInTheDocument();
+});
+
+it.each([
+  ['failed', () => vi.mocked(getSshThreadBindings).mockRejectedValueOnce(new Error('Away.'))],
+  ['is under way', () => vi.mocked(getSshThreadBindings).mockReturnValueOnce(never)],
+])('keeps what was turned on elsewhere when the last read %s', async (_name, readAgain) => {
+  vi.mocked(listSshServers).mockResolvedValue(listed(gpu, lab));
+  vi.mocked(getSshThreadBindings).mockResolvedValueOnce([binding('gpu')]);
+  vi.mocked(replaceSshThreadBindings).mockResolvedValue([binding('gpu', false), binding('lab')]);
+  const { result } = renderHook(() => useThreadComposerSsh('athr_1'));
+  act(() => result.current.reload());
+  await waitFor(() => expect(result.current.count).toBe(1));
+  readAgain();
+  await act(async () => result.current.reload());
+
+  // The chip of a server stays, and its button turns the server off.
+  vi.mocked(getSshThreadBindings).mockResolvedValue([binding('gpu'), binding('lab')]);
+  await act(async () => result.current.toggle('gpu', false));
+  expect(replaceSshThreadBindings).toHaveBeenCalledExactlyOnceWith('athr_1', ['lab']);
+  expect(result.current).toMatchObject({ count: 1, error: null, saving: false });
 });
 
 it('shows no switch in a chat before it knows which of them are on', async () => {
@@ -131,9 +171,7 @@ it('shows no switch in a chat before it knows which of them are on', async () =>
   await act(async () => undefined);
   expect(result.current).toMatchObject({ choices: [], loading: true });
 
-  await act(async () =>
-    bindings.resolve([{ server_id: 'gpu', name: 'gpu', status: 'ready', enabled: true }]),
-  );
+  await act(async () => bindings.resolve([binding('gpu')]));
   expect(result.current).toMatchObject({
     choices: [{ id: 'gpu', selected: true }],
     loading: false,

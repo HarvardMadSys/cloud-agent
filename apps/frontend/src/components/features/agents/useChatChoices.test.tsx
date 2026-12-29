@@ -47,38 +47,54 @@ it('shows nothing of an earlier visit', async () => {
   expect(open().result.current).toMatchObject({ data: null, loading: true });
 });
 
-it('lets go of a read sent before a change, and reads nothing while one is out', async () => {
+it('changes what a new read says while one is under way, and reads nothing during a change', async () => {
   load.mockResolvedValueOnce(['gpu']);
   const { result } = open();
   await waitFor(() => expect(result.current.data).toEqual(['gpu']));
   const read = deferred<string[]>();
-  load.mockReturnValue(read.promise);
+  load.mockReturnValueOnce(read.promise);
   act(() => result.current.reload());
+  load.mockResolvedValueOnce(['gpu', 'lab']);
   const sent = deferred<string[]>();
-  act(() => void result.current.change(() => sent.promise));
+  const send = vi.fn(() => sent.promise);
+  await act(async () => void result.current.change(send));
+  expect(send).toHaveBeenCalledExactlyOnceWith('chat', ['gpu', 'lab']);
   expect(result.current).toMatchObject({ loading: false, saving: true });
   const reads = load.mock.calls.length;
   act(() => result.current.reload());
   expect(load).toHaveBeenCalledTimes(reads);
   await act(async () => read.resolve(['old']));
-  expect(result.current).toMatchObject({ data: ['gpu'], saving: true });
+  expect(result.current).toMatchObject({ data: ['gpu', 'lab'], saving: true });
   await act(async () => sent.resolve(['lab']));
   expect(result.current).toMatchObject({ data: ['lab'], loading: false, saving: false });
 });
 
-it('keeps what it has when a read or a change fails, until the next answer', async () => {
+it('changes nothing after a failed read until it could be read again', async () => {
   load.mockResolvedValueOnce(['gpu']);
   const { result } = open();
   await waitFor(() => expect(result.current.data).toEqual(['gpu']));
   load.mockRejectedValueOnce(new Error('not read'));
-  act(() => result.current.reload());
-  await waitFor(() => expect(result.current.error).toBe('not read'));
-  expect(result.current.data).toEqual(['gpu']);
+  await act(async () => result.current.reload());
+  expect(result.current).toMatchObject({ data: ['gpu'], error: 'not read' });
 
-  await act(() => result.current.change(async () => ['lab']));
-  expect(result.current).toMatchObject({ data: ['lab'], error: null });
+  const send = vi.fn(async () => ['db']);
+  load.mockRejectedValueOnce(new Error('still not read'));
+  await act(() => result.current.change(send));
+  expect(send).not.toHaveBeenCalled();
+  expect(result.current).toMatchObject({ data: ['gpu'], error: 'still not read', saving: false });
+
+  load.mockResolvedValueOnce(['lab']);
+  await act(() => result.current.change(send));
+  expect(send).toHaveBeenCalledExactlyOnceWith('chat', ['lab']);
+  expect(result.current).toMatchObject({ data: ['db'], error: null });
+});
+
+it('keeps what it has when a change fails, and says so until the next answer', async () => {
+  load.mockResolvedValueOnce(['gpu']);
+  const { result } = open();
+  await waitFor(() => expect(result.current.data).toEqual(['gpu']));
   await act(() => result.current.change(() => Promise.reject(new Error('not saved'))));
-  expect(result.current).toMatchObject({ data: ['lab'], error: 'not saved', saving: false });
+  expect(result.current).toMatchObject({ data: ['gpu'], error: 'not saved', saving: false });
 
   load.mockResolvedValueOnce(['db']);
   act(() => result.current.reload());

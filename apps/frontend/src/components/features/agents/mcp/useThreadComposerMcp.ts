@@ -24,9 +24,11 @@ export function useThreadComposerMcp(threadId?: string) {
   const bindings = data?.bindings ?? [];
 
   async function toggle(connection: McpChoice['connection'], enabled: boolean) {
-    const binding = bindings.find((row) => row.connection_id === connection.id);
-    if (!binding) return;
-    await change((id) => updateMcpThreadBinding(id, bindingRequest(switched(binding, enabled))));
+    await change(async (id, now) => {
+      const binding = now.bindings.find((row) => row.connection_id === connection.id);
+      if (!binding) return now;
+      return updateMcpThreadBinding(id, bindingRequest(switched(binding, enabled)));
+    });
   }
 
   const choices: McpChoice[] = bindings.map((binding) => ({

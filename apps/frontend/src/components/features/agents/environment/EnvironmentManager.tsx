@@ -40,7 +40,7 @@ import { LOCALE_HTML_LANG } from '@/lib/i18n/locales';
 import { useAction } from '@/lib/useAction';
 import { usePoll } from '@/lib/usePoll';
 import { useRefocus } from '@/lib/useRefocus';
-import { emptyEnvironment, MAX_ENVIRONMENT_NAME } from './emptyEnvironment';
+import { emptyEnvironment, MAX_ENVIRONMENT_NAME, stillOffered } from './emptyEnvironment';
 import { EnvironmentDialog } from './EnvironmentDialog';
 import { OwnerSelect } from './OwnerSelect';
 import { ACTIVE_STATES, snapshotStatus, testStatus, variableCount } from './EnvironmentStatus';
@@ -186,9 +186,14 @@ export function EnvironmentManager() {
   const [unread, setUnread] = useState<{ cause: unknown } | null>(null);
   const [copying, setCopying] = useState<ListedEnvironment | null>(null);
   const [copyName, setCopyName] = useState('');
-  const [copyRepo, setCopyRepo] = useState('');
-  const [copyTeam, setCopyTeam] = useState('');
+  const [pickedRepo, setCopyRepo] = useState('');
+  const [pickedTeam, setCopyTeam] = useState('');
   const teams = useEditableTeams();
+  const copyRepo = stillOffered(pickedRepo, [copying?.repo, ...repos]);
+  const copyTeam = stillOffered(
+    pickedTeam,
+    teams.map(({ id }) => id),
+  );
   const copyRequest = useRef<{ fingerprint: string; key: string } | null>(null);
   // Once the editor that opens on a new copy closes, focus goes to the copy's row, or else to the
   // menu of the row it was copied from.
@@ -385,7 +390,7 @@ export function EnvironmentManager() {
                                   onValueChange={setCopyRepo}
                                   options={[...new Set([copyRepo, ...repos])].map((r) => ({
                                     value: r,
-                                    label: r,
+                                    label: r || t('environment.chooseRepository'),
                                   }))}
                                 />
                               </FormField>
@@ -413,7 +418,7 @@ export function EnvironmentManager() {
                               </Button>
                               <Button
                                 look="primary"
-                                disabled={!copyName.trim()}
+                                disabled={!copyName.trim() || !copyRepo}
                                 busy={busy === 'copy'}
                                 held={busy !== false}
                                 onClick={() =>

@@ -16,18 +16,9 @@ import { SkillSelectionFrame } from './SkillSelectionFrame';
 
 const NONE: SkillSummaryApi[] = [];
 
-/** That the list could not be read, over the last one where there is one. */
-function Unread({ read }: { read: Read<SkillSummaryApi[]> }) {
-  const t = useT();
-  if (read.error === null) return null;
-  return (
-    <div className={read.data ? 'mb-3' : undefined}>
-      <SkillErrorMessage key={read.failures} message={getErrorMessage(read.error)} />
-      <Button busy={read.refreshing} onClick={() => void read.refresh()} className="mt-3">
-        {t('skills.tryAgain')}
-      </Button>
-    </div>
-  );
+function phaseOf({ data, error }: Pick<Read<unknown>, 'data' | 'error'>, selected: unknown) {
+  if (error !== null) return 'error';
+  return data !== null && selected !== null ? 'ready' : 'loading';
 }
 
 export function SkillSelectionDialog({
@@ -39,7 +30,8 @@ export function SkillSelectionDialog({
 }: {
   /** From /config; until it answers, only the server bounds a selection. */
   limits?: SkillLimits;
-  selected: SelectedSkillApi[];
+  /** Null until it is known. */
+  selected: SelectedSkillApi[] | null;
   onApply: (skills: SelectedSkillApi[]) => void;
   onClose: () => void;
   /** The menu item that opened it is gone by then. */
@@ -48,28 +40,28 @@ export function SkillSelectionDialog({
   const t = useT();
   const read = useRead(skillsRead, []);
   const skills = read.data ?? NONE;
-  const [checked, setChecked] = useState(() => new Set(selected.map((skill) => skill.id)));
+  /** The switches that were pressed. The others follow `selected`, which can change meanwhile. */
+  const [pressed, setPressed] = useState<ReadonlyMap<number, boolean>>(new Map());
+  const before: SelectedSkillApi[] = selected ?? NONE;
+  const isOn = ({ id }: SelectedSkillApi) =>
+    pressed.get(id) ?? before.some((skill) => skill.id === id);
   const available = new Set(skills.map((skill) => skill.id));
-  const missing = selected.filter((skill) => !available.has(skill.id));
+  const missing = before.filter((skill) => !available.has(skill.id));
   const listed = [...skills, ...missing];
   const selectedBytes = skills.reduce(
-    (total, skill) => total + (checked.has(skill.id) ? (skill.instruction_bytes ?? 0) : 0),
+    (total, skill) => total + (isOn(skill) ? (skill.instruction_bytes ?? 0) : 0),
     0,
   );
   const oversized = limits !== undefined && selectedBytes > limits.max_selection_bytes;
   const maxSelected = limits?.max_selected;
-  // Of the rows on screen: one that a newer list no longer has may still be checked.
-  const chosen = listed.filter((skill) => checked.has(skill.id));
-  const tooMany = maxSelected !== undefined && chosen.length > maxSelected;
-  const invalid = missing.some((skill) => checked.has(skill.id));
-  const applicable = read.data !== null && !invalid && !oversized && !tooMany;
+  const tooMany = maxSelected !== undefined && listed.filter(isOn).length > maxSelected;
+  const phase = phaseOf(read, selected);
+  const applicable = phase === 'ready' && !missing.some(isOn) && !oversized && !tooMany;
   return (
     <SkillSelectionFrame
-      phase={read.loading ? 'loading' : read.data ? 'ready' : 'error'}
+      phase={phase}
       onClose={onClose}
-      onApply={
-        applicable ? () => onApply(skills.filter((skill) => checked.has(skill.id))) : undefined
-      }
+      onApply={applicable ? () => onApply(skills.filter(isOn)) : undefined}
       returnFocus={returnFocus}
       notes={
         <>
@@ -80,8 +72,14 @@ export function SkillSelectionDialog({
         </>
       }
     >
-      <Unread read={read} />
-      {read.data ? (
+      {phase === 'error' ? (
+        <>
+          <SkillErrorMessage key={read.failures} message={getErrorMessage(read.error)} />
+          <Button busy={read.refreshing} onClick={() => void read.refresh()} className="mt-3">
+            {t('skills.tryAgain')}
+          </Button>
+        </>
+      ) : (
         <div className="divide-y divide-gray-100 dark:divide-white/5">
           {listed.map((skill) => (
             <div key={skill.id} className="flex items-center justify-between gap-4 py-1.5">
@@ -99,15 +97,8 @@ export function SkillSelectionDialog({
               <Switch
                 aria-label={skill.name}
                 title={skill.name}
-                checked={checked.has(skill.id)}
-                onChange={(enabled) =>
-                  setChecked((old) => {
-                    const next = new Set(old);
-                    if (enabled) next.add(skill.id);
-                    else next.delete(skill.id);
-                    return next;
-                  })
-                }
+                checked={isOn(skill)}
+                onChange={(on) => setPressed((old) => new Map(old).set(skill.id, on))}
               />
             </div>
           ))}
@@ -115,7 +106,7 @@ export function SkillSelectionDialog({
             <p className="py-5 text-sm text-secondary">{t('skills.empty')}</p>
           ) : null}
         </div>
-      ) : null}
+      )}
     </SkillSelectionFrame>
   );
 }

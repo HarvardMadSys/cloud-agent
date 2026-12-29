@@ -77,20 +77,19 @@ it('no longer offers a skill that was removed in Settings', async () => {
   expect(shown()).toEqual(['Deploy']);
 });
 
-it('keeps the last skills when they cannot be read again, says so, and tries again', async () => {
+it('offers none when they cannot be read again, says so, and tries again', async () => {
   await openedOnce([review]);
   vi.mocked(listSkills).mockRejectedValueOnce(new Error('The service is away.'));
   picker([review]);
   expect(await screen.findByRole('alert')).toHaveTextContent('The service is away.');
-  expect(shown()).toEqual(['Review']);
-  expect(apply()).toBeEnabled();
+  expect(shown()).toEqual([]);
+  expect(apply()).toBeDisabled();
 
   const again = deferred<SkillSummaryApi[]>();
   vi.mocked(listSkills).mockReturnValueOnce(again.promise);
   const retry = screen.getByRole('button', { name: 'Retry' });
   press(retry);
   expectWaiting(retry, listSkills, 3);
-  expect(shown()).toEqual(['Review']);
   await act(async () => again.resolve([review, deploy]));
   expect(screen.queryByRole('alert')).not.toBeInTheDocument();
   expect(shown()).toEqual(['Review', 'Deploy']);

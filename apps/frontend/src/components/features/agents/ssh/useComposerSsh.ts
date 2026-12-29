@@ -5,6 +5,7 @@ import { useRead } from '@/components/providers/useRead';
 import {
   getSshThreadBindings,
   replaceSshThreadBindings,
+  type SshBindingApi,
   type SshServerApi,
 } from '@/lib/api/sshServers';
 import { keptRead } from '@/lib/query/keptRead';
@@ -56,7 +57,7 @@ const NONE: SshServerApi[] = [];
 
 /**
  * Read when the composer's menu asks for them: most chats never open the SSH list. The last list
- * the account got, here or in Settings, shows until the new one arrives, and stays if that fails.
+ * the account got, here or in Settings, shows until the new one arrives.
  */
 function useServers() {
   const [asked, setAsked] = useState(false);
@@ -111,19 +112,23 @@ const chatBindings = keptRead(
   { most: 0 },
 );
 
+const turnedOn = (bindings: SshBindingApi[] | null) =>
+  new Set(bindings?.filter((b) => b.enabled).map((b) => b.server_id));
+
 /** An existing chat: each switch replaces its selection on the server, effective at once. */
 export function useThreadComposerSsh(threadId?: string): ComposerSsh {
   const account = useServers();
   // Read when the menu opens, with the servers.
   const chat = useChatChoices(chatBindings, threadId, { atOnce: false });
-  const enabled = new Set(chat.data?.filter((b) => b.enabled).map((b) => b.server_id));
+  const enabled = turnedOn(chat.data);
 
   function toggle(id: string, on: boolean) {
-    if (!chat.data) return;
-    const next = new Set(enabled);
-    if (on) next.add(id);
-    else next.delete(id);
-    void chat.change((thread) => replaceSshThreadBindings(thread, [...next]));
+    void chat.change((thread, now) => {
+      const next = turnedOn(now);
+      if (on) next.add(id);
+      else next.delete(id);
+      return replaceSshThreadBindings(thread, [...next]);
+    });
   }
 
   function asChoice(server: SshServerApi) {
