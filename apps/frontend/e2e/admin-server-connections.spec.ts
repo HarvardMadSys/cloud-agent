@@ -111,3 +111,17 @@ for (const [size, viewport] of [
         expect(beyond, 'how far the page scrolls sideways').toBe(0);
       });
   });
+
+test('Add server says what is needed first, and is as wide as a phone', async ({ page }) => {
+  await page.setViewportSize({ width: 400, height: 760 });
+  const reads = await heldAdministrator(page, 'few');
+  await page.goto('/admin/servers/add');
+  for (const read of ['servers', 'connections', 'providers'] as Read[]) await reads.answer(read);
+  await expect(page.getByRole('region', { name: 'Needed first' })).toBeVisible();
+  await page.getByRole('radio', { name: 'Own server' }).check({ force: true });
+  await expect(page.getByRole('button', { name: 'Check and add' })).toBeDisabled();
+  const beyond = await page
+    .locator('#agents-workspace')
+    .evaluate((main) => main.scrollWidth - main.clientWidth);
+  expect(beyond, 'how far the page scrolls sideways').toBe(0);
+});

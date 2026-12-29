@@ -11,7 +11,7 @@ import { Section } from '@/components/ui/Section';
 
 import { CREDENTIALS_SETUP, SSH_KEY_SECTION, providerSettingsSection } from './ComputeCredentials';
 import { EMPTY_VALUE } from '../console';
-import { buttonClass, TEXT_LINK, WARNING_TEXT } from './compute-ui';
+import { buttonClass, LINK_REACH, TEXT_LINK, WARNING_TEXT } from './compute-ui';
 import { oneSshKey } from './OneSshKey';
 import SshKeyFacts from './SshKeyFacts';
 import SshKeyName from './SshKeyName';
@@ -42,56 +42,18 @@ export function signInKey(
   return { needed, key: needed ? oneSshKey(catalog, connections) : undefined };
 }
 
-/**
- * The SSH key a new server signs in with, as Add server shows it: chosen once
- * in Settings, never here. A machine that already exists must hold its public
- * half, so for one the public key is shown to install.
- */
-export function SshKeySummary({
-  needed,
-  sshKey,
-  install,
-}: {
-  needed: boolean;
-  sshKey: ComputeConnection | undefined;
-  /** An existing machine: it must hold the key's public half already. */
-  install: boolean;
-}) {
-  if (!needed) return null;
-  const href = `${CREDENTIALS_SETUP}#${SSH_KEY_SECTION}`;
+/** The line an existing machine needs before it can be signed in to. */
+export function KeyToInstall({ sshKey }: { sshKey: ComputeConnection | undefined }) {
+  if (!sshKey) return null;
   return (
-    <Section
-      level={3}
-      title="SSH key"
-      actions={
-        <Link className={`text-sm ${TEXT_LINK}`} href={href}>
-          Change the SSH key
-        </Link>
-      }
-    >
-      {sshKey ? (
-        <div className="space-y-3 pt-2.5">
-          <SshKeyName sshKey={sshKey} />
-          {install && (
-            <>
-              <p className="text-sm leading-6 text-secondary">
-                Add its public key to ~/.ssh/authorized_keys on the server first.
-              </p>
-              <SshKeyFacts connection={sshKey} />
-            </>
-          )}
-        </div>
-      ) : (
-        <div role="alert" className="pt-2.5">
-          <p className={WARNING_TEXT}>
-            Choose the SSH key new servers sign in with, under SSH key in Settings → Compute, before
-            adding this server.
-          </p>
-          <Link className={`${buttonClass} mt-3`} href={href}>
-            Open SSH key settings
-          </Link>
-        </div>
-      )}
+    <Section title="Let the service sign in">
+      <div className="space-y-3 pt-2.5">
+        <p className="text-sm leading-6 text-secondary">
+          Add this key to ~/.ssh/authorized_keys on the server first.
+        </p>
+        <SshKeyName sshKey={sshKey} />
+        <SshKeyFacts connection={sshKey} />
+      </div>
     </Section>
   );
 }
@@ -102,28 +64,27 @@ export function missingSettings(fields: ComputeField[]): ComputeField[] {
 }
 
 /**
- * What a new server takes from its provider's saved settings. They are set in
- * Settings → Compute, never here: the server request leaves them out and the
- * control plane fills them from the saved values.
+ * What a new cloud server takes from the settings. It is set there, never
+ * here: the server request leaves it out and the control plane fills it in.
  */
-export default function SettingsSummary({
+export function FromSettings({
   provider,
   fields,
+  signIn: { needed, key },
 }: {
-  provider: ComputeProvider | undefined;
+  provider: ComputeProvider;
   fields: ComputeField[];
+  signIn: ReturnType<typeof signInKey>;
 }) {
-  if (!provider || !fields.length) return null;
+  if (!fields.length && !needed) return null;
   const missing = missingSettings(fields);
   const href = `${CREDENTIALS_SETUP}#${providerSettingsSection(provider.id)}`;
-  const title = `${provider.label} settings`;
   return (
     <Section
-      level={3}
-      title={title}
+      title="From settings"
       actions={
-        <Link className={`text-sm ${TEXT_LINK}`} href={href}>
-          Change in Settings → Compute
+        <Link className={`text-sm ${TEXT_LINK} ${LINK_REACH}`} href={href}>
+          {provider.label} settings
         </Link>
       }
     >
@@ -138,14 +99,30 @@ export default function SettingsSummary({
             </Fact>
           );
         })}
+        {needed && (
+          <Fact label="SSH key">
+            {key ? (
+              <>
+                <SshKeyName sshKey={key} />
+                <Link
+                  className={`text-sm ${TEXT_LINK} ${LINK_REACH}`}
+                  href={`${CREDENTIALS_SETUP}#${SSH_KEY_SECTION}`}
+                >
+                  Change the SSH key
+                </Link>
+              </>
+            ) : (
+              <span className={EMPTY_VALUE}>None yet</span>
+            )}
+          </Fact>
+        )}
       </Facts>
       {missing.length > 0 && (
-        <div role="alert" className="pt-2.5">
+        <div role="alert" className="flex flex-wrap items-center justify-between gap-3 pt-2.5">
           <p className={WARNING_TEXT}>
-            Set {missing.map((field) => field.label).join(', ')} under {provider.label} defaults in
-            Settings → Compute before adding this server.
+            Set {missing.map((field) => field.label).join(', ')} first.
           </p>
-          <Link className={`${buttonClass} mt-3`} href={href}>
+          <Link className={buttonClass} href={href}>
             Open {provider.label} settings
           </Link>
         </div>

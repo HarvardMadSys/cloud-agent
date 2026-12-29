@@ -28,6 +28,11 @@ beforeEach(() => {
   auth.access = { allowed: true, permissions: ['agent.use', 'agent.admin'] };
 });
 
+const query = vi.hoisted(() => ({ value: '' }));
+vi.mock('next/navigation', async (original) => ({
+  ...(await original<typeof import('next/navigation')>()),
+  useSearchParams: () => new URLSearchParams(query.value),
+}));
 vi.mock('@/components/providers', () => ({
   useAuth: () => ({
     state: { user: { user_name: 'Ada', role: auth.role, agent_access: auth.access } },
@@ -84,6 +89,19 @@ describe('AdminServersPage', () => {
     // ours. The endpoint and its client are untouched for the rare new host.
     expect(screen.queryByRole('button', { name: 'Issue token' })).not.toBeInTheDocument();
     expect(screen.queryByText(/enrol/i)).not.toBeInTheDocument();
+  });
+
+  it('opens Operations when its address asks for them, until they are closed', async () => {
+    const at = window.location.href;
+    window.history.replaceState(null, '', '/admin/servers?operations');
+    query.value = 'operations';
+    renderPage();
+    const drawer = await screen.findByRole('dialog', { name: 'Operations' });
+    fireEvent.click(within(drawer).getByRole('button', { name: /^Close/ }));
+    await waitFor(() => expect(drawer).not.toBeInTheDocument());
+    expect(window.location.search).toBe('');
+    window.history.replaceState(null, '', at);
+    query.value = '';
   });
 
   it('admits a free account granted Agent administration', async () => {

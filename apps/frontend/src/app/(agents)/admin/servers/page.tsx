@@ -3,6 +3,7 @@
 // The list of servers, with where new sandboxes start. Each server's own page (`[id]`) has its
 // load, its settings and what can be done with it.
 
+import { useSearchParams } from 'next/navigation';
 import { useState } from 'react';
 
 import { useAuth } from '@/components/providers';
@@ -21,6 +22,7 @@ import { StaleReadNote } from '../hosts/StaleReadNote';
 import { useHostActions } from '../hosts/useHostActions';
 import { useRunnerPool } from '../hosts/useRunnerPool';
 import { computeServers } from '../reads/servers';
+import { asksForOperations, SERVERS_HREF } from '../serverName';
 import { AdminRequired } from '../shared';
 
 // A host heartbeats every 30 seconds, busy or idle, so ten missed heartbeats
@@ -40,6 +42,7 @@ function ServersView() {
   const [inventory, setInventory] = useState<ComputeServerSnapshot | null>(() =>
     computeServers.last(account),
   );
+  const showOperations = asksForOperations(useSearchParams());
   const runners = useRunnerPool();
   const actions = useHostActions(runners);
   const { pool, hosts, servers, elapsedMs, notice } = runners;
@@ -58,6 +61,11 @@ function ServersView() {
   return (
     <AdminPage section="servers">
       <ComputeResources
+        showOperations={showOperations}
+        // A reload after they are closed does not open them again.
+        onOperationsClosed={() => {
+          if (showOperations) window.history.replaceState(null, '', SERVERS_HREF);
+        }}
         header={(headActions) => (
           <>
             <PageHeader title="Servers" actions={headActions} />
