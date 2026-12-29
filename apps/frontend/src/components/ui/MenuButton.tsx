@@ -1,6 +1,6 @@
 'use client';
 
-import { useId, useRef, useState } from 'react';
+import { useId, useLayoutEffect, useRef, useState } from 'react';
 import { Button } from './Button';
 import { MENU_ACTIONS, MENU_LABEL, MENU_POSITIONED } from './menuStyles';
 import { PopupChevron } from './PopupChevron';
@@ -20,7 +20,7 @@ export function MenuButton({
   /** A line over the actions that holds for each of them, such as a limit. */
   note?: string;
   width?: number;
-  /** Ignores presses, but keeps the focus. */
+  /** Ignores presses, but keeps the focus. An open menu closes. */
   busy?: boolean;
 }) {
   const id = useId();
@@ -34,6 +34,11 @@ export function MenuButton({
     menuRef: menu,
     placement: { width },
   });
+  useLayoutEffect(() => {
+    if (!busy || !open) return;
+    if (menu.current?.contains(document.activeElement)) trigger.current?.focus();
+    setOpen(false);
+  }, [busy, open]);
   return (
     <>
       <Button

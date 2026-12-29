@@ -29,7 +29,6 @@ export function AdminRequired({
 const DATE_FORMS = {
   // The long time style names the zone.
   exact: { dateStyle: 'medium', timeStyle: 'long' },
-  minute: { dateStyle: 'medium', timeStyle: 'short' },
   short: {
     month: 'short',
     day: 'numeric',
@@ -39,6 +38,7 @@ const DATE_FORMS = {
   },
   day: { year: 'numeric', month: 'numeric', day: 'numeric' },
   monthDay: { month: 'short', day: 'numeric' },
+  time: { hour: '2-digit', minute: '2-digit', hourCycle: 'h23' },
 } satisfies Record<string, Intl.DateTimeFormatOptions>;
 
 export type DateForm = keyof typeof DATE_FORMS;

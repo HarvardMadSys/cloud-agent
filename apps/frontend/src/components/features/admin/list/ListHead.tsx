@@ -42,7 +42,11 @@ export function ListStale({
     <Callout className="text-sm">
       <RetryNotice
         tone="quiet"
-        message={<span className="text-foreground">{words.stale(clockTime(readAt))}</span>}
+        message={
+          <span className="text-foreground">
+            {words.stale(clockTime(readAt, undefined, words.time))}
+          </span>
+        }
         detail={reason}
         label={words.retry}
         busy={busy}

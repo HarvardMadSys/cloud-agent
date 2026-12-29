@@ -251,6 +251,7 @@ export const accountAdminZhCN: Record<keyof typeof accountAdminEn, string> = {
   'adminAccounts.list.loading': '正在加载{what}…',
   'adminAccounts.list.failed': '无法加载{what}。',
   'adminAccounts.list.noMatch': '没有匹配的{what}',
+  'adminAccounts.list.unavailable': '不可用',
   'adminAccounts.list.stale': '无法刷新。当前显示 {time} 的内容。',
 
   'adminAccounts.mail.title': '公告',

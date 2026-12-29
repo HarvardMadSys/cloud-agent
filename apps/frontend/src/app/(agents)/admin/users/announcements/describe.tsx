@@ -10,7 +10,8 @@ import type { WaitlistStatus } from '@/lib/api/accounts';
 import type { MailEntry, MailMessage, MailRecipient } from '@/lib/api/accountAdmin';
 import { LOCALE_HTML_LANG, type Locale } from '@/lib/i18n/locales';
 import type { TranslationKey, Translator } from '@/lib/i18n/translate';
-import { dateTime, Time } from '../../shared';
+import { Time } from '../../shared';
+import { useListTimeWords } from '../listWords';
 
 type State<T> = Record<T extends string ? T : never, { label: TranslationKey; tone: StatusTone }>;
 
@@ -102,10 +103,10 @@ export function audience(
 
 /** A time in a list, short; its zone and UTC are on hover. */
 export function ListedTime({ value }: { value: string }): ReactNode {
-  const { locale } = useLocale();
+  const words = useListTimeWords();
   return (
-    <Time value={value} locale={locale}>
-      {locale === 'en' ? listTime(value) : dateTime(value, { locale, form: 'minute' })}
+    <Time value={value} locale={words.locale}>
+      {listTime(value, undefined, words)}
     </Time>
   );
 }

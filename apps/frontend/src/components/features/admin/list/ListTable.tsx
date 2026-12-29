@@ -209,6 +209,10 @@ const Cells = memo(CellsOf) as typeof CellsOf;
 interface TableProps<Row> {
   /** What the table is of, for a screen reader. */
   label: string;
+  /**
+   * Pass the same array each time, from the module or `useMemo`: another one draws every row
+   * again.
+   */
   columns: ListColumn<Row>[];
   rowKey: (row: Row) => string;
   /** The row whose detail is open. */
@@ -250,6 +254,19 @@ function Head<Row>({
   );
 }
 
+/**
+ * Counts the sets of rows shown one after another. Rows that share one with those before them, as
+ * after a refresh or with more of them, are the same set: the rows that stay must not blink.
+ */
+function useRowSet<Row>(rows: Row[], rowKey: (row: Row) => string): number {
+  const [last, setLast] = useState({ rows, set: 0 });
+  if (last.rows === rows) return last.set;
+  const before = new Set(last.rows.map(rowKey));
+  const set = rows.some((row) => before.has(rowKey(row))) ? last.set : last.set + 1;
+  setLast({ rows, set });
+  return set;
+}
+
 function Rows<Row>({
   label,
   columns,
@@ -267,7 +284,7 @@ function Rows<Row>({
 }) {
   const words = useListWords();
   const table = useRef<HTMLTableElement>(null);
-  const drawn = useRowSteps(rows.length);
+  const drawn = useRowSteps(rows.length, useRowSet(rows, rowKey));
   useRowKeys(table);
   useRowWalk(rows.map(rowKey), open, onWalk);
   return (

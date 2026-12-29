@@ -1,7 +1,7 @@
 'use client';
 // Admin → Users → Announcements: every email to accounts, newest first. A row opens the message.
 import Link from 'next/link';
-import { Suspense, useCallback, useState } from 'react';
+import { Suspense, useCallback, useMemo, useState } from 'react';
 import { ListArea, ListHead, ListStale } from '@/components/features/admin/list/ListHead';
 import { ListTable, RowName, type ListColumn } from '@/components/features/admin/list/ListTable';
 import { PHONE_LINE } from '@/components/features/admin/list/listFolds';
@@ -117,8 +117,8 @@ function Announcements() {
   // While another page is read, the buttons between the pages stay.
   const [total, setTotal] = useState(0);
   if (data && data.total !== total) setTotal(data.total);
+  const columns = useMemo(() => columnsOf(t, locale), [t, locale]);
   if (denied) return <AdminRequired />;
-  const what = t('adminAccounts.mail.what');
   return (
     <AdminPage section="users" translated>
       <ListWordsProvider value={words}>
@@ -144,8 +144,8 @@ function Announcements() {
           <ListTable
             name="admin:announcements"
             label={t('adminAccounts.mail.title')}
-            what={what}
-            columns={columnsOf(t, locale)}
+            what={t('adminAccounts.mail.what')}
+            columns={columns}
             rowKey={keyOf}
             rows={data?.broadcasts ?? null}
             loading={loading}

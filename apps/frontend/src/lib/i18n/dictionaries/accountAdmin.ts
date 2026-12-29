@@ -261,6 +261,7 @@ export const accountAdminEn = english({
   'adminAccounts.list.loading': 'Loading {what}…',
   'adminAccounts.list.failed': 'Could not load {what}.',
   'adminAccounts.list.noMatch': 'No {what} match',
+  'adminAccounts.list.unavailable': 'Unavailable',
   'adminAccounts.list.stale': 'Could not refresh. Showing {time}.',
 
   'adminAccounts.mail.title': 'Announcements',
