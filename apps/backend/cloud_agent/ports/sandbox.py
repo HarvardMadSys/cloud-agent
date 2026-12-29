@@ -260,8 +260,13 @@ class SandboxRepository(Protocol):
         ttl_seconds: float = 300,
         for_cleanup: bool = False,
         cleanup_archive_key: str | None = None,
+        cleanup_status: int | None = None,
     ) -> bool:
-        """Extend an unexpired exact worker claim before bounded host cleanup."""
+        """Extend an unexpired exact worker claim before bounded host cleanup.
+
+        ``cleanup_status`` is the host's answer that the first cleanup of a request follows. It is
+        kept in the sandbox's events.
+        """
         ...
 
     async def set_admin_archived(
@@ -393,11 +398,18 @@ class SandboxRepository(Protocol):
         ...
 
     async def thread_workspace_ready(self, *, thread_id: str) -> bool:
-        """Return whether a retained thread permits owner workspace mutation.
+        """Return whether a retained thread permits its owner a terminal.
 
         The sandbox manager's in-memory suspension is the immediate barrier. This
         durable copy closes sandbox-manager-restart and old-turn-URL gaps: an active
         attempt must have published ``workspace_ready``.
+        """
+        ...
+
+    async def thread_files_ready(self, *, thread_id: str) -> bool:
+        """As :meth:`thread_workspace_ready` for file saves and restores.
+
+        They need no agent session, so a chat that lost its own still permits them.
         """
         ...
 

@@ -2,16 +2,10 @@
 
 from __future__ import annotations
 
-from functools import partial
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING
 
 if TYPE_CHECKING:
-    from collections.abc import Callable, Coroutine
-
     import asyncpg
-    from fastapi import FastAPI
-
-    from cloud_agent.storage.assembly import Storage
 
 
 async def bind_identity_source(pool: asyncpg.Pool) -> None:
@@ -54,32 +48,3 @@ def _check_model_connection_key() -> None:
             "only into a database without saved settings: if this one is new, delete the row in "
             "agent_settings and start again"
         ) from None
-
-
-def attach_owner_directory(app: FastAPI, storage: Storage) -> None:
-    """Answer identity and admission from this database."""
-    from cloud_agent.accounts.directory import LocalOwnerDirectory
-
-    app.state.owners = LocalOwnerDirectory(storage.local_accounts)
-
-
-def account_tasks(
-    storage: Storage, *, mailer: Any = None
-) -> list[tuple[str, Callable[[], Coroutine[Any, Any, None]]]]:
-    """The account system's background loops, by task name.
-
-    Administrator mail leaves by ``mailer``, or by the transport the settings select.
-    """
-    from cloud_agent.accounts.delivery import DeliveryMailer
-    from cloud_agent.workers.account_access import run_account_access_enforcement
-    from cloud_agent.workers.account_broadcasts import run_account_broadcasts
-    from cloud_agent.workers.running_turn_exceptions import run_running_turn_exceptions
-
-    return [
-        ("account_access_task", partial(run_account_access_enforcement, storage)),
-        (
-            "account_broadcast_task",
-            partial(run_account_broadcasts, storage, mailer or DeliveryMailer()),
-        ),
-        ("running_turn_exceptions_task", partial(run_running_turn_exceptions, storage)),
-    ]

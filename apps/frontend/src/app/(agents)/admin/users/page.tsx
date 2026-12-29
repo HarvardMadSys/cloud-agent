@@ -2,6 +2,7 @@
 // Admin → Users → People: every account in one table, with its access, its
 // state and the teams it is in, drawn on the page itself. The counts beside
 // the search are its quick views, and the filters stay in the address bar.
+import Link from 'next/link';
 import { Suspense, useCallback, useEffect, useState, type ReactNode } from 'react';
 import { useAuth } from '@/components/providers/AuthProvider';
 import { useT } from '@/components/providers/LocaleProvider';
@@ -16,7 +17,6 @@ import { AdminPage } from '../AdminPage';
 import { people, type PeoplePage } from '../reads/users';
 import { ErasureSummary, SUMMARY } from './AccountActions';
 import { AccountPanel } from './AccountPanel';
-import { AccountTools } from './AccountTools';
 import { useDensity } from './density';
 import { accountLabel } from './naming';
 import { queryFromFilters, filtersFromQuery } from './filters';
@@ -150,7 +150,14 @@ function PeopleView() {
   if (denied) return <AdminRequired />;
   return (
     <AdminPage section="users" translated>
-      <PageHeader title={t('adminAccounts.section')} actions={<AccountTools />} />
+      <PageHeader
+        title={t('adminAccounts.section')}
+        actions={
+          <Link href="/admin/users/policy" className="ui-button ui-button-secondary">
+            {t('adminAccounts.tool.policy')}
+          </Link>
+        }
+      />
       <UsersTabs current="people" />
       {erasure && (
         <div role="status" className={SUMMARY}>

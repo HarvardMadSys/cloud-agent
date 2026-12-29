@@ -2,8 +2,17 @@
 import '@testing-library/jest-dom/vitest';
 import { useEffect } from 'react';
 import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
+import { renderToString } from 'react-dom/server';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { onDemand, useLoadWhen } from './onDemand';
+import { onceIdle, onDemand, useLoadWhen } from './onDemand';
+
+const idle = vi.hoisted(() => ({ tasks: [] as (() => void)[] }));
+vi.mock('./whenIdle', () => ({
+  whenIdle: (task: () => void) => {
+    idle.tasks.push(task);
+    return () => idle.tasks.splice(idle.tasks.indexOf(task), 1);
+  },
+}));
 
 afterEach(cleanup);
 
@@ -50,6 +59,31 @@ describe('onDemand', () => {
     render(<OnDemand title="Environment" />);
     expect(screen.getByText('Environment')).toBeInTheDocument();
     expect(importer).toHaveBeenCalledTimes(1);
+  });
+
+  it('renders at once, and downloads nothing, when a page has brought its code', async () => {
+    const { OnDemand, importer } = deferred();
+    OnDemand.provide(Dialog);
+    render(<OnDemand title="Environment" />);
+    expect(screen.getByText('Environment')).toBeInTheDocument();
+    await OnDemand.load();
+    expect(importer).not.toHaveBeenCalled();
+  });
+
+  it('is in the server’s HTML when a page has brought its code', () => {
+    const { OnDemand } = deferred();
+    OnDemand.provide(Dialog);
+    expect(renderToString(<OnDemand title="Environment" />)).toBe('<p>Environment</p>');
+  });
+
+  it('shows what is already open once a page brings its code, whatever its own download does', async () => {
+    const { OnDemand, fail } = deferred();
+    render(<OnDemand title="Environment" />);
+    expect(screen.getByText('Loading Environment')).toBeInTheDocument();
+    act(() => OnDemand.provide(Dialog));
+    expect(screen.getByText('Environment')).toBeInTheDocument();
+    await fail();
+    expect(screen.getByText('Environment')).toBeInTheDocument();
   });
 
   it('waits for the code when opened before it, and opens at once from then on', async () => {
@@ -118,5 +152,54 @@ describe('useLoadWhen', () => {
     expect(importer).toHaveBeenCalledTimes(2);
     await arrive();
     expect(screen.getByText('Environment')).toBeInTheDocument();
+  });
+});
+
+describe('onceIdle', () => {
+  const Notice = () => <p>Notice</p>;
+  const pageIsIdle = () => act(async () => idle.tasks.splice(0).forEach((task) => task()));
+
+  it('downloads nothing until the page is idle, then mounts the part', async () => {
+    const importer = vi.fn(async () => Notice);
+    const Part = onceIdle(importer);
+    render(<Part />);
+    expect(importer).not.toHaveBeenCalled();
+    await pageIsIdle();
+    expect(screen.getByText('Notice')).toBeInTheDocument();
+  });
+
+  it.each([
+    ['the network is back', () => window.dispatchEvent(new Event('online'))],
+    ['the page is hidden or shown', () => document.dispatchEvent(new Event('visibilitychange'))],
+  ])('asks again after a failed download once %s', async (_, happens) => {
+    const importer = vi.fn(async () => Notice).mockRejectedValueOnce(new Error('offline'));
+    const Part = onceIdle(importer);
+    render(<Part />);
+    await pageIsIdle();
+    expect(importer).toHaveBeenCalledTimes(1);
+    expect(screen.queryByText('Notice')).not.toBeInTheDocument();
+    await act(async () => happens());
+    expect(screen.getByText('Notice')).toBeInTheDocument();
+    await act(async () => happens());
+    expect(importer).toHaveBeenCalledTimes(2);
+  });
+
+  it('asks again after a minute, for a page that stays in view', async () => {
+    vi.useFakeTimers();
+    try {
+      const importer = vi.fn(async () => Notice).mockRejectedValueOnce(new Error('offline'));
+      const Part = onceIdle(importer);
+      const { rerender } = render(<Part />);
+      await pageIsIdle();
+      await act(() => vi.advanceTimersByTimeAsync(30_000));
+      // The page around it is drawn again, which starts no new minute.
+      rerender(<Part />);
+      await act(() => vi.advanceTimersByTimeAsync(29_000));
+      expect(importer).toHaveBeenCalledTimes(1);
+      await act(() => vi.advanceTimersByTimeAsync(1_000));
+      expect(screen.getByText('Notice')).toBeInTheDocument();
+    } finally {
+      vi.useRealTimers();
+    }
   });
 });

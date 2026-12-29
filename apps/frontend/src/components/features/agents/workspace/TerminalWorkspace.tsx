@@ -111,7 +111,7 @@ function TerminalEmptyState({
 }) {
   const t = useT();
   return (
-    <div className="flex min-h-80 flex-1 flex-col items-center justify-center rounded-xl border border-gray-200 dark:border-white/10 bg-white dark:bg-gray-900 px-6 text-center shadow-sm">
+    <div className="flex min-h-80 flex-1 flex-col items-center justify-center rounded-xl border border-gray-200 dark:border-white/10 bg-surface px-6 text-center shadow-sm">
       <span className="mb-3 rounded-lg border border-gray-200 dark:border-white/10 p-2 text-gray-500 dark:text-gray-400">
         <TerminalIcon size={20} />
       </span>

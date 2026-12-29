@@ -59,6 +59,7 @@ import {
 } from './settingsTestFixtures';
 import { chooseOption, optionNames } from '@/components/ui/__tests__/select';
 
+import { openReview, saveBar, saveIn } from '@/components/features/admin/values/editingTestHelpers';
 import { deferred } from '@/test/deferred';
 import { followAddressBar } from '../searchParamsTestFixtures';
 
@@ -277,7 +278,7 @@ describe('admin Settings', () => {
 
     selectSettingsTab('General');
     expect(screen.getByLabelText('Application name')).toHaveValue('My agent');
-    expect(screen.getByRole('button', { name: 'Review Branding changes' })).toBeEnabled();
+    expect(saveBar()).toHaveTextContent('1 unsaved change');
     selectSettingsTab('Agent versions');
     expect(screen.getByLabelText('Claude Code')).toHaveTextContent('2.1.235');
     selectSettingsTab('Sandbox');
@@ -332,13 +333,13 @@ describe('application category tabs', () => {
       within(tablist)
         .getAllByRole('tab')
         .map((tab) => tab.textContent),
-    ).toEqual([...names.slice(0, 2), 'Models', ...names.slice(2)]);
+    ).toEqual(names);
     expect(screen.getAllByRole('tablist')).toHaveLength(1);
     expect(screen.queryByRole('tab', { name: 'Application' })).not.toBeInTheDocument();
     expect(
       screen.queryByRole('navigation', { name: 'Application setting categories' }),
     ).not.toBeInTheDocument();
-    expect(screen.getAllByRole('tabpanel', { hidden: true })).toHaveLength(names.length + 1);
+    expect(screen.getAllByRole('tabpanel', { hidden: true })).toHaveLength(names.length);
     expect(screen.getAllByRole('button', { name: 'Refresh settings', hidden: true })).toHaveLength(
       1,
     );
@@ -495,42 +496,41 @@ describe('application category tabs', () => {
         `/admin/settings?tab=${encodeURIComponent(categoryTabKey('Future / category ✓'))}`,
       ),
     );
-    expect(screen.getByLabelText('Future limit')).toHaveValue(25);
+    expect(screen.getByLabelText('Future limit')).toHaveValue('25');
     expect(getAgentAdminSettings).toHaveBeenCalledTimes(1);
   });
 
-  it('shares one write lock across category tabs', async () => {
-    const pending = deferred<AgentAdminSettings>();
-    vi.mocked(setAgentAdminSettings).mockReturnValueOnce(pending.promise);
+  it('has one review for all category tabs, which marks those with changes', async () => {
+    const current = applicationSnapshot();
+    const changes = {
+      'site.app_name': 'Saved application',
+      'identity.registration_enabled': false,
+    };
+    vi.mocked(setAgentAdminSettings).mockResolvedValue({
+      ...current,
+      revision: 2,
+      values: { ...current.values, ...changes },
+    });
     renderSettings();
     await settingsRead();
     selectSettingsTab('Accounts');
-    chooseOption(editField('Registration enabled'), 'Disabled');
+    fireEvent.click(screen.getByRole('switch', { name: 'Registration enabled' }));
     selectSettingsTab('General');
-    const name = editField('Application name');
-    fireEvent.change(name, { target: { value: 'Saved application' } });
-    submit(name);
+    fireEvent.change(screen.getByLabelText('Application name'), {
+      target: { value: 'Saved application' },
+    });
+    expect(screen.getByRole('tab', { name: 'Accounts' })).toHaveTextContent('Accounts1');
+    expect(screen.getByRole('tab', { name: 'General' })).toHaveTextContent('General1');
+    expect(saveBar()).toHaveTextContent('2 unsaved changes');
+    const review = await openReview();
+    saveIn(review);
+    await waitFor(() => expect(review).not.toBeInTheDocument());
+    expect(vi.mocked(setAgentAdminSettings).mock.calls.map(([values]) => values)).toEqual([
+      changes,
+    ]);
+    expect(screen.getByRole('tab', { name: 'Accounts' })).toHaveTextContent(/^Accounts$/);
     selectSettingsTab('Accounts');
-    expect(screen.getByLabelText('Registration enabled')).toBeDisabled();
-    expect(
-      screen.getByRole('button', { name: 'Review Accounts changes', hidden: true }),
-    ).toBeDisabled();
-    expect(screen.queryByRole('menu')).not.toBeInTheDocument();
-    expect(screen.getByLabelText('More actions for Registration enabled')).toBeDisabled();
-    submit(screen.getByLabelText('Registration enabled'));
-    expect(setAgentAdminSettings).toHaveBeenCalledTimes(1);
-    const current = applicationSnapshot();
-    await act(async () =>
-      pending.resolve({
-        ...current,
-        revision: 2,
-        values: { ...current.values, 'site.app_name': 'Saved application' },
-      }),
-    );
-    expect(screen.getByRole('combobox', { name: 'Registration enabled' })).toHaveTextContent(
-      'Disabled',
-    );
-    expect(screen.getByRole('button', { name: 'Review Accounts changes' })).toBeEnabled();
+    expect(screen.getByRole('switch', { name: 'Registration enabled' })).not.toBeChecked();
   });
 
   it('removes every settings panel when the application API revokes access', async () => {
@@ -574,35 +574,25 @@ describe('application category tabs', () => {
     },
   );
 
-  it('aborts an application save when another settings API revokes access', async () => {
-    vi.useFakeTimers();
+  it('shows nothing of a save that ends after another settings API revoked access', async () => {
     const pendingSave = deferred<AgentAdminSettings>();
     const protectedRead = deferred<never>();
     vi.mocked(setAgentAdminSettings).mockReturnValueOnce(pendingSave.promise);
     vi.mocked(getCloudLabDefaults).mockReturnValueOnce(protectedRead.promise);
     renderSettings();
-    await vi.waitFor(() => expect(screen.getByLabelText('Application name')).toBeVisible());
-    const name = editField('Application name');
-    fireEvent.change(name, { target: { value: 'Saved application' } });
-    submit(name);
-    const signal = vi.mocked(setAgentAdminSettings).mock.calls[0][2]!;
-    expect(signal.aborted).toBe(false);
+    await settingsRead();
     selectSettingsTab('Compute');
+    selectSettingsTab('General');
+    fireEvent.change(screen.getByLabelText('Application name'), {
+      target: { value: 'Saved application' },
+    });
+    saveIn(await openReview());
     await act(async () => protectedRead.reject(new APIError('FORBIDDEN', 'Forbidden', 403)));
     expect(screen.getByRole('heading', { name: 'Admin access required' })).toBeVisible();
-    expect(signal.aborted).toBe(true);
-    const current = applicationSnapshot();
-    await act(async () =>
-      pendingSave.resolve({
-        ...current,
-        revision: 2,
-        values: { ...current.values, 'site.app_name': 'Saved application' },
-      }),
-    );
-    await act(async () => vi.advanceTimersByTimeAsync(90_000));
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+    await act(async () => pendingSave.resolve(applicationSnapshot({ revision: 2 })));
     expect(getAgentAdminSettings).toHaveBeenCalledTimes(1);
     expect(setAgentAdminSettings).toHaveBeenCalledTimes(1);
-    expect(screen.queryByRole('status')).not.toBeInTheDocument();
     expect(screen.queryByLabelText('Application name')).not.toBeInTheDocument();
   });
 });

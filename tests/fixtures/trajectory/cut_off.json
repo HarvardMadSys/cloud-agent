@@ -1,0 +1,14 @@
+{
+  "why": "The server running the turn died. The spans stay open, with the text and the start they had.",
+  "records": [
+    {"record": "open", "no": 1, "kind": "text", "at": "2026-12-29T10:00:00.000000+00:00"},
+    {"record": "grow", "no": 1, "text": "I will now"},
+    {"record": "open", "no": 2, "kind": "tool", "name": "Bash", "at": "2026-12-29T10:00:01.000000+00:00", "input": {"command": "make"}}
+  ],
+  "spans": [
+    {"no": 0, "kind": "attempt", "name": null, "parent": 0, "agent": null, "state": "open", "started_at": null, "duration_ms": null, "clock": "read", "facts": {}, "opened": 0, "ended": null},
+    {"no": 1, "kind": "text", "name": null, "parent": 0, "agent": null, "state": "open", "started_at": "2026-12-29T10:00:00.000000+00:00", "duration_ms": null, "clock": "read", "facts": {}, "opened": 1, "ended": null},
+    {"no": 2, "kind": "tool", "name": "Bash", "parent": 0, "agent": null, "state": "open", "started_at": "2026-12-29T10:00:01.000000+00:00", "duration_ms": null, "clock": "read", "facts": {}, "opened": 3, "ended": null}
+  ],
+  "outputs": {"1": "I will now"}
+}

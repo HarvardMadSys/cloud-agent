@@ -113,7 +113,7 @@ the admin pages check values against. After changing the registry, run
 | Variable | Admin group | Admin label | Default | Accepts |
 |---|---|---|---|---|
 | `AGENT_LOCAL_ADMIN_EMAILS` | Accounts | Administrator email addresses | Empty |  |
-| `AGENT_LOCAL_EMAIL_PROVIDER` | Accounts | Email provider | `smtp` |  |
+| `AGENT_LOCAL_EMAIL_PROVIDER` | Accounts | Email provider | `smtp` | `smtp`, `tencent_ses` |
 | `AGENT_LOCAL_LOGIN_ACCOUNT_RATE_LIMIT_PER_15MIN` | Accounts | Sign-in attempts per account from every address (15 min) | 50 | 1 to 10,000 |
 | `AGENT_LOCAL_LOGIN_RATE_LIMIT_PER_15MIN` | Accounts | Sign-in attempts per account per address (15 min) | 5 | 1 to 1,000 |
 | `AGENT_LOCAL_LOGIN_RATE_LIMIT_PER_HOUR_PER_IP` | Accounts | Sign-in attempts per address (hour) | 20 | 1 to 10,000 |
@@ -138,7 +138,7 @@ the admin pages check values against. After changing the registry, run
 | `AGENT_SMTP_HOST` | Accounts | SMTP host | Empty |  |
 | `AGENT_SMTP_PASSWORD` | Accounts | SMTP password | Empty | Secret, encrypted |
 | `AGENT_SMTP_PORT` | Accounts | SMTP port | 0 | 0 to 65,535 |
-| `AGENT_SMTP_SECURITY` | Accounts | SMTP security | `starttls` |  |
+| `AGENT_SMTP_SECURITY` | Accounts | SMTP security | `starttls` | `starttls`, `tls`, `none` |
 | `AGENT_SMTP_USERNAME` | Accounts | SMTP username | Empty |  |
 | `AGENT_TENCENT_CLOUD_SECRET_ID` | Accounts | Tencent Cloud SecretId | Empty | Secret, encrypted |
 | `AGENT_TENCENT_CLOUD_SECRET_KEY` | Accounts | Tencent Cloud SecretKey | Empty | Secret, encrypted |
@@ -448,8 +448,9 @@ servers nor grant access to them. Credentials live per user in
 [`AGENT_SOURCE_CONTROL_ENCRYPTION_KEY`](#own-secrets). The public base URL,
 GitHub sign-in and both `ALLOW` switches below are *initial imports* into
 Admin → Settings → Integrations: GitHub sign-in in its MCP group, the rest under
-Advanced. The switches apply to new MCP transports after the MCP listener
-restarts. The MCP tunnel is a host setting
+Advanced. A switch applies from the next request on, and turning one off ends
+the open MCP sessions it refuses, with the calls running in them, within a
+minute. The MCP tunnel is a host setting
 ([Tunnels and relays](#tunnels-and-relays)).
 
 | Variable | Value / who provisions |
@@ -641,8 +642,8 @@ Compose: they name the stack rather than configure it.
 | `AGENT_HOST_CAPACITY_ENABLED` | Whether the runner samples its Docker host's CPU, memory and retained-container count for the Servers page; default on, `0`/`false`/`no`/`off` turns it off (shown as not measured). Host Compose mounts only `/proc/stat`, `/proc/meminfo`, `/proc/sys/kernel/random/boot_id` and an empty directory of `/dev/shm`, whose free space is read whether this is on or off, read-only under `/run/host-metrics`, never all of `/proc` or `pid: host`, because a shared pid namespace would show sandbox neighbours every process on the machine. Sampling is best effort: a missing file is a missing figure. |
 | `AGENT_HOST_STORAGE_PROBE` | How the Servers page's Storage column measures the filesystem under the sandbox writable layers. `overlay_root` (default) reads the runner's own root filesystem, which under OverlayFS describes that disk; `off` stops measuring and reaches running replicas only after `up`. The host script refuses any other value. A figure is published only after `sandbox_host.sh` has attested the topology in `.storage-probe/verdict.json`, comparing the container's numbers with `df` of the mount root holding the upper directory. A failed check never blocks a deployment: the runner reports `unverified`. |
 | `AGENT_STORAGE_MIN_AVAILABLE_MIB` | Free space a host keeps for new sandboxes, in MiB. The runner reads available space through the attested storage probe before it asks for work. When less remains, it takes only turns of sandboxes it already holds, and the Servers page gives the reason. Unknown or unverified capacity never counts as pressure. An admission guard, not a quota ([storage measurement](docs/developer/operations.md#how-full-is-the-sandbox-storage)). The [admin pages](#sandbox-settings-from-the-admin-pages) override it and give its default and range. |
-| `AGENT_LOG_LEVEL` | Log level, default `INFO`. The control plane imports it once into Admin → Settings and applies changes without restarting; host processes read it at startup. |
-| `AGENT_LOG_FORMAT` | `text` (default), each line followed by its structured `extra` fields as `key=value`, or `json`, one object per record with those fields, uvicorn's included. The control plane imports it once into Admin → Settings and applies changes without restarting; host processes read it at startup. An unknown value warns and uses text. Pipe `docker logs …` to `jq` to read JSON. |
+| `AGENT_LOG_LEVEL` | Log level, default `INFO`. uvicorn's lines, its access log included, stay at any level. The control plane imports it once into Admin → Settings and applies changes without restarting; host processes read it at startup. |
+| `AGENT_LOG_FORMAT` | `text` (default), each line followed by its structured `extra` fields as `key=value`, or `json`, one object per record with those fields. uvicorn's lines have the same format. The control plane imports it once into Admin → Settings and applies changes without restarting; host processes read it at startup. An unknown value warns and uses text. Pipe `docker logs …` to `jq` to read JSON. |
 | `AGENT_OPERATION_PROFILING_RUN` | The static run environment mode collects for, as a JSON descriptor: `run_id`, a non-empty `operations` list, an absolute UTC `expires_at`, a positive `max_operations` and an optional `target` naming `host`, `job_id`, `thread_id` or `sandbox_id`. The operations are `attempt.startup`, which the runner roots, and `files.list`, `files.open` and `terminal.open`, which the control plane roots. An invalid descriptor leaves profiling off with one warning. A run cannot outlast `expires_at`, even across restarts; at expiry its record is emitted as partial (`profiling_stopped: "expired"`). `max_operations` is a per-process budget, not a fleet-wide one. |
 | `AGENT_OPERATION_PROFILING_SINK` | Optional JSONL path for finished measurements, which are logged as well. Delivery to Postgres and Admin does not need it. |
 | `AGENT_OPERATION_PROFILING_MODE` | Optional override of who controls collection: `admin`, `environment` or `disabled`. Unset or blank means Admin. `admin` ignores `RUN`; `environment` collects only for a valid `RUN`, and every producer (control plane, runner, sandbox manager) needs the same descriptor. `disabled`, or an invalid value (which warns), forbids collection in that process, even for work another process already selected; on the control plane it also makes the Admin switch unavailable. Read once per process; turning collection on or off in Admin needs no restart. The control plane and runner sync in the background (about 30 seconds idle, 5 seconds active, 10 seconds after a failed read), and the runner passes the policy to its sandbox manager. Turning collection off stops new selection while in-flight work keeps its deadline. |
@@ -701,11 +702,10 @@ sandbox location is described in
 
 | Variable | Notes |
 |---|---|
-| `AGENT_SANDBOX_BACKEND` | Defaults to `kata`, the runtime `io.containerd.kata.v2`. `container` is the explicit trusted-repository downgrade to Docker's default runtime. `process` is a non-claimable test seam and cannot serve retained chats. |
+| `AGENT_SANDBOX_BACKEND` | Defaults to `kata`, the runtime `io.containerd.kata.v2`. `container` is the explicit trusted-repository downgrade to Docker's default runtime. |
 | `AGENT_SANDBOX_IMAGE` | Required sandbox image, with no application default. Use distinct tags for sibling environments, such as `cloud-agent-job:staging` / `:prod`, so one rebuild cannot replace the other's image. This is the job image, distinct from the runner image. |
 | `AGENT_SANDBOX_IMAGE_PULL` | `true` makes a source deployment (`sandbox_host.sh`) pull `AGENT_SANDBOX_IMAGE` instead of building it; default `false`. It pulls only by digest, `<repository>@sha256:<digest>`, and refuses a tag, which anyone who can write to the package can move. A deployment template names the image published for the deployed commit by its tag, `ghcr.io/harvardmadsys/cloud-agent-sandbox:sandbox-{deployment_sha}`; the control plane writes the digest behind it into the Host's `.env` only when the publish workflow's Sigstore attestation proves that workflow built it from that commit, and refuses the deploy otherwise ([automatic setup](docs/developer/operations-compute.md#automatic-setup)). A pulled image is recorded by its registry digest, so another host can restore this host's chats from their checkpoints; a locally built image cannot be fetched elsewhere, so its groups stay on this host. Artifact deployments always pull, by the digests their release manifest names. |
 | `AGENT_SANDBOX_NAMESPACE` | *Required.* Stable deployment namespace stamped onto retained containers and group bridges, so sibling stacks on one Docker daemon cannot discover, stop or prune each other's chats. It also names this deployment's nftables table and bridge-interface prefix; a runner or sandbox manager without one refuses to start. The host stack uses its Compose project; the complete local stack derives it from `LOCAL_PROJECT_NAME`. |
-| `AGENT_SANDBOX_ALLOW_UNISOLATED` | **Isolation escape hatch.** It only opens the `process` backend, a non-claimable test seam that can never serve a retained chat. It must be unset in any environment untrusted repositories can reach. |
 | `AGENT_EGRESS_CHAT_NETWORK_POOL` | *Required.* This deployment's RFC1918 IPv4 pool; Docker allocates one `/29` per active group bridge (a `/16` holds 8192). No default. It must not overlap another deployment on the machine (the host rules refuse the later of two overlapping pools) or any network the host already routes (LAN, VPN, private services): preflight refuses such a pool, because a bridge there would draw the host's own traffic. Idle and lost stops remove a group's bridge at once; reconciliation removes stale bridges from interrupted creates after five minutes. |
 | `AGENT_EGRESS_DNS_SERVER` | *Required.* The one IPv4 resolver sandboxes may use, on TCP and UDP 53. It is the only exception to the protected ranges, so a site resolver on a private address, or on this host, works. Under runc Docker's embedded resolver forwards to it; a Kata guest is given it in `/etc/resolv.conf` by the trusted guest helper. Not loopback: a sandbox cannot reach the host's `127.0.0.53`. |
 | `AGENT_EGRESS_PROTECTED_CIDRS` | Comma-separated IPv4 blocks sandboxes must not reach, on top of the built-in host, private, link-local/metadata, CGNAT, multicast and reserved ranges, for example an institution's services on public addresses. It can only add protection. The control plane reads the same variable when it checks an owner's SSH server or model connection, and when its API or MCP relay dials an MCP server or its OAuth endpoints, so set it there to the hosts' value. A control plane or relay that cannot read the value does not start, and the deployment stops before it migrates the database. |
@@ -762,7 +762,7 @@ but keeps its native context. See
 
 The six default versions are pinned in both
 `deploy/sandbox/Dockerfile.agent-sandbox` and
-`apps/backend/cloud_agent_shared/shared_protocol.py`. The image installs and
+`apps/backend/cloud_agent_shared/runtime_catalog.py`. The image installs and
 labels them, and runners and the control plane use the matching constants to
 decide whether `shared-sandbox-v1` may be advertised or claimed, so they are
 source pins, not `.env` settings. Change both together and rerun the agent-loop

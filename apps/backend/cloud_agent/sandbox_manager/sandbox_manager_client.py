@@ -34,6 +34,7 @@ if TYPE_CHECKING:
     from collections.abc import AsyncIterator, Awaitable, Callable, Mapping, Sequence
     from contextlib import AbstractAsyncContextManager
 
+    from cloud_agent_shared.fork_prompt import ForkPrompt
     from cloud_agent_shared.interrupted_runs import NumberedTurns
 
 
@@ -1130,6 +1131,7 @@ class SandboxManagerClient:
         source_native_session_id: str,
         source_native_turn_no: int,
         numbered: NumberedTurns | None,
+        prompt: ForkPrompt | None,
         target_thread_id: str,
         target_slot_id: int,
         source_launch: dict[str, Any],
@@ -1153,6 +1155,7 @@ class SandboxManagerClient:
                 "latest_native_turn_no": numbered and numbered.latest,
                 "interrupted_to": numbered.interrupted_to if numbered else 0,
                 "interrupted_after": numbered.interrupted_after if numbered else 0,
+                "prompt": prompt and prompt._asdict(),
                 "target_thread_id": target_thread_id,
                 "target_slot_id": target_slot_id,
                 "source_launch": source_launch,

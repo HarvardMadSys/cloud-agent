@@ -61,7 +61,7 @@ def _streamed(*messages: dict[str, Any], status: int = 200) -> httpx.Response:
 
 
 class SessionServer:
-    """A 2025-06-18 server that keeps sessions, and answers 404 in one it has ended."""
+    """A server that keeps sessions, and answers 404 in one it has ended."""
 
     def __init__(self) -> None:
         self.live: set[str] = set()
@@ -73,6 +73,7 @@ class SessionServer:
         self.on_call: Callable[[dict[str, Any]], httpx.Response] | None = None
         self.accepts_sessions = True
         self.ends_after_opening = False
+        self.revision = "2025-06-18"
 
     async def __call__(self, request: httpx.Request) -> httpx.Response:
         await asyncio.sleep(0)
@@ -90,7 +91,7 @@ class SessionServer:
                 return _reply(body, error={"code": -32000, "message": "restarting"})
             self.issued += 1
             self.live.add(f"s{self.issued}")
-            info = {"protocolVersion": "2025-06-18", "capabilities": {}, "serverInfo": {}}
+            info = {"protocolVersion": self.revision, "capabilities": {}, "serverInfo": {}}
             return _reply(body, headers={"mcp-session-id": f"s{self.issued}"}, result=info)
         if session not in self.live:
             self.refused += 1
@@ -119,7 +120,7 @@ async def _open(
         return await connect_streamable(config, client=client)
 
     monkeypatch.setattr(host_module, "connect_streamable", connect)
-    built = McpHost(policy=EgressPolicy(allow_private=True))
+    built = McpHost(policy=lambda: EgressPolicy(allow_private=True))
     return built, await built.open(connection, secret=secret, key=_KEY)
 
 
@@ -301,6 +302,23 @@ async def test_a_refused_new_session_leaves_the_next_call_to_connect_again(monke
     assert again is not session
     assert (await built.call_tool(again, name="t")).content
     assert server.ran == ["s2"]
+    await built.aclose()
+
+
+async def test_a_server_of_an_earlier_revision_may_end_its_session(monkeypatch):
+    server = SessionServer()
+    server.revision = "2025-03-26"
+    built, session = await _open(monkeypatch, server)
+    server.live.clear()
+    assert (await built.call_tool(session, name="t")).content
+    assert server.ran == ["s2"]
+
+    # The next session of a server that was replaced by one that nobody here speaks.
+    server.live.clear()
+    server.revision = "1999-01-01"
+    with pytest.raises(HostError, match=r"refused a new one: .*1999-01-01.*2024-11-05") as raised:
+        await built.call_tool(session, name="t")
+    assert raised.value.kind == "protocol_incompatible"
     await built.aclose()
 
 

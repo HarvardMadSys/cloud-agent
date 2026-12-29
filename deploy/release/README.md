@@ -233,9 +233,9 @@ anything is pulled. The default `source` mode deploys from a checkout.
 
 ### Rolling out both machines
 
-Both machines take the same release in one rollout: until the first release,
-neither side supports the other's previous release. Run the phases in this
-order, with the environment above set on each machine:
+Both machines take the same release in one rollout. Each side works with the
+other's previous release until the rollout ends. Run the phases in this order,
+with the environment above set on each machine:
 
 1. Prepare both sides. They may run in parallel and replace no serving
    service.

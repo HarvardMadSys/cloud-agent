@@ -2,7 +2,7 @@ const INK = '#2B3450';
 
 // The two leaves of an open book, the right one and the left: the shape of the app's reasoning
 // mark (`conversation/ReasoningMark.tsx`). Each is written out: a `transform` that mirrors one
-// would turn it about its own box (`.ui-nimbo svg *` in globals.css).
+// would turn it about its own box (`.ui-nimbo svg *` in nimbo.css).
 const LEAVES = [
   'M61 71Q71 65.5 82 64.5Q84.5 64.3 84.5 66.8V85Q84.5 87 82.5 87.4Q71 89 61 93.5Z',
   'M59 71Q49 65.5 38 64.5Q35.5 64.3 35.5 66.8V85Q35.5 87 37.5 87.4Q49 89 59 93.5Z',
@@ -12,7 +12,7 @@ const LINES =
 
 /**
  * An open book it holds up in front of it and reads: its pages face the reader, and its crimson
- * cover shows under them. Its eyes go down to the page (`.ui-nimbo-book` in globals.css).
+ * cover shows under them. Its eyes go down to the page (`.ui-nimbo-book` in nimbo.css).
  */
 export function Book() {
   return (

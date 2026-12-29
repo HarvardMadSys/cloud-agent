@@ -13,6 +13,7 @@ from cloud_agent_host.container.sandbox import SANDBOX_PATH
 from cloud_agent_host.driver_errors import ForkPointUnknown
 from cloud_agent_host.drivers import DriverError
 from cloud_agent_host.guest_json import load_guest_json
+from cloud_agent_host.member_setup.mcp_helpers import install_fork_helper_once
 from cloud_agent_host.member_setup.member_homes import prepare_member_cli_home
 from cloud_agent_host.platform_instructions import platform_instructions
 from cloud_agent_host.runtimes.claude.plugins import install_claude_plugins
@@ -23,6 +24,7 @@ if TYPE_CHECKING:
     from cloud_agent_host.drivers import DialectRuntime
     from cloud_agent_host.member_setup.member_preparation import MemberPreparation
     from cloud_agent_host.resident_transport import ResidentLaunch, ResidentTransport
+    from cloud_agent_shared.fork_prompt import ForkPrompt
     from cloud_agent_shared.interrupted_runs import NumberedTurns
 
 #: Continues the config's preparation: links the group's shared native history into it.
@@ -103,7 +105,7 @@ class ClaudeMember(MemberLaunch):
     @override
     def prepare_fork(self, manager: ChatSandboxManager, spec: ChatSandboxSpec) -> None:
         # A chat keeps its container, and its image's helper, through every release.
-        manager.ensure_fork_helper(spec)
+        install_fork_helper_once(manager.commands, spec)
 
     @override
     def fork_child(
@@ -116,13 +118,14 @@ class ClaudeMember(MemberLaunch):
         source_id: str,
         source_native_turn_no: int,
         numbered: NumberedTurns | None,
+        prompt: ForkPrompt | None,
         baseline: set[str] | None,
     ) -> str:
         # Claude's result can precede the asynchronous transcript write: EOF and reap the
         # settled source before the helper reads its historical boundary.
         source.close()
         return fork_session(
-            manager, spec, source_id, source.launch, source_native_turn_no, numbered
+            manager, spec, source_id, source.launch, source_native_turn_no, numbered, prompt
         )
 
 
@@ -160,6 +163,7 @@ def fork_session(
     source_launch: ResidentLaunch,
     source_native_turn_no: int,
     numbered: NumberedTurns | None = None,
+    prompt: ForkPrompt | None = None,
 ) -> str:
     """Write a child of ``source_id`` at its turn, as the source member; return its id."""
     uid = MEMBER_UID_BASE + source_launch.slot_id
@@ -169,7 +173,7 @@ def fork_session(
             "claude-session-fork",
             source_id,
             str(source_native_turn_no),
-            *map(str, numbered or ()),
+            *map(str, prompt or numbered or ()),
         ],
         env={
             "HOME": f"/home/agent-member-{source_launch.slot_id}",

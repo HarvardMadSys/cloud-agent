@@ -12,6 +12,9 @@ import {
 } from '@/components/features/settings/newModels';
 import { useKeptModels } from '@/components/features/settings/useKeptModels';
 
+/** Marks the new models' section, for the panel to find and go to. */
+export const NEW_MODELS_SECTION = 'data-new-models-section';
+
 /**
  * New models the deployment's sign-in provider keeps for this service, for the new task's run
  * settings. Seen ones are remembered in this browser; the panel keeps listing the ones seen on this

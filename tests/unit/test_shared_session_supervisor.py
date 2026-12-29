@@ -21,6 +21,7 @@ import pytest
 from httpx import ASGITransport, AsyncClient
 from tests.support.archive_policy import hooked_supervisor
 from tests.support.owners import launch_connection
+from tests.support.process_backend import ProcessBackend
 from tests.support.supervisor_stand_ins import (
     StandInManager as _Manager,
     StandInTransport as _Transport,
@@ -42,7 +43,7 @@ from cloud_agent_host.container.chat_sandbox_markers import (
     INITIAL_ARCHIVE_MARKER_ROOT,
 )
 from cloud_agent_host.container.chat_sandbox_models import claude_member_config_dir
-from cloud_agent_host.container.sandbox import ProcessBackend, SandboxError
+from cloud_agent_host.container.sandbox import SandboxError
 from cloud_agent_host.drivers import DriverError, InputOutcome
 from cloud_agent_host.manager_api.models import SharedSandboxIdentityRequest
 from cloud_agent_host.member_setup.member_homes import member_state_dir
@@ -156,8 +157,7 @@ def _pending_question() -> dict[str, Any]:
 
 
 def test_abandon_before_first_native_locator_keeps_member_stopped():
-    manager = _Manager()
-    supervisor = hooked_supervisor(manager)
+    supervisor = hooked_supervisor(_Manager())
     fresh_members = [
         SharedMemberManifest(
             thread_id="athr_source",
@@ -1765,7 +1765,7 @@ def test_a_host_that_cannot_show_its_rules_stops_every_running_group():
     manager, supervisor = _running_group(stopped_archive_hook=lambda *args: archived.append(args))
     manager.host_rule_failures = 2
 
-    stopped = supervisor.guard_network()
+    stopped = supervisor.guard_network().stopped
 
     assert manager.host_rule_checks == 2
     assert manager.stop_count == 2
@@ -1801,7 +1801,7 @@ def test_network_fail_stop_final_archive_log_omits_provider_details(
     manager, supervisor = _running_group(stopped_archive_hook=archive)
     manager.host_rule_failures = 2
 
-    assert supervisor.guard_network() == []
+    assert supervisor.guard_network().stopped == []
 
     assert unsafe not in caplog.text
     assert any(
@@ -1862,7 +1862,7 @@ def test_one_failed_check_is_retried_before_anything_is_stopped():
     manager, supervisor = _running_group()
     manager.host_rule_failures = 1
 
-    assert supervisor.guard_network() == []
+    assert supervisor.guard_network().stopped == []
     assert manager.host_rule_checks == 2
     assert manager.stop_count == 0
 
@@ -1873,7 +1873,7 @@ def test_while_nothing_runs_the_sweep_renews_the_rules_without_reading_them():
     supervisor = hooked_supervisor(manager)
 
     for _ in range(120):
-        assert supervisor.guard_network() == []
+        assert supervisor.guard_network().stopped == []
     assert manager.host_rule_checks == 0
     assert manager.host_rule_renewals == 120, "each pass asks; the guard renews at 45 s"
     assert manager.stop_count == 0
@@ -1887,7 +1887,7 @@ def test_a_running_group_without_an_active_turn_keeps_every_guard_check():
     assert not any(member.current_turn for member in group.members.values())
 
     for _ in range(3):
-        assert supervisor.guard_network() == []
+        assert supervisor.guard_network().stopped == []
 
     assert manager.host_rule_checks == 3
     assert manager.host_rule_running == [[_spec()]] * 3
@@ -2201,8 +2201,7 @@ class _LocalMemberShell:
     """Run the real member scripts on this host, with /agent-state under a temp root."""
 
     def __init__(self, root: Path, *, as_uids: bool = False) -> None:
-        self.root = root
-        self.as_uids = as_uids
+        self.root, self.as_uids = root, as_uids
         uid, gid = (_SANDBOX_UID, _SANDBOX_UID) if as_uids else (os.getuid(), os.getgid())
         self.backend = SimpleNamespace(uid=uid, gid=gid)
         self.calls: list[tuple[object, ...]] = []
@@ -2222,12 +2221,12 @@ class _LocalMemberShell:
 
     def exec_capture(self, _spec, argv, **kwargs):
         self.calls.append(("exec", kwargs.get("user_uid")))
-        return subprocess.run(
-            self.run_as(kwargs.get("user_uid"), kwargs.get("user_gid"), argv),
-            capture_output=True,
-            timeout=30,
-            check=False,
-        )
+        argv = self.run_as(kwargs.get("user_uid"), kwargs.get("user_gid"), argv)
+        env = {**os.environ, **(kwargs.get("env") or {})}
+        return subprocess.run(argv, env=env, capture_output=True, timeout=30, check=False)
+
+    def reap_member_processes(self, _spec, **_kwargs):
+        """No process of this host is a member's."""
 
     def ensure_private_member_collections(self, spec):
         # The production script, through this shell's exec.
@@ -2690,7 +2689,7 @@ def test_claude_fork_flushes_the_source_before_reading_its_historical_boundary(m
     monkeypatch.setattr(factory, "_read_fork_journal", lambda *_args: None)
     monkeypatch.setattr(factory, "_write_fork_journal", lambda *_args: None)
 
-    def fork_claude(_manager, spec, source_id, launch, source_native_turn_no, _latest):
+    def fork_claude(_manager, spec, source_id, launch, source_native_turn_no, *_told):
         assert lifecycle == ["flush"]
         assert spec == _spec()
         assert launch == source_launch
@@ -2939,7 +2938,7 @@ def test_native_fork_tracks_activity_but_does_not_lock_a_sibling_operation(
 
     def native_forker(spec, source_transport, operation_id, target_launch, *turn_nos):
         assert source_transport.native_session_id == "native-source"
-        assert (operation_id, turn_nos) == ("fork-one", (1, NumberedTurns(3)))
+        assert (operation_id, turn_nos) == ("fork-one", (1, NumberedTurns(3), None))
         assert target_launch.plugins == source_transport.launch.plugins
         token, peer = supervisor.operation_opened("athr_peer")
         assert peer.operation_count == 1
@@ -3114,7 +3113,7 @@ async def test_sandbox_manager_fork_materializes_reserved_target_and_replays_sta
         assert refused.status_code == 409, refused.text
         assert "slot is already occupied" in refused.json()["detail"]
 
-    assert fork_calls == [("fork-reserved-target", 1, NumberedTurns(3, 0, 2))]
+    assert fork_calls == [("fork-reserved-target", 1, NumberedTurns(3, 0, 2), None)]
     assert first.json()["target_native_session_id"] == "native-child"
     assert retried.json()["target_native_session_id"] == "native-child"
     assert retried.json()["target_residency_generation"] == 11
@@ -3659,7 +3658,7 @@ def test_network_guard_exact_stops_a_running_native_flush_blocked_group() -> Non
 
     manager.stop = original_stop  # type: ignore[method-assign]
     manager.host_rule_failures = 2
-    stopped = supervisor.guard_network()
+    stopped = supervisor.guard_network().stopped
 
     assert [item.thread_id for item in stopped] == ["athr_source"]
     current = manager.items[_spec().container_name]
@@ -3721,7 +3720,7 @@ def test_network_guard_stops_every_group_before_the_first_final_upload_completes
 
     def guard() -> None:
         try:
-            stopped.extend(supervisor.guard_network())
+            stopped.extend(supervisor.guard_network().stopped)
         except BaseException as exc:  # pragma: no cover - asserted below
             errors.append(exc)
 
@@ -3785,7 +3784,7 @@ def test_network_guard_prepare_failure_exact_stops_and_skips_the_upload() -> Non
     )
     manager.host_rule_failures = 2
 
-    stopped = supervisor.guard_network()
+    stopped = supervisor.guard_network().stopped
 
     assert [item.thread_id for item in stopped] == [spec.thread_id]
     current = manager.items[spec.container_name]

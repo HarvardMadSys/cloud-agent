@@ -5,12 +5,17 @@ from __future__ import annotations
 from typing import Any, override
 from uuid import uuid4
 
+from cloud_agent.domain.audited_changes import audited_changes
 from cloud_agent.ports.compute_resources import ComputeResourceRepository
 from cloud_agent.ports.errors import ConflictCode, StorageConflict
+from cloud_agent.storage._sql.admin_audit import insert_audit_row
 from cloud_agent.storage._sql.compute_admission import lock_compute_entry
 from cloud_agent.storage._sql.hosts import HOST_MOVED_IN, cancel_enroll_tokens
 from cloud_agent.storage._sql.rotation_candidates import candidate_work_stoppable
+from cloud_agent.storage._sql.rows import load_json
 from cloud_agent.storage.repositories.compute._common import ComputeRepositoryBase, _json
+
+_MODE = "management_mode"
 
 
 class RotationMixin(ComputeRepositoryBase, ComputeResourceRepository):
@@ -219,6 +224,35 @@ class RotationMixin(ComputeRepositoryBase, ComputeResourceRepository):
                 scope,
             )
 
+    @staticmethod
+    async def _take_lease_settings(conn: Any, source: Any, target: Any) -> None:
+        """Give the node that gets the Host the lease settings of the one that had it.
+
+        An administrator may have changed them since the replacement was requested.
+        """
+        settings = {**(load_json(source["policy"]) or {}), _MODE: source[_MODE]}
+        changes = audited_changes(
+            {**(load_json(target["policy"]) or {}), _MODE: target[_MODE]}, settings
+        )
+        if not changes:
+            return
+        mode = settings.pop(_MODE)
+        await conn.execute(
+            """UPDATE agent_compute_allocations
+            SET policy=$2::jsonb,management_mode=$3,revision=revision+1,updated_at=NOW()
+            WHERE id=$1""",
+            target["id"],
+            _json(settings),
+            mode,
+        )
+        await insert_audit_row(
+            conn,
+            action="agent.compute.allocation.policy",
+            actor_id="service:compute-rotation",
+            admin_ip="local",
+            details={"allocation_id": target["id"], "changes": changes},
+        )
+
     @override
     async def rebind_slot_host(
         self,
@@ -243,12 +277,13 @@ class RotationMixin(ComputeRepositoryBase, ComputeResourceRepository):
             if current["compute_node_id"] != from_node_id:
                 raise StorageConflict(ConflictCode.HOST_IDENTITY_CONFLICT)
             source = await conn.fetchrow(
-                """SELECT a.id,a.predecessor_id FROM agent_compute_nodes n
+                """SELECT a.id,a.predecessor_id,a.policy,a.management_mode FROM agent_compute_nodes n
                 JOIN agent_compute_allocations a ON a.id=n.allocation_id WHERE n.id=$1""",
                 from_node_id,
             )
             target = await conn.fetchrow(
-                """SELECT a.id,a.predecessor_id,a.desired_state,a.release_committed_at
+                """SELECT a.id,a.predecessor_id,a.desired_state,a.release_committed_at,
+                    a.policy,a.management_mode
                 FROM agent_compute_nodes n JOIN agent_compute_allocations a ON a.id=n.allocation_id
                 WHERE n.id=$1 FOR UPDATE OF a""",
                 to_node_id,
@@ -274,6 +309,7 @@ class RotationMixin(ComputeRepositoryBase, ComputeResourceRepository):
             await conn.execute(
                 "UPDATE agent_runner_hosts SET compute_node_id=$2 WHERE host=$1", host, to_node_id
             )
+            await self._take_lease_settings(conn, source, target)
             back = source["predecessor_id"] == target["id"]
             await conn.execute(
                 """UPDATE agent_compute_operations

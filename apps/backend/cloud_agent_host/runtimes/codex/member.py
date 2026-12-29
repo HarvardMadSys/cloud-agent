@@ -12,6 +12,7 @@ from cloud_agent_host.member_setup.member_homes import (
     PRIVATE_MEMBER_HOME_PROLOGUE,
     member_state_dir,
 )
+from cloud_agent_host.runtimes.codex.mcp import install_mcp_policy
 from cloud_agent_host.runtimes.codex.moved_connection import clean_history_step, name_connection
 from cloud_agent_host.runtimes.codex.plugins import install_codex_plugins
 from cloud_agent_host.runtimes.member_launch import MemberLaunch
@@ -23,6 +24,7 @@ if TYPE_CHECKING:
     from cloud_agent_host.launch.runtime import RuntimeFacet
     from cloud_agent_host.member_setup.member_preparation import MemberPreparation
     from cloud_agent_host.resident_transport import ResidentLaunch, ResidentTransport
+    from cloud_agent_shared.fork_prompt import ForkPrompt
     from cloud_agent_shared.interrupted_runs import NumberedTurns
 
 #: What the rollout inventory's exec may hold of stdout: 4,096 children at the longest id
@@ -81,7 +83,7 @@ class CodexMember(MemberLaunch):
     def install_helpers(self, context: PrepareContext, runtime: RuntimeFacet) -> None:
         super().install_helpers(context, runtime)
         if runtime.mcp_server_ids:
-            context.manager.ensure_codex_mcp_policy(context.spec, runtime.mcp_base_url)
+            install_mcp_policy(context.commands, context.spec, runtime.mcp_base_url)
 
     @override
     def install_plugins(
@@ -147,6 +149,7 @@ class CodexMember(MemberLaunch):
         source_id: str,
         source_native_turn_no: int,
         numbered: NumberedTurns | None,
+        prompt: ForkPrompt | None,
         baseline: set[str] | None,
     ) -> str:
         try:
@@ -158,6 +161,7 @@ class CodexMember(MemberLaunch):
                 source_id=source_id,
                 source_native_turn_no=source_native_turn_no,
                 numbered=numbered,
+                prompt=prompt,
                 baseline=baseline,
             )
         except Exception:

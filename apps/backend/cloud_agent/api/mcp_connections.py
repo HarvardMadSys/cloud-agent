@@ -59,6 +59,7 @@ from cloud_agent.mcp.refresh import (
     token_refused,
 )
 from cloud_agent.mcp.registry import connection_from_row, resolve_connection
+from cloud_agent.workers.process_services import MainServices, services_of
 from cloud_agent_shared.storable_fields import DbBigint
 
 if TYPE_CHECKING:
@@ -446,9 +447,7 @@ async def list_catalog(
     _owner: str = Depends(require_agent_owner),
 ) -> dict[str, Any]:
     """Browse the last complete official Registry sync without calling it live."""
-    catalog = getattr(request.app.state, "mcp_catalog", None)
-    if catalog is None:
-        return {"entries": [], "total": 0, "next_offset": None, "synced_at": None, "stale": True}
+    catalog = services_of(request.app, MainServices).mcp_catalog
     # In a thread: a search reads every entry, and this loop also answers the hosts' heartbeats.
     async with _CATALOG_SEARCH:
         return await asyncio.to_thread(
@@ -784,7 +783,7 @@ async def _test_remote(job_store: _McpConnectionsStorage, row: dict[str, Any]) -
             message=resolved.error or "this connection is not usable",
         )
 
-    mcp_host = McpHost(policy=_policy())
+    mcp_host = McpHost(policy=_policy)
 
     async def discover() -> CapabilitySnapshot:
         return await mcp_host.discover(

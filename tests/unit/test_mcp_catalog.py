@@ -16,6 +16,7 @@ import httpx
 import pytest
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
+from tests.support.services import use_services
 
 from cloud_agent.api._owner_auth import require_agent_owner
 from cloud_agent.api.mcp_connections import router
@@ -48,15 +49,13 @@ def record(name="com.example/docs", *, status="active", **server):
     }
 
 
-def sync(
-    registry_url: str = _REGISTRY, *, revision: int = 1, generation: int = 1
-) -> McpCatalogSync:
-    return McpCatalogSync(registry_url, revision, generation)
+def sync(registry_url: str = _REGISTRY, *, generation: int = 1) -> McpCatalogSync:
+    return McpCatalogSync(registry_url, generation)
 
 
 def stored(snapshot):
     """A snapshot as the repository stores it: its entries and its whole source fence."""
-    return {"registry_url": None, "settings_revision": None, "generation": 0, **snapshot}
+    return {"registry_url": None, "generation": 0, **snapshot}
 
 
 def jsonb_text(value) -> str:
@@ -88,7 +87,6 @@ def read(snapshot):
         yield StoredMcpCatalog(
             synced_at=fields["synced_at"],
             registry_url=fields["registry_url"],
-            settings_revision=fields["settings_revision"],
             generation=fields["generation"],
             batches=batches(),
         )
@@ -108,10 +106,8 @@ def held(catalog):
 
 
 def loaded(snapshot):
-    """What a catalog holds once it has read ``snapshot``: no process keeps the revision."""
-    fields = stored(snapshot)
-    del fields["settings_revision"]
-    return fields
+    """What a catalog holds once it has read ``snapshot``."""
+    return stored(snapshot)
 
 
 def fresh(entries):
@@ -120,7 +116,6 @@ def fresh(entries):
         "entries": entries,
         "synced_at": datetime.now(UTC),
         "registry_url": _REGISTRY,
-        "settings_revision": 1,
         "generation": 1,
     }
 
@@ -137,11 +132,7 @@ def repository(snapshot, *, source: McpCatalogSync | None = None):
     repo.read_mcp_catalog = MagicMock(side_effect=lambda: read(snapshot))
     authority = source or sync()
     repo.begin_mcp_catalog_sync.return_value = authority
-    repo.save_mcp_catalog.return_value = McpCatalogSave(
-        datetime.now(UTC),
-        authority.registry_url,
-        authority.settings_revision,
-    )
+    repo.save_mcp_catalog.return_value = McpCatalogSave(datetime.now(UTC), authority.registry_url)
     return repo
 
 
@@ -728,8 +719,8 @@ async def test_registry_change_discards_an_incomplete_checkpoint():
     repo = repository(old)
     repo.read_mcp_catalog.side_effect = lambda: read(old)
     repo.begin_mcp_catalog_sync.side_effect = [
-        sync("https://registry-one.example", revision=1, generation=1),
-        sync("https://registry-two.example", revision=2, generation=2),
+        sync("https://registry-one.example", generation=1),
+        sync("https://registry-two.example", generation=2),
     ]
     requests = []
 
@@ -775,7 +766,7 @@ async def test_completed_fetch_retries_storage_commit_without_refetching():
     repo = repository(old)
     repo.save_mcp_catalog.side_effect = [
         TimeoutError("database timeout"),
-        McpCatalogSave(datetime.now(UTC), _REGISTRY, 1),
+        McpCatalogSave(datetime.now(UTC), _REGISTRY),
     ]
     requests = []
 
@@ -820,7 +811,7 @@ async def test_a_directory_loads_in_as_many_round_trips_as_it_takes(monkeypatch)
                 text = jsonb_text(entry).encode()
                 yield [(text, entry["name"], entry["label"], entry["description"])]
 
-        yield StoredMcpCatalog(datetime.now(UTC), _REGISTRY, 1, 1, batches())
+        yield StoredMcpCatalog(datetime.now(UTC), _REGISTRY, 1, batches())
 
     repo = repository(None)
     repo.read_mcp_catalog = MagicMock(side_effect=slow_read)
@@ -845,7 +836,7 @@ async def test_a_directory_saves_in_as_many_round_trips_as_it_takes(monkeypatch)
         for batch in batches:
             await asyncio.sleep(0.04)  # one round trip, far inside the timeout
             written.append(list(batch))
-        return McpCatalogSave(datetime.now(UTC), source.registry_url, source.settings_revision)
+        return McpCatalogSave(datetime.now(UTC), source.registry_url)
 
     repo = repository(None)
     repo.save_mcp_catalog.side_effect = save
@@ -923,12 +914,11 @@ async def test_rejected_older_write_exposes_the_durable_winner_not_the_local_sca
         "entries": [catalog_entry(record("com.example/winner"))],
         "synced_at": datetime.now(UTC) + timedelta(seconds=1),
         "registry_url": _REGISTRY,
-        "settings_revision": 1,
         "generation": 2,
     }
     repo = repository(old)
     repo.read_mcp_catalog.side_effect = [read(old), read(winner)]
-    repo.save_mcp_catalog.return_value = McpCatalogSave(None, _REGISTRY, 1)
+    repo.save_mcp_catalog.return_value = McpCatalogSave(None, _REGISTRY)
 
     async with httpx.AsyncClient(
         transport=httpx.MockTransport(
@@ -955,29 +945,27 @@ async def test_rejected_scan_does_not_adopt_an_intermediate_registry_winner():
         "entries": [catalog_entry(record("com.example/old"))],
         "synced_at": datetime.now(UTC) - timedelta(hours=3),
         "registry_url": registry_a,
-        "settings_revision": 1,
         "generation": 0,
     }
     intermediate_winner = {
         "entries": [catalog_entry(record("com.example/intermediate"))],
         "synced_at": datetime.now(UTC),
         "registry_url": registry_b,
-        "settings_revision": 2,
         "generation": 2,
     }
-    repo = repository(old, source=sync(registry_a, revision=1, generation=1))
+    repo = repository(old, source=sync(registry_a, generation=1))
     repo.read_mcp_catalog.side_effect = [
         read(old),
         read(intermediate_winner),
         read(intermediate_winner),
     ]
     repo.begin_mcp_catalog_sync.side_effect = [
-        sync(registry_a, revision=1, generation=1),
-        sync(registry_c, revision=3, generation=3),
+        sync(registry_a, generation=1),
+        sync(registry_c, generation=3),
     ]
     repo.save_mcp_catalog.side_effect = [
-        McpCatalogSave(None, registry_c, 3),
-        McpCatalogSave(datetime.now(UTC), registry_c, 3),
+        McpCatalogSave(None, registry_c),
+        McpCatalogSave(datetime.now(UTC), registry_c),
     ]
     requests = []
 
@@ -1022,7 +1010,6 @@ async def test_restart_uses_fresh_cache_without_network_and_searches_locally():
         "entries": [catalog_entry(record())],
         "synced_at": datetime.now(UTC),
         "registry_url": _REGISTRY,
-        "settings_revision": 1,
         "generation": 1,
     }
     repo = repository(cached)
@@ -1047,13 +1034,12 @@ async def test_saved_registry_url_replaces_fresh_catalog_on_next_refresh(monkeyp
         "entries": [catalog_entry(record())],
         "synced_at": datetime.now(UTC),
         "registry_url": _REGISTRY,
-        "settings_revision": 1,
         "generation": 1,
     }
     repo = repository(cached)
     repo.begin_mcp_catalog_sync.side_effect = [
         sync(),
-        sync("https://registry.example", revision=2, generation=3),
+        sync("https://registry.example", generation=3),
     ]
     requests = []
 
@@ -1077,7 +1063,6 @@ async def test_full_refresh_removes_deleted_entries_and_commits_before_serving()
             "entries": [catalog_entry(record())],
             "synced_at": datetime.now(UTC) - timedelta(hours=2),
             "registry_url": _REGISTRY,
-            "settings_revision": 1,
             "generation": 1,
         }
     )
@@ -1100,6 +1085,7 @@ async def test_full_refresh_removes_deleted_entries_and_commits_before_serving()
 
 def test_catalog_route_requires_owner_and_validates_pagination():
     app = FastAPI()
+    use_services(app)
     app.include_router(router)
     app.dependency_overrides[require_agent_owner] = lambda: "owner"
     client = TestClient(app)
@@ -1107,7 +1093,7 @@ def test_catalog_route_requires_owner_and_validates_pagination():
     assert client.get("/v1/agent/mcp/catalog?offset=-1").status_code == 422
     assert client.get("/v1/agent/mcp/catalog?limit=101").status_code == 422
     assert client.get("/v1/agent/mcp/catalog?recommended=unknown").status_code == 422
-    app.state.mcp_catalog = holding([catalog_entry(record())])
+    use_services(app, mcp_catalog=holding([catalog_entry(record())]))
     assert client.get("/v1/agent/mcp/catalog?recommended=true").json()["total"] == 0
     assert client.get("/v1/agent/mcp/catalog?recommended=false").json()["total"] == 1
     app.dependency_overrides.clear()
@@ -1127,9 +1113,10 @@ async def test_catalog_route_searches_in_a_thread_one_search_at_a_time():
         return {"entries": [], "total": 0, "next_offset": None, "synced_at": None, "stale": True}
 
     app = FastAPI()
+    use_services(app)
     app.include_router(router)
     app.dependency_overrides[require_agent_owner] = lambda: "owner"
-    app.state.mcp_catalog = SimpleNamespace(search=search)
+    use_services(app, mcp_catalog=SimpleNamespace(search=search))
     transport = httpx.ASGITransport(app=app)
     async with httpx.AsyncClient(transport=transport, base_url="http://test") as client:
         answers = await asyncio.gather(*(client.get("/v1/agent/mcp/catalog") for _ in range(4)))
@@ -1271,9 +1258,9 @@ def test_catalog_route_serves_byte_for_byte_what_decoded_entries_served(source):
     client = TestClient(app)
     listed = 0
     for params in _DIFFERENTIAL_QUERIES:
-        app.state.mcp_catalog = catalog
+        use_services(app, mcp_catalog=catalog)
         now = client.get("/v1/agent/mcp/catalog", params=params)
-        app.state.mcp_catalog = before
+        use_services(app, mcp_catalog=before)
         then = client.get("/v1/agent/mcp/catalog", params=params)
         assert now.status_code == then.status_code == 200
         assert now.content == then.content, params

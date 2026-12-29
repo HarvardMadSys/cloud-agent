@@ -74,8 +74,8 @@ class Setting:
     check: Callable[[str], bool] | None = None
     #: What a valid value looks like, added to the message that refuses one.
     hint: str = ""
-    #: Keep a saved value this registry now refuses instead of using the default: for a destination
-    #: credentials are sent to, the default is another destination the administrator never chose.
+    #: Keep a saved value this registry now refuses instead of using the default: for where or how
+    #: credentials or account mail are sent, the default is a way the administrator never chose.
     #: Its reader refuses the kept value, so nothing is sent until it is replaced.
     keep_refused_saved_value: bool = False
     #: For a secret: the settings that say where it is sent. An update that changes one must replace
@@ -97,6 +97,8 @@ class Setting:
         ``saved`` marks a value already stored or imported from the environment.
         """
         valid = True
+        if saved and self.choices and isinstance(value, str):
+            value = self._saved_choice(value)
         if self.kind == "boolean":
             valid = isinstance(value, bool)
         elif self.kind in {"number", "integer"}:
@@ -140,6 +142,18 @@ class Setting:
                 f"use at least {self.minimum_bytes} bytes",
             )
         return value
+
+    def _saved_choice(self, value: str) -> str:
+        """The choice a saved text stands for, or the text itself.
+
+        A setting may have taken any text before its choices were listed, and readers of such a
+        text ignored case or surrounding space and took an empty one as the default. A new value
+        must be a choice as it is written.
+        """
+        if value in self.choices:
+            return value
+        meant = (value.strip() or str(self.default)).lower()
+        return next((choice for choice in self.choices if choice.lower() == meant), value)
 
     @property
     def length_limit(self) -> int:

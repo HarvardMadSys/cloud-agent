@@ -12,10 +12,12 @@ import os
 from datetime import datetime  # noqa: TC003 — Pydantic resolves annotations at runtime.
 from typing import TYPE_CHECKING, Any, Literal, Protocol, cast
 
-from fastapi import APIRouter, Depends, Query, Response
+from fastapi import APIRouter, Depends, Query
 from pydantic import BaseModel, ConfigDict, Field
 
+from cloud_agent.api._admin_router import admin_router
 from cloud_agent.api._owner_auth import require_agent_owner
+from cloud_agent.api._sensitive_routes import never_cached
 from cloud_agent.api.deps import get_storage, verify_admin_access
 from cloud_agent.application.running_turn_exceptions import running_turn_exceptions_may_exist
 from cloud_agent.deployment.operational_health import (
@@ -141,15 +143,8 @@ def get_queue_status_reader() -> QueueStatusReader:
     return _READER
 
 
-def _no_store(response: Response) -> None:
-    """A stale answer would say turns start, or do not, when that has changed."""
-    response.headers["Cache-Control"] = "no-store"
-
-
-router = APIRouter(dependencies=[Depends(_no_store)])
-admin_router = APIRouter(
-    prefix="/admin", dependencies=[Depends(_no_store), Depends(verify_admin_access)]
-)
+router = APIRouter(dependencies=[Depends(never_cached)])
+administrators = admin_router("/admin")
 
 
 async def _at_running_turn_cap(
@@ -285,7 +280,7 @@ async def owner_queue_status(
     )
 
 
-@admin_router.get("/agent/queue-status", response_model=AdminQueueStatus)
+@administrators.get("/agent/queue-status", response_model=AdminQueueStatus)
 async def admin_queue_status(
     _admin_id: str = Depends(verify_admin_access),
     store: _QueueStorage | None = Depends(get_storage),
@@ -301,4 +296,4 @@ async def admin_queue_status(
     )
 
 
-router.include_router(admin_router)
+router.include_router(administrators)

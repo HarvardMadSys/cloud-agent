@@ -5,12 +5,12 @@ from __future__ import annotations
 import json
 import threading
 import time
-from types import SimpleNamespace
 
 from tests.support.sandbox_manager_stand_ins import QuestionlessTurn
 
 from cloud_agent_host import question_change_signals
 from cloud_agent_host.claimed_job import LeaseLost
+from cloud_agent_host.harness_event import HarnessEvent
 from cloud_agent_host.manager_api.turns import _TurnStream
 
 
@@ -83,7 +83,7 @@ def test_shared_turn_emits_a_question_change_frame_while_native_output_is_silent
         def lines(self):
             started.set()
             gate.wait(60)
-            yield SimpleNamespace(event_type="message", payload={"text": "done"}, raw_line="done")
+            yield HarnessEvent(event_type="message", payload={"text": "done"}, raw_line="done")
 
     class Owner:
         def take_reported_checkpoint(self, _thread_id, _turn):

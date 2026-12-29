@@ -53,7 +53,7 @@ function bound(part: string, key: string) {
 /**
  * The words of a line, so that they break well (`bound`). The title of a task, which is the
  * reader's and may have no place to break at, breaks as its language does (`.ui-nimbo-title` in
- * globals.css).
+ * nimbo.css).
  */
 function wordsOf(text: string, title: unknown) {
   const at = typeof title === 'string' && title ? text.indexOf(title) : -1;

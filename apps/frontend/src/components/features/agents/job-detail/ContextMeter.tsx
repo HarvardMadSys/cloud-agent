@@ -57,7 +57,7 @@ function LevelMark({ level }: { level: 'high' | 'nearlyFull' }) {
 
 /**
  * The size, the reported window, the share and, from 70%, a word for how full it is. The
- * `-detail`, `-mark` and `-size` classes in `globals.css` drop parts as the header narrows, and
+ * `-detail`, `-mark` and `-size` classes in `task-header.css` drop parts as the header narrows, and
  * `-short` puts a dash where the words for an unreported size do not fit.
  */
 function Face({ request, level }: { request: LatestRequest; level: Level }) {

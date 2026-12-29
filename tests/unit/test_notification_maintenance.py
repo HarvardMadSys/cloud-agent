@@ -5,6 +5,7 @@ from __future__ import annotations
 import asyncio
 
 import pytest
+from tests.support.storage import partial_storage
 
 from cloud_agent.domain.loop_passes import PassRecord
 from cloud_agent.workers import notification_maintenance
@@ -42,7 +43,9 @@ async def test_failure_is_contained_and_the_next_pass_still_runs(monkeypatch, ca
 
     monkeypatch.setattr(notification_maintenance, "run_every", run_twice)
 
-    await notification_maintenance.run_notification_maintenance(maintenance)
+    await notification_maintenance.run_notification_maintenance(
+        partial_storage(notification_maintenance=maintenance)
+    )
 
     assert maintenance.limits == [500, 500]
     assert "Notification marker maintenance sweep failed" in caplog.text
@@ -57,7 +60,9 @@ async def test_each_pass_drains_full_batches(monkeypatch):
 
     monkeypatch.setattr(notification_maintenance, "run_every", run_once)
 
-    await notification_maintenance.run_notification_maintenance(maintenance)
+    await notification_maintenance.run_notification_maintenance(
+        partial_storage(notification_maintenance=maintenance)
+    )
 
     assert maintenance.limits == [500, 500, 500]
 
@@ -76,7 +81,9 @@ async def test_restored_markers_are_adopted_at_the_start_until_none_is_left(monk
 
     monkeypatch.setattr(notification_maintenance, "run_every", first_round_waits)
 
-    await notification_maintenance.run_notification_maintenance(maintenance)
+    await notification_maintenance.run_notification_maintenance(
+        partial_storage(notification_maintenance=maintenance)
+    )
 
     assert (maintenance.adopted, len(waited)) == (3, 1)
     assert "Restored marker adoption failed" in caplog.text
@@ -100,7 +107,9 @@ async def test_a_failing_adoption_leaves_the_prunings_health_alone(monkeypatch):
     maintenance = Failing([])
     loop = record.run(
         lambda: asyncio.create_task(
-            notification_maintenance.run_notification_maintenance(maintenance)
+            notification_maintenance.run_notification_maintenance(
+                partial_storage(notification_maintenance=maintenance)
+            )
         )
     )
     async with asyncio.timeout(5):

@@ -57,7 +57,7 @@ def _manager(monkeypatch, answers: list[int] | None = None):
         code = pending.pop(0) if pending else 0
         return SimpleNamespace(returncode=code, stdout=b"", stderr=b"")
 
-    monkeypatch.setattr(manager, "exec_capture", exec_capture)
+    monkeypatch.setattr(manager.commands, "exec_capture", exec_capture)
     return manager, execs
 
 
@@ -207,7 +207,7 @@ def _run_turn(
         "context_status": "new",
         "process_generation": 1,
     }
-    supervisor.settle_shared.return_value = {"native_session_id": "native-1"}
+    supervisor.send_step.return_value = {"native_session_id": "native-1"}
     if configure is not None:
         configure(supervisor)
     monkeypatch.setattr(shared_live_attempt, "sandbox_manager_from_env", lambda: supervisor)

@@ -35,8 +35,9 @@ from cloud_agent.sandbox_manager.sandbox_manager_client import (
 )
 from cloud_agent.sandbox_manager.sandbox_manager_routing import sandbox_manager_for_job
 from cloud_agent_shared.environment import environment_payload
+from cloud_agent_shared.fork_prompt import ForkPrompt, fork_prompt
 from cloud_agent_shared.interrupted_runs import NumberedTurns
-from cloud_agent_shared.runtime_catalog import runtime_forks
+from cloud_agent_shared.runtime_catalog import runtime_forks, runtimes_with
 from cloud_agent_shared.sandbox_manager_wire import member_manifest
 from cloud_agent_shared.storable_text import storable_text
 from cloud_agent_shared.subscriptions import is_subscription_source
@@ -384,7 +385,7 @@ async def _end_given_up_fork(
 
 
 #: The agents whose own histories the host always counts before it forks one.
-_COUNTED_RUNTIMES = frozenset({"opencode", "kilo"})
+_COUNTED_RUNTIMES = runtimes_with(lambda entry: entry.fork_counts_history)
 
 
 def _numbers_to_count(operation: dict[str, Any]) -> NumberedTurns | None:
@@ -396,6 +397,23 @@ def _numbers_to_count(operation: dict[str, Any]) -> NumberedTurns | None:
     if operation.get("interrupted_run") or operation["runtime_id"] in _COUNTED_RUNTIMES:
         return NumberedTurns(int(operation["latest_native_turn_no"]), *interrupted)
     return None
+
+
+def _prompt_to_find(operation: dict[str, Any]) -> ForkPrompt | None:
+    """The prompt that Claude's history is searched for; no other agent is asked to.
+
+    Claude's can hold a message twice that was sent into a run, or have no user record of a slash
+    command, so a count does not find a turn there. None as well if the text cannot be compared.
+    """
+    if operation["runtime_id"] != "claude-code":
+        return None
+    return fork_prompt(
+        str(operation["source_job"]["task_prompt"]),
+        int(operation["prompt_nth"]),
+        int(operation["prompt_of"]),
+        int(operation["prompt_interrupted_to"]),
+        int(operation["prompt_interrupted_after"]),
+    )
 
 
 async def materialize_session_fork(
@@ -513,6 +531,7 @@ async def materialize_session_fork(
             source_native_session_id=str(operation["source_native_session_id"]),
             source_native_turn_no=int(operation["source_native_turn_no"]),
             numbered=_numbers_to_count(operation),
+            prompt=_prompt_to_find(operation),
             target_thread_id=str(operation["target_thread_id"]),
             target_slot_id=int(operation["target_resident_slot_id"]),
             source_launch={

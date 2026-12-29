@@ -12,17 +12,16 @@ import {
   UI_DURATION_SMOOTH_MS,
   UI_DURATION_SNAPPY_MS,
   UI_EASE,
-  UI_SPRING_GENTLE,
   UI_SPRING_SMOOTH,
   UI_SPRING_SNAPPY,
   UI_SHIFT_LG_PX,
   UI_SHIFT_SM_PX,
   UI_STAGGER_MS,
 } from '@/lib/motion';
-import { read, sources } from './colorTestSupport';
+import { read, sources, STYLESHEET } from './colorTestSupport';
 
 /**
- * Fails on a duration or an easing that is not a motion token (globals.css): in a stylesheet's
+ * Fails on a duration or an easing that is not a motion token (tokens.css): in a stylesheet's
  * `transition`, `animation`, custom property or `@apply`, in a Tailwind class, in a style set from
  * script, and in a Web Animation.
  *
@@ -46,19 +45,15 @@ const TOKENS: Record<string, string> = {
   '--ui-duration-gentle': `${UI_DURATION_GENTLE_MS}ms`,
   '--ui-spring-snappy': UI_SPRING_SNAPPY,
   '--ui-spring-smooth': UI_SPRING_SMOOTH,
-  '--ui-spring-gentle': UI_SPRING_GENTLE,
+  // The same curve over a longer time. No script uses it, so it has no name of its own there.
+  '--ui-spring-gentle': UI_SPRING_SMOOTH,
   '--ui-shift-sm': `${UI_SHIFT_SM_PX}px`,
   '--ui-shift-lg': `${UI_SHIFT_LG_PX}px`,
   '--ui-stagger': `${UI_STAGGER_MS}ms`,
 };
 
 /** The easings a script may name: the one curve and the springs. */
-const EASING_NAMES = new Set([
-  'UI_EASE',
-  'UI_SPRING_SNAPPY',
-  'UI_SPRING_SMOOTH',
-  'UI_SPRING_GENTLE',
-]);
+const EASING_NAMES = new Set(['UI_EASE', 'UI_SPRING_SNAPPY', 'UI_SPRING_SMOOTH']);
 
 const TOKEN_USE =
   /var\(\s*--ui-(?:duration-(?:fast|enter|exit|snappy|smooth|gentle)|ease|stagger|spring-(?:snappy|smooth|gentle))\s*\)/g;
@@ -593,7 +588,7 @@ function stylesheetMotion(file: string): string[] {
     if (pacedRule(file, selectorsOf(decl.parent))) return;
     const at = `${file}:${decl.source?.start?.line}`;
     if (decl.prop.startsWith('--')) {
-      if (file === 'styles/globals.css' && decl.prop in TOKENS) return;
+      if (file === 'styles/tokens.css' && decl.prop in TOKENS) return;
       const raw = rawTimings(decl.value);
       if (raw.length) found.push(`${at}: ${decl.prop} holds ${raw.join(', ')}`);
       return;
@@ -624,7 +619,7 @@ const HOW =
 
 function tokenDefinitions(): Record<string, string> {
   const defined: Record<string, string> = {};
-  postcss.parse(read('styles/globals.css')).walkDecls((decl) => {
+  STYLESHEET.walkDecls((decl) => {
     // A long `linear()` is wrapped over several lines by the formatter.
     if (decl.prop in TOKENS)
       defined[decl.prop] = decl.value
@@ -636,7 +631,7 @@ function tokenDefinitions(): Record<string, string> {
 }
 
 describe('motion tokens', () => {
-  it('defines each token in globals.css as lib/motion.ts repeats it', () => {
+  it('defines each token in tokens.css as lib/motion.ts repeats it', () => {
     expect(tokenDefinitions()).toEqual(TOKENS);
     expect(UI_DURATION_EXIT_MS / UI_DURATION_ENTER_MS).toBeGreaterThanOrEqual(0.65);
     expect(UI_DURATION_EXIT_MS / UI_DURATION_ENTER_MS).toBeLessThanOrEqual(0.75);
@@ -663,7 +658,6 @@ describe('motion tokens', () => {
     expect(Math.max(...stops(UI_SPRING_SNAPPY))).toBeGreaterThan(1);
     expect(Math.max(...stops(UI_SPRING_SNAPPY))).toBeLessThan(1.06);
     expect(Math.max(...stops(UI_SPRING_SMOOTH))).toBe(1);
-    expect(UI_SPRING_GENTLE).toBe(UI_SPRING_SMOOTH);
   });
 
   it('finds no duration or easing but the tokens in a stylesheet', () => {
