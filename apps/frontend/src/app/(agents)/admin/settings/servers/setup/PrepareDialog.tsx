@@ -21,12 +21,15 @@ import {
   setupSignature,
   type AutomaticSetupParameters,
   type SavedAutomaticSetup,
+  type SavedSetupValues,
 } from './setupIntent';
 
 const INPUT = 'ui-input w-full';
 
-const signatureOf = (parameters: AutomaticSetupParameters | null | undefined) =>
-  parameters ? setupSignature(parameters) : null;
+/** The saved settings: what the last run had, or what was saved before there was one. */
+const savedOf = ({ defaults, machine_defaults: first }: ServerSetup['status']) => defaults ?? first;
+const signatureOf = (values: SavedSetupValues | null | undefined) =>
+  values ? setupSignature(values) : null;
 
 /** What the form holds for a run, and what it takes to go on with that run. */
 function resumed(requestId: string, parameters: AutomaticSetupParameters) {
@@ -42,11 +45,11 @@ function resumed(requestId: string, parameters: AutomaticSetupParameters) {
 function startOf({ status }: ServerSetup, account: string | undefined) {
   const { defaults, pending_request_id: pending } = status;
   if (pending && defaults) return { ...resumed(pending, defaults), kept: null };
-  const saved = { parameters: defaults ?? null, unfinished: null, kept: null };
+  const saved = { parameters: savedOf(status), unfinished: null, kept: null };
   const lost = readSavedSetup(account, status);
   if (!lost) return saved;
   const run = resumed(lost.request_id, lost.parameters);
-  const now = signatureOf(defaults);
+  const now = signatureOf(savedOf(status));
   const holds = lost.made_from === now || run.unfinished.signature === now;
   return holds ? { ...run, kept: null } : { ...saved, kept: run };
 }
@@ -66,15 +69,15 @@ export function signInKey({ catalog, connections }: ServerSetup): ComputeConnect
   return connections.find(({ id }) => id === catalog.ssh_connection_id);
 }
 
-function fieldsOf(parameters: AutomaticSetupParameters | null, address: string) {
+function fieldsOf(values: SavedSetupValues | undefined) {
   return {
-    address: parameters?.control.address ?? address,
-    port: String(parameters?.control.port ?? 22),
-    username: parameters?.control.username ?? '',
-    pool: parameters?.chat_network_pool ?? '',
-    dns: parameters?.dns_server ?? '',
-    blocked: parameters?.protected_cidrs.join('\n') ?? '',
-    slots: String(parameters?.slots ?? 2),
+    address: values?.control.address.trim() ?? '',
+    port: String(values?.control.port ?? 22),
+    username: values?.control.username ?? '',
+    pool: values?.chat_network_pool ?? '',
+    dns: values?.dns_server ?? '',
+    blocked: values?.protected_cidrs?.join('\n') ?? '',
+    slots: String(values?.slots ?? 2),
   };
 }
 type Fields = ReturnType<typeof fieldsOf>;
@@ -117,9 +120,7 @@ export function PrepareDialog({
 }) {
   const account = useSignedInAccount();
   const [start] = useState(() => startOf(setup, account));
-  const [fields, setFields] = useState(() =>
-    fieldsOf(start.parameters, setup.status.machine_defaults?.control.address?.trim() ?? ''),
-  );
+  const [fields, setFields] = useState(() => fieldsOf(start.parameters));
   const [unfinished, setUnfinished] = useState<ReturnType<typeof resumed>['unfinished'] | null>(
     start.unfinished,
   );
@@ -128,7 +129,7 @@ export function PrepareDialog({
   const [begun, setBegun] = useState(() =>
     [start.unfinished, start.kept?.unfinished].filter((one) => one != null),
   );
-  const [madeFrom] = useState(() => signatureOf(setup.status.defaults));
+  const [madeFrom] = useState(() => signatureOf(savedOf(setup.status)));
   const { busy, error, run, clear } = useAction();
   const sending = busy !== false;
   const mounted = useMountedRef();
@@ -231,7 +232,7 @@ export function PrepareDialog({
           <LastRun
             action="Use that run’s values"
             onAction={() => {
-              setFields(fieldsOf(kept.parameters, ''));
+              setFields(fieldsOf(kept.parameters));
               setUnfinished(kept.unfinished);
               setKept(null);
               clear();
