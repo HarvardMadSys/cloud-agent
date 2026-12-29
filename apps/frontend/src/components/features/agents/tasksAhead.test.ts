@@ -14,6 +14,7 @@ import { announceAgentSessionsChanged } from '@/lib/api/agentSessionEvents';
 import type { ShownTasks } from '@/lib/api/shownTasks';
 import { APIError } from '@/lib/utils/errors';
 import { recordedJob } from './adapt/recordedJob';
+import { createReadsPace, REFUSED_REST_MS } from './readsPace';
 import type { SidebarConversation } from './sidebar/useConversationList';
 import {
   AHEAD_RETRY_MS,
@@ -303,5 +304,37 @@ describe('a read ahead that fails', () => {
     vi.advanceTimersByTime(AHEAD_RETRY_MS);
     await read(rows);
     expect(shownTasks.get('a-1')).toBeDefined();
+  });
+});
+
+// Each at a day of its own, long before the other tests: a refusal is remembered for a day.
+describe('after an answer that there were too many requests', () => {
+  it('no task is read for a while, whatever the browser has on record', async () => {
+    vi.setSystemTime(Date.UTC(2020, 0, 1));
+    has('a-1');
+    has('b-1');
+    vi.mocked(getAgentJob).mockRejectedValueOnce(new APIError('busy', 'Too many', 429));
+    await read([row('a-1')]);
+    vi.mocked(getAgentJob).mockClear();
+    await read([row('b-1')]);
+    expect(getAgentJob).not.toHaveBeenCalled();
+    await vi.advanceTimersByTimeAsync(REFUSED_REST_MS);
+    expect(getAgentJob).toHaveBeenCalledWith('b-1');
+  });
+
+  it('the further pages of a long log wait too', async () => {
+    vi.setSystemTime(Date.UTC(2020, 0, 5));
+    has('a-1');
+    for (let id = 1; id <= PAGE + 1; id += 1) says('a-1', id, `Line ${id}`);
+    const answer = vi.mocked(listAgentThreadEvents).getMockImplementation()!;
+    vi.mocked(listAgentThreadEvents).mockImplementationOnce(async (...asked) => {
+      createReadsPace().refused();
+      return answer(...asked);
+    });
+    await read([row('a-1')]);
+    expect(listAgentThreadEvents).toHaveBeenCalledTimes(1);
+    await vi.advanceTimersByTimeAsync(REFUSED_REST_MS);
+    expect(listAgentThreadEvents).toHaveBeenCalledTimes(2);
+    expect(textsOf('a-1')).toHaveLength(PAGE + 1);
   });
 });

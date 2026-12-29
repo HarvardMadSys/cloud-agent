@@ -17,7 +17,7 @@ export const LIMITED_REQUESTS = 24;
 export const LIMITED_FOR_MS = 24 * 60 * 60_000;
 /** How long nothing is read ahead after a refusal. */
 export const REFUSED_REST_MS = 60_000;
-/** The reads of one task: its turn, its conversation and its events. */
+/** The reads a task needs at least: its turn, its conversation and a page of its events. */
 export const READS_PER_TASK = 3;
 /** The least a wait lasts, while the reads under way are not on record yet. */
 const SHORTEST_REST_MS = 250;
@@ -43,37 +43,65 @@ function kept(now: number): Kept {
   }
 }
 
+/** What this page has counted, whichever pace noted it. */
+let own: Kept = { sent: [], refusedAt: 0 };
+/** The requests in `own` by name and start: a new observer hears again of those before it. */
+const noted = new Map<string, number>();
+
+/** What is known now, by this page alone where the browser keeps nothing. */
+function known(now: number): Kept {
+  const shared = kept(now);
+  const mine = own.sent.filter((at) => at > now - PACE_SPAN_MS);
+  return {
+    sent: shared.sent.length >= mine.length ? shared.sent : mine,
+    refusedAt: Math.max(shared.refusedAt, own.refusedAt),
+  };
+}
+
+function keep(sent: readonly number[], refusedAt: number): void {
+  const before = known(Date.now());
+  own = {
+    sent: [...before.sent, ...sent].sort((a, b) => a - b),
+    refusedAt: Math.max(before.refusedAt, refusedAt),
+  };
+  try {
+    localStorage.setItem(STORE_KEY, JSON.stringify(own));
+  } catch {
+    // `own` has them.
+  }
+}
+
 export interface ReadsPace {
-  /** How long to wait before another task is read, 0 for not at all. */
-  rest: () => number;
+  /** How long to wait before `reads` more are sent, 0 for not at all. */
+  rest: (reads: number) => number;
   /** A task is read from now until the function returned is called. */
   begin: () => () => void;
+  /** A read was refused for being one too many, which not every browser has on record. */
+  refused: () => void;
   stop: () => void;
 }
 
 export function createReadsPace(): ReadsPace {
-  let own: Kept = { sent: [], refusedAt: 0 };
   let underWay = 0;
 
   function note(entries: readonly PerformanceEntry[]): void {
     const api = new URL(`${agentApiBase}/`, location.href).href;
     const seen = (entries as PerformanceResourceTiming[]).filter(
-      ({ initiatorType, name }) => initiatorType === 'fetch' && name.startsWith(api),
+      ({ initiatorType, name, startTime }) =>
+        initiatorType === 'fetch' && name.startsWith(api) && !noted.has(`${startTime} ${name}`),
     );
     if (!seen.length) return;
+    for (const { name, startTime } of seen) noted.set(`${startTime} ${name}`, startTime);
+    // One this old counts no longer, so it may be noted twice.
+    const old = performance.now() - PACE_SPAN_MS;
+    for (const [key, startTime] of noted) if (startTime < old) noted.delete(key);
     const now = Date.now();
-    const before = kept(now);
     const at = (time: number) => Math.min(now, Math.round(performance.timeOrigin + time));
     const refused = seen.filter(({ responseStatus }) => responseStatus === 429);
-    own = {
-      sent: [...before.sent, ...seen.map(({ startTime }) => at(startTime))].sort((a, b) => a - b),
-      refusedAt: Math.max(before.refusedAt, ...refused.map(({ responseEnd }) => at(responseEnd))),
-    };
-    try {
-      localStorage.setItem(STORE_KEY, JSON.stringify(own));
-    } catch {
-      // `own` has them.
-    }
+    keep(
+      seen.map(({ startTime }) => at(startTime)),
+      Math.max(0, ...refused.map(({ responseEnd }) => at(responseEnd))),
+    );
   }
 
   const observer =
@@ -83,15 +111,12 @@ export function createReadsPace(): ReadsPace {
   observer?.observe({ type: 'resource', buffered: true });
 
   return {
-    rest: () => {
+    rest: (reads) => {
       const now = Date.now();
-      const shared = kept(now);
-      const refusedAt = Math.max(shared.refusedAt, own.refusedAt);
+      const { sent, refusedAt } = known(now);
       if (now < refusedAt + REFUSED_REST_MS) return refusedAt + REFUSED_REST_MS - now;
-      const mine = own.sent.filter((at) => at > now - PACE_SPAN_MS);
-      const sent = shared.sent.length >= mine.length ? shared.sent : mine;
       const budget = now < refusedAt + LIMITED_FOR_MS ? LIMITED_REQUESTS : PACE_REQUESTS;
-      const over = sent.length + (underWay + 1) * READS_PER_TASK - budget;
+      const over = sent.length + underWay * READS_PER_TASK + reads - budget;
       if (over <= 0) return 0;
       const frees = sent[over - 1];
       return Math.max(SHORTEST_REST_MS, frees ? frees + PACE_SPAN_MS - now : 0);
@@ -102,6 +127,7 @@ export function createReadsPace(): ReadsPace {
         underWay -= 1;
       };
     },
+    refused: () => keep([], Date.now()),
     stop: () => observer?.disconnect(),
   };
 }
