@@ -2339,3 +2339,28 @@ msgstr "新固定的 Postgres 或 nginx 镜像：下一次部署会重启对应�
 #: ../developer/upgrade-notes.md:1079
 msgid "A note stays until every deployment has upgraded past it."
 msgstr "一条说明会一直保留，直到每个部署都升级到了它之后的版本。"
+
+msgid "An announcement is not sent twice"
+msgstr "公告不会重复发送"
+
+msgid ""
+"`0199_announcement_request_key` adds "
+"`agent_local_broadcasts.request_key`, with a unique index. It is empty "
+"for the messages the database already holds. The table has one row for "
+"each announcement, so the index is built at once, and the revision waits "
+"at most five seconds for the table's lock. The downgrade drops the "
+"column, and with it the protection of a send that is repeated."
+msgstr ""
+"`0199_announcement_request_key` 新增 `agent_local_broadcasts.request_key` "
+"及其唯一索引。数据库中已有的邮件在这一列上为空。该表每份公告只有一行，因此索引会立即建好；该修订等待这张表的锁最多五秒。降级会删除这一列，重试发送时的防重复保护也随之失去。"
+
+msgid ""
+"The same revision adds `sent_count`, `failed_count` and `skipped_count`, "
+"and counts the recipients of every finished announcement once (about 3 s "
+"for 20 announcements to 100,000 accounts each). The control plane being "
+"replaced serves on the new schema. Counts it does not store are counted "
+"when they are read."
+msgstr ""
+"同一修订还新增 `sent_count`、`failed_count` 和 "
+"`skipped_count`，并对每份已发送完成的公告统计一次收件人（20 份公告、每份 100,000 个账号时约需 3 "
+"秒）。被替换的控制平面可以在新的结构上继续提供服务。它没有存储的数字会在读取时统计。"

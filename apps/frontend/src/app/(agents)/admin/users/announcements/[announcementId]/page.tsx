@@ -8,6 +8,7 @@ import { ListArea } from '@/components/features/admin/list/ListHead';
 import { ListTable, RowLine, type ListColumn } from '@/components/features/admin/list/ListTable';
 import { ListWordsProvider } from '@/components/features/admin/list/listWords';
 import { useLocale } from '@/components/providers/LocaleProvider';
+import { About } from '@/components/ui/About';
 import { BackLink } from '@/components/ui/BackLink';
 import { EmptyState } from '@/components/ui/EmptyState';
 import { Fact, Facts } from '@/components/ui/Facts';
@@ -18,10 +19,11 @@ import { useConfirm } from '@/components/ui/useConfirm';
 import {
   RECIPIENT_PAGE,
   cancelMail,
+  type MailDetail,
   type MailEntry,
   type MailRecipient,
 } from '@/lib/api/accountAdmin';
-import type { Translator } from '@/lib/i18n/translate';
+import type { TranslationKey, Translator } from '@/lib/i18n/translate';
 import { useAction } from '@/lib/useAction';
 import { AccountName, useShownNames } from '../../../accountNames';
 import { AdminPage } from '../../../AdminPage';
@@ -34,7 +36,8 @@ import { AdminRequired, Time } from '../../../shared';
 import { useAdminRead } from '../../../useAdminRead';
 import { useUsersListWords } from '../../listWords';
 import { OffsetPager } from '../../OffsetPager';
-import { audience, MailState, RecipientState } from '../describe';
+import { audience, FailedCount, MailState, RecipientState } from '../describe';
+import { MailFrame } from '../MailFrame';
 
 /** The time it goes out, went out or was to go out. */
 function TimeFact({ entry }: { entry: MailEntry }) {
@@ -62,6 +65,65 @@ function TimeFact({ entry }: { entry: MailEntry }) {
   );
 }
 
+/** What became of it, so that the parts add up to everybody it was written to. */
+function OutcomeFact({ entry }: { entry: MailEntry }) {
+  const { t } = useLocale();
+  const { status, sent_count: sent, recipient_count: count } = entry;
+  const { failed_count: failed = 0, skipped_count: skipped = 0, erased_count: erased = 0 } = entry;
+  const label = t('adminAccounts.mail.accepted');
+  const without: Partial<Record<MailEntry['status'], TranslationKey>> = {
+    cancelled: 'adminAccounts.mail.never',
+    scheduled: 'adminAccounts.mail.notYet',
+  };
+  const reason = without[status] ?? (sent === undefined ? 'adminAccounts.mail.unread' : null);
+  if (reason)
+    return (
+      <Fact label={label} tone="muted">
+        {t(reason)}
+      </Fact>
+    );
+  const accepted = sent ?? 0;
+  const rest: [TranslationKey, number][] = [
+    ['adminAccounts.mail.failedCount', failed],
+    ['adminAccounts.mail.skippedCount', skipped],
+    ['adminAccounts.mail.erasedCount', erased],
+    [
+      'adminAccounts.mail.pendingCount',
+      status === 'sending' ? count - accepted - failed - skipped - erased : 0,
+    ],
+  ];
+  return (
+    <Fact
+      label={
+        <>
+          {label} <About name={label}>{t('adminAccounts.mail.acceptedAbout')}</About>
+        </>
+      }
+    >
+      {t('adminAccounts.mail.acceptedOf', { sent: accepted, count })}
+      {rest
+        .filter(([, some]) => some > 0)
+        .map(([key, some]) => (
+          <span key={key} className="block text-xs leading-5 text-secondary">
+            {t(key, { count: some })}
+          </span>
+        ))}
+    </Fact>
+  );
+}
+
+/** The mail as everybody gets it. */
+function Text({ detail }: { detail: MailDetail }) {
+  const { t } = useLocale();
+  return (
+    <Section id="mail-text" title={t('adminAccounts.mail.message')}>
+      <MailFrame subject={detail.broadcast.subject} html={detail.html ?? null}>
+        {t('adminAccounts.mail.unread')}
+      </MailFrame>
+    </Section>
+  );
+}
+
 function MessageFacts({ entry }: { entry: MailEntry }) {
   const { locale, t } = useLocale();
   return (
@@ -73,6 +135,7 @@ function MessageFacts({ entry }: { entry: MailEntry }) {
           count: entry.recipient_count,
         })}
       </Fact>
+      <OutcomeFact entry={entry} />
       <Fact label={t('adminAccounts.mail.by')}>
         {entry.created_by.startsWith('admin:') ? (
           <AccountName id={entry.created_by} localized />
@@ -127,7 +190,7 @@ function columnsOf(
 
 function People({
   rows,
-  cancelled,
+  entry,
   total,
   offset,
   onMove,
@@ -136,7 +199,7 @@ function People({
   onRetry,
 }: {
   rows: MailRecipient[] | null;
-  cancelled: boolean;
+  entry: MailEntry;
   total: number;
   offset: number;
   onMove: (offset: number) => void;
@@ -146,9 +209,14 @@ function People({
 }) {
   const { t } = useLocale();
   const shownAs = useShownNames((rows ?? []).map(keyOf));
+  const cancelled = entry.status === 'cancelled';
   const columns = useMemo(() => columnsOf(t, shownAs, cancelled), [t, shownAs, cancelled]);
   return (
-    <Section id="mail-people" title={t('adminAccounts.mail.people')}>
+    <Section
+      id="mail-people"
+      title={t('adminAccounts.mail.people')}
+      actions={<FailedCount entry={entry} />}
+    >
       <ListArea>
         <ListTable
           name="admin:announcement-people"
@@ -280,18 +348,21 @@ function Announcement({ id }: { id: string }) {
         {detail && (
           <div className={DETAIL_COLUMN}>
             <MessageFacts entry={detail.broadcast} />
-            <ListWordsProvider value={words}>
-              <People
-                rows={data?.detail?.recipients ?? null}
-                cancelled={detail.broadcast.status === 'cancelled'}
-                total={detail.total_recipients}
-                offset={offset}
-                onMove={setOffset}
-                loading={loading}
-                error={data ? null : error}
-                onRetry={retry}
-              />
-            </ListWordsProvider>
+            <div className="grid items-start gap-x-12 gap-y-9 xl:grid-cols-2">
+              <Text detail={detail} />
+              <ListWordsProvider value={words}>
+                <People
+                  rows={data?.detail?.recipients ?? null}
+                  entry={detail.broadcast}
+                  total={detail.total_recipients}
+                  offset={offset}
+                  onMove={setOffset}
+                  loading={loading}
+                  error={data ? null : error}
+                  onRetry={retry}
+                />
+              </ListWordsProvider>
+            </div>
           </div>
         )}
       </Outlined>
