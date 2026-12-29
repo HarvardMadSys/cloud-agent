@@ -28,7 +28,7 @@ _TOOLS_SQL = """
     LATERAL (
         SELECT COALESCE(BOOL_AND(call.clock = 'exact'), FALSE) AS exact,
                CASE WHEN BOOL_AND(call.ran IS NOT NULL) THEN (
-                   SELECT SUM(UPPER(busy) - LOWER(busy))::bigint
+                   SELECT COALESCE(SUM(UPPER(busy) - LOWER(busy)), 0)::bigint
                    FROM UNNEST(RANGE_AGG(call.ran)) AS busy
                ) WHEN COUNT(*) = 0 AND EXISTS (
                    SELECT FROM agent_spans WHERE attempt_id = a.id
@@ -47,6 +47,7 @@ _TOOLS_SQL = """
     ) AS tools
 """
 
+#: Up to ``$3`` attempts, and one row more for each turn that may have none.
 _TIMES_SQL = f"""
     SELECT job.id AS job_id, {_TIME_COLUMNS}
     FROM agent_jobs job
@@ -55,7 +56,7 @@ _TIMES_SQL = f"""
     LEFT JOIN {_TOOLS_SQL} ON TRUE
     WHERE job.id = ANY($1::text[]) AND job.user_id = $2 AND thread.deleted_at IS NULL
     ORDER BY job.id, a.attempt_no, a.id
-    LIMIT $3
+    LIMIT $3 + CARDINALITY($1)
 """
 
 _ATTEMPT_SQL = f"""

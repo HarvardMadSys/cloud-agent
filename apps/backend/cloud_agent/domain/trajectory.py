@@ -5,6 +5,8 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Literal
 
+from cloud_agent_shared.trajectory.records import ATTEMPT
+
 if TYPE_CHECKING:
     from datetime import datetime
 
@@ -56,4 +58,6 @@ class AttemptTrajectory:
         """How ``span`` stands, now that the attempt runs or has ended."""
         if span.state != "open" or self.time.status == "running":
             return span.state
-        return "left" if self.time.status == "finished" else "lost"
+        if self.time.status != "finished":
+            return "lost"
+        return "done" if span.no == ATTEMPT else "left"

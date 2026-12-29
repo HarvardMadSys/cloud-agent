@@ -19,8 +19,8 @@ class Trajectories(Protocol):
     ) -> dict[str, list[AttemptTime]]:
         """The attempts of each of the user's turns ``job_ids``, oldest first.
 
-        A turn that is not the user's, or that is in a deleted conversation, is left out. Reads up
-        to ``limit`` attempts, so an answer with as many can lack some.
+        A turn that is not the user's, or that is in a deleted conversation, is left out. An
+        answer with ``limit`` attempts or more can lack some.
         """
         ...
 
