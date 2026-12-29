@@ -34,7 +34,13 @@ export function WindowFigures({
 }) {
   const { summary, provided_cost: cost } = usage;
   const priced = showsCost(cost);
-  const ranking = { whole: summary, filters, costHint: priced ? costHint(cost) : '', onNarrow };
+  const ranking = {
+    whole: summary,
+    filters,
+    costHint: priced ? costHint(cost) : '',
+    unpriced: Boolean(cost?.unpriced_requests),
+    onNarrow,
+  };
   return (
     <>
       <Headline
@@ -89,11 +95,10 @@ function NotFinal({ summary }: { summary: AdminUsageAggregate }) {
 /** Under the figures and not beside the cost, where one more line would move the chart. */
 function NotInCost({ cost }: { cost: AdminUsageProvidedCost | null }) {
   if (!cost?.unpriced_requests || hasNoPrice(cost)) return null;
-  const { requests, unpriced_requests: unpriced } = cost;
+  const { unpriced_requests: unpriced } = cost;
   return (
     <p className={FINE_PRINT}>
-      Not in the cost: {number(unpriced)} of {number(requests)} requests, which{' '}
-      {unpriced === 1 ? 'has' : 'have'} no price.
+      Not in the cost: {number(unpriced)} request{unpriced === 1 ? '' : 's'} without a price.
     </p>
   );
 }

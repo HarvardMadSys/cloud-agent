@@ -993,15 +993,32 @@ describe('admin usage page', () => {
       const { figure, note } = await open(3);
       expect(figure).toHaveTextContent('$1.25');
       expect(note).toHaveTextContent('+25% from the previous 8 UTC days');
-      expect(
-        screen.getByText('Not in the cost: 3 of 12 requests, which have no price.'),
-      ).toBeInTheDocument();
+      expect(screen.getByText('Not in the cost: 3 requests without a price.')).toBeInTheDocument();
       expect(screen.getByText('Estimated cost')).toHaveAttribute(
         'title',
         expect.stringMatching(
           / 3 requests were for models without a listed price and add nothing\.$/,
         ),
       );
+    });
+
+    it('says in each ranking that its costs can be of a part, and only then', async () => {
+      await open(3);
+      for (const [title, noun] of [
+        ['Users', 'user'],
+        ['Models', 'model'],
+      ]) {
+        const ranking = within(screen.getByRole('region', { name: title }));
+        fireEvent.click(ranking.getByRole('button', { name: `About ${title}` }));
+        expect(await screen.findByRole('dialog')).toHaveTextContent(
+          `The estimated cost of a ${noun} leaves out requests without a price`,
+        );
+        fireEvent.keyDown(document.activeElement!, { key: 'Escape' });
+        await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+      }
+      cleanup();
+      await open(0);
+      expect(screen.queryByRole('button', { name: 'About Users' })).toBeNull();
     });
 
     it('compares it with no days before whose cost is unknown', async () => {

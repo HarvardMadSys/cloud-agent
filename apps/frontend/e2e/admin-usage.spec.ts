@@ -441,9 +441,7 @@ test.describe('on a phone', () => {
       provided_cost.unpriced_requests = 9;
     });
     await page.goto('/admin/usage');
-    await expect(
-      page.getByText('Not in the cost: 9 of 2,210 requests, which have no price.'),
-    ).toBeVisible();
+    await expect(page.getByText('Not in the cost: 9 requests without a price.')).toBeVisible();
     await page.getByRole('group', { name: 'Chart' }).getByRole('button', { name: 'Cost' }).tap();
     const days = page.getByRole('region', { name: 'Estimated cost per day' }).getByRole('link');
     await expect(days.first()).toHaveText('—', { useInnerText: true });
@@ -451,6 +449,25 @@ test.describe('on a phone', () => {
     await expect(days.nth(1)).toHaveAccessibleName(
       / · \$1\.20 estimated · 9 requests, 2 with no price$/,
     );
+    await expectNoSpill(page);
+  });
+
+  test('the cost of requests without a price is said in full on the narrowest phone', async ({
+    page,
+  }) => {
+    await routeAdminUsage(page, ({ provided_cost: cost }) => {
+      Object.assign(cost, {
+        cost_microusd: 0,
+        requests: 98_765_432,
+        unpriced_requests: 98_765_432,
+      });
+    });
+    await page.setViewportSize({ width: 320, height: 640 });
+    await page.goto('/admin/usage');
+    const note = page.getByText('98,765,432 requests, no price');
+    await expect(note).toBeVisible();
+    const box = (await note.boundingBox())!;
+    expect(box.x + box.width).toBeLessThanOrEqual(320 - 16);
     await expectNoSpill(page);
   });
 

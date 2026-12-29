@@ -198,16 +198,12 @@ function Tile({
             </span>
           )}
           {notes.map((note) => (
-            <Note key={note}>{note}</Note>
+            <span key={note}>{note}</span>
           ))}
         </span>
       }
     />
   );
-}
-
-function Note({ children }: { children: string }) {
-  return <span className="whitespace-nowrap">{children}</span>;
 }
 
 /** The strip while it is read. Its notes' words hold their room, however they wrap. */
@@ -250,10 +246,10 @@ function OutlineTile({
         <span className="relative block">
           <span className={`${NOTES} invisible`}>
             <span>
-              +00% from the <Note>{earlier}</Note>
+              +00% from the <span className="whitespace-nowrap">{earlier}</span>
             </span>
             {notes.map((note) => (
-              <Note key={note}>{note}</Note>
+              <span key={note}>{note}</span>
             ))}
           </span>
           <Bone className="absolute left-0 top-1 h-3 w-28 max-w-full" />
