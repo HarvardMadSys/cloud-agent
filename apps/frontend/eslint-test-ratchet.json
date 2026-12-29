@@ -8,10 +8,6 @@
       "rules": {
         "max-lines": ["error", { "max": 1200, "skipBlankLines": false, "skipComments": false }]
       }
-    },
-    {
-      "files": ["src/components/features/agents/adapt/adapt.test.ts"],
-      "rules": { "max-lines": ["error", { "max": 1254 }] }
     }
   ]
 }

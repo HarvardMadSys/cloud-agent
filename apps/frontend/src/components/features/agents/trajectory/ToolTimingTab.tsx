@@ -31,10 +31,10 @@ function Named({ name, note }: { name: TranslationKey; note?: TranslationKey }) 
   );
 }
 
-/** The call's start, duration, finish and timing source. */
+/** The call's start, duration, finish and timing source, and the end of what it left running. */
 export function ToolTimingRows({ step }: { step: TrajectoryStep }) {
   const t = useT();
-  const { clock, startedAt, finishedAt, durationMs, readMs } = step.timing;
+  const { clock, startedAt, finishedAt, durationMs, readMs, background } = step.timing;
   const source = clock === null ? undefined : SOURCE[clock];
   return (
     <Facts look="small">
@@ -51,6 +51,18 @@ export function ToolTimingRows({ step }: { step: TrajectoryStep }) {
       )}
       {finishedAt ? (
         <Fact label={t('stepDetails.finished')}>{recordedAt(finishedAt, t)}</Fact>
+      ) : null}
+      {background?.running ? (
+        <Fact label={t('stepDetails.background')}>{t('stepDetails.backgroundRunning')}</Fact>
+      ) : background ? (
+        <Fact
+          label={t('stepDetails.backgroundEnded')}
+          tone={background.endedAt ? 'default' : 'muted'}
+        >
+          {[recordedAt(background.endedAt, t), formatDuration(background.durationMs)]
+            .filter(Boolean)
+            .join(' · ')}
+        </Fact>
       ) : null}
       <Fact
         label={<Named name="stepDetails.timingSource" note={source?.note} />}

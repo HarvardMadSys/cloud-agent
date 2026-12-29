@@ -20,11 +20,11 @@ import {
   withoutRead,
   type StepsRead,
   type UnreadTurns,
-} from './conversation/stepsRead';
+} from './stepsRead';
 import { withWholePrompts } from './conversation/threadHistory';
 import { useThreadHistory, type ThreadHistoryControl } from './conversation/useThreadHistory';
-import { useTrajectoryLog, type TrajectoryLog } from './conversation/useTrajectoryLog';
-import { useTurnStream } from './conversation/useTurnStream';
+import { useTrajectoryLog, type TrajectoryLog } from './useTrajectoryLog';
+import { useTurnStream } from './useTurnStream';
 import { useAgentReads } from './AgentReadProvider';
 import { announceAgentSessionsChanged, onAgentSessionsChanged } from '@/lib/api/agentSessionEvents';
 import { pause } from '@/lib/api/reconnect';

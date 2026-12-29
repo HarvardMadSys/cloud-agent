@@ -13,7 +13,7 @@ import {
   displayHistoryTurn,
   projectThread,
   threadFacts,
-  transcriptRows,
+  rowsSoFar,
   type ThreadFacts,
 } from './threadAdapter';
 import { turnRows } from './turnRows';
@@ -83,7 +83,7 @@ export function createDisplayJobAdapter(): (job: AgentJobApi, options?: AdaptOpt
     const attempts = attemptsOf(trajectory, job.id);
     const loading = isLoading?.(job) === true;
     const rows = turnRows(attempts, job);
-    const shown = transcriptRows(rows, facts?.messagesByJob.get(job.id) ?? [], loading);
+    const shown = loading ? rowsSoFar(job, rows, facts?.messagesByJob.get(job.id) ?? []) : rows;
     // Most of what a turn records, such as a command's output while it runs, is in no row.
     if (!sameItems(events, shown)) events = shown;
     const source = thread?.forked_from;

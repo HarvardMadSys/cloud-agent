@@ -4,7 +4,7 @@ import { useEffect, useRef, useState } from 'react';
 
 import { streamTurn, type StreamedTurn, type TurnStreamListener } from '@/lib/api/agents';
 import { reconnectDelay, StreamRefusedError } from '@/lib/api/reconnect';
-import { isActiveJobState } from '../conversationJob';
+import { isActiveJobState } from './conversationJob';
 
 /**
  * Bounds of the ceiling of the pause before a turn's event stream is opened again; each pause is

@@ -40,6 +40,7 @@ import pytest
 import yaml
 from fastapi.routing import APIRoute
 from pydantic import TypeAdapter
+from tests.support.storage import partial_storage
 
 from cloud_agent.api._admitted_bodies import AdmittedBodyRoute
 
@@ -424,18 +425,18 @@ async def test_event_streams_also_tell_nginx_not_to_buffer_them() -> None:
     async def owns_job(**_scope: str) -> bool:
         return True
 
-    store = SimpleNamespace(conversation_queries=SimpleNamespace(owns_job=owns_job))
+    store = partial_storage(conversation_queries=SimpleNamespace(owns_job=owns_job))
     turn = await turn_stream.stream_turn_trajectory(
         job_id="j1",
         request=_Connected(),  # type: ignore[arg-type]
         user=owner,
-        store=store,  # type: ignore[arg-type]
+        store=store,
         signal=None,
     )
     change_stream = await changes.stream_owner_changes(
         request=_Connected(),  # type: ignore[arg-type]
         user=owner,
-        store=SimpleNamespace(conversation_queries=None),
+        store=partial_storage(conversation_queries=None),
         signal=OwnerChangeSignal(),
     )
     for response in (turn, change_stream):

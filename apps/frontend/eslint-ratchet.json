@@ -9,11 +9,16 @@
       "rules": { "complexity": "off" }
     },
     {
+      "files": ["src/components/features/agents/trajectory/AssistantStepDetails.tsx"],
+      "rules": { "complexity": ["error", 16] }
+    },
+    {
       "files": [
         "src/app/(agents)/admin/hosts/HostSettings.tsx",
         "src/app/(agents)/admin/measurements/SamplesPanel.tsx",
         "src/components/features/agents/conversation/NativeQuestionPrompt.tsx",
-        "src/components/features/agents/conversation/useNativeQuestions.ts"
+        "src/components/features/agents/conversation/useNativeQuestions.ts",
+        "src/components/features/agents/trajectory/TrajectoryInspector.tsx"
       ],
       "rules": { "complexity": ["error", 17] }
     },
@@ -33,7 +38,6 @@
         "src/app/(agents)/admin/measurements/present.ts",
         "src/components/features/agents/environment/EnvironmentDialog.tsx",
         "src/components/features/agents/environment/EnvironmentPicker.tsx",
-        "src/components/features/agents/trajectory/TrajectoryInspector.tsx",
         "src/lib/api/client.ts",
         "src/lib/workspaceLink.ts"
       ],
@@ -53,9 +57,7 @@
         "src/app/(agents)/admin/sandboxes/\\[sandboxId\\]/page.tsx",
         "src/components/features/agents/AgentNotifications.tsx",
         "src/components/features/agents/composer/ComposerPlusMenu.tsx",
-        "src/components/features/agents/sidebar/AccountMenu.tsx",
-        "src/components/features/agents/trajectory/AssistantStepDetails.tsx",
-        "src/lib/api/agents/events.ts"
+        "src/components/features/agents/sidebar/AccountMenu.tsx"
       ],
       "rules": { "complexity": ["error", 21] }
     },

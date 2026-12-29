@@ -158,7 +158,7 @@ it('says plainly that an attempt did not finish', () => {
 it('keeps every stored record in Raw', () => {
   open(attempt([...STAGES, ANSWER]), row(), 'raw');
 
-  expect(screen.getByText(/^3 stored records compose this step\./)).toBeInTheDocument();
+  expect(screen.getByText(/^3 entries compose this step\./)).toBeInTheDocument();
   expect(
     screen.getAllByRole('button', { name: /^#\d · event · / }).map((button) => button.textContent),
   ).toEqual([

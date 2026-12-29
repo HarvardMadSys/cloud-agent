@@ -469,16 +469,20 @@ integrations, resource and usage reads, workspace files, terminals and event
 streams. Keep endpoint paths, retries, credentials, cursors and notifications
 with the operation that owns them.
 
+`lib/trajectory/` holds a conversation's spans, and applies each record of a
+stream to them by the rules of `cloud_agent_shared/trajectory/spans.py`. Both
+are tested on the cases in `tests/fixtures/trajectory/`.
+
 Inside `components/features/agents/`, each concern has its own folder:
 
 | Folder | Responsibility |
 |---|---|
-| `adapt/` | The Job and Thread API-shape adapters, and the event, diff, resource and job-state readers they share |
+| `adapt/` | The Job and Thread API-shape adapters, Chat's rows of a turn's spans, and the event, diff and job-state readers they share |
 | `conversation/` | Transcript, turns, tool activity, turn navigation and the side chat |
 | `composer/` | Message input, the new-task composer, model and repository pickers, queued messages |
 | `sidebar/` | Conversation list, folders, search, archive and getting started |
 | `workspace/` | Workspace files and tabs, terminals, recorded diffs, temporary workspaces |
-| `trajectory/` | Trajectory view, step inspector, and the protocol and step projections |
+| `trajectory/` | Trajectory view, step inspector, and the steps made of a turn's spans |
 
 Feature areas such as `context/`, `environment/`, `fork/`, `goal/`, `mcp/` and
 `skills/` follow the same rule. The top level keeps what several folders share:

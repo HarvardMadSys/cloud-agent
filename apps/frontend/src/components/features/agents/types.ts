@@ -71,7 +71,7 @@ export type AgentEvent = RowPlace &
     | {
         kind: 'thinking';
         text: string;
-        /** Whether it is the model's summary of its reasoning, where the runtime tells the two apart. */
+        /** Whether it is the model's summary of its reasoning, if the runtime tells them apart. */
         summary?: boolean;
       }
     | {

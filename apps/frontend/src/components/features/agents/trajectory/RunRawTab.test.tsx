@@ -54,11 +54,11 @@ describe('the list of a run’s records', () => {
   it('names each by its number, kind and name, under the attempt it is of', () => {
     render(<Raw attempts={ATTEMPTS} />);
 
-    expect(screen.getByText('3 stored records for Run 3, grouped by attempt.')).toBeInTheDocument();
+    expect(screen.getByText('3 entries for Run 3, grouped by attempt.')).toBeInTheDocument();
     expect(
-      within(section('Attempt 1 · 1 record')).getByRole('button', { name: '#1 · text' }),
+      within(section('Attempt 1 · 1 entry')).getByRole('button', { name: '#1 · text' }),
     ).toHaveAttribute('aria-expanded', 'false');
-    const second = within(section('Attempt 2 · 2 records'));
+    const second = within(section('Attempt 2 · 2 entries'));
     expect(second.getByRole('button', { name: '#1 · text' })).toBeInTheDocument();
 
     fireEvent.click(second.getByRole('button', { name: '#2 · tool · Bash' }));

@@ -9,16 +9,15 @@ from __future__ import annotations
 import asyncio
 import json
 from dataclasses import replace
-from types import SimpleNamespace
 from typing import Any
 
 import pytest
 from tests.support.observers import subscribers
+from tests.support.storage import partial_storage
 from tests.support.trajectories import NOON, attempt
 
 from cloud_agent.api import _live_stream, turn_stream
-from cloud_agent.domain.trajectory import LogPlace, StoredRecord, TurnNews, TurnState
-from cloud_agent.ports.trajectories import OwnTurn
+from cloud_agent.domain.trajectory import LogPlace, OwnTurn, StoredRecord, TurnNews, TurnState
 from cloud_agent.workers.change_wakes import NotifyOutbox, ProcessWakes
 from cloud_agent.workers.job_event_signal import JobEventSignal
 from cloud_agent.workers.stop_notice import STOP_NOTICE
@@ -103,7 +102,7 @@ async def _open(turn: Turn, signal: JobEventSignal | None = None, **asked: Any) 
         job_id=JOB,
         request=Request(),  # type: ignore[arg-type]
         **{"last_event_id": None, "after": "0.0", "user": OWNER, "signal": signal} | asked,
-        store=SimpleNamespace(conversation_queries=turn, trajectories=turn),  # type: ignore[arg-type]
+        store=partial_storage(conversation_queries=turn, trajectories=turn),
     )
     return response.body_iterator
 

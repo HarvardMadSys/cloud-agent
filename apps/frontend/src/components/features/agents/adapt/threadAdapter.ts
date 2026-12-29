@@ -58,24 +58,25 @@ export function displayHistoryTurn(
     ...(goalTurn ? { goalTurn } : {}),
     ...(attachments ? { attachments } : {}),
     messages: storedMessages(job, messages, attempts, loading),
-    events: transcriptRows(turnRows(attempts, job), messages, loading),
+    events: loading ? rowsSoFar(job, turnRows(attempts, job), messages) : turnRows(attempts, job),
     startedAt: job.started_at,
     finishedAt: job.finished_at,
   };
 }
 
-/** A turn's rows, as its transcript shows them while the turn is `loading`. */
-export function transcriptRows(
-  projected: AgentEvent[],
+/** The rows to show below the stored `messages` of a turn that is still being read. */
+export function rowsSoFar(
+  { state }: Pick<AgentJobApi, 'state'>,
+  read: AgentEvent[],
   messages: AgentThreadMessageApi[],
-  loading: boolean,
 ): AgentEvent[] {
-  if (!loading) return projected;
+  const hasReplies = messages.some((message) => message.role === 'assistant');
+  // The last reply of a turn that is over comes after everything that was done in it.
+  if (hasReplies && !isActiveJobState(state)) return [];
   // Nothing says which stored message a text is: neither let the first replies that are read hide
   // the remaining stored ones, nor show the same text twice.
-  const hasReplies = messages.some((message) => message.role === 'assistant');
   const hasUsers = messages.some((message) => message.role === 'user');
-  return projected.filter(
+  return read.filter(
     (event) =>
       !(hasReplies && event.kind === 'message') && !(hasUsers && event.kind === 'user_message'),
   );

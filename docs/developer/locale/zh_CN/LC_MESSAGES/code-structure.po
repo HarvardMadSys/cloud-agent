@@ -1712,16 +1712,13 @@ msgstr ""
 "`components/` 下，浏览器工具和 API 客户端在 `lib/` "
 "下。仅服务端的集成放在现有的服务端模块里；浏览器组件不得把服务端凭据拉进自己的导入图。"
 
-#: ../developer/code-structure.md:271
-msgid ""
-"`lib/api/agents.ts` is the public API facade over the modules in "
-"`lib/api/agents/`: jobs, threads, sessions, goals, configuration, "
-"integrations, resource and usage reads, workspace files, terminals and "
-"event streams. Keep endpoint paths, retries, credentials, cursors and "
-"notifications with the operation that owns them."
-msgstr ""
-"`lib/api/agents.ts` 是公开的 API 门面，背后是 `lib/api/agents/` "
-"中的模块：任务、对话线程、会话、目标、配置、集成、资源和用量读取、工作区文件、终端和事件流。端点路径、重试、凭据、游标和通知都跟着拥有它们的操作走。"
+#: ../developer/code-structure.md
+msgid "`lib/api/agents.ts` is the public API facade over the modules in `lib/api/agents/`: jobs, threads, sessions, goals, configuration, integrations, resource and usage reads, workspace files, terminals and event streams. Keep endpoint paths, retries, credentials, cursors and notifications with the operation that owns them."
+msgstr "`lib/api/agents.ts` 是公开的 API 门面，背后是 `lib/api/agents/` 中的模块：任务、对话线程、会话、目标、配置、集成、资源和用量读取、工作区文件、终端和事件流。端点路径、重试、凭据、游标和通知都跟着拥有它们的操作走。"
+
+#: ../developer/code-structure.md
+msgid "`lib/trajectory/` holds a conversation's spans, and applies each record of a stream to them by the rules of `cloud_agent_shared/trajectory/spans.py`. Both are tested on the cases in `tests/fixtures/trajectory/`."
+msgstr "`lib/trajectory/` 保存对话的 span，并按 `cloud_agent_shared/trajectory/spans.py` 的规则把事件流中的每条记录应用到它们上。两边用 `tests/fixtures/trajectory/` 中的同一组用例测试。"
 
 #: ../developer/code-structure.md:277
 msgid "Inside `components/features/agents/`, each concern has its own folder:"
@@ -1736,10 +1733,8 @@ msgid "`adapt/`"
 msgstr ""
 
 #: ../developer/code-structure.md
-msgid ""
-"The Job and Thread API-shape adapters, and the event, diff, resource and "
-"job-state readers they share"
-msgstr "Job 和 Thread 两种 API 形状的 adapter，以及它们共用的事件、diff、资源和任务状态读取函数"
+msgid "The Job and Thread API-shape adapters, Chat's rows of a turn's spans, and the event, diff and job-state readers they share"
+msgstr "Job 和 Thread 两种 API 形状的 adapter，由一轮的 span 生成的 Chat 各行，以及它们共用的事件、diff 和任务状态读取函数"
 
 #: ../developer/code-structure.md
 msgid "`conversation/`"
@@ -1776,8 +1771,8 @@ msgid "Workspace files and tabs, terminals, recorded diffs, temporary workspaces
 msgstr "工作区文件和标签页、终端、记录下来的 diff、临时工作区"
 
 #: ../developer/code-structure.md
-msgid "Trajectory view, step inspector, and the protocol and step projections"
-msgstr "轨迹视图、步骤检查器，以及协议和步骤的投影"
+msgid "Trajectory view, step inspector, and the steps made of a turn's spans"
+msgstr "轨迹视图、步骤检查器，以及由一轮的 span 生成的步骤"
 
 #: ../developer/code-structure.md:288
 msgid ""

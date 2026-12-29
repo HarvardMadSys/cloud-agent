@@ -8,13 +8,14 @@ from unittest.mock import AsyncMock
 import pytest
 from fastapi import FastAPI
 from httpx import ASGITransport, AsyncClient
+from tests.support.storage import partial_storage
 from tests.support.trajectories import attempt, totals
 
 from cloud_agent.api import usage
 from cloud_agent.api._owner_auth import require_agent_owner
 from cloud_agent.api.deps import get_storage
 from cloud_agent.domain.attempt_totals import TOKEN_COUNTS
-from cloud_agent.ports.trajectories import OwnTurn
+from cloud_agent.domain.trajectory import OwnTurn
 
 VERSION = "00000000000000000042.999999"
 
@@ -29,7 +30,7 @@ def own_turn() -> AsyncMock:
 def app(own_turn):
     app = FastAPI()
     app.include_router(usage.router)
-    app.dependency_overrides[get_storage] = lambda: SimpleNamespace(
+    app.dependency_overrides[get_storage] = lambda: partial_storage(
         trajectories=SimpleNamespace(own_turn=own_turn)
     )
     app.dependency_overrides[require_agent_owner] = lambda: {"user_id": "owner"}

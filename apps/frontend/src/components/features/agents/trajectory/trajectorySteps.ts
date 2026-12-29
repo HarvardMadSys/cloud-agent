@@ -59,6 +59,8 @@ export interface StepTiming {
   durationMs: number | null;
   /** The time between the call and its result as they were read, where the sandbox timed it too. */
   readMs: number | null;
+  /** The work that went on after the call returned, and its end once that is known. */
+  background: { running: boolean; endedAt: string | null; durationMs: number | null } | null;
 }
 
 export interface HarnessMcpServer {
@@ -203,7 +205,7 @@ function keepUnchanged(before: TrajectoryStep[], steps: TrajectoryStep[]): Traje
   });
 }
 
-export type StepsReader = (trajectory: Trajectory, rows: readonly StepTurn[]) => TrajectoryStep[];
+type StepsReader = (trajectory: Trajectory, rows: readonly StepTurn[]) => TrajectoryStep[];
 
 /** Reads a conversation's steps again and again, each time only of the turns that changed. */
 export function createStepsReader(): StepsReader {
