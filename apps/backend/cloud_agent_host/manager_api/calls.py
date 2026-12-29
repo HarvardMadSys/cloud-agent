@@ -11,7 +11,9 @@ from typing import TYPE_CHECKING, Any
 from fastapi import HTTPException
 from fastapi.responses import StreamingResponse
 
+from cloud_agent_host.refused_call import Refused
 from cloud_agent_host.session_lifecycle import MANAGER_STOPPING, SessionLeaseLost
+from cloud_agent_shared.contract.manager_workspaces import TOO_MANY
 from cloud_agent_shared.log_context import carry
 
 if TYPE_CHECKING:
@@ -199,9 +201,8 @@ class _CommandSlots:
         with self._lock:
             held = self._running.get(workspace_id, 0)
             if held >= self._per_workspace or sum(self._running.values()) >= self._total:
-                raise HTTPException(
-                    status_code=429,
-                    detail="too many workspace commands are running; retry when one finishes",
+                raise Refused(
+                    TOO_MANY, "too many workspace commands are running; retry when one finishes"
                 )
             self._running[workspace_id] = held + 1
         returned = False
