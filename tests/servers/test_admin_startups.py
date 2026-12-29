@@ -16,7 +16,7 @@ from tests.support.services import use_services
 from cloud_agent.api import admin_startups
 from cloud_agent.api.deps import get_storage
 from cloud_agent.domain.cursors import cursor_scope, encode_cursor
-from cloud_agent.ports.admin_queries import StartupWindowTooWide
+from cloud_agent.domain.startups import StartupWindowTooWide
 from cloud_agent.schemas.admin_startups import (
     AdminStartupList,
     AdminStartupSummary,

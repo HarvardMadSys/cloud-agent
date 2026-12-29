@@ -25,21 +25,10 @@ if TYPE_CHECKING:
         RunCursor,
         RunFilters,
     )
-    from cloud_agent.schemas.admin_startups import (
-        AdminStartupList,
-        AdminStartupSummary,
-        StartupCursor,
-        StartupFilters,
-        StartupListFilters,
-    )
 
 
 class UsageQueryUnavailable(Exception):
     """The usage could not be read in time."""
-
-
-class StartupWindowTooWide(Exception):
-    """The window has more startups than can be summed up in time."""
 
 
 #: What usage can be summed by. ``bucket`` is the UTC day, week or month a turn was created in, and
@@ -109,39 +98,6 @@ class AdminRunQueries(Protocol):
 
     async def attempts(self, job_id: str) -> list[dict[str, Any]]:
         """Read execution identities and their server names, without credentials or failure text."""
-        ...
-
-
-class AdminStartupQueries(Protocol):
-    """How turns start, from the stages recorded of every attempt."""
-
-    async def summary(
-        self, *, filters: StartupFilters, since: datetime, until: datetime
-    ) -> AdminStartupSummary:
-        """Sum up the startups of the attempts claimed in ``[since, until)``.
-
-        The stages alone are from one startup in some, when there are very many, and the answer
-        says in how many.
-
-        Raises:
-            StartupWindowTooWide: If the window has too many to read in time.
-        """
-        ...
-
-    async def list_startups(
-        self,
-        *,
-        filters: StartupListFilters,
-        since: datetime | None,
-        until: datetime,
-        cursor: StartupCursor | None,
-        limit: int,
-    ) -> AdminStartupList:
-        """The startups of the attempts claimed in ``[since, until)``, and a keyset page of them.
-
-        An attempt whose process never started has none. A page looks at a bounded number of
-        attempts: with a filter that few pass it can be short, or empty, and still have a cursor.
-        """
         ...
 
 

@@ -7,14 +7,13 @@ its host's, and one whose beginning was not told has none.
 from __future__ import annotations
 
 from collections import Counter
-from typing import TYPE_CHECKING, Any, Final, override
+from typing import TYPE_CHECKING, Any, Final
 
 import asyncpg
 
 from cloud_agent.domain.cursors import cursor_scope, encode_cursor
-from cloud_agent.domain.startups import recorded_as, stage_part
+from cloud_agent.domain.startups import StartupWindowTooWide, recorded_as, stage_part
 from cloud_agent.domain.trajectory import stage_standing
-from cloud_agent.ports.admin_queries import AdminStartupQueries, StartupWindowTooWide
 from cloud_agent.schemas.admin_startups import (
     NOT_RECORDED,
     AdminStartup,
@@ -188,17 +187,24 @@ _LIST_SQL = f"""
 _WALKED_TO_SQL = f"{_WALK_SQL} OFFSET $9::bigint - 1 LIMIT 1"
 
 
-class PostgresAdminStartupQueries(AdminStartupQueries):
+class PostgresAdminStartupQueries:
     """Bounded reads of the recorded startups across every owner."""
 
     def __init__(self, pool: asyncpg.Pool) -> None:
         """Use the Agent database's existing connection pool."""
         self._pool = pool
 
-    @override
     async def summary(
         self, *, filters: StartupFilters, since: datetime, until: datetime
     ) -> AdminStartupSummary:
+        """Sum up the startups of the attempts claimed in ``[since, until)``.
+
+        The stages alone are from one startup in some, when there are very many, and the answer
+        says in how many.
+
+        Raises:
+            StartupWindowTooWide: If the window has too many to read in time.
+        """
         attempts, one_in = 0, 1
         figures: list[asyncpg.Record] = []
         stages: list[asyncpg.Record] = []
@@ -246,7 +252,6 @@ class PostgresAdminStartupQueries(AdminStartupQueries):
             stages=_in_order(stages),
         )
 
-    @override
     async def list_startups(
         self,
         *,
@@ -256,6 +261,11 @@ class PostgresAdminStartupQueries(AdminStartupQueries):
         cursor: StartupCursor | None,
         limit: int,
     ) -> AdminStartupList:
+        """The startups of the attempts claimed in ``[since, until)``, and a keyset page of them.
+
+        An attempt whose process never started has none. A page looks at a bounded number of
+        attempts: with a filter that few pass it can be short, or empty, and still have a cursor.
+        """
         state, statuses = (None, None) if filters.state is None else recorded_as(filters.state)
         walk = (
             since,

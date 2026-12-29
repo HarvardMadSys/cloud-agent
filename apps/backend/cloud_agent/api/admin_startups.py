@@ -8,10 +8,10 @@ from fastapi import Depends, HTTPException, Query
 from pydantic import AwareDatetime  # noqa: TC002 — FastAPI resolves this at runtime.
 
 from cloud_agent.api._admin_router import admin_router
-from cloud_agent.api.deps import get_storage, require_store
+from cloud_agent.api.deps import get_required_storage
 from cloud_agent.api.errors import typed_error
 from cloud_agent.domain.cursors import cursor_scope, decode_cursor
-from cloud_agent.ports.admin_queries import StartupWindowTooWide
+from cloud_agent.domain.startups import StartupWindowTooWide
 from cloud_agent.schemas.admin_observability import resolve_run_window
 from cloud_agent.schemas.admin_startups import (
     AdminStartupList,
@@ -27,19 +27,11 @@ from cloud_agent_shared.storable_fields import (
 )
 
 if TYPE_CHECKING:
-    from cloud_agent.ports.admin_queries import AdminStartupQueries
     from cloud_agent.storage.assembly import Storage
 
 _OR_UNKNOWN = "`unknown` selects the startups it was not recorded for."
 
 router = admin_router("/admin/agent/startups")
-
-
-def get_admin_startup_queries(
-    store: Storage | None = Depends(get_storage),
-) -> AdminStartupQueries:
-    """The one capability these routes reach the storage layer for."""
-    return require_store(store).admin_startups
 
 
 @router.get("", response_model=AdminStartupList)
@@ -57,7 +49,7 @@ async def list_admin_startups(
     attempt_id: DbBigint | None = Query(None, ge=1),
     cursor: str | None = Query(None, max_length=2048),
     limit: int = Query(50, ge=1, le=200),
-    queries: AdminStartupQueries = Depends(get_admin_startup_queries),
+    store: Storage = Depends(get_required_storage),
 ) -> AdminStartupList:
     """List startups, newest first, of the last seven days unless a window is given.
 
@@ -82,7 +74,7 @@ async def list_admin_startups(
         )
     except ValueError as exc:
         raise HTTPException(status_code=422, detail=str(exc)) from None
-    return await queries.list_startups(
+    return await store.admin_startups.list_startups(
         filters=filters, since=begin, until=end, cursor=parsed, limit=limit
     )
 
@@ -96,7 +88,7 @@ async def summarize_admin_startups(
     execution_profile: str | None = Query(None, max_length=64),
     path: str | None = Query(None, max_length=128, description=_OR_UNKNOWN),
     host: str | None = Query(None, max_length=256),
-    queries: AdminStartupQueries = Depends(get_admin_startup_queries),
+    store: Storage = Depends(get_required_storage),
 ) -> AdminStartupSummary:
     """Count the startups of a window, and say how long they and their stages took."""
     filters = StartupFilters(
@@ -111,7 +103,7 @@ async def summarize_admin_startups(
     except ValueError as exc:
         raise HTTPException(status_code=422, detail=str(exc)) from None
     try:
-        return await queries.summary(filters=filters, since=begin, until=end)
+        return await store.admin_startups.summary(filters=filters, since=begin, until=end)
     except StartupWindowTooWide:
         raise typed_error(
             422,

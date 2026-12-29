@@ -1,4 +1,4 @@
-"""Which part of the service ran a stage of a startup, and how one that stands so is stored."""
+"""What the reads of startups go by: which part ran a stage, and how one that stands so is stored."""
 
 from __future__ import annotations
 
@@ -19,6 +19,10 @@ MANAGER_CALLS: Final = frozenset({"supervisor_acquire", "resident_start"})
 
 #: What an attempt's row may say, by the ``CHECK`` on its status.
 ATTEMPT_STATUSES: Final = ("running", "finished", "superseded", "aborted")
+
+
+class StartupWindowTooWide(Exception):
+    """The window has more startups than can be summed up in time."""
 
 
 def stage_part(within: str | None) -> StagePart:

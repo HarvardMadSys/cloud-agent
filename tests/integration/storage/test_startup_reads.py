@@ -14,8 +14,8 @@ from tests.support.attempt_ledger import seed_attempt
 
 from cloud_agent.domain.cursors import cursor_scope, decode_cursor
 from cloud_agent.domain.execution import ReportedEvent
+from cloud_agent.domain.startups import StartupWindowTooWide
 from cloud_agent.domain.trajectory_events import EventReader
-from cloud_agent.ports.admin_queries import StartupWindowTooWide
 from cloud_agent.schemas.admin_startups import (
     StartupCursor,
     StartupFilters,

@@ -112,7 +112,6 @@ if TYPE_CHECKING:
     )
     from cloud_agent.ports.admin_queries import (
         AdminRunQueries,
-        AdminStartupQueries,
         AdminUsageQueries,
     )
     from cloud_agent.ports.change_wakes import ChangeWakes
@@ -223,6 +222,6 @@ class Storage:
         self.admin_overview = PostgresAdminOverviewQueries(pool)
         self.admin_runs: AdminRunQueries = PostgresAdminRunQueries(pool)
         self.admin_sandboxes = PostgresAdminSandboxQueries(pool)
-        self.admin_startups: AdminStartupQueries = PostgresAdminStartupQueries(pool)
+        self.admin_startups = PostgresAdminStartupQueries(pool)
         self.admin_usage: AdminUsageQueries = PostgresAdminUsageQueries(pool)
         self.metrics: MetricsQueries = PostgresMetricsQueries(pool)
