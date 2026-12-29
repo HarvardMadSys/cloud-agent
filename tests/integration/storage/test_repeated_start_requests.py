@@ -7,6 +7,7 @@ from typing import TYPE_CHECKING, Any
 
 import pytest
 from tests.support.agent_jobs import (
+    as_released_by,
     claim_job,
     expire_attempt,
     reserve_shared_chat,
@@ -234,25 +235,6 @@ async def _age(pool, claim: dict, by: str) -> None:
     )
 
 
-async def _as_released_by(pool, claim: dict, release: str) -> None:
-    """Leave of the attempt's reason only what a control plane of that release wrote.
-
-    An earlier one wrote no ``release_reason``. The reason in the event is changed for this one,
-    to show that the claim does not read it.
-    """
-    if release == "earlier":
-        assert await pool.fetchval(
-            "UPDATE agent_attempts SET release_reason = NULL WHERE id = $1 RETURNING TRUE",
-            claim["attempt_id"],
-        )
-    else:
-        assert await pool.fetchval(
-            """UPDATE agent_job_events SET payload = '{"reason": "not_read"}'
-            WHERE attempt_id = $1 AND event_type = 'attempt_aborted' RETURNING TRUE""",
-            claim["attempt_id"],
-        )
-
-
 @pytest.mark.parametrize(
     "releases",
     [
@@ -277,7 +259,7 @@ async def test_a_claim_says_how_often_its_sandbox_manager_was_away(
         ("sandbox_manager_unavailable", 3, 960),
     ):
         await _release(job_store, claim, reason)
-        await _as_released_by(job_pool, claim, next(by))
+        await as_released_by(job_pool, claim["attempt_id"], next(by))
         await _age(job_pool, claim, "4 minutes")
         claim = await _claim(job_store)
         assert claim["unserved_attempts"] == before
@@ -287,7 +269,7 @@ async def test_a_claim_says_how_often_its_sandbox_manager_was_away(
     # A new absence, an hour after the last one.
     for before, seconds in ((4, 0), (5, 240)):
         await _release(job_store, claim, "sandbox_manager_unavailable")
-        await _as_released_by(job_pool, claim, next(by))
+        await as_released_by(job_pool, claim["attempt_id"], next(by))
         claim = await _claim(job_store)
         assert claim["unserved_attempts"] == before
         assert claim["unserved_seconds"] == pytest.approx(seconds, abs=30)
