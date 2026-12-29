@@ -6,8 +6,9 @@ from typing import TYPE_CHECKING, Any
 
 from cloud_agent_host import sandbox_manager_profiling_policy
 from cloud_agent_host.archive.sandbox_archive_s3 import SandboxArchiveConfigError
-from cloud_agent_host.manager_api.routing import Refused, route, serves
+from cloud_agent_host.manager_api.routing import route, serves
 from cloud_agent_host.network.guest_network_resync import resync_interval
+from cloud_agent_host.refused_call import Refused
 from cloud_agent_host.terminal_session import _TerminalLimits
 from cloud_agent_shared.contract.call import CONFLICT, INVALID
 from cloud_agent_shared.contract.manager_host import (

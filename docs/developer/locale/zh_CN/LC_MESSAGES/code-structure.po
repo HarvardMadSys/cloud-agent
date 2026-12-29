@@ -1088,15 +1088,17 @@ msgstr "轮次的认领、它的 worker HTTP 调用和事件上传"
 
 #: ../developer/code-structure.md
 msgid ""
-"`sandbox_manager_client`, `sandbox_manager_profiling_policy`, "
-"`operation_call`, `measurement_delivery`"
+"`sandbox_manager_client`, `refused_call`, "
+"`sandbox_manager_profiling_policy`, `operation_call`, "
+"`measurement_delivery`"
 msgstr ""
 
 #: ../developer/code-structure.md
 msgid ""
-"The runner's client for the Sandbox Manager, the manager's copy of the "
-"profiling policy, and call measurements and their delivery"
-msgstr "runner 访问 Sandbox Manager 的客户端、Sandbox Manager 持有的性能剖析策略副本，以及调用测量数据及其投递"
+"The runner's client for the Sandbox Manager, the manager's answer when it "
+"declines a call, its copy of the profiling policy, and call measurements and "
+"their delivery"
+msgstr "runner 访问 Sandbox Manager 的客户端、Sandbox Manager 拒绝调用时的应答、它持有的性能剖析策略副本，以及调用测量数据及其投递"
 
 #: ../developer/code-structure.md
 msgid ""

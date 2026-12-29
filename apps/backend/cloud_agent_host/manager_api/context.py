@@ -28,8 +28,8 @@ from cloud_agent_host.driver_errors import (
 )
 from cloud_agent_host.environment_preparation import EnvironmentPreparation, EnvironmentScriptFailed
 from cloud_agent_host.logging_utils import get_logger
-from cloud_agent_host.manager_api.routing import Refused
 from cloud_agent_host.operation_call import SandboxManagerCall
+from cloud_agent_host.refused_call import Refused
 from cloud_agent_host.retained_workspace import NOT_BEGUN, SAVE_S, RetainedWorkspaceError
 from cloud_agent_host.session_lifecycle import (
     CHECKPOINT_VALID_HEADER,
