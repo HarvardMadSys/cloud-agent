@@ -46,10 +46,11 @@ export const environmentEditorEn = english({
   'environment.saveAndTest': 'Save and test',
   'environment.runTest': 'Test',
   'environment.savedElsewhere':
-    'This was changed elsewhere. You now see version {revision} with your changes. Check it, then try again.',
-  'environment.changedInBoth': 'Changed in both places: {fields}. Saving keeps yours.',
-  'environment.secretsElsewhere': 'Secrets replaced elsewhere: {names}.',
-  'environment.secretsRemoved': 'Secrets removed elsewhere: {names}.',
+    'A newer version was saved. You now see version {revision}, and your changes are kept. Check it, then try again.',
+  'environment.changedInBoth': 'Also changed there: {fields}. Saving keeps yours.',
+  'environment.unsureSecrets': 'May have changed there too: {names}. Saving keeps yours.',
+  'environment.secretsElsewhere': 'Secrets replaced there: {names}.',
+  'environment.secretsRemoved': 'Secrets removed there: {names}.',
   'environment.goneElsewhere':
     'This environment is no longer available and cannot be saved. Copy what you still need.',
   'environment.unsaved': 'Unsaved changes',

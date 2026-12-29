@@ -62,11 +62,12 @@ function keepTypedVariables(
       if (asked.includes(row)) return base ? [base] : [];
       if (base && row.operation === 'keep' && !typedBack(row, asked, base))
         // Kept but for its phase or type: the value is the server's.
-        return [{ ...base, phase: row.phase, secret: row.secret || base.secret }];
+        return [{ ...base, ...keptKind(row, asked, base) }];
       if (base)
         return [
           {
             ...row,
+            ...keptKind(row, asked, base),
             operation: row.operation === 'keep' ? 'replace' : row.operation,
             ...originalOf(base),
           },
@@ -85,6 +86,16 @@ function keepTypedVariables(
           : variable,
       ),
   ];
+}
+
+/** The phase and the type of a row: each the server's, unless it was changed after the request. */
+function keptKind(row: VariableEdit, asked: VariableEdit[], base: VariableEdit) {
+  const sent = asked.find(({ name, operation }) => name === row.name && operation !== 'remove');
+  let secret = row.secret || base.secret;
+  // A value typed for a Secret is never saved as plain text, whichever side made it one.
+  if (row.operation === 'replace') secret = row.secret || (base.secret && !sent?.secret);
+  else if (row.secret === sent?.secret) secret = base.secret;
+  return { phase: row.phase === sent?.phase ? base.phase : row.phase, secret };
 }
 
 /**

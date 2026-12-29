@@ -19,11 +19,13 @@ const LABELS = {
 const refusedWith = (cause: unknown, status: number) =>
   cause instanceof APIError && cause.statusCode === status;
 
-function notice(t: Translator, revision: number, { fields, variables, secrets, removed }: Rebased) {
+function notice(t: Translator, revision: number, rebased: Rebased) {
+  const { fields, variables, secrets, removed, unsure } = rebased;
   const both = [...fields.map((field) => t(LABELS[field])), ...variables].join(', ');
   return [
     t('environment.savedElsewhere', { revision }),
     both && t('environment.changedInBoth', { fields: both }),
+    unsure.length > 0 && t('environment.unsureSecrets', { names: unsure.join(', ') }),
     secrets.length > 0 && t('environment.secretsElsewhere', { names: secrets.join(', ') }),
     removed.length > 0 && t('environment.secretsRemoved', { names: removed.join(', ') }),
   ]
@@ -60,15 +62,16 @@ export function useNewestVersion(
       const newest: EnvironmentConfig | undefined = versions[0];
       if (newest?.archived) throw new Refusal('environment.goneElsewhere');
       if (!newest || newest.revision <= revision) throw cause;
-      // As far as the history tells: it holds 50 versions, and a restore names no variables.
-      const replaced = versions
-        .filter((version) => version.revision > revision)
-        .flatMap((version) => version.changes)
-        .flatMap(({ operation, secret, name }) =>
-          operation === 'replace' && secret && name ? [name] : [],
-        );
+      const since = versions.filter((version) => version.revision > revision);
+      const changes = since.flatMap((version) => version.changes);
+      // It holds 50 versions, and a restore names no variables.
+      const complete =
+        since.length < versions.length && !changes.some(({ operation }) => operation === 'restore');
+      const replaced = changes.flatMap(({ operation, secret, name }) =>
+        operation === 'replace' && secret && name ? [name] : [],
+      );
       const fresh = savedForm(newest);
-      const rebased = rebaseForm(base.current, form.current, fresh, new Set(replaced));
+      const rebased = rebaseForm(base.current, form.current, fresh, new Set(replaced), complete);
       base.current = fresh;
       show(rebased.form);
       throw new Error(notice(t, newest.revision, rebased));

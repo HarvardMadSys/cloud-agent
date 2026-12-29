@@ -98,9 +98,9 @@ it('moves the form to the version saved elsewhere, and saves only once asked aga
   press('Save and test');
   const alert = await screen.findByRole('alert');
   expect(alert.textContent?.split('\n')).toEqual([
-    'This was changed elsewhere. You now see version 2 with your changes. Check it, then try again.',
-    'Changed in both places: Install script. Saving keeps yours.',
-    'Secrets replaced elsewhere: TOKEN.',
+    'A newer version was saved. You now see version 2, and your changes are kept. Check it, then try again.',
+    'Also changed there: Install script. Saving keeps yours.',
+    'Secrets replaced there: TOKEN.',
   ]);
   expect(name()).toHaveValue('Renamed');
   expect(screen.getByLabelText('Install script')).toHaveValue('pnpm i');
@@ -157,8 +157,51 @@ it.each([
   expect(screen.getByLabelText('Install script')).toHaveValue('pnpm i');
   // It still names the version it came from, so the next Save is no overwrite either.
   press('Save');
-  expect(await screen.findByText(/Changed in both places: Install script/)).toBeInTheDocument();
+  expect(await screen.findByText(/Also changed there: Install script/)).toBeInTheDocument();
   expect(vi.mocked(saveEnvironment).mock.calls.map(([sent]) => sent.revision)).toEqual([1, 1]);
+});
+
+it('moves an unchanged form to the newest version when its test is refused', async () => {
+  savedElsewhere({ setup_script: 'yarn' });
+  vi.mocked(testEnvironment).mockImplementation(async (_, revision) => {
+    if (revision !== versions[0].revision) throw conflict();
+    return { id: 'run', state: 'queued', steps: [] } as never;
+  });
+  open();
+  press('Test');
+  expect(await screen.findByRole('alert')).toHaveTextContent('You now see version 2');
+  expect(testEnvironment).toHaveBeenCalledOnce();
+  press('Test');
+  await waitFor(() => expect(testEnvironment).toHaveBeenLastCalledWith('env', 2, 0));
+  await waitFor(() => expect(screen.queryByRole('alert')).toBeNull());
+  expect(saveEnvironment).not.toHaveBeenCalled();
+  tab('Scripts');
+  expect(screen.getByLabelText('Install script')).toHaveValue('yarn');
+});
+
+const restored = { operation: 'restore', source_revision: 1 };
+it.each([
+  ['a version was restored since', () => savedElsewhere({ changes: [restored] as never })],
+  ['the history does not reach back', () => void (versions = [version(opened, { revision: 60 })])],
+])('says that a Secret typed here may have changed when %s', async (_, happened) => {
+  happened();
+  open();
+  fireEvent.change(screen.getByLabelText('Value TOKEN'), { target: { value: 'typed-secret' } });
+  press('Save');
+  expect(await screen.findByRole('alert')).toHaveTextContent(
+    'May have changed there too: TOKEN. Saving keeps yours.',
+  );
+  expect(screen.getByLabelText('Value TOKEN')).toHaveValue('typed-secret');
+});
+
+it('says nothing of another place when its own save had lost its answer', async () => {
+  versions = [version({ ...opened, revision: 2, setup_script: 'pnpm i' }), version(opened)];
+  open();
+  typeScript('pnpm i --prod');
+  press('Save');
+  const alert = await screen.findByRole('alert');
+  expect(alert).toHaveTextContent('Also changed there: Install script. Saving keeps yours.');
+  expect(alert).not.toHaveTextContent(/elsewhere|both places/);
 });
 
 it('says why a name was refused while the version is still the newest', async () => {

@@ -21,7 +21,6 @@ export function HistoryTab({
   busy,
   restoring,
   setRestoring,
-  onNewest,
   adopt,
   perform,
   focusHistoryTab,
@@ -34,7 +33,6 @@ export function HistoryTab({
   /** The revision whose restore is being confirmed. */
   restoring: number | null;
   setRestoring: (revision: number | null) => void;
-  onNewest: <T>(request: Promise<T>) => Promise<T>;
   adopt: (next: EnvironmentConfig) => void;
   perform: Action<never>['run'];
   /** The History tab stays while the history is read again. */
@@ -110,9 +108,7 @@ export function HistoryTab({
                 onRestore={() =>
                   void perform(async () => {
                     adopt(
-                      await onNewest(
-                        restoreEnvironment(value.id!, value.revision, version.revision, global),
-                      ),
+                      await restoreEnvironment(value.id!, value.revision, version.revision, global),
                     );
                     setRestoring(null);
                     // The history is read again, without the confirmation.
