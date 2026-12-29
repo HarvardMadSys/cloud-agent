@@ -15,7 +15,13 @@ from cloud_agent.source_control.entitlement import RepoAccessUnavailable
 
 @pytest.mark.parametrize(
     ("kind", "status"),
-    [("invalid", 400), ("forbidden", 403), ("not_found", 404), ("conflict", 409)],
+    [
+        ("invalid", 400),
+        ("forbidden", 403),
+        ("not_found", 404),
+        ("conflict", 409),
+        ("unprocessable", 422),
+    ],
 )
 def test_a_refusal_answers_its_kinds_status_in_the_envelope(kind, status) -> None:
     answer = as_http_exception(Refused(kind, "invalid_request", "No."))
@@ -28,6 +34,8 @@ def test_an_outage_is_a_503_and_a_type_may_name_its_own_status() -> None:
     assert as_http_exception(Unavailable("sandbox_host_unavailable", "Down.")).status_code == 503
     for error_type in ("invalid_native_fork_receipt", "invalid_rewrite", "rewrite_provider_failed"):
         assert as_http_exception(Unavailable(error_type, "Mismatch.")).status_code == 502
+    slow = Unavailable("model_connection_verification_timeout", "Slow.")
+    assert as_http_exception(slow).status_code == 504
     for error_type in ("invalid_project", "memory_invalid", "ssh_server_unavailable"):
         assert as_http_exception(Refused("invalid", error_type, "No.")).status_code == 422
 

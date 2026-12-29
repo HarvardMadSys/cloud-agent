@@ -2,6 +2,7 @@
 import { answerQueue, pageConfig } from '@/test/jobDetailPage';
 import { displayJob } from '@/test/displayJob';
 import { terminal, openedTerminal } from '@/test/terminals';
+import '@/test/panelsLoaded';
 import '@testing-library/jest-dom/vitest';
 
 import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';

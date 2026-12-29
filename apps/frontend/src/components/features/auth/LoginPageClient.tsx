@@ -6,6 +6,7 @@ import { LocalLogin } from '@/components/features/auth/LocalLogin';
 import { AccountNotice } from '@/components/features/auth/AccountFrame';
 import { AuthFormFrame } from '@/components/features/auth/AuthFormFrame';
 import { useT } from '@/components/providers/LocaleProvider';
+import { Button } from '@/components/ui/Button';
 
 export default function LoginPageClient({
   initialConfig = null,
@@ -20,9 +21,7 @@ export default function LoginPageClient({
         {error ? (
           <>
             <AccountNotice error>{error}</AccountNotice>
-            <button className="ui-button ui-button-secondary" onClick={retry}>
-              {t('common.retry')}
-            </button>
+            <Button onClick={retry}>{t('common.retry')}</Button>
           </>
         ) : (
           <p role="status">{t('common.loading')}</p>

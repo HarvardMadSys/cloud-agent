@@ -175,6 +175,32 @@ describe('with a drawer', () => {
     expect(window.history.length).toBe(entries + 1);
   });
 
+  it('adds one as the list stops being about one thing, which Back returns to', async () => {
+    const aboutOf = ({ q }: List) => (q.startsWith('about:') ? q : null);
+    goTo('q=about:elm');
+    const page = renderHook(() => useQueryFilters(readList, writeList, drawerOf, aboutOf));
+    const set = (next: Partial<List>) =>
+      act(() => page.result.current[1]((current) => ({ ...current, ...next })));
+    const entries = window.history.length;
+    set({ q: 'about:oak' });
+    expect(window.history.length).toBe(entries);
+    set({ q: 'all' });
+    set({ q: 'two' });
+    expect(window.location.search).toBe('?q=two');
+    expect(window.history.length).toBe(entries + 1);
+    await travel(() => window.history.back());
+    expect(page.result.current[0].q).toBe('about:oak');
+    await travel(() => window.history.forward());
+    expect(page.result.current[0].q).toBe('two');
+    // Under an open drawer the list is an entry of its own already.
+    await travel(() => window.history.back());
+    set({ entry: '7' });
+    set({ q: 'all', entry: null });
+    expect(window.location.search).toBe('');
+    await travel(() => window.history.back());
+    expect(page.result.current[0]).toMatchObject({ q: 'about:oak', entry: null });
+  });
+
   it('closes in place where a link opened it', () => {
     const { set } = openList('entry=7');
     const entries = window.history.length;

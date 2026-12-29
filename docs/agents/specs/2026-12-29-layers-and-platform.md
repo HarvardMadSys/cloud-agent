@@ -111,7 +111,7 @@ Most are one type or one function in the wrong place.
 
 | State or decision | Owner |
 |---|---|
-| Turn, attempt, host slot | **Turn ledger** in storage: `enqueue`, `copy_ended` for a Fork, `claim`, `admit`, `end_turns`, `requeue_turn`, `request_stop`. Nothing else writes the state of a turn |
+| Turn, attempt, host slot | **Turn ledger** in storage: `enqueue`, `copy_ended` for a Fork, `claim`, `admit`, `end_turns`, `end_attempt`, `request_stop`. Nothing else writes the state of a turn |
 | How a turn ends and whether it is tried again | **Turn rules** in `domain/`: functions over facts, without I/O |
 | What a conversation does next | **Conversation advancer** in `application/turns` |
 | Sandbox group and member state | `sandbox_transitions`, as today |
@@ -126,7 +126,7 @@ Most are one type or one function in the wrong place.
 
 ### The end of a turn
 
-`end_turns` and `requeue_turn` take rows that their caller has locked, since the ways differ: a fence for the runner, `SKIP LOCKED` for expired leases, `NOWAIT` for a withdrawn goal round. They write in the order that `storage/__init__.py` documents. The reason an attempt ended is stored on the attempt, so a claim no longer reads it from the events. The [vocabulary](../../developer/code-structure.md#vocabulary) explains attempt, member, group and residency. A prompt is *admitted* when it is given to the agent CLI, and a turn *settles* when the control plane has stored the state in which the turn left the CLI's session.
+`end_turns` and `end_attempt` take rows that their caller has locked, since the ways differ: a fence for the runner, `SKIP LOCKED` for expired leases, `NOWAIT` for the queued turns of a group that a claim may still take. They write in the order that `storage/__init__.py` documents. The reason an attempt ended is stored on the attempt, so a claim no longer reads it from the events. The [vocabulary](../../developer/code-structure.md#vocabulary) explains attempt, member, group and residency. A prompt is *admitted* when it is given to the agent CLI, and a turn *settles* when the control plane has stored the state in which the turn left the CLI's session.
 
 | Cause | The turn becomes | Its attempt | Its sandbox member | Its goal |
 |---|---|---|---|---|

@@ -10,7 +10,7 @@ export function SourceControlNotice({
   leaving,
   submitting,
   goToGitHub,
-  setCreateRepositoryOpen,
+  onCreateRepository,
   taskBox,
   onRetry,
   retrying,
@@ -19,7 +19,7 @@ export function SourceControlNotice({
   leaving: 'connect' | 'manage' | null;
   submitting: boolean;
   goToGitHub: (kind: 'connect' | 'manage') => Promise<void>;
-  setCreateRepositoryOpen: (open: boolean) => void;
+  onCreateRepository: () => void;
   /** Takes the focus from a button that goes with the notice. */
   taskBox: RefObject<HTMLTextAreaElement>;
   onRetry: () => void;
@@ -39,8 +39,13 @@ export function SourceControlNotice({
     <div ref={root} className="mt-5">
       {needs === 'github' ? (
         <ConnectSourceControl needs="github" onAction={onRetry} pending={retrying} />
-      ) : needs === 'repositories' ? (
+      ) : needs === 'repositories' || needs === 'withheld' ? (
         <>
+          {needs === 'withheld' ? (
+            <div className="mb-3">
+              <ConnectSourceControl needs="withheld" />
+            </div>
+          ) : null}
           <ConnectSourceControl
             needs="repositories"
             onAction={() => void goToGitHub('manage')}
@@ -50,7 +55,7 @@ export function SourceControlNotice({
             type="button"
             disabled={submitting}
             onClick={() => {
-              if (!submitting) setCreateRepositoryOpen(true);
+              if (!submitting) onCreateRepository();
             }}
             className="ui-press mt-3 rounded-lg px-3 py-2 text-sm font-medium text-foreground enabled:hover:bg-surface-hover disabled:cursor-not-allowed disabled:opacity-50"
           >

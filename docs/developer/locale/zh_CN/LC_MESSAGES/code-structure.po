@@ -853,12 +853,14 @@ msgid "Admin sandbox inventory and controls, and the inventory's synchronization
 msgstr "管理员的沙箱清单和控制操作，以及清单的同步"
 
 #: ../developer/code-structure.md
-msgid "`compute`, `operator_models`"
+msgid "`compute`, `operator_models`, `model_connections`"
 msgstr ""
 
 #: ../developer/code-structure.md
-msgid "Servers and provider accounts, and the models a deployment provides"
-msgstr "服务器和服务商账号，以及部署提供的模型"
+msgid ""
+"Servers and provider accounts, the models a deployment provides, and what a "
+"check found of a connection's model"
+msgstr "服务器和服务商账号、部署提供的模型，以及对连接中某个模型的检查结果"
 
 #: ../developer/code-structure.md
 msgid "`prompt_rewrite`"
@@ -1624,10 +1626,10 @@ msgstr ""
 
 #: ../developer/code-structure.md
 msgid ""
-"Host settings and capacity, the names of a host's loops, how many owners'"
-" requests a host takes at once, and a group's identity as the Sandbox "
-"Manager's callers send it"
-msgstr "主机设置和容量、主机各循环的名称、一台主机同时处理多少个所有者的请求，以及 Sandbox Manager 的调用方发送的沙箱组身份"
+"Host settings and capacity, a host's loops and their report, how many "
+"owners' requests a host takes at once, and a group's identity as the "
+"Sandbox Manager's callers send it"
+msgstr "主机设置和容量、主机的各循环及其上报内容、一台主机同时处理多少个所有者的请求，以及 Sandbox Manager 的调用方发送的沙箱组身份"
 
 #: ../developer/code-structure.md
 msgid "`environment`, `environment_snapshots`, `plugins`, `sandbox_mcp`"

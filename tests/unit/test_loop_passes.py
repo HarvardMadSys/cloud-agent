@@ -323,7 +323,7 @@ def _capacity(work: Callable[[], Awaitable[None]]) -> Coroutine[Any, Any, None]:
         await work()
         return 0
 
-    store: Any = SimpleNamespace(prune_capacity_history=prune)
+    store: Any = SimpleNamespace(host_capacity=SimpleNamespace(prune_capacity_history=prune))
     return capacity_history.prune_host_capacity_history(store, interval_seconds=0.001)
 
 
