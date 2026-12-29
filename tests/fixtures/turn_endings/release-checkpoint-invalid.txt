@@ -15,6 +15,7 @@ agent_admin_sandbox_changes asbx_restore sandbox: renewed change_xid, changed_at
 agent_attempts turn-2-attempt-1: updated
   status: "running" -> "aborted"
   finished_at: null -> now
+  release_reason: null -> "sandbox_checkpoint_invalid"
 agent_job_events new: inserted
   job_id: "turn-2"
   attempt_id: turn-2-attempt-1

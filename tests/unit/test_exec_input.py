@@ -232,8 +232,10 @@ def test_only_known_places_attach_a_live_input():
     }
 
     assert attaching == {
-        # The residents, exec_capture itself and pipe_member_exec.
+        # The residents.
         "container/chat_sandbox_members.py",
+        # exec_capture itself and pipe_member_exec.
+        "container/sandbox_commands.py",
         # The census helper: a line in and a line out, until it is closed.
         "container/chat_sandbox_observation.py",
         # The owner's Terminal.

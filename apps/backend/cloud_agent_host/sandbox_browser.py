@@ -18,7 +18,8 @@ from cloud_agent_host.container.chat_sandbox_models import BROWSER_SERVICE_UID
 from cloud_agent_host.container.sandbox import SandboxError
 
 if TYPE_CHECKING:
-    from cloud_agent_host.container.chat_sandbox import ChatSandboxManager, ChatSandboxSpec
+    from cloud_agent_host.container.chat_sandbox_models import ChatSandboxSpec
+    from cloud_agent_host.container.sandbox_commands import SandboxCommands
 
 logger = logging.getLogger(__name__)
 
@@ -27,16 +28,16 @@ LAUNCHER = "/usr/local/bin/cloud-agent-browser"
 SERVICE_START_TIMEOUT_S = 30
 
 
-def ensure_browser_service(manager: ChatSandboxManager, spec: ChatSandboxSpec) -> None:
+def ensure_browser_service(commands: SandboxCommands, spec: ChatSandboxSpec) -> None:
     """Start the group's browser service unless it runs; log, not raise, a failure."""
     try:
-        result = manager.exec_capture(
+        result = commands.exec_capture(
             spec,
             [LAUNCHER, "service", "start"],
             workdir="/",
             timeout_s=SERVICE_START_TIMEOUT_S,
             user_uid=BROWSER_SERVICE_UID,
-            user_gid=manager.backend.gid,
+            user_gid=commands.backend.gid,
         )
     except SandboxError as exc:
         logger.warning("sandbox browser service for %s did not start: %s", spec.container_name, exc)

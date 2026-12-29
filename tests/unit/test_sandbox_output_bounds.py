@@ -28,9 +28,9 @@ from cloud_agent_host.container.chat_sandbox import (
     ChatSandboxSpec,
     ChatSandboxStatus,
 )
-from cloud_agent_host.container.chat_sandbox_members import EXEC_CAPTURE_LIMIT_BYTES
 from cloud_agent_host.container.chat_sandbox_models import MEMBER_UID_BASE
 from cloud_agent_host.container.sandbox import ContainerBackend, SandboxError, SandboxSpec
+from cloud_agent_host.container.sandbox_commands import EXEC_CAPTURE_LIMIT_BYTES
 from cloud_agent_host.drivers import DriverError
 from cloud_agent_host.observe.guest_observer import (
     GUEST_OBSERVER_EVENTS,
