@@ -210,7 +210,7 @@ function TurnRailRail({
 
   // Escape closes a preview wherever focus is, since a hovered mark never takes focus, and claims
   // the key so that it does not also stop the running task. A panel that has taken it closes alone.
-  useEscape(previewKey !== null, 'part', () => setPreviewKey(null));
+  useEscape(previewKey !== null, 'preview', () => setPreviewKey(null));
 
   if (entries.length < 2) return null;
 
