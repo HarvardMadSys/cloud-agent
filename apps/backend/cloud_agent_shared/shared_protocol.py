@@ -25,9 +25,6 @@ CLOSED_REPOSITORIES_CAPABILITY = "closed-repositories-v2"
 #: Advertised by a host whose restore of a chat's files first ends what a lost run left running.
 #: Any other host would let that go on writing into the restored files.
 LOST_RUN_CLEANUP_CAPABILITY = "lost-run-cleanup-v1"
-#: How a sandbox manager refuses to restore files, with a 409, while a run that may write to them
-#: has not ended there.
-RUNS_NOT_ENDED = "this waits for the workspace's runs to end"
 #: How long a host may take to give a forked chat its own files. It begins no step after that.
 FORK_FILES_S = 300.0
 #: How much longer the control plane waits: the step that was running may still end, and a failed

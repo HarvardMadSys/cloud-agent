@@ -38,7 +38,7 @@ class SettingConsequence(BaseModel):
 class SettingDefinition(BaseModel):
     """One setting: its rules, and the words the admin pages show for it. Never a saved value."""
 
-    document: Literal["application", "servers"] = Field(
+    document: Literal["application", "servers", "sandbox-archive"] = Field(
         ..., description="The settings that are stored and saved together with it."
     )
     key: str = Field(..., description="Unique in its document.")
@@ -87,8 +87,8 @@ class SettingGroupView(BaseModel):
     advanced: bool = Field(..., description="Tuning most deployments leave alone, shown folded.")
     when: list[dict[str, SettingValue]] = Field(
         ...,
-        description="Alternatives, each naming application settings and their values: the group is "
-        "shown while one holds, and always when there is none.",
+        description="Alternatives, each naming settings of the group's own document and their values: the "
+        "group is shown while one holds, and always when there is none.",
     )
     settings: list[SettingDefinition]
 

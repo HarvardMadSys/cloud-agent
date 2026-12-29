@@ -23,7 +23,12 @@ from cloud_agent_host.container.chat_sandbox_writers import WritersStillStopped
 from cloud_agent_host.container.sandbox import KATA_RUNTIME, SandboxError
 from cloud_agent_host.drivers import CommandsLeft
 from cloud_agent_host.member_setup import history_program
-from cloud_agent_host.session_lifecycle import SessionBusy, SessionInTransition, SessionLeaseLost
+from cloud_agent_host.session_lifecycle import (
+    RunsNotEnded,
+    SessionBusy,
+    SessionInTransition,
+    SessionLeaseLost,
+)
 from cloud_agent_host.subscription_sign_in import member_login_dir
 from cloud_agent_host.supervisor import group_history, workspace_history
 from cloud_agent_host.supervisor.group_history import GroupHistory
@@ -577,7 +582,7 @@ def test_a_run_after_an_unanswered_restore_asks_the_program_though_it_has_a_poin
 def test_a_restore_waits_for_requests_and_is_refused_while_a_run_goes_on(
     chat: _Chat, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    with pytest.raises(SessionBusy, match="runs"):
+    with pytest.raises(RunsNotEnded, match="runs"):
         chat.history.restore_point(_SOURCE, "p", request_id="r1", asked_at=1)
     point = _settled(chat)
     token, _ = chat.supervisor.operation_opened(_SOURCE, reads_only=True)
@@ -618,14 +623,14 @@ def test_a_restore_waits_until_a_lost_run_and_its_commands_have_ended(
     def close() -> None:
         # The lease is gone, and the CLI may still finish an edit.
         assert member.lease_token is None
-        with pytest.raises(SessionBusy, match="runs"):
+        with pytest.raises(RunsNotEnded, match="runs"):
             restore("r1")
         closes()
         order.append("closed")
 
     monkeypatch.setattr(transport, "close", close)
     # The host has not heard yet that the control plane gave the run up.
-    with pytest.raises(SessionBusy, match="runs"):
+    with pytest.raises(RunsNotEnded, match="runs"):
         restore("r1")
     chat.supervisor.abandon(_SOURCE, token, lost=True)
 

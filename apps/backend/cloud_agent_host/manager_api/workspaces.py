@@ -8,7 +8,7 @@ import json
 import tempfile
 from typing import TYPE_CHECKING, Annotated, Any, get_args
 
-from fastapi import HTTPException, Path, Query
+from fastapi import Path, Query
 from fastapi.responses import StreamingResponse
 
 from cloud_agent_host.container.chat_sandbox import CHAT_WORKDIR
@@ -31,6 +31,7 @@ from cloud_agent_host.manager_api.models import (  # noqa: TC001 — FastAPI res
 from cloud_agent_host.manager_api.routing import route
 from cloud_agent_host.member_setup.history_program import RESTORE_POINT, history_answer
 from cloud_agent_host.operation_call import open_call
+from cloud_agent_host.refused_call import Refused
 from cloud_agent_host.retained_workspace import (
     IMAGE_MAX_BYTES,
     RetainedWorkspaceError,
@@ -53,6 +54,14 @@ from cloud_agent_host.workspace_git import (
     run_multi_git_metadata,
     validate_git_mount,
 )
+from cloud_agent_shared.contract.manager_workspaces import (
+    COMMAND_REFUSALS,
+    FILE_REFUSALS,
+    MALFORMED,
+    RESTORE_REFUSALS,
+    TOO_LARGE,
+    WORKSPACE_REFUSALS,
+)
 from cloud_agent_shared.workspace_browser import (
     ClosedReason,
     WorkspacePathError,
@@ -71,7 +80,7 @@ def _relative_path(raw: str | None) -> str:
     try:
         return normalize_workspace_path(raw)
     except WorkspacePathError as exc:
-        raise HTTPException(status_code=400, detail=str(exc)) from exc
+        raise Refused(MALFORMED, str(exc)) from exc
 
 
 def _parse_mounts(raw: str | None) -> list[GitMount]:
@@ -80,25 +89,25 @@ def _parse_mounts(raw: str | None) -> list[GitMount]:
     try:
         decoded = json.loads(raw)
     except ValueError as exc:
-        raise HTTPException(status_code=400, detail="invalid mounts payload") from exc
+        raise Refused(MALFORMED, "invalid mounts payload") from exc
     if not isinstance(decoded, list) or not 1 <= len(decoded) <= 10:
-        raise HTTPException(status_code=400, detail="mounts must name 1..10 repositories")
+        raise Refused(MALFORMED, "mounts must name 1..10 repositories")
     mounts: list[GitMount] = []
     for item in decoded:
         if not isinstance(item, dict):
-            raise HTTPException(status_code=400, detail="invalid mount entry")
+            raise Refused(MALFORMED, "invalid mount entry")
         repo = str(item.get("repo") or "").strip()
         mount_path = validate_git_mount(str(item.get("mount_path") or ""))
         base_sha = item.get("base_sha")
         if base_sha is not None:
             base_sha = str(base_sha)
             if not COMMIT_SHA.fullmatch(base_sha):
-                raise HTTPException(status_code=400, detail="base SHA is not a commit hash")
+                raise Refused(MALFORMED, "base SHA is not a commit hash")
         if not repo:
-            raise HTTPException(status_code=400, detail="mount repo is required")
+            raise Refused(MALFORMED, "mount repo is required")
         closed = item.get("closed")
         if closed is not None and closed not in get_args(ClosedReason):
-            raise HTTPException(status_code=400, detail="invalid mount entry")
+            raise Refused(MALFORMED, "invalid mount entry")
         mounts.append(GitMount(repo=repo, mount_path=mount_path, base_sha=base_sha, closed=closed))
     return mounts
 
@@ -110,14 +119,14 @@ def _parse_closed(raw: str | None) -> list[str]:
     try:
         decoded = json.loads(raw)
     except ValueError as exc:
-        raise HTTPException(status_code=400, detail="invalid closed payload") from exc
+        raise Refused(MALFORMED, "invalid closed payload") from exc
     if not isinstance(decoded, list) or not 1 <= len(decoded) <= 10:
-        raise HTTPException(status_code=400, detail="closed must name 1..10 folders")
+        raise Refused(MALFORMED, "closed must name 1..10 folders")
     for entry in decoded:
         folder, _, repo = str(entry).removeprefix("+").partition("=")
         validate_git_mount(folder)
         if "=" in repo or "\0" in repo:
-            raise HTTPException(status_code=400, detail="invalid closed payload")
+            raise Refused(MALFORMED, "invalid closed payload")
     return [str(entry) for entry in decoded]
 
 
@@ -131,7 +140,7 @@ class WorkspaceRoutes:
     def __init__(self, context: ManagerContext) -> None:
         self._context = context
 
-    @route("GET", "/workspaces/{workspace_id}/files")
+    @route("GET", "/workspaces/{workspace_id}/files", refusals=FILE_REFUSALS)
     async def files(
         self,
         workspace_id: str,
@@ -179,7 +188,7 @@ class WorkspaceRoutes:
             reads_only=True,
         )
 
-    @route("GET", "/workspaces/{workspace_id}/files/image")
+    @route("GET", "/workspaces/{workspace_id}/files/image", refusals=FILE_REFUSALS)
     async def file_image(
         self,
         workspace_id: str,
@@ -199,7 +208,7 @@ class WorkspaceRoutes:
             reads_only=True,
         )
 
-    @route("GET", "/workspaces/{workspace_id}/files/bytes")
+    @route("GET", "/workspaces/{workspace_id}/files/bytes", refusals=FILE_REFUSALS)
     async def file_bytes(
         self,
         workspace_id: str,
@@ -219,7 +228,7 @@ class WorkspaceRoutes:
             reads_only=True,
         )
 
-    @route("GET", "/workspaces/{workspace_id}/artifacts/images")
+    @route("GET", "/workspaces/{workspace_id}/artifacts/images", refusals=FILE_REFUSALS)
     async def artifact_images(
         self,
         workspace_id: str,
@@ -240,7 +249,7 @@ class WorkspaceRoutes:
             reads_only=True,
         )
 
-    @route("PUT", "/workspaces/{workspace_id}/files")
+    @route("PUT", "/workspaces/{workspace_id}/files", refusals=FILE_REFUSALS)
     async def write_file(
         self,
         workspace_id: str,
@@ -268,7 +277,7 @@ class WorkspaceRoutes:
             start_seq=start_seq,
         )
 
-    @route("GET", "/workspaces/{workspace_id}/history/{point}")
+    @route("GET", "/workspaces/{workspace_id}/history/{point}", refusals=RESTORE_REFUSALS)
     async def compare_history(
         self,
         workspace_id: str,
@@ -287,7 +296,7 @@ class WorkspaceRoutes:
 
         return await context.owner_command(workspace_id, compare, start_seq=start_seq)
 
-    @route("POST", "/workspaces/{workspace_id}/history/{point}/restore")
+    @route("POST", "/workspaces/{workspace_id}/history/{point}/restore", refusals=RESTORE_REFUSALS)
     async def restore_history(
         self,
         workspace_id: str,
@@ -316,7 +325,7 @@ class WorkspaceRoutes:
 
         return await context.endpoint_calls.run_on(context.preparation_pool, restore)
 
-    @route("GET", "/workspaces/{workspace_id}/archive")
+    @route("GET", "/workspaces/{workspace_id}/archive", refusals=COMMAND_REFUSALS)
     async def workspace_archive(self, workspace_id: str, start_seq: StartSeq) -> StreamingResponse:
         """Send workspace files without Git metadata, or refuse the download whole.
 
@@ -337,12 +346,10 @@ class WorkspaceRoutes:
                     source.seek(0)
                     write_workspace_download(source, spool)
             except ArchiveExportTooLarge as exc:
-                raise HTTPException(
-                    status_code=413,
-                    detail=(
-                        "The workspace, including its Git data, is larger than this server's "
-                        f"{limits.download_mib} MiB download limit."
-                    ),
+                raise Refused(
+                    TOO_LARGE,
+                    "The workspace, including its Git data, is larger than this server's "
+                    f"{limits.download_mib} MiB download limit.",
                 ) from exc
             return {}
 
@@ -367,7 +374,7 @@ class WorkspaceRoutes:
             headers={"Content-Length": str(size), "Cache-Control": "no-store"},
         )
 
-    @route("GET", "/workspaces/{workspace_id}/environment/status")
+    @route("GET", "/workspaces/{workspace_id}/environment/status", refusals=WORKSPACE_REFUSALS)
     async def environment_status(self, workspace_id: str, binding_id: str) -> dict[str, Any]:
         """Report how far the workspace's environment preparation has come."""
         context = self._context
@@ -382,7 +389,7 @@ class WorkspaceRoutes:
             f"environment {workspace_id} {binding_id}", context.container_pool, read_status
         )
 
-    @route("POST", "/workspaces/{workspace_id}/environment/cancel")
+    @route("POST", "/workspaces/{workspace_id}/environment/cancel", refusals=WORKSPACE_REFUSALS)
     async def environment_cancel(self, workspace_id: str, activation_owner: str) -> dict[str, bool]:
         """Cancel the named activation's environment preparation."""
         context = self._context
@@ -393,7 +400,7 @@ class WorkspaceRoutes:
         await context.endpoint_calls.run(cancel)
         return {"cancelled": True}
 
-    @route("POST", "/workspaces/{workspace_id}/environment/prepare")
+    @route("POST", "/workspaces/{workspace_id}/environment/prepare", refusals=WORKSPACE_REFUSALS)
     async def prepare_environment(
         self, workspace_id: str, start_seq: StartSeq, body: EnvironmentPrepareRequest
     ) -> dict[str, Any]:
@@ -413,7 +420,7 @@ class WorkspaceRoutes:
                 start_seq=start_seq,
             )
 
-    @route("PUT", "/workspaces/{workspace_id}/ssh-access")
+    @route("PUT", "/workspaces/{workspace_id}/ssh-access", refusals=WORKSPACE_REFUSALS)
     async def sync_ssh_access(self, workspace_id: str, body: SshAccessRequest) -> dict[str, Any]:
         """Converge a running group to its owner's SSH state; a stopped one waits for its turn."""
         context = self._context
@@ -437,11 +444,11 @@ class WorkspaceRoutes:
         try:
             return await context.ordered_step(f"ssh {workspace_id}", sync)
         except RetainedWorkspaceError as exc:
-            raise HTTPException(status_code=exc.status_code, detail=exc.message) from exc
+            raise Refused(exc.refusal, exc.message) from exc
         except (SandboxError, ValueError) as exc:
             raise supervisor_error(exc) from exc
 
-    @route("GET", "/workspaces/{workspace_id}/git")
+    @route("GET", "/workspaces/{workspace_id}/git", refusals=COMMAND_REFUSALS)
     async def git(
         self,
         workspace_id: str,
@@ -491,7 +498,7 @@ class WorkspaceRoutes:
             start_seq=start_seq,
         )
 
-    @route("GET", "/workspaces/{workspace_id}/git/file")
+    @route("GET", "/workspaces/{workspace_id}/git/file", refusals=COMMAND_REFUSALS)
     async def git_file(
         self,
         workspace_id: str,

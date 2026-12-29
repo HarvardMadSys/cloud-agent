@@ -34,7 +34,8 @@ from cloud_agent.schemas.file_restores import (
     FileRestoreList,
     FileRestoreRequest,
 )
-from cloud_agent_shared.shared_protocol import LOST_RUN_CLEANUP_CAPABILITY, RUNS_NOT_ENDED
+from cloud_agent_shared.contract.manager_workspaces import RUNS_NOT_ENDED
+from cloud_agent_shared.shared_protocol import LOST_RUN_CLEANUP_CAPABILITY
 
 if TYPE_CHECKING:
     from cloud_agent.domain.execution import JobRow
@@ -141,7 +142,7 @@ async def _require_restorable(job: JobRow, store: _RestoreStorage) -> None:
 
 def _restore_error(job: JobRow, exc: SandboxManagerError) -> Refused | Unavailable:
     """A server's failure to restore, as the owner reads it."""
-    if exc.status_code != 409 or exc.message != RUNS_NOT_ENDED or not _session_lost(job):
+    if not exc.refused_with(RUNS_NOT_ENDED) or not _session_lost(job):
         return host_failure(exc)
     # The page shows no run, and the server may not have heard yet that the lost one was given up.
     return Refused(

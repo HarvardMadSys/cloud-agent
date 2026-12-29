@@ -19,22 +19,32 @@ from cloud_agent_host.container.sandbox import SandboxError
 from cloud_agent_host.environment_process import ACTION_UIDS, ENVIRONMENT_UIDS
 from cloud_agent_host.guest_json import load_guest_json
 from cloud_agent_host.manager_api.workspace_commands import log_command_failure
-from cloud_agent_shared.workspace_browser import CLOSED_REPOSITORY_STATUS
+from cloud_agent_shared.contract.call import CONFLICT, UNAVAILABLE
+from cloud_agent_shared.contract.manager_workspaces import (
+    FAILED,
+    MALFORMED,
+    NO_ROOM,
+    PATH_MISSING,
+    REPOSITORY_CLOSED,
+    TOO_LARGE,
+)
 
 if TYPE_CHECKING:
     import subprocess
     from collections.abc import Sequence
 
     from cloud_agent_host.container.retained_backend import RetainedChatBackend
+    from cloud_agent_shared.contract.call import Refusal
     from cloud_agent_shared.operation_profiling import StageObserver
 
 
 class RetainedWorkspaceError(SandboxError):
     """A bounded owner-facing workspace failure."""
 
-    def __init__(self, status_code: int, message: str) -> None:
+    def __init__(self, refusal: Refusal, message: str) -> None:
         super().__init__(message)
-        self.status_code = status_code
+        self.refusal = refusal
+        self.status_code = refusal.status
         self.message = message
 
 
@@ -861,24 +871,27 @@ def _read_reply_limit(relative: str, *, max_preview_bytes: int, max_directory_en
 
 def _error_from_result(returncode: int, stdout: bytes, stderr: bytes) -> RetainedWorkspaceError:
     messages = {
-        40: (400, "workspace path crosses an invalid directory"),
-        42: (409, "The file was replaced while it was saved. Open it again and save once more."),
-        43: (413, "file exceeds the workspace write limit"),
-        44: (404, "workspace path does not exist"),
-        45: (CLOSED_REPOSITORY_STATUS, "workspace path is in a repository that is closed"),
-        47: (507, "workspace has no room for this file; it was not changed"),
-        48: (507, "workspace ran out of room while writing this file; it may be incomplete"),
-        49: (409, "workspace path cannot be accessed"),
+        40: (MALFORMED, "workspace path crosses an invalid directory"),
+        42: (
+            CONFLICT,
+            "The file was replaced while it was saved. Open it again and save once more.",
+        ),
+        43: (TOO_LARGE, "file exceeds the workspace write limit"),
+        44: (PATH_MISSING, "workspace path does not exist"),
+        45: (REPOSITORY_CLOSED, "workspace path is in a repository that is closed"),
+        47: (NO_ROOM, "workspace has no room for this file; it was not changed"),
+        48: (NO_ROOM, "workspace ran out of room while writing this file; it may be incomplete"),
+        49: (CONFLICT, "workspace path cannot be accessed"),
     }
-    status, message = messages.get(returncode, (502, "retained workspace operation failed"))
+    refusal, message = messages.get(returncode, (FAILED, "retained workspace operation failed"))
     body = None
     with contextlib.suppress(ValueError):
         body = load_guest_json(stdout.decode("utf-8"))
     if isinstance(body, dict) and isinstance(body.get("error"), str):
         message = body["error"]
-    elif status == 502:
+    elif refusal is FAILED:
         log_command_failure(returncode, stderr.decode("utf-8", "replace"))
-    return RetainedWorkspaceError(status, message)
+    return RetainedWorkspaceError(refusal, message)
 
 
 def _savers(backend: RetainedChatBackend) -> tuple[int, ...]:
@@ -923,7 +936,7 @@ def _payload(result: subprocess.CompletedProcess[bytes]) -> dict[str, Any] | Non
     try:
         payload = load_guest_json(result.stdout.decode("utf-8"))
     except ValueError as exc:
-        raise RetainedWorkspaceError(502, "retained workspace returned invalid data") from exc
+        raise RetainedWorkspaceError(FAILED, "retained workspace returned invalid data") from exc
     return payload if isinstance(payload, dict) else None
 
 
@@ -960,7 +973,7 @@ def read_retained_file(
         ),
     )
     if payload is None or "kind" not in payload:
-        raise RetainedWorkspaceError(502, "retained workspace returned invalid data")
+        raise RetainedWorkspaceError(FAILED, "retained workspace returned invalid data")
     return payload
 
 
@@ -979,7 +992,7 @@ def _read_whole(
         max_stdout_bytes=_IMAGE_REPLY_BYTES,
     )
     if payload is None or payload.get("kind") not in {"file", "symlink"}:
-        raise RetainedWorkspaceError(502, "retained workspace returned invalid data")
+        raise RetainedWorkspaceError(FAILED, "retained workspace returned invalid data")
     return payload
 
 
@@ -1017,7 +1030,7 @@ def list_retained_images(
         *closed,
     )
     if payload is None or not isinstance(payload.get("images"), list):
-        raise RetainedWorkspaceError(502, "retained workspace returned invalid data")
+        raise RetainedWorkspaceError(FAILED, "retained workspace returned invalid data")
     return payload
 
 
@@ -1049,7 +1062,7 @@ def write_retained_file(
     """
     encoded = content.encode("utf-8")
     if len(encoded) > max_write_bytes:
-        raise RetainedWorkspaceError(413, "file exceeds the workspace write limit")
+        raise RetainedWorkspaceError(TOO_LARGE, "file exceeds the workspace write limit")
     until = time.monotonic() + SAVE_S if until is None else until
     _save(_Save(backend, relative, encoded, max_write_bytes, closed, until))
     try:
@@ -1104,7 +1117,7 @@ class _Interrupted(Exception):
 def _ended_early(exc: SandboxError) -> bool:
     """Whether a command failed for no reason of its own, so that what it did is not known."""
     return type(exc) in (SandboxError, SandboxNotRunning) or (
-        isinstance(exc, RetainedWorkspaceError) and exc.status_code == 502
+        isinstance(exc, RetainedWorkspaceError) and exc.refusal is FAILED
     )
 
 
@@ -1164,9 +1177,9 @@ class _Save:
         if result.returncode in (0, _BY_OWNER, _OUT_OF_REACH, _IN_PLACE):
             return result.returncode, said
         if result.returncode == _CHANGED:
-            raise RetainedWorkspaceError(503, _UNCONFIRMED)
+            raise RetainedWorkspaceError(UNAVAILABLE, _UNCONFIRMED)
         if result.returncode == _TOO_LATE:
-            raise RetainedWorkspaceError(503, _CUT)
+            raise RetainedWorkspaceError(UNAVAILABLE, _CUT)
         raise _error_from_result(result.returncode, result.stdout, result.stderr)
 
     def _write(self, step: str = "", *, expected: str = "") -> tuple[int, dict[str, Any]]:
@@ -1186,7 +1199,7 @@ class _Save:
         if ended == _BY_OWNER:
             owner, file = said.get("owner"), said.get("file")
             if owner not in self._savers or not isinstance(file, str) or not file:
-                raise RetainedWorkspaceError(502, "retained workspace returned invalid data")
+                raise RetainedWorkspaceError(FAILED, "retained workspace returned invalid data")
             expected = file
             self._user = {"user_uid": owner, "user_gid": self._backend.manager.backend.gid}
             ended, _ = self._write(expected=expected)
@@ -1195,7 +1208,7 @@ class _Save:
         if ended in (_OUT_OF_REACH, _IN_PLACE):
             ended, _ = self._write("in place", expected=expected)
         if ended:
-            raise RetainedWorkspaceError(502, "retained workspace operation failed")
+            raise RetainedWorkspaceError(FAILED, "retained workspace operation failed")
 
     def settled(self) -> bool:
         """Whether the file has the new content; the error that is true of it otherwise.
@@ -1211,15 +1224,17 @@ class _Save:
             except _Interrupted:
                 time.sleep(_SAVE_AGAIN_S)
             except SandboxError as exc:
-                raise RetainedWorkspaceError(503, _UNCONFIRMED) from exc
+                raise RetainedWorkspaceError(UNAVAILABLE, _UNCONFIRMED) from exc
         else:
-            raise RetainedWorkspaceError(503, _UNCONFIRMED)
+            raise RetainedWorkspaceError(UNAVAILABLE, _UNCONFIRMED)
         if found.get("saved") is True:
             return True
         # A try that said nothing had not looked at the file yet, so it changed nothing.
         self.before = self.before or str(found.get("state") or "")
         if found.get("state") != self.before:
-            raise RetainedWorkspaceError(503, _CUT_IN_PLACE if self.in_place else _UNCONFIRMED)
+            raise RetainedWorkspaceError(
+                UNAVAILABLE, _CUT_IN_PLACE if self.in_place else _UNCONFIRMED
+            )
         return False
 
 
@@ -1237,11 +1252,11 @@ def _save(save: _Save) -> None:
         except RetainedWorkspaceError:
             raise
         except SandboxNotRunning as exc:
-            raise RetainedWorkspaceError(503, _UNCONFIRMED) from exc
+            raise RetainedWorkspaceError(UNAVAILABLE, _UNCONFIRMED) from exc
         except SandboxError as exc:
             # Out of time. Without its temporary file the command cannot save any more.
             if save.settled():
                 return
-            raise RetainedWorkspaceError(503, _UNCONFIRMED) from exc
+            raise RetainedWorkspaceError(UNAVAILABLE, _UNCONFIRMED) from exc
         time.sleep(_SAVE_AGAIN_S)
-    raise RetainedWorkspaceError(503, _CUT if save.before else NOT_BEGUN)
+    raise RetainedWorkspaceError(UNAVAILABLE, _CUT if save.before else NOT_BEGUN)

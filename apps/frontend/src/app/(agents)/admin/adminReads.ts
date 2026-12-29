@@ -37,7 +37,7 @@ const ADMIN_READS = 'admin-reads';
 const accountReads = (account: Account) => [ADMIN_READS, account ?? null];
 
 /** Gives a read up after a while, since every later view would wait for the same one. */
-async function withinLimit<T>(
+export async function withinLimit<T>(
   read: (signal: AbortSignal) => Promise<T>,
   dropped: AbortSignal,
 ): Promise<T> {

@@ -34,6 +34,8 @@ const CHOICE_BY_HAND =
 const OTHER_CHOICES = [
   // Kinds of machine as cards, none of them chosen at first.
   'app/(agents)/admin/hosts/CloudLabExperimentSettings.tsx',
+  // The names over the blocks of a drawing, one for each server, of which one can narrow the list.
+  'app/(agents)/admin/sandboxes/SandboxMap.tsx',
   // Buttons that each start a review.
   // The programs a run called, of which one can narrow the list.
   'components/features/agents/context/commands/CommandExecutionsRail.tsx',

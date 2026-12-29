@@ -28,23 +28,31 @@ _PLACE_OF = {
     "agent.settings.update": ("application", None),
     "agent.host_settings.set": ("servers", None),
     "agent.runner_host.set_active": ("servers", None),
+    "agent.sandbox_archive_settings.set": ("sandbox-archive", None),
 }
 
 #: The setting everybody edits in each document, with the server, and the values it can have.
 _PLACES = {
     ("application", None): "accounts.signup_per_hour",
     ("servers", None): "sandbox_memory_mib",
+    ("sandbox-archive", None): "max_archive_bytes",
     ("server", "cedar"): "agent_timeout_s",
     ("server", "birch"): "slots",
     # Autoscaling sets this one's turns at once meanwhile.
     ("server", "pooled"): "agent_timeout_s",
 }
-_RANGES = {"accounts.signup_per_hour": (1, 1000), "slots": (2, 128)}
+_RANGES = {
+    "accounts.signup_per_hour": (1, 1000),
+    "slots": (2, 128),
+    "max_archive_bytes": (8 * 1024**2, 4 * 1024**3),
+}
 
 _SEEN_SQL = {
     "application": 'SELECT revision, "values" ->> $1 AS value FROM agent_settings',
     "servers": "SELECT host_settings_revision AS revision, host_settings ->> $1 AS value "
     "FROM agent_runner_policy",
+    "sandbox-archive": "SELECT sandbox_archive_revision AS revision, "
+    "COALESCE(sandbox_archive_settings ->> $1, '2147483648') AS value FROM agent_runner_policy",
     "server": "SELECT settings_revision AS revision, CASE $1 WHEN 'slots' THEN slots_desired::text "
     "ELSE settings_desired ->> $1 END AS value FROM agent_runner_hosts WHERE host = $2",
 }

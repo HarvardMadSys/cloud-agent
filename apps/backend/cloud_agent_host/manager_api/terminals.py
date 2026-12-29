@@ -27,6 +27,9 @@ from cloud_agent_host.manager_api.models import (  # noqa: TC001 — FastAPI res
 )
 from cloud_agent_host.manager_api.routing import route
 from cloud_agent_host.operation_call import open_call
+from cloud_agent_host.refused_call import Refused
+from cloud_agent_shared.contract.call import INVALID
+from cloud_agent_shared.contract.manager_workspaces import MALFORMED, TERMINAL_REFUSALS, TOO_LARGE
 from cloud_agent_shared.log_context import LogIds
 
 if TYPE_CHECKING:
@@ -82,7 +85,7 @@ class TerminalRoutes:
             workspace_id,
         )
 
-    @route("POST", "/workspaces/{workspace_id}/terminals")
+    @route("POST", "/workspaces/{workspace_id}/terminals", refusals=TERMINAL_REFUSALS)
     async def create_terminal(
         self,
         workspace_id: str,
@@ -101,10 +104,7 @@ class TerminalRoutes:
             if body.sign_in is not None and (
                 body.environment is not None or body.action_id or body.run_id
             ):
-                raise HTTPException(
-                    status_code=422,
-                    detail="a sign-in terminal runs no environment and no action",
-                )
+                raise Refused(INVALID, "a sign-in terminal runs no environment and no action")
             if body.environment is not None and body.environment.required:
                 # The second of two terminals finds what the first one prepared.
                 await context.ordered_step(
@@ -164,7 +164,11 @@ class TerminalRoutes:
                 raise supervisor_error(exc, safe_detail=detail) from exc
             raise
 
-    @route("GET", "/workspaces/{workspace_id}/terminals/{terminal_id}/output")
+    @route(
+        "GET",
+        "/workspaces/{workspace_id}/terminals/{terminal_id}/output",
+        refusals=TERMINAL_REFUSALS,
+    )
     async def terminal_output(self, workspace_id: str, terminal_id: str) -> dict[str, Any]:
         """Summarize one terminal's output, or an action's durable result."""
         context = self._context
@@ -180,7 +184,7 @@ class TerminalRoutes:
 
         return await context.owner_request(workspace_id, read_output)
 
-    @route("POST", "/workspaces/{workspace_id}/terminals/suspend")
+    @route("POST", "/workspaces/{workspace_id}/terminals/suspend", refusals=TERMINAL_REFUSALS)
     async def suspend_terminals(
         self, workspace_id: str, body: TerminalCoordinationRequest
     ) -> dict[str, Any]:
@@ -191,7 +195,7 @@ class TerminalRoutes:
             scope, context.terminals.suspend, scope, job_id=body.job_id
         )
 
-    @route("POST", "/workspaces/{workspace_id}/terminals/resume")
+    @route("POST", "/workspaces/{workspace_id}/terminals/resume", refusals=TERMINAL_REFUSALS)
     async def resume_terminals(
         self, workspace_id: str, body: TerminalCoordinationRequest
     ) -> dict[str, Any]:
@@ -202,7 +206,7 @@ class TerminalRoutes:
             scope, context.terminals.resume, scope, job_id=body.job_id
         )
 
-    @route("GET", "/workspaces/{workspace_id}/terminals")
+    @route("GET", "/workspaces/{workspace_id}/terminals", refusals=TERMINAL_REFUSALS)
     async def list_terminals(
         self, workspace_id: str, profiling: ProfilingContext
     ) -> dict[str, Any]:
@@ -222,7 +226,11 @@ class TerminalRoutes:
             }
         return call.answer(body)
 
-    @route("GET", "/workspaces/{workspace_id}/terminals/{terminal_id}/stream")
+    @route(
+        "GET",
+        "/workspaces/{workspace_id}/terminals/{terminal_id}/stream",
+        refusals=TERMINAL_REFUSALS,
+    )
     async def stream_terminal(
         self,
         workspace_id: str,
@@ -264,7 +272,11 @@ class TerminalRoutes:
             headers=call.headers(extra={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"}),
         )
 
-    @route("POST", "/workspaces/{workspace_id}/terminals/{terminal_id}/input")
+    @route(
+        "POST",
+        "/workspaces/{workspace_id}/terminals/{terminal_id}/input",
+        refusals=TERMINAL_REFUSALS,
+    )
     async def terminal_input(
         self, workspace_id: str, terminal_id: str, body: TerminalInputRequest
     ) -> dict[str, Any]:
@@ -274,17 +286,19 @@ class TerminalRoutes:
         try:
             data = base64.b64decode(body.data, validate=True)
         except (binascii.Error, ValueError) as exc:
-            raise HTTPException(
-                status_code=400, detail="terminal input is not valid base64"
-            ) from exc
+            raise Refused(MALFORMED, "terminal input is not valid base64") from exc
         if len(data) > int(context.settings.applied["terminal_input_max_kib"]) * 1024:
-            raise HTTPException(status_code=413, detail="terminal input is too large")
+            raise Refused(TOO_LARGE, "terminal input is too large")
         session = await context.endpoint_calls.run(
             context.terminals.get_for_control, scope, terminal_id
         )
         return await context.owner_request(workspace_id, session.write, data, now=time.monotonic())
 
-    @route("POST", "/workspaces/{workspace_id}/terminals/{terminal_id}/resize")
+    @route(
+        "POST",
+        "/workspaces/{workspace_id}/terminals/{terminal_id}/resize",
+        refusals=TERMINAL_REFUSALS,
+    )
     async def resize_terminal(
         self, workspace_id: str, terminal_id: str, body: TerminalResizeRequest
     ) -> dict[str, Any]:
@@ -302,7 +316,9 @@ class TerminalRoutes:
             now=time.monotonic(),
         )
 
-    @route("DELETE", "/workspaces/{workspace_id}/terminals/{terminal_id}")
+    @route(
+        "DELETE", "/workspaces/{workspace_id}/terminals/{terminal_id}", refusals=TERMINAL_REFUSALS
+    )
     async def delete_terminal(self, workspace_id: str, terminal_id: str) -> dict[str, Any]:
         """Close one terminal."""
         context = self._context

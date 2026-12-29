@@ -17,6 +17,7 @@ vi.mock('@/lib/api/adminSettings', () => ({
 import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { getComputeProviders } from '@/lib/api/compute';
 import type { AgentAccessApi } from '@/lib/api/session';
 import { chooseOption, openSelect, optionNames } from '@/components/ui/__tests__/select';
 import { answerConfirmations } from '@/test/dialogs';
@@ -30,6 +31,11 @@ beforeEach(() => {
   auth.access = { allowed: true, permissions: ['agent.use', 'agent.admin'] };
 });
 
+const query = vi.hoisted(() => ({ value: '' }));
+vi.mock('next/navigation', async (original) => ({
+  ...(await original<typeof import('next/navigation')>()),
+  useSearchParams: () => new URLSearchParams(query.value),
+}));
 vi.mock('@/components/providers', () => ({
   useAuth: () => ({
     state: { user: { user_name: 'Ada', role: auth.role, agent_access: auth.access } },
@@ -86,6 +92,40 @@ describe('AdminServersPage', () => {
     // ours. The endpoint and its client are untouched for the rare new host.
     expect(screen.queryByRole('button', { name: 'Issue token' })).not.toBeInTheDocument();
     expect(screen.queryByText(/enrol/i)).not.toBeInTheDocument();
+  });
+
+  it('opens Operations when its address asks for them, until they are closed', async () => {
+    const at = window.location.href;
+    window.history.replaceState(null, '', '/admin/servers?operations');
+    query.value = 'operations';
+    renderPage();
+    const drawer = await screen.findByRole('dialog', { name: 'Operations' });
+    fireEvent.click(within(drawer).getByRole('button', { name: /^Close/ }));
+    await waitFor(() => expect(drawer).not.toBeInTheDocument());
+    expect(window.location.search).toBe('');
+    expect(screen.getByRole('button', { name: /^Operations/ })).toHaveFocus();
+    window.history.replaceState(null, '', at);
+    query.value = '';
+  });
+
+  it('says when no server can be added for want of the encryption key, and where to make it', async () => {
+    const answer = {
+      revision: 0,
+      secret_store_configured: true,
+      ssh_connection_id: null,
+      deployment_profiles: [],
+      providers: [],
+    };
+    vi.mocked(getComputeProviders).mockResolvedValue(answer);
+    renderPage();
+    await screen.findByRole('row', { name: 'runner-a' });
+    expect(screen.queryByText(/credential key/)).not.toBeInTheDocument();
+    cleanup();
+    vi.mocked(getComputeProviders).mockResolvedValue({ ...answer, secret_store_configured: false });
+    renderPage();
+    expect(
+      await screen.findByRole('link', { name: 'Create the server credential key' }),
+    ).toHaveAttribute('href', '/admin/servers/add');
   });
 
   it('admits a free account granted Agent administration', async () => {

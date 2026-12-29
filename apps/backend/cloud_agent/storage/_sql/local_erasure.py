@@ -284,7 +284,7 @@ async def settle_teams(conn: Any, account_id: str) -> dict[str, list[str]]:
     if shared:
         raise ErasureBlocked(
             f"The account owns teams other members still use: {listed(shared)}. Hand each "
-            "to one of its members first (Admin → Accounts → this account → Teams it owns).",
+            "to one of its members first (Admin → Users → this account → Teams it owns).",
             "agent_teams",
             code="team_transfer_required",
         )

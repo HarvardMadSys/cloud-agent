@@ -74,7 +74,7 @@ class Setting:
     #: The name the admin pages showed before, which their search still finds.
     former_label: str = ""
     #: The settings that are stored, given a revision and saved together with this one.
-    document: Literal["application", "servers"] = "application"
+    document: Literal["application", "servers", "sandbox-archive"] = "application"
     default: SettingValue
     minimum: float | None = None
     maximum: float | None = None
@@ -257,7 +257,7 @@ class Setting:
 
 
 type When = tuple[Mapping[str, SettingValue], ...]
-"""Alternatives, each naming the application settings it needs and their values."""
+"""Alternatives, each naming settings of the group's own document and the values it needs."""
 
 
 @dataclass(frozen=True)

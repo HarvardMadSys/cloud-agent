@@ -9,7 +9,7 @@ import { saveComputeDeploymentProfile } from '@/lib/api/compute';
 import NewSetupPage from './page';
 
 const router = vi.hoisted(() => ({ push: vi.fn() }));
-vi.mock('next/navigation', () => ({ useRouter: () => router }));
+vi.mock('next/navigation', () => ({ useRouter: () => router, useSearchParams: () => null }));
 vi.mock('@/lib/api/compute', async (original) => ({
   ...(await original<typeof import('@/lib/api/compute')>()),
   saveComputeDeploymentProfile: vi.fn(),
