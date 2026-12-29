@@ -66,7 +66,6 @@ PORTS_TO_FOLD = {
     "model_connections",
     "pending_messages",
     "sandbox",
-    "session_fork",
     "settings",
     "source_control",
     "subscription_logins",
