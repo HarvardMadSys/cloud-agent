@@ -309,6 +309,14 @@ drains before it stops anything else. A call to the shared supervisor goes
 through `ManagerContext.supervisor_call`, which answers 503 until the archive
 policy arrives and turns the failures its route names into HTTP answers.
 
+A route that the runner calls is declared once, as a `Call` in
+`cloud_agent_shared/contract/`: its method and path, its request and answer
+types, its refusals, how long the caller waits, and whether the request may be
+sent again. The route's handler names that `Call` with `serves`, and
+`SandboxManagerClient` sends it, so the two sides cannot differ in any of them.
+The routes for installation snapshots are declared this way. The others still
+name their path on each side, with `route`.
+
 The programs in a sandbox decide how long a call into it takes. An owner's file
 and terminal requests therefore go through `ManagerContext.owner_request`: they
 run on a pool of their own, at most eight of one chat at a time, and the others
@@ -423,6 +431,7 @@ advertises them without loading host adapters. Version pins are in
 | Modules | Own |
 |---|---|
 | `shared_protocol`, `runtime_catalog`, `runtime_downloads` | Protocol versions and pins, the runtimes and what each supports, and CLIs downloaded on demand |
+| `contract/` | The calls one program makes to another, each declared once for both sides |
 | `egress`, `ssh_access` | The sandbox network's rules, and the SSH servers a group may reach |
 | `host_settings`, `host_capacity`, `owner_requests`, `sandbox_manager_wire` | Host settings and capacity, how many owners' requests a host takes at once, and a group's identity as the Sandbox Manager's callers send it |
 | `environment`, `environment_snapshots`, `plugins`, `sandbox_mcp` | User environments and their snapshots, plugin selections, and MCP servers run in the sandbox |
