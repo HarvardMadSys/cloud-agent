@@ -138,7 +138,7 @@ layers = [
     ] },
     { name = "foundation", holds = "Helpers that need nothing else of the host", modules = [
         "__init__", "atomic_file", "bounded_output", "driver_errors", "github_relay_env", "guest_json",
-        "harness_event", "line_guard", "logging_utils", "measurement_delivery", "operation_call",
+        "harness_event", "line_guard", "logging_utils", "loops", "measurement_delivery", "operation_call",
         "project_repositories", "request_meter", "session_lifecycle", "shared_client", "shortened_record",
         "stream_deltas", "stream_redaction",
     ] },
