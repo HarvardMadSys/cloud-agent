@@ -20,7 +20,7 @@ vi.mock('@/lib/api/modelSetup', () => ({
   createModelAccount: api.create,
   SETUP_RUNNING: 'running',
 }));
-vi.mock('../agents/githubAccess', () => ({ leaveFor: vi.fn() }));
+vi.mock('@/components/features/agents/githubAccess', () => ({ leaveFor: vi.fn() }));
 
 beforeEach(() => {
   api.start.mockReset();

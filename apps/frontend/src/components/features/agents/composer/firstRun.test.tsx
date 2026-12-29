@@ -14,7 +14,7 @@ import {
 
 import { agentConfig, providedSource } from '@/test/connectionConfig';
 
-import { MODEL_CONNECTIONS_CHANGED } from './modelConnectionEvents';
+import { MODEL_CONNECTIONS_CHANGED } from '@/lib/api/modelConnectionEvents';
 import { FirstRunProvider, firstRunSteps, useFirstRun, useFirstRunSteps } from './firstRun';
 
 const nav = vi.hoisted(() => ({ pathname: '/' }));

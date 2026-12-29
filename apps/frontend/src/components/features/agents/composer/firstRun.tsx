@@ -15,8 +15,8 @@ import {
 import { getAgentConfig, listAgentConversations, type AgentConfigApi } from '@/lib/api/agents';
 
 import { accountFlag } from '@/lib/storedSetting';
-import { onModelConnectionsChanged } from './modelConnectionEvents';
-import { isSubscriptionId } from './providedModels';
+import { onModelConnectionsChanged } from '@/lib/api/modelConnectionEvents';
+import { isSubscriptionId } from '@/components/features/agents/models/providedModels';
 
 // First-run guidance: who gets it, how far along they are, and where it may speak, decided once for
 // the whole app. Someone is new until they have started a conversation, archived ones included.

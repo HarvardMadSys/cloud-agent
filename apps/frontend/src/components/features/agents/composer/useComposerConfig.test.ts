@@ -3,7 +3,7 @@ import { act, cleanup, renderHook, waitFor } from '@testing-library/react';
 import { useState } from 'react';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { getAgentConfig, type AgentConfigApi } from '@/lib/api/agents';
-import { MODEL_CONNECTIONS_CHANGED } from './modelConnectionEvents';
+import { MODEL_CONNECTIONS_CHANGED } from '@/lib/api/modelConnectionEvents';
 import { RETURN_DEDUPE_MS, RETURN_REFRESH_MS, useComposerConfig } from './useComposerConfig';
 import { clearAccountResources } from '@/components/features/profile/accountResource';
 import { REPOSITORIES_RECHECK_MS, SOURCE_CONTROL_RECHECK_MS } from '../sourceControlRecovery';
