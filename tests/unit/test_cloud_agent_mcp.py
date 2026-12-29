@@ -579,19 +579,6 @@ def test_a_server_left_out_goes_on_starting_and_is_in_a_later_list(served, monke
     asyncio.run(scenario())
 
 
-def _waits(monkeypatch):
-    """What the gateway waits for from here on, each time."""
-    waits = []
-    wait = asyncio.wait
-
-    async def seen(tasks, **options):
-        waits.append(list(tasks))
-        return await wait(tasks, **options)
-
-    monkeypatch.setattr(gateway.asyncio, "wait", seen)
-    return waits
-
-
 def test_a_server_that_hangs_costs_the_full_wait_once(served, monkeypatch):
     """It cost a minute at each start of a CLI, for as long as it was connected."""
     monkeypatch.setattr(gateway, "LIST_WAIT_S", 3.0)
@@ -609,14 +596,13 @@ def test_a_server_that_hangs_costs_the_full_wait_once(served, monkeypatch):
         runner = gateway.Runner(served, 0, idle_s=60)
         try:
             assert await took(runner) >= 2.5
-            # Another list during the same start, which has had its time: it may wait for the
-            # server that answers, and never for the other one alone.
+            # Another list during the same start, which has had its time. One that waited for
+            # that server again, in whatever way, would now take far longer than is given here.
             [late] = [one for one in runner.backends.values() if one.spec.alias == "late"]
             listing = late.listing()
             with monkeypatch.context() as patch:
-                waits = _waits(patch)
-                assert len(await runner.list_tools()) == 2
-            assert [listing] not in waits
+                patch.setattr(gateway, "LIST_WAIT_S", 120)
+                assert len(await asyncio.wait_for(runner.list_tools(), 30)) == 2
             assert late.listing() is listing
         finally:
             _stop_all(runner)
