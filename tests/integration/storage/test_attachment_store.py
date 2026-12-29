@@ -54,14 +54,35 @@ async def test_an_oversized_file_is_refused_by_the_store_as_well(job_store):
         await stage(job_store, content=b"")
 
 
-async def test_the_staging_quota_counts_bytes_not_only_files(job_store, monkeypatch):
-    # Four files at the per-file limit fit the total; a fifth does not.
-    monkeypatch.setattr(attachment_repository, "attachment_max_file_bytes", lambda: 5)
+async def test_uploads_of_a_page_that_was_lost_leave_room_for_the_next_message(
+    job_store, monkeypatch
+):
+    """No page lists them, so their owner could not remove them to make room."""
+    monkeypatch.setattr(models, "attachment_max_total_bytes", lambda: 20)
     monkeypatch.setattr(attachment_repository, "attachment_max_total_bytes", lambda: 20)
     for index in range(4):
+        await stage(job_store, f"lost-{index}.bin", content=b"x" * 5)
+    kept = [await stage(job_store, f"{index}.bin", content=b"x" * 5) for index in range(4)]
+    assert len(await manifest(job_store, *kept)) == 4
+
+
+async def test_the_staging_quota_counts_bytes_not_only_files(job_store, monkeypatch):
+    # Five messages' worth fits; one more file does not.
+    monkeypatch.setattr(attachment_repository, "attachment_max_file_bytes", lambda: 5)
+    monkeypatch.setattr(attachment_repository, "attachment_max_total_bytes", lambda: 10)
+    for index in range(10):
         await stage(job_store, f"{index}.bin", content=b"x" * 5)
-    with pytest.raises(AttachmentError, match="no more than 20 bytes"):
-        await stage(job_store, "5.bin", content=b"x" * 5)
+    with pytest.raises(AttachmentError, match="deleted after 24 hours"):
+        await stage(job_store, "10.bin", content=b"x")
+    await stage(job_store, "theirs.bin", user_id="user-2", content=b"x")
+
+
+async def test_the_staging_quota_counts_files_not_only_bytes(job_store, monkeypatch):
+    monkeypatch.setattr(attachment_repository, "attachment_max_files", lambda: 1)
+    for index in range(5):
+        await stage(job_store, f"{index}.bin")
+    with pytest.raises(AttachmentError, match="waiting to be sent"):
+        await stage(job_store, "5.bin")
 
 
 async def test_attached_uploads_still_count_toward_what_an_owner_may_keep(job_store, monkeypatch):
@@ -303,8 +324,9 @@ async def test_uploads_no_task_ever_claimed_are_collected_and_release_quota(
     monkeypatch.setattr(
         "cloud_agent.storage.repositories.attachments.attachment_max_files", lambda: 1
     )
+    monkeypatch.setattr(attachment_repository, "_STAGED_MESSAGES", 1)
     staged = await stage(job_store)
-    with pytest.raises(AttachmentError, match="at most 1"):
+    with pytest.raises(AttachmentError, match="waiting to be sent"):
         await stage(job_store, path="blocked.txt")
     async with job_pool.acquire() as conn:
         await conn.execute(

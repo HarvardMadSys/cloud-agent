@@ -12,6 +12,7 @@ from cloud_agent.attachments.models import (
     attachment_max_total_bytes,
     attachment_max_user_bytes,
     attachment_size_label,
+    attachment_staged_retention_hours,
     current_uploads,
 )
 from cloud_agent.ports.attachments import AttachmentRepository
@@ -25,6 +26,10 @@ _META = (
     "id, user_id, job_id, thread_id, path, content_type, "
     "octet_length(content) AS size_bytes, created_at"
 )
+
+#: How many messages' worth of files one owner may have staged. A page that was closed or lost
+#: leaves its uploads staged and shown nowhere, and several pages can be open at once.
+_STAGED_MESSAGES = 5
 
 #: Uploads one statement purges, each with its content, so that many of them do not make it long.
 _PURGE_BATCH = 100
@@ -76,8 +81,8 @@ class PostgresAttachmentRepository(AttachmentRepository):
         async with self._pool.acquire() as conn, conn.transaction():
             await self._lock_uploads(conn, user_id)
             # The staging quota counts what is staged and no waiting message holds: a message can
-            # wait behind a long turn, and its files are bounded as that message's own. What the
-            # owner keeps altogether is bounded too, because attached bytes stay until the
+            # wait behind a long turn, and its files are bounded as that message's own, when it is
+            # sent. What the owner keeps altogether is bounded too, because attached bytes stay until the
             # conversation is deleted.
             stored = await conn.fetchrow(
                 "SELECT count(*) FILTER (WHERE staged) AS files, "
@@ -88,12 +93,15 @@ class PostgresAttachmentRepository(AttachmentRepository):
                 "FROM agent_job_attachments WHERE user_id = $1) AS uploads",
                 user_id,
             )
-            if int(stored["files"]) >= max_files:
-                raise AttachmentError(f"Attach at most {max_files} files.")
-            if int(stored["bytes"]) + len(content) > max_total_bytes:
+            if (
+                int(stored["files"]) >= max_files * _STAGED_MESSAGES
+                or int(stored["bytes"]) + len(content) > max_total_bytes * _STAGED_MESSAGES
+            ):
+                hours = attachment_staged_retention_hours()
                 raise AttachmentError(
-                    "Attached files must total no more than "
-                    f"{attachment_size_label(max_total_bytes)}."
+                    "Too many of your uploaded files are waiting to be sent. Send or remove some, "
+                    f"or try again later: unsent files are deleted after {hours} "
+                    f"{'hour' if hours == 1 else 'hours'}."
                 )
             if int(stored["kept"]) + len(content) > max_user_bytes:
                 raise AttachmentError(
