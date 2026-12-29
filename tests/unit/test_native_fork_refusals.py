@@ -10,7 +10,8 @@ import pytest
 from tests.support.owners import launch_connection
 from tests.support.supervisor_stand_ins import StandInManager
 
-from cloud_agent_host.container.chat_sandbox import MEMBER_UID_BASE, ChatSandboxSpec
+from cloud_agent_host.container.chat_sandbox import ChatSandboxSpec
+from cloud_agent_host.container.chat_sandbox_models import MEMBER_UID_BASE
 from cloud_agent_host.container.sandbox import SandboxError
 from cloud_agent_host.drivers import DriverError
 from cloud_agent_host.member_setup.member_homes import empty_place_steps

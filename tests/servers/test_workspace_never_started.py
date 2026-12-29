@@ -21,7 +21,7 @@ from tests.support.jobs import (  # noqa: F401 - shared pytest fixtures
     store,
 )
 
-from cloud_agent.api import _workspace_access
+from cloud_agent.application import chat_workspace
 
 if TYPE_CHECKING:
     from tests.support.fake_storage import (
@@ -146,7 +146,7 @@ async def test_looking_at_the_files_makes_no_sandbox(
         return {"host": "runner-test", "sandbox_manager_url": "http://sandbox-manager"}
 
     monkeypatch.setattr(store, "host_for_job", host)
-    monkeypatch.setattr(_workspace_access, "sandbox_manager_for_host", lambda _host: manager)
+    monkeypatch.setattr(chat_workspace, "sandbox_manager_for_host", lambda _host: manager)
     async with AsyncClient(
         transport=ASGITransport(app=_build_app(store)), base_url="http://test"
     ) as client:

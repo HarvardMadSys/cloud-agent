@@ -1,0 +1,20 @@
+The chat belongs to another owner.
+
+== list the files, open a file, open a file to edit it, save a file, show an image, download a file, list the screenshots, download the workspace, summarize the changes, show the changes, download a file as it was, preview a restore, restore the files, list the terminals, open a terminal, open a terminal with its stream, sign in in a terminal, keep a sign-in, attach to a terminal, stop the turn
+store conversation_queries.get_job
+answer 404 {"detail":{"error":{"type":"not_found","message":"No such agent job: {job}"}}}
+
+== type, resize a terminal, close a terminal
+store sandbox.terminal_control_route
+answer 404 {"detail":{"error":{"type":"not_found","message":"No such agent job: {job}"}}}
+
+== start an action, start an action again, prepare the environment, skip the start script, show the environment
+store conversation_queries.get_job
+answer 404 {"detail":{"error":{"type":"not_found","message":"No such agent job: {job}"}}}
+  with {"cache-control": "no-store"}
+
+== look at an action, stop an action
+store environments.get_environment_action_run
+store conversation_queries.get_job
+answer 404 {"detail":{"error":{"type":"not_found","message":"No such agent job: {job}"}}}
+  with {"cache-control": "no-store"}

@@ -13,6 +13,7 @@ import {
 } from '@/lib/api/mcp';
 import { useAction } from '@/lib/useAction';
 import { useT } from '@/components/providers';
+import { Button } from '@/components/ui/Button';
 import { failure, say, type Translator } from '@/lib/i18n/translate';
 import { serviceText } from '@/lib/i18n/mcpServiceText';
 import { noAnswer, ownWords, Refusal } from '@/lib/utils/errors';
@@ -286,21 +287,20 @@ export function McpImportStep({
               ))}
             </Callout>
           ) : null}
-          <button
-            type="button"
+          <Button
+            look="primary"
             disabled={
               !preview.drafts.length ||
               missingSecrets.some(({ server, name }) => !secrets[server]?.[name]?.trim())
             }
-            aria-disabled={saving}
-            aria-busy={saving}
+            busy={saving}
             onClick={() => void run(save)}
-            className="ui-button ui-button-primary ui-button-held mt-4"
+            className="mt-4"
           >
             {saving
               ? t('mcpAdd.json.adding')
               : t(one ? 'mcpAdd.json.addOne' : 'mcpAdd.json.add', { count })}
-          </button>
+          </Button>
         </div>
       ) : null}
     </div>

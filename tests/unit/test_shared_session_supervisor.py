@@ -30,14 +30,13 @@ from tests.support.supervisor_stand_ins import (
 
 from cloud_agent_host.archive.sandbox_archive_runtime import SandboxArchiveController
 from cloud_agent_host.container.chat_sandbox import (
-    MEMBER_UID_BASE,
     ChatSandboxInspection,
     ChatSandboxSpec,
     ChatSandboxStatus,
     RetainedChatFailStopped,
     RetainedChatLost,
 )
-from cloud_agent_host.container.chat_sandbox_models import claude_member_config_dir
+from cloud_agent_host.container.chat_sandbox_models import MEMBER_UID_BASE, claude_member_config_dir
 from cloud_agent_host.container.sandbox import SandboxError
 from cloud_agent_host.container.sandbox_files import SandboxFiles
 from cloud_agent_host.container.sandbox_markers import (

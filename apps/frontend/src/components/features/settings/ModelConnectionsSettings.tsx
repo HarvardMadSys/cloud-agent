@@ -19,14 +19,23 @@ import { Disclosing, DisclosingSlot } from '@/components/ui/Disclosing';
 import { MovingRows } from '@/components/ui/MovingRows';
 import { APIError } from '@/lib/utils/errors';
 import { RetryNotice } from '@/components/ui/RetryNotice';
-import { SettingsGroup, SettingsLoading, SettingsRow, SettingsSection } from '@/components/ui/SettingsRows';
+import {
+  SettingsGroup,
+  SettingsLoading,
+  SettingsRow,
+  SettingsSection,
+} from '@/components/ui/SettingsRows';
 import {
   MODEL_CONNECTIONS_ANCHOR,
   MODEL_CONNECTIONS_REQUESTED,
   NEW_MODELS_ANCHOR,
 } from '@/lib/appPaths';
 import { setAsideModels, useNewModelsLanding } from '@/components/features/agents/models/newModels';
-import { useConnectionList, withAnswer, type ConnectionList } from '@/components/features/agents/models/useConnectionList';
+import {
+  useConnectionList,
+  withAnswer,
+  type ConnectionList,
+} from '@/components/features/agents/models/useConnectionList';
 import { useKeptModels } from '@/components/features/agents/models/useKeptModels';
 import { useLostCard } from './useLostCard';
 import '@/lib/i18n/dictionaries/modelConnections';

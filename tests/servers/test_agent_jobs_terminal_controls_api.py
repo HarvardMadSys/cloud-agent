@@ -163,7 +163,7 @@ async def test_terminal_calls_to_a_moved_or_stranded_group_keep_their_conflicts(
     store: FakeStorage, monkeypatch, state: str
 ):
     """A group a checkpoint holds, or one on a removed host, answers as it always has."""
-    from cloud_agent.api._workspace_access import _workspace_host_removed, _workspace_restoring
+    from cloud_agent.application.chat_workspace import workspace_host_removed, workspace_restoring
 
     sandbox_manager = _TerminalSessionSandboxManager()
     monkeypatch.setattr(sandbox_manager_routing, "_client_for", lambda _host: sandbox_manager)
@@ -182,10 +182,12 @@ async def test_terminal_calls_to_a_moved_or_stranded_group_keep_their_conflicts(
             await client.get(f"{terminal}/stream"),
         ]
 
-    expected = _workspace_host_removed() if state == "host_revoked" else _workspace_restoring()
+    expected = workspace_host_removed() if state == "host_revoked" else workspace_restoring()
     for response in responses:
         assert response.status_code == 409
-        assert response.json()["detail"] == expected.detail
+        assert response.json()["detail"] == {
+            "error": {"type": expected.type, "message": expected.message}
+        }
     assert sandbox_manager.calls == []
 
 

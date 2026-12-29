@@ -7,10 +7,10 @@ terminal, the whole download or a restore, needs all of them.
 
 from __future__ import annotations
 
-from dataclasses import dataclass
-from typing import TYPE_CHECKING, Any
+from dataclasses import dataclass, replace
+from typing import TYPE_CHECKING, Any, NoReturn
 
-from cloud_agent.api.errors import typed_error
+from cloud_agent.domain.errors import Refused
 from cloud_agent.domain.projects import conversation_repositories
 from cloud_agent.source_control.entitlement import (
     RepoAccessUnavailable,
@@ -37,12 +37,12 @@ def _reason(refusal: _Refusal) -> ClosedReason:
     return "access_unconfirmed" if isinstance(refusal, RepoAccessUnavailable) else "no_access"
 
 
-def _raise(refusal: _Refusal, project: str | None, before: str = "") -> None:
+def _raise(refusal: _Refusal, project: str | None, before: str = "") -> NoReturn:
     """Answer a refusal: 503 for one that a retry may pass, else 403 with what the owner can do."""
     if isinstance(refusal, RepoAccessUnavailable):
         raise refusal
     message = f"{before}{project_refusal(refusal, project)}"
-    raise typed_error(403, "repo_not_allowed", message) from refusal
+    raise Refused("forbidden", "repo_not_allowed", message) from refusal
 
 
 def _settled(refusals: Mapping[str, _Refusal]) -> _Refusal:
@@ -150,22 +150,28 @@ async def open_repositories(
         _raise(_passing(refused), project)
     if refused and not await _host_closes_folders(job, store):
         _raise(_settled(refused), project)
-    entries = [dict(entry) for entry in job.get("thread_repositories") or []]
+    repositories = every_repository(job)
     closed = {
         str(entry["mount_path"]): refused[entry["repo"]]
-        for entry in entries
+        for entry in repositories.entries
         if entry["repo"] in refused
     }
-    return WorkspaceRepositories(entries, closed, project)
+    return replace(repositories, closed=closed)
+
+
+def every_repository(job: JobRow) -> WorkspaceRepositories:
+    """The workspace's repositories, none of them closed, for a request that needs all."""
+    entries = [dict(entry) for entry in job.get("thread_repositories") or []]
+    return WorkspaceRepositories(entries, {}, job.get("project_name"))
 
 
 async def require_every_repository(
     *, job: JobRow, user: dict[str, Any], store: Any, app_credentials: Any | None
-) -> None:
+) -> WorkspaceRepositories:
     """Recheck every repository, for what shows the whole workspace at once."""
     refused = await _refusals(job=job, user=user, store=store, app_credentials=app_credentials)
     if not refused:
-        return
+        return every_repository(job)
     before = (
         "Terminals, the workspace download and restoring files reach every repository of this chat's "
         "project, and one of them is closed to you. "

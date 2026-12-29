@@ -2,7 +2,7 @@
 
 ``docker exec --tty`` starts its command as a session leader whose controlling
 terminal is the exec's PTY; ``pty.fork`` reproduces exactly that, so the
-wrapper ``ChatSandboxManager.spawn_terminal`` builds can be exercised here
+wrapper ``SandboxTerminals.spawn`` builds can be exercised here
 without Docker. These are the behaviours a person at the terminal notices:
 line editing, Ctrl-C and Ctrl-Z, the exit status, and -- for the sandbox manager's
 suspend and kill -- every command staying in the process group the pidfile
@@ -29,11 +29,11 @@ from cloud_agent_host.container.chat_sandbox import (
     ChatSandboxManager,
     ChatSandboxSpec,
 )
-from cloud_agent_host.container.chat_sandbox_terminal import (
+from cloud_agent_host.container.sandbox import ContainerBackend
+from cloud_agent_host.container.sandbox_terminals import (
     _RetainedTerminalProcess,
     _terminal_bashrc,
 )
-from cloud_agent_host.container.sandbox import ContainerBackend
 
 pytestmark = pytest.mark.skipif(
     sys.platform != "linux" or shutil.which("bash") is None or not os.path.exists("/bin/sh"),
@@ -42,7 +42,7 @@ pytestmark = pytest.mark.skipif(
 
 
 def _wrapper_script(monkeypatch) -> str:
-    """The exact script ``spawn_terminal`` hands ``docker exec``."""
+    """The exact script ``SandboxTerminals.spawn`` hands ``docker exec``."""
     spec = ChatSandboxSpec(
         thread_id="athr_01", sandbox_id="asbx_01", generation=3, runtime_id="claude-code"
     )
@@ -68,7 +68,7 @@ def _wrapper_script(monkeypatch) -> str:
         return Process()
 
     monkeypatch.setattr("cloud_agent_host.container.chat_sandbox.subprocess.Popen", fake_popen)
-    manager.spawn_terminal(spec, rows=24, cols=80).wait()
+    manager.terminals.spawn(spec, rows=24, cols=80).wait()
     command = captured[0]
     return command[command.index("-c") + 1]
 
@@ -217,7 +217,7 @@ def test_a_paused_terminal_is_killed_without_a_hangup_first(tmp_path):
 
     process = _RetainedTerminalProcess(
         program,
-        manager=SimpleNamespace(exec_capture=exec_capture),
+        commands=SimpleNamespace(exec_capture=exec_capture),
         spec=None,
         pidfile=str(pidfile),
         input_fd=ours,

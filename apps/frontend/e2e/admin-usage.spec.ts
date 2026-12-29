@@ -196,7 +196,7 @@ for (const { width, touch } of [
           return route.fallback();
         });
         const words = ['Turns', 'Input tokens', 'Output tokens', 'Per day', 'Users'];
-        // Where the rankings are stacked, only the answer says how many users stand over the models.
+        // Where the rankings are stacked, only the answer says how many users are over the models.
         if (width === 1440) words.push('Models');
         const places = (within: string) =>
           page.evaluate(
