@@ -456,11 +456,14 @@ class EventReader:
     def _end_call(
         self, call: Span, payload: Mapping[str, Any], *, output: Any, data: Mapping[str, Any]
     ) -> None:
-        code = payload.get("exit_code")
+        code, truncated = payload.get("exit_code"), payload.get("truncated")
+        if truncated is None and output is not None and call.facts.get("output_truncated"):
+            # Only what it printed as it ran was cut, and this takes its place.
+            truncated = False
         facts = {
             "status": payload.get("native_tool_status"),
             "exit_code": code if is_integer(code) else None,
-            "output_truncated": payload.get("truncated"),
+            "output_truncated": truncated,
         }
         self._write(
             End(
@@ -492,6 +495,8 @@ class EventReader:
         if call is None:
             return self._add("runtime_log", f"{text}\n")
         self._write(Grow(no=call.no, at=self._at, text=text, reset=reset))
+        if payload.get("truncated") and "output_truncated" not in call.facts:
+            self._write(Note(no=call.no, at=self._at, facts={"output_truncated": True}))
         return None
 
     # ── the rest ──────────────────────────────────────────────────────────

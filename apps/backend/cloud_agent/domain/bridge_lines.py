@@ -14,10 +14,11 @@ if TYPE_CHECKING:
 #: What OpenCode and Kilo each say in place of a reason.
 _NO_REASON: Final = ("unknown", "other")
 _PART: Final = '"message.part.updated"'
-#: In a line that was cut to size: the call, and what it printed up to there. Quotes in a command
-#: or its output are escaped, so neither can look like one of these.
+#: In a line that was cut to size: the call, and what it printed up to there, with the closing quote
+#: if the line goes on after it. Quotes in a command or its output are escaped, so neither can look
+#: like one of these.
 _CALL_ID: Final = re.compile(r'"callID":\s*"([^"\\]+)"')
-_OUTPUT: Final = re.compile(r'"output":\s*"((?:[^"\\]|\\u[0-9a-fA-F]{4}|\\["\\/bfnrt])*)')
+_OUTPUT: Final = re.compile(r'"output":\s*"((?:[^"\\]|\\u[0-9a-fA-F]{4}|\\["\\/bfnrt])*)("?)')
 
 
 def bridge_event(payload: Mapping[str, Any]) -> tuple[str, dict[str, Any]] | None:
@@ -56,4 +57,5 @@ def _cut_output(text: str) -> tuple[str, dict[str, Any]] | None:
     if call is None or output is None:
         return None
     printed = json.loads(f'"{output[1]}"', strict=False)
-    return "tool_output", {"tool_use_id": call[1], "text": printed, "reset": True}
+    cut = not output[2] or None
+    return "tool_output", {"tool_use_id": call[1], "text": printed, "reset": True, "truncated": cut}
