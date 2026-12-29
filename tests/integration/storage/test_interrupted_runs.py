@@ -24,6 +24,7 @@ from tests.support.follow_ups import append_follow_up
 from cloud_agent.ports.session_fork import ForkRefused
 from cloud_agent_shared.interrupted_runs import (
     MAX_INTERRUPTED_IN_A_ROW,
+    MESSAGE_NOT_SENT_GUIDANCE,
     RUN_INTERRUPTED,
     RUN_INTERRUPTED_GUIDANCE,
 )
@@ -258,7 +259,7 @@ async def _abandon_unheard(store: Any, job: Any, claim: Any, sandbox: Any) -> An
         **_fence(job, claim, sandbox),
         lost=False,
         interrupted=True,
-        detail=RUN_INTERRUPTED_GUIDANCE,
+        detail=MESSAGE_NOT_SENT_GUIDANCE,
         idle_timeout_seconds=IDLE_TIMEOUT_S,
     )
 
@@ -285,7 +286,11 @@ async def test_a_chat_goes_on_when_its_runner_never_heard_of_the_admission(job_p
     after, claim, sandbox = await _next_turn(job_pool, job_store, job, sandbox)
     assert sandbox["native_session_id"] == "native-1"
     await _settle(job_store, after, claim, sandbox, lost=False)
-    assert await _numbers(job_pool, first) == [1, 2, 3]
+    # The agent's history has no place for a prompt that was never sent.
+    assert await _numbers(job_pool, first) == [1, None, 2]
+    operation = await _fork(job_pool, job_store, after)
+    assert (operation["source_native_turn_no"], operation["latest_native_turn_no"]) == (2, 2)
+    assert operation["interrupted_run"] is True
 
 
 async def test_a_turn_that_was_not_admitted_goes_back_to_the_queue(job_pool, job_store):
