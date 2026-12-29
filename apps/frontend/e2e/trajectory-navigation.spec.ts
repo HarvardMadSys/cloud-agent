@@ -101,7 +101,7 @@ test('a failed step’s row has a red left edge and tint, and Errors keeps only 
   const passed = row(page, 'tool:source:1:toolu_2');
 
   const edge = await failed.evaluate((element) => getComputedStyle(element).boxShadow);
-  expect(edge).toMatch(/rgb\(244, 63, 94\) 3px 0px 0px 0px inset/);
+  expect(edge).toMatch(/rgb\(198, 64, 34\) 3px 0px 0px 0px inset/);
   expect(await passed.evaluate((element) => getComputedStyle(element).boxShadow)).toBe('none');
   expect(await failed.evaluate((element) => getComputedStyle(element).backgroundColor)).not.toBe(
     await passed.evaluate((element) => getComputedStyle(element).backgroundColor),

@@ -17,7 +17,9 @@ const NEUTRAL = new Set(['gray', 'zinc']);
 
 function tints(classes: string[]): string[] {
   const found = classes.flatMap((name) => {
-    const [, palette] = /^bg-([a-z]+)-\d+(?:\/.+)?$/.exec(splitClass(name).utility) ?? [];
+    const { utility } = splitClass(name);
+    if (/^bg-status-[a-z]+-tint(?:\/.+)?$/.test(utility)) return ['status'];
+    const [, palette] = /^bg-([a-z]+)-\d+(?:\/.+)?$/.exec(utility) ?? [];
     return palette === undefined || NEUTRAL.has(palette) ? [] : [palette];
   });
   return [...new Set(found)];
@@ -98,7 +100,7 @@ describe('inks on a tint', () => {
 const STATUS_INK = /^text-((?:(?:amber|yellow|orange|rose)-\d+|status-[a-z]+)(?:\/.+)?)$/;
 const CONTEXT = 'components/features/agents/context/';
 /** A maximum: lower it when a change fixes some, never raise it. */
-const STATUS_ELSEWHERE = 27;
+const STATUS_ELSEWHERE = 1;
 
 describe('status words', () => {
   it('reads every status ink in the Context view at AA on the grounds it is set on, in both themes', () => {

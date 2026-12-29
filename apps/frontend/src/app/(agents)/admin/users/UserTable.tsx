@@ -63,7 +63,7 @@ const TEAM_ROLES: Partial<Record<AccountTeam['role'], TranslationKey>> = {
  * normal state and has no dot; waiting is the one that asks for something.
  */
 const ACCESS_TONES: Partial<Record<string, StatusTone>> = {
-  pending: 'info',
+  pending: 'warning',
   rejected: 'error',
   revoked: 'error',
   not_applied: 'neutral',

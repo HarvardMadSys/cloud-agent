@@ -18,8 +18,8 @@ import type { TrajectoryStep } from './trajectorySteps';
 import { isProse, stepDetail, stepLabel } from './trajectoryStepText';
 
 const STATUS_TONE: Partial<Record<TrajectoryStep['status'], string>> = {
-  failed: 'text-rose-600 dark:text-rose-400',
-  waiting: 'text-amber-600 dark:text-amber-400',
+  failed: 'text-status-error',
+  waiting: 'text-status-info',
   not_recorded: 'text-muted',
 };
 
@@ -30,11 +30,7 @@ const STATUS_TONE: Partial<Record<TrajectoryStep['status'], string>> = {
 function stateNote(step: TrajectoryStep, t: Translator) {
   if (step.runOutcome) return null;
   if (step.status === 'failed') {
-    return (
-      <span className="shrink-0 text-[12px] text-rose-600 dark:text-rose-400">
-        {t('trajectory.failed')}
-      </span>
-    );
+    return <span className="shrink-0 text-[12px] text-status-error">{t('trajectory.failed')}</span>;
   }
   if (step.status === 'skipped') {
     return <span className="shrink-0 text-[12px] text-muted">{t('trajectory.skipped')}</span>;
@@ -42,7 +38,7 @@ function stateNote(step: TrajectoryStep, t: Translator) {
   // A setup's own line says how far it is.
   if (step.status !== 'waiting' || step.setup) return null;
   return (
-    <span className="shrink-0 text-[12px] text-amber-600 dark:text-amber-400">
+    <span className="shrink-0 text-[12px] text-status-info">
       {t(step.kind === 'assistant' ? 'trajectory.generating' : 'trajectory.waiting')}
     </span>
   );
@@ -83,8 +79,8 @@ function rowTone(step: TrajectoryStep, open: boolean): string {
   if (step.status !== 'failed') {
     return `hover:bg-surface-hover ${open ? 'bg-surface-hover' : ''}`;
   }
-  return `shadow-[inset_3px_0_0_0_theme(colors.rose.500)] hover:bg-rose-100/70 dark:hover:bg-rose-500/15 ${
-    open ? 'bg-rose-100 dark:bg-rose-500/20' : 'bg-rose-50/70 dark:bg-rose-500/[0.07]'
+  return `shadow-[inset_3px_0_0_0_rgb(var(--ui-status-error-mark))] ${
+    open ? 'bg-status-error-tint' : 'bg-status-error-tint/60 hover:bg-status-error-tint'
   }`;
 }
 

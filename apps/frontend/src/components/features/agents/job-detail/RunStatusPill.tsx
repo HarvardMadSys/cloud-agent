@@ -3,7 +3,7 @@
 import { useT } from '@/components/providers';
 import { CrossfadeLabel } from '@/components/ui/CrossfadeLabel';
 import type { RunState, RunTimeJob } from '../runState';
-import { RUN_STATE_TONES, TONE_FILL } from '../stateTones';
+import { RUN_STATE_TONES, TONE_FILL, TONE_GROUND } from '../stateTones';
 import { useFirstSeen, useRunStatus } from './useRunStatus';
 
 /**
@@ -30,7 +30,7 @@ export function RunStatusPill({
       aria-label={t('runState.region')}
       title={clock ? `${label} · ${clock}` : label}
       data-live={live}
-      className="agent-conversation-status inline-flex h-6 shrink-0 items-center gap-1.5 whitespace-nowrap rounded-full bg-surface-muted pl-2 pr-2.5 text-xs text-foreground ring-1 ring-inset ring-border/70"
+      className={`agent-conversation-status inline-flex h-6 shrink-0 items-center gap-1.5 whitespace-nowrap rounded-full pl-2 pr-2.5 text-xs text-foreground ring-1 ring-inset ring-border/70 transition-colors duration-gentle ${TONE_GROUND[RUN_STATE_TONES[run]]}`}
     >
       <span
         aria-hidden="true"
