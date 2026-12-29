@@ -241,6 +241,6 @@ describe('BackToBottom', () => {
     expect(
       screen.getByRole('button', { name: 'Back to bottom · New content below' }),
     ).toBeInTheDocument();
-    expect(screen.getByTitle('New content below')).toHaveClass('bg-crimson');
+    expect(screen.getByTitle('New content below')).toHaveClass('bg-accent');
   });
 });
