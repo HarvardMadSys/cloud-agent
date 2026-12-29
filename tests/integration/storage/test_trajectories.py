@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import random
+from dataclasses import replace
 from datetime import UTC, datetime, timedelta
 from typing import TYPE_CHECKING, Any
 
@@ -39,6 +40,11 @@ def _call(start: int, length: int | None, no: int = 1, **more: Any) -> Open:
     at = NOON + timedelta(milliseconds=start)
     known: dict[str, Any] = {"kind": "tool", "state": "done", "at": at, "duration_ms": length}
     return Open(no=no, **known | more)
+
+
+def _untimed(no: int) -> list[Record]:
+    """A call that began and ended, and nobody knows when it ended."""
+    return [_call(0, None, no, state="open"), End(no=no)]
 
 
 async def _time(pool, store: Storage, *records: Record) -> AttemptTime:
@@ -215,7 +221,10 @@ LATEST = datetime(9998, 12, 31, 23, 59, 59, 999_000, UTC)
         pytest.param([_call(0, 100), _call(20, 30, 2)], 100, id="one inside another"),
         pytest.param([_call(0, 100), _call(500, 0, 2)], 100, id="one of no length"),
         pytest.param([_call(0, 0)], 0, id="only one of no length"),
-        pytest.param([_call(0, 100), _call(0, None, 2)], None, id="one without a length"),
+        pytest.param([_call(0, 100), _call(0, None, 2)], 100, id="one told of once it was over"),
+        pytest.param([_call(0, None)], 0, id="only one told of once it was over"),
+        pytest.param([_call(0, 100), *_untimed(2)], None, id="one without a length"),
+        pytest.param([_call(0, 100), _call(0, None, 2, state="open")], None, id="one that runs"),
         pytest.param([_call(0, 100), _call(0, 9, 2, at=None)], None, id="one without a start"),
         pytest.param(
             [_call(0, 100), _call(500, 9000, 2, facts={"returned_ms": 7})], 107, id="returned early"
@@ -253,6 +262,7 @@ async def test_the_tools_time_is_exact_only_if_every_calls_is(
     job_pool, job_store: Storage, clocks, exact
 ) -> None:
     calls = [_call(0, 100, no, clock=clock) for no, clock in enumerate(clocks, start=1)]
+    calls.append(_call(0, None, 8, clock="exact" if not exact else "read"))
     other = Open(no=9, kind="process", clock="exact" if not exact else "read")
     assert (await _time(job_pool, job_store, *calls, other)).tools_exact is exact
 
@@ -269,18 +279,23 @@ async def test_the_tools_time_is_that_of_counting_the_milliseconds_one_by_one(
             job_pool, job_store, job=job, attempt_no=no, finished_at=NOON
         )
         calls = []
+        ends: list[Record] = []
         busy: set[int] = set()
         for number in range(1, chance.randrange(2, 9)):
             start = timedelta(microseconds=chance.randrange(300_000))
             length = chance.choice([0, *(chance.randrange(100) for _ in range(30)), None])
             facts = {"returned_ms": chance.randrange(50)} if chance.random() < 0.2 else {}
-            calls.append(_call(0, length, number, at=NOON + start, facts=facts))
+            call = _call(0, length, number, at=NOON + start, facts=facts)
+            if length is None:
+                call = replace(call, state="open")
+                ends.append(End(no=number))
+            calls.append(call)
         lengths = [call.facts.get("returned_ms", call.duration_ms) for call in calls]
         for call, length in zip(calls, lengths, strict=True):
             first = (call.at - NOON) // millisecond
             busy.update(range(first, first + (length or 0)))
         expected.append(None if None in lengths else len(busy))
-        await _record(job_pool, attempt_id, *calls)
+        await _record(job_pool, attempt_id, *calls, *ends)
 
     times = await job_store.trajectories.times([job["id"]], user_id=OWNER, limit=300)
 

@@ -32,9 +32,10 @@ class AttemptTime:
     started_at: datetime
     finished_at: datetime | None
     #: The time during which at least one tool call ran, so never more than the attempt took. None
-    #: if the attempt has no spans, or if a call has no length.
+    #: if the attempt has no spans, or if it is not known how long a call ran. A call that the
+    #: runtime told of only once it was over counts for no time.
     tools_ms: int | None
-    #: Whether the sandbox measured every one of the calls.
+    #: Whether the sandbox measured every one of the calls that this time is made of.
     tools_exact: bool
 
     @property
