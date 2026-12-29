@@ -7,7 +7,7 @@ from typing import Literal, Protocol
 
 from pydantic import AwareDatetime, BaseModel, ConfigDict, Field
 
-from cloud_agent.domain.thread_stats import (
+from cloud_agent.domain.attempt_totals import (
     SessionStatistics,  # noqa: TC001 — Pydantic resolves this at runtime.
 )
 from cloud_agent.domain.turn_failures import (

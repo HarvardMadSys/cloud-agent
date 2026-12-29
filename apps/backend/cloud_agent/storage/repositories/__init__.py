@@ -27,7 +27,6 @@ from cloud_agent.storage.repositories.goal_wakeups import PostgresGoalWakeupRepo
 from cloud_agent.storage.repositories.goals import PostgresGoalRepository
 from cloud_agent.storage.repositories.host_capacity import PostgresHostCapacityRepository
 from cloud_agent.storage.repositories.host_pool import PostgresHostPoolRepository
-from cloud_agent.storage.repositories.ledger import PostgresLedgerRepository
 from cloud_agent.storage.repositories.mcp import PostgresMcpConnectionRepository
 from cloud_agent.storage.repositories.mcp_catalog import PostgresMcpCatalogRepository
 from cloud_agent.storage.repositories.metrics import PostgresMetricsQueries
@@ -96,7 +95,6 @@ __all__ = [
     "PostgresGoalWakeupRepository",
     "PostgresHostCapacityRepository",
     "PostgresHostPoolRepository",
-    "PostgresLedgerRepository",
     "PostgresLocalAccountRepository",
     "PostgresMcpCatalogRepository",
     "PostgresMcpConnectionRepository",

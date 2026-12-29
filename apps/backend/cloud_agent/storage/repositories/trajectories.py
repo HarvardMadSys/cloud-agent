@@ -8,8 +8,8 @@ from operator import itemgetter
 from typing import TYPE_CHECKING, Any, Final, override
 
 from cloud_agent.domain.trajectory import (
+    Attempt,
     AttemptLog,
-    AttemptTime,
     AttemptTrajectory,
     HistoryPage,
     HistoryPlace,
@@ -19,70 +19,67 @@ from cloud_agent.domain.trajectory import (
     TurnNews,
     TurnState,
 )
-from cloud_agent.ports.trajectories import Trajectories
+from cloud_agent.ports.trajectories import OwnTurn, Trajectories
+from cloud_agent.storage._sql.attempt_totals import (
+    JOIN_TOTALS_SQL,
+    TOTALS_COLUMNS_SQL,
+    totals_of_row,
+)
 from cloud_agent.storage._sql.jobs import WAITING_FOR_SIGN_IN_SQL
 from cloud_agent.storage._sql.trajectory import SPAN_COLUMNS_SQL, span_of_row
 from cloud_agent_shared.storable_fields import BIGINT_MAX
 from cloud_agent_shared.trajectory.spans import grown
 
 if TYPE_CHECKING:
-    from collections.abc import Collection, Sequence
+    from collections.abc import Collection, Iterable, Sequence
 
     import asyncpg
 
     from cloud_agent_shared.trajectory.facts import Kind
 
-#: The columns of :class:`AttemptTime` for the attempt ``a``, whose tools' time is ``tools``.
-_TIME_COLUMNS = """
-    a.id, a.attempt_no AS no, a.status, a.continuity_mode, a.context_status,
-    a.started_at, a.finished_at, tools.ms AS tools_ms, tools.exact AS tools_exact
+#: The turns ``j`` with their attempts ``a``, one row for a turn that has none.
+_ATTEMPTS_SQL: Final = f"""
+    SELECT j.id AS job_id, a.id, a.attempt_no AS no, a.status, a.continuity_mode, a.context_status,
+           a.started_at, a.finished_at, {TOTALS_COLUMNS_SQL}{{more}}
+    FROM agent_jobs j
+    LEFT JOIN agent_attempts a ON a.job_id = j.id
+    {JOIN_TOTALS_SQL}
 """
-
-#: How long at least one tool call of the attempt ``a`` ran, in milliseconds since 1970, which no
-#: length a sandbox may claim takes out of range. A call that returned while its work went on took
-#: until then. One whose only record says that it is over took no time that anybody knows of: a plan
-#: that Codex changed, for one.
-_TOOLS_SQL = """
-    LATERAL (
-        SELECT COALESCE(BOOL_AND(call.clock = 'exact') FILTER (WHERE call.ran IS NOT NULL), FALSE)
-                   AS exact,
-               CASE WHEN BOOL_AND(call.ran IS NOT NULL OR call.untold) THEN (
-                   SELECT COALESCE(SUM(UPPER(busy) - LOWER(busy)), 0)::bigint
-                   FROM UNNEST(RANGE_AGG(call.ran)) AS busy
-               ) WHEN COUNT(*) = 0 AND EXISTS (
-                   SELECT FROM agent_spans WHERE attempt_id = a.id
-               ) THEN 0 END AS ms
-        FROM (
-            SELECT clock, ms IS NULL AND ended IS NOT DISTINCT FROM opened AS untold,
-                   CASE WHEN started + ms IS NOT NULL THEN INT8RANGE(started, started + ms) END
-                       AS ran
-            FROM (
-                SELECT clock, opened, ended,
-                       FLOOR(EXTRACT(EPOCH FROM started_at) * 1000)::bigint AS started,
-                       COALESCE((facts->'returned_ms')::bigint, duration_ms) AS ms
-                FROM agent_spans WHERE attempt_id = a.id AND kind = 'tool'
-            ) AS tool
-        ) AS call
-    ) AS tools
+_IS_OWN_SQL: Final = """
+    j.user_id = $2
+    AND EXISTS (SELECT FROM agent_threads t WHERE t.id = j.thread_id AND t.deleted_at IS NULL)
 """
 
 #: Up to ``$3`` attempts, and one row more for each turn that may have none.
-_TIMES_SQL = f"""
-    SELECT job.id AS job_id, {_TIME_COLUMNS}
-    FROM agent_jobs job
-    JOIN agent_threads thread ON thread.id = job.thread_id
-    LEFT JOIN agent_attempts a ON a.job_id = job.id
-    LEFT JOIN {_TOOLS_SQL} ON TRUE
-    WHERE job.id = ANY($1::text[]) AND job.user_id = $2 AND thread.deleted_at IS NULL
-    ORDER BY job.id, a.attempt_no, a.id
+_TURNS_SQL: Final = f"""
+    {_ATTEMPTS_SQL.format(more="")}
+    WHERE j.id = ANY($1::text[]) AND {_IS_OWN_SQL}
+    ORDER BY j.id, a.attempt_no, a.id
     LIMIT $3 + CARDINALITY($1)
 """
 
-_ATTEMPT_SQL = f"""
-    SELECT {_TIME_COLUMNS} FROM agent_attempts a, {_TOOLS_SQL} WHERE a.id = $1 AND a.job_id = $2
+#: The statement's snapshot, as a text that sorts with the time it was taken. The next transaction
+#: id only grows, and while it stays, the transactions still running only become fewer.
+_VERSION_SQL: Final = """
+    LPAD(pg_snapshot_xmax(pg_current_snapshot())::text, 20, '0') || '.' || LPAD(
+        (999999 - (SELECT COUNT(*) FROM pg_snapshot_xip(pg_current_snapshot())))::text, 6, '0')
 """
+_OWN_TURN_SQL: Final = f"""
+    {_ATTEMPTS_SQL.format(more=f", j.model_connection_id, {_VERSION_SQL} AS version")}
+    WHERE j.id = $1 AND {_IS_OWN_SQL}
+    ORDER BY a.attempt_no, a.id
+"""
+_CONVERSATION_SQL: Final = f"""
+    {_ATTEMPTS_SQL.format(more="")}
+    WHERE j.thread_id = (SELECT thread_id FROM agent_jobs WHERE id = $1) AND {_IS_OWN_SQL}
+    ORDER BY j.turn_no, j.id, a.attempt_no, a.id
+"""
+_TURN_SQL: Final = f"""
+    {_ATTEMPTS_SQL.format(more="")} WHERE j.id = $1 ORDER BY a.attempt_no, a.id
+"""
+_ATTEMPT_SQL: Final = f"{_ATTEMPTS_SQL.format(more='')} WHERE j.id = $1 AND a.id = $2"
 
-_SPANS_SQL = f"""
+_SPANS_SQL: Final = f"""
     SELECT {SPAN_COLUMNS_SQL} FROM agent_spans
     WHERE attempt_id = $1 AND kind = ANY($2::text[])
     ORDER BY opened, no
@@ -126,10 +123,7 @@ _LOGS_SQL = """
 """
 
 _HEADS_SQL = f"""
-    SELECT a.job_id, job.turn_no, {_TIME_COLUMNS}
-    FROM agent_attempts a
-    JOIN agent_jobs job ON job.id = a.job_id
-    LEFT JOIN {_TOOLS_SQL} ON TRUE
+    {_ATTEMPTS_SQL.format(more=", j.turn_no")}
     WHERE a.id = ANY($1::bigint[])
     ORDER BY a.id DESC
 """
@@ -221,24 +215,36 @@ _WHOLE_RECORDS_SQL = f"""
 
 
 class PostgresTrajectoryRepository(Trajectories):
-    """Reads the spans that are kept with every record."""
+    """Reads the spans, and what they add up to."""
 
     def __init__(self, pool: asyncpg.Pool) -> None:
         """Wrap the pool the control plane already owns."""
         self._pool = pool
 
     @override
-    async def times(
+    async def attempts(
         self, job_ids: Sequence[str], *, user_id: str, limit: int
-    ) -> dict[str, list[AttemptTime]]:
-        async with self._pool.acquire() as conn:
-            rows = await conn.fetch(_TIMES_SQL, job_ids, user_id, limit)
-        times: dict[str, list[AttemptTime]] = {}
-        for row in rows:
-            attempts = times.setdefault(row["job_id"], [])
-            if row["id"] is not None:
-                attempts.append(_time_of_row(row))
-        return times
+    ) -> dict[str, list[Attempt]]:
+        return _by_turn(await self._pool.fetch(_TURNS_SQL, job_ids, user_id, limit))
+
+    @override
+    async def own_turn(self, job_id: str, *, user_id: str) -> OwnTurn | None:
+        rows = await self._pool.fetch(_OWN_TURN_SQL, job_id, user_id)
+        if not rows:
+            return None
+        return OwnTurn(
+            attempts=_by_turn(rows)[job_id],
+            model_connection_id=rows[0]["model_connection_id"],
+            version=rows[0]["version"],
+        )
+
+    @override
+    async def conversation(self, job_id: str, *, user_id: str) -> dict[str, list[Attempt]] | None:
+        return _by_turn(await self._pool.fetch(_CONVERSATION_SQL, job_id, user_id)) or None
+
+    @override
+    async def turn(self, job_id: str) -> list[Attempt]:
+        return _by_turn(await self._pool.fetch(_TURN_SQL, job_id)).get(job_id, [])
 
     @override
     async def attempt(
@@ -247,12 +253,12 @@ class PostgresTrajectoryRepository(Trajectories):
         async with self._pool.acquire() as conn:
             # First, so that an attempt that ends meanwhile still reads as running, and is read
             # again.
-            row = await conn.fetchrow(_ATTEMPT_SQL, attempt_id, job_id)
+            row = await conn.fetchrow(_ATTEMPT_SQL, job_id, attempt_id)
             if row is None:
                 return None
             spans = await conn.fetch(_SPANS_SQL, attempt_id, list(kinds), limit + 1)
         return AttemptTrajectory(
-            time=_time_of_row(row),
+            attempt=_attempt_of_row(row),
             spans=tuple(map(span_of_row, spans[:limit])),
             cut=len(spans) > limit,
         )
@@ -317,7 +323,7 @@ class PostgresTrajectoryRepository(Trajectories):
                 AttemptLog(
                     job_id=row["job_id"],
                     turn_no=row["turn_no"],
-                    time=_time_of_row(row),
+                    attempt=_attempt_of_row(row),
                     seq=ends[row["id"]],
                     spans=tuple(told for _, told in spans.get(row["id"], ())),
                 )
@@ -427,5 +433,24 @@ def _record_of_row(row: Any) -> StoredRecord:
     return StoredRecord(**{name: row[name] for name in StoredRecord.__slots__})
 
 
-def _time_of_row(row: Any) -> AttemptTime:
-    return AttemptTime(**{name: row[name] for name in AttemptTime.__slots__})
+def _by_turn(rows: Iterable[Any]) -> dict[str, list[Attempt]]:
+    """The attempts of each turn in ``rows``, in their order; none for a turn that has none."""
+    turns: dict[str, list[Attempt]] = {}
+    for row in rows:
+        attempts = turns.setdefault(row["job_id"], [])
+        if row["id"] is not None:
+            attempts.append(_attempt_of_row(row))
+    return turns
+
+
+def _attempt_of_row(row: Any) -> Attempt:
+    return Attempt(
+        id=row["id"],
+        no=row["no"],
+        status=row["status"],
+        continuity_mode=row["continuity_mode"],
+        context_status=row["context_status"],
+        started_at=row["started_at"],
+        finished_at=row["finished_at"],
+        totals=totals_of_row(row),
+    )

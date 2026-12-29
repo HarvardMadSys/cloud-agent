@@ -355,24 +355,9 @@ msgstr ""
 "中列出一次：停用和撤销访问、删除、角色和团队所有者变更、注册域名、设置、移除服务器以及租约策略。审批、备注、沙箱控制和对已存数据的读取只出现在 "
 "Audit log 中。"
 
-#: ../developer/operations.md:81
-msgid ""
-"`GET /admin/agent/overview` returns the waiting count, the oldest "
-"submission, the failed-turn count and the sensitive actions in one read. "
-"The servers come from the Servers routes. `GET /admin/agent/overview/top-"
-"users` returns the top token users with the week it counted, which ends "
-"when it is read. It gives the Usage page's numbers for that week, but the"
-" database sums them. Only turns whose stored token counts are missing or "
-"out of date are read themselves, in bounded batches, so a week with more "
-"turns than one Usage read takes is counted rather than refused. Each card"
-" loads on its own, so a card whose read fails shows the error and "
-"**Retry** while the others still show their numbers."
-msgstr ""
-"`GET /admin/agent/overview` 一次返回待审批数量、最早的提交时间、失败轮次数量和敏感操作。服务器数据来自 Servers"
-" 的路由。`GET /admin/agent/overview/top-users` 返回 token "
-"用量最多的用户，以及它统计的那一周，该周截至读取时刻。它给出与 Usage 页同一周相同的数字，但由数据库求和。只有已存 token "
-"计数缺失或过期的轮次才会分成有上限的批次读取，因此轮次多于一次 Usage "
-"读取所能容纳的一周也会被统计，而不会被拒绝。每张卡片各自加载，因此读取失败的卡片显示错误和 **Retry**，其他卡片照常显示数字。"
+#: ../developer/operations.md
+msgid "`GET /admin/agent/overview` returns the waiting count, the oldest submission, the failed-turn count and the sensitive actions in one read. The servers come from the Servers routes. `GET /admin/agent/overview/top-users` returns the top token users with the week it counted, which ends when it is read. Its numbers are the Usage page's for that week. Each card loads on its own, so a card whose read fails shows the error and **Retry** while the others still show their numbers."
+msgstr "`GET /admin/agent/overview` 一次返回待审批数量、最早的提交时间、失败轮次数量和敏感操作。服务器数据来自 Servers 的路由。`GET /admin/agent/overview/top-users` 返回 token 用量最多的用户，以及它统计的那一周，该周截至读取时刻。它的数字与 Usage 页同一周的数字相同。每张卡片各自加载，因此读取失败的卡片显示错误和 **Retry**，其他卡片照常显示数字。"
 
 #: ../developer/operations.md:91
 msgid "The security checklist"
@@ -2311,34 +2296,13 @@ msgstr ""
 "](#provided-models)），管理端用量页把它作为估算费用显示在报告的 token 数旁边（[管理端 Usage 页面](#the-"
 "admin-usage-page)）。"
 
-#: ../developer/operations.md:1030
-msgid ""
-"Each attempt's events are reduced into an `agent_attempt_thread_stats` "
-"rollup (reducer version 4), stored with the state of its reduction, so a "
-"later read reduces only the events after it: the usage a run's usage line"
-" is pushed after each model call does not read the turn again. A repeated"
-" report counts once, a retry's attempt counts as its own report, and a "
-"Fork's copied history is not counted again. A turn that reported nothing "
-"shows as pending, then unavailable, never as zero."
-msgstr ""
-"每个 attempt 的事件归并为 `agent_attempt_thread_stats` 汇总（归并器版本 "
-"4），并与归并的状态一起保存，之后的读取只归并该状态之后的事件：每次模型调用后推送给运行用量行的用量不会再把整个轮次读一遍。重复的报告只计一次，重试的"
-" attempt 算作它自己的报告，Fork 复制过来的历史不会重复计算。没有报告任何数据的轮次显示为待定，之后显示为不可用，永远不会显示为零。"
+#: ../developer/operations.md
+msgid "Each count stands on the answer that it was reported for, or on the whole attempt where the agent counts only that, among the attempt's [spans](database-schema.md). What the spans of an attempt add up to is stored in `agent_attempt_totals` in the transaction that ends the attempt. An attempt that runs, or whose row is missing, is added up as it is read. A repeated report counts once, a retry's attempt counts as its own report, and a Fork's copied history is not counted again. A turn that reported nothing shows as pending, then unavailable, never as zero."
+msgstr "每个计数记在它所对应的回答上；如果智能体只统计整个 attempt，则记在整个 attempt 上。它们都在该 attempt 的 [span](database-schema.md) 中。一个 attempt 的 span 的合计在结束该 attempt 的同一个事务中存入 `agent_attempt_totals`。正在运行或缺少这一行的 attempt 在读取时求和。重复的报告只计一次，重试的 attempt 算作它自己的报告，Fork 复制过来的历史不会重复计算。没有报告任何数据的轮次显示为待定，之后显示为不可用，永远不会显示为零。"
 
-#: ../developer/operations.md:1038
-msgid ""
-"The control plane builds this rollup and the context profile behind "
-"Context insights within about 15 seconds of an attempt's end, so that "
-"opening the Usage page does not wait for them. After a release that "
-"changes how either is reduced, it builds them again, the newest attempts "
-"first and up to 10,000 events in 15 seconds. A page opened before that is"
-" done builds what it needs itself: the token history waits for all of it,"
-" and Context insights fills in as it asks again."
-msgstr ""
-"控制平面会在一个 attempt 结束后约 15 "
-"秒内生成这份汇总和“上下文洞察”所用的上下文概况，因此打开“用量”页面时无需等待它们。如果某个版本改变了其中任一项的归并方式，部署后控制平面会重新生成它们，从最新的"
-" attempt 开始，每 15 秒最多读取 10,000 个事件。在此完成之前打开的页面会自行生成所需的部分：token "
-"历史会等到全部生成，“上下文洞察”则在页面再次请求时逐步补全。"
+#: ../developer/operations.md
+msgid "The control plane builds the context profile behind Context insights within about 15 seconds of an attempt's end, so that opening the page does not wait for it. After a release that changes how it is made, it builds the profiles again, the newest attempts first and up to 10,000 events in 15 seconds. Context insights opened before that is done fills in as it asks again."
+msgstr "控制平面会在一个 attempt 结束后约 15 秒内生成“上下文洞察”所用的上下文概况，因此打开页面时无需等待它。如果某个版本改变了它的生成方式，部署后控制平面会重新生成这些概况，从最新的 attempt 开始，每 15 秒最多读取 10,000 个事件。在此完成之前打开的“上下文洞察”会在页面再次请求时逐步补全。"
 
 #: ../developer/operations.md
 msgid "Agent"

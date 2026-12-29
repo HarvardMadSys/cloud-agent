@@ -1,6 +1,6 @@
 // Response bodies as the API sends them, with every field: what a test leaves out was not reported.
 
-import type { AgentJobUsageApi } from '@/lib/api/agents';
+import type { AgentJobUsageApi, AgentThreadStatsApi } from '@/lib/api/agents';
 import type { AgentMemory, AgentMemoryScope } from '@/lib/api/agentMemory';
 import type { AgentQuestionRequestApi } from '@/lib/api/questions';
 
@@ -23,8 +23,20 @@ export function runtimeUsage(
     cache_read_tokens: null,
     cache_write_tokens: null,
     reasoning_tokens: null,
-    normalized_input_tokens: null,
+    prompt_tokens: null,
     ...counters,
+  };
+}
+
+/** A conversation's totals. */
+export function threadStats(fields: Partial<AgentThreadStatsApi> = {}): AgentThreadStatsApi {
+  return {
+    ...runtimeUsage(),
+    turns: 1,
+    uncached_input_tokens: null,
+    cache_hit_ratio: null,
+    output_tokens_per_second: null,
+    ...fields,
   };
 }
 

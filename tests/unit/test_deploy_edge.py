@@ -59,6 +59,7 @@ STREAMS = {
     "/v1/agent/jobs/{job_id}/stream",
     "/v1/agent/jobs/{job_id}/terminals/open",
     "/v1/agent/jobs/{job_id}/terminals/{terminal_id}/stream",
+    "/v1/agent/jobs/{job_id}/trajectory/stream",
     "/v1/agent/jobs/{job_id}/workspace/archive",
     "/v1/agent/subscription-logins/{runtime}/sign-in/{session_id}/stream",
 }
@@ -416,7 +417,7 @@ async def test_event_streams_also_tell_nginx_not_to_buffer_them() -> None:
     It covers a stream the edge's location does not list yet, and a parent
     site's nginx that has no such location at all.
     """
-    from cloud_agent.api import changes, threads, workspace
+    from cloud_agent.api import _live_stream, changes, threads, turn_stream, workspace
     from cloud_agent.workers.owner_change_signal import OwnerChangeSignal
 
     owner = {"user_id": "edge-buffering-owner"}
@@ -424,13 +425,21 @@ async def test_event_streams_also_tell_nginx_not_to_buffer_them() -> None:
     async def owns_job(**_scope: str) -> bool:
         return True
 
+    store = SimpleNamespace(conversation_queries=SimpleNamespace(owns_job=owns_job))
     job_stream = await threads.stream_agent_job_events(
         job_id="j1",
         request=_Connected(),  # type: ignore[arg-type]
         last_event_id=None,
         after=0,
         user=owner,
-        store=SimpleNamespace(conversation_queries=SimpleNamespace(owns_job=owns_job)),
+        store=store,
+        signal=None,
+    )
+    turn = await turn_stream.stream_turn_trajectory(
+        job_id="j1",
+        request=_Connected(),  # type: ignore[arg-type]
+        user=owner,
+        store=store,  # type: ignore[arg-type]
         signal=None,
     )
     change_stream = await changes.stream_owner_changes(
@@ -439,11 +448,11 @@ async def test_event_streams_also_tell_nginx_not_to_buffer_them() -> None:
         store=SimpleNamespace(conversation_queries=None),
         signal=OwnerChangeSignal(),
     )
-    for response in (job_stream, change_stream):
+    for response in (job_stream, turn, change_stream):
         assert response.media_type == "text/event-stream"
         assert response.headers["x-accel-buffering"] == "no"
-    # The terminal relay answers with the job stream's headers.
-    assert workspace.SSE_HEADERS is threads.SSE_HEADERS
+    # The terminal relay answers with the same headers.
+    assert workspace.SSE_HEADERS is _live_stream.SSE_HEADERS
 
 
 # --- Compression --------------------------------------------------------------

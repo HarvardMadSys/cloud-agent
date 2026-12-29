@@ -27,18 +27,18 @@ from cloud_agent.domain.conversation_refusals import (
 )
 from cloud_agent.domain.execution import JobStreamState, ReportedEvent
 from cloud_agent.domain.pending_messages import SettleOutcome
-from cloud_agent.domain.thread_stats import summarize_thread
 from cloud_agent.goals.models import GoalConflict
 from cloud_agent.mcp.registry import mcp_cipher
 from cloud_agent.ports.attempt_commands import AppendedEvents
 from cloud_agent.ports.session_fork import ForkRefused
+from cloud_agent.ports.trajectories import OwnTurn
 from cloud_agent.storage.repositories.goals import _pause_detail
 from cloud_agent_shared.shared_protocol import CLOSED_REPOSITORIES_CAPABILITY
 
 if TYPE_CHECKING:
     from collections.abc import Collection, Sequence
 
-    from cloud_agent.domain.trajectory import AttemptTime, AttemptTrajectory
+    from cloud_agent.domain.trajectory import Attempt, AttemptTrajectory
     from cloud_agent_shared.trajectory.facts import Kind
 
 _OWNER = "user-owner"
@@ -1392,26 +1392,6 @@ class FakeStorage(EmptySkillLibrary, EmptyAttachments, NoAccounts, AllCapabiliti
             "forked_from_title": first.get("title") or first["task_prompt"].splitlines()[0],
         }
 
-    async def thread_stats(self, *, job_id: str, user_id: str) -> dict[str, Any] | None:
-        job = self.jobs.get(job_id)
-        # The real read joins the thread and refuses a deleted conversation.
-        if job is None or job["user_id"] != user_id or job.get("deleted_at") is not None:
-            return None
-        thread_id = job["thread_id"]
-        thread_jobs = sorted(
-            (item for item in self.jobs.values() if item["thread_id"] == thread_id),
-            key=lambda item: item["turn_no"],
-        )
-        job_ids = [item["id"] for item in thread_jobs]
-        attempts = [{"job_id": item["id"], "started_at": None} for item in thread_jobs]
-        events = [event for event in self.events if event["job_id"] in set(job_ids)]
-        # No clocks here, so timings are zero
-        # (``tests/unit/test_thread_stats.py``).
-        return {
-            "thread_id": thread_id,
-            "stats": summarize_thread(job_ids=job_ids, attempts=attempts, events=events),
-        }
-
     def _read(self, job: dict[str, Any]) -> dict[str, Any]:
         return read_job(job, self.jobs.values())
 
@@ -1474,24 +1454,49 @@ class FakeStorage(EmptySkillLibrary, EmptyAttachments, NoAccounts, AllCapabiliti
         """All attempt windows, retaining their identity for the owner UI."""
         return self.attempt_telemetry.get(job_id, [])
 
-    async def times(
+    def _own_job(self, job_id: str, user_id: str) -> dict[str, Any] | None:
+        """The user's job, unless its conversation was deleted."""
+        job = self.jobs.get(job_id)
+        mine = job is not None and job["user_id"] == user_id and job.get("deleted_at") is None
+        return job if mine else None
+
+    async def attempts(
         self, job_ids: Sequence[str], *, user_id: str, limit: int
-    ) -> dict[str, list[AttemptTime]]:
+    ) -> dict[str, list[Attempt]]:
         """The attempts of those turns that are the owner's, at most ``limit``."""
-        times: dict[str, list[AttemptTime]] = {}
+        turns: dict[str, list[Attempt]] = {}
         for job_id in job_ids:
-            if await self.owns_job(job_id=job_id, user_id=user_id):
-                read = self.attempt_trajectories.get(job_id, [])[:limit]
-                times[job_id] = [trajectory.time for trajectory in read]
-                limit -= len(read)
-        return times
+            if self._own_job(job_id, user_id) is not None:
+                turns[job_id] = (await self.turn(job_id))[:limit]
+                limit -= len(turns[job_id])
+        return turns
+
+    async def own_turn(self, job_id: str, *, user_id: str) -> OwnTurn | None:
+        """The owner's turn. Every read has the same version, for this store keeps none."""
+        job = self._own_job(job_id, user_id)
+        if job is None:
+            return None
+        return OwnTurn(await self.turn(job_id), job.get("model_connection_id"), version="1")
+
+    async def conversation(self, job_id: str, *, user_id: str) -> dict[str, list[Attempt]] | None:
+        """The attempts of every turn in the conversation of the owner's ``job_id``."""
+        own = self._own_job(job_id, user_id)
+        if own is None:
+            return None
+        jobs = [job for job in self.jobs.values() if job["thread_id"] == own["thread_id"]]
+        jobs.sort(key=lambda job: job["turn_no"])
+        return {job["id"]: await self.turn(job["id"]) for job in jobs}
+
+    async def turn(self, job_id: str) -> list[Attempt]:
+        """The job's attempts, whoever's it is."""
+        return [read.attempt for read in self.attempt_trajectories.get(job_id, [])]
 
     async def attempt(
         self, *, job_id: str, attempt_id: int, kinds: Collection[Kind], limit: int
     ) -> AttemptTrajectory | None:
         """The job's attempt with its first ``limit`` spans of ``kinds``."""
         for trajectory in self.attempt_trajectories.get(job_id, []):
-            if trajectory.time.id == attempt_id:
+            if trajectory.attempt.id == attempt_id:
                 spans = tuple(span for span in trajectory.spans if span.kind in kinds)
                 return replace(trajectory, spans=spans[:limit], cut=len(spans) > limit)
         return None

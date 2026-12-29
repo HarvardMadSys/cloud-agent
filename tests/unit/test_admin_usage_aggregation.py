@@ -1,361 +1,154 @@
-"""Cross-task aggregation: one job means the same thing here as everywhere else."""
+"""The Usage pages' groups, days and windows, over sums that were read."""
 
 from __future__ import annotations
 
 from datetime import UTC, datetime, timedelta, timezone
 
-from tests.support.run_sums import aggregate_prepared, breakdown, days_of
-from tests.support.usage import attempt_row
+import pytest
+from tests.support.usage import reported_run
 
+from cloud_agent.domain.usage_sums import (
+    USAGE_METRICS,
+    AdminUsageAggregate,
+    UsageSums,
+    UsageUnknownRows,
+)
 from cloud_agent.usage.admin_usage import (
     BREAKDOWN_TOP_GROUPS,
     MAX_USAGE_WINDOW_DAYS,
-    AdminUsageAggregate,
-    Prepared,
-    day_buckets,
-    day_key,
-    prepare_jobs,
+    bucket_days,
+    ranked_breakdown,
     resolve_usage_window,
 )
-from cloud_agent.usage.runtime_usage import summarize_runtime_job
+from cloud_agent.usage.usage_range import bucket_key, buckets
 
-TERMINAL = ("succeeded", "failed", "cancelled")
-DAY = datetime(2026, 9, 9, tzinfo=UTC)
-
-
-def prepared(rows: list[dict]) -> list[Prepared]:
-    """Reduce each job once, as the admin usage read does before every reduction."""
-    return prepare_jobs(rows, terminal_states=TERMINAL)
-
-
-def aggregate(rows: list[dict]) -> AdminUsageAggregate:
-    """The summary the admin usage read returns for ``rows``."""
-    return aggregate_prepared(prepared(rows))
+SILENT = AdminUsageAggregate(run_count=1, active_runs=1, status_counts={"pending": 1})
 
 
 def timezone_offset(hours: int) -> timezone:
-    """An explicit offset, so equivalent local boundaries select the same jobs."""
+    """An explicit offset, so equivalent local boundaries select the same days."""
     return timezone(timedelta(hours=hours))
-
-
-def attempt(
-    *,
-    attempt_no: int = 1,
-    saw_usage: bool = True,
-    input_tokens: int | None = 20,
-    output_tokens: int | None = 10,
-    cache_read_tokens: int | None = 80,
-    cache_write_tokens: int | None = 0,
-) -> dict:
-    """One attempt's rollup as the bounded usage read returns it."""
-    counters = {
-        "input_tokens": input_tokens,
-        "output_tokens": output_tokens,
-        "cache_read_tokens": cache_read_tokens,
-        "cache_write_tokens": cache_write_tokens,
-    }
-    return attempt_row(
-        "ajob", 100 + attempt_no, counters if saw_usage else {}, attempt_no=attempt_no
-    )
-
-
-def job(
-    *,
-    job_id: str = "ajob_1",
-    user_id: str = "owner-one",
-    model: str = "model-a",
-    created_at: datetime = DAY,
-    state: str = "succeeded",
-    usage: list[dict] | None = None,
-    runtime: str = "claude-code",
-    repo: str = "example/repository",
-) -> dict:
-    """One selected job row with its attempts' usage."""
-    rows = [attempt()] if usage is None else usage
-    for row in rows:
-        row["job_id"] = job_id
-    return {
-        "id": job_id,
-        "user_id": user_id,
-        "model": model,
-        "runtime": runtime,
-        "repo": repo,
-        "state": state,
-        "created_at": created_at,
-        "usage": rows,
-    }
-
-
-def tokens(output: int) -> list[dict]:
-    """A report with a known output, so ranking and totals are explicit."""
-    return [attempt(output_tokens=output, input_tokens=0, cache_read_tokens=0)]
-
-
-def test_the_same_job_is_summarized_once_with_the_per_turn_rules():
-    summary = aggregate([job()])
-    reference = summarize_runtime_job(job(), terminal=True)
-    assert summary.run_count == 1
-    assert summary.totals is not None and reference.totals is not None
-    assert summary.totals.model_dump() == reference.totals.model_dump()
-    assert summary.unknown_rows == reference.unknown_rows
-    assert summary.status_counts["available"] == 1
-    assert sum(summary.status_counts.values()) == summary.run_count
-
-
-def test_input_is_cache_inclusive_only_where_the_agent_establishes_it():
-    claude = summarize_runtime_job(job(runtime="claude-code"), terminal=True)
-    codex = summarize_runtime_job(
-        job(runtime="codex", usage=[attempt(input_tokens=100, cache_read_tokens=80)]),
-        terminal=True,
-    )
-    steps = summarize_runtime_job(job(runtime="opencode"), terminal=True)
-    unverified = summarize_runtime_job(job(runtime="muse"), terminal=True)
-    partial = summarize_runtime_job(
-        job(runtime="claude-code", usage=[attempt(cache_write_tokens=None)]), terminal=True
-    )
-    # Claude Code and OpenCode report uncached input, cache reads and cache writes apart.
-    assert claude.totals is not None and claude.totals.tokens_in == 100
-    assert steps.totals is not None and steps.totals.tokens_in == 100
-    # Codex input already includes its cache hits.
-    assert codex.totals is not None and codex.totals.tokens_in == 100
-    # An agent whose convention is not verified, or a missing cache counter,
-    # leaves input unknown rather than guessed; what it did report stays.
-    for summary in (unverified, partial):
-        assert summary.totals is not None and summary.totals.tokens_in is None
-        assert summary.totals.tokens_out == 10
-        assert summary.unknown_rows is not None and summary.unknown_rows.tokens_in == 1
-
-
-def test_a_call_without_its_cache_counters_leaves_the_turns_input_unknown():
-    """As on the turn's own Usage tab: another call's counters do not stand in for them."""
-    calls = (
-        {"input_tokens": 1000, "output_tokens": 10},
-        {
-            "input_tokens": 5,
-            "output_tokens": 9,
-            "cache_read_tokens": 1000,
-            "cache_write_tokens": 20,
-        },
-    )
-    summary = aggregate([job(usage=[attempt_row("ajob", 1, *calls)])])
-    assert summary.totals is not None and summary.totals.tokens_in is None
-    assert summary.unknown_rows is not None and summary.unknown_rows.tokens_in == 1
-    assert (summary.totals.tokens_out, summary.totals.cache_read) == (19, 1000)
-
-
-def test_reasoning_is_never_invented():
-    summary = aggregate([job(), job(job_id="ajob_2")])
-    assert summary.totals is not None and summary.unknown_rows is not None
-    assert summary.totals.reasoning is None
-    # Each reporting attempt is a row that lacked it.
-    assert summary.unknown_rows.reasoning == 2
-
-
-def test_a_job_without_a_report_contributes_coverage_and_no_zero_usage():
-    pending = job(job_id="ajob_pending", state="running", usage=[attempt(saw_usage=False)])
-    silent = job(job_id="ajob_silent", usage=[attempt(saw_usage=False)])
-    summary = aggregate([pending, silent])
-    assert summary.run_count == 2
-    assert summary.totals is None
-    assert summary.status_counts["pending"] == 1
-    assert summary.status_counts["unavailable"] == 1
-    assert summary.active_runs == 1
-
-
-def test_a_queued_turn_is_as_unfinished_as_a_running_one():
-    """What the page names "queued or running": every turn in neither final state."""
-    queued = job(job_id="ajob_queued", state="queued", usage=[])
-    running = job(job_id="ajob_running", state="running", usage=[attempt(saw_usage=False)])
-    ended = [job(job_id=f"ajob_{state}", state=state) for state in TERMINAL]
-    assert aggregate([queued, running, *ended]).active_runs == 2
-
-
-def test_a_reported_zero_is_a_real_zero():
-    summary = aggregate(
-        [job(usage=[attempt(input_tokens=0, output_tokens=0, cache_read_tokens=0)])]
-    )
-    assert summary.totals is not None
-    assert (summary.totals.tokens_in, summary.totals.tokens_out) == (0, 0)
-
-
-def test_retries_add_each_attempts_own_report_and_count_the_silent_one():
-    retried = job(usage=[attempt(attempt_no=1, saw_usage=False), attempt(attempt_no=2)])
-    summary = aggregate([retried])
-    assert summary.status_counts["partial"] == 1
-    assert summary.totals is not None and summary.totals.tokens_out == 10
-    twice = aggregate([job(usage=[attempt(attempt_no=1), attempt(attempt_no=2)])])
-    assert twice.totals is not None and twice.totals.tokens_out == 20
 
 
 def test_day_buckets_cover_every_intersecting_utc_day_without_overlap():
     since = datetime(2026, 9, 9, 23, 59, tzinfo=UTC)
     until = datetime(2026, 9, 11, 0, 30, tzinfo=UTC)
-    buckets = day_buckets(since=since, until=until)
-    assert [day_key(start) for start, _ in buckets] == ["2026-09-09", "2026-09-10", "2026-09-11"]
+    days = buckets(since, until, "day")
     # The first and last buckets return the intersection, never a day outside
     # the selection the administrator asked for.
-    assert buckets[0] == (since, datetime(2026, 9, 10, tzinfo=UTC))
-    assert buckets[-1] == (datetime(2026, 9, 11, tzinfo=UTC), until)
-    assert buckets[1] == (
-        datetime(2026, 9, 10, tzinfo=UTC),
-        datetime(2026, 9, 11, tzinfo=UTC),
-    )
+    assert days == [
+        (since, datetime(2026, 9, 10, tzinfo=UTC)),
+        (datetime(2026, 9, 10, tzinfo=UTC), datetime(2026, 9, 11, tzinfo=UTC)),
+        (datetime(2026, 9, 11, tzinfo=UTC), until),
+    ]
+    assert [bucket_key(start, "day") for start, _ in days] == [
+        "2026-09-09",
+        "2026-09-10",
+        "2026-09-11",
+    ]
 
 
 def test_day_buckets_end_on_the_calendars_last_day():
     since = datetime(9999, 12, 30, 12, tzinfo=UTC)
     until = datetime(9999, 12, 31, 23, 59, 59, tzinfo=UTC)
-    assert day_buckets(since=since, until=until) == [
+    assert buckets(since, until, "day") == [
         (since, datetime(9999, 12, 31, tzinfo=UTC)),
         (datetime(9999, 12, 31, tzinfo=UTC), until),
     ]
 
 
-def test_a_run_keeps_its_whole_usage_on_its_creation_day():
-    created_late = datetime(2026, 9, 10, 23, 59, tzinfo=UTC)
-    rows = [
-        job(job_id="ajob_late", created_at=created_late),
-        job(job_id="ajob_next", created_at=datetime(2026, 9, 11, 0, 1, tzinfo=UTC)),
+def test_an_equivalent_offset_has_the_same_days():
+    utc = buckets(datetime(2026, 9, 10, tzinfo=UTC), datetime(2026, 9, 12, tzinfo=UTC), "day")
+    offset = buckets(
+        datetime(2026, 9, 10, 9, tzinfo=timezone_offset(9)),
+        datetime(2026, 9, 12, 9, tzinfo=timezone_offset(9)),
+        "day",
+    )
+    assert offset == utc
+    assert [bucket_key(start, "day") for start, _ in offset] == ["2026-09-10", "2026-09-11"]
+
+
+def test_a_day_without_runs_stays_with_no_totals():
+    usage = {"2026-09-10": reported_run(tokens_out=10), "2026-09-12": reported_run(tokens_out=5)}
+    spans = buckets(datetime(2026, 9, 10, tzinfo=UTC), datetime(2026, 9, 13, tzinfo=UTC), "day")
+    first, empty, last = bucket_days(usage, spans)
+    assert (first.date, first.usage) == ("2026-09-10", usage["2026-09-10"])
+    assert (empty.date, empty.usage) == ("2026-09-11", AdminUsageAggregate(run_count=0))
+    assert (last.date, last.usage, last.until) == (
+        "2026-09-12",
+        usage["2026-09-12"],
+        datetime(2026, 9, 13, tzinfo=UTC),
+    )
+
+
+def test_a_week_is_named_by_its_monday_though_the_range_starts_later():
+    since, until = datetime(2026, 9, 10, tzinfo=UTC), datetime(2026, 9, 15, tzinfo=UTC)
+    usage = {"2026-09-07": reported_run(tokens_out=10), "2026-09-14": reported_run(tokens_out=5)}
+    days = bucket_days(usage, buckets(since, until, "week"), "week")
+    assert [(day.date, day.since, day.usage.run_count) for day in days] == [
+        ("2026-09-07", since, 1),
+        ("2026-09-14", datetime(2026, 9, 14, tzinfo=UTC), 1),
     ]
-    days = days_of(
-        prepared(rows),
-        buckets=day_buckets(
-            since=datetime(2026, 9, 10, tzinfo=UTC), until=datetime(2026, 9, 12, tzinfo=UTC)
-        ),
-    )
-    # The selection ends at 2026-09-12T00:00Z, so its last creation day is
-    # the 11th and the whole run created at 23:59 on the 10th counts there.
-    assert [day.date for day in days] == ["2026-09-10", "2026-09-11"]
-    assert [day.usage.run_count for day in days] == [1, 1]
-    assert days[0].usage.totals is not None
-    assert days[0].usage.totals.tokens_out == 10
-
-
-def test_an_equivalent_offset_selects_the_same_jobs_and_days():
-    created = datetime(2026, 9, 10, 8, tzinfo=UTC)
-    rows = [job(created_at=created)]
-    utc_days = days_of(
-        prepared(rows),
-        buckets=day_buckets(
-            since=datetime(2026, 9, 10, tzinfo=UTC), until=datetime(2026, 9, 11, tzinfo=UTC)
-        ),
-    )
-    offset_days = days_of(
-        prepared(rows),
-        buckets=day_buckets(
-            since=datetime(2026, 9, 10, 9, tzinfo=timezone_offset(9)),
-            until=datetime(2026, 9, 11, 9, tzinfo=timezone_offset(9)),
-        ),
-    )
-    assert [day.date for day in utc_days] == [day.date for day in offset_days]
-    assert offset_days[0].usage.run_count == 1
-
-
-def test_days_and_breakdowns_add_up_to_the_summary():
-    rows = [
-        job(job_id="ajob_1", created_at=datetime(2026, 9, 9, 1, tzinfo=UTC)),
-        job(
-            job_id="ajob_2",
-            user_id="owner-two",
-            model="model-b",
-            created_at=datetime(2026, 9, 10, 1, tzinfo=UTC),
-        ),
-        job(
-            job_id="ajob_3",
-            user_id="owner-two",
-            model="",
-            created_at=datetime(2026, 9, 10, 2, tzinfo=UTC),
-            state="running",
-            usage=[],
-        ),
-    ]
-    summary = aggregate(rows)
-    days = days_of(
-        prepared(rows),
-        buckets=day_buckets(
-            since=datetime(2026, 9, 9, tzinfo=UTC), until=datetime(2026, 9, 11, tzinfo=UTC)
-        ),
-    )
-    users = breakdown(prepared(rows), dimension="user_id")
-    models = breakdown(prepared(rows), dimension="model")
-    assert sum(day.usage.run_count for day in days) == summary.run_count
-    assert (
-        sum(group.usage.run_count for group in users.groups)
-        + (users.other.usage.run_count if users.other else 0)
-        == summary.run_count
-    )
-    assert (
-        sum(group.usage.run_count for group in models.groups)
-        + (models.other.usage.run_count if models.other else 0)
-        == summary.run_count
-    )
-    # The two breakdowns partition the summary; adding them together would
-    # double count every run, so only each of them is compared to it.
-    assert (
-        sum(group.usage.totals.tokens_out for group in users.groups if group.usage.totals)
-        + (users.other.usage.totals.tokens_out if users.other and users.other.usage.totals else 0)
-        == summary.totals.tokens_out
-    )
-    assert [group.key for group in users.groups] == ["owner-one", "owner-two"]
-    # An empty configured model is one explicit unknown group, never a guess.
-    assert [group.key for group in models.groups] == ["model-a", "model-b", None]
 
 
 def test_groups_rank_by_reported_tokens_and_unreported_ranks_last():
-    rows = [
-        job(job_id="ajob_1", user_id="light", usage=tokens(1)),
-        job(job_id="ajob_2", user_id="heavy", usage=tokens(200)),
-        job(job_id="ajob_3", user_id="unreported", state="running", usage=[]),
-    ]
-    groups = breakdown(prepared(rows), dimension="user_id")
-    assert [group.key for group in groups.groups] == ["heavy", "light", "unreported"]
-    assert groups.groups[-1].usage.totals is None
-    assert groups.other is None
+    groups = ranked_breakdown(
+        {
+            "light": reported_run(tokens_out=1),
+            "unreported": SILENT,
+            "heavy": reported_run(tokens_in=150, tokens_out=50),
+            "no input told": reported_run(tokens_out=100, cache_read=900),
+            None: reported_run(tokens_out=0),
+        }
+    )
+    ranked = [group.key for group in groups.groups]
+    assert ranked == ["heavy", "no input told", "light", None, "unreported"]
+    assert groups.groups[-1].usage == SILENT
+    assert (groups.group_count, groups.other) == (5, None)
 
 
 def test_equal_volumes_tie_break_on_the_whole_key_in_utf8_order():
     long_key = "owner-" + "x" * 300
     shared_prefix = long_key[:260]
-    rows = [
-        job(job_id="ajob_1", user_id="zeta", usage=tokens(50)),
-        job(job_id="ajob_2", user_id="alpha", usage=tokens(50)),
-        job(job_id="ajob_3", user_id="Ünicode", usage=tokens(50)),
-        # A full key is never truncated into another group.
-        job(job_id="ajob_4", user_id=long_key, usage=tokens(1)),
-        job(job_id="ajob_5", user_id=shared_prefix, usage=tokens(1)),
-    ]
-    groups = breakdown(prepared(rows), dimension="user_id")
-    assert groups.group_count == 5
+    even = dict.fromkeys(["zeta", None, "alpha", "Ünicode"], reported_run(tokens_out=50))
+    # A full key is never truncated into another group.
+    small = dict.fromkeys([long_key, shared_prefix], reported_run(tokens_out=1))
+    groups = ranked_breakdown(even | small)
     # UTF-8 byte order puts ASCII before multi-byte keys, whatever the database
     # collation would have done with the same strings.
     assert [group.key for group in groups.groups] == [
         "alpha",
         "zeta",
         "Ünicode",
+        None,
         shared_prefix,
         long_key,
     ]
 
 
 def test_more_than_twenty_groups_are_ranked_and_the_remainder_is_aggregated():
-    rows = [
-        job(
-            job_id=f"ajob_{index:03d}",
-            user_id=f"owner-{index:03d}",
-            usage=tokens(index),
-        )
-        for index in range(1, BREAKDOWN_TOP_GROUPS + 6)
-    ]
-    groups = breakdown(prepared(rows), dimension="user_id")
+    usage = {
+        f"owner-{index:03d}": reported_run(tokens_out=index)
+        for index in range(1, BREAKDOWN_TOP_GROUPS + 5)
+    }
+    groups = ranked_breakdown({**usage, "silent": SILENT})
     assert groups.group_count == BREAKDOWN_TOP_GROUPS + 5
     assert len(groups.groups) == BREAKDOWN_TOP_GROUPS
-    assert groups.groups[0].key == f"owner-{BREAKDOWN_TOP_GROUPS + 5:03d}"
-    assert groups.other is not None
-    assert groups.other.key is None
-    assert groups.other.usage.run_count == 5
-    assert groups.other.usage.totals is not None
-    assert groups.other.usage.totals.tokens_out == 15
-    assert groups.other.usage.status_counts["available"] == 5
+    assert groups.groups[0].key == f"owner-{BREAKDOWN_TOP_GROUPS + 4:03d}"
+    assert groups.other is not None and groups.other.key is None
+    assert groups.other.usage == AdminUsageAggregate(
+        run_count=5,
+        active_runs=1,
+        totals=UsageSums(**dict.fromkeys(USAGE_METRICS) | {"tokens_out": 1 + 2 + 3 + 4}),
+        # A metric that no run told stays unknown, with each report that lacked it.
+        unknown_rows=UsageUnknownRows(**dict.fromkeys(USAGE_METRICS, 4) | {"tokens_out": 0}),
+        status_counts={"available": 4, "partial": 0, "pending": 1, "unavailable": 0},
+    )
+
+
+def test_no_groups_are_an_empty_breakdown():
+    groups = ranked_breakdown({})
+    assert (groups.group_count, groups.groups, groups.other) == (0, [], None)
 
 
 def test_resolve_usage_window_defaults_bounds_and_rejects_bad_windows():
@@ -391,20 +184,5 @@ def test_resolve_usage_window_defaults_bounds_and_rejects_bad_windows():
             datetime(9999, 12, 31, 23, tzinfo=timezone_offset(-5)),
         ),
     ):
-        try:
+        with pytest.raises(ValueError):
             resolve_usage_window(since=bad[0], until=bad[1])
-        except ValueError:
-            continue
-        raise AssertionError(f"accepted an unusable window: {bad}")
-
-
-def test_empty_selection_reports_zero_counts_and_no_totals():
-    summary = aggregate([])
-    assert summary.run_count == 0
-    assert summary.totals is None
-    assert summary.unknown_rows is None
-    assert sum(summary.status_counts.values()) == 0
-    groups = breakdown(prepared([]), dimension="user_id")
-    assert groups.group_count == 0
-    assert groups.groups == []
-    assert groups.other is None

@@ -14,8 +14,8 @@ from cloud_agent.schemas.trajectory import AgentTurnAttempt, SpanFacts, SpanView
 
 if TYPE_CHECKING:
     from cloud_agent.domain.trajectory import (
+        Attempt,
         AttemptLog,
-        AttemptTime,
         AttemptTrajectory,
         HistoryPage,
         StoredRecord,
@@ -24,18 +24,18 @@ if TYPE_CHECKING:
     from cloud_agent_shared.trajectory.spans import Span
 
 
-def timing_fields(time: AttemptTime) -> dict[str, Any]:
+def timing_fields(attempt: Attempt) -> dict[str, Any]:
     """The fields of ``AgentTrajectoryAttemptTiming``."""
     return {
-        "attempt_id": time.id,
-        "attempt_no": time.no,
-        "status": time.status,
-        "continuity_mode": time.continuity_mode,
-        "context_status": time.context_status,
-        "started_at": time.started_at.isoformat(),
-        "duration_ms": time.duration_ms,
-        "tool_time_ms": time.tools_ms,
-        "tool_timing_exact": time.tools_exact,
+        "attempt_id": attempt.id,
+        "attempt_no": attempt.no,
+        "status": attempt.status,
+        "continuity_mode": attempt.continuity_mode,
+        "context_status": attempt.context_status,
+        "started_at": attempt.started_at.isoformat(),
+        "duration_ms": attempt.duration_ms,
+        "tool_time_ms": attempt.tools_ms,
+        "tool_timing_exact": attempt.tools_exact,
     }
 
 
@@ -59,12 +59,12 @@ def span_view(span: Span) -> SpanView:
 def trajectory_fields(trajectory: AttemptTrajectory) -> dict[str, Any]:
     """The fields of ``AgentAttemptTrajectory``."""
     spans = list(map(span_view, trajectory.spans))
-    return timing_fields(trajectory.time) | {"spans": spans, "spans_cut": trajectory.cut}
+    return timing_fields(trajectory.attempt) | {"spans": spans, "spans_cut": trajectory.cut}
 
 
-def turn_attempt_json(time: AttemptTime, *, job_id: str, turn_no: int) -> str:
+def turn_attempt_json(attempt: Attempt, *, job_id: str, turn_no: int) -> str:
     """The JSON of ``AgentTurnAttempt``."""
-    fields = timing_fields(time)
+    fields = timing_fields(attempt)
     return AgentTurnAttempt(job_id=job_id, turn_no=turn_no, **fields).model_dump_json()
 
 
@@ -77,7 +77,7 @@ def history_json(page: HistoryPage) -> str:
 
 def _attempt_log_json(log: AttemptLog) -> str:
     spans = ",".join(map(_told_span_json, log.spans))
-    head = turn_attempt_json(log.time, job_id=log.job_id, turn_no=log.turn_no)
+    head = turn_attempt_json(log.attempt, job_id=log.job_id, turn_no=log.turn_no)
     return f'{head[:-1]},"seq":{log.seq:d},"spans":[{spans}]}}'
 
 

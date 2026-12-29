@@ -12,7 +12,6 @@ from __future__ import annotations
 import asyncio
 import contextlib
 import json
-from dataclasses import asdict
 from typing import TYPE_CHECKING, Annotated, Any, Protocol
 
 from fastapi import APIRouter, Depends, Header, HTTPException, Path, Query, Request
@@ -32,10 +31,11 @@ from cloud_agent.api._stream_slots import STREAM_SLOTS
 from cloud_agent.api._thread_history import message_response, thread_response
 from cloud_agent.api.deps import get_job_event_signal, get_storage, require_store
 from cloud_agent.api.errors import typed_error
+from cloud_agent.domain.attempt_totals import ThreadStats, thread_stats
 from cloud_agent.domain.execution import TERMINAL_STATES
 from cloud_agent.domain.thread_history import THREAD_DETAIL_CHARS, THREAD_PAGE_MAX, THREAD_PAGE_SIZE
 from cloud_agent.logging_utils import get_logger
-from cloud_agent.schemas.conversations import AgentThreadResponse, AgentThreadStatsResponse
+from cloud_agent.schemas.conversations import AgentThreadResponse
 from cloud_agent.schemas.events import AgentJobEventsResponse, AgentThreadEventsResponse
 from cloud_agent.schemas.messages import AgentThreadMessageResponse
 from cloud_agent.workers.job_event_signal import (  # noqa: TC001 — FastAPI resolves it.
@@ -50,6 +50,7 @@ if TYPE_CHECKING:
 
     from cloud_agent.domain.execution import JobStreamState
     from cloud_agent.ports import ConversationQueries, ExecutionQueries
+    from cloud_agent.ports.trajectories import Trajectories
 
 
 router = APIRouter(prefix="/v1/agent")
@@ -58,10 +59,11 @@ logger = get_logger("cloud_agent.api.routes")
 
 
 class _ThreadsStorage(Protocol):
-    """The two capabilities the reading surface reaches for."""
+    """The capabilities the reading surface reaches for."""
 
     conversation_queries: ConversationQueries
     execution_queries: ExecutionQueries
+    trajectories: Trajectories
 
 
 #: How many events a stream reads at a time. One upload brings no more, so a stream that keeps up
@@ -165,21 +167,20 @@ async def get_agent_thread_message(
     return message_response(message, offset)
 
 
-@router.get("/jobs/{job_id}/thread/stats", response_model=AgentThreadStatsResponse)
+@router.get("/jobs/{job_id}/thread/stats", response_model=ThreadStats)
 async def get_agent_thread_stats(
     job_id: str,
     user: dict[str, Any] = Depends(require_agent_owner),
     store: _ThreadsStorage | None = Depends(get_storage),
-) -> AgentThreadStatsResponse:
-    """Summarize the thread containing a job: turns, timings, tokens.
+) -> ThreadStats:
+    """The tokens of the conversation that a job is in, and how fast its answers were written.
 
-    Measures the thread's runtime does not report come back ``null`` rather than zero.
+    What the runtime does not report comes back ``null`` rather than zero.
     """
-    job_store = require_store(store)
-    result = await job_store.execution_queries.thread_stats(job_id=job_id, user_id=user["user_id"])
-    if result is None:
+    turns = await require_store(store).trajectories.conversation(job_id, user_id=user["user_id"])
+    if turns is None:
         raise typed_error(404, "not_found", f"No thread for {job_id}")
-    return AgentThreadStatsResponse(thread_id=result["thread_id"], **asdict(result["stats"]))
+    return thread_stats(turns.values())
 
 
 @router.get("/jobs/{job_id}/thread/events", response_model=AgentThreadEventsResponse)

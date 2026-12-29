@@ -797,14 +797,14 @@ describe('UsageSections through a change of language', () => {
     const { APIError } = await import('@/lib/utils/errors');
     vi.mocked(getOwnerContainers).mockRejectedValue(new Error('offline'));
     vi.mocked(getOwnerTokens).mockRejectedValue(
-      new APIError('usage_query_too_large', 'Server prose.', 422),
+      new APIError('usage_response_too_large', 'Server prose.', 422),
     );
     vi.mocked(getContextInsights).mockRejectedValue(new APIError('something_new', 'Prose.', 503));
     switchable();
     await waitFor(() => expect(screen.getAllByRole('alert')).toHaveLength(3));
     expect(screen.getAllByRole('alert').map((alert) => alert.textContent)).toEqual([
       'Could not load usage.Retry',
-      'This usage is too large to sum. Choose a shorter range.Retry',
+      'This usage is too large to send. Choose a shorter range.Retry',
       'Usage could not be read right now. Try again.Retry',
     ]);
 
@@ -813,7 +813,7 @@ describe('UsageSections through a change of language', () => {
     expect(readsSoFar()).toEqual([1, 1, 1, 1]);
     expect(screen.getAllByRole('alert').map((alert) => alert.textContent)).toEqual([
       '无法加载用量。重试',
-      '这段用量太大，无法汇总。请选择更短的范围。重试',
+      '这段用量太大，无法返回。请选择更短的范围。重试',
       '暂时无法读取用量，请重试。重试',
     ]);
   });

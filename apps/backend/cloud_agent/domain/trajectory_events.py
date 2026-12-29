@@ -24,7 +24,6 @@ from cloud_agent.domain.codex_notifications import (
     notification_of,
     words_of,
 )
-from cloud_agent.domain.thread_stats import DISJOINT_INPUT_RUNTIMES, INCLUSIVE_INPUT_RUNTIMES
 from cloud_agent_shared.storable_text import storable_text
 from cloud_agent_shared.subscriptions import SIGN_IN_WAITING, SIGNED_IN
 from cloud_agent_shared.trajectory.facts import is_count, is_integer, is_name
@@ -67,9 +66,10 @@ _TOKENS: Final = {
 #: The counts that add up to all the input of a model call, cached or not, by runtime. Of a runtime
 #: that is not here, nobody has checked what it counts.
 _PROMPT: Final[Mapping[str, tuple[str, ...]]] = {
-    **dict.fromkeys(INCLUSIVE_INPUT_RUNTIMES, ("input_tokens",)),
+    **dict.fromkeys(("codex", "grok"), ("input_tokens",)),
     **dict.fromkeys(
-        DISJOINT_INPUT_RUNTIMES, ("input_tokens", "cache_read_tokens", "cache_write_tokens")
+        ("antigravity", "claude-code", "kilo", "opencode", "pi"),
+        ("input_tokens", "cache_read_tokens", "cache_write_tokens"),
     ),
 }
 #: The payload keys that name another record's span. A reader needs the spans they name.

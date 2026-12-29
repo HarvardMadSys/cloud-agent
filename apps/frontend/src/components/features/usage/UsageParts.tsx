@@ -23,7 +23,6 @@ const BUCKET_NOTE: Record<UsageRange['bucket'], TranslationKey> = {
 
 /** Refusals the server types, in the reader's words. */
 const ERROR_KEY: Partial<Record<string, TranslationKey>> = {
-  usage_query_too_large: 'usage.error.tooLarge',
   usage_response_too_large: 'usage.error.responseTooLarge',
   usage_temporarily_unavailable: 'usage.error.unavailable',
 };

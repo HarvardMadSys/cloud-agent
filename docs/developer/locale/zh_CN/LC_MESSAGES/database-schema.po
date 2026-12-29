@@ -1280,10 +1280,20 @@ msgid "`agent_attempt_thread_stats`"
 msgstr ""
 
 #: ../developer/database-schema.md
-msgid ""
-"An attempt's usage rollup behind the conversation's stats, with the "
-"reduction state it reached, so a later read reduces only newer events."
-msgstr "对话统计背后的 attempt 用量汇总，连同它已归约到的状态，之后的读取只需归约更新的事件。"
+msgid "An attempt's token counts and times as earlier releases added them up. No longer read or written."
+msgstr "较早版本对一次 attempt 的 token 计数和时间所做的汇总。不再读取，也不再写入。"
+
+#: ../developer/database-schema.md
+msgid "`agent_attempt_totals`"
+msgstr ""
+
+#: ../developer/database-schema.md
+msgid "What the spans of an attempt that is over add up to: its tool calls, times and reported tokens. An attempt without a row is added up as it is read, with the same result."
+msgstr "一次已经结束的 attempt 的各个 span 的合计：工具调用、时间和报告的 token。没有对应行的 attempt 在读取时求和，结果相同。"
+
+#: ../developer/database-schema.md
+msgid "`0194_attempt_totals.py`"
+msgstr ""
 
 #: ../developer/database-schema.md
 msgid "`agent_attempt_incident_marks`"

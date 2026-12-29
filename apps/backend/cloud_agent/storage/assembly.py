@@ -32,7 +32,6 @@ from cloud_agent.storage.repositories import (
     PostgresGoalWakeupRepository,
     PostgresHostCapacityRepository,
     PostgresHostPoolRepository,
-    PostgresLedgerRepository,
     PostgresLocalAccountRepository,
     PostgresMcpCatalogRepository,
     PostgresMcpConnectionRepository,
@@ -107,7 +106,6 @@ if TYPE_CHECKING:
         GoalWakeupRepository,
         HostCapacityRepository,
         HostPoolRepository,
-        LedgerRepository,
         LocalAccountRepository,
         McpCatalogRepository,
         McpConnectionRepository,
@@ -180,7 +178,6 @@ class Storage:
         self.goal_wakeups: GoalWakeupRepository = PostgresGoalWakeupRepository(pool)
         self.host_capacity: HostCapacityRepository = PostgresHostCapacityRepository(pool)
         self.host_pool: HostPoolRepository = PostgresHostPoolRepository(pool)
-        self.ledger: LedgerRepository = PostgresLedgerRepository(pool)
         self.mcp: McpConnectionRepository = PostgresMcpConnectionRepository(pool)
         self.operation_measurements: OperationMeasurements = PostgresOperationMeasurementRepository(
             pool

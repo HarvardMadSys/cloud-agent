@@ -12,12 +12,13 @@ from typing import TYPE_CHECKING
 if TYPE_CHECKING:
     from datetime import datetime
 
+    from cloud_agent.domain.attempt_totals import AttemptTotals
     from cloud_agent_shared.trajectory.spans import Span
 
 
 @dataclass(frozen=True, slots=True, kw_only=True)
-class AttemptTime:
-    """One run of a turn, how long it took and how much of that its tools did."""
+class Attempt:
+    """One run of a turn: when it ran and what it adds up to."""
 
     id: int
     no: int
@@ -28,12 +29,8 @@ class AttemptTime:
     #: When a host claimed the turn, before its container was started.
     started_at: datetime
     finished_at: datetime | None
-    #: The time during which at least one tool call ran, so never more than the attempt took. None
-    #: if the attempt has no spans, or if it is not known how long a call ran. A call that the
-    #: runtime told of only once it was over counts for no time.
-    tools_ms: int | None
-    #: Whether the sandbox measured every one of the calls that this time is made of.
-    tools_exact: bool
+    #: None if it has no spans.
+    totals: AttemptTotals | None
 
     @property
     def duration_ms(self) -> int | None:
@@ -42,12 +39,24 @@ class AttemptTime:
             return None
         return max(0, int((self.finished_at - self.started_at).total_seconds() * 1000))
 
+    @property
+    def tools_ms(self) -> int | None:
+        """The time during which at least one tool call ran, unless one has no known length."""
+        if self.totals is None or self.totals.untimed_tool_calls:
+            return None
+        return self.totals.tools_ms
+
+    @property
+    def tools_exact(self) -> bool:
+        """Whether the sandbox measured all of the time that its tool calls ran."""
+        return self.totals is not None and self.totals.tools_exact
+
 
 @dataclass(frozen=True, slots=True, kw_only=True)
 class AttemptTrajectory:
     """One run of a turn and what was read of its spans, in the order they were opened."""
 
-    time: AttemptTime
+    attempt: Attempt
     spans: tuple[Span, ...]
     #: Whether it has more spans of the kinds that were asked for.
     cut: bool
@@ -72,7 +81,7 @@ class AttemptLog:
 
     job_id: str
     turn_no: int
-    time: AttemptTime
+    attempt: Attempt
     seq: int
     #: In the order they were opened.
     spans: tuple[ToldSpan, ...]

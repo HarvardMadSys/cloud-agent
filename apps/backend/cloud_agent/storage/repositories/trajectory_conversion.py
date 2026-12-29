@@ -42,11 +42,13 @@ _STORED_SQL = """
     LEFT JOIN agent_attempt_resources report ON report.attempt_id = a.id
     LEFT JOIN agent_spans own ON own.attempt_id = a.id AND own.no = 0
 """
-#: It has none, or one older than the newest of its events or of its windows, each of which leaves
-#: a record in its own transaction. Nothing dates a report, but it leaves facts of the attempt.
+#: It has none or no totals, or one older than the newest of its events or of its windows, each of
+#: which leaves a record in its own transaction. Nothing dates a report, but it leaves facts of the
+#: attempt.
 _LACKS_SQL = """
     a.status <> 'running'
     AND (record.stored_at IS NULL
+         OR NOT EXISTS (SELECT FROM agent_attempt_totals WHERE attempt_id = a.id)
          OR record.stored_at < GREATEST(event.created_at, report.turn_summary_received_at)
          OR report.process_observer IS NOT NULL
             AND (own.facts ? 'process_observation_complete') IS NOT TRUE)

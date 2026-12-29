@@ -33,6 +33,7 @@ from cloud_agent.storage._sql.sandbox_transitions import (
     TRANSITION_GROUP_SQL,
     TRANSITION_MEMBERS_SQL,
 )
+from cloud_agent.storage._sql.trajectory_events import record_end
 from cloud_agent.storage.repositories.attempt_commands._common import AttemptCommandsBase
 
 if TYPE_CHECKING:
@@ -174,6 +175,7 @@ class LifecycleMixin(AttemptCommandsBase, AttemptCommands):
                 # Only the call that closed the attempt gives its slot back.
                 if finished is not None:
                     await release_host_slot(conn, finished["host_id"])
+                    await record_end(conn, attempt_id)
                 await conn.execute(
                     "UPDATE agent_jobs SET terminal_resume_pending = $2 WHERE id = $1",
                     job_id,

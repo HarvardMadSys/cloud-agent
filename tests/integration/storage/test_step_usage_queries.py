@@ -11,12 +11,12 @@ from datetime import UTC, datetime, timedelta
 from typing import Any
 
 import pytest
+from tests.support.attempt_ledger import read_events
 from tests.support.context_queries import BASE, OWNER, claude, events, thread
 
 from cloud_agent.context.context_view import assemble_thread_context
-from cloud_agent.domain.thread_stats import reduce_attempts
-from cloud_agent.usage.turn_report import summarize_job_rollups
-from cloud_agent.usage.usage_batches import owner_usage, window_usage
+from cloud_agent.domain.attempt_totals import sum_tokens
+from cloud_agent.ports.admin_queries import UsageSelection
 from cloud_agent_shared.step_usage import step_usage
 
 pytestmark = [pytest.mark.dbtest, pytest.mark.asyncio]
@@ -47,15 +47,14 @@ def _raw(part: dict[str, Any]) -> tuple[str, dict[str, Any]]:
     return "raw", {"text": line}
 
 
-async def _figures(store, job: str, runtime: str) -> dict[str, Any]:
-    reads = await store.ledger.job_usage_reads(job_id=job, user_id=OWNER)
-    run = summarize_job_rollups(rollups=reads["rollups"], runtime=runtime).runtime
-    inputs = await store.admin_runs.usage_inputs(job)
-    admin_run = summarize_job_rollups(
-        rollups=reduce_attempts(inputs["events"]), runtime=runtime
-    ).runtime
-    mine = await owner_usage(store.admin_usage, user_id=OWNER, size="day", **WINDOW)
-    everyone = await window_usage(store.admin_usage, **WINDOW)
+async def _figures(store, job: str) -> dict[str, Any]:
+    await read_events(store)
+    run = await store.trajectories.own_turn(job, user_id=OWNER)
+    admin_run = await store.trajectories.turn(job)
+    mine = await store.admin_usage.sums(
+        UsageSelection(user_id=OWNER, **WINDOW), by=("bucket", "model")
+    )
+    everyone = await store.admin_usage.sums(UsageSelection(**WINDOW), by=("user_id",))
     read = await store.context_queries.thread_context(job_id=job, user_id=OWNER)
     view = assemble_thread_context(
         thread_id=read["thread_id"],
@@ -65,11 +64,14 @@ async def _figures(store, job: str, runtime: str) -> dict[str, Any]:
     )
     return {
         **{
-            name: (figures.normalized_input_tokens, figures.output_tokens)
-            for name, figures in (("run", run), ("admin run", admin_run))
+            name: (tokens.prompt_tokens, tokens.output_tokens)
+            for name, tokens in (
+                ("run", sum_tokens(run.attempts)),
+                ("admin run", sum_tokens(admin_run)),
+            )
         },
         **{
-            name: (usage.summary.totals.tokens_in, usage.summary.totals.tokens_out)
+            name: (usage.total.totals.tokens_in, usage.total.totals.tokens_out)
             for name, usage in (("owner", mine), ("admin", everyone))
         },
         "requests": [(point.prompt_tokens, point.output_tokens) for point in view.requests],
@@ -88,7 +90,7 @@ async def test_each_request_counts_once_on_every_page(ledger_db, ledger_store, r
     await events(ledger_db, job, [*rows, rows[-1]])
 
     total = (29_100, 1_900)
-    assert await _figures(ledger_store, job, runtime) == {
+    assert await _figures(ledger_store, job) == {
         **dict.fromkeys(("run", "admin run", "owner", "admin"), total),
         "requests": [(10_000, 700), (10_100, 300), (9_000, 900)],
     }
@@ -101,7 +103,7 @@ async def test_a_subagents_requests_are_in_the_totals_and_not_the_conversations_
     await ledger_db.execute("UPDATE agent_jobs SET runtime = 'opencode'")
     await events(ledger_db, job, [("usage", step_usage(PARTS[0]) or {}), ("usage", CHILD)])
 
-    figures = await _figures(ledger_store, job, "opencode")
+    figures = await _figures(ledger_store, job)
     assert figures["owner"] == figures["run"] == (13_000, 760)
     assert figures["requests"] == [(10_000, 700)]
     page = await _insights(ledger_store)
@@ -113,9 +115,8 @@ async def test_another_agents_raw_record_is_no_usage(ledger_db, ledger_store):
     await ledger_db.execute("UPDATE agent_jobs SET runtime = 'claude-code'")
     await events(ledger_db, job, [claude("m1", 100), _raw(PARTS[0])])
 
-    reads = await ledger_store.ledger.job_usage_reads(job_id=job, user_id=OWNER)
-    run = summarize_job_rollups(rollups=reads["rollups"], runtime="claude-code").runtime
-    assert run.normalized_input_tokens < 10_000
+    # The input and the cached part of ``m1`` alone.
+    assert (await _figures(ledger_store, job))["run"] == (110, 5)
 
 
 async def _insights(store) -> dict[str, Any]:

@@ -117,11 +117,11 @@ class _Reader:
         self.over = self.caught_up and news.turn.state in TERMINAL_STATES
 
     async def _attempt_frames(self) -> AsyncIterator[str]:
-        times = await self._trajectories.times(
+        turns = await self._trajectories.attempts(
             [self._job_id], user_id=self._user_id, limit=MAX_TIMED_ATTEMPTS
         )
-        for time in times.get(self._job_id, ()):
-            view = AgentTrajectoryAttemptTiming(**timing_fields(time))
+        for attempt in turns.get(self._job_id, ()):
+            view = AgentTrajectoryAttemptTiming(**timing_fields(attempt))
             yield f"event: attempt\ndata: {view.model_dump_json()}\n\n"
 
 

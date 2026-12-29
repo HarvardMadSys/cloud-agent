@@ -93,7 +93,7 @@ for (const { width, level } of [
       .toBeGreaterThan(0);
     await emit(request, {
       job: 'source',
-      usage: { normalized_input_tokens: 12000, input_tokens: 12000, output_tokens: 900 },
+      usage: { prompt_tokens: 12000, input_tokens: 12000, output_tokens: 900 },
       source: 'provided',
     });
     await expect(page.getByRole('region', { name: 'Usage', exact: true })).toHaveText(

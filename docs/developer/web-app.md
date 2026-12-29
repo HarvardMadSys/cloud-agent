@@ -1327,12 +1327,10 @@ chip, the `e` key and the overview's red marks pass over it
 (`trajectoryStepRecords.ts`, `transcriptFold.ts`). In the Context tab's **File
 activity** such an edit reads **skipped** in grey, and a cancelled call
 **cancelled**; neither counts as a write or as failed
-(`file_activity/normalize.py`). The `failed_tool_calls` of `GET …/thread/stats`
-still counts both, since leaving them out would rebuild every stored usage
-rollup; nothing in the web app shows it. Claude Code checks for identical
-strings before it looks for the file, so an edit whose two strings are the same
-reads as skipped even when its path was wrong. Results stored before the host
-recorded them as skipped still read as failed.
+(`file_activity/normalize.py`). Claude Code checks for identical strings before
+it looks for the file, so an edit whose two strings are the same reads as skipped
+even when its path was wrong. Results stored before the host recorded them as
+skipped still read as failed.
 
 ### To-dos and subagents
 
@@ -1726,8 +1724,8 @@ says what it counts and names the other view's number where the two differ:
 | Steps | The step count in the Trajectory | `executionSteps` of the trajectory's projection: every step but the runtime records. A runtime that records a message's identity makes one step per message, and one that does not makes one per record, so the same work can give different counts on different runtimes. Each step is on one of the overview's lanes, **User**, **Assistant**, **Tools** or **Other**. The rows listed without a number, such as **Sandbox setup**, are not steps and are not in this count (see [The platform's records in the Trajectory](#the-platforms-records-in-the-trajectory)). They are not model requests. The tool-call count is lower than **Tools** when the Tools lane holds diff records or results whose call was not stored. |
 | Model requests | The figures under **What the agent sees now** | The main agent's requests, with the subagents' given apart. |
 | Recent growth | The figures under **What the agent sees now** | `recentGrowth` in [`insights.ts`](../../apps/frontend/src/components/features/agents/context/dashboard/insights.ts): the mean change of the reported input over the last ten requests, or since the last compaction where that is nearer, and how many more requests like them fit the reported window. It needs four requests with a reported size, and says so when there are fewer. |
-| Reported tokens, cache hit, output speed | Token stats in Context, **Reported** (the default) | `GET …/thread/stats`, the per-attempt rollups that the latest run's **Run N usage** line in Context also reads (see [Usage](operations.md#usage)). Token stats splits the input into uncached input, cache reads and cache writes. |
-| Input tokens | **Run N usage** in Context, the Usage tab of a run's details, and the **Usage** page | Cache reads and cache writes included: `normalized_input_tokens`, read by `reportedInput`. An agent whose counters do not say whether its input includes the cache has no input tokens; the Usage tab shows its own count as **Input, as the agent counted it**. |
+| Reported tokens, cache hit, output speed | Token stats in Context, **Reported** (the default) | `GET …/thread/stats`, which adds up what the latest run's **Run N usage** line in Context shows of one run (see [Usage](operations.md#usage)). Token stats splits the input into uncached input, cache reads and cache writes. |
+| Input tokens | **Run N usage** in Context, the Usage tab of a run's details, and the **Usage** page | Cache reads and cache writes included: `prompt_tokens`, read by `reportedInput`. An agent whose counters do not say whether its input includes the cache has no input tokens; the Usage tab shows its own count as **Input, as the agent counted it**. |
 | Estimated tokens | Token stats in Context, **Estimated**, and the Context browser | Stored text priced from its characters. A turn a Fork copied counts in neither the totals nor a request's composition: its text belongs to the conversation it was copied from. |
 | A request's composition | The parts under **What the agent sees now** and the Context browser | One read of `GET …/thread/context/requests/{event_id}` and one ledger of it, `requestLedger`: the system prompt and tool schemas the request meter measured, the text the platform added around the runs' prompts (`platform`), and the stored items by category. Both cards show the same total, and each category has the size the trend's hover gives it for that request. A part nothing measured is named as not recorded. A request of the newest turn is read again with each read of the view, because its measured prefix can arrive after it is listed; one with nothing to read yet is read again when it is shown again. |
 

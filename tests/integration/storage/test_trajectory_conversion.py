@@ -12,6 +12,7 @@ from tests.integration.storage.test_recorded_events import NOON, TURNS, _events,
 from cloud_agent.domain.execution import ReportedEvent
 from cloud_agent.schemas.resources import WorkerResourcesRequest
 from cloud_agent.storage._sql import events as events_sql
+from cloud_agent.storage._sql.trajectory_events import record_end
 from cloud_agent.storage.repositories import trajectory_conversion
 from cloud_agent.storage.repositories.attempt_commands import reports
 from cloud_agent_shared.trajectory.records import ATTEMPT, Open
@@ -44,7 +45,12 @@ def _report(
 
 
 async def _end(pool) -> None:
-    await pool.execute("UPDATE agent_attempts SET status = 'finished', finished_at = NOW()")
+    async with pool.acquire() as conn, conn.transaction():
+        ended = await conn.fetch(
+            "UPDATE agent_attempts SET status = 'finished', finished_at = NOW() RETURNING id"
+        )
+        for attempt in ended:
+            await record_end(conn, attempt["id"])
 
 
 async def _settle(store):
@@ -80,6 +86,20 @@ async def test_a_turn_read_afterwards_has_the_log_of_one_read_as_it_ran(
     log, spans = await _log(job_pool, fence["attempt_id"])
     assert [record for _, record in log] == [record for _, record in live[0]]
     assert spans == live[1] == fold(log)
+    assert (await _settle(job_store)).attempts == 0
+
+
+async def test_an_attempt_that_ended_before_totals_were_kept_gets_them(job_store, job_pool) -> None:
+    fence = await _fence(job_store)
+    await job_store.attempt_commands.append_events(
+        **fence, events=[ReportedEvent("tool_use", {"name": "Bash", "id": "a"}, 1, NOON)]
+    )
+    await _end(job_pool)
+    await job_pool.execute("DELETE FROM agent_attempt_totals")
+
+    assert (await _settle(job_store)).attempts == 1
+
+    assert await job_pool.fetchval("SELECT tool_calls FROM agent_attempt_totals") == 1
     assert (await _settle(job_store)).attempts == 0
 
 

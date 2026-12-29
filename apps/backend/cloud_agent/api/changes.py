@@ -36,7 +36,8 @@ from cloud_agent.workers.stop_notice import STOP_NOTICE, ProcessStopping
 if TYPE_CHECKING:
     from collections.abc import AsyncIterator
 
-    from cloud_agent.ports import ConversationQueries, LedgerRepository
+    from cloud_agent.ports import ConversationQueries
+    from cloud_agent.ports.trajectories import Trajectories
 
 
 router = APIRouter(prefix="/v1/agent")
@@ -56,7 +57,7 @@ class _ChangesStorage(Protocol):
     """The capabilities the change stream reads through: rows, and usage."""
 
     conversation_queries: ConversationQueries
-    ledger: LedgerRepository
+    trajectories: Trajectories
 
 
 def _frame(event: str, data: dict[str, Any]) -> str:

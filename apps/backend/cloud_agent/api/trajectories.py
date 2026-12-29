@@ -131,19 +131,20 @@ async def read_attempt_times(
     store: _TrajectoryStorage | None = Depends(get_storage),
 ) -> AgentTrajectoryTimingResponse:
     """When each attempt of some of the caller's turns ran, and how long its tools did."""
-    times = await require_store(store).trajectories.times(
+    turns = await require_store(store).trajectories.attempts(
         body.job_ids, user_id=user["user_id"], limit=MAX_TIMED_ATTEMPTS + 1
     )
-    if sum(map(len, times.values())) > MAX_TIMED_ATTEMPTS:
+    if sum(map(len, turns.values())) > MAX_TIMED_ATTEMPTS:
         raise HTTPException(status_code=413, detail="Too many attempts in trajectory batch")
-    if len(times) != len(body.job_ids):
+    if len(turns) != len(body.job_ids):
         raise HTTPException(status_code=404, detail="Job not found")
     return AgentTrajectoryTimingResponse(
         jobs=[
             AgentTrajectoryJobTiming(
                 job_id=job_id,
                 attempts=[
-                    AgentTrajectoryAttemptTiming(**timing_fields(time)) for time in times[job_id]
+                    AgentTrajectoryAttemptTiming(**timing_fields(attempt))
+                    for attempt in turns[job_id]
                 ],
             )
             for job_id in body.job_ids

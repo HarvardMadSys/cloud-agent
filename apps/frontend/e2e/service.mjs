@@ -110,7 +110,7 @@ function usage(counts = {}, source = null) {
       cache_read_tokens: null,
       cache_write_tokens: null,
       reasoning_tokens: null,
-      normalized_input_tokens: null,
+      prompt_tokens: null,
       ...counts,
     },
     source,
