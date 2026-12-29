@@ -28,8 +28,6 @@ from cloud_agent.storage._sql.attempt_totals import (
 from cloud_agent.storage._sql.text_sizes import token_estimate_join_sql
 
 if TYPE_CHECKING:
-    from collections.abc import Iterable
-
     import asyncpg
 
     from cloud_agent.domain.context_insights import ContextSort
@@ -219,21 +217,23 @@ def _tokens_sql(*keys: str) -> str:
     return f"COALESCE(SUM({shares}), 0)::bigint"
 
 
-#: What each matching conversation recorded, from the last attempt of each turn.
+#: What the conversations ``$10`` recorded, from the last attempt of each turn, and in a row without
+#: a ``thread_id`` what they recorded together: all matching ones if ``$11``.
 _COMPOSITION_SQL: Final = f"""
     WITH runs AS ({_range_runs_sql(4, prompt=True)})
-    SELECT r.thread_id COLLATE "C" AS thread_id, COUNT(*) AS turns,
+    SELECT r.thread_id, COUNT(*) AS turns,
            COUNT(*) FILTER (WHERE context.texts_cut) AS turns_truncated,
-           SUM(prompt.tokens)::bigint AS turn_prompts,
+           COALESCE(SUM(prompt.tokens), 0)::bigint AS turn_prompts,
            {_tokens_sql("platform_inject", "platform_skill")} AS platform_context,
            {", ".join(f"{_tokens_sql(key)} AS {name}" for name, key in _RECORDED_AS.items())}
-    FROM (SELECT * FROM runs WHERE $10::text[] IS NULL OR thread_id = ANY($10::text[])) AS r
+    FROM (SELECT * FROM runs WHERE $11::boolean OR thread_id = ANY($10::text[])) AS r
     LEFT JOIN LATERAL (
         SELECT id FROM agent_attempts WHERE job_id = r.id ORDER BY attempt_no DESC, id DESC LIMIT 1
     ) AS a ON TRUE
     {JOIN_CONTEXT_SQL}
     {token_estimate_join_sql("COALESCE(r.task_prompt, '')", "prompt")}
-    GROUP BY r.thread_id COLLATE "C"
+    GROUP BY GROUPING SETS ((r.thread_id), ())
+    HAVING r.thread_id IS NULL OR r.thread_id = ANY($10::text[])
 """
 _CATEGORIES: Final[tuple[RecordedCategory, ...]] = (
     "turn_prompts",
@@ -276,7 +276,8 @@ class PostgresContextInsights:
                 _COMPOSITION_SQL,
                 *owned,
                 *chosen,
-                None if after is None else [row["thread_id"] for row in listed],
+                [row["thread_id"] for row in listed],
+                after is None,
             )
             activity = projects = None
             if after is None:
@@ -284,7 +285,7 @@ class PostgresContextInsights:
                 projects = await conn.fetch(
                     _PROJECTS_SQL, *owned, filters.q, None, False, None, *day
                 )
-        recorded = {row["thread_id"]: _composition([row]) for row in composed}
+        recorded = {row["thread_id"]: _composition(row) for row in composed}
         return ContextRanking(
             conversations=[_conversation(row, recorded) for row in listed],
             following=RankingPlace(
@@ -295,28 +296,26 @@ class PostgresContextInsights:
             summary=ContextInsightsSummary(**summary),
             activity=None if activity is None else [ContextActivityDay(**row) for row in activity],
             projects=None if projects is None else [ContextProject(**row) for row in projects],
-            composition=_composition(composed) if after is None else None,
+            composition=recorded[None] if after is None else None,
         )
 
 
-def _conversation(row: Any, recorded: dict[str, ContextComposition]) -> ConversationContext:
+def _conversation(row: Any, recorded: dict[str | None, ContextComposition]) -> ConversationContext:
     told = {name: row[name] for name in ConversationContext.model_fields if name in row}
     for name in ("runtimes", "models"):
         told[name] = sorted(filter(None, told[name]))
     return ConversationContext(**told, composition=recorded.get(row["thread_id"]))
 
 
-def _composition(rows: Iterable[Any]) -> ContextComposition:
-    """What several conversations recorded together."""
-    rows = list(rows)
-    tokens = {name: sum(row[name] for row in rows) for name in _CATEGORIES}
+def _composition(row: Any) -> ContextComposition:
+    tokens = {name: row[name] for name in _CATEGORIES}
     return ContextComposition(
         recorded=RecordedComposition(
             categories=[
                 RecordedShare(key=key, tokens=held) for key, held in tokens.items() if held
             ],
             total_tokens=sum(tokens.values()),
-            turns=sum(row["turns"] for row in rows),
-            turns_truncated=sum(row["turns_truncated"] for row in rows),
+            turns=row["turns"],
+            turns_truncated=row["turns_truncated"],
         )
     )
