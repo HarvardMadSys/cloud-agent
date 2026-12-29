@@ -28180,6 +28180,25 @@
         "title": "ProvidedModelSource",
         "type": "object"
       },
+      "ProviderAccountResponse": {
+        "description": "What the linked provider account is for, besides signing in.",
+        "properties": {
+          "models": {
+            "enum": [
+              "given",
+              "needed",
+              "off"
+            ],
+            "title": "Models",
+            "type": "string"
+          }
+        },
+        "required": [
+          "models"
+        ],
+        "title": "ProviderAccountResponse",
+        "type": "object"
+      },
       "ProviderFinishRequest": {
         "additionalProperties": false,
         "description": "What the provider sent back to the web app's callback page.",
@@ -65750,6 +65769,28 @@
         ]
       }
     },
+    "/v1/auth/provider/account": {
+      "get": {
+        "description": "What the signed-in account's linked provider account is for.",
+        "operationId": "provider_account_v1_auth_provider_account_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProviderAccountResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Provider Account",
+        "tags": [
+          "auth"
+        ]
+      }
+    },
     "/v1/auth/provider/finish": {
       "post": {
         "description": "Finish what ``/start`` or ``/link`` began: sign in, create the account, or link it.",
@@ -65832,6 +65873,48 @@
           }
         },
         "summary": "Start Provider Link",
+        "tags": [
+          "auth"
+        ]
+      }
+    },
+    "/v1/auth/provider/open": {
+      "post": {
+        "description": "Answer where the owner opens their account at the provider, once they confirmed it.\n\nWhoever opens an account a setup made can sign in with it here, so the proof is the one\nlinking needs.",
+        "operationId": "open_provider_account_v1_auth_provider_open_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ProviderLinkRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProviderRedirectResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Open Provider Account",
         "tags": [
           "auth"
         ]

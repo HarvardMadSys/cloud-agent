@@ -134,6 +134,7 @@ const SETTING_GROUPS: SettingGroup[] = [
       'sign_in_provider.jwks_url',
       'sign_in_provider.issuer',
       'sign_in_provider.client_id',
+      'sign_in_provider.create_accounts',
       'sign_in_provider.approve_new_accounts',
     ],
   },
