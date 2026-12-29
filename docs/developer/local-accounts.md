@@ -201,7 +201,8 @@ no named token reaches with any method:
 
 Three reads that stay open name accounts as the audit trail recorded them: the
 Audit log, the Overview's recent actions, and who added each cloud account and
-SSH key.
+SSH key. The Overview gives a named token how many people wait for approval,
+without their names.
 
 The writes each scope allows:
 

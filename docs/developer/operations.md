@@ -59,7 +59,7 @@ card links to the page where an administrator acts on it:
   counted once it fails. The turns a Fork copied from its source are not
   counted, because they ran in the source. Activity's **Turns** leaves them out
   too; the Fork's session page lists them, each linked to the original.
-  **Sessions** lists a Fork by its own turns. It lists a Fork without any as
+  **Tasks** lists a Fork by its own turns. It lists a Fork without any as
   well, unless a turn result is selected.
 - **Servers**: how many are online, the ones that are not, and the five leases
   that end first, linked to Servers.
