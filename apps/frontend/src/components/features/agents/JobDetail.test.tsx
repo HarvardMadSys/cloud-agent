@@ -16,7 +16,7 @@ import {
   waitFor,
   within,
 } from '@testing-library/react';
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import {
   cancelAgentJob,
@@ -60,6 +60,9 @@ import {
   resetJobDetailMocks,
   sideChatFixture,
 } from '@/test/jobDetailTestFixtures';
+import { loadPopupParts } from '@/test/popupParts';
+
+beforeAll(loadPopupParts);
 
 beforeEach(resetJobDetailMocks);
 afterEach(() => cleanup());

@@ -3,7 +3,7 @@ import { agentConfig, offering, repoBranches, TEST_CONNECTION } from '@/test/con
 import '@testing-library/jest-dom/vitest';
 
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import {
   createAgentJob,
@@ -28,6 +28,8 @@ vi.mock('@/components/providers/AuthProvider', () => ({
   useAuth: () => ({ state: { user: account.id ? { id: account.id } : null } }),
   useSignedInAccount: () => account.id,
 }));
+beforeAll(loadPopupParts);
+
 beforeEach(() => {
   account.id = undefined;
   vi.mocked(getInsights).mockReset();
@@ -93,6 +95,7 @@ import { chosen } from '@/test/runSettings';
 
 import { environmentList, globalEnvironment, savedEnvironment } from '@/test/environments';
 import '@/test/composerParts';
+import { loadPopupParts } from '@/test/popupParts';
 vi.mock('../githubAccess', () => ({ githubAccessUrl: vi.fn(), leaveFor: vi.fn() }));
 
 function config(overrides: Partial<AgentConfigApi> = {}): AgentConfigApi {

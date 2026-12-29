@@ -1,0 +1,111 @@
+@layer components {
+  /* Opacity only: measured menus and resizable panes stay put. */
+  .ui-enter {
+    animation: ui-fade-in var(--ui-duration-enter) var(--ui-ease);
+  }
+
+  /*
+   * `useAnchoredPopover` sets the `transform-origin`. The fill is backwards only: a transform left
+   * at rest would become the containing block of a menu opened inside.
+   */
+  .ui-pop {
+    animation:
+      ui-fade-in var(--ui-duration-enter) var(--ui-ease) backwards,
+      ui-pop-in var(--ui-duration-smooth) var(--ui-spring-smooth) backwards;
+  }
+
+  /* Every modal's scrim. A dialog states no backdrop colour of its own, except the
+     screenshot viewer, which is darker around its image. */
+  .ui-scrim {
+    @apply bg-gray-900/25 backdrop-blur-[2px] dark:bg-black/50;
+    animation: ui-fade-in var(--ui-duration-enter) var(--ui-ease) backwards;
+  }
+
+  .ui-dialog-panel {
+    animation:
+      ui-fade-in var(--ui-duration-enter) var(--ui-ease) backwards,
+      ui-dialog-in var(--ui-duration-smooth) var(--ui-spring-smooth) backwards;
+  }
+
+  /* A dialog at the window's right edge. */
+  .ui-dialog-panel.ui-drawer-panel {
+    animation:
+      ui-fade-in var(--ui-duration-enter) var(--ui-ease) backwards,
+      ui-drawer-end-in var(--ui-duration-enter) var(--ui-ease) backwards;
+  }
+
+  .ui-drawer-enter {
+    animation:
+      ui-fade-in var(--ui-duration-enter) var(--ui-ease) backwards,
+      ui-drawer-in var(--ui-duration-smooth) var(--ui-spring-smooth) backwards;
+  }
+
+  /* What opens under the row pressed, as fast as what it displaces slides (`Disclosing`). */
+  .ui-arrive {
+    animation:
+      ui-fade-in var(--ui-duration-enter) var(--ui-ease) backwards,
+      ui-arrive-in var(--ui-duration-smooth) var(--ui-spring-smooth) backwards;
+  }
+
+  /* One state's words giving way to the next's in the same place
+     (`CrossfadeLabel`): the old rises out as the new rises in. */
+  .ui-label-in {
+    animation:
+      ui-fade-in var(--ui-duration-enter) var(--ui-ease) backwards,
+      ui-arrive-in var(--ui-duration-enter) var(--ui-ease) backwards;
+  }
+
+  .ui-label-out {
+    animation: ui-label-out var(--ui-duration-fast) var(--ui-ease) forwards;
+  }
+
+  /* A mark taking another's place: a spinner's check, a copy's tick. */
+  .ui-icon-in {
+    animation:
+      ui-fade-in var(--ui-duration-fast) var(--ui-ease) backwards,
+      ui-icon-in var(--ui-duration-snappy) var(--ui-spring-snappy) backwards;
+  }
+
+  @keyframes ui-icon-in {
+    from {
+      transform: scale(0.8);
+    }
+  }
+
+  @keyframes ui-label-out {
+    to {
+      opacity: 0;
+      transform: translateY(calc(-1 * var(--ui-shift-sm)));
+    }
+  }
+
+  @keyframes ui-pop-in {
+    from {
+      transform: scale(0.96);
+    }
+  }
+
+  @keyframes ui-dialog-in {
+    from {
+      transform: translateY(8px) scale(0.98);
+    }
+  }
+
+  @keyframes ui-drawer-in {
+    from {
+      transform: translateX(calc(-1 * var(--ui-shift-lg)));
+    }
+  }
+
+  @keyframes ui-drawer-end-in {
+    from {
+      transform: translateX(var(--ui-shift-lg));
+    }
+  }
+
+  @keyframes ui-arrive-in {
+    from {
+      transform: translateY(var(--ui-shift-sm));
+    }
+  }
+}
