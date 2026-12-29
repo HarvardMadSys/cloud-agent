@@ -5527,6 +5527,7 @@ export interface ApiSchemas {
     request_bytes?: number;
     response_bytes?: number;
     response_id?: string;
+    returned_exact?: boolean;
     returned_ms?: number;
     server?: string;
     status?: string;

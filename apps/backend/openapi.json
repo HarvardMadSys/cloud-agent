@@ -31577,6 +31577,10 @@
             "title": "Response Id",
             "type": "string"
           },
+          "returned_exact": {
+            "title": "Returned Exact",
+            "type": "boolean"
+          },
           "returned_ms": {
             "title": "Returned Ms",
             "type": "integer"

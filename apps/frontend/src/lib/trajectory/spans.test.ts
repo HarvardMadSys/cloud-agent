@@ -5,6 +5,7 @@ import { observed, span } from '@/test/trajectories';
 import {
   callDuration,
   callPlaces,
+  isMeasured,
   processCount,
   processObservation,
   sawExit,
@@ -39,6 +40,17 @@ describe('how long a call took', () => {
     expect(callDuration(span(1, 'tool', { duration_ms: 900 }))).toBe(900);
     expect(callDuration(span(1, 'tool', { duration_ms: 900, facts: { returned_ms: 0 } }))).toBe(0);
     expect(callDuration(span(1, 'tool', { state: 'open' }))).toBeNull();
+  });
+});
+
+describe('whether the time a call took was measured', () => {
+  it.each<[string, Partial<Span>, boolean]>([
+    ['by its clock', { clock: 'exact' }, true],
+    ['not when the host read it', { clock: 'read' }, false],
+    ['up to its return', { facts: { returned_ms: 9, returned_exact: true } }, true],
+    ['not up to its return', { clock: 'exact', facts: { returned_ms: 9 } }, false],
+  ])('%s', (_, fields, measured) => {
+    expect(isMeasured(span(1, 'tool', fields))).toBe(measured);
   });
 });
 

@@ -26,8 +26,7 @@ _TIME_COLUMNS = """
 #: that Codex changed, for one.
 _TOOLS_SQL = """
     LATERAL (
-        SELECT COALESCE(BOOL_AND(call.clock = 'exact') FILTER (WHERE call.ran IS NOT NULL), FALSE)
-                   AS exact,
+        SELECT COALESCE(BOOL_AND(call.exact) FILTER (WHERE call.ran IS NOT NULL), FALSE) AS exact,
                CASE WHEN BOOL_AND(call.ran IS NOT NULL OR call.untold) THEN (
                    SELECT COALESCE(SUM(UPPER(busy) - LOWER(busy)), 0)::bigint
                    FROM UNNEST(RANGE_AGG(call.ran)) AS busy
@@ -35,11 +34,13 @@ _TOOLS_SQL = """
                    SELECT FROM agent_spans WHERE attempt_id = a.id
                ) THEN 0 END AS ms
         FROM (
-            SELECT clock, ms IS NULL AND ended IS NOT DISTINCT FROM opened AS untold,
+            SELECT exact, ms IS NULL AND ended IS NOT DISTINCT FROM opened AS untold,
                    CASE WHEN started + ms IS NOT NULL THEN INT8RANGE(started, started + ms) END
                        AS ran
             FROM (
-                SELECT clock, opened, ended,
+                SELECT opened, ended,
+                       CASE WHEN facts ? 'returned_ms' THEN facts ? 'returned_exact'
+                            ELSE clock = 'exact' END AS exact,
                        FLOOR(EXTRACT(EPOCH FROM started_at) * 1000)::bigint AS started,
                        COALESCE((facts->'returned_ms')::bigint, duration_ms) AS ms
                 FROM agent_spans WHERE attempt_id = a.id AND kind = 'tool'
