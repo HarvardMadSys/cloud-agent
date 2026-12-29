@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import json
 import threading
+import traceback
 from typing import TYPE_CHECKING, Any
 
 import httpx
@@ -21,6 +22,12 @@ from cloud_agent_host.environment_preparation import EnvironmentScriptFailed
 from cloud_agent_host.sandbox_manager_client import SandboxManagerError
 from cloud_agent_host.session_lifecycle import MANAGER_STOPPING, SessionLeaseLost
 from cloud_agent_host.setup import SetupResult
+from cloud_agent_shared.contract.manager_environment import (
+    APPLY_SSH_ACCESS,
+    PREPARE_ENVIRONMENT,
+    EnvironmentPrepareRequest,
+)
+from cloud_agent_shared.contract.manager_terminals import TerminalCreateRequest
 from cloud_agent_shared.environment import BoundEnvironment
 from cloud_agent_shared.ssh_access import SshAccess
 
@@ -195,6 +202,56 @@ def test_a_preparation_that_no_manager_answers():
 
     with pytest.raises(httpx.HTTPStatusError):
         client_over(stopping).prepare_environment(CHAT, ENVIRONMENT, activation_owner="lease")
+
+
+@pytest.mark.parametrize(
+    ("call", "send", "wrong"),
+    [
+        (
+            PREPARE_ENVIRONMENT,
+            lambda runner: runner.prepare_environment(CHAT, ENVIRONMENT, activation_owner="lease"),
+            ["container_id:string_type", "boot_id:missing", "steps:list_type"],
+        ),
+        (
+            APPLY_SSH_ACCESS,
+            lambda runner: runner.sync_ssh_access(CHAT, SshAccess(revision=3)),
+            ["newest:missing", "running:missing"],
+        ),
+    ],
+    ids=["preparation", "ssh"],
+)
+def test_the_log_says_which_fields_of_an_answer_were_wrong(call, send, wrong, caplog):
+    """The error and its line name the fields, and quote nothing: a value can be a Secret."""
+    prepared = {"binding_id": "aebd_one", "container_id": ["s3cret"], "steps": "s3cret"}
+
+    def answer(request: httpx.Request) -> httpx.Response:
+        return httpx.Response(200, json={} if request.url.path == "/health" else prepared)
+
+    with pytest.raises(SandboxManagerError) as refused:
+        send(client_over(answer))
+
+    assert (refused.value.status_code, refused.value.message) == (
+        502,
+        "sandbox manager returned invalid data",
+    )
+    (record,) = [entry for entry in caplog.records if entry.levelname == "ERROR"]
+    assert record.event == "agent_sandbox_manager_answer_invalid"
+    assert (record.call, record.wrong) == (f"{call.method} {call.path}", wrong)
+    said = "".join(traceback.format_exception(refused.value))
+    assert "s3cret" not in said + caplog.text + str(vars(record))
+
+
+@pytest.mark.parametrize(
+    "request_with_it",
+    [
+        EnvironmentPrepareRequest(environment=ENVIRONMENT),
+        TerminalCreateRequest(rows=24, cols=80, environment=ENVIRONMENT),
+    ],
+    ids=lambda request: type(request).__name__,
+)
+def test_a_request_shows_nothing_of_its_environment(request_with_it):
+    """Its variables can be Secrets."""
+    assert "make serve" not in repr(request_with_it)
 
 
 def test_servers_that_the_sandbox_does_not_take(manager, wire):

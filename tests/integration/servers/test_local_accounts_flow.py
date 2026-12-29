@@ -10,6 +10,7 @@ import pytest_asyncio
 from fastapi import HTTPException
 from httpx import ASGITransport, AsyncClient
 from starlette.requests import Request
+from tests.support.host_calls import AnswersCalls, Asked, answers, terminal
 from tests.support.local_accounts import LOCAL_SECRET
 from tests.support.services import use_services
 
@@ -17,6 +18,7 @@ from cloud_agent.accounts import config
 from cloud_agent.api import _owner_auth
 from cloud_agent.api._local_auth import terminal_open_fence
 from cloud_agent.storage.assembly import Storage
+from cloud_agent_shared.contract.manager_terminals import CLOSE_TERMINAL
 
 pytestmark = [pytest.mark.dbtest, pytest.mark.asyncio]
 
@@ -379,16 +381,17 @@ async def test_a_stream_and_a_late_terminal_both_end_once_access_ends(env, monke
     still_admitted = _owner_auth.owner_stream_guard(request, account_id)
     assert await still_admitted()
 
-    class Manager:
+    class Manager(AnswersCalls):
         def __init__(self) -> None:
             self.deleted: list[str] = []
             self.fail = False
 
-        async def delete_terminal(self, workspace: str, terminal_id: str) -> dict[str, Any]:
+        @answers(CLOSE_TERMINAL)
+        async def delete_terminal(self, asked: Asked) -> dict[str, Any]:
             if self.fail:
                 raise ConnectionError("host away")
-            self.deleted.append(terminal_id)
-            return {}
+            self.deleted.append(asked.path["terminal_id"])
+            return terminal(id=asked.path["terminal_id"], state="closed")
 
     async def open_terminal(terminal_id: str) -> None:
         async with terminal_open_fence(storage, account_id, manager, "thread") as opened:

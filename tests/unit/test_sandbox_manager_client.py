@@ -4,7 +4,6 @@ from __future__ import annotations
 
 import json
 from dataclasses import asdict
-from types import SimpleNamespace
 from typing import Any
 from unittest import mock
 
@@ -25,6 +24,7 @@ from cloud_agent_host.session_lifecycle import (
     LOADING_ACQUIRE_TIMEOUT_S,
 )
 from cloud_agent_shared.contract.manager_members import SETTLE, SettledSession, SharedSettleRequest
+from cloud_agent_shared.ssh_access import SshAccess
 
 
 def _spec() -> ChatSandboxSpec:
@@ -81,7 +81,7 @@ def test_the_host_lets_an_idle_connection_go_before_the_sandbox_manager_does(mon
     assert kwargs["headers"] == {"X-Agent-Workspace-Token": "sandbox-manager-secret"}
 
 
-_SSH_ACCESS = SimpleNamespace(model_dump=lambda **_kwargs: {"revision": 7})
+_SSH_ACCESS = SshAccess(revision=7)
 
 #: What a sandbox manager answers to the requests that read more than an ``ok``.
 _ANSWERS: dict[str, dict[str, Any]] = {
@@ -101,6 +101,7 @@ _ANSWERS: dict[str, dict[str, Any]] = {
     },
     "/sandboxes": {"sandboxes": []},
     "/environment-snapshots/images": {"snapshot_ids": []},
+    "/workspaces/athr/request/ssh-access": {"newest": True, "running": True},
 }
 
 _ORDINARY_REQUESTS = [

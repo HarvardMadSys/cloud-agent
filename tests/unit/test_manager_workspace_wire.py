@@ -22,6 +22,11 @@ from tests.support.process_state import forget_profiling
 from tests.support.workspace_manager import BASE, CHAT, SHELL, WorkspaceManager, asks, signs_in_as
 
 from cloud_agent.application.chat_workspace import workspace_missing
+from cloud_agent.sandbox_manager.sandbox_commands import (
+    open_terminal,
+    prepare_environment,
+    terminal_output,
+)
 from cloud_agent.sandbox_manager.sandbox_manager_client import (
     SandboxManagerClient,
     SandboxManagerError,
@@ -30,6 +35,12 @@ from cloud_agent_host import retained_workspace
 from cloud_agent_host.container.chat_sandbox_models import SandboxNotRunning
 from cloud_agent_host.manager_api import terminal_manager, workspaces
 from cloud_agent_host.workspace_history.guest_files import HistoryError
+from cloud_agent_shared.contract.manager_environment import (
+    APPLY_SSH_ACCESS,
+    READ_PREPARATION,
+    EnvironmentStatusRequest,
+    SshAccessRequest,
+)
 from cloud_agent_shared.contract.manager_files import (
     COMPARE_FILES,
     DOWNLOAD_WORKSPACE,
@@ -48,6 +59,19 @@ from cloud_agent_shared.contract.manager_files import (
     RestoreRequest,
     WorkspaceFileRequest,
     WorkspacePathRequest,
+)
+from cloud_agent_shared.contract.manager_terminals import (
+    CLOSE_TERMINAL,
+    FOLLOW_TERMINAL,
+    LIST_TERMINALS,
+    RESIZE_TERMINAL,
+    RESUME_TERMINALS,
+    SUSPEND_TERMINALS,
+    TYPE_INTO_TERMINAL,
+    TerminalCoordinationRequest,
+    TerminalFollowRequest,
+    TerminalInputRequest,
+    TerminalResizeRequest,
 )
 from cloud_agent_shared.environment import BoundEnvironment, EnvironmentAction, EnvironmentVariable
 from cloud_agent_shared.operation_profiling import (
@@ -81,6 +105,7 @@ ENVIRONMENT = BoundEnvironment(
     ],
 )
 RUN = "01234567-89ab-4cde-8f01-23456789abcd"
+TURN = TerminalCoordinationRequest(job_id="ajob_1")
 MOUNTS = (
     f'[{{"repo":"org/api","mount_path":"api","base_sha":"{FIRST_COMMIT}"}},'
     '{"repo":"org/web","mount_path":"web","base_sha":null,"closed":"no_access"}]'
@@ -127,6 +152,8 @@ class Asked:
     arranged: Arranged | None = None
     #: What the client asks before it.
     asked_first: tuple[str, ...] = ()
+    #: The part of the answer that its caller reads, if it does not read all of it.
+    reads: tuple[str, ...] = ()
     #: The most of an answer that the client reads.
     most_mib: int = 16
 
@@ -145,7 +172,7 @@ def _shell(**changed: Any) -> str:
 
 
 async def _open_shell(manager: WorkspaceManager) -> None:
-    opened = await manager.wire.client.create_terminal(CHAT, rows=30, cols=100)
+    opened = await open_terminal(manager.wire.client, CHAT, rows=30, cols=100)
     assert opened["id"] == SHELL
 
 
@@ -161,11 +188,11 @@ async def _ended_action(manager: WorkspaceManager) -> None:
     """One whose terminal is gone, so that only the host's record of it is left."""
     await _action_folder(manager)
     client = manager.wire.client
-    await client.create_terminal(
-        CHAT, rows=30, cols=100, environment=ENVIRONMENT, action_id="tests", run_id=RUN
+    await open_terminal(
+        client, CHAT, rows=30, cols=100, environment=ENVIRONMENT, action_id="tests", run_id=RUN
     )
     await manager.shell_ends(f"term_{RUN}")
-    await client.delete_terminal(CHAT, f"term_{RUN}")
+    await asks(CLOSE_TERMINAL, terminal_id=f"term_{RUN}")(client)
 
 
 async def _lost_action(manager: WorkspaceManager) -> None:
@@ -273,6 +300,9 @@ PREPARED = (
     '"ran":true,"detail":"ran in 1.5s"}]'
 )
 EACH_RUN = '"finished_restore":null,"interrupted_restore":null,"restarted":false'
+
+_ENDED = ("state", "output", "exit_code")
+_STARTED = ("id", *_ENDED)
 
 #: Every request about a workspace, to a Sandbox Manager that does each.
 ASKED = {
@@ -499,7 +529,7 @@ ASKED = {
         most_mib=32,
     ),
     "prepare the environment": Asked(
-        lambda host: host.prepare_environment(CHAT, ENVIRONMENT),
+        lambda host: prepare_environment(host, CHAT, ENVIRONMENT),
         "POST",
         f"{W}/environment/prepare",
         f"{PREPARED}}}",
@@ -508,7 +538,7 @@ ASKED = {
         asked_first=("/health",),
     ),
     "how the environment is": Asked(
-        lambda host: host.environment_status(CHAT, "bind"),
+        asks(READ_PREPARATION, EnvironmentStatusRequest(binding_id="bind")),
         "GET",
         f"{W}/environment/status?binding_id=bind",
         f'{PREPARED},"update_pending":false,"setup_done":true,"update_done":true,'
@@ -517,7 +547,7 @@ ASKED = {
         fenced=False,
     ),
     "SSH access": Asked(
-        lambda host: host.sync_ssh_access(CHAT, SshAccess(revision=3)),
+        asks(APPLY_SSH_ACCESS, SshAccessRequest(access=SshAccess(revision=3))),
         "PUT",
         f"{W}/ssh-access",
         '{"newest":false,"running":false}',
@@ -526,7 +556,7 @@ ASKED = {
         fenced=False,
     ),
     "open a terminal": Asked(
-        lambda host: host.create_terminal(CHAT, rows=30, cols=100, profiling={"unknown": 1}),
+        lambda host: open_terminal(host, CHAT, rows=30, cols=100, profiling={"unknown": 1}),
         "POST",
         f"{W}/terminals",
         _shell(),
@@ -534,7 +564,7 @@ ASKED = {
         sent_with={PROFILING_CONTEXT_HEADER.lower(): '{"unknown":1}'},
     ),
     "open a terminal, measured": Asked(
-        lambda host: host.create_terminal(CHAT, rows=30, cols=100, profiling=MEASURED),
+        lambda host: open_terminal(host, CHAT, rows=30, cols=100, profiling=MEASURED),
         "POST",
         f"{W}/terminals",
         _shell(
@@ -550,8 +580,8 @@ ASKED = {
         arranged=_a_measurement,
     ),
     "run an action": Asked(
-        lambda host: host.create_terminal(
-            CHAT, rows=30, cols=100, environment=ENVIRONMENT, action_id="tests", run_id=RUN
+        lambda host: open_terminal(
+            host, CHAT, rows=30, cols=100, environment=ENVIRONMENT, action_id="tests", run_id=RUN
         ),
         "POST",
         f"{W}/terminals",
@@ -563,10 +593,11 @@ ASKED = {
         timeout_s=1050.0,
         arranged=_action_folder,
         asked_first=("/health",),
+        reads=_STARTED,
     ),
     "run an action that was run": Asked(
-        lambda host: host.create_terminal(
-            CHAT, rows=30, cols=100, environment=ENVIRONMENT, action_id="tests", run_id=RUN
+        lambda host: open_terminal(
+            host, CHAT, rows=30, cols=100, environment=ENVIRONMENT, action_id="tests", run_id=RUN
         ),
         "POST",
         f"{W}/terminals",
@@ -578,10 +609,11 @@ ASKED = {
         timeout_s=1050.0,
         arranged=_ended_action,
         asked_first=("/health",),
+        reads=_STARTED,
     ),
     "sign in": Asked(
-        lambda host: host.create_terminal(
-            CHAT, rows=30, cols=100, sign_in=signs_in_as("claude-code")
+        lambda host: open_terminal(
+            host, CHAT, rows=30, cols=100, sign_in=signs_in_as("claude-code")
         ),
         "POST",
         f"{W}/terminals",
@@ -592,7 +624,7 @@ ASKED = {
         ),
     ),
     "list the terminals": Asked(
-        lambda host: host.list_terminals(CHAT, profiling={"unknown": 1}),
+        asks(LIST_TERMINALS, profiling={"unknown": 1}),
         "GET",
         f"{W}/terminals",
         f'{{"terminals":[{_shell()}],"max_sessions":4,"max_input_bytes":65536}}',
@@ -601,7 +633,7 @@ ASKED = {
         arranged=_open_shell,
     ),
     "list the terminals, measured": Asked(
-        lambda host: host.list_terminals(CHAT, profiling=MEASURED),
+        asks(LIST_TERMINALS, profiling=MEASURED),
         "GET",
         f"{W}/terminals",
         '{"terminals":[],"max_sessions":4,"max_input_bytes":65536,"profiling_call_id":"c1",'
@@ -611,7 +643,7 @@ ASKED = {
         arranged=_a_measurement,
     ),
     "suspend the terminals": Asked(
-        lambda host: host.suspend_terminals(CHAT, job_id="ajob_1"),
+        asks(SUSPEND_TERMINALS, TURN),
         "POST",
         f"{W}/terminals/suspend",
         '{"ok":true,"suspended":1}',
@@ -621,16 +653,7 @@ ASKED = {
         arranged=_open_shell,
     ),
     "resume the terminals": Asked(
-        lambda host: host.resume_terminals(CHAT, job_id="ajob_1"),
-        "POST",
-        f"{W}/terminals/resume",
-        '{"ok":true,"resumed":0}',
-        body='{"job_id":"ajob_1"}',
-        timeout_s=60,
-        fenced=False,
-    ),
-    "resume the terminals of a settled turn": Asked(
-        lambda host: host.resume_settled_terminals(CHAT, job_id="ajob_1"),
+        asks(RESUME_TERMINALS, TURN),
         "POST",
         f"{W}/terminals/resume",
         '{"ok":true,"resumed":0}',
@@ -639,7 +662,7 @@ ASKED = {
         fenced=False,
     ),
     "type": Asked(
-        lambda host: host.terminal_input(CHAT, SHELL, data="bHM="),
+        asks(TYPE_INTO_TERMINAL, TerminalInputRequest(data="bHM="), terminal_id=SHELL),
         "POST",
         f"{W}/terminals/{SHELL}/input",
         _shell(),
@@ -649,7 +672,7 @@ ASKED = {
         arranged=_open_shell,
     ),
     "resize a terminal": Asked(
-        lambda host: host.resize_terminal(CHAT, SHELL, rows=40, cols=120),
+        asks(RESIZE_TERMINAL, TerminalResizeRequest(rows=40, cols=120), terminal_id=SHELL),
         "POST",
         f"{W}/terminals/{SHELL}/resize",
         _shell(rows=40, cols=120),
@@ -658,40 +681,47 @@ ASKED = {
         arranged=_open_shell,
     ),
     "what a terminal wrote": Asked(
-        lambda host: host.terminal_output(CHAT, SHELL),
+        lambda host: terminal_output(host, CHAT, SHELL),
         "GET",
         f"{W}/terminals/{SHELL}/output",
         _shell(output="", exit_code=None),
         fenced=False,
         arranged=_open_shell,
+        reads=_ENDED,
     ),
     "what an action wrote": Asked(
-        lambda host: host.terminal_output(CHAT, f"term_{RUN}"),
+        lambda host: terminal_output(host, CHAT, f"term_{RUN}"),
         "GET",
         f"{W}/terminals/term_{RUN}/output",
         _shell(id=f"term_{RUN}", state="exited", last_seq=1, output="", exit_code=0),
         fenced=False,
         arranged=_ended_action,
+        reads=_ENDED,
     ),
     "what an action wrote whose end was not seen": Asked(
-        lambda host: host.terminal_output(CHAT, f"term_{RUN}"),
+        lambda host: terminal_output(host, CHAT, f"term_{RUN}"),
         "GET",
         f"{W}/terminals/term_{RUN}/output",
-        f'{{"id":"term_{RUN}","state":"unknown",'
-        '"output":"Execution result is unavailable. This run will not be replayed.",'
-        '"exit_code":null,"shell":"sh","cwd":"/workspace","rows":24,"cols":100,"last_seq":0}',
+        _shell(
+            id=f"term_{RUN}",
+            state="unknown",
+            rows=24,
+            output="Execution result is unavailable. This run will not be replayed.",
+            exit_code=None,
+        ),
         fenced=False,
         arranged=_lost_action,
+        reads=_ENDED,
     ),
     "close a terminal that is gone": Asked(
-        lambda host: host.delete_terminal(CHAT, SHELL),
+        asks(CLOSE_TERMINAL, terminal_id=SHELL),
         "DELETE",
         f"{W}/terminals/{SHELL}",
         _shell(state="closed", rows=24, cols=80),
         fenced=False,
     ),
     "close a terminal": Asked(
-        lambda host: host.delete_terminal(CHAT, SHELL),
+        asks(CLOSE_TERMINAL, terminal_id=SHELL),
         "DELETE",
         f"{W}/terminals/{SHELL}",
         _shell(state="closed", last_seq=1),
@@ -711,7 +741,12 @@ STREAMED = {
         answered_as={"content-type": "application/gzip", "cache-control": "no-store"},
     ),
     "follow a terminal": Asked(
-        lambda host: host.stream_terminal(CHAT, SHELL, after=3, profiling={"unknown": 1}),
+        asks(
+            FOLLOW_TERMINAL,
+            TerminalFollowRequest(after=3),
+            terminal_id=SHELL,
+            profiling={"unknown": 1},
+        ),
         "GET",
         f"{W}/terminals/{SHELL}/stream?after=3",
         'event: attached\ndata: {"seq":1}\n\n',
@@ -726,7 +761,9 @@ STREAMED = {
         arranged=_ended_shell,
     ),
     "follow a terminal, measured": Asked(
-        lambda host: host.stream_terminal(CHAT, SHELL, after=0, profiling=MEASURED),
+        asks(
+            FOLLOW_TERMINAL, TerminalFollowRequest(after=0), terminal_id=SHELL, profiling=MEASURED
+        ),
         "GET",
         f"{W}/terminals/{SHELL}/stream?after=0",
         'event: attached\ndata: {"seq":1}\n\nid: 1\nevent: exit\ndata: {"seq":1,"exit_code":0}\n\n',
@@ -815,7 +852,8 @@ async def test_a_request_and_its_answer(manager, asked):
     _assert_asked(exchange, asked)
     answer = re.sub(r'(?<="revision":")[0-9a-f]{64}', REVISION, exchange.answer.decode())
     assert _untimed(answer) == asked.answer
-    assert returned == json.loads(exchange.answer)
+    whole = json.loads(exchange.answer)
+    assert returned == {name: whole[name] for name in asked.reads or whole if name in whole}
 
 
 async def _failure(

@@ -11,6 +11,7 @@ from unittest.mock import AsyncMock
 
 import pytest
 from tests.support.due_chats import advance_due
+from tests.support.host_calls import HostOf
 from tests.support.log_ids import ids_now
 from tests.support.storage import partial_storage
 
@@ -30,6 +31,7 @@ from cloud_agent.sandbox_manager import sandbox_manager_routing
 from cloud_agent.storage.repositories.attempt_commands.reaper import ReaperMixin
 from cloud_agent.workers import attempts, sandbox_deletion, sandbox_move_out, terminal_replay
 from cloud_agent_shared import log_context
+from cloud_agent_shared.contract.manager_environment import APPLY_SSH_ACCESS
 from cloud_agent_shared.sandbox_archive_settings import SandboxArchivePolicy
 
 pytestmark = pytest.mark.asyncio
@@ -285,7 +287,7 @@ async def test_terminals_of_an_account_that_lost_access(seen: _Seen, monkeypatch
 
 
 async def test_sandboxes_to_send_ssh_access(seen: _Seen, monkeypatch) -> None:
-    client = SimpleNamespace(sync_ssh_access=seen.step())
+    client = HostOf({APPLY_SSH_ACCESS: seen.step({"newest": True, "running": True})})
     monkeypatch.setattr(ssh_servers, "build_ssh_access", lambda _state, _cipher: {})
     monkeypatch.setattr(ssh_servers, "sandbox_manager_for_host", lambda _group: client)
     groups = [{**row, "origin_thread_id": row["sandbox_id"]} for row in _SANDBOXES]

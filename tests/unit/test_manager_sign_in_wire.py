@@ -12,10 +12,23 @@ from typing import TYPE_CHECKING, Any
 
 import pytest
 from tests.support.sign_ins import SIGN_IN, SignInManager
+from tests.support.workspace_manager import asks
 
 from cloud_agent.sandbox_manager.sandbox_manager_client import SandboxManagerError
 from cloud_agent_host.container.sandbox import SandboxError, TerminalNotSupportedError
 from cloud_agent_host.session_lifecycle import SessionBusy, SessionInTransition
+from cloud_agent_shared.contract.manager_terminals import (
+    CANCEL_SIGN_IN,
+    FOLLOW_SIGN_IN,
+    HARVEST_SIGN_IN,
+    START_SIGN_IN,
+    TAKE_NEW_SIGN_IN,
+    TYPE_INTO_SIGN_IN,
+    EphemeralSignInCreateRequest,
+    SharedNewSignInRequest,
+    TerminalFollowRequest,
+    TerminalInputRequest,
+)
 
 if TYPE_CHECKING:
     from collections.abc import Awaitable, Callable
@@ -30,28 +43,23 @@ ONE = f"{ALL}/{SIGN_IN}"
 IN_A_CHAT = "/shared-sandboxes/athr_source/new-sign-in"
 
 
-def _start(host: SandboxManagerClient) -> Awaitable[Any]:
-    return host.create_ephemeral_sign_in(runtime_id="grok", rows=30, cols=100)
+def _starts(runtime_id: str = "grok", **asked: Any) -> Send:
+    return asks(START_SIGN_IN, EphemeralSignInCreateRequest(runtime_id=runtime_id, **asked))
 
 
 def _type(data: str) -> Send:
-    return lambda host: host.send_ephemeral_sign_in_input(SIGN_IN, data_b64=data)
+    return asks(TYPE_INTO_SIGN_IN, TerminalInputRequest(data=data), session_id=SIGN_IN)
 
 
-def _harvest(host: SandboxManagerClient) -> Awaitable[Any]:
-    return host.harvest_ephemeral_sign_in(SIGN_IN)
-
-
-def _cancel(host: SandboxManagerClient) -> Awaitable[Any]:
-    return host.delete_ephemeral_sign_in(SIGN_IN)
-
-
-def _follow(host: SandboxManagerClient) -> Awaitable[Any]:
-    return host.stream_ephemeral_sign_in(SIGN_IN, after=3)
-
-
-def _take(host: SandboxManagerClient) -> Awaitable[Any]:
-    return host.new_sign_in("athr_source", runtime_id="codex", slot_id=2)
+_start = _starts(rows=30, cols=100)
+_harvest = asks(HARVEST_SIGN_IN, session_id=SIGN_IN)
+_cancel = asks(CANCEL_SIGN_IN, session_id=SIGN_IN)
+_follow = asks(FOLLOW_SIGN_IN, TerminalFollowRequest(after=3), session_id=SIGN_IN)
+_take = asks(
+    TAKE_NEW_SIGN_IN,
+    SharedNewSignInRequest(runtime_id="codex", slot_id=2),
+    thread_id="athr_source",
+)
 
 
 async def _started(manager: SignInManager) -> None:
@@ -97,7 +105,7 @@ ASKED = {
         body='{"runtime_id":"grok","runtime_version":null,"rows":30,"cols":100}',
     ),
     "start a version": Asked(
-        lambda host: host.create_ephemeral_sign_in(runtime_id="grok", runtime_version="1.2.3"),
+        _starts(runtime_version="1.2.3"),
         "POST",
         ALL,
         _shell(rows=24, cols=80, runtime_id="grok"),
@@ -165,7 +173,7 @@ async def test_a_request_and_its_answer(manager, asked):
     assert exchange.timeout_s == asked.timeout_s
     assert (exchange.status, exchange.answered_as) == (200, {"content-type": "application/json"})
     assert exchange.answer.decode() == asked.answer
-    assert returned == json.loads(exchange.answer)
+    assert returned.model_dump(exclude_unset=True) == json.loads(exchange.answer)
 
 
 @pytest.mark.asyncio
@@ -196,7 +204,9 @@ class Declined:
     status: int
     sentence: str
     arranged: Arranged | None = None
-    #: The headers of the answer besides its type.
+    #: The code that the answer names, if it is not the one that is usual for its status.
+    code: str | None = None
+    #: The headers of the answer besides its type and that.
     named: dict[str, str] = field(default_factory=dict)
 
 
@@ -204,8 +214,16 @@ MISSING = "Sign-in session not found."
 UNAVAILABLE = "terminal is unavailable"
 
 
-def _conflict(kind: str) -> dict[str, str]:
-    return {"x-sandbox-conflict": kind, "x-sandbox-owner-readable": "1"}
+READABLE = {"x-sandbox-owner-readable": "1"}
+CODES = {
+    400: "malformed",
+    404: "not_found",
+    409: "conflict",
+    413: "too_large",
+    422: "invalid",
+    429: "too_many",
+    503: "unavailable",
+}
 
 
 def _failing(failure: Exception) -> Arranged:
@@ -229,7 +247,7 @@ async def _without_a_runner(manager: SignInManager) -> None:
 
 DECLINED = {
     "an agent whose sign-in is not kept": Declined(
-        lambda host: host.create_ephemeral_sign_in(runtime_id="claude-code"),
+        _starts("claude-code"),
         422,
         "This agent does not support pre-task kept subscription sign-in.",
     ),
@@ -264,14 +282,15 @@ DECLINED = {
     "input after the end": Declined(_type("bHM="), 409, "terminal is not running", _signed_in),
     "harvest too early": Declined(_harvest, 409, "Sign-in has not finished yet.", _started),
     "a chat that is busy": Declined(
-        _take, 409, "it is busy", _failing(SessionBusy("it is busy")), _conflict("busy")
+        _take, 409, "it is busy", _failing(SessionBusy("it is busy")), "busy", READABLE
     ),
     "a chat that changes": Declined(
         _take,
         409,
         "it is stopping",
         _failing(SessionInTransition("it is stopping")),
-        _conflict("transition"),
+        "transition",
+        READABLE,
     ),
     "a login that cannot be read": Declined(
         _take, 503, UNAVAILABLE, _failing(SandboxError("docker no"))
@@ -298,4 +317,8 @@ async def test_a_request_that_is_refused(manager, declined):
     )
     assert exchange.status == declined.status
     assert json.loads(exchange.answer) == {"detail": declined.sentence}
-    assert exchange.answered_as == {"content-type": "application/json", **declined.named}
+    assert exchange.answered_as == {
+        "content-type": "application/json",
+        "x-refusal": declined.code or CODES[declined.status],
+        **declined.named,
+    }

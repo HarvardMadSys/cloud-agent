@@ -15,90 +15,10 @@ from cloud_agent_shared.contract.manager_start import (
     SharedResidentLaunchConfig,
     SharedSandboxIdentityRequest,
 )
-from cloud_agent_shared.environment import (  # noqa: TC001 — Pydantic resolves the types.
-    BoundEnvironment,
-)
 from cloud_agent_shared.sandbox_archive_settings import (
     MAX_DELETION_ARCHIVE_BYTES,
     MAX_MULTIPART_PARTS,
 )
-from cloud_agent_shared.ssh_access import SshAccess  # noqa: TC001 — as above.
-
-
-class SshAccessRequest(BaseModel):
-    """A group's whole SSH state, sent by the runner or the control plane."""
-
-    model_config = ConfigDict(extra="forbid")
-    access: SshAccess = Field(repr=False)
-    #: The workspace's own turn starts with this state, so its member's keys are written. Only
-    #: the runner, which masks exactly those keys, says so; a push can only take access away.
-    starting: bool = False
-
-
-class EnvironmentPrepareRequest(BaseModel):
-    """Immutable binding supplied only by an authenticated control plane."""
-
-    model_config = ConfigDict(extra="forbid")
-    environment: BoundEnvironment = Field(repr=False)
-    activation_owner: str | None = Field(None, max_length=128)
-
-
-class TerminalSignIn(BaseModel):
-    """The member whose own agent CLI a sign-in terminal runs its login command for.
-
-    The terminal runs nothing else: no shell, no environment, no credential.
-    """
-
-    model_config = ConfigDict(extra="forbid")
-    runtime_id: str = Field(..., min_length=1, max_length=64)
-    runtime_version: str | None = Field(None, max_length=128)
-    slot_id: int = Field(..., ge=0, le=127)
-    thread_id: str = Field(..., min_length=1, max_length=128)
-    #: Whether the deployment keeps this agent's sign-ins across the owner's chats.
-    keep: bool = False
-
-
-class EphemeralSignInCreateRequest(BaseModel):
-    """Start one disposable pre-task sign-in container for a kept-login agent."""
-
-    model_config = ConfigDict(extra="forbid")
-    runtime_id: str = Field(..., min_length=1, max_length=64)
-    runtime_version: str | None = Field(None, max_length=128)
-    rows: int = Field(24, ge=2, le=200)
-    cols: int = Field(80, ge=20, le=500)
-
-
-class TerminalCreateRequest(BaseModel):
-    """Dimensions and fixed environment for one interactive terminal."""
-
-    model_config = ConfigDict(extra="forbid")
-    environment: BoundEnvironment | None = Field(None, repr=False)
-    action_id: str | None = Field(None, max_length=80)
-    run_id: str | None = Field(None, max_length=80)
-    #: A member's sign-in, instead of a shell or an action.
-    sign_in: TerminalSignIn | None = None
-
-    rows: int = Field(24, ge=2, le=200)
-    cols: int = Field(80, ge=20, le=500)
-
-
-class TerminalInputRequest(BaseModel):
-    """One bounded base64-encoded terminal input chunk."""
-
-    data: str = Field(..., min_length=1, max_length=88_000)
-
-
-class TerminalResizeRequest(BaseModel):
-    """A validated PTY window size."""
-
-    rows: int = Field(..., ge=2, le=200)
-    cols: int = Field(..., ge=20, le=500)
-
-
-class TerminalCoordinationRequest(BaseModel):
-    """The turn owning one suspension token, so fork siblings never thaw each other's."""
-
-    job_id: str = Field(..., min_length=1, max_length=128)
 
 
 class SharedStopTurnRequest(BaseModel):
@@ -184,14 +104,6 @@ class SandboxArchiveUploadRequest(SandboxArchiveCommitRequest):
     parts: list[SandboxArchivePartRequest] = Field(
         ..., min_length=1, max_length=MAX_SIGNED_OPERATIONS
     )
-
-
-class SharedNewSignInRequest(BaseModel):
-    """Take the sign-in the owner just made in a chat's Terminal."""
-
-    model_config = ConfigDict(extra="forbid")
-    runtime_id: str = Field(..., min_length=1, max_length=64)
-    slot_id: int = Field(..., ge=0, le=127)
 
 
 class SharedForkCopy(BaseModel):

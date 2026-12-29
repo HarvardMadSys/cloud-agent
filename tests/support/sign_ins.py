@@ -63,23 +63,30 @@ class SignInRunner:
         return {}
 
 
+def login_ends(runner: SignInRunner, sign_ins: Any) -> None:
+    """End the CLI of the first of ``sign_ins`` as a finished login does."""
+    runner.shells[0].kill()
+    sign_ins.get(SIGN_IN)._pump_thread.join(timeout=5)
+
+
+def first_sign_in_is_named(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Give the first sign-in the id :data:`SIGN_IN`, where the product's are random."""
+    ids = iter("abcdefgh")
+    monkeypatch.setattr(
+        ephemeral_sign_in, "secrets", SimpleNamespace(token_urlsafe=lambda size: next(ids) * size)
+    )
+
+
 class SignInManager:
     """The app, the control plane's client in front of it, and what stands behind it."""
 
     def __init__(self, monkeypatch: pytest.MonkeyPatch) -> None:
         self.supervisor, self.runner = SignInSupervisor(), SignInRunner()
-        # The id of one is random.
-        ids = iter("abcdefgh")
-        monkeypatch.setattr(
-            ephemeral_sign_in,
-            "secrets",
-            SimpleNamespace(token_urlsafe=lambda size: next(ids) * size),
-        )
+        first_sign_in_is_named(monkeypatch)
         app = manager_app(self.supervisor, ephemeral_sign_in_runner=self.runner)
         self.sign_ins = app.state.context.ephemeral_sign_ins
         self.wire = ControlPlaneWire(app, monkeypatch)
 
     def login_ends(self) -> None:
         """End the CLI of the first sign-in as a finished login does."""
-        self.runner.shells[0].kill()
-        self.sign_ins.get(SIGN_IN)._pump_thread.join(timeout=5)
+        login_ends(self.runner, self.sign_ins)

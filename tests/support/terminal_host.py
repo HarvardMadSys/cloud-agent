@@ -40,8 +40,10 @@ from tests.support.supervisor_stand_ins import (
     StandInTurn,
 )
 
+from cloud_agent.sandbox_manager.sandbox_commands import open_terminal
 from cloud_agent.sandbox_manager.sandbox_manager_client import SandboxManagerClient
 from cloud_agent_host.harness_event import HarnessEvent
+from cloud_agent_shared.contract.manager_terminals import TYPE_INTO_TERMINAL, TerminalInputRequest
 
 if TYPE_CHECKING:
     from collections.abc import Iterator
@@ -217,12 +219,13 @@ class TerminalHost:
         """Open a terminal in the chat's sandbox and start its program."""
         known = set(_shell_pids(self._folder))
         manager = self.client()
-        opened = await manager.create_terminal(thread_id, rows=24, cols=80)
+        opened = await open_terminal(manager, thread_id, rows=24, cols=80)
         written = self._folder / "workspace" / f"{opened['id']}.times"
         written.touch()
         program = f"while :; do date +%s%N >> {written}; sleep 0.02; done\n"
-        await manager.terminal_input(
-            thread_id, opened["id"], data=base64.b64encode(program.encode()).decode()
+        typed = TerminalInputRequest(data=base64.b64encode(program.encode()).decode())
+        await manager.send(
+            TYPE_INTO_TERMINAL, typed, workspace_id=thread_id, terminal_id=opened["id"]
         )
         ends_at = time.monotonic() + _WAIT_S
         while not (started := set(_shell_pids(self._folder)) - known):

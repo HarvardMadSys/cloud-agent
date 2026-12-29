@@ -19,14 +19,20 @@ from tests.support.control_plane_wire import ControlPlaneWire
 from tests.support.local_sandbox import local_sandbox
 from tests.support.sandbox_manager_stand_ins import (
     RunningTerminalProcess,
-    SharedSupervisor,
     manager_app,
+)
+from tests.support.sign_ins import (
+    SignInRunner,
+    SignInSupervisor,
+    first_sign_in_is_named,
+    login_ends,
 )
 
 from cloud_agent_host.container.retained_backend import RetainedChatBackend
 from cloud_agent_host.manager_api import terminal_manager
 from cloud_agent_host.retained_workspace import ARTIFACTS_RELATIVE
 from cloud_agent_shared.contract.call import Bytes, NoFields
+from cloud_agent_shared.contract.manager_terminals import TerminalSignIn
 
 if TYPE_CHECKING:
     from collections.abc import Awaitable, Callable
@@ -79,25 +85,27 @@ def prepared(binding: str) -> dict[str, Any]:
     }
 
 
-def signs_in_as(runtime_id: str) -> dict[str, Any]:
+def signs_in_as(runtime_id: str) -> TerminalSignIn:
     """The sign-in of the chat's one member to its own CLI, as the control plane names it."""
-    member = {"runtime_id": runtime_id, "runtime_version": None, "slot_id": 0, "thread_id": CHAT}
-    return {**member, "keep": False}
+    return TerminalSignIn(runtime_id=runtime_id, slot_id=0, thread_id=CHAT)
 
 
 def asks(call: Call[Any, Any], request: BaseModel | None = None, **options: Any) -> Send:
-    """The request of ``call`` about the chat."""
-    if call.answer is Bytes:
-        return lambda host: host.open_stream(call, NoFields(), workspace_id=CHAT)
-    return lambda host: host.send(call, request or NoFields(), workspace_id=CHAT, **options)
+    """The request of ``call``, about the chat unless its path names something else."""
+    chat = {"workspace_id": CHAT} if "{workspace_id}" in call.path else {}
+
+    def send(host: SandboxManagerClient) -> Awaitable[Any]:
+        sending = host.open_stream if call.answer is Bytes else host.send
+        return sending(call, request or NoFields(), **chat, **options)
+
+    return send
 
 
-class WorkspaceSupervisor(SharedSupervisor):
+class WorkspaceSupervisor(SignInSupervisor):
     """A supervisor whose chat can be used until it is given a ``failure``."""
 
     def __init__(self) -> None:
         super().__init__()
-        self.failure: Exception | None = None
         self.history = SimpleNamespace(
             compare_with_point=self._compare_with_point, restore_point=self._restore_point
         )
@@ -180,7 +188,10 @@ class WorkspaceManager:
         monkeypatch.setenv("AGENT_HOST_CREDENTIAL_FILE", str(tmp_path / "host" / "credential"))
         self.supervisor = WorkspaceSupervisor()
         self.supervisor.workspace_backend = self.backend
-        self.app = manager_app(self.supervisor)
+        #: What starts a sandbox for a sign-in that no chat has.
+        self.sign_ins = SignInRunner()
+        first_sign_in_is_named(monkeypatch)
+        self.app = manager_app(self.supervisor, ephemeral_sign_in_runner=self.sign_ins)
         self.context.environment_preparation = SimpleNamespace(  # type: ignore[assignment]
             status=lambda _backend, binding: {**prepared(binding), **_DONE, "ready": True}
         )
@@ -241,6 +252,10 @@ class WorkspaceManager:
         async with asyncio.timeout(10):
             while terminal.descriptor()["state"] == "running":
                 await asyncio.sleep(0.01)
+
+    def login_ends(self) -> None:
+        """End the CLI of the first sign-in as a finished login does."""
+        login_ends(self.sign_ins, self.context.ephemeral_sign_ins)
 
     def _spawn_terminal(self, _spec: Any, *, rows: int, cols: int) -> RunningTerminalProcess:
         assert rows > 0 and cols > 0

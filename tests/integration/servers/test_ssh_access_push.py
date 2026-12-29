@@ -28,6 +28,11 @@ from tests.support.ssh_keys import host_key, private_key
 from cloud_agent.api import ssh_servers
 from cloud_agent.application.ssh_servers import ssh_key_cipher
 from cloud_agent.sandbox_manager.sandbox_manager_client import SandboxManagerClient
+from cloud_agent_shared.contract.call import Unread
+from cloud_agent_shared.contract.manager_environment import (
+    APPLY_SSH_ACCESS,
+    SshAccessRequest,
+)
 from cloud_agent_shared.ssh_access import SshAccess
 
 pytestmark = [pytest.mark.dbtest, pytest.mark.asyncio]
@@ -72,11 +77,14 @@ async def test_a_change_made_while_the_group_starts_reaches_the_starting_turn(ap
     )
     sent: list[tuple[str, SshAccess]] = []
 
-    async def sync_ssh_access(_client: Any, workspace_id: str, access: SshAccess) -> dict:
-        sent.append((workspace_id, access))
-        return {"newest": True, "revision": access.revision, "running": True}
+    async def send(
+        _client: Any, call: Any, asked: SshAccessRequest, *, reading: Any, workspace_id: str
+    ) -> Any:
+        assert (call, reading) == (APPLY_SSH_ACCESS, Unread)
+        sent.append((workspace_id, asked.access))
+        return reading()
 
-    monkeypatch.setattr(SandboxManagerClient, "sync_ssh_access", sync_ssh_access)
+    monkeypatch.setattr(SandboxManagerClient, "send", send)
     server_id = await _ready_server(api)
     job = await api.create(ssh_server_ids=[server_id])
     response = await api.client.post("/v1/agent/worker/claim", json=_claim_body("w"))

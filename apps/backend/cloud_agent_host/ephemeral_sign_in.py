@@ -19,8 +19,6 @@ import time
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any, Protocol
 
-from fastapi import HTTPException
-
 from cloud_agent_host.bounded_output import ReadyThread
 from cloud_agent_host.container.chat_sandbox_models import (
     EPHEMERAL_SIGN_IN_LABEL,
@@ -32,10 +30,13 @@ from cloud_agent_host.container.sandbox import SandboxError
 from cloud_agent_host.kept_logins import KeptLoginCopy, read_kept_login
 from cloud_agent_host.logging_utils import get_logger
 from cloud_agent_host.loops import HostLoops
-from cloud_agent_host.manager_api.models import TerminalSignIn
 from cloud_agent_host.member_setup.runtime_install import ensure_downloaded_runtime_once
+from cloud_agent_host.refused_call import Refused
 from cloud_agent_host.subscription_sign_in import member_vendor_home, sign_in_spec
 from cloud_agent_host.terminal_session import _TerminalLimits, _TerminalSession
+from cloud_agent_shared.contract.call import CONFLICT, INVALID, NOT_FOUND, UNAVAILABLE
+from cloud_agent_shared.contract.manager_terminals import TerminalSignIn
+from cloud_agent_shared.contract.manager_workspaces import TOO_MANY
 from cloud_agent_shared.kept_logins import SIGN_IN_SANDBOX_MAX_S, keepable_vendor
 from cloud_agent_shared.log_context import bind
 
@@ -315,27 +316,19 @@ class EphemeralSignInManager:
     ) -> dict[str, Any]:
         """Boot one disposable sign-in sandbox and return its initial descriptor."""
         if keepable_vendor(runtime_id) is None:
-            raise HTTPException(
-                status_code=422,
-                detail="This agent does not support pre-task kept subscription sign-in.",
+            raise Refused(
+                INVALID, "This agent does not support pre-task kept subscription sign-in."
             )
         if self._runner is None:
-            raise HTTPException(
-                status_code=503,
-                detail="This host cannot start ephemeral subscription sign-ins.",
-            )
+            raise Refused(UNAVAILABLE, "This host cannot start ephemeral subscription sign-ins.")
         self.reap()
         with self._lock:
             if self._stop.is_set():
-                raise HTTPException(
-                    status_code=503,
-                    detail="This host is shutting down and cannot start new sign-ins.",
+                raise Refused(
+                    UNAVAILABLE, "This host is shutting down and cannot start new sign-ins."
                 )
             if len(self._sessions) + self._spawning >= self._max_sessions:
-                raise HTTPException(
-                    status_code=429,
-                    detail="Too many subscription sign-ins are running on this host.",
-                )
+                raise Refused(TOO_MANY, "Too many subscription sign-ins are running on this host.")
             self._spawning += 1
             session_id = "sgn_" + secrets.token_urlsafe(18)
             self._owned.add(session_id)
@@ -382,9 +375,8 @@ class EphemeralSignInManager:
                 self._teardown(entry)
                 entry = None
                 prepared = None
-                raise HTTPException(
-                    status_code=503,
-                    detail="This host is shutting down and cannot start new sign-ins.",
+                raise Refused(
+                    UNAVAILABLE, "This host is shutting down and cannot start new sign-ins."
                 )
             return {**terminal.descriptor(), "runtime_id": runtime_id}
         except Exception:
@@ -409,7 +401,7 @@ class EphemeralSignInManager:
         with self._lock:
             entry = self._sessions.get(session_id)
         if entry is None or time.monotonic() - entry.created_at >= self._ttl_s:
-            raise HTTPException(status_code=404, detail="Sign-in session not found.")
+            raise Refused(NOT_FOUND, "Sign-in session not found.")
         return entry.terminal
 
     def write(self, session_id: str, data: bytes) -> dict[str, Any]:
@@ -427,10 +419,10 @@ class EphemeralSignInManager:
         with self._lock:
             entry = self._sessions.get(session_id)
         if entry is None:
-            raise HTTPException(status_code=404, detail="Sign-in session not found.")
+            raise Refused(NOT_FOUND, "Sign-in session not found.")
         snapshot = entry.terminal.safe_output()
         if snapshot["state"] == "running":
-            raise HTTPException(status_code=409, detail="Sign-in has not finished yet.")
+            raise Refused(CONFLICT, "Sign-in has not finished yet.")
         return entry.prepared.harvest() if snapshot["exit_code"] == 0 else None
 
     def delete(self, session_id: str) -> dict[str, Any]:
@@ -438,7 +430,7 @@ class EphemeralSignInManager:
         with self._lock:
             entry = self._sessions.pop(session_id, None)
         if entry is None:
-            raise HTTPException(status_code=404, detail="Sign-in session not found.")
+            raise Refused(NOT_FOUND, "Sign-in session not found.")
         self._teardown(entry)
         return {"id": session_id, "state": "closed"}
 
