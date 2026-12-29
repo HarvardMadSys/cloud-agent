@@ -254,6 +254,21 @@ describe('the rows', () => {
       expect(window.history.state?.openedRow).toBeUndefined();
     });
 
+    it('leave the entry of another visit alone, as by the link in the sidebar', () => {
+      const { rerender } = render(list(rows, true));
+      expect(link('server-5')).toHaveFocus();
+      window.history.pushState({ router: 'its own' }, '', '?view=all');
+      rerender(list(rows.slice(1), true));
+      rerender(list(rows, true));
+      expect(window.history.state).toEqual({ router: 'its own' });
+      window.history.replaceState(null, '', '/');
+    });
+
+    it('have the focus on what says that there are none, where it was the only one', () => {
+      render(<main>{table({ columns, rows: [], filtered: true })}</main>);
+      expect(document.activeElement).toHaveTextContent(/^No servers match/);
+    });
+
     it('are those of another list, which begins at its top', () => {
       render(<main>{table({ name: 'admin:other', columns, rows })}</main>);
       expect(document.body).toHaveFocus();

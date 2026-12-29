@@ -203,6 +203,24 @@ test.describe('at the width an administrator reads it', () => {
   });
 });
 
+test.describe('on a phone', () => {
+  test.use({ viewport: { width: 390, height: 844 }, hasTouch: true });
+
+  test('the link over the heading returns to the row, past what was open over the page', async ({
+    page,
+  }) => {
+    await serve(page, three());
+    await page.goto('/admin/sandboxes?state=all');
+    await page.getByRole('link', { name: 'Task b' }).click();
+    await page.getByRole('button', { name: 'Stop', exact: true }).click();
+    await page.getByRole('dialog').getByRole('button', { name: 'Cancel' }).click();
+    await expect(page.getByRole('dialog')).toBeHidden();
+    await page.getByRole('link', { name: 'Sandboxes', exact: true }).click();
+    await expect(page).toHaveURL('/admin/sandboxes?state=all');
+    await expect(page.getByRole('link', { name: 'Task b' })).toBeFocused();
+  });
+});
+
 test('a yes from the bar over ticked rows gives the focus to the box for all of them', async ({
   page,
 }) => {

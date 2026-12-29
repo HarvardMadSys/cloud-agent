@@ -76,18 +76,24 @@ export function forgetOpenedRow() {
   if (written()) writeOpened(null);
 }
 
+const address = () => window.location.pathname + window.location.search;
+
 /**
- * The row to return to, for as long as the list is open under the same filters. The router writes
- * the entry anew without it as what it fetched for the page arrives, which may be before the rows
- * do. It is put back, for the next return.
+ * The row to return to, for as long as the list is open at the same address. The router writes the
+ * entry anew without it as what it fetched for the page arrives, which may be before the rows do.
+ * It is put back, for the next return.
  */
 export function useOpenedRow(list: string): OpenedRow | null {
-  const [opened, setOpened] = useState(() => openedRow(list));
-  if (opened && written() === null) setOpened(null);
-  useEffect(() => {
-    if (opened && written() === undefined) writeOpened(opened);
+  const [opened, setOpened] = useState(() => {
+    const row = openedRow(list);
+    return row && { row, at: address() };
   });
-  return opened;
+  if (opened && (written() === null || opened.at !== address())) setOpened(null);
+  useEffect(() => {
+    // The sidebar's link to this list, without the filters, has an entry of its own.
+    if (opened?.at === address() && written() === undefined) writeOpened(opened.row);
+  });
+  return opened?.row ?? null;
 }
 
 /**
@@ -117,6 +123,7 @@ const READER = ['pointerdown', 'keydown', 'click', 'wheel'];
  * As the rows are drawn, puts the one to return to where the opened one was on the screen, with the
  * focus on its name. While that row is not among them, the page is as far down as it was, or as it
  * goes, with the focus on the list, until more rows bring it or the reader goes on from there.
+ * `table` is what stands in the list's place where it has no rows left.
  */
 export function useReturnToRow(
   table: RefObject<HTMLElement>,

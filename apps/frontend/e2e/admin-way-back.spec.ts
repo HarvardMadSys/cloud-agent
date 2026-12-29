@@ -10,6 +10,9 @@ import { expect, test } from './network-change';
 const DAY = 86_400_000;
 const NOW = Date.UTC(2026, 11, 20, 12);
 const iso = (time: number) => new Date(time).toISOString();
+/** As the server writes a time, which is not how the browser does. */
+const byServer = (time: number) =>
+  iso(time).replace(/\.(\d{3})Z$/, (_, ms) => (ms === '000' ? 'Z' : `.${ms}000Z`));
 /** The row opened, whose page `routeAdmin` answers. */
 const OPENED = 170;
 const tasks = Array.from({ length: 250 }, (_, at) => ({
@@ -51,8 +54,8 @@ async function answerTasks(page: Page, ready: (from: number) => Promise<void> = 
         json: {
           conversations: tasks.slice(from, from + 50),
           next_cursor: from + 50 < tasks.length ? String(from + 50) : null,
-          since: iso(NOW - 7 * DAY),
-          until: iso(NOW),
+          since: byServer(NOW - 7 * DAY),
+          until: byServer(NOW),
         },
       })
       .catch(() => undefined);
@@ -65,9 +68,11 @@ const opened = (page: Page) => page.getByRole('link', { name: `Task ${OPENED}`, 
 const wayBack = (page: Page) => page.getByRole('link', { name: 'Tasks', exact: true });
 const top = async (page: Page) => (await opened(page).boundingBox())!.y;
 
+const FAILED = '/admin/activity?days=7&state=failed';
+
 /** Opens the task on the fourth page of the failed ones. How far down its row was. */
-async function openTask(page: Page) {
-  await page.goto('/admin/activity?days=7&state=failed');
+async function openTask(page: Page, list = FAILED) {
+  await page.goto(list);
   for (const count of [100, 150, 200]) {
     await page.getByRole('button', { name: 'Show more tasks' }).click();
     await expect(rows(page)).toHaveCount(count);
@@ -79,13 +84,13 @@ async function openTask(page: Page) {
   return before;
 }
 
-async function isBack(page: Page, before: number) {
+async function isBack(page: Page, before: number, list = FAILED) {
   await expect(opened(page)).toBeFocused();
-  await isInPlace(page, before);
+  await isInPlace(page, before, list);
 }
 
-async function isInPlace(page: Page, before: number) {
-  await expect(page).toHaveURL('/admin/activity?days=7&state=failed');
+async function isInPlace(page: Page, before: number, list = FAILED) {
+  await expect(page).toHaveURL(list);
   await expect(rows(page)).toHaveCount(200);
   expect(Math.abs((await top(page)) - before)).toBeLessThan(2);
 }
@@ -121,6 +126,45 @@ for (const [name, viewport] of [
       await isBack(page, before);
     });
   });
+
+test.describe('on a phone', () => {
+  test.use({ viewport: { width: 390, height: 844 }, hasTouch: true });
+
+  test('the link returns past the sheet that was open over the page', async ({ page }) => {
+    await answerTasks(page);
+    const before = await openTask(page);
+    const entries = await page.evaluate(() => window.history.length);
+    await page.getByRole('button', { name: 'Expand admin sections' }).click();
+    await page.keyboard.press('Escape');
+    await expect(page.getByRole('navigation', { name: 'Admin sections' })).toBeHidden();
+    // The sheet leaves an entry of its own.
+    expect(await page.evaluate(() => window.history.length)).toBe(entries + 1);
+    await wayBack(page).click();
+    await isBack(page, before);
+  });
+});
+
+test('the link returns to a list of days that a link named', async ({ page }) => {
+  await answerTasks(page);
+  const list = `/admin/activity?${new URLSearchParams({ since: iso(NOW - 7 * DAY), until: iso(NOW), state: 'failed' })}`;
+  const before = await openTask(page, list);
+  await expect(page).toHaveURL(/until=2026-12-20T12%3A00%3A00Z/);
+  await wayBack(page).click();
+  await isBack(page, before, list);
+});
+
+test('Activity in the sidebar opens the list anew after the return', async ({ page }) => {
+  await answerTasks(page);
+  await openTask(page);
+  await wayBack(page).click();
+  await expect(opened(page)).toBeFocused();
+  const entry = () => page.evaluate(() => window.history.state?.openedRow?.key ?? null);
+  expect(await entry()).toBe('thread_1');
+  await page.getByRole('link', { name: 'Activity', exact: true }).click();
+  await expect(page).toHaveURL('/admin/activity');
+  await expect(rows(page)).toHaveCount(50);
+  expect(await entry()).toBeNull();
+});
 
 test('a double press on the link goes back once', async ({ page }) => {
   await answerTasks(page);

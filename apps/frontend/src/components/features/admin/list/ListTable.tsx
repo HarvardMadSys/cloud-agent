@@ -385,15 +385,23 @@ function NoRows({
   filtered,
   onClearFilters,
   empty,
-}: Pick<ListTableProps<never>, 'what' | 'filtered' | 'onClearFilters' | 'empty'>) {
+  opened,
+}: Pick<ListTableProps<never>, 'what' | 'filtered' | 'onClearFilters' | 'empty'> & {
+  /** The row that was the only one. */
+  opened: OpenedRow | null;
+}) {
   const words = useListWords();
+  const place = useRef<HTMLDivElement>(null);
+  useReturnToRow(place, opened, -1);
   return (
-    <EmptyState as="div" className="flex flex-col items-center gap-3 py-10 text-sm">
-      {filtered ? <p role="status">{words.noMatch(what)}</p> : empty}
-      {filtered && onClearFilters ? (
-        <Button onClick={onClearFilters}>{words.clearFilters}</Button>
-      ) : null}
-    </EmptyState>
+    <div ref={place}>
+      <EmptyState as="div" className="flex flex-col items-center gap-3 py-10 text-sm">
+        {filtered ? <p role="status">{words.noMatch(what)}</p> : empty}
+        {filtered && onClearFilters ? (
+          <Button onClick={onClearFilters}>{words.clearFilters}</Button>
+        ) : null}
+      </EmptyState>
+    </div>
   );
 }
 
@@ -433,7 +441,7 @@ export function ListTable<Row>({
         <Rows {...table} {...{ name, opened, waiting }} rows={shown} />
       </>
     );
-  else if (shown) body = <NoRows {...{ what, filtered, onClearFilters, empty }} />;
+  else if (shown) body = <NoRows {...{ what, filtered, onClearFilters, empty, opened }} />;
   const reading = loading && shown === null;
   const list = (
     <Outlined
