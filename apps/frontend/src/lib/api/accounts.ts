@@ -146,6 +146,8 @@ export interface AccountFilters {
   q?: string;
   sort?: 'created' | 'last_login';
   team?: string;
+  /** Only administrators, or only the others. */
+  admin?: boolean;
 }
 export async function listAccounts(
   status: WaitlistStatus | '',
@@ -161,6 +163,7 @@ export async function listAccounts(
     q: filters.q?.trim(),
     sort: filters.sort === 'created' ? undefined : filters.sort,
     team: filters.team,
+    admin: filters.admin,
   });
   return getJson(path, signal);
 }

@@ -58,7 +58,6 @@ describe('settings tab keys', () => {
       Accounts: 'accounts',
       Compute: 'compute',
       Sandbox: 'sandbox',
-      'Admin tokens': 'admin-tokens',
       'Future / category ✓': 'future-category',
     });
     // Compute reads more from the server when it opens.

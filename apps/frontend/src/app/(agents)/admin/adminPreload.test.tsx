@@ -107,7 +107,7 @@ describe('while Admin is open', () => {
     const { unmount } = renderHook(() => usePreloadedAdminPages());
     await vi.waitFor(() => expect(sent).toHaveLength(3));
     await answerAll();
-    expect(asked('/audit-log')).toBe(1);
+    expect(asked('/admin-tokens')).toBe(1);
 
     vi.useFakeTimers({ shouldAdvanceTime: true });
     try {

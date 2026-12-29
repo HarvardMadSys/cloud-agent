@@ -225,6 +225,12 @@ const nextConfig = {
         destination: '/admin/models',
         permanent: false,
       },
+      {
+        source: '/admin/settings',
+        has: [{ type: 'query', key: 'tab', value: 'admin-tokens' }],
+        destination: '/admin/security#admin-tokens',
+        permanent: false,
+      },
     ];
   },
 };

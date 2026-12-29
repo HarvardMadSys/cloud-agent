@@ -138,7 +138,6 @@ describe('settings categories', () => {
       'Compute',
       'Sandbox',
       'Operations',
-      'Admin tokens',
     ]);
     // The navigation names it once, so screen readers do not read the name twice.
     expect(screen.getAllByRole('tablist')).toHaveLength(1);

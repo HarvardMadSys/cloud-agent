@@ -8,6 +8,11 @@ vi.mock('@/components/providers/AuthProvider', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@/components/providers/AuthProvider')>()),
   useSignedInAccount: () => 'admin-1',
 }));
+const push = vi.hoisted(() => vi.fn());
+vi.mock('next/navigation', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('next/navigation')>()),
+  useRouter: () => ({ push }),
+}));
 vi.mock('@/lib/api/adminTokens', () => ({
   listAdminTokens: vi.fn(),
   createAdminToken: vi.fn(),
@@ -21,7 +26,7 @@ import { APIError } from '@/lib/utils/errors';
 import { chooseOption, optionNames } from '@/components/ui/__tests__/select';
 import { deferred } from '@/test/deferred';
 
-import AdminTokensSettings from './AdminTokens';
+import { AdminTokens, useAdminTokens } from './AdminTokens';
 
 const list = vi.mocked(listAdminTokens);
 const create = vi.mocked(createAdminToken);
@@ -52,19 +57,46 @@ function answer(tokens: AdminToken[]) {
   return { tokens, default_expiry_days: 90, max_expiry_days: 365 };
 }
 
+const onDenied = vi.fn();
+function Tokens() {
+  return <AdminTokens {...useAdminTokens(onDenied)} />;
+}
+
+const NOW = Date.parse('2026-12-20T12:00:00Z');
+const rowOf = (name: string) => screen.getByRole('button', { name }).closest('tr')!;
+const findRow = async (name: string) =>
+  (await screen.findByRole('button', { name })).closest('tr')!;
+
+async function choose(name: string, item: string) {
+  fireEvent.click(await screen.findByRole('button', { name: `Actions for ${name}` }));
+  fireEvent.click(screen.getByRole('menuitem', { name: item }));
+}
+
+/** What the row leaves out. */
+function details(name: string): HTMLElement {
+  fireEvent.click(screen.getByRole('button', { name }));
+  return screen.getByRole('dialog', { name });
+}
+
 beforeEach(() => {
+  vi.spyOn(Date, 'now').mockReturnValue(NOW);
+  onDenied.mockReset();
+  push.mockReset();
   list.mockReset().mockResolvedValue(answer([]));
   create.mockReset();
   revoke.mockReset();
 });
 
-afterEach(() => cleanup());
+afterEach(() => {
+  cleanup();
+  vi.restoreAllMocks();
+});
 
 describe('Admin tokens', () => {
   it('lists each token with its owner, scope, dates and state, revoked and expired ones marked', async () => {
     list.mockResolvedValue(
       answer([
-        token({ last_used_at: new Date().toISOString(), last_used_ip: '203.0.113.9' }),
+        token({ last_used_at: new Date(NOW).toISOString() }),
         token({ id: 'atk_2', name: 'nightly-read', scope: 'read', state: 'expired' }),
         token({
           id: 'atk_3',
@@ -82,47 +114,84 @@ describe('Admin tokens', () => {
         token({ id: 'atk_5', name: 'before-rotation', state: 'key_rotated' }),
       ]),
     );
-    render(<AdminTokensSettings />);
+    render(<Tokens />);
 
-    const live = await screen.findByRole('listitem', { name: 'deploy-bot' });
-    expect(within(live).getByText('Active')).toBeInTheDocument();
-    expect(within(live).getByText('Holds the host fence during deploys.')).toBeInTheDocument();
-    expect(within(live).getByText('Deploy')).toBeInTheDocument();
-    expect(within(live).getByText('Dec 1, 2026')).toBeInTheDocument();
-    expect(within(live).getByText('Mar 1, 2027')).toBeInTheDocument();
-    expect(within(live).getByText('just now')).toBeInTheDocument();
-    expect(within(live).getByText(/from 203\.0\.113\.9/)).toBeInTheDocument();
+    const live = await findRow('deploy-bot');
+    expect(live).toHaveTextContent('Deploy');
+    expect(live).toHaveTextContent('just now');
+    expect(live).toHaveTextContent('in 71 days');
     expect(within(live).getByRole('link', { name: 'ada' })).toHaveAttribute(
       'href',
       '/admin/users/01KQGM0E6VEG598F',
     );
-
-    const expired = screen.getByRole('listitem', { name: 'nightly-read' });
-    expect(within(expired).getByText('Expired', { selector: 'span' })).toBeInTheDocument();
-    expect(within(expired).getByText('Never')).toBeInTheDocument();
-    expect(within(expired).getByRole('button', { name: 'Revoke nightly-read' })).toBeEnabled();
-    const revoked = screen.getByRole('listitem', { name: 'old-servers' });
-    expect(within(revoked).getByText('Revoked')).toBeInTheDocument();
-    expect(within(revoked).getByText('Revoked Dec 10, 2026.')).toBeInTheDocument();
-    expect(within(revoked).queryByRole('button', { name: /Revoke/ })).not.toBeInTheDocument();
-    const orphan = screen.getByRole('listitem', { name: 'orphan' });
-    expect(within(orphan).getByText('Owner is not an admin')).toBeInTheDocument();
-    expect(within(orphan).getByRole('link', { name: 'grace, since closed' })).toBeInTheDocument();
-    const rotated = screen.getByRole('listitem', { name: 'before-rotation' });
-    expect(within(rotated).getByText('Ended: the session secret was rotated')).toBeInTheDocument();
-    expect(within(rotated).getByText(/^Its requests are refused\./)).toBeInTheDocument();
+    expect(rowOf('nightly-read')).toHaveTextContent(/Never.*Expired/);
+    expect(rowOf('old-servers')).toHaveTextContent('Revoked');
+    expect(rowOf('before-rotation')).toHaveTextContent('Ended');
+    expect(rowOf('orphan')).toHaveTextContent('Owner is not an admin');
     expect(
-      within(rotated)
-        .getAllByRole('button')
-        .map((button) => button.textContent),
-    ).toEqual(['Revoke']);
-    expect(within(live).queryByText(/session secret was rotated/)).not.toBeInTheDocument();
+      within(rowOf('orphan')).getByRole('link', { name: 'grace, since closed' }),
+    ).toBeInTheDocument();
+  });
+
+  it('tells the rest of a token beside the list', async () => {
+    list.mockResolvedValue(
+      answer([
+        token({ last_used_at: new Date(NOW).toISOString(), last_used_ip: '203.0.113.9' }),
+        token({
+          id: 'atk_3',
+          name: 'old-servers',
+          state: 'revoked',
+          revoked_at: '2026-12-10T08:00:00Z',
+        }),
+        token({ id: 'atk_5', name: 'before-rotation', state: 'key_rotated' }),
+      ]),
+    );
+    render(<Tokens />);
+    await findRow('deploy-bot');
+
+    const live = details('deploy-bot');
+    expect(live).toHaveTextContent('Holds the host fence during deploys.');
+    expect(live).toHaveTextContent('Active');
+    expect(live).toHaveTextContent('Reads the same, and pauses and resumes new work on a server.');
+    expect(live).toHaveTextContent('just now from 203.0.113.9');
+    expect(live).toHaveTextContent('Dec 1, 2026');
+    expect(live).toHaveTextContent('Mar 1, 2027');
+    expect(within(live).getByRole('link', { name: 'Show in audit log' })).toHaveAttribute(
+      'href',
+      '/admin/audit?actor=token%3Aatk_1',
+    );
+    fireEvent.click(within(live).getByRole('button', { name: 'Revoke' }));
+    expect(screen.getByRole('dialog', { name: 'Revoke deploy-bot?' })).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
+    fireEvent.click(within(live).getByRole('button', { name: 'Close' }));
+
+    const revoked = details('old-servers');
+    expect(revoked).toHaveTextContent('Revoked Dec 10, 2026.');
+    expect(within(revoked).queryByRole('button', { name: 'Revoke' })).not.toBeInTheDocument();
+    fireEvent.click(within(revoked).getByRole('button', { name: 'Close' }));
+
+    const rotated = details('before-rotation');
+    expect(rotated).toHaveTextContent('Ended: the session secret was rotated');
+    expect(rotated).toHaveTextContent('Its requests are refused.');
+  });
+
+  it('opens what a token did in the audit log', async () => {
+    list.mockResolvedValue(answer([token()]));
+    render(<Tokens />);
+    await choose('deploy-bot', 'Show in audit log');
+    expect(push).toHaveBeenCalledWith('/admin/audit?actor=token%3Aatk_1');
+  });
+
+  it('says that access is gone when the list is refused', async () => {
+    list.mockRejectedValue(new APIError('forbidden', 'Not an administrator', 403));
+    render(<Tokens />);
+    await waitFor(() => expect(onDenied).toHaveBeenCalled());
   });
 
   it('says a rotated-out token has ended already when asked to revoke it', async () => {
     list.mockResolvedValue(answer([token({ name: 'before-rotation', state: 'key_rotated' })]));
-    render(<AdminTokensSettings />);
-    fireEvent.click(await screen.findByRole('button', { name: 'Revoke before-rotation' }));
+    render(<Tokens />);
+    await choose('before-rotation', 'Revoke');
 
     const dialog = screen.getByRole('dialog', { name: 'Revoke before-rotation?' });
     expect(dialog).toHaveTextContent(
@@ -132,10 +201,10 @@ describe('Admin tokens', () => {
 
   it('says when there is no token yet, and retries a failed read', async () => {
     list.mockRejectedValueOnce(new APIError('unavailable', 'Service unavailable', 503));
-    render(<AdminTokensSettings />);
+    render(<Tokens />);
     expect(await screen.findByRole('alert')).toHaveTextContent('Service unavailable');
 
-    fireEvent.click(screen.getByRole('button', { name: 'Retry' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Retry the tokens' }));
 
     expect(await screen.findByText('No admin tokens yet.')).toBeInTheDocument();
   });
@@ -146,7 +215,7 @@ describe('Admin tokens', () => {
     const created = token({ id: 'atk_9' });
     create.mockResolvedValue({ token: created, secret: SECRET });
     list.mockResolvedValueOnce(answer([])).mockResolvedValue(answer([created]));
-    render(<AdminTokensSettings />);
+    render(<Tokens />);
     fireEvent.click(await screen.findByRole('button', { name: 'Create token' }));
 
     const dialog = screen.getByRole('dialog', { name: 'Create admin token' });
@@ -183,7 +252,7 @@ describe('Admin tokens', () => {
 
     expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
     expect(screen.queryByText(SECRET)).not.toBeInTheDocument();
-    expect(screen.getByRole('listitem', { name: 'deploy-bot' })).toBeInTheDocument();
+    expect(rowOf('deploy-bot')).toBeInTheDocument();
   });
 
   it('refuses a name the Audit log cannot show, and says why the server refused one', async () => {
@@ -194,7 +263,7 @@ describe('Admin tokens', () => {
         409,
       ),
     );
-    render(<AdminTokensSettings />);
+    render(<Tokens />);
     fireEvent.click(await screen.findByRole('button', { name: 'Create token' }));
     const dialog = screen.getByRole('dialog', { name: 'Create admin token' });
     fireEvent.change(within(dialog).getByLabelText('Purpose'), { target: { value: 'Deploys' } });
@@ -214,15 +283,15 @@ describe('Admin tokens', () => {
     const revoked = token({ state: 'revoked', revoked_at: '2026-12-21T09:00:00Z' });
     list.mockResolvedValueOnce(answer([token()])).mockResolvedValue(answer([revoked]));
     revoke.mockResolvedValue(revoked);
-    render(<AdminTokensSettings />);
-    fireEvent.click(await screen.findByRole('button', { name: 'Revoke deploy-bot' }));
+    render(<Tokens />);
+    await choose('deploy-bot', 'Revoke');
 
     const dialog = screen.getByRole('dialog', { name: 'Revoke deploy-bot?' });
     expect(dialog).toHaveTextContent('Its next request is refused');
     fireEvent.click(within(dialog).getByRole('button', { name: 'Cancel' }));
     expect(revoke).not.toHaveBeenCalled();
 
-    fireEvent.click(screen.getByRole('button', { name: 'Revoke deploy-bot' }));
+    await choose('deploy-bot', 'Revoke');
     fireEvent.click(
       within(screen.getByRole('dialog', { name: 'Revoke deploy-bot?' })).getByRole('button', {
         name: 'Revoke token',
@@ -231,15 +300,15 @@ describe('Admin tokens', () => {
 
     await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
     expect(revoke).toHaveBeenCalledWith('atk_1');
-    const card = screen.getByRole('listitem', { name: 'deploy-bot' });
-    expect(within(card).getByText('Revoked')).toBeInTheDocument();
-    expect(within(card).queryByRole('button', { name: /Revoke/ })).not.toBeInTheDocument();
+    expect(rowOf('deploy-bot')).toHaveTextContent('Revoked');
+    fireEvent.click(screen.getByRole('button', { name: 'Actions for deploy-bot' }));
+    expect(screen.queryByRole('menuitem', { name: 'Revoke' })).not.toBeInTheDocument();
   });
 
   it('reads the list again after a change made while the kept one was shown', async () => {
     list.mockResolvedValue(answer([token()]));
-    const visit = render(<AdminTokensSettings />);
-    await screen.findByRole('listitem', { name: 'deploy-bot' });
+    const visit = render(<Tokens />);
+    await findRow('deploy-bot');
     visit.unmount();
 
     // Someone else made a token since; the read that would bring it is still under way.
@@ -248,8 +317,8 @@ describe('Admin tokens', () => {
     const reading = deferred<ReturnType<typeof answer>>();
     list.mockReturnValueOnce(reading.promise);
     revoke.mockResolvedValue(revoked);
-    render(<AdminTokensSettings />);
-    fireEvent.click(screen.getByRole('button', { name: 'Revoke deploy-bot' }));
+    render(<Tokens />);
+    await choose('deploy-bot', 'Revoke');
     fireEvent.click(
       within(screen.getByRole('dialog', { name: 'Revoke deploy-bot?' })).getByRole('button', {
         name: 'Revoke token',
@@ -258,21 +327,20 @@ describe('Admin tokens', () => {
     await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
     list.mockResolvedValue(answer([revoked, elsewhere]));
     await act(async () => reading.resolve(answer([revoked, elsewhere])));
-    expect(await screen.findByRole('listitem', { name: 'nightly-read' })).toBeInTheDocument();
-    const card = screen.getByRole('listitem', { name: 'deploy-bot' });
-    expect(within(card).getByText('Revoked')).toBeInTheDocument();
+    expect(await findRow('nightly-read')).toBeInTheDocument();
+    expect(rowOf('deploy-bot')).toHaveTextContent('Revoked');
   });
 
   it('says that the tokens are old when they cannot be read again', async () => {
     list.mockResolvedValueOnce(answer([token()]));
-    const visit = render(<AdminTokensSettings />);
-    await screen.findByRole('listitem', { name: 'deploy-bot' });
+    const visit = render(<Tokens />);
+    await findRow('deploy-bot');
     visit.unmount();
     list.mockRejectedValueOnce(new Error('Out of reach'));
-    render(<AdminTokensSettings />);
+    render(<Tokens />);
     expect(await screen.findByRole('alert')).toHaveTextContent(
       'Out of reach. The tokens below are from the previous read.',
     );
-    expect(screen.getByRole('listitem', { name: 'deploy-bot' })).toBeInTheDocument();
+    expect(rowOf('deploy-bot')).toBeInTheDocument();
   });
 });

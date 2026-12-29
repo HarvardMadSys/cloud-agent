@@ -284,7 +284,7 @@ describe('application category tabs', () => {
     renderSettings();
     await settingsRead();
     const tablist = screen.getByRole('navigation', { name: 'Settings sections' });
-    const fixed = ['Compute', 'Sandbox', 'Admin tokens'];
+    const fixed = ['Compute', 'Sandbox'];
     const names = ['General', 'Accounts', ...fixed, 'Future / category ✓'];
     expect(
       within(tablist)
@@ -345,7 +345,6 @@ describe('application category tabs', () => {
     move('End', 'Future / category ✓');
     move('ArrowRight', 'General');
     move('ArrowUp', 'Future / category ✓');
-    move('ArrowLeft', 'Admin tokens');
     move('ArrowLeft', 'Sandbox');
     move('Home', 'General');
     move('ArrowDown', 'Accounts');
@@ -377,7 +376,7 @@ describe('application category tabs', () => {
     expect(window.location.search).toBe(query);
     expect(getAgentAdminSettings).toHaveBeenCalledTimes(1);
     fireEvent.keyDown(category, { key: 'ArrowLeft' });
-    expect(screen.getByRole('tab', { name: 'Admin tokens' })).toHaveFocus();
+    expect(screen.getByRole('tab', { name: 'Sandbox' })).toHaveFocus();
   });
 
   it('keeps focus outside the tabs when the application categories finish loading', async () => {
