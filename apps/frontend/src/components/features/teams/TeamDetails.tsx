@@ -232,7 +232,7 @@ export function TeamDetails({
                 {removable ? (
                   <Button
                     look="ghost"
-                    className={`${actions.length ? '' : 'ui-ghost-end'}`}
+                    className="ui-ghost-end"
                     disabled={busy}
                     onClick={() => setConfirming({ kind: 'remove', userId: member.user_id })}
                   >
