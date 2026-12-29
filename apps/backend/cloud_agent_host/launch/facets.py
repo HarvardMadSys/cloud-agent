@@ -17,7 +17,7 @@ from cloud_agent_shared.secret_redaction import MIN_SECRET_CHARS, merged_secrets
 
 if TYPE_CHECKING:
     from cloud_agent_host.launch.facet import LaunchFacet
-    from cloud_agent_host.resident_transport import ResidentLaunch
+    from cloud_agent_host.launch_record import LaunchRecord
 
 #: The trusted steps begun before a member's CLI is configured. Admitting sandbox MCP
 #: servers decides what the CLI is told, so its configuration waits for that; the
@@ -27,7 +27,7 @@ PREPARE_BEFORE_LAUNCH: tuple[type[LaunchFacet], ...] = (BrowserFacet, SandboxMcp
 PREPARE_AT_SPAWN: tuple[type[LaunchFacet], ...] = (RuntimeFacet, InferenceFacet)
 
 
-def launch_facets(launch: ResidentLaunch) -> tuple[LaunchFacet, ...]:
+def launch_facets(launch: LaunchRecord) -> tuple[LaunchFacet, ...]:
     """Every capability ``launch`` carries, one facet each, in comparison order."""
     return (
         PluginsFacet(plugins=launch.plugins),
@@ -77,7 +77,7 @@ def launch_facets(launch: ResidentLaunch) -> tuple[LaunchFacet, ...]:
     )
 
 
-def launch_secrets(launch: ResidentLaunch) -> dict[str, str]:
+def launch_secrets(launch: LaunchRecord) -> dict[str, str]:
     """Every value ``launch``'s facets bring into the sandbox, by name, in comparison order.
 
     A value shorter than ``MIN_SECRET_CHARS`` is left out: masking it would blank
@@ -90,7 +90,7 @@ def launch_secrets(launch: ResidentLaunch) -> dict[str, str]:
                 for name, value in facet.secrets().items()
                 if len(value.strip()) >= MIN_SECRET_CHARS
             }
-            for facet in launch.facets
+            for facet in launch_facets(launch)
         )
     )
 

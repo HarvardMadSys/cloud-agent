@@ -23,8 +23,8 @@ if TYPE_CHECKING:
 
     from cloud_agent_host.container.chat_sandbox import ChatSandboxManager, ChatSandboxSpec
     from cloud_agent_host.container.sandbox_commands import SandboxCommands
+    from cloud_agent_host.launch_record import LaunchRecord
     from cloud_agent_host.member_setup.member_preparation import MemberPreparation
-    from cloud_agent_host.resident_transport import ResidentLaunch
     from cloud_agent_shared.fork_prompt import ForkPrompt
     from cloud_agent_shared.interrupted_runs import NumberedTurns
 
@@ -40,7 +40,7 @@ class CodexMember(MemberLaunch):
 
     @override
     def member_state_argv(
-        self, manager: ChatSandboxManager, launch: ResidentLaunch, state_dir: str
+        self, manager: ChatSandboxManager, launch: LaunchRecord, state_dir: str
     ) -> tuple[str, ...]:
         script = (
             'set -eu; source="$1"; target="$2"; trusted="$3"; '
@@ -69,7 +69,7 @@ class CodexMember(MemberLaunch):
     def prepare_history(
         self,
         manager: ChatSandboxManager,
-        launch: ResidentLaunch,
+        launch: LaunchRecord,
         state_dir: str,
         batch: MemberPreparation,
     ) -> None:
@@ -107,7 +107,7 @@ class CodexMember(MemberLaunch):
         self,
         manager: ChatSandboxManager,
         spec: ChatSandboxSpec,
-        launch: ResidentLaunch,
+        launch: LaunchRecord,
         *,
         state_dir: str,
         env: dict[str, str],
@@ -136,7 +136,7 @@ class CodexMember(MemberLaunch):
         self,
         manager: ChatSandboxManager,
         spec: ChatSandboxSpec,
-        launch: ResidentLaunch,
+        launch: LaunchRecord,
         *,
         source_id: str,
     ) -> set[str] | None:
@@ -147,7 +147,7 @@ class CodexMember(MemberLaunch):
         self,
         manager: ChatSandboxManager,
         spec: ChatSandboxSpec,
-        launch: ResidentLaunch,
+        launch: LaunchRecord,
         *,
         journal: dict[str, object],
         source_id: str,
@@ -160,7 +160,7 @@ class CodexMember(MemberLaunch):
         self,
         manager: ChatSandboxManager,
         spec: ChatSandboxSpec,
-        launch: ResidentLaunch,
+        launch: LaunchRecord,
         ask_session: Callable[[], str],
         *,
         source_id: str,
@@ -188,7 +188,7 @@ class CodexMember(MemberLaunch):
 def recover_fork(
     manager: ChatSandboxManager,
     spec: ChatSandboxSpec,
-    source_launch: ResidentLaunch,
+    source_launch: LaunchRecord,
     *,
     source_id: str,
     baseline: set[str],
@@ -206,7 +206,7 @@ def recover_fork(
 def new_fork_children(
     manager: ChatSandboxManager,
     spec: ChatSandboxSpec,
-    source_launch: ResidentLaunch,
+    source_launch: LaunchRecord,
     *,
     source_id: str,
     baseline: set[str],
@@ -218,7 +218,7 @@ def new_fork_children(
 def fork_children(
     manager: ChatSandboxManager,
     spec: ChatSandboxSpec,
-    source_launch: ResidentLaunch,
+    source_launch: LaunchRecord,
     *,
     source_id: str,
 ) -> set[str]:

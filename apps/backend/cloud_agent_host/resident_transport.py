@@ -15,7 +15,7 @@ import logging
 import secrets
 import shlex
 import threading
-from dataclasses import dataclass, field, replace
+from dataclasses import replace
 from functools import cached_property
 from typing import TYPE_CHECKING, Generic, TypeVar
 
@@ -57,6 +57,7 @@ from cloud_agent_host.launch.github_relay import GitHubRelayFacet
 from cloud_agent_host.launch.inference import InferenceFacet
 from cloud_agent_host.launch.sandbox_mcp import SandboxMcpFacet
 from cloud_agent_host.launch.side_steps import SideSteps
+from cloud_agent_host.launch_record import LaunchRecord
 from cloud_agent_host.member_setup.member_homes import (
     NEW_PRIVATE_MEMBER_HOME_PROLOGUE,
     PRIVATE_MEMBER_STATE_ROOTS,
@@ -88,7 +89,6 @@ from cloud_agent_host.session_lifecycle import resident_start_deadline
 from cloud_agent_host.subscription_sign_in import member_login_dir, require_signed_in
 from cloud_agent_shared.log_context import LogIds
 from cloud_agent_shared.model_connections import is_operator_connection_id
-from cloud_agent_shared.plugins import validate_sandbox_plugins
 from cloud_agent_shared.runtime_catalog import runtime_forks
 from cloud_agent_shared.subscriptions import subscription_vendor
 
@@ -96,11 +96,9 @@ if TYPE_CHECKING:
     from collections.abc import Callable
 
     from cloud_agent_host.launch.facet import LaunchFacet
-    from cloud_agent_shared.environment import BoundEnvironment
     from cloud_agent_shared.fork_prompt import ForkPrompt
     from cloud_agent_shared.interrupted_runs import NumberedTurns
     from cloud_agent_shared.kept_logins import KeptLogin
-    from cloud_agent_shared.sandbox_mcp import SandboxMcpServer
 
 _RuntimeT = TypeVar("_RuntimeT", bound=DialectRuntime)
 _FacetT = TypeVar("_FacetT", bound="LaunchFacet")
@@ -138,95 +136,8 @@ def _login_entries(runtime_id: str) -> str:
     return "".join(f"|{shlex.quote(name)}" for name in names)
 
 
-@dataclass(frozen=True)
-class ResidentLaunch:
-    """Everything needed to open one member process, excluding its prompt.
-
-    The record the runner sends the sandbox manager (``asdict``). Each platform capability
-    reads its fields as one facet (:mod:`cloud_agent_host.launch`).
-    """
-
-    thread_id: str
-    runtime_id: str
-    runtime_version: str | None
-    native_session_id: str | None
-    model: str
-    reasoning_effort: str | None
-    # The owner connection's own key, or the relay's placeholder.
-    credential: str | None = field(repr=False)
-    mcp_server_ids: tuple[str, ...] = ()
-    mcp_base_url: str = ""
-    mcp_credential: str = field(default="", repr=False)
-    # Behind the sandbox's MCP gateway (cloud_agent_host.sandbox_mcp).
-    sandbox_mcp_servers: tuple[SandboxMcpServer, ...] = ()
-    slot_id: int = 0
-    residency_generation: int = 0
-    plugins: tuple[dict[str, str], ...] = ()
-    # The residency's GitHub relay placeholder (``agh.``): only in this member's
-    # environment, never in shared workspace or image config.
-    github_credential: str = field(default="", repr=False)
-    github_repo: str = ""
-    github_repositories: tuple[tuple[str, str], ...] = ()
-    # The owner as commit author, and the co-author line for the agent.
-    git_author_name: str = ""
-    git_author_email: str = ""
-    git_coauthor: str = ""
-    environment: BoundEnvironment | None = field(default=None, repr=False)
-    # The owner's model connection: its exact Base URL, protocol and
-    # ``<connection>@<revision>``, which tells a rotated key's process apart.
-    inference_base_url: str = ""
-    inference_protocol: str = ""
-    inference_source: str = ""
-    # The CLI's own protocol when the member reaches the connection through its
-    # compatibility helper; empty is direct.
-    inference_client_protocol: str = ""
-    # The helper's loopback token (``ModelConnectionAccess.local_token``): part of reuse
-    # identity, so a process never holds a token the turn's redactor does not mask.
-    inference_local_token: str = field(default="", repr=False)
-    # ``"1"`` on a provided connection: the URL is this host's model relay and
-    # ``credential`` the residency's placeholder for it, never a provider key.
-    inference_relayed: str = ""
-    # ``"1"`` on its owner's own vendor sign-in: the URL is the vendor's own origin, which
-    # the CLI is not given, and ``credential`` is empty.
-    inference_subscription: str = ""
-    # The model's context size in tokens, for a CLI that has to be told it.
-    inference_context_length: int | None = None
-    # What the deployment keeps of the owner's sign-in, taken into the member's login dir
-    # before a new process starts; a live one serves a turn whatever is kept now.
-    kept_login: KeptLogin | None = field(default=None, repr=False)
-    # Whether the deployment keeps the sign-in. Told apart from ``kept_login``, which is left out
-    # after a sign-in in this chat: what the owner reads depends on it.
-    keeps_sign_in: bool = False
-    # Whether the process only makes a fork, on the connection of the turn forked from. The chat
-    # itself may run on another one, so its history stays as it is. Decided on the host.
-    only_forks: bool = False
-
-    def __post_init__(self) -> None:
-        if not self.thread_id or not self.runtime_id or not self.model:
-            raise ValueError("resident launch identity, runtime, and model are required")
-        if not (self.inference_source and self.inference_base_url and self.inference_protocol):
-            raise ValueError(
-                "a resident runs on its owner's model connection: URL, protocol and source"
-            )
-        if bool(self.inference_client_protocol) != bool(self.inference_local_token):
-            raise ValueError("a translated launch, and only one, carries its member's token")
-        if self.inference_subscription and (
-            self.credential or self.inference_relayed or self.inference_client_protocol
-        ):
-            raise ValueError("a subscription launch carries no key, relay or translation")
-        if self.kept_login is not None and (
-            not self.inference_subscription or self.kept_login.runtime != self.runtime_id
-        ):
-            raise ValueError("a kept sign-in comes only with its own agent's subscription")
-        if self.slot_id < 0:
-            raise ValueError("resident slot id cannot be negative")
-        if self.residency_generation < 0:
-            raise ValueError("residency generation cannot be negative")
-        object.__setattr__(
-            self,
-            "plugins",
-            tuple(validate_sandbox_plugins(self.runtime_id, self.plugins)),
-        )
+class ResidentLaunch(LaunchRecord):
+    """One launch: its values, and what each platform capability makes of them (its facet)."""
 
     @cached_property
     def facets(self) -> tuple[LaunchFacet, ...]:

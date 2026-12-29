@@ -86,12 +86,13 @@ HOST  cloud_agent_host/
                 service  terminal_session  turn
   supervisor    archive  supervisor
   sessions      drivers  environment_preparation  environment_process  github_relay_trust
-                kept_logins  launch  member_setup  model_passthrough  model_request_log
-                native_memories  native_process_input  platform_instructions
-                protocol_translator  resident_launch_config  resident_probe
-                resident_transport  retained_workspace  runtimes  sandbox_browser
-                sandbox_incidents  sandbox_mcp  setup  ssh_access  subscription_sign_in
-                upload_import  workspace_download  workspace_git  workspace_history
+                kept_logins  launch  launch_record  member_setup  model_passthrough
+                model_request_log  native_memories  native_process_input
+                platform_instructions  protocol_translator  resident_launch_config
+                resident_probe  resident_transport  retained_workspace  runtimes
+                sandbox_browser  sandbox_incidents  sandbox_mcp  setup  ssh_access
+                subscription_sign_in  upload_import  workspace_download  workspace_git
+                workspace_history
   sandbox       container.chat_sandbox  container.chat_sandbox_create
                 container.chat_sandbox_exec  container.chat_sandbox_listing
                 container.chat_sandbox_members  container.chat_sandbox_observation

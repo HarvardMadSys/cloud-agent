@@ -24,8 +24,8 @@ if TYPE_CHECKING:
     from collections.abc import Callable
 
     from cloud_agent_host.container.chat_sandbox import ChatSandboxManager, ChatSandboxSpec
+    from cloud_agent_host.launch_record import LaunchRecord
     from cloud_agent_host.member_setup.member_preparation import MemberPreparation
-    from cloud_agent_host.resident_transport import ResidentLaunch
     from cloud_agent_shared.fork_prompt import ForkPrompt
     from cloud_agent_shared.interrupted_runs import NumberedTurns
 
@@ -61,7 +61,7 @@ class ClaudeMember(MemberLaunch):
         self,
         manager: ChatSandboxManager,
         spec: ChatSandboxSpec,
-        launch: ResidentLaunch,
+        launch: LaunchRecord,
         batch: MemberPreparation,
     ) -> None:
         prepare_member_state(manager, spec, launch, batch)
@@ -71,7 +71,7 @@ class ClaudeMember(MemberLaunch):
         self,
         manager: ChatSandboxManager,
         spec: ChatSandboxSpec,
-        launch: ResidentLaunch,
+        launch: LaunchRecord,
         *,
         state_dir: str,
         env: dict[str, str],
@@ -87,7 +87,7 @@ class ClaudeMember(MemberLaunch):
         return {}
 
     @override
-    def platform_instructions(self, launch: ResidentLaunch) -> str:
+    def platform_instructions(self, launch: LaunchRecord) -> str:
         # Claude Code adds the trailer itself, from its ``attribution`` setting.
         return platform_instructions(launch, coauthor_trailer=False)
 
@@ -98,13 +98,13 @@ class ClaudeMember(MemberLaunch):
         return append_system_prompt(argv, env, instructions)
 
     @override
-    def tool_hook_settings(self, launch: ResidentLaunch) -> dict[str, dict[str, str]]:
+    def tool_hook_settings(self, launch: LaunchRecord) -> dict[str, dict[str, str]]:
         if not launch.git_coauthor:
             return {}
         return {"attribution": {"commit": f"Co-Authored-By: {launch.git_coauthor}", "pr": ""}}
 
     @override
-    def config_dir(self, launch: ResidentLaunch) -> str | None:
+    def config_dir(self, launch: LaunchRecord) -> str | None:
         return claude_member_config_dir(launch.slot_id, launch.thread_id)
 
     @override
@@ -117,7 +117,7 @@ class ClaudeMember(MemberLaunch):
         self,
         manager: ChatSandboxManager,
         spec: ChatSandboxSpec,
-        launch: ResidentLaunch,
+        launch: LaunchRecord,
         ask_session: Callable[[], str],
         *,
         source_id: str,
@@ -134,7 +134,7 @@ class ClaudeMember(MemberLaunch):
 def prepare_member_state(
     manager: ChatSandboxManager,
     spec: ChatSandboxSpec,
-    launch: ResidentLaunch,
+    launch: LaunchRecord,
     batch: MemberPreparation | None = None,
 ) -> None:
     """Create the member's private config, sharing only the group's native history.
@@ -162,7 +162,7 @@ def fork_session(
     manager: ChatSandboxManager,
     spec: ChatSandboxSpec,
     source_id: str,
-    source_launch: ResidentLaunch,
+    source_launch: LaunchRecord,
     source_native_turn_no: int,
     numbered: NumberedTurns | None = None,
     prompt: ForkPrompt | None = None,

@@ -20,7 +20,7 @@ from cloud_agent_host.runtimes.member_launch import MemberLaunch
 if TYPE_CHECKING:
     from cloud_agent_host.container.chat_sandbox import ChatSandboxManager, ChatSandboxSpec
     from cloud_agent_host.container.sandbox_commands import SandboxCommands
-    from cloud_agent_host.resident_transport import ResidentLaunch
+    from cloud_agent_host.launch_record import LaunchRecord
 
 
 class HttpBridgeMember(MemberLaunch):
@@ -33,7 +33,7 @@ class HttpBridgeMember(MemberLaunch):
 
     @override
     def member_state_argv(
-        self, manager: ChatSandboxManager, launch: ResidentLaunch, state_dir: str
+        self, manager: ChatSandboxManager, launch: LaunchRecord, state_dir: str
     ) -> tuple[str, ...]:
         script = (
             'set -eu; target="$1"; runtime="$2"; trusted="$3"; '
@@ -52,7 +52,7 @@ class HttpBridgeMember(MemberLaunch):
         self,
         manager: ChatSandboxManager,
         spec: ChatSandboxSpec,
-        launch: ResidentLaunch,
+        launch: LaunchRecord,
         *,
         state_dir: str,
         env: dict[str, str],
@@ -75,7 +75,7 @@ class HttpBridgeMember(MemberLaunch):
 
     @override
     def release_fork_source(
-        self, manager: ChatSandboxManager, spec: ChatSandboxSpec, launch: ResidentLaunch
+        self, manager: ChatSandboxManager, spec: ChatSandboxSpec, launch: LaunchRecord
     ) -> None:
         clear_member_locks(manager, spec, launch)
 
@@ -111,7 +111,7 @@ class KiloMember(HttpBridgeMember):
 def clear_member_locks(
     manager: ChatSandboxManager,
     spec: ChatSandboxSpec,
-    launch: ResidentLaunch,
+    launch: LaunchRecord,
 ) -> None:
     """Remove the server lock a closed OpenCode/Kilo process leaves in its XDG state.
 

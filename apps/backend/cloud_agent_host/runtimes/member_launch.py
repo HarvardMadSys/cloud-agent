@@ -19,8 +19,8 @@ if TYPE_CHECKING:
 
     from cloud_agent_host.container.chat_sandbox import ChatSandboxManager, ChatSandboxSpec
     from cloud_agent_host.container.sandbox_commands import SandboxCommands
+    from cloud_agent_host.launch_record import LaunchRecord
     from cloud_agent_host.member_setup.member_preparation import MemberPreparation
-    from cloud_agent_host.resident_transport import ResidentLaunch
     from cloud_agent_shared.fork_prompt import ForkPrompt
     from cloud_agent_shared.interrupted_runs import NumberedTurns
 
@@ -48,14 +48,14 @@ class MemberLaunch:
         self,
         manager: ChatSandboxManager,
         spec: ChatSandboxSpec,
-        launch: ResidentLaunch,
+        launch: LaunchRecord,
         batch: MemberPreparation,
     ) -> None:
         """Queue the member's own config on ``batch``. Nothing by default."""
         return
 
     def member_state_argv(
-        self, manager: ChatSandboxManager, launch: ResidentLaunch, state_dir: str
+        self, manager: ChatSandboxManager, launch: LaunchRecord, state_dir: str
     ) -> tuple[str, ...]:
         """The member command that creates its private provider home."""
         raise DriverError(f"runtime {launch.runtime_id!r} has no private member home")
@@ -63,7 +63,7 @@ class MemberLaunch:
     def prepare_history(
         self,
         manager: ChatSandboxManager,
-        launch: ResidentLaunch,
+        launch: LaunchRecord,
         state_dir: str,
         batch: MemberPreparation,
     ) -> None:
@@ -96,7 +96,7 @@ class MemberLaunch:
         self,
         manager: ChatSandboxManager,
         spec: ChatSandboxSpec,
-        launch: ResidentLaunch,
+        launch: LaunchRecord,
         *,
         state_dir: str,
         env: dict[str, str],
@@ -104,7 +104,7 @@ class MemberLaunch:
         """Install the launch's plugins; return what the CLI's environment gains."""
         return {}
 
-    def platform_instructions(self, launch: ResidentLaunch) -> str:
+    def platform_instructions(self, launch: LaunchRecord) -> str:
         """The platform's instructions for this member, asking for the co-author trailer."""
         return platform_instructions(launch, coauthor_trailer=True)
 
@@ -122,11 +122,11 @@ class MemberLaunch:
         """Where this CLI takes ``instructions``. A CLI that takes none is left as it was."""
         return argv, env
 
-    def tool_hook_settings(self, launch: ResidentLaunch) -> dict[str, dict[str, str]]:
+    def tool_hook_settings(self, launch: LaunchRecord) -> dict[str, dict[str, str]]:
         """Settings the CLI's tool-hook merge adds to the platform's hooks."""
         return {}
 
-    def config_dir(self, launch: ResidentLaunch) -> str | None:
+    def config_dir(self, launch: LaunchRecord) -> str | None:
         """The member-private config directory the CLI is started with, if it has one."""
         return None
 
@@ -138,7 +138,7 @@ class MemberLaunch:
         self,
         manager: ChatSandboxManager,
         spec: ChatSandboxSpec,
-        launch: ResidentLaunch,
+        launch: LaunchRecord,
         *,
         source_id: str,
     ) -> set[str] | None:
@@ -152,7 +152,7 @@ class MemberLaunch:
         self,
         manager: ChatSandboxManager,
         spec: ChatSandboxSpec,
-        launch: ResidentLaunch,
+        launch: LaunchRecord,
         *,
         journal: dict[str, object],
         source_id: str,
@@ -166,7 +166,7 @@ class MemberLaunch:
         self,
         manager: ChatSandboxManager,
         spec: ChatSandboxSpec,
-        launch: ResidentLaunch,
+        launch: LaunchRecord,
         ask_session: Callable[[], str],
         *,
         source_id: str,
@@ -185,7 +185,7 @@ class MemberLaunch:
         return ask_session()
 
     def release_fork_source(
-        self, manager: ChatSandboxManager, spec: ChatSandboxSpec, launch: ResidentLaunch
+        self, manager: ChatSandboxManager, spec: ChatSandboxSpec, launch: LaunchRecord
     ) -> None:
         """Clear what the closed fork source left in its private home. Nothing by default."""
         return
