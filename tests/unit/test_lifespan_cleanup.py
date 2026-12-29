@@ -43,6 +43,7 @@ _EXPECTED_SHUTDOWN_TASKS = (
     "sandbox_move_out_task",
     "capacity_task",
     "attempt_summaries_task",
+    "trajectory_conversion_task",
     "agent_memory_task",
     "queue_monitor_task",
     "profiling_policy_task",
@@ -344,6 +345,7 @@ def _prepare(
         ("cloud_agent.bootstrap.lifespan.coordinate_sandbox_deletions", "sandbox_deletion_task"),
         ("cloud_agent.bootstrap.lifespan.coordinate_move_out", "sandbox_move_out_task"),
         ("cloud_agent.bootstrap.lifespan.keep_attempt_summaries", "attempt_summaries_task"),
+        ("cloud_agent.bootstrap.lifespan.convert_trajectories", "trajectory_conversion_task"),
         ("cloud_agent.bootstrap.lifespan.maintain_agent_memories", "agent_memory_task"),
         ("cloud_agent.bootstrap.lifespan.listen", "notification_listener_task"),
         (

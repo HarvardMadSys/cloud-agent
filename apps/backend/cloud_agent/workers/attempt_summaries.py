@@ -56,13 +56,28 @@ async def keep_attempt_summaries(
     summaries: AttemptSummaries, *, interval_seconds: float = INTERVAL_S
 ) -> None:
     """Run a pass every ``interval_seconds``, forever."""
+    await _keep(summaries, interval_seconds, "Attempt summary pass", "agent_attempt_summaries")
+
+
+async def convert_trajectories(
+    conversion: AttemptSummaries, *, interval_seconds: float = INTERVAL_S
+) -> None:
+    """Make the trajectories that ended attempts lack, a pass every ``interval_seconds``."""
+    await _keep(
+        conversion, interval_seconds, "Trajectory conversion pass", "agent_trajectory_conversion"
+    )
+
+
+async def _keep(
+    summaries: AttemptSummaries, interval_seconds: float, description: str, event: str
+) -> None:
     keeper = SummaryKeeper(summaries)
     await run_every(
         interval_seconds,
         Pass(
             keeper.run_once,
             deadline_seconds=PASS_DEADLINE_S,
-            description="Attempt summary pass",
-            event="agent_attempt_summaries",
+            description=description,
+            event=event,
         ),
     )

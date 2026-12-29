@@ -1,0 +1,218 @@
+"""Logs made of what is stored of a turn that ended: the same as those written while it ran."""
+
+from __future__ import annotations
+
+import json
+from datetime import UTC, datetime, timedelta
+from typing import Any
+
+import pytest
+from tests.integration.storage.test_trajectory_events import NOON, TURNS, _events, _fence, _log
+
+from cloud_agent.domain.execution import ReportedEvent
+from cloud_agent.schemas.resources import WorkerResourcesRequest
+from cloud_agent.storage._sql import events as events_sql
+from cloud_agent.storage.repositories import trajectory_conversion
+from cloud_agent_shared.trajectory.records import ATTEMPT
+from cloud_agent_shared.trajectory.spans import fold
+
+pytestmark = [pytest.mark.dbtest, pytest.mark.asyncio]
+
+
+def _call(place: int, call_id: str, **more: Any) -> dict[str, Any]:
+    return {"call_seq": place, "tool_use_id": call_id, "tool_name": "Bash"} | more
+
+
+def _process(place: int, calls: list[int], **more: Any) -> dict[str, Any]:
+    known = {"uid": 1000, "pid": 40 + place, "tgid": 40 + place, "comm": "make"}
+    return {"process_seq": place, "started_offset_ms": 0, "tool_call_seqs": calls} | known | more
+
+
+def _report(calls: list[dict[str, Any]], processes: list[dict[str, Any]]) -> dict[str, Any]:
+    for call in calls:
+        call["process_count"] = sum(call["call_seq"] in p["tool_call_seqs"] for p in processes)
+    said = {
+        "sampler_version": "shared-member-v1",
+        "process_observer": "kata-guest-ebpf-v1",
+        "tool_calls": calls,
+        "processes": processes,
+    }
+    return WorkerResourcesRequest.model_validate(said).model_dump()
+
+
+async def _end(pool) -> None:
+    await pool.execute("UPDATE agent_attempts SET status = 'finished', finished_at = NOW()")
+
+
+async def _settle(store):
+    return await store.trajectory_conversion.settle(before=None, window=100, max_events=10_000)
+
+
+async def _forget(pool) -> None:
+    await pool.execute("DELETE FROM agent_spans")
+    await pool.execute("DELETE FROM agent_records")
+
+
+@pytest.mark.parametrize("path", TURNS, ids=lambda path: path.stem)
+async def test_a_turn_read_afterwards_has_the_log_of_one_read_as_it_ran(
+    job_store, job_pool, monkeypatch, path
+) -> None:
+    monkeypatch.setattr(trajectory_conversion, "_PAGE", 3)
+    turn = json.loads(path.read_text())
+    fence = await _fence(job_store)
+    await job_pool.execute("UPDATE agent_jobs SET runtime = $1", turn["runtime"])
+    commands = job_store.attempt_commands
+    # A time that is not known is taken from the storing only by the later reading.
+    events = [event._replace(occurred_at=event.occurred_at or NOON) for event in _events(turn)]
+    await commands.append_events(**fence, events=events)
+    called = [e.payload["id"] for e in events if e.event_type == "tool_use" and "id" in e.payload]
+    report = _report([_call(n, name) for n, name in enumerate(called, 1)], [_process(1, [])])
+    assert await commands.record_attempt_resources(**fence, rollup=report)
+    live = await _log(job_pool, fence["attempt_id"])
+    await _end(job_pool)
+    assert (await _settle(job_store)).attempts == 0, "nothing lacks"
+    await _forget(job_pool)
+
+    assert (await _settle(job_store)).attempts == 1
+
+    log, spans = await _log(job_pool, fence["attempt_id"])
+    assert [record for _, record in log] == [record for _, record in live[0]]
+    assert spans == live[1] == fold(log)
+    assert (await _settle(job_store)).attempts == 0
+
+
+async def test_what_the_sandbox_measured_is_on_the_calls_and_processes(job_store, job_pool) -> None:
+    fence = await _fence(job_store)
+    commands = job_store.attempt_commands
+    calls = [("tool_use", {"name": "Bash", "id": name}) for name in ("a", "b", "a")]
+    results = [("tool_result", {"tool_use_id": name, "content": ""}) for name in ("a", "b", "a")]
+    told = [event for pair in zip(calls, results, strict=True) for event in pair]
+    await commands.append_events(
+        **fence,
+        events=[
+            ReportedEvent(name, payload, number, NOON + timedelta(seconds=number))
+            for number, (name, payload) in enumerate(told, start=1)
+        ],
+    )
+    started = datetime(2026, 12, 29, 12, 0, 1, 250_000, tzinfo=UTC)
+    exact = {"timing_source": "exact", "started_at": started, "duration_ms": 700}
+    report = _report(
+        [
+            _call(1, "a", **exact, process_cpu_usec=5, process_io_read_bytes=0),
+            _call(2, "b"),
+            _call(3, "a"),
+        ],
+        [
+            _process(1, [1], started_at=started, duration_ms=650, observed_exit=True, exit_code=2),
+            _process(2, [2, 3]),
+            _process(3, [], duration_ms=3),
+        ],
+    )
+
+    assert await commands.record_attempt_resources(**fence, rollup=report)
+
+    log, spans = await _log(job_pool, fence["attempt_id"])
+    assert spans == fold(log)
+    first, second, third = (span for span in spans.values() if span.kind == "tool")
+    assert (first.started_at, first.duration_ms, first.clock) == (started, 700, "exact")
+    assert (first.facts["cpu_usec"], first.facts["io_read_bytes"]) == (5, 0)
+    assert "mem_peak_bytes" not in first.facts and first.facts["read_ms"] == 1000
+    assert (second.clock, third.clock) == ("read", "read")
+    alone, shared, uncalled = (span for span in spans.values() if span.kind == "process")
+    assert (alone.parent, alone.state, alone.duration_ms) == (first.no, "done", 650)
+    assert (alone.name, alone.facts["exit_code"], alone.facts["pid"]) == ("make", 2, 41)
+    assert (shared.parent, shared.facts["calls"]) == (ATTEMPT, [second.no, third.no])
+    assert (shared.state, uncalled.state) == ("open", "done")
+    assert uncalled.parent == ATTEMPT and "calls" not in uncalled.facts
+
+
+async def test_of_two_reports_the_later_counts(job_store, job_pool) -> None:
+    fence = await _fence(job_store)
+    commands = job_store.attempt_commands
+    tool = ReportedEvent("tool_use", {"name": "Bash", "id": "a"}, 1, NOON)
+    await commands.append_events(**fence, events=[tool])
+
+    for used in (5, 7):
+        report = _report([_call(1, "a", process_cpu_usec=used)], [_process(1, [1])])
+        assert await commands.record_attempt_resources(**fence, rollup=report)
+    await _end(job_pool)
+    await _settle(job_store)
+
+    _, spans = await _log(job_pool, fence["attempt_id"])
+    assert [span.kind for span in spans.values()].count("process") == 1
+    assert next(s for s in spans.values() if s.kind == "tool").facts["cpu_usec"] == 7
+
+
+async def test_what_one_member_of_a_shared_sandbox_used_is_kept(job_store, job_pool) -> None:
+    fence = await _fence(job_store)
+    commands = job_store.attempt_commands
+    await commands.append_events(
+        **fence, events=[ReportedEvent("message", {"text": "Hi."}, 1, NOON)]
+    )
+    for number, state in enumerate(("collecting", "final"), 1):
+        assert (
+            await commands.record_attempt_turn_summary(
+                **fence,
+                measurement_id="measured-1",
+                report_seq=number,
+                state=state,
+                summary={"measurement_id": "measured-1", "state": state},
+            )
+            == "stored"
+        )
+    live, _ = await _log(job_pool, fence["attempt_id"])
+    said = [
+        record.data["member_window"]["state"]
+        for _, record in live
+        if "member_window" in record.data
+    ]
+    assert said == ["collecting", "final"]
+    await _end(job_pool)
+    await _forget(job_pool)
+
+    await _settle(job_store)
+
+    log, _ = await _log(job_pool, fence["attempt_id"])
+    told = [record.data for _, record in log if record.no == ATTEMPT and record.data]
+    assert told == [{"member_window": {"measurement_id": "measured-1", "state": "final"}}]
+
+
+async def test_a_turn_from_before_events_had_times_has_those_of_its_storing(
+    job_store, job_pool, monkeypatch
+) -> None:
+    fence = await _fence(job_store)
+
+    async def none(*_: object, **__: object) -> None:
+        return None
+
+    with monkeypatch.context() as earlier_release:
+        earlier_release.setattr(events_sql, "record_events", none)
+        await job_store.attempt_commands.append_events(
+            **fence, events=[ReportedEvent("message", {"text": "Hi."}, 1, None)]
+        )
+    assert (await _settle(job_store)).attempts == 0, "a running turn is left alone"
+    await _end(job_pool)
+
+    assert (await _settle(job_store)).attempts == 1
+
+    _, spans = await _log(job_pool, fence["attempt_id"])
+    text = next(span for span in spans.values() if span.kind == "text")
+    stored = await job_pool.fetchval("SELECT created_at FROM agent_job_events")
+    assert (text.started_at, text.clock) == (stored, "stored")
+
+
+async def test_a_turn_that_another_process_converts_is_left_to_it(job_store, job_pool) -> None:
+    fence = await _fence(job_store)
+    await job_store.attempt_commands.append_events(
+        **fence, events=[ReportedEvent("message", {"text": "Hi."}, 1, NOON)]
+    )
+    await _end(job_pool)
+    await _forget(job_pool)
+
+    async with job_pool.acquire() as other, other.transaction():
+        await other.execute("SELECT 1 FROM agent_attempts FOR UPDATE")
+        await _settle(job_store)
+        assert await job_pool.fetchval("SELECT COUNT(*) FROM agent_records") == 0
+
+    await _settle(job_store)
+    assert await job_pool.fetchval("SELECT COUNT(*) FROM agent_records") > 0

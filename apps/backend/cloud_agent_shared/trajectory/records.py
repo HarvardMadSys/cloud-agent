@@ -51,13 +51,19 @@ def _need(holds: bool, rule: str) -> None:
         raise InvalidRecordError(rule)
 
 
-def _utc(at: datetime) -> datetime:
+def known_time(at: datetime | None) -> datetime | None:
+    """``at`` in UTC, as records hold it. None for a time without a zone or that no clock shows."""
     try:
-        moment = at.astimezone(UTC) if at.tzinfo is not None else None
+        moment = at.astimezone(UTC) if at is not None and at.tzinfo is not None else None
     except OverflowError:
-        moment = None
+        return None
     # Postgres reads the last moment of the year 9999 as infinity.
-    if moment is None or not 1970 <= moment.year < 9999:
+    return moment if moment is not None and 1970 <= moment.year < 9999 else None
+
+
+def _utc(at: datetime) -> datetime:
+    moment = known_time(at)
+    if moment is None:
         raise InvalidRecordError("a time names its zone and is plausible")
     return moment
 

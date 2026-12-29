@@ -130,7 +130,8 @@ def codex_event(payload: Mapping[str, Any]) -> Told | None:
     # What is told again: the prompt, and calls that a host maps itself.
     again = item.get("type") == "userMessage" or (stage != "completed" and _is_call(item))
     if not holds_error(payload) and (method in _BOOKKEEPING or again):
-        return LOG, {"text": json.dumps(notification, ensure_ascii=False)}
+        # Sorted, because the database keeps the keys of a stored event in an order of its own.
+        return LOG, {"text": json.dumps(notification, ensure_ascii=False, sort_keys=True)}
     return None
 
 

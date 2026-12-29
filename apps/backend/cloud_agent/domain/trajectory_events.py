@@ -26,7 +26,7 @@ from cloud_agent.domain.codex_notifications import (
 from cloud_agent_shared.storable_text import storable_text
 from cloud_agent_shared.subscriptions import SIGN_IN_WAITING, SIGNED_IN
 from cloud_agent_shared.trajectory.facts import is_count, is_integer, is_name
-from cloud_agent_shared.trajectory.records import ATTEMPT, End, Grow, Note, Open
+from cloud_agent_shared.trajectory.records import ATTEMPT, End, Grow, Note, Open, known_time
 from cloud_agent_shared.trajectory.spans import Span, apply
 
 if TYPE_CHECKING:
@@ -131,15 +131,17 @@ class EventReader:
 
     def read(self, event: ReportedEvent, *, clock: Clock = "read") -> None:
         """Add the records of ``event``, at least one. ``clock`` says what its time is."""
-        at = event.occurred_at
-        # A time that no clock shows was made up, and is none.
-        plausible = at is not None and at.tzinfo is not None and 1971 <= at.year < 9998
-        self._at, self._clock = at if plausible else None, clock
+        self._at, self._clock = known_time(event.occurred_at), clock
         payload, before = event.payload or {}, len(self.records)
         self._read(event.event_type, payload)
         if len(self.records) == before:
             # It says nothing new. A line of it shows that the log lacks no event.
-            self._add("runtime_log", f"{json.dumps([event.event_type, payload])}\n")
+            self._add("runtime_log", f"{json.dumps([event.event_type, payload], sort_keys=True)}\n")
+
+    def take(self) -> list[Record]:
+        """The records so far, which the reader then no longer keeps."""
+        taken, self.records = self.records, []
+        return taken
 
     def set_aside(self, event: ReportedEvent) -> None:
         """Keep an event that :meth:`read` failed on, as it came."""
@@ -164,12 +166,12 @@ class EventReader:
         written = self._being_written(kind, block_id, agent)
         if written is None:
             told = payload.get("block_ms")
-            length = min(told, _LONGEST_MS) if isinstance(told, int) and is_count(told) else None
+            length = min(told, _LONGEST_MS) if is_count(told) else None
             self._open(
                 kind,
                 parent=self._answer(agent, payload),
                 agent=agent,
-                at=self._at and self._at - timedelta(milliseconds=length or 0),
+                at=self._at and known_time(self._at - timedelta(milliseconds=length or 0)),
                 state="done",
                 duration_ms=length,
                 output=text,
