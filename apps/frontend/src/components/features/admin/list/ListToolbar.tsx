@@ -45,6 +45,10 @@ export interface ListSelection {
   onClear: () => void;
 }
 
+/** The width of a list's search. */
+export const LIST_SEARCH =
+  'w-72 min-w-40 shrink list-narrow:w-[12.5rem] list-phone:min-w-0 list-phone:flex-1';
+
 function Search({ value, onChange, ...field }: ListSearch) {
   const input = useRef<HTMLInputElement>(null);
   const [text, type, searchNow] = useSearchText(value, onChange);
@@ -63,7 +67,7 @@ function Search({ value, onChange, ...field }: ListSearch) {
         if (text) type('');
         else event.currentTarget.blur();
       }}
-      className="w-72 min-w-40 shrink list-narrow:w-[12.5rem] list-phone:min-w-0 list-phone:flex-1"
+      className={LIST_SEARCH}
     />
   );
 }
@@ -115,6 +119,7 @@ function Views<T extends string>({ items, current, onChange }: ListViews<T>) {
  */
 export function ListToolbar<T extends string>({
   search,
+  find,
   views,
   filters = [],
   onClearFilters,
@@ -124,6 +129,8 @@ export function ListToolbar<T extends string>({
   selection,
 }: {
   search?: ListSearch;
+  /** In its place, a search that offers what to hold the list to. Its width is `LIST_SEARCH`. */
+  find?: ReactNode;
   views?: ListViews<T>;
   filters?: ListFilter[];
   /** Ends every filter, and the search with them. */
@@ -144,7 +151,7 @@ export function ListToolbar<T extends string>({
         <div
           className={`flex min-h-9 items-center gap-2 list-narrow:flex-wrap ${selected ? 'invisible' : ''}`}
         >
-          {search ? <Search {...search} /> : null}
+          {search ? <Search {...search} /> : find}
           {views ? <Views {...views} /> : null}
           <div className="ml-auto flex shrink-0 items-center gap-1">
             {end}

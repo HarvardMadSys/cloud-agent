@@ -11,8 +11,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { AuthProvider, useAuth } from '@/components/providers/AuthProvider';
 import { getSessionUser, type AgentAccessApi } from '@/lib/api/session';
 
+import ActivityPage from './activity/page';
 import SessionPage from './conversations/[threadId]/page';
-import ActivityPage from './conversations/page';
 import ServersPage from './hosts/page';
 import AdminLayout from './layout';
 import TurnPage from './runs/[jobId]/page';

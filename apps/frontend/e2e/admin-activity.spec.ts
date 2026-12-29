@@ -170,91 +170,134 @@ test.beforeEach(async ({ page }) => {
 });
 test.afterEach(noUnknownCalls);
 
-test.describe('with a finger', () => {
-  test.use({ viewport: { width: 1100, height: 760 }, hasTouch: true });
-
-  test('the filter of a row lies beside the name, which is a link', async ({ page }) => {
-    await page.goto('/admin/activity');
-    const row = page
-      .getByRole('region', { name: 'Sessions table' })
-      .getByRole('row')
-      .filter({ hasText: 'Ada Lovelace' });
-    const filter = (await row.getByRole('button', { name: /^Show only/ }).boundingBox())!;
-    const name = (await row.getByRole('link', { name: /^Ada Lovelace/ }).boundingBox())!;
-    expect(filter.width).toBeGreaterThanOrEqual(44);
-    expect(filter.x - (name.x + name.width)).toBeGreaterThan(-0.01);
+const tasks = (page: Page) => page.getByRole('table', { name: 'Tasks' });
+const rows = (page: Page) => tasks(page).getByRole('rowheader');
+const sideways = (page: Page) =>
+  page.evaluate(() => {
+    const { scrollWidth, clientWidth } = document.documentElement;
+    return scrollWidth - clientWidth;
   });
+
+test.describe('on a phone', () => {
+  test.use({ viewport: { width: 390, height: 760 }, isMobile: true, hasTouch: true });
+
+  test('Activity has a finger’s room, type that does not zoom, and no sideways scroll', async ({
+    page,
+  }) => {
+    await page.goto('/admin/activity');
+    await expect(rows(page)).toHaveCount(2);
+    await expect(tasks(page).getByRole('columnheader')).toHaveText(['Task', 'Last active']);
+    await expect(rows(page).first().getByText('Failed')).toBeVisible();
+    expect(await sideways(page)).toBe(0);
+    const field = page.getByRole('searchbox', { name: 'User' });
+    expect(await field.evaluate((element) => getComputedStyle(element).fontSize)).toBe('16px');
+    for (const control of [
+      page.locator('[data-search-field]'),
+      page.getByLabel('Period'),
+      page.getByRole('button', { name: 'Filter' }),
+      page.getByRole('button', { name: 'Refresh' }),
+      page.getByRole('button', { name: 'Failed' }),
+    ]) {
+      const box = (await control.boundingBox())!;
+      expect(box.height).toBeGreaterThanOrEqual(44);
+      expect(box.width).toBeGreaterThanOrEqual(44);
+      expect(box.x + box.width).toBeLessThanOrEqual(390);
+    }
+  });
+});
+
+for (const [from, to] of [
+  ['/admin/sessions?days=30', '/admin/activity?days=30'],
+  ['/admin/conversations?days=30&state=failed', '/admin/activity?days=30&state=failed'],
+  ['/admin/activity?level=sandboxes', '/admin/sandboxes'],
+])
+  test(`${from} leads to ${to}`, async ({ page }) => {
+    await page.route('**/api/admin/agent/sandboxes?*', (route) =>
+      route.fulfill({
+        json: { sandboxes: [], next_cursor: null, total_count: 0, observed_at: iso(now) },
+      }),
+    );
+    await page.goto(from);
+    await expect(page).toHaveURL(to);
+  });
+
+test('the Overview’s addresses show exactly the turns it counted', async ({ page }) => {
+  const asked: URLSearchParams[] = [];
+  await page.route('**/api/admin/agent/runs?*', (route) => {
+    asked.push(new URL(route.request().url()).searchParams);
+    return route.fulfill({
+      json: { runs: [run], next_cursor: null, since: iso(now - 1), until: iso(now) },
+    });
+  });
+  const turns = page.getByRole('table', { name: 'Turns' }).getByRole('rowheader');
+  const [since, until] = [iso(now - 86_400_000), iso(now)];
+  await page.goto(`/admin/activity?level=turns&since=${since}&until=${until}&state=failed`);
+  await expect(turns).toHaveCount(1);
+  expect(Object.fromEntries(asked.at(-1)!)).toEqual({ since, until, state: 'failed', limit: '50' });
+  await expect(page.getByRole('button', { name: 'Failed', pressed: true })).toBeVisible();
+
+  // What runs now has no window: a turn may have been running for days.
+  await page.goto('/admin/activity?level=turns&state=running');
+  await expect(turns).toHaveCount(1);
+  const { state, ...window } = Object.fromEntries(asked.at(-1)!);
+  expect(state).toBe('running');
+  expect(Date.parse(window.until) - Date.parse(window.since)).toBe(365 * 86_400_000);
+  await expect(page.getByLabel('Period')).toHaveText('Last year');
 });
 
 test.describe('beside the task list at 1,100px', () => {
   test.use({ viewport: { width: 1100, height: 760 } });
 
-  test('Activity finds a user by name and moves focus with the filter', async ({ page }) => {
-    await page.goto('/admin/activity');
-    const table = page.getByRole('region', { name: 'Sessions table' });
-    await expect(table.getByRole('rowheader')).toHaveCount(2);
-    const toolbar = page.getByRole('group', { name: 'Filters' });
-    const field = toolbar.getByLabel('User', { exact: true });
-    await field.fill('lovelace');
-    const option = page.getByRole('option', { name: 'Ada Lovelace · ada@example.com' });
-    await expect(option).toBeVisible();
-    await field.press('ArrowDown');
-    await field.press('Enter');
-
-    const remove = toolbar.getByRole('button', { name: 'Remove the user filter' });
-    await expect(remove).toBeFocused();
-    await expect(toolbar.getByTitle(`Ada Lovelace · ada@example.com · ${ADA}`)).toBeVisible();
-    await expect(page).toHaveURL(new RegExp(`user_id=${ADA}`));
-    await expect(table.getByRole('rowheader')).toHaveCount(1);
-    expect(await table.evaluate((element) => element.scrollWidth - element.clientWidth)).toBe(0);
-
-    await remove.press('Enter');
-    await expect(field).toBeFocused();
-    await expect(page).not.toHaveURL(/user_id=/);
-    await expect(table.getByRole('rowheader')).toHaveCount(2);
-
-    await field.fill('ada@');
-    await field.press('Enter');
-    await expect(remove).toBeFocused();
-    await expect(page).toHaveURL(new RegExp(`user_id=${ADA}`));
-    await expect(table.getByRole('rowheader')).toHaveCount(1);
-  });
-
-  test('a row narrows Activity to its user, and the filters stay within the page', async ({
+  test('Activity finds a user by name, and the search stays ready for another', async ({
     page,
   }) => {
     await page.goto('/admin/activity');
-    const table = page.getByRole('region', { name: 'Sessions table' });
-    const button = table.getByRole('button', { name: `Show only ${VISITOR}` });
-    const id = table.getByRole('button', { name: `…${VISITOR.slice(-6)}` }).first();
-    await expect(id).toBeVisible();
-    expect(await id.evaluate((element) => element.scrollWidth - element.clientWidth)).toBe(0);
-    expect(await table.evaluate((element) => element.scrollWidth - element.clientWidth)).toBe(0);
-    await button.click();
-    await expect(page).toHaveURL(new RegExp(`user_id=${VISITOR}`));
-    await expect(table.getByRole('rowheader')).toHaveCount(1);
+    await expect(rows(page)).toHaveCount(2);
+    await page.keyboard.press('/');
+    const field = page.locator('[data-search-field] input');
+    await expect(field).toBeFocused();
+    await field.fill('lovelace');
+    await expect(
+      page.getByRole('option', { name: 'Ada Lovelace · ada@example.com' }),
+    ).toBeVisible();
+    await field.press('ArrowDown');
+    await field.press('Enter');
 
-    const card = (await page.getByRole('group', { name: 'Level' }).boundingBox())!;
-    for (const control of [
-      page.getByRole('button', { name: 'Remove the user filter' }),
-      page.getByLabel('Turn created'),
-      page.getByLabel('Turn result'),
-      page.getByRole('button', { name: 'Refresh' }),
-    ]) {
-      const box = (await control.boundingBox())!;
-      expect(box.x).toBeGreaterThanOrEqual(card.x);
-      expect(box.x + box.width).toBeLessThanOrEqual(card.x + card.width);
-    }
-    await expect(page.getByLabel('Turn result')).toHaveText('All sessions');
+    const remove = page.getByRole('button', { name: /^Remove.*User/ });
+    await expect(remove).toBeVisible();
+    await expect(field).toHaveValue('');
+    await expect(page).toHaveURL(new RegExp(`user_id=${ADA}`));
+    await expect(rows(page)).toHaveCount(1);
+    await remove.press('Enter');
+    await expect(page).not.toHaveURL(/user_id=/);
+    await expect(rows(page)).toHaveCount(2);
+
+    await field.fill('ada@');
+    await field.press('Enter');
+    await expect(page).toHaveURL(new RegExp(`user_id=${ADA}`));
+    await expect(rows(page)).toHaveCount(1);
+  });
+
+  test('Activity is held to a user of its rows, within the page', async ({ page }) => {
+    await page.goto('/admin/activity');
+    await expect(rows(page)).toHaveCount(2);
+    await page.getByRole('button', { name: 'Filter' }).click();
+    const panel = page.getByRole('dialog', { name: 'Filter' });
+    await panel.getByLabel('User').click();
+    await page.getByRole('option', { name: VISITOR }).click();
+    await expect(page).toHaveURL(new RegExp(`user_id=${VISITOR}`));
+    await expect(rows(page)).toHaveCount(1);
+    expect(await sideways(page)).toBe(0);
+    for (const cell of await tasks(page).locator('th, td').all())
+      expect(await cell.evaluate((box) => box.scrollWidth - box.clientWidth)).toBeLessThan(2);
   });
 
   test('an email with room for only a few letters is left out, and the card has it', async ({
     page,
   }) => {
     await page.goto('/admin/activity');
-    const table = page.getByRole('region', { name: 'Sessions table' });
     // The email stays in the link's name, for a screen reader.
-    const link = table.getByRole('link', { name: 'Ada Lovelace ada@example.com' });
+    const link = tasks(page).getByRole('link', { name: 'Ada Lovelace ada@example.com' });
     await expect(link).toBeVisible();
     const email = () =>
       link.evaluate((element) => {

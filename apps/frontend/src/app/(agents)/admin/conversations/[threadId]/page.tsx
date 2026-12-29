@@ -31,7 +31,7 @@ import { RunStatus } from '../../runs/RunStatus';
 import { AdminRequired, Time, TimeWithUtc } from '../../shared';
 import { WorkplaceFact } from '../../workplace';
 import { useCursorPages } from '../../useCursorPages';
-import { conversationLink } from '../filters';
+import { conversationLink } from '../../activity/filters';
 import { AccountName } from '../../accountNames';
 
 /**

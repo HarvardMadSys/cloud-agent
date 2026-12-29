@@ -1,0 +1,192 @@
+import { PHONE_LINE } from '@/components/features/admin/list/listFolds';
+import { RowLine, RowName, type ListColumn } from '@/components/features/admin/list/ListTable';
+import { conversationHref, type AdminConversationMatch } from '@/lib/api/adminConversations';
+import type { AdminRun, AdminRunFilters } from '@/lib/api/adminRuns';
+import { LiveText } from '@/lib/liveClock';
+
+import { AccountName } from '../accountNames';
+import { serverTitle } from '../serverName';
+import { RunStatus } from '../runs/RunStatus';
+import { agentName } from '../settings/AgentVersions';
+import { ago, number, Time } from '../shared';
+import { workplaceName, workplaceTitle } from '../workplace';
+
+/** Admin reads never return prompt text, so a title taken from the prompt is not here either. */
+const UNTITLED =
+  'Admin pages show a title only when the agent generated it or the owner set it, never one taken from the prompt.';
+
+const TITLE_BONES = ['w-44', 'w-24'];
+
+function Title({ title }: { title: string | null | undefined }) {
+  return title ? <>{title}</> : <span title={UNTITLED}>Untitled</span>;
+}
+
+function Workplace({ of }: { of: Parameters<typeof workplaceName>[0] }) {
+  return <span title={workplaceTitle(of)}>{workplaceName(of)}</span>;
+}
+
+function Agent({ runtime, model }: { runtime: string; model: string }) {
+  return (
+    <>
+      {agentName(runtime)}
+      <RowLine className="truncate">
+        <span title={model}>{model}</span>
+      </RowLine>
+    </>
+  );
+}
+
+function Age({ at }: { at: string }) {
+  return (
+    <Time value={at} className="whitespace-nowrap text-muted">
+      <LiveText read={() => ago(at)} />
+    </Time>
+  );
+}
+
+/** How a task stands. One that rests has the result of its latest turn. */
+const taskState = ({ state, latest_turn_state }: AdminConversationMatch) =>
+  state === 'idle' ? latest_turn_state : state;
+
+/** The columns of Tasks. `context` is the selection that a task's page is opened with. */
+export function taskColumns(context: AdminRunFilters): ListColumn<AdminConversationMatch>[] {
+  return [
+    {
+      key: 'task',
+      label: 'Task',
+      bones: TITLE_BONES,
+      cell: (task) => (
+        <>
+          <RowName href={conversationHref(task.thread_id, context)}>
+            <Title title={task.title} />
+          </RowName>
+          <RowLine className="truncate">
+            <Workplace of={task} />
+            {task.deleted_at ? ' · Deleted by user' : task.archived_at ? ' · Archived' : null}
+          </RowLine>
+          <span className={`mt-1 ${PHONE_LINE}`}>
+            <RunStatus state={taskState(task)} />
+          </span>
+        </>
+      ),
+    },
+    {
+      key: 'user',
+      label: 'User',
+      folds: 'phone',
+      width: 'w-[18%]',
+      bones: ['w-24'],
+      cell: (task) => <AccountName id={task.user_id} />,
+    },
+    {
+      key: 'result',
+      label: 'Result',
+      folds: 'phone',
+      width: 'w-[12%] list-narrow:w-[16%]',
+      cell: (task) => <RunStatus state={taskState(task)} />,
+    },
+    {
+      key: 'agent',
+      label: 'Agent',
+      hint: 'Of the latest turn',
+      folds: 'phone',
+      width: 'w-[17%]',
+      bones: ['w-20', 'w-16'],
+      cell: (task) => <Agent runtime={task.latest_runtime} model={task.latest_model} />,
+    },
+    {
+      key: 'turns',
+      label: 'Turns',
+      folds: 'phone',
+      end: true,
+      width: 'w-[8%]',
+      bones: ['w-6'],
+      cell: (task) => number(task.turn_count),
+    },
+    {
+      key: 'active',
+      label: 'Last active',
+      end: true,
+      width: 'w-[12%] list-narrow:w-[13%] list-phone:w-[30%]',
+      cell: (task) => <Age at={task.last_activity_at} />,
+    },
+  ];
+}
+
+/** The servers a turn ran on, as the Servers page names them, with their host IDs on hover. */
+function RanOn({ names, hosts }: { names: string[]; hosts: string[] }) {
+  if (names.length === 0) return <span className="text-muted">None yet</span>;
+  return (
+    <span className="block truncate" title={serverTitle(names, hosts)}>
+      {names.join(', ')}
+    </span>
+  );
+}
+
+/** The columns of Turns. */
+export const TURN_COLUMNS: ListColumn<AdminRun>[] = [
+  {
+    key: 'turn',
+    label: 'Turn',
+    bones: TITLE_BONES,
+    cell: (run) => (
+      <>
+        <RowName href={`/admin/runs/${encodeURIComponent(run.id)}`}>
+          <Title title={run.title} />
+        </RowName>
+        <RowLine className="truncate">
+          Turn {run.turn_no} · <Workplace of={run} />
+        </RowLine>
+        <span className={`mt-1 ${PHONE_LINE}`}>
+          <RunStatus state={run.state} />
+        </span>
+      </>
+    ),
+  },
+  {
+    key: 'user',
+    label: 'User',
+    folds: 'phone',
+    width: 'w-[16%]',
+    bones: ['w-24'],
+    cell: (run) => <AccountName id={run.user_id} />,
+  },
+  {
+    key: 'result',
+    label: 'Result',
+    folds: 'phone',
+    width: 'w-[12%] list-narrow:w-[16%]',
+    cell: (run) => <RunStatus state={run.state} />,
+  },
+  {
+    key: 'agent',
+    label: 'Agent',
+    folds: 'phone',
+    width: 'w-[14%] list-narrow:w-[15%]',
+    bones: ['w-20', 'w-16'],
+    cell: (run) => <Agent runtime={run.runtime} model={run.model} />,
+  },
+  {
+    key: 'server',
+    label: 'Server',
+    folds: 'narrow',
+    width: 'w-[9%]',
+    cell: (run) => <RanOn names={run.physical_hosts} hosts={run.hosts} />,
+  },
+  {
+    key: 'tools',
+    label: 'Tool calls',
+    folds: 'phone',
+    end: true,
+    width: 'w-[9%] list-narrow:w-[11%]',
+    bones: ['w-6'],
+    cell: (run) => number(run.tool_calls),
+  },
+  {
+    key: 'started',
+    label: 'Started',
+    end: true,
+    width: 'w-[12%] list-narrow:w-[13%] list-phone:w-[30%]',
+    cell: (run) => <Age at={run.created_at} />,
+  },
+];

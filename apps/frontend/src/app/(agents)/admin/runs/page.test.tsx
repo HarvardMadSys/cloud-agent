@@ -475,7 +475,7 @@ describe('admin run observation', () => {
     );
     render(<AdminRunPage />);
     expect(await screen.findByText('Waiting to start')).toBeInTheDocument();
-    expect(screen.getByText('queued')).toBeInTheDocument();
+    expect(screen.getByText('Waiting')).toBeInTheDocument();
     expect(screen.queryByText('Server', { selector: 'dt' })).not.toBeInTheDocument();
     expect(screen.queryByText('Started', { selector: 'dt' })).not.toBeInTheDocument();
   });

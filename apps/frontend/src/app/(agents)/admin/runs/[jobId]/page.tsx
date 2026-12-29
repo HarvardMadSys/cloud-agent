@@ -9,7 +9,7 @@ import type { MeasurementSummary } from '@/lib/api/adminMeasurements';
 import type { AdminAttempt, AdminRunDetail } from '@/lib/api/adminRuns';
 import { conversationHref } from '@/lib/api/adminConversations';
 import { ReadNotice } from '../../ReadNotice';
-import { conversationLink } from '../../conversations/filters';
+import { conversationLink } from '../../activity/filters';
 import { LoadingLine } from '@/components/ui/LoadingLine';
 import { BackLink } from '@/components/ui/BackLink';
 import { PageHeader } from '@/components/ui/PageHeader';

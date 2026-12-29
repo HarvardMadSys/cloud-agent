@@ -4,6 +4,7 @@ import type { ReactNode } from 'react';
 import type { AdminAttempt, AdminRunDetail } from '@/lib/api/adminRuns';
 import { Fact, Facts } from '@/components/ui/Facts';
 
+import { runResourceCells, type TurnResourceCells } from './presentTurnResources';
 import { AccountName } from '../accountNames';
 import { adminSandboxHref } from '../adminLinks';
 import { ServerName } from '../serverName';
@@ -16,6 +17,11 @@ const TERMINAL = new Set(['succeeded', 'failed', 'cancelled']);
 /** A value the turn has none of, set quietly. */
 function none(text: string): ReactNode {
   return <span className={EMPTY_VALUE}>{text}</span>;
+}
+
+/** A figure, with what it covers on hover. */
+function Used({ cell: { text, title } }: { cell: TurnResourceCells['cpu'] }) {
+  return <span title={title}>{text}</span>;
 }
 
 /**
@@ -70,6 +76,13 @@ export function TurnFacts({
       </Link>,
     ]);
   }
+  // Of every run of the turn; the resources below are the latest one's.
+  const used = runResourceCells(run.resource_summary);
+  facts.push(
+    ['CPU used', <Used key="cpu" cell={used.cpu} />],
+    ['Peak memory', <Used key="memory" cell={used.memory} />],
+    ['Measured', <Used key="measured" cell={used.state} />],
+  );
   facts.push(['Turn', String(run.turn_no)]);
   facts.push([
     'Session',
