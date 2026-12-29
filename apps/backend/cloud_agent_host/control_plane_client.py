@@ -44,10 +44,14 @@ _ATTACHMENT_TIMEOUT_S = 120.0
 _EVENT_RETRY_BUDGET_S = 60.0
 #: The least a try is given, however little is left of the lease.
 _EVENT_LAST_TRY_S = 1.0
-_EVENT_RETRY_STATUSES = frozenset({408, 429, 500, 502, 503, 504})
+#: What Cloudflare answers itself when it gets no good answer from the control plane.
+EDGE_FAILURE_STATUSES = frozenset({520, 521, 522, 523, 524})
+_EVENT_RETRY_STATUSES = frozenset({408, 429, 500, 502, 503, 504}) | EDGE_FAILURE_STATUSES
 #: A backed-off retry waits 1, 2, 4, then 8 seconds between tries.
 _RETRY_FIRST_DELAY_S = 1.0
 _RETRY_MAX_DELAY_S = 8.0
+#: The longest ``Retry-After`` of a 429 that is waited out.
+_RATE_LIMIT_MAX_WAIT_S = 30.0
 _JSON_CONTENT = {"Content-Type": "application/json"}
 #: The control plane's uvicorn closes a connection after five idle seconds, and a
 #: request sent as it closes is lost: this side lets go a second earlier.
@@ -130,6 +134,23 @@ def _log_control_failure(operation: str, job_id: str, exc: Exception) -> None:
     )
 
 
+def retry_after_seconds(response: httpx.Response) -> float | None:
+    """A ``Retry-After`` given in seconds; the HTTP-date form is not used here."""
+    raw = (response.headers.get("Retry-After") or "").strip()
+    try:
+        seconds = float(raw)
+    except ValueError:
+        return None
+    return seconds if math.isfinite(seconds) and seconds >= 0 else None
+
+
+def _rate_limit_wait(exc: Exception) -> float:
+    """How long a 429 asks to wait, within ``_RATE_LIMIT_MAX_WAIT_S``; 0 for anything else."""
+    if not isinstance(exc, httpx.HTTPStatusError) or exc.response.status_code != 429:
+        return 0.0
+    return min(retry_after_seconds(exc.response) or 0.0, _RATE_LIMIT_MAX_WAIT_S)
+
+
 def _sleep(delay: float, _exc: Exception) -> bool:
     time.sleep(delay)
     return True
@@ -148,7 +169,8 @@ def retry_with_backoff[Answer](
     """Call until it succeeds, backing off between tries, or raise why it did not.
 
     A transport failure, or an answer whose status is in ``statuses``, is retried;
-    any other answer is raised at once. ``give_up_at`` is read at the first retried
+    any other answer is raised at once. A 429 is waited out for as long as its
+    ``Retry-After`` asks, when that is longer. ``give_up_at`` is read at the first retried
     failure, and no wait runs past the time it returns. ``give_up`` is asked about
     each retried failure, and ``pause`` waits between tries: either may raise its
     own error, and ``give_up`` returning ``True`` or ``pause`` returning ``False``
@@ -166,10 +188,11 @@ def retry_with_backoff[Answer](
                 raise
             if deadline is None:
                 deadline = give_up_at()
-            if time.monotonic() + delay > deadline:
+            wait = max(delay, _rate_limit_wait(exc))
+            if time.monotonic() + wait > deadline:
                 raise
             _log_control_failure(operation, job_id, exc)
-            if not pause(delay, exc):
+            if not pause(wait, exc):
                 raise
         delay = min(delay * 2, _RETRY_MAX_DELAY_S)
 

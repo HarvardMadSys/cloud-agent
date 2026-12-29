@@ -304,6 +304,21 @@ def test_a_given_up_upload_is_retried_whole_within_its_budget(monkeypatch):
     assert clock.now <= control_plane_client._EVENT_RETRY_BUDGET_S
 
 
+@pytest.mark.parametrize("status", [429, 502, 520, 521, 522, 523, 524])
+def test_an_upload_a_proxy_refused_is_sent_again(monkeypatch, status):
+    _virtual_clock(monkeypatch)
+    answers = [status, 201]
+    plane = _Plane(lambda _request: answers.pop(0))
+    control = _control(plane)
+    try:
+        control.append_event(_event(0))
+        control.flush()
+    finally:
+        control.close()
+
+    assert plane.uploads() == [[1], [1]]
+
+
 _LEASE_S = 120.0
 
 

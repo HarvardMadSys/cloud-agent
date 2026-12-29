@@ -18,6 +18,7 @@ import httpx
 from cloud_agent_host.claimed_job import LeaseLost
 from cloud_agent_host.control_plane_client import (
     _HEARTBEAT_TIMEOUT_S,
+    EDGE_FAILURE_STATUSES,
     ControlPlane,
     _log_control_failure,
     retry_with_backoff,
@@ -40,7 +41,7 @@ _CONTROL_RETRY_INTERVAL_S = 5.0
 _PAUSE_POLL_S = 0.1
 
 #: Answers a repeated receipt can change; anything else is the receipt refused.
-_RECEIPT_RETRY_STATUSES = frozenset({408, 502, 503, 504})
+_RECEIPT_RETRY_STATUSES = frozenset({408, 429, 502, 503, 504}) | EDGE_FAILURE_STATUSES
 
 #: Heartbeat answers no retry can change: the worker token and its job are fixed.
 _HEARTBEAT_REFUSALS = frozenset({401, 403, 404})

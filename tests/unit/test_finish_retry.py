@@ -28,6 +28,7 @@ from cloud_agent_host.service import attempt_lease, runner_stop
 from cloud_agent_host.service.attempt_lease import HEARTBEAT_INTERVAL_S, Heartbeater, send_finish
 from cloud_agent_host.turn import run_failure, shared_live_attempt
 from cloud_agent_host.turn.group_reservation import GroupRefused
+from cloud_agent_host.turn.startup_requests import ask_control_plane
 
 if TYPE_CHECKING:
     from collections.abc import Callable
@@ -346,3 +347,51 @@ def test_a_settlement_is_not_repeated_without_the_lease_or_the_session(monkeypat
         )
 
     assert settle.call_count == (1 if lost else 3)
+
+
+def _proxy_answer(status: int, **headers: str) -> httpx.HTTPStatusError:
+    """What a proxy in front of the control plane answers in its place."""
+    error = _status_error(status)
+    page = "<!DOCTYPE html><title>Error</title>"
+    error.response = httpx.Response(
+        status, text=page, headers=headers, request=error.response.request
+    )
+    return error
+
+
+@pytest.mark.parametrize("status", [429, 520, 521, 522, 523, 524])
+def test_a_finish_a_proxy_refused_is_sent_again(monkeypatch, status):
+    _virtual_clock(monkeypatch)
+    finish = Mock(side_effect=[_proxy_answer(status), None])
+
+    send_finish("ajob_1", finish, heart=lease_heart())
+
+    assert finish.call_count == 2
+
+
+@pytest.mark.parametrize(
+    ("asked", "waits_at_least", "waits_at_most"), [("10", 10, 11), ("3600", 30, 31), ("soon", 1, 2)]
+)
+def test_a_rate_limit_is_waited_out_within_a_bound(
+    monkeypatch, asked, waits_at_least, waits_at_most
+):
+    clock = _virtual_clock(monkeypatch)
+    answers = [_proxy_answer(429, **{"Retry-After": asked}), 200]
+
+    def settle() -> int:
+        answer = answers.pop(0)
+        if isinstance(answer, Exception):
+            raise answer
+        return answer
+
+    assert attempt_lease._retry_control_receipt("settle", "ajob_1", settle, heart=lease_heart())
+    assert waits_at_least <= clock.now <= waits_at_most
+
+
+def test_a_startup_request_a_proxy_refused_is_sent_again(monkeypatch):
+    _virtual_clock(monkeypatch)
+    reserve = Mock(side_effect=[_proxy_answer(520), "reserved"])
+
+    answer = ask_control_plane("reserve", _JOB, reserve, heart=lease_heart(), failure="no answer")
+
+    assert answer == "reserved"
