@@ -9,6 +9,7 @@ import { useT } from '@/components/providers/LocaleProvider';
 import { BrandMark } from '@/components/BrandMark';
 import { DeploymentFooter } from '@/components/DeploymentFooter';
 import { HeaderCredit } from '@/components/ProjectCredit';
+import { buttonClass } from '@/components/ui/Button';
 import { LandingHero } from './LandingHero';
 import { AcknowledgementsSection, Claims, ClosingSection, COLUMN } from './LandingSections';
 import '@/lib/i18n/dictionaries/landing';
@@ -20,10 +21,6 @@ const TITLE_FONT = new URL(
   '../../../styles/fonts/zilla-slab-latin-600-normal.woff2',
   import.meta.url,
 ).pathname;
-
-const BUTTON = 'ui-button h-11 px-5 text-[15px]';
-const PRIMARY = `${BUTTON} ui-button-primary`;
-const SECONDARY = `${BUTTON} ui-button-secondary`;
 
 /** Sign up when this deployment takes sign-ups, sign in always. With `both`, offers each. */
 function AccountActions({
@@ -45,17 +42,21 @@ function AccountActions({
   }
   if (!signupOpen)
     return (
-      <Link href="/login" className={PRIMARY}>
+      <Link href="/login" className={`${buttonClass('primary')} h-11 px-5 text-[15px]`}>
         {t('landing.signIn')}
       </Link>
     );
   return (
     <>
-      <Link href="/signup" className={PRIMARY} aria-describedby={describedBy}>
+      <Link
+        href="/signup"
+        className={`${buttonClass('primary')} h-11 px-5 text-[15px]`}
+        aria-describedby={describedBy}
+      >
         {t('landing.signUp')}
       </Link>
       {both && (
-        <Link href="/login" className={SECONDARY}>
+        <Link href="/login" className={`${buttonClass('secondary')} h-11 px-5 text-[15px]`}>
           {t('landing.signIn')}
         </Link>
       )}
@@ -91,7 +92,7 @@ export function LandingPage() {
             {t('landing.signIn')}
           </Link>
           {!loading && signupOpen && (
-            <Link href="/signup" className="ui-button ui-button-primary h-9 px-3.5">
+            <Link href="/signup" className={`${buttonClass('primary')} h-9 px-3.5`}>
               {t('landing.signUp')}
             </Link>
           )}

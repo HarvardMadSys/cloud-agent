@@ -3,6 +3,7 @@
 import Link from 'next/link';
 import { useState } from 'react';
 import { useSignedInAccount, useT } from '@/components/providers';
+import { buttonClass } from '@/components/ui/Button';
 import { isTemporaryWorkspace } from '@/lib/temporaryWorkspace';
 import { carryIntoNewTask } from '../composer/newTaskDraft';
 import { sandboxAsleep } from '../conversationJob';
@@ -48,7 +49,7 @@ export function ContinueInNewTask({ job }: { job: AgentJob }) {
         onAuxClick={(event) => {
           if (event.button === 1) carry();
         }}
-        className="ui-button ui-button-secondary shrink-0 text-[13px]"
+        className={`${buttonClass('secondary', 'sm')} shrink-0`}
       >
         {t('composer.continueInNewTask')}
       </Link>

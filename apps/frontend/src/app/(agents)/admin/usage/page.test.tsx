@@ -863,13 +863,16 @@ describe('admin usage page', () => {
       cost_microusd: microusd,
       requests: 12,
       estimated_requests: 0,
+      unpriced_requests: 0,
       by_user: { 'owner-one': 1_000_000 },
       by_model: { 'model-a': microusd },
+      by_day: [],
       previous: {
         first_day: '2026-08-26',
         last_day: '2026-09-02',
         cost_microusd: before,
         requests: 10,
+        unpriced_requests: 0,
       },
     });
     // The previous window's own record ends on Sep 3, a day this one counts too.
@@ -909,13 +912,16 @@ describe('admin usage page', () => {
           cost_microusd: 0,
           requests: 0,
           estimated_requests: 0,
+          unpriced_requests: 0,
           by_user: {},
           by_model: {},
+          by_day: [],
           previous: {
             first_day: '2026-08-26',
             last_day: '2026-09-02',
             cost_microusd: 0,
             requests: 0,
+            unpriced_requests: 0,
           },
         },
       }),

@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from contextlib import contextmanager
-from typing import TYPE_CHECKING, Any, Protocol
+from typing import TYPE_CHECKING, Any
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Response
 from fastapi.exceptions import RequestValidationError
@@ -27,7 +27,7 @@ from cloud_agent_shared.storable_fields import DbBigint
 if TYPE_CHECKING:
     from collections.abc import Iterator
 
-    from cloud_agent.ports.agent_memory import AgentMemoryRepository
+    from cloud_agent.storage.assembly import Storage
 
 
 _INVALID_MESSAGE = "Memory must be one lasting rule of at most 240 characters, without credentials."
@@ -54,10 +54,6 @@ router = APIRouter(
 
 _REPO = Query(None, min_length=1, max_length=140, pattern=r"\S")
 _PROJECT_ID = Query(None, pattern=PROJECT_ID_PATTERN, max_length=64)
-
-
-class _MemoryStorage(Protocol):
-    agent_memory: AgentMemoryRepository
 
 
 class _ScopeBody(BaseModel):
@@ -111,7 +107,7 @@ async def list_memories(
     project_id: str | None = _PROJECT_ID,
     archive_cursor: str | None = Query(None, max_length=256),
     user: dict[str, Any] = Depends(require_agent_owner),
-    store: _MemoryStorage | None = Depends(get_storage),
+    store: Storage | None = Depends(get_storage),
 ) -> AgentMemoryScopeView:
     """Read the owner's memories for every project, one repository, or one Named Project."""
     _check_query_scope(repo, project_id)
@@ -168,7 +164,7 @@ class MemoryProjects(BaseModel):
 @router.get("/projects", response_model=MemoryProjects)
 async def list_memory_projects(
     user: dict[str, Any] = Depends(require_agent_owner),
-    store: _MemoryStorage | None = Depends(get_storage),
+    store: Storage | None = Depends(get_storage),
 ) -> MemoryProjects:
     """List repositories and Named Projects the owner worked in or keeps memories for."""
     repo_store = require_store(store).agent_memory
@@ -185,7 +181,7 @@ async def list_memory_projects(
 async def set_memory_enabled(
     body: MemorySetting,
     user: dict[str, Any] = Depends(require_agent_owner),
-    store: _MemoryStorage | None = Depends(get_storage),
+    store: Storage | None = Depends(get_storage),
 ) -> AgentMemoryScopeView:
     """Turn a scope off to stop showing its memories to tasks and refuse agent writes."""
     kwargs = {"project_id": body.project_id} if body.project_id is not None else {}
@@ -199,7 +195,7 @@ async def set_memory_enabled(
 async def set_native_import(
     body: NativeImportSetting,
     user: dict[str, Any] = Depends(require_agent_owner),
-    store: _MemoryStorage | None = Depends(get_storage),
+    store: Storage | None = Depends(get_storage),
 ) -> AgentMemoryScopeView:
     """Import the notes Claude Code keeps in this repository's or project's chats, or stop."""
     kwargs = {"project_id": body.project_id} if body.project_id is not None else {}
@@ -213,7 +209,7 @@ async def set_native_import(
 async def add_memory(
     body: AddMemory,
     user: dict[str, Any] = Depends(require_agent_owner),
-    store: _MemoryStorage | None = Depends(get_storage),
+    store: Storage | None = Depends(get_storage),
 ) -> AgentMemoryView:
     """Save a memory the owner wrote; it applies from the next task."""
     kwargs = {"project_id": body.project_id} if body.project_id is not None else {}
@@ -229,7 +225,7 @@ async def update_memory(
     memory_id: str,
     body: UpdateMemory,
     user: dict[str, Any] = Depends(require_agent_owner),
-    store: _MemoryStorage | None = Depends(get_storage),
+    store: Storage | None = Depends(get_storage),
 ) -> AgentMemoryView:
     """Rewrite or move a memory; the owner's edit makes it manual."""
     kwargs = {"project_id": body.project_id} if body.project_id is not None else {}
@@ -250,7 +246,7 @@ async def delete_memory(
     memory_id: str,
     body: MemoryVersion,
     user: dict[str, Any] = Depends(require_agent_owner),
-    store: _MemoryStorage | None = Depends(get_storage),
+    store: Storage | None = Depends(get_storage),
 ) -> Response:
     """Delete one memory permanently."""
     with _refusing_values():
@@ -265,7 +261,7 @@ async def restore_memory(
     memory_id: str,
     body: MemoryVersion,
     user: dict[str, Any] = Depends(require_agent_owner),
-    store: _MemoryStorage | None = Depends(get_storage),
+    store: Storage | None = Depends(get_storage),
 ) -> AgentMemoryView:
     """Make an archived memory active again."""
     with _refusing_values():
@@ -280,7 +276,7 @@ async def approve_memory(
     memory_id: str,
     body: MemoryVersion,
     user: dict[str, Any] = Depends(require_agent_owner),
-    store: _MemoryStorage | None = Depends(get_storage),
+    store: Storage | None = Depends(get_storage),
 ) -> AgentMemoryView:
     """Approve a memory imported from a sandbox note; tasks receive it from then on."""
     with _refusing_values():
@@ -295,7 +291,7 @@ async def clear_memories(
     repo: str | None = _REPO,
     project_id: str | None = _PROJECT_ID,
     user: dict[str, Any] = Depends(require_agent_owner),
-    store: _MemoryStorage | None = Depends(get_storage),
+    store: Storage | None = Depends(get_storage),
 ) -> Response:
     """Delete every memory for every project, one repository, or one Named Project."""
     _check_query_scope(repo, project_id)

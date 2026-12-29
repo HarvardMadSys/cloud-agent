@@ -27,7 +27,7 @@ from cloud_agent.domain.model_connections import (
     ModelConnectionModelTaken,
     taken_model,
 )
-from cloud_agent.ports.residency import EndedResidencies
+from cloud_agent.domain.residency import EndedResidencies
 from cloud_agent_shared.model_connections import MAX_MODELS
 
 pytestmark = pytest.mark.asyncio

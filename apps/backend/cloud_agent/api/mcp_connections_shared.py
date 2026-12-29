@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from typing import TYPE_CHECKING, Any, Protocol
+from typing import TYPE_CHECKING, Any
 
 from pydantic import BaseModel
 
@@ -18,7 +18,7 @@ if TYPE_CHECKING:
     from fastapi import HTTPException
 
     from cloud_agent.outbound.addresses import EgressPolicy
-    from cloud_agent.ports import ConversationQueries, McpConnectionRepository
+    from cloud_agent.storage.assembly import Storage
 
 #: Where this deployment is reachable from a browser, for the OAuth callback. Configured, not
 #: derived from the request, because a redirect URI is registered in advance.
@@ -49,13 +49,6 @@ def _public_base_url() -> str:
 def _policy() -> EgressPolicy:
     """The egress policy for user-added connections, the same one the relay dials under."""
     return policy_from_environment()
-
-
-class _McpConnectionsStorage(Protocol):
-    """The storage capabilities used by the MCP owner API."""
-
-    mcp: McpConnectionRepository
-    conversation_queries: ConversationQueries
 
 
 def _conflict(message: str) -> HTTPException:
@@ -100,7 +93,7 @@ def _capability_payload(capability: Any) -> dict[str, Any]:
     }
 
 
-def _require_store(store: _McpConnectionsStorage | None) -> _McpConnectionsStorage:
+def _require_store(store: Storage | None) -> Storage:
     """Refuse a request that needs the database when there is none."""
     if store is None:
         raise typed_error(503, "server_error", "MCP needs a configured database.")

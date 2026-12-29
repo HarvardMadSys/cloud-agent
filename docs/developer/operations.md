@@ -1173,14 +1173,21 @@ shows:
   UTC days the window touches and narrowed by the user and model filters (the
   response's `provided_cost`). The relay records cost by UTC day, so a window
   that starts or ends during a day counts all of that day, and the page says
-  "whole UTC days" under the cost. It is not a bill, and a turn on an owner's
-  own connection is not in it. A selection narrowed by agent or repository has
-  no cost, because the relay records neither. The cost's change is from as many
-  whole UTC days just before its own (`provided_cost.previous`): the window
-  before a window that starts during a day ends in that day, so comparing with
-  it would count that day on both sides. The page shows the cost, and a cost
-  column in both rankings, only where the relay recorded a request on either
-  set of days.
+  "whole UTC days" under the cost. `provided_cost.by_day` has the cost and the
+  requests of each of these days, and today's so far. A request of a model
+  without a listed price is recorded at no cost. `unpriced_requests` counts
+  these requests, in total and for each day. It goes by the prices listed now,
+  so it leaves out a model that got a price since, one taken off its
+  connection, and a request on the same day as a priced one of the same
+  account, model and connection. It counts a model that was listed at a price
+  of zero and is listed without one now. The cost is not a bill, and a turn on
+  an owner's own connection
+  is not in it. A selection narrowed by agent or repository has no cost,
+  because the relay records neither. The cost's change is from as many whole
+  UTC days just before its own (`provided_cost.previous`): the window before a
+  window that starts during a day ends in that day, so comparing with it would
+  count that day on both sides. The page shows the cost, and a cost column in
+  both rankings, only where the relay recorded a request on either set of days.
 - **Change from the window before.** A percentage (a multiple such as `10×`
   at tenfold), or, when the previous value is below a tenth of the current one,
   the previous value itself (`from 7`), with the change in its tooltip: a

@@ -36,8 +36,8 @@ if TYPE_CHECKING:
 
     from cloud_agent.mcp.models import CapabilitySnapshot, ThreadBinding
     from cloud_agent.mcp.registry import ResolvedConnection
-    from cloud_agent.ports import McpConnectionRepository
     from cloud_agent.schemas.mcp import McpBindingInput
+    from cloud_agent.storage.assembly import Storage
 
 
 def _invalid(message: str) -> Refused:
@@ -57,12 +57,12 @@ def _policies(selected: Mapping[str, str]) -> dict[str, ToolPolicy]:
 
 
 async def _snapshot(
-    store: McpConnectionRepository, resolved: ResolvedConnection, *, connection_id: int
+    store: Storage, resolved: ResolvedConnection, *, connection_id: int
 ) -> CapabilitySnapshot | None:
     """The connection's last discovery, also when it is turned off and resolving skipped it."""
     if resolved.snapshot is not None or resolved.usable:
         return resolved.snapshot
-    row = await store.get_mcp_capabilities(connection_id=connection_id)
+    row = await store.mcp.get_mcp_capabilities(connection_id=connection_id)
     return snapshot_from_row(row) if row is not None else None
 
 
@@ -154,7 +154,7 @@ def _nothing_allowed(resolved: ResolvedConnection) -> Refused:
 
 
 async def _prepare_one(
-    store: McpConnectionRepository,
+    store: Storage,
     entry: McpBindingInput,
     row: Mapping[str, Any],
     *,
@@ -162,7 +162,7 @@ async def _prepare_one(
     held: ThreadBinding | None,
 ) -> dict[str, Any]:
     """One requested binding as the store saves it, before its alias is assigned."""
-    resolved = await resolve_connection(store, row=row)
+    resolved = await resolve_connection(store.mcp, row=row)
     connection = resolved.connection
     if require_usable and not resolved.usable:
         raise _invalid(f"the {connection.label!r} MCP connection cannot be used: {resolved.error}")
@@ -205,7 +205,7 @@ async def _prepare_one(
 
 
 async def prepare_bindings(
-    store: McpConnectionRepository,
+    store: Storage,
     requested: Sequence[McpBindingInput],
     *,
     user_id: str,
@@ -222,7 +222,7 @@ async def prepare_bindings(
     prepared: list[dict[str, Any]] = []
     aliases: list[tuple[int, str | None, str]] = []
     for entry in requested:
-        row = await store.get_mcp_connection(connection_id=entry.connection_id, user_id=user_id)
+        row = await store.mcp.get_mcp_connection(connection_id=entry.connection_id, user_id=user_id)
         if row is None:
             raise _invalid(f"you have no MCP connection with id {entry.connection_id}.")
         prepared.append(

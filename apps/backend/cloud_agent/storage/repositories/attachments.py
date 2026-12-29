@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from typing import TYPE_CHECKING, Any, override
+from typing import TYPE_CHECKING, Any
 
 from cloud_agent.attachments.models import (
     AttachmentError,
@@ -15,7 +15,6 @@ from cloud_agent.attachments.models import (
     attachment_staged_retention_hours,
     current_uploads,
 )
-from cloud_agent.ports.attachments import AttachmentRepository
 from cloud_agent.storage._sql.fences import leased_attempt_sql
 
 if TYPE_CHECKING:
@@ -49,8 +48,11 @@ _WORKER_AUTHORIZATION = f"""
 """
 
 
-class PostgresAttachmentRepository(AttachmentRepository):
-    """Serialize one owner's staging quota and bind uploads to their turn."""
+class PostgresAttachmentRepository:
+    """Owner-scoped upload staging, claiming, and worker-side reads.
+
+    Serialize one owner's staging quota and bind uploads to their turn.
+    """
 
     def __init__(self, pool: asyncpg.Pool) -> None:
         """Share the control plane's connection pool."""
@@ -64,10 +66,14 @@ class PostgresAttachmentRepository(AttachmentRepository):
             user_id,
         )
 
-    @override
     async def create_attachment(
         self, *, user_id: str, path: str, content: bytes, content_type: str
     ) -> dict[str, Any]:
+        """Stage one upload before any job exists, enforcing the owner's quota.
+
+        The limits on staged files count neither a turn's files nor a waiting
+        message's. The limit on what the owner keeps altogether counts them all.
+        """
         if not content:
             raise AttachmentError("An uploaded file cannot be empty.")
         max_file_bytes = attachment_max_file_bytes()
@@ -122,10 +128,10 @@ class PostgresAttachmentRepository(AttachmentRepository):
             )
         return dict(row)
 
-    @override
     async def select_attachments(
         self, *, user_id: str, attachment_ids: list[int]
     ) -> list[dict[str, Any]]:
+        """Read metadata for owned uploads that no job has claimed yet."""
         if not attachment_ids:
             return []
         async with self._pool.acquire() as conn:
@@ -137,8 +143,14 @@ class PostgresAttachmentRepository(AttachmentRepository):
             )
         return [dict(row) for row in rows]
 
-    @override
     async def delete_attachment(self, *, user_id: str, attachment_id: int) -> bool:
+        """Drop a staged upload the owner removed before running.
+
+        Not one a waiting message holds: that message names the file and will
+        be sent with it, so removing the bytes here would send a turn that
+        mentions a file its sandbox never receives. Editing or deleting the
+        message is what lets go of it.
+        """
         async with self._pool.acquire() as conn:
             result = await conn.execute(
                 "DELETE FROM agent_job_attachments "
@@ -149,8 +161,8 @@ class PostgresAttachmentRepository(AttachmentRepository):
             )
         return result.endswith(" 1")
 
-    @override
     async def count_thread_attachments(self, *, thread_id: str) -> int:
+        """How many uploads a conversation holds, for the claim's cheap signal."""
         async with self._pool.acquire() as conn:
             total = await conn.fetchval(
                 "SELECT count(*) FROM agent_job_attachments WHERE thread_id = $1",
@@ -158,10 +170,17 @@ class PostgresAttachmentRepository(AttachmentRepository):
             )
         return int(total or 0)
 
-    @override
     async def list_worker_attachments(
         self, *, job_id: str, attempt_id: int, lease_generation: int
     ) -> list[dict[str, Any]]:
+        """Read metadata under the current live attempt and enrolled-host fence.
+
+        Raise ``AttachmentLeaseLost`` if the fence is no longer authorized.
+        Authorization and the upload read must share one database snapshot.
+        The host builds ``/uploads`` from exactly this list, so it is what that
+        directory holds — the newest upload at each path — and never two
+        uploads at one path, which its archive refuses.
+        """
         async with self._pool.acquire() as conn:
             rows = await conn.fetch(
                 "SELECT u.id, u.user_id, u.job_id, u.thread_id, u.path, u.content_type, "
@@ -178,10 +197,14 @@ class PostgresAttachmentRepository(AttachmentRepository):
             raise AttachmentLeaseLost
         return current_uploads([dict(row) for row in rows if row["id"] is not None])
 
-    @override
     async def read_worker_attachment(
         self, *, job_id: str, attempt_id: int, lease_generation: int, attachment_id: int
     ) -> tuple[str, bytes, str] | None:
+        """Read path, bytes and type under the same fence as the worker listing.
+
+        Raise ``AttachmentLeaseLost`` for a lost fence; return ``None`` for an
+        upload outside the authorized conversation, including a missing id.
+        """
         async with self._pool.acquire() as conn:
             row = await conn.fetchrow(
                 "SELECT u.id, u.path, u.content, u.content_type "
@@ -199,8 +222,13 @@ class PostgresAttachmentRepository(AttachmentRepository):
             return None
         return str(row["path"]), bytes(row["content"]), str(row["content_type"])
 
-    @override
     async def purge_stale_staged(self, *, older_than_hours: int) -> int:
+        """Collect uploads no job ever claimed and no waiting message holds.
+
+        A message can wait behind a long turn for longer than a staged upload
+        is kept. Its files are not abandoned while it waits; they are released
+        back to this sweep when the message is edited to drop them or deleted.
+        """
         stale = (
             "job_id IS NULL AND pending_message_id IS NULL "
             f"AND created_at < NOW() - INTERVAL '{int(older_than_hours)} hours'"

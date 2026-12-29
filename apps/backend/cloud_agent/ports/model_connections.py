@@ -171,7 +171,7 @@ class ModelConnectionRepository(Protocol):
         still the owner's, enabled, and at ``revision``, read under a lock a
         change to the connection waits for: either the change commits first and
         this refuses, or this commits first and the change's
-        :meth:`~cloud_agent.ports.residency.ResidencyRepository.end_stale_residencies`
+        :meth:`~cloud_agent.storage.repositories.residency.PostgresResidencyRepository.end_stale_residencies`
         finds it.
 
         A local owner whose access has ended gets no binding, and so no key:

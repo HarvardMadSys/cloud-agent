@@ -253,6 +253,15 @@ routes for files, Git, downloads and restores use it;
 `application/chat_terminals.py` adds what a terminal needs. A new route about a
 chat's workspace starts from one of the two.
 
+`application/conversation_access.py` answers whether a chat may go on for its
+owner: `Allowed`, `Denied` with a reason, or `Unknown` when GitHub or the
+database did not say. It is asked for the account, the repositories and the
+environment's team. The claim, a goal's round, a waiting message, a new
+message and an open terminal each act on the answer in their own way. New code
+that goes on with a chat asks there, handles `Unknown` apart from `Denied`, and
+holds no transaction while it asks. What reads an environment's values has the
+team checked in the same transaction instead.
+
 ## API schemas are organized by domain
 
 Import each model from the module that owns it, such as
@@ -331,12 +340,16 @@ policy arrives and turns the failures its route names into HTTP answers.
 
 A route that the runner calls is declared once, as a `Call` in
 `cloud_agent_shared/contract/`: its method and path, its request and answer
-types, its refusals, how long the caller waits, and whether the request may be
-sent again. The route's handler names that `Call` with `serves`, and
-`SandboxManagerClient` sends it, so the two sides cannot differ in any of them.
-The routes for installation snapshots, for a member's steps in a turn, and for
-the host's settings, policies and inventory are declared this way. The others
-still name their path on each side, with `route`.
+types, its refusals and what each tells the caller, how long the caller waits,
+and whether the request may be sent again. The route's handler names that `Call`
+with `serves`, and `SandboxManagerClient` sends it, so the two sides cannot
+differ in any of them. A turn is answered with a stream: its `Call` answers with
+`Lines`, and its handler names it with `streams`. The routes for installation
+snapshots, for a member's start, its steps and its turn, and for the host's
+settings, policies and inventory are declared this way. The others still name
+their path on each side, with `route`. The runner calls six of those: the initial
+archive and its status, the preparation of an environment and its cancellation,
+SSH access, and the health check.
 
 The programs in a sandbox decide how long a call into it takes. An owner's file
 and terminal requests therefore go through `ManagerContext.owner_request`: they

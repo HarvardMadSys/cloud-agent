@@ -9,6 +9,9 @@ import { LOCALE_STORAGE_KEY } from '@/lib/i18n/locales';
 import { loadDictionary } from '@/lib/i18n/translate';
 import { setModelSetup } from './modelSetup';
 import { ModelSignInButton } from './ModelSignInButton';
+// Loaded on first use: here before the first test, so that no wait includes it.
+import './ModelSetupProgress';
+import './runModelSetup';
 
 vi.mock('@/components/features/agents/githubAccess', () => ({ leaveFor: vi.fn() }));
 

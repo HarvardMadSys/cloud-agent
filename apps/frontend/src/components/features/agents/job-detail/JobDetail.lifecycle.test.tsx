@@ -66,6 +66,7 @@ import {
   resetJobDetailMocks,
   showStandardActivity,
 } from '@/test/jobDetailTestFixtures';
+import '@/test/composerParts';
 
 beforeEach(resetJobDetailMocks);
 afterEach(() => cleanup());
