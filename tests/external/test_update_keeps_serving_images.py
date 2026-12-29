@@ -36,7 +36,9 @@ if TYPE_CHECKING:
 pytestmark = pytest.mark.external
 
 SANDBOX_HOST = Path(__file__).resolve().parents[2] / "deploy/host/sandbox_host.sh"
-DOCKER_TAG = "29.1.3-dind"
+#: What the other tests' node starts from, and what this one does instead.
+NODE_BASE = "docker:29-dind"
+DOCKER = "docker:29.1.3-dind"
 NODE_IMAGE = "cloud-agent-test-node:forgets-images"
 PROJECT = "update-test"
 COMPOSE = """
@@ -53,9 +55,11 @@ services:
 def node() -> Iterator[Node]:
     if shutil.which("docker") is None or _docker("image", "inspect", BASE, check=False).returncode:
         pytest.skip(f"needs Docker and the local image {BASE}")
+    dockerfile = (NODE_CONTEXT / "Dockerfile").read_text()
+    assert dockerfile.count(f"FROM {NODE_BASE}\n") == 1
     build = _docker(
-        *("build", "-q", "-t", NODE_IMAGE, "--build-arg", f"DOCKER_TAG={DOCKER_TAG}"),
-        str(NODE_CONTEXT),
+        *("build", "-q", "-t", NODE_IMAGE, "-"),
+        input=dockerfile.replace(f"FROM {NODE_BASE}\n", f"FROM {DOCKER}\n"),
         check=False,
     )
     if build.returncode:
@@ -74,7 +78,7 @@ def node() -> Iterator[Node]:
         )
         yield node
     finally:
-        _docker("rm", "-f", "-v", name, check=False)
+        _docker("rm", "-fv", name, check=False)
 
 
 class Host:
@@ -136,7 +140,7 @@ def test_an_update_keeps_the_images_of_the_serving_containers(node: Node) -> Non
     # What an update must not do: the image is gone while its container still runs.
     host.build("two")
     assert host.image("sandbox-manager") == first
-    assert not host.helper_starts(first), f"docker:{DOCKER_TAG} keeps the image by itself"
+    assert not host.helper_starts(first), f"{DOCKER} keeps the image by itself"
     host.replace()
 
     serving = {host.image("runner"), host.image("sandbox-manager")}
