@@ -30,6 +30,7 @@ ADMIN_PORTS = PORTS_DIR / "admin_queries.py"
 #: repository (structural-refactor spec, section 7.3). The assembly names the
 #: repository class, and each caller declares the narrow Protocol it uses.
 UNPORTED: set[str] = {
+    "adopt_restored_markers",
     "get_model_preference",
     "prune_notification_changes",
     "recent_requests",

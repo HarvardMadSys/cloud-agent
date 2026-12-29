@@ -2030,7 +2030,7 @@ class Bridge:
                 self._fail_active_turn(active, failure, settle_without_idle=False, cause="model")
                 return event_type
         if session_id != self.session_id:
-            if retrying:
+            if retrying or self._ends_subagent_step(active, session_id, part):
                 self.emit({"bridge": "event", "turn_id": active, "event": event})
             return event_type
 
@@ -2076,6 +2076,13 @@ class Bridge:
         if forward:
             self.emit({"bridge": "event", "turn_id": active, "event": event})
         return event_type
+
+    def _ends_subagent_step(self, turn_id: str, session_id: object, part: object) -> bool:
+        """Whether a part tells what one model request of a subagent of this turn used."""
+        if not isinstance(part, dict) or part.get("type") != "step-finish":
+            return False
+        with self._turn_lock:
+            return self._turn_id == turn_id and session_id in self._permission_sessions
 
     def _follow_provider(
         self, turn_id: str, session_id: str, event_type: str, properties: dict[str, Any]
