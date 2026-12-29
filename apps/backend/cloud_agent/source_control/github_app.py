@@ -115,22 +115,6 @@ def _rate_limit_wait(response: httpx.Response) -> float | None:
     return 0.0 if isinstance(message, str) and "rate limit" in message.lower() else None
 
 
-def _settled_refusal(repo: str, refusal: GitHubAppError) -> InstallationRefused | None:
-    """``refusal`` of a token as one that waiting does not end, or ``None`` if it may.
-
-    GitHub answers 403 for a suspended installation, and 422 for one that lacks a permission. A
-    rate limit is a 403 too, and so may be an answer that is not GitHub's. A 401 refuses the App's
-    own signature, which an administrator mends.
-    """
-    if (
-        refusal.status not in (403, 422)
-        or refusal.retry_after_s is not None
-        or not refusal.by_github
-    ):
-        return None
-    return InstallationRefused(repo, refusal)
-
-
 def _branch_pages(first: httpx.Response) -> int:
     """How many pages a branch list has, as the ``Link`` header of its first page says."""
     if "next" not in first.links:
@@ -238,10 +222,10 @@ class InstallationRefused(GitHubAppError):
     written for the owner of a chat.
     """
 
-    def __init__(self, repo: str, refusal: GitHubAppError) -> None:
+    def __init__(self, repo: str, refusal: GitHubAppError, *, on_github_com: bool = True) -> None:
         owner = repo.partition("/")[0]
         super().__init__(
-            withheld_message(repo, refusal.withheld)
+            withheld_message(repo, refusal.withheld, on_github_com=on_github_com)
             if refusal.withheld is not None
             else f"GitHub refuses the GitHub App access to {repo!r}. Whoever manages {owner!r} on "
             "GitHub has to check the App's installation there, and approve the permissions it "
@@ -654,7 +638,9 @@ class GitHubAppCredentials:
             raise
         except GitHubAppError as exc:
             if exc.status not in _STALE_INSTALLATION_STATUSES:
-                raise _settled_refusal(repo, exc) or exc from None
+                if (settled := self._settled_refusal(repo, exc)) is not None:
+                    raise settled from exc
+                raise
             self.forget(repo)
             try:
                 installation_id, token, minted = await mint()
@@ -663,7 +649,9 @@ class GitHubAppCredentials:
                     raise AppNotInstalled(
                         f"no App installation covers {repo}", status=404
                     ) from retry_exc
-                raise _settled_refusal(repo, retry_exc) or retry_exc from None
+                if (settled := self._settled_refusal(repo, retry_exc)) is not None:
+                    raise settled from retry_exc
+                raise
         if minted:
             logger.info(
                 "agent_github_app_token_minted",
@@ -675,6 +663,21 @@ class GitHubAppCredentials:
                 },
             )
         return token
+
+    def _settled_refusal(self, repo: str, refusal: GitHubAppError) -> InstallationRefused | None:
+        """``refusal`` of a token as one that waiting does not end, or ``None`` if it may.
+
+        GitHub answers 403 for a suspended installation, and 422 for one that lacks a permission. A
+        rate limit is a 403 too, and so may be an answer that is not GitHub's. A 401 refuses the App's
+        own signature, which an administrator mends.
+        """
+        if (
+            refusal.status not in (403, 422)
+            or refusal.retry_after_s is not None
+            or not refusal.by_github
+        ):
+            return None
+        return InstallationRefused(repo, refusal, on_github_com=self.serves_github_com)
 
     async def _token_in_scope(
         self,

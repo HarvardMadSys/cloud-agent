@@ -43,7 +43,8 @@ class Listing(NamedTuple):
     reconnect: bool
     #: GitHub answered for them all.
     complete: bool
-    #: The organizations that keep their repositories back, each with the reason.
+    #: The organizations that keep their repositories back, each with the reason. Empty where
+    #: GitHub did not answer for another one.
     withheld: tuple[Withheld, ...] = ()
 
 

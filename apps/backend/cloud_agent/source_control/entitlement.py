@@ -159,11 +159,9 @@ async def _connected_repos(
     logins = {int(grant["installation_id"]): grant.get("account_login") for grant in grants}
     repos: set[str] = set()
     withheld: list[Withheld] = []
-    complete = True
+    failed = False
     for installation_id, result in zip(installation_ids, results, strict=True):
         if isinstance(result, AccessWithheld):
-            # Asked again by a later read: the user can end this at any time.
-            complete = False
             repos.update(name for name in result.repositories if _REPO_RE.fullmatch(name))
             organization = logins[installation_id] or f"Installation {installation_id}"
             withheld.append(Withheld(result.reason, organization))
@@ -173,17 +171,21 @@ async def _connected_repos(
                 raise result
             # One unreachable installation must not hide the others, nor be remembered as a
             # complete answer.
-            complete = False
+            failed = True
             logger.warning(
                 "agent_github_user_repositories_unavailable",
                 extra={"event": "agent_github_user_repositories_unavailable"},
             )
             continue
         repos.update(name for name in result if _REPO_RE.fullmatch(name or ""))
+    # A withheld answer is not kept either: the user can end that at any time.
+    complete = not (failed or withheld)
     if complete:
         app_credentials.remember_user_repositories(user_id, installation_ids, sorted(repos))
         app_credentials.listings.remember(user_id, sorted(repos))
-    return Listing(repos, reconnect=False, complete=complete, withheld=tuple(withheld))
+    # An outage is told first. It passes, and the next answer has the rest.
+    named = () if failed else tuple(withheld)
+    return Listing(repos, reconnect=False, complete=complete, withheld=named)
 
 
 async def _connected_repo(
@@ -335,7 +337,7 @@ class ListedRepositories:
     #: The user's connection no longer works, and waiting does not mend it: they have to connect
     #: GitHub again.
     reconnect: bool = False
-    #: Not complete because these organizations keep their repositories back, each with the reason.
+    #: Not complete only because these organizations keep their repositories back, each with the reason.
     #: Waiting does not mend it.
     withheld: tuple[Withheld, ...] = ()
 

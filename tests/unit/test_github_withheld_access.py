@@ -185,6 +185,14 @@ async def test_a_list_that_an_organization_cuts_is_not_called_complete(
     assert await _list(connected) == entitlement.ListedRepositories(["acme/app", "octo/tool"])
 
 
+async def test_an_outage_elsewhere_is_told_before_what_is_withheld(connected):
+    connected.answers["/user/installations/7/repositories"] = _refusal(_ALLOW_LIST)
+    connected.answers["/user/installations/8/repositories"] = httpx.Response(503)
+    listed = await _list(connected)
+    assert not listed.complete
+    assert listed.withheld == ()
+
+
 async def test_an_installation_the_user_lost_lists_nothing_as_before(connected):
     connected.answers["/user/installations/7/repositories"] = _refusal("Not Found", status=404)
     assert await _list(connected) == entitlement.ListedRepositories(["octo/tool"])
@@ -216,6 +224,7 @@ async def test_a_token_that_github_refuses_for_good_is_settled(monkeypatch, conf
     with pytest.raises(InstallationRefused) as refused:
         await credentials.token_for("acme/app", permissions={"contents": "read"})
     assert said in str(refused.value)
+    assert isinstance(refused.value.__cause__, GitHubAppError), "what GitHub said, for the logs"
     assert "192.0.2.7" not in str(refused.value)
 
 
