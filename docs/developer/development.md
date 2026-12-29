@@ -351,9 +351,9 @@ and without them build from scratch, more slowly.
 A pull request from a fork runs every job on disposable GitHub-hosted VMs
 (`ubuntu-24.04-arm` for ARM64 artifacts, `ubuntu-24.04` otherwise), and so does
 Dependabot's, which brings in other projects' code. Any other from a branch of
-this repository runs its general jobs (lint, tests, web checks, web
-builds and docs) on the self-hosted `chameleon` pool, and its image jobs,
-secret scan and Docker checks on hosted VMs. The organization gets 20 hosted
+this repository runs its general jobs (lint, tests, web checks, web builds and
+docs) on the self-hosted `chameleon` pool, and its image jobs, secret scan,
+database tests and Docker checks on hosted VMs. The organization gets 20 hosted
 VMs at once, and pull requests waited up to 19 minutes for one while the pool
 was idle. Those general jobs do not ask whether the pool is online: while it is
 down they wait, and a pull request that changes the `general` output of
@@ -381,9 +381,11 @@ sandbox image cell and its Kilo conformance cases run on `ubuntu-24.04` for
 every event: the sandbox build, the image loaded uncompressed and the copies
 its tests make outgrow the pool's smaller machines. `Real Docker checks` runs
 there for every event too, because its tests limit how long a container may
-take and Docker on one pool machine stalls past that. CI holds no publishing
-credential: its token is read-only, and its one secret on those runners is the
-Docker Hub login it pulls with.
+take and Docker on one pool machine stalls past that. So do the database tests:
+Docker on the pool's machines has stopped starting containers more than once,
+and the job then waits until its limit. CI holds no publishing credential: its
+token is read-only, and its one secret on those runners is the Docker Hub login
+it pulls with.
 
 Publication never uses the self-hosted pools, and neither does the
 [fast-forward to `main`](../../.github/workflows/sync-main.yml), whose push

@@ -8,7 +8,6 @@ import {
   activeCooldownWindow,
   effectiveQuotaStatus,
   formatComposerQuotaNotice,
-  formatCooldownLabel,
   formatQuotaReset,
   formatSnapshotUpdated,
   remainingQuotaPercent,
@@ -220,7 +219,6 @@ describe('subscriptionQuotaFormat helpers', () => {
       ],
     });
     expect(activeCooldownWindow(active, NOW)?.id).toBe('7d');
-    expect(formatCooldownLabel(active, tEn, 'en', NOW)).toBe('Limit reached · Resets in 2h');
     expect(formatComposerQuotaNotice(active, tEn, 'en', NOW)).toEqual({
       tone: 'error',
       tag: 'Limit reached · Resets in 2h',
@@ -269,7 +267,6 @@ describe('subscriptionQuotaFormat helpers', () => {
       ],
     });
     expect(activeCooldownWindow(expired, NOW)).toBeNull();
-    expect(formatCooldownLabel(expired, tEn, 'en', NOW)).toBeNull();
     expect(formatComposerQuotaNotice(expired, tEn, 'en', NOW)).toBeNull();
   });
 });

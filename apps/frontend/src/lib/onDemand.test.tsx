@@ -52,6 +52,25 @@ describe('onDemand', () => {
     expect(importer).toHaveBeenCalledTimes(1);
   });
 
+  it('renders at once, and downloads nothing, when a page has brought its code', async () => {
+    const { OnDemand, importer } = deferred();
+    OnDemand.provide(Dialog);
+    render(<OnDemand title="Environment" />);
+    expect(screen.getByText('Environment')).toBeInTheDocument();
+    await OnDemand.load();
+    expect(importer).not.toHaveBeenCalled();
+  });
+
+  it('shows what is already open once a page brings its code, whatever its own download does', async () => {
+    const { OnDemand, fail } = deferred();
+    render(<OnDemand title="Environment" />);
+    expect(screen.getByText('Loading Environment')).toBeInTheDocument();
+    act(() => OnDemand.provide(Dialog));
+    expect(screen.getByText('Environment')).toBeInTheDocument();
+    await fail();
+    expect(screen.getByText('Environment')).toBeInTheDocument();
+  });
+
   it('waits for the code when opened before it, and opens at once from then on', async () => {
     const { OnDemand, importer, arrive } = deferred();
     const first = render(<OnDemand title="Environment" />);
