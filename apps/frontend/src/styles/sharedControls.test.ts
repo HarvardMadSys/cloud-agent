@@ -76,7 +76,7 @@ const RULES: { name: string; use: string; pattern: RegExp; allowed: Record<strin
     name: 'an icon button without its class',
     use: 'components/ui/IconButton',
     pattern:
-      /<button\b[^<]*?className=\{?["'`][^"'`]*(?:[\s"'`]h-(\d+) w-\1\b|[\s"'`]p-(?:0\.5|1|1\.5|2)[\s"'`])[^<]*<(?:[A-Z]\w*\b[^<]*\/>|svg\b[\s\S]*?<\/svg>)\s*<\/button>/,
+      /<[Bb]utton\b[^<]*?className=\{?["'`][^"'`]*(?:[\s"'`]h-(\d+) w-\1\b|[\s"'`]p-(?:0\.5|1|1\.5|2)[\s"'`])[^<]*<(?:[A-Z]\w*\b[^<]*\/>|svg\b[\s\S]*?<\/svg>)\s*<\/[Bb]utton>/,
     allowed: {
       'app/(agents)/admin/AccountAnchor.tsx': 'an account’s initial',
       'components/features/agents/attachments/AttachmentStrip.tsx': 'laid on a picture',
@@ -132,7 +132,7 @@ const RULES: { name: string; use: string; pattern: RegExp; allowed: Record<strin
     name: 'a button that shows more or less of a list or a text',
     use: 'components/ui/ShowMore',
     pattern:
-      /<button\b(?:(?!<\/button>)[\s\S])*?(?:(?:\b[Ss]how|\b[Ll]oad)\s?(?:[Mm]ore|[Ll]ess|[Aa]ll|[Ff]ull|[Ff]ewer|[Ee]arlier|[Oo]lder)|\b(?:more|fewer|earlier)'\)|\b(?:More|Less)\b)/,
+      /<[Bb]utton\b(?:(?!<\/[Bb]utton>)[\s\S])*?(?:(?:\b[Ss]how|\b[Ll]oad)\s?(?:[Mm]ore|[Ll]ess|[Aa]ll|[Ff]ull|[Ff]ewer|[Ee]arlier|[Oo]lder)|\b(?:more|fewer|earlier)'\)|\b(?:More|Less)\b)/,
     allowed: {
       'app/(agents)/admin/AdminNoticePlace.tsx': 'in the line of a tinted notice',
       'components/features/agents/context/dashboard/PartsTable.tsx':
@@ -145,7 +145,7 @@ const RULES: { name: string; use: string; pattern: RegExp; allowed: Record<strin
     name: 'a word that tries again what failed',
     use: 'components/ui/RetryNotice with layout="inline"',
     pattern:
-      /<button\b(?:(?!<\/button>)[\s\S])*?className=\{?["'`](?:[^"'`]*\s)?(?:underline|ui-link)\b(?:(?!<\/button>)[\s\S])*?(?:[Rr]etry|[Rr]eload|[Rr]efresh)/,
+      /<[Bb]utton\b(?:(?!<\/[Bb]utton>)[\s\S])*?(?:look="link"|className=\{?["'`](?:[^"'`]*\s)?(?:underline|ui-link)\b)(?:(?!<\/[Bb]utton>)[\s\S])*?(?:[Rr]etry|[Rr]eload|[Rr]efresh)/,
     allowed: {
       'components/features/agents/NewVersionNotice.tsx': 'loads a new version: nothing has failed',
       'components/features/agents/fork/ForkParent.tsx': 'between the rules of a divider',
@@ -171,7 +171,7 @@ const RULES: { name: string; use: string; pattern: RegExp; allowed: Record<strin
     name: 'a filter that is removed',
     use: 'AppliedFilter in components/ui/FilterChip',
     pattern:
-      /<(IconButton|button)\b(?:(?!<\/\1>)[\s\S])*?[Ff]ilter(?!\()(?:(?!<\/\1>)[\s\S])*?<CloseIcon/,
+      /<(IconButton|[Bb]utton)\b(?:(?!<\/\1>)[\s\S])*?[Ff]ilter(?!\()(?:(?!<\/\1>)[\s\S])*?<CloseIcon/,
     allowed: {
       'app/(agents)/admin/database/DatabaseExplorer.tsx': 'a condition of a query, with its fields',
     },
@@ -181,7 +181,7 @@ const RULES: { name: string; use: string; pattern: RegExp; allowed: Record<strin
     use: 'the coarse pointer rule in touch.css',
     // Written out only where the control is made smaller than its own 32px for a mouse.
     pattern:
-      /["'`](?=[^"'`]*\bui-(?:button|icon-button|tab|input)\b)(?=[^"'`]*pointer:coarse\)\]:min-h-11)(?![^"'`]*\smin-h-\d)[^"'`]*["'`]/,
+      /(?:["'`](?=[^"'`]*\bui-(?:button|icon-button|tab|input)\b)|<Button\b(?:(?!<\/?[A-Za-z])[\s\S])*?className=\{?["'`])(?=[^"'`]*pointer:coarse\)\]:min-h-11)(?![^"'`]*(?<=[\s"'`])min-h-\d)[^"'`]*["'`]/,
     allowed: {
       'components/features/settings/OfferedModels.tsx': 'one of its two sizes is smaller',
     },
@@ -189,7 +189,8 @@ const RULES: { name: string; use: string; pattern: RegExp; allowed: Record<strin
   {
     name: 'a height that a touch cannot enlarge',
     use: 'the 32px of the control itself',
-    pattern: /["'`][^"'`]*\bui-(?:button|icon-button|tab|input)\b[^"'`]*\smin-h-8\b/,
+    pattern:
+      /(?:["'`][^"'`]*\bui-(?:button|icon-button|tab|input)\b|<Button\b(?:(?!<\/?[A-Za-z])[\s\S])*?className=\{?["'`])[^"'`]*(?<=[\s"'`])min-h-8\b/,
     allowed: {},
   },
 ];

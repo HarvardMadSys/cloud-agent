@@ -2,6 +2,7 @@
 
 import { useId, useState } from 'react';
 import { useT } from '@/components/providers';
+import { Button } from '@/components/ui/Button';
 import { Disclosing } from '@/components/ui/Disclosing';
 import { PopupChevron } from '@/components/ui/PopupChevron';
 import type { KeptSignIn, SubscriptionSnapshot } from '@/lib/api/subscriptionLogins';
@@ -28,16 +29,15 @@ interface RowProps {
 function ForgetButton({ item, busy, onForget }: RowProps) {
   const t = useT();
   return (
-    <button
-      type="button"
+    <Button
       data-focus={item.offered ? undefined : item.runtime}
-      className="ui-button ui-button-secondary ui-button-held shrink-0"
-      aria-disabled={busy}
+      className="shrink-0"
+      held={busy}
       aria-label={t('subscription.keptForgetLabel', { agent: item.agent, account: item.account })}
       onClick={onForget}
     >
       {t('subscription.keptForget')}
-    </button>
+    </Button>
   );
 }
 
@@ -72,16 +72,9 @@ function SubscriptionDetails(props: RowProps) {
         </p>
       )}
       <div className="flex flex-wrap items-center gap-2">
-        <button
-          type="button"
-          className="ui-button ui-button-secondary ui-button-held shrink-0"
-          aria-disabled={busy}
-          onClick={() => {
-            if (!busy) onSignIn();
-          }}
-        >
+        <Button className="shrink-0" held={busy} onClick={() => onSignIn()}>
           {t('subscription.signInAgain')}
-        </button>
+        </Button>
         <ForgetButton {...props} />
       </div>
     </>
@@ -108,15 +101,14 @@ export function SubscriptionRow(props: RowProps) {
       <li className="flex min-h-14 items-center gap-2.5 px-4 py-2 text-[13px]">
         <SubscriptionMark runtime={runtime} />
         <span className="min-w-0 flex-1 truncate font-medium">{agent}</span>
-        <button
-          type="button"
+        <Button
           data-focus={runtime}
           onClick={onSignIn}
           aria-label={t('subscription.signIn', { account })}
-          className="ui-button ui-button-secondary shrink-0"
+          className="shrink-0"
         >
           {t('subscription.signInAction')}
-        </button>
+        </Button>
       </li>
     );
 
