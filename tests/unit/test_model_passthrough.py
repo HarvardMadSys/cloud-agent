@@ -19,6 +19,7 @@ import pytest
 from cloud_agent_host import model_passthrough, protocol_translator
 from cloud_agent_host.member_setup.compat_helper import helper_archive
 from cloud_agent_host.model_passthrough import PassthroughBinding, _PassthroughServer
+from cloud_agent_host.model_request_log import RequestLog
 from cloud_agent_host.protocol_translator import LaunchError, closed_while_idle
 from cloud_agent_shared.model_request import read_model_request
 from cloud_agent_shared.protocol_compat import ORIGIN_PLACEHOLDER, TOKEN_PLACEHOLDER
@@ -724,30 +725,93 @@ def test_an_emitted_record_is_on_the_pipe_once_it_is_flushed():
         os.close(write_end)
 
 
-def test_a_pipe_nobody_reads_holds_up_a_flush_only_to_its_limit():
+def _fill(write_end: int) -> None:
+    os.set_blocking(write_end, False)
+    with contextlib.suppress(BlockingIOError):
+        while True:
+            os.write(write_end, b"x" * 4096)
+    os.set_blocking(write_end, True)
+
+
+def test_a_pipe_nobody_reads_costs_the_requests_one_limit_together():
     read_end, write_end = os.pipe()
     writer = protocol_translator.RecordWriter(write_end)
-    try:
-        os.set_blocking(write_end, False)
-        with contextlib.suppress(BlockingIOError):
-            while True:
-                os.write(write_end, b"x" * 4096)
-        os.set_blocking(write_end, True)
-        writer.put(b"record\n")
+    limit = 1.0
+    log = RequestLog(mode="passthrough", emit=writer.put, flush=lambda: writer.flush(limit))
+
+    def one_request() -> float:
         started = time.monotonic()
-        writer.flush(0.2)
-        assert 0.2 <= time.monotonic() - started < 10
-    finally:
-        # The writer's thread goes on once the pipe is read, and ends with the process.
+        log.begin("anthropic_messages", request_bytes=1).end("failed")
+        return time.monotonic() - started
+
+    read = bytearray()
+
+    def read_until(records: int) -> None:
         os.set_blocking(read_end, False)
         deadline = time.monotonic() + 10
-        data = b""
-        while b"record\n" not in data[-4103:] and time.monotonic() < deadline:
+        while read.count(b'"seq"') < records:
+            assert time.monotonic() < deadline
             with contextlib.suppress(BlockingIOError):
-                data = data[-16:] + os.read(read_end, 65536)
-        writer.flush(10)
+                read.extend(os.read(read_end, 65536))
+
+    try:
+        _fill(write_end)
+        took = [one_request() for _ in range(5)]
+        assert took[0] >= limit and sum(took[1:]) < limit
+        read_until(5)
+        # The writer has caught up, so the next request waits for its record again.
+        _fill(write_end)
+        assert one_request() >= limit
+        read_until(6)
+    finally:
         os.close(read_end)
         os.close(write_end)
+
+
+def test_a_record_that_was_dropped_is_not_waited_for():
+    waits: list[bool] = []
+    log = RequestLog(mode="passthrough", emit=lambda _line: False, flush=lambda: waits.append(True))
+    log.begin("anthropic_messages", request_bytes=1).end("failed")
+    assert waits == []
+
+
+@pytest.mark.parametrize(
+    ("path", "events"),
+    [
+        ("/v1/responses", b'event: response.failed\ndata: {"type":"response.failed"}\n\n'),
+        ("/v1/messages", b'event: error\ndata: {"type":"error","error":{}}\n\n'),
+        ("/v1/chat/completions", b'data: {"error":{"message":"no"}}\n\n'),
+    ],
+    ids=["responses", "messages", "chat"],
+)
+def test_a_stream_that_ends_in_an_error_is_recorded_before_its_body_ends(
+    meter, provider, slow_records, path, events
+):
+    read = threading.Event()
+
+    def held_open(handler: BaseHTTPRequestHandler) -> None:
+        handler.send_response(200)
+        handler.send_header("content-type", "text/event-stream")
+        handler.send_header("transfer-encoding", "chunked")
+        handler.end_headers()
+        handler.wfile.write(b"%x\r\n%s\r\n" % (len(events), events))
+        handler.wfile.flush()
+        read.wait(10)
+        handler.wfile.write(b"0\r\n\r\n")
+
+    provider.respond = held_open
+    connection = http.client.HTTPConnection("127.0.0.1", meter, timeout=10)
+    connection.request("POST", "/provider.example" + path, body=_body())
+    response = connection.getresponse()
+    data = b""
+    while len(data) < len(events):
+        data += response.read1(len(events) - len(data))
+    try:
+        # The CLI's turn can end here, and the CLI can close the request.
+        assert [record["outcome"] for record in slow_records] == ["failed"]
+    finally:
+        read.set()
+        connection.close()
 
 
 def test_a_request_without_a_whole_answer_failed(meter, provider, requests):

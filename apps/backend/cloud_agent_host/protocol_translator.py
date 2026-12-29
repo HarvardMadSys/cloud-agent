@@ -261,34 +261,46 @@ RECORD_WAIT_S = 0.5
 class RecordWriter:
     """Records written on one descriptor from a thread of their own.
 
-    A full pipe nobody reads stalls this writer, and holds up a model request by at most
-    :data:`RECORD_WAIT_S`. The thread starts with the first record, in the service process,
-    after the fork.
+    A full pipe nobody reads stalls this writer. One wait for it runs to its limit, and no
+    other starts until the writer is past the record that wait was for. The thread starts
+    with the first record, in the service process, after the fork.
     """
 
     def __init__(self, fd: int = 2) -> None:
         self._fd = fd
         self._queue: queue.Queue[bytes] = queue.Queue(MAX_PENDING_RECORDS)
-        self._start = threading.Lock()
         self._started = False
+        #: Guards the counts, and tells of each record written.
+        self._progress = threading.Condition()
+        self._queued = 0
+        self._written = 0
+        #: The last record a wait ran out on.
+        self._given_up = 0
+        #: The number of the record each thread queued last.
+        self._own = threading.local()
 
     def put(self, line: bytes) -> bool:
         """Queue ``line``; False when it was dropped instead."""
-        with self._start:
+        with self._progress:
             if not self._started:
                 threading.Thread(target=self._run, name="prefix-records", daemon=True).start()
                 self._started = True
-        try:
-            self._queue.put_nowait(line)
-        except queue.Full:
-            return False
+            try:
+                self._queue.put_nowait(line)
+            except queue.Full:
+                return False
+            self._queued += 1
+            self._own.number = self._queued
         return True
 
     def flush(self, limit: float) -> None:
-        """Wait until every queued record is written, or ``limit`` seconds."""
-        done = self._queue.all_tasks_done
-        with done:
-            done.wait_for(lambda: not self._queue.unfinished_tasks, limit)
+        """Wait until the record this thread queued last is written, or ``limit`` seconds."""
+        number = getattr(self._own, "number", 0)
+        with self._progress:
+            if self._written < self._given_up:
+                return
+            if not self._progress.wait_for(lambda: self._written >= number, limit):
+                self._given_up = number
 
     def _run(self) -> None:
         while True:
@@ -298,7 +310,9 @@ class RecordWriter:
                     view = view[os.write(self._fd, view) :]
             except OSError:
                 pass  # A closed stderr: the record is lost, never a request.
-            self._queue.task_done()
+            with self._progress:
+                self._written += 1
+                self._progress.notify_all()
 
 
 _RECORDS = RecordWriter()
@@ -310,7 +324,7 @@ def emit_record(line: bytes) -> bool:
 
 
 def flush_records() -> None:
-    """Wait, at most :data:`RECORD_WAIT_S`, until what was emitted is on stderr."""
+    """Wait, at most :data:`RECORD_WAIT_S`, until this thread's last record is on stderr."""
     _RECORDS.flush(RECORD_WAIT_S)
 
 

@@ -26,20 +26,21 @@ _ID_BYTES = 4096
 _ANSWER_ID = re.compile(rb'"id"\s*:\s*"([A-Za-z0-9._:-]{1,200})"')
 #: Where the content begins, whose own ids, such as a tool call's, are not the answer's.
 _CONTENT = re.compile(rb'"(?:content|content_block|choices|delta|item|output)"\s*:')
-#: What says that a streamed answer is whole, in each protocol. One without it ended in an error, or
-#: too early, however well its body ended. A text has neither a line break nor a bare quote of its
-#: own in JSON, so none can hold a match.
-_LAST_EVENT = re.compile(
-    rb'\n(?:event: ?|data: ?\{"type": ?")(?:message_stop|response\.(?:completed|incomplete))\b'
-    rb'|\ndata: ?\[DONE\]|"finish_reason": ?"'
-)
-#: The last events that nothing follows. A Chat Completions ``finish_reason`` is not one: the
-#: usage and ``[DONE]`` come after it.
+#: The last events of a whole answer, in each protocol: nothing a CLI waits for follows one. A
+#: text has neither a line break nor a bare quote of its own in JSON, so none can hold a match.
 _FINAL_EVENT = re.compile(
     rb'\n(?:event: ?|data: ?\{"type": ?")(?:message_stop|response\.(?:completed|incomplete))\b'
     rb"|\ndata: ?\[DONE\]"
 )
-#: Longer than any match of :data:`_LAST_EVENT`.
+#: What says that a streamed answer is whole. One without it ended in an error, or too early,
+#: however well its body ended. A Chat Completions ``finish_reason`` says so too, though the
+#: usage and ``[DONE]`` come after it.
+_LAST_EVENT = re.compile(_FINAL_EVENT.pattern + rb'|"finish_reason": ?"')
+#: The events that end an answer in an error.
+_ERROR_EVENT = re.compile(
+    rb'\n(?:event: ?|data: ?\{"type": ?")(?:error|response\.failed)\b|\ndata: ?\{"error": ?\{'
+)
+#: Longer than any match of the three.
 _LAST_EVENT_BYTES = 64
 #: The response headers in which providers name a request, for a question to their support.
 _REQUEST_ID_HEADERS = ("request-id", "x-request-id", "x-oai-request-id")
@@ -69,8 +70,9 @@ class RequestLog:
         """
         with self._lock:
             self._ended += 1
-            self._emit(request_line({"seq": self._ended, "mode": self._mode, **record}))
-        self._flush()
+            queued = self._emit(request_line({"seq": self._ended, "mode": self._mode, **record}))
+        if queued:
+            self._flush()
 
 
 class ModelRequest:
@@ -90,6 +92,7 @@ class ModelRequest:
         self._stream = False
         self._last_event = False
         self._final_event = False
+        self._error_event = False
         self._provider_request_id: str | None = None
         self._ended = False
         #: The model it names, once its body was read for that.
@@ -117,6 +120,8 @@ class ModelRequest:
         recent = self._tail + data
         self._last_event = self._last_event or _LAST_EVENT.search(recent) is not None
         self._final_event = self._final_event or _FINAL_EVENT.search(recent) is not None
+        if self._encoding in ("", "identity"):
+            self._error_event = self._error_event or _ERROR_EVENT.search(recent) is not None
         self._tail = recent[-_LAST_EVENT_BYTES:]
         if len(self._start) < _ID_BYTES:
             self._start += data[: _ID_BYTES - len(self._start)]
@@ -129,6 +134,9 @@ class ModelRequest:
         if outcome == "cancelled" and self._heard_out():
             outcome = "completed"
         if outcome == "completed" and not self._whole():
+            outcome = "failed"
+        # A CLI that left after it read the error did not give the request up.
+        if self._error_event and self._blank_line_ends():
             outcome = "failed"
         self._log.write(
             {
@@ -150,7 +158,8 @@ class ModelRequest:
     @property
     def answer_over(self) -> bool:
         """Whether a CLI that has read this far needs no end of the body to take the answer."""
-        return self._stream and self._final_event and self._blank_line_ends()
+        ended = self._final_event or self._error_event
+        return self._stream and ended and self._blank_line_ends()
 
     def _blank_line_ends(self) -> bool:
         return self._tail.endswith((b"\n\n", b"\n\r\n"))
