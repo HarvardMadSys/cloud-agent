@@ -119,8 +119,9 @@ async def test_monitor_deduplicates_recovers_and_survives_delivery_failure(
 
 async def test_a_queue_that_cannot_be_read_is_logged_with_its_cause_once(monkeypatch, caplog):
     down = OSError("the database is away")
+    refused = PermissionError("the database refuses the account")
     healthy = {"queued": 0, "unavailable": 0, "running": 0}
-    samples = [down, down, down, healthy, down, asyncio.CancelledError]
+    samples = [down, down, refused, refused, healthy, refused, asyncio.CancelledError]
     store = SimpleNamespace(
         hosts_waited_for=AsyncMock(return_value=[]), queue_health=AsyncMock(side_effect=samples)
     )
@@ -134,8 +135,8 @@ async def test_a_queue_that_cannot_be_read_is_logged_with_its_cause_once(monkeyp
         for record in caplog.records
         if getattr(record, "event", None) == "queue_monitor_read_failed"
     ]
-    # One for each time that it begins, whatever the number of passes.
-    assert [record.exc_info[1] for record in read_failed] == [down, down]
+    # One for each time that it begins or gets another cause, whatever the number of passes.
+    assert [record.exc_info[1] for record in read_failed] == [down, refused, refused]
     assert store.queue_health.await_count == len(samples)
 
 

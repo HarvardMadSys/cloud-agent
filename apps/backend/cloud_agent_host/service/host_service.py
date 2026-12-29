@@ -967,7 +967,7 @@ class _ClaimLoop:
 
         recovered = self.refusals.answered()
         if recovered is not None:
-            logger.info(recovered, extra={"event": "agent_claims_accepted_again"})
+            logger.info("%s", recovered, extra={"event": "agent_claims_accepted_again"})
         if payload is None:
             operation_profiling.discard(measurement)
             if self.environment_tests is not None:

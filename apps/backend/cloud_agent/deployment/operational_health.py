@@ -259,7 +259,8 @@ async def monitor_queue(
     previous = ""
     observed = ""
     last_sent = 0.0
-    unread = False
+    #: The kind of error the queue cannot be read for now.
+    unread: type[Exception] | None = None
     succeeded = pass_recorder()
     _report_unconfigured_execution()
     while True:
@@ -273,17 +274,18 @@ async def monitor_queue(
         try:
             snapshot = {**await _queue_health(store, refusing), **execution_configuration()}
             event = queue_alarm(snapshot)
-            unread = False
+            unread = None
             succeeded()
-        except Exception:
+        except Exception as exc:
             event = "queue_health_unavailable"
-            if not unread:
+            if type(exc) is not unread:
                 logger.warning(
-                    "the queue could not be read; it is read again without another warning",
+                    "the queue could not be read; it is read again, with another warning only for "
+                    "another kind of error",
                     exc_info=True,
                     extra={"event": "queue_monitor_read_failed"},
                 )
-            unread = True
+            unread = type(exc)
         if event != observed:
             observed = event
             continue
