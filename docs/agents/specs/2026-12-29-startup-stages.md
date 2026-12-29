@@ -6,17 +6,17 @@
 
 ## What is wrong today
 
-A turn's startup is told twice, and neither account answers why one start was slow.
+A turn's startup is recorded in two places, and neither shows why a particular start was slow.
 
 - **The profiler times each stage**, but only while an administrator has measurement turned on. A slow start that already happened cannot be explained.
 - **The turn's own events** say a few milestones, such as `checked_out` and `environment_prepared`, for every turn. They give a coarse picture without the stages between them.
 
 ## The design
 
-**A stage is a span of a new kind, `stage`.** The stage `startup` covers everything from the claim to the prompt reaching the agent, which are the bounds of today's `attempt.startup` measurement. The runner's stages, such as `checkout`, have it as their parent. The sandbox manager's, such as `container_create`, have the runner's stage they ran in.
+**A stage is a span of a new kind, `stage`.** The stage `startup` covers everything from the claim to the prompt reaching the agent, which are the bounds of today's `attempt.startup` measurement. The runner's stages, such as `checkout`, have it as their parent. The sandbox manager's, such as `container_create`, have the runner's stage whose call made them. A parent is still a cause, as in the trajectory.
 
 - **`startup` and the runner's stages open when they begin and end when they are over.** A parent must be older than its child, so a span written only at the end could not be one. The stage in which a process died also stays visible: it is still open, and reads as `lost`. A start that fails or goes back to the queue ends its open stages as `failed` first.
-- **The sandbox manager's stages are one record each**, parents first. It returns them in its answer, and in its answer to a call that failed as well.
+- **The sandbox manager's stages are one record each**, parents first. It returns them in its answer, and in its answer to a call that failed as well. If no answer comes, such as after a timeout, the runner's stage ends as `failed` with its length, and has no stages under it. The sandbox manager's log has the rest, under the same ids.
 - **The runner writes them all**, as the one writer of its attempt.
 - **Every turn has them**, whether or not measurement is on. One small recorder without a run, a deadline or a switch serves both the trajectory and the profiler. It keeps when each stage began, which today's does not. The runner and the sandbox manager share one machine and its clock.
 
@@ -29,7 +29,7 @@ A turn's startup is told twice, and neither account answers why one start was sl
 ### Turns without a startup
 
 - The host service claims a turn before its process exists. It hands over two values with the turn: when the claim began and how long it took.
-- An attempt whose process never started has no stages. Its row says `launch_failed` if the host handed it back, and `superseded` if its lease ran out.
+- An attempt whose process never started has no stages. Its row says `superseded` if its lease ran out, and `aborted` if the host handed it back. The reason, `launch_failed`, is in its event today and on the row once `release_reason` exists (step 7 of the other record).
 - An attempt that went back to the queue keeps the stages it had.
 
 ## Before hosts write records
@@ -39,7 +39,8 @@ Hosts write records only from step 5 of the trajectory's plan. Startup does not 
 Until then the runner sends one new type of event, `stage`: one as each of its stages begins or ends, and one with the list of the sandbox manager's, sent before the end of the stage they ran in. The reader of events turns them into spans, as it does for a model request. That method goes when the events go.
 
 - No upload is added before the prompt.
-- No output of an agent's CLI can become a `stage` event, as none can become a model request.
+- **The claim says that the control plane reads stages**, and a runner sends them only then. A host that is upgraded first, or that stays after the control plane went back a version, sends none.
+- **No output of an agent's CLI can become a `stage` event.** The adapters turn a CLI's lines into a fixed set of types, and anything else is `raw`. Only the runner's own recorder makes a `stage`, as only its request meter makes a model request.
 - Chat folds the new events into its setup step in the same release, and the statistics of a turn begin where they begin today.
 - Chat's milestones stay as they are while events exist. With records, each stays an `event` span that holds its details. Those the runner writes have the stage they ended as their parent.
 
@@ -71,4 +72,4 @@ If the owner accepts the right column, the page reads the length and the path of
 4. **The Trajectory view** shows them inside the setup step, after step 4 of the trajectory's plan.
 5. **The page of measurements**, once the owner has decided.
 
-For as long as both exist, a test compares the spans of a turn with its measurement, stage by stage.
+Tests: a CLI's line in the form of a `stage` event makes no span, and a runner sends no stage to a control plane that does not read them. For as long as both exist, the spans of a turn agree with its measurement, stage by stage.
