@@ -89,6 +89,77 @@ test('an update is asked about, sent, and shown while it downloads', async ({ pa
   ).toBeFocused();
 });
 
+test('no row moves when the newest versions tell of an update that failed', async ({ page }) => {
+  let answer!: () => void;
+  const read = new Promise<void>((resolve) => {
+    answer = resolve;
+  });
+  await page.route('**/api/admin/agent/runtime-upgrades', async (route) => {
+    await read;
+    return route.fulfill({ json: updating({ state: 'failed', error: 'npm answered 503.' }) });
+  });
+  const servers = page.waitForResponse('**/api/admin/agent/runner-hosts');
+  // Where Codex was in every frame since it was drawn.
+  await page.addInitScript(() => {
+    const places = new Set<number>();
+    Object.assign(window, { places });
+    const look = () => {
+      const menu = document.getElementById('agent-version-codex');
+      if (menu) places.add(menu.getBoundingClientRect().top);
+      requestAnimationFrame(look);
+    };
+    look();
+  });
+  await page.goto('/admin/agents');
+  await servers;
+  await expect(page.locator('[data-outline="admin:agents"]')).toBeVisible();
+  answer();
+  await expect(page.getByRole('alert').filter({ hasText: 'npm answered 503.' })).toBeVisible();
+  await expect(page.locator('[data-outline]')).toHaveCount(0);
+  const places = await page.evaluate(() => [
+    ...(window as unknown as { places: Set<number> }).places,
+  ]);
+  expect(places).toHaveLength(1);
+});
+
+test.describe('on a phone', () => {
+  test.use({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true });
+
+  test('the versions are whole, and an update leaves the servers and the newest one', async ({
+    page,
+  }) => {
+    const hosts = answerTo('hosts', 'many') as { hosts: Record<string, object>[] };
+    for (const host of hosts.hosts)
+      host.runtime_versions = { ...host.runtime_versions, 'claude-code': '2.1.337' };
+    await page.route('**/api/admin/agent/runner-hosts', (route) => route.fulfill({ json: hosts }));
+    let now = upgrades();
+    await routeUpgrades(page, () => now);
+    await page.goto('/admin/agents');
+    const menu = page.getByRole('combobox', { name: 'Claude Code version for new tasks' });
+    await expect(menu).toHaveText('Default (2.1.337)');
+    // The agent's name stands in one line beside the menu.
+    const name = page.getByRole('rowheader', { name: /^Claude Code/ }).locator('span');
+    expect((await name.first().boundingBox())!.height).toBeLessThan(30);
+    for (const name of ['Claude Code', 'Codex', 'Kilo Code']) {
+      const cut = await page
+        .getByRole('combobox', { name: `${name} version for new tasks` })
+        .locator('.truncate')
+        .evaluate((text) => text.scrollWidth - text.clientWidth);
+      expect(cut, name).toBe(0);
+    }
+    now = updating({});
+    await page.reload();
+    await expect(page.getByRole('progressbar').locator('visible=true')).toHaveCount(1);
+    const claude = row(page, 'Claude Code');
+    await expect(claude.getByText(LONG).locator('visible=true')).toHaveCount(1);
+    await claude
+      .getByRole('button', { name: /on servers/ })
+      .locator('visible=true')
+      .click();
+    await expect(page.getByRole('dialog', { name: 'Claude Code on servers' })).toBeVisible();
+  });
+});
+
 test('the servers of an agent are listed one by one', async ({ page }) => {
   await page.goto('/admin/agents');
   await row(page, 'Codex')

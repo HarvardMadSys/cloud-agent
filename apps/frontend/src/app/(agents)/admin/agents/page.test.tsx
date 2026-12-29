@@ -174,7 +174,7 @@ describe('the version for new tasks', () => {
     setVersion.mockResolvedValue(pool({ hosts, runtime_versions: { 'claude-code': '2.1.235' } }));
     render(<AdminAgentsPage />);
     const select = await menu();
-    await screen.findByText('2.1.300');
+    await screen.findAllByText('2.1.300');
     chooseOption(select, '2.1.235');
     expect(screen.getByRole('dialog')).not.toHaveTextContent(/runner-b|download/);
     confirm('Change version');
@@ -220,7 +220,7 @@ describe('the servers of an agent', () => {
     vi.mocked(getRuntimeUpgrades).mockResolvedValue(upgrades([runtimeUpgrade()]));
     render(<AdminAgentsPage />);
     await menu();
-    await screen.findByText('2.1.300');
+    await screen.findAllByText('2.1.300');
     const servers = openServers(/^Claude Code on servers: 1 of 1 online/);
     expect(servers).toHaveTextContent('New tasks use: 2.1.235. Newest: 2.1.300.');
     expect(

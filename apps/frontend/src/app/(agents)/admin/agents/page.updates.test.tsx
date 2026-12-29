@@ -10,7 +10,6 @@ import {
   requestRuntimeUpgrade,
 } from '@/lib/api/adminRuntimeUpgrades';
 import { chooseOption, openSelect, optionNames } from '@/components/ui/__tests__/select';
-import { openAbout } from '../aboutTestFixtures';
 import { pool, runtimeUpgrade, server, upgradeProgress, upgrades } from './agentsTestFixtures';
 import AdminAgentsPage from './page';
 
@@ -42,6 +41,15 @@ const menu = (agent = 'Claude Code') =>
   screen.findByRole('combobox', { name: `${agent} version for new tasks` });
 const confirm = (name: string) =>
   fireEvent.click(within(screen.getByRole('dialog')).getByRole('button', { name }));
+
+/** The (i) stands in its own column, and under the menu on a phone. */
+function openNotes(agent: string) {
+  const name = `About the newest ${agent}`;
+  const [narrow, wide, ...more] = screen.getAllByRole('button', { name });
+  expect([narrow, wide, more]).toEqual([expect.anything(), expect.anything(), []]);
+  fireEvent.click(wide);
+  return screen.getByRole('dialog', { name });
+}
 
 const downloading = (progress: number) =>
   runtimeUpgrade({ update_available: false, upgrade: upgradeProgress({ progress }) });
@@ -101,6 +109,51 @@ describe('an update', () => {
     expect(button).not.toBeInTheDocument();
     // Update has gone, so the focus goes to the agent's menu.
     await waitFor(async () => expect(await menu()).toHaveFocus());
+  });
+
+  it('leaves the list of the servers and the newest version, with its (i), beside the progress', async () => {
+    listUpdates.mockResolvedValue(upgrades([downloading(40)]));
+    releases.mockImplementation(async (runtime) => ({
+      runtime,
+      versions: [],
+      deprecated: 'please use another package',
+      error: null,
+    }));
+    render(<AdminAgentsPage />);
+    await screen.findAllByRole('progressbar');
+    expect(
+      await screen.findAllByRole('button', { name: 'About the newest Claude Code' }),
+    ).toHaveLength(2);
+    const lists = screen.getAllByRole('button', { name: /^Claude Code on servers: 1 of 1 online/ });
+    // Under the name on a phone, and in the column of the servers elsewhere.
+    expect(lists).toHaveLength(2);
+    for (const button of lists) {
+      fireEvent.click(button);
+      const dialog = screen.getByRole('dialog', { name: 'Claude Code on servers' });
+      expect(within(dialog).getByRole('rowheader', { name: 'runner-a' })).toBeInTheDocument();
+      fireEvent.click(within(dialog).getByRole('button', { name: 'Close' }));
+      await waitFor(() => expect(dialog).not.toBeInTheDocument());
+    }
+  });
+
+  it('says that it waits while no server is online, not how far it is', async () => {
+    list.mockResolvedValue(pool({ hosts: [server('runner-a', { status: 'offline' })] }));
+    listUpdates.mockResolvedValue(upgrades([downloading(0)]));
+    render(<AdminAgentsPage />);
+    expect(
+      await screen.findByText('Installing 2.1.300 waits for a server to come online.'),
+    ).toBeInTheDocument();
+    expect(screen.getByText('2.1.300 waits for a server')).toBeInTheDocument();
+    expect(screen.queryByRole('progressbar')).not.toBeInTheDocument();
+    expect(screen.queryByText('0%')).not.toBeInTheDocument();
+  });
+
+  it('has no version to go back to when it only downloaded the saved one again', async () => {
+    list.mockResolvedValue(pool({ runtime_versions: { 'claude-code': '2.1.300' } }));
+    listUpdates.mockResolvedValue(upgrades([updated('2.1.300')]));
+    render(<AdminAgentsPage />);
+    await menu();
+    expect(screen.queryByRole('button', { name: /^Go back/ })).not.toBeInTheDocument();
   });
 
   it('follows the download, then reads the versions again', async () => {
@@ -256,6 +309,13 @@ describe('any release on npm', () => {
   });
 
   it('that some servers could not download is said, and tried again', async () => {
+    const available = { 'claude-code': ['2.1.220'] };
+    list.mockResolvedValue(
+      pool({
+        hosts: [server('runner-a'), server('runner-b', { runtime_versions_available: available })],
+        runtime_versions: { 'claude-code': '2.1.235' },
+      }),
+    );
     listUpdates.mockResolvedValue(
       upgrades([
         runtimeUpgrade({
@@ -279,7 +339,14 @@ describe('any release on npm', () => {
     // A chosen version is not an update.
     expect(screen.queryByRole('button', { name: /^Go back/ })).not.toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: 'Retry Claude Code 2.1.235' }));
-    confirm('Update');
+    const question = screen.getByRole('dialog', { name: 'Download Claude Code 2.1.235 again?' });
+    expect(question).toHaveTextContent(
+      'New tasks already use 2.1.235 on every server that has it.' +
+        'Not on runner-b: new tasks there use 2.1.220.' +
+        'The servers that do not have it download it again.',
+    );
+    expect(question).not.toHaveTextContent(/switch|Now:/);
+    confirm('Download again');
     await waitFor(() => expect(startUpdate).toHaveBeenCalledWith('claude-code', '2.1.235'));
   });
 });
@@ -330,7 +397,7 @@ it('says beside the newest version why it is unknown, and what npm says of the p
     error: runtime === 'opencode' ? 'npm answered 503' : null,
   }));
   render(<AdminAgentsPage />);
-  await screen.findByRole('button', { name: 'About the newest pi' });
+  await screen.findAllByRole('button', { name: 'About the newest pi' });
   const rows = screen.getAllByRole('row').slice(1);
   expect(rows.map((row) => within(row).getByRole('rowheader').textContent)).toEqual([
     expect.stringMatching(/^Codex/),
@@ -339,15 +406,13 @@ it('says beside the newest version why it is unknown, and what npm says of the p
     expect.stringMatching(/^Kilo Code/),
   ]);
   expect(rows[0]).toHaveTextContent('Not known');
-  expect(openAbout('the newest Codex')).toHaveTextContent(
+  expect(openNotes('Codex')).toHaveTextContent(
     'Could not check for a newer version: could not reach the npm registry: ConnectError',
   );
-  expect(openAbout('the newest pi')).toHaveTextContent(
+  expect(openNotes('pi')).toHaveTextContent(
     'npm marks this package deprecated: please use another package',
   );
-  expect(openAbout('the newest OpenCode')).toHaveTextContent(
-    'Could not list npm releases: npm answered 503',
-  );
+  expect(openNotes('OpenCode')).toHaveTextContent('Could not list npm releases: npm answered 503');
   // It only comes with the sandbox image.
   expect(rows[3]).toHaveTextContent('Not checked');
   expect(screen.queryByRole('button', { name: /^Update/ })).not.toBeInTheDocument();

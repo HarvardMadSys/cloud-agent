@@ -26,20 +26,23 @@ import {
 const WIDE_COLUMN = 'hidden [@container(min-width:640px)]:table-column';
 const WIDE_CELL = 'hidden [@container(min-width:640px)]:table-cell';
 const NARROW = '[@container(min-width:640px)]:hidden';
-/** A phone's columns keep their words whole with less between them. */
-const TIGHT = '[@container(max-width:639.98px)]:px-2';
+/** A phone's columns keep their words and versions whole with less between them. */
+const TIGHT = '[@container(max-width:639.98px)]:px-1.5';
 const CELL = `${DATA_TD} ${TIGHT}`;
 const ACTION =
   'whitespace-nowrap px-2.5 [@media(pointer:fine)]:min-h-7 disabled:cursor-not-allowed';
+
+/** On a phone the newest release stands under the menu. */
+const NEWEST_LINE = `${NARROW} mt-1 flex min-h-5 items-center gap-1 text-xs`;
 
 function Columns() {
   return (
     <colgroup>
       <col />
-      <col className="w-[49%] [@container(min-width:640px)]:w-[27%] [@container(min-width:900px)]:w-[29%]" />
-      <col className={`${WIDE_COLUMN} w-[21%]`} />
+      <col className="w-[53%] [@container(min-width:640px)]:w-[27%] [@container(min-width:900px)]:w-[29%]" />
+      <col className={`${WIDE_COLUMN} w-[23%] [@container(min-width:900px)]:w-[21%]`} />
       <col className={`${WIDE_COLUMN} w-[18%] [@container(min-width:900px)]:w-[14%]`} />
-      <col className="w-[23%] [@container(min-width:640px)]:w-[15%] [@container(min-width:900px)]:w-[17%]" />
+      <col className="w-[4.6rem] [@container(min-width:640px)]:w-[15%] [@container(min-width:900px)]:w-[17%]" />
     </colgroup>
   );
 }
@@ -81,7 +84,10 @@ export function AgentTableOutline() {
                 <Bone className="h-2.5 w-24" />
               </td>
               <td className={CELL}>
-                <Bone className="h-8 w-full max-w-40" />
+                <Bone className="h-8 w-full max-w-48 [@media(pointer:coarse)]:h-11" />
+                <div className={NEWEST_LINE}>
+                  <Bone className="h-2.5 w-24" />
+                </div>
               </td>
               <td className={`${DATA_TD} ${WIDE_CELL}`}>
                 <Bone className="h-2.5 w-20" />
@@ -98,19 +104,40 @@ export function AgentTableOutline() {
   );
 }
 
-function Download({ agent, brief = false }: { agent: Agent; brief?: boolean }) {
+/**
+ * How far the online servers are with an update, on average. `label` stands over the bar. With no
+ * server online there is nothing to measure, and nothing downloads.
+ */
+function Download({ agent, wide = false }: { agent: Agent; wide?: boolean }) {
   const upgrade = agent.update?.upgrade;
   if (!upgrade) return null;
-  // The progress is the mean of the online servers.
+  const { version, progress } = upgrade;
   const servers = onlineServers(agent).length;
-  const installing = `Installing ${upgrade.version}`;
-  const label = `${installing} on ${servers === 1 ? '1 server' : `${servers} servers`}`;
+  const held = <AgentServers agent={agent} />;
+  if (servers === 0) {
+    return (
+      <>
+        {wide && held}
+        <p className="break-words text-xs leading-4 text-secondary">
+          {wide
+            ? `${version} waits for a server`
+            : `Installing ${version} waits for a server to come online.`}
+        </p>
+      </>
+    );
+  }
+  const where = servers === 1 ? '1 server' : `${servers} servers`;
   return (
     <DinoProgress
-      progress={upgrade.progress}
-      label={brief ? installing : label}
-      title={label}
-      name={`Installing ${agentName(agent.runtime)} ${upgrade.version}`}
+      progress={progress}
+      label={
+        wide ? (
+          held
+        ) : (
+          <span className="min-w-0 break-words">{`Installing ${version} on ${where}`}</span>
+        )
+      }
+      name={`Installing ${agentName(agent.runtime)} ${version}`}
     />
   );
 }
@@ -149,13 +176,17 @@ function Newest({ agent, reading }: { agent: Agent; reading: boolean }) {
 /** What can be done about an agent's update: start it or try it again, and go back from one. */
 function offered(agent: Agent) {
   const { update } = agent;
-  if (!update || isDownloading(agent)) return null;
+  if (!update) return null;
   const { upgrade } = update;
   const failed = upgrade?.state === 'failed';
   const install = isRelease(agent) && !update.current_version;
   const newest = update.update_available ? update.latest_version : null;
   // A version chosen by hand that failed to download was never switched to.
-  const switched = upgrade?.activated_at && !(failed && upgrade.kind === 'selection');
+  // Nor does trying a version again that was already saved leave another to go back to.
+  const switched =
+    upgrade?.activated_at &&
+    !(failed && upgrade.kind === 'selection') &&
+    upgrade.previous_version !== upgrade.version;
   return {
     verb: failed ? 'Retry' : install ? 'Install' : 'Update',
     version: failed ? upgrade.version : newest,
@@ -173,6 +204,15 @@ function Actions({
   waiting: boolean;
   onAsk: (change: VersionChange) => void;
 }) {
+  const upgrade = agent.update?.upgrade;
+  if (upgrade && isDownloading(agent)) {
+    // A phone says it over the bar.
+    return onlineServers(agent).length === 0 ? null : (
+      <p className="hidden break-words text-right text-xs text-secondary [@container(min-width:640px)]:block">
+        Installing {upgrade.version}
+      </p>
+    );
+  }
   const offer = offered(agent);
   if (!offer) return null;
   const { runtime } = agent;
@@ -256,9 +296,7 @@ function AgentRows({
       <tr className={DATA_ROW}>
         <th scope="row" className={`${cell} !pl-0 font-medium`}>
           <span className="block min-w-0 break-words">{name}</span>
-          {!downloading && (
-            <AgentServers agent={agent} className={`${NARROW} text-xs font-normal`} />
-          )}
+          <AgentServers agent={agent} className={`${NARROW} text-xs font-normal`} />
         </th>
         <td className={cell}>
           <Select
@@ -268,12 +306,16 @@ function AgentRows({
             onValueChange={(to) => {
               if (to !== saved) onAsk({ runtime, to, how: 'choose' });
             }}
-            className="ui-input w-full max-w-40 tabular-nums"
+            className="ui-input w-full max-w-48 tabular-nums"
             options={versionChoices(agent)}
           />
+          <div className={NEWEST_LINE}>
+            <span className="text-secondary">Newest:</span>
+            <Newest agent={agent} reading={reading} />
+          </div>
         </td>
         <td className={`${cell} ${WIDE_CELL} ${downloading ? '!py-1' : ''}`}>
-          {downloading ? <Download agent={agent} brief /> : <AgentServers agent={agent} />}
+          {downloading ? <Download agent={agent} wide /> : <AgentServers agent={agent} />}
         </td>
         <td className={`${cell} ${WIDE_CELL}`}>
           <Newest agent={agent} reading={reading} />

@@ -3,6 +3,7 @@
 import Link from 'next/link';
 import { useCallback, useEffect, useMemo, useRef, useState, type RefObject } from 'react';
 
+import { useDrawn } from '@/components/ui/BelowRead';
 import { GearIcon } from '@/components/features/settings/icons';
 import { buttonClass } from '@/components/ui/Button';
 import { EmptyState } from '@/components/ui/EmptyState';
@@ -38,6 +39,15 @@ export default function AdminAgentsPage() {
   const onDenied = useCallback(() => setDenied(true), []);
   if (denied) return <AdminRequired message="Agent versions are visible to admins only." />;
   return <AgentsView onDenied={onDenied} />;
+}
+
+/**
+ * An update that failed or still runs has a line of its own under its agent. The table waits for
+ * the updates, a moment at most, so that no row moves when they are read.
+ */
+function useTableReady(servers: boolean, updates: boolean): boolean {
+  const drawn = useDrawn(updates);
+  return servers && drawn;
 }
 
 /** Focus for the menu of the agent the address names, as a search result in Settings does. */
@@ -173,7 +183,8 @@ function AgentsView({ onDenied }: { onDenied: () => void }) {
   const { change, ...changing } = useVersionChange({ setVersion, upgrades, onDenied });
   const asked = change && agents.find(({ runtime }) => runtime === change.runtime);
   const waitingOn = waitingServers(upgrades.waitingOn, named);
-  useNamedAgent(agents.length > 0);
+  const ready = useTableReady(pool !== null, items !== null || upgrades.error !== null);
+  useNamedAgent(ready && agents.length > 0);
 
   return (
     <AdminPage section="agents">
@@ -194,7 +205,7 @@ function AgentsView({ onDenied }: { onDenied: () => void }) {
       {(pool || !servers.error) && (
         <Outlined
           name="admin:agents"
-          loading={pool === null}
+          loading={!ready}
           label="Loading agents…"
           outline={<AgentTableOutline />}
         >

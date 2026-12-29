@@ -17,8 +17,13 @@ import {
 
 const VERBS = { choose: 'Change version', update: 'Update', return: 'Go back' };
 
-function title(agent: Agent, { how, to }: VersionChange): string {
+/** New tasks use the version already: it is only downloaded again where that failed. */
+const isRetry = ({ saved }: Agent, { how, to }: VersionChange) => how === 'update' && to === saved;
+
+function title(agent: Agent, change: VersionChange): string {
+  const { how, to } = change;
   const name = agentName(agent.runtime);
+  if (isRetry(agent, change)) return `Download ${name} ${to} again?`;
   if (isRelease(agent) && !agent.saved) return `Install ${name} ${to}?`;
   if (how === 'update') return `Update ${name} to ${to}?`;
   const version = to || (isRelease(agent) ? 'not installed' : 'its default');
@@ -33,6 +38,17 @@ function changeText(agent: Agent, to: string): string {
   if (isRelease(agent) && !agent.saved) return `New tasks can then run ${name}.`;
   if (isRelease(agent) && !to) return `New tasks can then no longer run ${name}.`;
   return `Now: ${versionLabel(agent, agent.saved)}. New: ${versionLabel(agent, to)}.`;
+}
+
+/** Who downloads the saved version again, and what new tasks there run until then. */
+function retryLines(agent: Agent): string[] {
+  const count = lacking(agent, agent.saved).length;
+  const again = 'The servers that do not have it download it again.';
+  return [
+    `New tasks already use ${agent.saved} on every server that has it.`,
+    count === 0 ? again : lackingLines(agent, agent.saved, false).join(' '),
+    ...(count === 0 ? [] : [again]),
+  ];
 }
 
 /**
@@ -67,11 +83,12 @@ export function VersionChangeDialog({
 }) {
   const downloading = downloads(agent, change);
   const install = isRelease(agent) && !agent.saved;
+  const retry = isRetry(agent, change);
   const stopped = isDownloading(agent) ? agent.update?.upgrade?.version : null;
   return (
     <ConfirmDialog
       title={title(agent, change)}
-      confirmLabel={install ? 'Install' : VERBS[change.how]}
+      confirmLabel={retry ? 'Download again' : install ? 'Install' : VERBS[change.how]}
       cancelLabel="Cancel"
       lang="en"
       waiting={downloading && waitingOn !== null}
@@ -80,8 +97,12 @@ export function VersionChangeDialog({
       onCancel={onCancel}
       onConfirm={onConfirm}
     >
-      <p>{changeText(agent, change.to)}</p>
-      {downloading ? (
+      {retry ? (
+        retryLines(agent).map((line) => <p key={line}>{line}</p>)
+      ) : (
+        <p>{changeText(agent, change.to)}</p>
+      )}
+      {retry ? null : downloading ? (
         <p>{downloadText(agent, change.to)}</p>
       ) : (
         lackingLines(agent, change.to, true).map((line) => (

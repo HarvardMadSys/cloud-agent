@@ -1,5 +1,7 @@
 'use client';
 
+import type { ReactNode } from 'react';
+
 /**
  * A progress bar with a pixel dinosaur running along it, shown while every server downloads an
  * agent version. It glides between the numbers the servers report, so a long download looks alive
@@ -48,23 +50,18 @@ const WIDTH = BODY[0].length;
 export default function DinoProgress({
   progress,
   label,
-  title = label,
-  name = label,
+  name,
 }: {
   progress: number;
-  label: string;
-  /** The label in full, where the bar is too short for it. */
-  title?: string;
-  /** What a screen reader calls it, where the label leaves something to the place it is in. */
-  name?: string;
+  label: ReactNode;
+  /** What a screen reader calls it. */
+  name: string;
 }) {
   const value = Math.min(100, Math.max(0, Math.round(progress)));
   return (
     <div className="min-w-0">
       <div className="flex items-baseline justify-between gap-2 text-xs leading-4 text-secondary">
-        <span className="min-w-0 truncate" title={title}>
-          {label}
-        </span>
+        {label}
         <span className="shrink-0 tabular-nums">{value}%</span>
       </div>
       <div
