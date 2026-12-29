@@ -157,6 +157,17 @@ ACCOUNT_SETTINGS: tuple[Setting, ...] = (
         env="AGENT_LOCAL_SIGNUP_RATE_LIMIT_PER_DAY",
     ),
     Setting(
+        "accounts.provider_signup_per_day",
+        "Sign-ups through the sign-in provider per address (day)",
+        CATEGORY,
+        100,
+        1,
+        10000,
+        description="In place of the two limits above, which an address many people share soon "
+        "reaches: the provider already vouches for each of these people.",
+        guide="local-accounts.md#signing-in-with-another-service",
+    ),
+    Setting(
         "accounts.signup_require_resolved_ip",
         "Refuse sign-up without a client address",
         CATEGORY,

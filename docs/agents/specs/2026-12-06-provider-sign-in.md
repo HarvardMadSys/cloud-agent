@@ -26,7 +26,7 @@ token naming the person's account there. That account is linked to exactly one a
   signed in. It is approved at once when **Approve new accounts** is on; otherwise the approval
   policy applies as to any verified account. Creating it needs public sign-up on (the
   administrator's switch: nothing is mailed, so no mail transport is needed), counts against
-  the sign-up limits, and is refused in a browser already holding its five accounts.
+  a daily limit per address of its own, and is refused in a browser already holding its five accounts.
 - **An account is linked to it**: that account signs in, with the same refusals a password
   sign-in gives (suspended, deleted).
 - **From Account settings**, a signed-in account can link the provider account it then signs in

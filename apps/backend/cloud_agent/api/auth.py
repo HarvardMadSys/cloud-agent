@@ -295,8 +295,11 @@ async def require_signup_consent(request: Request, body: SignupRequest) -> None:
         raise typed_error(400, "captcha_failed", "Captcha verification failed.")
 
 
-def signup_rules(request: Request) -> list[RateRule]:
+def signup_rules(request: Request, *, vouched: bool = False) -> list[RateRule]:
     """The sign-up windows: per address, or one shared budget when there is no address.
+
+    ``vouched`` sign-ups, those of a sign-in provider's people, count per address in a window of
+    their own.
 
     ``accounts.signup_require_resolved_ip`` refuses the latter outright instead.
     """
@@ -318,6 +321,9 @@ def signup_rules(request: Request) -> list[RateRule]:
                 integer_setting("accounts.unresolved_signup_per_day"),
             ),
         ]
+    if vouched:
+        limit = integer_setting("accounts.provider_signup_per_day")
+        return [("provider_signup_ip_day", address, DAY, limit)]
     return [
         ("signup_ip", address, HOUR, integer_setting("accounts.signup_per_hour")),
         ("signup_ip_day", address, DAY, integer_setting("accounts.signup_per_day")),
