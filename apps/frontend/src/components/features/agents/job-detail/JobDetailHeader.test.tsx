@@ -7,6 +7,8 @@ import { afterEach, beforeAll, beforeEach, expect, it, vi } from 'vitest';
 import { LocaleProvider } from '@/components/providers/LocaleProvider';
 import { LOCALE_STORAGE_KEY } from '@/lib/i18n/locales';
 import { loadDictionary } from '@/lib/i18n/translate';
+import { stubMedia } from '@/lib/mediaTestSupport';
+import { PHONE_QUERY } from '@/lib/phoneQuery';
 import { UI_DURATION_ENTER_MS, UI_DURATION_FAST_MS } from '@/lib/motion';
 import type { RunState } from '../runState';
 import type { AgentJob } from '../types';
@@ -124,6 +126,16 @@ it('names the views, Stop, the workspace toggle and Changes in Chinese', async (
   );
   expect(screen.getByRole('button', { name: /更改/ })).toBeInTheDocument();
   expect(screen.getByRole('group', { name: '运行状态' })).toHaveTextContent('排队中');
+});
+
+it('leaves Stop to a phone’s message box, and has it while no message box shows', () => {
+  stubMedia((query) => query === PHONE_QUERY);
+  const running: AgentJob = { ...job, state: 'running' };
+  const { rerender } = render(header(undefined, running, 'thinking'));
+  expect(screen.queryByRole('button', { name: 'Stop' })).not.toBeInTheDocument();
+  rerender(header(undefined, { ...running, archivedAt: '2026-01-01T00:00:00Z' }, 'thinking'));
+  expect(screen.getByRole('button', { name: 'Stop' })).toBeInTheDocument();
+  vi.unstubAllGlobals();
 });
 
 it('says the run’s state and time in one pill, and offers Stop until the run has ended', () => {
@@ -295,7 +307,7 @@ it('shows Changes and the to-dos toggle with a count of zero', () => {
     expect(place.lastElementChild).not.toHaveAttribute('inert');
     expect(place.lastElementChild).toHaveClass('opacity-100');
     // Marked as not shown, which a narrow header reads to give the place no
-    // room (`globals.css`).
+    // room (`task-header.css`).
     expect(place).toHaveAttribute('data-shown', 'false');
   }
 
@@ -381,7 +393,7 @@ it('leaves the to-dos’ toggle to the message box in a narrow header, unless a 
   const { rerender } = render(header(undefined, job, 'thinking'));
   const place = () =>
     screen.getByRole('button', { name: 'Show to-dos' }).closest('.agent-conversation-slot');
-  // `globals.css` gives a place with this mark no room below 34rem.
+  // `task-header.css` gives a place with this mark no room below 34rem.
   expect(place()).toHaveAttribute('data-on-composer', 'true');
 
   const subagent = { jobId: job.id, key: 'agent_1' };
@@ -416,7 +428,7 @@ it('moves focus from a control as it goes to the next control that shows, not to
 it('passes over a control whose place a narrow header gives no room', () => {
   const none = { activity: { hasTodos: false, todosDone: 0, todosTotal: 0 } };
   const { rerender } = render(header(undefined, job, 'thinking', 'chat', false, vi.fn(), none));
-  // As a header below 42rem does with an empty to-dos toggle (`globals.css`).
+  // As a header below 42rem does with an empty to-dos toggle (`task-header.css`).
   const todos = screen.getByRole('button', { name: 'Show to-dos' });
   todos.closest<HTMLElement>('[data-shown]')!.style.display = 'none';
   screen.getByRole('button', { name: 'Stop' }).focus();

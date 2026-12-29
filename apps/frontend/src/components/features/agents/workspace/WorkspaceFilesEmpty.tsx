@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useRef } from 'react';
 
 import { useT } from '@/components/providers';
+import { Button } from '@/components/ui/Button';
 import { FolderIcon } from '@/components/ui/icons';
 
 import type { WorkspaceDirectory } from './useWorkspaceFiles';
@@ -65,14 +66,14 @@ export function WorkspaceFilesEmpty({
         {t('workspaceFiles.emptyTitle')}
       </p>
       {/* Not `disabled` while it reads: Chromium would move focus off the button. */}
-      <button
-        type="button"
+      <Button
+        size="sm"
         onClick={refreshing ? undefined : onRefresh}
-        aria-disabled={refreshing}
-        className="ui-button ui-button-secondary mt-4 text-[13px] ui-button-held"
+        held={refreshing}
+        className="mt-4"
       >
         {t('workspaceFiles.refresh')}
-      </button>
+      </Button>
     </div>
   );
 }

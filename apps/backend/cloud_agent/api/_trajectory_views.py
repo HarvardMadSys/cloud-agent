@@ -30,6 +30,7 @@ def timing_fields(attempt: Attempt) -> dict[str, Any]:
         "attempt_id": attempt.id,
         "attempt_no": attempt.no,
         "status": attempt.status,
+        "whole": attempt.whole,
         "continuity_mode": attempt.continuity_mode,
         "context_status": attempt.context_status,
         "started_at": attempt.started_at.isoformat(),

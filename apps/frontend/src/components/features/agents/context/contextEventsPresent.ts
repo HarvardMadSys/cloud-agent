@@ -1,9 +1,4 @@
-import type {
-  ContextCompactionApi,
-  ContextEventApi,
-  ContextEventKind,
-  ContextPointApi,
-} from '@/lib/api/agents';
+import type { ContextEventApi, ContextEventKind, ContextPointApi } from '@/lib/api/agents';
 import type { TranslationKey } from '@/lib/i18n/translate';
 
 /** Producers the server names, worded; anything else is shown as sent. */
@@ -23,7 +18,6 @@ const SOURCES = [
   'opencode_prune',
   'cli_compact_boundary',
   'codex_context_compaction',
-  'codex_thread_compacted',
   'opencode_session_compacted',
   'turn_settings',
   'request_usage',
@@ -57,112 +51,21 @@ export function supportReasonKey(reason: string): TranslationKey {
   return `context.events.reason.${known}` as TranslationKey;
 }
 
-export function filterEvents<T extends { event: ContextEventApi }>(
-  items: T[],
-  kind: ContextEventKind | null,
-): T[] {
-  return kind ? items.filter((item) => item.event.kind === kind) : items;
-}
-
-interface EventItem {
-  event: ContextEventApi;
-  /** The view's record of the same compaction, with the requests observed around it. */
-  compaction: ContextCompactionApi | null;
-}
-
-function sameCompaction(event: ContextEventApi, compaction: ContextCompactionApi): boolean {
-  if (event.job_id !== compaction.job_id) return false;
-  if (event.attempt_id !== null && event.seq !== null) {
-    return event.attempt_id === compaction.attempt_id && event.seq === compaction.seq;
-  }
-  return event.event_id !== null && event.event_id === compaction.event_id;
-}
-
-/** A compaction the events list does not carry, as an event row of its own. */
-function compactionEvent(compaction: ContextCompactionApi): ContextEventApi {
-  const { pre_tokens: before, post_tokens: after } = compaction;
-  const sized = before !== null && after !== null;
-  return {
-    kind: 'compaction',
-    source: compaction.source,
-    label: compaction.trigger,
-    names: [],
-    items: null,
-    job_id: compaction.job_id,
-    turn_no: compaction.turn_no,
-    attempt_id: compaction.attempt_id,
-    seq: compaction.seq,
-    event_id: compaction.event_id,
-    at: compaction.at,
-    chars: null,
-    tokens: sized ? after - before : null,
-    tokens_basis: sized ? 'cli' : null,
-    before_tokens: before,
-    after_tokens: after,
-    from_value: null,
-    to_value: null,
-    superseded: false,
-    copied: false,
-  };
-}
-
-/** Whether `a` comes after `b` in the conversation. */
-function after(a: ContextEventApi, b: ContextEventApi): boolean {
-  if (a.turn_no !== b.turn_no) return a.turn_no > b.turn_no;
-  if (a.job_id !== b.job_id) return false;
-  const attempt = (a.attempt_id ?? -1) - (b.attempt_id ?? -1);
-  if (attempt !== 0) return attempt > 0;
-  return (a.seq ?? -1) > (b.seq ?? -1);
-}
-
-/**
- * The events, each compaction joined to the view's record of it by evidence identity, and every
- * reported compaction the events do not carry added once, in its place. Nothing is inferred from a
- * drop.
- */
-export function mergeCompactions(
+export function filterEvents(
   events: ContextEventApi[],
-  compactions: ContextCompactionApi[],
-): { items: EventItem[]; compactions: number } {
-  const identity = (c: ContextCompactionApi) => `${c.job_id}:${c.attempt_id}:${c.seq}`;
-  const used = new Set<string>();
-  const items: EventItem[] = events.map((event) => {
-    if (event.kind !== 'compaction') return { event, compaction: null };
-    const match = compactions.find((c) => sameCompaction(event, c)) ?? null;
-    if (match) used.add(identity(match));
-    return { event, compaction: match };
-  });
-  let listed = items.filter(({ event }) => event.kind === 'compaction' && !event.superseded).length;
-  for (const compaction of compactions) {
-    if (used.has(identity(compaction))) continue;
-    used.add(identity(compaction));
-    const event = compactionEvent(compaction);
-    const at = items.findIndex((item) => after(item.event, event));
-    items.splice(at < 0 ? items.length : at, 0, { event, compaction });
-    listed += 1;
-  }
-  return { items, compactions: listed };
+  kind: ContextEventKind | null,
+): ContextEventApi[] {
+  return kind ? events.filter((event) => event.kind === kind) : events;
 }
 
 /**
- * The request a compaction is shown at on the trend: the first observed after
- * it (the one the trend marks), else the last one before it.
+ * The request a compaction is shown at on the trend: the first after it (the one the trend marks),
+ * or the last one if none came after it.
  */
 export function compactionRequest(
   points: ContextPointApi[],
-  event: Pick<ContextEventApi, 'job_id' | 'turn_no' | 'attempt_id' | 'seq'>,
+  { next_request: next, turn_no }: Pick<ContextEventApi, 'next_request' | 'turn_no'>,
 ): ContextPointApi | null {
-  let last = -1;
-  for (let i = 0; i < points.length; i += 1) {
-    const point = points[i];
-    if (point.job_id !== event.job_id || point.attempt_id !== event.attempt_id) continue;
-    if (event.seq !== null && point.seq > event.seq) return point;
-    last = i;
-  }
-  if (last >= 0) return points[last + 1] ?? points[last];
-  return (
-    points.find((point) => point.turn_no > event.turn_no) ??
-    points.findLast((point) => point.turn_no <= event.turn_no) ??
-    null
-  );
+  if (next !== null) return points.find((point) => point.index === next) ?? null;
+  return points.findLast((point) => point.turn_no <= turn_no) ?? null;
 }

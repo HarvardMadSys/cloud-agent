@@ -1,65 +1,30 @@
 import { type Page } from '@playwright/test';
+import { fileOperation, fileRow, filesPage, operationsPage } from '../src/test/contextCalls';
+import { contextPoint, threadContext, threadTiming } from '../src/test/threadContext';
 import { configure, noUnknownCalls } from './fixture';
 import { expectSlides, settled } from './motion';
 import { expect, test } from './network-change';
 import { answer, attempt, call, text } from './turns';
 
-function contextView() {
-  const sizes = [42_000, 88_000, 121_000, 150_000];
-  const requests = sizes.map((prompt_tokens, index) => ({
-    index,
-    job_id: 'source',
-    turn_no: 1,
-    attempt_id: 1,
-    seq: index + 1,
-    event_id: 100 + index,
-    at: null,
-    prompt_tokens,
-    cache_read_tokens: 0,
-    cache_write_tokens: 0,
-    uncached_input_tokens: prompt_tokens,
-    output_tokens: 900,
-    context_window: 200_000,
-    model: 'fixture-model',
-    delta_tokens: null,
-    after_compaction: false,
-    categories: [4000 * (index + 1), 30_000 * (index + 1)],
-    step_ms: 4000,
-    usage_id: `r${index}`,
-  }));
-  return {
-    thread_id: 'thread-source',
-    generated_at: '2026-10-17T00:00:00Z',
-    latest: { point: requests[3], compacted_after: false, turn_active: false },
-    peak: requests[3],
-    turns: [],
-    requests,
-    compactions: [],
-    coverage: {
-      attempts_observed: 1,
-      main_requests: 4,
-      subagent_requests: 0,
-    },
-    events: [],
-    event_counts: { injection: 0, compaction: 0, prune: 0, model_switch: 0, mode: 0 },
-    events_omitted: 0,
-    event_capabilities: [],
-    category_keys: ['user', 'tool_results'],
-    tokens: {
-      recorded: [],
-      recorded_total: 0,
-      not_recorded: ['system_prompt', 'tool_schemas'],
-      turns_read: 1,
-      turns: 1,
-      truncated: false,
-    },
-  };
-}
+/** Four requests of the only run, the last of them at 75% of the window. */
+const CONTEXT = threadContext({
+  requests: [42_000, 88_000, 121_000, 150_000].map((prompt_tokens, index) =>
+    contextPoint(index, {
+      job_id: 'source',
+      prompt_tokens,
+      uncached_input_tokens: prompt_tokens,
+      context_window: 200_000,
+      categories: [4000 * (index + 1), 30_000 * (index + 1)],
+      step_ms: 4000,
+    }),
+  ),
+  category_keys: ['user', 'tool_results'],
+});
 
 async function routeContext(page: Page) {
   await page.route('**/api/v1/agent/jobs/source/thread/context**', (route) =>
     new URL(route.request().url()).pathname.endsWith('/thread/context')
-      ? route.fulfill({ json: contextView() })
+      ? route.fulfill({ json: CONTEXT })
       : route.fulfill({ status: 404, json: { detail: 'Not in this fixture' } }),
   );
   await page.route('**/api/v1/agent/jobs/source/thread/files**', (route) =>
@@ -67,19 +32,14 @@ async function routeContext(page: Page) {
   );
 }
 
-const TIMING = {
+const TIMING = threadTiming({
   active_ms: 10_000,
   totals: { reasoning: 0, text: 0, toolarg: 0, tools: 4000, unsplit: 6000 },
-  executions: 1,
-  tool_calls: 1,
-  tool_calls_unpaired: 0,
-  blocks: {},
   segments: [
     { kind: 'unsplit', start_ms: 0, end_ms: 6000 },
     { kind: 'tools', start_ms: 6000, end_ms: 10_000 },
   ],
-  segments_merged: false,
-};
+});
 
 async function routeRunTiming(page: Page) {
   await page.route('**/api/v1/agent/jobs/source/thread/context/timing**', (route) =>
@@ -266,8 +226,8 @@ for (const reducedMotion of ['no-preference', 'reduce'] as const) {
     await page.route(/\/thread\/context(\?|$)/, async (route) => {
       await viewThere;
       reads += 1;
-      const view = contextView();
-      return route.fulfill({ json: { ...view, latest: { ...view.latest, turn_active: true } } });
+      const latest = { ...CONTEXT.latest, turn_active: true };
+      return route.fulfill({ json: { ...CONTEXT, latest } });
     });
     await page.goto('/source?view=context');
     await expect(page.getByRole('heading', { name: 'What the agent sees now' })).toBeVisible();
@@ -290,68 +250,16 @@ async function routeFiles(page: Page, count: number) {
   await page.route('**/api/v1/agent/jobs/source/thread/files**', (route) => {
     const url = new URL(route.request().url());
     if (url.pathname.endsWith('/operations')) {
-      const operations = [1, 2, 3].map((event_id) => ({
-        call_id: `call-${event_id}`,
-        event_id,
-        result_event_id: null,
-        attempt_id: 1,
-        attempt_no: 1,
-        job_id: 'source',
-        turn_no: 1,
-        at: null,
-        tool: 'Read',
-        action: 'read',
-        kind: 'read',
-        status: 'succeeded',
-        path: url.searchParams.get('path'),
-        path_basis: 'absolute',
-        added: null,
-        removed: null,
-        patch_index: null,
-        patch_files: null,
-        renamed_to: null,
-        subagent: false,
-        superseded: false,
-        clipped: false,
-      }));
-      return route.fulfill({ json: { total: 3, operations, next_cursor: null } });
+      const path = url.searchParams.get('path');
+      const operations = [1, 2, 3].map((no) =>
+        fileOperation({ span_id: `1:${no}`, tool: 'Read', action: 'read', kind: 'read', path }),
+      );
+      return route.fulfill({ json: operationsPage(operations) });
     }
-    const files = Array.from({ length: count }, (_, index) => ({
-      path: `/workspace/file-${index}.ts`,
-      name: `file-${index}.ts`,
-      type_label: 'TS',
-      file_kind: 'code',
-      reads: 3,
-      writes: 0,
-      searches: 0,
-      images: 0,
-      failed: 0,
-      pending: 0,
-      not_recorded: 0,
-      added: 0,
-      removed: 0,
-      added_unknown_ops: 0,
-      removed_unknown_ops: 0,
-      last_at: null,
-    }));
-    return route.fulfill({
-      json: {
-        generated_at: '2026-10-17T00:00:00Z',
-        totals: {
-          files: count,
-          added: 0,
-          removed: 0,
-          added_unknown_files: 0,
-          removed_unknown_files: 0,
-          unknown_path_operations: 0,
-          search_unknown_scope: 0,
-        },
-        filter_counts: { all: count, read: count },
-        coverage: { turns: 1, attempts: 1, events_scanned: 9, events_capped: false },
-        files,
-        next_cursor: null,
-      },
-    });
+    const files = Array.from({ length: count }, (_, index) =>
+      fileRow({ path: `/workspace/file-${index}.ts`, reads: 3, writes: 0 }),
+    );
+    return route.fulfill({ json: filesPage(files) });
   });
 }
 

@@ -31,7 +31,7 @@ from cloud_agent_host import sandbox_mcp
 from cloud_agent_host.claimed_job import ClaimedJob
 from cloud_agent_host.container.chat_sandbox_models import MCP_RUNNER_UID_BASE, MCP_SERVICE_UID
 from cloud_agent_host.container.sandbox import SandboxError
-from cloud_agent_host.resident_launch_config import SharedResidentLaunchConfig, resident_launch
+from cloud_agent_host.resident_launch_config import resident_launch
 from cloud_agent_host.resident_transport import (
     ResidentLaunch,
     ResidentTransport,
@@ -40,6 +40,7 @@ from cloud_agent_host.resident_transport import (
 from cloud_agent_host.runtimes import ClaudeCodeRuntime, ExactBaseUrl, PiRuntime
 from cloud_agent_host.runtimes.base import AgentRuntime, RuntimeMCPConfig
 from cloud_agent_host.runtimes.codex.adapter import CodexRuntime
+from cloud_agent_shared.contract.manager_start import SharedResidentLaunchConfig
 from cloud_agent_shared.sandbox_mcp import (
     MAX_SANDBOX_MCP_ARGS,
     MAX_SANDBOX_MCP_ENV_VALUE,
@@ -557,7 +558,7 @@ def test_a_changed_server_list_restarts_the_member():
 def test_the_cli_is_told_of_the_gateway_only_with_servers_it_serves(servers, served):
     """Only a launch whose servers this host admitted, behind a started gateway, is told."""
     manager = SimpleNamespace(backend=SimpleNamespace(gid=10001, base_env=dict))
-    spec = SimpleNamespace(container_name="c", runtime_id="claude-code")
+    spec = SimpleNamespace(container_name="c", runtime_id="claude-code", sandbox_id="asbx_1")
     context = ResidentTransportFactory(manager)._launch_context(
         spec, _launch(sandbox_mcp_servers=servers), credential="grant", sandbox_served=served
     )

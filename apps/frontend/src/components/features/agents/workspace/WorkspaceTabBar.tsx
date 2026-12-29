@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useState } from 'react';
+import { useEffect, useState, type ReactNode } from 'react';
 import { useT } from '@/components/providers';
 import {
   SLIDING_INDICATOR,
@@ -82,6 +82,7 @@ export function WorkspaceTabBar({
   onSelect,
   onAdd,
   onClose,
+  earlierChats,
   onBack,
   fullScreen = false,
   onToggleFullScreen,
@@ -92,6 +93,8 @@ export function WorkspaceTabBar({
   onSelect: (tab: WorkspaceTab) => void;
   onAdd: () => WorkspaceTab;
   onClose: (id: SideChatTab['id']) => WorkspaceTab;
+  /** Draws the list of the task's side chats; it calls `focus` with the tab it opens. */
+  earlierChats?: (focus: (tab: WorkspaceTab) => void) => ReactNode;
   onBack?: () => void;
   fullScreen?: boolean;
   onToggleFullScreen?: () => void;
@@ -127,7 +130,7 @@ export function WorkspaceTabBar({
     setFocusTab(null);
   }, [focusTab]);
   return (
-    // A container: below its width for words, the fixed views show as icons (globals.css).
+    // A container: below its width for words, the fixed views show as icons (workspace.css).
     <div className="agent-workspace-tabs relative z-10 flex shrink-0 flex-col border-b border-border bg-surface text-[13px] font-medium">
       <div className="flex min-w-0 px-2 sm:px-3">
         <nav
@@ -190,6 +193,7 @@ export function WorkspaceTabBar({
           />
         </nav>
         <div className="flex shrink-0 items-center pl-1">
+          {earlierChats?.(setFocusTab)}
           <IconButton
             label={t('sideChat.new')}
             title={t('sideChat.new')}

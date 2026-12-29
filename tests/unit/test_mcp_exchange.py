@@ -8,8 +8,11 @@ from typing import TYPE_CHECKING
 import httpx
 import pytest
 
-from cloud_agent.mcp.net_policy import EgressPolicy, validate_endpoint
 from cloud_agent.mcp.transports import MAX_EXCHANGE_BYTES, Reply, TransportError, exchange
+from cloud_agent.outbound.addresses import (
+    EgressPolicy,
+    validate_endpoint,
+)
 
 if TYPE_CHECKING:
     from collections.abc import AsyncIterator

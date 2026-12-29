@@ -9,6 +9,7 @@ import pytest
 from fastapi import FastAPI  # noqa: TC002 — used in a runtime annotation.
 from httpx import ASGITransport, AsyncClient
 from tests.support.owners import use_session_secret
+from tests.support.services import use_services
 from tests.support.usage import FakeUsageSums, reported_run
 
 from cloud_agent.api import admin_usage
@@ -48,7 +49,9 @@ def full_app():
     with pytest.MonkeyPatch.context() as patch:
         patch.setenv("ADMIN_TOKEN", "admin-usage-test")
         use_session_secret(patch)
-        yield create_app()
+        app = create_app()
+        use_services(app)
+        yield app
 
 
 @pytest.fixture
@@ -215,6 +218,7 @@ async def test_provided_models_cost_is_the_relays_record_over_the_windows_utc_da
             "cost_microusd": 1_250_000,
             "requests": 12,
             "estimated_requests": 1,
+            "unpriced_requests": 0,
         },
         {
             "level": "user",
@@ -223,6 +227,7 @@ async def test_provided_models_cost_is_the_relays_record_over_the_windows_utc_da
             "cost_microusd": 1_000_000,
             "requests": 9,
             "estimated_requests": 1,
+            "unpriced_requests": 0,
         },
         {
             "level": "model",
@@ -231,6 +236,7 @@ async def test_provided_models_cost_is_the_relays_record_over_the_windows_utc_da
             "cost_microusd": 1_250_000,
             "requests": 12,
             "estimated_requests": 1,
+            "unpriced_requests": 0,
         },
     ]
     response = await get(
@@ -250,14 +256,20 @@ async def test_provided_models_cost_is_the_relays_record_over_the_windows_utc_da
         "cost_microusd": 1_250_000,
         "requests": 12,
         "estimated_requests": 1,
+        "unpriced_requests": 0,
         "by_user": {"owner-one": 1_000_000},
         "by_model": {"model-a": 1_250_000},
+        "by_day": [
+            {"date": day, "cost_microusd": 0, "requests": 0, "unpriced_requests": 0}
+            for day in ("2026-09-08", "2026-09-09", "2026-09-10")
+        ],
         # The stub answers the days before with the same rows.
         "previous": {
             "first_day": "2026-09-05",
             "last_day": "2026-09-07",
             "cost_microusd": 1_250_000,
             "requests": 12,
+            "unpriced_requests": 0,
         },
     }
 
@@ -273,7 +285,7 @@ async def test_a_window_ending_at_midnight_does_not_reach_the_next_day(setup):
     assert (await get(app, PATH)).json()["provided_cost"]["cost_microusd"] == 0
 
 
-def cost_total(cost_microusd: int, requests: int) -> list[dict]:
+def cost_total(cost_microusd: int, requests: int, unpriced: int = 0) -> list[dict]:
     """The relay's record as one total row, the only row a read for no ranked key returns."""
     return [
         {
@@ -283,6 +295,7 @@ def cost_total(cost_microusd: int, requests: int) -> list[dict]:
             "cost_microusd": cost_microusd,
             "requests": requests,
             "estimated_requests": 0,
+            "unpriced_requests": unpriced,
         }
     ]
 
@@ -314,7 +327,75 @@ async def test_the_cost_is_compared_with_as_many_utc_days_just_before_its_own(se
         "last_day": "2026-09-02",
         "cost_microusd": 1_000_000,
         "requests": 10,
+        "unpriced_requests": 0,
     }
+
+
+def cost_day(day: date, cost_microusd: int, requests: int, unpriced: int = 0) -> dict:
+    """The relay's record of one day, as a read by day returns it."""
+    [row] = cost_total(cost_microusd, requests, unpriced)
+    return {**row, "level": "day", "day": day}
+
+
+async def test_the_cost_of_each_day_is_of_the_whole_utc_day_the_window_touches(setup):
+    """From within a day to within another: the first counts in full, the last up to now."""
+    app, queries = setup
+    queries.provided_cost.side_effect = [
+        [
+            *cost_total(1_250_000, 14, 4),
+            # In the order the database groups them. No request on Sep 9.
+            cost_day(date(2026, 9, 11), 250_000, 2, 1),
+            cost_day(date(2026, 9, 8), 1_000_000, 9),
+            # Requests of a model without a price.
+            cost_day(date(2026, 9, 10), 0, 3, 3),
+        ],
+        cost_total(0, 5, 5),
+    ]
+    response = await get(app, f"{PATH}?since=2026-09-08T18:00:00Z&until=2026-09-11T06:00:00Z")
+    assert response.status_code == 200
+    body = response.json()
+    cost = body["provided_cost"]
+    assert cost["by_day"] == [
+        {"date": day, "cost_microusd": cost, "requests": requests, "unpriced_requests": unpriced}
+        for day, cost, requests, unpriced in (
+            ("2026-09-08", 1_000_000, 9, 0),
+            ("2026-09-09", 0, 0, 0),
+            ("2026-09-10", 0, 3, 3),
+            ("2026-09-11", 250_000, 2, 1),
+        )
+    ]
+    assert (cost["unpriced_requests"], cost["previous"]["unpriced_requests"]) == (4, 5)
+    assert sum(day["cost_microusd"] for day in cost["by_day"]) == cost["cost_microusd"]
+    # The same days as the turns are counted by.
+    assert [day["date"] for day in cost["by_day"]] == [day["date"] for day in body["days"]]
+    # One read has every day; the days before are compared as a whole.
+    assert [call.kwargs["by_day"] for call in queries.provided_cost.await_args_list] == [
+        True,
+        False,
+    ]
+
+
+async def test_a_cost_that_no_price_is_known_for_is_left_out_of_the_rankings(setup):
+    """As one without a recorded request is. A free model costs nothing, and says so."""
+    app, queries = setup
+    queries.provided_cost.side_effect = [
+        [
+            *cost_total(1_000, 9, 4),
+            *(
+                {**total, "level": level, column: key}
+                for level, column, key, [total] in (
+                    ("user", "user_id", "owner-one", cost_total(1_000, 6, 1)),
+                    ("user", "user_id", "owner-two", cost_total(0, 3, 3)),
+                    ("model", "model", "model-a", cost_total(0, 2, 0)),
+                    ("model", "model", "model-b", cost_total(0, 4, 4)),
+                )
+            ),
+        ],
+        cost_total(0, 0),
+    ]
+    cost = (await get(app, PATH)).json()["provided_cost"]
+    assert cost["by_user"] == {"owner-one": 1_000}
+    assert cost["by_model"] == {"model-a": 0}
 
 
 @pytest.mark.parametrize("narrowed", ["runtime=codex", "repo=org/repo"])

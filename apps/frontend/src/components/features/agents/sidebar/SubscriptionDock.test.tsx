@@ -6,6 +6,8 @@ import type { SubscriptionState, SubscriptionSnapshot } from '@/lib/api/subscrip
 import { getSubscriptionState } from '@/lib/api/subscriptionLogins';
 import { subscriptionState } from '../subscriptionState';
 import { SubscriptionDock } from './SubscriptionDock';
+// Loaded on first use: here before the first test, so that no wait includes it.
+import './QuotaButton';
 
 vi.mock('@/lib/api/subscriptionLogins', () => ({ getSubscriptionState: vi.fn() }));
 

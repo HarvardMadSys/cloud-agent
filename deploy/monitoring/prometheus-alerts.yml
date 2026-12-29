@@ -90,6 +90,66 @@ groups:
             New turns wait until a running one ends. If this happens often, add a host or
             raise the slots of one with spare memory and CPU.
 
+      # A turn counts for the host of its last attempt; one that ended without an attempt has an empty `host` and is left
+      # out. At least 5 failures, so one or two on a quiet host do not alert, and more than half of the turns that ended
+      # there, so some failures on a busy host do not either. 30 minutes of turns are the wait, so there is no `for`.
+      - alert: CloudAgentHostTurnsFailing
+        expr: |
+          sum by (job, host) (increase(cloud_agent_turns_finished_total{host!="", result="failed"}[30m]))
+          / sum by (job, host) (increase(cloud_agent_turns_finished_total{host!=""}[30m]))
+          > 0.5
+          and sum by (job, host) (increase(cloud_agent_turns_finished_total{host!="", result="failed"}[30m])) >= 5
+        labels:
+          severity: warning
+        annotations:
+          summary: "{{ $value | humanizePercentage }} of the turns that ended on {{ $labels.host }} in 30 minutes failed"
+          description: >-
+            First look on the dashboard whether turns fail on other hosts too: then the cause
+            is probably a model provider. Then look whether the failed turns are all of one
+            chat: then it is probably that chat's model key. If neither is so, look for the
+            cause on {{ $labels.host }}, in the logs of its runner and sandbox manager.
+
+  - name: cloud-agent-hosts
+    rules:
+      # A host sends a heartbeat every 30 seconds, and the control plane calls it offline after 90 without one. This also
+      # finds a host that died while it drained, which never becomes offline. A control plane that was down for some
+      # minutes finds every heartbeat old: 2 minutes let the hosts report again. The alert ends when the host reports
+      # again or is removed.
+      - alert: CloudAgentHostSilent
+        expr: time() - cloud_agent_host_loop_last_success_timestamp_seconds{loop="heartbeat"} > 300
+        for: 2m
+        labels:
+          severity: critical
+        annotations:
+          summary: "{{ $labels.host }} has sent no heartbeat for {{ $value | humanizeDuration }}"
+          description: >-
+            It takes no new turns, and if the machine is down its running ones are lost.
+            Check that the machine is up, that its runner is running, and that it can reach
+            the control plane. Remove the host if the machine was retired.
+
+      # The value is the time since a pass of the loop last succeeded. Each loop passes at least once a minute when it
+      # has nothing to do, and the two that can spend minutes on one sandbox count each one they are done with. The rule
+      # above reports a host that says nothing at all.
+      # Three loops hold up no turn, so they only warn.
+      # Group these alerts by `host` in Alertmanager: a sandbox manager that is down stops all nine loops at once, since
+      # the runner then claims nothing.
+      - alert: CloudAgentHostLoopFailing
+        expr: |
+          (time() - cloud_agent_host_loop_last_success_timestamp_seconds{loop!="heartbeat"} > 900)
+          unless on (job, instance, host)
+          (time() - cloud_agent_host_loop_last_success_timestamp_seconds{loop="heartbeat"} > 300)
+        for: 5m
+        labels:
+          severity: '{{ if eq $labels.loop "member_samples" "sign_in_reaper" "terminal_reaper" }}warning{{ else }}critical{{ end }}'
+        annotations:
+          summary: "{{ $labels.host }}: the loop {{ $labels.loop }} has not succeeded for {{ $value | humanizeDuration }}"
+          description: >-
+            The log of the host's runner (the loop claims) or sandbox manager (every other
+            loop) has the cause, as the event host_loop_failed. If every loop has this alert,
+            the sandbox manager is probably down. If claims has the reason launch_error because
+            turns did not start, the alert ends with the next turn that starts, also on a host
+            that has nothing to do. The reliability guide says what stops working with each loop.
+
   - name: cloud-agent-api
     rules:
       # More than 5% failing, and at least 10 failures in 10 minutes, so a few errors on a quiet deployment do not alert.

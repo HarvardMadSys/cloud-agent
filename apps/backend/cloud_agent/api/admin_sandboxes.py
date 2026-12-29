@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from typing import TYPE_CHECKING, Protocol
+from typing import TYPE_CHECKING
 
 import httpx
 from fastapi import Depends, HTTPException, Query, Request
@@ -10,6 +10,7 @@ from fastapi import Depends, HTTPException, Query, Request
 from cloud_agent.api._admin_router import admin_router
 from cloud_agent.api.deps import (
     get_client_ip,
+    get_required_storage,
     get_storage,
     require_store,
     verify_admin_access,
@@ -38,20 +39,19 @@ from cloud_agent.schemas.admin_sandboxes import (
     AdminSandboxArchiveRequest,
     AdminSandboxDeleteRequest,
     AdminSandboxDetail,
+    AdminSandboxHistoryPage,
     AdminSandboxList,
     AdminSandboxStopRequest,
-    AdminSandboxTrajectoryPage,
     SandboxCursor,
+    SandboxHistoryCursor,
     SandboxStateFilter,
-    SandboxTrajectoryCursor,
     sandbox_cursor_scope,
-    sandbox_trajectory_cursor_scope,
+    sandbox_history_cursor_scope,
 )
 
 if TYPE_CHECKING:
-    from cloud_agent.ports import HostPoolRepository, SandboxRepository
-    from cloud_agent.ports.admin_queries import AdminSandboxQueries
     from cloud_agent.ports.sandbox import LostRestorePoint
+    from cloud_agent.storage.assembly import Storage
 
 
 logger = get_logger(__name__)
@@ -62,17 +62,7 @@ _CLOSED_ACCOUNTS = (
 )
 
 
-class _AdminSandboxesStorage(Protocol):
-    """The purpose-built inventory capability this route reaches for."""
-
-    admin_sandboxes: AdminSandboxQueries
-    sandbox: SandboxRepository
-    host_pool: HostPoolRepository
-
-
-async def _refresh_terminal_activity(
-    detail: AdminSandboxDetail, storage: _AdminSandboxesStorage
-) -> str | None:
+async def _refresh_terminal_activity(detail: AdminSandboxDetail, storage: Storage) -> str | None:
     """Record the owning sandbox manager's current terminal census of the group.
 
     The heartbeat's can be missing or 90 seconds old. A failed probe leaves terminal activity
@@ -127,9 +117,7 @@ def _terminal_activity_needs_refresh(detail: AdminSandboxDetail) -> bool:
     )
 
 
-async def _confirm_force_delete_stopped(
-    detail: AdminSandboxDetail, storage: _AdminSandboxesStorage
-) -> str:
+async def _confirm_force_delete_stopped(detail: AdminSandboxDetail, storage: Storage) -> str:
     """Require fresh host proof that the exact retained container is stopped or dead, and idle."""
     sandbox = detail.sandbox
     host = await storage.host_pool.get_host(host=sandbox.host)
@@ -164,7 +152,7 @@ async def _confirm_force_delete_stopped(
         if exc.status_code in {401, 403}:
             message = (
                 "The owning host's sandbox manager rejected the control plane's credential. "
-                "Check in Admin > Servers that its update has finished. If the host and worker signing key "
+                "Check in Admin > Servers that its update has finished. If the server signing key "
                 "was replaced, set the server up again."
             )
         elif isinstance(exc.__cause__, httpx.TimeoutException):
@@ -244,15 +232,8 @@ async def _confirm_force_delete_stopped(
     return str(docker_status)
 
 
-def get_admin_sandbox_queries(
-    store: _AdminSandboxesStorage | None = Depends(get_storage),
-) -> AdminSandboxQueries:
-    """Expose only metadata inventory reads to the admin route."""
-    return require_store(store).admin_sandboxes
-
-
 async def admin_sandbox_deletion_available(
-    store: _AdminSandboxesStorage | None = Depends(get_storage),
+    store: Storage | None = Depends(get_storage),
 ) -> bool:
     """Whether the stored sandbox archive policy is enabled, without contacting S3."""
     archives = await S3SandboxArchiveStore.for_deployment(require_store(store).host_pool)
@@ -269,7 +250,7 @@ async def list_admin_sandboxes(
     state: SandboxStateFilter = Query("running"),
     include_archived: bool = Query(False),
     sync: bool = Query(False),
-    queries: AdminSandboxQueries = Depends(get_admin_sandbox_queries),
+    store: Storage = Depends(get_required_storage),
 ) -> AdminSandboxList | AdminSandboxInventoryPage:
     """List lifecycle metadata, defaulting to retained running containers."""
     try:
@@ -280,56 +261,59 @@ async def list_admin_sandboxes(
                 inventory_scope(state, include_archived, limit),
                 longest=LONGEST_SNAPSHOT_CURSOR,
             )
-            return await queries.inventory.read(
+            return await store.admin_sandboxes.inventory.read(
                 cursor=inventory_cursor, limit=limit, state=state, include_archived=include_archived
             )
         parsed = decode_cursor(cursor, SandboxCursor, sandbox_cursor_scope(state, include_archived))
     except ValueError as exc:
         raise HTTPException(status_code=422, detail=str(exc)) from None
-    return await queries.list_sandboxes(
+    return await store.admin_sandboxes.list_sandboxes(
         cursor=parsed, limit=limit, state=state, include_archived=include_archived
     )
 
 
-@router.get("/{sandbox_id}/trajectory", response_model=AdminSandboxTrajectoryPage)
-async def get_admin_sandbox_trajectory(
+@router.get("/{sandbox_id}/history", response_model=AdminSandboxHistoryPage)
+# COMPAT(remove-after=2027-01-31): every page that was open at the rename is closed.
+@router.get(
+    "/{sandbox_id}/trajectory", response_model=AdminSandboxHistoryPage, include_in_schema=False
+)
+async def get_admin_sandbox_history(
     sandbox_id: str,
     cursor: str | None = Query(None, max_length=2048),
     limit: int = Query(100, ge=1, le=200),
-    queries: AdminSandboxQueries = Depends(get_admin_sandbox_queries),
-) -> AdminSandboxTrajectoryPage:
+    store: Storage = Depends(get_required_storage),
+) -> AdminSandboxHistoryPage:
     """Read one sandbox's newest-first lifecycle without private session content."""
     try:
         parsed = decode_cursor(
             cursor,
-            SandboxTrajectoryCursor,
-            sandbox_trajectory_cursor_scope(sandbox_id),
+            SandboxHistoryCursor,
+            sandbox_history_cursor_scope(sandbox_id),
         )
     except ValueError as exc:
         raise HTTPException(status_code=422, detail=str(exc)) from None
-    trajectory = await queries.trajectory(sandbox_id, cursor=parsed, limit=limit)
-    if trajectory is None:
+    history = await store.admin_sandboxes.history(sandbox_id, cursor=parsed, limit=limit)
+    if history is None:
         raise HTTPException(status_code=404, detail="Sandbox not found.")
-    return trajectory
+    return history
 
 
 @router.get("/{sandbox_id}", response_model=AdminSandboxDetail)
 async def get_admin_sandbox(
     sandbox_id: str,
-    queries: AdminSandboxQueries = Depends(get_admin_sandbox_queries),
-    store: _AdminSandboxesStorage | None = Depends(get_storage),
+    store: Storage = Depends(get_required_storage),
 ) -> AdminSandboxDetail:
     """Inspect safe container metadata and its current member identities."""
-    detail = await queries.detail(sandbox_id)
+    detail = await store.admin_sandboxes.detail(sandbox_id)
     if detail is None:
         raise HTTPException(status_code=404, detail="Sandbox not found.")
     detail = AdminSandboxDetail.model_validate(detail)
     if _terminal_activity_needs_refresh(detail):
-        error = await _refresh_terminal_activity(detail, require_store(store))
+        error = await _refresh_terminal_activity(detail, store)
         if error is not None:
             detail.terminal_activity_error = error
         else:
-            refreshed = await queries.detail(sandbox_id)
+            refreshed = await store.admin_sandboxes.detail(sandbox_id)
             if refreshed is not None:
                 detail = AdminSandboxDetail.model_validate(refreshed)
     return detail
@@ -340,7 +324,7 @@ async def _set_admin_archived(
     payload: AdminSandboxArchiveRequest,
     request: Request,
     admin: str,
-    store: _AdminSandboxesStorage | None,
+    store: Storage | None,
     *,
     archived: bool,
     allow_stale_host: bool = False,
@@ -386,7 +370,7 @@ async def archive_admin_sandbox(
         description="Remove only the inventory entry when its host has no fresh heartbeat, retaining native state.",
     ),
     admin: str = Depends(verify_admin_access),
-    store: _AdminSandboxesStorage | None = Depends(get_storage),
+    store: Storage | None = Depends(get_storage),
 ) -> AdminSandboxDetail:
     """Remove a stopped or explicitly reviewed stale-host inventory entry."""
     return await _set_admin_archived(
@@ -400,7 +384,7 @@ async def restore_admin_sandbox(
     payload: AdminSandboxArchiveRequest,
     request: Request,
     admin: str = Depends(verify_admin_access),
-    store: _AdminSandboxesStorage | None = Depends(get_storage),
+    store: Storage | None = Depends(get_storage),
 ) -> AdminSandboxDetail:
     """Return a removed sandbox to inventory without changing its lifecycle."""
     return await _set_admin_archived(sandbox_id, payload, request, admin, store, archived=False)
@@ -417,7 +401,7 @@ _CHECKPOINT_RESTORE_REFUSALS = {
 
 
 async def get_checkpoint_archives(
-    store: _AdminSandboxesStorage | None = Depends(get_storage),
+    store: Storage | None = Depends(get_storage),
 ) -> S3SandboxArchiveStore:
     """The bucket checkpoints are stored in, under the stored archive policy."""
     return await S3SandboxArchiveStore.for_deployment(require_store(store).host_pool)
@@ -460,7 +444,7 @@ async def restore_admin_sandbox_checkpoint(
     payload: AdminSandboxArchiveRequest,
     request: Request,
     admin: str = Depends(verify_admin_access),
-    store: _AdminSandboxesStorage | None = Depends(get_storage),
+    store: Storage | None = Depends(get_storage),
     archives: S3SandboxArchiveStore = Depends(get_checkpoint_archives),
 ) -> AdminSandboxDetail:
     """Let a lost sandbox be restored again, while its checkpoint is still in S3."""
@@ -493,7 +477,7 @@ async def stop_admin_sandbox(
     payload: AdminSandboxStopRequest,
     request: Request,
     admin: str = Depends(verify_admin_access),
-    store: _AdminSandboxesStorage | None = Depends(get_storage),
+    store: Storage | None = Depends(get_storage),
 ) -> AdminSandboxDetail:
     """Request a fenced idle stop; the owning host confirms it asynchronously."""
     storage = require_store(store)
@@ -567,7 +551,7 @@ async def delete_admin_sandbox(
     discard: bool = Query(False),
     admin: str = Depends(verify_admin_access),
     archive_available: bool = Depends(admin_sandbox_deletion_available),
-    store: _AdminSandboxesStorage | None = Depends(get_storage),
+    store: Storage | None = Depends(get_storage),
 ) -> AdminSandboxDetail:
     """Queue deletion, with fail-closed recovery for a stale running or dead container."""
     if not archive_available and not discard:

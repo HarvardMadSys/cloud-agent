@@ -156,10 +156,17 @@ const ANSWERS: Record<string, unknown> = {
   '/admin/agent/settings': settings(),
   '/admin/agent/queue-status': answerTo('queue', 'many'),
   '/admin/agent/overview': answerTo('overview', 'many'),
-  '/admin/agent/overview/top-users': answerTo('topUsers', 'many'),
   '/admin/agent/overview/security-checks': answerTo('security', 'many'),
   '/admin/agent/servers': answerTo('servers', 'many'),
   '/admin/agent/runner-hosts': answerTo('hosts', 'many'),
+  '/admin/agent/runtime-upgrades': answerTo('upgrades', 'many'),
+  ...Object.fromEntries(
+    ['claude-code', 'codex'].map((runtime) => [
+      `/admin/agent/runtime-upgrades/${runtime}/versions`,
+      { runtime, versions: [], deprecated: null, error: null },
+    ]),
+  ),
+  '/admin/agent/runner-hosts/compute-000/capacity-history': answerTo('capacityHistory', 'many'),
   '/admin/agent/compute-providers': answerTo('providers', 'many'),
   '/admin/agent/compute-connections': answerTo('connections', 'many'),
   '/admin/agent/compute-operations': answerTo('operations', 'many'),
@@ -233,7 +240,15 @@ const ANSWERS: Record<string, unknown> = {
     sandbox_id: sandbox.id,
     failure: { reason: 'agent_exited', exit_code: 137 },
   },
-  '/admin/agent/sandboxes/sandbox-1/trajectory': {
+  '/admin/agent/sandboxes/sandbox-1': {
+    sandbox,
+    members: [],
+    deletion_attempts: [],
+    latest_checkpoint: null,
+    terminal_activity_error: null,
+    observed_at: iso(0),
+  },
+  '/admin/agent/sandboxes/sandbox-1/history': {
     sandbox,
     members: [],
     member_history_count: 0,
@@ -259,13 +274,14 @@ export const ADMIN_TABS = [
     heading: 'Audit log',
     answered: 'Paused new work on runner-a',
   },
-  { name: 'Servers', path: '/admin/hosts', heading: 'Servers', answered: 'cloudlab-node-7' },
+  { name: 'Servers', path: '/admin/servers', heading: 'Servers', answered: 'cloudlab-node-7' },
   {
     name: 'Sandboxes',
     path: '/admin/sandboxes',
     heading: 'Sandboxes',
     answered: 'Fix the flaky scheduler test 1',
   },
+  { name: 'Agents', path: '/admin/agents', heading: 'Agents', answered: 'Default (2.1.0)' },
   {
     name: 'Models',
     path: '/admin/models',
@@ -288,13 +304,21 @@ export const ADMIN_TABS = [
   },
 ] as const;
 
-/** The pages of one account, team, session, turn and sandbox, in the same terms. */
+/** The pages of one account, team, session, turn, sandbox and server, in the same terms. */
 export const ADMIN_DETAILS = [
   { name: 'Account', path: `/admin/users/${account(0).id}`, answered: 'Connected credentials' },
   { name: 'Team', path: '/admin/users/teams/ateam_1', answered: LONG },
   { name: 'Session', path: '/admin/sessions/thread_1', answered: LONG },
   { name: 'Turn', path: '/admin/runs/ajob_1', answered: 'It exited with code 137' },
   { name: 'Sandbox', path: '/admin/sandboxes/sandbox-1', answered: LONG },
+  { name: 'Server', path: '/admin/servers/alloc-0', answered: 'exp-0' },
+  { name: 'Server settings', path: '/admin/servers/alloc-0/settings', answered: 'Turns at once' },
+  { name: 'Server lease', path: '/admin/servers/alloc-0/lease', answered: 'Save renewal policy' },
+  {
+    name: 'Server history',
+    path: '/admin/servers/alloc-0/history',
+    answered: 'Paused new work on runner-a',
+  },
 ];
 
 /**

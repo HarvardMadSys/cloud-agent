@@ -9,10 +9,11 @@ from __future__ import annotations
 import json
 import logging
 import re
-from datetime import timedelta
+from datetime import datetime, timedelta
 from itertools import pairwise
 from typing import TYPE_CHECKING, Any, Final, Literal, Protocol
 
+from cloud_agent_shared.runtime_catalog import runtime_definition
 from cloud_agent_shared.storable_text import storable_text
 from cloud_agent_shared.subscriptions import SIGN_IN_WAITING, SIGNED_IN
 from cloud_agent_shared.text_tokens import estimate_from_counts
@@ -29,10 +30,10 @@ from cloud_agent_shared.trajectory.events.codex_notifications import (
 from cloud_agent_shared.trajectory.facts import is_count, is_integer, is_name
 from cloud_agent_shared.trajectory.records import ATTEMPT, End, Grow, Note, Open, known_time
 from cloud_agent_shared.trajectory.spans import Span, apply
+from cloud_agent_shared.trajectory.stages import MAX_STAGES, STAGE_NAMES, STARTUP, STARTUP_FACTS
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Iterable, Mapping
-    from datetime import datetime
 
     from cloud_agent_shared.trajectory.facts import Kind
     from cloud_agent_shared.trajectory.records import Clock, Ending, Record, State
@@ -64,15 +65,13 @@ _TOKENS: Final = {
     "cache_write_tokens": ("cache_creation_input_tokens", "cache_write_tokens"),
     "reasoning_tokens": ("reasoning_output_tokens",),
 }
-#: The counts that add up to all the input of a model call, cached or not, by runtime. A provider
-#: without a cache leaves its counts out. Of a runtime that is not here, nobody has checked what it
-#: counts.
-_PROMPT: Final[Mapping[str, tuple[str, ...]]] = {
-    **dict.fromkeys(("codex", "grok"), ("input_tokens",)),
-    **dict.fromkeys(
-        ("antigravity", "claude-code", "kilo", "opencode", "pi"),
-        ("input_tokens", "cache_read_tokens", "cache_write_tokens"),
-    ),
+#: The counts that add up to all the input of a model call, cached or not, by what its runtime
+#: counts as input (``RuntimeDefinition.input_counts``). A provider without a cache leaves its
+#: counts out.
+_PROMPT: Final[Mapping[str | None, tuple[str, ...]]] = {
+    None: (),
+    "inclusive": ("input_tokens",),
+    "disjoint": ("input_tokens", "cache_read_tokens", "cache_write_tokens"),
 }
 #: The payload keys that name another record's span. A reader needs the spans they name.
 _NAMING: Final = (
@@ -96,12 +95,10 @@ _FACTS_OF_A_REQUEST: Final = (
 _WORDS: Final = ("text", "content", "summary_text", "detail", "message")
 #: Claude Code's tool that has a skill's text put into the conversation.
 _SKILL: Final = "Skill"
-#: Where the result of a failed command says its exit code in words only: Claude Code on the first
-#: line, and pi on the last, of a text that may be kept as JSON.
-_EXIT_CODE_IN_WORDS: Final = {
-    "claude-code": re.compile(r"\AExit code (\d{1,9})(?:\n|\Z)"),
-    "pi": re.compile(r'Command exited with code (\d{1,9})(?:"\}\])?\Z'),
-}
+#: What the tools that read or stop work in the background call the id of it.
+_TASK_KEYS: Final = ("task_id", "shell_id", "bash_id")
+#: The characters at the end of a result among which its exit code is looked for.
+_LAST_WORDS: Final = 80
 #: The phase of the owner's Stop: what is cut after it did not fail.
 OWNER_STOPPED: Final = "cancelled_by_owner"
 #: A phase that ends what another began.
@@ -172,7 +169,10 @@ class EventReader:
         self._queues_calls = runtime == _QUEUES_CALLS
         self._names_blocks = runtime == _NAMES_BLOCKS
         self._runtime = runtime
-        self._prompt = _PROMPT.get(runtime)
+        definition = runtime_definition(runtime)
+        self._exit_code_line = definition.exit_code_line if definition else None
+        self._background = definition.background_commands if definition else None
+        self._prompt = _PROMPT[definition.input_counts if definition else None]
         self._last_no = last_no
         self._at: datetime | None = None
         self._clock: Clock = "read"
@@ -359,7 +359,7 @@ class EventReader:
         }
         counts = {fact: count for fact, count in found.items() if count is not None}
         # No call has an empty input: 0 is a size that the provider did not tell.
-        prompt = sum(counts.get(part, 0) for part in self._prompt or ())
+        prompt = sum(counts.get(part, 0) for part in self._prompt)
         if prompt and "input_tokens" in counts:
             counts["prompt_tokens"] = prompt
         return counts
@@ -470,6 +470,7 @@ class EventReader:
             output=payload.get("output") if over else None,
             facts={
                 "call_id": payload.get("id"),
+                "about_task": self._named_task(payload),
                 "server": payload.get("mcp_server"),
                 "status": status,
                 "input_truncated": payload.get("truncated"),
@@ -486,26 +487,61 @@ class EventReader:
             return self._other(event_type, payload)
         said = _Said(payload, "tool_use_id", "is_error", "content", "exit_code", "truncated")
         content = payload.get("content")
-        if _goes_on(payload):
-            ended = call.facts.get("status")
-            if ended is not None:
-                # The work was over before the call returned.
-                told = {**payload, "native_tool_status": ended}
-                self._end_call(call, told, output=content, data=said.else_)
-                return None
+        task_id = _started_task(payload)
+        if task_id is not None:
             self._write(Grow(no=call.no, at=self._at, text=str(content or "")))
             returned = {
+                "task_id": task_id,
                 "returned_ms": self._since(call),
                 "output_truncated": payload.get("truncated"),
             }
             self._write(Note(no=call.no, at=self._at, facts=_held(returned), data=said.else_))
+            ended = call.facts.get("status")
+            if ended is not None:
+                # The work was over before the call returned.
+                self._end_call(call, {"native_tool_status": ended}, output=None, data={})
             return None
         # Nothing at the end leaves what the call printed as it ran.
         self._end_call(call, payload, output=content or None, data=said.else_)
+        self._end_named_task(call, payload)
         return None
 
+    def _named_task(self, payload: Mapping[str, Any]) -> str | None:
+        """The id of the work in the background that a call is to read or to stop."""
+        tool, given = str(payload.get("name")).lower(), payload.get("input")
+        tools = self._background
+        if tools is None or tool not in (*tools.read_tools, *tools.stop_tools):
+            return None
+        named = (given.get(key) for key in _TASK_KEYS) if isinstance(given, dict) else ()
+        return next(filter(is_name, named), None)
+
+    def _end_named_task(self, call: Span, payload: Mapping[str, Any]) -> None:
+        """End the work that ``call`` stopped, or read and found to be over."""
+        tools, task_id = self._background, call.facts.get("about_task")
+        work = next(
+            (
+                span
+                for span in self._running.values()
+                if "returned_ms" in span.facts and span.facts.get("task_id") == task_id
+            ),
+            None,
+        )
+        if tools is None or task_id is None or work is None or payload.get("is_error"):
+            return
+        if str(call.name).lower() in tools.stop_tools:
+            self._end_call(work, {"native_tool_status": "stopped"}, output=None, data={})
+        elif (status := _status_of_task(payload)) in tools.ends:
+            # That the work is over does not say since when.
+            self._end_call(work, {"native_tool_status": status}, output=None, data={}, at=None)
+
     def _end_call(
-        self, call: Span, payload: Mapping[str, Any], *, output: Any, data: Mapping[str, Any]
+        self,
+        call: Span,
+        payload: Mapping[str, Any],
+        *,
+        output: Any,
+        data: Mapping[str, Any],
+        at: datetime | Literal["now"] | None = "now",
     ) -> None:
         truncated = payload.get("truncated")
         if truncated is None and output is not None and call.facts.get("output_truncated"):
@@ -520,7 +556,7 @@ class EventReader:
         self._write(
             End(
                 no=call.no,
-                at=self._at,
+                at=self._at if at == "now" else at,
                 state=state,
                 output=output,
                 facts=_held(facts),
@@ -534,10 +570,13 @@ class EventReader:
         code, content = payload.get("exit_code"), payload.get("content")
         if is_integer(code):
             return code
-        in_words = _EXIT_CODE_IN_WORDS.get(self._runtime)
-        if in_words is None or payload.get("is_error") is not True or not isinstance(content, str):
+        line = self._exit_code_line
+        if line is None or payload.get("is_error") is not True or not isinstance(content, str):
             return None
-        said = in_words.search(content)
+        if line.at_end:
+            said = re.search(line.pattern, content[-_LAST_WORDS:])
+        else:
+            said = re.match(line.pattern, content)
         return int(said[1]) if said else None
 
     def _end_agent(self, agent: int) -> None:
@@ -628,11 +667,16 @@ class EventReader:
         said = _Said(payload, "phase", "tool_use_id")
         status = payload.get("status")
         if call is None:
-            # Its call was made in an earlier turn.
             known = self._having("call_id", call_id)
             if known is not None:
                 self._end_agent(known.no)
-            return self._other(event_type, payload, state=self._ending(payload))
+                if known.facts.get("task_id") == payload.get("task_id"):
+                    # The agent stopped it, or read that it was over.
+                    self._write(Note(no=known.no, at=self._at, data=said.else_))
+                    return None
+            # Its call was made in an earlier turn.
+            told_of = {"call_id": call_id, "task_id": payload.get("task_id")}
+            return self._other(event_type, payload, state=self._ending(payload), facts=told_of)
         if "returned_ms" not in call.facts:
             # What the call returned is still to come, and ends it.
             ended = {"status": status or "completed"}
@@ -686,6 +730,70 @@ class EventReader:
             data=_Said(payload, "model", "outcome", "duration_ms", *facts).else_,
         )
 
+    # ── the startup ───────────────────────────────────────────────────────
+
+    def _stage(self, event_type: str, payload: Mapping[str, Any]) -> None:
+        """What ran inside a stage of the turn's startup, that it ended, and what began then."""
+        del event_type
+        told, held = payload.get("stages"), payload.get("facts")
+        self._stages_within(payload.get("within"), told if isinstance(told, list) else [])
+        ended = self._open_stage(payload.get("ended"))
+        if ended is not None:
+            state = self._ending({"status": payload.get("state")})
+            self._end_stage(ended, state, held if isinstance(held, dict) else {})
+        if is_name(payload.get("began")):
+            self._open_a_stage(payload["began"], parent=self._startup())
+
+    def _end_stage(self, ended: Span, state: Ending, facts: Mapping[str, Any]) -> None:
+        """End a stage. What is still under way as the startup ends, ends with it."""
+        under_way = [span for span in self._running.values() if span.kind == "stage"]
+        for span in reversed(under_way) if ended.name == STARTUP else ():
+            if span.no != ended.no:
+                self._write(End(no=span.no, at=self._at, state=state))
+        known = _held({name: facts.get(name) for name in STARTUP_FACTS})
+        self._write(End(no=ended.no, at=self._at, state=state, facts=known))
+
+    def _stages_within(self, name: object, told: list[Any]) -> None:
+        """Those that were timed on their own, each after the one it was inside."""
+        around = self._open_stage(name)
+        outer = around.no if around is not None else self._startup()
+        #: By its place in ``told``.
+        numbers: dict[int, int] = {}
+        for place, stage in enumerate(told[:MAX_STAGES]):
+            if not isinstance(stage, dict):
+                continue
+            began, length = _moment(stage.get("started_at")), stage.get("duration_ms")
+            if not is_name(stage.get("name")) or began is None or not is_count(length):
+                continue
+            inside = stage.get("within")
+            numbers[place] = self._open_a_stage(
+                stage["name"],
+                at=began,
+                parent=numbers.get(inside, outer) if is_count(inside) else outer,
+                state=self._failed() if stage.get("state") == "failed" else "done",
+                duration_ms=min(length, _LONGEST_MS),
+            )
+
+    def _open_a_stage(self, name: str, **fields: Any) -> int:
+        """Open a stage. A name that is not known, of a newer host, is only noted beside it."""
+        if name in STAGE_NAMES:
+            return self._open("stage", name=name, **fields)
+        return self._open("stage", data={"name": name}, **fields)
+
+    def _open_stage(self, name: object) -> Span | None:
+        """The open stage that ``name`` says, which has none if the name is not known."""
+        if not is_name(name):
+            return None
+        known = name if name in STAGE_NAMES else None
+        for span in reversed(self._running.values()):
+            if span.kind == "stage" and span.name == known:
+                return span
+        return None
+
+    def _startup(self) -> int:
+        startup = self._open_stage(STARTUP)
+        return startup.no if startup is not None else ATTEMPT
+
     def _message(self, event_type: str, payload: Mapping[str, Any]) -> None:
         """A message the owner sent into the turn."""
         del event_type
@@ -711,6 +819,7 @@ class EventReader:
         payload: Mapping[str, Any],
         *,
         state: Ending | Literal["open"] | None = None,
+        facts: Mapping[str, Any] | None = None,
     ) -> None:
         """Anything without a kind of its own: an event with all that it said."""
         agent = self._agent(payload)
@@ -741,7 +850,7 @@ class EventReader:
             agent=agent,
             state=state or ("failed" if failed else "done"),
             output=output,
-            facts={**tokens, "output_truncated": payload.get("truncated")},
+            facts={**tokens, **(facts or {}), "output_truncated": payload.get("truncated")},
             data=said.else_,
         )
 
@@ -939,6 +1048,13 @@ def _stored_as_told(
     return bridge_event(payload) if runtime is None or runtime in _TEXTS_AT_THE_END else None
 
 
+def _moment(told: object) -> datetime | None:
+    try:
+        return known_time(datetime.fromisoformat(told)) if isinstance(told, str) else None
+    except ValueError:
+        return None
+
+
 def _held(facts: Mapping[str, Any]) -> dict[str, Any]:
     return {name: value for name, value in facts.items() if value is not None}
 
@@ -974,14 +1090,27 @@ def _end_of(span: Span | None) -> datetime | None:
     return span.started_at + timedelta(milliseconds=span.duration_ms)
 
 
-def _goes_on(payload: Mapping[str, Any]) -> bool:
-    """Whether a result only says that its call works on in the background (Claude Code)."""
+def _started_task(payload: Mapping[str, Any]) -> str | None:
+    """The id of the work in the background, if a result only says that its call goes on there.
+
+    Claude Code alone tells of that.
+    """
     told = payload.get("structured_output")
     if not isinstance(told, dict) or payload.get("is_error"):
-        return False
-    return is_name(told.get("backgroundTaskId")) or (
-        told.get("status") == "async_launched" and is_name(told.get("agentId"))
-    )
+        return None
+    started = told.get("backgroundTaskId")
+    if not is_name(started) and told.get("status") == "async_launched":
+        started = told.get("agentId")
+    return started if is_name(started) else None
+
+
+def _status_of_task(payload: Mapping[str, Any]) -> str | None:
+    """How a call found the work that it read, in Claude Code's words now or in earlier ones."""
+    told = payload.get("structured_output")
+    if not isinstance(told, dict):
+        return None
+    status = task.get("status") if isinstance(task := told.get("task"), dict) else None
+    return status or told.get("status")
 
 
 _READERS: Final[dict[str, Callable[[EventReader, str, Mapping[str, Any]], None]]] = {
@@ -995,5 +1124,6 @@ _READERS: Final[dict[str, Callable[[EventReader, str, Mapping[str, Any]], None]]
     "error": EventReader._error,
     "user_message": EventReader._message,
     "model_request": EventReader._request,
+    "stage": EventReader._stage,
     "raw": EventReader._raw,
 }

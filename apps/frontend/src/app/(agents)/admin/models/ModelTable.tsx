@@ -4,7 +4,7 @@ import { useRef, useState } from 'react';
 
 import { useSignedInAccount } from '@/components/providers/AuthProvider';
 import { ModelStatusList } from '@/components/features/settings/ModelStatusList';
-import { connectionAgentNames } from '@/components/features/settings/modelConnectionDisplay';
+import { connectionAgentNames } from '@/components/features/agents/models/modelConnectionDisplay';
 import { useT } from '@/components/providers/LocaleProvider';
 import { About } from '@/components/ui/About';
 import { Bone } from '@/components/ui/Bone';

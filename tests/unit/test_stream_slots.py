@@ -19,6 +19,7 @@ from typing import Any
 import pytest
 from fastapi import HTTPException
 from tests.support.observers import open_streams
+from tests.support.refusals import raises_http
 from tests.support.storage import partial_storage
 
 from cloud_agent.api import _stream_slots, changes, turn_stream
@@ -193,7 +194,7 @@ async def test_the_trajectory_stream_route_shares_the_same_count():
         await _turn_stream("ajob_3")
     assert refused.value.status_code == 429
     # Ownership is decided first: someone else's job is still a 404, not a 429.
-    with pytest.raises(HTTPException) as hidden:
+    with raises_http() as hidden:
         await _turn_stream("ajob_4", user_id="stream-slots-intruder")
     assert hidden.value.status_code == 404
     for stream in (first, second):

@@ -12,6 +12,7 @@ from tests.support.trajectory_reader import TrajectoryReader
 from cloud_agent.api import trajectories, turn_stream
 from cloud_agent.api._owner_auth import authenticate_agent_owner
 from cloud_agent.schemas.trajectory import AgentAttemptRecords, AgentThreadTrajectory
+from cloud_agent.storage._sql.trajectory_events import forget_records
 
 if TYPE_CHECKING:
     from tests.integration.servers.test_pending_message_queue import Api
@@ -238,5 +239,49 @@ async def test_a_place_that_cannot_be_is_refused(reads: Api, asked: str) -> None
 async def test_a_turn_that_has_not_begun_has_no_attempts(reads: Api) -> None:
     job = await reads.create()
     assert await _page(reads, job["id"]) == {"attempts": [], "next": None}
-    records = await reads.client.get(f"/v1/agent/jobs/{job['id']}/attempts/1/records")
-    assert records.json() == {"records": [], "has_more": False}
+    for part in ("records", "trajectory?kind=tool"):
+        answer = await reads.client.get(f"/v1/agent/jobs/{job['id']}/attempts/1/{part}")
+        assert answer.status_code == 404
+
+
+async def test_a_turn_whose_log_is_not_whole_says_so_until_it_is_made(reads: Api) -> None:
+    """A control plane of an earlier release stored part of it, and left no records of that."""
+    job = await reads.create()
+    turn = await reads.start(job)
+    attempt_id = turn["attempt_id"]
+    await _send(reads, turn, *_ANSWER[:2])
+    async with reads.pool.acquire() as conn, conn.transaction():
+        await forget_records(conn, attempt_id)
+    await _send(reads, turn, *_ANSWER[2:], start=3)
+    await reads.finish(turn)
+    url = f"/v1/agent/jobs/{job['id']}/attempts/{attempt_id}/trajectory?kind=tool"
+
+    [log] = (await _page(reads, job["id"]))["attempts"]
+    told = await _stream(reads, job["id"], params={"after": f"{attempt_id}.2"})
+    alone = (await reads.client.get(url)).json()
+
+    assert (log["status"], log["whole"], log["seq"], log["spans"]) == ("finished", False, 0, [])
+    assert (log["tool_time_ms"], alone["whole"], alone["spans"]) == (None, False, [])
+    assert [name for name, _, _ in told] == ["attempt", "turn"]
+    assert told[0][2]["whole"] is False
+
+    await reads.store.trajectory_conversion.convert(before=None, window=100, max_events=10_000)
+
+    [log] = (await _page(reads, job["id"]))["attempts"]
+    assert (log["whole"], len(log["spans"])) == (True, 4)
+    assert len((await reads.client.get(url)).json()["spans"]) == 1
+
+
+async def test_a_log_that_is_lost_between_two_pages_is_told_of_on_the_second(reads: Api) -> None:
+    """Its reader holds the first part of a log that is gone."""
+    job = await reads.create()
+    turn = await reads.start(job)
+    await _send(reads, turn, *_ANSWER)
+    first = await _page(reads, job["id"], limit=2)
+    async with reads.pool.acquire() as conn, conn.transaction():
+        await forget_records(conn, turn["attempt_id"])
+
+    second = await _page(reads, job["id"], before=first["next"])
+
+    [log] = second["attempts"]
+    assert (log["whole"], log["seq"], log["spans"], second["next"]) == (False, 0, [], None)

@@ -11,7 +11,7 @@ import {
   type SkillSummaryApi,
 } from '@/lib/api/skills';
 import { useAction } from '@/lib/useAction';
-import { SkillDialog, SkillErrorMessage, SKILL_BUTTON } from './SkillDialog';
+import { SkillDialog, SkillErrorMessage } from './SkillDialog';
 import { SkillDefault } from './SkillDefault';
 import { SkillEditor } from './SkillEditor';
 import { SkillImportDialog } from './SkillImportDialog';
@@ -22,7 +22,8 @@ import {
   SettingsGroup,
   SettingsRow,
   SettingsSection,
-} from '@/components/features/settings/layout';
+} from '@/components/ui/SettingsRows';
+import { Button } from '@/components/ui/Button';
 import { RetryNotice } from '@/components/ui/RetryNotice';
 import { LoadingLine } from '@/components/ui/LoadingLine';
 import { CodeBox } from '@/components/ui/CodeBox';
@@ -54,49 +55,33 @@ function SkillDetailsFooter({
         <p className="w-full pb-2 text-sm leading-6 text-secondary">
           {t('skillLibrary.confirmRemove')}
         </p>
-        <button type="button" disabled={busy} onClick={onCancelRemove} className={SKILL_BUTTON}>
+        <Button disabled={busy} onClick={onCancelRemove}>
           {t('skills.cancel')}
-        </button>
-        <button
-          type="button"
-          aria-disabled={busy}
-          aria-busy={busy}
-          onClick={onConfirmRemove}
-          className="ui-button ui-button-danger ui-button-held"
-        >
+        </Button>
+        <Button look="danger" busy={busy} onClick={onConfirmRemove}>
           {t(busy ? 'skillLibrary.removing' : 'skillLibrary.confirmRemoval')}
-        </button>
+        </Button>
       </>
     );
   }
   return (
     <>
-      <button
-        type="button"
+      <Button
+        look="ghost"
         disabled={busy}
         onClick={onStartRemove}
-        className="ui-button ui-button-ghost mr-auto text-status-error"
+        className="mr-auto text-status-error"
       >
         {t('skillLibrary.remove')}
-      </button>
+      </Button>
       {skill.source !== 'github' ? (
-        <button
-          type="button"
-          disabled={busy}
-          onClick={() => onEdit(skill)}
-          className={SKILL_BUTTON}
-        >
+        <Button disabled={busy} onClick={() => onEdit(skill)}>
           {t('skillLibrary.edit')}
-        </button>
+        </Button>
       ) : null}
-      <button
-        type="button"
-        disabled={busy}
-        onClick={onClose}
-        className="ui-button ui-button-primary"
-      >
+      <Button look="primary" disabled={busy} onClick={onClose}>
         {t('skillLibrary.done')}
-      </button>
+      </Button>
     </>
   );
 }
@@ -216,17 +201,16 @@ function SkillDetails({
       ) : null}
       <SkillErrorMessage message={error} />
       {error ? (
-        <button
-          type="button"
+        <Button
           onClick={() => {
             setRemoving(false);
             setRetry((value) => value + 1);
           }}
           disabled={busy}
-          className={`${SKILL_BUTTON} mt-3`}
+          className="mt-3"
         >
           {t('skillLibrary.refresh')}
-        </button>
+        </Button>
       ) : null}
     </SkillDialog>
   );
@@ -291,22 +275,12 @@ export function SkillsSection() {
         }
         action={
           <>
-            <button
-              type="button"
-              onClick={() => setDialog({ kind: 'import' })}
-              disabled={loading}
-              className="ui-button ui-button-ghost"
-            >
+            <Button look="ghost" onClick={() => setDialog({ kind: 'import' })} disabled={loading}>
               {t('skillLibrary.import')}
-            </button>
-            <button
-              type="button"
-              onClick={() => setDialog({ kind: 'create' })}
-              disabled={loading}
-              className="ui-button ui-button-secondary"
-            >
+            </Button>
+            <Button onClick={() => setDialog({ kind: 'create' })} disabled={loading}>
               {t('skillLibrary.create')}
-            </button>
+            </Button>
           </>
         }
       >

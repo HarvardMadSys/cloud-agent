@@ -8,7 +8,7 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING, Any, ClassVar
 
-from fastapi import Depends, HTTPException, Query, Request
+from fastapi import Depends, Query, Request
 
 from cloud_agent.api._admin_router import admin_router
 from cloud_agent.api._admitted_bodies import AdmittedBodyRoute
@@ -67,6 +67,7 @@ from cloud_agent.schemas.compute_views import (
     ComputeServerSnapshot,
     ComputeSignInKey,
 )
+from cloud_agent.workers.process_services import MainServices, services_of
 
 if TYPE_CHECKING:
     from pydantic import BaseModel
@@ -100,12 +101,7 @@ class _DeploymentProfileRoute(ComputeSensitiveRoute, AdmittedBodyRoute):
 
 def get_compute_commands(request: Request) -> ComputeCommands:
     """The stable control plane owns adapters, encrypted credentials and workers."""
-    commands = getattr(request.app.state, "compute_commands", None)
-    if commands is None:
-        raise HTTPException(
-            status_code=503, detail="Compute resource management is not configured."
-        )
-    return commands
+    return services_of(request.app, MainServices).compute_commands
 
 
 async def _audit(request: Request, actor: str, action: str, **identifiers: str) -> None:
@@ -236,7 +232,9 @@ async def create_automatic_setup(
     commands: ComputeCommands = Depends(get_compute_commands),
 ) -> dict[str, Any]:
     """Generate recoverable encrypted setups through explicitly selected SSH access."""
-    result = await commands.create_automatic_setup(payload)
+    result = await commands.create_automatic_setup(
+        payload, actor_id=actor, admin_ip=get_client_ip(request)
+    )
     await _audit(
         request,
         actor,
@@ -263,7 +261,7 @@ async def cloudlab_defaults(
     commands: ComputeCommands = Depends(get_compute_commands),
 ) -> dict[str, Any]:
     """Read non-secret defaults for new CloudLab servers."""
-    return {"defaults": await commands.provider_defaults("cloudlab")}
+    return await commands.saved_provider_defaults("cloudlab")
 
 
 @router.put("/compute-defaults/cloudlab", **_answers(CloudLabDefaultsResponse))
@@ -274,10 +272,9 @@ async def set_cloudlab_defaults(
     commands: ComputeCommands = Depends(get_compute_commands),
 ) -> dict[str, Any]:
     """Replace non-secret defaults for new CloudLab servers."""
-    defaults = await commands.set_provider_defaults(
+    return await commands.set_provider_defaults(
         "cloudlab", payload, actor_id=actor, admin_ip=get_client_ip(request)
     )
-    return {"defaults": defaults}
 
 
 @router.get("/compute-defaults/chameleon", **_answers(ChameleonDefaultsResponse))
@@ -286,7 +283,7 @@ async def chameleon_defaults(
     commands: ComputeCommands = Depends(get_compute_commands),
 ) -> dict[str, Any]:
     """Read non-secret defaults for new Chameleon servers and auto-scaling policies."""
-    return {"defaults": await commands.provider_defaults("chameleon")}
+    return await commands.saved_provider_defaults("chameleon")
 
 
 @router.put("/compute-defaults/chameleon", **_answers(ChameleonDefaultsResponse))
@@ -297,10 +294,9 @@ async def set_chameleon_defaults(
     commands: ComputeCommands = Depends(get_compute_commands),
 ) -> dict[str, Any]:
     """Replace non-secret defaults for new Chameleon servers and auto-scaling policies."""
-    defaults = await commands.set_provider_defaults(
+    return await commands.set_provider_defaults(
         "chameleon", payload, actor_id=actor, admin_ip=get_client_ip(request)
     )
-    return {"defaults": defaults}
 
 
 @router.get("/compute-autoscaling/cloudlab")

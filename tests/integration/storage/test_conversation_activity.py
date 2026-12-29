@@ -83,7 +83,7 @@ async def test_a_turns_writes_move_its_conversation_and_a_heartbeat_does_not(
     assert answered is not None and answered > claimed
     await _settled(job_pool, job_store, job["id"])
     assert await job_store.attempt_commands.transition(
-        job_id=job["id"], **fence, from_states=("running",), to_state="succeeded"
+        job_id=job["id"], **fence, to_state="succeeded"
     )
     finished = await _activity(job_pool, thread_id)
     assert finished is not None and finished > answered
@@ -117,7 +117,6 @@ async def test_a_follow_up_and_its_cancel_move_the_conversation(job_pool, job_st
         job_id=job["id"],
         attempt_id=claim["attempt_id"],
         lease_generation=claim["lease_generation"],
-        from_states=("running",),
         to_state="succeeded",
     )
     finished = await _activity(job_pool, job["thread_id"])

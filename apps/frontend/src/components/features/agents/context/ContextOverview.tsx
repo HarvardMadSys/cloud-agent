@@ -11,24 +11,11 @@ import type { ContextPointApi, ThreadContextApi } from '@/lib/api/agents';
 import type { Translator } from '@/lib/i18n/translate';
 import { formatTokens } from '@/lib/metricFormat';
 import { CardInfo } from './CardInfo';
-import { mergeCompactions } from './contextEventsPresent';
 import { signedTokens } from './contextPresent';
 import { recentGrowth, type Growth } from './dashboard/insights';
 import { requestSize } from './requestSize';
 
 type SizedPoint = Pick<ContextPointApi, 'prompt_tokens' | 'turn_no'>;
-
-/** How many compactions the conversation had, as its events list counts them, and the last one. */
-function compactionsOf(view: ThreadContextApi): { count: number; lastTurn: number | null } {
-  const merged = mergeCompactions(view.events, view.compactions);
-  const last = merged.items
-    .filter(({ event }) => event.kind === 'compaction' && !event.superseded)
-    .at(-1);
-  return {
-    count: Math.max(view.event_counts.compaction, merged.compactions),
-    lastTurn: last?.event.turn_no ?? null,
-  };
-}
 
 function roomNote(growth: Growth | null, compactedAfter: boolean, t: Translator): string {
   if (compactedAfter) return t('context.growth.compacted');
@@ -41,14 +28,16 @@ function roomNote(growth: Growth | null, compactedAfter: boolean, t: Translator)
 
 export function ContextOverview({ view }: { view: ThreadContextApi }) {
   const { t, locale } = useLocale();
-  // With nothing observed, a count of requests is unknown, not 0.
-  const observed = view.coverage.attempts_observed > 0;
-  const subagent = view.coverage.subagent_requests;
+  const compactions = view.event_counts.compaction;
+  const lastCompaction = view.events.findLast((e) => e.kind === 'compaction' && !e.superseded);
+  // With nothing observed, a count is unknown, not 0.
+  const observed = view.main_requests > 0 || compactions > 0;
+  const count = (value: number) => (observed ? value.toLocaleString(locale) : '—');
+  const subagent = view.subagent_requests;
   const run = (point: SizedPoint) => t('context.peakDetail', { turn: point.turn_no });
   // Requests were made, and none of them had its size reported.
-  const unsized = view.coverage.main_requests > 0 ? t('context.sizeNotReported') : '—';
+  const unsized = view.main_requests > 0 ? t('context.sizeNotReported') : '—';
   const live = view.latest?.turn_active ? view.latest : null;
-  const compactions = compactionsOf(view);
   const compactedAfter = view.latest?.compacted_after === true;
   const growth = compactedAfter ? null : recentGrowth(view.requests);
   return (
@@ -56,7 +45,7 @@ export function ContextOverview({ view }: { view: ThreadContextApi }) {
       <StatStrip label={t('context.overview')}>
         <Stat
           label={t('context.requests')}
-          value={observed ? view.coverage.main_requests.toLocaleString(locale) : '—'}
+          value={count(view.main_requests)}
           note={
             observed && subagent > 0
               ? t('context.requestsDetail', { count: subagent.toLocaleString(locale) })
@@ -67,16 +56,12 @@ export function ContextOverview({ view }: { view: ThreadContextApi }) {
           label={t('context.peak')}
           value={view.peak ? requestSize(view.peak.prompt_tokens, t) : unsized}
           note={view.peak ? run(view.peak) : undefined}
-          words={!view.peak && view.coverage.main_requests > 0}
+          words={!view.peak && view.main_requests > 0}
         />
         <Stat
           label={t('context.compactions')}
-          value={observed ? compactions.count.toLocaleString(locale) : '—'}
-          note={
-            compactions.lastTurn === null
-              ? undefined
-              : t('context.compactionsLast', { turn: compactions.lastTurn })
-          }
+          value={count(compactions)}
+          note={lastCompaction && t('context.compactionsLast', { turn: lastCompaction.turn_no })}
         />
         <Stat
           label={<GrowthLabel noted={view.requests.length > 0} />}

@@ -24,6 +24,7 @@ from tests.support.owners import (
     on_connection,
     use_session_secret,
 )
+from tests.support.services import use_services
 from tests.support.start_fences import fenced
 
 from cloud_agent.accounts.agent_access import AgentAccess
@@ -85,6 +86,7 @@ def _build_app(store, *, role: str = "admin", claim_auth: bool = True):
     from cloud_agent.api.deps import get_agent_app_credentials, get_owner_directory
 
     app = FastAPI()
+    use_services(app)
     app.include_router(agent_jobs_router.router)
     app.include_router(trajectories.router)
     install_domain_errors(app)

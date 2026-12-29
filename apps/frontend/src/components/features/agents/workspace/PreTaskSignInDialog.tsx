@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { useT } from '@/components/providers';
+import { Button } from '@/components/ui/Button';
 import { DialogFrame } from '@/components/ui/DialogFrame';
 import {
   cancelPreTaskSignIn,
@@ -10,7 +11,7 @@ import {
   startPreTaskSignIn,
   streamPreTaskSignIn,
 } from '@/lib/api/preTaskSignIn';
-import { notifyKeptSignInsChanged } from '../composer/subscriptionSignInEvents';
+import { notifyKeptSignInsChanged } from '@/lib/api/subscriptionSignInEvents';
 import { failure, say } from '@/lib/i18n/translate';
 import '@/lib/i18n/dictionaries/guidedSignIn';
 import { GuidedSignInCard, type GuidedSignInStatus } from './GuidedSignInCard';
@@ -158,14 +159,9 @@ export function PreTaskSignInDialog({
       onClose={handleClose}
       footer={
         status !== 'done' ? (
-          <button
-            type="button"
-            onClick={handleClose}
-            disabled={status === 'completing'}
-            className="ui-button ui-button-secondary text-[13px]"
-          >
+          <Button size="sm" onClick={handleClose} disabled={status === 'completing'}>
             {t('subscription.guidedCancel')}
-          </button>
+          </Button>
         ) : undefined
       }
     >

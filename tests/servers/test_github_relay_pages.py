@@ -11,6 +11,8 @@ import os
 import shutil
 import socket
 import subprocess
+import tempfile
+from pathlib import Path
 
 import httpx
 import pytest
@@ -18,7 +20,7 @@ import uvicorn
 from tests.servers import test_github_relay as relay_tests
 from tests.servers.test_github_relay_real_git import _serving
 
-from cloud_agent.api import github_relay
+from cloud_agent.relays.github import relay as github_relay
 
 _secret = relay_tests._secret  # the fixture that sets the signing key
 
@@ -55,6 +57,13 @@ class _Listing:
         return httpx.Response(200, headers=headers, stream=content)
 
 
+@pytest.fixture
+def socket_dir():
+    """A folder with a short name: the path of a socket has room for 107 bytes."""
+    with tempfile.TemporaryDirectory(dir="/tmp") as folder:
+        yield Path(folder)
+
+
 @pytest.mark.skipif(shutil.which("gh") is None, reason="needs gh")
 @pytest.mark.parametrize(
     ("first", "later"),
@@ -64,11 +73,13 @@ class _Listing:
         ("/commits/main/statuses", "/statuses/main"),
     ],
 )
-def test_gh_reads_every_page_of_the_conversations_private_repository(tmp_path, first, later):
+def test_gh_reads_every_page_of_the_conversations_private_repository(
+    tmp_path, socket_dir, first, later
+):
     github = _Listing(first, later)
     client = github_relay.relay_client(httpx.MockTransport(github.handle))
     app = relay_tests._app(relay_tests._Store(), client, limits=None)
-    path = tmp_path / "relay.sock"
+    path = socket_dir / "relay.sock"
     sock = socket.socket(socket.AF_UNIX)
     sock.bind(str(path))
     sock.listen()

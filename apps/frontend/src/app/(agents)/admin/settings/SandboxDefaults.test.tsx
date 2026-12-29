@@ -53,7 +53,7 @@ const ADVANCED = [
 ];
 
 const turnLimit: HostSettingDefinition = {
-  ...definition('agent_timeout_s', 'Turn time limit'),
+  ...definition('agent_timeout_s', 'Longest turn'),
   unit: 'seconds',
   default: 3600,
   minimum: 60,
@@ -61,7 +61,7 @@ const turnLimit: HostSettingDefinition = {
 };
 
 const terminalLifetime: HostSettingDefinition = {
-  ...definition('terminal_hard_ttl_s', 'Terminal max lifetime'),
+  ...definition('terminal_hard_ttl_s', 'Close any terminal after'),
   unit: 'seconds',
   default: 28800,
   minimum: 60,
@@ -131,25 +131,25 @@ describe('sandbox setting organization', () => {
     renderDefaults({
       shown: [
         {
-          ...definition('sandbox_cpu_millicores', 'Container CPU'),
+          ...definition('sandbox_cpu_millicores', 'CPU'),
           guide: 'operations.md#sandbox-settings',
         },
-        definition('agent_timeout_s', 'Turn time limit'),
+        definition('agent_timeout_s', 'Longest turn'),
       ],
     });
 
-    const cpu = openAbout('Container CPU');
-    expect(cpu).toHaveTextContent('Description of Container CPU.');
+    const cpu = openAbout('CPU');
+    expect(cpu).toHaveTextContent('Description of CPU.');
     expect(
       within(cpu).getByRole('link', {
-        name: 'Learn more about Container CPU (opens in a new tab)',
+        name: 'Learn more about CPU (opens in a new tab)',
       }),
     ).toHaveAttribute(
       'href',
       'https://doc.agent.hybridinference.org/operations.html#sandbox-settings',
     );
-    const limit = openAbout('Turn time limit');
-    expect(limit).toHaveTextContent('Description of Turn time limit.');
+    const limit = openAbout('Longest turn');
+    expect(limit).toHaveTextContent('Description of Longest turn.');
     expect(within(limit).queryByRole('link', { name: /^Learn more/ })).not.toBeInTheDocument();
   });
 });
@@ -158,29 +158,29 @@ it('points to Servers for a value on one server', () => {
   renderDefaults();
   expect(
     within(openAbout('Sandbox defaults')).getByRole('link', { name: 'Servers' }),
-  ).toHaveAttribute('href', '/admin/hosts');
+  ).toHaveAttribute('href', '/admin/servers');
 });
 
 describe('editing the defaults', () => {
   it('is read-only until Edit, and saves a change only after its review', async () => {
     const { onSave } = renderDefaults();
-    expect(screen.getByLabelText('Turn time limit')).toHaveTextContent('Deployment default (1 h)');
-    expect(screen.queryByLabelText('Turn time limit for all servers')).not.toBeInTheDocument();
+    expect(screen.getByLabelText('Longest turn')).toHaveTextContent('Deployment default (1 h)');
+    expect(screen.queryByLabelText('Longest turn for all servers')).not.toBeInTheDocument();
 
     startEditing('Session resources');
-    const amount = screen.getByLabelText('Turn time limit for all servers');
+    const amount = screen.getByLabelText('Longest turn for all servers');
     expect(amount).toHaveValue(null);
     expect(screen.getByText('Empty: the deployment default, 1 h.')).toBeInTheDocument();
     expect(screen.getByText('No changes yet')).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Review Session resources changes' })).toBeDisabled();
 
     fireEvent.change(amount, { target: { value: '2' } });
-    expect(screen.getByLabelText('Turn time limit for all servers unit')).toHaveTextContent('h');
+    expect(screen.getByLabelText('Longest turn for all servers unit')).toHaveTextContent('h');
     expect(screen.getByText('1 unsaved change')).toBeInTheDocument();
     const dialog = reviewChanges('Session resources');
     expect(dialog).toHaveTextContent('1 change');
     expect(dialog).toHaveTextContent(
-      /Turn time limitCurrent valueDeployment default \(1 h\)New value2 h/,
+      /Longest turnCurrent valueDeployment default \(1 h\)New value2 h/,
     );
     expect(onSave).not.toHaveBeenCalled();
 
@@ -189,21 +189,21 @@ describe('editing the defaults', () => {
       expect(onSave).toHaveBeenCalledWith({ agent_timeout_s: 7200 }, 'Session resources'),
     );
     await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
-    expect(screen.queryByLabelText('Turn time limit for all servers')).not.toBeInTheDocument();
+    expect(screen.queryByLabelText('Longest turn for all servers')).not.toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Edit Session resources' })).toHaveFocus();
   });
 
   it('restores the deployment default through the same review', async () => {
     const { onSave } = renderDefaults({ values: { agent_timeout_s: 7200 } });
-    expect(screen.getByLabelText('Turn time limit')).toHaveTextContent('2 h');
+    expect(screen.getByLabelText('Longest turn')).toHaveTextContent('2 h');
     startEditing('Session resources');
-    expect(screen.getByLabelText('Turn time limit for all servers')).toHaveValue(2);
+    expect(screen.getByLabelText('Longest turn for all servers')).toHaveValue(2);
 
     fireEvent.click(screen.getByRole('button', { name: 'Use deployment default' }));
-    expect(screen.getByLabelText('Turn time limit for all servers')).toHaveValue(null);
+    expect(screen.getByLabelText('Longest turn for all servers')).toHaveValue(null);
     const dialog = reviewChanges('Session resources');
     expect(dialog).toHaveTextContent(
-      /Turn time limitCurrent value2 hDefault valueDeployment default \(1 h\)/,
+      /Longest turnCurrent value2 hDefault valueDeployment default \(1 h\)/,
     );
     applyChanges(dialog);
     await waitFor(() =>
@@ -214,7 +214,7 @@ describe('editing the defaults', () => {
   it('says why a value cannot be saved before any review opens', () => {
     const { onSave } = renderDefaults();
     startEditing('Session resources');
-    const amount = screen.getByLabelText('Turn time limit for all servers');
+    const amount = screen.getByLabelText('Longest turn for all servers');
     fireEvent.change(amount, { target: { value: '30' } });
     fireEvent.click(screen.getByRole('button', { name: 'Review Session resources changes' }));
 
@@ -226,33 +226,31 @@ describe('editing the defaults', () => {
 
   it('keeps the draft when the save is refused, and Cancel discards it', async () => {
     const { onSave } = renderDefaults({
-      onSave: vi.fn(async () => ({ saved: false, refusal: 'Turn time limit is too long.' })),
+      onSave: vi.fn(async () => ({ saved: false, refusal: 'Longest turn is too long.' })),
     });
     startEditing('Session resources');
-    fireEvent.change(screen.getByLabelText('Turn time limit for all servers'), {
+    fireEvent.change(screen.getByLabelText('Longest turn for all servers'), {
       target: { value: '2' },
     });
     const dialog = reviewChanges('Session resources');
     applyChanges(dialog);
-    expect(await within(dialog).findByRole('alert')).toHaveTextContent(
-      'Turn time limit is too long.',
-    );
+    expect(await within(dialog).findByRole('alert')).toHaveTextContent('Longest turn is too long.');
     expect(onSave).toHaveBeenCalledOnce();
 
     fireEvent.click(within(dialog).getByRole('button', { name: 'Back to editing' }));
-    expect(screen.getByLabelText('Turn time limit for all servers')).toHaveValue(2);
+    expect(screen.getByLabelText('Longest turn for all servers')).toHaveValue(2);
     expect(screen.getByRole('button', { name: 'Review Session resources changes' })).toBeEnabled();
 
     fireEvent.click(screen.getByRole('button', { name: 'Cancel editing Session resources' }));
-    expect(screen.getByLabelText('Turn time limit')).toHaveTextContent('Deployment default (1 h)');
+    expect(screen.getByLabelText('Longest turn')).toHaveTextContent('Deployment default (1 h)');
     startEditing('Session resources');
-    expect(screen.getByLabelText('Turn time limit for all servers')).toHaveValue(null);
+    expect(screen.getByLabelText('Longest turn for all servers')).toHaveValue(null);
   });
 
   it('does not apply a review once another administrator saved a value it shows', async () => {
     const { onSave, rerender } = renderDefaults();
     startEditing('Session resources');
-    fireEvent.change(screen.getByLabelText('Turn time limit for all servers'), {
+    fireEvent.change(screen.getByLabelText('Longest turn for all servers'), {
       target: { value: '2' },
     });
     const dialog = reviewChanges('Session resources');
@@ -274,7 +272,7 @@ describe('editing the defaults', () => {
     expect(onSave).not.toHaveBeenCalled();
 
     fireEvent.click(within(dialog).getByRole('button', { name: 'Back to editing' }));
-    expect(screen.getByLabelText('Turn time limit for all servers')).toHaveValue(2);
+    expect(screen.getByLabelText('Longest turn for all servers')).toHaveValue(2);
     const again = reviewChanges('Session resources');
     expect(again).toHaveTextContent(/Current value90 minNew value2 h/);
     expect(within(again).queryByRole('alert')).not.toBeInTheDocument();
@@ -296,7 +294,7 @@ describe('editing the defaults', () => {
       values: { terminal_hard_ttl_s: 28800 },
       servers: servers(1),
     });
-    const label = 'Terminal max lifetime for all servers';
+    const label = 'Close any terminal after for all servers';
 
     fireEvent.click(advancedSummary());
     startEditing('Terminal and storage limits');
@@ -312,7 +310,7 @@ describe('editing the defaults', () => {
     expect(amount).toHaveValue(2);
     expect(screen.getByLabelText(`${label} unit`)).toHaveTextContent('h');
     const dialog = reviewChanges('Terminal and storage limits');
-    expect(dialog).toHaveTextContent(/Terminal max lifetimeCurrent value8 hNew value2 h/);
+    expect(dialog).toHaveTextContent(/Close any terminal afterCurrent value8 hNew value2 h/);
     expect(dialog).toHaveTextContent('Open terminals older than 2 h will close.');
     applyChanges(dialog);
     await waitFor(() =>

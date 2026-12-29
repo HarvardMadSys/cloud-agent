@@ -8,6 +8,7 @@ call can have written or read a whole file.
 from __future__ import annotations
 
 import asyncio
+from dataclasses import replace
 from typing import TYPE_CHECKING, Any, Final, TypeVar
 
 from cloud_agent.domain.tool_calls import (
@@ -101,6 +102,17 @@ _COMMANDS_SQL: Final = f"""
                ELSE given.input #>> '{{}}' END AS command
     ) AS said
     ORDER BY s.attempt_id DESC, s.opened DESC
+"""
+
+#: The ends of work in the background that attempts after ``$3`` told of, for the work ``$4``.
+_LATER_ENDS_SQL: Final = """
+    SELECT e.facts->>'call_id' AS call_id, e.facts->>'task_id' AS task_id, e.state
+    FROM agent_jobs asked
+    JOIN agent_jobs j ON j.thread_id = asked.thread_id AND j.user_id = asked.user_id
+    JOIN agent_attempts a ON a.job_id = j.id AND a.id > $3
+    JOIN agent_spans e ON e.attempt_id = a.id AND e.kind = 'event'
+                      AND e.name = 'background_task_ended'
+    WHERE asked.id = $1 AND asked.user_id = $2 AND e.facts->>'task_id' = ANY($4::text[])
 """
 
 _OUTPUTS_SQL: Final = f"""
@@ -209,7 +221,28 @@ class PostgresToolCalls:
         self, job_id: str, *, user_id: str, limit: int, chars: int
     ) -> ConversationCalls[CommandCall] | None:
         """The newest ``limit`` calls that ran a command, each with ``chars`` of the command."""
-        return await self._newest(_command_of_row, _COMMANDS_SQL, job_id, user_id, limit, chars)
+        read = await self._newest(_command_of_row, _COMMANDS_SQL, job_id, user_id, limit, chars)
+        left = [told.call for told in read.calls if _is_left(told.call)] if read else []
+        if read is None or not left:
+            return read
+        # The end of work that outlived its attempt is told in a later one.
+        rows = await self._pool.fetch(
+            _LATER_ENDS_SQL,
+            job_id,
+            user_id,
+            min(call.attempt_id for call in left),
+            [call.span.facts["task_id"] for call in left],
+        )
+        ends = {(row["call_id"], row["task_id"]): row["state"] for row in rows}
+        return replace(
+            read,
+            calls=[
+                replace(told, ended_later=ends.get(_task_of(told.call)))
+                if _is_left(told.call)
+                else told
+                for told in read.calls
+            ],
+        )
 
     async def outputs(
         self, calls: Sequence[ToolCall], *, user_id: str, chars: int
@@ -263,6 +296,16 @@ def _call_of_row(row: Any) -> ToolCall:
         attempt_status=row["attempt_status"],
         span=span_of_row(row),
     )
+
+
+def _task_of(call: ToolCall) -> tuple[str | None, str | None]:
+    """What names a call's work in the background: a runtime may give an id again."""
+    return call.span.facts.get("call_id"), call.span.facts.get("task_id")
+
+
+def _is_left(call: ToolCall) -> bool:
+    """Whether the call's work went on in the background and no end of it is known."""
+    return call.span.state == "open" and "task_id" in call.span.facts
 
 
 def _command_of_row(row: Any) -> CommandCall | None:

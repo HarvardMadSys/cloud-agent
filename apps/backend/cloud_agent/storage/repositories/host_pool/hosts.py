@@ -2,10 +2,10 @@
 
 from __future__ import annotations
 
-import json
 from typing import TYPE_CHECKING, override
 
-from cloud_agent.domain.audited_changes import audited_changes
+from cloud_agent.domain.compute import RECLAIMED_QUIET_SECONDS
+from cloud_agent.domain.configuration import Edit, SettingsRefused
 from cloud_agent.domain.host_pool import (
     HOST_DISABLED,
     HOST_DRAINING,
@@ -15,39 +15,39 @@ from cloud_agent.domain.host_pool import (
     transition_allowed,
 )
 from cloud_agent.ports.host_pool import HostPoolRepository
-from cloud_agent.storage._sql.admin_audit import insert_audit_row
-from cloud_agent.storage._sql.compute_admission import (
-    host_compute_admission,
-    lock_compute_entry,
-    lock_compute_topology,
-)
+from cloud_agent.storage._sql.compute_admission import lock_compute_entry, lock_compute_topology
+from cloud_agent.storage._sql.configuration import save_documents
+from cloud_agent.storage._sql.documents import ACTIVE_HOST, SLOTS, ServerDocument, ServersDocument
 from cloud_agent.storage._sql.host_slots import slots_beside_turns
 from cloud_agent.storage._sql.hosts import (
     CHANGING_NODE_SQL,
     COVERED_GROUP_SQL,
+    HOST_HEARD_AT_SQL,
     HOST_RETAINED_GROUP,
+    SILENT_BY_PLAN_SQL,
     cancel_enroll_tokens,
     lock_revocation_rows,
     release_late_covered_sandboxes,
     revoke_host_credentials,
 )
 from cloud_agent.storage._sql.move_out import (
+    CHATS_WAIT_FOR_HOST_SQL,
     MOVABLE_GROUP_SQL,
     UNMOVABLE_GROUP_SQL,
     UNMOVED_GROUP_SQL,
-    move_out_possible,
+    checkpoints_blocker,
+    move_out_blocker,
 )
-from cloud_agent.storage._sql.rows import load_json
 from cloud_agent.storage._sql.runner_policy import lock_runner_policy
-from cloud_agent.storage.repositories.host_pool._common import (
-    HostPoolBase,
-    _changed_settings,
-    logger,
-)
+from cloud_agent.storage.repositories.host_pool._common import HostPoolBase, logger
 
 if TYPE_CHECKING:
-    from collections.abc import Mapping
+    from collections.abc import Collection, Mapping
     from typing import Any
+
+    from cloud_agent.domain.configuration import RefusalReason
+    from cloud_agent.domain.host_pool import ForceReason
+    from cloud_agent.storage._sql.configuration import Document
 
 
 #: A removal that moves groups out still waits on host ``h``: for a group that
@@ -185,73 +185,18 @@ class HostAdminMixin(HostPoolBase, HostPoolRepository):
     async def set_host_slots_desired(
         self, *, host: str, slots: int | None, actor_id: str, admin_ip: str
     ) -> str:
-        async with self._pool.acquire() as conn, conn.transaction():
-            await lock_compute_entry(conn)
-            current = await conn.fetchrow(
-                """SELECT h.slots_desired, h.slots_total,
-                          EXISTS (
-                              SELECT 1 FROM agent_compute_nodes n
-                              JOIN agent_cloudlab_autoscaling_members m
-                                ON m.allocation_id=n.allocation_id
-                              WHERE n.id=h.compute_node_id AND m.state<>'released'
-                          ) AS autoscaling_managed
-                   FROM agent_runner_hosts h WHERE h.host=$1 FOR UPDATE OF h""",
-                host,
-            )
-            if current is None:
-                return "unknown"
-            if current["autoscaling_managed"]:
-                return "autoscaling_managed"
-            await conn.execute(
-                "UPDATE agent_runner_hosts SET slots_desired=$2 WHERE host=$1",
-                host,
-                slots,
-            )
-            await insert_audit_row(
-                conn,
-                action="agent.runner_host.set_slots",
-                actor_id=actor_id,
-                admin_ip=admin_ip,
-                details={
-                    "host": host,
-                    "old_slots": current["slots_desired"],
-                    "new_slots": slots,
-                    "reported": current["slots_total"],
-                },
-            )
-        return "ok"
+        document = ServerDocument(Edit("server", {SLOTS: slots}, host))
+        reason = await self._save(document, actor_id, admin_ip)
+        if reason == "unknown_server":
+            return "unknown"
+        return "ok" if reason is None else "autoscaling_managed"
 
     @override
     async def set_runner_host_settings(
         self, *, host: str, changes: Mapping[str, int | None], actor_id: str, admin_ip: str
     ) -> bool:
-        async with self._pool.acquire() as conn, conn.transaction():
-            current = await conn.fetchrow(
-                "SELECT settings_desired FROM agent_runner_hosts WHERE host = $1 FOR UPDATE",
-                host,
-            )
-            if current is None:
-                return False
-            previous = dict(load_json(current["settings_desired"]) or {})
-            values = _changed_settings(previous, changes)
-            await conn.execute(
-                "UPDATE agent_runner_hosts SET settings_desired = $2::jsonb, "
-                "settings_import_excluded = ARRAY(SELECT DISTINCT key FROM "
-                "unnest(settings_import_excluded || $3::text[]) AS touched(key)) "
-                "WHERE host = $1",
-                host,
-                json.dumps(values),
-                list(changes),
-            )
-            if values != previous:
-                await insert_audit_row(
-                    conn,
-                    action="agent.runner_host.set_settings",
-                    actor_id=actor_id,
-                    admin_ip=admin_ip,
-                    details={"host": host, "changes": audited_changes(previous, values)},
-                )
-        return True
+        document = ServerDocument(Edit("server", changes, host))
+        return await self._save(document, actor_id, admin_ip) is None
 
     @staticmethod
     async def _remove_now(conn: Any, host: str, *, changing_node: bool) -> None:
@@ -269,6 +214,27 @@ class HostAdminMixin(HostPoolBase, HostPoolRepository):
             )
 
     @staticmethod
+    def _refused(row: Any, *, force: bool, reason: ForceReason | None) -> str | None:
+        """Why the Host is not removed, or its work not ended now, read under its lock.
+
+        It may have reported again, or its removal may have been cancelled, since the
+        administrator looked. A removed Host has no work left, so a repeat is let through.
+        """
+        if not force:
+            return "fenced" if row["drain_fence_active"] else None
+        if row["status"] == HOST_DISABLED:
+            return None
+        pending = row["removal_requested_at"] is not None
+        if reason == "deployment":
+            return None if row["drain_fence_active"] else "not_held"
+        if reason == "now":
+            return None if pending else "not_removing"
+        # Without a reason either will do, for a page or script of before there was one.
+        if row["reporting"] and not (reason is None and pending):
+            return "still_reporting"
+        return None
+
+    @staticmethod
     def _may_drain(row: Any) -> bool:
         """Whether a removal may wait on this Host: in a move also before its first heartbeat."""
         return (
@@ -277,9 +243,36 @@ class HostAdminMixin(HostPoolBase, HostPoolRepository):
             or transition_allowed(row["status"], HOST_DRAINING)
         )
 
+    @staticmethod
+    async def _would_strand(conn: Any, host: str, groups: Any, blocker: str | None) -> str | None:
+        """Why a removal now would leave chats that cannot go on, or ``None``.
+
+        ``blocker`` is why the groups that have yet to stop cannot move out.
+        """
+        to_stop = groups["to_stop"]
+        if to_stop and blocker == "checkpoints_disabled":
+            return "checkpoints_off"
+        if to_stop or groups["covered"] or groups["waiting"]:
+            # They go on from their checkpoints, which only another host restores.
+            missing = await checkpoints_blocker(conn, host)
+            if missing == "no_restore_target":
+                return "no_move_target"
+            # Without archives this host restores the ones that wait no more than any other.
+            if missing and (to_stop or groups["covered"]):
+                return "checkpoints_off"
+        if to_stop and blocker == "archive_settings_not_applied":
+            return "settings_not_applied"
+        # Groups that have yet to stop cannot while their host is silent.
+        return "cannot_move" if groups["unmovable"] or (to_stop and blocker) else None
+
     @override
     async def remove_host(
-        self, *, host: str, force: bool = False, allow_unmoved: bool = False
+        self,
+        *,
+        host: str,
+        force: bool = False,
+        reason: ForceReason | None = None,
+        allow_unmoved: bool = False,
     ) -> str:
         async with self._pool.acquire() as conn, conn.transaction():
             # Before any row: two hosts removed together cannot each count on the other as a
@@ -298,15 +291,20 @@ class HostAdminMixin(HostPoolBase, HostPoolRepository):
             row = await conn.fetchrow(
                 "SELECT status, slots_used, drain_fence_active, removal_requested_at, "
                 "removal_moves_out, removal_leaves_unmoved, "
+                # Without a credential no machine has the name.
+                "credential_hash IS NOT NULL "
+                f"AND {HOST_HEARD_AT_SQL.format(host='agent_runner_hosts')} "
+                ">= NOW() - make_interval(secs => $2) AS reporting, "
                 f"{slots_beside_turns('$1')} AS beside_turns, "
                 f"{CHANGING_NODE_SQL.format(host='$1')} AS changing_node "
                 "FROM agent_runner_hosts WHERE host = $1 FOR UPDATE",
                 host,
+                RECLAIMED_QUIET_SECONDS,
             )
             if row is None:
                 return "unknown"
-            if row["drain_fence_active"] and not force:
-                return "fenced"
+            if refused := self._refused(row, force=force, reason=reason):
+                return refused
             if force:
                 await self._remove_now(conn, host, changing_node=row["changing_node"])
                 return "ok"
@@ -316,7 +314,9 @@ class HostAdminMixin(HostPoolBase, HostPoolRepository):
                 f"""
                 SELECT count(*) FILTER (WHERE {MOVABLE_GROUP_SQL} AND NOT {COVERED_GROUP_SQL})
                            AS to_stop,
-                       count(*) FILTER (WHERE {UNMOVABLE_GROUP_SQL}) AS unmovable
+                       count(*) FILTER (WHERE {COVERED_GROUP_SQL}) AS covered,
+                       count(*) FILTER (WHERE {UNMOVABLE_GROUP_SQL}) AS unmovable,
+                       {CHATS_WAIT_FOR_HOST_SQL} AS waiting
                 FROM agent_sandboxes g WHERE g.host = $1 AND {UNMOVED_GROUP_SQL}
                 """,
                 host,
@@ -340,14 +340,12 @@ class HostAdminMixin(HostPoolBase, HostPoolRepository):
             # none, but a covered group should not wait for it. So a host that still runs either moves out
             # whenever it can.
             running = row["slots_used"] or row["beside_turns"]
-            moving = bool(groups["to_stop"] or running) and await move_out_possible(
-                conn, [host], need_target=True
-            )
-            if not allow_unmoved:
-                if groups["to_stop"] and not moving:
-                    return "no_move_target"
-                if groups["unmovable"]:
-                    return "cannot_move"
+            blocker = await move_out_blocker(conn, [host], need_target=True)
+            moving = bool(groups["to_stop"] or running) and blocker is None
+            if not allow_unmoved and (
+                refusal := await self._would_strand(conn, host, groups, blocker)
+            ):
+                return refusal
             # Its node is being replaced: the move needs the credential, and the removal
             # finishes after it.
             after_move = row["changing_node"] and row["status"] != HOST_DISABLED
@@ -432,57 +430,52 @@ class HostAdminMixin(HostPoolBase, HostPoolRepository):
     ) -> list[str]:
         deadline = interval_seconds * missed_intervals
         async with self._pool.acquire() as conn:
+            # In the order in which a save of several servers locks them.
             rows = await conn.fetch(
                 f"""
-                UPDATE agent_runner_hosts
+                WITH silent AS (
+                    SELECT host FROM agent_runner_hosts
+                    WHERE credential_hash IS NOT NULL
+                      AND status IN ('{HOST_ENROLLING}', '{HOST_ONLINE}')
+                      AND {HOST_HEARD_AT_SQL.format(host="agent_runner_hosts")}
+                          < NOW() - make_interval(secs => $1)
+                    ORDER BY host FOR NO KEY UPDATE
+                )
+                UPDATE agent_runner_hosts h
                 SET status = '{HOST_OFFLINE}'
-                WHERE credential_hash IS NOT NULL
-                  AND status IN ('{HOST_ENROLLING}', '{HOST_ONLINE}')
-                  AND COALESCE(last_heartbeat_at, first_seen_at)
-                      < NOW() - make_interval(secs => $1)
-                RETURNING host
+                FROM silent WHERE h.host = silent.host
+                RETURNING h.host
                 """,
                 deadline,
             )
         return [row["host"] for row in rows]
 
     @override
+    async def offline_hosts(self, *, hosts: Collection[str]) -> dict[str, bool]:
+        async with self._pool.acquire() as conn:
+            rows = await conn.fetch(
+                f"SELECT h.host, {SILENT_BY_PLAN_SQL.format(host='h.host')} AS silent_by_plan "
+                "FROM agent_runner_hosts h "
+                f"WHERE h.host = ANY($1::text[]) AND h.status = '{HOST_OFFLINE}'",
+                list(hosts),
+            )
+        return {row["host"]: row["silent_by_plan"] for row in rows}
+
+    @override
     async def set_active_runner_host(
         self, *, host: str | None, actor_id: str, admin_ip: str
     ) -> bool:
-        async with self._pool.acquire() as conn, conn.transaction():
-            await lock_runner_policy(conn, exclusive=True)
-            previous = await conn.fetchval(
-                "SELECT active_host FROM agent_runner_policy WHERE id FOR UPDATE"
-            )
-            await lock_compute_topology(conn)
-            # Locked, or a concurrent removal could leave the queue pinned to a gone host.
-            if host is not None:
-                known = await conn.fetchval(
-                    "SELECT 1 FROM agent_runner_hosts WHERE host = $1 FOR SHARE", host
-                )
-                if not known:
-                    return False
-                admitted, _ = await host_compute_admission(conn, host)
-                if not admitted:
-                    return False
-            # An upsert: with the policy row missing, an UPDATE would report success.
-            await conn.execute(
-                """
-                INSERT INTO agent_runner_policy (id, active_host) VALUES (TRUE, $1)
-                ON CONFLICT (id) DO UPDATE
-                SET active_host = EXCLUDED.active_host, updated_at = NOW()
-                """,
-                host,
-            )
-            await insert_audit_row(
-                conn,
-                action="agent.runner_host.set_active",
-                actor_id=actor_id,
-                admin_ip=admin_ip,
-                details={"old_host": previous, "new_host": host},
-            )
-            return True
+        document = ServersDocument(Edit("servers", {ACTIVE_HOST: host}))
+        return await self._save(document, actor_id, admin_ip) is None
+
+    async def _save(self, document: Document, actor_id: str, admin_ip: str) -> RefusalReason | None:
+        """Save a value whatever it was; why it was refused, if it was."""
+        try:
+            async with self._pool.acquire() as conn, conn.transaction():
+                await save_documents(conn, [document], actor_id=actor_id, admin_ip=admin_ip)
+        except SettingsRefused as exc:
+            return exc.refusals[0].reason
+        return None
 
     @override
     async def forget_runner_host(self, *, host: str) -> str:

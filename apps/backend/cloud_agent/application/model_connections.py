@@ -21,7 +21,7 @@ from __future__ import annotations
 
 import contextlib
 import secrets
-from typing import TYPE_CHECKING, Any, Protocol
+from typing import TYPE_CHECKING, Any
 
 from cloud_agent.application.model_sign_in_secret import keeps_key_from_sandbox
 from cloud_agent.application.residency import end_stale_residencies
@@ -33,7 +33,7 @@ from cloud_agent.crypto.credential_cipher import (
 )
 from cloud_agent.crypto.domain_cipher import settings_root_key
 from cloud_agent.domain.errors import RefusalKind, Refused, Unavailable
-from cloud_agent.domain.execution import FAILED, RUNNING
+from cloud_agent.domain.execution import FAILED, LeaseLost
 from cloud_agent.domain.model_connections import (
     PROVIDED_MODEL_REASONS,
     ModelConnectionUnusable,
@@ -52,18 +52,15 @@ from cloud_agent_shared.model_connections import (
     ProtocolPlan,
     is_operator_connection_id,
 )
-from cloud_agent_shared.runtime_catalog import CLAUDE_CODE, CODEX, KILO, OPENCODE, PI
 from cloud_agent_shared.subscriptions import is_subscription_source
 
 if TYPE_CHECKING:
     from collections.abc import Mapping, Sequence
 
     from cloud_agent.ports import (
-        AttemptCommands,
-        HostPoolRepository,
         ModelConnectionRepository,
-        ResidencyRepository,
     )
+    from cloud_agent.storage.assembly import Storage
 
 logger = get_logger(__name__)
 
@@ -71,14 +68,6 @@ MODEL_CONNECTION_KEY_DOMAIN = b"hybridinference/model-connection-key/v1"
 #: Prefix of a translated member's loopback token's MAC input. The MAC key is the
 #: platform's, not the provider key, which every member on a connection holds.
 TRANSLATOR_TOKEN_DOMAIN = b"cloud-agent/model-protocol-translation/token/v1"
-
-
-class ModelConnectionStorage(Protocol):
-    """What resolving and invalidating a connection reaches for."""
-
-    model_connections: ModelConnectionRepository
-    residency: ResidencyRepository
-    host_pool: HostPoolRepository
 
 
 def model_connection_cipher(secret: str | None = None) -> CredentialCipher:
@@ -299,7 +288,7 @@ async def bind_residency_access(
 
 
 async def invalidate_connection(
-    store: ModelConnectionStorage,
+    store: Storage,
     *,
     user_id: str,
     connection_id: str,
@@ -323,36 +312,21 @@ async def invalidate_connection(
         )
 
 
-class _ClaimStorage(Protocol):
-    attempt_commands: AttemptCommands
-    model_connections: ModelConnectionRepository
-
-
-class _ResidencyStorage(Protocol):
-    model_connections: ModelConnectionRepository
-    residency: ResidencyRepository
-
-
-class _TurnResidencyStorage(_ResidencyStorage, Protocol):
-    attempt_commands: AttemptCommands
-
-
 def unusable_error(exc: ModelConnectionUnusable, *, kind: RefusalKind) -> Refused:
     """The refusal a worker or Fork answers for a turn its connection cannot run."""
     return Refused(kind, "model_connection_unusable", str(exc), details={"reason": exc.reason})
 
 
-#: The CLIs told the size. pi, Codex and Claude Code compact a chat by it, and assume one for a
-#: model they do not know: 128,000 tokens in pi, 272,000 in Codex and 200,000 in Claude Code.
-#: For OpenCode and Kilo it settles how long an answer to ask for, and Kilo also plans the
-#: summary of a full chat by it.
-_TOLD_CONTEXT_LENGTH = frozenset({CLAUDE_CODE.name, PI.name, CODEX.name, OPENCODE.name, KILO.name})
-
-
 async def _context_length(
     connections: ModelConnectionRepository, claim: Mapping[str, Any], connection_id: str
 ) -> int | None:
-    """The context size in tokens the provider lists for the claimed turn's model, if any."""
+    """The context size in tokens the provider lists for the claimed turn's model, if any.
+
+    Every CLI on a connection is told it. pi, Codex and Claude Code compact a chat by it, and
+    assume one for a model they do not know: 128,000 tokens in pi, 272,000 in Codex and 200,000
+    in Claude Code. For OpenCode and Kilo it settles how long an answer to ask for, and Kilo also
+    plans the summary of a full chat by it.
+    """
     model = str(claim["model"])
     if is_operator_connection_id(connection_id):
         return await connections.operator_context_length(connection_id=connection_id, model=model)
@@ -363,7 +337,7 @@ async def _context_length(
 
 
 async def claim_model_connection(
-    store: _ClaimStorage, claim: Mapping[str, Any], capabilities: Sequence[str]
+    store: Storage, claim: Mapping[str, Any], capabilities: Sequence[str]
 ) -> ModelConnectionAccess:
     """The connection a claimed turn runs on, settled before the host gets the turn.
 
@@ -381,11 +355,7 @@ async def claim_model_connection(
         if access.relayed and MODEL_RELAY_CAPABILITY not in capabilities:
             await store.attempt_commands.release_claim(**fence, retry_after_seconds=30)
             raise waiting
-        if (
-            MODEL_CONTEXT_CAPABILITY in capabilities
-            and claim["runtime"] in _TOLD_CONTEXT_LENGTH
-            and not access.subscription
-        ):
+        if MODEL_CONTEXT_CAPABILITY in capabilities and not access.subscription:
             length = await _context_length(store.model_connections, claim, access.connection_id)
             return access.model_copy(update={"context_length": length})
         return access
@@ -393,9 +363,7 @@ async def claim_model_connection(
         await store.attempt_commands.release_claim(**fence, retry_after_seconds=30)
         raise waiting from None
     except ModelConnectionUnusable as exc:
-        await store.attempt_commands.transition(
-            **fence, from_states=(RUNNING,), to_state=FAILED, detail=str(exc)
-        )
+        await store.attempt_commands.transition(**fence, to_state=FAILED, detail=str(exc))
         logger.warning(
             "agent_job_model_connection_unusable",
             extra={
@@ -408,7 +376,7 @@ async def claim_model_connection(
 
 
 async def connection_residency_credential(
-    store: _ResidencyStorage, job: Mapping[str, Any], *, row: Mapping[str, Any]
+    store: Storage, job: Mapping[str, Any], *, row: Mapping[str, Any]
 ) -> ModelConnectionAccess:
     """The credential a residency runs on, bound to that residency.
 
@@ -441,12 +409,12 @@ async def connection_residency_credential(
     return access
 
 
-class ResidencyGone(Exception):
+class ResidencyGone(LeaseLost):
     """The new residency was released before its connection was bound to it."""
 
 
 async def residency_credential(
-    store: _TurnResidencyStorage,
+    store: Storage,
     *,
     job: Mapping[str, Any],
     row: dict[str, Any],
@@ -480,7 +448,6 @@ async def residency_credential(
             job_id=fence["job_id"],
             attempt_id=fence["attempt_id"],
             lease_generation=fence["lease_generation"],
-            from_states=(RUNNING,),
             to_state=FAILED,
             detail=str(exc),
         )

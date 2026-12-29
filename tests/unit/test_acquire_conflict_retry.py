@@ -34,17 +34,15 @@ from tests.unit.test_shared_session_supervisor import (
     _spec,
 )
 
-from cloud_agent_host import session_lifecycle
+from cloud_agent_host import control_plane_client, session_lifecycle
 from cloud_agent_host.container.chat_sandbox_models import RetainedChatLost
 from cloud_agent_host.manager_api import calls, shared_sessions
 from cloud_agent_host.manager_api.context import shared_manifest, shared_spec, supervisor_error
-from cloud_agent_host.manager_api.models import SharedSandboxAcquireRequest
 from cloud_agent_host.sandbox_manager import create_app
 from cloud_agent_host.sandbox_manager_client import SandboxManagerClient, SandboxManagerError
 from cloud_agent_host.service import attempt_lease
 from cloud_agent_host.session_lifecycle import (
     CONFLICT_HEADER,
-    CONTAINER_ACTION_HEADER,
     OWNER_READABLE_HEADER,
     SessionBusy,
     SessionChanged,
@@ -56,6 +54,9 @@ from cloud_agent_host.supervisor import group_registration, shared_session_state
 from cloud_agent_host.supervisor.group_lifecycle import GroupLifecycle, Operation
 from cloud_agent_host.turn import acquire_retry, shared_live_attempt
 from cloud_agent_shared import operation_profiling
+from cloud_agent_shared.contract.call import REFUSAL_HEADER
+from cloud_agent_shared.contract.manager_members import ContainerChange
+from cloud_agent_shared.contract.manager_start import ACQUIRE, SharedSandboxAcquireRequest
 from cloud_agent_shared.profiling.schema import ENV_PROFILING_SINK
 
 if TYPE_CHECKING:
@@ -174,7 +175,7 @@ def test_another_owners_turn_is_a_conflict_that_lasts():
     with pytest.raises(SessionBusy, match="already has an active turn") as refused:
         _acquire(supervisor)
 
-    assert session_lifecycle.conflict_kind(refused.value) == "busy"
+    assert session_lifecycle.conflict_refusal(refused.value).code == "busy"
 
 
 @pytest.mark.asyncio
@@ -210,8 +211,8 @@ async def test_the_acquire_route_answers_the_conflict_and_names_it_in_its_own_lo
         )
 
     assert answer.status_code == 409
-    assert answer.headers[CONFLICT_HEADER] == "busy"
-    assert answer.headers[CONTAINER_ACTION_HEADER] == "create"
+    assert answer.headers[REFUSAL_HEADER] == "busy"
+    assert answer.headers["X-Sandbox-Container-Action"] == "create"
     assert answer.json() == {"detail": "chat 'athr_source' already has an active turn"}
     # The wait ends 2.5 s after the request arrived, on the supervisor's clock.
     assert asked[0]["wait_until"] == 102.5
@@ -288,44 +289,60 @@ def test_the_runner_reads_the_conflict_only_from_a_409(status, headers, conflict
 @pytest.mark.parametrize(
     ("status", "headers", "action"),
     [
-        (409, {CONTAINER_ACTION_HEADER: "create"}, "create"),
-        (409, {}, None),
-        (409, {CONTAINER_ACTION_HEADER: "created"}, None),
-        (503, {CONTAINER_ACTION_HEADER: "create"}, None),
+        (409, {REFUSAL_HEADER: "busy", "X-Sandbox-Container-Action": "create"}, "create"),
+        (409, {REFUSAL_HEADER: "busy"}, None),
+        (409, {REFUSAL_HEADER: "busy", "X-Sandbox-Container-Action": "created"}, None),
+        (409, {"X-Sandbox-Container-Action": "create"}, None),
+        (503, {REFUSAL_HEADER: "unavailable", "X-Sandbox-Container-Action": "create"}, None),
     ],
 )
-def test_the_runner_reads_what_a_refused_acquire_did_only_from_a_409(status, headers, action):
+def test_the_runner_reads_what_a_refused_acquire_did_only_from_a_conflict(status, headers, action):
     client = _refusing_client(status, headers)
     try:
         with pytest.raises(SandboxManagerError) as caught:
-            client.list()
+            _ask_for_a_lease(client)
     finally:
         client.close()
 
-    assert caught.value.container_action == action
+    facts = caught.value.facts
+    assert (facts.container_action if isinstance(facts, ContainerChange) else None) == action
+
+
+def _ask_for_a_lease(client: SandboxManagerClient, *, conflict_wait_s: float | None = None) -> None:
+    client.acquire_shared(
+        _spec(),
+        thread_id="athr_source",
+        activation_generation=1,
+        owner="attempt:1",
+        has_settled_context=True,
+        members=_identity()["members"],
+        conflict_wait_s=conflict_wait_s,
+    )
 
 
 def test_only_a_repeat_tells_the_sandbox_manager_how_long_it_may_wait():
     sent: list[dict] = []
+    lease = dataclasses.asdict(
+        SharedSupervisor().acquire(
+            _spec(),
+            thread_id="athr_source",
+            owner="attempt:1",
+            activation_generation=1,
+            has_settled_context=True,
+            manifest=[],
+        )
+    )
 
     def answer(request: httpx.Request) -> httpx.Response:
         sent.append(json.loads(request.content))
-        return httpx.Response(200, json={"token": "lease"})
+        return httpx.Response(200, json=lease)
 
     client = SandboxManagerClient("http://sandbox_manager", "secret")
     client._client.close()
     client._client = httpx.Client(transport=httpx.MockTransport(answer))
     try:
         for wait in (None, 2.5):
-            client.acquire_shared(
-                _spec(),
-                thread_id="athr_source",
-                activation_generation=1,
-                owner="attempt:1",
-                has_settled_context=True,
-                members=_identity()["members"],
-                conflict_wait_s=wait,
-            )
+            _ask_for_a_lease(client, conflict_wait_s=wait)
     finally:
         client.close()
 
@@ -454,6 +471,7 @@ def _clocked(monkeypatch, supervisor: SharedChatSessionSupervisor, *, on_wait=No
         shared_live_attempt,
         acquire_retry,
         attempt_lease,
+        control_plane_client,
         shared_sessions,
         session_lifecycle,
         group_registration,
@@ -510,7 +528,7 @@ def test_a_repeats_conflict_waits_share_one_deadline(monkeypatch, wait_until, re
 
     assert clock.now == pytest.approx(refused_at)
     # A transition waited out is a conflict that lasts: it is not asked again.
-    assert session_lifecycle.conflict_kind(refused.value) == "busy"
+    assert session_lifecycle.conflict_refusal(refused.value).code == "busy"
     # It got as far as the activation wait, and did nothing to the container.
     assert refused.value.container_action == "none"
     assert group.members["athr_source"].lease_token is None
@@ -560,7 +578,7 @@ async def test_a_repeats_wait_is_counted_from_its_arrival(monkeypatch, wait, ref
         )
 
     assert answer.status_code == 409
-    assert answer.headers[CONFLICT_HEADER] == "busy"
+    assert answer.headers[REFUSAL_HEADER] == "busy"
     assert answer.json() == {"detail": "shared sandbox lifecycle check is in progress"}
     assert clock.now == pytest.approx(refused_at)
 
@@ -582,6 +600,7 @@ def _fake_clock(monkeypatch, *, on_sleep=None) -> SimpleNamespace:
     monkeypatch.setattr(shared_live_attempt, "time", fake)
     monkeypatch.setattr(acquire_retry, "time", fake)
     monkeypatch.setattr(attempt_lease, "time", fake)
+    monkeypatch.setattr(control_plane_client, "time", fake)
     return clock
 
 
@@ -605,8 +624,11 @@ def _refuse_first(*errors: SandboxManagerError, calls: list[dict] | None = None)
     return configure
 
 
-def _refused(conflict: str | None, detail: str) -> SandboxManagerError:
-    return SandboxManagerError(409, detail, conflict=conflict)
+def _refused(
+    conflict: str | None, detail: str, *, container_action: str | None = None
+) -> SandboxManagerError:
+    done = ContainerChange.model_construct(container_action=container_action)
+    return SandboxManagerError(409, detail, refusal=ACQUIRE.refusal(409, conflict), facts=done)
 
 
 def _in_transition() -> SandboxManagerError:
@@ -889,11 +911,8 @@ def test_a_new_chat_whose_refused_request_created_the_container_skips_the_marker
 ):
     """The acquire created the container, whichever of its requests was granted."""
     _fake_clock(monkeypatch)
-    refused = SandboxManagerError(
-        409,
-        "shared sandbox lifecycle check is in progress",
-        conflict="transition",
-        container_action="create",
+    refused = _refused(
+        "transition", "shared sandbox lifecycle check is in progress", container_action="create"
     )
 
     run = _run_new_chat(monkeypatch, None, container_action=granted, acquire_refusals=(refused,))
@@ -943,7 +962,7 @@ def real_sandbox_manager(monkeypatch):
             try:
                 lease = acquire(*args, **kwargs)
             except (SessionBusy, SessionLeaseLost) as exc:
-                request["refused"] = session_lifecycle.conflict_kind(exc)
+                request["refused"] = session_lifecycle.conflict_refusal(exc).code
                 raise
             else:
                 request["container_action"] = lease.container_action
@@ -1139,4 +1158,5 @@ def test_a_cold_start_that_was_asked_again_is_still_a_new_group(
     ],
 )
 def test_the_acquire_is_reported_by_the_most_any_of_its_requests_did(refused, answered, expected):
-    assert acquire_retry.acquire_container_action(refused, answered) == expected
+    refusals = [_refused("transition", "a check runs", container_action=done) for done in refused]
+    assert acquire_retry.acquire_container_action(refusals, answered) == expected

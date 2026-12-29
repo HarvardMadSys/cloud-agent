@@ -4,10 +4,11 @@ import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/re
 import { afterEach, describe, expect, it } from 'vitest';
 
 import { LocaleProvider } from '@/components/providers/LocaleProvider';
-import type { AgentJobApi, ThreadTimingApi } from '@/lib/api/agents';
+import type { AgentJobApi } from '@/lib/api/agents';
 import type { Trajectory } from '@/lib/api/agents/spans';
 import { NO_TRAJECTORY } from '@/lib/trajectory/trajectory';
 import { jobRow } from '@/test/agentJobs';
+import { threadTiming } from '@/test/threadContext';
 import { attemptLog } from '@/test/trajectories';
 import { ConversationMetricsProvider } from '../../job-detail/conversationMetrics';
 import { TimingStats } from './TimingStats';
@@ -16,19 +17,16 @@ import { TimingStats } from './TimingStats';
 // length and Elapsed is longer than the spans; ContextDashboard.test.tsx covers that case.
 
 /** Two executions whose recorded spans add up to 10s, 4s of it tool runs. */
-const TIMING: ThreadTimingApi = {
+const TIMING = threadTiming({
   active_ms: 10_000,
   totals: { reasoning: 0, text: 0, toolarg: 0, tools: 4000, unsplit: 6000 },
   executions: 2,
   tool_calls: 3,
-  tool_calls_unpaired: 0,
-  blocks: {},
   segments: [
     { kind: 'unsplit', start_ms: 0, end_ms: 6000 },
     { kind: 'tools', start_ms: 6000, end_ms: 10_000 },
   ],
-  segments_merged: false,
-};
+});
 
 /** Two finished turns of `ms` each, as their rows record them. */
 function turns(ms: number): AgentJobApi[] {

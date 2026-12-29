@@ -2,11 +2,12 @@
 import { useEffect, useRef, useState, type FormEvent } from 'react';
 import Link from 'next/link';
 import { FormField } from '@/components/ui/FormField';
-import { useDocumentTitle } from '@/components/DocumentTitle';
+import { useDocumentTitle } from '@/components/ui/DocumentTitle';
 import { useAuth } from '@/components/providers/AuthProvider';
 import { useT } from '@/components/providers/LocaleProvider';
 import { useSiteConfig } from '@/components/providers/SiteConfigProvider';
 import { preloadLandingPage } from '@/components/features/landing/preloadLandingPage';
+import { Button, buttonClass } from '@/components/ui/Button';
 import { getWaitlist, submitApplication, type WaitlistEntry } from '@/lib/api/accounts';
 import { useAction } from '@/lib/useAction';
 import { PageHeader } from '@/components/ui/PageHeader';
@@ -75,7 +76,7 @@ export function WaitlistPanel() {
             )}
           </div>
           {entry.status === 'approved' ? (
-            <Link href="/" className="ui-button ui-button-primary">
+            <Link href="/" className={buttonClass('primary')}>
               {t('waitlist.openAgent', named)}
             </Link>
           ) : entry.status === 'pending' ? (
@@ -97,17 +98,13 @@ export function WaitlistPanel() {
                   }}
                 />
               </FormField>
-              <button
-                className="ui-button ui-button-primary ui-button-held"
-                aria-disabled={busy}
-                aria-busy={busy}
-              >
+              <Button type="submit" look="primary" busy={busy}>
                 {busy
                   ? t('account.saving')
                   : entry.status === 'not_applied'
                     ? t('waitlist.apply')
                     : t('waitlist.reapply')}
-              </button>
+              </Button>
             </form>
           )}
         </>
@@ -115,18 +112,14 @@ export function WaitlistPanel() {
         <p role="status">{error ? t('waitlist.loadFailed') : t('common.loading')}</p>
       )}
       <div className="flex flex-wrap gap-3">
-        <button
-          className="ui-button ui-button-secondary ui-button-held"
-          aria-disabled={busy}
-          onClick={() => void run(refresh)}
-        >
+        <Button held={busy} onClick={() => void run(refresh)}>
           {t('waitlist.refresh')}
-        </button>
-        <Link className="ui-button ui-button-ghost" href="/account">
+        </Button>
+        <Link className={buttonClass('ghost')} href="/account">
           {t('security.title')}
         </Link>
-        <button
-          className="ui-button ui-button-ghost"
+        <Button
+          look="ghost"
           disabled={busy}
           onClick={() => {
             preloadLandingPage();
@@ -134,7 +127,7 @@ export function WaitlistPanel() {
           }}
         >
           {t('account.signout')}
-        </button>
+        </Button>
       </div>
     </div>
   );

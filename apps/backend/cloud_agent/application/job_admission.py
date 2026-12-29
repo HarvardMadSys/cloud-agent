@@ -2,8 +2,9 @@
 
 from __future__ import annotations
 
-from typing import TYPE_CHECKING, Protocol
+from typing import TYPE_CHECKING
 
+from cloud_agent.application.conversation_access import repository_access, require_allowed
 from cloud_agent.application.mcp_binding_selection import prepare_bindings
 from cloud_agent.application.model_connections import (
     model_connections_enabled,
@@ -27,11 +28,6 @@ from cloud_agent.schemas.jobs import BASE_REF_METADATA_KEY, RESET_REASONING_EFFO
 from cloud_agent.settings import integer_setting
 from cloud_agent.skills.models import SkillError
 from cloud_agent.skills.selection import resolve_skills
-from cloud_agent.source_control.entitlement import (
-    RepoNotAllowed,
-    require_entitled_repo,
-    require_repositories,
-)
 from cloud_agent.source_control.github_app import CommitNotOnBranch
 from cloud_agent_shared.git.temporary_workspace import TEMPORARY_WORKSPACE_BASE_SHA
 from cloud_agent_shared.plugins import validate_sandbox_plugins
@@ -45,32 +41,16 @@ if TYPE_CHECKING:
 
     from cloud_agent.domain.execution import JobRow
     from cloud_agent.ports import (
-        AttachmentRepository,
-        ConversationCommands,
-        McpConnectionRepository,
         ModelConnectionRepository,
-        ProjectRepository,
-        SkillRepository,
         SourceControlRepository as SourceControlPort,
     )
     from cloud_agent.schemas.jobs import AgentJobCreate
     from cloud_agent.schemas.mcp import McpBindingInput
+    from cloud_agent.storage.assembly import Storage
 
 
 #: The routes' logger name, which the deployment's log pipeline selects on.
 logger = get_logger("cloud_agent.api.routes")
-
-
-class _JobCreationStorage(Protocol):
-    """What creating a job reaches for: the write surface, and MCP resolution."""
-
-    conversation_commands: ConversationCommands
-    mcp: McpConnectionRepository
-    model_connections: ModelConnectionRepository
-    projects: ProjectRepository
-    attachments: AttachmentRepository
-    skills: SkillRepository
-    source_control: SourceControlPort
 
 
 def _invalid(message: str) -> Refused:
@@ -143,7 +123,7 @@ async def _resolve_mcp_bindings(
     requested: list[McpBindingInput] | None,
     *,
     runtime: str,
-    store: McpConnectionRepository,
+    store: Storage,
     user_id: str,
 ) -> list[dict[str, Any]]:
     """Settle which MCP connections a new session may use, or refuse to create it.
@@ -173,11 +153,11 @@ def require_registered_runtime(runtime: str) -> None:
 
 
 async def resolve_skill_selection(
-    store: SkillRepository, *, user_id: str, skill_ids: list[int] | None
+    store: Storage, *, user_id: str, skill_ids: list[int] | None
 ) -> list[dict[str, Any]] | None:
     """Resolve owned instruction snapshots before persisting a submission."""
     try:
-        return await resolve_skills(store, user_id=user_id, skill_ids=skill_ids)
+        return await resolve_skills(store.skills, user_id=user_id, skill_ids=skill_ids)
     except SkillError as exc:
         raise Refused("invalid", "invalid_skill_selection", str(exc)) from exc
 
@@ -188,11 +168,13 @@ def _attachment_selection_error(exc: AttachmentError) -> Refused:
 
 
 async def resolve_attachment_selection(
-    store: AttachmentRepository, *, user_id: str, attachment_ids: list[int] | None
+    store: Storage, *, user_id: str, attachment_ids: list[int] | None
 ) -> list[dict[str, Any]] | None:
     """Resolve staged uploads into the manifest a submission retains."""
     try:
-        return await resolve_attachments(store, user_id=user_id, attachment_ids=attachment_ids)
+        return await resolve_attachments(
+            store.attachments, user_id=user_id, attachment_ids=attachment_ids
+        )
     except AttachmentError as exc:
         raise _attachment_selection_error(exc) from exc
 
@@ -224,15 +206,14 @@ async def _admit_repository(
     """Check the owner may work on ``repo`` and return the commit the job starts from."""
     # The platform later mints a real installation token for this repository. Without this
     # check a requester could name any repository the App reaches and read it back.
-    try:
-        await require_entitled_repo(
-            repo,
+    require_allowed(
+        await repository_access(
+            [repo],
             user["user_id"],
-            store=source_control,
+            source_control=source_control,
             app_credentials=app_credentials,
         )
-    except RepoNotAllowed as exc:
-        raise Refused("forbidden", "repo_not_allowed", str(exc)) from exc
+    )
     # The job stores the sha, since the branch moves.
     base_sha = body.base_sha
     if base_sha is None and body.base_ref and app_credentials is not None:
@@ -254,30 +235,28 @@ async def _admit_project(
     project_id: str,
     user: dict[str, Any],
     *,
-    projects: ProjectRepository,
+    job_store: Storage,
     source_control: SourceControlPort,
     app_credentials: Any | None,
 ) -> list[dict[str, Any]]:
     """Verify the owner's named project and current access to every bound repository."""
-    project = await projects.get_named_project(user_id=user["user_id"], project_id=project_id)
+    project = await job_store.projects.get_named_project(
+        user_id=user["user_id"], project_id=project_id
+    )
     if project is None:
-        raise Refused("not_found", "project_not_found", "Project not found.")
+        raise ProjectNotFound
     repos = list(project.get("repositories") or [])
     if not repos:
         raise _invalid("This project has no repositories configured.")
-    try:
-        await require_repositories(
+    require_allowed(
+        await repository_access(
             [str(item["repo"]) for item in repos],
-            lambda repo: require_entitled_repo(
-                repo,
-                user["user_id"],
-                store=source_control,
-                app_credentials=app_credentials,
-            ),
+            user["user_id"],
+            source_control=source_control,
+            app_credentials=app_credentials,
             project=str(project["name"]),
         )
-    except RepoNotAllowed as exc:
-        raise Refused("forbidden", "repo_not_allowed", str(exc)) from exc
+    )
     return repos
 
 
@@ -285,7 +264,7 @@ async def create_job_as(
     body: AgentJobCreate,
     user: dict[str, Any],
     *,
-    job_store: _JobCreationStorage,
+    job_store: Storage,
     app_credentials: Any | None,
     client_request_id: str | None = None,
 ) -> JobRow:
@@ -332,7 +311,7 @@ async def _admit_and_create_job(
     body: AgentJobCreate,
     user: dict[str, Any],
     *,
-    job_store: _JobCreationStorage,
+    job_store: Storage,
     app_credentials: Any | None,
     client_request_id: str | None = None,
     fingerprint: str | None = None,
@@ -354,7 +333,7 @@ async def _admit_and_create_job(
         thread_repositories = await _admit_project(
             body.project_id,
             user,
-            projects=job_store.projects,
+            job_store=job_store,
             source_control=job_store.source_control,
             app_credentials=app_credentials,
         )
@@ -380,17 +359,17 @@ async def _admit_and_create_job(
     if body.base_ref:
         metadata[BASE_REF_METADATA_KEY] = body.base_ref
     mcp_bindings = await _resolve_mcp_bindings(
-        body.mcp_bindings, runtime=body.runtime, store=job_store.mcp, user_id=user["user_id"]
+        body.mcp_bindings, runtime=body.runtime, store=job_store, user_id=user["user_id"]
     )
     try:
         execution_profile = default_execution_profile().value
     except ValueError as exc:
         raise Unavailable("invalid_configuration", str(exc)) from exc
     skills = await resolve_skill_selection(
-        job_store.skills, user_id=user["user_id"], skill_ids=body.skill_ids
+        job_store, user_id=user["user_id"], skill_ids=body.skill_ids
     )
     attachments = await resolve_attachment_selection(
-        job_store.attachments, user_id=user["user_id"], attachment_ids=body.attachment_ids
+        job_store, user_id=user["user_id"], attachment_ids=body.attachment_ids
     )
     try:
         job = await job_store.conversation_commands.create_job(
@@ -425,8 +404,6 @@ async def _admit_and_create_job(
             ssh_server_ids=body.ssh_server_ids,
             max_queued_turns_per_user=integer_setting(MAX_QUEUED_TURNS_SETTING),
         )
-    except ProjectNotFound as exc:
-        raise Refused("not_found", "project_not_found", str(exc)) from exc
     except SshServerUnavailable as exc:
         raise _invalid(
             "Only your SSH servers that passed their check can be selected: "

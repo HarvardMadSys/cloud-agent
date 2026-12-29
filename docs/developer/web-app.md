@@ -130,12 +130,12 @@ which covers every account. `/settings/usage`, where it was, redirects to it
 (`next.config.js`), and the browser keeps the fragment. Each section also answers
 to the id it had there, such as `settings-context-insights`, so a link saved then
 still lands on it (`formerId` in
-[`layout.tsx`](../../apps/frontend/src/components/features/settings/layout.tsx)).
+[`SettingsRows.tsx`](../../apps/frontend/src/components/ui/SettingsRows.tsx)).
 
 Moving between the settings pages does not wait for the API either. Each page
 shows the last answer the account got, and reads it again behind that. The
 answers are kept in the browser's memory under the account they were read for
-([`settingsReads.ts`](../../apps/frontend/src/components/features/settings/settingsReads.ts)),
+([`accountReads.ts`](../../apps/frontend/src/components/features/agents/accountReads.ts)),
 and a session that ends or changes drops them all. Once Settings is open
 and the browser is idle, it reads what the other pages open with, three
 requests at a time, so that the first click on one shows its content too
@@ -167,10 +167,10 @@ when the change ends. A request refused with 401 or 403 empties the kept
 answers, and so does losing administrator access. The other pages' first
 reads are sent ahead too
 ([`adminPreload.ts`](../../apps/frontend/src/app/(agents)/admin/adminPreload.ts)),
-except those that add up many records or ask another service: the Overview's
-most active users, Usage, what a model connection cost in a week, the timings
-of a measurement run, pgAdmin's state and the agents' updates. A list keeps its
-rows while it is read again, and **Show more** waits for that read
+except those that add up many records or ask another service: the week's usage
+that the Overview shows, Usage, what a model connection cost in a week, the
+timings of a measurement run, pgAdmin's state and the agents' updates. A list
+keeps its rows while it is read again, and **Show more** waits for that read
 ([`admin-tabs.spec.ts`](../../apps/frontend/e2e/admin-tabs.spec.ts)).
 
 ### Forks in the list
@@ -294,8 +294,12 @@ A side chat is not listed. It is the Fork a workspace's **Side chat** or
 opened beside. The project counts, `/jobs` and `/sessions` leave it out too,
 and archiving, restoring or deleting that conversation does the same to its
 side chats. Restoring it restores every one of them, including one archived on
-its own, which no list showed. The tab, and the side chat's own page, still
-open it.
+its own, which no list showed. `GET /v1/agent/threads/{thread_id}/side-chats`
+lists the side chats of one conversation, and the **Side chats** button in the
+workspace's tab bar shows that list once there is one. It opens a side chat
+again in any browser, stops a running one and deletes one. Closing a tab
+deletes nothing, and each side chat takes a place in the sandbox until it is
+deleted.
 
 | Parameter | Meaning |
 | --- | --- |
@@ -600,6 +604,17 @@ than four pages of steps is left to its page. Nothing is read ahead while the
 tab is hidden or the list is collapsed, or for a reader whose browser asks for
 little data (`tasksAhead.ts`, `useTasksAhead.ts`).
 
+A proxy in front of the service may limit the requests of a browser, and reading
+ahead must leave the page's own room. So it reads the next task only while there
+is room for it among 100 requests in 10 seconds, those of the page and of the
+browser's other tabs included. That is enough for one page, all its tasks and
+some clicks, so a click soon after a page has loaded finds its task read;
+several reloads or tabs in a row wait. After an answer with the status 429 it
+reads nothing ahead for a minute, and for a day it keeps to 24 requests in 10
+seconds. A row that the pointer rests on or presses is read at once in any case.
+The browser's own record of requests is what is counted, and the tabs share the
+count in its storage (`readsPace.ts`).
+
 A reader who clicks quickly through the list passes most tasks. On a task
 opened within 700 ms of the one before, the page shows its copy at once and
 waits 300 ms before it reads the task again, or reads what stands beside the
@@ -753,7 +768,8 @@ icon all read one state, derived from the turn's row and its records (`runState.
 is **Finishing** from the agent CLI's closing `result` record until the job
 ends, while the platform saves the workspace. **Stop** is a secondary button
 with a square for its icon, so it does not compete with the message box's send
-button, and it stays until the run has ended.
+button, and it stays until the run has ended. On a phone it is in the message
+box instead, and in the header only while no message box shows.
 
 Left of the pill, the context meter shows the input size of the main agent's
 latest finished request, such as `38.8K / 200K · 19%`, and opens the Context
@@ -775,12 +791,12 @@ full**, and the rest is in its name. Below 22rem, as on a 320px phone, the
 header has no meter, so the title stays readable.
 
 Some endpoints report no input size, or count it as 0. No request has an empty
-input, so the size is then unknown: the meter says **Not reported**, beside the
-window where one is known, and the Context tab and the insights in Settings say
-the same. An endpoint translated from chat completions counts the input only as
-an answer ends. Until then the meter keeps the size of the request before it. It
-also keeps that size after a record that is no request: Codex's own estimate of
-the context after compacting, or an error message that Claude Code wrote itself.
+input, so the size is then unknown. The Context tab and Context insights say
+**Not reported** for such a request, and the meter keeps the size of the one
+before it. The meter itself says **Not reported**, beside the window where one is
+known, only while no request of the conversation has a size. An endpoint
+translated from chat completions counts the input only as an answer ends, so
+until then the size of the request before it stays too.
 
 Where the header is one row, the meter shows what fits in the room the controls
 leave beside a title of 10rem, so it never sends the header to two rows. With
@@ -793,10 +809,10 @@ there is no meter.
 The meter reads the usage in the trajectory the page already holds and streams
 (`latestRequest.ts`), so it follows the run with no request of its own. It
 stays empty until the whole trajectory has been read once, also when a read of
-it failed part-way. It does not read the Context tab's endpoint, which derives
-a running attempt's profile again on every read. The two follow the same rules
-for each agent, so a change to `context_profile.py`'s reading of usage also
-belongs in `latestRequest.ts`.
+it failed part-way. It does not read the Context tab's endpoint. The two find
+the latest request, its window and the compactions after it by the same rule, so
+a change to `storage/_sql/context_steps.py` can also belong in
+`latestRequest.ts`.
 
 ### The width of Chat
 
@@ -859,8 +875,8 @@ model and reasoning pickers, and **Steer now** or Send. The row is a size
 container (`composer-controls` in `composer.css`). From 640px, in a composer
 narrower than 36rem, as beside the workspace or the inspector, it hides the
 words that repeat a control's name, such as **Reasoning** and **Auto only**,
-and cuts the model's name short, so the row does not wrap. A phone keeps two
-rows.
+and cuts the model's name short, so the row does not wrap. On a phone the box is
+one row ([On a phone](#on-a-phone)).
 
 The message box starts at one line, grows to eight and then scrolls. Its
 popovers (the **+** menu, **Prompt options**, the model and the reasoning
@@ -1306,7 +1322,7 @@ the last line of its output that has a letter or a digit, and a file call's row
 shows its result only when the call failed. A message or a to-do shows its
 inline code in the code font, without the backticks (`inlineCode.tsx`). The
 inspector shows a write or an edit as a diff of up to 200 lines, and a
-command's exit code when the runtime recorded one: Codex's `exit_code`, or the
+command's exit code when the host recorded one, as for Codex and pi, or the
 `Exit code N` line that starts a failed Claude Code result. A command's output
 shows its last 12 lines in the inspector's summary, whose **Result** tab has
 the rest. For a failed command whose result recorded its stderr apart, the
@@ -1731,15 +1747,15 @@ number wherever these tabs show it. A number shown in more than one place
 comes from one function, and two numbers that measure different things have
 different names. Each number's hover text,
 from [`metrics.ts`](../../apps/frontend/src/lib/i18n/dictionaries/metrics.ts),
-says what it counts and names the other view's number where the two differ:
+says what it counts:
 
 | Number | Shown in | Source |
 |---|---|---|
 | Elapsed time | The composer's status line, **Elapsed** in the Trajectory, and the total of Timing stats in Context | Each attempt's start to its end, summed by `attemptTotal` over the attempts of the trajectory (`attemptTimings.ts`), or over the turn's row while its attempts are not read. It covers the turns the page has loaded. A running attempt counts from the start its turn's row records to now, once a second, in both places from one value (`liveAttempts.ts`), and the Trajectory marks it with a pulsing dot. Its tooltip says that runs are left out while an attempt whose row records no start has not ended, or while the steps include a turn the page has not loaded. **Measurements** in a run's details splits each attempt's own time. |
 | Using tools, other work | The parts of **Elapsed** in the Trajectory, and each attempt's time split under **Measurements** in a run's details | The times of the tool calls (`tool_time_ms`), overlapping calls once: as the sandbox measured them, or for a call it did not measure, as the host read them from the agent's output. Other work is the elapsed time minus it. The Trajectory's card draws the two as shares of one bar under **Elapsed**; its folded strip names them in the tooltip of **Elapsed**. What a total leaves out, what `—` means, and that some tool calls are timed from messages, is in each number's tooltip. |
 | Call to result, Duration | A tool call's row in the Trajectory, and its details | **Duration** is the tool's own run as the sandbox hooks measured it, and is the one a row shows. **Call to result** is the time from the call to its result as the host read them from the agent's output, and stands beside **Duration** in the details. For a call without that measurement, **Duration** in the details is the call to its result, and the row's tooltip names it so. |
-| Timing stats slices | The share bar and the strip of Timing stats in Context | Each execution's first recorded event to its last, divided by `GET …/thread/context/timing` into tool runs, thinking, answers, tool arguments and model + harness. **Start-up and wrap-up** is the rest of the elapsed time. It is drawn only when every turn is loaded, every attempt has ended and has its length, and the elapsed time is longer than the spans; only then does the bar add up to the total over it. Otherwise the bar is the spans alone, and on a partly loaded page the total's tooltip says that runs are left out. The strip draws the recorded spans in order; its axis marks no end, since its length is not the elapsed time. |
-| Tool runs | Timing stats in Context | Each call to its result as the platform received them, outside model requests, overlapping calls once. It times the same calls as **Using tools** from the stored events, so the two can differ by a few seconds of delivery. |
+| Timing stats slices | The share bar and the strip of Timing stats in Context | Each attempt's first recorded span to the end of its last, divided by `GET …/thread/context/timing` into tool runs, thinking, answers, tool arguments and model + harness. **Start-up and wrap-up** is the rest of the elapsed time. It is drawn only when every turn is loaded, every attempt has ended and has its length, and the elapsed time is longer than the spans; only then does the bar add up to the total over it. Otherwise the bar is the spans alone, and on a partly loaded page the total's tooltip says that runs are left out. The strip draws the recorded spans in order; its axis marks no end, since its length is not the elapsed time. |
+| Tool runs | Timing stats in Context | The times of the tool calls, overlapping calls once, from the same spans as **Using tools**. |
 | Tool calls | The composer's status line | The tool calls of the trajectory, from every turn, loaded or not. A call is one span on every runtime, so the count means the same for each. |
 | Steps | The step count in the Trajectory | One for each prompt, answer and tool call, and for each event that `eventStep.ts` counts. A runtime that does not tell its answers apart makes one step for each text and each thought, so the same work can give different counts on different runtimes. Each step is on one of the overview's lanes, **User**, **Assistant**, **Tools** or **Other**. The rows listed without a number, such as **Sandbox setup**, are not steps and are not in this count (see [The platform's records in the Trajectory](#the-platforms-records-in-the-trajectory)). They are not model requests. The tool-call count is lower than **Tools** when the Tools lane holds diffs or results whose call is not known. |
 | Model requests | The figures under **What the agent sees now** | The main agent's requests, with the subagents' given apart. |
@@ -1747,7 +1763,7 @@ says what it counts and names the other view's number where the two differ:
 | Reported tokens, cache hit, output speed | Token stats in Context, **Reported** (the default) | `GET …/thread/stats`, which adds up what the latest run's **Run N usage** line in Context shows of one run (see [Usage](operations.md#usage)). Token stats splits the input into uncached input, cache reads and cache writes. |
 | Input tokens | **Run N usage** in Context, the Usage tab of a run's details, and the **Usage** page | Cache reads and cache writes included: `prompt_tokens`, read by `reportedInput`. An agent whose counters do not say whether its input includes the cache has no input tokens; the Usage tab shows its own count as **Input, as the agent counted it**. |
 | Estimated tokens | Token stats in Context, **Estimated**, and the Context browser | Stored text priced from its characters. A turn a Fork copied counts in neither the totals nor a request's composition: its text belongs to the conversation it was copied from. |
-| A request's composition | The parts under **What the agent sees now** and the Context browser | One read of `GET …/thread/context/requests/{event_id}` and one ledger of it, `requestLedger`: the system prompt and tool schemas the request meter measured, the text the platform added around the runs' prompts (`platform`), and the stored items by category. Both cards show the same total, and each category has the size the trend's hover gives it for that request. A part nothing measured is named as not recorded. A request of the newest turn is read again with each read of the view, because its measured prefix can arrive after it is listed; one with nothing to read yet is read again when it is shown again. |
+| A request's composition | The parts under **What the agent sees now** and the Context browser | One read of `GET …/thread/context/requests/{span_id}` and one ledger of it, `requestLedger`: the system prompt and tool schemas the request meter measured, the text the platform added around the runs' prompts (`platform`), and the recorded texts by category. Both cards show the same total, and each category has the size the trend's hover gives it for that request. A part nothing measured is named as not recorded. A request of the newest turn is read again with each read of the view, because its measured prefix can arrive after it is listed; one with nothing to read yet is read again when it is shown again. |
 
 Token counts are written by `formatTokens` in
 [`metricFormat.ts`](../../apps/frontend/src/lib/metricFormat.ts): uppercase K,
@@ -1881,6 +1897,11 @@ The **System prompt** row opens to say what is known about the prompt: its size 
 measured it, or why nothing did. The platform records only the size, never the
 text, so the row cannot show the text.
 
+A request, an item of a request and a context event each open their own step in
+the Trajectory, which they name by its span (`openContextPoint`). A run's prompt
+opens its run, and so does what the platform added to a prompt, which the
+Trajectory does not list (`turnSteps.ts`).
+
 Sources: [`TrendControls.tsx`](../../apps/frontend/src/components/features/agents/context/dashboard/TrendControls.tsx),
 [`WindowCard.tsx`](../../apps/frontend/src/components/features/agents/context/dashboard/WindowCard.tsx),
 [`PartsTable.tsx`](../../apps/frontend/src/components/features/agents/context/dashboard/PartsTable.tsx),
@@ -1962,18 +1983,22 @@ unseen after the run, and Stop would not end them, so the host launches it
 without them.
 
 Only Claude Code records enough to tell. A `Bash` call that runs in the
-background, because the agent asked (`run_in_background`) or because its
-timeout or a message moved it there, answers with `backgroundTaskId` in its
-structured result, and from 2.1.334 with `backgroundOutputPath`. The host
-stores Claude Code's `task_notification` that a task ended as a
-`background_task_ended` lifecycle event with the task id, the call id and the
-status, and the transcript marks the call that started the task. A `TaskStop`
-call, or a `TaskOutput` read that reports the task ended, ends it too. A
-command that ends between turns is recorded in the next turn, so earlier turns
-show no note. A command that a subagent started keeps running in the same way,
-but the note does not list it, because its result names no task. Codex,
-OpenCode, Kilo, pi and Grok Build record nothing that tells a command in the
-background from a call whose result was lost, and show none.
+background, because the agent asked (`run_in_background`) or because its timeout
+or a message moved it there, answers with `backgroundTaskId` in its structured
+result, and from 2.1.334 with `backgroundOutputPath`. The host stores Claude
+Code's `task_notification` that a task ended as a `background_task_ended`
+lifecycle event with the task id, the call id and the status. The call's span in
+the trajectory has the task's id and ends when the task does: with that event,
+with a `TaskStop` call, or with a `TaskOutput` read that reports the task ended,
+which leaves its length unknown. A command that ends between turns is recorded
+in the next turn, so its call stays open and earlier turns show no note. A
+command that a subagent started keeps running in the same way, but the note does
+not list it, because its result names no task. Codex, OpenCode, Kilo, pi and
+Grok Build record nothing that tells a command in the background from a call
+whose result was lost, and show none.
+
+In the command list of the Context view, an end that is recorded in a later turn
+counts for the command that started the task.
 
 The output file is under `/tmp/claude-<uid>/`, which Claude Code makes
 readable by its member only. The Terminal runs as another user, so the
@@ -2202,7 +2227,7 @@ The Git tab says there are no changes only after a read of the workspace found
 none. While its first read is on the way it says it is loading. When the turn's
 workspace cannot be read yet, as before a host takes the turn, it says
 **Workspace not ready** and that the changes show once it is ready. The host
-returns at most 2 MiB of a Git read (the **Command output size limit** host
+returns at most 2 MiB of a Git read (the **Largest command output** host
 setting). A larger diff, such as thousands of generated files or one very large
 file, is answered with 413, and the tab says the changes are too large to
 preview there. It offers **Open Files**, whose **Changes** list names every
@@ -2285,7 +2310,7 @@ several turns:
 10. Repeat the keyboard checks in both languages and themes, and with reduced
     motion.
 
-Sources: [`JobDetail.tsx`](../../apps/frontend/src/components/features/agents/JobDetail.tsx),
+Sources: [`JobDetail.tsx`](../../apps/frontend/src/components/features/agents/job-detail/JobDetail.tsx),
 [`TranscriptOverlays.tsx`](../../apps/frontend/src/components/features/agents/job-detail/TranscriptOverlays.tsx),
 [`useJobConversation.ts`](../../apps/frontend/src/components/features/agents/job-detail/useJobConversation.ts),
 [`TurnNavigator.tsx`](../../apps/frontend/src/components/features/agents/conversation/TurnNavigator.tsx),
@@ -2389,7 +2414,7 @@ enabled ones is `relayed`, which every answer about a connection carries, so a
 save that makes one eligible counts at once. The next visit shows the last
 connections and offers at once and reads them again behind. Both are kept for
 the signed-in account, in this tab's memory, until a connection changes in any
-tab ([`lastModelAnswers.ts`](../../apps/frontend/src/components/features/settings/lastModelAnswers.ts)).
+tab ([`lastModelAnswers.ts`](../../apps/frontend/src/components/features/agents/models/lastModelAnswers.ts)).
 The sign-ins kept for the owner's tasks are drawn once the connections above
 them have their length, or after three seconds, so an answer does not push them
 down.
@@ -2408,7 +2433,7 @@ alone, keeps models added or removed on either side, and closes when its
 connection is gone. A key typed for a Base URL that has changed since is
 cleared, and the form asks for it again. After a change whose end is not known,
 the connections are not kept for the next visit
-([`useConnectionList.ts`](../../apps/frontend/src/components/features/settings/useConnectionList.ts)).
+([`useConnectionList.ts`](../../apps/frontend/src/components/features/agents/models/useConnectionList.ts)).
 
 The **Usage** page draws each section once the lists above it are read, in the
 same way. A link to a section that is not drawn yet, such as the one `/context`
@@ -2425,13 +2450,13 @@ Sources: [`ModelsSettingsView.tsx`](../../apps/frontend/src/components/features/
 [`ProvidedModelsCard.tsx`](../../apps/frontend/src/components/features/settings/ProvidedModelsCard.tsx),
 [`ModelConnectionCard.tsx`](../../apps/frontend/src/components/features/settings/ModelConnectionCard.tsx),
 [`RowMenu.tsx`](../../apps/frontend/src/components/ui/RowMenu.tsx),
-[`providedModels.ts`](../../apps/frontend/src/components/features/agents/composer/providedModels.ts),
+[`providedModels.ts`](../../apps/frontend/src/components/features/agents/models/providedModels.ts),
 [`modelSource.ts`](../../apps/frontend/src/components/features/agents/composer/modelSource.ts),
 [`modelMenu.ts`](../../apps/frontend/src/components/features/agents/composer/modelMenu.ts),
 [`planSignIn.ts`](../../apps/frontend/src/components/features/agents/composer/planSignIn.ts),
 [`SubscriptionMode.tsx`](../../apps/frontend/src/components/features/agents/composer/SubscriptionMode.tsx),
-[`OfferedModels.tsx`](../../apps/frontend/src/components/features/settings/OfferedModels.tsx),
-[`newModels.ts`](../../apps/frontend/src/components/features/settings/newModels.ts),
+[`OfferedModels.tsx`](../../apps/frontend/src/components/features/agents/models/OfferedModels.tsx),
+[`newModels.ts`](../../apps/frontend/src/components/features/agents/models/newModels.ts),
 [`useNewModels.ts`](../../apps/frontend/src/components/features/agents/composer/useNewModels.ts)
 and [`NewModelsSection.tsx`](../../apps/frontend/src/components/features/agents/composer/NewModelsSection.tsx).
 
@@ -2662,6 +2687,72 @@ When the workspace has no files and no changes, as a new conversation without
 a repository does, the pane says it has no files yet and offers **Refresh
 files** in place of the tree and preview.
 
+## On a phone
+
+The page reaches the edges of the screen, under the camera and the home bar, and
+its controls keep clear of them. `styles/tokens.css` has what is covered at each
+edge as `--ui-safe-*`. The app's frame, the page and the task list each keep
+their own edge clear (`pt-safe-t`, `pb-safe-b`), so their ground is drawn to it.
+A layer over the whole window takes `top-view-t bottom-view-b` when its ground
+reaches the edge, as a side pane's does, and `top-clear-t bottom-clear-b` when it
+stays inside, as a dialog does.
+
+A touch keyboard makes the window smaller where the browser supports it
+(`interactiveWidget` in `app/layout.tsx`). A Safari before 27.3 lays the keyboard
+over the window instead, so
+[`windowEdges.ts`](../../apps/frontend/src/lib/windowEdges.ts) moves the edges of
+these layers to what the keyboard leaves.
+
+Hover styles apply only to a pointer that can hover, since a tap would leave them
+behind: `hover:` classes by a setting in `tailwind.config.ts`, and rules in
+`styles/` by their media query, which `hoverStyles.test.ts` checks. Under a finger
+a control is tinted while it is held instead (`touch.css`), and a menu that a tap
+opened marks none of its rows.
+
+Return on a touch screen breaks the line in a message box, and **Send** or
+**Run** sends it: a message starts a run and cannot be taken back. Command or
+Control with Return still sends from a keyboard attached to it (`enterSends` in
+`composerKeys.ts`).
+
+Back closes what is open over the page before it leaves the page, one thing for
+one press: a dialog, a list inside a sheet, the task list, the workspace, the
+to-dos and subagents, a step's details, a subagent's conversation, and the
+Trajectory or Context tab, from which it goes to Chat. Whatever opens over a
+page says so with `useBackCloses(open, close)`
+([`backCloses.ts`](../../apps/frontend/src/lib/backCloses.ts)), as every modal
+dialog does already. Each open thing has an entry in the browser's history. One
+closed in another way leaves its entry behind, since taking it out would drop a
+page that is on its way. The next thing to open takes that entry over, and Back
+goes past it.
+
+A phone is a window up to 639px wide, or one as low as a phone held on its side
+([`phoneQuery.ts`](../../apps/frontend/src/lib/phoneQuery.ts)). Styles take it
+as the `phone:` variant, a stylesheet as `@media theme('phone')`, and a component
+that draws something else there reads `usePhone()`.
+
+A task's message box is one row there: the **+** button, the text, and one round
+button at its end (`PhoneMessageActions.tsx`). That button is **Stop** while the
+agent runs, **Send** once there is text, and both when a draft waits for the run
+to end; a box at rest has none. A waiting message's **Send now** steers. The
+**+** button opens a sheet (`PlusSheet.tsx`) with the model, the reasoning level,
+files, skills, MCP servers, SSH servers, the goal and **Prompt options**. The
+sheet's lists open inside it, at the height of its first page. A row that opens
+something else closes the sheet first, since nothing behind it can take the
+focus. A model or level other than the last turn's stands as a chip over the
+text, and its cross goes back.
+
+A question of the agent's is a card over the box in place of a dialog, at most
+half as high as the page, with its options scrolling and its two buttons in view.
+It takes no focus, since that would open the keyboard, and its title folds it.
+One message that waits is one line that starts with **Next**; more fold into a
+line with their number.
+
+A dialog with `sheet` rises from the foot of a window narrower than 900px and
+goes back there (`.ui-sheet-panel` in `motion.css`, `exitGhost.tsx`). Its lists
+are the cards and rows of
+[`SheetList.tsx`](../../apps/frontend/src/components/ui/SheetList.tsx), on the
+`cards` ground of `DialogFrame`.
+
 ## Buttons
 
 A button of words is a
@@ -2698,8 +2789,9 @@ on a solid fill with light text written by hand.
 A style rule for every page goes in the file of
 [`src/styles`](../../apps/frontend/src/styles) for what it styles, and inside
 that file's `@layer` where it has one, so that a utility class still overrides
-it. [`globals.css`](../../apps/frontend/src/styles/globals.css) lists the files
-and what each holds.
+it. A rule in a file without `@layer` beats a utility class.
+[`globals.css`](../../apps/frontend/src/styles/globals.css) lists the files and
+what each holds.
 
 A page is put together from the parts in
 [`components/ui`](../../apps/frontend/src/components/ui), so that a control

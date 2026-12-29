@@ -13,21 +13,24 @@ const STORES = [
   // Receipts, drafts, a side chat and read marks: work in progress, with limits of their own.
   'components/features/agents/AgentNotifications.tsx',
   'components/features/agents/composer/useComposerDraft.ts',
+  'components/features/agents/conversation/sideChatStorage.ts',
   'components/features/agents/conversation/useSideChatSession.ts',
   'components/features/agents/sidebar/useConversationReadState.ts',
+  // A count of the requests just sent, shared by the tabs and never drawn from.
+  'components/features/agents/sidebar/readsPace.ts',
   // What Nimbo has said, read as it is changed and never drawn from. A browser that keeps nothing
   // is told so, and hears no line that would then come at every visit.
   'components/features/agents/composer/nimbo/seen.ts',
   // A signal to the other tabs, never read back.
-  'components/features/agents/composer/modelConnectionEvents.ts',
+  'lib/api/modelConnectionEvents.ts',
   // A task's own level over the account's, removed where the two agree.
   'components/features/agents/conversation/transcriptPresentation.tsx',
   // Clamped to the window it is drawn in, and placed before the first paint.
   'components/features/agents/useResizablePane.ts',
   // Falls back to the tab's session store.
-  'components/features/settings/keyboardShortcutPreferences.ts',
+  'lib/keyboardShortcutPreferences.ts',
   // A list that forgets its oldest entries.
-  'components/features/settings/newModels.ts',
+  'components/features/agents/models/newModels.ts',
   // Read by a script that runs before the page is drawn, or kept beside a cookie for the server.
   'lib/i18n/locales.ts',
   'lib/sidebarPlace.ts',
@@ -46,7 +49,7 @@ const FOLLOWED_QUERIES = [
 
 /** A read or write of the store, or the store itself kept under another name. */
 const STORE =
-  /\blocalStorage\s*(?:\??\.\s*[gs]etItem\b|\?\.\[|\[)|(?<![=!])=\s*(?:window\.)?localStorage\b/;
+  /\blocalStorage\s*(?:\??\.\s*[gs]etItem\b|\?\.\[|\[)|(?<![=!])=>?\s*(?:window\.)?localStorage\b/;
 const CHANGE_LISTENER =
   /\baddEventListener\s*\(\s*['"]change['"]|\baddListener\s*\(|\.onchange\s*=/;
 
@@ -86,6 +89,7 @@ it.each([
   ["localStorage['a']", true],
   ["window.localStorage?.['a']", true],
   ['const store = window.localStorage;', true],
+  ['const store = () => localStorage;', true],
   ['if (event.storageArea !== window.localStorage) return;', false],
   ['if (event.storageArea === localStorage) return;', false],
   ["sessionStorage.getItem('a')", false],

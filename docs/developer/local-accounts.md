@@ -105,7 +105,7 @@ reconnects and is admitted again. An MCP OAuth callback that returns after the
 account lost `agent.use` is refused without consuming the authorization.
 
 Work with no request behind it reads the account directory too
-(`application/owner_access.py`): a goal's automatic round, a waiting message
+(`application/conversation_access.py`): a goal's automatic round, a waiting message
 sent when the turn ahead of it ends, and every turn when a host claims it. A
 refusal pauses the goal, holds the message or ends the turn, each with a reason
 the owner can read. When the account store cannot answer, none of them goes
@@ -124,8 +124,8 @@ The admin API (`/admin/agent/*` and `/v1/admin/*`) admits three credentials:
 - **An administrator's session.** The Audit log names the administrator.
 - **A named admin token**, for automation such as a deployment holding the host
   fence, a job that adds and removes servers, or a monitor that reads the pool.
-  The Audit log names it as `Admin token · <name> · owned by <owner>`, and
-  links to the owner.
+  The Audit log gives its name, with **Admin token, owned by** its owner under
+  it, and links to the owner.
 - **The deployment's `ADMIN_TOKEN`**, the operator's recovery access. It
   belongs to no person: the Audit log names it **Shared recovery token**, with
   the warning **No person attached**.
@@ -197,11 +197,12 @@ no named token reaches with any method:
 | `/admin/agent/operator-model-connections/{connection_id}/usage` | Who used a provided model, by email |
 | `/admin/agent/admin-tokens` | The tokens themselves |
 | `/admin/agent/pgadmin` | pgAdmin opens the database as its owner |
-| `/admin/agent/conversations`, `/admin/agent/sandboxes/{sandbox_id}/trajectory` | What people wrote |
+| `/admin/agent/conversations`, `/admin/agent/sandboxes/{sandbox_id}/history` | What people wrote |
 
 Three reads that stay open name accounts as the audit trail recorded them: the
 Audit log, the Overview's recent actions, and who added each cloud account and
-SSH key.
+SSH key. The Overview gives a named token how many people wait for approval,
+without their names.
 
 The writes each scope allows:
 
@@ -261,8 +262,8 @@ accounts.
 | `AGENT_LOCAL_SESSION_SECRET` | At least 32 random bytes. Keys the stored hashes of sessions, emailed tokens and abuse counters. The `keys` service generates it on a new installation with the bundled database. |
 | `AGENT_SOURCE_CONTROL_ENCRYPTION_KEY` | Required at startup. Encrypts personal model keys and other stored credentials, each in its own domain. A new deployment generates it into its settings. |
 | `AGENT_MODEL_CONNECTIONS_ENABLED` | On unless `0`, `false` or `no`. When off, no model can be set up and no new turn starts, on any connection. |
-| `AGENT_WEB_BASE_URL` | Seeds the **Web app URL** setting (Admin → Settings → General), which first-run setup also asks for. It is the only base for emailed links; a request's `Host` is never used. |
-| `AGENT_PUBLIC_API_URL` | Seeds the **Public API URL** setting, beside it: this API's public address, which OAuth callbacks name. |
+| `AGENT_WEB_BASE_URL` | Seeds the **Web address** setting (Admin → Settings → General), which first-run setup also asks for. It is the only base for emailed links; a request's `Host` is never used. |
+| `AGENT_PUBLIC_API_URL` | Seeds the **API address** setting, beside it: this API's public address, which OAuth callbacks name. |
 
 Everything else is under **Admin → Settings → Accounts**, imported once from
 its variable ([ENVIRONMENT.md](../../ENVIRONMENT.md)): public sign-up and
@@ -308,7 +309,7 @@ an administrator; add `--approve` to approve its application first, since
 only an approved account can administer. Each step is the audited action the
 administration API uses, with the actor `deployment-bootstrap`.
 
-An account whose proven email is on the **administrator email addresses**
+An account whose proven email is listed in the **Always administrators**
 setting (seeded by `AGENT_LOCAL_ADMIN_EMAILS`) is approved and made an
 administrator when it signs in. Proven means that a link sent to the address
 was followed (verification, an address change or a password reset), or that
@@ -372,7 +373,7 @@ under their own form, which stays the main way in, and the sign-in page shows
 it with the form rather than a moment later; where email and phone sign-up are
 both closed, it is the sign-up page's only button. The browser goes to the
 provider's authorization page, where the person signs in there and continues.
-The provider sends the browser back to `<web app URL>/sign-in/provider` with a
+The provider sends the browser back to `<web address>/sign-in/provider` with a
 one-time code, which the control plane exchanges for a signed token naming the
 person's account at the provider (its subject). It is the authorization code
 flow with PKCE ([design](../agents/specs/2026-12-06-provider-sign-in.md)).
@@ -398,9 +399,23 @@ flow with PKCE ([design](../agents/specs/2026-12-06-provider-sign-in.md)).
 - **Unlinking** is allowed while the account keeps another way in: a phone, or
   a password with a login name or verified email. Its owner confirms it as for
   linking, with the password or, for an account without one, a code sent to
-  its phone. It ends the account's other sessions. A closed account keeps its link, as it keeps its other
-  identifiers, so Continue answers `account_deleted` until an administrator
-  erases the account; erasing frees the provider account to make a new one.
+  its phone. It ends the account's other sessions.
+- **A closed account** keeps its link, as it keeps its other identifiers, so
+  Continue answers `account_deleted` until an administrator erases the account;
+  erasing frees the provider account to make a new one. Someone who made a
+  second account by mistake can delete it and then link the provider from the
+  first. The link moves if the owner closed the account, it has no email, login
+  name or phone, no administrator had rejected or revoked it, and it holds no
+  work: no conversation, skill, team or connection other than to models, only a
+  profile and settings.
+  Such an empty account can no longer be reopened, since nothing signs in to it.
+  Any other closed account keeps its link and can be restored.
+- **Linking a provider account that another account holds** is refused with the
+  way out: `provider_identity_linked` (delete that account first),
+  `provider_identity_in_use` (unlink it there first, after adding another way to
+  sign in where it has none) or
+  `provider_identity_out_of_use` (that account is closed or suspended, and an
+  administrator can restore or erase it).
 - **An account that signs in only with the provider** confirms its own changes
   (a first password, an email, a phone number, deletion) by having signed in
   within the last ten minutes. Otherwise its owner signs out, continues with the provider
@@ -408,11 +423,11 @@ flow with PKCE ([design](../agents/specs/2026-12-06-provider-sign-in.md)).
   its id, in Admin and where deleting it asks for its identifier.
 
 Configure it under **Admin → Settings → Accounts → Sign-in provider**: the name
-the button shows, the authorization page URL, the token URL, the keys URL, the
+the button shows, the authorization page, the token address, the keys address, the
 issuer, and the client id (`cloud-agent` by default), and whether to **Approve
 new accounts**. Each URL must be HTTPS, without a
-query or fragment. Register `<web app URL>/sign-in/provider` with the provider
-as an allowed redirect, exactly. The web app URL must be set too, to the
+query or fragment. Register `<web address>/sign-in/provider` with the provider
+as an allowed redirect, exactly. The web address must be set too, to the
 address people use: the browser always comes back to it, so a sign-in started
 at another address the deployment answers on first moves the browser to the
 same page there. With any of
@@ -467,7 +482,7 @@ off. Only `link` and `operator` prove
 a mailbox, which the administrator address list and the signup domain list
 require.
 
-**Require email verification** (Admin → Settings → Accounts, on by default)
+**Verify email addresses** (Admin → Settings → Accounts, on by default)
 decides how a new email address is verified. Off, sign-up accepts it at once,
 as `policy`, and sends no link, so sign-up works without mail; the address
 proves nothing until a link sent to it is followed. Accounts created while it
@@ -625,7 +640,7 @@ replica and keyed by hashes of the normalized identifier:
 | Mail | 3 per email in an hour and 10 in a day; 10 per address in an hour |
 | Token redemption | 30 per address in 15 minutes |
 | Verification codes | 5 checks per code; 10 per account in a day; 20 wrong per account, ever; 30 per address in an hour |
-| Sign-in provider | 20 started and 20 returned per address in 15 minutes; 5 links started per account in an hour. A new account also counts against the sign-up limits |
+| Sign-in provider | 20 started and 20 returned per address in 15 minutes; 5 links started per account in an hour; 50 new accounts per address in an hour and 100 in a day (settings), in place of the sign-up limits. A new account whose address cannot be told counts against the budget sign-ups share |
 | Phone codes (settings) | One per 60 seconds per number; 5 an hour and 10 a day per number; 20 an hour and 100 a day per address; 5 checks per code |
 
 A request from a loopback, private or link-local address is a proxy's or a
@@ -687,7 +702,7 @@ repeating a password or token.
 | `GET /v1/admin/accounts/{id}/impact`, `GET /v1/admin/accounts/provider-links?issuer=` | What withdrawing access, suspending, closing or erasing the account would reach, counted now ([below](#what-an-action-reaches)); the accounts linked at an issuer, which the review of an Issuer change counts. Both only read |
 | `GET /v1/admin/accounts/{id}/credentials` | [What the account has connected](#what-an-account-has-connected), read-only and without any secret; 404 `not_found` for an id no account has |
 | `GET`/`POST /v1/admin/accounts/signup-domains`, `DELETE /v1/admin/accounts/signup-domains/{domain}`, `DELETE /v1/admin/accounts/login-events` | The signup domain list; purging sign-in events |
-| `/v1/admin/account-mail` | [Mail to accounts](#mail-to-accounts): `POST /preview`, `POST /test`, create, list, detail and cancel |
+| `/v1/admin/account-mail` | [Mail to accounts](#mail-to-accounts): `POST /preview`, `POST /test`, `GET /audience`, create (`request_key?`, 409 `request_key_reused`), list, detail and cancel |
 | `GET`/`POST /admin/agent/admin-tokens`, `POST /admin/agent/admin-tokens/{id}/revoke` | [Admin tokens](#admin-tokens): list, create (`{name, purpose, scope, expires_in_days?, owner_account_id?}`, 201 with the `secret`, 409 `admin_token_name_taken` or `admin_token_owner_not_admin`) and revoke; 500 `admin_token_audit_failed` changes nothing. An administrator's session or `ADMIN_TOKEN` only |
 
 Mail links carry their token in the URL fragment (`/verify-email#token=…`,
@@ -798,6 +813,14 @@ snapshots once their rows are gone. Ids in columns that name a person without ow
 (team owners and creators, team audit actors and targets, invitation creators,
 join-request deciders) stay, and resolve to nobody.
 
+The services' logs are personal data, and erasing an account does not reach them.
+Their lines name tasks, conversations and sandboxes by id, and a conversation's
+id leads to its owner, through other lines and on GitHub, where its branch is
+named after it. They end when Docker deletes them, which keeps at most five files
+of 100 MB for each service ([The edge and request
+logs](operations.md#the-edge-and-request-logs)), or when whoever keeps them
+longer deletes them.
+
 ### What an action reaches
 
 Under the action menu, **Compare Withdraw access, Suspend, Close and Erase**
@@ -837,11 +860,32 @@ each action checks again when it applies.
 
 ## Mail to accounts
 
-Administrators mail active or suspended accounts, chosen by account state and
-application state, with a ready-made message (maintenance, announcement) or a
-subject and a Markdown body (raw HTML is not rendered). They preview the
-recipient count and the message, send a test to themselves, then send now or
-at a chosen time, confirming the count. Any change asks for a new preview.
+Administrators mail active or suspended accounts under **Admin → Users →
+Announcements**, chosen by account state and application state, with a
+ready-made message (maintenance, new feature) or a subject and a Markdown body
+(raw HTML is not rendered). The page previews the message and counts its
+recipients as it is written. They send a test to themselves, then send now or
+at a chosen time: the page previews the message once more and asks them to
+confirm the count. A message that has not gone out yet can be cancelled on its
+own page, which also shows its text, how many the mail server accepted, and what
+became of it at each address, those not confirmed first.
+
+An accepted email may still be returned or filtered later. One that is not confirmed was
+refused, or the connection broke before the answer, so it may have arrived. A recipient
+whose address is no longer in use by the time the message goes out is skipped. One whose
+account is erased before the message is finished is counted as erased, and its outcome is
+not kept. The counts are stored when a message is finished, so a later erasure does not
+change them.
+
+A create can carry a `request_key`, which its caller chooses for one message and
+repeats when it tries again. A create whose key is known answers with the message
+that exists, as it stands now, and mails nobody again; with another subject, text,
+audience or time it is refused with `request_key_reused`. With `repeat_only` a create whose
+key is not known is refused with `not_created` and makes nothing. The page sends one key for each
+draft, so a send whose answer was lost can be repeated. When the chosen time has passed
+since, it asks with `repeat_only`. A create without a key makes a
+message each time.
+
 The recipients are fixed when the message is created, and only verified
 addresses receive it. A message the transport would refuse is refused at
 preview, with the reason: Tencent SES sends only approved templates, and a

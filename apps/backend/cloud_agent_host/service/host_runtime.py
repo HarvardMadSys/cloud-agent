@@ -173,6 +173,7 @@ class RunningTurn:
 
     job_id: str
     attempt_id: int
+    thread_id: str
     handle: TurnHandle
 
 
@@ -182,6 +183,7 @@ class FinishedTurn:
 
     job_id: str
     attempt_id: int
+    thread_id: str
     exit_code: int
 
 
@@ -253,7 +255,7 @@ class TurnPool:
             if code is None:
                 continue
             self._turns.remove(turn)
-            finished.append(FinishedTurn(turn.job_id, turn.attempt_id, code))
+            finished.append(FinishedTurn(turn.job_id, turn.attempt_id, turn.thread_id, code))
         return finished
 
     def launch(self, job: dict[str, Any]) -> LaunchResult:
@@ -263,9 +265,10 @@ class TurnPool:
         """
         job_id = str(job.get("job_id") or "")
         attempt_id = int(job.get("attempt_id") or 0)
+        thread_id = str(job.get("thread_id") or "")
         result = self._launch(job)
         if result.handle is not None:
-            self._turns.append(RunningTurn(job_id, attempt_id, result.handle))
+            self._turns.append(RunningTurn(job_id, attempt_id, thread_id, result.handle))
             self._watch(result.handle, job_id=job_id)
         if result.outcome == LAUNCH_STARTED:
             self._launch_succeeded()

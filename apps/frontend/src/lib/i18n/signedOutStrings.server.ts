@@ -6,12 +6,12 @@ import 'server-only';
 
 import type { Dictionary } from './translate';
 import type { Locale } from './locales';
+import { NOT_FOUND_STRINGS } from './notFoundStrings.server';
 import { landingZhCN } from './dictionaries/landing.zh-CN';
-import { notFoundZhCN } from './dictionaries/notFound.zh-CN';
 import { siteFooterZhCN } from './dictionaries/siteFooter.zh-CN';
 
 const SIGNED_OUT_STRINGS: Record<Exclude<Locale, 'en'>, Partial<Dictionary>> = {
-  'zh-CN': { ...landingZhCN, ...siteFooterZhCN, ...notFoundZhCN },
+  'zh-CN': { ...landingZhCN, ...siteFooterZhCN, ...NOT_FOUND_STRINGS['zh-CN'] },
 };
 
 /** Nothing for English, which comes with the code that says it. */

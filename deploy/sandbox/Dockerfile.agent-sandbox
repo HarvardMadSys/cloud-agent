@@ -55,7 +55,7 @@ FROM node:22.24.0-bookworm-slim@sha256:c88745c2d38bc82ba20d2bdfdb18423b1d2b8968d
 # refused, so every job died at its first turn.
 # Build arguments only so labels and install paths come from one value; the host
 # deploy refuses an override. The image carries exactly these versions; others
-# are downloaded from Admin -> Settings -> Agent versions.
+# are downloaded from Admin -> Agents.
 ARG CLAUDE_CODE_VERSION=2.1.337
 ARG CODEX_VERSION=0.174.0
 ARG PI_VERSION=0.73.1

@@ -160,7 +160,7 @@ async def test_deletion_requires_verified_archive_and_retains_native_and_job_led
         )
         logs = await conn.fetch("SELECT action, actor_id FROM agent_admin_audit_log ORDER BY id")
         result = await final_result(conn)
-    # Requested twice, recorded once; the steps stay in the sandbox's trajectory.
+    # Requested twice, recorded once; the steps stay in the sandbox's history.
     assert [row["action"] for row in logs] == ["agent.sandbox.delete.requested"]
     assert logs[0]["actor_id"] == "admin:operator"
     assert result == ("applied", "sandbox-deletion-worker", STORED)
@@ -1478,7 +1478,6 @@ async def settled_group(db, store):
         job_id=job["id"],
         attempt_id=claim["attempt_id"],
         lease_generation=claim["lease_generation"],
-        from_states=("running",),
         to_state="succeeded",
     )
     async with db.acquire() as conn:

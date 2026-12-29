@@ -2,7 +2,7 @@
 
 import { AppRouterContext } from 'next/dist/shared/lib/app-router-context.shared-runtime';
 import { useContext, useEffect, useRef, useState } from 'react';
-import { SETTINGS_PATHS } from '@/components/features/settings/navigation';
+import { SETTINGS_PATHS } from '@/lib/appPaths';
 import { BAND, type NimboReaction } from '../reactions';
 import { noteSeen, recallSeen } from '../seen';
 import { TRICK_FOUND, type TrickFound } from '../useTricksKept';

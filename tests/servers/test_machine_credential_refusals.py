@@ -13,13 +13,16 @@ import asyncpg
 import pytest
 import pytest_asyncio
 from httpx import ASGITransport, AsyncClient, Response
+from tests.support.services import use_services
 
 from cloud_agent import tokens
-from cloud_agent.api import _mcp_relay_callers, hosts, kept_logins, model_relay
+from cloud_agent.api import hosts, kept_logins
 from cloud_agent.api.deps import bearer_token, get_storage
 from cloud_agent.app import create_app
 from cloud_agent.attachments.models import AttachmentLeaseLost
 from cloud_agent.domain.host_pool import hash_secret
+from cloud_agent.relays.mcp import callers as _mcp_relay_callers
+from cloud_agent.relays.model import relay as model_relay
 
 if TYPE_CHECKING:
     from collections.abc import AsyncIterator, Callable, Iterable
@@ -67,6 +70,7 @@ JOB_ROUTES: tuple[tuple[str, str, dict[str, Any] | None], ...] = (
         {**_SANDBOX, "residency_generation": 1, "context_status": "live"},
     ),
     ("POST", "sandbox/abandon", {**_SANDBOX, "lost": False}),
+    ("POST", "sandbox/forget", {**_SANDBOX, "sandbox_id": "asbx_1"}),
     ("POST", "resources", {"sampler_version": "shared-member-v1"}),
     (
         "POST",
@@ -216,7 +220,9 @@ class _LostLeasePort:
 
 @pytest.fixture(scope="module")
 def app() -> FastAPI:
-    return create_app()
+    app = create_app()
+    use_services(app)
+    return app
 
 
 @pytest_asyncio.fixture()

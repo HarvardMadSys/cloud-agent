@@ -1,12 +1,15 @@
-"""Durable public directory cache; no credentials or user-owned configuration."""
+"""Persistence for the public MCP directory, separate from user connections.
+
+It holds no credentials and no user-owned configuration.
+"""
 
 from __future__ import annotations
 
 from contextlib import aclosing, asynccontextmanager
-from typing import TYPE_CHECKING, override
+from typing import TYPE_CHECKING, Any
 
-from cloud_agent.ports.mcp_catalog import (
-    McpCatalogRepository,
+from cloud_agent import settings
+from cloud_agent.domain.mcp_catalog import (
     McpCatalogSave,
     McpCatalogSync,
     StoredMcpCatalog,
@@ -21,15 +24,23 @@ if TYPE_CHECKING:
 _BATCH = 1024
 
 
-class PostgresMcpCatalogRepository(McpCatalogRepository):
-    """Store one complete snapshot so readers never see half a sync."""
+class PostgresMcpCatalogRepository:
+    """Keep the last complete directory across restarts and failed syncs.
+
+    Store one complete snapshot so readers never see half a sync.
+    """
 
     def __init__(self, pool: asyncpg.Pool) -> None:
         self._pool = pool
 
-    @override
     @asynccontextmanager
     async def read_mcp_catalog(self) -> AsyncIterator[StoredMcpCatalog | None]:
+        """Open one consistent read of the last complete snapshot and its source fence.
+
+        The entries stream in order through a cursor, so this process never
+        holds every entry's fields at once. Both statements read one snapshot
+        of the database: the entries the snapshot row's generation saved.
+        """
         async with (
             self._pool.acquire() as conn,
             conn.transaction(isolation="repeatable_read", readonly=True),
@@ -49,25 +60,27 @@ class PostgresMcpCatalogRepository(McpCatalogRepository):
                     batches=batches,
                 )
 
-    @override
     async def begin_mcp_catalog_sync(self) -> McpCatalogSync:
+        """Issue a monotonic, database-ordered scan generation for the authoritative settings row."""
         async with self._pool.acquire() as conn:
             row = await conn.fetchrow(
                 """SELECT "values" ->> 'mcp_registry_url' AS registry_url,
                           nextval('agent_mcp_catalog_generation_seq') AS generation
                    FROM agent_settings WHERE id = TRUE"""
             )
-        if row is None or not isinstance(row["registry_url"], str):
-            raise RuntimeError("MCP Registry setting is not initialized")
         return McpCatalogSync(
-            registry_url=row["registry_url"].rstrip("/"),
+            registry_url=_registry_url(row),
             generation=int(row["generation"]),
         )
 
-    @override
     async def save_mcp_catalog(
         self, batches: Iterable[Sequence[str]], sync: McpCatalogSync
     ) -> McpCatalogSave:
+        """Publish the entries, each one JSON object, in order, a batch at a time, if allowed.
+
+        ``batches`` is read only when the write is allowed, a batch per round
+        trip to the database. Return the source checked under the settings lock.
+        """
         # The shared lock makes the address check and cache write one ordered
         # operation with an administrator's settings update. The address alone
         # decides what a scan reads, so a save of another setting leaves the
@@ -81,9 +94,7 @@ class PostgresMcpCatalogRepository(McpCatalogRepository):
                 """SELECT revision, "values" ->> 'mcp_registry_url' AS registry_url
                    FROM agent_settings WHERE id = TRUE FOR SHARE"""
             )
-            if current is None or not isinstance(current["registry_url"], str):
-                raise RuntimeError("MCP Registry setting is not initialized")
-            current_registry_url = current["registry_url"].rstrip("/")
+            current_registry_url = _registry_url(current)
             if current_registry_url != sync.registry_url:
                 return McpCatalogSave(None, registry_url=current_registry_url)
             # Nothing reads settings_revision: a CHECK wants it wherever there is an address.
@@ -115,6 +126,16 @@ class PostgresMcpCatalogRepository(McpCatalogRepository):
                     )
                     position += len(batch)
         return McpCatalogSave(saved_at, registry_url=current_registry_url)
+
+
+def _registry_url(row: Any) -> str:
+    """The address the settings row names; one that was returned to its default is not in it."""
+    if row is None:
+        raise RuntimeError("MCP Registry setting is not initialized")
+    url = row["registry_url"]
+    if url is None:
+        url = settings.SETTINGS_BY_KEY["mcp_registry_url"].default
+    return str(url).rstrip("/")
 
 
 async def _entry_batches(

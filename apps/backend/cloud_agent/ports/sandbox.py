@@ -25,6 +25,7 @@ if TYPE_CHECKING:
     from datetime import datetime
 
     from cloud_agent.domain.sandbox_group import ThreadSandboxRow
+    from cloud_agent.domain.turn_endings import SettledOutcome
 
 
 @dataclass(frozen=True, slots=True)
@@ -260,8 +261,13 @@ class SandboxRepository(Protocol):
         ttl_seconds: float = 300,
         for_cleanup: bool = False,
         cleanup_archive_key: str | None = None,
+        cleanup_status: int | None = None,
     ) -> bool:
-        """Extend an unexpired exact worker claim before bounded host cleanup."""
+        """Extend an unexpired exact worker claim before bounded host cleanup.
+
+        ``cleanup_status`` is the host's answer that the first cleanup of a request follows. It is
+        kept in the sandbox's events.
+        """
         ...
 
     async def set_admin_archived(
@@ -571,11 +577,13 @@ class SandboxRepository(Protocol):
         idle_timeout_seconds: float,
         base_sha: str | None = None,
         prompt_lost: bool = False,
+        outcome: SettledOutcome | None = None,
     ) -> ThreadSandboxRow | None:
         """Close one turn boundary and arm deactivation without deleting state.
 
         A turn whose prompt the CLI did not keep gets no native number: a Fork counts the
-        turns in the CLI's own history by them.
+        turns in the CLI's own history by them. ``outcome`` is how the turn ends if its lease
+        expires before its finish. One that cannot be stored is left out.
         """
         ...
 
@@ -705,6 +713,7 @@ class SandboxRepository(Protocol):
         lost: bool,
         detail: str | None,
         idle_timeout_seconds: float,
+        unused_start_seq: int | None = None,
         checkpoint_valid: bool | None = None,
         interrupted: bool = False,
         native_session_id: str | None = None,
@@ -723,6 +732,29 @@ class SandboxRepository(Protocol):
 
         ``checkpoint_valid`` is what a failed restore found out about the stored checkpoint:
         whether it is what its record says, or ``None`` when it did not get that far.
+
+        ``unused_start_seq`` is the reservation's ``start_seq`` when its host's sandbox manager
+        was never asked to start anything under it. The count is taken back, unless another request
+        counted a start since: otherwise no checkpoint would ever name it, and the chat could not
+        leave its host.
+        """
+        ...
+
+    async def forget_unused_sandbox(
+        self,
+        *,
+        thread_id: str,
+        attempt_id: int,
+        lease_generation: int,
+        sandbox_id: str,
+        sandbox_generation: int,
+        activation_generation: int,
+    ) -> bool | None:
+        """Remove the group of a chat that never got its sandbox, so any host may take the chat.
+
+        The running attempt has released its activation, and its host says that it has no container
+        of the sandbox and makes none. ``True`` once the chat has no group, so asking again is safe. ``False`` leaves
+        a group that has anything on record as it is. ``None``: the attempt's lease is over.
         """
         ...
 

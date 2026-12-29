@@ -11,9 +11,12 @@ import { createModelAccount } from '@/lib/api/modelSetup';
 import { APIError } from '@/lib/utils/errors';
 import { held } from '@/test/heldRequest';
 import { connectionList, modelConnection } from '@/test/modelConnections';
-import { announceModelConnectionsChanged } from '../agents/composer/modelConnectionEvents';
+import { announceModelConnectionsChanged } from '@/lib/api/modelConnectionEvents';
 import { leaveFor } from '../agents/githubAccess';
 import { ModelConnectionsSettings } from './ModelConnectionsSettings';
+// Loaded on first use: here before the first test, so that no wait includes it.
+import '@/components/features/agents/models/ModelSetupProgress';
+import '@/components/features/agents/models/runModelSetup';
 
 // What is pressed on the last list waits for this visit to read it. The owner may leave the page
 // before that: the press is then still sent, or a toast says why it was not.

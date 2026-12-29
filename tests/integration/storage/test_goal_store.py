@@ -867,7 +867,6 @@ async def test_a_finished_round_commits_its_report_and_its_wakeup(job_store, job
         job_id=round_job["id"],
         attempt_id=claimed["attempt_id"],
         lease_generation=claimed["lease_generation"],
-        from_states=("running",),
         to_state="cancelled",
         goal_envelope=GoalReportEnvelope(
             parse_result="valid",
@@ -895,12 +894,11 @@ async def test_only_a_turn_that_ends_can_have_a_report(job_store, job_pool):
     round_job = await _round(job_store, job=job, goal=goal)
     claimed = await _claim_round(job_store)
 
-    with pytest.raises(ValueError, match="cannot have a goal report"):
+    with pytest.raises(ValueError, match="does not end queued"):
         await job_store.attempt_commands.transition(
             job_id=round_job["id"],
             attempt_id=claimed["attempt_id"],
             lease_generation=claimed["lease_generation"],
-            from_states=("running",),
             to_state="queued",
             goal_envelope=GoalReportEnvelope(
                 parse_result="valid", outcome="complete", reason="done", detail=None
@@ -930,7 +928,6 @@ async def test_a_report_is_fenced_to_the_live_lease(job_store, job_pool):
         job_id=round_job["id"],
         attempt_id=claimed["attempt_id"],
         lease_generation=claimed["lease_generation"],
-        from_states=("running",),
         to_state="cancelled",
         goal_envelope=envelope,
     )
@@ -947,7 +944,6 @@ async def test_a_report_is_fenced_to_the_live_lease(job_store, job_pool):
         job_id=round_job["id"],
         attempt_id=claimed["attempt_id"],
         lease_generation=claimed["lease_generation"] + 1,
-        from_states=("running",),
         to_state="cancelled",
         goal_envelope=GoalReportEnvelope(
             parse_result="valid",
@@ -1219,7 +1215,6 @@ async def test_a_goal_created_with_the_first_message_queues_its_first_round(
         job_id=str(job["id"]),
         attempt_id=claim["attempt_id"],
         lease_generation=claim["lease_generation"],
-        from_states=("running",),
         to_state="cancelled",
     )
     assert (
@@ -1267,7 +1262,6 @@ async def test_an_unloaded_github_app_leaves_the_goal_waiting_on_its_rows(
         job_id=str(job["id"]),
         attempt_id=claim["attempt_id"],
         lease_generation=claim["lease_generation"],
-        from_states=("running",),
         to_state="cancelled",
     )
     due = await _pending_wakeup(job_pool, thread_id)
@@ -1524,7 +1518,7 @@ async def test_a_message_that_overtakes_a_completion_keeps_the_goal_scheduled(
     job_store, job_pool, monkeypatch, message_turn_ended: bool
 ):
     """A message accepted while a completion is decided is still followed by the goal."""
-    from cloud_agent.goals import controller
+    from cloud_agent.application import conversation_access
     from cloud_agent.goals.controller import consume_wakeup, run_goal_wakeups
 
     monkeypatch.setenv("AGENT_REPO_ALLOWLIST", "example-org/example-repo")
@@ -1552,7 +1546,7 @@ async def test_a_message_that_overtakes_a_completion_keeps_the_goal_scheduled(
     assert wakeup["id"] == finish_id
 
     messages: list[dict[str, Any]] = []
-    entitled = controller.require_entitled_repo
+    entitled = conversation_access.require_entitled_repo
 
     async def owner_writes_during_the_access_check(*args: Any, **kwargs: Any) -> None:
         # The repository check runs after the decision read the round and
@@ -1573,7 +1567,9 @@ async def test_a_message_that_overtakes_a_completion_keeps_the_goal_scheduled(
                 await _end_persons_turn(job_store, job_pool, message)
         return await entitled(*args, **kwargs)
 
-    monkeypatch.setattr(controller, "require_entitled_repo", owner_writes_during_the_access_check)
+    monkeypatch.setattr(
+        conversation_access, "require_entitled_repo", owner_writes_during_the_access_check
+    )
 
     assert await consume_wakeup(store=job_store, owners=_GATEWAY, wakeup=wakeup) == "wait"
 
@@ -1705,7 +1701,7 @@ async def test_repository_lookup_outages_do_not_exhaust_real_goal_wakeups(
     job, first, _ = await _live_goal_job(job_store)
     await _finish(job_pool, first)
     lookup = AsyncMock(side_effect=RepoAccessUnavailable("provider unavailable"))
-    monkeypatch.setattr("cloud_agent.goals.controller.require_entitled_repo", lookup)
+    monkeypatch.setattr("cloud_agent.application.conversation_access.require_entitled_repo", lookup)
     for _ in range(MAX_WAKEUP_ATTEMPTS + 1):
         assert await run_goal_wakeups(store=job_store, owners=_GATEWAY) == 1
         row = await _pending_wakeup(job_pool, job["thread_id"])

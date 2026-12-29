@@ -12,7 +12,6 @@ from typing import Any
 
 import pytest
 
-from cloud_agent.accounts.delivery import DeliveryMailer
 from cloud_agent.bootstrap import loops
 
 pytestmark = pytest.mark.asyncio
@@ -27,8 +26,6 @@ async def test_the_broadcast_loop_uses_the_installed_mailer(monkeypatch):
     monkeypatch.setattr(loops, "run_account_broadcasts", loop)
     [broadcasts] = [loop for loop in loops.MAIN_LOOPS if loop.name == "account_broadcast_task"]
     installed = object()
-    for mailer in (installed, None):
-        needs: Any = SimpleNamespace(storage=object(), mailer=mailer)
-        await broadcasts.run(needs)
-    assert seen[0] is installed
-    assert isinstance(seen[1], DeliveryMailer)
+    needs: Any = SimpleNamespace(storage=object(), mailer=installed)
+    await broadcasts.run(needs)
+    assert seen == [installed]

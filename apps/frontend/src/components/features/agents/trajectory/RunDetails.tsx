@@ -7,6 +7,7 @@ import { failure, say, type Message } from '@/lib/i18n/translate';
 
 import { createAgentJob, type AgentJobApi, type AgentJobUsageApi } from '@/lib/api/agents';
 import type { AttemptLog } from '@/lib/api/agents/spans';
+import { areWhole } from '@/lib/trajectory/trajectory';
 import { useJobUsageReads } from '../AgentReadProvider';
 
 import { TabPanel } from './StepDetailParts';
@@ -135,6 +136,7 @@ export function RunDetails({
   onOpenGitDiff: () => void;
 }) {
   const t = useT();
+  const unread = { loading, failed: failed || !areWhole(attempts) };
   const goToTask = useGoToTask();
   const account = useSignedInAccount();
   const idPrefix = `run-${jobId}`;
@@ -192,7 +194,7 @@ export function RunDetails({
           // Another run's figures are another read.
           key={jobId}
           runningAttemptId={runningAttempt(job, loadedTurn)}
-          {...{ turnNo, jobId, job, attempts, loading, failed }}
+          {...{ turnNo, jobId, job, attempts, ...unread }}
         />
       </TabPanel>
     );
@@ -201,7 +203,7 @@ export function RunDetails({
   if (tab === 'raw') {
     return (
       <TabPanel idPrefix={idPrefix} tab="raw">
-        <RunRawTab {...{ turnNo, attempts, loading, failed }} />
+        <RunRawTab {...{ turnNo, attempts, ...unread }} />
       </TabPanel>
     );
   }

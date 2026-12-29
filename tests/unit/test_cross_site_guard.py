@@ -215,10 +215,10 @@ _STATE_CHANGING = [
 
 #: What each of those routes calls that changes state.
 _STARTS_OR_RECORDS = (
-    "_sandbox_manager_for_job",
-    "_whole_workspace_sandbox_manager",
-    "_workspace_sandbox_manager",
-    "_terminal_owner_workspace",
+    "ChatWorkspace.open",
+    "ChatWorkspace.at_host",
+    "open_terminals",
+    "_opened_terminals",
     "_agent_job_git_workspace",
     "fence_workspace_start",
     "_action_context",
@@ -280,7 +280,7 @@ async def test_every_get_route_that_starts_a_container_is_checked():
         if "GET" not in route.methods:
             continue
         source = inspect.getsource(route.endpoint)
-        if any(re.search(rf"\b{name}\(", source) for name in _STARTS_OR_RECORDS):
+        if any(re.search(rf"\b{re.escape(name)}\(", source) for name in _STARTS_OR_RECORDS):
             concrete = re.sub(r"\{[^}]+\}", "x", route.path)
             assert STATE_CHANGING_GETS.fullmatch(concrete), route.path
             found.add(route.path)

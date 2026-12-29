@@ -9,7 +9,7 @@ import { expect, test } from './network-change';
 const OTHERS = [
   { name: 'Teams', path: '/admin/users/teams', answered: 'Fixture team' },
   { name: 'Sign-up policy', path: '/admin/users/policy', answered: 'Older than' },
-  { name: 'Mail', path: '/admin/users/mail', answered: 'No messages yet.' },
+  { name: 'Announcements', path: '/admin/users/announcements', answered: 'No announcements yet' },
   { name: 'GitHub App', path: '/admin/settings/github-app', answered: 'Back to Integrations' },
 ];
 
@@ -23,8 +23,7 @@ const SETTINGS_TABS = [
   { tab: 'models-category', answered: 'Model sign-in setting 0' },
   { tab: 'integrations', answered: 'Source control setting 0' },
   { tab: 'compute', answered: 'Compute setting 0' },
-  { tab: 'sandbox', answered: 'Turn time limit' },
-  { tab: 'versions', answered: 'Agent versions setting 0' },
+  { tab: 'sandbox', answered: 'Longest turn' },
   { tab: 'operations', answered: 'Operations setting 0' },
   { tab: 'admin-tokens', answered: WIDE },
 ];
@@ -33,7 +32,7 @@ const SETTINGS_TABS = [
 async function routeLongSettings(page: Page) {
   await routeAdmin(page);
   const saved = settings();
-  const pool = answerTo('hosts', 'many') as { hosts: object[] };
+  const pool = answerTo('hosts', 'many') as object;
   const answers = {
     settings: {
       ...saved,
@@ -41,14 +40,10 @@ async function routeLongSettings(page: Page) {
     },
     'runner-hosts': {
       ...pool,
-      hosts: pool.hosts.map((host) => ({
-        ...host,
-        runtime_versions_available: { 'claude-code': ['2.1.0', '2.1.0-beta.20261201'] },
-      })),
       host_setting_definitions: [
         {
           key: 'agent_timeout_s',
-          label: 'Turn time limit',
+          label: 'Longest turn',
           env: 'AGENT_TIMEOUT_S',
           description: 'How long one turn may run.',
           unit: 'seconds',
@@ -59,7 +54,6 @@ async function routeLongSettings(page: Page) {
         },
       ],
     },
-    'runtime-upgrades': { runtimes: [], registry_waiting_on: [] },
     'admin-tokens': {
       tokens: [
         {

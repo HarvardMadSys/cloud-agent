@@ -573,7 +573,7 @@ async def test_repository_outages_preserve_goal_scheduling_retries(monkeypatch):
     store = FakeStore(goal=goal_row(), turns=[turn(id="job-1")])
     row = store.goal_wakeups.arm(trigger="owner", trigger_ref="set:1")
     lookup = AsyncMock(side_effect=RepoAccessUnavailable("temporarily unavailable"))
-    monkeypatch.setattr("cloud_agent.goals.controller.require_entitled_repo", lookup)
+    monkeypatch.setattr("cloud_agent.application.conversation_access.require_entitled_repo", lookup)
     for _ in range(MAX_WAKEUP_ATTEMPTS + 2):
         assert await run_goal_wakeups(store=store, owners=store.owners) == 1
         assert row["state"] == "pending" and row["attempts"] == 0
@@ -620,7 +620,7 @@ async def test_a_goal_on_a_renamed_repository_pauses_with_its_present_name(monke
     from cloud_agent.source_control.entitlement import RepoRenamed
 
     monkeypatch.setattr(
-        "cloud_agent.goals.controller.require_entitled_repo",
+        "cloud_agent.application.conversation_access.require_entitled_repo",
         AsyncMock(side_effect=RepoRenamed(REPO, "team/new")),
     )
     store, _ = _finished_round_store()
@@ -632,12 +632,30 @@ async def test_a_goal_on_a_renamed_repository_pauses_with_its_present_name(monke
     assert "no longer has access" not in store.goal["pause_detail"]
 
 
+async def test_a_goal_on_a_withheld_repository_pauses_with_the_reason(monkeypatch):
+    from unittest.mock import AsyncMock
+
+    from cloud_agent.source_control.entitlement import RepoWithheld
+
+    monkeypatch.setattr(
+        "cloud_agent.application.conversation_access.require_entitled_repo",
+        AsyncMock(side_effect=RepoWithheld("Sign in to 'team'.")),
+    )
+    store, _ = _finished_round_store()
+
+    assert await _consume(store) == "pause"
+    assert (store.goal["pause_reason"], store.goal["pause_detail"]) == (
+        "access_denied",
+        "Sign in to 'team'.",
+    )
+
+
 async def test_a_withdrawn_agent_access_pauses_the_goal_instead_of_queueing(monkeypatch):
     """An automatic round has no request of the owner's to be refused at."""
     from unittest.mock import AsyncMock
 
     lookup = AsyncMock()
-    monkeypatch.setattr("cloud_agent.goals.controller.require_entitled_repo", lookup)
+    monkeypatch.setattr("cloud_agent.application.conversation_access.require_entitled_repo", lookup)
     store, _ = _finished_round_store()
     store.owners.allowed = False
 
@@ -1235,7 +1253,9 @@ async def test_a_completion_overtaken_by_a_message_waits_behind_its_turn(monkeyp
             messages.append(turn(id="job-3", state="queued", input_seq_at_create=2, turn_no=3))
             store.turns.append(messages[0])
 
-    monkeypatch.setattr("cloud_agent.goals.controller.require_entitled_repo", a_message_lands_once)
+    monkeypatch.setattr(
+        "cloud_agent.application.conversation_access.require_entitled_repo", a_message_lands_once
+    )
 
     assert await _consume(store) == "wait"
 

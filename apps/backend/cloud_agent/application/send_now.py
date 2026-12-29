@@ -18,6 +18,7 @@ from cloud_agent.domain.execution import RUNNING, TERMINAL_STATES
 from cloud_agent.logging_utils import get_logger
 from cloud_agent.sandbox_manager.sandbox_manager_client import SandboxManagerError
 from cloud_agent.sandbox_manager.sandbox_manager_routing import sandbox_manager_for_attempt
+from cloud_agent_shared.log_context import bind
 from cloud_agent_shared.shared_protocol import (
     INPUT_PROCESS_GONE,
     INPUT_REFUSALS,
@@ -139,7 +140,8 @@ async def deliver_handoff(
 
     The host call happens outside the transaction: a later owner increments ``revision``,
     so an expired one can no longer acknowledge or requeue. If the target attempt's own
-    lease expired meanwhile, neither answer counts, and recovery returns the handoff.
+    lease expired meanwhile, neither answer counts, and the turn's end decides what becomes of
+    the message.
     """
     claimed = await store.pending_messages.claim_send_now_handoff(
         message_id=message_id,
@@ -150,12 +152,9 @@ async def deliver_handoff(
         return HandoffOutcome()
     message = claimed["message"]
     attempt_id = int(claimed["attempt_id"])
-    reason = await hand_over(
-        store,
-        thread_id=str(message["thread_id"]),
-        attempt_id=attempt_id,
-        message=message,
-    )
+    thread_id = str(message["thread_id"])
+    with bind(thread_id=thread_id, attempt_id=attempt_id):
+        reason = await hand_over(store, thread_id=thread_id, attempt_id=attempt_id, message=message)
     claimed_revision = int(message["revision"])
     if reason is None:
         marked = await store.pending_messages.mark_send_now_handoff_accepted(
@@ -292,15 +291,16 @@ async def recover_handoffs(store: SendNowStorage) -> dict[str, int]:
     concurrency = asyncio.Semaphore(HAND_OVER_RECOVERY_CONCURRENCY)
 
     async def recover_turn(job_id: str) -> None:
-        try:
-            async with concurrency:
-                await deliver_waiting(store, job_id=job_id, outcomes=outcomes)
-        except Exception:
-            logger.warning(
-                "agent_send_now_recovery_failed",
-                extra={"event": "agent_send_now_recovery_failed", "job_id": job_id},
-                exc_info=True,
-            )
+        with bind(job_id=job_id):
+            try:
+                async with concurrency:
+                    await deliver_waiting(store, job_id=job_id, outcomes=outcomes)
+            except Exception:
+                logger.warning(
+                    "agent_send_now_recovery_failed",
+                    extra={"event": "agent_send_now_recovery_failed", "job_id": job_id},
+                    exc_info=True,
+                )
 
     tasks = [
         asyncio.create_task(recover_turn(str(candidate["job_id"]))) for candidate in candidates
@@ -343,23 +343,24 @@ async def recover_handoffs(store: SendNowStorage) -> dict[str, int]:
         limit=_RECOVERY_BATCH,
     )
     for candidate in expired:
-        try:
-            current = await store.pending_messages.return_to_queue(
-                message_id=str(candidate["message_id"]),
-                revision=int(candidate["revision"]),
-                last_error=failure_status(str(candidate["reason"])),
-            )
-        except Exception:
-            logger.warning(
-                "agent_send_now_requeue_failed",
-                extra={
-                    "event": "agent_send_now_requeue_failed",
-                    "message_id": candidate["message_id"],
-                },
-                exc_info=True,
-            )
-            continue
-        requeued += int(current is not None and current.get("state") == "queued")
+        with bind(thread_id=candidate.get("thread_id")):
+            try:
+                current = await store.pending_messages.return_to_queue(
+                    message_id=str(candidate["message_id"]),
+                    revision=int(candidate["revision"]),
+                    last_error=failure_status(str(candidate["reason"])),
+                )
+            except Exception:
+                logger.warning(
+                    "agent_send_now_requeue_failed",
+                    extra={
+                        "event": "agent_send_now_requeue_failed",
+                        "message_id": candidate["message_id"],
+                    },
+                    exc_info=True,
+                )
+                continue
+            requeued += int(current is not None and current.get("state") == "queued")
     if recovered or requeued:
         logger.info(
             "agent_send_now_handoffs_recovered",

@@ -76,7 +76,7 @@ async def test_the_workspace_is_sent_as_one_gzipped_tar():
         destination.write(_workspace_tar())
         return 0
 
-    supervisor.workspace_backend.manager.export_archive = export_archive
+    supervisor.workspace_backend.manager.files.export_archive = export_archive
     async with AsyncClient(
         transport=ASGITransport(app=manager_app(supervisor)), base_url="http://sandbox_manager"
     ) as client:

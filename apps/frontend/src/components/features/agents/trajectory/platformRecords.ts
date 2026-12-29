@@ -94,12 +94,14 @@ function setupStep(setup: Setup, read: AttemptToRead, steps: TrajectoryStep[]): 
     ...(state === 'failed' && error !== undefined ? { reason: error } : {}),
     ...(asText(superseded?.spans[0].data.reason) === 'lease_expired' ? { leaseExpired: true } : {}),
   };
+  const own = new Set(records.flatMap(({ spans }) => spans));
   // What the agent reported of itself stays with its own step.
   const { harness: _harness, ...first } = records[0];
   return {
     ...first,
     key: `setup:${first.attemptId}`,
-    spans: records.flatMap(({ spans }) => spans),
+    // With what the platform timed of the startup, which has no step of its own.
+    spans: read.attempt.spans.filter((span) => span.kind === 'stage' || own.has(span)),
     actor: 'workspace',
     ...stepName('sandboxSetup'),
     detail: setupDetail((name, vars) => translate('en', name, vars), shown),

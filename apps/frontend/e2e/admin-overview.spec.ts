@@ -1,252 +1,72 @@
-import { type Page } from '@playwright/test';
+import { type Locator, type Page } from '@playwright/test';
+import { overviewAnswers, overviewUser, routeOverview } from './adminOverviewFixtures';
 import { noUnknownCalls } from './fixture';
 import { expect, test } from './network-change';
 
-// A ULID-shaped account ID, kept out of a `key:` line so that secret scanning does not read it as
-// an API key.
-const TOP_USER_ID = '01JF8Z6Q3V0R5K7N2M4P6T8W9Y';
+const CHECKS = '/admin/agent/overview/security-checks';
 
-const now = Date.now();
-const iso = (time: number) => new Date(time).toISOString();
-const HOUR = 3_600_000;
+const USAGE = '/admin/agent/usage';
 
-function sensitive(id: number, action: string, label: string) {
-  return {
-    id,
-    action,
-    category: 'accounts',
-    kind: 'change',
-    actor_id: 'admin:browser-owner',
-    actor_type: 'admin',
-    actor_account_id: 'browser-owner',
-    actor_label: 'Browser Owner',
-    actor_deleted: false,
-    actor_erased: false,
-    admin_ip: '203.0.113.9',
-    target_user_id: `acct-${id}`,
-    subject_label: label,
-    subject_deleted: false,
-    subject_erased: false,
-    target_type: 'account',
-    target_id: `acct-${id}`,
-    target_label: null,
-    details: null,
-    success: true,
-    outcome: 'applied',
-    result: null,
-    result_at: null,
-    reason: null,
-    created_at: iso(now - id * HOUR),
-  };
-}
+const LOWER = ['Turns per day', 'Most active users', 'Leases ending first', 'Recent changes'];
+const part = (page: Page, name: string) => page.getByRole('region', { name });
 
-const overview = {
-  generated_at: iso(now),
-  pending_applications: { count: 3, oldest_submitted_at: iso(now - 10 * 24 * HOUR) },
-  failed_turns: { count: 4, since: iso(now - 24 * HOUR), until: iso(now) },
-  sensitive_events: [
-    sensitive(
-      1,
-      'agent.local_account.suspend',
-      'a-visiting-researcher-with-a-long-address@example.com',
-    ),
-    sensitive(2, 'agent.local_account.grant_admin', 'ada@example.com'),
-  ],
-};
-
-const securityChecks = {
-  generated_at: iso(now),
-  checks: [
-    {
-      id: 'signup',
-      status: 'failed',
-      signup_open: true,
-      approval: 'domains',
-      signup_domains: 0,
-      provider_approves: true,
-    },
-    {
-      id: 'captcha',
-      status: 'failed',
-      signup_open: true,
-      configured: false,
-      site_key_set: false,
-    },
-    { id: 'alert_webhook', status: 'warning', setting: 'alert_webhook_url', configured: false },
-    { id: 'status_page', status: 'warning', setting: 'site.status_url', configured: false },
-    {
-      id: 'admin_token_use',
-      status: 'warning',
-      token_set: true,
-      actions: 3,
-      latest_at: iso(now - 2 * HOUR),
-      since: iso(now - 7 * 24 * HOUR),
-    },
-    { id: 'weak_credentials', status: 'passed', credentials: [], minimum_bytes: 32 },
-  ],
-};
-
-const servers = {
-  allocations: [
-    {
-      id: 'alloc-1',
-      name: 'cloudlab-gpu-node-with-a-long-experiment-name',
-      provider_id: 'cloudlab',
-      state: 'ready',
-      external_id: 'exp-1',
-      expires_at: iso(now + 147 * HOUR),
-      observed_at: iso(now),
-      created_at: iso(now - 48 * HOUR),
-      revision: 1,
-      allowed_actions: [],
-      blocked_reasons: [],
-      nodes: [{ id: 'node-1', name: 'node-1', hosts: ['compute-a'] }],
-      policy: {},
-    },
-  ],
-  hosts: [
-    {
-      host: 'compute-a',
-      compute_node_id: 'node-1',
-      allocation_id: 'alloc-1',
-      retained_groups: 1,
-      status: 'online',
-    },
-    {
-      host: 'lab-box',
-      compute_node_id: null,
-      allocation_id: null,
-      retained_groups: 0,
-      status: 'offline',
-    },
-  ],
-  active_host: null,
-  observed_at: iso(now),
-};
-
-function aggregate(runs: number) {
-  return {
-    run_count: runs,
-    totals: {
-      tokens_in: runs * 40_000,
-      tokens_out: runs * 1_000,
-      cache_read: null,
-      cache_write: null,
-      reasoning: null,
-    },
-    unknown_rows: null,
-    status_counts: { available: runs, partial: 0, pending: 0, unavailable: 0 },
-    active_runs: 0,
-  };
-}
-
-const byUser = {
-  group_count: 2,
-  groups: [
-    { key: 'a-very-long-account-identifier-for-a-visiting-researcher', usage: aggregate(9) },
-    { key: TOP_USER_ID, usage: aggregate(6) },
-  ],
-  other: null,
-};
-
-const usage = {
-  summary: aggregate(15),
-  days: [],
-  by_user: byUser,
-  by_model: { group_count: 0, groups: [], other: null },
-};
-
-const topUsers = {
-  since: iso(now - 7 * 24 * 3_600_000),
-  until: iso(now),
-  generated_at: iso(now),
-  summary: aggregate(15),
-  by_user: byUser,
-};
-
-async function asAdministrator(page: Page) {
-  await page.route('**/api/admin/**', (route) =>
-    route.fulfill({ status: 503, json: { detail: 'Not part of this test' } }),
-  );
-  await page.route('**/api/v1/admin/**', (route) =>
-    route.fulfill({ status: 503, json: { detail: 'Not part of this test' } }),
-  );
-  await page.route('**/api/v1/session/me', (route) =>
-    route.fulfill({
-      json: {
-        id: 'browser-owner',
-        agent_access: { allowed: true, permissions: ['agent.use', 'agent.admin'] },
-      },
-    }),
-  );
-  await page.route('**/api/admin/agent/settings', (route) =>
-    route.fulfill({
-      json: {
-        revision: 1,
-        definitions: [],
-        values: {},
-        secret_configured: {},
-        setup: { required: false, groups: [], bootstrap_missing: [] },
-      },
-    }),
-  );
-  await page.route('**/api/admin/agent/overview', (route) => route.fulfill({ json: overview }));
-  await page.route('**/api/admin/agent/overview/top-users', (route) =>
-    route.fulfill({ json: topUsers }),
-  );
-  await page.route('**/api/admin/agent/overview/security-checks', (route) =>
-    route.fulfill({ json: securityChecks }),
-  );
-  await page.route('**/api/admin/agent/servers', (route) => route.fulfill({ json: servers }));
-  await page.route('**/api/admin/agent/runner-hosts', (route) =>
-    route.fulfill({
-      json: {
-        hosts: [],
-        active_host: null,
-        execution_profile: 'untrusted-kata-v1',
-        host_settings: {},
-        host_setting_definitions: [],
-        runtime_versions: {},
-        observed_at: null,
-      },
-    }),
-  );
-  await page.route('**/api/admin/agent/usage?*', (route) => route.fulfill({ json: usage }));
-}
-
-const CARDS = [
-  'Waiting for approval',
-  'Failed turns',
-  'Servers',
-  'Top token users',
-  'Security checklist',
-  'Sensitive actions',
-];
-
-async function boxes(page: Page) {
+async function boxes(page: Page, names: string[]) {
   const found = [];
-  for (const name of CARDS) {
-    const card = page.getByRole('region', { name });
-    await expect(card).toBeVisible();
-    found.push((await card.boundingBox())!);
+  for (const name of names) {
+    await expect(part(page, name)).toBeVisible();
+    found.push((await part(page, name).boundingBox())!);
   }
   return found;
 }
 
+/** Keeps the week's usage back until the function it answers is called. */
+async function holdUsage(page: Page, json: unknown) {
+  let answer = () => {};
+  const held = new Promise<void>((resolve) => (answer = resolve));
+  await page.route('**/api/admin/agent/usage?*', async (route) => {
+    await held;
+    return route.fulfill({ json });
+  });
+  return () => answer();
+}
+
+/** How far anything on the page is wider than its place. */
 async function spill(page: Page) {
   return page.evaluate(() =>
     Math.max(
       ...[...document.querySelectorAll('section[aria-labelledby]')].map(
-        (card) => card.scrollWidth - card.clientWidth,
+        (section) => section.scrollWidth - section.clientWidth,
       ),
       document.scrollingElement!.scrollWidth - document.scrollingElement!.clientWidth,
     ),
   );
 }
 
-test.beforeEach(async ({ page }) => {
-  await asAdministrator(page);
-});
+/** How far each day's name is from the next one's, at the least. */
+async function betweenDays(page: Page) {
+  const days = part(page, 'Turns per day').getByRole('listitem').getByRole('link');
+  await expect(days).toHaveCount(8);
+  const words = await days.evaluateAll((links) =>
+    links.map((link) => {
+      const range = document.createRange();
+      range.selectNodeContents(link.lastElementChild!);
+      const { left, right } = range.getBoundingClientRect();
+      return { left, right };
+    }),
+  );
+  return Math.min(...words.slice(1).map(({ left }, index) => left - words[index].right));
+}
+
+/** Opens the checklist, which is folded under its count. */
+async function openChecklist(page: Page): Promise<Locator> {
+  const checklist = part(page, 'Security checklist');
+  await checklist.locator('summary').click();
+  const checks = checklist.getByRole('list', { name: 'Security checks' }).getByRole('listitem');
+  await expect(checks.first()).toBeVisible();
+  return checks;
+}
+
+test.beforeEach(({ page }) => routeOverview(page));
 test.afterEach(noUnknownCalls);
 
 test.describe('beside the task list at 1,100px', () => {
@@ -269,27 +89,70 @@ test.describe('beside the task list at 1,100px', () => {
     expect(await sections.evaluate((strip) => strip.scrollWidth - strip.clientWidth)).toBe(0);
   });
 
-  test('the areas sit two to a row, and the checklist and sensitive actions take the whole width', async ({
+  test('each thing that needs attention is on one line, with a button that leads to it', async ({
     page,
   }) => {
     await page.goto('/admin');
-    const [pending, failed, serverCard, users, checklist, actions] = await boxes(page);
-    expect(failed.y).toBe(pending.y);
-    expect(users.y).toBe(serverCard.y);
-    expect(serverCard.y).toBeGreaterThan(pending.y);
-    expect(checklist.y).toBeGreaterThan(serverCard.y);
-    expect(actions.y).toBeGreaterThan(checklist.y);
-    const row = Math.round(users.x + users.width - serverCard.x);
-    expect(Math.round(checklist.width)).toBe(row);
-    expect(Math.round(actions.width)).toBe(row);
+    const lines = part(page, 'Needs attention').getByRole('listitem');
+    await expect(lines).toHaveText([
+      '3 people are waiting for approvalCleo Ferris, Dana Wick, Eli Thorne · the first has waited 3 daysReview',
+      'Server maple is offlineNo answer for 42 minutesOpen',
+      '4 turns failed in the last 24 hours2 of them on mapleOpen',
+      'Lease of elm ends in 2 daysRenewal was refusedOpen',
+      'No alert webhookSet up',
+    ]);
+    const heights = await lines.evaluateAll((rows) => rows.map((row) => row.clientHeight));
+    expect(new Set(heights).size).toBe(1);
+    await lines.nth(1).getByRole('link').click();
+    await expect(page).toHaveURL(/\/admin\/servers\/alloc-maple$/);
+  });
+
+  test('the lower parts sit two to a row, and both columns start at the same places', async ({
+    page,
+  }) => {
+    await page.goto('/admin');
+    const [turns, users, leases, changes] = await boxes(page, LOWER);
+    expect(users.y).toBe(turns.y);
+    expect(changes.y).toBe(leases.y);
+    expect(leases.y).toBeGreaterThan(turns.y + turns.height);
+    expect(leases.x).toBe(turns.x);
+    expect(changes.x).toBe(users.x);
+    expect(users.width).toBe(turns.width);
     expect(await spill(page)).toBe(0);
+  });
+
+  test('the leases share one axis, and pressing anywhere on a row opens the lease', async ({
+    page,
+  }) => {
+    await page.goto('/admin');
+    const leases = part(page, 'Leases ending first');
+    const rows = leases.getByRole('listitem');
+    await expect(rows).toHaveText([
+      'elm2 days leftRenewal refused',
+      'maple5 days leftRenews itself',
+      'hazel6 days leftRenews itself',
+      'birch11 days leftRenews itself',
+      'cedar16 days leftRenews itself',
+    ]);
+    const bars = await leases.locator('[data-lease-bar]').evaluateAll((marks) =>
+      marks.map((mark) => {
+        const { left, width } = mark.getBoundingClientRect();
+        return { left, width };
+      }),
+    );
+    expect(new Set(bars.map(({ left }) => left)).size).toBe(1);
+    expect(bars.map(({ width }) => width)).toEqual(
+      bars.map(({ width }) => width).sort((one, two) => one - two),
+    );
+    await rows.nth(3).click();
+    await expect(page).toHaveURL(/\/admin\/servers\/alloc-birch\/lease$/);
   });
 
   test('the headline figures fill two rows of three, each row in line with the page', async ({
     page,
   }) => {
     await page.goto('/admin');
-    await expect(page.getByRole('link', { name: 'Security checks passed: 1 of 6' })).toBeVisible();
+    await expect(page.getByRole('link', { name: 'Servers online 4 of 6' })).toBeVisible();
     const left = (await page.getByRole('heading', { level: 1 }).boundingBox())!.x;
     const labels = await page.locator('dl[aria-label="Headline figures"] dt').evaluateAll((terms) =>
       terms.map((term) => ({
@@ -306,35 +169,94 @@ test.describe('beside the task list at 1,100px', () => {
     expect(rows[1][0].y).toBeGreaterThan(rows[0][0].y);
   });
 
-  test("a status's words share a baseline with the text beside them", async ({ page }) => {
-    await page.goto('/admin');
-    const rows = [
-      page.getByRole('region', { name: 'Needs attention' }).getByRole('listitem'),
-      page.getByRole('list', { name: 'Security checks' }).getByRole('listitem'),
-    ];
-    for (const row of rows) {
-      await expect(row.first()).toBeVisible();
-      for (const item of await row.all()) {
-        // Every piece is 14px on a 20px line, so equal tops are equal baselines.
-        const tops = await item.evaluate((element) => {
-          const words = element.querySelector('[aria-hidden="true"]')!.nextSibling!;
-          return [words, element.querySelector('a, p')!].map((node) => {
-            const range = document.createRange();
-            range.selectNodeContents(node);
-            return range.getClientRects()[0].top;
-          });
-        });
-        expect(Math.abs(tops[0] - tops[1])).toBeLessThan(0.5);
-      }
+  test('a figure is a link wherever it is pressed: its label, its number and its note', async ({
+    page,
+  }) => {
+    for (const words of ['Sandboxes', 'idle']) {
+      await page.goto('/admin');
+      const strip = page.locator('dl[aria-label="Headline figures"]');
+      const place = (await strip.getByText(words).boundingBox())!;
+      await page.mouse.click(place.x + 4, place.y + place.height / 2);
+      await expect(page).toHaveURL(/\/admin\/sandboxes$/);
     }
   });
 
-  test("each check's status, line and link sit on one row", async ({ page }) => {
+  test('the running turns open as a list of just those', async ({ page }) => {
     await page.goto('/admin');
-    const checks = page
-      .getByRole('region', { name: 'Security checklist' })
-      .getByRole('list', { name: 'Security checks' })
-      .getByRole('listitem');
+    const asked = page.waitForRequest('**/api/admin/agent/runs?*');
+    await page.getByRole('link', { name: 'Turns running 14 of 60' }).click();
+    expect(new URL((await asked).url()).searchParams.get('state')).toBe('running');
+    await expect(page.getByRole('button', { name: 'Turns', pressed: true })).toBeVisible();
+    await expect(page.getByText('This link')).toHaveCount(0);
+  });
+
+  for (const [place, width] of [
+    ['two abreast', 1100],
+    ['one under another', 390],
+  ] as const)
+    test(`a week without a turn leaves no room for one, ${place}`, async ({ page }) => {
+      await page.setViewportSize({ width, height: 760 });
+      await page.emulateMedia({ reducedMotion: 'reduce' });
+      const usage = overviewAnswers()[USAGE];
+      const answer = await holdUsage(page, {
+        ...usage,
+        summary: { ...usage.summary, run_count: 0 },
+        by_user: { group_count: 0, groups: [], other: null },
+      });
+      await page.goto('/admin');
+      await expect(part(page, 'Recent changes').getByRole('listitem')).toHaveCount(5);
+      const [, waiting] = await boxes(page, LOWER);
+      answer();
+      await expect(page.getByText('No turns in the last 7 days')).toHaveCount(2);
+      const [turns, users] = await boxes(page, LOWER);
+      expect(waiting.height).toBeGreaterThan(200);
+      expect(users.height).toBe(turns.height);
+      expect(users.height).toBeLessThan(100);
+    });
+
+  test('a bar is as tall as its day had turns, and opens them', async ({ page }) => {
+    await page.goto('/admin');
+    const days = part(page, 'Turns per day').getByRole('listitem').getByRole('link');
+    expect(await betweenDays(page)).toBeGreaterThan(6);
+    const bars = await days.evaluateAll((links) =>
+      links.map((link) => link.children[1].getBoundingClientRect().height),
+    );
+    expect(Math.max(...bars)).toBe(bars[6]);
+    // 84 px stand for 88 turns where 168 have twice that.
+    expect(bars[1] / bars[6]).toBeCloseTo(88 / 168, 1);
+    await days.nth(6).click();
+    await expect(page).toHaveURL(/\/admin\/activity\?level=turns&since=.*T00%3A00%3A00.*&until=/);
+    await expect(page.getByRole('button', { name: 'Turns', pressed: true })).toBeVisible();
+  });
+
+  test("the week's usage holds up nothing else and moves nothing", async ({ page }) => {
+    // The page would be measured as it comes in.
+    await page.emulateMedia({ reducedMotion: 'reduce' });
+    const answer = await holdUsage(page, overviewAnswers()[USAGE]);
+    await page.goto('/admin');
+    await expect(page.getByRole('link', { name: 'Turns running 14 of 60' })).toBeVisible();
+    await expect(part(page, 'Recent changes').getByRole('listitem')).toHaveCount(5);
+    const before = await boxes(page, LOWER);
+    await expect(part(page, 'Most active users').getByRole('listitem')).toHaveCount(0);
+    answer();
+    await expect(part(page, 'Most active users').getByRole('listitem')).toHaveCount(5);
+    expect(await boxes(page, LOWER)).toEqual(before);
+    await expect(
+      part(page, 'Most active users').getByRole('link', { name: 'Ada Marsh' }),
+    ).toHaveAttribute('href', `/admin/users/${overviewUser(0).id}`);
+  });
+
+  test("each check's status, line and link sit on one row, on one baseline", async ({ page }) => {
+    const answers = overviewAnswers()[CHECKS];
+    const signup = { ...answers.checks[0], status: 'failed', approval: 'domains' };
+    await routeOverview(page, {
+      [CHECKS]: {
+        ...answers,
+        checks: [{ ...signup, provider_approves: true }, ...answers.checks.slice(1)],
+      },
+    });
+    await page.goto('/admin');
+    const checks = await openChecklist(page);
     await expect(checks).toHaveCount(6);
     for (const check of await checks.all()) {
       const [status, , line, link] = await check
@@ -343,6 +265,16 @@ test.describe('beside the task list at 1,100px', () => {
       // Baseline-aligned in one grid row: the tops differ by a few pixels at most.
       expect(Math.abs(line - status)).toBeLessThan(6);
       expect(Math.abs(link - status)).toBeLessThan(6);
+      // Every piece is 14px on a 20px line, so equal tops are equal baselines.
+      const tops = await check.evaluate((element) => {
+        const words = element.querySelector('[aria-hidden="true"]')!.nextSibling!;
+        return [words, element.querySelector('p')!].map((node) => {
+          const range = document.createRange();
+          range.selectNodeContents(node);
+          return range.getClientRects()[0].top;
+        });
+      });
+      expect(Math.abs(tops[0] - tops[1])).toBeLessThan(0.5);
     }
     const [approval, provider] = await checks.first().getByRole('link').all();
     await expect(approval).toHaveText('Approval settings');
@@ -367,22 +299,25 @@ test.describe('beside the task list at 1,100px', () => {
     },
   ]) {
     test(`with ${missing} empty, the captcha check opens that field, focused`, async ({ page }) => {
-      await captchaSettings(page, secretSaved);
-      await page.route('**/api/admin/agent/overview/security-checks', (route) =>
-        route.fulfill({
-          json: {
-            ...securityChecks,
-            checks: securityChecks.checks.map((check) =>
-              check.id === 'captcha' ? { ...check, ...captcha } : check,
-            ),
-          },
-        }),
-      );
+      const checks = overviewAnswers()[CHECKS];
+      await routeOverview(page, {
+        [CHECKS]: {
+          ...checks,
+          checks: checks.checks.map((check) =>
+            check.id === 'captcha' ? { ...check, ...captcha } : check,
+          ),
+        },
+        '/admin/agent/settings': captchaSettings(secretSaved),
+      });
       await page.goto('/admin');
-      await page
-        .getByRole('region', { name: 'Security checklist' })
-        .getByRole('link', { name: 'Captcha settings' })
-        .click();
+      if (captcha.status === 'failed') {
+        await part(page, 'Needs attention')
+          .getByRole('link', { name: 'Set up: Security check failed: Captcha' })
+          .click();
+      } else {
+        await openChecklist(page);
+        await page.getByRole('link', { name: 'Captcha settings' }).click();
+      }
       await expect(page).toHaveURL(
         new RegExp(
           `/admin/settings\\?tab=accounts#application-setting-${field.replaceAll('.', '\\.')}$`,
@@ -393,52 +328,54 @@ test.describe('beside the task list at 1,100px', () => {
   }
 });
 
-async function captchaSettings(page: Page, secretSaved: boolean) {
-  await page.route('**/api/admin/agent/settings', (route) =>
-    route.fulfill({
-      json: {
-        revision: 1,
-        definitions: [
-          {
-            key: 'accounts.turnstile_site_key',
-            category: 'Accounts',
-            label: 'Turnstile site key',
-            kind: 'string',
-            default: '',
-            secret: false,
-            description: 'Public; shown to the sign-up and phone-code forms.',
-          },
-          {
-            key: 'accounts.turnstile_secret_key',
-            category: 'Accounts',
-            label: 'Turnstile secret key',
-            kind: 'string',
-            default: '',
-            secret: true,
-            description: 'When empty, captcha is not checked.',
-          },
-        ],
-        values: { 'accounts.turnstile_site_key': '', 'accounts.turnstile_secret_key': null },
-        secret_configured: { 'accounts.turnstile_secret_key': secretSaved },
-        setup: { required: false, groups: [], bootstrap_missing: [] },
+function captchaSettings(secretSaved: boolean) {
+  const field = { category: 'Accounts', kind: 'string', default: '' };
+  return {
+    revision: 1,
+    definitions: [
+      {
+        ...field,
+        key: 'accounts.turnstile_site_key',
+        label: 'Turnstile site key',
+        secret: false,
+        description: 'Public; shown to the sign-up and phone-code forms.',
       },
-    }),
-  );
-  await page.route('**/api/admin/agent/sandbox-archive-settings', (route) =>
-    route.fulfill({ json: null }),
-  );
+      {
+        ...field,
+        key: 'accounts.turnstile_secret_key',
+        label: 'Turnstile secret key',
+        secret: true,
+        description: 'When empty, captcha is not checked.',
+      },
+    ],
+    values: { 'accounts.turnstile_site_key': '', 'accounts.turnstile_secret_key': null },
+    secret_configured: { 'accounts.turnstile_secret_key': secretSaved },
+    setup: { required: false, groups: [], bootstrap_missing: [] },
+  };
 }
 
 test.describe('on a phone', () => {
-  test.use({ viewport: { width: 404, height: 760 } });
+  test.use({ viewport: { width: 404, height: 760 }, isMobile: true, hasTouch: true });
 
-  test('the areas are one to a row, none spilling sideways', async ({ page }) => {
+  test('the parts are one to a row, none spilling sideways, and Refresh stays by the title', async ({
+    page,
+  }) => {
     await page.goto('/admin');
-    const found = await boxes(page);
+    const found = await boxes(page, ['Needs attention', ...LOWER, 'Security checklist']);
     for (const [index, box] of found.entries()) {
       expect(box.x).toBe(found[0].x);
       if (index > 0) expect(box.y).toBeGreaterThan(found[index - 1].y);
     }
     expect(await spill(page)).toBe(0);
+    expect(await betweenDays(page)).toBeGreaterThan(6);
+    const buttons = part(page, 'Needs attention').getByRole('link');
+    await expect(buttons).toHaveCount(5);
+    await expect(part(page, 'Needs attention').getByText('the first has waited')).toBeInViewport();
+    for (const button of await buttons.all())
+      expect((await button.boundingBox())!.height).toBeGreaterThanOrEqual(44);
+    const title = (await page.getByRole('heading', { level: 1 }).boundingBox())!;
+    const refresh = (await page.getByRole('button', { name: 'Refresh' }).boundingBox())!;
+    expect(refresh.y).toBeLessThan(title.y + title.height);
+    expect(refresh.x).toBeGreaterThan(title.x + title.width);
   });
 });

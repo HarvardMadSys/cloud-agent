@@ -4,6 +4,8 @@ import { act, renderHook, waitFor } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { AgentJob } from '../types';
 import { useCodeReview } from './useCodeReview';
+// Loaded on first use: here before the first test, so that no wait includes it.
+import '../conversation/reviewPrompt';
 
 const PROMPT = '../conversation/reviewPrompt';
 const project = {
@@ -67,6 +69,7 @@ describe('useCodeReview', () => {
 
     vi.doUnmock(PROMPT);
     vi.resetModules();
+    await import('../conversation/reviewPrompt');
     await act(async () => result.current());
 
     await waitFor(() => expect(first).toHaveBeenLastCalledWith(expect.any(String)));

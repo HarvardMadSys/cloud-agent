@@ -4,7 +4,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: HybridInference Cloud Agent \n"
 "Report-Msgid-Bugs-To: \n"
-"POT-Creation-Date: 2026-12-29 03:00+0000\n"
+"POT-Creation-Date: 2026-12-29 05:34+0000\n"
 "PO-Revision-Date: YEAR-MO-DA HO:MI+ZONE\n"
 "Last-Translator: The HybridInference contributors\n"
 "Language: zh_CN\n"
@@ -367,16 +367,15 @@ msgstr ""
 
 #: ../developer/deployment-reliability.md
 msgid ""
-"The host and worker signing key the control plane reads is empty, so "
-"every claim is refused and no turn can start, queued or not. It is also "
-"logged once, as an error, when the monitor starts, and shown on every "
-"admin page. The saved setting is the one read: a value only in "
+"The server signing key the control plane reads is empty, so every claim "
+"is refused and no turn can start, queued or not. It is also logged once, "
+"as an error, when the monitor starts, and shown on every admin page. The "
+"saved setting is the one read: a value only in "
 "`AGENT_CONTROL_TOKEN_SECRET` does not count, and the alert's "
 "`control_signing_key_in_environment` says when that is the case. Save it "
 "in Admin → Settings."
 msgstr ""
-"控制平面读取的主机和 worker "
-"签名密钥为空，因此每次领取都会被拒绝，无论队列里有没有任务，都没有任何轮次能够开始。监控启动时还会以错误级别记录一次，并显示在每个管理页面上。读取的是已保存的设置：只存在于"
+"控制平面读取的服务器签名密钥为空，因此每次领取都会被拒绝，无论队列里有没有任务，都没有任何轮次能够开始。监控启动时还会以错误级别记录一次，并显示在每个管理页面上。读取的是已保存的设置：只存在于"
 " `AGENT_CONTROL_TOKEN_SECRET` 中的值不算数，告警中的 "
 "`control_signing_key_in_environment` 会指出这种情况。请在 Admin → Settings 中保存它。"
 
@@ -502,29 +501,92 @@ msgstr ""
 
 #: ../developer/deployment-reliability.md:201
 msgid ""
-"Events are always logged. For notifications, set **Alert webhook URL** in"
-" Admin → Settings → Operations (initially `AGENT_ALERT_WEBHOOK_URL`) to a"
-" receiver you own; the alert timings are under Advanced there. Queue "
-"alerts send JSON with `text`, `event`, `deployment_sha` and aggregate "
-"`queue` counts, never prompts, repository names, job IDs, credentials or "
-"logs; chat providers may need an adapter. The receiver must be on a "
-"public address: a URL whose host resolves to loopback, a private or link-"
-"local network, the cloud metadata service or a block in "
-"`AGENT_EGRESS_PROTECTED_CIDRS` is refused when it is saved and before "
-"every delivery, and each delivery connects only to the addresses just "
-"checked. Redirects are refused, and a failed delivery is logged without "
-"the URL and does not affect requests. Notifications follow state changes,"
-" repeat at most every 30 minutes while unchanged, and retry a failed "
-"delivery the next minute. Deployment-workflow alerts belong to the "
-"downstream distribution."
+"Events are always logged. For notifications, set **Webhook** in Admin → "
+"Settings → Operations (initially `AGENT_ALERT_WEBHOOK_URL`) to a receiver"
+" you own; the alert timings are under Advanced there. Queue alerts send "
+"JSON with `text`, `event`, `deployment_sha` and aggregate `queue` counts,"
+" never prompts, repository names, job IDs, credentials or logs; chat "
+"providers may need an adapter. The receiver must be on a public address: "
+"a URL whose host resolves to loopback, a private or link-local network, "
+"the cloud metadata service or a block in `AGENT_EGRESS_PROTECTED_CIDRS` "
+"is refused when it is saved and before every delivery, and each delivery "
+"connects only to the addresses just checked. Redirects are refused, a "
+"delivery fails after 30 seconds in all, and a failed one is logged with "
+"the reason but without the URL and does not affect requests. "
+"Notifications follow state changes, repeat at most every 30 minutes while"
+" unchanged, and retry a failed delivery the next minute. Deployment-"
+"workflow alerts belong to the downstream distribution."
 msgstr ""
-"事件总会写入日志。要接收通知，请在 Admin → Settings → Operations 中把 **Alert webhook "
-"URL**（初始值来自 `AGENT_ALERT_WEBHOOK_URL`）设为你自己的接收端；告警的时间参数在那里的 Advanced "
-"下。队列告警发送的 JSON 包含 `text`、`event`、`deployment_sha` 和汇总的 `queue` "
-"计数，从不包含提示词、仓库名、任务 ID、凭据或日志；聊天服务可能需要一个适配器。接收端必须位于公网地址：如果 URL "
-"的主机解析到回环地址、私有或链路本地网络、云元数据服务，或 `AGENT_EGRESS_PROTECTED_CIDRS` "
-"中的地址块，保存时和每次投递之前都会被拒绝，而且每次投递只连接刚刚检查过的地址。重定向会被拒绝；投递失败时记录日志但不包含 "
-"URL，也不影响请求。通知跟随状态变化发送，状态不变时最多每 30 分钟重复一次，投递失败则在下一分钟重试。部署流程的告警由下游发行版负责。"
+"事件总会写入日志。要接收通知，请在 Admin → Settings → Operations 中把 **Webhook**（初始值来自 "
+"`AGENT_ALERT_WEBHOOK_URL`）设为你自己的接收端；告警的时间参数在那里的 Advanced 下。队列告警发送的 JSON "
+"包含 `text`、`event`、`deployment_sha` 和汇总的 `queue` 计数，从不包含提示词、仓库名、任务 "
+"ID、凭据或日志；聊天服务可能需要一个适配器。接收端必须位于公网地址：如果 URL 的主机解析到回环地址、私有或链路本地网络、云元数据服务，或 "
+"`AGENT_EGRESS_PROTECTED_CIDRS` "
+"中的地址块，保存时和每次投递之前都会被拒绝，而且每次投递只连接刚刚检查过的地址。重定向会被拒绝；每次投递总共最多 30 "
+"秒，超时即为失败；投递失败时在日志中记录原因但不包含 URL，也不影响请求。通知跟随状态变化发送，状态不变时最多每 30 "
+"分钟重复一次，投递失败则在下一分钟重试。部署流程的告警由下游发行版负责。"
+
+#: ../developer/deployment-reliability.md:216
+msgid ""
+"`POST /admin/agent/settings/test-alert` sends one test message (`event` "
+"is `test_alert`) to the saved URL in the same way and answers in words "
+"what came back: whether it was delivered, the HTTP status, or why nothing"
+" arrived. It neither replaces nor delays another notification. The Audit "
+"log records it with that answer; a test whose control plane stops before "
+"the answer has no record. A deployment sends at most 5 in each ten-minute"
+" period and 30 in each day, UTC."
+msgstr ""
+"`POST /admin/agent/settings/test-alert` 以同样的方式向已保存的 URL 发送一条"
+"测试消息（`event` 为 `test_alert`），并用文字说明结果：是否送达、HTTP 状态"
+"码，或没有送达的原因。它既不代替也不推迟其他通知。审计日志会连同这个结果一"
+"起记录测试；如果控制平面在得到结果之前停止，这次测试就没有记录。整个部署在"
+"每个十分钟时段内最多发送 5 条，每天（按 UTC）最多 30 条。"
+
+#: ../developer/deployment-reliability.md:216
+msgid "A server that goes offline"
+msgstr "离线的服务器"
+
+#: ../developer/deployment-reliability.md:218
+msgid ""
+"A host that has sent no heartbeat for 90 seconds is marked `offline` and "
+"logged as `agent_hosts_offline`. If the next check, 30 seconds later, "
+"still finds it offline, the alert webhook receives the event "
+"`host_offline` with the host's name in `details`. Each time a host goes "
+"offline is reported once, and a host at most once in the time that "
+"**Remind every** sets: one that goes offline again sooner is reported "
+"when that time ends, if it is offline then. A failed delivery is tried "
+"again at the next check. If the control plane restarts between the two checks, "
+"the event is not sent."
+msgstr "主机 90 秒没有发送心跳时，会被标记为 `offline`，并记录日志事件 `agent_hosts_offline`。30 秒后的下一次检查如果发现它仍然离线，告警 webhook 会收到 `host_offline` 事件，`details` 中是主机的名称。主机每次离线只报告一次，同一台主机在 **Remind every** 设定的时间内最多报告一次：如果它在这段时间内再次离线，就等这段时间结束时再报告，前提是它那时仍然离线。发送失败会在下一次检查时重试。如果控制平面在这两次检查之间重启，这个事件不会发送。"
+
+#: ../developer/deployment-reliability.md:227
+msgid "These hosts send no event:"
+msgstr "以下主机不会触发这个事件："
+
+#: ../developer/deployment-reliability.md:229
+msgid "one that an administrator disabled or removed;"
+msgstr "管理员已停用或移除的主机；"
+
+#: ../developer/deployment-reliability.md:230
+msgid ""
+"one whose server its provider ended during a release, or an autoscaled "
+"server past the end of its lease. While a release still waits, the host "
+"is reported like any other, also when the release has stopped its runner "
+"and then cannot go on;"
+msgstr "所在服务器在释放过程中已被其提供方终止的主机，或者所在服务器由自动扩缩容添加且租约已经结束的主机。释放还在等待时，主机与其他主机一样会被报告；释放已经停止它的 runner、之后却无法继续时也一样；"
+
+#: ../developer/deployment-reliability.md:234
+msgid ""
+"one that a [move to another server](operations-compute.md#automatic-"
+"cloudlab-node-replacement) has stopped. If the move fails then, "
+"`compute_rotation_failed` says so;"
+msgstr "因[迁移到另一台服务器](operations-compute.md#automatic-cloudlab-node-replacement)而停止的主机。如果迁移在这时失败，会有 `compute_rotation_failed` 告警说明；"
+
+#: ../developer/deployment-reliability.md:236
+msgid ""
+"one that was draining when its heartbeats ended. It stays `draining` and "
+"is never marked `offline`."
+msgstr "心跳停止时正在排空的主机。它保持 `draining` 状态，不会被标记为 `offline`。"
 
 #: ../developer/deployment-reliability.md:215
 msgid "An empty signing key"
@@ -532,12 +594,10 @@ msgstr "签名密钥为空"
 
 #: ../developer/deployment-reliability.md:217
 msgid ""
-"The control plane starts without a host and worker signing key, and an "
+"The control plane starts without a server signing key, and an "
 "administrator can clear it while turns run. Until one is saved, nothing "
 "it signs can be verified, and every request that needs it is refused:"
-msgstr ""
-"没有主机和 worker "
-"签名密钥时，控制平面仍会启动；管理员也可以在轮次运行时清除它。在保存新的密钥之前，它签发的任何凭据都无法验证，所有需要它的请求都会被拒绝："
+msgstr "没有服务器签名密钥时，控制平面仍会启动；管理员也可以在轮次运行时清除它。在保存新的密钥之前，它签发的任何凭据都无法验证，所有需要它的请求都会被拒绝："
 
 #: ../developer/deployment-reliability.md:221
 msgid ""
@@ -621,13 +681,13 @@ msgstr "`execution`"
 
 #: ../developer/deployment-reliability.md
 msgid ""
-"The host and worker signing key is empty, so every claim is refused and "
-"no turn can start. The log event `agent_not_ready` names it, and the "
-"alert `execution_unconfigured` says where to save it. This holds however "
-"the deployment was rolled out, `deploy.sh` or not."
+"The server signing key is empty, so every claim is refused and no turn "
+"can start. The log event `agent_not_ready` names it, and the alert "
+"`execution_unconfigured` says where to save it. This holds however the "
+"deployment was rolled out, `deploy.sh` or not."
 msgstr ""
-"主机和 worker 签名密钥为空，因此每次认领都会被拒绝，没有任何轮次能够开始。日志事件 `agent_not_ready` 会指出这一点，告警"
-" `execution_unconfigured` 会说明在哪里保存它。无论部署是否通过 `deploy.sh` 上线，都是如此。"
+"服务器签名密钥为空，因此每次认领都会被拒绝，没有任何轮次能够开始。日志事件 `agent_not_ready` 会指出这一点，告警 "
+"`execution_unconfigured` 会说明在哪里保存它。无论部署是否通过 `deploy.sh` 上线，都是如此。"
 
 #: ../developer/deployment-reliability.md:251
 msgid ""
@@ -670,14 +730,14 @@ msgid ""
 " and each restart as `agent_background_task_restarted`. The alert webhook"
 " described above receives the event `background_loop_failed` with the "
 "loop's name in `details`, and never the error. Each process sends it for "
-"a loop at most once per alert reminder interval. A loop that keeps "
-"crashing needs its cause fixed: read the traceback."
+"a loop at most once in the time that **Remind every** sets. A loop that "
+"keeps crashing needs its cause fixed: read the traceback."
 msgstr ""
 "每个监听进程都会重新启动崩溃的后台循环：先等 1 秒，之后每连续崩溃一次等待时间加倍，最长 60 秒。崩溃前已运行五分钟的循环重新从 1 "
 "秒开始。每次崩溃都会记录为 `agent_background_task_failed` 并附带 traceback，每次重新启动记录为 "
 "`agent_background_task_restarted`。上文所述的告警 webhook 会收到 "
 "`background_loop_failed` 事件，`details` "
-"中是循环的名称，绝不包含错误内容。对同一个循环，每个进程在一个告警提醒间隔内最多发送一次。不断崩溃的循环需要修复其原因：请查看 "
+"中是循环的名称，绝不包含错误内容。对同一个循环，每个进程在 **Remind every** 设定的时间内最多发送一次。不断崩溃的循环需要修复其原因：请查看 "
 "traceback。"
 
 #: ../developer/deployment-reliability.md:276
@@ -762,6 +822,236 @@ msgstr ""
 "秒内更换超时的那一轮工作所用的连接。如果一条语句没有到达数据库，而发出它的工作没有时间限制，就要等到内核放弃为止，在 Linux 上最长约 15 "
 "分钟。"
 
+#: ../developer/deployment-reliability.md:327
+msgid "The loops of a host"
+msgstr "主机的循环"
+
+#: ../developer/deployment-reliability.md:329
+msgid ""
+"A host's runner and sandbox manager work in loops too. After a failed "
+"pass a loop goes on with the next one. Each heartbeat reports the seconds"
+" since each loop's last success, and the control plane keeps the times, "
+"by its own clock. Each loop passes at least once a minute when it has "
+"nothing to do."
+msgstr ""
+"主机的 runner 和 Sandbox Manager "
+"也靠循环工作。一轮失败后，循环继续执行下一轮。每次心跳都会上报各循环距离最近一次成功的秒数，控制平面按自己的时钟保存这些时间。没有工作可做时，每个循环至少每分钟完成一轮。"
+
+#: ../developer/deployment-reliability.md
+msgid "Process"
+msgstr "进程"
+
+#: ../developer/deployment-reliability.md
+msgid "What waits while it fails"
+msgstr "失败期间停下的工作"
+
+#: ../developer/deployment-reliability.md
+msgid "`claims`"
+msgstr ""
+
+#: ../developer/deployment-reliability.md
+msgid "Runner"
+msgstr "Runner"
+
+#: ../developer/deployment-reliability.md
+msgid ""
+"New turns. It succeeds when a turn's process accepted the turn, when no "
+"turn waited, and when the host is full, but not while the host reports "
+"why it claims nothing. A draining host always succeeds."
+msgstr "新的轮次。认领到的轮次被它的进程接受、没有轮次在等待，或者主机已满时，都算成功；主机正在上报自己不认领的原因时不算。正在排空的主机始终算成功。"
+
+#: ../developer/deployment-reliability.md
+msgid "`network_guard`"
+msgstr ""
+
+#: ../developer/deployment-reliability.md
+msgid "Sandbox manager"
+msgstr "Sandbox Manager"
+
+#: ../developer/deployment-reliability.md
+msgid "The check of the host's network rules between turns."
+msgstr "在轮次之间检查主机的网络规则。"
+
+#: ../developer/deployment-reliability.md
+msgid "`lost_turns`"
+msgstr ""
+
+#: ../developer/deployment-reliability.md
+msgid "Ending turns whose connection to the runner was lost."
+msgstr "结束与 runner 断开连接的轮次。"
+
+#: ../developer/deployment-reliability.md
+msgid "`idle_sweep`"
+msgstr ""
+
+#: ../developer/deployment-reliability.md
+msgid "Stopping idle sandboxes, so their memory stays in use."
+msgstr "停止空闲的沙箱，因此它们的内存会一直占用。"
+
+#: ../developer/deployment-reliability.md
+msgid "`member_samples`"
+msgstr ""
+
+#: ../developer/deployment-reliability.md
+msgid ""
+"Measuring the running chats. It fails when none of them can be measured. "
+"With one running chat, it cannot tell a sandbox that does not answer from"
+" a fault of the host."
+msgstr "测量正在运行的对话。所有对话都无法测量时算失败。只有一个对话在运行时，它无法区分是沙箱没有响应还是主机出了故障。"
+
+#: ../developer/deployment-reliability.md
+msgid "`run_recorder`"
+msgstr ""
+
+#: ../developer/deployment-reliability.md
+msgid ""
+"Noting on disk what a running sandbox's next checkpoint must cover, "
+"without which another host cannot take the sandbox over if this sandbox "
+"manager is killed. It fails when nothing can be noted."
+msgstr ""
+"在磁盘上记录运行中沙箱的下一个检查点必须涵盖的内容。没有这份记录，一旦这个 Sandbox Manager "
+"被强制终止，其他主机就无法接管该沙箱。什么都记录不了时，这一轮才算失败。"
+
+#: ../developer/deployment-reliability.md
+msgid "`checkpoint_retry`"
+msgstr ""
+
+#: ../developer/deployment-reliability.md
+msgid ""
+"Taking the checkpoints that could not be taken when their sandbox "
+"stopped. One that fails again is reported on its sandbox and does not "
+"count here."
+msgstr "补做沙箱停止时没能完成的检查点。再次失败的检查点会在对应的沙箱上报告，不计入这里。"
+
+#: ../developer/deployment-reliability.md
+msgid "`terminal_reaper`"
+msgstr ""
+
+#: ../developer/deployment-reliability.md
+msgid "Closing terminals that nobody uses."
+msgstr "关闭无人使用的终端。"
+
+#: ../developer/deployment-reliability.md
+msgid "`sign_in_reaper`"
+msgstr ""
+
+#: ../developer/deployment-reliability.md
+msgid "Removing the containers of sign-ins that ended."
+msgstr "删除已结束的登录所用的容器。"
+
+#: ../developer/deployment-reliability.md:346
+msgid ""
+"A failed pass is logged as `host_loop_failed` with `loop` and "
+"`failed_passes`, the number of failed passes since the last logged "
+"success. A pass that ended with an error adds `error_type` and `errors`, "
+"the types of the errors and the lines of code they came from, without "
+"their messages, which can quote Docker or the archive provider. Any other"
+" failed pass adds `reason`. The first failure is logged, then a change of"
+" its cause, then one record every ten minutes. The first success after a "
+"failure is logged as `host_loop_recovered`. A loop that fails and "
+"succeeds in turn writes the same record at most once a minute."
+msgstr ""
+"失败的一轮记录为日志事件 `host_loop_failed`，其中有 `loop`，以及 "
+"`failed_passes`，即自上一次写入日志的成功以来失败的轮数。因错误而结束的一轮还带有 `error_type` 和 "
+"`errors`，也就是各个错误的类型和它们出自的代码行，但不含错误消息，因为消息可能引用 Docker "
+"或归档服务商返回的内容。其他失败的一轮则带有 "
+"`reason`。第一次失败会写入日志，之后原因变化时再写一次，此外每十分钟写一次。失败之后的第一次成功记录为 "
+"`host_loop_recovered`。循环时而失败时而成功时，同样的记录每分钟最多写一次。"
+
+#: ../developer/deployment-reliability.md:355
+msgid "For `claims`, `reason` is one of these:"
+msgstr "对于 `claims`，`reason` 是下列之一："
+
+#: ../developer/deployment-reliability.md
+msgid "`reason`"
+msgstr ""
+
+#: ../developer/deployment-reliability.md
+msgid "`launch_error`"
+msgstr ""
+
+#: ../developer/deployment-reliability.md
+msgid ""
+"The host reports why it claims nothing, and the Servers page shows it. "
+"After several turns in a row did not start, this ends with the next turn "
+"that starts, so a host that has nothing to do keeps it."
+msgstr ""
+"主机上报了自己不认领的原因，Servers "
+"页面会显示它。如果原因是连续多个轮次没能启动，它会一直保留到下一个轮次成功启动，所以没有轮次可运行的主机会一直带着它。"
+
+#: ../developer/deployment-reliability.md
+msgid "`runtime_unqualified`"
+msgstr ""
+
+#: ../developer/deployment-reliability.md
+msgid "The [check of the runtime](#host-runtime-qualification) failed."
+msgstr "[运行时检查](#host-runtime-qualification)失败。"
+
+#: ../developer/deployment-reliability.md
+msgid "`deployment_not_ready`"
+msgstr ""
+
+#: ../developer/deployment-reliability.md
+msgid ""
+"The checks of a deployment have not passed yet. One record during a "
+"deployment is normal."
+msgstr "部署的检查还没有通过。部署期间出现一条记录是正常的。"
+
+#: ../developer/deployment-reliability.md
+msgid "`sandbox_manager_away`"
+msgstr ""
+
+#: ../developer/deployment-reliability.md
+msgid "The sandbox manager did not answer, or does not serve chats yet."
+msgstr "Sandbox Manager 没有响应，或者还不能为对话提供服务。"
+
+#: ../developer/deployment-reliability.md
+msgid "`control_plane_unreachable`, `claim_refused`, `claim_failed`"
+msgstr ""
+
+#: ../developer/deployment-reliability.md
+msgid ""
+"The control plane gave no answer, refused the claim, or answered with "
+"something the runner cannot use. The runner's log has the details."
+msgstr "控制平面没有响应、拒绝了认领，或者返回了 runner 无法使用的内容。详情见 runner 的日志。"
+
+#: ../developer/deployment-reliability.md
+msgid "`turn_not_accepted`"
+msgstr ""
+
+#: ../developer/deployment-reliability.md
+msgid "A claimed turn's process did not take the turn."
+msgstr "认领到的轮次没有被它的进程接受。"
+
+#: ../developer/deployment-reliability.md:366
+msgid ""
+"For `network_guard`, `host_rules` means that the host could not show its "
+"network rules, and `running_sandboxes` that its running sandboxes could "
+"not be listed."
+msgstr ""
+"对于 `network_guard`，`host_rules` 表示无法确认主机的网络规则，`running_sandboxes` "
+"表示无法列出正在运行的沙箱。"
+
+#: ../developer/deployment-reliability.md:369
+msgid ""
+"A host also claims nothing until its sandbox manager has confirmed the "
+"archive settings. A failed confirmation is logged as "
+"`agent_sandbox_archive_settings_apply_failed`."
+msgstr ""
+"Sandbox Manager 确认归档设置之前，主机同样不会认领。确认失败会记录为 "
+"`agent_sandbox_archive_settings_apply_failed`。"
+
+#: ../developer/deployment-reliability.md:373
+msgid ""
+"A loop without a success since its process started keeps the time it had,"
+" since a restart is not a success. If the sandbox manager does not "
+"answer, its loops keep their times too, and the runner claims nothing, so"
+" all nine grow old together. A runner that is stopping reports its loop "
+"as passing until its last turn has ended."
+msgstr ""
+"进程启动后还没有成功过的循环保留原来的时间，因为重启不算成功。Sandbox Manager 没有响应时，它的循环也保留原来的时间，runner "
+"也不再认领轮次，所以九个循环会一起变旧。正在停止的 runner 会一直把自己的循环上报为正常，直到最后一个轮次结束。"
+
 #: ../developer/deployment-reliability.md:303
 msgid "Metrics"
 msgstr "指标"
@@ -800,12 +1090,11 @@ msgstr ""
 #: ../developer/deployment-reliability.md:319
 msgid ""
 "**Keep it private.** No listener asks for a credential, and the API's "
-"answer names your Hosts and shows how busy they are. Never publish the "
-"port on a public address or add it to a proxy. No label holds an account,"
-" task, repository name or raw path, or anything else a user supplies."
-msgstr ""
-"**不要对外公开**。所有监听器都不要求任何凭据，API "
-"返回的内容还会列出你的主机名和它们的繁忙程度。绝不要把这个端口发布到公网地址，也不要把它加到代理里。标签里不会出现账户、任务、仓库名、原始路径，或用户提供的任何其他内容。"
+"answer names your Hosts and shows how busy they are and how many of their"
+" turns fail. Never publish the port on a public address or add it to a "
+"proxy. No label holds an account, task, repository name or raw path, or "
+"anything else a user supplies."
+msgstr "**不要对外公开**。所有监听器都不要求任何凭据，API 返回的内容还会列出你的主机名、它们的繁忙程度，以及有多少轮次在上面失败。绝不要把这个端口发布到公网地址，也不要把它加到代理里。标签里不会出现账户、任务、仓库名、原始路径，或用户提供的任何其他内容。"
 
 #: ../developer/deployment-reliability.md:324
 msgid ""
@@ -873,12 +1162,16 @@ msgstr "直方图：从轮次可以开始的时刻，到主机第一次取走它
 
 #: ../developer/deployment-reliability.md
 #, python-brace-format
-msgid "`cloud_agent_turns_finished_total{result}`"
+msgid "`cloud_agent_turns_finished_total{result,host}`"
 msgstr ""
 
 #: ../developer/deployment-reliability.md
-msgid "Turns that ended as `succeeded`, `failed` or `cancelled`."
-msgstr "以 `succeeded`、`failed` 或 `cancelled` 结束的轮次。"
+msgid ""
+"Turns that ended as `succeeded`, `failed` or `cancelled`, by the Host of "
+"their last attempt. `host` is empty for a turn that ended without an "
+"attempt, or after its Host was deleted. Sum over `host` for the whole "
+"deployment."
+msgstr "以 `succeeded`、`failed` 或 `cancelled` 结束的轮次，按最后一次尝试所在的主机分别计数。轮次没有任何尝试就结束，或者在它的主机被删除之后才结束时，`host` 为空。要得到整个部署的数量，请对 `host` 求和。"
 
 #: ../developer/deployment-reliability.md
 #, python-brace-format
@@ -893,6 +1186,21 @@ msgid ""
 msgstr ""
 "每台主机可以使用的槽位数，以及已占用的槽位数，环境运行占用的也算在内。只列出 `online` 和 `draining` "
 "的主机，其中正在排空的主机不接新轮次。"
+
+#: ../developer/deployment-reliability.md
+#, python-brace-format
+msgid "`cloud_agent_host_loop_last_success_timestamp_seconds{host,loop}`"
+msgstr ""
+
+#: ../developer/deployment-reliability.md
+msgid ""
+"When a pass of a [host's loop](#the-loops-of-a-host) last succeeded, in "
+"seconds since 1970. The loop `heartbeat` is the Host's last heartbeat. "
+"Every Host that has sent a heartbeat and is not disabled is listed, "
+"offline ones too."
+msgstr ""
+"[主机的循环](#the-loops-of-a-host)最近一次成功完成一轮的时间，以 1970 年以来的秒数表示。循环 `heartbeat`"
+" 是主机最近一次心跳。凡是发送过心跳且未被停用的主机都会列出，包括离线的主机。"
 
 #: ../developer/deployment-reliability.md
 #, python-brace-format
@@ -1054,6 +1362,14 @@ msgstr ""
 
 #: ../developer/deployment-reliability.md:404
 msgid ""
+"`increase()` does not count the value that a series first appears with. "
+"The counts of a new Host are therefore 0 in the first scrape that shows "
+"them, and a turn that ended there before that scrape is counted in the "
+"next one."
+msgstr "`increase()` 不计入序列第一次出现时的值。因此，新主机的计数在第一次被抓取到时都是 0；在那次抓取之前就在这台主机上结束的轮次，会计入下一次抓取。"
+
+#: ../developer/deployment-reliability.md:408
+msgid ""
 "The relays serve only the `cloud_agent_http_*` and "
 "`cloud_agent_db_pool_*` metrics, and the GitHub relay the end of its "
 "certificate. The queue, turn and Host values describe the whole "
@@ -1066,11 +1382,11 @@ msgstr ""
 "中继还提供其证书的过期时间。队列、轮次和主机的数值描述整个部署，它们和后台循环的数值一样，只由 API 进程提供，所以不会重复计数。GitHub "
 "中继和模型中继会原样传回上游的响应，所以它们的状态类别和耗时主要反映 GitHub 和模型提供商自身的情况。"
 
-#: ../developer/deployment-reliability.md:411
+#: ../developer/deployment-reliability.md:415
 msgid "Sample dashboard and alerts"
 msgstr "示例仪表板和告警"
 
-#: ../developer/deployment-reliability.md:413
+#: ../developer/deployment-reliability.md:417
 msgid ""
 "`deploy/monitoring/` holds two samples for the Prometheus metrics of the "
 "control plane and its relays. Copy them and adapt the copies; no "
@@ -1111,15 +1427,15 @@ msgstr ""
 "在 Grafana 中导入它，然后在页面顶部选择你的 Prometheus 数据源、API 或某个中继的抓取任务，以及 node exporter"
 " 的抓取任务。选择中继时，轮次、主机和后台循环的面板没有数据。"
 
-#: ../developer/deployment-reliability.md:422
+#: ../developer/deployment-reliability.md:426
 msgid "The rules expect these names for the scrape jobs:"
 msgstr "规则要求抓取任务使用以下名称："
 
-#: ../developer/deployment-reliability.md:424
+#: ../developer/deployment-reliability.md:428
 msgid "`cloud-agent` scrapes the API process, `control-plane:9464`."
 msgstr "`cloud-agent` 抓取 API 进程，即 `control-plane:9464`。"
 
-#: ../developer/deployment-reliability.md:425
+#: ../developer/deployment-reliability.md:429
 msgid ""
 "`cloud-agent-node` scrapes the standard [node "
 "exporter](https://github.com/prometheus/node_exporter) on every host and "
@@ -1129,22 +1445,22 @@ msgstr ""
 "`cloud-agent-node` 抓取标准的 [node "
 "exporter](https://github.com/prometheus/node_exporter)，每台主机和数据库所在的机器都要运行它。磁盘告警和磁盘面板依赖这些数据。它的端口同样不要公开。"
 
-#: ../developer/deployment-reliability.md:430
+#: ../developer/deployment-reliability.md:434
 msgid ""
 "The relays' jobs are optional, under any other names, such as those "
 "above. The alert on the end of the GitHub relay's certificate needs that "
 "relay's job."
 msgstr "中继的抓取任务是可选的，可以使用任何其他名称，例如上文示例中的名称。GitHub 中继证书过期的告警需要该中继的抓取任务。"
 
-#: ../developer/deployment-reliability.md:433
+#: ../developer/deployment-reliability.md:437
 msgid "Before you rely on the alerts:"
 msgstr "正式使用这些告警之前："
 
-#: ../developer/deployment-reliability.md:435
+#: ../developer/deployment-reliability.md:439
 msgid "Run `promtool check rules prometheus-alerts.yml` after each edit."
 msgstr "每次修改后运行 `promtool check rules prometheus-alerts.yml`。"
 
-#: ../developer/deployment-reliability.md:436
+#: ../developer/deployment-reliability.md:440
 msgid ""
 "Route the `severity` label, `critical` or `warning`, to your own "
 "receivers in Alertmanager. The sample names none."
@@ -1152,7 +1468,7 @@ msgstr ""
 "在 Alertmanager 中按 `severity` 标签（`critical` 或 "
 "`warning`）把告警发给你自己的接收方。示例没有指定任何接收方。"
 
-#: ../developer/deployment-reliability.md:438
+#: ../developer/deployment-reliability.md:442
 msgid ""
 "Watch your normal load for a week, then adjust the limits. The API error "
 "alerts need at least ten failures in ten minutes, for host requests on "
@@ -1165,13 +1481,13 @@ msgstr ""
 "分钟内至少有 100 个请求，所以使用量很小的部署可能永远达不到这些条件。数据库连接池告警要求十分钟内至少取用 100 "
 "次连接，后台工作取用的也算在内。"
 
-#: ../developer/deployment-reliability.md:443
+#: ../developer/deployment-reliability.md:447
 msgid ""
 "Keep a check that runs on another machine. Prometheus cannot report that "
 "its own machine is down."
 msgstr "在另一台机器上保留一项检查。Prometheus 所在的机器停机时，它自己无法报告。"
 
-#: ../developer/deployment-reliability.md:446
+#: ../developer/deployment-reliability.md:450
 msgid ""
 "`CloudAgentBackgroundLoopFailing` fires when a loop has run for 15 "
 "minutes without a successful pass. It leaves out three loops: "
@@ -1183,7 +1499,7 @@ msgstr ""
 "触发。它不包括三个循环：`mcp_catalog_task` 和 `agent_memory_task` "
 "每小时才工作一次；管理员给许多账号发邮件时，`account_broadcast_task` 的一轮可能要一小时。仪表板也会显示这三个循环。"
 
-#: ../developer/deployment-reliability.md:452
+#: ../developer/deployment-reliability.md:456
 msgid ""
 "`CloudAgentHostSlotsFull` counts the free slots of a draining host, which"
 " takes no new turns, so it can stay silent while one drains. "
@@ -1193,7 +1509,55 @@ msgstr ""
 "会把正在排空的主机上的空闲槽位也算进去，而这样的主机不接新的轮次，所以排空期间这条告警可能不会触发。仍在等待的轮次由 "
 "`CloudAgentQueuedTurnTooOld` 报告。"
 
-#: ../developer/deployment-reliability.md:456
+#: ../developer/deployment-reliability.md:460
+msgid ""
+"`CloudAgentHostTurnsFailing` fires when at least five turns failed on one"
+" host in 30 minutes and they are more than half of the turns that ended "
+"there. A turn that failed on one host and was run again on another counts"
+" only for the last one. When it fires, look in this order:"
+msgstr "如果 30 分钟内至少有五个轮次在同一台主机上失败，并且超过在这台主机上结束的轮次的一半，`CloudAgentHostTurnsFailing` 就会触发。轮次在一台主机上失败后又在另一台上重新运行的，只计入最后那台。告警触发后，按以下顺序检查："
+
+#: ../developer/deployment-reliability.md:465
+msgid ""
+"The dashboard shows the failed turns of each host. If other hosts fail "
+"too, the cause is probably a model provider."
+msgstr "仪表板显示每台主机上失败的轮次。如果其他主机也有轮次失败，原因多半在模型服务商。"
+
+#: ../developer/deployment-reliability.md:467
+msgid ""
+"If the failed turns are all of one chat, the cause is probably that "
+"chat's model key."
+msgstr "如果失败的轮次都属于同一个对话，原因多半是这个对话使用的模型密钥。"
+
+#: ../developer/deployment-reliability.md:469
+msgid ""
+"Otherwise look for the cause on the host, in the logs of its runner and "
+"sandbox manager."
+msgstr "否则就在这台主机上找原因，查看它的 runner 和 sandbox manager 的日志。"
+
+#: ../developer/deployment-reliability.md:548
+msgid ""
+"`CloudAgentHostSilent` fires when a host's last heartbeat is over five "
+"minutes old. It also finds a host that died while it drained, which is "
+"never marked `offline`. If you retired the machine, remove the host to "
+"end the alert. `CloudAgentHostLoopFailing` fires when a [loop of a host"
+"](#the-loops-of-a-host) has not succeeded for 15 minutes while the host "
+"still sends heartbeats. It is a `warning` for `member_samples`, "
+"`terminal_reaper` and `sign_in_reaper`, which hold up no turn, and "
+"`critical` for the others. For `claims` with the reason `launch_error`, "
+"it can last until the next turn that starts. Group these alerts by `host`"
+" in Alertmanager: a sandbox manager that is down stops all nine loops at "
+"once."
+msgstr ""
+"主机最近一次心跳超过五分钟时，`CloudAgentHostSilent` 触发。它也能发现在排空期间宕机的主机，这样的主机不会被标记为 "
+"`offline`。如果这台机器已经退役，请移除该主机以结束告警。主机仍在发送心跳，但它的某个[循环](#the-loops-"
+"of-a-host)已有 15 分钟没有成功时，`CloudAgentHostLoopFailing` 触发。对于不会耽误任何轮次的 "
+"`member_samples`、`terminal_reaper` 和 `sign_in_reaper`，它的级别是 "
+"`warning`，其他循环是 `critical`。如果 `claims` 的原因是 "
+"`launch_error`，告警可能持续到下一个轮次成功启动。请在 Alertmanager 中按 `host` 对这些告警分组：一个 "
+"Sandbox Manager 停止工作会让九个循环同时停下。"
+
+#: ../developer/deployment-reliability.md:472
 msgid ""
 "The API error alerts do not count the errors that a route already had "
 "when its first error was scraped, so a single short burst can go "
@@ -1204,7 +1568,7 @@ msgstr ""
 "某条路由的第一个错误被抓取到时，它此前已有的错误不会计入 API "
 "错误告警，所以一次短暂的突发错误可能不会触发告警。持续出现的错误会计入。客户端中途放弃的请求（`client_disconnect`）不计入失败请求的占比。"
 
-#: ../developer/deployment-reliability.md:461
+#: ../developer/deployment-reliability.md:477
 msgid ""
 "`CloudAgentApiErrors` and `CloudAgentApiSlow` read only the job `cloud-"
 "agent`. A relay that you scrape under another job does not trigger them "
@@ -1220,11 +1584,11 @@ msgstr ""
 "覆盖你抓取的每个进程（每个进程都有自己的连接池），并会写明是哪个抓取任务。`CloudAgentMetricsDown` 只监视 `cloud-"
 "agent`：如果想在某个中继不再响应抓取时收到告警，请复制这条规则，并改成该中继的抓取任务。"
 
-#: ../developer/deployment-reliability.md:468
+#: ../developer/deployment-reliability.md:484
 msgid "Recovery boundaries"
 msgstr "恢复的边界"
 
-#: ../developer/deployment-reliability.md:470
+#: ../developer/deployment-reliability.md:486
 msgid ""
 "The [backup and recovery runbook](disaster-recovery.md) covers retention "
 "and recovery targets, coordinated database and host recovery sets, "
@@ -1234,7 +1598,7 @@ msgstr ""
 "[备份与恢复手册](disaster-"
 "recovery.md)涵盖保留期和恢复目标、协调一致的数据库与主机恢复集、加密密钥、恢复演练，以及恢复到上一个制品版本。"
 
-#: ../developer/deployment-reliability.md:474
+#: ../developer/deployment-reliability.md:490
 msgid ""
 "After a failed deployment, inspect both machines' deployment markers and "
 "the failure reason, then retry the same verified target. A failed host "
@@ -1253,11 +1617,11 @@ msgstr ""
 "的优雅停止；正在运行的轮次仍会完成，在针对同一目标重新执行激活之前，主机一直不可用。不要手动发布就绪状态。如果主机成功而控制平面失败，确切 SHA"
 " 的门槛可能让新工作一直排队，直到重试成功；队列监控会报告这种情况。"
 
-#: ../developer/deployment-reliability.md:485
+#: ../developer/deployment-reliability.md:501
 msgid "Push and pull-request failures"
 msgstr "推送和 pull request 失败"
 
-#: ../developer/deployment-reliability.md:487
+#: ../developer/deployment-reliability.md:503
 msgid ""
 "The platform does not publish workspaces, so there is no publication to "
 "retry. A push or pull request the agent could not make is part of its "
@@ -1283,4 +1647,27 @@ msgstr ""
 "`agent_github_relay_pull_request_lost`，并带上拉取请求的编号。GitHub "
 "自己的拒绝，比如分支保护、推送保护或缺少 App 权限，只会出现在对话记录中。见 [GitHub 中继](operations.md#the-"
 "github-relay)。"
+
+msgid "`queued_for_removed_host`"
+msgstr "`queued_for_removed_host`"
+
+msgid ""
+"At least one waiting turn belongs to a chat whose sandbox is on a host "
+"that was removed before the sandbox was saved. `host_removed` counts "
+"these turns, and no other count includes them. The admin console and the "
+"log line (`removed_servers`) name the hosts. Such a turn starts only if "
+"that host is enrolled again, and its owner is told so. Other alarms are "
+"reported first."
+msgstr ""
+"至少有一个等待中的轮次属于这样的对话：它的沙箱所在的主机在沙箱保存之前就被移除了。`host_removed` "
+"是这些轮次的数量，其他计数都不包含它们。管理后台和日志行（`removed_servers`）会列出这些主机的名字。只有该主机重新注册后，这样的轮次才会开始，其所有者会看到这一说明。其他告警优先报告。"
+
+msgid "`removed_host_not_waited_for`"
+msgstr "`removed_host_not_waited_for`"
+
+msgid ""
+"`queued_for_removed_host` ended: no turn waits for a removed host any "
+"more. The host was enrolled again, or the waiting messages were "
+"cancelled."
+msgstr "`queued_for_removed_host` 已结束：不再有轮次等待已移除的主机。该主机已重新注册，或者等待中的消息已被取消。"
 

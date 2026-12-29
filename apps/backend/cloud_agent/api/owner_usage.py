@@ -6,7 +6,7 @@ Model usage is the admin Usage aggregation selected for this owner's runs.
 from __future__ import annotations
 
 from datetime import UTC, datetime
-from typing import TYPE_CHECKING, Any, Protocol
+from typing import TYPE_CHECKING, Any
 
 from fastapi import APIRouter, Depends, HTTPException, Query
 
@@ -16,11 +16,7 @@ from cloud_agent.api.deps import get_storage, require_store
 from cloud_agent.api.errors import error_detail
 from cloud_agent.domain.cursors import decode_cursor
 from cloud_agent.logging_utils import get_logger
-from cloud_agent.ports.admin_queries import (
-    AdminUsageQueries,
-    UsageQueryUnavailable,
-    UsageSelection,
-)
+from cloud_agent.ports.admin_queries import UsageQueryUnavailable, UsageSelection
 from cloud_agent.usage.admin_usage import (
     MAX_USAGE_RESPONSE_BYTES,
     bucket_days,
@@ -44,20 +40,9 @@ from cloud_agent.usage.usage_range import (
 )
 
 if TYPE_CHECKING:
-    from cloud_agent.ports import OwnerUsageQueries
+    from cloud_agent.storage.assembly import Storage
 
 logger = get_logger(__name__)
-
-
-class _OwnerUsageStorage(Protocol):
-    owner_usage: OwnerUsageQueries
-    admin_usage: AdminUsageQueries
-
-
-class _UsageRangeStorage(Protocol):
-    """What resolving a range reads: the owner's first record, for ``all``."""
-
-    owner_usage: OwnerUsageQueries
 
 
 router = APIRouter(
@@ -94,9 +79,7 @@ def usage_unavailable() -> HTTPException:
     return usage_error(503, _UNAVAILABLE, "Usage could not be read right now. Please try again.")
 
 
-async def resolve_period(
-    store: _UsageRangeStorage, user_id: str, preset: RangePreset | None
-) -> UsageRange:
+async def resolve_period(store: Storage, user_id: str, preset: RangePreset | None) -> UsageRange:
     """Resolve the one range every half of the page reads; ``7d`` when none is named."""
     preset = preset or DEFAULT_RANGE
     first = await store.owner_usage.first_record_at(user_id) if preset == "all" else None
@@ -108,7 +91,7 @@ async def list_owner_containers(
     cursor: str | None = Query(None, max_length=2048),
     limit: int = Query(DEFAULT_CONTAINER_PAGE, ge=1, le=MAX_CONTAINER_PAGE),
     user: dict[str, Any] = Depends(require_agent_owner),
-    store: _OwnerUsageStorage | None = Depends(get_storage),
+    store: Storage | None = Depends(get_storage),
 ) -> OwnerContainerList:
     """The owner's containers, active first, with counts and current use over all."""
     try:
@@ -124,7 +107,7 @@ async def list_owner_containers(
 async def read_owner_resources(
     period: RangePreset | None = RANGE_QUERY,
     user: dict[str, Any] = Depends(require_agent_owner),
-    store: _OwnerUsageStorage | None = Depends(get_storage),
+    store: Storage | None = Depends(get_storage),
 ) -> OwnerResourceHistory:
     """Running time and measured CPU and memory per UTC bucket of the range."""
     usage_store = require_store(store)
@@ -144,7 +127,7 @@ async def read_owner_resources(
 async def read_owner_tokens(
     period: RangePreset | None = RANGE_QUERY,
     user: dict[str, Any] = Depends(require_agent_owner),
-    store: _OwnerUsageStorage | None = Depends(get_storage),
+    store: Storage | None = Depends(get_storage),
 ) -> OwnerTokenUsage:
     """Agent-reported model usage of the owner's runs created in the range; never a partial sum."""
     usage_store = require_store(store)

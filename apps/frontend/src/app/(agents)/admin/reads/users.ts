@@ -4,6 +4,8 @@ import {
   listMail,
   listOwnedTeams,
   listSignupDomains,
+  mailAudience,
+  mailDetail,
 } from '@/lib/api/accountAdmin';
 import { listAccounts, type AccountEntry } from '@/lib/api/accounts';
 
@@ -37,4 +39,17 @@ export const accountTeams = adminKept('account-teams', (signal, id: string) =>
   listOwnedTeams(id, signal),
 );
 export const signupDomains = adminKept('signup-domains', () => listSignupDomains());
-export const accountMail = adminKept('account-mail', (_signal, offset: number) => listMail(offset));
+/** `read_at` says how old the rows are once a later read fails. */
+export const accountMail = adminKept('account-mail', async (_signal, offset: number) => ({
+  ...(await listMail(offset)),
+  read_at: Date.now(),
+}));
+export const mailPeople = adminKept('account-mail-audience', () => mailAudience());
+/** One message and a page of its people. Null inside where there is no such message. */
+export const mailMessage = adminKept(
+  'account-mail-message',
+  async (signal, id: string, offset: number) => ({
+    detail: await orNone(mailDetail(id, offset, signal), null),
+    read_at: Date.now(),
+  }),
+);

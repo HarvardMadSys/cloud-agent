@@ -5,10 +5,23 @@ from __future__ import annotations
 from datetime import UTC, datetime
 from typing import TYPE_CHECKING, Any, Literal, NamedTuple, TypedDict
 
+from cloud_agent.domain.errors import Refused
+
 if TYPE_CHECKING:
     from collections.abc import Mapping
 
     from cloud_agent.domain.goals import GoalReportOutcome, GoalReportParse
+
+
+class LeaseLost(Refused):
+    """An attempt that no longer holds its job's lease, so a host may do nothing more for it."""
+
+    def __init__(self) -> None:
+        super().__init__(
+            "conflict",
+            "lease_lost",
+            "This attempt no longer holds the job lease; stop all work immediately.",
+        )
 
 
 class ReportedEvent(NamedTuple):
@@ -32,6 +45,8 @@ class ReportedEvent(NamedTuple):
 ConversationState = Literal["queued", "running", "idle", "failed"]
 #: Who asked for a turn: a person, or the conversation's goal.
 TurnSource = Literal["human", "goal"]
+#: An attempt as its fence names it: its job, its id and its lease generation.
+AttemptFence = tuple[str, int, int]
 
 
 class JobRow(TypedDict):

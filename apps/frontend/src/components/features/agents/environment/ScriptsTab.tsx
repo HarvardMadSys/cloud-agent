@@ -3,6 +3,7 @@
 import { Disclosure } from '@/components/ui/Disclosure';
 import { FormField } from '@/components/ui/FormField';
 import { useT } from '@/components/providers';
+import { Button } from '@/components/ui/Button';
 import { suggestEnvironmentScript } from '@/lib/api/environments';
 import type { EnvironmentConfig } from '@/lib/api/environments';
 import type { TranslationKey, Translator } from '@/lib/i18n/translate';
@@ -71,11 +72,11 @@ export function ScriptsTab({
             error={tooLong(t, label, value[key])}
             action={
               key === 'setup_script' ? (
-                <button
-                  type="button"
-                  className="ui-button ui-button-ghost ui-button-held text-xs"
+                <Button
+                  look="ghost"
+                  className="text-xs"
                   disabled={!value.repo}
-                  aria-disabled={busy}
+                  held={busy}
                   onClick={() =>
                     void perform(async () => {
                       setSuggestions((await suggestEnvironmentScript(value.repo!)).suggestions);
@@ -83,7 +84,7 @@ export function ScriptsTab({
                   }
                 >
                   {t('environment.suggestScript')}
-                </button>
+                </Button>
               ) : null
             }
           >
@@ -96,16 +97,15 @@ export function ScriptsTab({
                         <li key={s.file} className="flex flex-wrap items-center gap-2 px-3 py-2">
                           <span className="text-xs text-secondary">{s.file}</span>
                           <code className="min-w-0 flex-1 truncate">{s.script}</code>
-                          <button
-                            type="button"
-                            className="ui-button ui-button-secondary text-xs"
+                          <Button
+                            className="text-xs"
                             onClick={() => {
                               change({ ...value, setup_script: s.script });
                               setSuggestions(null);
                             }}
                           >
                             {t('environment.useSuggestion')}
-                          </button>
+                          </Button>
                         </li>
                       ))}
                     </ul>

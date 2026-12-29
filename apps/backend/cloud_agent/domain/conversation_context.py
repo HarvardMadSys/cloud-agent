@@ -255,8 +255,12 @@ class Requests:
     def next_after(self, attempt_id: int, place: int) -> int:
         """The index of the first request after ``place`` in the log of an attempt.
 
-        It is one more than the last request's if none follows.
+        It is one more than the last request's if none follows. In an attempt whose requests are
+        older than these, it is that of its first, which :meth:`get` does not find.
         """
+        first = self.conversation.first_request(attempt_id)
+        if first < self.indices.start:
+            return first
         key = (self.conversation.places[attempt_id], place)
         return self.indices.start + bisect_left(self._keys, key)
 

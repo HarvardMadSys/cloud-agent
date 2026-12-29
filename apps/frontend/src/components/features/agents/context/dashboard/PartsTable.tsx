@@ -75,8 +75,7 @@ export function PartsTable({
   const compared = base ? requestLedger(base).categories : null;
   const baseKeys = base ? new Set(base.reconstructed.entries.map(itemKey)) : null;
   const largest = ledger.parts.reduce((most, one) => Math.max(most, one.tokens), 1);
-  // The bar names a part; a row names its own category, of which a part can have more than one.
-  const isOpen = (key: string) => part.key === key || part.key === partOf(key);
+  const isOpen = (key: string) => part.key === key;
   const toggle = (key: string) => () => onPart(isOpen(key) ? null : key);
   const ahead = {
     prefix: prefix ?? null,

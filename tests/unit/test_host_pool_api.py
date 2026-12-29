@@ -17,10 +17,11 @@ import pytest_asyncio
 from fastapi import FastAPI
 from httpx import ASGITransport, AsyncClient
 from tests.support.sandbox_checkpoints import checkpoint as host_receipt
+from tests.support.services import use_services
 from tests.support.storage import AllCapabilities
 
-from cloud_agent.api import admin_hosts, hosts
-from cloud_agent.api.deps import get_storage, verify_admin_access
+from cloud_agent.api import admin_hosts, errors, hosts
+from cloud_agent.api.deps import get_storage, get_work_signal, verify_admin_access
 from cloud_agent.domain.host_pool import (
     HOST_DISABLED,
     HOST_DRAINING,
@@ -147,7 +148,7 @@ class FakeHostPoolStore(AllCapabilities):
             "enrolled": False,
             "credential_hash": None,
         }
-        row.update(overrides)
+        row.update({"settings_revision": 0, **overrides})
         self.rows[host] = row
         return row
 
@@ -212,14 +213,11 @@ class FakeHostPoolStore(AllCapabilities):
         sandbox_archive_settings_applied_revision: int | None = None,
         runtime_downloads: list[dict[str, Any]] | None = None,
         config_reports: dict[str, str] | None = None,
+        host_loops: dict[str, int | None] | None = None,
     ) -> dict[str, Any] | None:
         row = self.rows.get(host)
         if row is None:
             return None
-        if config_reports is not None:
-            row["config_reports"] = dict(config_reports)
-        if runtime_downloads is not None:
-            row["runtime_downloads"] = [dict(report) for report in runtime_downloads]
         if row["status"] in (HOST_ENROLLING, HOST_OFFLINE):
             row["status"] = HOST_ONLINE
             row["drain_fence_epoch"] = uuid4()
@@ -237,6 +235,9 @@ class FakeHostPoolStore(AllCapabilities):
             ("runtime_versions_available", runtime_versions_available),
             ("settings_applied", settings_applied),
             ("settings_local", settings_local),
+            ("host_loops", host_loops),
+            ("config_reports", config_reports),
+            ("runtime_downloads", runtime_downloads),
         ):
             if value is not None:
                 row[field] = value
@@ -388,7 +389,7 @@ class FakeHostPoolStore(AllCapabilities):
         return "ok", epoch
 
     async def remove_host(
-        self, *, host: str, force: bool = False, allow_unmoved: bool = False
+        self, *, host: str, force: bool = False, allow_unmoved: bool = False, **_: Any
     ) -> str:
         row = self.rows.get(host)
         if row is None:
@@ -440,10 +441,10 @@ class FakeHostPoolStore(AllCapabilities):
         rows = [{**row, "is_active": row["host"] == self.active_host} for row in self.rows.values()]
         return rows, self.active_host, dict(self.runtime_versions), datetime.now(UTC)
 
-    async def host_settings(self) -> dict[str, Any]:
+    async def host_settings(self) -> tuple[int, dict[str, Any]]:
         if self.host_settings_undecodable:
             raise TypeError("host settings: dictionary update sequence element #0 has length 1")
-        return dict(self.global_settings)
+        return 0, dict(self.global_settings)
 
     async def runtime_download_targets(self) -> list[dict[str, str]]:
         if self.runtime_policy_undecodable:
@@ -589,9 +590,9 @@ def _build_app(store: FakeHostPoolStore) -> FastAPI:
     app = FastAPI()
     app.include_router(hosts.router)
     app.include_router(admin_hosts.router)
+    errors.install_domain_errors(app)
     app.dependency_overrides[get_storage] = lambda: store
-    # Supplied rather than left real because the subject here is the pool, not
-    # the admin gate; ``test_api_auth_deps.py`` is where the gate is pinned.
+    # Supplied: ``test_api_auth_deps.py`` is where the admin gate is pinned.
     app.dependency_overrides[verify_admin_access] = lambda: "admin@test"
     return app
 
@@ -1213,8 +1214,8 @@ async def claim_client(monkeypatch):
 
     store = ClaimRecorder()
     app = FastAPI()
+    use_services(app, storage=store)
     app.include_router(routes.router)
-    app.dependency_overrides[get_storage] = lambda: store
     app.dependency_overrides[get_agent_app_credentials] = lambda: None
 
     transport = ASGITransport(app=app)
@@ -1354,14 +1355,13 @@ async def test_a_revoked_host_credential_cannot_claim(claim_client):
 async def wait_client(monkeypatch):
     """The worker router with the work signal the main listener has."""
     from cloud_agent.api import routes
-    from cloud_agent.workers.work_signal import WorkSignal
 
     monkeypatch.setenv("AGENT_CONTROL_TOKEN_SECRET", "unit-test-control-secret")
     store = ClaimRecorder()
     app = FastAPI()
     app.include_router(routes.router)
     app.dependency_overrides[get_storage] = lambda: store
-    app.state.work_signal = WorkSignal()
+    use_services(app)
     transport = ASGITransport(app=app)
     async with AsyncClient(transport=transport, base_url="http://test") as async_client:
         yield async_client, store, app
@@ -1393,7 +1393,7 @@ async def test_waiting_for_work_takes_an_enrolled_host_credential(wait_client):
 async def test_a_wait_with_a_stale_token_is_answered_at_once(wait_client):
     async_client, store, app = wait_client
     headers = _enrolled_host(store)
-    signal = app.state.work_signal
+    signal = app.state.services.work_signal
 
     first = await asyncio.wait_for(
         async_client.post("/v1/agent/worker/wait", json={"timeout_seconds": 30}, headers=headers),
@@ -1420,7 +1420,7 @@ async def test_a_wait_with_a_stale_token_is_answered_at_once(wait_client):
 async def test_a_turn_only_another_host_can_take_leaves_the_wait_parked(wait_client):
     async_client, store, app = wait_client
     headers = _enrolled_host(store)
-    signal = app.state.work_signal
+    signal = app.state.services.work_signal
     held = {"token": signal.token_for("runner-a"), "environment": signal.environment_token()}
 
     parked = asyncio.create_task(
@@ -1443,7 +1443,7 @@ async def test_a_turn_only_another_host_can_take_leaves_the_wait_parked(wait_cli
 
 async def test_with_nothing_queued_a_wait_ends_at_its_timeout(wait_client):
     async_client, store, app = wait_client
-    signal = app.state.work_signal
+    signal = app.state.services.work_signal
     held = {"token": signal.token_for("runner-a"), "environment": signal.environment_token()}
     response = await async_client.post(
         "/v1/agent/worker/wait",
@@ -1472,7 +1472,7 @@ async def test_a_wait_is_bounded(wait_client, body):
 async def test_a_listener_that_does_not_signal_work_sends_hosts_back_to_polling(wait_client):
     """The same 404 a control plane predating the wait gives, which hosts poll after."""
     async_client, store, app = wait_client
-    app.state.work_signal = None
+    app.dependency_overrides[get_work_signal] = lambda: None
 
     response = await async_client.post(
         "/v1/agent/worker/wait", json={}, headers=_enrolled_host(store)

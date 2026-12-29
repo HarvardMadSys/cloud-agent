@@ -36,15 +36,11 @@ from cloud_agent_host.manager_api.context import (
     WORKSPACE_UNAVAILABLE,
     supervisor_error,
 )
-from cloud_agent_host.resident_launch_config import SharedResidentLaunchConfig
 from cloud_agent_host.retained_workspace import RetainedWorkspaceError
 from cloud_agent_host.runtimes import RuntimeEffortUnsupportedError
 from cloud_agent_host.sandbox_manager import create_app
 from cloud_agent_host.session_lifecycle import (
-    CHECKPOINT_VALID_HEADER,
     CONFLICT_HEADER,
-    CONTAINER_ACTION_HEADER,
-    LISTED_MODELS_HEADER,
     OWNER_READABLE_HEADER,
     ActivationUnknown,
     SessionBusy,
@@ -54,6 +50,9 @@ from cloud_agent_host.session_lifecycle import (
 from cloud_agent_host.subscription_sign_in import SubscriptionSignInRequired
 from cloud_agent_host.supervisor.group_archive_policy import ControllerArchivePolicy
 from cloud_agent_host.supervisor.workspace_copy import FilesNotCopied
+from cloud_agent_shared.contract import manager_host, manager_members, manager_start
+from cloud_agent_shared.contract.call import REFUSAL_HEADER, Call
+from cloud_agent_shared.contract.manager_start import SharedResidentLaunchConfig
 from cloud_agent_shared.kept_logins import encode_login, login_digest
 from cloud_agent_shared.subscriptions import subscription_vendor
 
@@ -93,14 +92,14 @@ SANDBOX_FAILURES = {
         lambda: SandboxRestoreFailed(_LONG, checkpoint_valid=False),
         424,
         _LONG[:300],
-        {CHECKPOINT_VALID_HEADER: "0"},
+        {"X-Checkpoint-Valid": "0"},
         raw=True,
     ),
     "checkpoint_read": Failure(
         lambda: SandboxRestoreFailed(_LONG, checkpoint_valid=True),
         424,
         _LONG[:300],
-        {CHECKPOINT_VALID_HEADER: "1"},
+        {"X-Checkpoint-Valid": "1"},
         raw=True,
     ),
     "chat_lost": Failure(lambda: RetainedChatLost(_LONG), 410, _LONG),
@@ -108,7 +107,7 @@ SANDBOX_FAILURES = {
         _busy_after_a_start,
         409,
         "another turn is active",
-        {CONFLICT_HEADER: "busy", CONTAINER_ACTION_HEADER: "created"},
+        {CONFLICT_HEADER: "busy", "X-Sandbox-Container-Action": "created"},
     ),
     "in_transition": Failure(
         lambda: SessionInTransition("a check runs"),
@@ -134,7 +133,7 @@ DRIVER_FAILURE = Failure(
     _driver_error_with_models,
     503,
     "the CLI did not start",
-    {LISTED_MODELS_HEADER: "model-a,model-b"},
+    {"X-Sandbox-Listed-Models": "model-a,model-b"},
     raw=True,
 )
 
@@ -381,6 +380,17 @@ _ROUTES_OF_EACH_KIND = (
 )
 
 
+#: The routes that answer a call of the shared contract.
+_CALLS = {
+    (value.method, value.path): value
+    for module in (manager_members, manager_start, manager_host)
+    for value in vars(module).values()
+    if isinstance(value, Call)
+}
+#: The code of each status that only one refusal of a supervisor has.
+_CODES = {410: "gone", 422: "invalid", 424: "restore_failed", 503: "unavailable"}
+
+
 def _route_id(route: Route) -> str:
     return f"{route.method} {route.path} {route.fails}"
 
@@ -419,18 +429,32 @@ def _assert_unexpected(response: Any, route: Route, error: str) -> None:
     }
 
 
+def _headers_of(route: Route, failure: Failure) -> dict[str, str]:
+    """What a refusal says beside its status: its code in one header, once the route is a call."""
+    call = _CALLS.get((route.method, route.path.partition("?")[0]))
+    if call is None:
+        return dict(failure.headers)
+    kept = {name: value for name, value in failure.headers.items() if name != CONFLICT_HEADER}
+    code = failure.headers.get(CONFLICT_HEADER) or _CODES[failure.status]
+    if "X-Sandbox-Listed-Models" in kept:
+        code = "agent_not_started"
+    declared = call.refusal(failure.status, code) is not None
+    return {**kept, REFUSAL_HEADER: code} if declared else kept
+
+
 def _assert_translated(response: Any, route: Route, failure: Failure) -> None:
     named = (
-        CHECKPOINT_VALID_HEADER,
+        "X-Checkpoint-Valid",
         CONFLICT_HEADER,
-        CONTAINER_ACTION_HEADER,
-        LISTED_MODELS_HEADER,
+        "X-Sandbox-Container-Action",
+        "X-Sandbox-Listed-Models",
+        REFUSAL_HEADER,
     )
     assert response.status_code == failure.status
     hidden_as = route.hidden_as if failure.raw else None
     assert response.json() == {"detail": hidden_as or failure.detail}
     assert {name: response.headers[name] for name in named if name in response.headers} == (
-        failure.headers
+        _headers_of(route, failure)
     )
     # What tells a turn's runner that the chat's owner may read the detail.
     assert response.headers.get(OWNER_READABLE_HEADER) == (None if failure.raw else "1")

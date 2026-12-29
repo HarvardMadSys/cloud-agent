@@ -17,7 +17,6 @@ import {
   getThreadContextCommands,
   getThreadContextDna,
   getThreadContextTiming,
-  type ContextPointApi,
   type ThreadContextApi,
 } from '@/lib/api/agents';
 import {
@@ -28,6 +27,7 @@ import {
   filesPage,
   operationsPage,
 } from '@/test/contextCalls';
+import { contextPoint, threadContext } from '@/test/threadContext';
 import { ContextView } from './ContextView';
 import { ThreadContextProvider } from './threadContextData';
 
@@ -36,7 +36,6 @@ vi.mock('@/lib/api/agents', async (importOriginal) => ({
   getAgentThreadContext: vi.fn(),
   getAgentThreadStats: vi.fn().mockResolvedValue(null),
   getRequestComposition: vi.fn().mockResolvedValue(null),
-  getEventContent: vi.fn(),
   getThreadContextTiming: vi.fn().mockResolvedValue(null),
   getThreadContextDna: vi.fn().mockResolvedValue(null),
   getThreadContextCommands: vi.fn(),
@@ -44,66 +43,12 @@ vi.mock('@/lib/api/agents', async (importOriginal) => ({
   getAgentFileOperations: vi.fn(),
 }));
 
-function point(index: number, overrides: Partial<ContextPointApi> = {}): ContextPointApi {
-  return {
-    index,
-    job_id: index < 2 ? 'j1' : 'j2',
-    turn_no: index < 2 ? 1 : 2,
-    attempt_id: index < 2 ? 1 : 2,
-    seq: index + 1,
-    event_id: 500 + index,
-    at: '2026-10-15T11:00:00Z',
-    prompt_tokens: 1_010 + index,
-    cache_read_tokens: 1_000,
-    cache_write_tokens: 0,
-    uncached_input_tokens: 10,
-    output_tokens: 20,
-    context_window: null,
-    model: null,
-    delta_tokens: null,
-    after_compaction: false,
-    categories: null,
-    step_ms: null,
-    usage_id: null,
-    ...overrides,
-  };
-}
-
 function view(): ThreadContextApi {
-  const requests = [point(0), point(1), point(2), point(3)];
-  return {
-    thread_id: 't1',
-    generated_at: '2026-10-15T12:00:00Z',
-    latest: { point: requests[3], compacted_after: false, turn_active: false },
-    peak: requests[1],
-    turns: [
-      {
-        job_id: 'j1',
-        turn_no: 1,
-        state: 'succeeded',
-        requests: 2,
-      },
-      {
-        job_id: 'j2',
-        turn_no: 2,
-        state: 'succeeded',
-        requests: 2,
-      },
-    ],
-    requests,
-    compactions: [],
-    coverage: {
-      attempts_observed: 2,
-      main_requests: 4,
-      subagent_requests: 0,
-    },
-    category_keys: [],
-    tokens: null,
-    events: [],
-    event_counts: { injection: 0, compaction: 0, prune: 0, model_switch: 0, mode: 0 },
-    events_omitted: 0,
-    event_capabilities: [],
-  };
+  return threadContext({
+    requests: [0, 1, 2, 3].map((index) =>
+      contextPoint(index, { turn_no: index < 2 ? 1 : 2, prompt_tokens: 1_010 + index }),
+    ),
+  });
 }
 
 const COMMANDS = commandsPage([

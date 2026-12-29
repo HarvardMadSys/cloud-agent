@@ -7,7 +7,7 @@ import { sessions } from './reads/activity';
 import { auditLog } from './reads/audit';
 import { databaseBackup, databaseTables } from './reads/database';
 import { measurementWriter, profilingControl, profilingRuns, samples } from './reads/measurements';
-import { overviewSummary, securityChecks } from './reads/overview';
+import { overviewSummary, recentChanges, securityChecks } from './reads/overview';
 import { sandboxInventory } from './reads/sandboxes';
 import {
   computeConnections,
@@ -20,19 +20,20 @@ import { providedConnections } from './reads/models';
 import { adminTokens, archiveSettings } from './reads/settings';
 import { teams } from './reads/teams';
 import { accountMail, people, signupDomains } from './reads/users';
-import { selectionFromQuery as activitySelection } from './conversations/filters';
+import { selectionFromQuery as activitySelection } from './activity/filters';
 import { EMPTY_SELECTION, sampleFilters } from './measurements/selection';
 
 /**
  * In the order of the pages' tabs, with the tabs inside a page last. Only what is cheap for the
  * control plane, since nobody has opened these pages yet. Left to the page that shows them:
- * the Overview's most active users, Usage and a measurement run's timings, which add up many
+ * the week's usage on the Overview and Usage and a measurement run's timings, which add up many
  * records, and pgAdmin's state and the agents' updates, for which the control plane asks other
  * services.
  */
 const PRELOADS: Preload[] = [
   (account) => overviewSummary.preload(account),
   (account) => securityChecks.preload(account),
+  (account) => recentChanges.preload(account),
   (account) => computeServers.preload(account),
   (account) => runnerPool.preload(account),
   (account) => people.preload(account, '', 0),

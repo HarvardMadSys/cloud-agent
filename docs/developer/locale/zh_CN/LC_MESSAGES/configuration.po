@@ -262,16 +262,17 @@ msgid ""
 "imports: its group and label in Admin → Settings, its built-in default "
 "and the values it accepts. The rows in the sections further down say what"
 " each one does. The table is generated from "
-"[`cloud_agent/settings.py`](apps/backend/cloud_agent/settings.py), the "
-"registry the admin pages check values against. After changing the "
-"registry, run `uv run python scripts/render_environment_settings.py`; "
+"[`cloud_agent/settings_pages/`](apps/backend/cloud_agent/settings_pages),"
+" which declares each setting with the rules the admin pages check its "
+"value against. After changing one, run `uv run python "
+"scripts/render_environment_settings.py`; "
 "`tests/unit/test_environment_inventory.py` fails while the table is out "
 "of date."
 msgstr ""
 "下表列出由环境变量导入的每一项已保存设置：它在 Admin → Settings "
 "中的分组和名称、内置默认值以及接受的取值。后面各节中的行说明每一项的作用。这张表由 "
-"[`cloud_agent/settings.py`](apps/backend/cloud_agent/settings.py) "
-"生成，管理页面按这份设置清单检查取值。修改清单后，运行 `uv run python "
+"[`cloud_agent/settings_pages/`](apps/backend/cloud_agent/settings_pages) "
+"生成，其中声明了每项设置以及管理页面检查其取值的规则。修改设置后，运行 `uv run python "
 "scripts/render_environment_settings.py`；表格过时时 "
 "`tests/unit/test_environment_inventory.py` 会失败。"
 
@@ -304,8 +305,8 @@ msgid "Accounts"
 msgstr "账号"
 
 #: ../developer/configuration.md:1
-msgid "Administrator email addresses"
-msgstr "管理员邮箱地址"
+msgid "Always administrators"
+msgstr "始终是管理员"
 
 #: ../developer/configuration.md:1
 msgid "Empty"
@@ -316,8 +317,8 @@ msgid "`AGENT_LOCAL_EMAIL_PROVIDER`"
 msgstr "`AGENT_LOCAL_EMAIL_PROVIDER`"
 
 #: ../developer/configuration.md:1
-msgid "Email provider"
-msgstr "邮件服务商"
+msgid "Send email with"
+msgstr "邮件发送方式"
 
 #: ../developer/configuration.md:1
 msgid "`smtp`"
@@ -332,68 +333,72 @@ msgid "`AGENT_LOCAL_LOGIN_ACCOUNT_RATE_LIMIT_PER_15MIN`"
 msgstr ""
 
 #: ../developer/configuration.md:1
-msgid "Sign-in attempts per account from every address (15 min)"
-msgstr "每个账号所有地址合计的登录尝试次数（15 分钟）"
+msgid "Sign-ins per account"
+msgstr "每个账号的登录次数"
 
 #: ../developer/configuration.md:1
-msgid "50"
-msgstr ""
+msgid "50 per 15 minutes"
+msgstr "每 15 分钟 50 次"
 
 #: ../developer/configuration.md:1
-msgid "1 to 10,000"
-msgstr "1 至 10,000"
+msgid "1 to 10,000 per 15 minutes"
+msgstr "每 15 分钟 1 至 10,000 次"
 
 #: ../developer/configuration.md:1
 msgid "`AGENT_LOCAL_LOGIN_RATE_LIMIT_PER_15MIN`"
 msgstr ""
 
 #: ../developer/configuration.md:1
-msgid "Sign-in attempts per account per address (15 min)"
-msgstr "每个账号每个地址的登录尝试次数（15 分钟）"
+msgid "Sign-ins per account and address"
+msgstr "每个账号每个地址的登录次数"
 
 #: ../developer/configuration.md:1
-msgid "5"
-msgstr ""
+msgid "5 per 15 minutes"
+msgstr "每 15 分钟 5 次"
 
 #: ../developer/configuration.md:1
-msgid "1 to 1,000"
-msgstr "1 至 1,000"
+msgid "1 to 1,000 per 15 minutes"
+msgstr "每 15 分钟 1 至 1,000 次"
 
 #: ../developer/configuration.md:1
 msgid "`AGENT_LOCAL_LOGIN_RATE_LIMIT_PER_HOUR_PER_IP`"
 msgstr ""
 
 #: ../developer/configuration.md:1
-msgid "Sign-in attempts per address (hour)"
-msgstr "每个地址的登录尝试次数（每小时）"
+msgid "Sign-ins per address"
+msgstr "每个地址的登录次数"
 
 #: ../developer/configuration.md:1
-msgid "20"
-msgstr ""
+msgid "20 per hour"
+msgstr "每小时 20 次"
+
+#: ../developer/configuration.md:1
+msgid "1 to 10,000 per hour"
+msgstr "每小时 1 至 10,000 次"
 
 #: ../developer/configuration.md:1
 msgid "`AGENT_LOCAL_SESSION_TTL_DAYS`"
 msgstr "`AGENT_LOCAL_SESSION_TTL_DAYS`"
 
 #: ../developer/configuration.md:1
-msgid "Session lifetime (days)"
-msgstr "会话有效期（天）"
+msgid "Sign in again after"
+msgstr "重新登录间隔"
 
 #: ../developer/configuration.md:1
-msgid "30"
-msgstr ""
+msgid "30 days"
+msgstr "30 天"
 
 #: ../developer/configuration.md:1
-msgid "1 to 365"
-msgstr "1 至 365"
+msgid "1 to 365 days"
+msgstr "1 至 365 天"
 
 #: ../developer/configuration.md:1
 msgid "`AGENT_LOCAL_SIGNUP_ADMIN_NOTIFY`"
 msgstr ""
 
 #: ../developer/configuration.md:1
-msgid "Email administrators about new applications"
-msgstr "有新申请时邮件通知管理员"
+msgid "Email administrators about applications"
+msgstr "有申请时邮件通知管理员"
 
 #: ../developer/configuration.md:1
 msgid "`true`"
@@ -404,8 +409,8 @@ msgid "`AGENT_LOCAL_SIGNUP_APPROVAL`"
 msgstr "`AGENT_LOCAL_SIGNUP_APPROVAL`"
 
 #: ../developer/configuration.md:1
-msgid "Agent approval"
-msgstr "Agent 使用审批"
+msgid "Approval"
+msgstr "审批"
 
 #: ../developer/configuration.md:1
 msgid "`manual`"
@@ -428,36 +433,48 @@ msgid "`AGENT_LOCAL_SIGNUP_NOTIFY_EMAILS`"
 msgstr ""
 
 #: ../developer/configuration.md:1
-msgid "New application recipients"
-msgstr "新申请通知收件人"
+msgid "Send applications to"
+msgstr "申请通知收件人"
 
 #: ../developer/configuration.md:1
 msgid "`AGENT_LOCAL_SIGNUP_RATE_LIMIT_PER_DAY`"
 msgstr ""
 
 #: ../developer/configuration.md:1
-msgid "Sign-ups per address (day)"
-msgstr "每个地址的注册次数（每天）"
+msgid "Sign-ups per address, daily"
+msgstr "每个地址每天的注册次数"
 
 #: ../developer/configuration.md:1
-msgid "10"
-msgstr ""
+msgid "10 per day"
+msgstr "每天 10 次"
+
+#: ../developer/configuration.md:1
+msgid "1 to 10,000 per day"
+msgstr "每天 1 至 10,000 次"
 
 #: ../developer/configuration.md:1
 msgid "`AGENT_LOCAL_SIGNUP_RATE_LIMIT_PER_HOUR`"
 msgstr ""
 
 #: ../developer/configuration.md:1
-msgid "Sign-ups per address (hour)"
-msgstr "每个地址的注册次数（每小时）"
+msgid "Sign-ups per address"
+msgstr "每个地址的注册次数"
+
+#: ../developer/configuration.md:1
+msgid "5 per hour"
+msgstr "每小时 5 次"
+
+#: ../developer/configuration.md:1
+msgid "1 to 1,000 per hour"
+msgstr "每小时 1 至 1,000 次"
 
 #: ../developer/configuration.md:1
 msgid "`AGENT_LOCAL_SIGNUP_REQUIRE_EMAIL_VERIFICATION`"
 msgstr "`AGENT_LOCAL_SIGNUP_REQUIRE_EMAIL_VERIFICATION`"
 
 #: ../developer/configuration.md:1
-msgid "Require email verification"
-msgstr "要求邮箱验证"
+msgid "Verify email addresses"
+msgstr "验证邮箱地址"
 
 #: ../developer/configuration.md:1
 msgid "`AGENT_LOCAL_SIGNUP_REQUIRE_RESOLVED_CLIENT_IP`"
@@ -476,8 +493,8 @@ msgid "`AGENT_LOCAL_SMS_ALLOWED_PREFIXES`"
 msgstr ""
 
 #: ../developer/configuration.md:1
-msgid "Allowed number prefixes"
-msgstr "允许的号码前缀"
+msgid "Allowed country codes"
+msgstr "允许的国家/地区代码"
 
 #: ../developer/configuration.md:1
 msgid "`AGENT_LOCAL_SMS_DEFAULT_COUNTRY_CODE`"
@@ -500,8 +517,8 @@ msgid "`AGENT_LOCAL_SMS_PROVIDER`"
 msgstr ""
 
 #: ../developer/configuration.md:1
-msgid "Text message provider"
-msgstr "短信服务商"
+msgid "Send text messages with"
+msgstr "短信发送方式"
 
 #: ../developer/configuration.md:1
 msgid "`none`"
@@ -516,16 +533,16 @@ msgid "`AGENT_LOCAL_TERMS_TEXT`"
 msgstr "`AGENT_LOCAL_TERMS_TEXT`"
 
 #: ../developer/configuration.md:1
-msgid "Terms of Service text"
-msgstr "服务条款文本"
+msgid "Terms text"
+msgstr "条款文本"
 
 #: ../developer/configuration.md:1
 msgid "`AGENT_LOCAL_TERMS_URL`"
 msgstr "`AGENT_LOCAL_TERMS_URL`"
 
 #: ../developer/configuration.md:1
-msgid "Terms of Service URL"
-msgstr "服务条款 URL"
+msgid "Terms address"
+msgstr "条款地址"
 
 #: ../developer/configuration.md:1
 msgid "URL"
@@ -536,16 +553,16 @@ msgid "`AGENT_LOCAL_UNRESOLVED_SIGNUP_RATE_LIMIT_PER_DAY`"
 msgstr ""
 
 #: ../developer/configuration.md:1
-msgid "Sign-ups without a client address (day, all together)"
-msgstr "没有客户端地址的注册次数（每天，合计）"
+msgid "Sign-ups without an address, daily"
+msgstr "没有地址的每天注册次数"
 
 #: ../developer/configuration.md:1
 msgid "`AGENT_LOCAL_UNRESOLVED_SIGNUP_RATE_LIMIT_PER_HOUR`"
 msgstr ""
 
 #: ../developer/configuration.md:1
-msgid "Sign-ups without a client address (hour, all together)"
-msgstr "没有客户端地址的注册次数（每小时，合计）"
+msgid "Sign-ups without an address"
+msgstr "没有地址的注册次数"
 
 #: ../developer/configuration.md:1
 msgid "`AGENT_SMTP_FROM`"
@@ -620,48 +637,44 @@ msgid "`AGENT_TENCENT_CLOUD_SECRET_ID`"
 msgstr ""
 
 #: ../developer/configuration.md:1
-msgid "Tencent Cloud SecretId"
-msgstr "腾讯云 SecretId"
+msgid "SecretId"
+msgstr ""
 
 #: ../developer/configuration.md:1
 msgid "`AGENT_TENCENT_CLOUD_SECRET_KEY`"
 msgstr ""
 
 #: ../developer/configuration.md:1
-msgid "Tencent Cloud SecretKey"
-msgstr "腾讯云 SecretKey"
+msgid "SecretKey"
+msgstr ""
 
 #: ../developer/configuration.md:1
 msgid "`AGENT_TENCENT_CLOUD_TOKEN`"
 msgstr ""
 
 #: ../developer/configuration.md:1
-msgid "Tencent Cloud session token"
-msgstr "腾讯云临时会话 token"
+msgid "Session token"
+msgstr "临时会话 token"
 
 #: ../developer/configuration.md:1
 msgid "`AGENT_TENCENT_SES_FROM_EMAIL`"
 msgstr ""
 
 #: ../developer/configuration.md:1
-msgid "Tencent SES sender address"
-msgstr "腾讯云 SES 发件地址"
-
-#: ../developer/configuration.md:1
 msgid "`AGENT_TENCENT_SES_FROM_NAME`"
 msgstr ""
 
 #: ../developer/configuration.md:1
-msgid "Tencent SES sender name"
-msgstr "腾讯云 SES 发件人名称"
+msgid "Sender name"
+msgstr "发件人名称"
 
 #: ../developer/configuration.md:1
 msgid "`AGENT_TENCENT_SES_REGION`"
 msgstr ""
 
 #: ../developer/configuration.md:1
-msgid "Tencent SES region"
-msgstr "腾讯云 SES 区域"
+msgid "Region"
+msgstr "区域"
 
 #: ../developer/configuration.md:1
 msgid "`ap-guangzhou`"
@@ -676,8 +689,8 @@ msgid "`AGENT_TENCENT_SES_TEMPLATE_ADMIN_SIGNUP`"
 msgstr ""
 
 #: ../developer/configuration.md:1
-msgid "Tencent SES new application template ID"
-msgstr "腾讯云 SES 新申请模板 ID"
+msgid "New application"
+msgstr "新申请"
 
 #: ../developer/configuration.md:1
 msgid "0 to 2,147,483,647"
@@ -688,80 +701,76 @@ msgid "`AGENT_TENCENT_SES_TEMPLATE_APPROVAL`"
 msgstr ""
 
 #: ../developer/configuration.md:1
-msgid "Tencent SES approval template ID"
-msgstr "腾讯云 SES 审批通过模板 ID"
+msgid "Approved"
+msgstr "审批通过"
 
 #: ../developer/configuration.md:1
 msgid "`AGENT_TENCENT_SES_TEMPLATE_NOTICE`"
 msgstr ""
 
 #: ../developer/configuration.md:1
-msgid "Tencent SES plain notice template ID"
-msgstr "腾讯云 SES 普通通知模板 ID"
+msgid "Plain notice"
+msgstr "普通通知"
 
 #: ../developer/configuration.md:1
 msgid "`AGENT_TENCENT_SES_TEMPLATE_PASSWORD_RESET`"
 msgstr ""
 
 #: ../developer/configuration.md:1
-msgid "Tencent SES password reset template ID"
-msgstr "腾讯云 SES 密码重置模板 ID"
+msgid "Reset password"
+msgstr "重置密码"
 
 #: ../developer/configuration.md:1
 msgid "`AGENT_TENCENT_SES_TEMPLATE_REJECTION`"
 msgstr ""
 
 #: ../developer/configuration.md:1
-msgid "Tencent SES rejection template ID"
-msgstr "腾讯云 SES 拒绝模板 ID"
+msgid "Declined"
+msgstr "已拒绝"
 
 #: ../developer/configuration.md:1
 msgid "`AGENT_TENCENT_SES_TEMPLATE_VERIFICATION`"
 msgstr ""
 
 #: ../developer/configuration.md:1
-msgid "Tencent SES verification template ID"
-msgstr "腾讯云 SES 验证模板 ID"
+msgid "Verify address"
+msgstr "验证地址"
 
 #: ../developer/configuration.md:1
 msgid "`AGENT_TENCENT_SES_TEMPLATE_VERIFICATION_CODE`"
 msgstr "`AGENT_TENCENT_SES_TEMPLATE_VERIFICATION_CODE`"
 
 #: ../developer/configuration.md:1
-msgid "Tencent SES verification template with code ID"
-msgstr "腾讯云 SES 带验证码的验证模板 ID"
+msgid "Verify address with a code"
+msgstr "用验证码验证地址"
 
 #: ../developer/configuration.md:1
 msgid "`AGENT_TENCENT_SMS_REGION`"
 msgstr ""
 
 #: ../developer/configuration.md:1
-msgid "Tencent SMS region"
-msgstr "腾讯云短信区域"
-
-#: ../developer/configuration.md:1
 msgid "`AGENT_TENCENT_SMS_SDK_APP_ID`"
 msgstr ""
 
 #: ../developer/configuration.md:1
-msgid "Tencent SMS application ID"
-msgstr "腾讯云短信应用 ID"
+msgid "Application ID"
+msgstr "应用 ID"
 
 #: ../developer/configuration.md:1
 msgid "`AGENT_TENCENT_SMS_SIGN_NAME`"
 msgstr ""
 
 #: ../developer/configuration.md:1
-msgid "Tencent SMS signature"
-msgstr "腾讯云短信签名"
+msgid "Signature"
+msgstr "签名"
 
 #: ../developer/configuration.md:1
 msgid "`AGENT_TENCENT_SMS_TEMPLATE_ID`"
 msgstr ""
 
 #: ../developer/configuration.md:1
-msgid "Tencent SMS template ID"
-msgstr "腾讯云短信模板 ID"
+msgid "Template ID"
+msgstr "模板 ID"
 
 #: ../developer/configuration.md:1
 msgid "`AGENT_TURNSTILE_SECRET_KEY`"
@@ -788,8 +797,8 @@ msgid "Agent versions"
 msgstr "Agent 版本"
 
 #: ../developer/configuration.md:1
-msgid "Agent package registry"
-msgstr "Agent 软件包仓库"
+msgid "Package registry"
+msgstr "软件包仓库"
 
 #: ../developer/configuration.md:1
 msgid "`AGENT_WEB_APP_NAME`"
@@ -800,8 +809,8 @@ msgid "Appearance"
 msgstr "外观"
 
 #: ../developer/configuration.md:1
-msgid "Application name"
-msgstr "应用名称"
+msgid "Service name"
+msgstr "服务名称"
 
 #: ../developer/configuration.md:1
 msgid "`Cloud Agent`"
@@ -812,16 +821,16 @@ msgid "`AGENT_WEB_CONTACT_URL`"
 msgstr ""
 
 #: ../developer/configuration.md:1
-msgid "Contact URL"
-msgstr "联系方式 URL"
+msgid "Contact"
+msgstr "联系方式"
 
 #: ../developer/configuration.md:1
 msgid "`AGENT_WEB_DOCS_URL`"
 msgstr ""
 
 #: ../developer/configuration.md:1
-msgid "Documentation URL"
-msgstr "文档 URL"
+msgid "Documentation"
+msgstr "文档"
 
 #: ../developer/configuration.md:1
 msgid "`AGENT_WEB_ORG_NAME`"
@@ -836,16 +845,16 @@ msgid "`AGENT_WEB_ORG_URL`"
 msgstr ""
 
 #: ../developer/configuration.md:1
-msgid "Organization URL"
-msgstr "组织 URL"
+msgid "Organization address"
+msgstr "组织网址"
 
 #: ../developer/configuration.md:1
 msgid "`AGENT_WEB_STATUS_URL`"
 msgstr ""
 
 #: ../developer/configuration.md:1
-msgid "Status page URL"
-msgstr "状态页 URL"
+msgid "Status page"
+msgstr "状态页"
 
 #: ../developer/configuration.md:1
 msgid "`AGENT_CLOUDLAB_API_URL`"
@@ -856,8 +865,8 @@ msgid "Compute"
 msgstr "计算资源"
 
 #: ../developer/configuration.md:1
-msgid "CloudLab API URL"
-msgstr "CloudLab API URL"
+msgid "API address"
+msgstr "API 地址"
 
 #: ../developer/configuration.md:1
 msgid "HTTPS URL"
@@ -868,8 +877,8 @@ msgid "`AGENT_COMPUTE_REGISTRATION_URL`"
 msgstr ""
 
 #: ../developer/configuration.md:1
-msgid "Compute node registration URL"
-msgstr "计算节点注册 URL"
+msgid "Registration address"
+msgstr "注册地址"
 
 #: ../developer/configuration.md:1
 msgid "`AGENT_PGADMIN_PUBLIC_URL`"
@@ -880,16 +889,16 @@ msgid "Database tools"
 msgstr "数据库工具"
 
 #: ../developer/configuration.md:1
-msgid "Public pgAdmin proxy URL"
-msgstr "公开 pgAdmin 代理 URL"
+msgid "pgAdmin, public address"
+msgstr "pgAdmin 公开地址"
 
 #: ../developer/configuration.md:1
 msgid "`AGENT_PGADMIN_URL`"
 msgstr ""
 
 #: ../developer/configuration.md:1
-msgid "Private pgAdmin URL"
-msgstr "私有 pgAdmin URL"
+msgid "pgAdmin, private address"
+msgstr "pgAdmin 私有地址"
 
 #: ../developer/configuration.md:1
 msgid "`AGENT_DEFAULT_EXECUTION_PROFILE`"
@@ -900,8 +909,8 @@ msgid "Execution"
 msgstr "执行"
 
 #: ../developer/configuration.md:1
-msgid "New session isolation policy"
-msgstr "新会话的隔离策略"
+msgid "Isolation"
+msgstr "隔离"
 
 #: ../developer/configuration.md:1
 msgid "`trusted-v1`"
@@ -916,8 +925,8 @@ msgid "`AGENT_SANDBOX_MANAGER_URL_ALLOWED_HOSTS`"
 msgstr ""
 
 #: ../developer/configuration.md:1
-msgid "Sandbox manager host allowlist"
-msgstr "沙箱管理器主机允许列表"
+msgid "Allowed sandbox manager addresses"
+msgstr "允许的沙箱管理器地址"
 
 #: ../developer/configuration.md:1
 msgid "`AGENT_MCP_ALLOW_PLAIN_HTTP`"
@@ -928,40 +937,40 @@ msgid "MCP"
 msgstr "MCP"
 
 #: ../developer/configuration.md:1
-msgid "Allow HTTP MCP targets"
-msgstr "允许 HTTP MCP 目标"
+msgid "Plain HTTP"
+msgstr "明文 HTTP"
 
 #: ../developer/configuration.md:1
 msgid "`AGENT_MCP_ALLOW_PRIVATE_TARGETS`"
 msgstr ""
 
 #: ../developer/configuration.md:1
-msgid "Allow private MCP targets"
-msgstr "允许私有地址 MCP 目标"
+msgid "Private addresses"
+msgstr "私有地址"
 
 #: ../developer/configuration.md:1
 msgid "`AGENT_MCP_GITHUB_CLIENT_ID`"
 msgstr ""
 
 #: ../developer/configuration.md:1
-msgid "GitHub MCP sign-in client ID"
-msgstr "GitHub MCP 登录客户端 ID"
+msgid "GitHub client ID"
+msgstr "GitHub 客户端 ID"
 
 #: ../developer/configuration.md:1
 msgid "`AGENT_MCP_GITHUB_CLIENT_SECRET`"
 msgstr ""
 
 #: ../developer/configuration.md:1
-msgid "GitHub MCP sign-in client secret"
-msgstr "GitHub MCP 登录客户端密钥"
+msgid "GitHub client secret"
+msgstr "GitHub 客户端密钥"
 
 #: ../developer/configuration.md:1
 msgid "`AGENT_MCP_PUBLIC_BASE_URL`"
 msgstr ""
 
 #: ../developer/configuration.md:1
-msgid "MCP OAuth callback base URL"
-msgstr "MCP OAuth 回调基础 URL"
+msgid "OAuth callback address"
+msgstr "OAuth 回调地址"
 
 #: ../developer/configuration.md:1
 msgid "`AGENT_ALERT_WEBHOOK_URL`"
@@ -972,24 +981,24 @@ msgid "Operations"
 msgstr "运维"
 
 #: ../developer/configuration.md:1
-msgid "Alert webhook URL"
-msgstr "告警 webhook URL"
+msgid "Webhook"
+msgstr ""
 
 #: ../developer/configuration.md:1
 msgid "`AGENT_API_DOCS`"
 msgstr ""
 
 #: ../developer/configuration.md:1
-msgid "Serve API documentation"
-msgstr "提供 API 文档"
+msgid "Public API documentation"
+msgstr "公开的 API 文档"
 
 #: ../developer/configuration.md:1
 msgid "`AGENT_LOG_FORMAT`"
 msgstr ""
 
 #: ../developer/configuration.md:1
-msgid "Control-plane log format"
-msgstr "控制平面日志格式"
+msgid "Format"
+msgstr "格式"
 
 #: ../developer/configuration.md:1
 msgid "`text`"
@@ -1004,15 +1013,15 @@ msgid "`AGENT_LOG_LEVEL`"
 msgstr ""
 
 #: ../developer/configuration.md:1
-msgid "Control-plane log level"
-msgstr "控制平面日志级别"
+msgid "Level"
+msgstr "级别"
 
 #: ../developer/configuration.md:1
 msgid "`INFO`"
 msgstr ""
 
 #: ../developer/configuration.md:1
-msgid "`NOTSET`, `DEBUG`, `INFO`, `WARNING`, `ERROR`, `CRITICAL`"
+msgid "`CRITICAL`, `ERROR`, `WARNING`, `INFO`, `DEBUG`, `NOTSET`"
 msgstr ""
 
 #: ../developer/configuration.md:1
@@ -1020,8 +1029,8 @@ msgid "`AGENT_MAX_STREAMS_PER_USER`"
 msgstr ""
 
 #: ../developer/configuration.md:1
-msgid "Live streams per account"
-msgstr "每个账号的实时流数"
+msgid "Open live views"
+msgstr "打开的实时视图数"
 
 #: ../developer/configuration.md:1
 msgid "24"
@@ -1036,16 +1045,8 @@ msgid "`AGENT_RESIDENCY_TTL_S`"
 msgstr ""
 
 #: ../developer/configuration.md:1
-msgid "Residency lease duration (seconds)"
-msgstr "Residency 租约时长（秒）"
-
-#: ../developer/configuration.md:1
-msgid "1,800"
-msgstr ""
-
-#: ../developer/configuration.md:1
-msgid "120 to 86,400"
-msgstr "120 至 86,400"
+msgid "Keep a sandbox reserved for"
+msgstr "沙箱保留时长"
 
 #: ../developer/configuration.md:1
 msgid "`AGENT_COMPUTE_SECRET_KEY`"
@@ -1056,8 +1057,8 @@ msgid "Security"
 msgstr "安全"
 
 #: ../developer/configuration.md:1
-msgid "Compute credential encryption key"
-msgstr "计算资源凭据加密密钥"
+msgid "Server credential key"
+msgstr "服务器凭据密钥"
 
 #: ../developer/configuration.md:1
 msgid "Generated on first start"
@@ -1068,32 +1069,32 @@ msgid "`AGENT_CONTROL_TOKEN_SECRET`"
 msgstr ""
 
 #: ../developer/configuration.md:1
-msgid "Host and worker signing key"
-msgstr "主机和 worker 签名密钥"
+msgid "Server signing key"
+msgstr "服务器签名密钥"
 
 #: ../developer/configuration.md:1
 msgid "`AGENT_SESSION_COOKIE_SECURE`"
 msgstr ""
 
 #: ../developer/configuration.md:1
-msgid "Require HTTPS session cookies"
-msgstr "要求 HTTPS 会话 cookie"
+msgid "HTTPS only"
+msgstr "仅限 HTTPS"
 
 #: ../developer/configuration.md:1
 msgid "`AGENT_SOURCE_CONTROL_ENCRYPTION_KEY`"
 msgstr ""
 
 #: ../developer/configuration.md:1
-msgid "User credential encryption key"
-msgstr "用户凭据加密密钥"
+msgid "User credential key"
+msgstr "用户凭据密钥"
 
 #: ../developer/configuration.md:1
 msgid "`AGENT_TRUST_PROXY_HEADERS`"
 msgstr ""
 
 #: ../developer/configuration.md:1
-msgid "Trust forwarded client addresses"
-msgstr "信任转发的客户端地址"
+msgid "Trust client addresses from the proxy"
+msgstr "信任代理给出的客户端地址"
 
 #: ../developer/configuration.md:1
 msgid "`AGENT_PUBLIC_API_URL`"
@@ -1104,16 +1105,12 @@ msgid "Sign-in"
 msgstr "登录"
 
 #: ../developer/configuration.md:1
-msgid "Public API URL"
-msgstr "公开 API URL"
-
-#: ../developer/configuration.md:1
 msgid "`AGENT_WEB_BASE_URL`"
 msgstr ""
 
 #: ../developer/configuration.md:1
-msgid "Web app URL"
-msgstr "Web 应用 URL"
+msgid "Web address"
+msgstr "Web 地址"
 
 #: ../developer/configuration.md:1
 msgid "`AGENT_GITHUB_API`"
@@ -1124,8 +1121,8 @@ msgid "Source control"
 msgstr "代码托管"
 
 #: ../developer/configuration.md:1
-msgid "GitHub API URL"
-msgstr "GitHub API URL"
+msgid "GitHub API address"
+msgstr "GitHub API 地址"
 
 #: ../developer/configuration.md:1
 msgid "`https://api.github.com`"
@@ -1136,80 +1133,72 @@ msgid "`AGENT_GITHUB_APP_CLIENT_ID`"
 msgstr ""
 
 #: ../developer/configuration.md:1
-msgid "GitHub OAuth client ID"
-msgstr "GitHub OAuth 客户端 ID"
+msgid "OAuth client ID"
+msgstr "OAuth 客户端 ID"
 
 #: ../developer/configuration.md:1
 msgid "`AGENT_GITHUB_APP_CLIENT_SECRET`"
 msgstr ""
 
 #: ../developer/configuration.md:1
-msgid "GitHub OAuth client secret"
-msgstr "GitHub OAuth 客户端密钥"
+msgid "OAuth client secret"
+msgstr "OAuth 客户端密钥"
 
 #: ../developer/configuration.md:1
 msgid "`AGENT_GITHUB_APP_ID`"
 msgstr ""
 
 #: ../developer/configuration.md:1
-msgid "GitHub App ID"
-msgstr "GitHub App ID"
+msgid "App ID"
+msgstr ""
 
 #: ../developer/configuration.md:1
 msgid "`AGENT_GITHUB_APP_INSTALL_URL`"
 msgstr ""
 
 #: ../developer/configuration.md:1
-msgid "GitHub installation URL"
-msgstr "GitHub 安装 URL"
+msgid "Installation page"
+msgstr "安装页面"
 
 #: ../developer/configuration.md:1
 msgid "`AGENT_GITHUB_APP_PRIVATE_KEY`"
 msgstr ""
 
 #: ../developer/configuration.md:1
-msgid "GitHub App private key"
-msgstr "GitHub App 私钥"
+msgid "Private key"
+msgstr "私钥"
 
 #: ../developer/configuration.md:1
 msgid "`AGENT_GITHUB_COAUTHOR`"
 msgstr ""
 
 #: ../developer/configuration.md:1
-msgid "Agent commit co-author"
-msgstr "Agent 提交的共同作者"
+msgid "Commit co-author"
+msgstr "提交的共同作者"
 
 #: ../developer/configuration.md:1
 msgid "`AGENT_GITLAB_OAUTH_CLIENT_ID`"
 msgstr ""
 
 #: ../developer/configuration.md:1
-msgid "GitLab OAuth client ID"
-msgstr "GitLab OAuth 客户端 ID"
-
-#: ../developer/configuration.md:1
 msgid "`AGENT_GITLAB_OAUTH_CLIENT_SECRET`"
 msgstr ""
-
-#: ../developer/configuration.md:1
-msgid "GitLab OAuth client secret"
-msgstr "GitLab OAuth 客户端密钥"
 
 #: ../developer/configuration.md:1
 msgid "`AGENT_GITLAB_OAUTH_REDIRECT_URI`"
 msgstr ""
 
 #: ../developer/configuration.md:1
-msgid "GitLab callback URL"
-msgstr "GitLab 回调 URL"
+msgid "Callback address"
+msgstr "回调地址"
 
 #: ../developer/configuration.md:1
 msgid "`AGENT_REPO_ALLOWLIST`"
 msgstr ""
 
 #: ../developer/configuration.md:1
-msgid "Repository allowlist"
-msgstr "仓库允许列表"
+msgid "Allowed repositories"
+msgstr "允许的仓库"
 
 #: ../developer/configuration.md:1
 msgid "`BRAVE_SEARCH_API_KEY`"
@@ -1244,8 +1233,8 @@ msgid "`WEB_SEARCH_PROVIDER`"
 msgstr ""
 
 #: ../developer/configuration.md:1
-msgid "Web search provider"
-msgstr "网页搜索服务商"
+msgid "Search with"
+msgstr "搜索方式"
 
 #: ../developer/configuration.md:1
 msgid "`auto`"
@@ -1529,14 +1518,14 @@ msgstr ""
 
 #: ../developer/configuration.md:1
 msgid ""
-"*Initial import*, as **Private pgAdmin URL**: the private origin, "
+"*Initial import*, as **pgAdmin, private address**: the private origin, "
 "`http://pgadmin:5050` for the bundled service. Empty disables the launch "
 "link; credentials, paths, queries and fragments are refused. Start the "
 "service with `COMPOSE_PROFILES=pgadmin`. The saved setting may only name "
 "the bundled service or the scheme, host and port of this variable or "
 "`AGENT_PGADMIN_BOOTSTRAP_URL`, so keep a custom address set here."
 msgstr ""
-"*首次导入*，保存为 **Private pgAdmin URL**：私有的 pgAdmin 地址，使用自带服务时为 "
+"*首次导入*，保存为 **pgAdmin, private address**：私有的 pgAdmin 地址，使用自带服务时为 "
 "`http://pgadmin:5050`。留空则不显示打开入口；带凭据、路径、查询参数或片段的地址会被拒绝。用 "
 "`COMPOSE_PROFILES=pgadmin` 启动这个服务。已保存的设置只能指向自带服务，或者本变量及 "
 "`AGENT_PGADMIN_BOOTSTRAP_URL` 的协议、主机和端口，所以自定义地址要一直保留在这里。"
@@ -2089,7 +2078,7 @@ msgstr "沙箱归档"
 
 #: ../../ENVIRONMENT.md:378
 msgid ""
-"Automatic lifecycle archives and **Archive to S3 and delete** share one "
+"Automatic lifecycle archives and **Archive and delete** share one "
 "policy, set only in **Admin → Settings → Sandbox**; no environment "
 "variable sets it or its destination. Archives go to `s3://<bucket>/cloud-"
 "agent/sandbox`, and the bucket defaults to `freeinference`. The policy "
@@ -2104,7 +2093,7 @@ msgid ""
 "archives](docs/developer/operations.md#sandbox-archives) for IAM, bucket "
 "versioning and rollout."
 msgstr ""
-"自动生命周期归档和 **Archive to S3 and delete** 共用一份策略，只能在 **Admin → Settings → "
+"自动生命周期归档和 **Archive and delete** 共用一份策略，只能在 **Admin → Settings → "
 "Sandbox** 中设置；没有任何环境变量能设置它或它的目标位置。归档写到 `s3://<bucket>/cloud-"
 "agent/sandbox`，存储桶默认为 `freeinference`。策略包括存储桶、区域、上传大小限制，以及 AWS 访问密钥（其 "
 "secret 用设置密钥加密，管理 API 永远不会返回）或工作负载身份字段（客户管理的 KMS 密钥 ARN "
@@ -2295,21 +2284,21 @@ msgstr ""
 
 #: ../developer/configuration.md:1
 msgid ""
-"*Initial import.* Saved as **Serve API documentation** in Admin → "
+"*Initial import.* Saved as **Public API documentation** in Admin → "
 "Settings → Operations, under Advanced; default off, checked on every "
 "request. On, the main API serves `/docs`, `/redoc` and `/openapi.json`; "
 "turn it on only on a development stack, because the schema is "
 "unauthenticated and the two pages load scripts from a CDN at a floating "
 "version. The MCP-only listener never serves them."
 msgstr ""
-"*首次导入*。保存为 Admin → Settings → Operations 中 Advanced 下的 **Serve API "
+"*首次导入*。保存为 Admin → Settings → Operations 中 Advanced 下的 **Public API "
 "documentation**；默认关闭，每次请求时检查。开启后，主 API 提供 `/docs`、`/redoc` 和 "
 "`/openapi.json`；只在开发环境开启，因为这份 schema 不需要认证，而且两个页面会从 CDN 加载不固定版本的脚本。仅 MCP "
 "监听进程永远不提供它们。"
 
 #: ../developer/configuration.md:1
 msgid ""
-"*Initial import.* Saved as **Live streams per account** in Admin → "
+"*Initial import.* Saved as **Open live views** in Admin → "
 "Settings → Operations, under Advanced (default and range: [Saved settings"
 "](#saved-settings)), checked when a stream opens: how many live-update "
 "streams (the change stream and the streams of running turns) one account "
@@ -2317,8 +2306,7 @@ msgid ""
 "`Retry-After`, which the web app backs off on. A browser tab holds one "
 "change stream plus one per conversation it watches."
 msgstr ""
-"*首次导入*。保存为 Admin → Settings → Operations 中 Advanced 下的 **Live streams per"
-" account**（默认值和取值范围见[已保存的设置](#saved-"
+"*首次导入*。保存为 Admin → Settings → Operations 中 Advanced 下的 **Open live views**（默认值和取值范围见[已保存的设置](#saved-"
 "settings)），在打开流时检查：一个账号在一个控制平面进程上最多能同时保持多少条实时更新流（变更流和正在运行的轮次的流）。超出的那一条返回 429 "
 "并带 `Retry-After`，Web 应用会据此退避。一个浏览器标签页占用一条变更流，外加它正在查看的每个对话各一条。"
 
@@ -2363,20 +2351,19 @@ msgstr ""
 
 #: ../developer/configuration.md:1
 msgid ""
-"*Initial import.* Saved as **Agent package registry** in Admin → Settings"
-" → Agent versions; empty is `https://registry.npmjs.org`. Version lists "
-"come from it, and each heartbeat answer tells hosts to download from it. "
-"Until every online host that downloads agent versions reports the saved "
-"registry, the Agent versions tab names the hosts still missing it and "
-"updates are refused. On a host, this variable is only the registry before"
-" its first heartbeat answer. An unreachable registry blocks updating and "
+"*Initial import.* Saved as **Package registry** in Admin → Settings → "
+"Compute; empty is `https://registry.npmjs.org`. Version lists come "
+"from it, and each heartbeat answer tells hosts to download from it. Until"
+" every online host that downloads agent versions reports the saved "
+"registry, the Agents page names the hosts still missing it and updates "
+"are refused. On a host, this variable is only the registry before its "
+"first heartbeat answer. An unreachable registry blocks updating and "
 "nothing else."
 msgstr ""
-"*首次导入*。保存为 Admin → Settings → Agent versions 中的 **Agent package "
-"registry**；留空即 "
+"*首次导入*。保存为 Admin → Settings → Compute 中的 **Package registry**；留空即 "
 "`https://registry.npmjs.org`。版本列表来自这里，每次心跳应答也会让主机从这里下载。在所有下载 Agent "
-"版本的在线主机都上报使用已保存的 registry 之前，Agent versions "
-"标签页会列出还没切换的主机，并拒绝更新。在主机上，这个变量只决定它收到第一次心跳应答之前使用的 registry。registry "
+"版本的在线主机都上报使用已保存的 registry 之前，Agents "
+"页面会列出还没切换的主机，并拒绝更新。在主机上，这个变量只决定它收到第一次心跳应答之前使用的 registry。registry "
 "不可达只会阻止更新，不影响其他功能。"
 
 #: ../developer/configuration.md:1
@@ -2718,14 +2705,15 @@ msgid ""
 "The host settings in the table below are set from the admin pages, not in"
 " each host's `.env`. **Admin → Settings → Sandbox** sets a value for "
 "every server (`PUT /admin/agent/host-settings`), with the terminal, "
-"workspace and storage limits and **Turn lease** under Advanced, and a "
-"server's details on **Servers** set one for that server alone (`PUT "
-"/admin/agent/runner-hosts/<host>/settings`). A host uses, highest first:"
+"workspace and storage limits and **Move a turn after silence of** under "
+"Advanced, and a server's settings under **Servers** set one for that "
+"server alone (`PUT /admin/agent/runner-hosts/<host>/settings`). A host "
+"uses, highest first:"
 msgstr ""
 "下表中的主机设置在管理页面中设置，而不是写在每台主机的 `.env` 里。**Admin → Settings → Sandbox** "
-"为所有服务器设置一个值（`PUT /admin/agent/host-settings`），其中终端、工作区和存储限制以及 **Turn "
-"lease** 在 Advanced 下；**Servers** 中某台服务器的详情页只为这台服务器设置（`PUT /admin/agent"
-"/runner-hosts/<host>/settings`）。主机按以下优先级取值，从高到低："
+"为所有服务器设置一个值（`PUT /admin/agent/host-settings`），其中终端、工作区和存储限制以及 **Move a "
+"turn after silence of** 在 Advanced 下；**Servers** 中某台服务器的设置只对这台服务器生效（`PUT "
+"/admin/agent/runner-hosts/<host>/settings`）。主机按以下优先级取值，从高到低："
 
 #: ../../ENVIRONMENT.md:487
 msgid "the value set for that server;"
@@ -2769,7 +2757,7 @@ msgid ""
 "and disk take MiB or GiB."
 msgstr "CPU 以 vCPU 为单位输入，以毫核存储（1 vCPU = 1000）；内存和磁盘可用 MiB 或 GiB。"
 
-#: ../../ENVIRONMENT.md:507
+#: ../../ENVIRONMENT.md:508
 msgid ""
 "A positive disk limit sets Docker's `--storage-opt size=<MiB>M` on the "
 "writable layer: the workspace, caches and installed files, not the image "
@@ -2778,16 +2766,16 @@ msgid ""
 "refuses to create the container. A positive limit is recommended on every"
 " server that runs `untrusted-kata-v1`, whose sandboxes otherwise share "
 "one unbounded disk. A server at 0 still takes untrusted work; it logs a "
-"warning, and the Servers page shows **No container disk quota**. Apart "
-"from this limit, disk is guarded only at admission, by "
+"warning, and its page shows **No container disk quota**. Apart from this "
+"limit, disk is guarded only at admission, by "
 "`AGENT_STORAGE_MIN_AVAILABLE_MIB`."
 msgstr ""
 "磁盘限制为正数时，会在可写层上设置 Docker 的 `--storage-opt "
 "size=<MiB>M`：包括工作区、缓存和安装的文件，不包括镜像和基于内存的临时文件。这需要 Docker `overlay2` "
 "运行在挂载了项目配额（`pquota` 或 `prjquota`）的 XFS 上，否则 Docker 会拒绝创建容器。建议所有运行 "
 "`untrusted-kata-v1` 的服务器都设置正数限制，否则它们的沙箱共享一块不受限的磁盘。设为 0 "
-"的服务器仍会接收不可信的工作，但会记录警告，Servers 页面会显示 **No container disk "
-"quota**。除这项限制外，磁盘只在准入时由 `AGENT_STORAGE_MIN_AVAILABLE_MIB` 把关。"
+"的服务器仍会接收不可信的工作，但会记录警告，它的页面会显示 **No container disk quota**。除这项限制外，磁盘只在准入时由"
+" `AGENT_STORAGE_MIN_AVAILABLE_MIB` 把关。"
 
 #: ../../ENVIRONMENT.md:517
 msgid ""
@@ -2832,8 +2820,8 @@ msgid "`AGENT_SANDBOX_CPU_MILLICORES`"
 msgstr ""
 
 #: ../developer/configuration.md:1
-msgid "Container CPU"
-msgstr "容器 CPU"
+msgid "CPU"
+msgstr ""
 
 #: ../developer/configuration.md:1
 msgid "2,000 millicores"
@@ -2854,8 +2842,8 @@ msgid "`AGENT_SANDBOX_MEMORY_MIB`"
 msgstr ""
 
 #: ../developer/configuration.md:1
-msgid "Container memory"
-msgstr "容器内存"
+msgid "Memory"
+msgstr "内存"
 
 #: ../developer/configuration.md:1
 msgid "4,096 MiB"
@@ -2876,8 +2864,8 @@ msgid "`AGENT_SANDBOX_DISK_MIB`"
 msgstr ""
 
 #: ../developer/configuration.md:1
-msgid "Container disk"
-msgstr "容器磁盘"
+msgid "Disk"
+msgstr "磁盘"
 
 #: ../developer/configuration.md:1
 msgid "0 MiB"
@@ -2898,8 +2886,8 @@ msgid "`AGENT_TIMEOUT_S`"
 msgstr ""
 
 #: ../developer/configuration.md:1
-msgid "Turn time limit"
-msgstr "轮次时限"
+msgid "Longest turn"
+msgstr "轮次最长时间"
 
 #: ../developer/configuration.md:1
 msgid "7,200 seconds"
@@ -2920,8 +2908,8 @@ msgid "`AGENT_SOURCE_IMPORT_MAX_MIB`"
 msgstr ""
 
 #: ../developer/configuration.md:1
-msgid "Repository size limit"
-msgstr "仓库大小上限"
+msgid "Largest repository"
+msgstr "最大仓库"
 
 #: ../developer/configuration.md:1
 msgid "1,024 MiB"
@@ -2942,12 +2930,16 @@ msgid "`AGENT_CHAT_IDLE_TIMEOUT_S`"
 msgstr ""
 
 #: ../developer/configuration.md:1
-msgid "Sandbox idle timeout"
-msgstr "沙箱空闲超时"
+msgid "Stop an idle sandbox after"
+msgstr "沙箱空闲多久后停止"
 
 #: ../developer/configuration.md:1
 msgid "1,800 seconds"
 msgstr "1,800 秒"
+
+#: ../developer/configuration.md:1
+msgid "120 to 86,400 seconds"
+msgstr "120 至 86,400 秒"
 
 #: ../developer/configuration.md:1
 msgid "60 to 604,800 seconds"
@@ -2964,8 +2956,8 @@ msgid "`AGENT_STORAGE_MIN_AVAILABLE_MIB`"
 msgstr ""
 
 #: ../developer/configuration.md:1
-msgid "Storage reserve for new sandboxes"
-msgstr "为新沙箱保留的存储"
+msgid "Free disk to keep"
+msgstr "保留的空闲磁盘"
 
 #: ../developer/configuration.md:1
 msgid "5,120 MiB"
@@ -2978,16 +2970,16 @@ msgstr "1 至 1,048,576 MiB"
 #: ../developer/configuration.md:1
 msgid ""
 "New sandboxes are declined below this much free sandbox storage. Existing"
-" sessions can resume. Raise it with the repository size limit."
-msgstr "沙箱存储的空闲空间少于这个值时，拒绝创建新沙箱。已有会话仍可恢复。调高仓库大小上限时，也要调高这个值。"
+" sessions can resume. Raise it when you raise Largest repository."
+msgstr "沙箱存储的空闲空间少于这个值时，拒绝创建新沙箱。已有会话仍可恢复。调高“最大仓库”时，也要调高这个值。"
 
 #: ../developer/configuration.md:1
 msgid "`AGENT_SHARED_RESIDENT_CAPACITY`"
 msgstr ""
 
 #: ../developer/configuration.md:1
-msgid "Sessions per sandbox"
-msgstr "每个沙箱的会话数"
+msgid "Tasks per sandbox"
+msgstr "每个沙箱的任务数"
 
 #: ../developer/configuration.md:1
 msgid "8"
@@ -3008,8 +3000,8 @@ msgid "`AGENT_RESTORE_POINTS_PER_SANDBOX`"
 msgstr "`AGENT_RESTORE_POINTS_PER_SANDBOX`"
 
 #: ../developer/configuration.md:1
-msgid "Restore points per sandbox"
-msgstr "每个沙箱的还原点数"
+msgid "Restore points"
+msgstr "还原点"
 
 #: ../developer/configuration.md:1
 msgid "0 to 100"
@@ -3026,8 +3018,8 @@ msgid "`AGENT_LEASE_TTL`"
 msgstr ""
 
 #: ../developer/configuration.md:1
-msgid "Turn lease"
-msgstr "轮次租约"
+msgid "Move a turn after silence of"
+msgstr "轮次失联多久后转移"
 
 #: ../developer/configuration.md:1
 msgid "120 seconds"
@@ -3048,8 +3040,8 @@ msgid "`AGENT_TERMINAL_IDLE_TTL_SECONDS`"
 msgstr ""
 
 #: ../developer/configuration.md:1
-msgid "Terminal idle timeout"
-msgstr "终端空闲超时"
+msgid "Close an idle terminal after"
+msgstr "终端空闲多久后关闭"
 
 #: ../developer/configuration.md:1
 msgid ""
@@ -3062,8 +3054,8 @@ msgid "`AGENT_TERMINAL_HARD_TTL_SECONDS`"
 msgstr ""
 
 #: ../developer/configuration.md:1
-msgid "Terminal max lifetime"
-msgstr "终端最长存活时间"
+msgid "Close any terminal after"
+msgstr "终端打开多久后关闭"
 
 #: ../developer/configuration.md:1
 msgid "28,800 seconds"
@@ -3102,8 +3094,8 @@ msgid "`AGENT_TERMINAL_MAX_SESSIONS_PER_WORKSPACE`"
 msgstr ""
 
 #: ../developer/configuration.md:1
-msgid "Terminals per workspace"
-msgstr "每个工作区的终端数"
+msgid "Terminals per sandbox"
+msgstr "每个沙箱的终端数"
 
 #: ../developer/configuration.md:1
 msgid "4"
@@ -3124,8 +3116,8 @@ msgid "`AGENT_WORKSPACE_COMMAND_TIMEOUT_S`"
 msgstr ""
 
 #: ../developer/configuration.md:1
-msgid "Workspace command timeout"
-msgstr "工作区命令超时"
+msgid "Command timeout"
+msgstr "命令超时"
 
 #: ../developer/configuration.md:1
 msgid "60 seconds"
@@ -3146,8 +3138,8 @@ msgid "`AGENT_WORKSPACE_FILE_WRITE_MAX_MIB`"
 msgstr ""
 
 #: ../developer/configuration.md:1
-msgid "File write size limit"
-msgstr "文件写入大小上限"
+msgid "Largest file write"
+msgstr "最大文件写入"
 
 #: ../developer/configuration.md:1
 msgid "2 MiB"
@@ -3168,8 +3160,8 @@ msgid "`AGENT_WORKSPACE_FILE_PREVIEW_MAX_KIB`"
 msgstr ""
 
 #: ../developer/configuration.md:1
-msgid "File preview size limit"
-msgstr "文件预览大小上限"
+msgid "Largest file preview"
+msgstr "最大文件预览"
 
 #: ../developer/configuration.md:1
 msgid "512 KiB"
@@ -3190,8 +3182,8 @@ msgid "`AGENT_WORKSPACE_COMMAND_OUTPUT_MAX_MIB`"
 msgstr ""
 
 #: ../developer/configuration.md:1
-msgid "Command output size limit"
-msgstr "命令输出大小上限"
+msgid "Largest command output"
+msgstr "最大命令输出"
 
 #: ../developer/configuration.md:1
 msgid ""
@@ -3204,8 +3196,8 @@ msgid "`AGENT_WORKSPACE_DIRECTORY_MAX_ENTRIES`"
 msgstr ""
 
 #: ../developer/configuration.md:1
-msgid "Directory listing limit"
-msgstr "目录列表条目上限"
+msgid "Entries per folder"
+msgstr "每个目录的条目数"
 
 #: ../developer/configuration.md:1
 msgid "5,000"
@@ -3226,8 +3218,8 @@ msgid "`AGENT_WORKSPACE_DOWNLOAD_MAX_MIB`"
 msgstr ""
 
 #: ../developer/configuration.md:1
-msgid "Workspace download size limit"
-msgstr "工作区下载大小上限"
+msgid "Largest download"
+msgstr "最大下载"
 
 #: ../developer/configuration.md:1
 msgid "1 to 16,384 MiB"
@@ -3244,8 +3236,8 @@ msgid "`AGENT_TERMINAL_BUFFER_MAX_MIB`"
 msgstr ""
 
 #: ../developer/configuration.md:1
-msgid "Terminal output buffer size"
-msgstr "终端输出缓冲区大小"
+msgid "History kept"
+msgstr "保留的历史输出"
 
 #: ../developer/configuration.md:1
 msgid ""
@@ -3258,8 +3250,8 @@ msgid "`AGENT_TERMINAL_BUFFER_MAX_EVENTS`"
 msgstr ""
 
 #: ../developer/configuration.md:1
-msgid "Terminal output buffer events"
-msgstr "终端输出缓冲区事件数"
+msgid "History kept, events"
+msgstr "保留的历史事件数"
 
 #: ../developer/configuration.md:1
 msgid "4,096"
@@ -3280,8 +3272,8 @@ msgid "`AGENT_TERMINAL_OUTPUT_MAX_MIB`"
 msgstr ""
 
 #: ../developer/configuration.md:1
-msgid "Terminal total output limit"
-msgstr "终端总输出上限"
+msgid "Largest output"
+msgstr "最大输出"
 
 #: ../developer/configuration.md:1
 msgid "32 MiB"
@@ -3302,8 +3294,8 @@ msgid "`AGENT_TERMINAL_INPUT_MAX_KIB`"
 msgstr ""
 
 #: ../developer/configuration.md:1
-msgid "Terminal input size limit"
-msgstr "终端输入大小上限"
+msgid "Largest paste"
+msgstr "最大粘贴"
 
 #: ../developer/configuration.md:1
 msgid "64 KiB"
@@ -3338,8 +3330,8 @@ msgid "`AGENT_KATA_GUEST_NETWORK_RESYNC_S`"
 msgstr ""
 
 #: ../developer/configuration.md:1
-msgid "Kata guest network rewrite interval"
-msgstr "Kata 客户机网络重写间隔"
+msgid "Rewrite Kata network files every"
+msgstr "Kata 网络文件重写间隔"
 
 #: ../developer/configuration.md:1
 msgid "0 seconds"
@@ -3594,14 +3586,14 @@ msgstr ""
 
 #: ../developer/configuration.md:1
 msgid ""
-"Attempt lease length. *Host bootstrap*: the admin **Turn lease** setting "
-"(for all servers or one) replaces it from the next heartbeat, and a host "
-"imports this value once as its own server setting. Default and range: "
-"[admin pages](#sandbox-settings-from-the-admin-pages). A turn renews with"
-" the lease it was claimed with. See [Runner lease "
+"Attempt lease length. *Host bootstrap*: the admin **Move a turn after "
+"silence of** setting (for all servers or one) replaces it from the next "
+"heartbeat, and a host imports this value once as its own server setting. "
+"Default and range: [admin pages](#sandbox-settings-from-the-admin-pages)."
+" A turn renews with the lease it was claimed with. See [Runner lease "
 "failures](docs/developer/runner-lease-troubleshooting.md)."
 msgstr ""
-"attempt 租约的时长。*主机初始化配置*：管理页面的 **Turn lease** "
+"attempt 租约的时长。*主机初始化配置*：管理页面的 **Move a turn after silence of** "
 "设置（可针对所有服务器或单台）从下一次心跳起取代它，主机也会把这个值作为自己的服务器设置导入一次。默认值和取值范围见[管理页面"
 "](#sandbox-settings-from-the-admin-pages)。轮次按认领时的租约续租。见 [runner "
 "租约故障](docs/developer/runner-lease-troubleshooting.md)。"
@@ -3740,11 +3732,13 @@ msgid ""
 "Runner URL for registration, claims and heartbeats. Standalone Compose "
 "derives it from the main-API tunnel alias `AGENT_CONTROL_PLANE_HOSTNAME`,"
 " not the MCP alias. Pointing it at the MCP-only listener returns 404 for "
-"control requests."
+"control requests. If you set another address, let no proxy on the way "
+"limit the number of requests: a running turn uploads its output several "
+"times a second."
 msgstr ""
 "runner 注册、认领和发送心跳用的地址。独立的 Compose 部署会根据主 API 隧道的别名 "
 "`AGENT_CONTROL_PLANE_HOSTNAME`（不是 MCP 的别名）得出它。如果把它指向 MCP 专用监听器，控制请求都会返回 "
-"404。"
+"404。如果设置为其他地址，途中的代理不能限制请求数量：运行中的轮次每秒会多次上传输出。"
 
 #: ../developer/configuration.md:1
 msgid "`AGENT_WORKER_ID`"
@@ -4006,15 +4000,15 @@ msgstr ""
 
 #: ../developer/configuration.md:1
 msgid ""
-"How many turns this host runs at once until an admin sets a number on the"
-" Servers page (`PUT /admin/agent/runner-hosts/<host>/slots`); default 3, "
-"accepted 2 to 128 (a fork runs beside its parent). The runner claims only"
-" while under the limit and starts one process per turn. A new number "
-"arrives on the heartbeat answer and applies without restarting anything; "
-"running turns are never interrupted. Lowering applies at once, raising "
-"once the host confirms."
+"How many turns this host runs at once until an admin sets a number in the"
+" server's settings (`PUT /admin/agent/runner-hosts/<host>/slots`); "
+"default 3, accepted 2 to 128 (a fork runs beside its parent). The runner "
+"claims only while under the limit and starts one process per turn. A new "
+"number arrives on the heartbeat answer and applies without restarting "
+"anything; running turns are never interrupted. Lowering applies at once, "
+"raising once the host confirms."
 msgstr ""
-"在管理员于 Servers 页面设置数值（`PUT /admin/agent/runner-"
+"在管理员于服务器的设置中填写数值（`PUT /admin/agent/runner-"
 "hosts/<host>/slots`）之前，这台主机同时运行的轮次数；默认 3，允许 2 到 128（Fork "
 "会与父对话同时运行）。runner "
 "只在低于上限时认领，每个轮次启动一个进程。新的数值随心跳应答下发，无需重启任何东西即可生效，正在运行的轮次绝不会被打断。调低立即生效，调高在主机确认后生效。"
@@ -4048,17 +4042,17 @@ msgstr ""
 
 #: ../developer/configuration.md:1
 msgid ""
-"How the Servers page's Storage column measures the filesystem under the "
-"sandbox writable layers. `overlay_root` (default) reads the runner's own "
-"root filesystem, which under OverlayFS describes that disk; `off` stops "
-"measuring and reaches running replicas only after `up`. The host script "
-"refuses any other value. A figure is published only after "
+"How the **Storage** figure on a server's page measures the filesystem "
+"under the sandbox writable layers. `overlay_root` (default) reads the "
+"runner's own root filesystem, which under OverlayFS describes that disk; "
+"`off` stops measuring and reaches running replicas only after `up`. The "
+"host script refuses any other value. A figure is published only after "
 "`sandbox_host.sh` has attested the topology in `.storage-"
 "probe/verdict.json`, comparing the container's numbers with `df` of the "
 "mount root holding the upper directory. A failed check never blocks a "
 "deployment: the runner reports `unverified`."
 msgstr ""
-"Servers 页面的 Storage 列如何测量沙箱可写层所在的文件系统。`overlay_root`（默认）读取 runner "
+"服务器页面上的 **Storage** 读数如何测量沙箱可写层所在的文件系统。`overlay_root`（默认）读取 runner "
 "自己的根文件系统，在 OverlayFS 下它反映的就是那块磁盘；`off` 停止测量，要执行 `up` "
 "之后才会作用到已在运行的副本。主机脚本拒绝其他任何值。只有 `sandbox_host.sh` 在 `.storage-"
 "probe/verdict.json` 中证明了存储拓扑之后，才会发布数值；证明方法是把容器读到的数字与 upper 目录所在挂载点根目录的 "
@@ -4069,36 +4063,38 @@ msgid ""
 "Free space a host keeps for new sandboxes, in MiB. The runner reads "
 "available space through the attested storage probe before it asks for "
 "work. When less remains, it takes only turns of sandboxes it already "
-"holds, and the Servers page gives the reason. Unknown or unverified "
+"holds, and the server's page gives the reason. Unknown or unverified "
 "capacity never counts as pressure. An admission guard, not a quota "
 "([storage measurement](docs/developer/operations.md#how-full-is-the-"
 "sandbox-storage)). The [admin pages](#sandbox-settings-from-the-admin-"
 "pages) override it and give its default and range."
 msgstr ""
 "主机为新沙箱保留的空闲空间，单位 MiB。runner "
-"在领取工作之前，通过已证明的存储探针读取可用空间。剩余空间不足时，它只领取自己已有沙箱的轮次，Servers "
-"页面会给出原因。未知或未经证明的容量永远不算作空间紧张。这是准入检查，不是配额（见[存储测量](docs/developer/operations.md"
+"在领取工作之前，通过已证明的存储探针读取可用空间。剩余空间不足时，它只领取自己已有沙箱的轮次，服务器的页面会给出原因。未知或未经证明的容量永远不算作空间紧张。这是准入检查，不是配额（见[存储测量](docs/developer/operations.md"
 "#how-full-is-the-sandbox-storage)）。[管理页面](#sandbox-settings-from-the-"
 "admin-pages)的设置优先于它，并给出默认值和取值范围。"
 
 #: ../developer/configuration.md:1
 msgid ""
-"Log level, default `INFO`. The control plane imports it once into Admin →"
-" Settings and applies changes without restarting; host processes read it "
-"at startup."
-msgstr "日志级别，默认 `INFO`。控制平面把它导入 Admin → Settings 一次，之后的修改无需重启即可生效；主机进程在启动时读取。"
+"Log level, default `INFO`. uvicorn's lines, its access log included, stay"
+" at any level. The control plane imports it once into Admin → Settings "
+"and applies changes without restarting; host processes read it at "
+"startup."
+msgstr ""
+"日志级别，默认 `INFO`。无论设为哪个级别，uvicorn 的日志（包括访问日志）都会保留。控制平面把它导入 Admin → Settings"
+" 一次，之后的修改无需重启即可生效；主机进程在启动时读取。"
 
 #: ../developer/configuration.md:1
 msgid ""
 "`text` (default), each line followed by its structured `extra` fields as "
-"`key=value`, or `json`, one object per record with those fields, "
-"uvicorn's included. The control plane imports it once into Admin → "
-"Settings and applies changes without restarting; host processes read it "
-"at startup. An unknown value warns and uses text. Pipe `docker logs …` to"
-" `jq` to read JSON."
+"`key=value`, or `json`, one object per record with those fields. "
+"uvicorn's lines have the same format. The control plane imports it once "
+"into Admin → Settings and applies changes without restarting; host "
+"processes read it at startup. An unknown value warns and uses text. Pipe "
+"`docker logs …` to `jq` to read JSON."
 msgstr ""
 "`text`（默认），每行之后以 `key=value` 的形式附上该条记录结构化的 `extra` 字段；或 "
-"`json`，每条记录一个对象，带有这些字段，uvicorn 的日志也一样。控制平面把它导入 Admin → Settings "
+"`json`，每条记录一个对象，带有这些字段。uvicorn 的日志也用同样的格式。控制平面把它导入 Admin → Settings "
 "一次，之后的修改无需重启即可生效；主机进程在启动时读取。未知的值会产生警告并使用 text。要阅读 JSON，把 `docker logs …` "
 "的输出通过管道交给 `jq`。"
 
@@ -4757,7 +4753,7 @@ msgstr "Agent CLI 的版本固定（构建镜像时）"
 #: ../../ENVIRONMENT.md:764
 msgid ""
 "The six default versions are pinned in both `deploy/sandbox/Dockerfile"
-".agent-sandbox` and `apps/backend/cloud_agent_shared/shared_protocol.py`."
+".agent-sandbox` and `apps/backend/cloud_agent_shared/runtime_catalog.py`."
 " The image installs and labels them, and runners and the control plane "
 "use the matching constants to decide whether `shared-sandbox-v1` may be "
 "advertised or claimed, so they are source pins, not `.env` settings. "
@@ -4766,7 +4762,7 @@ msgid ""
 "dist-tag (`latest`) or range (`^2.1`) fails the build."
 msgstr ""
 "六个默认版本同时固定在 `deploy/sandbox/Dockerfile.agent-sandbox` 和 "
-"`apps/backend/cloud_agent_shared/shared_protocol.py` "
+"`apps/backend/cloud_agent_shared/runtime_catalog.py` "
 "中。镜像安装这些版本并打上标签，runner 和控制平面用对应的常量判断能否声明或认领 `shared-"
 "sandbox-v1`，所以它们是源码中的固定版本，不是 `.env` 设置。两处要一起改，并重新运行 agent "
 "循环一致性测试。Dockerfile 会逐个核对安装的二进制文件是否为指定的确切版本；dist-"
@@ -4784,25 +4780,25 @@ msgstr ""
 "npm 和 uv 按同一个时刻解析这些版本和 Claude SDK 的依赖，即同一个 Dockerfile 中的 "
 "`DEPENDENCIES_AS_OF`，所以之后的构建安装的仍是相同版本。依赖的新版本（包括安全修复）只有在更新这个时刻之后才会进入镜像：每次修改固定版本时都要一起更新它，某个依赖需要修复时也要单独更新它。晚于这个时刻发布的固定版本会让构建失败。"
 
-#: ../../ENVIRONMENT.md:779
+#: ../../ENVIRONMENT.md:780
 msgid ""
 "**Updating an agent without a rebuild.** Claude Code, Codex, OpenCode and"
-" pi can be updated from the admin Settings page (_Agent versions_ → "
-"_Update to …_). Every host downloads that exact npm release into a local "
-"image beside the sandbox image, checks it with one real turn against a "
-"model on loopback, and reports progress on its heartbeat. The download's "
-"containers and the check are sized like the host's next sandbox, by its "
-"**Container CPU** and **Container memory** settings as each download "
-"starts, with no more CPUs than Docker counts on the host. Once every "
-"online host holds it, new chats use it and existing chats keep their "
-"version; _Roll back_ returns new chats to the previous one. Kilo runs "
-"only its pin, a source build carrying a reviewed isolation patch."
+" pi can be updated from **Admin → Agents**, with **Update**. Every host "
+"downloads that exact npm release into a local image beside the sandbox "
+"image, checks it with one real turn against a model on loopback, and "
+"reports progress on its heartbeat. The download's containers and the "
+"check are sized like the host's next sandbox, by its **CPU** and "
+"**Memory** settings as each download starts, with no more "
+"CPUs than Docker counts on the host. Once every online host holds it, new"
+" chats use it and existing chats keep their version; **Go back** returns "
+"new chats to the previous one. Kilo runs only its pin, a source build "
+"carrying a reviewed isolation patch."
 msgstr ""
-"**不重新构建也能更新 agent**。Claude Code、Codex、OpenCode 和 pi 可以在管理页面的 Settings "
-"中更新（_Agent versions_ → _Update to …_）。每台主机把这个确切的 npm "
+"**不重新构建也能更新 agent**。Claude Code、Codex、OpenCode 和 pi 可以在 **Admin → "
+"Agents** 中用 **Update** 更新。每台主机把这个确切的 npm "
 "版本下载到沙箱镜像旁的一个本地镜像中，用一个针对回环地址上模型的真实轮次检查它，并在心跳中报告进度。下载所用的容器和检查，大小与这台主机上新建的沙箱相同，取每次下载开始时的"
-" **Container CPU** 和 **Container memory** 设置，但 CPU 数不会超过 Docker "
-"在这台主机上统计到的数量。所有在线主机都具备之后，新对话就使用它，已有对话保持原版本；_Roll back_ 让新对话回到之前的版本。Kilo "
+" **CPU** 和 **Memory** 设置，但 CPU 数不会超过 Docker "
+"在这台主机上统计到的数量。所有在线主机都具备之后，新对话就使用它，已有对话保持原版本；**Go back** 让新对话回到之前的版本。Kilo "
 "只运行固定版本，那是一个带有经过审查的隔离补丁的源码构建。"
 
 #: ../developer/configuration.md:1
@@ -5167,17 +5163,17 @@ msgstr ""
 
 #: ../../ENVIRONMENT.md:938
 msgid ""
-"A saved setting in `cloud_agent/settings.py` with an environment name "
-"gets its row in the [Saved settings](#saved-settings) table, and a host "
+"A saved setting in `cloud_agent/settings_pages/` with an environment name"
+" gets its row in the [Saved settings](#saved-settings) table, and a host "
 "setting in `cloud_agent_shared/host_settings.py` its row in [Sandbox "
 "settings from the admin pages](#sandbox-settings-from-the-admin-pages), "
-"from the registry: run `uv run python "
+"from its declaration: run `uv run python "
 "scripts/render_environment_settings.py` instead of writing them. A saved "
 "setting still needs its row in its own section, saying what it does."
 msgstr ""
-"`cloud_agent/settings.py` 中带环境变量名的已保存设置在[已保存的设置](#saved-settings)表中的行，以及 "
+"`cloud_agent/settings_pages/` 中带环境变量名的已保存设置在[已保存的设置](#saved-settings)表中的行，以及 "
 "`cloud_agent_shared/host_settings.py` 中的主机设置在[来自管理页面的沙箱设置](#sandbox-"
-"settings-from-the-admin-pages)中的行，都由设置清单生成：运行 `uv run python "
+"settings-from-the-admin-pages)中的行，都由设置的声明生成：运行 `uv run python "
 "scripts/render_environment_settings.py`，不要手写。已保存的设置仍需要在它所属的小节里有一行，说明它的作用。"
 
 #~ msgid "Sandbox manager credential"

@@ -11,6 +11,7 @@ import pytest_asyncio
 from fastapi import FastAPI
 from httpx import ASGITransport, AsyncClient
 from tests.support.owners import CONNECTION_ID, connection_row
+from tests.support.services import use_services
 from tests.support.storage import AllCapabilities, EmptyAttachments
 
 from cloud_agent.accounts.agent_access import AgentAccess
@@ -23,7 +24,7 @@ from cloud_agent.api.deps import (
     get_storage,
 )
 from cloud_agent.api.errors import install_domain_errors
-from cloud_agent.application import turn_claim
+from cloud_agent.application import conversation_access, turn_claim
 
 pytestmark = pytest.mark.asyncio
 
@@ -132,6 +133,7 @@ class _Owners:
 
 def _app(store: _ClaimStore, owners: _Owners | None = None) -> FastAPI:
     app = FastAPI()
+    use_services(app)
     app.include_router(agent_jobs_router.router)
     install_domain_errors(app)
     app.dependency_overrides[get_storage] = lambda: store
@@ -253,6 +255,13 @@ async def test_a_claim_says_that_the_owner_is_shown_a_wait_for_their_sign_in(cla
     assert response.json()["waits_for_sign_in"] is True
 
 
+async def test_a_claim_says_that_the_stages_of_a_startup_are_read(claim):
+    """A host sends no ``stage`` event without it (``turn/startup_stages.py``)."""
+    response = await claim(_ClaimStore())
+    assert response.status_code == 200, response.text
+    assert response.json()["reads_stages"] is True
+
+
 async def test_an_owner_whose_agent_access_was_withdrawn_is_not_run(claim):
     """Queued work does not outlive its owner's access."""
     store, owners = _ClaimStore(), _Owners(permissions=())
@@ -292,7 +301,7 @@ async def test_a_repository_refusal_is_decided_before_any_credential(claim, monk
             raise RepoNotAllowed("owner/name is no longer reachable by its owner")
         raise RepoAccessUnavailable("GitHub is temporarily unavailable")
 
-    monkeypatch.setattr(turn_claim, "require_entitled_repo", refused)
+    monkeypatch.setattr(conversation_access, "require_entitled_repo", refused)
     store = _ClaimStore()
 
     response = await claim(store)

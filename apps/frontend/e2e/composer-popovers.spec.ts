@@ -838,11 +838,13 @@ test.describe('a picker opened from the keyboard before its list is downloaded',
     await control(page).press('Enter');
     await expect(popup(page).getByText('Loading')).toBeVisible();
     await expect(popup(page)).toBeFocused();
+    await expect(popup(page)).toHaveAccessibleDescription('Loading…');
     await page.keyboard.press('Space');
     await page.keyboard.press('Enter');
     await expect(popup(page)).toBeFocused();
     parts.release();
     await expect(list(page)).toBeFocused();
+    await expect(popup(page)).toHaveAccessibleDescription('');
     await page.keyboard.press('Escape');
     await expect(popup(page)).toBeHidden();
     await expect(control(page)).toBeFocused();
@@ -871,9 +873,12 @@ test.describe('a picker opened from the keyboard before its list is downloaded',
     const parts = await holdParts(page, ['PickerList']);
     parts.refuse(true);
     await taskPage(page);
+    // The page's own download: one that came later would bring the list with no Retry pressed.
+    await parts.refusal;
     await control(page).press('Enter');
     await expect(popup(page).getByRole('alert')).toContainText('could not be loaded');
     await expect(popup(page)).toBeFocused();
+    await expect(popup(page)).toHaveAccessibleDescription(/could not be loaded/);
     await page.keyboard.press('Tab');
     const retry = popup(page).getByRole('button', { name: 'Retry' });
     await expect(retry).toBeFocused();
@@ -906,9 +911,11 @@ for (const [name, file] of [
     await page.getByRole('menuitem', { name: new RegExp(name) }).click();
     const panel = page.getByRole('dialog', { name });
     await expect(panel.getByText('Loading')).toBeVisible();
+    await expect(panel).toHaveAccessibleDescription('Loading…');
     await expect(panel.getByRole('button', { name: /Back/ })).toBeFocused();
     parts.release();
     await expect(panel.getByRole('switch', { name: 'Mine' })).toBeFocused();
+    await expect(panel).toHaveAccessibleDescription('');
     await page.keyboard.press('Escape');
     await expect(page.getByRole('menuitem', { name: new RegExp(name) })).toBeFocused();
   });

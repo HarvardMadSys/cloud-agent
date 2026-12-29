@@ -5,13 +5,16 @@ import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/re
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import type { AgentConfigApi } from '@/lib/api/agents';
-import { setModelSetup } from '@/components/features/settings/modelSetup';
+import { setModelSetup } from '@/components/features/agents/models/modelSetup';
 import { expectReady } from '@/test/heldRequest';
 import { agentConfig, providedSource } from '@/test/connectionConfig';
 
 import { leaveFor } from '../githubAccess';
 import { takeReturnPath } from '../githubReturn';
 import { ModelConnectionNotice } from './ModelConnectionNotice';
+// Loaded on first use: here before the first test, so that no wait includes it.
+import '@/components/features/agents/models/ModelSetupProgress';
+import '@/components/features/agents/models/runModelSetup';
 
 const signIn = vi.hoisted(() => ({ start: vi.fn(), create: vi.fn() }));
 const startModelSignIn = signIn.start;

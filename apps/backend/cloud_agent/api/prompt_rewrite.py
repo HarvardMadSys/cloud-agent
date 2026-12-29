@@ -9,18 +9,17 @@ from __future__ import annotations
 import asyncio
 from dataclasses import replace
 from datetime import UTC, datetime
-from typing import TYPE_CHECKING, Any, Protocol
+from typing import TYPE_CHECKING, Any
 
 from fastapi import APIRouter, Depends, Request, Response
 from fastapi.exceptions import RequestValidationError
 
-from cloud_agent.api._model_relay_charges import Charge, report, write_charge
 from cloud_agent.api._owner_auth import require_agent_owner
 from cloud_agent.api._sensitive_routes import SensitiveRoute, encodable_422
 from cloud_agent.api.deps import get_storage, require_store
-from cloud_agent.api.errors import error_detail, typed_error
+from cloud_agent.api.errors import error_detail
+from cloud_agent.application.operator_model_charges import Charge, report, write_charge
 from cloud_agent.application.prompt_rewrite import (
-    PromptRewriteError,
     RewriteLimiter,
     RewriteUse,
     rewrite_prompt,
@@ -38,7 +37,7 @@ if TYPE_CHECKING:
 
     from fastapi.responses import JSONResponse
 
-    from cloud_agent.ports import ModelConnectionRepository, OperatorModelRepository
+    from cloud_agent.storage.assembly import Storage
 
 
 class _RewriteRoute(SensitiveRoute):
@@ -72,12 +71,7 @@ def get_rewrite_limiter() -> RewriteLimiter:
 _Result = PromptRewriteQuestions | PromptRewritePrompt
 
 
-class _Storage(Protocol):
-    model_connections: ModelConnectionRepository
-    operator_models: OperatorModelRepository
-
-
-async def _record(store: _Storage, use: RewriteUse) -> None:
+async def _record(store: Storage, use: RewriteUse) -> None:
     """Add a provided-model rewrite to its owner's use today, at the model's prices."""
     charge = Charge(
         connection_id=use.connection_id,
@@ -143,7 +137,7 @@ async def rewrite_agent_prompt(
     body: PromptRewriteRequest,
     request: Request,
     user: dict[str, Any] = Depends(require_agent_owner),
-    store: _Storage | None = Depends(get_storage),
+    store: Storage | None = Depends(get_storage),
     limiter: RewriteLimiter = Depends(get_rewrite_limiter),
 ) -> PromptRewriteQuestions | PromptRewritePrompt | Response:
     """Ask clarification questions about a draft, or rewrite it, with the selected model."""
@@ -152,13 +146,10 @@ async def rewrite_agent_prompt(
     async def record(use: RewriteUse) -> None:
         await _record(storage, use)
 
-    try:
-        result = await _unless_left(
-            request,
-            rewrite_prompt(
-                body, user_id=user["user_id"], store=storage, limiter=limiter, record=record
-            ),
-        )
-    except PromptRewriteError as exc:
-        raise typed_error(exc.status_code, exc.error_type, str(exc)) from None
+    result = await _unless_left(
+        request,
+        rewrite_prompt(
+            body, user_id=user["user_id"], store=storage, limiter=limiter, record=record
+        ),
+    )
     return Response(status_code=_CALLER_LEFT) if result is None else result

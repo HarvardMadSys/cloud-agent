@@ -8,7 +8,7 @@ import { useAgentConfig } from '../agents/useAgentConfig';
 import { KeptSignInsCard } from './KeptSignInsCard';
 import { ModelConnectionsSettings } from './ModelConnectionsSettings';
 import { ProvidedModelsCard, useProvidedSources } from './ProvidedModelsCard';
-import { SettingsPage } from './SettingsPage';
+import { SettingsPage } from '@/components/ui/SettingsPage';
 import '@/lib/i18n/dictionaries/settings';
 
 /**

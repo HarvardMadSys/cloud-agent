@@ -5,7 +5,7 @@
 import { useLocale } from '@/components/providers';
 import type { ThreadCommandsApi } from '@/lib/api/agents';
 import { formatDuration } from '@/lib/metricFormat';
-import { formatShare } from '@/components/features/usage/usagePresent';
+import { formatShare } from '@/lib/api/usagePresent';
 import { CHIP_INK } from '@/components/features/agents/chipInks';
 import { SearchField } from '@/components/ui/SearchField';
 import { SCROLL_AREA } from '@/components/ui/ScrollArea';

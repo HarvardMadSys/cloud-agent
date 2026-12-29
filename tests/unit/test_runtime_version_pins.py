@@ -2,7 +2,7 @@
 
 The six defaults are a source-level shared-protocol contract, and the image
 carries exactly them: another version of an agent is downloaded at runtime
-from Admin → Settings → Agent versions, never baked in by one host's build.
+from Admin → Agents, never baked in by one host's build.
 Three things have to stay true, and each otherwise fails silently:
 
 * **Not overridable.** `sandbox_host.sh` passes no runtime build argument and
@@ -31,6 +31,8 @@ from datetime import datetime
 from pathlib import Path
 
 import pytest
+
+from cloud_agent_shared.runtime_catalog import RUNTIME_CATALOG
 
 REPO = Path(__file__).resolve().parents[2]
 DOCKERFILE = REPO / "deploy/sandbox/Dockerfile.agent-sandbox"
@@ -61,6 +63,23 @@ def test_every_pin_is_verified_against_the_installed_binary() -> None:
         f"the image build verifies {sorted(verified)} but pins {sorted(_pins())}; "
         "an unverified pin can be a range or a dist-tag, and its label would "
         "then describe a binary the image does not contain"
+    )
+
+
+def test_the_host_refuses_an_override_of_every_pin() -> None:
+    """The script holds the names itself: a release's recipe has no Dockerfile and no catalog."""
+    listed = re.search(r"for default_pin in ([A-Z0-9_ ]+); do", SANDBOX_HOST.read_text())
+    assert listed is not None
+    names = listed[1].split()
+    assert len(names) == len(set(names))
+    catalog = {
+        f"{entry.name.upper().replace('-', '_')}_VERSION": entry.image_version
+        for entry in RUNTIME_CATALOG
+        if entry.image_version
+    }
+    assert catalog == _pins()
+    assert set(names) == set(catalog), (
+        "sandbox_host.sh must refuse a host's override of each version the image pins"
     )
 
 
@@ -217,7 +236,7 @@ def test_a_per_host_default_override_is_refused_before_build(tmp_path: Path) -> 
     # The refusal names both ways forward: the reviewed source change, and the
     # runtime update that needs no rebuild at all.
     assert "update the Dockerfile and SHARED_SANDBOX_RUNTIME_PINS together" in result.stderr
-    assert "Admin -> Settings -> Agent versions" in result.stderr
+    assert "Admin -> Agents" in result.stderr
     assert "EXTRA_VERSIONS" not in result.stderr
     assert not any(line.startswith("build ") for line in docker_log.read_text().splitlines())
 

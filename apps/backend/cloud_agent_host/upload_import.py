@@ -24,7 +24,8 @@ ENV_UPLOAD_RECEIPT_DIR = "AGENT_UPLOAD_RECEIPT_DIR"
 
 if TYPE_CHECKING:
     from cloud_agent_host.claimed_job import ClaimedJob
-    from cloud_agent_host.container.chat_sandbox import ChatSandboxManager, ChatSandboxSpec
+    from cloud_agent_host.container.chat_sandbox_models import ChatSandboxSpec
+    from cloud_agent_host.container.sandbox_files import SandboxFiles
     from cloud_agent_host.control_plane_client import ControlPlane
 
 
@@ -85,7 +86,7 @@ def import_uploads(
     *,
     job: ClaimedJob,
     control: ControlPlane,
-    manager: ChatSandboxManager,
+    files: SandboxFiles,
     spec: ChatSandboxSpec,
     fresh_container: bool,
     container_id: str,
@@ -128,7 +129,7 @@ def import_uploads(
                 )
                 archive.seek(0)
                 _save(path, {"container_id": container_id, "files": {}})
-                manager.import_archive(spec, "/uploads", archive)
+                files.import_archive(spec, "/uploads", archive)
         _save(
             path,
             {

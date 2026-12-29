@@ -7,10 +7,13 @@ two cannot differ in a path, a type or a status. Each side keeps its own HTTP co
 from __future__ import annotations
 
 from dataclasses import KW_ONLY, dataclass
-from typing import Any, Final, Literal
+from typing import TYPE_CHECKING, Any, Final, Literal, Self
 from urllib.parse import quote
 
-from pydantic import BaseModel
+from pydantic import BaseModel, ConfigDict, ValidationError
+
+if TYPE_CHECKING:
+    from collections.abc import Mapping
 
 #: On an answer that declines a call: the code of the :class:`Refusal` it is.
 REFUSAL_HEADER: Final = "X-Refusal"
@@ -18,6 +21,42 @@ REFUSAL_HEADER: Final = "X-Refusal"
 
 class NoFields(BaseModel):
     """The request of a call whose path says everything."""
+
+
+class Done(BaseModel):
+    """The answer of a call that has nothing to tell."""
+
+    ok: bool
+
+
+class Lines(BaseModel):
+    """The answer of a call that its receiver writes line by line while it works.
+
+    What a line holds has no type: ``tests/unit/test_manager_turn_wire.py`` gives both sides the
+    same recorded lines, and a check on reading would change what becomes of an incomplete one.
+    """
+
+
+class Facts(BaseModel):
+    """What a refusal tells its caller besides its code: each field in the header its alias names.
+
+    A field's type writes it as text and reads it back. One that is ``None`` has no header.
+    """
+
+    model_config = ConfigDict(validate_by_alias=True, validate_by_name=True)
+
+    def headers(self) -> dict[str, str]:
+        """The headers of the answer that carry the facts."""
+        return self.model_dump(by_alias=True, exclude_none=True, warnings=False)
+
+    @classmethod
+    def read(cls, headers: Mapping[str, str]) -> Self | None:
+        """The facts that ``headers`` carry; ``None`` if one is missing or does not fit its type."""
+        names = [field.alias for field in cls.model_fields.values() if field.alias in headers]
+        try:
+            return cls.model_validate({name: headers[name] for name in names if name})
+        except ValidationError:
+            return None
 
 
 @dataclass(frozen=True, slots=True)
@@ -30,10 +69,14 @@ class Refusal:
 
     code: str
     status: int
+    #: What it tells besides, for the callers that act on it.
+    facts: type[Facts] | None = None
 
 
 NOT_FOUND: Final = Refusal("not_found", 404)
 CONFLICT: Final = Refusal("conflict", 409)
+#: The receiver takes the request's type and not its value.
+INVALID: Final = Refusal("invalid", 422)
 UNAVAILABLE: Final = Refusal("unavailable", 503)
 
 
@@ -55,9 +98,13 @@ class Call[Request: BaseModel, Answer: BaseModel]:
     #: 422 to a request that breaks its type, 500 when it fails and 503 while it stops, and none of
     #: those has a code.
     refusals: tuple[Refusal, ...] = ()
+    #: What each of them can tell besides its own facts. A caller reads it also from an answer whose
+    #: refusal it does not know.
+    refusal_facts: type[Facts] | None = None
     #: How long the caller waits for the answer, unless it has less time.
     timeout_s: float
     #: Whether the same request may be sent again when nobody knows what became of the first one.
+    #: ``False`` also where no caller needs that.
     repeatable: bool
 
     def url_path(self, **values: str) -> str:

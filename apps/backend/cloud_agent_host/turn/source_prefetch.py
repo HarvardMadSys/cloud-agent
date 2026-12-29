@@ -3,19 +3,22 @@
 from __future__ import annotations
 
 import abc
+import contextlib
 import tempfile
 import threading
 from typing import TYPE_CHECKING, Any, BinaryIO
 
-from cloud_agent_host.container.chat_sandbox import CHAT_WORKDIR
+from cloud_agent_host.container.chat_sandbox_models import CHAT_WORKDIR
 from cloud_agent_shared import operation_profiling
 from cloud_agent_shared.errors import SandboxError
 from cloud_agent_shared.git.source_cancellation import SourcePreparationCancelled, check_source_stop
 
 if TYPE_CHECKING:
     from collections.abc import Callable
+    from contextlib import AbstractContextManager
 
-    from cloud_agent_host.container.chat_sandbox import ChatSandboxManager, ChatSandboxSpec
+    from cloud_agent_host.container.chat_sandbox_models import ChatSandboxSpec
+    from cloud_agent_host.container.sandbox_files import SandboxFiles
 
 SOURCE_PREFETCH_JOIN_TIMEOUT_S = 2.0
 #: How often a turn that waits for its source looks for a Stop.
@@ -42,10 +45,11 @@ class SourcePrefetch(abc.ABC):
 
     The thread is not a daemon, so its temporary directory is always removed.
     A subclass sets what its steps read before calling this constructor, which
-    starts the thread.
+    starts the thread. ``timed`` is entered there for as long as the work takes.
     """
 
-    def __init__(self) -> None:
+    def __init__(self, timed: AbstractContextManager[None] | None = None) -> None:
+        self._timed = timed or contextlib.nullcontext()
         self._lock = threading.Lock()
         self._listed = threading.Event()
         self._done = threading.Event()
@@ -73,7 +77,7 @@ class SourcePrefetch(abc.ABC):
     def _prepare(self) -> None:
         archive: Any = None
         try:
-            with tempfile.TemporaryDirectory(prefix="cloud-agent-source-") as source:
+            with self._timed, tempfile.TemporaryDirectory(prefix="cloud-agent-source-") as source:
                 check_source_stop(self._stop)
                 base_sha = self._check_out(source, self._stop)
                 check_source_stop(self._stop)
@@ -114,7 +118,7 @@ class SourcePrefetch(abc.ABC):
 
     def import_into(
         self,
-        manager: ChatSandboxManager,
+        files: SandboxFiles,
         spec: ChatSandboxSpec,
         *,
         observer: operation_profiling.StageObserver | None = None,
@@ -134,7 +138,7 @@ class SourcePrefetch(abc.ABC):
             raise SandboxError("the prepared source was already discarded")
         try:
             with operation_profiling.substage(observer, "source_import"):
-                manager.import_archive(spec, CHAT_WORKDIR, archive)
+                files.import_archive(spec, CHAT_WORKDIR, archive)
         finally:
             archive.close()
         return self._base_sha

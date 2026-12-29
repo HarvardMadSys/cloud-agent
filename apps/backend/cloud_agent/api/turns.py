@@ -8,7 +8,7 @@ next turn in the same request; busy, it waits in the thread's queue
 from __future__ import annotations
 
 from contextlib import contextmanager
-from typing import TYPE_CHECKING, Annotated, Any, Protocol
+from typing import TYPE_CHECKING, Annotated, Any
 
 from fastapi import (
     APIRouter,
@@ -74,6 +74,7 @@ from cloud_agent.source_control.source_control_runtime import (
 from cloud_agent.workers.job_event_signal import (  # noqa: TC001 — FastAPI resolves it.
     JobEventSignal,
 )
+from cloud_agent_shared import log_context
 from cloud_agent_shared.storable_fields import DbInteger
 
 if TYPE_CHECKING:
@@ -81,44 +82,12 @@ if TYPE_CHECKING:
 
     from cloud_agent.application.model_connection_check import ReportProgress
     from cloud_agent.domain.execution import JobRow
-    from cloud_agent.ports import (
-        AttachmentRepository,
-        ConversationCommands,
-        ConversationQueries,
-        HostPoolRepository,
-        ModelConnectionRepository,
-        PendingMessageRepository,
-        ResidencyRepository,
-        SandboxRepository,
-        SessionForkRepository,
-        SkillRepository,
-        SourceControlRepository as SourceControlPort,
-    )
-    from cloud_agent.ports.environments import EnvironmentBindingRepository
+    from cloud_agent.storage.assembly import Storage
 
 
 router = APIRouter(prefix="/v1/agent")
 
 logger = get_logger("cloud_agent.api.routes")
-
-
-class _TurnsStorage(Protocol):
-    attachments: AttachmentRepository
-    conversation_commands: ConversationCommands
-    conversation_queries: ConversationQueries
-    host_pool: HostPoolRepository
-    model_connections: ModelConnectionRepository
-    pending_messages: PendingMessageRepository
-    residency: ResidencyRepository
-    sandbox: SandboxRepository
-    session_fork: SessionForkRepository
-    skills: SkillRepository
-    source_control: SourceControlPort
-
-    @property
-    def environments(self) -> EnvironmentBindingRepository:
-        """Environment persistence needed by this flow."""
-        ...
 
 
 @contextmanager
@@ -137,13 +106,12 @@ def _attaching_the_current_message() -> Iterator[None]:
         ) from exc
 
 
-async def _owned_latest_turn(
-    job_store: _TurnsStorage, thread_id: str, user: dict[str, Any]
-) -> JobRow:
+async def _owned_latest_turn(job_store: Storage, thread_id: str, user: dict[str, Any]) -> JobRow:
     """The owner's conversation's newest turn, or 404 for anyone else's or a deleted one."""
     latest = await job_store.conversation_queries.latest_turn(thread_id=thread_id)
     if latest is None or latest["user_id"] != user["user_id"] or latest.get("deleted_at"):
         raise no_such_thread_error(thread_id)
+    log_context.add(thread_id=thread_id)
     return latest
 
 
@@ -158,7 +126,7 @@ def _question_unreachable() -> HTTPException:
 async def get_thread_questions(
     thread_id: str,
     user: dict[str, Any] = Depends(require_agent_owner),
-    store: _TurnsStorage | None = Depends(get_storage),
+    store: Storage | None = Depends(get_storage),
 ) -> AgentThreadQuestionsResponse:
     """Read the live attempt's native questions, including after a page reload."""
     job_store = require_store(store)
@@ -191,7 +159,7 @@ async def answer_thread_question(
     thread_id: str,
     body: AgentQuestionAnswer,
     user: dict[str, Any] = Depends(require_agent_owner),
-    store: _TurnsStorage | None = Depends(get_storage),
+    store: Storage | None = Depends(get_storage),
 ) -> AgentQuestionAnswerResponse:
     """Answer only the native request belonging to the attempt the owner saw."""
     job_store = require_store(store)
@@ -227,7 +195,7 @@ async def answer_thread_question(
 
 
 async def _queue_result(
-    job_store: _TurnsStorage,
+    job_store: Storage,
     *,
     thread_id: str,
     user: dict[str, Any],
@@ -289,7 +257,7 @@ async def _settled(settling: Awaitable[SettleOutcome], thread_id: str) -> Settle
 
 
 async def _settle(
-    job_store: _TurnsStorage,
+    job_store: Storage,
     *,
     thread_id: str,
     owners: Any,
@@ -307,7 +275,7 @@ async def _settle(
 
 
 async def _settle_without_app(
-    job_store: _TurnsStorage,
+    job_store: Storage,
     *,
     thread_id: str,
     owners: Any,
@@ -328,7 +296,7 @@ async def _settle_without_app(
 
 
 async def _made_by_key(
-    job_store: _TurnsStorage,
+    job_store: Storage,
     *,
     user: dict[str, Any],
     client_request_id: str | None,
@@ -370,7 +338,7 @@ async def submit_thread_message(
     body: AgentThreadMessageCreate,
     idempotency_key: IdempotencyKey | None = Header(None, alias="Idempotency-Key"),
     user: dict[str, Any] = Depends(require_agent_owner),
-    store: _TurnsStorage | None = Depends(get_storage),
+    store: Storage | None = Depends(get_storage),
     app_credentials: Any | None = Depends(get_agent_app_credentials),
     owners: Any = Depends(get_owner_directory),
 ) -> AgentThreadMessageResult:
@@ -409,7 +377,7 @@ async def submit_thread_message(
 
 
 async def _same_message_under_key(
-    job_store: _TurnsStorage,
+    job_store: Storage,
     *,
     thread_id: str,
     body: AgentThreadMessageCreate,
@@ -451,7 +419,7 @@ async def _submit_message(
     idempotency_key: str | None,
     *,
     user: dict[str, Any],
-    job_store: _TurnsStorage,
+    job_store: Storage,
     app_credentials: Any | None,
     owners: Any,
 ) -> AgentThreadMessageResult:
@@ -551,7 +519,7 @@ async def _submit_message(
 async def get_thread_queue(
     thread_id: str,
     user: dict[str, Any] = Depends(require_agent_owner),
-    store: _TurnsStorage | None = Depends(get_storage),
+    store: Storage | None = Depends(get_storage),
 ) -> AgentThreadQueueResponse:
     """The conversation's waiting messages and its newest turn, without the transcript."""
     job_store = require_store(store)
@@ -573,7 +541,7 @@ async def get_thread_queue(
 
 
 async def _waiting_message(
-    job_store: _TurnsStorage, thread_id: str, message_id: str, user_id: str
+    job_store: Storage, thread_id: str, message_id: str, user_id: str
 ) -> dict[str, Any] | None:
     """The message as it waits now, or ``None`` once it does not."""
     queue = await job_store.pending_messages.queue_state(thread_id=thread_id, user_id=user_id)
@@ -587,7 +555,7 @@ async def edit_thread_message(
     message_id: str,
     body: AgentPendingMessageUpdate,
     user: dict[str, Any] = Depends(require_agent_owner),
-    store: _TurnsStorage | None = Depends(get_storage),
+    store: Storage | None = Depends(get_storage),
     source_control: SourceControlRuntime | None = Depends(get_source_control),
     owners: Any = Depends(get_owner_directory),
 ) -> AgentThreadMessageResult:
@@ -655,7 +623,7 @@ async def delete_thread_message(
     message_id: str,
     revision: Annotated[DbInteger, Query(ge=1)],
     user: dict[str, Any] = Depends(require_agent_owner),
-    store: _TurnsStorage | None = Depends(get_storage),
+    store: Storage | None = Depends(get_storage),
     source_control: SourceControlRuntime | None = Depends(get_source_control),
     owners: Any = Depends(get_owner_directory),
 ) -> AgentThreadMessageResult:
@@ -687,7 +655,7 @@ def _mid_turn_input_unsupported() -> HTTPException:
 
 
 async def _hand_over_in_order(
-    job_store: _TurnsStorage,
+    job_store: Storage,
     *,
     thread_id: str,
     job_id: str,
@@ -736,7 +704,7 @@ async def send_pending_message_now(
     message_id: str,
     body: AgentPendingMessageSendNow,
     user: dict[str, Any] = Depends(require_agent_owner),
-    store: _TurnsStorage | None = Depends(get_storage),
+    store: Storage | None = Depends(get_storage),
     owners: Any = Depends(get_owner_directory),
     app_credentials: Any | None = Depends(get_agent_app_credentials),
     signal: JobEventSignal | None = Depends(get_job_event_signal),
@@ -845,7 +813,7 @@ async def send_pending_message_now(
 async def resume_thread_queue(
     thread_id: str,
     user: dict[str, Any] = Depends(require_agent_owner),
-    store: _TurnsStorage | None = Depends(get_storage),
+    store: Storage | None = Depends(get_storage),
     app_credentials: Any | None = Depends(get_agent_app_credentials),
     owners: Any = Depends(get_owner_directory),
 ) -> AgentThreadMessageResult:
@@ -884,7 +852,7 @@ async def fork_agent_job(
     body: AgentForkRequest | None = None,
     idempotency_key: IdempotencyKey | None = Header(None, alias="Idempotency-Key"),
     user: dict[str, Any] = Depends(require_agent_owner),
-    store: _TurnsStorage | None = Depends(get_storage),
+    store: Storage | None = Depends(get_storage),
 ) -> AgentForkResponse | Response:
     """Fork one settled turn into a new chat, with a copy of the files unless they are shared.
 

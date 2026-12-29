@@ -124,23 +124,28 @@ test.describe('beside the task list at 1,100px', () => {
       last.usage.totals.tokens_in = 0;
     });
     await page.goto('/admin/usage');
-    const days = page.getByRole('region', { name: 'Input tokens by day' }).getByRole('link');
+    await page.getByRole('button', { name: 'Input tokens', exact: true }).click();
+    const days = page.getByRole('region', { name: 'Input tokens per day' }).getByRole('link');
     await expect(days.first()).toHaveAccessibleName(/\(part of the day\)/);
     await expect(days.last()).toHaveAccessibleName(/\(part of the day\)/);
     const drawn = (day: typeof days) =>
-      day.locator('span').evaluate((bar) => {
-        const style = getComputedStyle(bar);
-        return {
-          height: bar.getBoundingClientRect().height,
-          room: bar.parentElement!.getBoundingClientRect().height,
-          outline: style.outlineStyle,
-          fill: style.backgroundColor,
-        };
-      });
+      day
+        .locator('span')
+        .first()
+        .evaluate((bar) => {
+          const style = getComputedStyle(bar);
+          return {
+            height: bar.getBoundingClientRect().height,
+            room: bar.parentElement!.getBoundingClientRect().height,
+            outline: style.outlineStyle,
+            fill: style.backgroundColor,
+          };
+        });
+    // The bar's colour fades as the measure changes.
+    await expect.poll(async () => (await drawn(days.last())).fill).toBe('rgba(0, 0, 0, 0)');
     const none = await drawn(days.last());
     expect(none.height).toBe(0);
     expect(none.outline).toBe('none');
-    expect(none.fill).toBe('rgba(0, 0, 0, 0)');
     const few = await drawn(days.first());
     expect(few.outline).toBe('solid');
     expect(few.height).toBeGreaterThan(2);
@@ -164,8 +169,380 @@ test.describe('at 1,440px', () => {
   });
 });
 
+for (const { width, touch } of [
+  { width: 1440, touch: false },
+  { width: 1024, touch: false },
+  { width: 1024, touch: true },
+  { width: 390, touch: true },
+]) {
+  test.describe(`at ${width}px${touch ? ' with touch' : ''}`, () => {
+    test.use({ viewport: { width, height: 900 }, hasTouch: touch, isMobile: touch });
+
+    for (const figures of ['the figures', 'very large figures'])
+      test(`nothing moves as ${figures} arrive`, async ({ page }) => {
+        if (figures !== 'the figures')
+          await routeAdminUsage(page, ({ summary, provided_cost }, previous) => {
+            summary.run_count = previous ? 87_654_321 : 98_765_432;
+            summary.totals!.tokens_in = 9_876_543_210_000;
+            provided_cost.cost_microusd = 98_765_432_120_000;
+            provided_cost.previous.cost_microusd = 87_654_321_120_000;
+          });
+        let release!: () => void;
+        const released = new Promise<void>((resolve) => {
+          release = resolve;
+        });
+        await page.route('**/api/admin/agent/usage?*', async (route) => {
+          await released;
+          return route.fallback();
+        });
+        const words = ['Turns', 'Input tokens', 'Output tokens', 'Per day', 'Users'];
+        // Where the rankings are stacked, only the answer says how many users are over the models.
+        if (width === 1440) words.push('Models');
+        const places = (within: string) =>
+          page.evaluate(
+            ([parts, named]) =>
+              (named as string[]).map((text) => {
+                const found = [...document.querySelectorAll(`${parts} dt, ${parts} h2`)];
+                const { x, y } = found
+                  .find((element) => element.textContent === text)!
+                  .getBoundingClientRect();
+                return [text, x, y];
+              }),
+            [within, words],
+          );
+        await page.goto('/admin/usage');
+        await expect(page.locator('[data-outline]')).toBeVisible();
+        const before = await places('[data-outline]');
+        release();
+        await expect(users(page)).toBeVisible();
+        await expect(page.locator('[data-outline]')).toHaveCount(0);
+        expect(await places('.admin-canvas')).toEqual(before);
+      });
+  });
+}
+
+test.describe('days typed into the fields', () => {
+  const FEBRUARY = 'since=2026-02-10T00:00:00.000Z&until=2026-02-19T00:00:00.000Z';
+  const field = (page: Page, name: string) => page.getByLabel(name, { exact: true });
+
+  /** The windows asked for, each once and without the ones they are compared with. */
+  async function open(page: Page) {
+    const asked: string[] = [];
+    page.on('request', (request) => {
+      const url = new URL(request.url());
+      if (!url.pathname.endsWith('/admin/agent/usage')) return;
+      const [since, until] = ['since', 'until'].map((key) => url.searchParams.get(key)!);
+      const days = `${since.slice(0, 10)} ${until.slice(0, 10)}`;
+      if (asked.every((earlier) => !earlier.startsWith(until.slice(0, 10)))) asked.push(days);
+    });
+    await page.goto(`/admin/usage?${FEBRUARY}`);
+    await expect(users(page)).toBeVisible();
+    asked.length = 0;
+    return asked;
+  }
+
+  for (const { name, into, before, keys, delay, from, to, until } of [
+    // The month is 1 before it is 12, a day 2 before it is 28, and a year 2 before it is 2026.
+    {
+      name: 'a whole date into To',
+      into: 'To',
+      before: [],
+      keys: '03282026',
+      delay: 60,
+      from: '2026-02-10',
+      to: '2026-03-28',
+      until: '2026-03-29',
+    },
+    {
+      name: 'only the day into To',
+      into: 'To',
+      before: ['ArrowRight'],
+      keys: '28',
+      delay: 60,
+      from: '2026-02-10',
+      to: '2026-02-28',
+      until: '2026-03-01',
+    },
+    {
+      name: 'a whole date into From',
+      into: 'From',
+      before: [],
+      keys: '12282025',
+      delay: 60,
+      from: '2025-12-28',
+      to: '2026-02-18',
+      until: '2026-02-19',
+    },
+    {
+      name: 'only the day into From, slowly',
+      into: 'From',
+      before: ['ArrowRight'],
+      keys: '14',
+      delay: 900,
+      from: '2026-02-14',
+      to: '2026-02-18',
+      until: '2026-02-19',
+    },
+    {
+      name: 'only the day into To, slowly',
+      into: 'To',
+      before: ['ArrowRight'],
+      keys: '28',
+      delay: 900,
+      from: '2026-02-10',
+      to: '2026-02-28',
+      until: '2026-03-01',
+    },
+  ]) {
+    test(name, async ({ page }) => {
+      const asked = await open(page);
+      await field(page, into).focus();
+      for (const key of before) await page.keyboard.press(key);
+      await page.keyboard.type(keys, { delay });
+      const window = new RegExp(`since=${from}T00%3A00%3A00\\.000Z&until=${until}T00%3A00`);
+      await expect(page).toHaveURL(window);
+      await expect(field(page, 'From')).toHaveValue(from);
+      await expect(field(page, 'To')).toHaveValue(to);
+      await expect(field(page, into)).toBeFocused();
+      await expect(page.getByText(/ Showing /)).toHaveCount(0);
+      if (delay < 600) expect(new Set(asked)).toEqual(new Set([`${from} ${until}`]));
+      await page.keyboard.press('Tab');
+      await expect(page).toHaveURL(window);
+    });
+  }
+
+  test('a day passed over in the calendar is not read, and the one chosen is at once', async ({
+    page,
+  }) => {
+    const asked = await open(page);
+    const to = field(page, 'To');
+    // Chromium's calendar opens from the button at the end of the field.
+    const { width, height } = (await to.boundingBox())!;
+    const openCalendar = () => to.click({ position: { x: width - 16, y: height / 2 } });
+    await openCalendar();
+    for (const day of ['19', '20', '21']) {
+      await page.keyboard.press('ArrowRight');
+      await expect(to).toHaveValue(`2026-02-${day}`);
+      await page.waitForTimeout(100);
+    }
+    expect(asked).toEqual([]);
+    await expect(page).toHaveURL(/until=2026-02-22/);
+    expect(new Set(asked)).toEqual(new Set(['2026-02-10 2026-02-22']));
+
+    await page.keyboard.press('ArrowRight');
+    await page.keyboard.press('Enter');
+    await expect(page).toHaveURL(/until=2026-02-23/, { timeout: 400 });
+    expect(new Set(asked)).toEqual(new Set(['2026-02-10 2026-02-22', '2026-02-10 2026-02-23']));
+  });
+
+  test('days that make no window stay in the fields, and the figures say which they are of', async ({
+    page,
+  }) => {
+    const asked = await open(page);
+    await field(page, 'To').focus();
+    await page.keyboard.press('ArrowRight');
+    await page.keyboard.type('02');
+    await expect(page.getByText('From is after To. Showing Feb 10 – Feb 18.')).toBeVisible();
+    await expect(field(page, 'To')).toHaveValue('2026-02-02');
+    await page.keyboard.type('2036');
+    await expect(page.getByText(/^To is after today, .* Showing Feb 10 – Feb 18\.$/)).toBeVisible();
+    await expect(field(page, 'To')).toHaveValue('2036-02-02');
+    await expect(field(page, 'From')).toHaveValue('2026-02-10');
+    await expect(page).toHaveURL(/since=2026-02-10.*until=2026-02-19/);
+    expect(asked).toEqual([]);
+  });
+});
+
 test.describe('on a phone', () => {
-  test.use({ viewport: { width: 404, height: 760 } });
+  test.use({ viewport: { width: 404, height: 760 }, hasTouch: true, isMobile: true });
+
+  test('a row says its share and cost under its name, and its way to Activity is in reach', async ({
+    page,
+  }) => {
+    await page.goto('/admin/usage');
+    const row = ranked(users(page)).first();
+    await expect(row.getByText('41% share, $21.4000 est. cost')).toBeVisible();
+    const link = row.getByRole('link', { name: /^Open .* in Activity$/ });
+    await expect(link).toHaveCSS('opacity', '1');
+    const { width, height } = (await link.boundingBox())!;
+    expect(Math.min(width, height)).toBeGreaterThanOrEqual(44);
+    await expectNoSpill(page);
+  });
+
+  test('the days of a window are chosen under the title', async ({ page }) => {
+    await page.goto('/admin/usage');
+    await page.getByRole('combobox', { name: 'Turn created' }).click();
+    await page.getByRole('option', { name: 'Dates…' }).click();
+    const [from, to] = [
+      page.getByLabel('From', { exact: true }),
+      page.getByLabel('To', { exact: true }),
+    ];
+    await expect(from).toBeVisible();
+    await from.fill('2026-01-05');
+    await to.fill('2026-01-07');
+    await expect(page).toHaveURL(/since=2026-01-05T00%3A00%3A00\.000Z&until=2026-01-08T00%3A00/);
+    const [first, last] = [(await from.boundingBox())!, (await to.boundingBox())!];
+    expect(last.y).toBeGreaterThanOrEqual(first.y + first.height);
+    expect(last.x).toBe(first.x);
+    for (const box of [first, last]) expect(box.x + box.width).toBe(404 - 16);
+    await expectNoSpill(page);
+  });
+
+  test('a number of turns too long for its bar is shortened over it, and in full in words', async ({
+    page,
+  }) => {
+    await routeAdminUsage(page, (answer) => {
+      for (const day of answer.days) day.usage.run_count = 12_345_678;
+    });
+    await page.goto('/admin/usage');
+    const days = page.getByRole('region', { name: 'Turns per day' });
+    const [first, second] = [0, 1].map((at) => days.getByText('12.3M', { exact: true }).nth(at));
+    const [left, right] = [(await first.boundingBox())!, (await second.boundingBox())!];
+    expect(left.x + left.width).toBeLessThanOrEqual(right.x);
+    await expect(days.getByText(/ · 12,345,678 turns$/)).toBeVisible();
+    await expect(days.getByRole('link').first()).toHaveAttribute('title', /: 12,345,678$/);
+    await page.setViewportSize({ width: 1440, height: 900 });
+    await expect(days.getByText('12,345,678', { exact: true }).first()).toBeVisible();
+    await expect(days.getByText('12.3M', { exact: true }).first()).toBeHidden();
+  });
+
+  test('the cost of each day fits over its bar, and beside the other measures', async ({
+    page,
+  }) => {
+    await routeAdminUsage(page, (answer) => {
+      for (const day of answer.provided_cost.by_day) day.cost_microusd = 1_234_567_890;
+    });
+    await page.setViewportSize({ width: 390, height: 844 });
+    await page.goto('/admin/usage');
+    const measures = page.getByRole('group', { name: 'Chart' });
+    await measures.getByRole('button', { name: 'Cost' }).tap();
+    expect(await measures.evaluate((bar) => bar.scrollWidth - bar.clientWidth)).toBe(0);
+    const days = page.getByRole('region', { name: 'Estimated cost per day' });
+    const [first, second] = [0, 1].map((at) => days.getByText('$1,235', { exact: true }).nth(at));
+    const [left, right] = [(await first.boundingBox())!, (await second.boundingBox())!];
+    expect(left.x + left.width).toBeLessThanOrEqual(right.x);
+    await expect(days.getByText(/ · \$1,234\.57 estimated · /)).toBeVisible();
+    await expectNoSpill(page);
+    // Where the four measures have no room, their bar scrolls, and not the page.
+    for (const width of [360, 320]) {
+      await page.setViewportSize({ width, height: 640 });
+      await expectNoSpill(page);
+      const bar = (await measures.locator('xpath=..').boundingBox())!;
+      expect(bar.x).toBeGreaterThanOrEqual(0);
+      expect(bar.x + bar.width).toBeLessThanOrEqual(width);
+    }
+  });
+
+  test('a day whose requests have no price has a dash and no bar', async ({ page }) => {
+    await routeAdminUsage(page, ({ provided_cost }) => {
+      const [first, second] = provided_cost.by_day;
+      Object.assign(first, { cost_microusd: 0, requests: 7, unpriced_requests: 7 });
+      Object.assign(second, { cost_microusd: 1_200_000, requests: 9, unpriced_requests: 2 });
+      provided_cost.unpriced_requests = 9;
+    });
+    await page.goto('/admin/usage');
+    await expect(page.getByText('Not in the cost: 9 requests without a price.')).toBeVisible();
+    await page.getByRole('group', { name: 'Chart' }).getByRole('button', { name: 'Cost' }).tap();
+    const days = page.getByRole('region', { name: 'Estimated cost per day' }).getByRole('link');
+    await expect(days.first()).toHaveText('—', { useInnerText: true });
+    await expect(days.first()).toHaveAccessibleName(/ · 7 requests, no price$/);
+    await expect(days.nth(1)).toHaveAccessibleName(
+      / · \$1\.20 estimated · 9 requests, 2 with no price$/,
+    );
+    await expectNoSpill(page);
+  });
+
+  test('the cost of requests without a price is said in full on the narrowest phone', async ({
+    page,
+  }) => {
+    await routeAdminUsage(page, ({ provided_cost: cost }) => {
+      Object.assign(cost, {
+        cost_microusd: 0,
+        requests: 98_765_432,
+        unpriced_requests: 98_765_432,
+      });
+    });
+    await page.setViewportSize({ width: 320, height: 640 });
+    await page.goto('/admin/usage');
+    const note = page.getByText('98,765,432 requests, no price');
+    await expect(note).toBeVisible();
+    const box = (await note.boundingBox())!;
+    expect(box.x + box.width).toBeLessThanOrEqual(320 - 16);
+    await expectNoSpill(page);
+  });
+
+  test('the days under the bars never run into each other on the narrowest phone', async ({
+    page,
+  }) => {
+    await routeAdminUsage(page);
+    await page.setViewportSize({ width: 320, height: 640 });
+    await page.goto('/admin/usage');
+    const days = page.getByRole('region', { name: 'Turns per day' });
+    const labels = days.locator('span').filter({ hasText: /^[A-Z][a-z]{2} \d+$/, visible: true });
+    await expect(labels.first()).toBeVisible();
+    const boxes = await labels.evaluateAll((all) =>
+      all.map((label) => {
+        const { left, right } = label.getBoundingClientRect();
+        return { left, right };
+      }),
+    );
+    expect(boxes.length).toBeGreaterThan(2);
+    for (const [index, { left }] of boxes.slice(1).entries())
+      expect(left).toBeGreaterThan(boxes[index].right);
+    await expectNoSpill(page);
+  });
+
+  test('large totals are shortened where they have no room, and in full where they do', async ({
+    page,
+  }) => {
+    await routeAdminUsage(page, (answer, previous) => {
+      if (previous) return;
+      const [first] = answer.by_user.groups;
+      first.usage.run_count = 98_765_432;
+      answer.provided_cost.by_user[first.key] = 1_234_567_890;
+      answer.provided_cost.cost_microusd = 98_765_432_120_000;
+    });
+    await page.goto('/admin/usage');
+    const cost = page.locator('dt', { hasText: /^Estimated cost$/ }).locator('xpath=../dd[1]');
+    const row = ranked(users(page)).first();
+    const [turns, rowCost] = [row.locator('td').nth(1), row.locator('td').nth(3)];
+    /** On one line, and inside the padding of its cell. */
+    const fits = async (value: Locator, line: number) => {
+      expect((await value.boundingBox())!.height).toBeLessThanOrEqual(line + 0.5);
+      const spill = await value.evaluate((element) => {
+        const words = document.createRange();
+        words.selectNodeContents(element);
+        const { paddingRight } = getComputedStyle(element);
+        const edge = element.getBoundingClientRect().right - parseFloat(paddingRight);
+        return words.getBoundingClientRect().right - edge;
+      });
+      expect(spill).toBeLessThanOrEqual(0.5);
+    };
+    await expect(turns).toHaveText('98.8M', { useInnerText: true });
+    await expect(row).toHaveAttribute('title', /98,765,432 turns/);
+    await expect(cost).toHaveText('$98.8M', { useInnerText: true });
+    await expect(cost.locator('[title]')).toHaveAttribute('title', '$98,765,432.12');
+    await fits(cost, 28);
+    await fits(turns, 100);
+    await expect(row).toContainText('$1,234.5679 est. cost');
+    await expectNoSpill(page);
+
+    // Two rankings side by side, whose columns are as narrow.
+    await page.setViewportSize({ width: 1440, height: 900 });
+    await expect(cost).toHaveText('$98,765,432.12', { useInnerText: true });
+    await fits(cost, 28);
+    await expect(turns).toHaveText('98.8M', { useInnerText: true });
+    await expect(rowCost).toHaveText('$1,235', { useInnerText: true });
+    for (const cell of [turns, rowCost]) await fits(cell, 60);
+
+    // One over the other.
+    await page.setViewportSize({ width: 1024, height: 768 });
+    await expect(cost).toHaveText('$98.8M', { useInnerText: true });
+    await expect(turns).toHaveText('98,765,432', { useInnerText: true });
+    await expect(rowCost).toHaveText('$1,234.5679', { useInnerText: true });
+    for (const cell of [turns, rowCost]) await fits(cell, 60);
+    await expectNoSpill(page);
+  });
 
   test('a status fits beside a long name, and the cost stays in the headline', async ({ page }) => {
     await page.goto('/admin/usage');

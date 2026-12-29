@@ -10,16 +10,13 @@ import asyncio
 import contextlib
 import json
 import re
-import time
 from collections.abc import AsyncIterator, Awaitable, Callable, Iterator, Mapping
 from contextvars import ContextVar
 from dataclasses import dataclass, field, replace
 from typing import Any
 
-import httpcore
 import httpx
 
-from cloud_agent.mcp.http_body import IDENTITY_ENCODING_HEADERS, iter_response_bytes
 from cloud_agent.mcp.jsonrpc import (
     MAX_MESSAGE_BYTES,
     MAX_MESSAGE_VALUES,
@@ -38,17 +35,6 @@ from cloud_agent.mcp.jsonrpc import (
     parsed_message,
 )
 from cloud_agent.mcp.models import PREFERRED_PROTOCOL_VERSION, AuthKind, AuthProfile
-from cloud_agent.mcp.net_policy import (
-    EgressPolicy,
-    EndpointRejected,
-    NormalizedEndpoint,
-    UncheckedTarget,
-    check_addresses,
-    pinned_addresses,
-    resolve_checked,
-    validate_endpoint,
-)
-from cloud_agent.mcp.network_failure import network_failure
 from cloud_agent.mcp.protocol import (
     CANCELLED,
     INITIALIZE,
@@ -66,8 +52,20 @@ from cloud_agent.mcp.protocol import (
     request_headers,
     request_meta,
 )
+from cloud_agent.mcp.server_words import credentials_of, redirect_refusal, refusal_reason
 from cloud_agent.mcp.sse import SseDecoder, SseError, SseEvent, SseTooLarge
-from cloud_agent.mcp.tls import shared_tls_context
+from cloud_agent.outbound.addresses import (
+    EgressPolicy,
+    EndpointRejected,
+    NormalizedEndpoint,
+    check_addresses,
+    checked_endpoint,
+    pinned_addresses,
+)
+from cloud_agent.outbound.clients import AddressPolicy, outbound_client
+from cloud_agent.outbound.http_body import IDENTITY_ENCODING_HEADERS, iter_response_bytes
+from cloud_agent.outbound.network_failure import network_failure
+from cloud_agent.outbound.tls import shared_tls_context
 from cloud_agent.settings import number_setting
 
 PROTOCOL_VERSION_HEADER = "mcp-protocol-version"
@@ -683,7 +681,7 @@ class StreamableHttpTransport:
         limit = MAX_RESPONSE_BYTES if method == TOOLS_CALL else MAX_MESSAGE_BYTES
         response = await post(body, call)
         try:
-            call.running = response.status_code < 400 or response.status_code in _GATEWAY_GAVE_UP
+            call.running = response.is_success or response.status_code in _GATEWAY_GAVE_UP
             await self._raise_for_status(response, method, request_id=request_id)
             self._capture(response)
             call.session_id = response.headers.get(SESSION_ID_HEADER) or call.session_id
@@ -855,20 +853,37 @@ class StreamableHttpTransport:
         session_id = None if self.stateless else response.request.headers.get(SESSION_ID_HEADER)
         if response.status_code == 404 and session_id:
             # The specification has a server answer 404 to every request in a session it has ended.
-            if request_id and await _may_answer(response, request_id):
-                raise TransportError(f"the server answered 404 to {method!r}", status=404)
+            payload = await _possible_answer(response, request_id) if request_id else None
+            if payload is not None:
+                raise TransportError(self._refusal(response, method, payload), status=404)
             raise SessionEnded(session_id, method)
         if response.status_code == 404:
             raise TransportError(
                 f"the server has no MCP endpoint at that address ({method})", status=404
             )
-        if response.status_code >= 400:
+        if response.is_redirect:
             raise TransportError(
-                f"the server answered {response.status_code} to {method!r}",
+                redirect_refusal(response, self._credentials(response.request)),
                 kind="protocol_incompatible",
                 status=response.status_code,
-                payload=await read_bounded(response),
             )
+        if response.status_code >= 400:
+            payload = await read_bounded(response)
+            raise TransportError(
+                self._refusal(response, method, payload),
+                kind="protocol_incompatible",
+                status=response.status_code,
+                payload=payload,
+            )
+
+    def _credentials(self, request: httpx.Request) -> set[str]:
+        return credentials_of(request, _auth_headers(self._config).keys(), self._config.secret)
+
+    def _refusal(self, response: httpx.Response, method: str, payload: bytes) -> str:
+        """Name the status, with the reason the server gives, so that an agent can correct it."""
+        answered = f"the server answered {response.status_code} to {method!r}"
+        reason = refusal_reason(payload, self._credentials(response.request))
+        return f'{answered} and said: "{reason}"' if reason else answered
 
     async def terminate(self) -> None:
         """End the session, when the server issued one, checking the dial in this task.
@@ -935,14 +950,16 @@ async def _is_about_session(response: httpx.Response) -> bool:
     return False
 
 
-async def _may_answer(response: httpx.Response, request_id: str) -> bool:
-    """Whether an HTTP error may be the reply to one request, which the server then may have run.
+async def _possible_answer(response: httpx.Response, request_id: str) -> bytes | None:
+    """The body of an HTTP error that may be the reply to one request, or None.
 
+    The server may have run such a request.
     The refusal of an ended session opens no stream, and its body names no request.
     """
     if response.headers.get("content-type", "").lower().startswith("text/event-stream"):
-        return True
-    return json.dumps(request_id).encode() in await read_bounded(response)
+        return b""
+    payload = await read_bounded(response)
+    return payload if json.dumps(request_id).encode() in payload else None
 
 
 async def guard_target(
@@ -951,32 +968,11 @@ async def guard_target(
     *,
     origin: str | None = None,
 ) -> NormalizedEndpoint:
-    """Validate a URL and every address it resolves to before anything dials it.
-
-    ``origin`` binds the target to the one the credential belongs to.
-    """
+    """:func:`checked_endpoint`, whose refusal is a :class:`TransportError` here."""
     try:
-        endpoint = validate_endpoint(url, policy)
+        return await checked_endpoint(url, policy, origin=origin)
     except EndpointRejected as exc:
         raise TransportError(str(exc), kind=exc.kind) from exc
-    if origin is not None and endpoint.origin != origin:
-        raise TransportError(
-            f"{endpoint.origin} is not the origin this connection's credential belongs to",
-            kind="blocked_target",
-        )
-    await _resolve_or_refuse(endpoint, policy)
-    return endpoint
-
-
-async def _resolve_or_refuse(endpoint: NormalizedEndpoint, policy: EgressPolicy) -> None:
-    try:
-        await resolve_checked(endpoint, policy)
-    except EndpointRejected as exc:
-        raise TransportError(str(exc), kind=exc.kind) from exc
-    except OSError as exc:
-        raise TransportError(
-            f"{endpoint.host} could not be resolved: {network_failure(exc)}"
-        ) from exc
 
 
 def build_client() -> httpx.AsyncClient:
@@ -990,11 +986,11 @@ def pinned_client(timeout: httpx.Timeout) -> httpx.AsyncClient:
     It follows no redirect: one would re-send the credential to whatever host
     the response names.
     """
-    return httpx.AsyncClient(
+    return outbound_client(
+        AddressPolicy.USER_NAMED,
         timeout=timeout,
-        follow_redirects=False,
         headers=IDENTITY_ENCODING_HEADERS,
-        transport=pinned_transport(verify=shared_tls_context()),
+        verify=shared_tls_context(),
     )
 
 
@@ -1072,110 +1068,6 @@ async def exchange(
     finally:
         if client is None:
             await http.aclose()
-
-
-def pinned_transport(**kwargs: Any) -> httpx.AsyncHTTPTransport:
-    """An HTTP transport whose pool dials the address the policy checked.
-
-    Without it the dial is a second lookup, which a rebinding name answers
-    differently. TLS still verifies the original host name.
-    """
-    return transport_dialling_with(_PinnedNetworkBackend, **kwargs)
-
-
-def transport_dialling_with(
-    dialler: type[DelegatingNetworkBackend], **kwargs: Any
-) -> httpx.AsyncHTTPTransport:
-    """An HTTP transport whose pool opens its connections through ``dialler``.
-
-    httpx has no hook for its pool's network backend, so it is replaced, and
-    missing internals raise. An explicit transport also ignores ``HTTP_PROXY``, a
-    destination nothing validated.
-    """
-    transport = httpx.AsyncHTTPTransport(**kwargs)
-    pool = getattr(transport, "_pool", None)
-    backend = getattr(pool, "_network_backend", None)
-    if pool is None or backend is None:
-        raise RuntimeError("httpx no longer exposes the connection pool this address check needs")
-    pool._network_backend = dialler(backend)
-    return transport
-
-
-class DelegatingNetworkBackend(httpcore.AsyncNetworkBackend):
-    """A pool's own network backend, for a subclass to check what it dials."""
-
-    def __init__(self, inner: httpcore.AsyncNetworkBackend) -> None:
-        self._inner = inner
-
-    async def connect_tcp(
-        self,
-        host: str,
-        port: int,
-        timeout: float | None = None,
-        local_address: str | None = None,
-        socket_options: Any = None,
-    ) -> Any:
-        """Dial as the wrapped backend does."""
-        return await self._inner.connect_tcp(
-            host,
-            port,
-            timeout=timeout,
-            local_address=local_address,
-            socket_options=socket_options,
-        )
-
-    async def connect_unix_socket(
-        self,
-        path: str,
-        timeout: float | None = None,
-        socket_options: Any = None,
-    ) -> Any:
-        """Open a unix socket; nothing here resolves, so nothing is checked."""
-        return await self._inner.connect_unix_socket(
-            path, timeout=timeout, socket_options=socket_options
-        )
-
-    async def sleep(self, seconds: float) -> None:
-        """Delegate a retry backoff to the wrapped backend."""
-        await self._inner.sleep(seconds)
-
-
-class _PinnedNetworkBackend(DelegatingNetworkBackend):
-    """Dial a checked name at its checked addresses, and refuse any other."""
-
-    async def connect_tcp(
-        self,
-        host: str,
-        port: int,
-        timeout: float | None = None,
-        local_address: str | None = None,
-        socket_options: Any = None,
-    ) -> Any:
-        """Try each validated address in the resolver's order, within one connect budget."""
-        pinned = pinned_addresses(host)
-        if not pinned:
-            raise UncheckedTarget(
-                f"{host} was not checked before it was dialled, so it will not be dialled"
-            )
-        deadline = None if timeout is None else time.monotonic() + timeout
-        failure: Exception | None = None
-        for address in pinned:
-            remaining = None if deadline is None else deadline - time.monotonic()
-            if remaining is not None and remaining <= 0:
-                break
-            try:
-                return await self._inner.connect_tcp(
-                    address,
-                    port,
-                    timeout=remaining,
-                    local_address=local_address,
-                    socket_options=socket_options,
-                )
-            except Exception as exc:
-                failure = exc
-        if failure is None:
-            raise UncheckedTarget(f"{host} could not be reached within its connect budget")
-        raise failure
 
 
 async def _discover_modern(transport: StreamableHttpTransport) -> Handshake:

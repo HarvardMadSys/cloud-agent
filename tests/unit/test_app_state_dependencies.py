@@ -1,4 +1,4 @@
-"""The dependencies that only read ``app.state`` resolve on the event loop.
+"""The dependencies that only read the application's services resolve on the event loop.
 
 FastAPI awaits an ``async def`` dependency in place and sends a plain ``def``
 one through ``run_in_threadpool``: a hop to a worker thread and back, holding
@@ -23,9 +23,11 @@ from __future__ import annotations
 import inspect
 from types import SimpleNamespace
 
+from tests.support.services import application
+
 from cloud_agent.api import deps
 
-#: Each reads ``app.state`` and does nothing else.
+#: Each reads one service and does nothing else.
 APP_STATE_PROVIDERS = (
     deps.get_storage,
     deps.get_owner_directory,
@@ -40,18 +42,21 @@ def test_an_app_state_provider_is_a_coroutine_function() -> None:
     plain = [p.__name__ for p in APP_STATE_PROVIDERS if not inspect.iscoroutinefunction(p)]
     assert not plain, (
         f"{plain} are plain defs: FastAPI runs them on the threadpool, a thread "
-        "hop on every request that depends on one, only to read app.state. Keep them "
+        "hop on every request that depends on one, only to read a service. Keep them "
         "async def; a caller outside Depends uses the plain def accessor beside it."
     )
 
 
 async def test_a_direct_caller_reads_what_a_route_is_handed() -> None:
     """Each accessor is its provider without the coroutine, never a second reading."""
-    state = SimpleNamespace(storage=object(), owners=object(), http=object())
-    request = SimpleNamespace(app=SimpleNamespace(state=state))
+    app = application(storage=object(), owners=object(), http=object())
+    services = app.state.services
+    request = SimpleNamespace(app=app)
 
-    assert await deps.get_storage(request) is deps.app_storage(request) is state.storage
+    assert await deps.get_storage(request) is deps.app_storage(request) is services.storage
     assert (
-        await deps.get_owner_directory(request) is deps.app_owner_directory(request) is state.owners
+        await deps.get_owner_directory(request)
+        is deps.app_owner_directory(request)
+        is services.owners
     )
-    assert deps.app_http_client(request) is state.http
+    assert deps.app_http_client(request) is services.http

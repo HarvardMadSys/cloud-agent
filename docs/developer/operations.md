@@ -48,42 +48,55 @@ Replace every `<...>` placeholder before running a command.
 
 ## The admin Overview
 
-**Admin** opens on the **Overview** (`/admin`), the first admin section. Each
-card links to the page where an administrator acts on it:
+**Admin** opens on the **Overview** (`/admin`), the first admin section.
 
-- **Waiting for approval**: how many sign-up applications wait and how long
-  the oldest has waited. **Review** opens Users filtered to waiting
-  applications.
-- **Failed turns**: turns created in the last 24 hours that ended failed,
-  linked to Activity filtered the same way. A turn that is still running is
-  counted once it fails. The turns a Fork copied from its source are not
-  counted, because they ran in the source. Activity's **Turns** leaves them out
-  too; the Fork's session page lists them, each linked to the original.
-  **Sessions** lists a Fork by its own turns. It lists a Fork without any as
-  well, unless a turn result is selected.
-- **Servers**: how many are online, the ones that are not, and the five leases
-  that end first, linked to Servers.
-- **Top token users**: the accounts with the most reported tokens over the
-  last 7 days, with the Usage page's "Not final" note while counts can still
-  change, linked to Usage for the same week. Each account is named as Users
-  names it and opens Users at that account.
-- **Security checklist**: the checks below, each **Passed**, **Warning** or
-  **Failed**, with a line saying what it found and a link to the place that
-  fixes it. Passed checks stay listed.
-- **Sensitive actions**: the six latest taken by an administrator or with
-  break-glass access, each linked to the Audit log filtered to its account or
-  target. The actions are listed once, as `SENSITIVE_ACTIONS` in
-  `cloud_agent/domain/audit.py`: suspensions and withdrawn access, deletions,
-  role and team-owner changes, signup domains, settings, server removal and
-  lease policy. Approvals, notes, sandbox controls and reads of stored data
-  stay on the Audit log only.
+**Needs attention** has one line for each thing to act on, with a button that
+leads to where it is dealt with. When there is nothing, it says so on one line.
+The lines come in this order: the queue alarm, people who wait for approval,
+what has failed, then warnings.
 
-`GET /admin/agent/overview` returns the waiting count, the oldest submission,
-the failed-turn count and the sensitive actions in one read. The servers come
-from the Servers routes. `GET /admin/agent/overview/top-users` returns the top
-token users with the week it counted, which ends when it is read. Its numbers are
-the Usage page's for that week. Each card loads on its own, so a card whose read
-fails shows the error and **Retry** while the others still show their numbers.
+| Line | When | Leads to |
+|---|---|---|
+| The queue alarm | Turns are not starting, or servers keep failing to restore sandboxes that a message waits for | Servers, Settings or Sandboxes, by the cause |
+| People waiting | At least one sign-up application waits; up to three are named, with how long the first has waited | Users, filtered to them |
+| A server | It is offline, needs attention, has no compatible agent or did not start | The server |
+| Failed turns | Turns created in the last 24 hours ended failed; the server that had the most is named | Activity, filtered to them |
+| A lease | Its renewal was refused, or it ends within three days and is not renewed on its own. Red under 24 hours | The server |
+| A server operation | It stopped, may not have finished, or has not moved for six hours | The server |
+| Not set up | A group of settings that the deployment needs is not complete | Settings |
+| A security check | It failed. A missing alert webhook is named too | The setting that fixes it |
+| A sandbox deletion | It was requested over six hours ago and has not finished, or its automatic retries stopped | The sandbox |
+| Audit log writes | Some were lost in the last 7 days | Audit log |
+
+More than three servers become one line with their count, and so do more than
+three leases. Of the sandbox deletions the three oldest have a line each, and
+one line below them counts the rest. When one of the three finishes, the next
+takes its place.
+
+Below it are six figures, each linked to its page: turns running, sandboxes,
+servers online, and the turns, tokens and estimated cost of the last 7 days. A
+turn that is still running is counted as failed once it fails. The turns a Fork
+copied from its source are not counted, because they ran in the source.
+Activity's **Turns** leaves them out too; the Fork's session page lists them,
+each linked to the original. **Tasks** lists a Fork by its own turns. It
+lists a Fork without any as well, unless a turn result is selected.
+
+Then come four parts: turns per day, the most active users, the five leases that
+end first, and the five latest changes from the Audit log, with the old and the
+new value where the record has them. **Security checklist** at the foot opens to
+the checks below.
+
+`GET /admin/agent/overview` returns the people waiting, the turns running and
+waiting, the failed turns and the unfinished sandbox deletions. The latest changes
+are the Audit log's with `kind=change`, which leaves out reads of stored data.
+Everything else comes from the read of the page it belongs to: Servers, Sandboxes,
+Settings, and Usage for the last 7 days. The sums of a week take longest, so nothing waits for them. When a read
+fails, the rest of the page still shows, with a notice and **Try again** under
+the title.
+
+A page that was open before an update still asks for what the former Overview
+showed: `sensitive_events`, and `GET /admin/agent/overview/top-users`. Both stay
+for now and will be removed.
 
 ### The security checklist
 
@@ -102,7 +115,7 @@ the facts it is worded from. The checks and when each fails are listed once, in
 
 The response never holds a secret. For a secret setting it says only whether
 it is set; for a short credential, only its name. Required setup that is
-missing, such as the host and worker signing key, is not repeated here: the
+missing, such as the server signing key, is not repeated here: the
 setup notice at the foot of every admin page names it.
 
 ## Admin Settings
@@ -113,7 +126,7 @@ and workspace limits, and sandbox archives, stored in the Agent database. It is
 operator access: grant `agent.admin` only to people you trust to operate the
 deployment, because it edits the host signing key, the account settings
 (sign-up, approval, mail transport, administrator addresses) and the GitHub API
-URL that GitHub credentials are sent to. Saved credentials stay write-only.
+address that GitHub credentials are sent to. Saved credentials stay write-only.
 
 ### Editing settings
 
@@ -140,16 +153,17 @@ Each section of **Sandbox defaults**, **Sandbox archives**, **CloudLab
 defaults**, **Chameleon defaults** and **Auto-scaling** is read-only until you
 choose **Edit**. Change its fields, select **Review changes**, check the current
 and proposed values, then choose **Apply changes**. A row that holds one choice
-has no **Edit**: choose an agent's version under **Agent versions**, or the
-**SSH key** every server signs in with, then **Review change**. **Update**,
-**Install**, **Retry** and **Roll back** open the same review. When the server
-refuses a save, the review stays open and says why; **Back to editing** keeps
-the drafts. Accounts and SSH
+has no **Edit**: choose the **SSH key** every server signs in with, then
+**Review change**. When the server refuses a save, the review stays open and
+says why; **Back to editing** keeps the drafts. **Admin → Agents** holds each
+agent's version for new tasks: a choice in its menu, **Update**, **Install**,
+**Retry** and **Go back** each ask first, and say in that dialog why the server
+refused. Accounts and SSH
 keys, **Server setup**, provided models and the GitHub App are saved when you
 add or change them, without a review.
 
-The control plane builds sign-in callbacks and emailed links from **Web app
-URL**, never from the address a request came to. When it names another origin
+The control plane builds sign-in callbacks and emailed links from **Web
+address**, never from the address a request came to. When it names another origin
 than the one the console is open at, the field and the review say so. Saving is
 still allowed, because the console may be open at another address of the same
 app.
@@ -160,9 +174,13 @@ explains the setting. The setting's definition names that section as its `guide`
 (`page.md#section` under `docs/developer`), and a test checks that the section
 exists, so renaming a heading means updating the settings that link to it.
 
+**Search settings** finds a setting by its name, its description or its key. A
+renamed setting is still found by the name it had before (`former_label` in its
+definition).
+
 A saved credential is sent only where it was entered for. The SMTP password
 goes with the SMTP host, port and security, and the provider sign-in
-**Application secret** with the **Inference Base URL**: while one is saved, a
+**Application secret** with the **Base URL**: while one is saved, a
 change to where it goes must replace it, or remove it, in the same save. The
 editor asks for it at the credential's field before the review, and the API
 refuses such an update with `422 invalid_setting` naming the credential.
@@ -171,10 +189,32 @@ Entering the same value again is enough.
 The API is `GET /admin/agent/settings` and `PUT /admin/agent/settings` with a
 partial body such as `{"settings": {"max_attempts": 3}}`. Add
 `"expected_revision"` with the `revision` you read to have the write refused with
-409 if someone saved in the meantime. The editor always sends it. After a 409 it
-reads the settings again and, unless one of your own changes was made elsewhere
-too, saves at the new revision. Writes appear
-in the Audit log.
+409 if someone changed one of the same settings in the meantime. The editor always
+sends it. After a 409 it reads the settings again and, unless one of your own
+changes was made elsewhere too, saves at the new revision. `null` returns a setting
+to its default and removes the saved value. Writes appear in the Audit log.
+
+`PUT /admin/agent/configuration` saves changes to several documents together, or
+none of them: `application`, `servers` (the settings of every server and the
+server for new sandboxes) and `server` (one server's own settings and its turns
+at once, with `host`). Each names in `reviewed_revision` the revision its changes
+were reviewed against, and in `reviewed` that of each setting that was reviewed
+at another one, such as `{"slots": 9}`. `note` is recorded as the reason:
+
+```json
+{"note": "Builds ran out of memory",
+ "documents": [
+   {"document": "servers", "reviewed_revision": 7, "changes": {"sandbox_memory_mib": 8192}}]}
+```
+
+Two administrators who changed different settings both succeed. A setting that
+somebody else changed since the review is answered with
+`409 configuration_changed`, its value, who changed it and when. The audit
+records of the revisions in between say so; where one is missing, every setting
+that was reviewed before it is a conflict. `422 settings_refused` names every
+setting that cannot be saved. Nothing is saved in either case.
+`503 settings_saved_not_loaded` means that the changes are saved, and that the
+process that answered cannot decrypt a saved secret.
 
 Listeners pick up saved changes every five seconds; a setting's summary says so
 when a change waits for more than that. The web server reads the public
@@ -203,7 +243,7 @@ When a release narrows what a setting accepts, a saved value it refuses does not
 stop the listeners. Each logs `saved setting not applied as stored: …` once per
 settings revision, naming the key but never the value, and uses the built-in
 default. A signing key, encryption key or service token below a new minimum
-length stays in use until you replace it. A GitHub API URL that is not HTTPS,
+length stays in use until you replace it. A GitHub API address that is not HTTPS,
 or carries a user name, password, query or fragment, is kept instead of the
 default, which would send GitHub credentials somewhere you never chose: GitHub
 stays unavailable until you replace it. Save another
@@ -350,10 +390,11 @@ and Firefox keep at most 180 for one site) or more than 512 query parameters
 There are two request logs:
 
 - **Each listener's uvicorn access log**, in its container's log, for example
-  `docker compose logs control-plane`. It has every request: those the hosts
-  send over their tunnels and those the web app's server sends, which never pass
-  the edge, as well as the browsers'. With `AGENT_LOG_FORMAT=json` its lines are
-  JSON too.
+  `docker compose logs control-plane`. It has every request, whatever
+  `AGENT_LOG_LEVEL` says: those the hosts send over their tunnels and those the
+  web app's server sends, which never pass the edge, as well as the browsers'.
+  Its lines are in the format of the service's other lines, text or JSON, as
+  `AGENT_LOG_FORMAT` says.
 - **The edge's access log**, in `docker compose logs edge`. It has only the
   requests browsers send through the edge, in nginx's `main` format: the
   client's `X-Forwarded-For` as the front reported it, the status nginx
@@ -393,6 +434,19 @@ model provider, an MCP server or the alert webhook. Such a line names the method
 the scheme and host, and the status of the answer. The path and the query are
 left out, because they can hold a credential.
 
+A line also names the work that caused it, where the control plane knows it:
+`job_id`, `attempt_id`, `thread_id` (the conversation) and `sandbox_id`. Search
+for one of them to find what a turn or a conversation caused, for example
+`docker compose logs control-plane | grep thread_id=athr_0123456789abcdef`. A
+request that is refused because its caller may not use an id does not get that
+id. One that is refused later, for another reason, has it. An access line
+contains the address that the caller wrote, which can hold any id: read the
+fields after the status, or in JSON the object's own fields.
+
+The services on the servers name the work too. [From a turn to its
+logs](runner-lease-troubleshooting.md#from-a-turn-to-its-logs) finds the lines
+of one turn in every service.
+
 Docker keeps each service's log in json-file files of at most 100 MB, five per
 service, and deletes the oldest. `docker compose logs` shows only what is still
 kept, so ship the logs elsewhere to keep them longer. A service's own `logging`
@@ -408,7 +462,7 @@ The containers of sandboxes are not among them.
 
 ## Sandbox archive storage
 
-**Archive to S3 and delete** writes to the bucket and region of the
+**Archive and delete** writes to the bucket and region of the
 **Sandbox archives** policy ([Sandbox archives](#sandbox-archives)), so it is
 available only while that policy is enabled. While it is disabled, an
 administrator can only discard a sandbox, and a deleted chat's sandbox is retired
@@ -519,7 +573,7 @@ writes and arbitrary SQL, use pgAdmin.
 
 **Admin → Database → Download backup** saves a full backup of the Agent
 database to the administrator's computer. It is off until an administrator turns
-on **Allow database backup download** under **Settings → Operations → Database
+on **Backup download** under **Settings → Operations → Database
 tools**. The
 control plane runs `pg_dump --format=custom` against `AGENT_DATABASE_URL` and
 streams the archive to the browser without writing it to its own disk; the
@@ -591,7 +645,7 @@ Sign in with the email and password you chose. The server definition points to
 when you connect. pgAdmin imports that definition only once, so after changing
 either variable, edit the connection in pgAdmin.
 
-**Private pgAdmin URL** can only select a pgAdmin the deployment names: the
+**pgAdmin, private address** can only select a pgAdmin the deployment names: the
 bundled `http://pgadmin:5050`, or the scheme, host and port of
 `AGENT_PGADMIN_URL` or `AGENT_PGADMIN_BOOTSTRAP_URL` in the control plane's
 environment. Any other saved URL gets 503 without being contacted, because the
@@ -624,7 +678,7 @@ unavailable, check `docker compose logs pgadmin`. Before setup, the container is
 healthy and logs `Waiting for first-time setup in Admin -> Database.`; after
 setup, unreadable bootstrap storage or an unavailable PostgreSQL stops it. A
 setup that cannot write the bootstrap volume is recorded as failed: fix the
-volume and set up again. To turn access off, reset **Private pgAdmin URL**;
+volume and set up again. To turn access off, reset **pgAdmin, private address**;
 removing the profile keeps the volume.
 
 ## What a job does
@@ -774,11 +828,11 @@ in `agent_repo_grants`; reconnecting removes grants the user can no longer reach
 The composer, job creation, claims and workspace reads check repositories
 **as the user** through `/user/installations/{id}/repositories`, and only
 repositories the user can **push** to qualify. The answer is cached per user for
-**GitHub repository cache duration** (60 seconds by default; under Advanced on
-**Admin → Settings → Integrations**). Do not replace this
-check with an installation-token listing: GitHub can report an organization's
-installation to a collaborator who can see only one of its repositories, and the
-installation token would expose the rest.
+the time in **Keep GitHub repository lists for** (60 seconds by default; under
+Advanced on **Admin → Settings → Integrations**). Do not replace this check with
+an installation-token listing: GitHub can report an organization's installation
+to a collaborator who can see only one of its repositories, and the installation
+token would expose the rest.
 
 The user token stays in the control plane, encrypted with
 `AGENT_SOURCE_CONTROL_ENCRYPTION_KEY`. GitHub App user tokens last eight hours,
@@ -798,6 +852,26 @@ pull requests always use the owner's own connection. When the App's OAuth
 credentials and `AGENT_GITHUB_APP_INSTALL_URL` are configured, the composer still
 requires a connection before any repository can be chosen; until then a task
 runs in a [temporary workspace](#temporary-workspaces).
+
+**Withheld repositories.** GitHub can refuse a user who has access, until
+something changes there: the organization requires its single sign-on or admits
+only the addresses on its IP allow list, or the App's installation is suspended.
+None of these is treated as an outage. A new message, a claim and a goal are
+refused with the reason, and **Settings → Integrations** names each such
+organization. After signing in to the organization, the user also has to
+reauthorize GitHub there. GitHub leaves an organization out of the user's
+installations when the user connected without its sign-on, and gives at most its
+number, so the page then says that one is missing without its name. The control
+plane asks for the installations beside the repositories and waits three seconds
+for them. If GitHub does not answer in that time, the repositories are listed
+without that notice and the log has `agent_github_installations_unavailable`. A
+list that lacks only withheld repositories is kept as long as a whole one, until
+the user refreshes it or connects GitHub again. A claim ends its turn in the same
+way when GitHub refuses the App itself the clone token for one of these reasons,
+or for a permission that the installation has not approved. While GitHub does not
+answer or limits the rate, the claim goes back to the queue. An organization with
+an IP allow list has to add the control plane's public address and those of its
+hosts.
 
 **Renamed or moved repositories.** A chat keeps the `owner/name` it started
 with. When GitHub redirects that name, the check follows the one redirect, on the
@@ -835,40 +909,48 @@ App revokes the platform's installation access.
 
 ## Sandbox inventory, resource usage, and controls
 
-The admin **Sandboxes** tab lists every group recorded as running, including
-containers retained between turns; the state filter adds stopped, starting,
-stopping or failed groups, and Fork members share one row. It refreshes every 30
-seconds from `GET /admin/agent/sandboxes` (default `state=running`; `state=all`
-for every state). Search covers titles, repositories, owners, hosts and their
-server names, agent versions and container identifiers, and combines with the
-host and activity filters; unchecking **Auto-refresh** pauses polling. A sandbox's details show its
-member sessions, host, runtime, container identity and lifecycle, but no native
-session identifiers, credentials, prompts or raw container diagnostics.
+The admin **Sandboxes** page lists every group recorded as running, including
+containers retained between turns; Fork members share one row. **Running**,
+**Stopped** and **Removed** choose the list, and **Sort and filter** has the other
+states, the server, the activity and the order. The search covers titles,
+repositories, owners, hosts and their server names, agent versions and container
+identifiers, and combines with the filters, which the page's address keeps. The
+list is read again every 30 seconds from `GET /admin/agent/sandboxes` (default
+`state=running`; `state=all` for every state). The figures above it always count
+the running sandboxes, without those that were removed from the list.
+
+A row opens the page of its sandbox: readings, lifecycle, container identity,
+member tasks, deletion attempts and history, but no native session identifiers,
+credentials, prompts or raw container diagnostics. The menu of a row and of the
+page holds every action below. Each action first reads the sandbox again, says
+what follows, and asks once. The request names the container, generation and last
+activity that were read, so what changed since is refused, and a list that is read
+again meanwhile changes nothing about it.
 
 ### Stopping an idle sandbox
 
-**Stop idle sandbox** stops the shared container for every member of the group
+**Stop** stops the shared container for every member of the group
 and keeps its workspace and native sessions for a later turn. The API checks the
 reviewed container, generation and last activity, and refuses a busy group, a
 group with open terminals, and one whose terminal observations are stale; the
 host repeats the idle check before stopping. When the terminal report is zero,
-missing or older than 90 seconds, the details (and a stop request) ask the owning
-sandbox manager for the group's terminal count directly. An unavailable sandbox
-manager or unknown activity keeps stopping disabled, and the page shows the
+missing or older than 90 seconds, the sandbox's page (and a stop request) asks the
+owning sandbox manager for the group's terminal count directly. An unavailable sandbox
+manager or unknown activity keeps stopping refused, and the question shows the
 recovery step. The request is audited and shown as pending until a host
 observation confirms the stop, so an offline host cannot complete it, and new
 turns wait meanwhile. Stopping neither deletes the container nor frees its disk.
 
 ### Deleting a sandbox
 
-**Archive to S3 and delete** removes a stopped or dead, idle container after its
+**Archive and delete** removes a stopped or dead, idle container after its
 whole retained filesystem (`manifest.json` and `container-rootfs.tar`, with the
 workspace and native session files) has been uploaded to the
 **Sandbox archives** bucket and verified
 ([Sandbox archive storage](#sandbox-archive-storage)). New turns, Fork and
 workspace operations wait while the archive is prepared. An archive over 100 GiB
-is refused, and so is one that the host has no disk space for; the details say
-which. A refusal or a failed upload keeps the container. The host
+is refused, and so is one that the host has no disk space for; the sandbox's
+page says which. A refusal or a failed upload keeps the container. The host
 removes the container only after the object's checksum and length match and the
 receipt is committed; if the host reports the container missing or changed first,
 the request fails for operator review. Once an archive is verified, an uncertain
@@ -879,15 +961,14 @@ across restarts.
 **Delete without archive** removes the same container without uploading
 anything, and needs no bucket. The host still refuses a running, busy or changed
 container, and native resume is marked lost only after the host confirms
-removal. While the host is offline or removed from the pool, the details say so,
+removal. While the host is offline or removed from the pool, the page says so,
 and what ends the wait: the host reconnecting, or being enrolled again. The
 exception is a host whose server its provider confirmed `terminated`: after 10
 minutes of silence, the container is taken as gone with the machine and the
-deletion finishes without it (`host_reclaimed` in the trajectory and audit),
-even after automatic retries have stopped. Because the workspace files and native
-session history cannot be recovered, the red button stays disabled until you type
-the phrase shown, such as `delete 1 sandbox`; the browser then asks once more
-before the request is sent.
+deletion finishes without it (`host_reclaimed` in the sandbox's history and
+audit), even after automatic retries have stopped. Because the workspace files
+and native session history cannot be recovered, the red button stays disabled
+until you type the phrase shown, such as `delete 1 sandbox`.
 
 **Delete without archive** also takes over a request for an archive that waits for
 its turn or for its next attempt, or whose retries have stopped. The host first
@@ -897,7 +978,7 @@ verified, the request for it deletes the container, and the archive stays in S3.
 
 A `cold` sandbox lives only in its
 [checkpoint](#restoring-a-removed-hosts-sandboxes), so
-**Archive to S3 and delete** refuses it. **Delete without archive** deletes it at
+**Archive and delete** refuses it. **Delete without archive** deletes it at
 once, with no host call, once the host it names is gone (removed, forgotten, or
 silent for 30 minutes). One transaction marks it `lost` and deleted, marks its
 chats' native context lost, fails their queued turns and supersedes its
@@ -905,7 +986,7 @@ checkpoint receipts (`checkpoint_only`), so the chats cannot continue and the fi
 in the checkpoint are lost to them. The checkpoint objects stay in S3 under
 the bucket's lifecycle rules; the control plane deletes no objects. Until the
 host is gone, the next message to one of its chats restores it, and
-**Remove stale entry** can hide it.
+**Remove from the list** can hide it.
 
 A sandbox may have no container at all: its first turn failed before the host had
 made one, or its last restore failed. While one of its chats may still continue in
@@ -936,8 +1017,7 @@ enabled. A sandbox that never had a container is deleted 15 minutes after its
 last change. If its host refuses, the wait doubles each time, up to a day. A
 sandbox that another chat still uses is never touched.
 
-**Verify stopped and force delete** recovers a sandbox still recorded as
-running, but only when the owning sandbox manager confirms that the container is
+Both deletions also accept a sandbox still recorded as running, but only when the owning sandbox manager confirms that the container is
 stopped or dead, and idle. On failure, the error names the cause (missing host
 registration, an absent or refused advertised URL, a missing or rejected sandbox
 manager credential, a connection failure, a timeout, or unavailable status), and
@@ -947,8 +1027,7 @@ connection failure, check the
 
 Deletion keeps chat history, memberships, execution records and audit receipts,
 but deleted native sessions cannot resume. Each row shows a deletion as pending,
-failed or deleted, and a finished one leaves the default inventory
-(**Include removed sandboxes** lists it).
+failed or deleted, and a finished one leaves the list (**Removed** has it).
 
 **How requests run.** The control plane works on two requests at a time: one that
 has its sandbox packed and sent to S3, and one of all others. Each kind is
@@ -958,7 +1037,7 @@ answered the last of them but no archive was verified, the request fails, the
 host deletes what it had packed, and you can request either deletion again. Any
 other stopped request stays fenced. After you fix the cause, **Resume deletion**
 starts a new retry window for the same request, keeping its archive or discard
-choice and any verified receipt. The details show each request's attempts (host,
+choice and any verified receipt. The sandbox's page shows each request's attempts (host,
 last confirmed stage, outcome, failure code); this history is best-effort and
 never holds up a deletion.
 
@@ -967,38 +1046,39 @@ during it, the host keeps what it had packed. The packed archive takes disk spac
 and one of the host's four places for pending archives until you choose
 **Resume deletion** or **Delete without archive**.
 
-### Removing a stale entry
+### Removing a sandbox from the list
 
-**Remove stale entry** is available when the owning host has not reported for
-more than 90 seconds. It hides the entry from the default inventory without
-contacting the sandbox manager, so a retired host does not leave an entry that
-can never be cleared. The server refuses it while turns, workspace operations or
-a deletion are active. It keeps every record and deletes nothing:
-no container or file is removed, no archive is made and no disk is freed, so
-restore the sandbox manager connection to finish archival and deletion. Undo it
-with **Include removed** and **Restore to inventory**; a matching host
-observation or new work also brings the entry back. **Remove from inventory** is
-the same reversible visibility control for stopped sandboxes.
+**Remove from the list** hides a stopped sandbox, or one whose owning host has not
+reported for more than 90 seconds, without contacting the sandbox manager, so a
+retired host does not leave an entry that can never be cleared. The server refuses
+it while turns, workspace operations or a deletion are active. It keeps every
+record and deletes nothing: no container or file is removed, no archive is made
+and no disk is freed, so restore the sandbox manager connection to finish archival
+and deletion. **Removed** lists these sandboxes, and **Put back on the list** in
+the menu undoes it; a matching host observation or new work also brings the entry
+back.
 
 ### Batch operations
 
-Select rows, or **Select all visible sandboxes** (only what the current filters
-show), then press an action. Pressing it reads each sandbox's current details
-and lists blockers; nothing is applied yet. The button below
-the list names the action, the number of eligible sandboxes and their owner,
-such as _Archive and delete 2 sandboxes owned by ada@example.edu_, and is red for
-the two deletions. **Delete without archive** also asks you to type
-`delete N sandboxes` first. One confirmation then applies the action to
-the eligible entries, with the same checks as the individual controls, up to
-four at a time. A stop or deletion result means the request was accepted
-(a cold sandbox's deletion is done at once). Skipped and failed entries say why
-and stay selected, and expired reviews and changed containers are refused.
+Tick rows, or the box in the heading (only what the current filters show), then
+press an action in the bar above them. Pressing it reads each sandbox and lists
+those that will be left alone, with the reason; nothing is applied yet. The button
+names the action, the number of eligible sandboxes and their owner, such as
+_Archive and delete 2 sandboxes owned by ada@example.edu_, and is red for the two
+deletions. **Delete without archive** also asks you to type `delete N sandboxes`
+first. **Archive and delete** leaves out a sandbox whose earlier deletion without
+an archive ran out of retries, because the server would go on without one. One
+confirmation then applies the action to the eligible entries, with the
+same checks as for one sandbox, up to four at a time. A stop or deletion result
+means the request was accepted (a cold sandbox's deletion is done at once).
+Skipped and failed entries say why and stay ticked, and expired reviews and
+changed containers are refused.
 
 ### Resource measurements
 
 CPU is occupied cores between Docker samples, memory excludes inactive file
 cache, and network and block I/O show cumulative counters and rates, all for the
-whole shared container. The details also show process and terminal counts,
+whole shared container. The sandbox's page also shows process and terminal counts,
 session capacity, active operations and sandbox age (counted from
 group creation, not container uptime). The sandbox manager samples Docker in the
 background and sends the observations with the heartbeat, each keeping its
@@ -1093,11 +1173,16 @@ Grok Build leaves the subagents it runs in the background out of what it reports
 and Antigravity leaves out all of its subagents. What these two spend by
 themselves between two runs is not counted either.
 
+OpenCode and Kilo figures include the requests of the subagents that the main
+conversation starts. Requests of a subagent's own subagents are not counted.
+
 ### The admin Usage page
 
 **Admin → Usage** reads `GET /admin/agent/usage`. Beside the reported tokens it
 shows:
 
+- **Window.** The last 24 hours, or the last 7, 30 or 90 days, up to now. **Dates…**
+  takes whole UTC days instead, 90 at most; today's part ends now.
 - **Account status.** A ranked user whose account can no longer run agents
   carries the status People shows for it: Suspended, Closed, Access withdrawn,
   Waiting for review or Declined (the response's `accounts`). A user is named
@@ -1109,14 +1194,26 @@ shows:
   UTC days the window touches and narrowed by the user and model filters (the
   response's `provided_cost`). The relay records cost by UTC day, so a window
   that starts or ends during a day counts all of that day, and the page says
-  "whole UTC days" under the cost. It is not a bill, and a turn on an owner's
-  own connection is not in it. A selection narrowed by agent or repository has
-  no cost, because the relay records neither. The cost's change is from as many
-  whole UTC days just before its own (`provided_cost.previous`): the window
-  before a window that starts during a day ends in that day, so comparing with
-  it would count that day on both sides. The page shows the cost, and a cost
-  column in both rankings, only where the relay recorded a request on either
-  set of days.
+  "whole UTC days" under the cost. `provided_cost.by_day` has the cost and the
+  requests of each of these days, and today's so far. A request of a model
+  without a listed price is recorded at no cost. `unpriced_requests` counts
+  these requests, in total and for each day. It goes by the prices listed now,
+  so it leaves out a model that got a price since, one taken off its
+  connection, and a request on the same day as a priced one of the same
+  account, model and connection. It counts a model that was listed at a price
+  of zero and is listed without one now. Where no request of a day or of the
+  window has a price, the page shows a dash and the number of requests instead
+  of a cost of zero. Where only some have none, it says how many, for a day in
+  the chart's reading and for the window under the figures, and each ranking
+  says behind its information icon that a cost there can leave some out. The
+  cost is not a bill, and a turn on an owner's own connection is not in it. A
+  selection narrowed by agent or repository has no cost, because the relay
+  records neither. The cost's change is from as many whole UTC days just before
+  its own (`provided_cost.previous`): the window before a window that starts
+  during a day ends in that day, so comparing with it would count that day on
+  both sides. The page shows the cost, a cost column in both rankings and
+  **Cost** in the chart of days only where the relay recorded a request on
+  either set of days.
 - **Change from the window before.** A percentage (a multiple such as `10×`
   at tenfold), or, when the previous value is below a tenth of the current one,
   the previous value itself (`from 7`), with the change in its tooltip: a
@@ -1128,8 +1225,8 @@ shows:
   shows, unshortened. The cost column's header names the whole UTC days it
   covers, since the other columns count the window. The response ranks the 20
   largest users and models and adds up the rest as Other; when it did, the
-  button says it downloads the shown rows (**Download shown users as CSV**),
-  and the file has those rows and Other.
+  tooltip of the ranking's **CSV** button says so, and the file has the rows
+  shown and Other.
 
 ## Operation measurements
 
@@ -1163,6 +1260,30 @@ can override who controls it. The page uses
   decides, and the deployment may still be collecting. **Measurement
   unavailable** means profiling is disabled on the control plane
   (`AGENT_OPERATION_PROFILING_MODE=disabled`, or an invalid value).
+
+### The stages of every startup
+
+Every turn records the stages of its startup, whether or not measurement is on.
+The page above does not read them. A runner reports them as events of the type
+`stage`, if the claim says that the control plane reads them:
+
+| Field | Meaning |
+|---|---|
+| `ended`, `began` | The stage that ended and the one that began, at the event's `occurred_at` |
+| `state` | `failed` or `stopped` for a stage that did not end well |
+| `facts` | On the end of `startup`: the path of the start (`startup_path`), and what it did to the container, the agent's process and the workspace (`container_action`, `resident_action`, `workspace_action`) |
+| `within`, `stages` | The stages that ran inside the one named, each with its `name`, `started_at` and `duration_ms`. Its own `within` is the place in the list of the one it ran inside |
+
+`startup` lasts from the claim until the prompt has reached the agent. The
+runner's stages follow one another inside it, and a new chat's `clone` runs
+beside them. The stages inside `supervisor_acquire` and `resident_start` are the
+sandbox manager's, also those of a call that failed. A stage holds no output, no
+error text and no container id. One that began and never ended is where the
+turn's process died.
+
+These events bring no upload before the prompt, and nothing waits for them: they
+go with the turn's next event, or by themselves after five seconds. The names
+are in `cloud_agent_shared/trajectory/stages.py`.
 
 ## Reading a task's recorded events
 
@@ -1200,7 +1321,7 @@ its target (`target_type`, `target_id`) and the user it affected
   deletes no audit row.
 - **Outcome** is `applied`, `refused`, `failed`, `replayed`, or `requested` for
   work that runs later. A requested sandbox deletion or compute operation
-  carries its final result; the worker's steps are in the sandbox's trajectory.
+  carries its final result; the worker's steps are in the sandbox's history.
   Removing a server deletes its operations and keeps their results. One that
   had not ended is kept as `cancelled`, but the release of a server already
   gone as `applied`. While a compute operation runs, `progress_at` is when it
@@ -1219,16 +1340,24 @@ its target (`target_type`, `target_id`) and the user it affected
   `%` and `_` taken literally. `since=` and `until=` bound `created_at` (from,
   inclusive; until, exclusive). Every filter is a condition on the row, so
   `before` pages the same filtered list. The page keeps its filters in the
-  address bar and asks for whole days in the viewer's time zone.
-- **Changes.** An opened row shows a change field by field, before and after,
+  address bar, with `entry=<id>` for the entry that is open, so a link opens
+  the same rows and the same entry. It asks for the last 24 hours or 7 days, or
+  for whole days in the viewer's time zone.
+- **Changes.** An opened entry shows a change field by field, before and after,
   with the raw `details` one click away. A change to the configuration
-  (application, server and archive settings, compute defaults, the SSH key and
-  autoscaling) is saved in one transaction with its row, which holds the fields
-  that changed as `changes: {field: {previous, value}}`. Of a secret it says
-  only whether it was set, replaced or cleared, and a text over 4,096
-  characters is cut there, with its length and a hash. A save that changes no
-  value adds no row, except for autoscaling, whose every save starts a new
-  revision.
+  (application, server and archive settings, the server for new sandboxes, a
+  server's turns at once, compute defaults, the SSH key, the Server setup values
+  and autoscaling) is saved in one transaction with its row, which holds the
+  fields that changed as `changes: {field: {previous, value}}` and the new
+  `revision` of what was changed. When the row cannot be written, the change
+  stands and its revision is missing among the rows. Of a secret it says only
+  whether it was set, replaced or cleared, and a text over 4,096 characters is
+  cut there, with its length and a hash. A save that changes no value adds no
+  row and raises no revision, except for autoscaling, whose every save starts a
+  new revision.
+  Values imported from a server's environment at its first contact are recorded
+  as a service's change, by `service:host-settings-import`, and the turns at once
+  that auto-scaling sets by `service:cloudlab-autoscaling`.
 - **Export.** The page's export reads the same route a page of 100 at a time
   and writes the rows the filters match, newest first, as CSV or JSON, each
   with the sentence the page shows. It stops at 5,000 rows and says whether
@@ -1326,8 +1455,8 @@ licensed under CC BY 4.0, which requires attribution. Read
 [Open-Meteo's terms](https://open-meteo.com/en/terms) before you offer it. A
 commercial deployment must turn it off.
 
-**Turning it off.** It is on by default. Turn off **Local weather for the
-mascot** under **Admin → Settings → General → Mascot**. The control plane then
+**Turning it off.** It is on by default. Turn off **Local weather**
+under **Admin → Settings → General → Mascot**. The control plane then
 calls Open-Meteo for nobody, and `weather_enabled` in `GET /v1/agent/config` is
 false, so the web app does not show it.
 
@@ -1374,7 +1503,7 @@ Source: [`startEditor.ts`](../../apps/frontend/src/components/features/agents/vs
 
 ### Extensions
 
-Owners can use the VS Code extensions listed in **VS Code extensions**, under the
+Owners can use the VS Code extensions listed in **Extensions**, under the
 switch for VS Code: `publisher.name` for one, `publisher` for all of a
 publisher's, or `*` for any, separated by commas. The **Extensions** view
 recommends each one named. An installed extension that leaves the list stops
@@ -1441,7 +1570,7 @@ OAuth or an upstream session. Memory writes and Web Search admission also check
 the residency inside their transactions.
 
 What a sandbox can make the relay hold at once is bounded (`_LIMITS` in
-`api/mcp_relay.py`). Once its credential is accepted, and before any of its body
+`relays/mcp/relay.py`). Once its credential is accepted, and before any of its body
 is read, a request takes one of 64 places per residency, 250 per person and 1,000
 in all, and keeps it until the sandbox has read the answer. A body is at most 4 MiB and 250,000 JSON values, or it is answered
 `413`; 4 MiB of ordinary JSON, such as a list of tools, hold up to 144,000. Its
@@ -1494,6 +1623,17 @@ without a token. A server that has none signs in at its own origin, as MCP
 servers did before the revision 2025-06-18. Where the authorization server
 registers clients, the platform registers one: without a secret if the server
 lists `none`, else with the secret that the server issues.
+
+A sign-in asks for the scopes that the server's metadata names at that time, or
+else the authorization server's, and registers the client for the same ones.
+It adds `offline_access`, with `prompt=consent`, where the authorization server
+lists that scope: such a server gives a refresh token only for it. When the
+authorization server sends the browser back with `invalid_scope`, as it may for
+a client that was registered by hand for fewer scopes, the platform sends the
+browser there again at once to ask for less: without `offline_access`, then for
+what the connection was granted before, and then, unless the server's own
+metadata names scopes, for none by name. An authorization server that reports the
+refusal on a page of its own, or as `access_denied`, is not asked again.
 
 The platform offers a server none of the optional protocol capabilities:
 elicitation, sampling, resource subscriptions, tasks or MCP Apps. The one
@@ -1806,6 +1946,14 @@ Chrome DevTools presets drive that browser.
   only 10 seconds. It is recorded as `mcp_server_failed`
   ([Sandbox incidents](#sandbox-incidents)), so the chat shows it and the agent's
   next prompt says it.
+- **Long calls and Stop.** A tool call may take 25 minutes. An answer that takes
+  longer than 15 seconds is sent as an event stream with a comment every 15
+  seconds, because OpenCode ends a request that has received nothing for five
+  minutes. When the CLI gives a call up, as after Stop, the server is sent
+  `notifications/cancelled`; a server that is still starting goes on. A gateway or
+  runner of an earlier version that is still up does neither. When a server says
+  that its tools changed, the gateway asks for them again the next time a CLI
+  lists them.
 - **Pictures.** A CLI sends every picture of its chat again with each model
   request, and the model relay takes 32 MB. So the gateway sends a tool's picture
   of more than 256 KiB in base64 to the MCP relay (`cloud_agent/smaller_picture`),
@@ -1972,7 +2120,7 @@ identity by itself.
 
 **Sandbox manager credential.** Each host has its own
 `AGENT_SANDBOX_MANAGER_TOKEN`, which no other host's sandbox manager accepts. The
-control plane derives it from the host and worker signing key and the host's
+control plane derives it from the server signing key and the host's
 name, and server setup writes it into the host's `.env`. It authorizes file,
 terminal, Git and session-lifecycle calls, is not a claim credential, and never
 enters a chat container. After the signing key changes, every host must be set up
@@ -1995,7 +2143,7 @@ administrator can skip registering the App by hand: **Admin → Settings →
 Integrations → Create the GitHub App** opens a setup page that posts a
 manifest to GitHub (GitHub's
 [App-manifest flow](https://docs.github.com/en/apps/sharing-github-apps/registering-a-github-app-from-a-manifest)).
-The control plane builds the manifest from **Web app URL**: the connect
+The control plane builds the manifest from **Web address**: the connect
 callback below, the permissions under _App permissions_, and no webhook. The
 administrator picks the App's name, an organization they manage or their own
 account, and whether any account may install it (users who install it on
@@ -2003,7 +2151,7 @@ their own accounts need that). GitHub sends the browser back to
 `/admin/settings/github-app` with a one-time code, and the control plane
 exchanges it at `POST /app-manifests/{code}/conversions` and saves the App ID,
 client ID and secret, private key and installation URL in **one** settings
-write, with the App's bot as **Agent commit co-author** when GitHub names it.
+write, with the App's bot as **Commit co-author** when GitHub names it.
 The state is single-use and bound to the administrator, and the audit trail
 records `agent.source_control.github_app_created` and, for the settings write,
 `agent.settings.update`, both without a secret. Replacing
@@ -2042,7 +2190,7 @@ service user, with `chmod 600`. Alternatively, save an inline PEM in Admin
 Settings: it is encrypted and takes precedence over the mounted file. An inline
 `AGENT_GITHUB_APP_PRIVATE_KEY` is imported once, like the other initial imports.
 
-**The saved GitHub App ID decides whether GitHub is configured.** It is imported
+**The saved App ID decides whether GitHub is configured.** It is imported
 once from `AGENT_GITHUB_APP_ID`. The key path always has a default, and
 `/dev/null` is mounted there when there is no App. With the App ID set, a key
 that cannot be loaded (missing, empty, unreadable or invalid) does not stop the
@@ -2055,7 +2203,7 @@ control plane (issue #47):
 - The log has one `ERROR` event, `source_control_load_failed`, with a `reason`
   (`key_file_unreadable`, `key_missing`, `key_invalid`, `api_url_unusable`,
   `unexpected`) and, for a file, its path and the OS error. It repeats only when
-  the reason changes. `api_url_unusable` means the GitHub API URL is not an
+  the reason changes. `api_url_unusable` means the GitHub API address is not an
   `https://` address without a user name, password, query or fragment: every
   App request carries a credential, so none is sent until the URL is replaced.
   Queued jobs that cannot start also fire the `queue_not_starting` alert.
@@ -2260,7 +2408,7 @@ To turn it on:
    as well. `permitopen` limits only local TCP forwards: without the block, the
    key could still reach Unix sockets on that machine and listen on its
    loopback.
-4. Set **Agent commit co-author** under **Admin → Settings → Integrations**
+4. Set **Commit co-author** under **Admin → Settings → Integrations**
    (initially `AGENT_GITHUB_COAUTHOR`) to the App bot's noreply address.
 
 Nothing on the platform scans what goes through the relay; branch protection,
@@ -2358,7 +2506,7 @@ host network rules installed and read back. The equivalent by hand:
 ```bash
 # The image carries exactly the source-reviewed pins, which change together
 # with SHARED_SANDBOX_RUNTIME_PINS. Other agent versions are installed from
-# Admin -> Settings -> Agent versions, without a rebuild.
+# Admin -> Agents, without a rebuild.
 docker build -f deploy/sandbox/Dockerfile.agent-sandbox \
              -t freeinference-cloud-agent-job:latest .
 
@@ -2379,17 +2527,17 @@ sharding.
 | `AGENT_SANDBOX_BACKEND` | `kata` | Deploy refuses `kata` until the host has the shim and a real container proves it gets its own kernel. `container` is an explicit shared-kernel downgrade. |
 | `AGENT_SANDBOX_IMAGE` | required | Image built from `Dockerfile.agent-sandbox`, or an equivalent deployment-owned image |
 | `AGENT_RUNTIME_DOWNLOAD_NETWORK` | `bridge` | Docker network for the download step of an agent update from Admin Settings. Only npm runs there, with package scripts off and `/bin/false` as its script shell, or, for a vendor's release such as Muse Code, `curl`, which fetches only the HTTPS file pinned by digest: under the sandboxes' runtime on `bridge`, and on Docker's default runtime on any other network, which a Kata guest may not be able to use; the scripts and the check run with no network, under the sandboxes' runtime |
-| `AGENT_RUNTIME_REGISTRY_URL` | public npm | Registry for agent updates until the host's first heartbeat answer; after that, **Agent package registry** in Admin → Settings → Agent versions. pi updates come from `@earendil-works/pi-coding-agent`, so a private mirror must carry it as well as the image's `@mariozechner` package |
+| `AGENT_RUNTIME_REGISTRY_URL` | public npm | Registry for agent updates until the host's first heartbeat answer; after that, **Package registry** in Admin → Settings → Compute. pi updates come from `@earendil-works/pi-coding-agent`, so a private mirror must carry it as well as the image's `@mariozechner` package |
 | `AGENT_EGRESS_CHAT_NETWORK_POOL` | required | This deployment's RFC1918 IPv4 pool, one `/29` per active group bridge. Keep it disjoint from every other deployment's pool on the machine (of two that overlap, the host rules refuse the one installed later) and from the host's Docker, VPN and private-service routes |
 | `AGENT_EGRESS_DNS_SERVER` | required | The one IPv4 resolver sandboxes may use, on TCP and UDP 53, and the only exception to the protected ranges. Not loopback, and not inside the pool; see [Choosing the resolver](#choosing-the-resolver) |
 | `AGENT_EGRESS_PROTECTED_CIDRS` | none | Extra IPv4 blocks to refuse on top of the built-in ranges, such as an institution's services on public addresses. It can only add protection. Set the same value on the control plane, whose SSH server and model connection checks and MCP connections refuse these blocks too |
 | `AGENT_RELAY_NETWORK` | derived | Where lifecycle finds the MCP relay: `<COMPOSE_PROJECT>-agent-relays`. It must exist and be `internal`, and no sandbox group joins it. Set it only to name an existing network |
 | `AGENT_RUNNER_HOST` | host name | The enrolled execution environment that the admin placement switch picks between; `sandbox_host.sh` fills it from the host's name. After enrollment the persisted credential decides identity, so editing it renames nothing. Unset keeps the host out of the pool |
 | `AGENT_PHYSICAL_HOST` | `hostname -s` | Display-only name of the physical server. The admin inventory groups hosts by it, and Activity and a turn's page show it where they name a host, with the host ID on hover. Set it explicitly when invoking Compose directly |
-| `AGENT_HOST_SLOTS` | `3` | Turns at once until an admin sets a number on the Servers page; 2 to 128 |
+| `AGENT_HOST_SLOTS` | `3` | Turns at once until an admin sets a number in the server's settings; 2 to 128 |
 | `AGENT_RETAINED_DOCKER_DATA_ROOT` | `/var/lib/docker` | Expected daemon `DockerRootDir`. Keep the default; see [Retained Docker storage](#retained-docker-storage-on-a-host) |
-| `AGENT_HOST_STORAGE_PROBE` | `overlay_root` | Probe behind the Servers page's Storage column; `off` turns it off. See [How full is the sandbox storage?](#how-full-is-the-sandbox-storage) |
-| `AGENT_STORAGE_MIN_AVAILABLE_MIB` | `5120` | Bootstrap value for **Storage reserve for new sandboxes**, replaced by the admin setting after the first settings heartbeat. Below it, the host claims only turns of sandboxes it already holds; new chats and restores wait or go to another host. It is an admission guard, not a disk quota |
+| `AGENT_HOST_STORAGE_PROBE` | `overlay_root` | Probe behind the **Storage** figure on a server's page; `off` turns it off. See [How full is the sandbox storage?](#how-full-is-the-sandbox-storage) |
+| `AGENT_STORAGE_MIN_AVAILABLE_MIB` | `5120` | Bootstrap value for **Free disk to keep**, replaced by the admin setting after the first settings heartbeat. Below it, the host claims only turns of sandboxes it already holds; new chats and restores wait or go to another host. It is an admission guard, not a disk quota |
 | `AGENT_SANDBOX_MCP_URL` | derived | Host only: the MCP-only relay URL as this host's sandboxes see it, derived from the MCP tunnel alias. Never point it at the full control API |
 | `AGENT_MCP_TUNNEL_*` | none | MCP-only listener destination and its own restricted SSH key and known-hosts; see `ENVIRONMENT.md` |
 
@@ -2471,7 +2619,7 @@ sudo KATA_STATIC_SANDBOX_RESOURCES=true KATA_DEFAULT_MEMORY_MIB=512 \
   is 2048 MiB), added to every VM on top of its container's limit for the guest
   kernel, its page tables and the Kata agent. The kernel's page descriptors
   alone need 64 MiB of it for every 4 GiB the VM has, so the smallest size that
-  works grows with **Container memory**. The installer refuses less than
+  works grows with **Memory**. The installer refuses less than
   256 MiB: Kata would boot its 2048 MiB default instead.
 
 They go into one drop-in, `config.d/cloud-agent-vm-boot.toml`, which `--check`
@@ -2496,7 +2644,7 @@ times, so only the differences between settings carry over:
   `docker start` returns, so the time to full memory is about the same either
   way. Static sizing buys memory a process can count on from its start, not a
   faster boot.
-- At 4 GiB of **Container memory**, 256 MiB worked with and without static
+- At 4 GiB of **Memory**, 256 MiB worked with and without static
   sizing. At 12 GiB, 512 MiB with hot-plug and 256 MiB with static sizing
   worked, but 256 MiB with hot-plug lost the guest's agent connection about
   50 s after start. Give it about 64 MiB more for every further 4 GiB.
@@ -2573,7 +2721,7 @@ session and CLI process, and members run turns concurrently.
 
 #### Execution slots
 
-Set a host's concurrency on the admin Servers page (**Execution slots**), or with
+Set a host's concurrency in its server's settings (**Turns at once**), or with
 `PUT /admin/agent/runner-hosts/<host>/slots` and `{"slots": N}`; `null` returns
 it to the host's `AGENT_HOST_SLOTS` default (3). The range is 2 (a side chat
 runs beside its parent) to 128. The limit is how many turns the host runs at
@@ -2633,12 +2781,15 @@ the chat is terminal.
 
 #### Removing a server
 
-Open the server's details on the admin Servers page and choose **Remove server**.
-Tick the box and type the server's name to enable **Permanently remove server**;
-the removed records cannot be recovered. Confirming deletes its allocation, nodes, hosts, host settings, capacity history,
-registration tokens, admission holds and compute activity; shared connections,
-deployment profiles, conversations, runs and deleted-sandbox audit records stay.
-First:
+Open the server's page under **Admin → Servers** and choose **Remove server** in the menu beside its
+name. The dialog lists what is on the server and asks for its name. While a host of it is at work,
+this [takes the server out of use](operations-compute.md#recovery-and-release-boundaries) and keeps
+its records: those of a server added by hand are then under **Removed** on the Servers page, with
+**Forget**. Once no host is at work, the same dialog removes the records, which cannot be recovered:
+the server's allocation, nodes, hosts, host settings, capacity history, registration tokens,
+admission holds and compute activity; shared connections, deployment profiles, conversations, runs
+and deleted-sandbox audit records stay. A refusal says in the dialog what holds the records and
+leads to it. First:
 
 1. Release its cloud resources (an attached server without release support can
    be removed once its hosts are disabled).
@@ -2648,7 +2799,7 @@ First:
 3. Clear the default placement pin, running attempts and deployment drains.
 
 Removal also refuses with _The external operation is unresolved_ while the
-server's **Activity** tab shows:
+server's **History** shows:
 
 - an operation still running, or waiting to confirm a provider call: wait for
   it, or stop it;
@@ -2658,8 +2809,8 @@ server's **Activity** tab shows:
 - on a server that was never created, a `discard` that has not succeeded: it
   frees what the acquisition had set aside, such as a public IP. It normally
   ends within seconds. Retry one that stopped. If it keeps waiting or stops
-  again, for example because the provider no longer answers, use **Force
-  removal**;
+  again, for example because the provider no longer answers, tick in the dialog
+  that Cloud Agent should stop freeing it;
 - on a server that never recorded its provider resource, an operation suggesting
   the provider has one: release the server, after checking the provider for a
   resource the request created.
@@ -2681,12 +2832,13 @@ lease end, such as an attached server, stays until you remove it.
 
 A server whose provider cannot confirm its machine is gone, for example because
 the provider now refuses the account's credential, can never be released, so its
-records stay. When you know the machine is gone, use **Force removal**, offered
-under a removal refused for that reason: confirm that the machine is gone, type
-the server's name and choose **Force remove server** (the API adds
-`?force=true` to the same request).
-Nothing is asked of or released at the provider, so delete anything left there
-yourself.
+records stay. When you know the machine is gone, tick **The machine is gone** in
+the dialog of **Remove server**, which has it once no host of the server has
+reported for 10 minutes and its provider does not find the machine, has not
+carried out its release, or cannot be asked for one (the API adds `?force=true`
+to the same request). Otherwise the dialog leads to **Release server**: the
+machine still runs and is billed. Nothing is asked of or released at the
+provider, so delete anything left there yourself.
 
 Cloud Agent records your statement and ends the server as the provider's own
 answer that the machine was terminated would: its waiting operations are
@@ -2695,25 +2847,25 @@ and the sandboxes only the machine held are marked `lost`, failing their chats'
 queued messages with a reason. The records are then removed with the checks
 above, and the Audit log shows the statement as an entry of its own.
 
-For a server that was never created, **Force removal** is offered while its
-`discard` holds the records, whether that is waiting or has stopped. It cancels
-the `discard` and removes the records. A public IP or a lease may then stay
-allocated at the provider, and Cloud Agent keeps no record of it: check there
-and delete it yourself. On Chameleon such an IP carries the description
+For a server that was never created, the dialog offers to stop freeing it once
+its `discard` holds a removal, whether that is waiting or has stopped. This
+cancels the `discard` and removes the records. A public IP or a lease may then
+stay allocated at the provider, and Cloud Agent keeps no record of it: check
+there and delete it yourself. On Chameleon such an IP carries the description
 `cloud-agent allocation <server ID>`.
 
 When the provider's answer to a server's creation was lost, no machine is on
-record, but one may be running and billed. **Force removal** neither looks for
-it nor deletes it: find it at the provider and delete it there, with its
-address and its lease.
+record, but one may be running and billed. Removing the server neither looks for
+it nor deletes it. The dialog asks you to tick that you will: find it at the
+provider and delete it there, with its address and its lease.
 
-Force removal changes nothing while one of the server's hosts reported in the
-last 10 minutes, an operation is running, the server is moving to a replacement
-node, or the default placement pin, a running attempt or a deployment drain
-holds it. If something else still holds the records once the server has ended,
-such as a sandbox deletion still in progress, the server stays recorded as gone
-(_The server is now recorded as gone, but its records were kept_) and an
-ordinary removal finishes once that clears.
+A server is not ended on your word while one of the server's hosts reported in
+the last 10 minutes, an operation is running, the server is moving to a
+replacement node, or the default placement pin, a running attempt or a
+deployment drain holds it. If something else still holds the records once the
+server has ended, such as a sandbox deletion still in progress, the server stays
+recorded as gone (_The server is now recorded as gone, but its records were
+kept_) and an ordinary removal finishes once that clears.
 
 #### Sandbox settings
 
@@ -2721,7 +2873,7 @@ The **Sandbox** tab of **Admin → Settings** holds the sandbox and workspace li
 for every server: turn time limit, repository size limit, container CPU, memory
 and disk, idle timeout, sessions per sandbox, workspace command and file limits,
 and terminal limits (the less common ones under Advanced). The **Sandbox** table
-in a server's details on the Servers page overrides them for that server. The API
+in a server's settings overrides them for that server. The API
 is `PUT /admin/agent/host-settings` and
 `PUT /admin/agent/runner-hosts/<host>/settings` with
 `{"settings": {"<key>": N}}`; `null` clears a key. A server's value wins over the
@@ -2748,14 +2900,14 @@ counts there. A positive disk limit bounds the writable layer with
 **Set a disk limit on servers that run untrusted work.** A Kata sandbox's
 writable layer, workspace and installed files included, shares one disk with
 every other sandbox on the server, so without a limit one tenant can fill it for
-all. Set **Container disk** above 0 once the Docker data root is on XFS with
+all. Set **Disk** above 0 once the Docker data root is on XFS with
 project quotas. It is not enforced, but the control plane and runner log
 `agent_untrusted_sandbox_without_disk_quota` when an unlimited server gets an
-untrusted group, and the Servers page shows **No container disk quota**.
+untrusted group, and the server's page shows **No container disk quota**.
 
 #### Restore points
 
-**Restore points per sandbox** on the same page is how many earlier states of a
+**Restore points** on the same page is how many earlier states of a
 sandbox's files a server keeps, one from before each run. 0, the default, turns
 it off: nothing is saved then. 20 is a good value to turn it on with. A server's
 own value lets you try it on one server first.
@@ -2781,7 +2933,7 @@ works on them. Every agent that shares the files is told in its next prompt.
 The **Sandbox archives** card under **Admin → Settings → Sandbox** stores the
 deployment-wide archive policy. When enabled, it captures an initial and a final
 lifecycle archive of each sandbox under `s3://<bucket>/cloud-agent/sandbox`, and
-**Archive to S3 and delete** uses the same bucket
+**Archive and delete** uses the same bucket
 ([Sandbox archive storage](#sandbox-archive-storage)). The prefix is fixed; the
 bucket defaults to `freeinference`.
 
@@ -3123,6 +3275,8 @@ permissions, and each object is written once.
 - A receipt covers its group only while the group's start fence (`start_seq`) is
   still the one its stop ended. Every path that can start the container advances
   the fence first, and a stale request is refused with 409 and retried.
+  A turn whose request the Sandbox Manager never received, because it refused the
+  connection, takes its advance back when it returns to the queue.
 - A workspace request (Files, Terminal, Git or an environment retry) advances the
   fence only after the host's Sandbox Manager has answered its registration, so
   opening a chat whose host is down leaves its checkpoint usable. If another
@@ -3143,16 +3297,23 @@ permissions, and each object is written once.
 
 #### Restoring a removed host's sandboxes
 
-When a host leaves the pool (**Remove** on the Servers page, or the autoscaler
+When a host leaves the pool (**Remove server** on its page, or the autoscaler
 releasing its node), its credential is revoked, and each stopped group whose
 latest checkpoint still covers it becomes `cold` in the same transaction. A
 checkpoint covers a group when it matches the group's container, generation and
 start fence, records every member's last settled turn, and has a base image
 another host can pull by digest. For a chat that has run no turn since the Fork
 that made it, a checkpoint that records no settled turn is enough, and a chat marked
-lost needs no record. Other groups stay bound to the removed host and
+lost needs no record. For a chat whose last run was cut short, a checkpoint that names
+the turn before that run is enough: the start fence shows that it was taken after the
+run, and the new host goes on from the session the control plane recorded. Other groups stay bound to the removed host and
 continue only if it is enrolled again; the admin sandbox page shows which is
-which. A provider confirming that a node terminated, or a host
+which. **Remove server** asks first when no other host can restore the covered groups now,
+and when groups that left another host would lose the last host that can.
+Add another host before you remove the last one, also when that one is dead: its
+chats then go on from their checkpoints. A host never takes back a group it left,
+so chats that wait after the only host was removed and enrolled again go on by
+themselves once another host is there. A provider confirming that a node terminated, or a host
 [moving out before its lease ends](operations-compute.md#moving-sandboxes-out-before-a-lease-ends),
 also turns covered groups `cold`.
 
@@ -3336,14 +3497,14 @@ If a turn process cannot start, or exits before taking delivery, the host
 returns the turn with `POST /v1/agent/worker/jobs/<job>/release`, spending no
 attempt; once the CLI has admitted the turn, release is refused, so a prompt
 never runs twice. Consecutive launch failures pause claims with backoff and show
-on the Servers page. Run one runner container per host: scaling it would enroll
+on the server's page. Run one runner container per host: scaling it would enroll
 the host twice. The queue is global FIFO: the oldest turn a host may take starts
 first, whoever owns it. [Running turns per user](#running-turns-per-user) can
 limit how many turns one user runs at once.
 
 #### Running turns per user
 
-**Admin → Settings → Operations → Running turns per user**
+**Admin → Settings → Operations → Running turns**
 (`turns.max_running_per_user`) is how many turns of one user may run at the same
 time. The default is `4`, and `0` sets no limit. It applies to every user
 without a limit of their own (below), administrators included, and to every
@@ -3382,7 +3543,7 @@ limit does not hold them back, although each uses a slot on its host.
 
 #### Queued turns per user
 
-**Admin → Settings → Operations → Queued turns per user**
+**Admin → Settings → Operations → Queued turns**
 (`turns.max_queued_per_user`) is how many turns of one user, administrators
 included, may wait to start at the same time. The default is `20`, and `0` sets
 no limit. A change applies to the next turn created, within about five seconds.
@@ -3556,22 +3717,19 @@ The sandbox manager of such a host may refuse the control plane's credential
 while the host does not run the target commit, because the update gives it the new
 one. On the target commit no update follows, so it has to accept the credential.
 
-When the control plane installed every online host, none can prove the target
-commit first. The check then passes once each of them that advertises
-`shared-sandbox-v1` has sent that heartbeat and its sandbox manager has answered.
-In such a pool, a host you update yourself fails the check if it is draining, does
-not advertise `shared-sandbox-v1`, or is offline and sent a heartbeat in the last 24
-hours: its own activation may have failed. Bring it back, or [remove
-it](#removing-a-server) if it is gone. Its records cannot be deleted while it holds
-sandboxes: revoke it then with
-`POST /admin/agent/runner-hosts/<host>/remove?force=true`, after which it no longer
-counts here
-([what happens to its sandboxes](#restoring-a-removed-hosts-sandboxes)). The deployment
-log names the hosts that were let through and those that were not checked: hosts that
-have been silent for longer, removed hosts, and hosts the control plane updates that
-are offline, draining or without `shared-sandbox-v1`.
-A pool without an online host does not pass. Neither does placement pinned to a host
-the control plane installed, unless a drained host proves the commit.
+When the control plane installed every online host, none can prove the target commit first. The
+check then passes once each of them that advertises `shared-sandbox-v1` has sent that heartbeat and
+its sandbox manager has answered. In such a pool, a host you update yourself fails the check if it
+is draining, does not advertise `shared-sandbox-v1`, or is offline and sent a heartbeat in the last
+24 hours: its own activation may have failed. Bring it back, or [remove it](#removing-a-server) if
+it is gone. Its records cannot be deleted while it holds sandboxes: revoke it then with `POST
+/admin/agent/runner-hosts/<host>/remove?force=true&reason=gone` once it has been silent for 10
+minutes, after which it no longer counts here ([what happens to its
+sandboxes](#restoring-a-removed-hosts-sandboxes)). The deployment log names the hosts that were let
+through and those that were not checked: hosts that have been silent for longer, removed hosts, and
+hosts the control plane updates that are offline, draining or without `shared-sandbox-v1`. A pool
+without an online host does not pass. Neither does placement pinned to a host the control plane
+installed, unless a drained host proves the commit.
 
 The deploy user writes `.shared-live-ready` in the deployment checkout; runners
 mount only that file, read-only, at `/run/cloud-agent/shared-live-ready`. The
@@ -3803,14 +3961,14 @@ never create a blank replacement elsewhere.
 
 ### How full is the sandbox storage?
 
-The Servers table's **Storage** column shows how much of the filesystem holding
+**Storage** on a server's page shows how much of the filesystem holding
 the sandbox writable layers is in use, in `df` terms. It covers the filesystem,
 not one chat; a stopped container still holds its repository, dependencies,
 changes and native session there. The same reading feeds
-**Storage reserve for new sandboxes** (default 5120 MiB): below it, the runner
+**Free disk to keep** (default 5120 MiB): below it, the runner
 claims only turns of sandboxes the host already holds. New chats and restores
-from a checkpoint stay queued for another host. The Servers page gives the reason
-on the host's row until the host reports enough room again, and the host logs
+from a checkpoint stay queued for another host. The server's page gives the reason
+until the host reports enough room again, and the host logs
 `agent_host_storage_low` and `agent_host_storage_recovered`. Free Docker storage
 or lower the reserve to allow new sandboxes
 ([sandbox settings](configuration.md#sandbox-settings-from-the-admin-pages)).
@@ -3822,7 +3980,7 @@ the servers are short of storage or memory, and the queue monitor reports
 adds a server, unless one of its servers was below the reserve before its first
 turn. A test of a repository's environment does not look at the reserve: a host
 below it still runs one, and the test can fail when the disk fills up. A host whose
-file system does not answer for a minute claims nothing, and the Servers page says so.
+file system does not answer for a minute claims nothing, and the server's page says so.
 
 #### What the reading measures
 
@@ -3898,8 +4056,8 @@ minutes, or one minute if a start needs the room. A pause ends early when the
 free memory falls further.
 
 If less than 2 GiB is left all the same, the runner takes no new sandbox until
-3 GiB is free, as it does below the storage reserve. The Servers page gives the
-reason on the host's row, and the host logs `agent_host_memory_low` and
+3 GiB is free, as it does below the storage reserve. The server's page gives the
+reason, and the host logs `agent_host_memory_low` and
 `agent_host_memory_recovered`. Where the memory is smaller than 8 GiB, these
 amounts shrink in proportion.
 
@@ -3950,11 +4108,17 @@ creation time alone: images with the same time may be of different releases.
 ### Which machine runs the jobs
 
 **Admin → Servers** lists every enrolled execution environment with
-authenticated heartbeats, grouped by the physical server it reported. Its
-**New chats** selector picks where a chat with no sandbox is created; the
-default, **Automatic**, lets whichever host polls first take it. Once a group
-exists, only its owning host can claim its turns. Runners pull work, so
-placement is enforced when a runner claims a job:
+authenticated heartbeats, grouped by the physical server it reported. Each server
+has a page of its own, with its load, settings, lease and history. The list draws
+a server as a dial: around it a segment for each turn it runs at once, lit where one
+runs (one unbroken arc from 37 turns), and inside it an arc for CPU and one for memory, amber from 80%. A server of several
+machines adds up their turns and shows the highest CPU and memory among them, with each
+machine and its own figures beside the dial. **Table** shows
+the same servers in rows, and the choice is kept in the browser. The
+**New sandbox location** selector over the list picks where a chat with no sandbox is
+created; the default, **Automatic**, lets whichever host polls first take it.
+Once a group exists, only its owning host can claim its turns. Runners pull work,
+so placement is enforced when a runner claims a job:
 
 - **The switch is neither preemptive nor a drain.** The new host starts claiming
   chats that have no sandbox yet. Jobs running on the old host finish, holding
@@ -4782,7 +4946,7 @@ key flow
    single-use state for the owner, with a PKCE verifier only it holds
    (encrypted, ten minutes), and answers the provider's authorization page with
    `callback_url`, `code_challenge` and `code_challenge_method=S256` added. The
-   callback is `<web app URL>/settings/models/connected?state=…`.
+   callback is `<web address>/settings/models/connected?state=…`.
 2. At the provider, the owner signs up or signs in, and approves a key. The
    provider sends the browser back to the callback with a one-time `code`
    added, or with `error` if the owner declined.
@@ -4791,7 +4955,7 @@ key flow
    state for that owner and re-checks the setting and the owner's connections.
    It reserves the hourly checks for the configured models; models already on
    another of the owner's connections are skipped. Only then does it exchange
-   the code and the verifier at the key exchange URL: a JSON POST of `code`,
+   the code and the verifier at the key exchange address: a JSON POST of `code`,
    `code_verifier` and `code_challenge_method`, answered with `{"key": "…"}`.
    That call follows the same address rules as verification.
 4. The key is verified on each configured model. A connection named after the
@@ -4813,10 +4977,10 @@ without this cap one account sending back made-up codes could use up that
 allowance for every owner.
 
 Configure it under **Admin → Settings → Models → Provider sign-in**. Fill in
-the provider's name, its authorization page URL, its key exchange URL, the
-inference Base URL the connection uses, and up to sixteen model ids.
-Then register `<web app URL>/settings/models/connected` as an allowed callback
-with the provider. The web app URL (`AGENT_WEB_BASE_URL`) must be set, to the
+the provider's name, its authorization page, its key exchange address, the
+Base URL the connection uses, and up to sixteen model ids.
+Then register `<web address>/settings/models/connected` as an allowed callback
+with the provider. The web address (`AGENT_WEB_BASE_URL`) must be set, to the
 address people use: the owner always comes back to it, so a sign-in started at
 another address the deployment answers on first moves the browser to the same
 page there, where the owner signs in to Cloud Agent again. With any of these
@@ -4904,8 +5068,8 @@ saves is named after the provider, as a sign-in's is.
    meantime gets 409 `model_sign_in_in_progress`. It re-checks the owner's
    connections and reserves the hourly checks, as a sign-in does before its
    exchange.
-2. It asks the account creation URL for a key: a JSON POST of `application`,
-   the web app URL's host, and `handle`, with the application secret in
+2. It asks the account creation address for a key: a JSON POST of `application`,
+   the web address's host, and `handle`, with the application secret in
    `X-Application-Secret`, answered with `{"key": "…"}`. The handle is a random
    value made for the owner on their first setup and sent unchanged after, so
    the provider comes back to the account it made. Nothing else about the
@@ -4917,7 +5081,7 @@ saves is named after the provider, as a sign-in's is.
    however the setup ends, only by the setup that holds it, and lapses after
    ten minutes if the control plane stopped in the middle.
 
-To turn it on, set **Account creation URL** in the same section, and the
+To turn it on, set **Account creation address** in the same section, and the
 **Application secret**. The URL must be on the inference Base URL's origin,
 the only place the secret goes. With the secret unset or the URL elsewhere,
 nothing is offered. The authorization page and key exchange URLs are not used
@@ -5259,7 +5423,7 @@ run on something other than the owner's sign-in, which this feature does not
 allow. Grok Build is not updated from Admin: the image pins one release by the
 SHA-256 of each architecture's binary (`deploy/sandbox/install-runtimes.sh`),
 and a new release needs its digests recorded there, with the image's default
-and `SHARED_SANDBOX_RUNTIME_PINS`, in one reviewed change. Agent versions
+and `SHARED_SANDBOX_RUNTIME_PINS`, in one reviewed change. **Admin → Agents**
 offers only the Muse Code and Antigravity releases this deployment pins, each
 by the SHA-256 and size of each architecture's file (`MUSE` and `ANTIGRAVITY`
 in `apps/backend/cloud_agent_shared/runtime_catalog.py`): a new one is a
@@ -5295,7 +5459,7 @@ cannot continue.
 ### Installing Muse Code and Antigravity
 
 No image carries Muse Code or Antigravity, because neither Meta's terms nor
-Google's let one. Under **Admin → Settings → Agent versions**, each one's row
+Google's let one. Under **Admin → Agents**, each one's row
 offers **Install** with the release this deployment pins. Every online server
 then downloads the vendor's file for its architecture over HTTPS (Meta's
 binary, or Google's tarball, of which it keeps only the `antigravity` binary,
@@ -5425,7 +5589,7 @@ Usage shows it as an estimated cost
 
 **What the relay holds at once is bounded.** Every turn's requests pass through
 the one `model-relay` process, so what a single sandbox can make it hold is
-capped (`api/_model_relay_limits.py`):
+capped (`relays/limits.py` and `relays/model/limits.py`):
 
 - A request's placeholder is checked against its turn before any of its body is
   read. A placeholder never expires, but one from a turn that is over costs a
@@ -5579,6 +5743,11 @@ repository over the import limit.
 A sandbox that did not start, or that ended before the agent had the message,
 fails the message only on the third attempt. Until then the message returns to
 the queue (`sandbox_stopped`), and the next attempt starts the sandbox again.
+
+A new chat whose server never made a container for it may start on another one: the
+control plane then removes the sandbox's record (`unused_sandbox_forgotten`). The
+chat stays with its server if the server made the container, even one that did not
+start, or may still be making it.
 
 Two causes have a reason of their own. After a failed start the runner asks the
 sandbox what it has left. If the limit of 512 processes and threads leaves no

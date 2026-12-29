@@ -92,7 +92,7 @@ async def _late_restore(pool: Any, store: Storage) -> tuple[dict, dict]:
         pool, parent_job_id=job["id"], user_id="user-1", prompt="continue"
     )
     assert follow_up is not None
-    assert await store.host_pool.remove_host(host="runner-a") == "ok"
+    assert await store.host_pool.remove_host(host="runner-a", allow_unmoved=True) == "ok"
     await _host(store, "runner-c", _RESTORE_HOST)
     claim = await _claim_on_host(store, "runner-c", _RESTORE_HOST)
     assert claim is not None and claim["id"] == follow_up["id"]

@@ -94,7 +94,7 @@ export function adminSettingsQuery(account: Account, recoveryToken?: string) {
   );
 }
 
-function adminQueueQuery(account: Account) {
+export function adminQueueQuery(account: Account) {
   return sharedRead(account, 'queue-status', ADMIN_QUEUE_REFRESH_MS, getAdminQueueStatus);
 }
 
@@ -104,6 +104,14 @@ const setupOf = (settings: AgentAdminSettings) => settings.setup;
 export function useAdminSetup(): AgentAdminSettings['setup'] {
   const query = adminSettingsQuery(useSignedInAccount());
   return useQuery({ ...query, select: setupOf }, appQueryClient).data;
+}
+
+const definitionsOf = (settings: AgentAdminSettings) => settings.definitions;
+
+/** Undefined until the settings are read, or when they cannot be. */
+export function useApplicationDefinitions(): AgentAdminSettings['definitions'] | undefined {
+  const query = adminSettingsQuery(useSignedInAccount());
+  return useQuery({ ...query, select: definitionsOf }, appQueryClient).data;
 }
 
 /** Undefined until the queue is read, or when it cannot be. */

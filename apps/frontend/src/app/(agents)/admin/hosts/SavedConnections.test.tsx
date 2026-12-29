@@ -37,6 +37,7 @@ const IN_USE =
   'A server or autoscaling still uses this account; remove the server, or choose another account for autoscaling, first.';
 
 const catalog: ComputeCatalog = {
+  revision: 0,
   secret_store_configured: true,
   ssh_connection_id: null,
   deployment_profiles: [],
@@ -154,6 +155,7 @@ beforeEach(() => {
     policy,
   } as CloudLabAutoscalingSnapshot);
   vi.mocked(api.getComputeAutomaticSetup).mockResolvedValue({
+    revision: 0,
     available: true,
     deployment_sha: null,
     blocked_reasons: [],
@@ -535,7 +537,7 @@ describe('SavedConnections', () => {
 
     expect(
       screen.getByText(
-        'Set the compute credential encryption key, under Settings → Operations → Advanced, to add accounts and SSH keys.',
+        'Set the server credential key, under Settings → Operations → Advanced, to add accounts and SSH keys.',
       ),
     ).toBeVisible();
     expect(screen.queryByRole('button', { name: /^Add / })).not.toBeInTheDocument();

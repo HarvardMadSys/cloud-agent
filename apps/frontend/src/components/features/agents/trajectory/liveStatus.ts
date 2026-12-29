@@ -2,9 +2,8 @@
 
 import type { AgentJobApi } from '@/lib/api/agents';
 import type { AttemptLog, ToldSpan } from '@/lib/api/agents/spans';
-import { callDuration, endOf } from '@/lib/trajectory/spans';
+import { callDuration, endOf, startsWork } from '@/lib/trajectory/spans';
 import { isOver } from '@/lib/trajectory/trajectory';
-import { startsTask } from '../adapt/backgroundCommands';
 import { readableValue } from '../adapt/events';
 import { isBeingWritten, spanIdOf } from '../adapt/turnRows';
 import { toolKind } from '../conversation/toolSummary';
@@ -97,8 +96,8 @@ function isWork({ kind }: ToldSpan): boolean {
   return kind === 'text' || kind === 'thinking' || kind === 'tool';
 }
 
-const isRunning = ({ kind, state, data }: ToldSpan) =>
-  kind === 'tool' && state === 'open' && !startsTask(data.structured_output);
+const isRunning = (span: ToldSpan) =>
+  span.kind === 'tool' && span.state === 'open' && !startsWork(span);
 
 const timeOf = (span: ToldSpan) => Date.parse(span.started_at ?? '');
 

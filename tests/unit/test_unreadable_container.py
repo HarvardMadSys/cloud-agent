@@ -30,6 +30,7 @@ from cloud_agent_host.container.chat_sandbox_inspect import says_missing
 from cloud_agent_host.container.chat_sandbox_models import ENVIRONMENT_TEST_LABEL
 from cloud_agent_host.container.sandbox import SandboxError
 from cloud_agent_host.sandbox_manager import create_app
+from cloud_agent_host.sandbox_manager_client import HostObservation
 from cloud_agent_host.service import host_service
 from cloud_agent_host.supervisor.shared_session_state import SharedMemberManifest
 
@@ -56,7 +57,7 @@ class _Host:
             "read_running_final_archive_marker",
             "read_stopped_final_archive_marker_optional",
         ):
-            monkeypatch.setattr(self.manager, reader, lambda *_args, **_kwargs: None)
+            monkeypatch.setattr(self.manager.markers, reader, lambda *_args, **_kwargs: None)
         self.bridges = []
         for index, spec in enumerate(SPECS):
             self.docker.add_container(
@@ -131,7 +132,10 @@ async def _inventory(supervisor) -> dict:
 
 def _beat(inventory: dict) -> dict[str, dict]:
     """The rows a heartbeat makes of a listing, by sandbox."""
-    client = SimpleNamespace(list=lambda: inventory["sandboxes"], confirm_incidents=lambda _: None)
+    client = SimpleNamespace(
+        observe=lambda: HostObservation(inventory["sandboxes"], {}),
+        confirm_incidents=lambda _: None,
+    )
     rows = host_service._retained_sandbox_heartbeat_rows(
         SimpleNamespace(client=lambda: contextlib.nullcontext(client))
     )

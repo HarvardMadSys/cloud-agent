@@ -2,23 +2,23 @@
 
 import Link from 'next/link';
 import dynamic from 'next/dynamic';
-import NotFound from '@/app/not-found';
 import { DeferredAdminSidebar } from '@/components/features/admin/DeferredAdminSidebar';
 import { DeferredWaitlistPanel } from '@/components/features/auth/DeferredWaitlistPanel';
 
 import { usePathname, useSearchParams } from 'next/navigation';
 import { useCallback, useEffect, useRef, useState, type ReactNode, type RefObject } from 'react';
+import { PageNotFound } from '@/components/PageNotFound';
 import { ProtectedRoute } from '@/components/features/auth/ProtectedRoute';
 import { SessionSwitchWatcher } from '@/components/features/auth/SessionSwitchWatcher';
 import { AgentsSidebar } from '@/components/features/agents/sidebar/AgentsSidebar';
 import { SidebarFold } from '@/components/features/agents/sidebar/sidebarFold';
 import { SidebarMotionSignal } from '@/components/features/agents/sidebar/sidebarMotionSignal';
-import { useSidebarFoldPreference } from '@/components/features/agents/sidebar/sidebarFoldPreference';
+import { useSidebarFoldPreference } from '@/lib/sidebarFoldPreference';
 import { useAgentChangeStream } from '@/components/features/agents/agentPush';
 import { DeferredAgentNotifications } from '@/components/features/agents/DeferredAgentNotifications';
 import { DeferredNewVersionNotice } from '@/components/features/agents/DeferredNewVersionNotice';
 import { ReconnectingNotice } from '@/components/features/agents/ReconnectingNotice';
-import { FirstRunProvider } from '@/components/features/agents/firstRun';
+import { FirstRunProvider } from '@/components/features/agents/composer/firstRun';
 import { OpeningContext, useOpening, type Opening } from '@/components/features/agents/opening';
 import { AgentReadProvider } from '@/components/features/agents/AgentReadProvider';
 import { returnToPage, useSectionPath } from '@/components/features/agents/sectionOpening';
@@ -29,11 +29,12 @@ import { showsAdminSections, sidebarNavigation } from './sidebarNavigation';
 import { AboutProvider } from '@/components/AboutDialog';
 import { AccountMenu } from '@/components/features/agents/sidebar/AccountMenu';
 import { SIDEBAR_ICON_BUTTON } from '@/components/features/agents/sidebar/sidebarIconButton';
-import { useKeyboardShortcuts } from '@/components/features/settings/keyboardShortcutPreferences';
-import { isChatPath, isSettingsPath } from '@/components/features/settings/navigation';
+import { useKeyboardShortcuts } from '@/lib/keyboardShortcutPreferences';
+import { isChatPath, isSettingsPath } from '@/lib/appPaths';
 import { matchesShortcut } from '@/lib/keyboardShortcuts';
 import { useLoadWhen } from '@/lib/onDemand';
 import { quietPointerFocus } from '@/lib/pointerFocus';
+import { useBackCloses } from '@/lib/backCloses';
 import { useEscape } from '@/components/ui/escapeLayers';
 import { Tooltip } from '@/components/ui/Tooltip';
 import { PencilIcon } from '@/components/ui/icons';
@@ -44,6 +45,7 @@ import { OpeningShell } from './OpeningShell';
 import { usePageEntrance } from './pageEntrance';
 import { SectionStage } from './SectionStage';
 import {
+  SHELL_FRAME,
   ShellHeader,
   SidebarToggleButton,
   SidebarToggleGhost,
@@ -65,7 +67,7 @@ const LandingPage = dynamic(() =>
  */
 function signedOutView(pathname: string): ReactNode {
   if (pathname === '/') return <LandingPage />;
-  return isUnknownTaskAddress(pathname) ? <NotFound /> : undefined;
+  return isUnknownTaskAddress(pathname) ? <PageNotFound as="main" /> : undefined;
 }
 
 type Area = 'tasks' | 'admin' | 'settings';
@@ -153,7 +155,7 @@ function CollapsedRail({
       {shown ? (
         <div
           id="agents-rail"
-          className="flex w-12 shrink-0 flex-col items-center border-r border-border bg-surface-muted pb-2.5"
+          className="flex w-12 shrink-0 flex-col items-center border-r border-border bg-surface-muted pb-[calc(0.625rem+var(--ui-safe-bottom))]"
         >
           <div className="flex h-[52px] shrink-0 items-center">
             <SidebarToggleButton {...toggle} sidebarCollapsed />
@@ -261,7 +263,7 @@ function AgentsShell({
               id="agents-workspace"
               hidden={mobileSidebarOpen}
               tabIndex={-1}
-              className="min-h-0 min-w-0 flex-1 overflow-y-auto bg-surface outline-none"
+              className="min-h-0 min-w-0 flex-1 overflow-y-auto bg-surface pb-safe-b pr-safe-r outline-none"
             >
               <SectionStage>{children}</SectionStage>
             </main>
@@ -404,10 +406,12 @@ export default function AgentsLayout({ children }: { children: React.ReactNode }
       ?.querySelector<HTMLElement>('a[href], button:not([disabled]), input:not([disabled])')
       ?.focus();
   }, [mobileSidebarOpen]);
-  useEscape(mobileSidebarOpen, 'pane', () => {
+  const leaveMobileSidebar = () => {
     setMobileSidebarOpen(false);
     document.getElementById('agents-sidebar-toggle')?.focus();
-  });
+  };
+  useEscape(mobileSidebarOpen, 'pane', leaveMobileSidebar);
+  useBackCloses(mobileSidebarOpen, leaveMobileSidebar);
 
   // Read after mount so the server-rendered shell and the first client render agree.
   useEffect(() => {
@@ -460,7 +464,7 @@ export default function AgentsLayout({ children }: { children: React.ReactNode }
           {/* Not in the account menu, which unmounts with the task list; the list's link handler
             would also close the phone's drawer on a link tapped in About. */}
           <AboutProvider>
-            <div className="fixed inset-0 z-50 flex flex-col bg-surface-muted">
+            <div className={SHELL_FRAME}>
               {/* `not-sr-only` also sets the padding to 0, so the padding comes with the focus
                 too. */}
               <a

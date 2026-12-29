@@ -35,6 +35,7 @@ from cloud_agent.domain.conversation_context import (  # noqa: TC001 — Pydanti
     CarriedText,
     Side,
 )
+from cloud_agent_shared.runtime_catalog import runtimes_with
 
 if TYPE_CHECKING:
     from collections.abc import Iterable, Sequence
@@ -323,8 +324,8 @@ def _entry(item: CarriedItem, position: int, previews: Mapping[str, str]) -> Com
     )
 
 
-#: Runtimes with an account that can be read without holding the conversation.
-_ACCOUNT_RUNTIMES = frozenset({"claude-code", "opencode", "kilo"})
+#: Runtimes that give an account of their context without adding to the conversation.
+SNAPSHOT_RUNTIMES = runtimes_with(lambda entry: entry.context_snapshot)
 #: States of a turn that has not settled yet, and of one that ended without settling cleanly.
 _PENDING_STATES = frozenset({"queued", "waiting", "running"})
 _UNSETTLED_STATES = frozenset({"failed", "cancelled"})
@@ -332,7 +333,7 @@ _UNSETTLED_STATES = frozenset({"failed", "cancelled"})
 
 def _missing_account(turn: ConversationTurn, *, retried: bool) -> str:
     """Why the CLI gave no account before a request of ``turn``."""
-    if turn.runtime not in _ACCOUNT_RUNTIMES:
+    if turn.runtime not in SNAPSHOT_RUNTIMES:
         return "not_offered"
     if retried or turn.state in _UNSETTLED_STATES:
         return "not_settled"

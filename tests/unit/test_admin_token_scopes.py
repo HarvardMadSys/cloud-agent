@@ -105,6 +105,8 @@ def test_no_scope_reaches_account_administration_or_the_tokens(admin_routes) -> 
         "/admin/agent/admin-tokens",
         "/admin/agent/admin-tokens/{token_id}/revoke",
         "/admin/agent/conversations/{thread_id}",
+        "/admin/agent/sandboxes/{sandbox_id}/history",
+        "/admin/agent/sandboxes/{sandbox_id}/trajectory",
     ):
         assert never_reached(path), path
 
@@ -139,6 +141,7 @@ _ACCOUNT_NAME_FIELDS = frozenset(
         "phone",
         "user_name",
         "display_name",
+        "names",
         "actor_label",
         "subject_label",
         "target_label",
@@ -148,6 +151,7 @@ _ACCOUNT_NAME_FIELDS = frozenset(
 
 #: Reads open to a token although they name an account: the audit trail's rows, and the
 #: administrator who added a cloud account or SSH key, which the ``servers`` scope lists to use.
+#: The Overview names who waits for approval, but not to a token (``test_admin_overview.py``).
 _READS_THAT_NAME_ACCOUNTS = frozenset(
     {"/admin/agent/audit-log", "/admin/agent/overview", "/admin/agent/compute-connections"}
 )

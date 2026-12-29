@@ -92,7 +92,7 @@ describe('TrajectoryTimeBreakdown', () => {
     const tip = (label: string) => term(label).parentElement!.getAttribute('title');
     expect(tip('Elapsed')).toMatch(/^From each run’s start to its end/);
     expect(tip('Elapsed')).toMatch(/The Trajectory, Context and the status line on the composer/);
-    expect(tip('Using tools')).toMatch(/Context’s Tool runs times the same calls/);
+    expect(tip('Using tools')).toMatch(/^Time tool calls ran, as the sandbox measured them/);
     expect(tip('Other work')).toMatch(/^Elapsed minus the time using tools/);
     expect(screen.queryByText(/overlapping calls once/)).not.toBeInTheDocument();
   });

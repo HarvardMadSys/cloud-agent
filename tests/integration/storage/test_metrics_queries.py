@@ -22,7 +22,6 @@ async def _finish(pool, store, claimed: dict, state: str) -> None:
         await settled(pool, store, claimed["id"])
     assert await store.attempt_commands.transition(
         job_id=claimed["id"],
-        from_states=("running",),
         attempt_id=claimed["attempt_id"],
         lease_generation=claimed["lease_generation"],
         to_state=state,
@@ -93,8 +92,10 @@ async def test_turns_are_counted_from_real_transitions(job_pool, job_store, monk
     registry = CollectorRegistry()
     metrics = DeploymentMetrics(job_store.metrics, registry)
 
-    def finished(result: str) -> float | None:
-        return registry.get_sample_value("cloud_agent_turns_finished_total", {"result": result})
+    def finished(result: str, host: str = "runner-a") -> float | None:
+        return registry.get_sample_value(
+            "cloud_agent_turns_finished_total", {"result": result, "host": host}
+        )
 
     before = await create_job(job_store)
     before_claim = await claim_job(job_store, worker_id="w", lease_ttl_seconds=60)
@@ -118,8 +119,29 @@ async def test_turns_are_counted_from_real_transitions(job_pool, job_store, monk
     await job_store.attempt_commands.request_cancel(job_id=cancelled["id"], user_id="user-4")
     for _ in range(3):
         await metrics.refresh()
-        assert (finished("succeeded"), finished("failed"), finished("cancelled")) == (1, 1, 1)
+        assert (finished("succeeded"), finished("failed")) == (1, 1)
+        assert (finished("cancelled"), finished("cancelled", host="")) == (0, 1)
         assert registry.get_sample_value("cloud_agent_turn_start_wait_seconds_count") == 2
+
+
+async def test_a_turn_is_reported_with_the_host_of_its_last_attempt(job_pool, job_store) -> None:
+    turn = await create_job(job_store)
+
+    async def host() -> str | None:
+        [read] = (await _read(job_store, followed=[turn["id"]])).turns
+        return read.host
+
+    assert await host() is None
+    first = await claim_job(job_store, worker_id="w", lease_ttl_seconds=60, host="runner-a")
+    assert await host() == "runner-a"
+    assert await job_store.attempt_commands.release_claim(
+        job_id=turn["id"], attempt_id=first["attempt_id"]
+    )
+    assert await host() == "runner-a", "back in the queue, its last attempt is still that one"
+    second = await claim_job(job_store, worker_id="w", lease_ttl_seconds=60, host="runner-b")
+    assert second["id"] == turn["id"]
+    await _finish(job_pool, job_store, second, "failed")
+    assert await host() == "runner-b"
 
 
 async def test_a_forks_copies_and_deleted_turns_are_not_reported(job_pool, job_store) -> None:

@@ -12,7 +12,7 @@ turn with a reason its owner can read. The caller hands back anything else raise
 from __future__ import annotations
 
 from dataclasses import dataclass
-from typing import TYPE_CHECKING, Any, Protocol
+from typing import TYPE_CHECKING, Any
 
 import httpx
 
@@ -20,21 +20,23 @@ from cloud_agent.application.claim_credentials import (
     mint_clone_token,
     mint_repository_clone_tokens,
 )
+from cloud_agent.application.conversation_access import (
+    AGENT_ACCESS_WITHDRAWN,
+    Denied,
+    Unknown,
+    account_access,
+    chat_repository_access,
+    require_allowed,
+)
 from cloud_agent.application.kept_logins import claim_kept_login
 from cloud_agent.application.model_connections import claim_model_connection
-from cloud_agent.application.owner_access import (
-    AGENT_ACCESS_WITHDRAWN,
-    AgentAccessUnavailable,
-    owner_may_use_agent,
-)
 from cloud_agent.application.prompt_injections import claim_prompt
 from cloud_agent.application.sandbox_incidents import sandbox_notes
 from cloud_agent.application.ssh_servers import build_ssh_access, servers_for_thread, ssh_key_cipher
 from cloud_agent.crypto.credential_cipher import CredentialCipherError
 from cloud_agent.domain.errors import Refused, Unavailable
-from cloud_agent.domain.execution import FAILED, RUNNING
+from cloud_agent.domain.execution import FAILED
 from cloud_agent.domain.execution_profiles import ExecutionProfile
-from cloud_agent.domain.projects import conversation_repositories
 from cloud_agent.environments.environments import (
     EnvironmentAccessRevoked,
     EnvironmentEncryptionError,
@@ -47,12 +49,7 @@ from cloud_agent.memory.agent_memory import claim_agent_memories, claim_native_i
 from cloud_agent.providers import web_search
 from cloud_agent.sandbox_manager.sandbox_manager_client import SandboxManagerError
 from cloud_agent.schemas.workers import WorkerClaimRepository, WorkerClaimResponse
-from cloud_agent.source_control.entitlement import (
-    RepoAccessUnavailable,
-    RepoNotAllowed,
-    require_entitled_repo,
-    require_repositories,
-)
+from cloud_agent.source_control.github_app import InstallationRefused
 from cloud_agent.tokens import mint_worker_token
 from cloud_agent_shared.environment import environment_payload
 from cloud_agent_shared.event_payloads import flattened_event_payload
@@ -62,21 +59,8 @@ if TYPE_CHECKING:
     from collections.abc import Mapping, Sequence
 
     from cloud_agent.domain.execution import ClaimRow
-    from cloud_agent.ports import (
-        AgentMemoryRepository,
-        AttachmentRepository,
-        AttemptCommands,
-        HostPoolRepository,
-        McpConnectionRepository,
-        ModelConnectionRepository,
-        SourceControlRepository,
-        SshServerRepository,
-    )
-    from cloud_agent.ports.environment_snapshots import EnvironmentSnapshotRepository
-    from cloud_agent.ports.environments import EnvironmentExecutionRepository
-    from cloud_agent.ports.sandbox_incidents import SandboxIncidentRepository
-    from cloud_agent.ports.subscription_logins import SubscriptionLoginRepository
     from cloud_agent.schemas.workers import WorkerClaimAttestation
+    from cloud_agent.storage.assembly import Storage
     from cloud_agent_shared.environment import BoundEnvironment
     from cloud_agent_shared.kept_logins import KeptLogin
     from cloud_agent_shared.model_connections import ModelConnectionAccess
@@ -88,28 +72,6 @@ logger = get_logger("cloud_agent.api.routes")
 
 #: How long a handed-back claim waits before it is eligible again.
 _RETRY_AFTER_S = 30
-
-
-class ClaimStorage(Protocol):
-    """The capabilities a claim's hand-over reads and acts on."""
-
-    agent_memory: AgentMemoryRepository
-    attachments: AttachmentRepository
-    attempt_commands: AttemptCommands
-    host_pool: HostPoolRepository
-    mcp: McpConnectionRepository
-    model_connections: ModelConnectionRepository
-    sandbox_incidents: SandboxIncidentRepository
-    source_control: SourceControlRepository
-    subscription_logins: SubscriptionLoginRepository
-
-    @property
-    def environments(self) -> EnvironmentExecutionRepository:
-        """Environment persistence needed by this flow."""
-        ...
-
-    environment_snapshots: EnvironmentSnapshotRepository
-    ssh_servers: SshServerRepository
 
 
 @dataclass(frozen=True, slots=True)
@@ -124,7 +86,7 @@ class _Credentials:
 
 
 async def hand_over_claim(
-    store: ClaimStorage,
+    store: Storage,
     claim: ClaimRow,
     *,
     app_credentials: Any | None,
@@ -163,6 +125,7 @@ async def hand_over_claim(
     return WorkerClaimResponse(
         native_memory_import=native_memory_import,
         waits_for_sign_in=True,
+        reads_stages=True,
         thread_attachment_count=thread_attachment_count,
         turn_attachment_count=len(claim.get("attachments") or []),
         job_id=claim["id"],
@@ -219,7 +182,7 @@ def claim_fence(claim: ClaimRow) -> dict[str, Any]:
     return fence
 
 
-async def _hand_back(store: ClaimStorage, claim: ClaimRow, error: Unavailable) -> Unavailable:
+async def _hand_back(store: Storage, claim: ClaimRow, error: Unavailable) -> Unavailable:
     """Return the claim to the queue, spending no attempt, and give back ``error``."""
     await store.attempt_commands.release_claim(
         **claim_fence(claim), retry_after_seconds=_RETRY_AFTER_S
@@ -228,12 +191,11 @@ async def _hand_back(store: ClaimStorage, claim: ClaimRow, error: Unavailable) -
 
 
 async def _end_turn(
-    store: ClaimStorage, claim: ClaimRow, *, detail: str, event: str, error: Refused
+    store: Storage, claim: ClaimRow, *, detail: str, event: str, error: Refused
 ) -> Refused:
     """Fail the claimed turn with the owner-facing ``detail``, log ``event``, give back ``error``."""
     await store.attempt_commands.transition(
         **claim_fence(claim),
-        from_states=(RUNNING,),
         to_state=FAILED,
         detail=detail,
     )
@@ -265,7 +227,7 @@ def warn_on_unbounded_untrusted_group(
 
 
 async def require_owner_agent_access(
-    store: ClaimStorage,
+    store: Storage,
     owners: Any,
     claim: ClaimRow,
 ) -> None:
@@ -274,9 +236,8 @@ async def require_owner_agent_access(
     A denial ends the job, as released it would only be claimed and refused again. No
     answer hands it back: an unreadable account store is no verdict on the owner.
     """
-    try:
-        permitted = await owner_may_use_agent(owners, user_id=str(claim["user_id"]))
-    except AgentAccessUnavailable as exc:
+    access = await account_access(owners, str(claim["user_id"]))
+    if isinstance(access, Unknown):
         logger.warning(
             "agent_job_owner_access_unavailable",
             extra={"event": "agent_job_owner_access_unavailable", "job_id": claim["id"]},
@@ -289,52 +250,49 @@ async def require_owner_agent_access(
                 "Could not confirm the owner's Agent access; the job has been "
                 "returned to the queue and no attempt was spent.",
             ),
-        ) from exc
-    if permitted:
-        return
-    raise await _end_turn(
-        store,
-        claim,
-        detail=AGENT_ACCESS_WITHDRAWN,
-        event="agent_job_owner_access_withdrawn",
-        error=Refused("forbidden", "agent_access_denied", AGENT_ACCESS_WITHDRAWN),
-    )
+        ) from access.reason
+    if isinstance(access, Denied):
+        raise await _end_turn(
+            store,
+            claim,
+            detail=AGENT_ACCESS_WITHDRAWN,
+            event="agent_job_owner_access_withdrawn",
+            error=Refused("forbidden", "agent_access_denied", AGENT_ACCESS_WITHDRAWN),
+        )
+    require_allowed(access)
 
 
 async def require_entitled_repository(
-    store: ClaimStorage, claim: ClaimRow, *, app_credentials: Any | None
+    store: Storage, claim: ClaimRow, *, app_credentials: Any | None
 ) -> None:
     """Re-check the turn's repository (or bound project repositories) before credentials are minted.
 
     The entitlement may have been withdrawn since the job was created.
     """
-    try:
-        await require_repositories(
-            conversation_repositories(claim),
-            lambda repo: require_entitled_repo(
-                repo,
-                claim["user_id"],
-                store=store.source_control,
-                app_credentials=app_credentials,
-            ),
-            project=claim.get("project_name"),
-        )
-    except RepoAccessUnavailable as exc:
+    access = await chat_repository_access(
+        claim,
+        claim["user_id"],
+        source_control=store.source_control,
+        app_credentials=app_credentials,
+    )
+    if isinstance(access, Unknown):
         raise await _hand_back(
-            store, claim, Unavailable("source_control_unavailable", str(exc))
-        ) from exc
-    except RepoNotAllowed as exc:
+            store, claim, Unavailable("source_control_unavailable", str(access.reason))
+        ) from access.reason
+    if isinstance(access, Denied):
+        detail = str(access.reason)
         raise await _end_turn(
             store,
             claim,
-            detail=str(exc),
+            detail=detail,
             event="agent_job_repo_not_allowed",
-            error=Refused("forbidden", "repo_not_allowed", str(exc)),
-        ) from exc
+            error=Refused("forbidden", "repo_not_allowed", detail),
+        ) from access.reason
+    require_allowed(access)
 
 
 async def claim_environment(
-    store: ClaimStorage,
+    store: Storage,
     claim: ClaimRow,
     attestation: WorkerClaimAttestation,
 ) -> tuple[BoundEnvironment | None, dict[str, Any] | None]:
@@ -369,7 +327,7 @@ async def claim_environment(
     )
 
 
-async def _require_environment_host(store: ClaimStorage, claim: ClaimRow) -> None:
+async def _require_environment_host(store: Storage, claim: ClaimRow) -> None:
     """Require the claim's sandbox manager to answer before the turn gets its Secrets."""
     from cloud_agent.sandbox_manager.sandbox_manager_routing import sandbox_manager_for_job
 
@@ -383,7 +341,7 @@ async def _require_environment_host(store: ClaimStorage, claim: ClaimRow) -> Non
 
 
 async def _environment_snapshot(
-    store: ClaimStorage,
+    store: Storage,
     claim: ClaimRow,
     binding_id: str,
     environment: BoundEnvironment,
@@ -405,7 +363,7 @@ async def _environment_snapshot(
 
 
 async def claim_ssh_access(
-    store: ClaimStorage, claim: ClaimRow
+    store: Storage, claim: ClaimRow
 ) -> tuple[dict[str, Any] | None, SshAccess | None]:
     """The group's SSH state and the access the host applies from it.
 
@@ -424,7 +382,7 @@ async def claim_ssh_access(
 
 
 async def _mint_credentials(
-    store: ClaimStorage,
+    store: Storage,
     claim: ClaimRow,
     capabilities: Sequence[str],
     *,
@@ -441,12 +399,22 @@ async def _mint_credentials(
         else None
     )
     # Read-only, the runner's. The sandbox's own credentials come with its residency.
-    clone_token = await mint_clone_token(
-        store.attempt_commands, claim, app_credentials=app_credentials
-    )
-    repository_clone_tokens = await mint_repository_clone_tokens(
-        store.attempt_commands, claim, app_credentials=app_credentials
-    )
+    try:
+        clone_token = await mint_clone_token(
+            store.attempt_commands, claim, app_credentials=app_credentials
+        )
+        repository_clone_tokens = await mint_repository_clone_tokens(
+            store.attempt_commands, claim, app_credentials=app_credentials
+        )
+    except InstallationRefused as exc:
+        # An allowlisted repository's: a connected one is refused by the check before this.
+        raise await _end_turn(
+            store,
+            claim,
+            detail=str(exc),
+            event="agent_job_installation_refused",
+            error=Refused("forbidden", "repo_not_allowed", str(exc)),
+        ) from exc
     return _Credentials(
         worker_token=worker_token,
         model_connection=model_connection,
@@ -456,9 +424,7 @@ async def _mint_credentials(
     )
 
 
-async def mcp_bindings(
-    store: ClaimStorage, claim: ClaimRow
-) -> tuple[list[str], list[SandboxMcpServer]]:
+async def mcp_bindings(store: Storage, claim: ClaimRow) -> tuple[list[str], list[SandboxMcpServer]]:
     """The relay aliases the turn's runtime addresses, and the sandbox's own servers.
 
     Resolved at every claim, so newly connected servers join existing conversations.
@@ -476,7 +442,7 @@ async def mcp_bindings(
 
 
 async def _task_prompt(
-    store: ClaimStorage,
+    store: Storage,
     claim: ClaimRow,
     ssh_state: dict[str, Any] | None,
 ) -> tuple[str, list[dict[str, Any]]]:
@@ -492,7 +458,7 @@ async def _task_prompt(
         if claim["runtime"] in runtimes_supporting_mcp()
         else None
     )
-    notes = await sandbox_notes(store.sandbox_incidents, claim)
+    notes = await sandbox_notes(store, claim)
     # The chats of one workspace share its checkouts, on the branch of the chat that made it.
     sandbox: Mapping[str, Any] = claim.get("thread_sandbox") or {}
     return claim_prompt(

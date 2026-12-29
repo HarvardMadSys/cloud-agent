@@ -13,17 +13,18 @@ from typing import TYPE_CHECKING, Any, NamedTuple, Protocol
 from fastapi import APIRouter, Depends, HTTPException, Query
 
 from cloud_agent.api._owner_auth import _owned_job, require_agent_owner
-from cloud_agent.api._workspace_access import _workspace_id, _workspace_not_ready
-from cloud_agent.api._workspace_repositories import require_every_repository
 from cloud_agent.api.deps import get_agent_app_credentials, get_storage, require_store
 from cloud_agent.api.errors import typed_error
-from cloud_agent.api.workspace import (
-    _owning_sandbox_manager,
-    _require_files_ready,
-    _whole_workspace_sandbox_manager,
-    _workspace_read_error,
+from cloud_agent.application.chat_workspace import (
+    ChatWorkspace,
+    WorkspaceNotReady,
+    host_failure,
+    require_files_ready,
+    require_workspace_sandbox,
 )
 from cloud_agent.application.file_restores import record_ended_restore
+from cloud_agent.application.workspace_repositories import require_every_repository
+from cloud_agent.domain.errors import Refused, Unavailable
 from cloud_agent.logging_utils import get_logger
 from cloud_agent.ports.file_restores import UNKNOWN, asked_at, was_given_up
 from cloud_agent.sandbox_manager.sandbox_manager_client import SandboxManagerError
@@ -129,22 +130,22 @@ def _session_lost(job: JobRow) -> bool:
     return (job.get("thread_sandbox") or {}).get("context_status") == "lost"
 
 
-async def _require_restorable(job: JobRow, store: SandboxRepository) -> None:
+async def _require_restorable(job: JobRow, store: _RestoreStorage) -> None:
     """Refuse a restore while the files are not ready, or that the chat's host would do unsafely."""
-    await _require_files_ready(job=job, store=store)
-    if _session_lost(job) and not await store.host_advertises(
+    await require_files_ready(job, store)
+    if _session_lost(job) and not await store.sandbox.host_advertises(
         host=str(job["thread_sandbox"]["host"]), capability=LOST_RUN_CLEANUP_CAPABILITY
     ):
-        raise _workspace_not_ready()
+        raise WorkspaceNotReady
 
 
-def _restore_error(job: JobRow, exc: SandboxManagerError) -> HTTPException:
+def _restore_error(job: JobRow, exc: SandboxManagerError) -> Refused | Unavailable:
     """A server's failure to restore, as the owner reads it."""
     if exc.status_code != 409 or exc.message != RUNS_NOT_ENDED or not _session_lost(job):
-        return _workspace_read_error(exc)
+        return host_failure(exc)
     # The page shows no run, and the server may not have heard yet that the lost one was given up.
-    return typed_error(
-        409,
+    return Refused(
+        "conflict",
         "files_in_use",
         "Nothing was restored: a run on these files has not ended on the server yet. "
         "Try again in a moment.",
@@ -189,11 +190,13 @@ async def preview_file_restore(
     job_store: _RestoreStorage = require_store(store)
     job = await _owned_job(job_store.conversation_queries, job_id, user)
     target = await _target(job_store, job, reverses)
-    sandbox_manager = await _whole_workspace_sandbox_manager(job_store, job, user, app_credentials)
+    workspace = await ChatWorkspace.open(
+        job, user, store=job_store, app_credentials=app_credentials, whole=True
+    )
     try:
-        answer = await sandbox_manager.compare_files(_workspace_id(job), target.point)
+        answer = await workspace.host.compare_files(workspace.id, target.point)
     except SandboxManagerError as exc:
-        raise _workspace_read_error(exc) from exc
+        raise host_failure(exc) from exc
     if answer.get("error"):
         raise _refusal(answer)
     return FileChanges.model_validate(answer)
@@ -215,7 +218,7 @@ async def restore_files(
     job = await _owned_job(job_store.conversation_queries, job_id, user)
     target = await _target(job_store, job, body.reverses)
     # Before a repeat's answer as well: it names files, also of a repository closed since.
-    await require_every_repository(
+    repositories = await require_every_repository(
         job=job, user=user, store=job_store, app_credentials=app_credentials
     )
     done = await job_store.file_restores.get(
@@ -224,8 +227,9 @@ async def restore_files(
     if done is not None and done["finished_at"] is not None and done["point"] == target.point:
         # Whatever uses the files now, and whether their server answers, does not matter to a repeat.
         return _repeated(done)
-    sandbox_manager = await _owning_sandbox_manager(job_store, job)
-    await _require_restorable(job, job_store.sandbox)
+    require_workspace_sandbox(job)
+    workspace = await ChatWorkspace.at_host(job, repositories, job_store)
+    await _require_restorable(job, job_store)
     sandbox_id = str(_sandbox_id(job))
     restores = job_store.file_restores
     begun = await restores.begin(
@@ -244,8 +248,8 @@ async def restore_files(
     if begun.outdated:
         raise _outdated()
     try:
-        answer = await sandbox_manager.restore_files(
-            _workspace_id(job),
+        answer = await workspace.host.restore_files(
+            workspace.id,
             target.point,
             request_id=body.request_id,
             asked_at=asked_at(asked),

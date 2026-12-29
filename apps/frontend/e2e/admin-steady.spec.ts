@@ -101,13 +101,21 @@ for (const [name, viewport] of [
         const order = [...PAGES[path], 'settings', 'queue'] as Read[];
         const replies = { queue: ALARM, settings: settings(true) };
         await openInTurn(page, path, order, 'few', replies);
-        await expect(turnsNotStarting(page)).toBeInViewport({ ratio: 1 });
-        await expect(page.getByRole('link', { name: 'Open Settings' })).toBeInViewport();
+        if (path === '/admin') {
+          // It has a line for each in the place of a notice.
+          const line = page.getByRole('link', { name: 'Set up: Turns are not starting' });
+          await expect(line).toBeInViewport({ ratio: 1 });
+          await expect(page.getByText('Not set up: Account mail links')).toBeInViewport();
+          await expect(turnsNotStarting(page)).toHaveCount(0);
+        } else {
+          await expect(turnsNotStarting(page)).toBeInViewport({ ratio: 1 });
+          await expect(page.getByRole('link', { name: 'Open Settings' })).toBeInViewport();
+        }
         await expectSteady(page);
       });
     }
 
-    for (const tab of ['versions', 'sandbox', 'compute'])
+    for (const tab of ['sandbox', 'compute'])
       test(`the ${tab} settings stay where they are as each read answers`, async ({ page }) => {
         const order = readsOf('/admin/settings').reverse();
         await openInTurn(page, `/admin/settings?tab=${tab}`, order, 'few');
@@ -148,11 +156,12 @@ test.describe('a list that is read again', () => {
 
   test('a refresh of the sandboxes says so without pushing the table', async ({ page }) => {
     await openInTurn(page, '/admin/sandboxes', readsOf('/admin/sandboxes'), 'few');
-    const table = page.getByRole('region', { name: 'Sandboxes table' });
+    const table = page.getByRole('table', { name: 'Sandboxes' });
     const before = await table.boundingBox();
     await page.route('**/api/admin/agent/sandboxes?*', () => {});
-    await page.getByRole('button', { name: 'Refresh', exact: true }).click();
-    await expect(page.getByText('Refreshing running sandboxes…')).toBeVisible();
+    const refresh = page.getByRole('button', { name: 'Refresh', exact: true });
+    await refresh.click();
+    await expect(refresh).toHaveAttribute('aria-disabled', 'true');
     expect(await table.boundingBox()).toEqual(before);
   });
 });
@@ -180,16 +189,17 @@ test('notices known from one page are at the foot of the next as it opens', asyn
   await expectSteady(page);
 });
 
-/** What each page is called in the console's own links. */
+/** What each page is called in the console's own links. A server's page is opened from the list. */
 const NAMES = {
   '/admin': 'Overview',
   '/admin/users': 'Users',
-  '/admin/hosts': 'Servers',
+  '/admin/servers': 'Servers',
   '/admin/sandboxes': 'Sandboxes',
+  '/admin/agents': 'Agents',
   '/admin/models': 'Models',
   '/admin/database': 'Database',
   '/admin/settings': 'Settings',
-} satisfies Record<AdminPath, string>;
+} satisfies Partial<Record<AdminPath, string>>;
 
 /** Which outlines were drawn, frame by frame, and how opaque each was. */
 async function watchOutlines(page: Page) {
@@ -220,7 +230,7 @@ async function watchOutlines(page: Page) {
 test.describe("a page opened from the console's links", () => {
   test.use({ viewport: DESKTOP });
 
-  for (const path of Object.keys(PAGES) as AdminPath[])
+  for (const path of Object.keys(NAMES) as (keyof typeof NAMES)[])
     test(`${path} goes on from the outline drawn at the click`, async ({ page }) => {
       const reads = await heldAdministrator(page, 'few');
       await withoutLongTimers(page);

@@ -84,6 +84,16 @@ A resource is declared once with `keptRead`, which stays on react-query. The hoo
 
 Of the 121 hand-written reads, 90 are in open folders: 55 fit `useRead`, 12 need the hook for paged lists, and 23 fit neither (session, terminals, images, the event log). 8 of the 55 poll, and the hook must let a poll fail quietly before they move. Lint allows the read functions of `lib/api` only in resource files, with a list of 122 files that shrinks, 82 of them in open folders.
 
+These reads were tried and stay by hand:
+
+| File | Why |
+|---|---|
+| `teams/JoinTeamView.tsx` | It reads only when the reader presses "Check again", and an answer counts only for the link that was opened |
+| `teams/JoinRequestForm.tsx`, `settings/ProfileSettings.tsx` | They use the live profile that the account menu shares, the second with a draft in each field that a new answer must not overwrite |
+| `settings/MemoryScopePanel.tsx` | One signal ends its changes and its reads, and its archive is read page by page |
+| `settings/useConnectionList.ts` | It keeps its own list of operations on each connection |
+| `settings/modelSetup.ts` | A loop that asks until a setup ends |
+
 ### Escape and the top layer
 
 ```ts
@@ -134,7 +144,7 @@ The files that cause most wrong-way imports move by script in three pull request
 |---|---|---|
 | **Elements** | `Button` and its use in `ui`; its sweep, by script; colours that equal a token; lint for each | Hand-written `ui-button` in open folders (256 of 408), raw palette colours there |
 | **Layers** | Escape; the top layer; the remaining listeners, of which `AccountAnchor` waits for admin; one `slide` for seven copies | Global key listeners (14), workarounds (5) |
-| **Data** | `useRead` with usage and SSH; settings; teams and the rest; the queue store. Lists read page by page wait until admin opens | Hand-written reads in open folders (102: 90 effects, of which 55 can go, and the 12 kept reads that usage, SSH, sign-ins and account wrap by hand) |
+| **Data** | `useRead` with usage and SSH; settings; teams and the rest; the queue store. Lists read page by page wait until admin opens, and some reads stay by hand (see Reads) | Hand-written reads in open folders (102: 90 effects, of which 55 can go, and the 12 kept reads that usage, SSH, sign-ins and account wrap by hand) |
 | **Loading and build** | VS Code out of the server's compile, then out of unaffected pull-request builds; the 14 parts that can wait; then text in two groups | Compile time (2.3 min cold), first load (New task 332 KB, a task 531 KB, `/login` 184 KB) |
 
 ### 3. The hard hooks
@@ -142,7 +152,7 @@ The files that cause most wrong-way imports move by script in three pull request
 | # | Pull request | Number that falls |
 |---|---|---|
 | 3.1 | `useMessageSend` for the main chat, then for the side chat | Setters and refs handed over (107) |
-| 3.2 | One value for which popup or panel is open, in `TaskComposer` (nine states) and `useJobDetailPanels`. Each panel keeps its own `useEscape`, and closing names the panel it closes | `useState` in the two |
+| 3.2 | One value for which popup or panel is open, in `TaskComposer` (nine states) and `useJobDetailPanels`. Each panel keeps its own `useEscape`, and closing names the panel it closes. New task's sending owns its busy flag and its error. Three other states stay in `TaskComposer`. `config` and `provisional`: the read of the choices, the repository, the model and the agent each need what the others found, and taking them apart would change the order of the first draw. `task`: it is the text of the box, which the starters, `/goal` and what was typed before the page was ready all write | `useState` in the two (`TaskComposer` 21 to 10, `useJobDetailPanels` 14 to 11) |
 
 ### 4. After records and spans
 

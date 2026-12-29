@@ -23,8 +23,13 @@
 // keys and announces each one's time and value.
 
 import { useId, useMemo, useState } from 'react';
-import type { KeyboardEvent as ReactKeyboardEvent, PointerEvent as ReactPointerEvent } from 'react';
+import type {
+  KeyboardEvent as ReactKeyboardEvent,
+  PointerEvent as ReactPointerEvent,
+  ReactNode,
+} from 'react';
 
+import { Bone } from '@/components/ui/Bone';
 import type { AgentHostCapacityPoint, CapacityRange } from '@/lib/api/admin';
 
 import { formatUtcAxisTick } from './capacity';
@@ -372,6 +377,22 @@ export default function CapacityChart({
         {summary}
       </p>
     </figure>
+  );
+}
+
+/** A chart's place while its points are read. `children` stand where its highest reading will. */
+export function ChartOutline({ title, children }: { title: string; children?: ReactNode }) {
+  return (
+    <div className="flex min-w-0 flex-col">
+      <div className="flex flex-wrap items-baseline gap-x-2 gap-y-1">
+        <span className="text-sm font-semibold text-foreground">{title}</span>
+        {children}
+      </div>
+      <Bone
+        className="mt-2 w-full"
+        style={{ aspectRatio: `${CHART_VIEW.width} / ${CHART_VIEW.height}` }}
+      />
+    </div>
   );
 }
 

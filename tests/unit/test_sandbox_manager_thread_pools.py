@@ -28,11 +28,11 @@ from cloud_agent_host.container.sandbox import SandboxError
 from cloud_agent_host.environment_preparation import EnvironmentPreparation
 from cloud_agent_host.harness_event import HarnessEvent
 from cloud_agent_host.manager_api import context, workspaces
-from cloud_agent_host.manager_api.models import SharedTurnRequest
 from cloud_agent_host.manager_api.terminal_manager import _TerminalManager
 from cloud_agent_host.sandbox_manager import create_app
 from cloud_agent_host.session_lifecycle import CONFLICT_WAIT_S, SessionLeaseLost
 from cloud_agent_host.supervisor.group_archive_policy import ControllerArchivePolicy
+from cloud_agent_shared.contract.manager_start import SharedTurnRequest
 from cloud_agent_shared.environment import BoundEnvironment, environment_payload
 from cloud_agent_shared.environment_snapshots import snapshot_object_key
 from cloud_agent_shared.owner_requests import WorkspaceGate

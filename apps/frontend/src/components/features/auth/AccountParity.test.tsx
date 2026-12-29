@@ -15,7 +15,7 @@ import { BrowserAccounts } from './BrowserAccounts';
 import { AccountSecurity } from './AccountSecurity';
 import { FirstRunSetup } from './FirstRunSetup';
 import { composerDraftStorageKey } from '@/components/features/agents/composer/useComposerDraft';
-import { sideChatDraftKey } from '@/components/features/agents/conversation/sideChatDraft';
+import { sideChatKeys } from '@/components/features/agents/conversation/sideChatStorage';
 import { expectReady, expectWaiting, held, press } from '@/test/heldRequest';
 import { accountIdentity, phoneAuthOptions } from '@/test/accounts';
 
@@ -82,13 +82,13 @@ function writeDrafts(...userIds: string[]) {
   sessionStorage.clear();
   for (const userId of userIds) {
     localStorage.setItem(composerDraftStorageKey(userId, 'thread'), 'unsent');
-    sessionStorage.setItem(sideChatDraftKey(userId, 'thread', 'side'), 'unsent');
+    sessionStorage.setItem(sideChatKeys(userId, 'thread', 'side').draft, 'unsent');
   }
 }
 const composerDraft = (userId: string) =>
   localStorage.getItem(composerDraftStorageKey(userId, 'thread'));
 const sideChatDraft = (userId: string) =>
-  sessionStorage.getItem(sideChatDraftKey(userId, 'thread', 'side'));
+  sessionStorage.getItem(sideChatKeys(userId, 'thread', 'side').draft);
 beforeEach(() => {
   vi.resetAllMocks();
   vi.mocked(api.getAuthOptions).mockResolvedValue(OPTIONS);
@@ -600,7 +600,7 @@ async function createAdministrator() {
   fireEvent.submit(screen.getByRole('button', { name: 'Create administrator' }).closest('form')!);
   await screen.findByRole('heading', { name: 'Confirm the site address' });
 }
-const siteField = () => screen.getByLabelText('Web app URL') as HTMLInputElement;
+const siteField = () => screen.getByLabelText('Web address') as HTMLInputElement;
 const saveButton = () => screen.getByRole('button', { name: 'Save and continue' });
 const readySaveButton = () => screen.findByRole('button', { name: 'Save and continue' });
 
@@ -621,7 +621,7 @@ describe('first-run setup', () => {
     expect(currentStep()).toBe('Site address');
     expect(assign).not.toHaveBeenCalled();
     fireEvent.click(screen.getByRole('button', { name: 'Skip for now' }));
-    expect(assign).toHaveBeenCalledWith('/admin/hosts');
+    expect(assign).toHaveBeenCalledWith('/admin/servers');
     expect(adminSettings.setAgentAdminSettings).not.toHaveBeenCalled();
   });
   it('prefills an unset address with this page’s origin and saves it at the read revision', async () => {
@@ -631,9 +631,9 @@ describe('first-run setup', () => {
     await waitFor(() => expect(adminSettings.getAgentAdminSettings).toHaveBeenCalled());
     expect(siteField().value).toBe('https://agent.example.edu');
     expect(screen.queryByText(/already saved/)).toBeNull();
-    fill('Web app URL', ' https://lab.example.edu ');
+    fill('Web address', ' https://lab.example.edu ');
     fireEvent.click(await readySaveButton());
-    await waitFor(() => expect(assign).toHaveBeenCalledWith('/admin/hosts'));
+    await waitFor(() => expect(assign).toHaveBeenCalledWith('/admin/servers'));
     expect(adminSettings.setAgentAdminSettings).toHaveBeenCalledWith(
       { web_base_url: 'https://lab.example.edu' },
       7,
@@ -666,7 +666,7 @@ describe('first-run setup', () => {
     await waitFor(() => expect(siteField().value).toBe('https://saved.example.edu'));
     expect(screen.getByText(/This address is already saved/)).toBeInTheDocument();
     fireEvent.click(await readySaveButton());
-    await waitFor(() => expect(assign).toHaveBeenCalledWith('/admin/hosts'));
+    await waitFor(() => expect(assign).toHaveBeenCalledWith('/admin/servers'));
     expect(adminSettings.setAgentAdminSettings).not.toHaveBeenCalled();
   });
   it('offers to read the settings again when the first read failed, and saves at that revision', async () => {
@@ -679,7 +679,7 @@ describe('first-run setup', () => {
     expect(screen.getByRole('button', { name: 'Reading the saved settings…' })).toBeDisabled();
     fireEvent.click(screen.getByRole('button', { name: 'Read the saved settings again' }));
     fireEvent.click(await readySaveButton());
-    await waitFor(() => expect(assign).toHaveBeenCalledWith('/admin/hosts'));
+    await waitFor(() => expect(assign).toHaveBeenCalledWith('/admin/servers'));
     expect(adminSettings.setAgentAdminSettings).toHaveBeenCalledWith(
       { web_base_url: 'https://agent.example.edu' },
       4,
@@ -697,7 +697,7 @@ describe('first-run setup', () => {
     expect(currentStep()).toBe('Site address');
     await waitFor(() => expect(siteField().value).toBe('https://saved.example.edu'));
     fireEvent.click(await readySaveButton());
-    await waitFor(() => expect(assign).toHaveBeenCalledWith('/admin/hosts'));
+    await waitFor(() => expect(assign).toHaveBeenCalledWith('/admin/servers'));
     expect(screen.queryByText(/already has an administrator/)).toBeNull();
   });
   it.each([

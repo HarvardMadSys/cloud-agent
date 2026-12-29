@@ -5,7 +5,7 @@
 import type { ComputeAllocation, ComputeServerSnapshot } from '@/lib/api/compute';
 
 import { elapsedSince, neverCreated } from './compute-ui';
-import { hostStatusLabel } from './format';
+import { hostStatusLabel, isPaused } from './format';
 
 type ServerHost = ComputeServerSnapshot['hosts'][number];
 /** A host the inventory sent, or one the pool lists from before the inventory was read. */
@@ -29,26 +29,36 @@ export function isTerminalAllocation(allocation: ComputeAllocation): boolean {
   return allocation.state === 'terminated' || allocation.state === 'absent';
 }
 
+/** Still being created: the provider has not reported it ready yet. */
+export function isBeingCreated({ state, observed_at }: ComputeAllocation): boolean {
+  return state === 'pending' || (state === 'unknown' && !observed_at);
+}
+
+/** Whether a host is up and takes new sandboxes. */
+export function takesNewSandboxes(host: InventoryHost): boolean {
+  return host.status === 'online' && host.allows_new_groups !== false;
+}
+
 /** A managed server's status, from its provider state and its hosts. */
 export function serverStatus(allocation: ComputeAllocation, hosts: InventoryHost[]): string {
   if (allocation.state === 'absent')
     return neverCreated(allocation) ? 'Not created' : 'Disconnected';
   if (allocation.state === 'terminated') return 'Released';
-  // Still being created: the provider has not reported it ready yet.
-  if (allocation.state === 'pending' || (allocation.state === 'unknown' && !allocation.observed_at))
+  if (isBeingCreated(allocation))
     return allocation.created_at
       ? `Creating · started ${elapsedSince(allocation.created_at)} ago`
       : 'Creating';
   if (allocation.state !== 'ready') return allocation.state.replaceAll('_', ' ');
+  return hostsStatus(hosts);
+}
+
+/** The status of a machine, or of several together, from the hosts on it. */
+export function hostsStatus(hosts: InventoryHost[]): string {
   if (hosts.length === 0) return 'Awaiting agent';
-  if (hosts.every((host) => host.status === 'online' && host.allows_new_groups !== false)) {
-    return 'Online';
-  }
-  if (hosts.some((host) => host.status === 'online' && host.allows_new_groups !== false)) {
-    return 'Partly online';
-  }
+  if (hosts.every(takesNewSandboxes)) return 'Online';
+  if (hosts.some(takesNewSandboxes)) return 'Partly online';
   if (hosts.some((host) => host.status === 'online')) return 'Not accepting new sandboxes';
-  return hostStatusLabel(hosts[0]).replaceAll('_', ' ');
+  return hostStatusLabel(hosts.find(isPaused) ?? hosts[0]).replaceAll('_', ' ');
 }
 
 /** The inventory's hosts that run a managed server. */

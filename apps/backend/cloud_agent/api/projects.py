@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from typing import TYPE_CHECKING, Any, Literal, Protocol
+from typing import TYPE_CHECKING, Any, Literal
 
 from fastapi import APIRouter, Depends, Path, Query
 
@@ -15,9 +15,6 @@ from cloud_agent.application.residency import close_released_residencies
 from cloud_agent.domain.conversation_refusals import SelectedSessionForking
 from cloud_agent.domain.projects import (
     PROJECT_ID_PATTERN,
-    ProjectConflict,
-    ProjectInvalid,
-    ProjectNameTaken,
     ProjectNotFound,
     ResolvedProjectRepository,
     resolve_project_repositories,
@@ -48,18 +45,10 @@ from cloud_agent_shared.environment import EnvironmentInputError
 if TYPE_CHECKING:
     from collections.abc import Sequence
 
-    from cloud_agent.ports import HostPoolRepository, ProjectRepository, SourceControlRepository
-    from cloud_agent.ports.environments import EnvironmentConfigurationRepository
+    from cloud_agent.storage.assembly import Storage
 
 
 router = APIRouter(prefix="/v1/agent", tags=["projects"], route_class=EnvironmentSensitiveRoute)
-
-
-class _ProjectsStorage(Protocol):
-    environments: EnvironmentConfigurationRepository
-    host_pool: HostPoolRepository
-    projects: ProjectRepository
-    source_control: SourceControlRepository
 
 
 def _project_response(row: dict[str, Any]) -> NamedProjectResponse:
@@ -87,15 +76,10 @@ async def _validate_and_entitle(
     entries: Sequence[ProjectRepositoryInput],
     *,
     user_id: str,
-    store: _ProjectsStorage,
+    store: Storage,
     app_credentials: Any | None,
 ) -> list[ResolvedProjectRepository]:
-    try:
-        resolved = resolve_project_repositories(
-            [(entry.repo, entry.mount_path) for entry in entries]
-        )
-    except ProjectInvalid as exc:
-        raise typed_error(422, "invalid_project", str(exc)) from exc
+    resolved = resolve_project_repositories([(entry.repo, entry.mount_path) for entry in entries])
     try:
         await require_repositories(
             [item.repo for item in resolved],
@@ -108,16 +92,14 @@ async def _validate_and_entitle(
         )
     except RepoRenamed as exc:
         detail = f"{exc.repo!r} is now {exc.name!r} on GitHub. Choose it under that name."
-        raise typed_error(403, "repo_not_allowed", detail) from exc
-    except RepoNotAllowed as exc:
-        raise typed_error(403, "repo_not_allowed", str(exc)) from exc
+        raise RepoNotAllowed(detail) from exc
     return resolved
 
 
 @router.get("/named-projects", response_model=NamedProjectListResponse)
 async def list_named_projects(
     user: dict[str, Any] = Depends(require_agent_owner),
-    store: _ProjectsStorage | None = Depends(get_storage),
+    store: Storage | None = Depends(get_storage),
 ) -> NamedProjectListResponse:
     """List the caller's active named multi-repository projects."""
     project_store = require_store(store)
@@ -129,7 +111,7 @@ async def list_named_projects(
 async def create_named_project(
     body: NamedProjectCreateRequest,
     user: dict[str, Any] = Depends(require_agent_owner),
-    store: _ProjectsStorage | None = Depends(get_storage),
+    store: Storage | None = Depends(get_storage),
     app_credentials: Any | None = Depends(get_agent_app_credentials),
 ) -> NamedProjectResponse:
     """Create a named multi-repository project after verifying access to every repository."""
@@ -140,16 +122,11 @@ async def create_named_project(
         store=project_store,
         app_credentials=app_credentials,
     )
-    try:
-        created = await project_store.projects.create_named_project(
-            user_id=user["user_id"],
-            name=body.name,
-            repositories=resolved,
-        )
-    except ProjectInvalid as exc:
-        raise typed_error(422, "invalid_project", str(exc)) from exc
-    except ProjectNameTaken as exc:
-        raise typed_error(409, "project_name_taken", str(exc)) from exc
+    created = await project_store.projects.create_named_project(
+        user_id=user["user_id"],
+        name=body.name,
+        repositories=resolved,
+    )
     return _project_response(created)
 
 
@@ -157,7 +134,7 @@ async def create_named_project(
 async def get_named_project(
     project_id: str = Path(..., pattern=PROJECT_ID_PATTERN),
     user: dict[str, Any] = Depends(require_agent_owner),
-    store: _ProjectsStorage | None = Depends(get_storage),
+    store: Storage | None = Depends(get_storage),
 ) -> NamedProjectResponse:
     """Read one owned named project."""
     project_store = require_store(store)
@@ -165,7 +142,7 @@ async def get_named_project(
         user_id=user["user_id"], project_id=project_id
     )
     if found is None:
-        raise typed_error(404, "project_not_found", "Project not found.")
+        raise ProjectNotFound
     return _project_response(found)
 
 
@@ -174,7 +151,7 @@ async def update_named_project(
     body: NamedProjectUpdateRequest,
     project_id: str = Path(..., pattern=PROJECT_ID_PATTERN),
     user: dict[str, Any] = Depends(require_agent_owner),
-    store: _ProjectsStorage | None = Depends(get_storage),
+    store: Storage | None = Depends(get_storage),
     app_credentials: Any | None = Depends(get_agent_app_credentials),
 ) -> NamedProjectResponse:
     """Update a named project's name and repository bindings for future conversations."""
@@ -183,29 +160,20 @@ async def update_named_project(
         user_id=user["user_id"], project_id=project_id
     )
     if existing is None:
-        raise typed_error(404, "project_not_found", "Project not found.")
+        raise ProjectNotFound
     resolved = await _validate_and_entitle(
         body.repositories,
         user_id=user["user_id"],
         store=project_store,
         app_credentials=app_credentials,
     )
-    try:
-        updated = await project_store.projects.update_named_project(
-            user_id=user["user_id"],
-            project_id=project_id,
-            expected_revision=body.revision,
-            name=body.name,
-            repositories=resolved,
-        )
-    except ProjectNotFound as exc:
-        raise typed_error(404, "project_not_found", str(exc)) from exc
-    except ProjectNameTaken as exc:
-        raise typed_error(409, "project_name_taken", str(exc)) from exc
-    except ProjectConflict as exc:
-        raise typed_error(409, "project_conflict", str(exc)) from exc
-    except ProjectInvalid as exc:
-        raise typed_error(422, "invalid_project", str(exc)) from exc
+    updated = await project_store.projects.update_named_project(
+        user_id=user["user_id"],
+        project_id=project_id,
+        expected_revision=body.revision,
+        name=body.name,
+        repositories=resolved,
+    )
     return _project_response(updated)
 
 
@@ -214,7 +182,7 @@ async def delete_named_project(
     project_id: str = Path(..., pattern=PROJECT_ID_PATTERN),
     conversations: Literal["keep", "archive", "delete"] = Query("keep"),
     user: dict[str, Any] = Depends(require_agent_owner),
-    store: _ProjectsStorage | None = Depends(get_storage),
+    store: Storage | None = Depends(get_storage),
 ) -> NamedProjectDeleteResponse:
     """Soft-delete a named project and optionally archive or delete its conversations."""
     project_store = require_store(store)
@@ -224,8 +192,6 @@ async def delete_named_project(
             project_id=project_id,
             conversations_action=conversations,
         )
-    except ProjectNotFound as exc:
-        raise typed_error(404, "project_not_found", str(exc)) from exc
     except SelectedSessionForking as exc:
         raise typed_error(
             409,
@@ -251,7 +217,7 @@ async def delete_named_project(
 async def get_named_project_environment(
     project_id: str = Path(..., pattern=PROJECT_ID_PATTERN),
     user: dict[str, Any] = Depends(require_agent_owner),
-    store: _ProjectsStorage | None = Depends(get_storage),
+    store: Storage | None = Depends(get_storage),
 ) -> ProjectEnvironmentEnvelope:
     """Read a Named Project's built-in 1:1 environment and inherited Global Variables."""
     project_store = require_store(store)
@@ -259,8 +225,6 @@ async def get_named_project_environment(
         payload = await project_store.environments.get_project_environment(
             user["user_id"], project_id
         )
-    except ProjectNotFound as exc:
-        raise typed_error(404, "project_not_found", str(exc)) from exc
     except EnvironmentEncryptionError as exc:
         raise typed_error(503, "encryption_unavailable", str(exc)) from exc
     return ProjectEnvironmentEnvelope.model_validate(payload)
@@ -274,7 +238,7 @@ async def save_named_project_environment(
     body: SaveProjectEnvironmentRequest,
     project_id: str = Path(..., pattern=PROJECT_ID_PATTERN),
     user: dict[str, Any] = Depends(require_agent_owner),
-    store: _ProjectsStorage | None = Depends(get_storage),
+    store: Storage | None = Depends(get_storage),
 ) -> ProjectEnvironmentEnvelope:
     """Create or publish a new revision of a Named Project's built-in 1:1 environment."""
     project_store = require_store(store)
@@ -294,8 +258,6 @@ async def save_named_project_environment(
             document=document,
             edits=edits,
         )
-    except ProjectNotFound as exc:
-        raise typed_error(404, "project_not_found", str(exc)) from exc
     except EnvironmentConflict as exc:
         raise typed_error(409, "environment_conflict", str(exc)) from exc
     except EnvironmentInputError as exc:

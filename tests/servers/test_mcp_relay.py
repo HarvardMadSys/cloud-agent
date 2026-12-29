@@ -9,8 +9,8 @@ from fastapi import FastAPI
 from httpx import ASGITransport, AsyncClient
 from tests.support.storage import OneFake
 
-from cloud_agent.api import mcp_relay as agent_mcp_router
 from cloud_agent.api.deps import get_storage
+from cloud_agent.relays.mcp import relay as agent_mcp_router
 from cloud_agent.tokens import SCOPE_FULL, mint_residency_mcp_token, mint_worker_token
 from cloud_agent_shared.shared_protocol import RESIDENCY_MCP_CREDENTIAL_PREFIX
 

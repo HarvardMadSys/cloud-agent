@@ -178,13 +178,15 @@ async def test_only_the_owner_reads_and_nobody_a_deleted_conversation(
     assert await trajectories.news(**other, after=LogPlace(), limit=1) is None
     # An attempt is read as one of its own turn only.
     asked: dict[str, Any] = {"attempt_id": attempt_id, "spans": None, "after": 0, "limit": 9}
-    assert await trajectories.records(job_id="ajob_other", **asked) == ([], False)
+    assert await trajectories.records(job_id="ajob_other", **asked) is None
     await job_pool.execute(
         "UPDATE agent_threads SET deleted_at = NOW() "
         "WHERE id = (SELECT thread_id FROM agent_jobs WHERE id = $1)",
         job_id,
     )
-    assert await trajectories.history(job_id=job_id, user_id=OWNER, limit=1) is None
+    mine = {"job_id": job_id, "user_id": OWNER}
+    assert await trajectories.history(**mine, limit=1) is None
+    assert await trajectories.news(**mine, after=LogPlace(), limit=1) is None
 
 
 async def test_large_texts_end_a_page_before_its_limit(
@@ -238,6 +240,37 @@ async def test_whatever_a_log_holds_is_told_on_one_line(job_pool, job_store: Sto
     [span] = json.loads(told[0])["attempts"][0]["spans"]
     assert span["input"] == span["data"] == said
     assert [json.loads(told[1])["input"], json.loads(told[2])["data"]] == [said, said]
+
+
+async def test_a_text_that_grew_counts_for_the_size_of_a_page(
+    job_pool, job_store: Storage, monkeypatch
+) -> None:
+    """A page of an answer's texts was twice its limit, for only their records have them."""
+    monkeypatch.setattr(repository, "_PAGE_BYTES", 10_000)
+    [(job_id, attempt_id)] = await _conversation(job_pool, job_store, 1)
+    records: list[Record] = []
+    for no in range(1, 21):
+        records += [Open(no=no, kind="text"), *[Grow(no=no, text="界" * 100)] * 10, End(no=no)]
+    await _record(job_pool, attempt_id, *records)
+
+    page = await job_store.trajectories.history(job_id=job_id, user_id=OWNER, limit=1000)
+
+    assert page is not None and page.next is not None
+    assert [len(log.spans) for log in page.attempts] == [4]
+
+
+async def test_a_text_that_was_replaced_is_not_read_again(job_pool, job_store: Storage) -> None:
+    """Some runtimes send the whole text each time, and a page fetched every one of them."""
+    [(job_id, attempt_id)] = await _conversation(job_pool, job_store, 1)
+    snapshots = [Grow(no=1, text=str(place) * 100, reset=True) for place in range(9)]
+    await _record(job_pool, attempt_id, Open(no=1, kind="tool"), *snapshots, Grow(no=1, text="."))
+
+    rows = await job_pool.fetch(repository._GROWN_SQL, [attempt_id], [1], [1], [99])
+    page = await job_store.trajectories.history(job_id=job_id, user_id=OWNER, limit=9)
+
+    assert [json.loads(row["output"]) for row in rows] == ["8" * 100 + "."]
+    assert page is not None
+    assert page.attempts[0].spans[-1].output == rows[0]["output"]
 
 
 async def test_what_only_admins_are_shown_is_not_told(job_pool, job_store: Storage) -> None:

@@ -1,9 +1,8 @@
 // The steps of one turn, made of its spans.
 
 import type { AttemptLog, ToldSpan } from '@/lib/api/agents/spans';
-import { callDuration, endOf } from '@/lib/trajectory/spans';
+import { callClock, callDuration, endOf, startsWork } from '@/lib/trajectory/spans';
 import { isOver } from '@/lib/trajectory/trajectory';
-import { startsTask } from '../adapt/backgroundCommands';
 import { readableValue } from '../adapt/events';
 import { isBeingWritten, spanIdOf } from '../adapt/turnRows';
 import { eventFields } from './eventStep';
@@ -176,8 +175,7 @@ function assistantStep(
 }
 
 /** Whether a call came back. Work that goes on in the background after that leaves it open. */
-const hasReturned = ({ state, data }: ToldSpan) =>
-  state !== 'open' || startsTask(data.structured_output);
+const hasReturned = (span: ToldSpan) => span.state !== 'open' || startsWork(span);
 
 function statusOfCall(span: ToldSpan, running: boolean): StepStatus {
   const { state, facts } = span;
@@ -190,7 +188,7 @@ function statusOfCall(span: ToldSpan, running: boolean): StepStatus {
 
 /** What a call sent to the background, which goes on once the call has returned. */
 function backgroundWork(span: ToldSpan, running: boolean): StepTiming['background'] {
-  if (!startsTask(span.data.structured_output)) return null;
+  if (!startsWork(span)) return null;
   return {
     running: running && span.state === 'open',
     endedAt: endOf(span),
@@ -203,7 +201,7 @@ function timingOfCall(span: ToldSpan, running: boolean): StepTiming {
   // A call told of only once it was over has one moment, its end.
   const isEnd = durationMs === null && span.state !== 'open';
   return {
-    clock: durationMs === null ? null : span.clock,
+    clock: durationMs === null ? null : callClock(span),
     startedAt: isEnd ? null : span.started_at,
     finishedAt: isEnd ? span.started_at : endOf({ ...span, duration_ms: durationMs }),
     durationMs,
@@ -270,13 +268,14 @@ function stepOfSpan(
   span: ToldSpan,
   answers: ReturnType<typeof partsOfAnswers>,
 ): TrajectoryStep | null {
-  const { kind, parent, no } = span;
+  const { kind, name, parent, no } = span;
   if (kind === 'answer') return assistantStep(read, span, answers.get(no)!);
   if (isBlock(span)) return answers.has(parent) ? null : assistantStep(read, span, [span]);
   if (kind === 'tool') return toolStep(read, span);
   if (kind === 'message') return steerStep(read, span);
-  if (kind === 'event') return eventStep(read, span);
-  // The stages, the processes and the requests of an attempt have views of their own.
+  if (kind === 'event' && !name?.startsWith('platform_')) return eventStep(read, span);
+  // The stages, the processes and the requests of an attempt, and what the platform added to its
+  // prompt, have views of their own.
   return null;
 }
 

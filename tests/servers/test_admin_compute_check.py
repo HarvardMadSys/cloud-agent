@@ -15,6 +15,7 @@ from fastapi import FastAPI
 from httpx import ASGITransport, AsyncClient
 from tests.servers.test_admin_compute import ADMIN, MemoryResources
 from tests.support.saved_settings import adopt_settings
+from tests.support.services import use_services
 
 from cloud_agent.api import admin_compute
 from cloud_agent.application.compute_resources import ComputeCommands
@@ -110,8 +111,9 @@ async def check_api(monkeypatch):
         bootstrap=SshHostBootstrap(transport=machine, resolver=AsyncMock()),
     )
     app = FastAPI()
-    app.state.compute_commands = commands
-    app.state.storage = SimpleNamespace(audit=repo, audit_log=repo)
+    use_services(
+        app, compute_commands=commands, storage=SimpleNamespace(audit=repo, audit_log=repo)
+    )
     app.include_router(admin_compute.router)
     async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
         yield client, repo, machine

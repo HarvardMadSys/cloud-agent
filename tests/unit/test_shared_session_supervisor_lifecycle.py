@@ -45,10 +45,10 @@ from tests.unit.test_shared_session_supervisor import (
 
 from cloud_agent_host.container.sandbox import KATA_RUNTIME
 from cloud_agent_host.harness_event import HarnessEvent
-from cloud_agent_host.manager_api.models import SharedTurnRequest
 from cloud_agent_host.observe.guest_observer import GuestObserverCursor
 from cloud_agent_host.observe.member_resources import CheckpointSchedule
 from cloud_agent_host.session_lifecycle import SessionInTransition, StaleStartFence
+from cloud_agent_shared.contract.manager_start import SharedTurnRequest
 
 if TYPE_CHECKING:
     from cloud_agent_host.supervisor.shared_session_supervisor import SharedChatSessionSupervisor
@@ -1601,7 +1601,7 @@ def test_a_stopping_group_is_included_in_the_exact_host_rule_check():
     manager, supervisor = _running_group()
     set_flags(supervisor.state.members["athr_source"], stopping=True)
 
-    assert supervisor.guard_network() == []
+    assert supervisor.guard_network().stopped == []
 
     assert manager.host_rule_checks == 1
     assert manager.host_rule_running == [[_spec()]]

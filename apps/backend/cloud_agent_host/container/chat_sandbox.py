@@ -5,9 +5,10 @@ and session state only in its writable layer, and is deactivated by ``docker sto
 operation goes through :class:`~cloud_agent_host.container.exact_container.ExactContainer`'s
 identity gate.
 
-:class:`ChatSandboxManager` keeps the container lifecycle and terminals here. It holds the commands
-part (:mod:`.sandbox_commands`); the rest are mixins, one concern each, in the ``chat_sandbox_*``
-modules beside it.
+:class:`ChatSandboxManager` keeps the container lifecycle here. It holds four parts: ``commands``
+(:mod:`.sandbox_commands`), ``files`` (:mod:`.sandbox_files`), ``markers`` (:mod:`.sandbox_markers`)
+and ``terminals`` (:mod:`.sandbox_terminals`). The rest are mixins, one concern each, in the
+``chat_sandbox_*`` modules beside it.
 """
 
 from __future__ import annotations
@@ -16,23 +17,19 @@ import contextlib
 import json
 import logging
 import os
-import secrets
 import subprocess
 import tempfile
 import time
-import tty
 from typing import TYPE_CHECKING, Any
 
 from cloud_agent_host.archive.sandbox_checkpoints import checkpoint_image_reference
 from cloud_agent_host.container.census_channel import CensusChannels
 from cloud_agent_host.container.chat_sandbox_create import ContainerCreationMixin
-from cloud_agent_host.container.chat_sandbox_exec import network_proof, spawn_target
+from cloud_agent_host.container.chat_sandbox_exec import network_proof
 from cloud_agent_host.container.chat_sandbox_inspect import says_missing
 from cloud_agent_host.container.chat_sandbox_listing import SandboxLister, SandboxListing
-from cloud_agent_host.container.chat_sandbox_markers import ArchiveMarkersMixin
 from cloud_agent_host.container.chat_sandbox_members import MemberExecMixin
 from cloud_agent_host.container.chat_sandbox_models import (
-    ACTIVATION_TMPFS,
     CHAT_CHECKPOINT_LABEL,
     CHAT_GENERATION_LABEL,
     CHAT_NAMESPACE_LABEL,
@@ -41,8 +38,6 @@ from cloud_agent_host.container.chat_sandbox_models import (
     CHAT_WORKDIR,
     ENVIRONMENT_TEST_LABEL,
     EPHEMERAL_SIGN_IN_LABEL,
-    MEMBER_TMPFS_ROOT,
-    MEMBER_UID_BASE,
     OWNED_LABELS,
     ArchiveExportTooLarge,
     ChatSandboxInspection,
@@ -54,18 +49,14 @@ from cloud_agent_host.container.chat_sandbox_models import (
     SandboxImageReplaced,
 )
 from cloud_agent_host.container.chat_sandbox_observation import GuestObserverMixin
-from cloud_agent_host.container.chat_sandbox_terminal import (
-    _RetainedTerminalProcess,
-    _set_pty_size,
-    _terminal_bashrc,
-    _terminal_rcfile,
-)
-from cloud_agent_host.container.chat_sandbox_workspace import WorkspaceFilesMixin
 from cloud_agent_host.container.exact_container import ExactContainer
 from cloud_agent_host.container.guest_root_exec import GuestRootExec
 from cloud_agent_host.container.process_headroom import SANDBOX_PIDS_LIMIT
-from cloud_agent_host.container.sandbox import ContainerBackend, SandboxError, TerminalProcess
+from cloud_agent_host.container.sandbox import ContainerBackend, SandboxError
 from cloud_agent_host.container.sandbox_commands import SandboxCommands
+from cloud_agent_host.container.sandbox_files import SandboxFiles
+from cloud_agent_host.container.sandbox_markers import SandboxMarkers
+from cloud_agent_host.container.sandbox_terminals import SandboxTerminals
 from cloud_agent_host.network.chat_sandbox_network import (
     CHAT_BOOTSTRAP_NETWORK,
     CHAT_NULL_NETWORK,
@@ -78,7 +69,6 @@ from cloud_agent_shared.operation_profiling import StageObserver, substage
 from cloud_agent_shared.sandbox_restore import pullable_image
 
 if TYPE_CHECKING:
-    import builtins
     from collections.abc import Callable
     from typing import BinaryIO
 
@@ -102,9 +92,7 @@ def _pinned_image_gone(spec: ChatSandboxSpec, stderr: str) -> bool:
 
 
 class ChatSandboxManager(
-    ArchiveMarkersMixin,
     GuestObserverMixin,
-    WorkspaceFilesMixin,
     ContainerCreationMixin,
     MemberExecMixin,
     GuestRootExec,
@@ -115,6 +103,9 @@ class ChatSandboxManager(
         self.backend = backend
         self.exact = ExactContainer(backend, state_roots=(CHAT_WORKDIR, CHAT_STATE_DIR))
         self.commands = SandboxCommands(self.exact)
+        self.files = SandboxFiles(self.commands)
+        self.markers = SandboxMarkers(self.files)
+        self.terminals = SandboxTerminals(self.commands)
         self._network_lifecycle = ChatSandboxNetwork(self)
         # One observer critical section per container: fork siblings admit turns concurrently.
         self._guest_observers = GuestObserverLocks()
@@ -843,126 +834,3 @@ class ChatSandboxManager(
         from cloud_agent_host.member_setup.first_launch_warmup import warm_first_launch
 
         warm_first_launch(self, spec, container_id)
-
-    def spawn_terminal(
-        self,
-        spec: ChatSandboxSpec,
-        *,
-        env: dict[str, str] | None = None,
-        workdir: str = CHAT_WORKDIR,
-        rows: int,
-        cols: int,
-        argv: builtins.list[str] | None = None,
-        user_uid: int | None = None,
-        member_slot: int | None = None,
-    ) -> TerminalProcess:
-        """Attach a PTY to one shell without creating or killing a container.
-
-        ``member_slot`` runs ``argv`` as that member instead, with only the environment given: a
-        member's sign-in, which writes its login into the member's private home.
-        """
-        current, env = spawn_target(
-            self.commands,
-            spec,
-            env,
-            not_running="chat sandbox must be started before terminal exec",
-        )
-        token = secrets.token_hex(16)
-        member_uid: int | None = None
-        if member_slot is not None:
-            if user_uid is not None or not argv:
-                raise SandboxError("a member terminal runs one command as that member only")
-            if not 0 <= member_slot < spec.resident_slot_capacity:
-                raise SandboxError("member terminal slot is outside sandbox capacity")
-            member_uid = MEMBER_UID_BASE + member_slot
-            pidfile = f"{MEMBER_TMPFS_ROOT}/{member_slot}/terminal-{token}.pid"
-        elif user_uid is not None:
-            from cloud_agent_host.environment_process import (
-                prepare_home,
-                prepare_tool_home,
-                tool_environment,
-            )
-
-            directory = prepare_home(self, spec, user_uid)
-            pidfile = f"{directory}/terminal-{token}.pid"
-            env = {
-                **tool_environment(),
-                **(env or {}),
-                "HOME": prepare_tool_home(self, spec, user_uid),
-            }
-        else:
-            pidfile = f"{ACTIVATION_TMPFS}/terminal-{token}.pid"
-        rcfile = _terminal_rcfile(pidfile)
-        # Docker's TTY exec starts this wrapper as the foreground process-group leader, and the
-        # pidfile names that group, which suspend and kill signal. Every shell command has to stay
-        # in it. bash always turns job control on and leads its own group, so it replaces the
-        # wrapper instead of running under it, and its rcfile turns job control off before every
-        # prompt. Nothing in the group can resume a stopped job, so SIGTSTP is ignored. The ``sh``
-        # fallback outlives Ctrl-C and Ctrl-\ to remove its pidfile.
-        script = (
-            'pidfile="$1"; rcfile="$2"; '
-            'printf "%s\\n" "$$" > "$pidfile" || exit 126; '
-            "umask 0002; "
-            "trap '' TSTP TTIN TTOU; "
-            'if [ "$#" -gt 3 ]; then shift 3; exec "$@"; fi; '
-            "if command -v bash >/dev/null 2>&1; then "
-            'if printf "%s" "$3" > "$rcfile"; then '
-            "SHELL=$(command -v bash); export SHELL; "
-            'exec bash --rcfile "$rcfile" -i; fi; fi; '
-            'rm -f "$rcfile"; '
-            'cleanup() { rm -f "$pidfile"; }; '
-            "trap 'cleanup' EXIT; "
-            "trap : INT QUIT; "
-            '/bin/sh +m -i; status=$?; exit "$status"'
-        )
-        command = self.build_exec_command(
-            spec,
-            [
-                "/bin/sh",
-                "-c",
-                script,
-                "sh",
-                pidfile,
-                rcfile,
-                _terminal_bashrc(pidfile, rcfile),
-                *(argv or []),
-            ],
-            env=env,
-            workdir=workdir,
-            interactive=True,
-            tty=True,
-            user_uid=member_uid if member_uid is not None else user_uid,
-            user_gid=(self.backend.gid if user_uid is not None or member_uid is not None else None),
-            container_id=current.container_id,
-        )
-        master_fd, slave_fd = os.openpty()
-        try:
-            _set_pty_size(slave_fd, rows, cols)
-            tty.setraw(slave_fd)
-            # The Docker CLI reads the window size from its *stdout*: with a pipe there it drops
-            # every SIGWINCH and the shell never learns the browser's dimensions.
-            process = subprocess.Popen(
-                command,
-                env=self.exec_client_env(env),
-                stdin=slave_fd,
-                stdout=slave_fd,
-                stderr=slave_fd,
-                bufsize=0,
-                start_new_session=True,
-            )
-        except Exception:
-            with contextlib.suppress(OSError):
-                os.close(master_fd)
-            raise
-        finally:
-            with contextlib.suppress(OSError):
-                os.close(slave_fd)
-        return _RetainedTerminalProcess(
-            process,
-            manager=self,
-            spec=spec,
-            pidfile=pidfile,
-            input_fd=master_fd,
-            operation_uid=user_uid,
-            member_uid=member_uid,
-        )

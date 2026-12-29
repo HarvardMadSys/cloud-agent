@@ -11,11 +11,19 @@ from typing import TYPE_CHECKING, Any, override
 from cloud_agent.domain.cursors import cursor_scope, encode_cursor
 from cloud_agent.domain.turn_failures import EXIT_CODE_PATTERN, FAILURE_PATTERNS
 from cloud_agent.ports.admin_queries import AdminRunQueries
-from cloud_agent.schemas.admin_observability import AdminRun, AdminRunList, RunCursor, RunFilters
+from cloud_agent.schemas.admin_observability import (
+    AdminRun,
+    AdminRunCount,
+    AdminRunCounts,
+    AdminRunList,
+    RunCursor,
+    RunFilters,
+)
 from cloud_agent.storage._sql.admin_workplace import ADMIN_WORKPLACE_SQL, works_in_sql
 from cloud_agent.storage._sql.attempt_totals import JOIN_TOTALS_SQL
 from cloud_agent.storage._sql.rows import load_json
 from cloud_agent.storage._sql.server_names import server_name_sql
+from cloud_agent.storage._sql.trajectory_events import whole_sql
 from cloud_agent.storage.repositories.admin._common import filter_values, read_view
 from cloud_agent_shared.turn_resources import summarize_run_resources
 
@@ -42,7 +50,8 @@ _RUN_COLUMNS = f"""
           FROM agent_attempts a LEFT JOIN agent_runner_hosts h ON h.host = a.host_id
           WHERE a.job_id = j.id AND a.host_id IS NOT NULL
           ORDER BY 1) AS physical_hosts,
-    (SELECT COALESCE(SUM(totals.tool_calls), 0)::integer
+    (SELECT CASE WHEN COALESCE(BOOL_AND({whole_sql("a.id")}), TRUE)
+                 THEN COALESCE(SUM(totals.tool_calls), 0)::integer END
      FROM agent_attempts a {JOIN_TOTALS_SQL} WHERE a.job_id = j.id) AS tool_calls,
     (SELECT jsonb_agg(jsonb_build_object(
                 'window', s.facts->'member_window',
@@ -51,6 +60,22 @@ _RUN_COLUMNS = f"""
      FROM agent_attempts a
      LEFT JOIN agent_spans s ON s.attempt_id = a.id AND s.no = 0
      WHERE a.job_id = j.id) AS resource_summary_attempts
+"""
+
+#: The runs created in ``[$1, $2)`` that match filters ``$3`` to ``$8``, without a Fork's copies
+#: of its source's turns. The list and its counts select by this one text, so that they agree.
+_LISTED_RUNS_SQL = f"""
+    FROM agent_jobs j LEFT JOIN agent_threads t ON t.id = j.thread_id
+    WHERE j.created_at >= $1 AND j.created_at < $2
+      AND j.fork_source_job_id IS NULL
+      AND ($3::text IS NULL OR j.user_id = $3)
+      AND {works_in_sql("$4")}
+      AND ($5::text IS NULL OR j.state = $5)
+      AND ($6::text IS NULL OR j.runtime = $6)
+      AND ($7::text IS NULL OR j.model = $7)
+      AND ($8::text IS NULL OR EXISTS (
+          SELECT 1 FROM agent_attempts a WHERE a.job_id = j.id AND a.host_id = $8
+      ))
 """
 
 
@@ -88,17 +113,7 @@ class PostgresAdminRunQueries(AdminRunQueries):
             rows = await conn.fetch(
                 f"""
                 SELECT {_RUN_COLUMNS}
-                FROM agent_jobs j LEFT JOIN agent_threads t ON t.id = j.thread_id
-                WHERE j.created_at >= $1 AND j.created_at < $2
-                  AND j.fork_source_job_id IS NULL
-                  AND ($3::text IS NULL OR j.user_id = $3)
-                  AND {works_in_sql("$4")}
-                  AND ($5::text IS NULL OR j.state = $5)
-                  AND ($6::text IS NULL OR j.runtime = $6)
-                  AND ($7::text IS NULL OR j.model = $7)
-                  AND ($8::text IS NULL OR EXISTS (
-                      SELECT 1 FROM agent_attempts a WHERE a.job_id = j.id AND a.host_id = $8
-                  ))
+                {_LISTED_RUNS_SQL}
                   AND ($9::timestamptz IS NULL OR (j.created_at, j.id) < ($9, $10::text))
                 ORDER BY j.created_at DESC, j.id DESC
                 LIMIT $11
@@ -126,6 +141,32 @@ class PostgresAdminRunQueries(AdminRunQueries):
                 )
             )
         return AdminRunList(runs=page, since=since, until=until, next_cursor=next_cursor)
+
+    @override
+    async def count_runs(
+        self, *, filters: RunFilters, since: datetime, until: datetime, step_hours: int
+    ) -> AdminRunCounts:
+        async with read_view(self._pool) as conn:
+            rows = await conn.fetch(
+                f"""
+                SELECT date_bin(make_interval(hours => $9), j.created_at,
+                                TIMESTAMPTZ '2001-01-01 00:00:00+00') AS since,
+                       COUNT(*) AS turns,
+                       COUNT(*) FILTER (WHERE j.state = 'failed') AS failed
+                {_LISTED_RUNS_SQL}
+                GROUP BY 1 ORDER BY 1
+                """,
+                since,
+                until,
+                *filter_values(filters),
+                step_hours,
+            )
+        return AdminRunCounts(
+            since=since,
+            until=until,
+            step_hours=step_hours,
+            counts=[AdminRunCount.model_validate(dict(row)) for row in rows],
+        )
 
     @override
     async def get_run(self, job_id: str) -> dict[str, Any] | None:

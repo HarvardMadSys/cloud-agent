@@ -2,24 +2,23 @@
 
 from __future__ import annotations
 
-from typing import TYPE_CHECKING, override
+from typing import TYPE_CHECKING
 
 from cloud_agent.domain.cursors import encode_cursor
-from cloud_agent.ports.admin_queries import AdminSandboxQueries
 from cloud_agent.schemas.admin_sandboxes import (
-    SANDBOX_TRAJECTORY_MEMBER_LIMIT,
+    SANDBOX_HISTORY_MEMBER_LIMIT,
     AdminSandboxCheckpoint,
     AdminSandboxDeletionAttempt,
     AdminSandboxDetail,
+    AdminSandboxHistoryEvent,
+    AdminSandboxHistoryPage,
     AdminSandboxList,
     AdminSandboxMember,
-    AdminSandboxTrajectoryEvent,
-    AdminSandboxTrajectoryPage,
     SandboxCursor,
+    SandboxHistoryCursor,
     SandboxStateFilter,
-    SandboxTrajectoryCursor,
     sandbox_cursor_scope,
-    sandbox_trajectory_cursor_scope,
+    sandbox_history_cursor_scope,
 )
 from cloud_agent.storage._sql.admin_sandbox_inventory import (
     ADMIN_SANDBOX_COLUMNS_SQL,
@@ -36,20 +35,22 @@ if TYPE_CHECKING:
     import asyncpg
 
 
-class PostgresAdminSandboxQueries(AdminSandboxQueries):
-    """Read one row per shared group, independent of job history."""
+class PostgresAdminSandboxQueries:
+    """Sandbox groups, one group's detail, and its history.
+
+    Read one row per shared group, independent of job history.
+    """
 
     def __init__(self, pool: asyncpg.Pool) -> None:
         """Use the shared Agent database pool."""
         self._pool = pool
         self._inventory = PostgresAdminSandboxInventory(pool)
 
-    @override
     @property
     def inventory(self) -> PostgresAdminSandboxInventory:
+        """The snapshot-and-changes reader behind the console's sandbox list."""
         return self._inventory
 
-    @override
     async def list_sandboxes(
         self,
         *,
@@ -58,6 +59,7 @@ class PostgresAdminSandboxQueries(AdminSandboxQueries):
         state: SandboxStateFilter,
         include_archived: bool = False,
     ) -> AdminSandboxList:
+        """A page of the groups in ``state``, archived ones only when asked for."""
         async with read_view(self._pool) as conn:
             observed_at = await conn.fetchval("SELECT NOW()")
             total_count = await conn.fetchval(
@@ -112,8 +114,8 @@ class PostgresAdminSandboxQueries(AdminSandboxQueries):
             next_cursor=next_cursor,
         )
 
-    @override
     async def detail(self, sandbox_id: str) -> AdminSandboxDetail | None:
+        """One group with its members, checkpoints and deletion attempts."""
         async with read_view(self._pool) as conn:
             observed_at = await conn.fetchval("SELECT NOW()")
             row = await conn.fetchrow(
@@ -167,14 +169,14 @@ class PostgresAdminSandboxQueries(AdminSandboxQueries):
             ],
         )
 
-    @override
-    async def trajectory(
+    async def history(
         self,
         sandbox_id: str,
         *,
-        cursor: SandboxTrajectoryCursor | None,
+        cursor: SandboxHistoryCursor | None,
         limit: int,
-    ) -> AdminSandboxTrajectoryPage | None:
+    ) -> AdminSandboxHistoryPage | None:
+        """A page of one group's lifecycle events, or None when it does not exist."""
         async with read_view(self._pool) as conn:
             observed_at = await conn.fetchval("SELECT NOW()")
             row = await conn.fetchrow(
@@ -204,7 +206,7 @@ class PostgresAdminSandboxQueries(AdminSandboxQueries):
                 """,
                 sandbox_id,
                 row["origin_thread_id"],
-                SANDBOX_TRAJECTORY_MEMBER_LIMIT,
+                SANDBOX_HISTORY_MEMBER_LIMIT,
             )
             snapshot_id = (
                 cursor.snapshot_id
@@ -235,17 +237,17 @@ class PostgresAdminSandboxQueries(AdminSandboxQueries):
         for event_row in event_rows[:limit]:
             event = dict(event_row)
             event["details"] = load_json(event["details"]) or {}
-            events.append(AdminSandboxTrajectoryEvent.model_validate(event))
+            events.append(AdminSandboxHistoryEvent.model_validate(event))
         next_cursor = None
         if len(event_rows) > limit:
             next_cursor = encode_cursor(
-                SandboxTrajectoryCursor(
-                    scope=sandbox_trajectory_cursor_scope(sandbox_id),
+                SandboxHistoryCursor(
+                    scope=sandbox_history_cursor_scope(sandbox_id),
                     snapshot_id=snapshot_id,
                     before_id=events[-1].id,
                 )
             )
-        return AdminSandboxTrajectoryPage(
+        return AdminSandboxHistoryPage(
             sandbox=inventory_view(row, observed_at),
             members=[AdminSandboxMember.model_validate(dict(member)) for member in member_rows],
             member_history_count=member_history_count,

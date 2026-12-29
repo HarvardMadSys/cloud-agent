@@ -8,9 +8,15 @@ import type { ComputeAllocation } from '@/lib/api/compute';
 import { allocationFields, hostFields, nodeAddress } from '@/test/compute';
 
 import ComputeServerList from './ComputeServerList';
+import { State } from './serverCells';
+
+// These read the table unless one asks for the dials, which ServerDials.test.tsx reads too.
+const view = vi.hoisted(() => ({ asTable: true }));
+vi.mock('./serversView', () => ({ useServersAsTable: () => [view.asTable, () => undefined] }));
 
 afterEach(() => {
   cleanup();
+  view.asTable = true;
   vi.restoreAllMocks();
 });
 
@@ -58,7 +64,6 @@ function status(allocation: ComputeAllocation) {
       }}
       catalog={null}
       activeHost={null}
-      onManage={vi.fn()}
     />,
   );
   return within(screen.getByRole('table', { name: 'Server inventory' }));
@@ -81,21 +86,38 @@ describe('a server being created', () => {
   });
 });
 
+describe('the dot beside a status', () => {
+  it.each([
+    ['Online', 'bg-status-success'],
+    ['offline', 'bg-status-error'],
+    ['failed', 'bg-status-error'],
+    ['paused', 'bg-status-warning'],
+    ['Released', 'bg-border-strong'],
+  ])('of "%s" is %s', (label, colour) => {
+    const { container } = render(<State label={label} />);
+    expect(container.querySelector('[aria-hidden]')).toHaveClass(colour);
+  });
+});
+
 describe("a server's row", () => {
   const ready = creating({
     state: 'ready',
     name: 'node-b',
     observed_at: '2026-12-20T05:00:00Z',
-    expires_at: new Date(Date.now() + 40 * 60_000).toISOString(),
+    expires_at: new Date(Date.now() + 40.5 * 60_000).toISOString(),
     nodes: [{ ...nodeAddress, id: 'node-1', name: 'node 1', hosts: ['host-b'] }],
   });
 
-  function row(loadOf?: Parameters<typeof ComputeServerList>[0]['loadOf']) {
+  function row(
+    loadOf?: Parameters<typeof ComputeServerList>[0]['loadOf'],
+    expiresAt = ready.expires_at,
+  ) {
+    const server = { ...ready, expires_at: expiresAt };
     render(
       <ComputeServerList
-        allocations={[ready]}
+        allocations={[server]}
         inventory={{
-          allocations: [ready],
+          allocations: [server],
           hosts: [
             {
               ...hostFields,
@@ -111,7 +133,6 @@ describe("a server's row", () => {
         }}
         catalog={null}
         activeHost="host-b"
-        onManage={vi.fn()}
         loadOf={loadOf}
       />,
     );
@@ -122,27 +143,29 @@ describe("a server's row", () => {
     return { columns, cells: within(within(table).getByRole('row', { name: 'node-b' })) };
   }
 
+  it.each([
+    [16.5, '16 days left', false],
+    [2.5, '2 days left', true],
+    [-1, 'Ended', true],
+  ])('says of a lease with %s days to go: %s', (days, text, soon) => {
+    const { cells } = row(undefined, new Date(Date.now() + days * 86_400_000).toISOString());
+    const lease = cells.getByText(text);
+    if (soon) expect(lease).toHaveClass('text-status-warning');
+    else expect(lease).not.toHaveClass('text-status-warning');
+  });
+
   it('reads across the columns the table names', () => {
     const asked: string[][] = [];
     const { columns, cells } = row((hosts) => {
       asked.push(hosts);
       return {
-        slots: { text: '1 / 8', title: null },
+        slots: { text: '1 / 8', title: null, running: 1, limit: 8 },
         cpu: { text: '12%', share: 0.12, title: null },
         memory: { text: '18%', share: 0.18, title: null },
         stale: false,
       };
     });
-    expect(columns).toEqual([
-      'Server',
-      'Status',
-      'Slots',
-      'CPU',
-      'Memory',
-      'Sandboxes',
-      'Lease',
-      'Details',
-    ]);
+    expect(columns).toEqual(['Server', 'Status', 'Turns', 'CPU', 'Memory', 'Sandboxes', 'Lease']);
     expect(cells.getByRole('rowheader')).toHaveTextContent('node-b');
     expect(cells.getByRole('rowheader')).toHaveTextContent('cloudlab');
     expect(cells.getByRole('rowheader')).toHaveTextContent('Current target');
@@ -151,9 +174,76 @@ describe("a server's row", () => {
     expect(cells.getByRole('cell', { name: '12%' })).toBeInTheDocument();
     expect(cells.getByRole('cell', { name: '18%' })).toBeInTheDocument();
     expect(cells.getByRole('cell', { name: '2' })).toBeInTheDocument();
-    expect(cells.getByRole('cell', { name: '40m left' })).toBeInTheDocument();
-    expect(cells.getByRole('button', { name: 'Manage node-b' })).toBeInTheDocument();
+    expect(cells.getByRole('cell', { name: '40 minutes left' })).toBeInTheDocument();
+    expect(cells.getByRole('link', { name: 'node-b' })).toHaveAttribute(
+      'href',
+      `/admin/servers/${ready.id}`,
+    );
     expect(asked[0]).toContain('host-b');
+  });
+
+  const renderGroup = (loadOf?: Parameters<typeof ComputeServerList>[0]['loadOf']) => {
+    const group = {
+      ...ready,
+      nodes: ['host-b', 'host-c'].map((host) => ({
+        ...nodeAddress,
+        id: `node-${host}`,
+        name: `node ${host}`,
+        hosts: [host],
+      })),
+    };
+    render(
+      <ComputeServerList
+        allocations={[group]}
+        inventory={{
+          allocations: [group],
+          hosts: ['host-b', 'host-c', 'host-d'].map((host, index) => ({
+            ...hostFields,
+            host,
+            status: index === 0 ? 'online' : 'offline',
+            retained_groups: index + 3,
+            allocation_id: ready.id,
+            compute_node_id: index < 2 ? `node-${host}` : null,
+          })),
+          active_host: null,
+          observed_at: '2026-12-20T05:10:00Z',
+        }}
+        catalog={null}
+        activeHost={null}
+        loadOf={loadOf}
+      />,
+    );
+  };
+
+  it('lists the machines of a group under it, each with its own sandboxes', () => {
+    renderGroup();
+    const cells = (name: string) => within(screen.getByRole('row', { name }));
+    expect(cells('node-b').getByRole('cell', { name: '12' })).toBeInTheDocument();
+    expect(cells('node host-b, node-b').getByRole('cell', { name: '3' })).toBeInTheDocument();
+    const offline = cells('node host-c, node-b');
+    expect(offline.getByText('Offline')).toBeInTheDocument();
+    expect(offline.getByRole('cell', { name: '4' })).toBeInTheDocument();
+    expect(offline.getByRole('link')).toHaveAttribute('href', '/admin/servers/host-c');
+    // On none of the machines, and in the group's total.
+    expect(cells('host-d, node-b').getByRole('cell', { name: '5' })).toBeInTheDocument();
+  });
+
+  it('draws the group as a card that counts its machines alone', () => {
+    view.asTable = false;
+    renderGroup(() => ({
+      slots: { text: '1 / 4', title: null, running: 1, limit: 4 },
+      cpu: { text: '12%', share: 0.12, title: null },
+      memory: { text: '18%', share: 0.18, title: null },
+      stale: false,
+    }));
+    const card = screen.getByRole('listitem', { name: 'node-b' });
+    expect(card).toHaveTextContent('2 nodes');
+    expect(card).not.toHaveTextContent('Current target');
+    const line = (name: string) => within(card).getByRole('listitem', { name });
+    expect(line('host-d')).toHaveTextContent('5 sandboxes');
+    // The free places of a machine that is offline are not on offer.
+    expect(line('node host-b').querySelector('[data-closed="true"]')).toBeNull();
+    expect(line('node host-c').querySelector('[data-closed="true"]')).not.toBeNull();
   });
 
   it('says so when nothing reports a load, and never a zero', () => {

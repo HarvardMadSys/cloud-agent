@@ -20,7 +20,7 @@ export function CopyableId({ value, name }: { value: string; name: string }) {
         said={`${name} copied`}
         onCopy={(copied) => setFailed(!copied)}
         aria-label={`Copy ${name}`}
-        className="ui-focus-ring -my-1 inline-flex min-h-7 items-center rounded-lg px-1 text-accent hover:underline [@media(pointer:coarse)]:min-h-11"
+        className="ui-focus-ring -my-1 inline-flex min-h-7 items-center rounded-lg px-1 text-accent hover:underline [@media(pointer:coarse)]:min-h-11 [@media(pointer:coarse)]:min-w-11"
       />
       {failed && (
         <ErrorText as="span" role="alert" className="basis-full">

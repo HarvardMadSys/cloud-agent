@@ -5,13 +5,14 @@ from __future__ import annotations
 import json
 import threading
 import time
-from dataclasses import replace
+from dataclasses import asdict, replace
 from types import SimpleNamespace
 from typing import Any
 
 import httpx
 import pytest
 from tests.support.archive_policy import hooked_supervisor
+from tests.support.sandbox_manager_stand_ins import session_descriptor
 from tests.support.supervisor_stand_ins import (
     StandInManager,
     StandInTransport,
@@ -104,7 +105,7 @@ def test_a_start_is_given_up_just_before_the_runner_gives_up(monkeypatch, plugin
 
     def answer(request: httpx.Request) -> httpx.Response:
         waited.append(request.extensions["timeout"]["read"])
-        return httpx.Response(200, json={})
+        return httpx.Response(200, json=asdict(session_descriptor()))
 
     client = SandboxManagerClient("http://sandbox-manager", "secret")
     client._client.close()

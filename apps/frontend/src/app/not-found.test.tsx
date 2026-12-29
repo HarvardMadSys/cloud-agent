@@ -19,9 +19,9 @@ afterEach(() => {
 });
 
 describe('page not found', () => {
-  it('says so and links back to tasks', () => {
+  it('says so and links back to tasks', async () => {
     render(<NotFound />);
-    expect(screen.getByRole('heading', { name: 'Page not found' })).toBeVisible();
+    expect(await screen.findByRole('heading', { name: 'Page not found' })).toBeVisible();
     expect(screen.getByRole('link', { name: 'Go to tasks' })).toHaveAttribute('href', '/');
     expect(screen.getByRole('button', { name: 'Play with Nimbo' })).toHaveAttribute(
       'data-mood',
@@ -29,14 +29,14 @@ describe('page not found', () => {
     );
   });
 
-  it('speaks the reader’s language', () => {
+  it('speaks the reader’s language', async () => {
     localStorage.setItem(LOCALE_STORAGE_KEY, 'zh-CN');
     render(
       <LocaleProvider>
         <NotFound />
       </LocaleProvider>,
     );
-    expect(screen.getByRole('heading', { name: '未找到页面' })).toBeVisible();
+    expect(await screen.findByRole('heading', { name: '未找到页面' })).toBeVisible();
     expect(screen.getByRole('link', { name: '前往任务' })).toHaveAttribute('href', '/');
   });
 });

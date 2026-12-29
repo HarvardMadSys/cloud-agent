@@ -9,7 +9,7 @@ from pydantic import ValidationError
 
 from cloud_agent.schemas.hosts import SandboxCheckpointBeat
 from cloud_agent.schemas.workers import WorkerSandboxRestore
-from cloud_agent_host.manager_api.models import SharedSandboxRestoreRequest
+from cloud_agent_shared.contract.manager_start import SharedSandboxRestoreRequest
 from cloud_agent_shared.sandbox_archive_keys import checkpoint_object_key
 from cloud_agent_shared.sandbox_restore import (
     CheckpointRestore,

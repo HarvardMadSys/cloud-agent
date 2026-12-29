@@ -109,6 +109,18 @@ def test_a_cli_on_its_vendors_own_host_is_not_metered():
     assert meters_direct_plan("pi", "https://api.anthropic.com/v1")
 
 
+@pytest.mark.parametrize("runtime_id", ["no-such-runtime", "", None])
+@pytest.mark.parametrize("base_url", ["https://api.anthropic.com", _URL, ""])
+def test_an_id_that_no_cli_has_is_metered(runtime_id, base_url):
+    assert meters_direct_plan(runtime_id, base_url) is True
+
+
+def test_a_vendors_host_matches_in_any_case(monkeypatch):
+    monkeypatch.setattr(PiRuntime, "vendor_host", "API.Provider.example")
+    assert not meters_direct_plan("pi", _URL)
+    assert meters_direct_plan("pi", "")
+
+
 def _metered(runtime_id: str, base_url: str, client_protocol: str = "") -> bool:
     launch = replace(
         ResidentLaunch(

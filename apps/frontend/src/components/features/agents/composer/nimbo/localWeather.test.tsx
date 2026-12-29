@@ -9,6 +9,11 @@ import { agentConfig } from '@/test/connectionConfig';
 import { appQueryClient } from '@/lib/query/appQueryClient';
 import { NimboOnBox } from './NimboOnBox';
 import { WEATHER_EVERY_MS, weatherStorageKey } from './useLocalWeather';
+// Loaded on first use: here before the first test, so that no wait includes it.
+import './NimboMind';
+import './play';
+import './WeatherBubble';
+import './WeatherDrawing';
 
 vi.mock('../SubscriptionMode', () => ({ useModelNotice: () => false }));
 const readWeather = vi.hoisted(() => vi.fn());

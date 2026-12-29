@@ -4,11 +4,11 @@ import { useT } from '@/components/providers';
 import type { AgentConfigApi } from '@/lib/api/agents';
 import type { ModelSignInOffer } from '@/lib/api/modelConnections';
 import type { TranslationKey } from '@/lib/i18n/translate';
-import { DeferredModelSetupProgress } from '@/components/features/settings/DeferredModelSetupProgress';
-import { ModelConnectionsLink } from '@/components/features/settings/ModelConnectionsLink';
-import { ModelSignInButton } from '@/components/features/settings/ModelSignInButton';
-import { useModelSetup } from '@/components/features/settings/modelSetup';
-import { leadingProvidedSource } from './providedModels';
+import { DeferredModelSetupProgress } from '@/components/features/agents/models/DeferredModelSetupProgress';
+import { ModelConnectionsLink } from '@/components/features/agents/models/ModelConnectionsLink';
+import { ModelSignInButton } from '@/components/features/agents/models/ModelSignInButton';
+import { useModelSetup } from '@/components/features/agents/models/modelSetup';
+import { leadingProvidedSource } from '@/components/features/agents/models/providedModels';
 
 /** Shown while nothing can run until the owner adds a connection of their own or enables one. */
 type Translate = ReturnType<typeof useT>;

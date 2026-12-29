@@ -1,6 +1,7 @@
 'use client';
 
 import { useT } from '@/components/providers';
+import { buttonClass } from '@/components/ui/Button';
 
 /** A page load of its own: the page has its own Content-Security-Policy (`runsWebAssembly`). */
 export function VsCodeLink({ jobId, offered }: { jobId: string; offered?: boolean }) {
@@ -12,7 +13,7 @@ export function VsCodeLink({ jobId, offered }: { jobId: string; offered?: boolea
         href={`/vscode/${encodeURIComponent(jobId)}`}
         target="_blank"
         rel="noopener"
-        className="ui-button ui-button-ghost ui-button-compact"
+        className={buttonClass('ghost', 'compact')}
       >
         {t('vscode.open')}
       </a>

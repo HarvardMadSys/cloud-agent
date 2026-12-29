@@ -5,6 +5,7 @@ import Link from 'next/link';
 import { useSearchParams } from 'next/navigation';
 import { FormField } from '@/components/ui/FormField';
 import { useT } from '@/components/providers/LocaleProvider';
+import { Button } from '@/components/ui/Button';
 import { SegmentedControl } from '@/components/ui/SegmentedControl';
 import {
   listBrowserAccounts,
@@ -87,14 +88,15 @@ function PhoneLogin({
         defaultCountryCode={countryCode}
         siteKey={siteKey}
       />
-      <button
-        className="ui-button ui-button-primary ui-button-held w-full"
+      <Button
+        type="submit"
+        look="primary"
+        className="w-full"
         disabled={code.length !== 6}
-        aria-disabled={busy}
-        aria-busy={busy}
+        busy={busy}
       >
         {busy ? t('account.signingIn') : t('account.login')}
-      </button>
+      </Button>
     </form>
   );
 }
@@ -166,13 +168,9 @@ function PasswordLogin({
             onChange={(e) => setPassword(e.target.value)}
           />
         </FormField>
-        <button
-          className="ui-button ui-button-primary ui-button-held w-full"
-          aria-disabled={busy}
-          aria-busy={busy}
-        >
+        <Button type="submit" look="primary" className="w-full" busy={busy}>
           {busy ? t('account.signingIn') : t('account.login')}
-        </button>
+        </Button>
       </form>
       {unverified && emailCode && (
         <div className="space-y-3 border-t border-border pt-4">

@@ -29,7 +29,6 @@ from cloud_agent.api.mcp_connections_shared import (
     _capability_view,
     _conflict,
     _github_browser_client,
-    _McpConnectionsStorage,
     _not_found,
     _policy,
     _require_store,
@@ -59,10 +58,13 @@ from cloud_agent.mcp.refresh import (
     token_refused,
 )
 from cloud_agent.mcp.registry import connection_from_row, resolve_connection
+from cloud_agent.workers.process_services import MainServices, services_of
 from cloud_agent_shared.storable_fields import DbBigint
 
 if TYPE_CHECKING:
     from collections.abc import Sequence
+
+    from cloud_agent.storage.assembly import Storage
 
 logger = get_logger(__name__)
 
@@ -383,9 +385,7 @@ class TestResult(BaseModel):
     prompt_count: int = 0
 
 
-async def _views(
-    store: _McpConnectionsStorage, rows: Sequence[Mapping[str, Any]]
-) -> list[ConnectionView]:
+async def _views(store: Storage, rows: Sequence[Mapping[str, Any]]) -> list[ConnectionView]:
     """The owner-facing views of connection rows, in one more query however many there are."""
     summaries = await store.mcp.get_mcp_capability_summaries(
         connection_ids=[int(row["id"]) for row in rows]
@@ -393,7 +393,7 @@ async def _views(
     return [_rendered(row, summaries.get(int(row["id"]), {})) for row in rows]
 
 
-async def _view(store: _McpConnectionsStorage, row: Mapping[str, Any]) -> ConnectionView:
+async def _view(store: Storage, row: Mapping[str, Any]) -> ConnectionView:
     """The owner-facing view of one connection row."""
     [view] = await _views(store, [row])
     return view
@@ -446,9 +446,7 @@ async def list_catalog(
     _owner: str = Depends(require_agent_owner),
 ) -> dict[str, Any]:
     """Browse the last complete official Registry sync without calling it live."""
-    catalog = getattr(request.app.state, "mcp_catalog", None)
-    if catalog is None:
-        return {"entries": [], "total": 0, "next_offset": None, "synced_at": None, "stale": True}
+    catalog = services_of(request.app, MainServices).mcp_catalog
     # In a thread: a search reads every entry, and this loop also answers the hosts' heartbeats.
     async with _CATALOG_SEARCH:
         return await asyncio.to_thread(
@@ -457,7 +455,7 @@ async def list_catalog(
 
 
 async def _owned_connection(
-    store: _McpConnectionsStorage, connection_id: int, user: Mapping[str, Any]
+    store: Storage, connection_id: int, user: Mapping[str, Any]
 ) -> dict[str, Any]:
     """This user's connection, or 404."""
     row = await store.mcp.get_mcp_connection(connection_id=connection_id, user_id=user["user_id"])
@@ -469,7 +467,7 @@ async def _owned_connection(
 @router.get("/connections", response_model=ConnectionsResponse)
 async def list_connections(
     user: dict[str, Any] = Depends(require_agent_owner),
-    store: _McpConnectionsStorage | None = Depends(get_storage),
+    store: Storage | None = Depends(get_storage),
 ) -> ConnectionsResponse:
     """Every MCP connection this user has added."""
     job_store = _require_store(store)
@@ -484,7 +482,7 @@ async def list_connections(
 async def create_connection(
     body: CreateConnectionRequest,
     user: dict[str, Any] = Depends(require_agent_owner),
-    store: _McpConnectionsStorage | None = Depends(get_storage),
+    store: Storage | None = Depends(get_storage),
 ) -> ConnectionView:
     """Add a connection, validating its address and credentials before saving."""
     job_store = _require_store(store)
@@ -545,7 +543,7 @@ async def create_connection(
 async def import_connections(
     body: ImportRequest,
     user: dict[str, Any] = Depends(require_agent_owner),
-    store: _McpConnectionsStorage | None = Depends(get_storage),
+    store: Storage | None = Depends(get_storage),
 ) -> ImportPreview:
     """Parse a pasted MCP configuration, and save it only when asked."""
     job_store = _require_store(store)
@@ -590,7 +588,7 @@ async def update_connection(
     connection_id: int,
     body: UpdateConnectionRequest,
     user: dict[str, Any] = Depends(require_agent_owner),
-    store: _McpConnectionsStorage | None = Depends(get_storage),
+    store: Storage | None = Depends(get_storage),
 ) -> ConnectionView:
     """Edit a connection.
 
@@ -646,7 +644,7 @@ async def set_connection_enabled(
     connection_id: int,
     body: EnableConnectionRequest,
     user: dict[str, Any] = Depends(require_agent_owner),
-    store: _McpConnectionsStorage | None = Depends(get_storage),
+    store: Storage | None = Depends(get_storage),
 ) -> ConnectionView:
     """Enable or pause a server across the owner's conversations."""
     job_store = _require_store(store)
@@ -662,7 +660,7 @@ async def set_connection_enabled(
 async def delete_connection(
     connection_id: int,
     user: dict[str, Any] = Depends(require_agent_owner),
-    store: _McpConnectionsStorage | None = Depends(get_storage),
+    store: Storage | None = Depends(get_storage),
 ) -> Response:
     """Disconnect a connection, keeping a tombstone and clearing its secret."""
     job_store = _require_store(store)
@@ -683,7 +681,7 @@ async def set_connection_secret(
     connection_id: int,
     body: SecretRequest,
     user: dict[str, Any] = Depends(require_agent_owner),
-    store: _McpConnectionsStorage | None = Depends(get_storage),
+    store: Storage | None = Depends(get_storage),
 ) -> ConnectionView:
     """Set or replace a static credential."""
     job_store = _require_store(store)
@@ -691,7 +689,7 @@ async def set_connection_secret(
     if str(row["auth_kind"]) != AuthKind.STATIC.value:
         raise _bad_request("this connection does not use a static credential")
     written = await inputs.store_static_secret(
-        job_store.mcp,
+        job_store,
         row=row,
         secret=body.secret,
         header_name=body.header_name,
@@ -711,7 +709,7 @@ async def set_connection_secret(
 async def test_connection(
     connection_id: int,
     user: dict[str, Any] = Depends(require_agent_owner),
-    store: _McpConnectionsStorage | None = Depends(get_storage),
+    store: Storage | None = Depends(get_storage),
 ) -> TestResult:
     """Handshake, authenticate and read what the server offers, without calling any tool.
 
@@ -733,7 +731,7 @@ async def test_connection(
         slot.release()
 
 
-async def _test_remote(job_store: _McpConnectionsStorage, row: dict[str, Any]) -> TestResult:
+async def _test_remote(job_store: Storage, row: dict[str, Any]) -> TestResult:
     """Read what a remote server offers, and store that, or why it could not be read."""
     connection_id = int(row["id"])
 
@@ -851,7 +849,7 @@ async def _test_remote(job_store: _McpConnectionsStorage, row: dict[str, Any]) -
 async def get_capabilities(
     connection_id: int,
     user: dict[str, Any] = Depends(require_agent_owner),
-    store: _McpConnectionsStorage | None = Depends(get_storage),
+    store: Storage | None = Depends(get_storage),
 ) -> list[CapabilityView]:
     """The stored snapshot: tools, resources, templates and prompts."""
     job_store = _require_store(store)

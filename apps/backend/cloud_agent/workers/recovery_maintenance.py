@@ -15,7 +15,6 @@ from cloud_agent.workers.periodic import Pass, run_every
 if TYPE_CHECKING:
     from collections.abc import Awaitable, Callable
 
-    from cloud_agent.application.pending_messages import QueueStorage
     from cloud_agent.source_control.source_control_runtime import GitHubAppSource
     from cloud_agent.storage.assembly import Storage
 
@@ -68,7 +67,7 @@ async def run_goal_scheduling_maintenance(store: Storage) -> None:
 
 
 async def run_pending_message_maintenance(
-    store: QueueStorage,
+    store: Storage,
     *,
     github_app: GitHubAppSource | None = None,
     owners: Any | None = None,

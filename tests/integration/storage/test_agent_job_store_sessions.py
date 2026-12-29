@@ -528,7 +528,6 @@ async def test_deleting_an_idle_shared_session_keeps_workspace_sibling_and_billi
         job_id=source["id"],
         attempt_id=claim["attempt_id"],
         lease_generation=claim["lease_generation"],
-        from_states=("running",),
         to_state="succeeded",
     )
     await job_store.conversation_commands.set_thread_archived(

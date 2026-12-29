@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import asyncio
-from typing import TYPE_CHECKING, Annotated, Any, Literal, Protocol
+from typing import TYPE_CHECKING, Annotated, Any, Literal
 
 import httpx
 from fastapi import APIRouter, Depends, HTTPException, Query, Response
@@ -38,20 +38,13 @@ from cloud_agent.source_control.source_control import SourceControlError
 from cloud_agent_shared.storable_fields import DbInteger
 
 if TYPE_CHECKING:
-    from cloud_agent.ports.skills import SkillRepository
     from cloud_agent.ports.source_control import SourceControlRepository
+    from cloud_agent.storage.assembly import Storage
 
 
 router = APIRouter(
     prefix="/v1/agent/skills", tags=["agent-skills"], dependencies=[Depends(never_cached)]
 )
-
-
-class _SkillsStorage(Protocol):
-    """Only the owner's library and source-control entitlements are needed."""
-
-    skills: SkillRepository
-    source_control: SourceControlRepository
 
 
 class SkillList(BaseModel):
@@ -110,15 +103,6 @@ class ImportGitHubSkill(BaseModel):
     default_enabled: bool = False
 
 
-def skill_http_error(exc: SkillError) -> HTTPException:
-    """Map a domain refusal to a useful owner-facing error."""
-    return typed_error(
-        409 if isinstance(exc, SkillConflict) else 400,
-        "skill_conflict" if isinstance(exc, SkillConflict) else "invalid_skill",
-        str(exc),
-    )
-
-
 def skill_not_found() -> HTTPException:
     """Use the owner API error envelope for missing library entries."""
     return typed_error(404, "skill_not_found", "Skill not found. Refresh your library.")
@@ -152,7 +136,7 @@ async def _public_read_token(
 
 
 async def _github_preview(
-    url: str, *, user_id: str, store: _SkillsStorage, credentials: Any
+    url: str, *, user_id: str, store: Storage, credentials: Any
 ) -> dict[str, str]:
     """Prefer entitled, repository-scoped reads; public imports need no connection."""
     location = github_skill_location(url)
@@ -182,7 +166,7 @@ async def _github_preview(
 @router.get("", response_model=SkillList)
 async def list_skills(
     user: dict[str, Any] = Depends(require_agent_owner),
-    store: _SkillsStorage | None = Depends(get_storage),
+    store: Storage | None = Depends(get_storage),
 ) -> SkillList:
     """List only the authenticated owner's library."""
     rows = await require_store(store).skills.list_skills(user_id=user["user_id"])
@@ -193,15 +177,12 @@ async def list_skills(
 async def create_skill(
     body: CreateSkill,
     user: dict[str, Any] = Depends(require_agent_owner),
-    store: _SkillsStorage | None = Depends(get_storage),
+    store: Storage | None = Depends(get_storage),
 ) -> SkillView:
     """Save custom or uploaded instructions after explicit confirmation."""
-    try:
-        row = await require_store(store).skills.create_skill(
-            user_id=user["user_id"], values=body.model_dump()
-        )
-    except SkillError as exc:
-        raise skill_http_error(exc) from exc
+    row = await require_store(store).skills.create_skill(
+        user_id=user["user_id"], values=body.model_dump()
+    )
     return SkillView.model_validate(row)
 
 
@@ -209,31 +190,28 @@ async def create_skill(
 async def preview_import(
     body: SkillImportPreviewRequest,
     user: dict[str, Any] = Depends(require_agent_owner),
-    store: _SkillsStorage | None = Depends(get_storage),
+    store: Storage | None = Depends(get_storage),
     credentials: Any = Depends(get_agent_app_credentials),
 ) -> SkillImportPreview:
     """Validate and display instructions without installing anything."""
     if (body.url is None) == (body.content is None):
-        raise skill_http_error(SkillError("Provide one GitHub URL or one SKILL.md file."))
-    try:
-        if body.content is not None:
-            # In a thread: the event loop answers every other request meanwhile.
-            skill = await asyncio.to_thread(parse_skill_document, body.content)
-            return SkillImportPreview(**skill.model_dump(), source="uploaded")
-        assert body.url is not None
-        result = await _github_preview(
-            body.url, user_id=user["user_id"], store=require_store(store), credentials=credentials
-        )
-        return SkillImportPreview.model_validate(result)
-    except SkillError as exc:
-        raise skill_http_error(exc) from exc
+        raise SkillError("Provide one GitHub URL or one SKILL.md file.")
+    if body.content is not None:
+        # In a thread: the event loop answers every other request meanwhile.
+        skill = await asyncio.to_thread(parse_skill_document, body.content)
+        return SkillImportPreview(**skill.model_dump(), source="uploaded")
+    assert body.url is not None
+    result = await _github_preview(
+        body.url, user_id=user["user_id"], store=require_store(store), credentials=credentials
+    )
+    return SkillImportPreview.model_validate(result)
 
 
 @router.post("/import", response_model=SkillView, status_code=201)
 async def import_github_skill(
     body: ImportGitHubSkill,
     user: dict[str, Any] = Depends(require_agent_owner),
-    store: _SkillsStorage | None = Depends(get_storage),
+    store: Storage | None = Depends(get_storage),
     credentials: Any = Depends(get_agent_app_credentials),
 ) -> SkillView:
     """Refetch and compare the approved content before storing its source."""
@@ -250,9 +228,7 @@ async def import_github_skill(
             values={**result, **content.model_dump(), "default_enabled": body.default_enabled},
         )
     except ValidationError as exc:
-        raise skill_http_error(SkillError("Provide a valid skill name.")) from exc
-    except SkillError as exc:
-        raise skill_http_error(exc) from exc
+        raise SkillError("Provide a valid skill name.") from exc
     return SkillView.model_validate(row)
 
 
@@ -260,7 +236,7 @@ async def import_github_skill(
 async def get_skill(
     skill_id: int,
     user: dict[str, Any] = Depends(require_agent_owner),
-    store: _SkillsStorage | None = Depends(get_storage),
+    store: Storage | None = Depends(get_storage),
 ) -> SkillView:
     """Read the current content, never another owner's skill."""
     row = await require_store(store).skills.get_skill(user_id=user["user_id"], skill_id=skill_id)
@@ -274,7 +250,7 @@ async def update_skill(
     skill_id: int,
     body: UpdateSkill,
     user: dict[str, Any] = Depends(require_agent_owner),
-    store: _SkillsStorage | None = Depends(get_storage),
+    store: Storage | None = Depends(get_storage),
 ) -> SkillView:
     """Edit local content or change a default without mutating existing turns."""
     storage = require_store(store)
@@ -283,9 +259,9 @@ async def update_skill(
         raise skill_not_found()
     values = body.model_dump(exclude_unset=True, exclude={"revision"})
     if not values or any(value is None for value in values.values()):
-        raise skill_http_error(SkillError("Provide nonempty changes to this skill."))
+        raise SkillError("Provide nonempty changes to this skill.")
     if current["source"] == "github" and any(key != "default_enabled" for key in values):
-        raise skill_http_error(SkillError("Imported GitHub skills are read-only."))
+        raise SkillError("Imported GitHub skills are read-only.")
     try:
         # Stored text was held to the size limit of its time, which may have been lowered since.
         if values.keys() & SkillContent.model_fields.keys():
@@ -295,11 +271,7 @@ async def update_skill(
             user_id=user["user_id"], skill_id=skill_id, revision=body.revision, values=values
         )
     except ValidationError as exc:
-        raise skill_http_error(
-            SkillError("Skill fields must contain valid, nonempty text.")
-        ) from exc
-    except SkillError as exc:
-        raise skill_http_error(exc) from exc
+        raise SkillError("Skill fields must contain valid, nonempty text.") from exc
     if row is None:
         raise skill_not_found()
     return SkillView.model_validate(row)
@@ -310,15 +282,12 @@ async def delete_skill(
     skill_id: int,
     revision: Annotated[DbInteger, Query(ge=1)],
     user: dict[str, Any] = Depends(require_agent_owner),
-    store: _SkillsStorage | None = Depends(get_storage),
+    store: Storage | None = Depends(get_storage),
 ) -> Response:
     """Remove a library entry; conversation snapshots remain available."""
-    try:
-        removed = await require_store(store).skills.delete_skill(
-            user_id=user["user_id"], skill_id=skill_id, revision=revision
-        )
-    except SkillError as exc:
-        raise skill_http_error(exc) from exc
+    removed = await require_store(store).skills.delete_skill(
+        user_id=user["user_id"], skill_id=skill_id, revision=revision
+    )
     if not removed:
         raise skill_not_found()
     return Response(status_code=204)

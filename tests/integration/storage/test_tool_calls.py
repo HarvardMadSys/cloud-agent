@@ -202,6 +202,35 @@ async def test_a_command_says_where_it_ran_and_whether_it_went_on(ledger_db, led
     assert (measured.clock, measured.duration_ms) == ("exact", 70)
 
 
+async def test_the_end_of_background_work_can_be_told_in_a_later_turn(ledger_db, ledger_store):
+    """The later turn ran no command. A runtime may give the id of a call or of its work again."""
+    first, second = await conversation(ledger_db, ledger_store, turns=2)
+
+    def launched(call_id: str, task_id: str) -> list[tuple[str, dict[str, Any]]]:
+        told = {"tool_use_id": call_id, "structured_output": {"backgroundTaskId": task_id}}
+        call = {"name": "Bash", "id": call_id, "input": {"command": call_id}}
+        return [("tool_use", call), ("tool_result", told)]
+
+    def ended(call_id: str, task_id: str, status: str) -> tuple[str, dict[str, Any]]:
+        names = {"tool_use_id": call_id, "task_id": task_id, "status": status}
+        return "lifecycle", {"phase": "background_task_ended", **names}
+
+    said = [*launched("a", "b1"), *launched("b", "b2"), *launched("c", "b3"), *launched("d", "b4")]
+    await log(ledger_db, first, records_of("claude-code", [*said, ended("a", "b1", "completed")]))
+    later = [ended("b", "b2", "failed"), ended("c", "b9", "completed"), ended("x", "b4", "killed")]
+    await log(ledger_db, second, records_of("claude-code", later))
+
+    read = await _commands(ledger_store, second.job_id)
+
+    assert {told.command: (told.call.span.state, told.ended_later) for told in read.calls} == {
+        "a": ("done", None),
+        "b": ("open", "failed"),
+        "c": ("open", None),
+        "d": ("open", None),
+    }
+    assert all(told.background for told in read.calls)
+
+
 async def test_an_output_is_that_of_the_end_or_what_was_printed_so_far(ledger_db, ledger_store):
     [turn] = await conversation(ledger_db, ledger_store)
     long = "line of é\n" * 30_000

@@ -132,8 +132,9 @@ async def stream_turn_trajectory(
 
     ``record`` is one record of the log and has its place as the event's id. ``attempt`` says how
     an attempt stands (``AgentTrajectoryAttemptTiming``), before the first record of a new one and
-    whenever it changes. ``turn`` says how the turn stands once every record so far was sent, and
-    the stream closes after the one that says the turn has ended.
+    whenever its state changes. No record comes of one that is not ``whole``. ``turn`` says how
+    the turn stands once every record so far was sent, and the stream closes after the one that
+    says the turn has ended.
 
     A stream ends after at most ``OWNER_STREAM_MAX_S`` all the same; the client goes on from its
     last record. 429 when the account holds too many streams.

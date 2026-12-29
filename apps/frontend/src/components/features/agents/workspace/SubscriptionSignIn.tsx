@@ -2,6 +2,7 @@
 
 import { useT } from '@/components/providers';
 import { About } from '@/components/ui/About';
+import { Button } from '@/components/ui/Button';
 import '@/lib/i18n/dictionaries/guidedSignIn';
 import { GuidedSignInCard } from './GuidedSignInCard';
 
@@ -83,18 +84,16 @@ export function SubscriptionSignIn({
           </p>
         </About>
       </p>
-      <button
-        type="button"
-        onClick={() => {
-          if (!busy) onSignIn();
-        }}
+      <Button
+        look="primary"
+        size="sm"
+        onClick={() => onSignIn()}
         disabled={!canCreate}
-        aria-disabled={busy}
-        aria-busy={busy}
-        className="ui-button ui-button-primary mt-2 text-[13px] ui-button-held"
+        busy={busy}
+        className="mt-2"
       >
         {label}
-      </button>
+      </Button>
     </div>
   );
 }

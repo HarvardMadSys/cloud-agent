@@ -3,6 +3,7 @@
 import { useT } from '@/components/providers';
 import { TabStrip } from '@/components/ui/TabStrip';
 import { About } from '@/components/ui/About';
+import { Button } from '@/components/ui/Button';
 import { FormField } from '@/components/ui/FormField';
 import { formatFileSize } from '@/lib/metricFormat';
 
@@ -18,7 +19,7 @@ import { MAX_SKILL_BYTES } from '@/lib/skillLimits';
 import { useAction } from '@/lib/useAction';
 import { Refusal } from '@/lib/utils/errors';
 import { useSkillLimits } from './useSkillLimits';
-import { SkillDialog, SkillErrorMessage, SKILL_BUTTON, SKILL_PRIMARY } from './SkillDialog';
+import { SkillDialog, SkillErrorMessage } from './SkillDialog';
 import { SkillDefault } from './SkillDefault';
 import { CodeBox } from '@/components/ui/CodeBox';
 import '@/lib/i18n/dictionaries/skillLibrary';
@@ -100,28 +101,25 @@ export function SkillImportDialog({
       footer={
         <>
           {preview ? (
-            <button
-              type="button"
+            <Button
               disabled={busy}
               onClick={() => {
                 setPreview(null);
                 clear();
               }}
-              className={`${SKILL_BUTTON} mr-auto`}
+              className="mr-auto"
             >
               {t('skillLibrary.back')}
-            </button>
+            </Button>
           ) : null}
-          <button type="button" disabled={busy} onClick={onClose} className={SKILL_BUTTON}>
+          <Button disabled={busy} onClick={onClose}>
             {t('skills.cancel')}
-          </button>
-          <button
-            type="button"
+          </Button>
+          <Button
+            look="primary"
             disabled={!busy && !!preview && !name.trim()}
-            aria-disabled={busy}
-            aria-busy={busy}
+            busy={busy}
             onClick={() => void run(preview ? () => confirm(preview) : review)}
-            className={`${SKILL_PRIMARY} ui-button-held`}
           >
             {t(
               busy
@@ -132,7 +130,7 @@ export function SkillImportDialog({
                   ? 'skillLibrary.import'
                   : 'skillLibrary.preview',
             )}
-          </button>
+          </Button>
         </>
       }
     >

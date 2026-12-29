@@ -13,7 +13,7 @@ import { announceSession } from '@/lib/auth/sessionSync';
 import { failure, say, type Message, type TranslationKey } from '@/lib/i18n/translate';
 import { APIError } from '@/lib/utils/errors';
 import { callbackAlreadyUsed, markCallbackUsed, rememberReturn } from '../agents/githubReturn';
-import { SETTINGS_PATHS } from '../settings/navigation';
+import { SETTINGS_PATHS } from '@/lib/appPaths';
 import { AccountFrame, AccountNotice, BackToLogin } from './AccountFrame';
 import { leaveCallback, linkedAddress, takeProviderTrip, type ProviderTrip } from './providerTrip';
 import '@/lib/i18n/dictionaries/providerSignIn';
@@ -28,6 +28,8 @@ const REFUSALS: Readonly<Record<string, TranslationKey>> = {
   sign_in_provider_unconfigured: 'providerSignIn.notOffered',
   signup_disabled: 'providerSignIn.signupClosed',
   provider_identity_linked: 'providerSignIn.identityLinked',
+  provider_identity_in_use: 'providerSignIn.identityInUse',
+  provider_identity_out_of_use: 'providerSignIn.identityOutOfUse',
   provider_already_linked: 'providerSignIn.alreadyLinked',
   account_changed: 'providerSignIn.accountChanged',
 };

@@ -210,23 +210,16 @@ describe('a call the owner stopped', () => {
 });
 
 describe('work that goes on after its call returned', () => {
-  // As `EventReader` tells a background command and a background subagent of Claude Code.
-  const command = { stdout: '', backgroundTaskId: 'b7' };
-  const agent = { isAsync: true, status: 'async_launched', agentId: 'a0' };
-
-  it.each([
-    ['a command', command],
-    ['a subagent', agent],
-  ])('says that the call returned while %s runs', (_what, structured_output) => {
+  it('says that the call returned while the work runs', () => {
     const running: Said = {
       state: 'open',
       output: 'It runs in the background.',
-      facts: { returned_ms: 237 },
-      data: { structured_output },
+      facts: { task_id: 'b7', returned_ms: 237 },
     };
     for (const turn of [RUNNING, ENDED]) {
       expect(rowOf(running, turn)).toMatchObject({
         resultState: 'received',
+        taskId: 'b7',
         output: ['It runs in the background.'],
         durationMs: 237,
         backgroundEnd: undefined,
@@ -245,8 +238,7 @@ describe('work that goes on after its call returned', () => {
       state,
       duration_ms: 76_000,
       output: 'It runs in the background.',
-      facts: { returned_ms: 237, status },
-      data: { structured_output: command, status, task_id: 'b7' },
+      facts: { task_id: 'b7', returned_ms: 237, status },
     });
     expect(row).toMatchObject({
       resultState: 'received',
@@ -258,22 +250,19 @@ describe('work that goes on after its call returned', () => {
   });
 
   it('knows an end that came before the call returned', () => {
-    const early: Said = { state: 'open', facts: { status: 'failed' }, data: { status: 'failed' } };
+    const early: Said = { state: 'open', facts: { status: 'failed' } };
     expect(rowOf(early, RUNNING).resultState).toBe('waiting');
-    const row = rowOf({
-      ...early,
-      state: 'failed',
-      duration_ms: 2000,
-      data: { structured_output: command },
-    });
+    const facts = { ...early.facts, task_id: 'b7', returned_ms: 2000 };
+    const row = rowOf({ state: 'failed', duration_ms: 2000, facts });
     expect(row).toMatchObject({ resultState: 'received', backgroundEnd: 'failed' });
   });
 
   it('takes a call that returned at no known time for returned', () => {
     // The clock of the host was set back, so nothing says after how long.
-    const untimed: Said = { state: 'open', data: { structured_output: command } };
-    expect(rowOf(untimed, RUNNING)).toMatchObject({ resultState: 'received' });
-    expect(rowOf({ ...untimed, facts: { status: 'completed' } })).toMatchObject({
+    expect(rowOf({ state: 'open', facts: { task_id: 'b7' } }, RUNNING)).toMatchObject({
+      resultState: 'received',
+    });
+    expect(rowOf({ state: 'done', facts: { task_id: 'b7', status: 'completed' } })).toMatchObject({
       resultState: 'received',
       backgroundEnd: 'completed',
     });

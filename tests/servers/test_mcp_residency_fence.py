@@ -9,6 +9,7 @@ import pytest
 from tests.servers.test_mcp_relay_host import (
     _HOST_URL,
     _RESIDENCY,
+    _THREAD,
     _residency_auth,
     _rpc,
     _secrets as _secrets,
@@ -17,8 +18,9 @@ from tests.servers.test_mcp_relay_host import (
     host as host,
     store as store,
 )
+from tests.support.log_ids import AccessLines
 
-from cloud_agent.api import _mcp_relay_callers, mcp_relay
+from cloud_agent.relays.mcp import callers as _mcp_relay_callers, relay as mcp_relay
 
 pytestmark = pytest.mark.asyncio
 
@@ -47,6 +49,17 @@ async def test_residency_is_rechecked_after_oauth_refresh(client, store, host, m
     response = await asyncio.wait_for(task, 30)
     assert response.status_code == 401 or "error" in response.json()
     assert host.called == []
+
+
+async def test_a_requests_log_lines_name_the_turn_that_was_verified(client, store):
+    job_id, attempt_id, _ = store.residency_turn
+    lines = AccessLines.of(client)
+    asked = {"json": _rpc("tools/list"), "headers": _residency_auth()}
+    assert (await client.post(_HOST_URL, **asked)).status_code == 200
+    store.residency_turn = None
+    assert (await client.post(_HOST_URL, **asked)).status_code == 401
+    named = {"job_id": job_id, "attempt_id": attempt_id, "thread_id": _THREAD}
+    assert lines.ids == [named, {}]
 
 
 async def test_request_cannot_move_to_the_next_turn(client, store, host):

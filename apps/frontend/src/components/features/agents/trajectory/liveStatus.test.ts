@@ -265,8 +265,7 @@ describe('what a turn’s agent does, from record to record', () => {
         'waiting 2',
         grows(2, 'Launched.'),
         notes(2, {
-          facts: { returned_ms: 1000 },
-          data: { structured_output: { status: 'async_launched', agentId: 'a0' } },
+          facts: { task_id: 'a0', returned_ms: 1000 },
         }),
       ],
       ['waiting 2', ends(1, 3), says(3, 'result', 3, { data: { settles_turn: false } })],
@@ -312,10 +311,9 @@ describe('the calls that run', () => {
   });
 
   it('are over once they returned, though their work goes on', () => {
-    const structured_output = { backgroundTaskId: 'b7' };
     expectTurn('claude-code', [
       ['calling 1', answers(1, 1), calls(2, 1)],
-      ['waiting 3', notes(2, { facts: { returned_ms: 2000 }, data: { structured_output } })],
+      ['waiting 3', notes(2, { facts: { task_id: 'b7', returned_ms: 2000 } })],
       ['receiving 4', writes(3, 4), grows(3, 'It runs.')],
       ['waiting 5', ends(3, 5)],
       ['waiting 5', ends(2, 60, { facts: { status: 'completed' } })],
@@ -323,7 +321,7 @@ describe('the calls that run', () => {
     // The clock was set back: when it returned is not known, but it did.
     expectTurn('claude-code', [
       ['calling 5', answers(1, 5), calls(2, 5)],
-      ['waiting 5', notes(2, { data: { structured_output } })],
+      ['waiting 5', notes(2, { facts: { task_id: 'b7' } })],
     ]);
   });
 

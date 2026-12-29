@@ -11,7 +11,7 @@ import {
   waitFor,
   within,
 } from '@testing-library/react';
-import { useKeyboardShortcuts } from '@/components/features/settings/keyboardShortcutPreferences';
+import { useKeyboardShortcuts } from '@/lib/keyboardShortcutPreferences';
 import { DEFAULT_KEYBOARD_SHORTCUTS } from '@/lib/keyboardShortcuts';
 import { onPlatform } from '@/lib/platformTestSupport';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -20,6 +20,8 @@ import type { AgentProjectApi, AgentThreadApi } from '@/lib/api/agents/threads';
 import { announceAgentSessionsChanged } from '@/lib/api/agentSessionEvents';
 import { jobRow, threadFields } from '@/test/agentJobs';
 import { chooseRowAction, openViewOptions } from '@/test/sidebarRows';
+import { readNothingAhead } from '@/test/readNothingAhead';
+readNothingAhead();
 function threadOf(title: string, job: AgentJobApi): AgentThreadApi {
   return { ...threadFields(job.thread_id), title, jobs: [job], messages: [] };
 }

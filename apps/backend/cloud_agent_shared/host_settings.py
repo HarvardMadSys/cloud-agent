@@ -7,16 +7,17 @@ its bootstrap value until the first answer; the first complete heartbeat imports
 non-default ones once as that server's values.
 
 ``label`` and ``description`` are what the admin pages show, and ``guide`` the
-section they link to, as ``page.md#section`` under ``docs/developer``. The
-control plane and the host both check values against the bounds here, which are
-typo guards, not statements about what a machine can carry.
+section they link to, as ``page.md#section`` under ``docs/developer``. Where a
+setting is shown says ``cloud_agent.settings_pages``, which every new one must
+join. The control plane and the host both check values against the bounds here,
+which are typo guards, not statements about what a machine can carry.
 """
 
 from __future__ import annotations
 
 import math
 from dataclasses import dataclass
-from typing import TYPE_CHECKING, Any, Literal
+from typing import TYPE_CHECKING, Any, ClassVar, Literal
 
 if TYPE_CHECKING:
     from collections.abc import Iterable, Mapping
@@ -25,11 +26,38 @@ if TYPE_CHECKING:
 #: its values.
 SettingScope = Literal["runner", "sandbox_manager", "both"]
 SettingUnit = Literal["seconds", "MiB", "KiB", "count", "millicores"]
+#: What a changed value applies to, as the admin pages say it: "Applies to new turns".
+AppliesTo = Literal[
+    "New sign-ins",
+    "New sign-ups",
+    "New tasks",
+    "New turns",
+    "New sandboxes",
+    "New uploads",
+    "New servers",
+    "New connections",
+]
+
+
+@dataclass(frozen=True)
+class Consequence:
+    """What follows from a change, said before it is saved. It has one trigger: ``to`` or ``when``."""
+
+    text: str = ""
+    #: The new value it follows from.
+    to: str | int | float | bool | None = None
+    #: ``changed`` is a value that was set becoming another one.
+    when: Literal["lowered", "changed"] | None = None
+    #: What the admin pages count to write the text themselves.
+    count: Literal["provider_links"] | None = None
 
 
 @dataclass(frozen=True)
 class HostSetting:
     """One runtime setting: where it lives on a host, and what an admin may set."""
+
+    #: The settings that are stored, given a revision and saved together with this one.
+    document: ClassVar[Literal["servers"]] = "servers"
 
     key: str
     env: str
@@ -44,6 +72,18 @@ class HostSetting:
     former_defaults: tuple[int, ...] = ()
     #: The guide section that explains the setting.
     guide: str = "operations.md#sandbox-settings"
+    #: The name the admin pages showed before, which their search still finds.
+    former_label: str = ""
+    #: What 0 means where it is not an amount, such as "No limit".
+    zero: str = ""
+    #: What a change applies to, where it does not apply at once.
+    applies_to: AppliesTo | None = None
+    consequence: Consequence | None = None
+
+    @property
+    def full_name(self) -> str:
+        """The name with the key, for messages read away from the page: labels repeat."""
+        return f"{self.label} ({self.key})"
 
     def accepts(self, value: object) -> bool:
         """Whether ``value`` is a whole number an admin may set for this setting."""
@@ -74,7 +114,8 @@ HOST_SETTINGS: tuple[HostSetting, ...] = (
     HostSetting(
         key="sandbox_cpu_millicores",
         env="AGENT_SANDBOX_CPU_MILLICORES",
-        label="Container CPU",
+        label="CPU",
+        former_label="Container CPU",
         description=(
             "CPU limit shared by all sessions in one new sandbox. Existing sandboxes "
             "and their forks keep the limit they were created with."
@@ -83,12 +124,14 @@ HOST_SETTINGS: tuple[HostSetting, ...] = (
         default=2000,
         minimum=100,
         maximum=256000,
+        applies_to="New sandboxes",
         scope="runner",
     ),
     HostSetting(
         key="sandbox_memory_mib",
         env="AGENT_SANDBOX_MEMORY_MIB",
-        label="Container memory",
+        label="Memory",
+        former_label="Container memory",
         description=(
             "Memory limit shared by all sessions in one new sandbox. Existing sandboxes "
             "and their forks keep the limit they were created with."
@@ -97,12 +140,15 @@ HOST_SETTINGS: tuple[HostSetting, ...] = (
         default=4096,
         minimum=128,
         maximum=1048576,
+        applies_to="New sandboxes",
+        consequence=Consequence("Turns that need more memory are stopped.", when="lowered"),
         scope="runner",
     ),
     HostSetting(
         key="sandbox_disk_mib",
         env="AGENT_SANDBOX_DISK_MIB",
-        label="Container disk",
+        label="Disk",
+        former_label="Container disk",
         description=(
             "Writable disk limit for one new sandbox; 0 means no quota. Needs XFS with project "
             "quotas. Existing sandboxes keep their limit."
@@ -111,12 +157,15 @@ HOST_SETTINGS: tuple[HostSetting, ...] = (
         default=DEFAULT_SANDBOX_DISK_MIB,
         minimum=0,
         maximum=MAX_SANDBOX_DISK_MIB,
+        zero="No limit",
+        applies_to="New sandboxes",
         scope="runner",
     ),
     HostSetting(
         key="agent_timeout_s",
         env="AGENT_TIMEOUT_S",
-        label="Turn time limit",
+        label="Longest turn",
+        former_label="Turn time limit",
         description=(
             "How long one agent turn may run before the host stops it. Applies to "
             "turns that start after the server picks the value up."
@@ -126,12 +175,15 @@ HOST_SETTINGS: tuple[HostSetting, ...] = (
         default=7200,
         minimum=60,
         maximum=86400,
+        applies_to="New turns",
+        consequence=Consequence("Longer turns are stopped at the new limit.", when="lowered"),
         scope="runner",
     ),
     HostSetting(
         key="source_import_max_mib",
         env="AGENT_SOURCE_IMPORT_MAX_MIB",
-        label="Repository size limit",
+        label="Largest repository",
+        former_label="Repository size limit",
         description=(
             "Largest repository a session, environment test or prebuild may import, files and "
             "Git objects together. A larger one fails at the start."
@@ -141,12 +193,14 @@ HOST_SETTINGS: tuple[HostSetting, ...] = (
         default=1024,
         minimum=1,
         maximum=65536,
+        applies_to="New tasks",
         scope="runner",
     ),
     HostSetting(
         key="chat_idle_timeout_s",
         env="AGENT_CHAT_IDLE_TIMEOUT_S",
-        label="Sandbox idle timeout",
+        label="Stop an idle sandbox after",
+        former_label="Sandbox idle timeout",
         description=(
             "How long an unused sandbox keeps running before it is stopped; it restarts on the "
             "next turn. Applies from each sandbox's next idle period."
@@ -156,15 +210,17 @@ HOST_SETTINGS: tuple[HostSetting, ...] = (
         default=1800,
         minimum=60,
         maximum=604800,
+        consequence=Consequence("Idle sandboxes stop sooner.", when="lowered"),
         scope="both",
     ),
     HostSetting(
         key="storage_min_available_mib",
         env="AGENT_STORAGE_MIN_AVAILABLE_MIB",
-        label="Storage reserve for new sandboxes",
+        label="Free disk to keep",
+        former_label="Storage reserve for new sandboxes",
         description=(
             "New sandboxes are declined below this much free sandbox storage. Existing sessions "
-            "can resume. Raise it with the repository size limit."
+            "can resume. Raise it when you raise Largest repository."
         ),
         guide="configuration.md#sandbox-manager-runtime-and-reporting",
         unit="MiB",
@@ -180,7 +236,8 @@ HOST_SETTINGS: tuple[HostSetting, ...] = (
     HostSetting(
         key="shared_resident_capacity",
         env="AGENT_SHARED_RESIDENT_CAPACITY",
-        label="Sessions per sandbox",
+        label="Tasks per sandbox",
+        former_label="Sessions per sandbox",
         description=(
             "How many sessions, a conversation and its forks, one new sandbox can hold. Fork "
             "is refused once it is full. Existing sandboxes keep theirs."
@@ -190,12 +247,14 @@ HOST_SETTINGS: tuple[HostSetting, ...] = (
         default=DEFAULT_RESIDENT_SLOTS,
         minimum=MIN_RESIDENT_SLOTS,
         maximum=MAX_RESIDENT_SLOTS,
+        applies_to="New sandboxes",
         scope="runner",
     ),
     HostSetting(
         key="restore_points_per_sandbox",
         env="AGENT_RESTORE_POINTS_PER_SANDBOX",
-        label="Restore points per sandbox",
+        label="Restore points",
+        former_label="Restore points per sandbox",
         description=(
             "How many earlier states of a sandbox's files are kept, so that owners can undo a "
             "run's file changes. 0 turns it off."
@@ -205,12 +264,14 @@ HOST_SETTINGS: tuple[HostSetting, ...] = (
         default=0,
         minimum=0,
         maximum=100,
+        zero="Off",
         scope="runner",
     ),
     HostSetting(
         key="lease_ttl_s",
         env="AGENT_LEASE_TTL",
-        label="Turn lease",
+        label="Move a turn after silence of",
+        former_label="Turn lease",
         description=(
             "How long a claimed turn stays with its server between renewals before another "
             "server may take it. Applies to turns claimed later."
@@ -223,12 +284,14 @@ HOST_SETTINGS: tuple[HostSetting, ...] = (
         minimum=41,
         # The control plane caps a requested lease at 900 seconds.
         maximum=900,
+        applies_to="New turns",
         scope="runner",
     ),
     HostSetting(
         key="terminal_idle_ttl_s",
         env="AGENT_TERMINAL_IDLE_TTL_SECONDS",
-        label="Terminal idle timeout",
+        label="Close an idle terminal after",
+        former_label="Terminal idle timeout",
         description=(
             "How long an interactive terminal may sit with no input or output "
             "before it is closed. Applies to open terminals too."
@@ -243,7 +306,8 @@ HOST_SETTINGS: tuple[HostSetting, ...] = (
     HostSetting(
         key="terminal_hard_ttl_s",
         env="AGENT_TERMINAL_HARD_TTL_SECONDS",
-        label="Terminal max lifetime",
+        label="Close any terminal after",
+        former_label="Terminal max lifetime",
         description=(
             "The longest one terminal may stay open, even in use. A shorter value also closes "
             "open terminals already past it."
@@ -274,7 +338,8 @@ HOST_SETTINGS: tuple[HostSetting, ...] = (
     HostSetting(
         key="terminal_max_sessions_per_workspace",
         env="AGENT_TERMINAL_MAX_SESSIONS_PER_WORKSPACE",
-        label="Terminals per workspace",
+        label="Terminals per sandbox",
+        former_label="Terminals per workspace",
         description="Maximum open terminals in one shared workspace. A lower value refuses new terminals and closes none.",
         unit="count",
         default=4,
@@ -285,7 +350,8 @@ HOST_SETTINGS: tuple[HostSetting, ...] = (
     HostSetting(
         key="workspace_command_timeout_s",
         env="AGENT_WORKSPACE_COMMAND_TIMEOUT_S",
-        label="Workspace command timeout",
+        label="Command timeout",
+        former_label="Workspace command timeout",
         description="Default time limit for commands and Git inspection in the workspace. Applies to new requests.",
         unit="seconds",
         default=60,
@@ -296,7 +362,8 @@ HOST_SETTINGS: tuple[HostSetting, ...] = (
     HostSetting(
         key="workspace_file_write_max_mib",
         env="AGENT_WORKSPACE_FILE_WRITE_MAX_MIB",
-        label="File write size limit",
+        label="Largest file write",
+        former_label="File write size limit",
         description="Largest UTF-8 file replacement accepted by the workspace editor. Applies to new requests.",
         unit="MiB",
         default=2,
@@ -307,7 +374,8 @@ HOST_SETTINGS: tuple[HostSetting, ...] = (
     HostSetting(
         key="workspace_file_preview_max_kib",
         env="AGENT_WORKSPACE_FILE_PREVIEW_MAX_KIB",
-        label="File preview size limit",
+        label="Largest file preview",
+        former_label="File preview size limit",
         description="Largest file preview returned by the workspace browser. Applies to new requests.",
         unit="KiB",
         default=512,
@@ -318,7 +386,8 @@ HOST_SETTINGS: tuple[HostSetting, ...] = (
     HostSetting(
         key="workspace_command_output_max_mib",
         env="AGENT_WORKSPACE_COMMAND_OUTPUT_MAX_MIB",
-        label="Command output size limit",
+        label="Largest command output",
+        former_label="Command output size limit",
         description="Maximum output from a workspace command or Git inspection. Larger command output stops the command.",
         unit="MiB",
         default=2,
@@ -329,7 +398,8 @@ HOST_SETTINGS: tuple[HostSetting, ...] = (
     HostSetting(
         key="workspace_directory_max_entries",
         env="AGENT_WORKSPACE_DIRECTORY_MAX_ENTRIES",
-        label="Directory listing limit",
+        label="Entries per folder",
+        former_label="Directory listing limit",
         description="Maximum entries returned for one directory in the workspace browser. Applies to new requests.",
         unit="count",
         default=5000,
@@ -340,7 +410,8 @@ HOST_SETTINGS: tuple[HostSetting, ...] = (
     HostSetting(
         key="workspace_download_max_mib",
         env="AGENT_WORKSPACE_DOWNLOAD_MAX_MIB",
-        label="Workspace download size limit",
+        label="Largest download",
+        former_label="Workspace download size limit",
         description=(
             "Largest workspace one download may hold, before compression. Its Git data counts "
             "too, though it is left out. Applies to new requests."
@@ -354,7 +425,8 @@ HOST_SETTINGS: tuple[HostSetting, ...] = (
     HostSetting(
         key="terminal_buffer_max_mib",
         env="AGENT_TERMINAL_BUFFER_MAX_MIB",
-        label="Terminal output buffer size",
+        label="History kept",
+        former_label="Terminal output buffer size",
         description="Output history retained for reconnecting terminal viewers. Applies to open terminals too.",
         unit="MiB",
         default=2,
@@ -365,7 +437,8 @@ HOST_SETTINGS: tuple[HostSetting, ...] = (
     HostSetting(
         key="terminal_buffer_max_events",
         env="AGENT_TERMINAL_BUFFER_MAX_EVENTS",
-        label="Terminal output buffer events",
+        label="History kept, events",
+        former_label="Terminal output buffer events",
         description="Maximum events retained in a terminal's output history. Applies to open terminals too.",
         unit="count",
         default=4096,
@@ -376,7 +449,8 @@ HOST_SETTINGS: tuple[HostSetting, ...] = (
     HostSetting(
         key="terminal_output_max_mib",
         env="AGENT_TERMINAL_OUTPUT_MAX_MIB",
-        label="Terminal total output limit",
+        label="Largest output",
+        former_label="Terminal total output limit",
         description="Total output allowed during one terminal's lifetime. An open terminal exceeding a lower limit stops on its next output.",
         unit="MiB",
         default=32,
@@ -387,7 +461,8 @@ HOST_SETTINGS: tuple[HostSetting, ...] = (
     HostSetting(
         key="terminal_input_max_kib",
         env="AGENT_TERMINAL_INPUT_MAX_KIB",
-        label="Terminal input size limit",
+        label="Largest paste",
+        former_label="Terminal input size limit",
         description="Maximum input accepted in one terminal request, including pasted text. Applies to new requests.",
         unit="KiB",
         default=64,
@@ -409,7 +484,8 @@ HOST_SETTINGS: tuple[HostSetting, ...] = (
     HostSetting(
         key="kata_guest_network_resync_s",
         env="AGENT_KATA_GUEST_NETWORK_RESYNC_S",
-        label="Kata guest network rewrite interval",
+        label="Rewrite Kata network files every",
+        former_label="Kata guest network rewrite interval",
         description=(
             "Keep 0 until qualified on a Kata host. Above 0, a Kata sandbox's network files are "
             "rewritten less often. Applies from the next activation."
@@ -419,6 +495,7 @@ HOST_SETTINGS: tuple[HostSetting, ...] = (
         default=0,
         minimum=0,
         maximum=600,
+        zero="Off",
         scope="sandbox_manager",
     ),
 )
@@ -450,7 +527,7 @@ def validate_admin_change(values: Mapping[str, Any]) -> dict[str, int | None]:
             raise ValueError(f"unknown setting {key!r}")
         if value is not None and not setting.accepts(value):
             raise ValueError(
-                f"{setting.label} ({key}) must be a whole number from "
+                f"{setting.full_name} must be a whole number from "
                 f"{setting.minimum} through {setting.maximum} {setting.unit}"
             )
         checked[key] = value

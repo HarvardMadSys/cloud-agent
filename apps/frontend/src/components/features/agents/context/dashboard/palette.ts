@@ -39,22 +39,6 @@ export const PALETTE: Record<string, Swatch> = {
 export const HATCH =
   'bg-[repeating-linear-gradient(45deg,transparent_0_3px,rgb(148_163_184/0.6)_3px_5px)]';
 
-/** The reconstruction's (and Insights') category names, as the dashboard keys them. */
-const RECONSTRUCTED_KEY: Record<string, string> = {
-  user_messages: 'user',
-  turn_prompts: 'user',
-  injected: 'inject',
-  platform_context: 'inject',
-  skills: 'skill',
-  compaction_summary: 'summary',
-  assistant: 'assistant',
-  reasoning: 'reasoning',
-  tool_calls: 'tool_calls',
-  tool_results: 'tool_results',
-  system_prompt: 'system_prompt',
-  tool_definitions: 'tool_schemas',
-};
-
 const CATEGORY_LABEL: Record<string, TranslationKey> = {
   system_prompt: 'dashboard.cat.system_prompt',
   tool_schemas: 'dashboard.cat.tool_schemas',
@@ -71,11 +55,11 @@ const CATEGORY_LABEL: Record<string, TranslationKey> = {
 };
 
 export function swatchOf(key: string): Swatch {
-  return PALETTE[RECONSTRUCTED_KEY[key] ?? key] ?? PALETTE.other;
+  return PALETTE[key] ?? PALETTE.other;
 }
 
 export function labelOf(key: string): TranslationKey {
-  return CATEGORY_LABEL[RECONSTRUCTED_KEY[key] ?? key] ?? CATEGORY_LABEL.other;
+  return CATEGORY_LABEL[key] ?? CATEGORY_LABEL.other;
 }
 
 export const TIMING_SWATCH: Record<string, Swatch> = {
@@ -96,8 +80,7 @@ export const BILLING_SWATCH = {
   output: swatch('bg-fuchsia-500', 'fill-fuchsia-500'),
 };
 
-/** The category a key of the ledger, or of the reconstruction, is drawn as. */
+/** The category that `key` is drawn as. */
 export function partOf(key: string): string {
-  const known = RECONSTRUCTED_KEY[key] ?? key;
-  return known in PALETTE ? known : 'other';
+  return key in PALETTE ? key : 'other';
 }

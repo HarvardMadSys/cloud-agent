@@ -23,6 +23,7 @@ from tests.support.jobs import (  # noqa: F401 - shared pytest fixtures
 )
 from tests.support.owners import on_connection
 from tests.support.refusals import raises_http
+from tests.support.services import use_services
 
 from cloud_agent.api import model_connections as api
 from cloud_agent.api._owner_auth import require_agent_owner
@@ -30,6 +31,7 @@ from cloud_agent.api.deps import get_owner_directory, get_storage
 from cloud_agent.application import (
     model_connection_check as check,
     model_connection_save as save,
+    owner_model_connections as owned,
     session_fork,
 )
 from cloud_agent.application.follow_ups import prepare_follow_up
@@ -48,7 +50,7 @@ from cloud_agent.domain.model_connections import (
     taken_model,
 )
 from cloud_agent.domain.model_sign_in import ModelAccountClaim
-from cloud_agent.ports.residency import EndedResidencies
+from cloud_agent.domain.residency import EndedResidencies
 from cloud_agent_shared.model_connections import (
     MODEL_CONTEXT_CAPABILITY,
     MODEL_RELAY_CAPABILITY,
@@ -242,6 +244,7 @@ class _Store:
 
 def _settings_app(store: _Store, owner: str = "owner-1") -> FastAPI:
     app = FastAPI()
+    use_services(app)
     app.include_router(api.router)
     app.dependency_overrides[get_storage] = lambda: store
     app.dependency_overrides[require_agent_owner] = lambda: {"user_id": owner}
@@ -833,7 +836,7 @@ class _Listing:
 @pytest.fixture
 def listing(monkeypatch) -> _Listing:
     fake = _Listing()
-    monkeypatch.setattr(api, "discover_models", fake)
+    monkeypatch.setattr(owned, "discover_models", fake)
     return fake
 
 
@@ -1011,6 +1014,7 @@ async def test_with_the_gate_off_nothing_is_listed(listing, monkeypatch):
 
 async def test_a_listing_needs_the_owner():
     app = FastAPI()
+    use_services(app)
     app.include_router(api.router)
     app.dependency_overrides[get_storage] = lambda: _Store()
     async with await _client(app) as client:

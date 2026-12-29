@@ -96,7 +96,7 @@ describe('useThreadStats live totals', () => {
     await act(() => vi.advanceTimersByTimeAsync(ms));
   }
 
-  /** The turn's event stream opening, as `streamAgentJob` reports it. */
+  /** The turn's stream opening, as `streamTurn` reports it. */
   function openStream(jobId = 'ajob_1') {
     openStreams.push(jobId);
     reportJobStreamOpened(jobId);

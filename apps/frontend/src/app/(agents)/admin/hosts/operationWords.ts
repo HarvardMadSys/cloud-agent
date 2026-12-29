@@ -1,0 +1,41 @@
+import type { ComputeAllocation, ComputeOperation } from '@/lib/api/compute';
+
+/** What each kind does, for a server whose name follows, and for one without a name here. */
+const DOES: Record<string, (name: string | undefined) => string> = {
+  import: (name) => `Import ${name ?? 'a server'}`,
+  inspect: (name) => (name ? `Check the server, ${name}` : 'Check a server'),
+  extend: (name) => (name ? `Renew the lease, ${name}` : 'Renew a lease'),
+  retire: (name) => `Release ${name ?? 'a server'}`,
+  rotate: (name) => (name ? `Replace the server, ${name}` : 'Replace a server'),
+  discard: (name) => (name ? `Release the unused replacement, ${name}` : 'Release a replacement'),
+  upgrade: (name) => (name ? `Update the server, ${name}` : 'Update a server'),
+};
+
+/** What an operation does, and to which server. Its record may be gone, or not made yet. */
+export function operationTitle(
+  { kind, allocation_id }: ComputeOperation,
+  servers: ComputeAllocation[],
+): string {
+  const server = servers.find(({ id }) => id === allocation_id);
+  if (kind === 'acquire')
+    return `${server?.provider_id === 'existing_ssh' ? 'Add' : 'Create'} ${server?.name ?? 'a server'}`;
+  return DOES[kind]?.(server?.name) ?? [words(kind), server?.name].filter(Boolean).join(', ');
+}
+
+const STATES: Record<ComputeOperation['state'], string> = {
+  pending: 'Queued',
+  running: 'Running',
+  waiting: 'Waiting',
+  blocked: 'Stopped',
+  succeeded: 'Done',
+  failed: 'Failed',
+  unknown: 'Unknown',
+  cancelled: 'Cancelled',
+};
+export const operationState = ({ state }: ComputeOperation) => STATES[state] ?? words(state);
+
+/** `waiting_for_drain` as `Waiting for drain`. */
+export function words(code: string): string {
+  const text = code.replaceAll('_', ' ');
+  return text.charAt(0).toUpperCase() + text.slice(1);
+}

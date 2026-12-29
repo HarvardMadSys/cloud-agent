@@ -10,10 +10,12 @@ from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any, Final, Generic, Literal, TypeVar
 
 from cloud_agent.domain.span_ids import span_id
+from cloud_agent_shared.runtime_catalog import RUNTIME_CATALOG
 
 if TYPE_CHECKING:
     from collections.abc import Sequence
 
+    from cloud_agent_shared.trajectory.records import Ending
     from cloud_agent_shared.trajectory.spans import Span
 
 FileUse = Literal["read", "write", "edit", "search", "image"]
@@ -21,11 +23,7 @@ FileUse = Literal["read", "write", "edit", "search", "image"]
 #: The tools that run a command, by the runtime that has them, in lower case. An agent over ACP is
 #: none of these runtimes: it names a call for people, and says beside the name what kind it is.
 COMMAND_TOOLS: Final = {
-    "claude-code": ("bash",),
-    "codex": ("commandexecution", "exec_command", "shell", "local_shell"),
-    "pi": ("bash",),
-    "opencode": ("bash",),
-    "kilo": ("bash",),
+    entry.name: entry.command_tools for entry in RUNTIME_CATALOG if entry.command_tools
 }
 COMMAND_KIND: Final = "execute"
 
@@ -103,6 +101,8 @@ class CommandCall:
     cwd: str | None
     #: Its work went on after it returned, or it was asked to go on so.
     background: bool
+    #: How its work ended, if that was told in a later turn.
+    ended_later: Ending | None = None
 
 
 @dataclass(frozen=True, slots=True, kw_only=True)

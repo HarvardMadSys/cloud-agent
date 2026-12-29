@@ -68,21 +68,27 @@ export async function settled(page: Page, requests: ReadonlySet<Request>) {
   await expect
     .poll(
       async () => {
-        const moving = await page.evaluate(() =>
-          document
+        const { moving, leaving } = await page.evaluate(() => ({
+          moving: document
             .getAnimations()
             .filter(
               ({ playState, effect }) =>
                 playState === 'running' && effect?.getComputedTiming().endTime !== Infinity,
             )
             .map(({ effect }) => (effect as KeyframeEffect).target?.className),
-        );
+          // On a busy machine a copy that has faded out is in the page for a while longer.
+          leaving: Array.from(
+            document.querySelectorAll('[data-exit-ghost]'),
+            (copy) => copy.className,
+          ),
+        }));
         const now = await html(page);
         const changed = now !== last;
         last = now;
-        same = changed || moving.length || requests.size ? 0 : same + 1;
+        same = changed || moving.length || leaving.length || requests.size ? 0 : same + 1;
         if (requests.size) return `loads ${Array.from(requests, (one) => one.url()).join(', ')}`;
         if (moving.length) return `moves ${moving.join(', ')}`;
+        if (leaving.length) return `keeps the copy ${leaving.join(', ')}`;
         return same < 3 ? 'changes' : 'rests';
       },
       { message: 'the page comes to rest', intervals: [100], timeout: 20_000 },

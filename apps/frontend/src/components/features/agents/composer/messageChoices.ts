@@ -6,7 +6,7 @@ import type {
 import { listSkills, type SelectedSkillApi } from '@/lib/api/skills';
 import type { Translator } from '@/lib/i18n/translate';
 import { APIError } from '@/lib/utils/errors';
-import { AUTO_EFFORT, effortLabel } from './effort';
+import { AUTO_EFFORT, effortLabel } from '@/components/features/agents/models/effort';
 import { modelRequest, type ModelChoice } from './modelSource';
 
 /**

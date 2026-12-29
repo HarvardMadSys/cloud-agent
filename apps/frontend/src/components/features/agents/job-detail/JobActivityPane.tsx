@@ -4,8 +4,9 @@
 // list at a time. It shows only when the reader asks for it; the workspace, the inspector and the
 // subagent pane share its region. Below 1024px it is a sheet over the page.
 
-import { useCallback, useEffect, useRef, useState, type CSSProperties } from 'react';
+import { useCallback, useEffect, useRef, type CSSProperties } from 'react';
 import { useT } from '@/components/providers';
+import { useBackCloses } from '@/lib/backCloses';
 import { useEscape } from '@/components/ui/escapeLayers';
 import { KEYBOARD_INPUT_SELECTOR } from '@/lib/keyboardShortcuts';
 import { PaneResizer } from '../PaneResizer';
@@ -13,12 +14,10 @@ import { ActivityWindow } from '../conversation/ActivityWindow';
 import type { ActivityOverview } from '../conversation/activityOverview';
 import type { ConversationTurnDescription } from '../conversation/conversationTurnNavigation';
 import { SheetScrim, sheetRole, useNarrowLayout, useSheet } from './narrowSheet';
-import type { JobDetailPanels } from './useJobDetailPanels';
+import type { ActivityKind, JobDetailPanels } from './useJobDetailPanels';
 import type { OpenSubagent } from './useOpenSubagent';
 
 export const ACTIVITY_PANE_ID = 'job-activity-window';
-
-export type ActivityKind = 'todos' | 'subagents';
 
 /**
  * Opening the pane closes the workspace and the inspector; closing it returns focus to the toggle
@@ -32,9 +31,9 @@ export function useActivityPane({
   panels: JobDetailPanels;
   overview: ActivityOverview;
 }) {
-  const { activityOpen, setActivityOpen, activityToggleRef, tab, wideLayout } = panels;
-  const { workspaceOpen, setWorkspaceOpen, inspector, setInspector, setFocusJobId } = panels;
-  const [kind, setKind] = useState<ActivityKind>('todos');
+  const { showActivity, hideActivity, activityToggleRef, tab, wideLayout } = panels;
+  const { workspaceOpen, inspector } = panels;
+  const kind = panels.activity ?? 'todos';
   // Leaving Chat closes the pane. A switch to Chat keeps it: opening a subagent from it is one.
   const shownTab = useRef(tab);
   useEffect(() => {
@@ -45,17 +44,17 @@ export function useActivityPane({
     if (document.activeElement?.closest(`#${ACTIVITY_PANE_ID}`)) {
       activityToggleRef.current?.focus();
     }
-    setActivityOpen(false);
-  }, [tab, setActivityOpen, activityToggleRef]);
+    hideActivity();
+  }, [tab, hideActivity, activityToggleRef]);
   const onChat = tab === 'chat';
   const tasks = overview.taskActivity?.tasks ?? [];
   const hasTodos = onChat && tasks.length > 0;
   const hasSubagents = onChat && !wideLayout && overview.subagents.length > 0;
   // The to-dos' list opens before the turn has any, and says so.
   const has = kind === 'todos' ? onChat : hasSubagents;
-  const activityVisible = activityOpen && has && !workspaceOpen && inspector === null;
+  const activityVisible = panels.activity !== null && has && !workspaceOpen && inspector === null;
   const closeActivity = useCallback(() => {
-    setActivityOpen(false);
+    hideActivity();
     // A narrow header leaves the to-dos' toggle to the message box, so the one that shows takes it.
     const find = () => {
       const toggles = [
@@ -70,28 +69,16 @@ export function useActivityPane({
     if (toggle && document.activeElement !== toggle) {
       window.requestAnimationFrame(() => find()?.focus());
     }
-  }, [activityToggleRef, kind, setActivityOpen]);
+  }, [activityToggleRef, kind, hideActivity]);
   const toggleActivity = useCallback(
     (of: ActivityKind = 'todos') => {
       if (activityVisible && of === kind) {
         closeActivity();
         return;
       }
-      setWorkspaceOpen(false);
-      setInspector(null);
-      setFocusJobId(null);
-      setKind(of);
-      setActivityOpen(true);
+      showActivity(of);
     },
-    [
-      activityVisible,
-      closeActivity,
-      kind,
-      setWorkspaceOpen,
-      setActivityOpen,
-      setFocusJobId,
-      setInspector,
-    ],
+    [activityVisible, closeActivity, kind, showActivity],
   );
   return {
     overview,
@@ -115,6 +102,7 @@ export type ActivityPaneState = ReturnType<typeof useActivityPane>;
 /** Escape inside the pane closes it, unless a field or a dialog in it has the key. */
 export function useActivityPaneEscape({ activityVisible, closeActivity }: ActivityPaneState) {
   const narrow = useNarrowLayout();
+  useBackCloses(activityVisible, closeActivity);
   useEscape(activityVisible, 'pane', ({ target }) => {
     const from = target instanceof Element ? target : null;
     if (!narrow && !from?.closest(`#${ACTIVITY_PANE_ID}`)) return false;
@@ -169,7 +157,7 @@ export function JobActivityPane({
         data-kind={kind}
         tabIndex={sheet ? -1 : undefined}
         style={{ '--job-activity-width': `${activityPane.width}px` } as CSSProperties}
-        className="flex h-full min-h-0 min-w-0 flex-col overflow-hidden bg-surface outline-none lg:w-[var(--job-activity-width)] max-lg:fixed max-lg:inset-y-0 max-lg:right-0 max-lg:z-40 max-lg:w-[min(25rem,calc(100vw-3rem))] max-lg:border-l max-lg:border-border max-lg:shadow-2xl max-sm:w-full"
+        className="flex h-full min-h-0 min-w-0 flex-col overflow-hidden bg-surface outline-none lg:w-[var(--job-activity-width)] max-lg:fixed max-lg:bottom-view-b max-lg:right-0 max-lg:top-view-t max-lg:h-auto max-lg:pb-safe-b max-lg:pr-safe-r max-lg:pt-safe-t max-lg:z-40 max-lg:w-[min(25rem,calc(100vw-3rem))] max-lg:border-l max-lg:border-border max-lg:shadow-2xl max-sm:w-full"
       >
         <ActivityWindow
           kind={kind}

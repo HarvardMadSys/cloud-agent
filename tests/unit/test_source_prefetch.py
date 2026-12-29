@@ -105,11 +105,11 @@ class _Scripted(SourcePrefetch):
 
 def _imported(prefetch: SourcePrefetch) -> tuple[str, list[bytes]]:
     imported: list[bytes] = []
-    manager = Mock()
-    manager.import_archive.side_effect = lambda _spec, path, archive: imported.append(
+    files = Mock()
+    files.import_archive.side_effect = lambda _spec, path, archive: imported.append(
         archive.read() if path == CHAT_WORKDIR else b"elsewhere"
     )
-    return prefetch.import_into(manager, Mock()), imported
+    return prefetch.import_into(files, Mock()), imported
 
 
 def test_the_manifests_are_answered_before_the_archive_is_built():
@@ -205,7 +205,7 @@ def test_a_new_group_offered_a_snapshot_starts_while_its_archive_is_built(monkey
     imported: list[tuple[str, bytes]] = []
     manager = Mock()
     manager.backend = backend
-    manager.import_archive.side_effect = lambda _spec, path, out: imported.append(
+    manager.files.import_archive.side_effect = lambda _spec, path, out: imported.append(
         (path, out.read())
     )
     retained = Mock()
@@ -252,7 +252,7 @@ def test_a_new_group_offered_a_snapshot_starts_while_its_archive_is_built(monkey
         "context_status": "new",
         "process_generation": 1,
     }
-    supervisor.settle_shared.return_value = {"native_session_id": "native-1"}
+    supervisor.send_step.return_value = {"native_session_id": "native-1"}
     monkeypatch.setattr(shared_live_attempt, "sandbox_manager_from_env", lambda: supervisor)
     monkeypatch.setattr(
         shared_live_attempt,

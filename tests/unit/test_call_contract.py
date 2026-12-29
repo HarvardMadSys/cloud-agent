@@ -7,28 +7,51 @@ differs from what the call says.
 from __future__ import annotations
 
 import asyncio
+import dataclasses
+import functools
 import importlib
+import inspect
 import json
 import pkgutil
 import subprocess
 import sys
 import traceback
 import warnings
-from types import SimpleNamespace
+from types import CodeType, SimpleNamespace
 from typing import TYPE_CHECKING, Annotated, Any
+from unittest.mock import Mock
 
 import httpx
 import pytest
 from fastapi import APIRouter, FastAPI, Query
+from fastapi.responses import StreamingResponse
 from fastapi.routing import APIRoute
 from pydantic import BaseModel, Field
+from tests.support.manager_pushes import ARCHIVE_POLICY, PROFILING_POLICY, list_everything
 from tests.support.manager_snapshots import CAPTURE, DELETIONS, SnapshotController, snapshot_manager
+from tests.support.manager_starts import LAUNCH, MEMBER, SPEC
+from tests.support.manager_turns import LINE_S, TurnSupervisor, relay
 from tests.support.manager_wire import ManagerWire, client_over
+from tests.support.process_state import forget_applied_profiling_policy
 
+from cloud_agent_host.archive.sandbox_archive_runtime import SandboxArchiveController
 from cloud_agent_host.archive.sandbox_checkpoints import SandboxCheckpointCapture
-from cloud_agent_host.container.sandbox import SandboxError
-from cloud_agent_host.manager_api.routing import Refused, bind, served_call, serves
-from cloud_agent_host.sandbox_manager_client import SandboxManagerClient, SandboxManagerError
+from cloud_agent_host.container.chat_sandbox import ChatSandboxManager
+from cloud_agent_host.container.chat_sandbox_listing import UnreadableSandbox
+from cloud_agent_host.container.sandbox import ContainerBackend, SandboxError
+from cloud_agent_host.manager_api.routing import bind, served_call, serves, streams
+from cloud_agent_host.refused_call import Refused
+from cloud_agent_host.resident_transport import ResidentLaunch
+from cloud_agent_host.sandbox_manager_client import (
+    SandboxManagerClient,
+    SandboxManagerError,
+    SharedTurnStream,
+)
+from cloud_agent_host.session_lifecycle import CONFLICT_HEADER
+from cloud_agent_host.supervisor.shared_session_state import (
+    SharedSessionDescriptor,
+    SharedSessionLease,
+)
 from cloud_agent_shared import contract
 from cloud_agent_shared.contract.call import (
     CONFLICT,
@@ -36,8 +59,37 @@ from cloud_agent_shared.contract.call import (
     REFUSAL_HEADER,
     UNAVAILABLE,
     Call,
+    Done,
+    Lines,
     NoFields,
     Refusal,
+)
+from cloud_agent_shared.contract.manager_host import (
+    APPLY_ARCHIVE_SETTINGS,
+    APPLY_HOST_SETTINGS,
+    APPLY_PROFILING_POLICY,
+    CONFIRM_INCIDENTS,
+    READ_INVENTORY,
+    ArchiveStatus,
+    ListedMember,
+    UnreadableContainer,
+)
+from cloud_agent_shared.contract.manager_members import (
+    ABANDON,
+    CONFLICTS,
+    FORGET_INSTALLATION,
+    INTERRUPT,
+    KEPT_LOGIN,
+    NATIVE_MEMORIES,
+    POINT_BEFORE_RUN,
+    REQUIRE_UNMADE,
+    RESIDENCY_LOST,
+    SETTLE,
+    SIGN_IN_WAIT,
+    STOP_IDLE,
+    ContainerChange,
+    MemberState,
+    SharedSettleRequest,
 )
 from cloud_agent_shared.contract.manager_snapshots import (
     CAPTURE_SNAPSHOT,
@@ -46,6 +98,20 @@ from cloud_agent_shared.contract.manager_snapshots import (
     EnvironmentSnapshotImages,
     EnvironmentSnapshotReceipt,
 )
+from cloud_agent_shared.contract.manager_start import (
+    ACQUIRE,
+    OPEN_RESIDENT,
+    RUN_TURN,
+    SIGN_IN_REQUIRED,
+    CheckpointRead,
+    MemberLease,
+    ModelsListed,
+    SharedResidentLaunchConfig,
+    SharedTurnRequest,
+    SignInNeeded,
+)
+from cloud_agent_shared.sandbox_archive_settings import SandboxArchivePolicy
+from cloud_agent_shared.sandbox_manager_wire import MEMBER_FIELDS, SharedMember
 
 if TYPE_CHECKING:
     from collections.abc import Callable
@@ -67,17 +133,101 @@ def _declared() -> dict[str, Call[Any, Any]]:
 
 CALLS = _declared()
 
+
+def _run_turn(client: SandboxManagerClient) -> Any:
+    """What the runner makes of a turn's lines, besides the last one, which it keeps whole."""
+    relayed = relay(client)
+    return relayed.outcome._replace(result_frame=None), relayed.events
+
+
 #: How the runner makes each call: the request a manager with a :class:`SnapshotController` grants.
 SENT: dict[Call[Any, Any], Callable[[SandboxManagerClient], Any]] = {
     CAPTURE_SNAPSHOT: lambda client: client.capture_environment_snapshot(**CAPTURE),
     SNAPSHOT_IMAGES: lambda client: client.environment_snapshot_images(),
     DELETE_SNAPSHOTS: lambda client: client.delete_environment_snapshots(DELETIONS),
+    SETTLE: lambda client: client.send_step(
+        SETTLE,
+        "athr_source",
+        SharedSettleRequest(token="lease", job_id="ajob_1", context_status="live"),
+    ),
+    ABANDON: lambda client: client.abandon_shared("athr_source", token="lease", lost=False),
+    INTERRUPT: lambda client: client.interrupt_shared("athr_source", token="lease"),
+    SIGN_IN_WAIT: lambda client: client.sign_in_wait("athr_source", token="lease"),
+    FORGET_INSTALLATION: lambda client: client.forget_installation("athr_source", token="lease"),
+    POINT_BEFORE_RUN: lambda client: client.restore_point(
+        "athr_source",
+        token="lease",
+        changed=False,
+        most_points=20,
+        asked_until=9,
+        unanswered=False,
+    ),
+    KEPT_LOGIN: lambda client: client.capture_kept_login("athr_source", token="lease"),
+    NATIVE_MEMORIES: lambda client: client.capture_native_memories("athr_source", token="lease"),
+    RESIDENCY_LOST: lambda client: client.shared_residency_lost("athr_source", generation=7),
+    STOP_IDLE: lambda client: client.stop_shared_idle(
+        "athr_source",
+        generation=3,
+        activation_generation=4,
+        reason="idle",
+        member_activation_generations=None,
+    ),
+    REQUIRE_UNMADE: lambda client: client.require_unmade_sandbox(
+        "athr_source", sandbox_id="asbx_new"
+    ),
+    APPLY_PROFILING_POLICY: lambda client: client.apply_profiling_policy(PROFILING_POLICY),
+    APPLY_HOST_SETTINGS: lambda client: client.apply_host_settings({"terminal_max_sessions": 9}),
+    APPLY_ARCHIVE_SETTINGS: lambda client: client.apply_sandbox_archive_settings(ARCHIVE_POLICY),
+    CONFIRM_INCIDENTS: lambda client: client.confirm_incidents({"asbx_1": ["incident-1"]}),
+    READ_INVENTORY: lambda client: client.list(),
+    ACQUIRE: lambda client: client.acquire_shared(
+        SPEC,
+        thread_id="athr_source",
+        activation_generation=4,
+        owner="attempt:1",
+        has_settled_context=True,
+        members=[MEMBER],
+    ),
+    OPEN_RESIDENT: lambda client: client.ensure_shared_resident(
+        "athr_source", token="lease", launch=LAUNCH
+    ),
+    RUN_TURN: _run_turn,
 }
 
 #: A value for each name that a path of the contract has.
-PATH_VALUES: dict[str, str] = {}
+PATH_VALUES = {"thread_id": "athr_source"}
+
+#: What the runner sends again today when an answer did not come, or each time it looks.
+REPEATED = {
+    SNAPSHOT_IMAGES,
+    DELETE_SNAPSHOTS,
+    SETTLE,
+    INTERRUPT,
+    SIGN_IN_WAIT,
+    RESIDENCY_LOST,
+    STOP_IDLE,
+    REQUIRE_UNMADE,
+    APPLY_PROFILING_POLICY,
+    APPLY_HOST_SETTINGS,
+    APPLY_ARCHIVE_SETTINGS,
+    CONFIRM_INCIDENTS,
+    READ_INVENTORY,
+}
 
 every_call = pytest.mark.parametrize("call", CALLS.values(), ids=CALLS.keys())
+
+
+class _EndedTurns(TurnSupervisor):
+    """A supervisor whose turn has nothing more to say, so that its stream ends by itself."""
+
+    def __init__(self, **stand_ins: Any) -> None:
+        super().__init__(**stand_ins)
+        self.turn.end()
+
+
+def _objects(call: Call[Any, Any], answer: bytes) -> list[bytes]:
+    """The JSON objects that ``answer`` consists of: one, or one in each line."""
+    return answer.splitlines() if call.answer is Lines else [answer]
 
 
 @pytest.fixture
@@ -87,7 +237,14 @@ def controller() -> SnapshotController:
 
 @pytest.fixture
 def wire(controller: SnapshotController, monkeypatch: pytest.MonkeyPatch) -> ManagerWire:
-    return ManagerWire(snapshot_manager(controller, monkeypatch))
+    """The client over a manager that answers every call."""
+    forget_applied_profiling_policy()
+    wire = ManagerWire(snapshot_manager(controller, monkeypatch, supervisor=_EndedTurns))
+    # Until it has its archive policy, it refuses what is about a chat.
+    wire.client.apply_sandbox_archive_settings(ARCHIVE_POLICY)
+    list_everything(wire.app)
+    wire.exchanges.clear()
+    return wire
 
 
 def test_no_two_calls_share_an_address():
@@ -100,6 +257,10 @@ def test_every_call_has_a_sender():
     assert set(SENT) == set(CALLS.values())
 
 
+def test_only_what_the_runner_repeats_is_declared_repeatable():
+    assert {call for call in CALLS.values() if call.repeatable} == REPEATED
+
+
 @every_call
 def test_every_call_has_the_one_route_it_declares(call, wire):
     here = [
@@ -110,11 +271,15 @@ def test_every_call_has_the_one_route_it_declares(call, wire):
 
     (route,) = here
     assert served_call(route.endpoint) is call
-    assert route.response_model is call.answer
-    if route.body_field is None:
-        assert call.request is NoFields
+    if call.answer is Lines:
+        assert inspect.signature(route.endpoint, eval_str=True).return_annotation is (
+            StreamingResponse
+        )
     else:
-        assert route.body_field.field_info.annotation is call.request
+        assert route.response_model is call.answer
+    asked = [route.body_field] if route.body_field else route.dependant.query_params
+    taken = [field.field_info.annotation for field in asked]
+    assert taken == ([] if call.request is NoFields else [call.request])
 
 
 @every_call
@@ -122,29 +287,46 @@ def test_a_request_is_sent_and_answered_as_its_call_says(call, wire):
     SENT[call](wire.client)
 
     (exchange,) = wire.exchanges
-    assert (exchange.method, exchange.path) == (call.method, call.path)
-    assert exchange.timeout_s == call.timeout_s
+    path = call.url_path(
+        **{name: value for name, value in PATH_VALUES.items() if name in call.path}
+    )
+    assert (exchange.method, exchange.path) == (call.method, path)
+    # The caller of a stream says how long it waits for each line.
+    assert exchange.timeout_s == (LINE_S if call.answer is Lines else call.timeout_s)
     assert exchange.status == 200
-    call.request.model_validate_json(exchange.body)
-    call.answer.model_validate_json(exchange.answer)
+    assert (exchange.body == b"") is (call.method == "GET")
+    call.request.model_validate_json(exchange.body or b"{}")
+    answered = _objects(call, exchange.answer)
+    assert answered
+    for answer in answered:
+        call.answer.model_validate_json(answer)
 
 
 @pytest.mark.parametrize("name", [name for name, call in CALLS.items() if call.repeatable])
 def test_a_repeat_is_answered_as_the_first_request_was(name, wire):
-    send = SENT[CALLS[name]]
+    call = CALLS[name]
+    SENT[call](wire.client)
+    SENT[call](wire.client)
 
-    assert send(wire.client) == send(wire.client)
     first, repeat = wire.exchanges
-    assert repeat == first
+    answers = [json.loads(exchange.answer) for exchange in wire.exchanges]
+    if call is APPLY_PROFILING_POLICY:
+        # It says whether it was one.
+        assert [answer.pop("changed") for answer in answers] == [True, False]
+    assert answers[0] == answers[1]
+    assert repeat._replace(answer=b"") == first._replace(answer=b"")
 
 
 @every_call
 def test_a_caller_takes_an_answer_with_a_field_it_does_not_know(call, wire):
     SENT[call](wire.client)
-    known = call.answer.model_validate_json(wire.last().answer).model_dump(mode="json")
-    newer = client_over(lambda _: httpx.Response(200, json={**known, "added_later": 1}))
+    known = [json.loads(answer) for answer in _objects(call, wire.last().answer)]
 
-    assert SENT[call](newer) == SENT[call](wire.client)
+    def answering(**added: int) -> SandboxManagerClient:
+        content = "\n".join(json.dumps({**answer, **added}) for answer in known)
+        return client_over(lambda _: httpx.Response(200, content=content))
+
+    assert SENT[call](answering(added_later=1)) == SENT[call](answering())
     # Nor does a type inside it forbid one.
     assert '"additionalProperties": false' not in json.dumps(call.answer.model_json_schema())
 
@@ -157,10 +339,11 @@ def test_an_answer_of_another_shape_is_refused_without_quoting_it(call):
         SENT[call](client)
 
     assert (raised.value.status_code, raised.value.refusal) == (502, None)
-    assert raised.value.message == "sandbox manager returned invalid data"
+    said = "returned an unknown frame" if call.answer is Lines else "returned invalid data"
+    assert raised.value.message.endswith(said)
     # What a log prints of the error leaves the validation's own text out.
     assert raised.value.__cause__ is None
-    assert raised.value.__suppress_context__
+    assert raised.value.__suppress_context__ or raised.value.__context__ is None
 
 
 @every_call
@@ -173,22 +356,59 @@ def test_a_value_of_another_type_is_quoted_nowhere(call, wire, capfd, caplog):
     raised: list[SandboxManagerError] = []
 
     def send(client: SandboxManagerClient) -> None:
-        try:
+        if call.answer is Lines:
+            said = {"service": "sandbox manager", "refused": "refused"}
+            opened = client._open(call, asked, timeout=httpx.Timeout(5), **said, **PATH_VALUES)
+            relay(Mock(start_shared_turn=Mock(return_value=SharedTurnStream(opened))))
+        else:
             client._send(call, asked, **PATH_VALUES)
-        except SandboxManagerError as exc:
-            raised.append(exc)
 
     with warnings.catch_warnings(record=True) as warned:
         warnings.simplefilter("always")
+        clients = [ManagerWire(_app_that_answers(call, built, line={"kind": [[secret]]})).client]
         if call.request.model_fields:
-            send(wire.client)
-        send(ManagerWire(_app_that_answers(call, built)).client)
+            clients.insert(0, wire.client)
+        for client in clients:
+            with pytest.raises(SandboxManagerError) as refused:
+                send(client)
+            raised.append(refused.value)
 
     said = [*(str(entry.message) for entry in warned), caplog.text, *capfd.readouterr()]
     said += ["".join(traceback.format_exception(exc)) for exc in raised]
     assert secret not in "\n".join(said)
-    refused = [422, 502] if call.request.model_fields else [502]
-    assert [exc.status_code for exc in raised] == refused
+    # A query carries any value as text, and this one names no chat.
+    first = [503 if call.method == "GET" else 422] if call.request.model_fields else []
+    assert [exc.status_code for exc in raised] == [*first, 502]
+
+
+def _names_in(code: CodeType) -> set[str]:
+    """The attributes and globals that ``code`` uses, with the functions defined inside it."""
+    inner = [part for part in code.co_consts if isinstance(part, CodeType)]
+    return set(code.co_names).union(*(_names_in(part) for part in inner))
+
+
+def _names_of(endpoint: Any) -> set[str]:
+    """The names an endpoint uses, itself and in the methods of its own class that it calls."""
+    names = _names_in(inspect.unwrap(endpoint).__code__)
+    own = vars(type(endpoint.__self__))
+    helpers = [own[name] for name in names if inspect.isfunction(own.get(name))]
+    return names.union(*(_names_in(helper.__code__) for helper in helpers))
+
+
+def test_a_call_that_the_supervisor_answers_declares_each_of_its_conflicts(wire):
+    """A conflict that a call leaves out would reach the runner as a status alone."""
+    answers = {
+        call: _names_of(route.endpoint)
+        for route in wire.app.routes
+        if isinstance(route, APIRoute) and (call := served_call(route.endpoint)) is not None
+    }
+    ways = {"supervisor_call", "supervised", "supervisor_error"}
+    asked = [call for call, names in answers.items() if names & ways]
+
+    assert {SETTLE, ACQUIRE, RUN_TURN} <= set(asked) and SNAPSHOT_IMAGES not in asked
+    assert {call.path: set(CONFLICTS) - set(call.refusals) for call in asked} == {
+        call.path: set() for call in asked
+    }
 
 
 @every_call
@@ -240,7 +460,7 @@ def test_a_route_names_only_a_refusal_that_its_call_declares(refusal, named):
     class Routes:
         @serves(SNAPSHOT_IMAGES)
         async def images(self) -> EnvironmentSnapshotImages:
-            raise Refused(refusal, "not now", {"X-Fact": "1"})
+            raise Refused(refusal, "not now", headers={"X-Fact": "1", CONFLICT_HEADER: "busy"})
 
     app = FastAPI()
     bind(app.router, Routes())
@@ -253,6 +473,63 @@ def test_a_route_names_only_a_refusal_that_its_call_declares(refusal, named):
     assert raised.value.refusal == (None if named is None else refusal)
     assert wire.last().answered_as.get("x-refusal") == named
     assert wire.last().answered_as["x-fact"] == "1"
+    # The older header goes only where the code replaces it.
+    assert raised.value.conflict == ("busy" if named is None and refusal.status == 409 else None)
+    assert (CONFLICT_HEADER.lower() in wire.last().answered_as) is (named is None)
+
+
+#: What a refusal can tell besides its code, as the headers that carry it.
+TOLD = [
+    (ContainerChange(container_action="none"), {"X-Sandbox-Container-Action": "none"}),
+    (ContainerChange(), {}),
+    (CheckpointRead(checkpoint_valid=True), {"X-Checkpoint-Valid": "1"}),
+    (CheckpointRead(checkpoint_valid=False), {"X-Checkpoint-Valid": "0"}),
+    (CheckpointRead(), {}),
+    (ModelsListed(listed_models=("a", "b/c")), {"X-Sandbox-Listed-Models": "a,b/c"}),
+    (
+        SignInNeeded(listed_models=("a",), sign_ins=0),
+        {"X-Sandbox-Listed-Models": "a", "X-Sandbox-Sign-In-Required": "0"},
+    ),
+    (SignInNeeded(sign_ins=12), {"X-Sandbox-Sign-In-Required": "12"}),
+]
+
+
+@pytest.mark.parametrize(("facts", "headers"), TOLD)
+def test_what_a_refusal_tells_is_read_as_it_was_written(facts, headers):
+    assert facts.headers() == headers
+    assert type(facts).read(httpx.Headers(headers)) == facts
+
+
+def test_every_type_of_facts_has_its_headers_recorded_here():
+    declared = {refusal.facts for call in CALLS.values() for refusal in call.refusals}
+    assert declared - {None} == {type(facts) for facts, _ in TOLD}
+
+
+@pytest.mark.parametrize(
+    ("kind", "headers"),
+    [
+        (ContainerChange, {"X-Sandbox-Container-Action": "created"}),
+        (CheckpointRead, {"X-Checkpoint-Valid": "maybe"}),
+        (SignInNeeded, {"X-Sandbox-Listed-Models": "a"}),
+        (SignInNeeded, {"X-Sandbox-Sign-In-Required": "-1"}),
+        (SignInNeeded, {"X-Sandbox-Sign-In-Required": "two"}),
+    ],
+)
+def test_facts_that_do_not_fit_their_type_are_not_read(kind, headers):
+    assert kind.read(httpx.Headers(headers)) is None
+
+
+def test_a_refusal_is_known_without_the_facts_it_should_tell():
+    headers = {REFUSAL_HEADER: "sign_in_required"}
+    with pytest.raises(SandboxManagerError) as raised:
+        SENT[OPEN_RESIDENT](client_over(lambda _: httpx.Response(503, headers=headers)))
+
+    assert (raised.value.refusal, raised.value.facts) == (SIGN_IN_REQUIRED, None)
+
+
+def test_a_refusal_tells_only_what_it_declares():
+    with pytest.raises(TypeError, match="unavailable does not declare ModelsListed"):
+        Refused(UNAVAILABLE, "not now", ModelsListed(listed_models=("a",)))
 
 
 def test_a_request_that_got_no_answer_was_not_refused():
@@ -287,18 +564,43 @@ def test_a_caller_with_less_time_waits_that_long(given, waited):
     assert sent[0].extensions["timeout"] == waited
 
 
-def _app_that_answers(call: Call[Any, Any], built: BaseModel) -> FastAPI:
-    """An app whose route of ``call`` takes any body and answers with ``built``."""
+def _app_of(call: Call[Any, Any], answer: Callable[[], Any]) -> FastAPI:
+    """An app whose route of ``call`` takes any body and answers with what ``answer`` returns."""
 
-    class Routes:
-        @serves(call)
-        async def answer(self) -> Any:
-            return built
+    async def endpoint() -> Any:
+        return answer()
 
+    declared = streams if call.answer is Lines else serves
     app = FastAPI()
-    routes = Routes()
-    app.add_api_route(call.path, routes.answer, methods=[call.method], response_model=None)
+    app.add_api_route(
+        call.path, declared(call)(endpoint), methods=[call.method], response_model=None
+    )
     return app
+
+
+def _app_that_answers(call: Call[Any, Any], built: BaseModel, *, line: dict[str, Any]) -> FastAPI:
+    """An app that answers ``call`` with ``built``, or with ``line`` where it is a stream."""
+    if call.answer is Lines:
+        return _app_of(call, lambda: StreamingResponse(iter([json.dumps(line)])))
+    return _app_of(call, lambda: built)
+
+
+@every_call
+def test_every_refusal_that_a_call_declares_is_named_to_its_caller(call):
+    def refuse(refusal: Refusal) -> Any:
+        raise Refused(refusal, "not now", headers={CONFLICT_HEADER: "busy"})
+
+    for refusal in call.refusals:
+        wire = ManagerWire(_app_of(call, functools.partial(refuse, refusal)))
+        with pytest.raises(SandboxManagerError) as raised:
+            SENT[call](wire.client)
+
+        assert raised.value.refusal is refusal
+        assert (raised.value.status_code, raised.value.message) == (refusal.status, "not now")
+        assert wire.last().answered_as == {
+            "content-type": "application/json",
+            "x-refusal": refusal.code,
+        }
 
 
 class _Other(BaseModel):
@@ -323,9 +625,44 @@ class _AnswersAnother:
         raise NotImplementedError
 
 
-@pytest.mark.parametrize("routes", [_TakesAnother, _TakesNothing, _AnswersAnother])
-def test_a_route_of_another_type_than_its_call_stops_the_manager(routes):
-    with pytest.raises(TypeError, match="another type than POST /environment-snapshots/"):
+class _StreamsAnObject:
+    @streams(SNAPSHOT_IMAGES)  # type: ignore[arg-type]
+    async def images(self) -> StreamingResponse:
+        raise NotImplementedError
+
+
+class _TakesAnotherAndStreams:
+    @streams(RUN_TURN)
+    async def turn(self, body: _Other) -> StreamingResponse:
+        raise NotImplementedError
+
+
+class _StreamsNothing:
+    @streams(RUN_TURN)  # type: ignore[arg-type]
+    async def turn(self, body: SharedTurnRequest) -> Done:
+        raise NotImplementedError
+
+
+class _AnswersAStreamAtOnce:
+    @serves(RUN_TURN)
+    async def turn(self, body: SharedTurnRequest) -> Lines:
+        raise NotImplementedError
+
+
+@pytest.mark.parametrize(
+    ("routes", "path"),
+    [
+        (_TakesAnother, "/environment-snapshots/"),
+        (_TakesNothing, "/environment-snapshots/"),
+        (_AnswersAnother, "/environment-snapshots/"),
+        (_StreamsAnObject, "/environment-snapshots/"),
+        (_TakesAnotherAndStreams, "/shared-sandboxes/"),
+        (_StreamsNothing, "/shared-sandboxes/"),
+        (_AnswersAStreamAtOnce, "/shared-sandboxes/"),
+    ],
+)
+def test_a_route_of_another_type_than_its_call_stops_the_manager(routes, path):
+    with pytest.raises(TypeError, match=f"another type than POST {path}"):
         bind(APIRouter(), routes())
 
 
@@ -408,6 +745,49 @@ def test_a_get_carries_its_request_in_the_query_and_no_body():
     with pytest.raises(SandboxManagerError) as raised:
         wire.client._send(_LIST_ROWS, _Rows.model_construct(of="a"))
     assert raised.value.status_code == 422
+
+
+def _annotated(held: type[Any]) -> dict[str, Any]:
+    return {field.name: field.type for field in dataclasses.fields(held)}
+
+
+def test_a_members_state_names_every_field_the_supervisor_holds():
+    assert MemberState.__annotations__ == _annotated(SharedSessionDescriptor)
+    assert list(MemberState.model_fields) == list(_annotated(SharedSessionDescriptor))
+
+
+def test_a_lease_names_every_field_the_supervisor_gives():
+    given = dict(MemberLease.__annotations__)
+    del given["startup_stages"]  # what the route timed
+    assert given == _annotated(SharedSessionLease)
+
+
+def test_a_launch_is_asked_for_with_every_field_the_runner_builds():
+    assert set(SharedResidentLaunchConfig.model_fields) == set(_annotated(ResidentLaunch))
+
+
+def test_the_inventory_names_every_field_the_manager_lists():
+    assert tuple(ListedMember.model_fields) == MEMBER_FIELDS
+    assert ListedMember.__annotations__ == SharedMember.__annotations__
+    assert UnreadableContainer.__annotations__ == _annotated(UnreadableSandbox)
+
+
+def test_the_archive_status_names_every_field_the_controller_reports():
+    archives = SandboxArchiveController(
+        ChatSandboxManager(ContainerBackend(image="img")), namespace="pool", s3_client=Mock()
+    )
+    enabled = SandboxArchivePolicy(
+        enabled=True,
+        region="us-east-1",
+        kms_key_arn="arn:aws:kms:us-east-1:123456789012:key/11111111-2222-3333-4444-555555555555",
+        expected_bucket_owner="123456789012",
+        revision=1,
+    )
+    archives.start()
+    try:
+        assert set(archives.apply(enabled.as_dict())) == set(ArchiveStatus.model_fields)
+    finally:
+        archives.close()
 
 
 def test_the_receipt_names_every_field_the_archive_service_builds(monkeypatch):

@@ -25,7 +25,6 @@ from dataclasses import dataclass
 from typing import TYPE_CHECKING
 
 from cloud_agent import settings
-from cloud_agent.accounts.delivery import DeliveryMailer
 from cloud_agent.application.account_broadcasts import BROADCAST_INTERVAL_S
 from cloud_agent.application.owner_termination import ENFORCEMENT_INTERVAL_S
 from cloud_agent.bootstrap.background_loops import Loop
@@ -80,8 +79,7 @@ class MainNeeds(ListenerNeeds):
 
     owners: LocalOwnerDirectory
     github_app: GitHubAppSource
-    #: ``None`` sends account mail by the transport that the settings select.
-    mailer: AccountMailer | None
+    mailer: AccountMailer
     mcp_catalog: McpCatalog
     compute_worker: ComputeResourceWorker
     profiling_policy_worker: profiling_control.ProfilingPolicyWorker
@@ -101,7 +99,7 @@ SETTINGS: Loop[ListenerNeeds] = Loop(
 
 MCP_SESSIONS: Loop[ListenerNeeds] = Loop(
     name="mcp_maintenance_task",
-    run=lambda needs: maintain_host_sessions(needs.storage),
+    run=lambda needs: maintain_host_sessions(needs.storage.credential_queries),
     interval=HOST_MAINTENANCE_INTERVAL_S,
     stop_place=2,
     shares="the upstream MCP sessions that tool calls and connection tests open",
@@ -212,7 +210,7 @@ MAIN_LOOPS: tuple[Loop[MainNeeds], ...] = (
     ),
     Loop(
         name="capacity_task",
-        run=lambda needs: capacity_history.prune_host_capacity_history(needs.storage.host_capacity),
+        run=lambda needs: capacity_history.prune_host_capacity_history(needs.storage),
         interval=capacity_history.PRUNE_INTERVAL_S,
         stop_place=14,
         shares=None,
@@ -226,7 +224,7 @@ MAIN_LOOPS: tuple[Loop[MainNeeds], ...] = (
     ),
     Loop(
         name="agent_memory_task",
-        run=lambda needs: agent_memory.maintain_agent_memories(needs.storage.agent_memory),
+        run=lambda needs: agent_memory.maintain_agent_memories(needs.storage),
         interval=agent_memory.PURGE_INTERVAL_S,
         stop_place=16,
         shares=None,
@@ -240,7 +238,7 @@ MAIN_LOOPS: tuple[Loop[MainNeeds], ...] = (
     ),
     Loop(
         name="account_broadcast_task",
-        run=lambda needs: run_account_broadcasts(needs.storage, needs.mailer or DeliveryMailer()),
+        run=lambda needs: run_account_broadcasts(needs.storage, needs.mailer),
         interval=BROADCAST_INTERVAL_S,
         stop_place=21,
         shares="the few threads that hand mail to its server (`accounts.mail_threads`)",

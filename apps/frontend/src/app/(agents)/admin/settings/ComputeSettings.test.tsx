@@ -59,6 +59,7 @@ function cloud(id: string, label: string): ComputeCatalog['providers'][number] {
 }
 
 const catalog: ComputeCatalog = {
+  revision: 0,
   ssh_connection_id: null,
   providers: [sshProvider, cloud('cloudlab', 'CloudLab'), cloud('chameleon', 'Chameleon')],
   deployment_profiles: [],
@@ -88,6 +89,7 @@ beforeEach(() => {
     observed_at: '2026-12-13T00:00:00Z',
   });
   vi.mocked(api.getComputeAutomaticSetup).mockResolvedValue({
+    revision: 0,
     available: false,
     deployment_sha: null,
     blocked_reasons: [],
@@ -176,6 +178,7 @@ describe('Settings → Compute', () => {
   // No other page adds an SSH key before a server setup exists.
   it("adds a fresh deployment's control-plane SSH key in Server setup, then reuses it", async () => {
     vi.mocked(api.getComputeAutomaticSetup).mockResolvedValue({
+      revision: 0,
       available: true,
       deployment_sha: 'c'.repeat(40),
       blocked_reasons: [],
@@ -200,7 +203,7 @@ describe('Settings → Compute', () => {
     // The key Server setup adds becomes the one every server signs in with.
     vi.mocked(api.setComputeSshKey).mockImplementation(async (id) => {
       vi.mocked(api.getComputeProviders).mockResolvedValue({ ...catalog, ssh_connection_id: id });
-      return { ssh_connection_id: id };
+      return { revision: 1, ssh_connection_id: id };
     });
     vi.mocked(api.createAutomaticComputeSetup)
       .mockRejectedValueOnce(new Error('Try again.'))
@@ -246,6 +249,7 @@ describe('Settings → Compute', () => {
 
     const control = { connection_id: 'new-key', address: 'control.example.org', port: 22 };
     vi.mocked(api.getComputeAutomaticSetup).mockResolvedValue({
+      revision: 0,
       available: true,
       deployment_sha: 'c'.repeat(40),
       blocked_reasons: [],

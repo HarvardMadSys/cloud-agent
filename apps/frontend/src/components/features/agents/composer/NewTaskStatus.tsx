@@ -1,7 +1,15 @@
 'use client';
 
+import { useId } from 'react';
+import { useTouchScreen } from '@/lib/touchScreen';
 import { useT } from '@/components/providers';
 import { ErrorText } from '@/components/ui/ErrorText';
+
+/** Names the hint of the key that runs. None on a touch screen, where it only breaks the line. */
+export function useKeyboardHintId(): string | undefined {
+  const id = useId();
+  return useTouchScreen() ? undefined : id;
+}
 
 /**
  * Under New task's box: why the plugins chosen stop Run, that a trip to connect GitHub is leaving,
@@ -19,7 +27,7 @@ export function NewTaskStatus({
   pluginBlockedReason?: string;
   onManagePlugins: () => void;
   leaving: boolean;
-  keyboardHintId: string;
+  keyboardHintId?: string;
 }) {
   const t = useT();
   return (
@@ -40,9 +48,11 @@ export function NewTaskStatus({
       ) : null}
 
       {/* Not drawn: Run's mark and title say the key. It still describes the box. */}
-      <p id={keyboardHintId} hidden>
-        {t('composer.keyboardHint')}
-      </p>
+      {keyboardHintId ? (
+        <p id={keyboardHintId} hidden>
+          {t('composer.keyboardHint')}
+        </p>
+      ) : null}
     </>
   );
 }

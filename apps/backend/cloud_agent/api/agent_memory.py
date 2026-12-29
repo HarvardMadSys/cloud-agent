@@ -2,7 +2,8 @@
 
 from __future__ import annotations
 
-from typing import TYPE_CHECKING, Any, Protocol
+from contextlib import contextmanager
+from typing import TYPE_CHECKING, Any
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Response
 from fastapi.exceptions import RequestValidationError
@@ -12,15 +13,11 @@ from pydantic import BaseModel, ConfigDict, Field, model_validator
 from cloud_agent.api._owner_auth import require_agent_owner
 from cloud_agent.api._sensitive_routes import SensitiveRoute
 from cloud_agent.api.deps import get_storage, require_store
-from cloud_agent.api.errors import error_detail, typed_error
-from cloud_agent.domain.projects import PROJECT_ID_PATTERN, ProjectNotFound
+from cloud_agent.api.errors import as_http_exception, error_detail, typed_error
+from cloud_agent.domain.projects import PROJECT_ID_PATTERN
 from cloud_agent.memory.agent_memory import (
     MEMORY_CONTENT_LIMIT,
-    AgentMemoryConflict,
-    AgentMemoryExists,
-    AgentMemoryFull,
     AgentMemoryInvalid,
-    AgentMemoryNotFound,
     AgentMemoryScopeView,
     AgentMemoryView,
     normalize_memory,
@@ -28,14 +25,12 @@ from cloud_agent.memory.agent_memory import (
 from cloud_agent_shared.storable_fields import DbBigint
 
 if TYPE_CHECKING:
-    from cloud_agent.ports.agent_memory import AgentMemoryRepository
+    from collections.abc import Iterator
+
+    from cloud_agent.storage.assembly import Storage
 
 
 _INVALID_MESSAGE = "Memory must be one lasting rule of at most 240 characters, without credentials."
-
-
-def _invalid_detail(exc: AgentMemoryInvalid) -> dict[str, Any]:
-    return error_detail("memory_invalid", str(exc), reason=exc.reason)
 
 
 class _MemoryValidationRoute(SensitiveRoute):
@@ -49,7 +44,7 @@ class _MemoryValidationRoute(SensitiveRoute):
         if errors and all(tuple(error["loc"]) == ("body", "content") for error in errors):
             detail = error_detail("memory_invalid", _INVALID_MESSAGE)
             if errors[0]["type"] == "string_too_long":
-                detail = _invalid_detail(AgentMemoryInvalid("length"))
+                detail = as_http_exception(AgentMemoryInvalid("length")).detail
         return JSONResponse(status_code=422, content={"detail": detail})
 
 
@@ -59,10 +54,6 @@ router = APIRouter(
 
 _REPO = Query(None, min_length=1, max_length=140, pattern=r"\S")
 _PROJECT_ID = Query(None, pattern=PROJECT_ID_PATTERN, max_length=64)
-
-
-class _MemoryStorage(Protocol):
-    agent_memory: AgentMemoryRepository
 
 
 class _ScopeBody(BaseModel):
@@ -101,32 +92,13 @@ def _check_query_scope(repo: str | None, project_id: str | None) -> None:
         raise typed_error(422, "invalid_request", "Pass at most one of repo or project_id.")
 
 
-def _content(content: str) -> str:
+@contextmanager
+def _refusing_values() -> Iterator[None]:
+    """Answer a value that the store cannot take as text that is no memory, without echoing it."""
     try:
-        return normalize_memory(content, by_owner=True)
-    except ValueError as exc:
-        raise _failure(exc) from None
-
-
-def _failure(exc: ValueError | ProjectNotFound) -> HTTPException:
-    """Answer with a typed reason and fixed text; never echo memory or submitted content."""
-    if isinstance(exc, ProjectNotFound):
-        return typed_error(404, "project_not_found", "Project not found.")
-    if isinstance(exc, AgentMemoryNotFound):
-        return typed_error(404, "memory_not_found", "Memory not found.")
-    if isinstance(exc, AgentMemoryConflict):
-        return typed_error(409, "memory_changed", "Memory changed. Refresh and try again.")
-    if isinstance(exc, AgentMemoryExists):
-        return typed_error(409, "memory_exists", "This rule is already saved here.")
-    if isinstance(exc, AgentMemoryFull):
-        return typed_error(
-            409,
-            "memory_scope_full",
-            "This scope is full of memories you wrote. Remove one before adding another.",
-        )
-    if isinstance(exc, AgentMemoryInvalid):
-        return HTTPException(422, _invalid_detail(exc))
-    return typed_error(422, "memory_invalid", _INVALID_MESSAGE)
+        yield
+    except ValueError:
+        raise typed_error(422, "memory_invalid", _INVALID_MESSAGE) from None
 
 
 @router.get("", response_model=AgentMemoryScopeView)
@@ -135,7 +107,7 @@ async def list_memories(
     project_id: str | None = _PROJECT_ID,
     archive_cursor: str | None = Query(None, max_length=256),
     user: dict[str, Any] = Depends(require_agent_owner),
-    store: _MemoryStorage | None = Depends(get_storage),
+    store: Storage | None = Depends(get_storage),
 ) -> AgentMemoryScopeView:
     """Read the owner's memories for every project, one repository, or one Named Project."""
     _check_query_scope(repo, project_id)
@@ -192,7 +164,7 @@ class MemoryProjects(BaseModel):
 @router.get("/projects", response_model=MemoryProjects)
 async def list_memory_projects(
     user: dict[str, Any] = Depends(require_agent_owner),
-    store: _MemoryStorage | None = Depends(get_storage),
+    store: Storage | None = Depends(get_storage),
 ) -> MemoryProjects:
     """List repositories and Named Projects the owner worked in or keeps memories for."""
     repo_store = require_store(store).agent_memory
@@ -209,16 +181,13 @@ async def list_memory_projects(
 async def set_memory_enabled(
     body: MemorySetting,
     user: dict[str, Any] = Depends(require_agent_owner),
-    store: _MemoryStorage | None = Depends(get_storage),
+    store: Storage | None = Depends(get_storage),
 ) -> AgentMemoryScopeView:
     """Turn a scope off to stop showing its memories to tasks and refuse agent writes."""
     kwargs = {"project_id": body.project_id} if body.project_id is not None else {}
-    try:
-        values = await require_store(store).agent_memory.set_memory_enabled(
-            user["user_id"], body.repo, body.enabled, **kwargs
-        )
-    except ProjectNotFound as exc:
-        raise _failure(exc) from None
+    values = await require_store(store).agent_memory.set_memory_enabled(
+        user["user_id"], body.repo, body.enabled, **kwargs
+    )
     return AgentMemoryScopeView.model_validate(values)
 
 
@@ -226,16 +195,13 @@ async def set_memory_enabled(
 async def set_native_import(
     body: NativeImportSetting,
     user: dict[str, Any] = Depends(require_agent_owner),
-    store: _MemoryStorage | None = Depends(get_storage),
+    store: Storage | None = Depends(get_storage),
 ) -> AgentMemoryScopeView:
     """Import the notes Claude Code keeps in this repository's or project's chats, or stop."""
     kwargs = {"project_id": body.project_id} if body.project_id is not None else {}
-    try:
-        values = await require_store(store).agent_memory.set_native_import(
-            user["user_id"], body.repo, body.enabled, **kwargs
-        )
-    except ProjectNotFound as exc:
-        raise _failure(exc) from None
+    values = await require_store(store).agent_memory.set_native_import(
+        user["user_id"], body.repo, body.enabled, **kwargs
+    )
     return AgentMemoryScopeView.model_validate(values)
 
 
@@ -243,16 +209,14 @@ async def set_native_import(
 async def add_memory(
     body: AddMemory,
     user: dict[str, Any] = Depends(require_agent_owner),
-    store: _MemoryStorage | None = Depends(get_storage),
+    store: Storage | None = Depends(get_storage),
 ) -> AgentMemoryView:
     """Save a memory the owner wrote; it applies from the next task."""
     kwargs = {"project_id": body.project_id} if body.project_id is not None else {}
-    try:
+    with _refusing_values():
         values = await require_store(store).agent_memory.add_memory(
-            user["user_id"], body.repo, _content(body.content), **kwargs
+            user["user_id"], body.repo, normalize_memory(body.content, by_owner=True), **kwargs
         )
-    except (ValueError, ProjectNotFound) as exc:
-        raise _failure(exc) from None
     return AgentMemoryView.model_validate(values)
 
 
@@ -261,21 +225,19 @@ async def update_memory(
     memory_id: str,
     body: UpdateMemory,
     user: dict[str, Any] = Depends(require_agent_owner),
-    store: _MemoryStorage | None = Depends(get_storage),
+    store: Storage | None = Depends(get_storage),
 ) -> AgentMemoryView:
     """Rewrite or move a memory; the owner's edit makes it manual."""
     kwargs = {"project_id": body.project_id} if body.project_id is not None else {}
-    try:
+    with _refusing_values():
         values = await require_store(store).agent_memory.update_memory(
             user["user_id"],
             memory_id,
-            content=_content(body.content),
+            content=normalize_memory(body.content, by_owner=True),
             repo=body.repo,
             expected_version=body.expected_version,
             **kwargs,
         )
-    except (ValueError, ProjectNotFound) as exc:
-        raise _failure(exc) from None
     return AgentMemoryView.model_validate(values)
 
 
@@ -284,15 +246,13 @@ async def delete_memory(
     memory_id: str,
     body: MemoryVersion,
     user: dict[str, Any] = Depends(require_agent_owner),
-    store: _MemoryStorage | None = Depends(get_storage),
+    store: Storage | None = Depends(get_storage),
 ) -> Response:
     """Delete one memory permanently."""
-    try:
+    with _refusing_values():
         await require_store(store).agent_memory.delete_memory(
             user["user_id"], memory_id, expected_version=body.expected_version
         )
-    except ValueError as exc:
-        raise _failure(exc) from None
     return Response(status_code=204)
 
 
@@ -301,15 +261,13 @@ async def restore_memory(
     memory_id: str,
     body: MemoryVersion,
     user: dict[str, Any] = Depends(require_agent_owner),
-    store: _MemoryStorage | None = Depends(get_storage),
+    store: Storage | None = Depends(get_storage),
 ) -> AgentMemoryView:
     """Make an archived memory active again."""
-    try:
+    with _refusing_values():
         values = await require_store(store).agent_memory.restore_memory(
             user["user_id"], memory_id, expected_version=body.expected_version
         )
-    except ValueError as exc:
-        raise _failure(exc) from None
     return AgentMemoryView.model_validate(values)
 
 
@@ -318,15 +276,13 @@ async def approve_memory(
     memory_id: str,
     body: MemoryVersion,
     user: dict[str, Any] = Depends(require_agent_owner),
-    store: _MemoryStorage | None = Depends(get_storage),
+    store: Storage | None = Depends(get_storage),
 ) -> AgentMemoryView:
     """Approve a memory imported from a sandbox note; tasks receive it from then on."""
-    try:
+    with _refusing_values():
         values = await require_store(store).agent_memory.approve_memory(
             user["user_id"], memory_id, expected_version=body.expected_version
         )
-    except ValueError as exc:
-        raise _failure(exc) from None
     return AgentMemoryView.model_validate(values)
 
 
@@ -335,7 +291,7 @@ async def clear_memories(
     repo: str | None = _REPO,
     project_id: str | None = _PROJECT_ID,
     user: dict[str, Any] = Depends(require_agent_owner),
-    store: _MemoryStorage | None = Depends(get_storage),
+    store: Storage | None = Depends(get_storage),
 ) -> Response:
     """Delete every memory for every project, one repository, or one Named Project."""
     _check_query_scope(repo, project_id)

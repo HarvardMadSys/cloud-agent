@@ -69,10 +69,12 @@ function noted(span: ToldSpan, { window, facts, data }: Recorded<'note'>): ToldS
     data: { ...span.data, ...data },
   };
   if (!window || span.state === 'open') return learned;
-  if (span.clock !== 'exact' && span.duration_ms !== null) {
+  const { clock = 'exact', ...times } = window;
+  if (span.clock === 'exact' && clock !== 'exact') return learned;
+  if (span.clock !== 'exact' && clock === 'exact' && span.duration_ms !== null) {
     learned.facts.read_ms = span.duration_ms;
   }
-  return { ...learned, ...window, clock: 'exact' };
+  return { ...learned, ...times, clock };
 }
 
 function ended(span: ToldSpan, record: Recorded<'end'>): ToldSpan {

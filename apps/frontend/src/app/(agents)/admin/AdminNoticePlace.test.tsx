@@ -17,7 +17,7 @@ const notice = (
       tone="alarm"
       lead="Turns are not starting."
       text="The queue could not be read."
-      href="/admin/hosts"
+      href="/admin/servers"
       action="Open Servers"
     />
   </AtFoot>

@@ -1,17 +1,28 @@
 """The two ways a flow declines: a refusal its caller can act on, or an outage.
 
 ``cloud_agent.api.errors`` maps them onto status codes and the error envelope: ``type`` is its
-``error.type``, ``message`` its sentence and ``details`` further fields, all safe to show the owner.
+``error.type``, ``message`` its sentence and ``details`` further fields, values that JSON has or
+times. All of it is safe to show whoever asked.
 """
 
 from __future__ import annotations
 
-from typing import TYPE_CHECKING, Literal
+from typing import TYPE_CHECKING, Any, Literal
 
 if TYPE_CHECKING:
     from collections.abc import Mapping
 
-RefusalKind = Literal["invalid", "forbidden", "not_found", "conflict", "limited"]
+#: ``unprocessable`` is for a request of the right form that says what cannot be used.
+RefusalKind = Literal[
+    "invalid",
+    "forbidden",
+    "not_found",
+    "timed_out",
+    "conflict",
+    "too_large",
+    "limited",
+    "unprocessable",
+]
 
 
 class Refused(Exception):
@@ -27,14 +38,14 @@ class Refused(Exception):
         type: str,
         message: str,
         *,
-        details: Mapping[str, str | list[str]] | None = None,
+        details: Mapping[str, Any] | None = None,
         retry_after_seconds: int | None = None,
     ) -> None:
         super().__init__(message)
         self.kind: RefusalKind = kind
         self.type = type
         self.message = message
-        self.details: dict[str, str | list[str]] = dict(details or {})
+        self.details: dict[str, Any] = dict(details or {})
         self.retry_after_seconds = retry_after_seconds
 
 

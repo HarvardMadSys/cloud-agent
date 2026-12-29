@@ -11,7 +11,9 @@ const APP = path.join(SRC, 'app');
 
 // The pages that name nothing, and why.
 const EXCEPTIONS: Record<string, string> = {
-  '(agents)/admin/servers/page.tsx': 'only redirects, to Servers, which names itself',
+  '(agents)/admin/hosts/page.tsx': 'only redirects, to Servers, which names itself',
+  '(agents)/admin/servers/[id]/[[...tab]]/page.tsx':
+    'draws nothing: the layout around it draws the page, which names itself Servers',
   '(agents)/admin/[...missing]/page.tsx': 'only calls notFound(); admin/not-found.tsx names itself',
   '(agents)/settings/page.tsx': 'only redirects, to My settings, which names itself',
 };
@@ -41,7 +43,10 @@ function resolve(from: string, specifier: string): string | null {
 }
 
 function rendered(file: string, source: string): string[] {
-  const imports = [...source.matchAll(/^import\s+(?!type\b)([^;]*?)\s+from\s+'([^']+)'/gm)];
+  const imports = [
+    ...source.matchAll(/^import\s+(?!type\b)([^;]*?)\s+from\s+'([^']+)'/gm),
+    ...source.matchAll(/^const\s+(\w+)\s*=\s*dynamic\(\s*\(\)\s*=>\s*import\('([^']+)'\)/gm),
+  ];
   const tags = new Set(
     [...source.matchAll(/(?:^|[\s({>?:&|])<([A-Z]\w*)/gm)].map(([, tag]) => tag),
   );

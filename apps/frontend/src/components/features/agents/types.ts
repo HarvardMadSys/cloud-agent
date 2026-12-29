@@ -106,8 +106,10 @@ export type AgentEvent = RowPlace &
         exitCode?: number;
         /** The kind an ACP agent records beside a call it names by a title, such as `execute`. */
         nativeKind?: string;
+        /** The runtime's id of the command or subagent that the call left in the background. */
+        taskId?: string;
         /**
-         * How the background task this call started ended. Absent while no end is recorded, which
+         * How that ended. Absent while no end is recorded, which
          * does not mean it still runs.
          */
         backgroundEnd?: string;

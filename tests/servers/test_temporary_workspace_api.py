@@ -25,6 +25,8 @@ from tests.support.start_fences import fenced
 
 from cloud_agent.api import workspace
 from cloud_agent.api._stream_slots import DOWNLOAD_SLOTS
+from cloud_agent.application import conversation_access
+from cloud_agent.domain.errors import Refused
 from cloud_agent.sandbox_manager import sandbox_manager_routing
 from cloud_agent.sandbox_manager.sandbox_manager_client import SandboxManagerError
 from cloud_agent_shared.git.temporary_workspace import TEMPORARY_WORKSPACE_BASE_SHA
@@ -40,14 +42,13 @@ if TYPE_CHECKING:
 _TEMPORARY = on_connection({"repo": None, "task_prompt": "write a script", "model": "glm-5.1"})
 
 
-def _no_repository_check(monkeypatch: pytest.MonkeyPatch, *modules: str) -> None:
-    """Fail the test if any of these modules asks whether a repository is entitled."""
+def _no_repository_check(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Fail the test if a chat's access to a repository is asked for."""
 
     async def refuse(*_args: Any, **_kwargs: Any) -> None:
         raise AssertionError("a temporary workspace has no repository to check")
 
-    for module in modules:
-        monkeypatch.setattr(f"{module}.require_entitled_repo", refuse)
+    monkeypatch.setattr(conversation_access, "require_entitled_repo", refuse)
 
 
 async def _create_temporary(client: AsyncClient) -> dict[str, Any]:
@@ -60,9 +61,7 @@ async def test_null_repo_creates_a_temporary_workspace_and_follow_ups_on_the_fix
     client: AsyncClient, store: FakeStorage, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """No repository is checked, and the base is the empty commit every one starts from."""
-    _no_repository_check(
-        monkeypatch, "cloud_agent.application.job_admission", "cloud_agent.application.follow_ups"
-    )
+    _no_repository_check(monkeypatch)
 
     job = await _create_temporary(client)
 
@@ -183,7 +182,7 @@ async def test_a_temporary_claim_carries_its_owners_memories_and_no_repository_c
     mark = AsyncMock()
     monkeypatch.setattr(store, "task_memories", read, raising=False)
     monkeypatch.setattr(store, "mark_memories_used", mark, raising=False)
-    _no_repository_check(monkeypatch, "cloud_agent.application.turn_claim")
+    _no_repository_check(monkeypatch)
     app = _build_app(store)
     app.dependency_overrides[get_agent_app_credentials] = lambda: FakeApp()
     async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
@@ -252,7 +251,7 @@ async def test_the_workspace_downloads_as_one_archive_from_its_host(
     stream = _ArchiveStream([b"\x1f\x8b", b"archive-bytes"])
     manager = _SandboxManager(stream)
     monkeypatch.setattr(sandbox_manager_routing, "_client_for", lambda _host: manager)
-    _no_repository_check(monkeypatch, "cloud_agent.api._workspace_repositories")
+    _no_repository_check(monkeypatch)
     app = _build_app(store)
     async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
         job = await _create_temporary(client)
@@ -352,7 +351,7 @@ async def test_a_download_gives_its_place_back_however_it_ends(
     assert open_streams(DOWNLOAD_SLOTS, owner) == 0
 
     manager.archive = SandboxManagerError(413, "The workspace is too large.")
-    with pytest.raises(HTTPException):
+    with pytest.raises(Refused, match="too large"):
         await download()
     assert open_streams(DOWNLOAD_SLOTS, owner) == 0
 

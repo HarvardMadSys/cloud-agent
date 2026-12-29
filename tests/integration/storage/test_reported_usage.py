@@ -13,12 +13,12 @@ from httpx import ASGITransport, AsyncClient
 from tests.support.agent_jobs import claim_job, create_job
 from tests.support.follow_ups import append_follow_up
 from tests.support.owners import CONNECTION_ID, use_session_secret
+from tests.support.services import use_services
 from tests.support.usage import reported_tokens
 from tests.unit.test_codex_usage import _completed, _run, _session, _spawn, _usage
 
 from cloud_agent.api import admin_usage, owner_usage, usage
 from cloud_agent.api._owner_auth import require_agent_owner
-from cloud_agent.api.deps import get_storage
 from cloud_agent.domain.attempt_totals import sum_tokens, thread_stats
 from cloud_agent.domain.execution import ReportedEvent
 
@@ -60,9 +60,7 @@ async def _turn(
         ],
     )
     if ended:
-        assert await store.attempt_commands.transition(
-            job_id=job["id"], **fence, from_states=("running",), to_state="failed"
-        )
+        assert await store.attempt_commands.transition(job_id=job["id"], **fence, to_state="failed")
 
 
 async def _follow_up(pool, job: dict[str, Any]) -> dict[str, Any]:
@@ -78,7 +76,7 @@ async def _pages(store: Storage, *, owner: str, job_id: str) -> tuple[dict[str, 
     app = FastAPI()
     for module in (admin_usage, owner_usage, usage):
         app.include_router(module.router)
-    app.dependency_overrides[get_storage] = lambda: store
+    use_services(app, storage=store)
     app.dependency_overrides[require_agent_owner] = lambda: {"user_id": owner}
     async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
         read = [

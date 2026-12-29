@@ -70,12 +70,13 @@ from cloud_agent_host.supervisor.shared_session_state import (
     _SameRun,
 )
 from cloud_agent_host.upload_import import forget_deleted_container_uploads
+from cloud_agent_shared.log_context import bind, carry
 
 if TYPE_CHECKING:
     import builtins
     from collections.abc import Callable
 
-    from cloud_agent_shared.operation_profiling import StageRecorder
+    from cloud_agent_shared.operation_profiling import StageObserver
 
 
 logger = logging.getLogger("cloud_agent_host.shared_session_supervisor")
@@ -108,6 +109,16 @@ class StoppedFinal:
     reason: StopReason
     inspection: ChatSandboxInspection
     members: tuple[SharedMemberManifest, ...]
+
+
+@dataclass(frozen=True)
+class GuardPass:
+    """What one check of the host's rules found and did."""
+
+    #: The groups it stopped whose final archive is complete.
+    stopped: list[SharedSessionDescriptor]
+    #: What the host could not show: its rules, or with those in place, which sandboxes run.
+    unproven: Literal["host_rules", "running_sandboxes"] | None = None
 
 
 class GroupLifecycleController:
@@ -192,7 +203,7 @@ class GroupLifecycleController:
             max_workers=MAX_SHUTDOWN_STOPS, thread_name_prefix="shared-sandbox-shutdown-stop"
         ) as stops:
             for thread_id, generation in groups:
-                stops.submit(stop, thread_id, generation)
+                stops.submit(carry(stop), thread_id, generation)
         return refused
 
     def stop_all_for_shutdown(self) -> None:
@@ -286,11 +297,11 @@ class GroupLifecycleController:
         A marker carried in with a restored checkpoint reads as absent.
         """
         if inspection.running:
-            return self._manager.read_running_final_archive_marker(
+            return self._manager.markers.read_running_final_archive_marker(
                 spec,
                 expected_container_id=inspection.container_id,
             )
-        payload = self._manager.read_stopped_final_archive_marker_optional(
+        payload = self._manager.markers.read_stopped_final_archive_marker_optional(
             spec,
             expected_container_id=inspection.container_id,
         )
@@ -473,7 +484,7 @@ class GroupLifecycleController:
         *,
         start_seq: int | _SameRun | None = _SAME_RUN,
         facts: SandboxActionFacts | None = None,
-        observer: StageRecorder | None = None,
+        observer: StageObserver | None = None,
         activation_owner: str | None = None,
         wait_until: float | None = None,
     ) -> tuple[ChatSandboxInspection, bool]:
@@ -1244,7 +1255,7 @@ class GroupLifecycleController:
         *,
         start_seq: int | _SameRun | None = _SAME_RUN,
         facts: SandboxActionFacts | None = None,
-        observer: StageRecorder | None = None,
+        observer: StageObserver | None = None,
         activation_owner: str | None = None,
         wait_until: float | None = None,
     ) -> ChatSandboxInspection:
@@ -1295,9 +1306,10 @@ class GroupLifecycleController:
 
     def _exact_stop_unguarded(self, workload: GuardedWorkload) -> bool:
         """Stop one discovered container by exact id, retaining archive state when needed."""
-        return exact_stop_unguarded(
-            self._manager, workload, release_networks=workload.environment_run
-        )
+        with bind(sandbox_id=workload.spec.sandbox_id):
+            return exact_stop_unguarded(
+                self._manager, workload, release_networks=workload.environment_run
+            )
 
     def _known_groups_locked(self) -> builtins.list[KnownGuardedGroup]:
         """Every group's exact identity, and whether it is starting or stopping."""
@@ -1310,7 +1322,7 @@ class GroupLifecycleController:
             for group in self._state.groups.values()
         ]
 
-    def guard_network(self) -> builtins.list[SharedSessionDescriptor]:
+    def guard_network(self) -> GuardPass:
         """Fail-stop every running workload when the host cannot prove its rules.
 
         Discovery is host-wide, including environment runs and groups not yet reconciled.
@@ -1319,11 +1331,10 @@ class GroupLifecycleController:
         with self._state.lock:
             workloads = workloads_with_known(inventory, self._known_groups_locked())
         if not workloads and inventory.complete and not inventory.unresolved_container_ids:
-            self._idle_host_rules.renew()
-            return []
+            return GuardPass([], None if self._idle_host_rules.renew() else "host_rules")
         failure = host_rule_failure(self._manager, workloads)
         if failure is None:
-            return []
+            return GuardPass([], None if inventory.complete else "running_sandboxes")
         inventory = merge_guarded_inventories(
             inventory,
             running_guarded_workloads(self._manager),
@@ -1364,51 +1375,54 @@ class GroupLifecycleController:
         for workload in direct:
             self._exact_stop_unguarded(workload)
 
-        staged: builtins.list[tuple[str, int]] = []
+        staged: builtins.list[tuple[str, int, str]] = []
         for thread_id, generation, workload in managed:
-            try:
-                self.stop_if_idle(
-                    thread_id,
-                    generation=generation,
-                    reason="unguarded",
-                    defer_archive=True,
-                )
-            except Exception:
-                logger.exception(
-                    "unguarded shared sandbox lifecycle stop failed",
-                    extra={
-                        "event": "shared_chat_network_fail_stop_failed",
-                        "thread_id": thread_id,
-                        "generation": generation,
-                    },
-                )
-                # A concurrent stop may hold it; the container must not keep running unguarded.
-                self._exact_stop_unguarded(workload)
-            else:
-                staged.append((thread_id, generation))
-
-        # Every exact Docker stop completes before compression or upload starts.
-        stopped: builtins.list[SharedSessionDescriptor] = []
-        for thread_id, generation in staged:
-            try:
-                stopped.append(
+            sandbox_id = workload.spec.sandbox_id
+            with bind(sandbox_id=sandbox_id):
+                try:
                     self.stop_if_idle(
                         thread_id,
                         generation=generation,
                         reason="unguarded",
+                        defer_archive=True,
                     )
-                )
-            except Exception as exc:
-                logger.error(
-                    "unguarded shared sandbox final archive did not complete",
-                    extra={
-                        "event": "shared_chat_network_final_archive_failed",
-                        "thread_id": thread_id,
-                        "generation": generation,
-                        "detail": _archive_failure_diagnostic("fail_stop_final", exc).render(),
-                    },
-                )
-        return stopped
+                except Exception:
+                    logger.exception(
+                        "unguarded shared sandbox lifecycle stop failed",
+                        extra={
+                            "event": "shared_chat_network_fail_stop_failed",
+                            "thread_id": thread_id,
+                            "generation": generation,
+                        },
+                    )
+                    # A concurrent stop may hold it; the container must not keep running unguarded.
+                    self._exact_stop_unguarded(workload)
+                else:
+                    staged.append((thread_id, generation, sandbox_id))
+
+        # Every exact Docker stop completes before compression or upload starts.
+        stopped: builtins.list[SharedSessionDescriptor] = []
+        for thread_id, generation, sandbox_id in staged:
+            with bind(sandbox_id=sandbox_id):
+                try:
+                    stopped.append(
+                        self.stop_if_idle(
+                            thread_id,
+                            generation=generation,
+                            reason="unguarded",
+                        )
+                    )
+                except Exception as exc:
+                    logger.error(
+                        "unguarded shared sandbox final archive did not complete",
+                        extra={
+                            "event": "shared_chat_network_final_archive_failed",
+                            "thread_id": thread_id,
+                            "generation": generation,
+                            "detail": _archive_failure_diagnostic("fail_stop_final", exc).render(),
+                        },
+                    )
+        return GuardPass(stopped, "host_rules")
 
 
 def _may_run_locked(group: _Group) -> bool:

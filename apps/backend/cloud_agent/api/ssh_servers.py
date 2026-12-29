@@ -13,7 +13,7 @@ import re
 import uuid
 import weakref
 from datetime import UTC, datetime
-from typing import TYPE_CHECKING, Any, Protocol
+from typing import TYPE_CHECKING, Any
 
 from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, Response
 from pydantic import BaseModel, ConfigDict, Field, field_validator
@@ -37,10 +37,9 @@ from cloud_agent.domain.ssh_servers import (
     CHECKS_PER_HOUR,
     MAX_ADDRESS_CHARS,
     MAX_DESCRIPTION_CHARS,
-    SshServerConflict,
-    SshServerUnavailable,
     require_host_name,
 )
+from cloud_agent_shared import log_context
 from cloud_agent_shared.egress import SandboxNetworkError, protected_cidrs
 from cloud_agent_shared.ssh_access import (
     SshAccessError,
@@ -52,7 +51,7 @@ from cloud_agent_shared.ssh_access import (
 from cloud_agent_shared.storable_fields import DbBigint
 
 if TYPE_CHECKING:
-    from cloud_agent.ports import HostPoolRepository, SshServerRepository
+    from cloud_agent.storage.assembly import Storage
 
 router = APIRouter(prefix="/v1/agent/ssh-servers", tags=["ssh-servers"])
 
@@ -78,11 +77,6 @@ _CHECK_MESSAGES = {
     "failed": "The check failed.",
 }
 _check_locks: weakref.WeakValueDictionary[str, asyncio.Lock] = weakref.WeakValueDictionary()
-
-
-class _Storage(Protocol):
-    ssh_servers: SshServerRepository
-    host_pool: HostPoolRepository
 
 
 def _address(value: str) -> str:
@@ -306,7 +300,7 @@ def _cipher() -> Any:
         ) from None
 
 
-async def _server(store: _Storage, user_id: str, server_id: str) -> dict[str, Any]:
+async def _server(store: Storage, user_id: str, server_id: str) -> dict[str, Any]:
     try:
         uuid.UUID(server_id)
     except ValueError:
@@ -321,12 +315,8 @@ def _changed() -> HTTPException:
     return typed_error(409, "ssh_server_changed", "The server changed. Refresh and try again.")
 
 
-def _taken(name: str) -> HTTPException:
-    return typed_error(409, "ssh_server_name_taken", f"You already have a server named {name}.")
-
-
 async def _update(
-    store: _Storage,
+    store: Storage,
     user_id: str,
     server_id: str,
     revision: int,
@@ -334,17 +324,14 @@ async def _update(
     event: str,
     detail: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
-    try:
-        row = await store.ssh_servers.update_ssh_server(
-            user_id=user_id,
-            server_id=server_id,
-            revision=revision,
-            values=values,
-            event=event,
-            detail=detail,
-        )
-    except SshServerConflict:
-        raise _taken(str(values.get("name"))) from None
+    row = await store.ssh_servers.update_ssh_server(
+        user_id=user_id,
+        server_id=server_id,
+        revision=revision,
+        values=values,
+        event=event,
+        detail=detail,
+    )
     if row is None:
         raise _changed()
     return row
@@ -356,7 +343,7 @@ class _CheckSlot:
     Entering it names the check, for ``finish_ssh_check``.
     """
 
-    def __init__(self, store: _Storage, user_id: str, server_id: str, step: str) -> None:
+    def __init__(self, store: Storage, user_id: str, server_id: str, step: str) -> None:
         self._store = store
         self._user_id = user_id
         self._server_id = server_id
@@ -393,7 +380,7 @@ class _CheckSlot:
 
 
 async def _check_failed(
-    store: _Storage,
+    store: Storage,
     user_id: str,
     row: dict[str, Any],
     failure: CheckFailed,
@@ -424,7 +411,7 @@ async def _check_failed(
 async def list_servers(
     response: Response,
     user: dict[str, Any] = Depends(require_agent_owner),
-    store: _Storage | None = Depends(get_storage),
+    store: Storage | None = Depends(get_storage),
 ) -> SshServerList:
     """The owner's servers."""
     response.headers["Cache-Control"] = "no-store"
@@ -442,7 +429,7 @@ async def create_server(
     body: SshServerCreate,
     response: Response,
     user: dict[str, Any] = Depends(require_agent_owner),
-    store: _Storage | None = Depends(get_storage),
+    store: Storage | None = Depends(get_storage),
 ) -> SshServerView:
     """Register a server and generate the key pair it will trust."""
     response.headers["Cache-Control"] = "no-store"
@@ -450,22 +437,19 @@ async def create_server(
     cipher = _cipher()
     server_id = str(uuid.uuid4())
     public_key, private_key = generate_key_pair(key_comment(body.name, server_id))
-    try:
-        row = await store.ssh_servers.create_ssh_server(
-            user_id=user["user_id"],
-            values={
-                "id": server_id,
-                "name": body.name,
-                "description": body.description,
-                "address": body.address,
-                "port": body.port,
-                "username": body.username,
-                "public_key": public_key,
-                "private_key_ciphertext": cipher.encrypt(private_key),
-            },
-        )
-    except SshServerConflict:
-        raise _taken(body.name) from None
+    row = await store.ssh_servers.create_ssh_server(
+        user_id=user["user_id"],
+        values={
+            "id": server_id,
+            "name": body.name,
+            "description": body.description,
+            "address": body.address,
+            "port": body.port,
+            "username": body.username,
+            "public_key": public_key,
+            "private_key_ciphertext": cipher.encrypt(private_key),
+        },
+    )
     return _view(row)
 
 
@@ -476,7 +460,7 @@ async def update_server(
     response: Response,
     background: BackgroundTasks,
     user: dict[str, Any] = Depends(require_agent_owner),
-    store: _Storage | None = Depends(get_storage),
+    store: Storage | None = Depends(get_storage),
 ) -> SshServerView:
     """Rename or annotate a server; changing how to reach it sends it back to checking."""
     response.headers["Cache-Control"] = "no-store"
@@ -520,7 +504,7 @@ async def scan_server(
     body: SshAtRevision,
     response: Response,
     user: dict[str, Any] = Depends(require_agent_owner),
-    store: _Storage | None = Depends(get_storage),
+    store: Storage | None = Depends(get_storage),
 ) -> SshServerView:
     """Resolve the address and read the host keys for the owner to confirm."""
     response.headers["Cache-Control"] = "no-store"
@@ -565,7 +549,7 @@ async def verify_server(
     response: Response,
     background: BackgroundTasks,
     user: dict[str, Any] = Depends(require_agent_owner),
-    store: _Storage | None = Depends(get_storage),
+    store: Storage | None = Depends(get_storage),
 ) -> SshServerView:
     """Log in once with the platform's key against the confirmed host key.
 
@@ -660,7 +644,7 @@ async def rotate_key(
     body: SshAtRevision,
     response: Response,
     user: dict[str, Any] = Depends(require_agent_owner),
-    store: _Storage | None = Depends(get_storage),
+    store: Storage | None = Depends(get_storage),
 ) -> SshServerView:
     """Generate a new key pair; it replaces the current one only after a successful check."""
     response.headers["Cache-Control"] = "no-store"
@@ -688,7 +672,7 @@ async def delete_server(
     server_id: str,
     background: BackgroundTasks,
     user: dict[str, Any] = Depends(require_agent_owner),
-    store: _Storage | None = Depends(get_storage),
+    store: Storage | None = Depends(get_storage),
 ) -> Response:
     """Archive a server, erase its keys and cut every chat's access to it."""
     store = require_store(store)
@@ -707,7 +691,7 @@ async def list_bindings(
     thread_id: str,
     response: Response,
     user: dict[str, Any] = Depends(require_agent_owner),
-    store: _Storage | None = Depends(get_storage),
+    store: Storage | None = Depends(get_storage),
 ) -> SshBindingList:
     """The servers this chat can reach."""
     response.headers["Cache-Control"] = "no-store"
@@ -716,6 +700,7 @@ async def list_bindings(
     )
     if rows is None:
         raise typed_error(404, "thread_not_found", "Conversation not found.")
+    log_context.add(thread_id=thread_id)
     return SshBindingList(bindings=[SshBindingView.model_validate(row) for row in rows])
 
 
@@ -726,22 +711,16 @@ async def replace_bindings(
     response: Response,
     background: BackgroundTasks,
     user: dict[str, Any] = Depends(require_agent_owner),
-    store: _Storage | None = Depends(get_storage),
+    store: Storage | None = Depends(get_storage),
 ) -> SshBindingList:
     """Choose exactly the servers this chat can reach, effective at once."""
     response.headers["Cache-Control"] = "no-store"
     store = require_store(store)
-    try:
-        rows = await store.ssh_servers.replace_thread_ssh_bindings(
-            user_id=user["user_id"], thread_id=thread_id, server_ids=body.server_ids
-        )
-    except SshServerUnavailable as exc:
-        raise typed_error(
-            422,
-            "ssh_server_unavailable",
-            "Only servers that passed their check can be selected.",
-        ) from exc
+    rows = await store.ssh_servers.replace_thread_ssh_bindings(
+        user_id=user["user_id"], thread_id=thread_id, server_ids=body.server_ids
+    )
     if rows is None:
         raise typed_error(404, "thread_not_found", "Conversation not found.")
+    log_context.add(thread_id=thread_id)
     background.add_task(push_ssh_access, store, thread_ids=[thread_id])
     return SshBindingList(bindings=[SshBindingView.model_validate(row) for row in rows])

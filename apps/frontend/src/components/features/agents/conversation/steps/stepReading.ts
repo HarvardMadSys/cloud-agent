@@ -2,7 +2,6 @@
 
 import type { TranslationKey, Translator } from '@/lib/i18n/translate';
 import { asRecord } from '@/lib/record';
-import { backgroundTaskId } from '../../adapt/backgroundCommands';
 import { asParsedRecord, firstText } from '../../trajectory/payload';
 import type { ToolUseEvent } from '../../types';
 import { parseToolActivity, recordedDelegationReply, toolKey } from '../toolActivity';
@@ -428,7 +427,7 @@ function receivedResult(
 ): string | undefined {
   const output = callOutput(event);
   if (shape.kind === 'command') {
-    if (backgroundTaskId(event)) return backgroundResult(event, t);
+    if (event.taskId) return backgroundResult(event, t);
     return output ? commandLine(output, t) : undefined;
   }
   if (shape.kind === 'file' && shape.verb === 'read') return readResult(event, output, t);

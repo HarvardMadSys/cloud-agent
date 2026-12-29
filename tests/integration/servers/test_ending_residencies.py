@@ -290,7 +290,6 @@ async def test_the_owner_reads_that_the_chat_is_lost_too(api: Api, host: _Host, 
             job_id=turn["job_id"],
             attempt_id=turn["attempt_id"],
             lease_generation=turn["lease_generation"],
-            from_states=("running",),
             to_state="cancelled",
             detail="cancelled by owner",
         )

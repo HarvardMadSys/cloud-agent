@@ -123,15 +123,17 @@ def _settle(record: Open | Grow | Note | End) -> None:
 
 @dataclass(frozen=True, slots=True)
 class Window:
-    """A measured start and length, in place of the times the records have."""
+    """A start and a length known better than the times the records have, in place of those."""
 
     started_at: datetime
     duration_ms: int
+    clock: Literal["exact", "read"] = "exact"
 
     def __post_init__(self) -> None:
         """See :func:`_settle`."""
         object.__setattr__(self, "started_at", _utc(self.started_at))
         _need(is_count(self.duration_ms), "a length is a whole number of milliseconds")
+        _need(self.clock in ("exact", "read"), "a window is measured, or read by the host")
 
 
 @dataclass(frozen=True, slots=True, kw_only=True)
@@ -248,7 +250,11 @@ def write_record(record: Record) -> dict[str, Any]:
         if isinstance(held, datetime):
             held = held.isoformat()
         elif isinstance(held, Window):
-            held = {"started_at": held.started_at.isoformat(), "duration_ms": held.duration_ms}
+            held = {
+                "started_at": held.started_at.isoformat(),
+                "duration_ms": held.duration_ms,
+                **({} if held.clock == "exact" else {"clock": held.clock}),
+            }
         value[each.name] = held
     return value
 
@@ -289,9 +295,9 @@ def _moment(held: Any) -> datetime:
 
 
 def _window(held: Any) -> Window:
-    if not isinstance(held, dict) or held.keys() != {"started_at", "duration_ms"}:
+    if not isinstance(held, dict) or held.keys() - {"clock"} != {"started_at", "duration_ms"}:
         raise InvalidRecordError("a window is a start and a length")
-    return Window(_moment(held["started_at"]), held["duration_ms"])
+    return Window(**{**held, "started_at": _moment(held["started_at"])})
 
 
 def _one_of(words: tuple[str, ...]) -> Callable[[Any], bool]:

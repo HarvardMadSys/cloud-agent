@@ -3,18 +3,19 @@
 import { DisclosureChevron } from '@/components/ui/DisclosureChevron';
 import { useEffect, useId, useLayoutEffect, useRef, useState } from 'react';
 import { keptComposerConfig } from '@/components/features/agents/composer/keptComposerConfig';
-import { useFirstRun, useFirstRunSteps } from '@/components/features/agents/firstRun';
+import { useFirstRun, useFirstRunSteps } from '@/components/features/agents/composer/firstRun';
 import {
   StepAction,
   leavesForGitHub,
   stepLabel,
   type ShownStep,
-} from '@/components/features/agents/GettingStartedSteps';
+} from '@/components/features/agents/composer/GettingStartedSteps';
 import { lastAgentConfig } from '@/components/features/agents/lastAgentConfig';
 import { useT } from '@/components/providers';
 import { useSignedInAccount } from '@/components/providers/AuthProvider';
 import { useSiteConfig } from '@/components/providers/SiteConfigProvider';
-import { SettingsGroup, SettingsRow } from './layout';
+import { Button } from '@/components/ui/Button';
+import { SettingsGroup, SettingsRow } from '@/components/ui/SettingsRows';
 import { StatusText } from '@/components/ui/StatusText';
 import '@/lib/i18n/dictionaries/settings';
 
@@ -199,16 +200,15 @@ export function GettingStartedSettings() {
           <StatusText tone="success">{t('settings.gettingStarted.shown')}</StatusText>
         </span>
       ) : (
-        <button
-          type="button"
+        <Button
           onClick={() => {
             firstRun.show();
             setShown(true);
           }}
-          className="ui-button ui-button-secondary shrink-0"
+          className="shrink-0"
         >
           {t('settings.gettingStarted.show')}
-        </button>
+        </Button>
       )}
     </SettingsRow>
   );

@@ -83,6 +83,7 @@ export function TrajectoryView({
   inherited,
   live,
   loading = false,
+  incomplete = false,
   outputs,
   onOpenFile,
   singleKeys = true,
@@ -114,6 +115,8 @@ export function TrajectoryView({
   /** The newest run: while it goes on, the list ends with what it is doing. */
   live?: TrajectoryLive;
   loading?: boolean;
+  /** Some of what was done could not be read. */
+  incomplete?: boolean;
   /** The outputs each settled run recorded, by job id. */
   outputs?: RunResults['outputs'];
   onOpenFile?: RunResults['onOpenFile'];
@@ -284,7 +287,9 @@ export function TrajectoryView({
   if (allSteps.length === 0 && !subagentFilter && !inherited) {
     return (
       <>
-        <p className="py-8 text-center text-[13px] text-secondary">{t('trajectory.noRecords')}</p>
+        <p className="py-8 text-center text-[13px] text-secondary">
+          {t(incomplete ? 'runDetails.recordsUnread' : 'trajectory.noRecords')}
+        </p>
         {liveRow}
       </>
     );

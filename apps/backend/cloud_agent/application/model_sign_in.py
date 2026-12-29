@@ -37,7 +37,7 @@ from cloud_agent.application.model_connections import (
     new_connection_id,
 )
 from cloud_agent.application.model_sign_in_secret import secret_headers
-from cloud_agent.crypto.credential_cipher import CredentialCipherError
+from cloud_agent.application.owner_model_connections import OwnerModelConnections
 from cloud_agent.domain.errors import Refused, Unavailable
 from cloud_agent.domain.model_connections import (
     MAX_NAME_CHARS,
@@ -47,14 +47,17 @@ from cloud_agent.domain.model_connections import (
 )
 from cloud_agent.domain.model_sign_in import (
     CALLBACK_PATH,
-    MODEL_SIGN_IN_SETTINGS,
+    MODEL_SIGN_IN_GROUP,
     SignInProvider,
     configured_provider,
 )
 from cloud_agent.logging_utils import get_logger
-from cloud_agent.mcp.http_body import IDENTITY_ENCODING_HEADERS, iter_response_bytes
-from cloud_agent.mcp.tls import shared_tls_context
-from cloud_agent.mcp.transports import pinned_transport
+from cloud_agent.outbound.clients import AddressPolicy, outbound_client
+from cloud_agent.outbound.http_body import (
+    IDENTITY_ENCODING_HEADERS,
+    iter_response_bytes,
+)
+from cloud_agent.outbound.tls import shared_tls_context
 from cloud_agent.settings import setting_env, text_setting
 from cloud_agent.source_control.source_control import (
     OAuthStateError,
@@ -95,8 +98,17 @@ SETUP_SECONDS = 420
 SETUP_CLAIM_SECONDS = 600
 
 
-class SignInLimitReached(Exception):
+class SignInLimitReached(Refused):
     """The owner started :data:`STARTS_PER_HOUR` sign-ins in the last hour; none was issued."""
+
+    def __init__(self) -> None:
+        super().__init__(
+            "limited",
+            "model_sign_in_rate_limited",
+            "You started signing in too many times in the last hour. "
+            "Try again later, or add the connection by hand.",
+            retry_after_seconds=3600,
+        )
 
 
 class SignInStorage(Protocol):
@@ -110,7 +122,7 @@ class SignInStorage(Protocol):
 def sign_in_provider() -> SignInProvider | None:
     """The provider as the settings configure it now, or ``None`` while one is missing."""
     return configured_provider(
-        {setting.key: text_setting(setting.key) for setting in MODEL_SIGN_IN_SETTINGS}
+        {setting.key: text_setting(setting.key) for setting in MODEL_SIGN_IN_GROUP.settings}
     )
 
 
@@ -142,10 +154,7 @@ def _verifier_cipher() -> SourceControlCipher:
 
 
 def _unconfigured() -> Unavailable:
-    return Unavailable(
-        "model_connections_unconfigured",
-        "Model connections need the deployment's credential encryption key.",
-    )
+    return Unavailable(*OwnerModelConnections.words.unconfigured)
 
 
 def _ready() -> SignInProvider:
@@ -157,16 +166,8 @@ def _ready() -> SignInProvider:
             "model_sign_in_unavailable",
             "This deployment does not offer signing in at a model provider.",
         )
-    if not model_connections_enabled():
-        raise Refused(
-            "forbidden",
-            "model_connections_disabled",
-            "This deployment has not turned on model connections.",
-        )
-    try:
-        model_connection_cipher()
-    except CredentialCipherError:
-        raise _unconfigured() from None
+    OwnerModelConnections.require_enabled()
+    OwnerModelConnections.cipher()
     return provider
 
 
@@ -432,9 +433,10 @@ async def bounded_request(
         async with asyncio.timeout(_REQUEST_SECONDS):
             await guard_base_url(url, resolve=resolve)
             async with (
-                httpx.AsyncClient(
-                    transport=transport or pinned_transport(verify=shared_tls_context()),
-                    follow_redirects=False,
+                outbound_client(
+                    AddressPolicy.USER_NAMED,
+                    transport=transport,
+                    verify=shared_tls_context(),
                     trust_env=False,
                     timeout=_EXCHANGE_TIMEOUT,
                     headers={**IDENTITY_ENCODING_HEADERS, **(headers or {})},

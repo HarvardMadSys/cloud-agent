@@ -1,1 +1,265 @@
-export { default } from '../conversations/page';
+'use client';
+
+import { Suspense, useCallback, useMemo, useState } from 'react';
+
+import { linkFilter } from '@/components/features/admin/list/listFilters';
+import { ListArea, ListHead, ListStale } from '@/components/features/admin/list/ListHead';
+import { ListTable, type ListColumn } from '@/components/features/admin/list/ListTable';
+import { ListToolbar } from '@/components/features/admin/list/ListToolbar';
+import { useAuth } from '@/components/providers';
+import { getAdminConversations } from '@/lib/api/adminConversations';
+import { getAdminRuns } from '@/lib/api/adminRuns';
+
+import { useAccounts } from '../accountNames';
+import { useAdminView } from '../adminKept';
+import { AdminPage } from '../AdminPage';
+import { LoadMore } from '../CursorList';
+import { sessions, turns } from '../reads/activity';
+import { AdminRequired } from '../shared';
+import { useCursorPages, type CursorPage, type CursorPages } from '../useCursorPages';
+import { useQueryFilters } from '../useQueryFilters';
+import { taskColumns, TURN_COLUMNS } from './activityColumns';
+import { useActivityFilters, type Seen } from './activityListFilters';
+import {
+  isNarrowed,
+  queryFromSelection,
+  refreshedWindow,
+  rowsOf,
+  selectionFromQuery,
+  unfiltered,
+  withFilters,
+  withPicked,
+  type ActivityLevel,
+  type ActivitySelection,
+} from './filters';
+import { Period } from './Period';
+import { TurnsByTime } from './TurnsByTime';
+import { stepName } from './turnSteps';
+import { UserSearch } from './UserSearch';
+
+const VIEWS = [
+  { value: 'all', label: 'All' },
+  { value: 'running', label: 'Running' },
+  { value: 'failed', label: 'Failed' },
+  { value: 'succeeded', label: 'Done' },
+] as const;
+
+const LEVELS: { value: ActivityLevel; label: string }[] = [
+  { value: 'sessions', label: 'Tasks' },
+  { value: 'turns', label: 'Turns' },
+];
+
+export default function AdminActivityPage() {
+  const { state } = useAuth();
+  return (
+    <Suspense fallback={null}>
+      <Activity key={state.user?.id ?? 'admin'} />
+    </Suspense>
+  );
+}
+
+type Select = (change: (current: ActivitySelection) => ActivitySelection) => void;
+
+function Activity() {
+  // Tasks and turns are two readings of one selection: the other tab keeps every filter and the
+  // window. A link from Usage or the Overview brings an absolute window, which stays as linked.
+  const [view, select] = useQueryFilters(selectionFromQuery, queryFromSelection);
+  const [denied, setDenied] = useState(false);
+  const onDenied = useCallback(() => setDenied(true), []);
+  if (denied) return <AdminRequired />;
+  const List = view.level === 'turns' ? TurnList : TaskList;
+  return (
+    <AdminPage section="activity">
+      <ListHead
+        title="Activity"
+        tabs={{
+          label: 'Lists',
+          current: view.level,
+          items: LEVELS,
+          onChange: (level) => select((current) => ({ ...current, level })),
+        }}
+      />
+      {/* A list reads nothing for a broken link, which it asks once. */}
+      <List key={view.error} view={view} select={select} onDenied={onDenied} />
+    </AdminPage>
+  );
+}
+
+interface ListProps {
+  view: ActivitySelection;
+  select: Select;
+  onDenied: () => void;
+}
+
+/** Each task with a matching turn, the one with the newest first. */
+function TaskList({ view, select, onDenied }: ListProps) {
+  const { error } = view;
+  const { days, filters } = rowsOf(view);
+  const [refreshKey, setRefreshKey] = useState(0);
+  const list = useCursorPages({
+    first: useAdminView(sessions, days, filters),
+    refreshKey,
+    unreadable: error,
+    next: async (cursor, last, signal) => {
+      const { since, until, read_at } = last;
+      const page = await getAdminConversations({ ...filters, since, until, cursor }, signal);
+      return { ...page, read_at };
+    },
+    merge: (previous, next) => ({
+      ...next,
+      conversations: [...previous.conversations, ...next.conversations],
+    }),
+    onDenied,
+  });
+  const rows = list.page?.conversations ?? null;
+  const { since, until } = list.page ?? filters;
+  const columns = useMemo(() => taskColumns({ ...filters, since, until }), [filters, since, until]);
+  return (
+    <Listing
+      what="tasks"
+      columns={columns}
+      rows={rows}
+      rowKey={(task) => task.thread_id}
+      seen={{
+        user_id: (rows ?? []).map((task) => task.user_id),
+        runtime: (rows ?? []).map((task) => task.latest_runtime),
+        model: (rows ?? []).map((task) => task.latest_model),
+        repo: (rows ?? []).flatMap((task) => task.repo ?? []),
+      }}
+      {...{ list, view, select }}
+      onRefresh={() => setRefreshKey((value) => value + 1)}
+    />
+  );
+}
+
+/** Every matching turn, from every task, newest first. */
+function TurnList({ view, select, onDenied }: ListProps) {
+  const { error } = view;
+  const { days, filters } = rowsOf(view);
+  const [refreshKey, setRefreshKey] = useState(0);
+  const list = useCursorPages({
+    first: useAdminView(turns, days, filters),
+    refreshKey,
+    unreadable: error,
+    next: async (cursor, last, signal) => {
+      const { since, until, read_at } = last;
+      const page = await getAdminRuns({ ...filters, since, until, cursor }, signal);
+      return { ...page, read_at };
+    },
+    merge: (previous, next) => ({ ...next, runs: [...previous.runs, ...next.runs] }),
+    onDenied,
+  });
+  const rows = list.page?.runs ?? null;
+  return (
+    <>
+      <TurnsByTime
+        view={view}
+        refreshKey={refreshKey}
+        onPick={(picked) => select((current) => withPicked(current, picked))}
+        onDenied={onDenied}
+      />
+      <Listing
+        what="turns"
+        columns={TURN_COLUMNS}
+        rows={rows}
+        rowKey={(run) => run.id}
+        seen={{
+          user_id: (rows ?? []).map((run) => run.user_id),
+          runtime: (rows ?? []).map((run) => run.runtime),
+          model: (rows ?? []).map((run) => run.model),
+          repo: (rows ?? []).flatMap((run) => run.repo ?? []),
+        }}
+        {...{ list, view, select }}
+        onRefresh={() => setRefreshKey((value) => value + 1)}
+      />
+    </>
+  );
+}
+
+/** The toolbar over the rows, and the rows, of either list. */
+function Listing<Row>({
+  what,
+  columns,
+  rows,
+  rowKey,
+  seen,
+  list,
+  view,
+  select,
+  onRefresh,
+}: {
+  what: 'tasks' | 'turns';
+  columns: ListColumn<Row>[];
+  rows: Row[] | null;
+  rowKey: (row: Row) => string;
+  seen: Seen;
+  list: CursorPages<CursorPage & { read_at: number }>;
+  view: ActivitySelection;
+  select: Select;
+  onRefresh: () => void;
+}) {
+  const { level, filters, picked } = view;
+  const { state } = filters;
+  // Every row's user in one lookup, with the rows still to be drawn.
+  useAccounts(seen.user_id);
+  const change = (next: Parameters<typeof withFilters>[1]) =>
+    select((current) => withFilters(current, next));
+  const listFilters = useActivityFilters(level, filters, seen, change);
+  if (picked)
+    listFilters.push(
+      linkFilter({
+        key: 'created',
+        // A task is listed for its turns, and may be older than they are.
+        label: level === 'turns' ? 'Created' : 'Turns created',
+        applied: `${stepName(picked)} UTC`,
+        onRemove: () => select((current) => withPicked(current, null)),
+      }),
+    );
+  const clear = () => select(() => unfiltered(level));
+  return (
+    <>
+      {list.page && list.error !== null ? (
+        <ListStale
+          readAt={list.page.read_at}
+          reason={list.error}
+          busy={list.reading}
+          onRetry={list.retry}
+        />
+      ) : null}
+      <ListArea>
+        <ListToolbar
+          find={<UserSearch onChoose={(user_id) => change({ user_id })} />}
+          views={{
+            items: VIEWS,
+            // A result that is behind Filter narrows All.
+            current: VIEWS.find((item) => item.value === state)?.value ?? 'all',
+            onChange: (next) => change({ state: next === 'all' ? undefined : next }),
+          }}
+          filters={listFilters}
+          onClearFilters={clear}
+          end={<Period view={view} select={select} />}
+          onRefresh={() => {
+            select(refreshedWindow);
+            onRefresh();
+          }}
+          refreshing={list.reading}
+        />
+        <ListTable
+          name={`admin:activity:${what}`}
+          label={what === 'tasks' ? 'Tasks' : 'Turns'}
+          what={what}
+          columns={columns}
+          rows={rows}
+          rowKey={rowKey}
+          loading={list.loading}
+          error={list.error}
+          onRetry={list.retry}
+          filtered={isNarrowed(view)}
+          onClearFilters={clear}
+          empty={`No ${what} in the last 7 days.`}
+          more={<LoadMore list={list} what={what} className="pt-3" />}
+        />
+      </ListArea>
+    </>
+  );
+}

@@ -150,13 +150,13 @@ msgstr "距上一次得到确认的续租已经过了整整一个租期。"
 #: ../developer/runner-lease-troubleshooting.md:34
 msgid ""
 "A lease must therefore outlast one heartbeat interval plus one request "
-"timeout (40 seconds): the **Turn lease** setting takes 41 seconds or "
-"more, and an `AGENT_LEASE_TTL` outside its range is ignored in favour of "
-"the default. A cancellation does not stop renewal; the lease is kept "
-"while the runner releases or drains the turn."
+"timeout (40 seconds): the **Move a turn after silence of** setting takes "
+"41 seconds or more, and an `AGENT_LEASE_TTL` outside its range is ignored"
+" in favour of the default. A cancellation does not stop renewal; the "
+"lease is kept while the runner releases or drains the turn."
 msgstr ""
-"所以租约必须长于一个心跳间隔加一次请求超时（40 秒）：**Turn lease** 设置最少为 41 秒，超出其范围的 "
-"`AGENT_LEASE_TTL` 会被忽略，改用默认值。取消不会停止续租；runner 释放或排空轮次期间，租约仍然保持。"
+"所以租约必须长于一个心跳间隔加一次请求超时（40 秒）：**Move a turn after silence of** 设置最少为 41 "
+"秒，超出其范围的 `AGENT_LEASE_TTL` 会被忽略，改用默认值。取消不会停止续租；runner 释放或排空轮次期间，租约仍然保持。"
 
 #: ../developer/runner-lease-troubleshooting.md:40
 msgid "Diagnose from positive evidence"
@@ -187,6 +187,16 @@ msgstr ""
 #: ../developer/runner-lease-troubleshooting.md
 msgid "Job, attempt, worker and host identifiers."
 msgstr "任务、attempt、worker 和主机的标识。"
+
+#: ../developer/runner-lease-troubleshooting.md
+msgid "`agent_attempt_placed`"
+msgstr "`agent_attempt_placed`"
+
+#: ../developer/runner-lease-troubleshooting.md
+msgid ""
+"Job, attempt, conversation, sandbox and host identifiers, once the "
+"sandbox is reserved."
+msgstr "沙箱预留好之后记录：任务、attempt、对话、沙箱和主机的标识。"
 
 #: ../developer/runner-lease-troubleshooting.md
 msgid "`agent_control_failure`"
@@ -323,6 +333,157 @@ msgstr ""
 "`attempt_superseded` 事件并不表示另一个 attempt "
 "运行过。保留会话可能在没有替代者的情况下丢失，例如准备阶段激活的归属不确定时。只有另一个 attempt 的事件确实存在时，界面才会显示它。"
 
+#: ../developer/runner-lease-troubleshooting.md:66
+msgid "From a turn to its logs"
+msgstr "从一个轮次找到它的日志"
+
+#: ../developer/runner-lease-troubleshooting.md:66
+msgid ""
+"Each line that a turn causes names the turn, as far as the process that "
+"logs it knows it: `job_id`, `attempt_id`, `thread_id` (the conversation) "
+"and `sandbox_id`. A line can lack an id. It never has the id of another "
+"turn."
+msgstr ""
+"轮次引起的每一行日志都会指明这个轮次，只要写日志的进程知道：`job_id`、`attempt_id`、`thread_id`（对话）和 "
+"`sandbox_id`。一行日志可能缺少某个 id，但绝不会带上另一个轮次的 id。"
+
+#: ../developer/runner-lease-troubleshooting.md:66
+msgid ""
+"Open the turn from its conversation in the admin pages. Under its title "
+"is its ID, which is its `job_id`. **Session** is its `thread_id`, and "
+"**Sandbox** and **Server** say where it ran last."
+msgstr ""
+"在管理页面里从对话打开这个轮次。标题下面是它的 ID，也就是 `job_id`。**Session** 是它的 "
+"`thread_id`，**Sandbox** 和 **Server** 说明它最后在哪里运行。"
+
+#: ../developer/runner-lease-troubleshooting.md:66
+msgid ""
+"On that server, search the runner's log for the `job_id`. The record "
+"`agent_attempt_placed` names the job, attempt, conversation, sandbox and "
+"host of one attempt in one line. A turn that went back to the queue has "
+"one for each attempt that got a sandbox, on the server of that attempt."
+msgstr ""
+"在那台服务器上，用 `job_id` 搜索 runner 的日志。记录 `agent_attempt_placed` 用一行指明一个 "
+"attempt 的任务、attempt、对话、沙箱和主机。退回过队列的轮次，每个得到沙箱的 attempt 各有一行，位于该 attempt "
+"所在的服务器上。"
+
+#: ../developer/runner-lease-troubleshooting.md:66
+msgid ""
+"Search each service below for the `job_id`. To see one attempt of the "
+"turn, search for its `attempt_id`: a request of the owner has none, "
+"because it is about the turn."
+msgstr ""
+"用 `job_id` 搜索下面的每个服务。要只看这个轮次的一个 attempt，请搜索它的 `attempt_id`：所有者的请求没有这个 "
+"id，因为它针对的是轮次。"
+
+#: ../developer/runner-lease-troubleshooting.md:66
+msgid "Service"
+msgstr "服务"
+
+#: ../developer/runner-lease-troubleshooting.md:66
+msgid "Where"
+msgstr "位置"
+
+#: ../developer/runner-lease-troubleshooting.md:66
+msgid "What it logs of a turn"
+msgstr "它为轮次记录什么"
+
+#: ../developer/runner-lease-troubleshooting.md:66
+msgid "`runner`"
+msgstr "`runner`"
+
+#: ../developer/runner-lease-troubleshooting.md:66
+msgid "The turn's server"
+msgstr "轮次所在的服务器"
+
+#: ../developer/runner-lease-troubleshooting.md:66
+msgid "Its handover, all that its own process logs, and its end."
+msgstr "轮次的交接、它自己的进程记录的全部内容，以及它的结束。"
+
+#: ../developer/runner-lease-troubleshooting.md:66
+msgid "`sandbox-manager`"
+msgstr "`sandbox-manager`"
+
+#: ../developer/runner-lease-troubleshooting.md:66
+msgid ""
+"The requests of the turn's process, and what they did to the sandbox and "
+"the agent."
+msgstr "轮次进程的请求，以及这些请求对沙箱和 agent 做了什么。"
+
+#: ../developer/runner-lease-troubleshooting.md:66
+msgid "`control-plane`"
+msgstr "`control-plane`"
+
+#: ../developer/runner-lease-troubleshooting.md:66
+msgid "The control plane"
+msgstr "控制平面"
+
+#: ../developer/runner-lease-troubleshooting.md:66
+msgid ""
+"The requests of the turn's process and of its owner, and what the control"
+" plane did about it later."
+msgstr "轮次进程和所有者的请求，以及控制平面之后为此做了什么。"
+
+#: ../developer/runner-lease-troubleshooting.md:66
+msgid "`mcp-relay`, `github-relay`, `model-relay`"
+msgstr "`mcp-relay`、`github-relay`、`model-relay`"
+
+#: ../developer/runner-lease-troubleshooting.md:66
+msgid "The agent's calls."
+msgstr "agent 的调用。"
+
+#: ../developer/runner-lease-troubleshooting.md:66
+msgid ""
+"On the control plane, run this beside its Compose file, for each service."
+" The second command is for `AGENT_LOG_FORMAT=json`:"
+msgstr "在控制平面上，在它的 Compose 文件旁对每个服务运行下面的命令。第二条命令用于 `AGENT_LOG_FORMAT=json`："
+
+#: ../developer/runner-lease-troubleshooting.md:66
+msgid "On a server, find the container by its service first:"
+msgstr "在服务器上，先按服务找到容器："
+
+#: ../developer/runner-lease-troubleshooting.md:66
+msgid ""
+"A server that runs several deployments prints several containers: take "
+"the one whose `docker inspect` names your Compose project. In the text "
+"format, an access line also contains the address that its caller wrote, "
+"which can hold any id. Only the fields after the status are the line's "
+"own."
+msgstr ""
+"如果一台服务器上有多套部署，会打印出多个容器：请选用 `docker inspect` 显示属于你的 Compose "
+"项目的那个。在文本格式里，访问日志的行还含有调用方自己写的地址，其中可以出现任何 id。只有状态码之后的字段才属于这一行自己。"
+
+#: ../developer/runner-lease-troubleshooting.md:66
+msgid ""
+"Work that outlasts a turn names no turn, also while one runs: reading "
+"what the agent's process writes, a terminal, archiving a stopped sandbox."
+" Search for the `thread_id` or the `sandbox_id` instead."
+msgstr ""
+"比轮次更持久的工作不指明轮次，即使当时正有轮次在运行：读取 agent 进程的输出、终端、归档已停止的沙箱。请改用 `thread_id` 或 "
+"`sandbox_id` 搜索。"
+
+#: ../developer/runner-lease-troubleshooting.md:66
+msgid ""
+"**When the log has rotated.** Docker keeps five files of 100 MB per "
+"service, and deletes them all with their container, which a deployment "
+"can replace. The first line of a log says how far it goes back:"
+msgstr ""
+"**日志已经轮转时。** Docker 为每个服务保留五个 100 MB "
+"的文件，容器删除时这些文件也一并删除，而一次部署就可能替换容器。日志的第一行说明它最早保留到什么时候："
+
+#: ../developer/runner-lease-troubleshooting.md:66
+msgid ""
+"If it is later than the turn, these lines are gone. Look at the services "
+"that log less, whose logs go back further. The database still has the "
+"turn's events, the error it ended with, and the times and host of each "
+"attempt: the turn's page shows them. To have the lines next time, ship "
+"the logs elsewhere ([Request logs](operations.md#the-edge-and-request-"
+"logs) says how)."
+msgstr ""
+"如果它晚于这个轮次，这些日志就已经没有了。可以看看日志较少的服务，它们保留得更久。数据库里仍有轮次的事件、结束时的错误，以及每个 attempt "
+"的时间和主机：轮次的页面会显示它们。要在下次留住日志，请把日志另存到别处（方法见[请求日志](operations.md#the-edge-"
+"and-request-logs)）。"
+
 #: ../developer/runner-lease-troubleshooting.md:71
 msgid "Reporting and acknowledgement failures"
 msgstr "上报和确认失败"
@@ -371,14 +532,16 @@ msgid ""
 "A streaming turn therefore survives a control plane that is away for less"
 " than what is left of its lease. A renewal goes out every 30 seconds, so "
 "with the default lease of 120 seconds that is at least 75 seconds. For "
-"longer interruptions, raise **Turn lease**. A turn whose server is gone "
-"then also takes that much longer to be given up on. An agent whose model "
-"is reached through the control plane also depends on how long it repeats "
-"a model request, which for Codex is about 70 seconds."
+"longer interruptions, raise **Move a turn after silence of**. A turn "
+"whose server is gone then also takes that much longer to be given up on. "
+"An agent whose model is reached through the control plane also depends on"
+" how long it repeats a model request, which for Codex is about 70 "
+"seconds."
 msgstr ""
 "因此，只要控制平面中断的时间短于租约的剩余时间，正在流式输出的轮次就能继续。续租每 30 秒发出一次，所以默认租约为 120 秒时，至少能承受 "
-"75 秒的中断。要承受更长的中断，请调大 **Turn lease**。这样一来，服务器已经消失的轮次也要多等同样长的时间才会被放弃。如果 "
-"agent 的模型经由控制平面访问，还取决于它会把模型请求重试多久；Codex 大约是 70 秒。"
+"75 秒的中断。要承受更长的中断，请调大 **Move a turn after silence "
+"of**。这样一来，服务器已经消失的轮次也要多等同样长的时间才会被放弃。如果 agent "
+"的模型经由控制平面访问，还取决于它会把模型请求重试多久；Codex 大约是 70 秒。"
 
 #: ../developer/runner-lease-troubleshooting.md:100
 msgid ""
@@ -483,6 +646,43 @@ msgstr ""
 "对同一个仍然存活的 attempt 和激活重复结算，会返回已记录的边界，不会推进工作区 epoch 或原生轮次序号。sandbox manager"
 " 重启会丢失内存中的回执，所以跨越重启、无法确定是否完成的情况会以安全方式失败。"
 
+#: ../developer/runner-lease-troubleshooting.md:155
+msgid ""
+"The settlement also stores how the runner has decided that the turn ends "
+"(`agent_jobs.settled_outcome`), in the words of the `finish` that follows"
+" it. If the lease ends before that `finish` arrives, the reaper **ends "
+"the turn as the settlement said**, so a turn whose agent completed it is "
+"not shown as failed, and the chat keeps its context. The last events of "
+"the turn may be missing then:"
+msgstr ""
+"结算还会保存 runner 对这一轮如何结束的决定（`agent_jobs.settled_outcome`），内容与随后的 `finish` "
+"相同。如果租约在 `finish` 到达之前到期，回收器会\\ **按结算所说的结果结束这一轮**\\ ，因此 agent "
+"已经完成的轮次不会显示为失败，对话也会保留上下文。这时，这一轮最后的事件可能缺失："
+
+#: ../developer/runner-lease-troubleshooting.md:161
+msgid "The report of a goal's round counts as unavailable, which pauses the goal."
+msgstr "目标回合的报告视为不可用，目标会因此暂停。"
+
+#: ../developer/runner-lease-troubleshooting.md:162
+msgid ""
+"If a message was sent into the turn and no event says that the agent took"
+" it, the queue pauses and the message goes back into it. Its owner "
+"decides whether to send it again."
+msgstr "如果有一条消息发送到了这一轮，而没有事件说明 agent 已经收到它，队列会暂停，这条消息会回到队列中。是否再次发送由它的所有者决定。"
+
+#: ../developer/runner-lease-troubleshooting.md:166
+msgid ""
+"A Stop that nobody has answered still cancels the turn. The reaper fails "
+"the turn, as before the outcome was stored, when a runner of an older "
+"release did not send one, and when the database refuses it: "
+"`agent_settled_outcome_not_stored` in the log says that the settlement "
+"was recorded without it, and `agent_settled_outcome_refused` that the "
+"reaper could not apply it."
+msgstr ""
+"尚未得到处理的停止请求仍会取消这一轮。在下面两种情况下，回收器会像保存结果之前那样让这一轮失败：旧版本的 runner "
+"没有发送结果，或者数据库拒绝了它。日志中的 `agent_settled_outcome_not_stored` "
+"表示结算已经记录，但没有保存结果；`agent_settled_outcome_refused` 表示回收器无法应用保存的结果。"
+
 #: ../developer/runner-lease-troubleshooting.md:154
 msgid "When a retained conversation can continue"
 msgstr "保留对话什么时候还能继续"
@@ -568,12 +768,11 @@ msgstr ""
 "令牌。控制平面要求是同一个仍在运行的 attempt "
 "和租约代号，**并且**没有任何成员已准入这个任务。这由数据库语句强制执行，所以主机的错误观察无法让已准入的工作重新排队。"
 
-#: ../developer/runner-lease-troubleshooting.md:197
+#: ../developer/runner-lease-troubleshooting.md:198
 msgid ""
 "Consecutive launch failures stop claims on that host and back off. "
-"Heartbeats report `launch_error`, which appears beside the host on Admin "
-"→ Servers."
+"Heartbeats report `launch_error`, which appears on the server's page "
+"under Admin → Servers."
 msgstr ""
 "连续启动失败时，这台主机会停止认领并逐步拉长重试间隔。心跳会上报 `launch_error`，显示在 Admin → Servers "
-"里这台主机的旁边。"
-
+"里这台服务器的页面上。"

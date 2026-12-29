@@ -1,4 +1,5 @@
 import { type Page } from '@playwright/test';
+import { contextPoint, threadContext } from '../src/test/threadContext';
 import { configure, noUnknownCalls } from './fixture';
 import { expect, test } from './network-change';
 import { answer, attempt, call, text } from './turns';
@@ -6,43 +7,17 @@ import { answer, attempt, call, text } from './turns';
 // The first opening of the Trajectory and the Context tab: their code is loaded while the page is
 // idle, and Context's read starts with the reader's first move toward the tab.
 
-const POINT = {
-  index: 0,
-  job_id: 'source',
-  turn_no: 1,
-  attempt_id: 1,
-  seq: 1,
-  event_id: 100,
-  at: null,
-  prompt_tokens: 42_000,
-  cache_read_tokens: 0,
-  cache_write_tokens: 0,
-  uncached_input_tokens: 42_000,
-  output_tokens: 900,
-  context_window: 200_000,
-  model: 'fixture-model',
-  delta_tokens: null,
-  after_compaction: false,
-  categories: [4000, 30_000],
-  step_ms: 4000,
-  usage_id: 'r0',
-};
-const CONTEXT = {
-  thread_id: 'thread-source',
-  generated_at: '2026-10-17T00:00:00Z',
-  latest: { point: POINT, compacted_after: false, turn_active: false },
-  peak: POINT,
-  turns: [],
-  requests: [POINT],
-  compactions: [],
-  coverage: { attempts_observed: 1, main_requests: 1, subagent_requests: 0 },
-  events: [],
-  event_counts: { injection: 0, compaction: 0, prune: 0, model_switch: 0, mode: 0 },
-  events_omitted: 0,
-  event_capabilities: [],
+const CONTEXT = threadContext({
+  requests: [
+    contextPoint(0, {
+      job_id: 'source',
+      prompt_tokens: 42_000,
+      context_window: 200_000,
+      categories: [4000, 30_000],
+    }),
+  ],
   category_keys: ['user', 'tool_results'],
-  tokens: null,
-};
+});
 
 /** A string only the view's own code holds, which tells its files from the page's others. */
 const CODE_OF = {

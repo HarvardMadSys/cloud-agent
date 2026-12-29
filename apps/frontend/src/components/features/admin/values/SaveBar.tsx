@@ -2,7 +2,7 @@
 
 import { useEffect, useLayoutEffect, useRef, useState, type RefObject } from 'react';
 
-import { useApplePlatform } from '@/components/features/settings/keyboardShortcutPreferences';
+import { useApplePlatform } from '@/lib/keyboardShortcutPreferences';
 import { Button, buttonClass } from '@/components/ui/Button';
 import { Tooltip } from '@/components/ui/Tooltip';
 import { announce } from '@/lib/announce';
@@ -120,7 +120,7 @@ export function SaveBar({ count, places, blockedBy, onDiscard, onReview, onDown 
         ref={bar}
         aria-label="Unsaved changes"
         style={middle === null ? undefined : { left: middle }}
-        className={`fixed bottom-[max(20px,var(--console-notices,0px))] left-1/2 z-30 flex min-h-[50px] max-w-[calc(100vw-24px)] -translate-x-1/2 items-center gap-2 rounded-[14px] border border-border bg-surface-raised p-2 pl-4 text-sm shadow-card transition-[transform,opacity,visibility] max-[899px]:bottom-[max(12px,var(--console-notices,0px))] max-[899px]:!left-3 max-[899px]:right-3 max-[899px]:max-w-none max-[899px]:translate-x-0 max-[899px]:pl-3.5 ${up ? 'visible opacity-100 duration-enter' : 'invisible translate-y-[calc(100%+32px)] opacity-0 duration-exit'}`}
+        className={`fixed bottom-[calc(var(--ui-safe-bottom)+max(20px,var(--console-notices,0px)))] left-1/2 z-30 flex min-h-[50px] max-w-[calc(100vw-24px)] -translate-x-1/2 items-center gap-2 rounded-[14px] border border-border bg-surface-raised p-2 pl-4 text-sm shadow-card transition-[transform,opacity,visibility] max-[899px]:bottom-[calc(var(--ui-safe-bottom)+max(12px,var(--console-notices,0px)))] max-[899px]:!left-[calc(var(--ui-safe-left)+12px)] max-[899px]:right-[calc(var(--ui-safe-right)+12px)] max-[899px]:max-w-none max-[899px]:translate-x-0 max-[899px]:pl-3.5 ${up ? 'visible opacity-100 duration-enter' : 'invisible translate-y-[calc(100%+32px)] opacity-0 duration-exit'}`}
       >
         <p className="mr-4 min-w-0 truncate max-[899px]:mr-auto">
           <span className="font-medium">{countOf(shown, 'unsaved change')}</span>

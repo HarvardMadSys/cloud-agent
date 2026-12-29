@@ -3,9 +3,9 @@
 from __future__ import annotations
 
 import asyncio
-from typing import TYPE_CHECKING, Any, Protocol
+from typing import TYPE_CHECKING, Any
 
-from fastapi import APIRouter, Depends, Header, HTTPException, Query
+from fastapi import APIRouter, Depends, Header, Query
 
 from cloud_agent.api._job_views import (
     _goal_view,
@@ -19,7 +19,6 @@ from cloud_agent.api._project_filter import (
     TemporaryFilter,
     require_single_project_filter,
 )
-from cloud_agent.api._workspace_access import _registered_sandbox_manager, _workspace_id
 from cloud_agent.api.deps import (
     get_agent_app_credentials,
     get_owner_directory,
@@ -27,6 +26,7 @@ from cloud_agent.api.deps import (
     get_storage,
     require_store,
 )
+from cloud_agent.application.chat_workspace import chat_workspace_id, registered_host
 from cloud_agent.application.job_admission import create_job_as
 from cloud_agent.application.pending_messages import settle_queue_when_possible
 from cloud_agent.application.terminal_coordination import resume_settled_terminal
@@ -57,26 +57,12 @@ from cloud_agent.schemas.jobs import (
 from cloud_agent.source_control.source_control_runtime import (
     SourceControlRuntime,  # noqa: TC001 — FastAPI resolves it.
 )
+from cloud_agent_shared import log_context
 
 if TYPE_CHECKING:
     from cloud_agent.domain.execution import JobRow
-    from cloud_agent.ports import (
-        AttachmentRepository,
-        AttemptCommands,
-        ConversationCommands,
-        ConversationQueries,
-        ExecutionQueries,
-        GoalRepository,
-        HostPoolRepository,
-        McpConnectionRepository,
-        ModelConnectionRepository,
-        PendingMessageRepository,
-        ProjectRepository,
-        SandboxRepository,
-        SkillRepository,
-        SourceControlRepository as SourceControlPort,
-    )
     from cloud_agent.source_control.source_control_runtime import GitHubAppSource
+    from cloud_agent.storage.assembly import Storage
 
 
 from cloud_agent.api._environment_route_policy import EnvironmentSensitiveRoute
@@ -91,29 +77,11 @@ logger = get_logger("cloud_agent.api.routes")
 CANCEL_RESUME_TIMEOUT_S = 5.0
 
 
-class _JobsStorage(Protocol):
-    attachments: AttachmentRepository
-    attempt_commands: AttemptCommands
-    conversation_commands: ConversationCommands
-    conversation_queries: ConversationQueries
-    execution_queries: ExecutionQueries
-    goals: GoalRepository
-    host_pool: HostPoolRepository
-    mcp: McpConnectionRepository
-    model_connections: ModelConnectionRepository
-    pending_messages: PendingMessageRepository
-    projects: ProjectRepository
-    sandbox: SandboxRepository
-    skills: SkillRepository
-
-    source_control: SourceControlPort
-
-
 async def create_agent_job(
     body: AgentJobCreate,
     idempotency_key: IdempotencyKey | None = Header(None, alias="Idempotency-Key"),
     user: dict[str, Any] = Depends(require_agent_owner),
-    store: _JobsStorage | None = Depends(get_storage),
+    store: Storage | None = Depends(get_storage),
     app_credentials: Any | None = Depends(get_agent_app_credentials),
 ) -> AgentJobResponse:
     """Queue a new agent job for the authenticated user.
@@ -129,6 +97,7 @@ async def create_agent_job(
         app_credentials=app_credentials,
         client_request_id=idempotency_key,
     )
+    log_context.add(job_id=job["id"], thread_id=job.get("thread_id"))
     return _job_response(job)
 
 
@@ -140,7 +109,7 @@ async def list_agent_jobs(
     project_id: ProjectIdFilter = None,
     temporary: TemporaryFilter = False,
     user: dict[str, Any] = Depends(require_agent_owner),
-    store: _JobsStorage | None = Depends(get_storage),
+    store: Storage | None = Depends(get_storage),
 ) -> AgentJobListResponse:
     """List jobs from the authenticated user's active or archived threads."""
     require_single_project_filter(repo, temporary, project_id)
@@ -160,7 +129,7 @@ async def list_agent_jobs(
 async def get_agent_job(
     job_id: str,
     user: dict[str, Any] = Depends(require_agent_owner),
-    store: _JobsStorage | None = Depends(get_storage),
+    store: Storage | None = Depends(get_storage),
 ) -> AgentJobResponse:
     """Fetch one of the caller's agent jobs, with what it has spent so far."""
     job_store = require_store(store)
@@ -176,7 +145,7 @@ async def get_agent_job(
 async def cancel_agent_job(
     job_id: str,
     user: dict[str, Any] = Depends(require_agent_owner),
-    store: _JobsStorage | None = Depends(get_storage),
+    store: Storage | None = Depends(get_storage),
     source_control: SourceControlRuntime | None = Depends(get_source_control),
     owners: Any = Depends(get_owner_directory),
 ) -> AgentJobCancelResponse:
@@ -210,7 +179,7 @@ async def cancel_agent_job(
 
 
 async def _settle_after_cancel(
-    job_store: _JobsStorage,
+    job_store: Storage,
     job: JobRow,
     *,
     owners: Any,
@@ -239,7 +208,7 @@ async def _settle_after_cancel(
         )
 
 
-async def _resume_terminals_after_cancel(job_store: _JobsStorage, job: JobRow) -> None:
+async def _resume_terminals_after_cancel(job_store: Storage, job: JobRow) -> None:
     """Resume the terminals of a turn the cancel ended; the terminal replay retries a failure.
 
     The cancel has committed, and Stop must report it: a host that does not answer in time is
@@ -251,9 +220,9 @@ async def _resume_terminals_after_cancel(job_store: _JobsStorage, job: JobRow) -
         if job.get("thread_sandbox") is not None:
             async with asyncio.timeout(CANCEL_RESUME_TIMEOUT_S):
                 resumed = await resume_settled_terminal(
-                    _workspace_id(job),
+                    chat_workspace_id(job),
                     job_id=job_id,
-                    sandbox_manager=await _registered_sandbox_manager(job_store, job),
+                    sandbox_manager=await registered_host(job_store, job),
                 )
         if resumed:
             await job_store.sandbox.mark_terminal_resume_complete(job_id=job_id)
@@ -270,7 +239,7 @@ async def _set_agent_thread_archived(
     job_id: str,
     archived: bool,
     user: dict[str, Any],
-    store: _JobsStorage | None,
+    store: Storage | None,
 ) -> AgentThreadArchiveResponse:
     """Set archive state without exposing whether another user's job exists."""
     job_store = require_store(store)
@@ -281,6 +250,7 @@ async def _set_agent_thread_archived(
     )
     if result is None:
         raise typed_error(404, "not_found", f"No such agent job: {job_id}")
+    log_context.add(job_id=job_id, thread_id=result["thread_id"])
     return AgentThreadArchiveResponse(
         thread_id=result["thread_id"],
         archived=archived,
@@ -292,7 +262,7 @@ async def _set_agent_thread_archived(
 async def archive_agent_thread(
     job_id: str,
     user: dict[str, Any] = Depends(require_agent_owner),
-    store: _JobsStorage | None = Depends(get_storage),
+    store: Storage | None = Depends(get_storage),
 ) -> AgentThreadArchiveResponse:
     """Archive the entire task thread containing an owned job."""
     return await _set_agent_thread_archived(job_id=job_id, archived=True, user=user, store=store)
@@ -302,7 +272,7 @@ async def archive_agent_thread(
 async def restore_agent_thread(
     job_id: str,
     user: dict[str, Any] = Depends(require_agent_owner),
-    store: _JobsStorage | None = Depends(get_storage),
+    store: Storage | None = Depends(get_storage),
 ) -> AgentThreadArchiveResponse:
     """Restore the entire task thread containing an owned job."""
     return await _set_agent_thread_archived(job_id=job_id, archived=False, user=user, store=store)
@@ -313,7 +283,7 @@ async def rename_agent_thread(
     job_id: str,
     body: AgentThreadRenameRequest,
     user: dict[str, Any] = Depends(require_agent_owner),
-    store: _JobsStorage | None = Depends(get_storage),
+    store: Storage | None = Depends(get_storage),
 ) -> AgentThreadRenameResponse:
     """Rename the entire conversation containing an owned job."""
     result = await require_store(store).conversation_commands.set_thread_title(
@@ -321,6 +291,7 @@ async def rename_agent_thread(
     )
     if result is None:
         raise typed_error(404, "not_found", f"No such agent job: {job_id}")
+    log_context.add(job_id=job_id, thread_id=result["thread_id"])
     return AgentThreadRenameResponse(**result)
 
 
@@ -329,7 +300,7 @@ async def _set_agent_thread_pinned(
     job_id: str,
     pinned: bool,
     user: dict[str, Any],
-    store: _JobsStorage | None,
+    store: Storage | None,
 ) -> AgentThreadPinResponse:
     """Set pin state without exposing whether another user's job exists."""
     job_store = require_store(store)
@@ -340,6 +311,7 @@ async def _set_agent_thread_pinned(
     )
     if result is None:
         raise typed_error(404, "not_found", f"No such agent job: {job_id}")
+    log_context.add(job_id=job_id, thread_id=result["thread_id"])
     return AgentThreadPinResponse(
         thread_id=result["thread_id"],
         pinned=pinned,
@@ -347,24 +319,14 @@ async def _set_agent_thread_pinned(
     )
 
 
-def _goal_conflict_error() -> HTTPException:
-    """A goal write made against a revision the goal has already moved past."""
-    return typed_error(
-        409,
-        "goal_revision_conflict",
-        "This goal changed while you were editing it. Reload and try again.",
-    )
-
-
-async def _require_goal_support(
-    job_store: _JobsStorage, thread_id: str, user: dict[str, Any]
-) -> None:
+async def _require_goal_support(job_store: Storage, thread_id: str, user: dict[str, Any]) -> None:
     """Refuse a goal that would pause after one round: the agent cannot say how it goes."""
     state = await job_store.goals.get_thread_goal_state(
         user_id=user["user_id"], thread_id=thread_id
     )
     if state is None:
         raise no_such_thread_error(thread_id)
+    log_context.add(thread_id=thread_id)
     if state["runtime"] not in GOAL_REPORT_RUNTIMES:
         raise typed_error(400, "goal_unsupported", GOAL_UNSUPPORTED)
 
@@ -374,7 +336,7 @@ def _goal_response(thread_id: str, goal: dict[str, Any]) -> GoalResponse:
 
 
 async def _goal_to_change(
-    job_store: _JobsStorage,
+    job_store: Storage,
     thread_id: str,
     user: dict[str, Any],
     body: GoalRevisionRequest | None,
@@ -385,13 +347,14 @@ async def _goal_to_change(
     )
     if state is None:
         raise no_such_thread_error(thread_id)
+    log_context.add(thread_id=thread_id)
     goal: dict[str, Any] | None = state["goal"]
     if goal is None:
         raise typed_error(
             409, "goal_missing", "This conversation has had its goal cleared. Set a new one first."
         )
     if body is not None and body.revision not in (None, int(state["revision"])):
-        raise _goal_conflict_error()
+        raise GoalConflict
     return goal
 
 
@@ -399,7 +362,7 @@ async def _goal_to_change(
 async def get_agent_goal(
     thread_id: str,
     user: dict[str, Any] = Depends(require_agent_owner),
-    store: _JobsStorage | None = Depends(get_storage),
+    store: Storage | None = Depends(get_storage),
 ) -> GoalResponse:
     """The conversation's goal, if any, and the revision the next write is made against."""
     job_store = require_store(store)
@@ -408,6 +371,7 @@ async def get_agent_goal(
     )
     if state is None:
         raise no_such_thread_error(thread_id)
+    log_context.add(thread_id=thread_id)
     return GoalResponse(
         thread_id=thread_id,
         goal=_goal_view(state["goal"]),
@@ -416,7 +380,7 @@ async def get_agent_goal(
 
 
 async def _started_goal(
-    store: _JobsStorage,
+    store: Storage,
     thread_id: str,
     goal: dict[str, Any],
     owners: Any,
@@ -446,7 +410,7 @@ async def set_agent_goal(
     thread_id: str,
     body: GoalRequest,
     user: dict[str, Any] = Depends(require_agent_owner),
-    store: _JobsStorage | None = Depends(get_storage),
+    store: Storage | None = Depends(get_storage),
     owners: Any = Depends(get_owner_directory),
     source_control: SourceControlRuntime | None = Depends(get_source_control),
 ) -> GoalResponse:
@@ -461,15 +425,12 @@ async def set_agent_goal(
     """
     job_store = require_store(store)
     await _require_goal_support(job_store, thread_id, user)
-    try:
-        goal = await job_store.goals.set_goal(
-            thread_id=thread_id,
-            user_id=user["user_id"],
-            goal=body.goal,
-            expected_revision=body.revision,
-        )
-    except GoalConflict as exc:
-        raise _goal_conflict_error() from exc
+    goal = await job_store.goals.set_goal(
+        thread_id=thread_id,
+        user_id=user["user_id"],
+        goal=body.goal,
+        expected_revision=body.revision,
+    )
     if goal is None:
         raise no_such_thread_error(thread_id)
     logger.info(
@@ -492,7 +453,7 @@ async def pause_agent_goal(
     thread_id: str,
     body: GoalRevisionRequest | None = None,
     user: dict[str, Any] = Depends(require_agent_owner),
-    store: _JobsStorage | None = Depends(get_storage),
+    store: Storage | None = Depends(get_storage),
 ) -> GoalResponse:
     """Stop the goal continuing itself and cancel its queued rounds, not the running turn."""
     job_store = require_store(store)
@@ -502,7 +463,7 @@ async def pause_agent_goal(
             thread_id=thread_id, revision=int(goal["revision"]), reason="user"
         )
         if paused is None:
-            raise _goal_conflict_error()
+            raise GoalConflict
         goal = paused
     logger.info(
         "agent_goal_paused_by_owner",
@@ -516,7 +477,7 @@ async def resume_agent_goal(
     thread_id: str,
     body: GoalRevisionRequest | None = None,
     user: dict[str, Any] = Depends(require_agent_owner),
-    store: _JobsStorage | None = Depends(get_storage),
+    store: Storage | None = Depends(get_storage),
     owners: Any = Depends(get_owner_directory),
     source_control: SourceControlRuntime | None = Depends(get_source_control),
 ) -> GoalResponse:
@@ -536,7 +497,7 @@ async def resume_agent_goal(
         thread_id=thread_id, user_id=user["user_id"], revision=int(goal["revision"])
     )
     if resumed is None:
-        raise _goal_conflict_error()
+        raise GoalConflict
     logger.info(
         "agent_goal_resumed",
         extra={"event": "agent_goal_resumed", "thread_id": thread_id},
@@ -550,26 +511,24 @@ async def clear_agent_goal(
     thread_id: str,
     body: GoalRevisionRequest | None = None,
     user: dict[str, Any] = Depends(require_agent_owner),
-    store: _JobsStorage | None = Depends(get_storage),
+    store: Storage | None = Depends(get_storage),
 ) -> GoalClearedResponse:
     """Remove the goal, and every automatic round that was queued for it.
 
     One that has moved past ``revision`` since is refused with a 409.
     """
     job_store = require_store(store)
-    try:
-        cleared = await job_store.goals.clear_goal(
-            thread_id=thread_id,
-            user_id=user["user_id"],
-            expected_revision=body.revision if body is not None else None,
-        )
-    except GoalConflict as exc:
-        raise _goal_conflict_error() from exc
+    cleared = await job_store.goals.clear_goal(
+        thread_id=thread_id,
+        user_id=user["user_id"],
+        expected_revision=body.revision if body is not None else None,
+    )
     state = await job_store.goals.get_thread_goal_state(
         user_id=user["user_id"], thread_id=thread_id
     )
     if state is None:
         raise no_such_thread_error(thread_id)
+    log_context.add(thread_id=thread_id)
     logger.info(
         "agent_goal_cleared",
         extra={"event": "agent_goal_cleared", "thread_id": thread_id, "cleared": cleared},
@@ -585,7 +544,7 @@ async def clear_agent_goal(
 async def pin_agent_thread(
     job_id: str,
     user: dict[str, Any] = Depends(require_agent_owner),
-    store: _JobsStorage | None = Depends(get_storage),
+    store: Storage | None = Depends(get_storage),
 ) -> AgentThreadPinResponse:
     """Pin the entire task thread containing an owned job."""
     return await _set_agent_thread_pinned(job_id=job_id, pinned=True, user=user, store=store)
@@ -595,7 +554,7 @@ async def pin_agent_thread(
 async def unpin_agent_thread(
     job_id: str,
     user: dict[str, Any] = Depends(require_agent_owner),
-    store: _JobsStorage | None = Depends(get_storage),
+    store: Storage | None = Depends(get_storage),
 ) -> AgentThreadPinResponse:
     """Unpin the entire task thread containing an owned job."""
     return await _set_agent_thread_pinned(job_id=job_id, pinned=False, user=user, store=store)

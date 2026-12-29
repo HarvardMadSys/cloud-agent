@@ -107,6 +107,20 @@ class IdentifierTaken(Exception):
     """An email, login name or phone number already signs in to another account."""
 
 
+#: ``until_deleted``: its owner frees it by deleting the account. ``in_use``: by unlinking it there.
+#: ``out_of_use``: the account is closed or suspended, and only an administrator can help.
+ProviderLinkKept = Literal["until_deleted", "in_use", "out_of_use"]
+
+
+class ProviderLinkTaken(IdentifierTaken):
+    """The provider account is linked to another account, which keeps it for ``reason``."""
+
+    def __init__(self, reason: ProviderLinkKept) -> None:
+        """Keep the reason, which says how the person gets the link free."""
+        super().__init__(reason)
+        self.reason = reason
+
+
 class SelfDeleteRefused(Exception):
     """The account may not delete itself (an administrator), or changed meanwhile."""
 
@@ -205,6 +219,29 @@ def keeps_a_way_in(record: AccountRecord, *, without: Literal["phone", "provider
     return record.phone is not None
 
 
+def keeps_provider_link(
+    record: AccountRecord, *, self_closed: bool, has_work: bool
+) -> ProviderLinkKept | None:
+    """Why the account keeps its provider link when another account of the same person asks for it.
+
+    ``None`` lets the link move: the owner closed the account, only the link can sign in to it, and
+    it holds no work that would be out of reach afterwards. An account an administrator closed, or
+    that was turned down or withdrawn at its last review, keeps its link, so that its owner cannot
+    start over with it.
+    """
+    # A review outlasts applying again. Closing an approved account writes one in its owner's name.
+    accepted = record.admission_status == "approved" or record.reviewed_by in (
+        None,
+        f"self:{record.id}",
+    )
+    only_the_link = not (record.email or record.login_name or record.phone)
+    can_go = accepted and only_the_link and not has_work
+    if record.status == "active":
+        # An administrator cannot delete their own account.
+        return "until_deleted" if can_go and not record.is_admin else "in_use"
+    return None if can_go and self_closed and record.status == "deleted" else "out_of_use"
+
+
 def _refuse(message: str, code: str = "invalid_transition") -> AccountTransitionRefused:
     return AccountTransitionRefused(message, code=code)
 
@@ -289,6 +326,11 @@ def _resume(record: AccountRecord, _reason: str | None) -> AdmissionEdit:
         raise _refuse("Only a closed account can be reopened.")
     if record.erased_at is not None:
         raise _refuse("An erased account cannot be reopened. Create a new account instead.")
+    if not (record.email or record.login_name or record.phone or record.provider_key):
+        raise _refuse(
+            "This account has no way to sign in any more: its owner linked its sign-in "
+            "provider to another account."
+        )
     return AdmissionEdit("active", False, record.admission_status, None, False, False)
 
 
@@ -364,7 +406,7 @@ def refuse_undone_by_admin_list(record: AccountRecord, action: str, listed: set[
         and record.email.lower() in listed
     ):
         raise AccountTransitionRefused(
-            "This account's email is in Administrator email addresses (Admin → Settings → "
+            "This account's email is under Always administrators (Admin → Settings → "
             "Accounts), which makes it an administrator again when it signs in. Remove the "
             "address from that list first, or suspend the account.",
             code="listed_admin_address",

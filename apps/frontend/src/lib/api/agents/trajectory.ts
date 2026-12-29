@@ -52,6 +52,7 @@ export async function readTrajectory(
     signal,
     onRead,
     pages = Infinity,
+    room,
   }: {
     after?: number;
     /** The first page, already being read. Read again here if that fails. */
@@ -61,11 +62,14 @@ export async function readTrajectory(
     onRead?: (attempts: AttemptLog[]) => void;
     /** Give up when there are more. */
     pages?: number;
+    /** Waited for before each page after the first. */
+    room?: () => Promise<void>;
   } = {},
 ): Promise<AttemptLog[] | null> {
   const read: AttemptLog[] = [];
   let before: string | null = null;
   for (let left = pages; left > 0; left -= 1) {
+    if (before !== null) await room?.();
     const ask = () => {
       signal?.throwIfAborted();
       return readTrajectoryPage(jobId, { after, before, signal });

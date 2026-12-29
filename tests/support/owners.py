@@ -1,6 +1,6 @@
 """Accounts, sessions and model connections for server tests without a database.
 
-- :class:`FakeOwners`, the account directory (``app.state.owners``), whose
+- :class:`FakeOwners`, the account directory (``app.state.services.owners``), whose
   answers a test sets per account;
 - :class:`SessionAccounts`, what a session lookup reads, so a real cookie or
   bearer authenticates through the real dependencies;

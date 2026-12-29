@@ -20,8 +20,10 @@ afterEach(cleanup);
 type Told = ReturnType<typeof told>;
 
 /** An answer to a request of `tokens`, with the window it reported. */
-const request = (tokens: number, window: number | null = 200_000) =>
-  told('answer', { facts: { prompt_tokens: tokens, context_window: window ?? undefined } });
+const request = (tokens: number | null, window: number | null = 200_000) =>
+  told('answer', {
+    facts: { prompt_tokens: tokens ?? undefined, context_window: window ?? undefined },
+  });
 
 function meter(
   spans: Told[],
@@ -81,7 +83,7 @@ it('stops warning once the agent compacted the conversation, and says that it di
 });
 
 it('says when the size was not reported, with the window that was', () => {
-  const { rerender } = render(meter([request(190_000), request(0)]));
+  const { rerender } = render(meter([request(null), request(null)]));
   const button = screen.getByRole('button', {
     name: 'Latest request: size not reported, in a 200K token window',
   });
@@ -89,7 +91,7 @@ it('says when the size was not reported, with the window that was', () => {
   expect(button).not.toHaveTextContent(/\b0\b|%/);
   expect(button).toHaveClass('text-muted');
   expect(button).toHaveAccessibleDescription(/did not report how large the input/);
-  rerender(meter([request(0, null)]));
+  rerender(meter([request(null, null)]));
   expect(screen.getByRole('button', { name: 'Latest request: size not reported' })).toBeVisible();
 });
 
@@ -119,9 +121,9 @@ it('shows nothing from the first pages of a history whose read failed', () => {
 });
 
 it('says when an earlier run reported the window', () => {
-  const windows = { context_windows: { m: 200_000 } };
+  const windowed = told('attempt', { facts: { context_window: 200_000 } });
   const trajectory = withRead(NO_TRAJECTORY, [
-    attemptLog([happened('result', windows)], { attempt_id: 1, job_id: 'a' }),
+    attemptLog([windowed], { attempt_id: 1, job_id: 'a' }),
     attemptLog([request(38_800, null)], { attempt_id: 2, job_id: 'b' }),
   ]);
   const jobs = ['a', 'b'].map((id) => ({ id, runtime: 'pi', model: 'm' }));

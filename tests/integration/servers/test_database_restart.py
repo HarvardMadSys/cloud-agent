@@ -17,6 +17,7 @@ import pytest_asyncio
 from httpx import ASGITransport, AsyncClient
 from tests.support.db import assert_pool_idle, db_config, reset_agent_tables
 from tests.support.migrations import apply_migrations
+from tests.support.services import use_services
 
 from cloud_agent.api._database_unavailable import RETRY_AFTER_SECONDS
 from cloud_agent.app import create_app
@@ -72,7 +73,7 @@ async def client(
     """The main listener over the pool, and a host credential it does not know."""
     monkeypatch.setenv("AGENT_CONTROL_TOKEN_SECRET", "database-restart-test-secret")
     app = create_app()
-    app.state.storage = Storage(pool)
+    use_services(app, storage=Storage(pool))
     headers = {"Authorization": f"Bearer {mint_host_token(host='restart-host')}"}
     async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as http:
         yield http, headers

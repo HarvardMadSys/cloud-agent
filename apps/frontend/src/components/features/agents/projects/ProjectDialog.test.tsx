@@ -17,6 +17,9 @@ import { RepositoryPicker } from '../composer/RepositoryPicker';
 import { GitRepoFilterBar } from '../job-detail/GitRepoFilterBar';
 import { ProjectDialog } from './ProjectDialog';
 import { ProjectFolderMenu } from '../sidebar/ProjectFolderMenu';
+// Loaded on first use: here before the first test, so that no wait includes it.
+import '../composer/RepositoryPanel';
+import './DeleteProjectDialog';
 
 vi.mock('@/lib/api/projects', () => ({
   createNamedProject: vi.fn(),
