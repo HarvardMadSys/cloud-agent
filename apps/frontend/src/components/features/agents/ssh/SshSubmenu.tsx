@@ -37,6 +37,7 @@ export function SshSubmenu({
   onRetry,
 }: {
   choices: SshChoice[];
+  /** Nothing to show yet, or what failed is tried again. */
   loading: boolean;
   saving: boolean;
   error: string | null;
@@ -47,19 +48,23 @@ export function SshSubmenu({
   return (
     <div className="flex max-h-[320px] w-full flex-col overflow-hidden">
       <div className={MENU_SCROLL}>
-        {loading ? (
-          <p role="status" className={MENU_EMPTY}>
-            {t('common.loading')}
-          </p>
-        ) : error ? (
+        {error ? (
           <RetryNotice
             layout="inline"
             className="px-2 py-3 text-[13px]"
             message={error}
+            busy={loading}
             onRetry={onRetry}
           />
+        ) : null}
+        {loading && !error ? (
+          <p role="status" className={MENU_EMPTY}>
+            {t('common.loading')}
+          </p>
         ) : choices.length === 0 ? (
-          <p className={MENU_EMPTY}>{t('attach.sshEmpty')}</p>
+          error ? null : (
+            <p className={MENU_EMPTY}>{t('attach.sshEmpty')}</p>
+          )
         ) : (
           <ul>
             {choices.map((choice) => (

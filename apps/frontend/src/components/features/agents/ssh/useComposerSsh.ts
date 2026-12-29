@@ -1,14 +1,15 @@
 'use client';
 
 import { useCallback, useEffect, useRef, useState } from 'react';
+import { useRead } from '@/components/providers/useRead';
 import {
   getSshThreadBindings,
-  listSshServers,
   replaceSshThreadBindings,
   type SshBindingApi,
   type SshServerApi,
 } from '@/lib/api/sshServers';
 import { getErrorMessage } from '@/lib/utils/errors';
+import { sshServers } from '../composerReads';
 
 /**
  * One server in the composer's SSH list. Only one whose check passed can be turned on: until then
@@ -50,35 +51,25 @@ function toChoice(server: SshServerApi, selected: boolean, blocked: boolean): Ss
   };
 }
 
-/** Read when the composer's menu asks for them: most chats never open the SSH list. */
+const NONE: SshServerApi[] = [];
+
+/**
+ * Read when the composer's menu asks for them: most chats never open the SSH list. The last list
+ * the account got, here or in Settings, shows until the new one arrives, and stays if that fails.
+ */
 function useServers() {
-  const [servers, setServers] = useState<SshServerApi[]>([]);
-  const [loading, setLoading] = useState(false);
-  const [error, setError] = useState<string | null>(null);
-  const generation = useRef(0);
-
-  const reload = useCallback(async () => {
-    const request = ++generation.current;
-    setLoading(true);
-    setError(null);
-    try {
-      const found = await listSshServers();
-      if (generation.current === request) setServers(found.servers);
-    } catch (cause) {
-      if (generation.current === request) setError(getErrorMessage(cause));
-    } finally {
-      if (generation.current === request) setLoading(false);
-    }
-  }, []);
-
-  useEffect(
-    () => () => {
-      generation.current += 1;
+  const [asked, setAsked] = useState(false);
+  const read = useRead(sshServers, [], { active: asked });
+  return {
+    servers: read.data?.servers ?? NONE,
+    /** Nothing to show yet, or a failed read is tried again. */
+    loading: asked && (read.loading || (read.refreshing && read.error !== null)),
+    error: read.error === null ? null : getErrorMessage(read.error),
+    reload: () => {
+      if (asked) void read.refresh();
+      else setAsked(true);
     },
-    [],
-  );
-
-  return { servers, loading, error, reload };
+  };
 }
 
 /** A new task: the selection is local until the create request carries it. */
@@ -106,7 +97,7 @@ export function useComposerSsh(): ComposerSsh & { serverIds: string[] } {
     saving: false,
     error,
     count: serverIds.length,
-    reload: () => void reload(),
+    reload,
     toggle,
     /** What the create request sends. Empty means the chat reaches no server. */
     serverIds,
@@ -121,7 +112,8 @@ export function useThreadComposerSsh(threadId?: string): ComposerSsh {
     error: serversError,
     reload: reloadServers,
   } = useServers();
-  const [bindings, setBindings] = useState<SshBindingApi[]>([]);
+  /** Null until they are read: no switch is shown before it is known. */
+  const [bindings, setBindings] = useState<SshBindingApi[] | null>(null);
   const [loading, setLoading] = useState(false);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -145,7 +137,7 @@ export function useThreadComposerSsh(threadId?: string): ComposerSsh {
 
   // A different chat starts empty; its selection is read when the menu opens.
   useEffect(() => {
-    setBindings([]);
+    setBindings(null);
     setSaving(false);
     setError(null);
     operation.current = false;
@@ -154,11 +146,11 @@ export function useThreadComposerSsh(threadId?: string): ComposerSsh {
     };
   }, [threadId]);
 
-  const enabled = new Set(bindings.filter((b) => b.enabled).map((b) => b.server_id));
+  const enabled = new Set(bindings?.filter((b) => b.enabled).map((b) => b.server_id));
 
   const toggle = useCallback(
     async (id: string, on: boolean) => {
-      if (!threadId || operation.current) return;
+      if (!threadId || !bindings || operation.current) return;
       operation.current = true;
       const request = ++generation.current;
       const next = new Set(bindings.filter((b) => b.enabled).map((b) => b.server_id));
@@ -182,18 +174,20 @@ export function useThreadComposerSsh(threadId?: string): ComposerSsh {
     [bindings, threadId],
   );
 
+  function asChoice(server: SshServerApi) {
+    const selected = enabled.has(server.id);
+    // A server that is on can always be turned off.
+    return toChoice(server, selected, server.status !== 'ready' && !selected);
+  }
+
   return {
-    choices: servers.map((server) => {
-      const selected = enabled.has(server.id);
-      // A server that is on can always be turned off.
-      return toChoice(server, selected, server.status !== 'ready' && !selected);
-    }),
+    choices: bindings ? servers.map(asChoice) : [],
     loading: serversLoading || loading,
     saving,
     error: error ?? serversError,
     count: enabled.size,
     reload: () => {
-      void reloadServers();
+      reloadServers();
       void reloadBindings();
     },
     toggle: (id, on) => void toggle(id, on),

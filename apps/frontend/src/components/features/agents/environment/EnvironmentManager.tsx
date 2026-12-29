@@ -8,6 +8,7 @@ import { MovingRows } from '@/components/ui/MovingRows';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { useLocale, useT } from '@/components/providers';
 import { useSignedInAccount } from '@/components/providers/AuthProvider';
+import { useRead } from '@/components/providers/useRead';
 import {
   SettingsGroup,
   SettingsLoading,
@@ -17,11 +18,15 @@ import {
 import { Badge } from '@/components/ui/Badge';
 import { StatusText } from '@/components/ui/StatusText';
 import { SettingsPage } from '@/components/ui/SettingsPage';
-import { environments as environmentsRead } from '@/components/features/agents/accountReads';
+import {
+  environments as environmentsRead,
+  manages,
+  ownTeams,
+} from '@/components/features/agents/accountReads';
+import { useAgentConfig } from '@/components/features/agents/useAgentConfig';
 import { Button } from '@/components/ui/Button';
 import { Select } from '@/components/ui/Select';
 import { RowMenu } from '@/components/ui/RowMenu';
-import { getAgentConfig } from '@/lib/api/agents';
 import {
   copyEnvironment,
   deleteEnvironment,
@@ -30,7 +35,6 @@ import {
   setEnvironmentDefault,
 } from '@/lib/api/environments';
 import type { EnvironmentConfig, EnvironmentTeam, ListedEnvironment } from '@/lib/api/environments';
-import { listTeams } from '@/lib/api/teams';
 import { failure, say, type Translator } from '@/lib/i18n/translate';
 import { LOCALE_HTML_LANG } from '@/lib/i18n/locales';
 import { useAction } from '@/lib/useAction';
@@ -156,12 +160,12 @@ function Unread({
   );
 }
 
-/** Those you own or administer. */
-async function editableTeams(): Promise<EnvironmentTeam[]> {
-  const teams = await listTeams();
-  return teams
-    .filter((team) => team.role === 'owner' || team.role === 'admin')
-    .map(({ id, name }) => ({ id, name }));
+const useRepos = () => useAgentConfig().data?.repos ?? [];
+
+/** Those you own or administer. Without any, everything here is simply your own. */
+function useEditableTeams(): EnvironmentTeam[] {
+  const { data } = useRead(ownTeams, []);
+  return (data?.teams ?? []).filter(manages).map(({ id, name }) => ({ id, name }));
 }
 
 /**
@@ -174,7 +178,7 @@ export function EnvironmentManager() {
   const [kept] = useState(() => environmentsRead.last(account));
   const [items, setItems] = useState<ListedEnvironment[] | null>(kept?.environments ?? null);
   const [globals, setGlobals] = useState(kept?.globals ?? emptyEnvironment(null));
-  const [repos, setRepos] = useState<string[]>([]);
+  const repos = useRepos();
   const [editing, setEditing] = useState<EnvironmentConfig | null>(null);
   const { busy, error, run } = useAction<'copy'>((cause) =>
     say(t, failure(cause, 'common.failed')),
@@ -184,7 +188,7 @@ export function EnvironmentManager() {
   const [copyName, setCopyName] = useState('');
   const [copyRepo, setCopyRepo] = useState('');
   const [copyTeam, setCopyTeam] = useState('');
-  const [teams, setTeams] = useState<EnvironmentTeam[]>([]);
+  const teams = useEditableTeams();
   const copyRequest = useRef<{ fingerprint: string; key: string } | null>(null);
   // Once the editor that opens on a new copy closes, focus goes to the copy's row, or else to the
   // menu of the row it was copied from.
@@ -236,17 +240,6 @@ export function EnvironmentManager() {
     void load({ opening: true }).catch((cause) => {
       if (active) setUnread({ cause });
     });
-    void getAgentConfig()
-      .then((config) => {
-        if (active) setRepos(config.repos);
-      })
-      .catch(() => {});
-    // Without teams, everything here is simply your own.
-    void editableTeams()
-      .then((result) => {
-        if (active) setTeams(result);
-      })
-      .catch(() => {});
     return () => {
       active = false;
     };

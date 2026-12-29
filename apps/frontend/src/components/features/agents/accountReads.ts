@@ -7,7 +7,6 @@ import { getMemories, getMemoryProjects } from '@/lib/api/agentMemory';
 import { getAuthOptions } from '@/lib/api/accounts';
 import { getOwnAccount } from '@/lib/api/accountSelf';
 import { listEnvironments } from '@/lib/api/environments';
-import { listSshServers } from '@/lib/api/sshServers';
 import {
   listInvitations,
   listJoinRequests,
@@ -27,8 +26,8 @@ export const memoryScope = keptRead('memory-scope', (signal, repo: string | null
 export const memoryProjects = keptRead('memory-projects', (signal) => getMemoryProjects(signal));
 
 export const integrations = keptRead('integrations', () => getAgentIntegrations());
-export const sshServers = keptRead('ssh-servers', () => listSshServers());
 export const environments = keptRead('environments', () => listEnvironments());
+export { skills, sshServers } from './composerReads';
 export { subscriptionState } from './subscriptionState';
 
 export const ownTeams = keptRead('own-teams', async (signal) => {
