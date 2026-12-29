@@ -22,8 +22,8 @@ from tests.integration.servers.test_pending_message_queue import (
 )
 
 from cloud_agent.application import send_now as send_now_delivery
+from cloud_agent.application.goals.controller import run_goal_wakeups
 from cloud_agent.application.pending_messages import settle_waiting_queues
-from cloud_agent.goals.controller import run_goal_wakeups
 from cloud_agent.sandbox_manager.sandbox_manager_client import SandboxManagerError
 from cloud_agent_shared.shared_protocol import (
     FORK_HELPER,

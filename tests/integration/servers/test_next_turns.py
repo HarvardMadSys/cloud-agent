@@ -43,9 +43,9 @@ from tests.support.row_records import Recorder, recorder
 from tests.support.services import use_services
 
 from cloud_agent.application import send_now as send_now_delivery
+from cloud_agent.application.goals.controller import run_goal_wakeups
 from cloud_agent.application.pending_messages import settle_waiting_queues
 from cloud_agent.domain.turn_endings import SettledOutcome
-from cloud_agent.goals.controller import run_goal_wakeups
 from cloud_agent.source_control.source_control_runtime import SourceControlUnavailable
 from cloud_agent.storage.assembly import Storage
 from cloud_agent_shared.shared_protocol import INPUT_TURN_ENDED

@@ -10,8 +10,7 @@ from pathlib import Path
 
 import pytest
 
-from cloud_agent.domain.goals import MAX_REASON_CHARS, GoalReport, GoalReportEnvelope
-from cloud_agent.goals.report import (
+from cloud_agent.application.goals.report import (
     GOAL_REPORT_FENCE,
     MAX_EVIDENCE_CHARS,
     MAX_EVIDENCE_ITEMS,
@@ -21,6 +20,7 @@ from cloud_agent.goals.report import (
     invalid,
     parse_goal_report,
 )
+from cloud_agent.domain.goals import MAX_REASON_CHARS, GoalReport, GoalReportEnvelope
 
 _FENCE = f"```{GOAL_REPORT_FENCE}"
 REPO_ROOT = Path(__file__).resolve().parents[2]
