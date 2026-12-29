@@ -47,7 +47,6 @@ PORTS_DIR = PRODUCTION / "ports"
 #: was the first.
 PORTS_TO_FOLD = {
     "admin_runs",
-    "admin_sandboxes",
     "admin_usage",
     "agent_memory",
     "attachments",
@@ -91,9 +90,9 @@ PORTS_TO_FOLD = {
 #: ``ports/external/`` implement no storage and are not read here.
 SEVERAL_IMPLEMENTATIONS = {"ChangeWakes"}
 
-#: Protocols that go with a listed port: what ``admin_sandboxes`` returns as its
-#: ``inventory``, and the two parts of ``environments`` that a claim uses.
-PARTS_OF_LISTED_PORTS = {"AdminSandboxInventory", "EnvironmentExecutionRepository"}
+#: Protocols that go with a listed port: the two parts of ``environments`` that a
+#: claim uses.
+PARTS_OF_LISTED_PORTS = {"EnvironmentExecutionRepository"}
 
 #: Packages above storage that the imports do not show to be: ``metrics`` does not
 #: import it yet, and storage still imports ``goals.models``.

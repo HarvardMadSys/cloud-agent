@@ -23,18 +23,6 @@ if TYPE_CHECKING:
         RunCursor,
         RunFilters,
     )
-    from cloud_agent.schemas.admin_sandbox_inventory import (
-        AdminSandboxInventoryPage,
-        SandboxInventoryCursor,
-    )
-    from cloud_agent.schemas.admin_sandboxes import (
-        AdminSandboxDetail,
-        AdminSandboxHistoryPage,
-        AdminSandboxList,
-        SandboxCursor,
-        SandboxHistoryCursor,
-        SandboxStateFilter,
-    )
 
 
 class UsageQueryTooLarge(Exception):
@@ -110,55 +98,6 @@ class AdminRunQueries(Protocol):
         which is also what the Runs list uses. Selecting the projection here
         would be a second implementation of the same rules.
         """
-        ...
-
-
-class AdminSandboxInventory(Protocol):
-    """Consistent pages of every sandbox group, then only the groups that changed."""
-
-    async def read(
-        self,
-        *,
-        cursor: SandboxInventoryCursor | None,
-        state: str,
-        include_archived: bool,
-        limit: int,
-    ) -> AdminSandboxInventoryPage:
-        """Return one projected snapshot page or one bounded change page."""
-        ...
-
-
-class AdminSandboxQueries(Protocol):
-    """Sandbox groups, one group's detail, and its history."""
-
-    @property
-    def inventory(self) -> AdminSandboxInventory:
-        """The snapshot-and-changes reader behind the console's sandbox list."""
-        ...
-
-    async def list_sandboxes(
-        self,
-        *,
-        cursor: SandboxCursor | None,
-        limit: int,
-        state: SandboxStateFilter,
-        include_archived: bool = False,
-    ) -> AdminSandboxList:
-        """A page of the groups in ``state``, archived ones only when asked for."""
-        ...
-
-    async def detail(self, sandbox_id: str) -> AdminSandboxDetail | None:
-        """One group with its members, checkpoints and deletion attempts."""
-        ...
-
-    async def history(
-        self,
-        sandbox_id: str,
-        *,
-        cursor: SandboxHistoryCursor | None,
-        limit: int,
-    ) -> AdminSandboxHistoryPage | None:
-        """A page of one group's lifecycle events, or None when it does not exist."""
         ...
 
 
