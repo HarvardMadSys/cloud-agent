@@ -30,13 +30,13 @@ function offersRelease(allocation: ComputeAllocation | null): boolean {
   );
 }
 
-/** The statuses of a host whose records are still in use, which its removal has to end first. */
-const IN_USE = new Set(['online', 'draining', 'enrolling']);
+/** The statuses of a host that Remove server stops, before its records can go. */
+const AT_WORK = new Set(['online', 'draining']);
 
 export function ServerHead({
   back,
   server,
-  node,
+  nodes,
   pool,
   inventory,
   actions,
@@ -45,14 +45,15 @@ export function ServerHead({
 }: {
   back: ReactNode;
   server: OneServer;
-  /** The server's one machine; not given where it has several, each with its own row. */
-  node: ServerNode | undefined;
+  nodes: ServerNode[];
   pool: RunnerPool;
   inventory: ServerInventory;
   actions: HostActions;
   onRelease: () => void;
   onRemove: () => void;
 }) {
+  // Where there are several, each has its own state and controls under the tabs.
+  const node = nodes.length === 1 ? nodes[0] : undefined;
   const own = pool.hosts.filter((host) => server.hosts.includes(host.host));
   const startsHere = own.some((host) => host.host === pool.pool?.activeHost);
   const ready = startsHere
@@ -72,7 +73,8 @@ export function ServerHead({
       label: removalWaits(node.host) ? 'Remove now' : 'Remove server',
       onSelect: () => actions.remove(node.host),
     });
-  if (!own.some((host) => IN_USE.has(host.status)))
+  // Also where no agent of the server can be stopped here, such as one that never came up.
+  if (!nodes.some(({ host }) => AT_WORK.has(host.status)))
     leaving.push({ label: 'Remove from the list', onSelect: onRemove });
   leaving.forEach((item, index) =>
     items.push({ ...item, destructive: true, separated: index === 0 && items.length > 0 }),

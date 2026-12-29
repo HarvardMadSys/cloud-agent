@@ -202,7 +202,7 @@ function FoundServer({
       <ServerHead
         back={BACK}
         server={server}
-        node={nodes.length === 1 ? node : undefined}
+        nodes={nodes}
         inventory={inventory}
         pool={pool}
         actions={actions}

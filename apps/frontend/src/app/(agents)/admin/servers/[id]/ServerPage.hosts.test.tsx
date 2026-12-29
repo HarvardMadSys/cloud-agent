@@ -94,6 +94,16 @@ describe('what can be done with a server', () => {
     expect(screen.queryByRole('button', { name: 'Keep server' })).not.toBeInTheDocument();
   });
 
+  it.each([
+    ['whose agent never reported', { status: 'enrolling', sandbox_runtime: null }],
+    ['whose agent cannot run its sandboxes', { sandbox_runtime: null }],
+  ])('can take a server %s off the list, as nothing here can stop it first', async (_, over) => {
+    answerPool(pool([host(over)]));
+    openServer();
+    await chooseAction('Remove from the list');
+    expect(screen.getByRole('button', { name: 'Permanently remove server' })).toBeInTheDocument();
+  });
+
   it('names a deployment drain as an update and offers no way to undo it', async () => {
     answerPool(pool([host({ status: 'draining', drain_fence_active: true, slots_used: 1 })]));
     openServer();
