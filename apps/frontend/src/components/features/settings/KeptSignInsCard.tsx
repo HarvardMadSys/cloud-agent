@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useT } from '@/components/providers';
 import { useSignedInAccount } from '@/components/providers/AuthProvider';
 import { useRead } from '@/components/providers/useRead';
@@ -51,17 +51,18 @@ export function KeptSignInsCard({ config = null }: { config?: AgentConfigApi | n
    * reads again only after it has kept that.
    */
   const own = useRef<{ announced: boolean } | null>(null);
+  /** After a change made elsewhere: what was kept is from before it. */
+  const reread = useCallback(() => {
+    subscriptionState.forget(account);
+    void refresh();
+  }, [account, refresh]);
   useEffect(
     () =>
       subscribeKeptSignInsChanged(() => {
-        if (own.current) {
-          own.current.announced = true;
-          return;
-        }
-        subscriptionState.forget(account);
-        void refresh();
+        if (own.current) own.current.announced = true;
+        else reread();
       }),
-    [account, refresh],
+    [reread],
   );
 
   const card = useRef<HTMLDivElement>(null);
@@ -116,14 +117,21 @@ export function KeptSignInsCard({ config = null }: { config?: AgentConfigApi | n
     own.current = change;
     try {
       await forgetKeptSignIn(runtime);
+    } catch (cause) {
+      // This one changed nothing, so the change announced was made elsewhere.
+      if (change.announced) reread();
+      throw cause;
     } finally {
       own.current = null;
     }
     const others = (item: { runtime: string }) => item.runtime !== runtime;
-    replace((old) => ({
-      kept: (old ?? UNREAD).kept.filter(others),
-      snapshots: (old ?? UNREAD).snapshots.filter(others),
-    }));
+    const left = ({ kept, snapshots }: SubscriptionState) => ({
+      kept: kept.filter(others),
+      snapshots: snapshots.filter(others),
+    });
+    // Also where what is kept is out of date: the account menu shows it until the next answer.
+    subscriptionState.keep(account, left(subscriptionState.last(account) ?? data ?? UNREAD));
+    replace((old) => left(old ?? UNREAD));
     if (change.announced) void refresh();
     const staysListed = offeredSources.some((source) =>
       Object.values(source.model_runtimes).flat().includes(runtime),

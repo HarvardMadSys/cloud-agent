@@ -9,7 +9,7 @@ import {
   type SubscriptionState,
 } from '@/lib/api/subscriptionLogins';
 import { held, press } from '@/test/heldRequest';
-import { useLastSubscriptions } from '../agents/subscriptionState';
+import { subscriptionState, useLastSubscriptions } from '../agents/subscriptionState';
 import { notifyKeptSignInsChanged } from '../agents/composer/subscriptionSignInEvents';
 import { KeptSignInsCard } from './KeptSignInsCard';
 
@@ -155,6 +155,51 @@ it('keeps what is left, for the next visit too, when the read after forgetting o
   render(<KeptSignInsCard />);
   expect(listed()).toEqual(['Grok']);
 });
+
+it('reads again after a change elsewhere that came while forgetting one failed', async () => {
+  const view = await visit('Codex');
+  const forgotten = held<void>();
+  vi.mocked(forgetKeptSignIn).mockReturnValue(forgotten.promise);
+  forgetCodex();
+  const read = nextRead();
+  await changedElsewhere();
+  await forgotten.refuse(new Error('unavailable'));
+  expect(getSubscriptionState).toHaveBeenCalledTimes(2);
+  expect(screen.getByRole('alert')).toBeInTheDocument();
+  await read.refuse(new Error('offline'));
+  expect(listed()).toEqual(['Codex']);
+
+  // The list from before that change is not what the next visit opens with.
+  view.unmount();
+  render(<KeptSignInsCard />);
+  expect(listed()).toEqual([]);
+});
+
+it.each(['is out', 'has failed'])(
+  'keeps a sign-in off the account menu that is forgotten while the read after a change elsewhere %s',
+  async (how) => {
+    const first = nextRead();
+    render(
+      <>
+        <KeptSignInsCard />
+        <Menu />
+      </>,
+    );
+    await first.answer(state('Codex', 'Grok'));
+    const elsewhere = nextRead();
+    await changedElsewhere();
+    if (how === 'has failed') await elsewhere.refuse(new Error('offline'));
+    const read = nextRead();
+    forgetCodex();
+    await waitFor(() => expect(listed()).toEqual(['Grok']));
+    expect(menu()).toBe('Grok Build');
+    if (how === 'is out') await elsewhere.answer(state('Codex', 'Grok'));
+    await read.refuse(new Error('offline'));
+    expect(listed()).toEqual(['Grok']);
+    expect(menu()).not.toContain('Codex');
+    expect(subscriptionState.last('alice')?.kept).toEqual([SIGN_INS.Grok]);
+  },
+);
 
 it('waits for the read after a change elsewhere when it opens again before that has ended', async () => {
   const view = await visit('Codex');
