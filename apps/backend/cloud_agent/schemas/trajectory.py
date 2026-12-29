@@ -48,6 +48,8 @@ class SpanFacts(TypedDict, total=False):
     summary: bool
     input_truncated: bool
     output_truncated: bool
+    output_chars: int
+    output_estimate: int
     call_id: str
     block_id: str
     server: str
@@ -55,6 +57,7 @@ class SpanFacts(TypedDict, total=False):
     exit_code: int
     read_ms: int
     returned_ms: int
+    written_ms: int
     process_resources_partial: bool
     protocol: str
     status_code: int

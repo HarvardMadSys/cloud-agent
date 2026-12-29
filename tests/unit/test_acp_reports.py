@@ -9,8 +9,7 @@ from __future__ import annotations
 from typing import TYPE_CHECKING, Any
 
 import pytest
-from tests.support.context_cuts import profile_at_every_cut
-from tests.support.usage import reported_tokens
+from tests.support.usage import reported_requests, reported_tokens
 from tests.unit.test_acp_session import (
     _MODEL,
     _AcpProcess,
@@ -23,7 +22,7 @@ from tests.unit.test_acp_session import (
 )
 
 from cloud_agent_host.drivers import DriverError, TurnInput
-from cloud_agent_host.runtimes.events import MESSAGE, TOOL_RESULT, TOOL_USE, USAGE
+from cloud_agent_host.runtimes.events import MESSAGE, TOOL_RESULT, TOOL_USE
 from cloud_agent_shared.event_payloads import SESSION_TITLE
 
 if TYPE_CHECKING:
@@ -319,11 +318,5 @@ def test_the_tokens_of_each_prompt_are_counted_once(tmp_path, agent, lines, prom
         1000 * prompts or None,
         50 * prompts or None,
     )
-    stored = [
-        {"id": seq, "attempt_id": 1, "seq": seq, "event_type": USAGE, "payload": event.payload}
-        for seq, event in enumerate(events, start=1)
-        if event.event_type == USAGE
-    ]
     # What a prompt spent over its calls is not the size of one request.
-    if stored:
-        assert not profile_at_every_cut(stored)["requests"]
+    assert reported_requests(agent, events) == []

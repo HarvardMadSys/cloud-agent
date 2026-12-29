@@ -77,11 +77,11 @@ _CONVERSATION_SQL: Final = f"""
 #: The requests of the attempts ``$1``. The end of an attempt is looked up for its last one alone.
 _REQUESTS_SQL: Final = f"""
     SELECT r.attempt_id, r.no, r.place, r.compactions, r.carried, s.started_at AS at, s.facts,
-           GREATEST(0, COALESCE(
+           CASE WHEN s.started_at IS NOT NULL THEN GREATEST(0, COALESCE(
                LEAD({STARTED_SQL}) OVER (PARTITION BY r.attempt_id ORDER BY r.place),
                (SELECT MAX({STARTED_SQL} + COALESCE(duration_ms, 0)) FROM agent_spans
                 WHERE attempt_id = r.attempt_id AND kind NOT IN ('process', 'stage'))
-           ) - {STARTED_SQL}) AS step_ms
+           ) - {STARTED_SQL}) END AS step_ms
     FROM ({CARRIED_SQL.format(spans="s.attempt_id = ANY($1::bigint[])")}) AS r
     JOIN agent_spans s ON s.attempt_id = r.attempt_id AND s.no = r.no
 """
@@ -151,7 +151,7 @@ _PREFIXES_SQL: Final = f"""
 """
 
 #: The newest ``$4`` texts of the attempts ``$1``, each after ``$2`` compactions and before the
-#: place ``$3`` if there is one.
+#: place ``$3`` if there is one. An output that stands at the place of its call's input is newer.
 _TEXTS_SQL: Final = f"""
     SELECT {", ".join(f"steps.{name}" for name in CarriedText._fields)}
     FROM ({CONTEXT_STEPS_SQL.format(spans="s.attempt_id = ANY($1::bigint[])")}) AS steps
@@ -159,7 +159,7 @@ _TEXTS_SQL: Final = f"""
         ON part.attempt_id = steps.attempt_id AND part.compactions = steps.compactions
            AND (part.before IS NULL OR steps.place < part.before)
     WHERE steps.side <> 'request' AND steps.chars > 0
-    ORDER BY steps.attempt_id DESC, steps.place DESC, steps.no DESC
+    ORDER BY steps.attempt_id DESC, steps.place DESC, steps.side DESC
     LIMIT $4
 """
 

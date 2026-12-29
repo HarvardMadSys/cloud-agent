@@ -8,9 +8,8 @@ from typing import Any
 
 import pytest
 from tests.support.model_urls import connection_url
-from tests.support.usage import reported_tokens
+from tests.support.usage import reported_requests, reported_tokens
 
-from cloud_agent.context.context_profile import ContextProfileAccumulator
 from cloud_agent_host.runtimes import (
     MAX_INIT_TOOLS,
     MERGED_MCP_SERVER_NAME,
@@ -690,9 +689,7 @@ def test_the_size_of_a_call_through_our_chat_translator_reaches_the_context_and_
     events = [e for line in lines if (e := runtime.parse_event(json.dumps(line))) is not None]
     [message] = [e.payload for e in events if e.event_type == "message"]
     assert message["usage"]["input_tokens"] == 0
-    profile = ContextProfileAccumulator(attempt_id=1, job_id="ajob_1")
-    profile.extend(_rows(events))
-    assert profile.finish()["summary"]["latest_prompt_tokens"] == 50_900
+    assert reported_requests("claude-code", events) == [50_900]
     tokens = reported_tokens("claude-code", events)
     # Claude Code counts cache reads beside the input.
     assert (tokens.input_tokens, tokens.cache_read_tokens) == (2_900, 48_000)
@@ -726,14 +723,6 @@ def test_a_delta_without_a_usable_output_count_adds_nothing(delta):
     start = {"type": "message_start", "message": {"id": "msg_1", "usage": {"input_tokens": 3}}}
     assert runtime.parse_event(json.dumps({"type": "stream_event", "event": start})) is None
     assert runtime.parse_event(json.dumps({"type": "stream_event", "event": delta})) is None
-
-
-def _rows(events: list[NormalizedEvent]) -> list[dict[str, Any]]:
-    """``events`` as the ledger's rows of one attempt."""
-    return [
-        {"event_type": event.event_type, "payload": event.payload, "seq": seq, "id": seq}
-        for seq, event in enumerate(events, start=1)
-    ]
 
 
 def _translated_call(message_id: str, *deltas: dict[str, Any]) -> list[dict[str, Any]]:
@@ -776,18 +765,15 @@ def test_a_message_the_claude_cli_wrote_itself_is_no_model_request():
     }
     unsized = {**call, "id": "msg_2", "usage": {"input_tokens": 0, "output_tokens": 0}}
 
-    def summary(*lines: dict[str, Any]) -> dict[str, Any]:
+    def requests(*lines: dict[str, Any]) -> list[int | None]:
         runtime = ClaudeCodeRuntime()
         events = [e for line in lines if (e := runtime.parse_event(json.dumps(line))) is not None]
-        profile = ContextProfileAccumulator(attempt_id=1, job_id="ajob_1")
-        profile.extend([*_rows(events), {"event_type": "lifecycle", "payload": {}, "seq": 9}])
-        return profile.finish()["summary"]
+        return reported_requests("claude-code", events)
 
-    sized = summary({"type": "assistant", "message": call}, own)
-    assert (sized["main_requests"], sized["latest_prompt_tokens"]) == (1, 1_210)
+    result = {"type": "result", "subtype": "success"}
+    assert requests({"type": "assistant", "message": call}, own, result) == [1_210]
     # A model's own answer without a size is still a request, of an unknown size.
-    unknown = summary({"type": "assistant", "message": unsized}, own)
-    assert (unknown["main_requests"], unknown["latest_prompt_tokens"]) == (1, None)
+    assert requests({"type": "assistant", "message": unsized}, own, result) == [None]
 
 
 def _pi_contract_lines() -> list[str]:

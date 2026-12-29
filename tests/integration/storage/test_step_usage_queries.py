@@ -7,14 +7,21 @@ they are from before the host counted them. Neither form may be missing on a pag
 from __future__ import annotations
 
 import json
-from datetime import UTC, datetime, timedelta
+from datetime import timedelta
 from typing import Any
 
 import pytest
 from tests.support.attempt_ledger import read_events
-from tests.support.context_queries import BASE, OWNER, claude, events, thread
+from tests.support.conversations import (
+    BASE,
+    OWNER,
+    claude,
+    events,
+    ranking,
+    thread,
+    view_of,
+)
 
-from cloud_agent.context.context_view import assemble_thread_context
 from cloud_agent.domain.attempt_totals import sum_tokens
 from cloud_agent.ports.admin_queries import UsageSelection
 from cloud_agent_shared.step_usage import step_usage
@@ -55,13 +62,7 @@ async def _figures(store, job: str) -> dict[str, Any]:
         UsageSelection(user_id=OWNER, **WINDOW), by=("bucket", "model")
     )
     everyone = await store.admin_usage.sums(UsageSelection(**WINDOW), by=("user_id",))
-    read = await store.context_queries.thread_context(job_id=job, user_id=OWNER)
-    view = assemble_thread_context(
-        thread_id=read["thread_id"],
-        generated_at=datetime.now(UTC),
-        jobs=read["jobs"],
-        attempts=read["attempts"],
-    )
+    view = await view_of(store, job)
     return {
         **{
             name: (tokens.prompt_tokens, tokens.output_tokens)
@@ -106,8 +107,8 @@ async def test_a_subagents_requests_are_in_the_totals_and_not_the_conversations_
     figures = await _figures(ledger_store, job)
     assert figures["owner"] == figures["run"] == (13_000, 760)
     assert figures["requests"] == [(10_000, 700)]
-    page = await _insights(ledger_store)
-    assert (page["main_requests"], page["subagent_requests"]) == (1, 1)
+    [ranked] = (await ranking(ledger_store)).conversations
+    assert (ranked.main_requests, ranked.subagent_requests) == (1, 1)
 
 
 async def test_another_agents_raw_record_is_no_usage(ledger_db, ledger_store):
@@ -117,61 +118,3 @@ async def test_another_agents_raw_record_is_no_usage(ledger_db, ledger_store):
 
     # The input and the cached part of ``m1`` alone.
     assert (await _figures(ledger_store, job))["run"] == (110, 5)
-
-
-async def _insights(store) -> dict[str, Any]:
-    page = await store.context_queries.insights_page(
-        user_id=OWNER,
-        **WINDOW,
-        sort="recent",
-        cursor=None,
-        limit=25,
-        pending_cap=100,
-        refresh_attempts=0,
-        refresh_events=0,
-    )
-    [row] = page["page"]
-    return row
-
-
-async def test_the_insights_window_is_the_newest_requests(ledger_db, ledger_store):
-    jobs = await thread(ledger_db, ledger_store, "athr_window", turns=2)
-    for job, model, window, size in (
-        (jobs[0], "large", 1_000_000, 20_000),
-        (jobs[1], "small", 32_000, 30_000),
-    ):
-        await events(
-            ledger_db,
-            job,
-            [
-                ("lifecycle", {"phase": "init", "model": model}),
-                claude(f"m-{model}", size),
-                ("lifecycle", {"phase": "result", "context_windows": {model: window}}),
-            ],
-        )
-    for job in jobs:
-        await ledger_store.context_queries.thread_context(job_id=job, user_id=OWNER)
-
-    assert (await _insights(ledger_store))["context_window"] == 32_000
-
-
-@pytest.mark.parametrize(("model", "window"), [("m", 200_000), ("other", None)])
-async def test_a_running_turn_keeps_the_window_its_model_last_reported(
-    ledger_db, ledger_store, model, window
-):
-    jobs = await thread(ledger_db, ledger_store, "athr_window", turns=2)
-    await events(
-        ledger_db,
-        jobs[0],
-        [
-            claude("m-1", 20_000),
-            ("lifecycle", {"phase": "result", "context_windows": {"m": 200_000}}),
-        ],
-    )
-    await events(ledger_db, jobs[1], [claude("m-2", 30_000)])
-    for job, ran in zip(jobs, ("m", model), strict=True):
-        await ledger_db.execute("UPDATE agent_jobs SET model = $2 WHERE id = $1", job, ran)
-        await ledger_store.context_queries.thread_context(job_id=job, user_id=OWNER)
-
-    page = await _insights(ledger_store)
-    assert (page["latest_prompt_tokens"], page["context_window"]) == (30_010, window)

@@ -9,7 +9,6 @@ from dataclasses import replace
 from datetime import UTC, datetime
 from typing import TYPE_CHECKING, Any
 
-from cloud_agent.ports.trajectories import OwnTurn
 from tests.support.job_reads import read_job
 from tests.support.narrow_fakes import newest_turn_preferences
 from tests.support.owners import (
@@ -27,7 +26,7 @@ from cloud_agent.domain.conversation_refusals import (
     TurnAlreadyWaiting,
 )
 from cloud_agent.domain.pending_messages import SettleOutcome
-from cloud_agent.domain.trajectory import AttemptLog, HistoryPage, ToldSpan
+from cloud_agent.domain.trajectory import AttemptLog, HistoryPage, OwnTurn, ToldSpan
 from cloud_agent.goals.models import GoalConflict
 from cloud_agent.mcp.registry import mcp_cipher
 from cloud_agent.ports.attempt_commands import AppendedEvents
