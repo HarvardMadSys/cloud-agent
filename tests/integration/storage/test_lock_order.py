@@ -699,8 +699,8 @@ async def _turn_on_a_group(job_pool, job_store: Storage, group: str) -> tuple[di
     assert await append_follow_up(
         job_pool, parent_job_id=job["id"], user_id=job["user_id"], prompt="and update the docs"
     )
-    assert await job_store.host_pool.remove_host(host="runner-a") == "ok"
     await _enrol_host(job_store, "runner-c", _RESTORE_HOST)
+    assert await job_store.host_pool.remove_host(host="runner-a") == "ok"
     claim = await _claim_on_host(job_store, "runner-c", _RESTORE_HOST)
     assert claim is not None
     if group == "restoring, reserved":
