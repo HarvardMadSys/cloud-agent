@@ -4597,10 +4597,10 @@ accepted risks.
   [reasoning levels](local-accounts.md#reasoning-levels).
 - **The context size** of each model is read at the same times, from the same
   `GET <Base URL>/models` answer: `context_length`, `context_window`,
-  `max_model_len` or `max_context_length`. Codex and Pi compact a long chat by it. A new size takes
+  `max_model_len` or `max_context_length`. Codex, Pi and Claude Code compact a long chat by it. A new size takes
   effect at the chat's next message, which starts the agent's process again and
   resumes the conversation. When the provider lists none, as OpenAI's own listing
-  does, Codex assumes 272,000 tokens for a model it does not know. OpenCode and Kilo
+  does, Codex assumes 272,000 tokens for a model it does not know, and Claude Code 200,000. OpenCode and Kilo
   ask for answers of at most 32,000 tokens from a model of 200,000 tokens or more,
   and otherwise of at most 16,384 tokens or a quarter of the size, whichever is less.
 - **Where requests go.** The OpenAI CLIs append `/chat/completions` or
@@ -5341,7 +5341,11 @@ its listing is read again, by **Read models again** or by saving a new key or
 Base URL. Pi and Codex are told this size and compact by it: Pi from 40,000
 tokens up, and Codex from 16,000 up to the 272,000 it assumes for a model it does
 not know. A larger size changes nothing in Codex, which keeps the windows it has
-for its own models. Without a size, Pi assumes 128,000 tokens. OpenCode and Kilo
+for its own models. Without a size, Pi assumes 128,000 tokens. Claude Code
+is told a size from 100,000 up to the 200,000 it assumes, and compacts about 33,000
+tokens before it is full. On a smaller model it compacts when the provider refuses a
+request, and the chat still shows the listed size from 32,000 tokens up. A larger size
+changes nothing in Claude Code. OpenCode and Kilo
 are told it too: it sets how long an answer they ask for, and Kilo plans the
 summary of a full chat by it from 32,768 tokens up. They take a size under 16,000
 for none. A model ID can come from at most one provided connection, and an owner's

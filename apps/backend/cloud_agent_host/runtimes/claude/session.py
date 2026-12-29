@@ -1319,6 +1319,7 @@ class ClaudeCodeLiveSession(HarnessSession[ClaudeCodeRuntime]):
                 config_dir=self._context.member_config_dir or CLAUDE_STATE_CONFIG_DIR,
                 resume_session_id=self._resume_session_id,
                 cli_version=self._context.runtime_version,
+                context_length=self._context.model_context_length,
             )
             assert self._context.spawn_live is not None
             self._process = self._context.spawn_live(argv, {**self._context.base_env, **extra_env})
