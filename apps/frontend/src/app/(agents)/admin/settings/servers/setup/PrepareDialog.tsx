@@ -2,28 +2,30 @@
 
 import { useState } from 'react';
 
+import { useSignedInAccount } from '@/components/providers/AuthProvider';
 import { Button } from '@/components/ui/Button';
 import { DialogFrame } from '@/components/ui/DialogFrame';
 import { ErrorText } from '@/components/ui/ErrorText';
 import { FormField } from '@/components/ui/FormField';
 import { SECTION_HEADING } from '@/components/ui/Section';
 import { createAutomaticComputeSetup, type ComputeConnection } from '@/lib/api/compute';
+import { clearSetupDraft, keepSetupDraft } from '@/lib/serverSetupDraft';
 import { useAction } from '@/lib/useAction';
 
 import type { ServerSetup } from '../../../reads/connections';
 import { SetupKey, useSetupKey } from './HostKeys';
 import {
   readSavedSetup,
-  saveSetupIntent,
   setupSignature,
   type AutomaticSetupParameters,
+  type SavedAutomaticSetup,
 } from './setupIntent';
 
 const INPUT = 'ui-input w-full';
 
 /** What the form starts from: the run that did not finish, or else the last one that did. */
-function startOf({ status }: ServerSetup) {
-  const saved = readSavedSetup(status.deployment_sha);
+function startOf({ status }: ServerSetup, account: string | undefined) {
+  const saved = readSavedSetup(account, status.deployment_sha);
   const onServer = Boolean(status.pending_request_id && status.defaults);
   const parameters = onServer ? status.defaults : (saved?.parameters ?? status.defaults);
   const requestId = (onServer ? status.pending_request_id : saved?.request_id) ?? null;
@@ -34,7 +36,8 @@ function startOf({ status }: ServerSetup) {
 }
 
 /** Whether a prepare run began and did not finish, here or as the control plane knows it. */
-export const unfinishedRun = (setup: ServerSetup) => startOf(setup).unfinished !== null;
+export const unfinishedRun = (setup: ServerSetup, account: string | undefined) =>
+  startOf(setup, account).unfinished !== null;
 
 /** The key that new servers accept, with which a run signs in to the control plane's machine. */
 export function signInKey({ catalog, connections }: ServerSetup): ComputeConnection | undefined {
@@ -70,7 +73,8 @@ export function PrepareDialog({
   onDone: (prepared: number) => void;
   onClose: () => void;
 }) {
-  const [start] = useState(() => startOf(setup));
+  const account = useSignedInAccount();
+  const [start] = useState(() => startOf(setup, account));
   const [fields, setFields] = useState(() =>
     fieldsOf(start.parameters, setup.status.machine_defaults?.control.address?.trim() ?? ''),
   );
@@ -100,17 +104,17 @@ export function PrepareDialog({
     const requestId =
       unfinished?.signature === signature ? unfinished.requestId : crypto.randomUUID();
     if (setup.status.deployment_sha)
-      saveSetupIntent({
+      keepSetupDraft(account, {
         deployment_sha: setup.status.deployment_sha,
         request_id: requestId,
         parameters,
-      });
+      } satisfies SavedAutomaticSetup);
     setUnfinished({ requestId, signature, keyId });
     const { profiles } = await createAutomaticComputeSetup({
       ...parameters,
       request_id: requestId,
     });
-    saveSetupIntent(null);
+    clearSetupDraft(account);
     onDone(profiles.length);
   };
 
@@ -162,7 +166,7 @@ export function PrepareDialog({
               size="sm"
               onClick={() => {
                 setUnfinished(null);
-                saveSetupIntent(null);
+                clearSetupDraft(account);
                 clear();
               }}
             >

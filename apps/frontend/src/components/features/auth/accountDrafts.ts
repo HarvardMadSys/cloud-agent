@@ -3,6 +3,7 @@ import { clearReturnDraft } from '@/components/features/agents/githubReturn';
 import { clearSideChatDrafts } from '@/components/features/agents/conversation/sideChatStorage';
 import { clearAnnouncementDraft } from '@/lib/announcementDraft';
 import { serverDrafts } from '@/lib/serverDrafts';
+import { clearSetupDraft } from '@/lib/serverSetupDraft';
 
 /**
  * The part of `clearAccountDrafts` that each tab holds for itself, for the tabs that hear of a
@@ -14,6 +15,7 @@ export function clearTabDrafts(userId?: string): void {
   clearSideChatDrafts(userId);
   clearReturnDraft(userId);
   serverDrafts.delete(userId);
+  clearSetupDraft(userId);
 }
 
 /** Forget what an account typed and never sent, once it has left this browser. */
