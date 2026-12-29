@@ -15,7 +15,7 @@ from cloud_agent.api._database_unavailable import DatabaseUnavailableGuard
 from cloud_agent.api._parameters import refuse_unstorable_parameters
 from cloud_agent.api._sensitive_routes import no_store, validation_answer
 from cloud_agent.api.errors import install_domain_errors
-from cloud_agent.api.services import ApiServices, ModelRelayServices
+from cloud_agent.api.services import ApiServices
 from cloud_agent.bootstrap.lifespan import lifespan
 from cloud_agent.logging_utils import configure_process_logging, get_logger
 from cloud_agent.workers.process_services import (
@@ -374,7 +374,7 @@ def create_mcp_app() -> FastAPI:
     """
     configure_process_logging()
 
-    from cloud_agent.api import mcp_relay
+    from cloud_agent.relays.mcp import relay as mcp_relay
 
     app = FastAPI(
         title="Cloud Agent — MCP relay",
@@ -407,8 +407,8 @@ def create_github_relay_app() -> FastAPI:
     """
     configure_process_logging()
 
-    from cloud_agent.api import github_relay
-    from cloud_agent.api._github_relay_certificate import certificate_end, certificate_watched
+    from cloud_agent.relays.github import relay as github_relay
+    from cloud_agent.relays.github.certificate import certificate_end, certificate_watched
 
     served_until = certificate_end()
 
@@ -453,9 +453,11 @@ def create_model_relay_app() -> FastAPI:
     """
     configure_process_logging()
 
-    from cloud_agent.api import model_relay
-    from cloud_agent.api._model_relay_charges import HoldRequests
-    from cloud_agent.api._model_relay_key import KeyChecks
+    from cloud_agent.relays.model import relay as model_relay
+    from cloud_agent.relays.model.charges import HoldRequests
+    from cloud_agent.relays.model.key_checks import KeyChecks
+    from cloud_agent.relays.model.refusals import database_unavailable_response
+    from cloud_agent.relays.model.services import ModelRelayServices
 
     @asynccontextmanager
     async def relay_lifespan(app: FastAPI) -> Any:
@@ -491,7 +493,7 @@ def create_model_relay_app() -> FastAPI:
     # A model's answer cut short must not look complete, so no stream is ended cleanly.
     app.add_middleware(
         DatabaseUnavailableGuard,
-        answer=model_relay.database_unavailable_response,
+        answer=database_unavailable_response,
         resumable_streams=False,
     )
     app.add_middleware(RequestLogContext)

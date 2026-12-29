@@ -12,7 +12,6 @@ import hashlib
 import secrets
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
-from http.cookiejar import CookieJar, DefaultCookiePolicy
 from typing import TYPE_CHECKING, Any
 from urllib.parse import parse_qsl, urlencode, urlparse, urlunparse
 
@@ -28,7 +27,8 @@ from cloud_agent.domain.source_control import (
     gitlab_redirect_uri_is_usable,
 )
 from cloud_agent.logging_utils import get_logger
-from cloud_agent.mcp.tls import shared_tls_context
+from cloud_agent.outbound.clients import AddressPolicy, no_cookies, outbound_client
+from cloud_agent.outbound.tls import shared_tls_context
 from cloud_agent.settings import number_setting, setting_env, settings_environment
 from cloud_agent.source_control.token_renewal import (
     Lost,
@@ -268,13 +268,13 @@ class GitLabOAuthClient:
         return f"{GITLAB_ORIGIN}/oauth/authorize?{urlencode({'client_id': self.config.client_id, 'redirect_uri': self.config.redirect_uri, 'response_type': 'code', 'state': state, 'scope': 'read_user read_api', 'code_challenge': challenge.decode('ascii'), 'code_challenge_method': 'S256'})}"
 
     def _client(self, *, timeout_s: float | None = None) -> httpx.AsyncClient:
-        return httpx.AsyncClient(
+        return outbound_client(
+            AddressPolicy.CODE_NAMED,
             timeout=self.request_timeout_s if timeout_s is None else timeout_s,
             transport=self._transport,
             verify=shared_tls_context(),
-            follow_redirects=False,
             # A client that reads several pages must not return a cookie one of them set.
-            cookies=CookieJar(policy=DefaultCookiePolicy(allowed_domains=[])),
+            cookies=no_cookies(),
         )
 
     @property

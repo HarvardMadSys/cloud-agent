@@ -10,7 +10,7 @@ import asyncio
 from collections.abc import Mapping
 from dataclasses import dataclass, field, replace
 from datetime import UTC, datetime, timedelta
-from typing import TYPE_CHECKING, Any
+from typing import Any, Protocol
 from weakref import WeakValueDictionary
 
 from cloud_agent.crypto.credential_cipher import (
@@ -38,11 +38,9 @@ from cloud_agent.mcp.models import (
     ToolRule,
     Transport,
 )
-from cloud_agent.mcp.net_policy import EndpointRejected, resource_covers
+from cloud_agent.mcp.net_policy import resource_covers
+from cloud_agent.outbound.addresses import EndpointRejected
 from cloud_agent.settings import setting_env
-
-if TYPE_CHECKING:
-    from cloud_agent.ports.mcp import McpConnectionRepository
 
 logger = get_logger(__name__)
 
@@ -264,8 +262,18 @@ _SNAPSHOTS: WeakValueDictionary[tuple[object, int, int, int], CapabilitySnapshot
 _READING: WeakValueDictionary[tuple[object, int], asyncio.Lock] = WeakValueDictionary()
 
 
+class _BoundConnections(Protocol):
+    """What resolving a connection, or a chat's, asks of ``Storage.mcp``."""
+
+    async def get_mcp_connection(self, *, connection_id: int) -> dict[str, Any] | None: ...
+
+    async def get_mcp_capabilities(self, *, connection_id: int) -> dict[str, Any] | None: ...
+
+    async def list_mcp_bindings(self, *, thread_id: str) -> list[dict[str, Any]]: ...
+
+
 async def _load_snapshot(
-    store: McpConnectionRepository, connection: McpConnection
+    store: _BoundConnections, connection: McpConnection
 ) -> CapabilitySnapshot | None:
     """What the connection's server offers, shared by the requests that use it at the same time.
 
@@ -284,7 +292,7 @@ async def _load_snapshot(
 
 
 async def resolve_connection(
-    store: McpConnectionRepository,
+    store: _BoundConnections,
     *,
     row: Mapping[str, Any],
     cipher: CredentialCipher | None = None,
@@ -344,7 +352,7 @@ async def resolve_connection(
 
 
 async def resolve_for_thread(
-    store: McpConnectionRepository,
+    store: _BoundConnections,
     *,
     thread_id: str,
     load_snapshot: bool = True,

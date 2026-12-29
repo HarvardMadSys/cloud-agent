@@ -76,7 +76,7 @@ def _source_image(commands: SandboxCommands, runtime_id: str, version: str) -> s
     if not builds:
         raise RuntimeNotDownloaded(
             f"{runtime_id} {version} is not downloaded on this host; "
-            "update the agent again from the admin Settings page"
+            "update the agent again from Admin → Agents"
         )
     current = image_id(backend.docker_binary, backend.image)
     for image in builds:

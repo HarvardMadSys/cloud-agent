@@ -481,7 +481,7 @@ async def test_side_chat_follow_up_http_receipt_matches_retained_owner_read(
     from cloud_agent.api._owner_auth import require_agent_owner
     from cloud_agent.api.deps import get_agent_app_credentials, get_owner_directory, get_storage
     from cloud_agent.api.errors import install_domain_errors
-    from cloud_agent.application import follow_ups
+    from cloud_agent.application import conversation_access
 
     job, claim, sandbox = await _reserve_shared_chat(job_store, user_id=OWNER_ID)
     origin = await _create_job(job_store, user_id=OWNER_ID)
@@ -543,7 +543,7 @@ async def test_side_chat_follow_up_http_receipt_matches_retained_owner_read(
     app.dependency_overrides[get_storage] = lambda: job_store
     app.dependency_overrides[get_agent_app_credentials] = lambda: None
     app.dependency_overrides[get_owner_directory] = lambda: None
-    monkeypatch.setattr(follow_ups, "require_entitled_repo", AsyncMock())
+    monkeypatch.setattr(conversation_access, "require_entitled_repo", AsyncMock())
     async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
         path = f"/v1/agent/threads/{job['thread_id']}/messages"
         headers = {"Idempotency-Key": "side-receipt-contract"}

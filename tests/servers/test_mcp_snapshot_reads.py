@@ -21,11 +21,11 @@ from tests.servers.test_mcp_relay_host import (
 )
 from tests.support.storage import OneFake
 
-from cloud_agent.api import mcp_relay
 from cloud_agent.api.deps import get_storage
 from cloud_agent.application.turn_claim import mcp_bindings
 from cloud_agent.mcp import runtime as mcp_runtime
 from cloud_agent.mcp.registry import resolve_for_thread
+from cloud_agent.relays.mcp import relay as mcp_relay
 from cloud_agent_shared.runtime_catalog import runtimes_supporting_mcp
 
 pytestmark = pytest.mark.asyncio

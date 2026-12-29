@@ -2081,7 +2081,7 @@
             "additionalProperties": {
               "type": "integer"
             },
-            "description": "`queued` (turns waiting past the alert age), `unavailable` (of those, turns no serving host may take), `storage_low` (turns that only hosts short of storage or memory could take), `update_outstanding` (turns that wait for a server that takes none until it is updated), `restore_failing` (sandboxes with a waiting turn that several restores have failed), `host_removed` (turns that can only run on a server that was removed, in none of the counts before), `running`, and when the host and worker signing key is empty `control_signing_key_missing` and `control_signing_key_in_environment`.",
+            "description": "`queued` (turns waiting past the alert age), `unavailable` (of those, turns no serving host may take), `storage_low` (turns that only hosts short of storage or memory could take), `update_outstanding` (turns that wait for a server that takes none until it is updated), `restore_failing` (sandboxes with a waiting turn that several restores have failed), `host_removed` (turns that can only run on a server that was removed, in none of the counts before), `running`, and when the server signing key is empty `control_signing_key_missing` and `control_signing_key_in_environment`.",
             "title": "Queue",
             "type": "object"
           },
@@ -4777,6 +4777,39 @@
         "title": "AdminUsageDay",
         "type": "object"
       },
+      "AdminUsageDayCost": {
+        "additionalProperties": false,
+        "description": "The provided models' cost of one whole UTC day, up to now for today.",
+        "properties": {
+          "cost_microusd": {
+            "minimum": 0.0,
+            "title": "Cost Microusd",
+            "type": "integer"
+          },
+          "date": {
+            "title": "Date",
+            "type": "string"
+          },
+          "requests": {
+            "minimum": 0.0,
+            "title": "Requests",
+            "type": "integer"
+          },
+          "unpriced_requests": {
+            "minimum": 0.0,
+            "title": "Unpriced Requests",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "date",
+          "cost_microusd",
+          "requests",
+          "unpriced_requests"
+        ],
+        "title": "AdminUsageDayCost",
+        "type": "object"
+      },
       "AdminUsageGroup": {
         "additionalProperties": false,
         "description": "One breakdown row; its key is the complete stored identity.",
@@ -4825,13 +4858,19 @@
             "minimum": 0.0,
             "title": "Requests",
             "type": "integer"
+          },
+          "unpriced_requests": {
+            "minimum": 0.0,
+            "title": "Unpriced Requests",
+            "type": "integer"
           }
         },
         "required": [
           "first_day",
           "last_day",
           "cost_microusd",
-          "requests"
+          "requests",
+          "unpriced_requests"
         ],
         "title": "AdminUsagePreviousCost",
         "type": "object"
@@ -4840,6 +4879,13 @@
         "additionalProperties": false,
         "description": "What the deployment's provided models cost, as the model relay recorded it.\n\nWhole UTC days, narrowed only by the account and model filters: each request's tokens at\n\nthe model's listed prices then, not the provider's bill. A turn on an owner's own\n\nconnection is billed by that owner's provider and is not in it.",
         "properties": {
+          "by_day": {
+            "items": {
+              "$ref": "#/components/schemas/AdminUsageDayCost"
+            },
+            "title": "By Day",
+            "type": "array"
+          },
           "by_model": {
             "additionalProperties": {
               "type": "integer"
@@ -4881,6 +4927,11 @@
             "minimum": 0.0,
             "title": "Requests",
             "type": "integer"
+          },
+          "unpriced_requests": {
+            "minimum": 0.0,
+            "title": "Unpriced Requests",
+            "type": "integer"
           }
         },
         "required": [
@@ -4889,6 +4940,7 @@
           "cost_microusd",
           "requests",
           "estimated_requests",
+          "unpriced_requests",
           "previous"
         ],
         "title": "AdminUsageProvidedCost",
@@ -11471,6 +11523,58 @@
         "title": "AttachmentView",
         "type": "object"
       },
+      "AudienceCount": {
+        "description": "How many accounts an announcement to this one state and access would reach now.",
+        "properties": {
+          "admission": {
+            "enum": [
+              "not_applied",
+              "pending",
+              "approved",
+              "rejected",
+              "revoked"
+            ],
+            "title": "Admission",
+            "type": "string"
+          },
+          "count": {
+            "title": "Count",
+            "type": "integer"
+          },
+          "status": {
+            "enum": [
+              "active",
+              "suspended"
+            ],
+            "title": "Status",
+            "type": "string"
+          }
+        },
+        "required": [
+          "status",
+          "admission",
+          "count"
+        ],
+        "title": "AudienceCount",
+        "type": "object"
+      },
+      "AudienceResponse": {
+        "description": "The accounts with a verified address, by state and access; a pair without any is left out.",
+        "properties": {
+          "counts": {
+            "items": {
+              "$ref": "#/components/schemas/AudienceCount"
+            },
+            "title": "Counts",
+            "type": "array"
+          }
+        },
+        "required": [
+          "counts"
+        ],
+        "title": "AudienceResponse",
+        "type": "object"
+      },
       "AuditActorToken": {
         "description": "The named admin token behind a ``named_token`` actor, whose label is the owner's name.",
         "properties": {
@@ -12037,10 +12141,14 @@
         "type": "object"
       },
       "BroadcastDetailResponse": {
-        "description": "One broadcast and a page of its recipients.",
+        "description": "One broadcast, its text as every recipient reads it, and a page of its recipients.",
         "properties": {
           "broadcast": {
             "$ref": "#/components/schemas/BroadcastEntry"
+          },
+          "html": {
+            "title": "Html",
+            "type": "string"
           },
           "recipients": {
             "items": {
@@ -12049,6 +12157,10 @@
             "title": "Recipients",
             "type": "array"
           },
+          "text": {
+            "title": "Text",
+            "type": "string"
+          },
           "total_recipients": {
             "title": "Total Recipients",
             "type": "integer"
@@ -12056,6 +12168,8 @@
         },
         "required": [
           "broadcast",
+          "html",
+          "text",
           "recipients",
           "total_recipients"
         ],
@@ -12073,6 +12187,14 @@
           "created_by": {
             "title": "Created By",
             "type": "string"
+          },
+          "erased_count": {
+            "title": "Erased Count",
+            "type": "integer"
+          },
+          "failed_count": {
+            "title": "Failed Count",
+            "type": "integer"
           },
           "id": {
             "title": "Id",
@@ -12105,6 +12227,14 @@
               }
             ],
             "title": "Sent At"
+          },
+          "sent_count": {
+            "title": "Sent Count",
+            "type": "integer"
+          },
+          "skipped_count": {
+            "title": "Skipped Count",
+            "type": "integer"
           },
           "status": {
             "enum": [
@@ -12158,7 +12288,11 @@
           "created_at",
           "template_key",
           "target_statuses",
-          "target_admissions"
+          "target_admissions",
+          "sent_count",
+          "failed_count",
+          "skipped_count",
+          "erased_count"
         ],
         "title": "BroadcastEntry",
         "type": "object"
@@ -12261,9 +12395,26 @@
             "title": "Recipient Count",
             "type": "integer"
           },
+          "sender": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Sender"
+          },
           "subject": {
             "title": "Subject",
             "type": "string"
+          },
+          "takes_request_key": {
+            "const": true,
+            "default": true,
+            "title": "Takes Request Key",
+            "type": "boolean"
           },
           "text": {
             "title": "Text",
@@ -16912,6 +17063,27 @@
             "maxLength": 100000,
             "title": "Body Markdown",
             "type": "string"
+          },
+          "repeat_only": {
+            "default": false,
+            "description": "Answer with the message that ``request_key`` stands for, or refuse with ``not_created`` where there is none; never create one.",
+            "title": "Repeat Only",
+            "type": "boolean"
+          },
+          "request_key": {
+            "anyOf": [
+              {
+                "maxLength": 64,
+                "minLength": 16,
+                "pattern": "^[A-Za-z0-9_-]+$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Chosen by the caller for one message and repeated when it tries again: a create whose key is known answers with the message that exists and sends nothing.",
+            "title": "Request Key"
           },
           "scheduled_at": {
             "anyOf": [
@@ -21854,6 +22026,18 @@
             "description": "The host environment variable a host's first complete heartbeat imports.",
             "title": "Env",
             "type": "string"
+          },
+          "former_label": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The name the admin pages showed before, a search word.",
+            "title": "Former Label"
           },
           "guide": {
             "description": "The guide section that explains the setting, as page.md#section.",
@@ -29229,7 +29413,7 @@
         "type": "object"
       },
       "RuntimeUpgradesResponse": {
-        "description": "Every agent the Settings page can update.",
+        "description": "Every agent the Agents page can update.",
         "properties": {
           "registry_waiting_on": {
             "description": "Online servers not yet on the saved registry; no update starts until empty.",
@@ -31010,6 +31194,18 @@
             ],
             "title": "Document",
             "type": "string"
+          },
+          "former_label": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The name the admin pages showed before, a search word.",
+            "title": "Former Label"
           },
           "guide": {
             "anyOf": [
@@ -37790,6 +37986,17 @@
             ],
             "title": "Native Session Id"
           },
+          "outcome": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/WorkerSettledOutcome"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "How the turn ends if the lease expires before the finish. One that cannot be read is left out; without it, an expired lease fails the turn."
+          },
           "prompt_lost": {
             "default": false,
             "title": "Prompt Lost",
@@ -37833,6 +38040,36 @@
           "context_status"
         ],
         "title": "WorkerSandboxSettleRequest",
+        "type": "object"
+      },
+      "WorkerSettledOutcome": {
+        "description": "How the worker has decided that a turn ends, before its finish says the same.",
+        "properties": {
+          "detail": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Detail"
+          },
+          "state": {
+            "enum": [
+              "succeeded",
+              "failed",
+              "cancelled"
+            ],
+            "title": "State",
+            "type": "string"
+          }
+        },
+        "required": [
+          "state"
+        ],
+        "title": "WorkerSettledOutcome",
         "type": "object"
       },
       "WorkerTerminalSuspendRequest": {
@@ -45599,7 +45836,7 @@
             "description": "Successful Response"
           },
           "409": {
-            "description": "No alert webhook URL is saved."
+            "description": "No alert webhook is saved."
           },
           "422": {
             "content": {
@@ -46272,7 +46509,7 @@
         ]
       },
       "post": {
-        "description": "Fix the recipients now and send at ``scheduled_at``, or within the next pass.",
+        "description": "Fix the recipients now and send at ``scheduled_at``, or within the next pass.\n\nA ``request_key`` that is known answers with its message as it stands now, before\nanything that would refuse a new one: its time may have passed since.",
         "operationId": "create_v1_admin_account_mail_post",
         "parameters": [
           {
@@ -46325,6 +46562,56 @@
           }
         },
         "summary": "Create",
+        "tags": [
+          "admin-accounts"
+        ]
+      }
+    },
+    "/v1/admin/account-mail/audience": {
+      "get": {
+        "description": "How many accounts each choice of state and access would reach now.",
+        "operationId": "audience_v1_admin_account_mail_audience_get",
+        "parameters": [
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AudienceResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Audience",
         "tags": [
           "admin-accounts"
         ]
@@ -46509,7 +46796,7 @@
         ]
       },
       "get": {
-        "description": "One broadcast and each recipient's outcome.",
+        "description": "One broadcast, its text and each recipient's outcome.",
         "operationId": "detail_v1_admin_account_mail__broadcast_id__get",
         "parameters": [
           {

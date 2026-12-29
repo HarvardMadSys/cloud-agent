@@ -46,7 +46,7 @@ _STDERR_BYTES = 4096
 _SCHEMES = {"postgresql", "postgres", "postgresql+asyncpg", "postgres+asyncpg"}
 
 TURNED_OFF = (
-    "Database backup download is turned off. Turn on Allow database backup download "
+    "Database backup download is turned off. Turn on Backup download "
     "in Admin → Settings → Operations → Database tools."
 )
 

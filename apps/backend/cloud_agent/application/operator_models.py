@@ -7,7 +7,7 @@ from __future__ import annotations
 
 import asyncio
 import secrets
-from typing import TYPE_CHECKING, Any, Protocol
+from typing import TYPE_CHECKING, Any
 
 from cloud_agent.application.model_connection_status import model_efforts, usable_runtimes
 from cloud_agent.application.residency import end_stale_residencies
@@ -15,17 +15,9 @@ from cloud_agent.domain.operator_models import first_usable_model, model_notes, 
 from cloud_agent.logging_utils import get_logger
 
 if TYPE_CHECKING:
-    from cloud_agent.ports import HostPoolRepository, OperatorModelRepository, ResidencyRepository
+    from cloud_agent.storage.assembly import Storage
 
 logger = get_logger(__name__)
-
-
-class OperatorModelStorage(Protocol):
-    """What reading and invalidating a provided connection reaches for."""
-
-    operator_models: OperatorModelRepository
-    residency: ResidencyRepository
-    host_pool: HostPoolRepository
 
 
 def new_operator_connection_id() -> str:
@@ -38,19 +30,19 @@ def _of(models: list[str], facts: dict[str, Any]) -> dict[str, Any]:
     return {model: facts[model] for model in models if model in facts}
 
 
-async def provided_sources(operator_models: OperatorModelRepository) -> list[dict[str, Any]]:
+async def provided_sources(store: Storage) -> list[dict[str, Any]]:
     """Every provided connection as an owner's composer offers it, oldest first.
 
     One with no model an agent can use is left out.
     """
     sources: list[dict[str, Any]] = []
-    rows = await operator_models.enabled_operator_connections()
+    rows = await store.operator_models.enabled_operator_connections()
     if not rows:
         return sources
     ids = [row["id"] for row in rows]
     prices, context_lengths = await asyncio.gather(
-        operator_models.operator_prices(connection_ids=ids),
-        operator_models.operator_context_lengths(connection_ids=ids),
+        store.operator_models.operator_prices(connection_ids=ids),
+        store.operator_models.operator_context_lengths(connection_ids=ids),
     )
     for row in rows:
         runtimes = usable_runtimes(row)
@@ -123,7 +115,7 @@ def provided_default(sources: list[dict[str, Any]]) -> tuple[str, str] | None:
     return None
 
 
-async def invalidate_operator_connection(store: OperatorModelStorage, *, connection_id: str) -> int:
+async def invalidate_operator_connection(store: Storage, *, connection_id: str) -> int:
     """End every member process still running on an older state of a provided connection.
 
     A turn running on it is stopped first; returns how many processes that is in all.

@@ -20,7 +20,8 @@ PAGE = SettingsPage(
             (
                 Setting(
                     "control_signing_secret",
-                    "Host and worker signing key",
+                    "Server signing key",
+                    former_label="Host and worker signing key",
                     default="",
                     secret=True,
                     minimum_bytes=MINIMUM_CREDENTIAL_BYTES,
@@ -36,7 +37,8 @@ PAGE = SettingsPage(
                 ),
                 Setting(
                     "source_control_encryption_key",
-                    "User credential encryption key",
+                    "User credential key",
+                    former_label="User credential encryption key",
                     default="",
                     secret=True,
                     minimum_bytes=MINIMUM_CREDENTIAL_BYTES,
@@ -49,7 +51,8 @@ PAGE = SettingsPage(
                 ),
                 Setting(
                     "compute_encryption_key",
-                    "Compute credential encryption key",
+                    "Server credential key",
+                    former_label="Compute credential encryption key",
                     default="",
                     secret=True,
                     minimum_bytes=MINIMUM_CREDENTIAL_BYTES,
@@ -67,7 +70,8 @@ PAGE = SettingsPage(
             (
                 Setting(
                     "trust_proxy_headers",
-                    "Trust forwarded client addresses",
+                    "Trust client addresses from the proxy",
+                    former_label="Trust forwarded client addresses",
                     default=False,
                     consequence=Consequence("Only safe behind a proxy you run.", to=True),
                     env="AGENT_TRUST_PROXY_HEADERS",
@@ -79,7 +83,8 @@ PAGE = SettingsPage(
                 ),
                 Setting(
                     "api_docs",
-                    "Serve API documentation",
+                    "Public API documentation",
+                    former_label="Serve API documentation",
                     default=False,
                     env="AGENT_API_DOCS",
                     description=(
@@ -95,7 +100,8 @@ PAGE = SettingsPage(
             (
                 Setting(
                     "database_backup_download",
-                    "Allow database backup download",
+                    "Backup download",
+                    former_label="Allow database backup download",
                     default=False,
                     description=(
                         "Lets administrators download a full database backup from Admin → "
@@ -105,7 +111,8 @@ PAGE = SettingsPage(
                 ),
                 Setting(
                     "pgadmin_url",
-                    "Private pgAdmin URL",
+                    "pgAdmin, private address",
+                    former_label="Private pgAdmin URL",
                     default="",
                     url=True,
                     env="AGENT_PGADMIN_URL",
@@ -117,13 +124,14 @@ PAGE = SettingsPage(
                 ),
                 Setting(
                     "pgadmin_public_url",
-                    "Public pgAdmin proxy URL",
+                    "pgAdmin, public address",
+                    former_label="Public pgAdmin proxy URL",
                     default="",
                     url=True,
                     env="AGENT_PGADMIN_PUBLIC_URL",
                     description=(
                         "Optional public URL ending in /admin/agent/pgadmin. Empty uses the web "
-                        "app URL followed by /api/admin/agent/pgadmin."
+                        "address followed by /api/admin/agent/pgadmin."
                     ),
                     guide="operations.md#pgadmin",
                 ),

@@ -22,6 +22,7 @@ import {
   type WorkspaceTab,
 } from '../workspace/useWorkspaceTabs';
 import { opensContext } from '../context/contextPresent';
+import { useBackCloses } from '@/lib/backCloses';
 import { useEscape } from '@/components/ui/escapeLayers';
 import { isEmptyMessageBoxEscape } from './escapeStopsRun';
 import { OTHER_DIALOG, useWideLayout } from './narrowSheet';
@@ -66,6 +67,7 @@ export function useJobDetailPanels({
 }) {
   const [shortcuts] = useKeyboardShortcuts(userId);
   const [tab, setTab] = useState<ConversationView>('chat');
+  useBackCloses(tab !== 'chat', () => setTab('chat'));
   // Context insights link a conversation straight to its Context view.
   useEffect(() => {
     if (opensContext(window.location.search)) setTab('context');
@@ -251,6 +253,8 @@ export function useJobDetailPanels({
     }
   }, [workspaceOpen, showWorkspace, closeSidePane]);
 
+  useBackCloses(workspaceOpen, toggleWorkspace);
+
   useEffect(() => {
     if (!workspaceOpen || !focusWorkspaceRef.current) return;
     focusWorkspaceRef.current = false;
@@ -376,6 +380,7 @@ export function useJobDetailPanels({
     setFocusJobId(null);
   }, [tab, closeSidePane]);
 
+  useBackCloses(inspector !== null, closeInspector);
   // A field keeps its Escape, except the empty message box, where the key would stop the run.
   useEscape(inspector !== null, 'pane', (event) => {
     const target = event.target instanceof Element ? event.target : null;

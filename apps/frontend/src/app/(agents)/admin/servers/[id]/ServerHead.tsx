@@ -5,7 +5,7 @@ import { RowMenu, type RowMenuItem } from '@/components/ui/RowMenu';
 import type { ComputeAllocation } from '@/lib/api/compute';
 
 import { DetailLines } from '../../console';
-import { LiveState } from '../../hosts/ComputeServerList';
+import { LiveState } from '../../hosts/serverCells';
 import { placementHosts } from '../../hosts/format';
 import { isTerminalAllocation } from '../../hosts/serverStatus';
 import type { HostActions } from '../../hosts/useHostActions';

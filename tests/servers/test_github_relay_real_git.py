@@ -19,7 +19,7 @@ import pytest
 import uvicorn
 from tests.servers import test_github_relay as relay_tests
 
-from cloud_agent.api import github_relay
+from cloud_agent.relays.github import relay as github_relay
 from cloud_agent_host.turn.source_preparation import prepare_worktree
 
 if TYPE_CHECKING:

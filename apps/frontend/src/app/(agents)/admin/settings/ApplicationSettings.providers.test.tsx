@@ -160,11 +160,11 @@ describe('provider-aware application settings', () => {
 
   it('offers the built-in mail providers by name in a labelled dropdown', async () => {
     await renderWith({});
-    const provider = screen.getByRole('combobox', { name: 'Email provider' });
+    const provider = screen.getByRole('combobox', { name: 'Send email with' });
     expect(provider).toBe(field('accounts.email_provider'));
     expect(optionNames(provider)).toEqual(['SMTP', 'Tencent SES']);
     expect(provider).toHaveTextContent('SMTP');
-    expect(openAbout('Email provider')).toHaveTextContent('DefaultSMTP');
+    expect(openAbout('Send email with')).toHaveTextContent('DefaultSMTP');
   });
 
   it('keeps an unknown saved provider selectable and replaces it only when another is chosen', async () => {
@@ -248,7 +248,7 @@ describe('provider-aware application settings', () => {
   it('keeps an unsent credential draft hidden while no consumer needs it', async () => {
     await renderWith({});
     chooseProvider('Tencent SES');
-    fireEvent.click(screen.getByRole('button', { name: 'Add Tencent Cloud SecretId' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Add SecretId' }));
     fireEvent.change(field('accounts.tencent_secret_id')!, { target: { value: 'AKID-draft' } });
 
     chooseProvider('SMTP');

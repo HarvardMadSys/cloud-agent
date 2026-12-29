@@ -71,7 +71,6 @@ import { useStarterInsert } from './suggestionStarter';
 import type { NamedProjectApi } from '@/lib/api/projects';
 import { namedProjectId, namedProjectKey, TEMPORARY_WORKSPACE } from '@/lib/temporaryWorkspace';
 import { useAction } from '@/lib/useAction';
-import { useMountedRef } from '@/lib/useMountedRef';
 import { useWasDrawn } from '../opening';
 import {
   DeferredProjectDialog,
@@ -230,7 +229,6 @@ function TaskComposerContent({ initialRepo, userId }: { initialRepo?: string; us
     threadId: 'new-task',
     onSentElsewhere: () => setTask(''),
   });
-  const mounted = useMountedRef();
   // The draft noted before a trip to GitHub fills in when none was saved here.
   const [draft] = useState(() => {
     const saved = readNewTaskDraft(draftStore.capture().value);
@@ -294,8 +292,6 @@ function TaskComposerContent({ initialRepo, userId }: { initialRepo?: string; us
   const [effort, setEffort] = useState(draft?.effort ?? '');
   const [rewriting, setRewriting] = useState(false);
   const options = useComposerOptions(rewriting);
-  const [submitting, setSubmitting] = useState(false);
-  const [error, setError] = useState<string | null>(null);
   const attachments = useAttachments(t, config?.attachment_limits);
   const mcp = useComposerMcp(t, userId);
   const ssh = useComposerSsh();
@@ -370,7 +366,6 @@ function TaskComposerContent({ initialRepo, userId }: { initialRepo?: string; us
     userId,
     task,
     draftStore,
-    mounted,
     attachments,
     choices: {
       temporary,
@@ -390,18 +385,17 @@ function TaskComposerContent({ initialRepo, userId }: { initialRepo?: string; us
     pluginsBlocked,
     pluginBlockedReason,
     setGoalHint,
-    setSubmitting,
-    setError,
     rereadEnvironments,
     t,
   });
+  const { submitting } = send;
   const goalCommand = useGoalCommand({
     value: task,
     setValue: setTask,
     focusComposer: () => taskBox.current?.focus(),
     setHint: setGoalHint,
     onApply: send.applyGoalObjective,
-    onError: setError,
+    onError: send.fail,
     goals: takesGoals(config, runtime),
     onContext: contextCommand.open,
   });
@@ -425,7 +419,7 @@ function TaskComposerContent({ initialRepo, userId }: { initialRepo?: string; us
   useFocusOnArrival(taskBox, locked);
   const drop = useFileDrop({
     disabled: locked || busy,
-    onDrop: (files) => void attachments.addDropped(files, setError),
+    onDrop: (files) => void attachments.addDropped(files, send.fail),
   });
 
   const { leaving, goToGitHub } = useGitHubTrip({
@@ -435,7 +429,7 @@ function TaskComposerContent({ initialRepo, userId }: { initialRepo?: string; us
     returnDraft: { task, repo: temporary ? '' : repo, runtime, ...draftFields },
     saveDraft,
     repositoryDraft: () => draftFor(''),
-    setError,
+    setError: send.fail,
     t,
   });
 
@@ -738,7 +732,7 @@ function TaskComposerContent({ initialRepo, userId }: { initialRepo?: string; us
         unavailableRepo={unavailableRepo}
         disconnected={disconnected}
         loadError={loadError}
-        error={error}
+        error={send.error}
         config={config}
         refreshing={refreshing}
         refreshRepositories={refreshRepositories}

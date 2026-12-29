@@ -48,6 +48,8 @@ function hasUnnamedRows(source: string): boolean {
 describe('lists and sections that move', () => {
   it('open the details of a table row with TableDetailRow', () => {
     expect(filesWhere((text) => /<td[^>]*\bcolSpan=/.test(text))).toEqual([
+      // What went wrong for an agent, or is under way: nobody opens it.
+      'app/(agents)/admin/agents/AgentTable.tsx',
       // One cell where two columns say the same.
       'app/(agents)/admin/users/ActionComparison.tsx',
       // Lines of a timetable that are always there.

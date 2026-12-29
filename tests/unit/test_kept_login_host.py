@@ -10,11 +10,14 @@ import subprocess
 import threading
 import time
 from contextlib import nullcontext
+from dataclasses import asdict
 from types import SimpleNamespace
 from typing import TYPE_CHECKING, Any
 
 import httpx
 import pytest
+from tests.support.manager_wire import client_over
+from tests.support.sandbox_manager_stand_ins import session_descriptor
 
 import cloud_agent_host.kept_logins as host_kept
 import cloud_agent_host.supervisor.member_sessions as member_sessions
@@ -30,8 +33,7 @@ from cloud_agent_host.kept_logins import (
     take_kept_login,
     take_new_sign_in,
 )
-from cloud_agent_host.resident_launch_config import SharedResidentLaunchConfig, resident_launch
-from cloud_agent_host.sandbox_manager_client import SandboxManagerClient
+from cloud_agent_host.resident_launch_config import resident_launch
 from cloud_agent_host.session_lifecycle import SessionBusy
 from cloud_agent_host.subscription_sign_in import (
     _MARK_AFTER,
@@ -39,6 +41,7 @@ from cloud_agent_host.subscription_sign_in import (
     require_signed_in,
 )
 from cloud_agent_host.turn.shared_live_attempt import _SharedLiveAttempt
+from cloud_agent_shared.contract.manager_start import SharedResidentLaunchConfig
 from cloud_agent_shared.kept_logins import (
     KEPT_LOGIN_MARKER,
     KEPT_LOGIN_MAX_BYTES,
@@ -407,16 +410,14 @@ def test_the_kept_sign_in_crosses_to_the_sandbox_manager_and_back() -> None:
     launch = resident_launch(
         _THREAD, SharedResidentLaunchConfig(**_subscription(kept_login=_kept(), keeps_sign_in=True))
     )
-    client = SandboxManagerClient.__new__(SandboxManagerClient)
-    sent: dict[str, Any] = {}
+    sent: list[httpx.Request] = []
 
-    def request(thread_id, suffix, payload, *, timeout=None):
-        sent.update(payload)
-        return {}
+    def answer(request: httpx.Request) -> httpx.Response:
+        sent.append(request)
+        return httpx.Response(200, json=asdict(session_descriptor()))
 
-    client._shared_request = request  # type: ignore[method-assign]
-    client.ensure_shared_resident(_THREAD, token="lease", launch=launch)
-    wire = json.loads(json.dumps(sent["launch"]))
+    client_over(answer).ensure_shared_resident(_THREAD, token="lease", launch=launch)
+    wire = json.loads(sent[0].content)["launch"]
     assert wire["kept_login"] == _kept().model_dump(mode="json")
     assert wire["keeps_sign_in"] is True
     assert resident_launch(_THREAD, SharedResidentLaunchConfig(**wire)).kept_login == _kept()

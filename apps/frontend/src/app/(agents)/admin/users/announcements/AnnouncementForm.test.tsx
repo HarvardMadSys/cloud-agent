@@ -12,7 +12,7 @@ import { expectReady, expectWaiting, held, press } from '@/test/heldRequest';
 import { LanguageMenu } from '@/test/locale';
 import { openAbout } from '../../aboutTestFixtures';
 import { clearAccountDrafts } from '@/components/features/auth/accountDrafts';
-import { keepAnnouncementDraft } from '@/lib/announcementDraft';
+import { keepAnnouncementDraft, readAnnouncementDraft } from '@/lib/announcementDraft';
 import { AnnouncementForm } from './AnnouncementForm';
 
 // An announcement goes to real people, so these tests are about what must hold before one leaves:
@@ -23,11 +23,12 @@ vi.mock('@/components/providers/AuthProvider', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@/components/providers/AuthProvider')>()),
   useSignedInAccount: () => account.id,
 }));
-vi.mock('react-hot-toast', () => ({ default: { success: vi.fn() } }));
+vi.mock('react-hot-toast', () => ({ default: { success: vi.fn(), error: vi.fn() } }));
 vi.mock('@/lib/api/accountAdmin', () => ({
   previewMail: vi.fn(),
   testMail: vi.fn(),
   createMail: vi.fn(),
+  mailAudience: vi.fn(),
 }));
 
 const answer = (count: number, change: Partial<MailPreview> = {}): MailPreview => ({
@@ -80,6 +81,9 @@ beforeAll(async () => {
 });
 beforeEach(() => {
   vi.resetAllMocks();
+  vi.mocked(admin.mailAudience).mockRejectedValue(
+    new APIError('not_found', 'No such message.', 404),
+  );
   // The form opens on a ready-made message, which is previewed too.
   vi.mocked(admin.previewMail).mockResolvedValue(answer(4));
 });
@@ -90,6 +94,8 @@ afterEach(() => {
   sessionStorage.clear();
   account.id = 'lead';
 });
+
+const PAST = /That time has passed/;
 
 describe('sending', () => {
   it('sends the message shown to the people chosen, once their number is agreed to', async () => {
@@ -117,6 +123,9 @@ describe('sending', () => {
         target_admissions: ['approved', 'pending'],
       },
       null,
+      // This server has not said that it takes keys.
+      null,
+      false,
     );
     expect(toast.success).toHaveBeenCalledWith('Sending to 5 people');
   });
@@ -320,6 +329,238 @@ describe('an attempt that ended without a clear answer', () => {
     await again.answer(answer(7));
     await waitFor(() => expectReady(button('Schedule for 7 people')));
   });
+});
+
+describe('a server that takes a key for each message', () => {
+  const KNOWS: Partial<MailPreview> = { takes_request_key: true };
+  const NO_ANSWER = new APIError('NETWORK_ERROR', 'Failed to fetch');
+  const SAFE = /^An earlier attempt may already have been sent\. If it was, sending it again does/;
+  const UNSURE = /^An earlier attempt may already have been sent\. Look/;
+  const keys = () => vi.mocked(admin.createMail).mock.calls.map(([, , key]) => key);
+
+  async function begin() {
+    const written = await write();
+    vi.mocked(admin.previewMail).mockClear().mockResolvedValue(answer(4, KNOWS));
+    type('Text', 'Known');
+    await waitFor(() => expect(admin.previewMail).toHaveBeenCalledOnce());
+    await waitFor(() => expectReady(button('Send to 4 people')));
+    return written;
+  }
+  async function attempt(outcome: unknown) {
+    const { calls } = vi.mocked(admin.createMail).mock;
+    const before = calls.length;
+    if (outcome instanceof Error) vi.mocked(admin.createMail).mockRejectedValueOnce(outcome);
+    else vi.mocked(admin.createMail).mockResolvedValueOnce(outcome as MailEntry);
+    fireEvent.click(button('Send to 4 people'));
+    const said = (await question()).textContent;
+    inDialog('Send to 4 people');
+    await waitFor(() => expect(calls).toHaveLength(before + 1));
+    await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
+    return said;
+  }
+  const settled = () => waitFor(() => expectReady(button('Send to 4 people')));
+
+  it('keeps the key through a retry, an edit and a return, and says that a retry is safe', async () => {
+    await begin();
+    await attempt(NO_ANSWER);
+    expect(await screen.findByText(SAFE)).toBeInTheDocument();
+    await settled();
+    expect(await attempt(NO_ANSWER)).toContain('does not send it twice');
+    await settled();
+    type('Text', 'Edited');
+    await settled();
+    await attempt(NO_ANSWER);
+    cleanup();
+    render(<AnnouncementForm onSent={vi.fn()} />);
+    await settled();
+    expect(screen.getByText(SAFE)).toBeInTheDocument();
+    await attempt(queued(4));
+    expect(keys()).toEqual(Array(4).fill(expect.stringMatching(/^[A-Za-z0-9_-]{16,64}$/)));
+    expect(new Set(keys()).size).toBe(1);
+  });
+
+  it('keeps the key of a request whose answer nobody waited for', async () => {
+    await begin();
+    vi.mocked(admin.createMail).mockReturnValueOnce(held<MailEntry>().promise);
+    fireEvent.click(button('Send to 4 people'));
+    await question();
+    inDialog('Send to 4 people');
+    await waitFor(() => expect(admin.createMail).toHaveBeenCalledOnce());
+    cleanup();
+    render(<AnnouncementForm onSent={vi.fn()} />);
+    await settled();
+    expect(screen.getByText(SAFE)).toBeInTheDocument();
+    await attempt(queued(4));
+    expect(new Set(keys()).size).toBe(1);
+  });
+
+  it.each([
+    ['sent', toast.success, /already sent this announcement\. Nothing was sent again/],
+    ['failed', toast.error, /confirmed none of it\. Nothing was sent again/],
+  ] as const)(
+    'opens what an earlier attempt made and %s, and claims no new send',
+    async (status, say, words) => {
+      const { sent } = await begin();
+      await attempt(NO_ANSWER);
+      await settled();
+      await attempt({ ...queued(4), id: 'mail-7', status });
+      await waitFor(() => expect(sent).toHaveBeenCalledExactlyOnceWith('mail-7'));
+      expect(say).toHaveBeenCalledExactlyOnceWith(expect.stringMatching(words));
+    },
+  );
+
+  /** A scheduled send whose answer was lost, looked at again after its time. */
+  async function scheduledBefore() {
+    vi.useFakeTimers({ toFake: ['Date'], now: new Date(2026, 11, 1, 9, 0) });
+    vi.mocked(admin.previewMail).mockClear();
+    const written = await write({ at: '2026-12-01T10:00' });
+    vi.mocked(admin.previewMail).mockResolvedValue(answer(4, KNOWS));
+    type('Text', 'Known');
+    await waitFor(() => expectReady(button('Schedule for 4 people')));
+    vi.mocked(admin.createMail).mockRejectedValueOnce(NO_ANSWER);
+    fireEvent.click(button('Schedule for 4 people'));
+    await question();
+    inDialog('Schedule for 4 people');
+    expect(await screen.findByText(SAFE)).toBeInTheDocument();
+    await waitFor(() => expectReady(button('Schedule for 4 people')));
+    vi.setSystemTime(new Date(2026, 11, 1, 11, 0));
+    return written;
+  }
+
+  it('asks the server for a scheduled one whose time has passed, and makes none', async () => {
+    const { sent } = await scheduledBefore();
+    vi.mocked(admin.createMail).mockResolvedValueOnce({
+      ...queued(4),
+      id: 'mail-7',
+      status: 'sent',
+    });
+    fireEvent.click(button('Schedule for 4 people'));
+    await waitFor(() => expect(sent).toHaveBeenCalledExactlyOnceWith('mail-7'));
+    const [first, second] = vi.mocked(admin.createMail).mock.calls;
+    expect(second).toEqual([...first.slice(0, 3), true]);
+  });
+
+  it('says that its time has passed once the server knows no such message', async () => {
+    const { sent } = await scheduledBefore();
+    vi.mocked(admin.createMail).mockRejectedValueOnce(
+      new APIError('not_created', 'No earlier request created this announcement.', 404),
+    );
+    fireEvent.click(button('Schedule for 4 people'));
+    expect(await screen.findByText(PAST)).toBeInTheDocument();
+    expect(screen.queryByText(SAFE)).not.toBeInTheDocument();
+    expect(sent).not.toHaveBeenCalled();
+  });
+
+  it('takes another key for the next draft', async () => {
+    await begin();
+    await attempt(queued(4));
+    cleanup();
+    await begin();
+    await attempt(queued(4));
+    expect(new Set(keys()).size).toBe(2);
+  });
+
+  it('does not call a retry safe after an attempt without a key', async () => {
+    await write();
+    await attempt(NO_ANSWER);
+    await settled();
+    // The new release is here by now, and nothing ties the first attempt to a key.
+    vi.mocked(admin.previewMail).mockResolvedValue(answer(4, KNOWS));
+    expect(await attempt(NO_ANSWER)).not.toContain('twice');
+    await settled();
+    expect(screen.getByText(UNSURE)).toBeInTheDocument();
+    expect(keys()).toEqual([null, expect.any(String)]);
+  });
+
+  it('does not call a retry safe, nor send the key, once the server no longer takes one', async () => {
+    await begin();
+    await attempt(NO_ANSWER);
+    await settled();
+    vi.mocked(admin.previewMail).mockResolvedValue(answer(4));
+    expect(await attempt(NO_ANSWER)).not.toContain('twice');
+    await settled();
+    expect(screen.getByText(UNSURE)).toBeInTheDocument();
+    expect(keys()).toEqual([expect.any(String), null]);
+  });
+
+  it('says that an earlier version went, and that another send is another email', async () => {
+    await begin();
+    await attempt(NO_ANSWER);
+    await settled();
+    type('Text', 'Edited');
+    await settled();
+    await attempt(new APIError('request_key_reused', 'Already accepted.', 409));
+    expect(await screen.findByText(/so this one was not sent\.$/)).toBeInTheDocument();
+    await settled();
+    expect(await attempt(queued(4))).toContain('Sending this one is another email.');
+    const [first, second, third] = keys();
+    expect(second).toBe(first);
+    expect(third).not.toBe(first);
+  });
+
+  it('does not call a message sent that was cancelled since the first attempt', async () => {
+    const { sent } = await begin();
+    await attempt(NO_ANSWER);
+    await settled();
+    await attempt({ ...queued(4), status: 'cancelled' });
+    expect(await screen.findByText(/accepted and then cancelled/)).toBeInTheDocument();
+    expect(sent).not.toHaveBeenCalled();
+    expect(toast.success).not.toHaveBeenCalled();
+    await settled();
+    await attempt(queued(4));
+    expect(sent).toHaveBeenCalledOnce();
+    expect(new Set(keys()).size).toBe(2);
+  });
+
+  it('takes a doubt that the release before kept for one without a key', async () => {
+    await write();
+    cleanup();
+    const {
+      key: _key,
+      pending: _pending,
+      ...before
+    } = readAnnouncementDraft('lead') as Record<string, unknown>;
+    keepAnnouncementDraft('lead', { ...before, doubt: true });
+    vi.mocked(admin.previewMail).mockResolvedValue(answer(4, KNOWS));
+    render(<AnnouncementForm onSent={vi.fn()} />);
+    await settled();
+    expect(screen.getByText(UNSURE)).toBeInTheDocument();
+  });
+});
+
+describe('the people of each choice', () => {
+  it('are counted within the account states chosen', async () => {
+    vi.mocked(admin.mailAudience).mockResolvedValue({
+      counts: [
+        { status: 'active', admission: 'approved', count: 12 },
+        { status: 'suspended', admission: 'approved', count: 3 },
+        { status: 'active', admission: 'pending', count: 1 },
+      ],
+    });
+    await write();
+    const box = (name: string) => screen.getByRole('checkbox', { name });
+    await waitFor(() => expect(box('Approved')).toHaveAccessibleDescription('12 people'));
+    expect(box('Waiting')).toHaveAccessibleDescription('1 person');
+    expect(box('Declined')).toHaveAccessibleDescription('0 people');
+    tick('Suspended');
+    expect(box('Approved')).toHaveAccessibleDescription('15 people');
+  });
+
+  it('are said to be unknown where they cannot be read, and the form works', async () => {
+    await write();
+    expect(await screen.findByText('The number of people could not be read.')).toBeInTheDocument();
+    expect(screen.getByRole('checkbox', { name: 'Approved' })).not.toHaveAccessibleDescription();
+  });
+});
+
+it('shows who the mail comes from, where the server says so', async () => {
+  await write();
+  expect(screen.queryByText('From')).not.toBeInTheDocument();
+  vi.mocked(admin.previewMail).mockResolvedValue(
+    answer(4, { sender: 'Example Lab <agent@example.edu>' }),
+  );
+  type('Text', 'Again');
+  expect(await screen.findByText('Example Lab <agent@example.edu>')).toBeInTheDocument();
 });
 
 describe('the draft', () => {
@@ -587,7 +828,6 @@ describe('a test to oneself', () => {
 });
 
 describe('scheduling', () => {
-  const PAST = /That time has passed/;
   const LATE = /later than the server can store/;
 
   it('never sends now because a time is still missing', async () => {
@@ -612,6 +852,8 @@ describe('scheduling', () => {
       expect(admin.createMail).toHaveBeenCalledWith(
         expect.anything(),
         new Date('2999-01-01T10:00').toISOString(),
+        null,
+        false,
       ),
     );
     expect(toast.success).toHaveBeenCalledWith('Scheduled for 2 people');
@@ -624,7 +866,9 @@ describe('scheduling', () => {
     fireEvent.click(button('Send to 4 people'));
     await question();
     inDialog('Send to 4 people');
-    await waitFor(() => expect(admin.createMail).toHaveBeenCalledWith(expect.anything(), null));
+    await waitFor(() =>
+      expect(admin.createMail).toHaveBeenCalledWith(expect.anything(), null, null, false),
+    );
   });
 
   it('checks the time again at the answer, as the server measures it then', async () => {

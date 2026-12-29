@@ -90,7 +90,7 @@ async function asAdministrator(page: Page, asked: URL[], entries: object[] = ENT
           {
             key: 'agent_timeout_s',
             env: 'AGENT_TIMEOUT_S',
-            label: 'Turn time limit',
+            label: 'Longest turn',
             description: '',
             unit: 'seconds',
             default: 3600,
@@ -167,10 +167,10 @@ test.describe('at the width an administrator reads it', () => {
     await expect(page.getByRole('button', { name: 'Filter 2' })).toBeFocused();
 
     // A press anywhere on a row opens it.
-    const change = row(page, 'Changed Turn time limit');
+    const change = row(page, 'Changed Longest turn');
     await expect(change).toContainText('1 h → 2 h');
     await change.getByRole('cell').last().click();
-    const drawer = page.getByRole('dialog', { name: 'Changed Turn time limit' });
+    const drawer = page.getByRole('dialog', { name: 'Changed Longest turn' });
     await expect(drawer).toBeVisible();
     await expect(page).toHaveURL(/&entry=3$/);
     await expect(drawer.getByText('"value": 7200')).toBeHidden();
@@ -204,8 +204,8 @@ test.describe('at the width an administrator reads it', () => {
     await page.goto('/admin/audit?category=servers');
     const drawer = page.getByRole('dialog');
     const list = /\/admin\/audit\?category=servers$/;
-    const change = row(page, 'Changed Turn time limit');
-    const opener = change.getByRole('button', { name: 'Changed Turn time limit' });
+    const change = row(page, 'Changed Longest turn');
+    const opener = change.getByRole('button', { name: 'Changed Longest turn' });
     const entries = () => page.evaluate(() => window.history.length);
 
     // Pressed beside its name, and given back to it.
@@ -224,7 +224,7 @@ test.describe('at the width an administrator reads it', () => {
     await expect(page).toHaveURL(list);
     await expect(opener).toBeFocused();
     await page.goForward();
-    await expect(page.getByRole('dialog', { name: 'Changed Turn time limit' })).toBeVisible();
+    await expect(page.getByRole('dialog', { name: 'Changed Longest turn' })).toBeVisible();
     // After a reload too, the drawer's entry is one to go back past.
     await page.reload();
     await expect(drawer).toBeVisible();
@@ -255,7 +255,7 @@ test.describe('at the width an administrator reads it', () => {
     await page.goto('/admin/audit?category=servers');
     const drawer = page.getByRole('dialog');
     const list = /\/admin\/audit\?category=servers$/;
-    const opener = page.getByRole('button', { name: 'Changed Turn time limit' });
+    const opener = page.getByRole('button', { name: 'Changed Longest turn' });
     const entries = () => page.evaluate(() => window.history.length);
     await opener.click();
     await expect(page).toHaveURL(/entry=3$/);
@@ -309,7 +309,7 @@ test.describe('at the width an administrator reads it', () => {
     const asked: URL[] = [];
     await asAdministrator(page, asked);
     await page.goto('/admin/audit?category=settings&actor=lead&entry=3');
-    await expect(page.getByRole('dialog', { name: 'Changed Turn time limit' })).toBeVisible();
+    await expect(page.getByRole('dialog', { name: 'Changed Longest turn' })).toBeVisible();
     const alone = asked.find((url) => url.searchParams.get('limit') === '1');
     expect(alone?.searchParams.get('before')).toBe('4');
     // The entry is read by itself, and may be there before the row that the focus goes back to.
@@ -321,7 +321,7 @@ test.describe('at the width an administrator reads it', () => {
     );
     await expect(page.getByRole('button', { name: 'Remove the filter By' })).toBeVisible();
     await expect(page).toHaveURL(/\?category=settings&actor=lead$/);
-    await expect(page.getByRole('button', { name: 'Changed Turn time limit' })).toBeFocused();
+    await expect(page.getByRole('button', { name: 'Changed Longest turn' })).toBeFocused();
   });
 
   test('an entry closed before its list has come leaves the focus on the heading', async ({
@@ -335,13 +335,13 @@ test.describe('at the width an administrator reads it', () => {
       await route.fallback();
     });
     await page.goto('/admin/audit?category=settings&entry=3');
-    await expect(page.getByRole('dialog', { name: 'Changed Turn time limit' })).toBeVisible();
+    await expect(page.getByRole('dialog', { name: 'Changed Longest turn' })).toBeVisible();
     await expect(page.locator('[data-row]')).toHaveCount(0);
     await page.keyboard.press('Escape');
     const heading = page.getByRole('heading', { name: 'Audit log', level: 1 });
     await expect(heading).toBeFocused();
     release();
-    await expect(page.getByRole('button', { name: 'Changed Turn time limit' })).toBeVisible();
+    await expect(page.getByRole('button', { name: 'Changed Longest turn' })).toBeVisible();
     await expect(heading).toBeFocused();
   });
 
@@ -552,7 +552,7 @@ test.describe('on a phone', () => {
     const title = await page.getByRole('heading', { level: 1 }).boundingBox();
     const action = await page.getByRole('button', { name: 'Export' }).boundingBox();
     expect(action!.y).toBeLessThan(title!.y + title!.height);
-    await expect(row(page, 'Changed Turn time limit').getByRole('rowheader')).toContainText('You');
+    await expect(row(page, 'Changed Longest turn').getByRole('rowheader')).toContainText('You');
     const sideways = () =>
       page.evaluate(() => {
         const workspace = document.getElementById('agents-workspace')!;
@@ -562,8 +562,8 @@ test.describe('on a phone', () => {
       });
     expect(Math.max(...(await sideways()))).toBeLessThanOrEqual(0);
 
-    await row(page, 'Changed Turn time limit').tap();
-    const drawer = page.getByRole('dialog', { name: 'Changed Turn time limit' });
+    await row(page, 'Changed Longest turn').tap();
+    const drawer = page.getByRole('dialog', { name: 'Changed Longest turn' });
     await expect(drawer.getByText('2 h', { exact: true })).toBeVisible();
     await expect.poll(async () => (await drawer.boundingBox())!.x).toBe(0);
     expect((await drawer.boundingBox())!.width).toBe(404);

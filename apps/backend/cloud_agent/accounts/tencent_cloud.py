@@ -16,6 +16,7 @@ from typing import Any
 
 import httpx
 
+from cloud_agent.outbound.clients import outbound_sync_client
 from cloud_agent.settings import text_setting
 
 _SAFE_CODE = re.compile(r"[A-Za-z0-9_.]{1,128}")
@@ -114,7 +115,7 @@ def call_tencent_cloud(
         token=text_setting("accounts.tencent_token").strip(),
     )
     try:
-        with httpx.Client(transport=transport, timeout=10) as client:
+        with outbound_sync_client(transport=transport, timeout=10) as client:
             response = client.post(
                 f"https://{service}.tencentcloudapi.com/", content=body, headers=headers
             )

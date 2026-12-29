@@ -96,21 +96,23 @@ SIGN_IN_PROVIDER_GROUP = SettingGroup(
         ),
         Setting(
             KEY_AUTHORIZE_URL,
-            "Authorization page URL",
+            "Authorization page",
+            former_label="Authorization page URL",
             default="",
             url=True,
             https_only=True,
             check=_url,
             hint=_URL_HINT,
             description=(
-                "The provider's sign-in page. The provider must allow exactly <web app URL>"
+                "The provider's sign-in page. The provider must allow exactly <web address>"
                 f"{CALLBACK_PATH} as the redirect."
             ),
             guide="local-accounts.md#signing-in-with-another-service",
         ),
         Setting(
             KEY_TOKEN_URL,
-            "Token URL",
+            "Token address",
+            former_label="Token URL",
             default="",
             url=True,
             https_only=True,
@@ -124,7 +126,8 @@ SIGN_IN_PROVIDER_GROUP = SettingGroup(
         ),
         Setting(
             KEY_JWKS_URL,
-            "Keys URL",
+            "Keys address",
+            former_label="Keys URL",
             default="",
             url=True,
             https_only=True,
