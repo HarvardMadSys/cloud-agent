@@ -321,8 +321,24 @@ def _is_answered(rows: list[dict[str, Any]], at: int) -> bool:
     The server can summarize behind it. The message it then writes itself, to repeat the
     prompt or to go on, is a new one: the model sees it without an answer.
     """
-    later = (message["info"] for message in rows[at + 1 :])
-    return any(_finished(info) and info.get("summary") is not True for info in later)
+    return any(
+        _finished(message["info"])
+        and message["info"].get("summary") is not True
+        and not _has_calls(message)
+        for message in rows[at + 1 :]
+    )
+
+
+def _has_calls(message: dict[str, Any]) -> bool:
+    """Whether the server ran a tool for the message, and so asks the model again.
+
+    It does that for any ``finish``: some providers send ``stop`` with a tool call.
+    """
+    return any(
+        part.get("type") == "tool" and not (part.get("metadata") or {}).get("providerExecuted")
+        for part in message.get("parts") or []
+        if isinstance(part, dict)
+    )
 
 
 def visible_prompts(rows: list[dict[str, Any]]) -> list[dict[str, Any]]:

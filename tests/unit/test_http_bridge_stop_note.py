@@ -213,3 +213,22 @@ def test_a_prompt_without_parts_gets_no_note(prompt_id, monkeypatch):
     names = _names(Server("opencode", monkeypatch))
     info = {"id": "msg_empty", "role": "user", "time": {"created": 5}}
     assert names["_stopped_prompt"]([{"info": info, "parts": []}], 1, prompt_id) is None
+
+
+@pytest.mark.parametrize(
+    ("finish", "parts", "answered"),
+    [
+        ("stop", [{"type": "text", "text": "yes"}], True),
+        ("length", [{"type": "text", "text": "yes"}], True),
+        ("tool-calls", [{"type": "tool"}], False),
+        # As some providers end a tool call: the server goes on all the same.
+        ("stop", [{"type": "text", "text": "I look"}, {"type": "tool"}], False),
+        # A search that the provider ran is part of its answer.
+        ("stop", [{"type": "tool", "metadata": {"providerExecuted": True}}], True),
+        (None, [], False),
+    ],
+)
+def test_a_step_that_ran_a_tool_is_no_answer(finish, parts, answered, monkeypatch):
+    names = _names(Server("opencode", monkeypatch))
+    step = {"info": {"id": "msg_b", "role": "assistant", "finish": finish}, "parts": parts}
+    assert names["_is_answered"]([{"info": {"id": "msg_a", "role": "user"}}, step], 0) is answered
