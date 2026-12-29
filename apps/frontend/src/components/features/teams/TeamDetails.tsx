@@ -7,7 +7,7 @@ import { useEffect, useId, useRef, useState, type ReactNode } from 'react';
 import { useLocale, useT } from '@/components/providers';
 import { useSignedInAccount } from '@/components/providers/AuthProvider';
 import { SettingsGroup, SettingsRow, SettingsSection } from '@/components/ui/SettingsRows';
-import { manages, teamDetails } from '@/components/features/agents/settingsReads';
+import { manages, teamDetails } from '@/components/features/agents/accountReads';
 import { Badge } from '@/components/ui/Badge';
 import { Button } from '@/components/ui/Button';
 import { StatusText, type StatusTone } from '@/components/ui/StatusText';

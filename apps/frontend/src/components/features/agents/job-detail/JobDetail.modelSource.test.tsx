@@ -9,7 +9,7 @@ import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vite
 import { getAgentConfig, type AgentConfigApi } from '@/lib/api/agents';
 import { submitThreadMessage } from '@/lib/api/pendingMessages';
 import { JobDetail } from './JobDetail';
-import { announceModelConnectionsChanged } from '@/components/features/agents/composer/modelConnectionEvents';
+import { announceModelConnectionsChanged } from '@/lib/api/modelConnectionEvents';
 import type { AgentJob } from '@/components/features/agents/types';
 import { undeclaredEfforts } from '@/test/connectionConfig';
 import { loadPopupParts } from '@/test/popupParts';

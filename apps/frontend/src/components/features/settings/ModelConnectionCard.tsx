@@ -30,8 +30,12 @@ import { useMountedRef } from '@/lib/useMountedRef';
 
 import { canRecheck, RecheckButton, recheckFailure, type RecheckError } from './ModelRecheck';
 import { ModelRows } from './ModelStatusList';
-import { nearby, OfferedModels, type AddFailure } from './OfferedModels';
-import type { Operate } from './connectionOps';
+import {
+  nearby,
+  OfferedModels,
+  type AddFailure,
+} from '@/components/features/agents/models/OfferedModels';
+import type { Operate } from '@/components/features/agents/models/connectionOps';
 import { StatusText } from '@/components/ui/StatusText';
 
 // While an action runs, buttons are aria-disabled rather than disabled, so the one just pressed

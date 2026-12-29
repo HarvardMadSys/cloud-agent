@@ -2,9 +2,9 @@
 
 import { useT } from '@/components/providers';
 import type { ModelEffortOfferApi } from '@/lib/api/agents';
-import { AUTO_EFFORT, effortLabel } from './effort';
+import { AUTO_EFFORT, effortLabel } from '@/components/features/agents/models/effort';
 import { Picker } from './Picker';
-import { isProvidedId, isSubscriptionId } from './providedModels';
+import { isProvidedId, isSubscriptionId } from '@/components/features/agents/models/providedModels';
 
 /** Why only Auto is offered, for the source the model runs on; `''` when levels are. */
 export function autoOnlyNote(

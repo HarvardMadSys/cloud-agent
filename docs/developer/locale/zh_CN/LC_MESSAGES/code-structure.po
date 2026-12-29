@@ -1868,14 +1868,15 @@ msgstr "工作区文件和标签页、终端、记录下来的 diff、临时工�
 msgid "Trajectory view, step inspector, and the protocol and step projections"
 msgstr "轨迹视图、步骤检查器，以及协议和步骤的投影"
 
-#: ../developer/code-structure.md:486
+#: ../developer/code-structure.md:511
 msgid ""
 "Feature areas such as `context/`, `environment/`, `fork/`, `goal/`, "
-"`mcp/` and `skills/` follow the same rule. The top level keeps what "
-"several folders share: `types.ts`, the job and conversation records, and "
-"the read and push providers. Tests sit next to the module they test."
+"`mcp/`, `models/` and `skills/` follow the same rule. The top level keeps"
+" what several folders share: `types.ts`, the job and conversation "
+"records, and the read and push providers. Tests sit next to the module "
+"they test."
 msgstr ""
-"`context/`、`environment/`、`fork/`、`goal/`、`mcp/` 和 `skills/` "
+"`context/`、`environment/`、`fork/`、`goal/`、`mcp/`、`models/` 和 `skills/` "
 "这些功能区也照此组织。顶层只放几个目录共用的东西：`types.ts`、任务和对话记录，以及读取和推送 provider。测试和被测模块放在一起。"
 
 #: ../developer/code-structure.md:384

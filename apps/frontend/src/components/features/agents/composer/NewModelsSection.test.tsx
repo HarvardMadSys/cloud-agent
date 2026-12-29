@@ -5,7 +5,7 @@ import { useState } from 'react';
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
-import { DISMISSED_KEPT_MODELS } from '@/components/features/settings/newModels';
+import { DISMISSED_KEPT_MODELS } from '@/components/features/agents/models/newModels';
 import {
   addConnectionModel,
   CHECK_LIMIT,

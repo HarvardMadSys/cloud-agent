@@ -11,7 +11,7 @@ import {
   type ModelChoice,
 } from './modelSource';
 import type { SubscriptionPlanState } from './planSignIn';
-import { sourceMode, type ComposerMode } from './providedModels';
+import { sourceMode, type ComposerMode } from '@/components/features/agents/models/providedModels';
 import type { PreTaskSignInTarget } from '../workspace/PreTaskSignInDialog';
 import type { useStartModel } from './useStartModel';
 
