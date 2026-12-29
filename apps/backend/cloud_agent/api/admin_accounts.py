@@ -87,6 +87,7 @@ async def list_accounts(
     q: str | None = Query(None, max_length=320),
     sort: Literal["created", "last_login"] = Query("created"),
     team: str | None = Query(None, min_length=1, max_length=128),
+    admin: bool | None = Query(None, description="Only administrators, or only the others."),
     _admin: str = Depends(verify_admin_access),
 ) -> AdminAccountsResponse:
     """One page of accounts, newest first, filtered and searched, with counts per state."""
@@ -99,6 +100,7 @@ async def list_accounts(
         query=q,
         sort=sort,
         team_id=team,
+        is_admin=admin,
     )
     return AdminAccountsResponse(
         accounts=await _listed(accounts, records),

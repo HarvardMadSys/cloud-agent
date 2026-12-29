@@ -45286,6 +45286,24 @@
             }
           },
           {
+            "description": "Only administrators, or only the others.",
+            "in": "query",
+            "name": "admin",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "boolean"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Only administrators, or only the others.",
+              "title": "Admin"
+            }
+          },
+          {
             "in": "header",
             "name": "authorization",
             "required": false,

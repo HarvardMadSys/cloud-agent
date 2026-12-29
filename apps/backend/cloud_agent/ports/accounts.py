@@ -381,13 +381,14 @@ class LocalAccountRepository(AccountBroadcasts, AccountTeams, Protocol):
         query: str | None = None,
         sort: str = "created",
         team_id: str | None = None,
+        is_admin: bool | None = None,
     ) -> tuple[list[AccountRecord], int]:
         """Return one page of accounts and the filtered total.
 
         ``sort`` is ``created`` (newest first, the default) or ``last_login``
         (most recently signed in first, never-signed-in last), as
         HybridInference's account list sorts. ``team_id`` keeps the team's
-        active members only.
+        active members only, ``is_admin`` the administrators or the others.
         """
         ...
 
