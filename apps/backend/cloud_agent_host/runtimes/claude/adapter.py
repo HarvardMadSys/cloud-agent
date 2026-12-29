@@ -27,7 +27,6 @@ from ..base import (
     RuntimeMCPConfig,
     SubscriptionBaseUrl,
     compat_launch,
-    first_party,
     metered_cli_url,
 )
 from ..events import (
@@ -118,6 +117,7 @@ class ClaudeCodeRuntime(AgentRuntime):
 
     name = CLAUDE_CODE.name
     binary = "claude"
+    vendor_host = "api.anthropic.com"
     definition = CLAUDE_CODE
 
     #: The ``system`` subtypes stored as milestones. An allowlist, so a counter a CLI
@@ -150,8 +150,20 @@ class ClaudeCodeRuntime(AgentRuntime):
         }
     )
 
+    #: The window the CLI assumes under ``CLAUDE_CODE_DISABLE_1M_CONTEXT``.
+    ASSUMED_CONTEXT_WINDOW = 200_000
+    #: The CLI compacts 33,000 tokens before its window is full, and its own instructions and
+    #: tools take 20,000 or more. Told a window under this, it would compact every few messages,
+    #: or at every one. A model with less is compacted when its provider refuses a request, as
+    #: is one of an unknown size.
+    MIN_COMPACT_WINDOW = 100_000
+    #: A size the CLI's instructions and an answer hardly fit in is taken for a wrong one.
+    MIN_CONTEXT_WINDOW = 32_000
+
     def __init__(self, *, clock: Callable[[], float] | None = None) -> None:
         """Start with nothing reported and no block being written."""
+        #: The model's size as its provider lists it, where that is less than the CLI assumes.
+        self._listed_window: int | None = None
         self._reported: set[str] = set()
         self._reported_held = HeldOutput("unknown records")
         #: The CLI's own session id, from its ``init`` event.
@@ -182,6 +194,7 @@ class ClaudeCodeRuntime(AgentRuntime):
         config_dir: str | None = None,
         resume_session_id: str | None = None,
         cli_version: str | None = None,
+        context_length: int | None = None,
     ) -> tuple[list[str], dict[str, str]]:
         """The resident invocation: prompts arrive on stdin, not argv.
 
@@ -200,7 +213,7 @@ class ClaudeCodeRuntime(AgentRuntime):
             )
         anthropic_url = "" if subscription else self.inference_base_url(model_base_url)
         translated = isinstance(model_base_url, MessagesViaChatUrl)
-        vendor = subscription or first_party(CLAUDE_CODE.name, anthropic_url)
+        vendor = subscription or self.first_party(anthropic_url)
         # From 2.1.337 any process the session starts finds a socket and token in its
         # environment, and could put a message into the conversation that the model
         # takes for a teammate's request. An older CLI ignores the setting.
@@ -309,6 +322,7 @@ class ClaudeCodeRuntime(AgentRuntime):
         # The pinned CLI assumes a 1M window for a model id it does not know, and would
         # compact only near it, past what most upstreams take.
         env["CLAUDE_CODE_DISABLE_1M_CONTEXT"] = "1"
+        env.update(self._window_env(context_length))
         # Every tool up front, except on Anthropic's own API: the CLI otherwise defers most
         # behind a tool search, which the helper refuses and an unknown model may never run.
         if not vendor:
@@ -334,6 +348,31 @@ class ClaudeCodeRuntime(AgentRuntime):
                 reasoning_effort=reasoning_effort,
             )
         return argv, env
+
+    def _window_env(self, length: int | None) -> dict[str, str]:
+        """What makes the CLI compact before ``length`` tokens are full, and remember that size.
+
+        The CLI takes the first name for a model it does not know, and only the second for one
+        it does. A size from the assumed one up changes nothing.
+        """
+        if length is None or not self.MIN_CONTEXT_WINDOW <= length < self.ASSUMED_CONTEXT_WINDOW:
+            return {}
+        self._listed_window = length
+        if length < self.MIN_COMPACT_WINDOW:
+            return {}
+        names = ("CLAUDE_CODE_MAX_CONTEXT_TOKENS", "CLAUDE_CODE_AUTO_COMPACT_WINDOW")
+        return dict.fromkeys(names, str(length))
+
+    def _context_window_fields(self, event: dict[str, Any]) -> dict[str, Any]:
+        """The context window each model of this query ran under, when reported.
+
+        The CLI reports the window it assumes, which can be more than the model has. All of
+        them ran the granted model.
+        """
+        windows = reported_context_windows(event.get("modelUsage"))
+        if windows and self._listed_window:
+            windows = {name: min(size, self._listed_window) for name, size in windows.items()}
+        return {"context_windows": windows} if windows else {}
 
     @classmethod
     def _mcp_endpoints(cls, config: RuntimeMCPConfig) -> dict[str, dict[str, Any]]:
@@ -722,7 +761,7 @@ class ClaudeCodeRuntime(AgentRuntime):
                         "api_error_status": event.get("api_error_status"),
                         "text": text,
                         **usage_fields,
-                        **_context_window_fields(event),
+                        **self._context_window_fields(event),
                     },
                     text=2000,
                 ),
@@ -736,7 +775,7 @@ class ClaudeCodeRuntime(AgentRuntime):
                 "num_turns": event.get("num_turns"),
                 # Observability only: nothing trusts a number the agent computed.
                 "reported_cost_usd": event.get("total_cost_usd"),
-                **_context_window_fields(event),
+                **self._context_window_fields(event),
             },
         )
 
@@ -787,12 +826,6 @@ def _background_task_end(event: dict[str, Any]) -> NormalizedEvent | None:
     if isinstance(tool_use_id, str) and tool_use_id:
         payload["tool_use_id"] = tool_use_id[:BACKGROUND_TASK_ID_CHARS]
     return NormalizedEvent(LIFECYCLE, payload)
-
-
-def _context_window_fields(event: dict[str, Any]) -> dict[str, Any]:
-    """The context window each model of this query ran under, when reported."""
-    windows = reported_context_windows(event.get("modelUsage"))
-    return {"context_windows": windows} if windows else {}
 
 
 def _summary_anchor(subtype: str, event: dict[str, Any]) -> str | None:

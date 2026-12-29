@@ -44,6 +44,7 @@ from tests.unit.test_shared_session_supervisor import (
 )
 
 from cloud_agent_host.container.sandbox import KATA_RUNTIME
+from cloud_agent_host.harness_event import HarnessEvent
 from cloud_agent_host.manager_api.models import SharedTurnRequest
 from cloud_agent_host.observe.guest_observer import GuestObserverCursor
 from cloud_agent_host.observe.member_resources import CheckpointSchedule
@@ -1276,7 +1277,7 @@ class _StreamedTurn(QuestionlessTurn, _Turn):
         self.finished = threading.Event()
 
     def lines(self):
-        yield SimpleNamespace(event_type="message", payload={"text": "on it"}, raw_line="on it")
+        yield HarnessEvent(event_type="message", payload={"text": "on it"}, raw_line="on it")
         self.finished.wait(timeout=_HELD_S)
 
     def interrupt(self) -> None:
@@ -1600,7 +1601,7 @@ def test_a_stopping_group_is_included_in_the_exact_host_rule_check():
     manager, supervisor = _running_group()
     set_flags(supervisor.state.members["athr_source"], stopping=True)
 
-    assert supervisor.guard_network() == []
+    assert supervisor.guard_network().stopped == []
 
     assert manager.host_rule_checks == 1
     assert manager.host_rule_running == [[_spec()]]

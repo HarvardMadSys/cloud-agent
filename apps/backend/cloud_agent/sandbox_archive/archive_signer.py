@@ -20,6 +20,7 @@ from urllib.parse import parse_qs, urlsplit
 
 from botocore.exceptions import BotoCoreError, ClientError
 
+from cloud_agent.domain.errors import Refused
 from cloud_agent.sandbox_archive.sandbox_archive import regional_s3_client
 from cloud_agent.schemas.archive_requests import ARCHIVE_REQUEST_EXPIRES_S
 
@@ -40,8 +41,15 @@ class ArchiveStorageUnavailable(RuntimeError):
     """S3 could not be asked, or refused the control plane's own request."""
 
 
-class ArchiveVersioningDisabled(RuntimeError):
+class ArchiveVersioningDisabled(Refused):
     """The archive bucket does not keep object versions, so no write is signed."""
+
+    def __init__(self) -> None:
+        super().__init__(
+            "conflict",
+            "archive_versioning_disabled",
+            "The archive bucket must keep object versions before archives are written.",
+        )
 
 
 class _S3Client(Protocol):
@@ -105,13 +113,7 @@ class ArchiveSigner:
             for name, value in request.headers.items()
         }
 
-    def sign(
-        self,
-        policy: SandboxArchivePolicy,
-        request: SigningRequest,
-        *,
-        expires_in: int = ARCHIVE_REQUEST_EXPIRES_S,
-    ) -> SignedRequest:
+    def sign(self, policy: SandboxArchivePolicy, request: SigningRequest) -> SignedRequest:
         """Presign one request and return it with every header its signature covers."""
         client = self._client_for(policy)
         self._signing.headers = None
@@ -119,7 +121,7 @@ class ArchiveSigner:
             url = client.generate_presigned_url(
                 ClientMethod=request.client_method,
                 Params=request.params,
-                ExpiresIn=expires_in,
+                ExpiresIn=ARCHIVE_REQUEST_EXPIRES_S,
                 HttpMethod=request.http_method,
             )
             captured: dict[str, str] | None = self._signing.headers
@@ -140,7 +142,10 @@ class ArchiveSigner:
                 raise ArchiveStorageUnavailable(f"the signed header {name} has no value")
             headers[name] = captured[name]
         return SignedRequest(
-            method=request.http_method, url=url, headers=headers, expires_in=expires_in
+            method=request.http_method,
+            url=url,
+            headers=headers,
+            expires_in=ARCHIVE_REQUEST_EXPIRES_S,
         )
 
     def require_versioning(self, policy: SandboxArchivePolicy) -> None:
@@ -164,7 +169,7 @@ class ArchiveSigner:
             reuse = VERSIONING_RECHECK_S if enabled else VERSIONING_REFUSAL_RECHECK_S
             if self._clock() - checked_at < reuse:
                 if not enabled:
-                    raise ArchiveVersioningDisabled("archive bucket versioning is not enabled")
+                    raise ArchiveVersioningDisabled
                 return
         owner = (
             {"ExpectedBucketOwner": policy.expected_bucket_owner}
@@ -182,4 +187,4 @@ class ArchiveSigner:
             # Only the current policy's answer is worth keeping.
             self._versioning = {identity: (enabled, self._clock())}
         if not enabled:
-            raise ArchiveVersioningDisabled("archive bucket versioning is not enabled")
+            raise ArchiveVersioningDisabled

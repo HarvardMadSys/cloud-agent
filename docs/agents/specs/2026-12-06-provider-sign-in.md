@@ -26,7 +26,7 @@ token naming the person's account there. That account is linked to exactly one a
   signed in. It is approved at once when **Approve new accounts** is on; otherwise the approval
   policy applies as to any verified account. Creating it needs public sign-up on (the
   administrator's switch: nothing is mailed, so no mail transport is needed), counts against
-  the sign-up limits, and is refused in a browser already holding its five accounts.
+  hourly and daily limits per address of its own, and is refused in a browser already holding its five accounts.
 - **An account is linked to it**: that account signs in, with the same refusals a password
   sign-in gives (suspended, deleted).
 - **From Account settings**, a signed-in account can link the provider account it then signs in
@@ -53,11 +53,13 @@ another provider can implement it:
 2. **Token exchange.** The control plane posts JSON `{code, code_verifier, client_id,
    redirect_uri}` to the token URL and gets `{"access_token": <JWT>, "token_type": "Bearer",
    "expires_in": n}`. A 4xx answer other than 408 and 429 means the provider declined the code;
-   anything else without a token is an outage.
+   a 403 with `{"detail": {"error": {"type": "account_unavailable"}}}` means it declined the
+   person's account; anything else without a token is an outage.
 3. **Verification.** The token is an RS256 JWT whose key the keys URL publishes as a JWKS, by
    `kid`: an RSA signing key of at least 2048 bits. It must carry `iss` equal to the configured
    issuer, `aud` equal to the client id, `sub`, `iat` and `exp`. The keys are cached for five
-   minutes and fetched again for a `kid` the cache does not have, at most every 30 seconds.
+   minutes and fetched again for a `kid` the cache does not have, at most every 30 seconds. When the keys
+   URL is down, cached keys up to an hour old are used.
 
 Nothing secret is shared: the client is public and PKCE binds the code to the control plane's
 verifier; the token's signature is checked with the provider's published key.
@@ -79,7 +81,10 @@ verifier; the token's signature is checked with the provider's published key.
   phone are re-read, so an unlink or suspension that commits first is seen.
 - A deleted account keeps its link, as it keeps its other identifiers: Continue is refused as a
   password sign-in is, and resuming the account brings the link back with it. Erasing the
-  account frees the provider account to create a new one.
+  account frees the provider account to create a new one. Linking from another account moves the
+  link from one its owner closed, when that account had no other identifier and no work and no
+  administrator had rejected or revoked it: the person has then proven both accounts. Who closed it
+  is read from the audit row of the closing, so accounts closed by earlier releases count too.
 - Changing the issuer setting orphans every existing link: their owners sign in another way and
   link again.
 - Migration `0140_provider_sign_in` only widens check constraints. Its downgrade refuses while a

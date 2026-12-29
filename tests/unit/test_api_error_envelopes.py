@@ -10,6 +10,7 @@ import pytest
 from fastapi import FastAPI, HTTPException
 from fastapi.responses import JSONResponse
 from httpx import ASGITransport, AsyncClient
+from tests.support.refusals import raises_http
 
 from cloud_agent.api import (
     _stream_slots,
@@ -152,7 +153,7 @@ def test_a_refused_stream_says_when_to_retry(monkeypatch: pytest.MonkeyPatch) ->
 
 async def test_a_limited_sign_in_says_when_to_retry(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(model_sign_in, "start_sign_in", AsyncMock(side_effect=SignInLimitReached))
-    with pytest.raises(HTTPException) as refused:
+    with raises_http() as refused:
         await model_sign_in.start_model_sign_in(
             user={"user_id": "owner-1"}, store=SimpleNamespace()
         )

@@ -38,7 +38,7 @@ def test_member_replacement_reaps_pidfile_group_and_every_same_uid_leftover(monk
         calls.append((list(argv), kwargs))
         return SimpleNamespace(returncode=0, stdout=b'{"status":0,"stderr":""}\n' * 2, stderr=b"")
 
-    monkeypatch.setattr(manager, "exec_capture", fake_exec)
+    monkeypatch.setattr(manager.commands, "exec_capture", fake_exec)
     login = member_login_dir(0, "athr_shared")
 
     manager.reap_member_processes(

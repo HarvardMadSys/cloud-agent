@@ -63,7 +63,6 @@ const ALLOWED: Record<keyof typeof PARTS, Record<string, string>> = {
   facts: {
     'app/(agents)/admin/settings/ReviewChangesDialog.tsx': 'a value before and after a change',
     'app/(agents)/admin/users/ConnectedCredentials.tsx': 'two short figures under a credential',
-    'app/(agents)/admin/audit/AuditRowDetails.tsx': 'a row of values that are links and code',
     'app/(agents)/admin/hosts/SshKeyFacts.tsx': 'a key and a list of keys, each under its label',
     'components/features/agents/trajectory/OverviewStrip.tsx':
       'one figure, whose label only a screen reader needs',
@@ -76,7 +75,7 @@ const ALLOWED: Record<keyof typeof PARTS, Record<string, string>> = {
     'app/(agents)/admin/AdminPage.tsx': 'the part',
     'app/(agents)/admin/AdminNoticePlace.tsx': 'the notices under a page, as wide as it',
     'app/(agents)/admin/AdminSessionOutage.tsx': 'a page drawn before the console is',
-    'app/(agents)/SectionOutline.tsx': 'the outline of a page whose code is not here yet',
+    'app/(agents)/admin/AdminOutline.tsx': 'the outline of a page whose code is not here yet',
   },
   stale: {
     'app/(agents)/admin/ReadNotice.tsx': 'the part',

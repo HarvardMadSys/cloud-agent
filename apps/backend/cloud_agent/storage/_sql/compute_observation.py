@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from typing import Any
 
-from cloud_agent.storage._sql.hosts import release_covered_sandboxes
+from cloud_agent.storage._sql.hosts import lock_and_release_covered_sandboxes
 
 TERMINAL_STATES = frozenset({"terminated", "absent"})
 
@@ -57,4 +57,4 @@ async def release_terminated_groups(conn: Any, allocation_id: str) -> None:
         )
     ]
     if hosts:
-        await release_covered_sandboxes(conn, hosts)
+        await lock_and_release_covered_sandboxes(conn, hosts)

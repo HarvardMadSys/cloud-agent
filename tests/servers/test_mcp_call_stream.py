@@ -227,6 +227,8 @@ async def test_a_tool_denied_after_the_catalogue_was_read_is_not_called(
     [
         ({"credential_version": 2}, "renewed", None),
         ({"capability_revision": 2}, "GitHub-secret", None),
+        # Another sign-in, perhaps to another account: the call stays with the token of its own.
+        ({"credential_version": 2, "oauth_generation": 1}, "GitHub-secret", None),
         ({"url": "http://127.0.0.1:10/mcp", "config_revision": 2}, None, "was changed"),
         ({"authorization_epoch": 2}, None, "was changed"),
         ({"enabled": False}, None, "right to use this connection ended"),
@@ -234,7 +236,17 @@ async def test_a_tool_denied_after_the_catalogue_was_read_is_not_called(
         ("turn", None, "right to use this connection ended"),
         ("database", None, "could not be read again"),
     ],
-    ids=["token", "tools", "address", "authorization", "disabled", "deleted", "turn", "database"],
+    ids=[
+        "token",
+        "tools",
+        "sign-in",
+        "address",
+        "authorization",
+        "disabled",
+        "deleted",
+        "turn",
+        "database",
+    ],
 )
 async def test_the_rest_of_a_long_answer_needs_the_right_to_the_server_as_it_is_now(
     client, store, monkeypatch, change, secret, refusal
@@ -252,8 +264,8 @@ async def test_the_rest_of_a_long_answer_needs_the_right_to_the_server_as_it_is_
                 )
             else:
                 store.connections[7].update(change)
-            if secret == "renewed":
-                store.connections[7]["access_token_ciphertext"] = mcp_cipher().encrypt(secret)
+            if "credential_version" in change:
+                store.connections[7]["access_token_ciphertext"] = mcp_cipher().encrypt("renewed")
             try:
                 used.append(await kwargs["secret_in_force"]())
             except TransportError as exc:

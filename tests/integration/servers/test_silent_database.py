@@ -8,6 +8,7 @@ from typing import TYPE_CHECKING
 
 import asyncpg
 import pytest
+from tests.support.background_loops import end_loops, start_loop
 from tests.support.db import db_config
 
 from cloud_agent import settings
@@ -86,9 +87,7 @@ async def test_a_saved_setting_arrives_although_the_database_went_silent(
     repository = Storage(pool).settings
     await settings.initialize_settings(repository)
     loops = BackgroundLoops()
-    task = loops.start(
-        "settings_task", lambda: settings.synchronize_settings(repository), asyncio.create_task
-    )
+    start_loop(loops, "settings_task", lambda: settings.synchronize_settings(repository))
     try:
         await sleep(0.2)
         database.vanish()
@@ -101,9 +100,7 @@ async def test_a_saved_setting_arrives_although_the_database_went_silent(
                     await sleep(0.02)
         assert settings._revision == revision
     finally:
-        loops.stop()
-        task.cancel()
-        await asyncio.gather(task, return_exceptions=True)
+        await end_loops(loops)
         pool.terminate()
         settings.reset_settings()
         await direct.close()

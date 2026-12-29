@@ -35,6 +35,7 @@ from cloud_agent.application.terminal_coordination import resume_settled_termina
 from cloud_agent.application.turn_stop import interrupt_stopped_turn
 from cloud_agent.domain.execution import RUNNING, TERMINAL_STATES
 from cloud_agent.domain.source_control import REPO_PATTERN
+from cloud_agent.goals.controller import start_goal
 from cloud_agent.goals.models import GOAL_REPORT_RUNTIMES, GOAL_UNSUPPORTED, GoalConflict
 from cloud_agent.logging_utils import get_logger
 from cloud_agent.schemas.conversations import (
@@ -66,6 +67,7 @@ from cloud_agent.schemas.resources import (
 from cloud_agent.source_control.source_control_runtime import (
     SourceControlRuntime,  # noqa: TC001 — FastAPI resolves it.
 )
+from cloud_agent_shared import log_context
 
 if TYPE_CHECKING:
     from cloud_agent.domain.execution import JobRow
@@ -138,6 +140,7 @@ async def create_agent_job(
         app_credentials=app_credentials,
         client_request_id=idempotency_key,
     )
+    log_context.add(job_id=job["id"], thread_id=job.get("thread_id"))
     return _job_response(job)
 
 
@@ -359,6 +362,7 @@ async def _set_agent_thread_archived(
     )
     if result is None:
         raise typed_error(404, "not_found", f"No such agent job: {job_id}")
+    log_context.add(job_id=job_id, thread_id=result["thread_id"])
     return AgentThreadArchiveResponse(
         thread_id=result["thread_id"],
         archived=archived,
@@ -399,6 +403,7 @@ async def rename_agent_thread(
     )
     if result is None:
         raise typed_error(404, "not_found", f"No such agent job: {job_id}")
+    log_context.add(job_id=job_id, thread_id=result["thread_id"])
     return AgentThreadRenameResponse(**result)
 
 
@@ -418,19 +423,11 @@ async def _set_agent_thread_pinned(
     )
     if result is None:
         raise typed_error(404, "not_found", f"No such agent job: {job_id}")
+    log_context.add(job_id=job_id, thread_id=result["thread_id"])
     return AgentThreadPinResponse(
         thread_id=result["thread_id"],
         pinned=pinned,
         pinned_at=_iso(result["pinned_at"]),
-    )
-
-
-def _goal_conflict_error() -> HTTPException:
-    """A goal write made against a revision the goal has already moved past."""
-    return typed_error(
-        409,
-        "goal_revision_conflict",
-        "This goal changed while you were editing it. Reload and try again.",
     )
 
 
@@ -443,6 +440,7 @@ async def _require_goal_support(
     )
     if state is None:
         raise no_such_thread_error(thread_id)
+    log_context.add(thread_id=thread_id)
     if state["runtime"] not in GOAL_REPORT_RUNTIMES:
         raise typed_error(400, "goal_unsupported", GOAL_UNSUPPORTED)
 
@@ -463,13 +461,14 @@ async def _goal_to_change(
     )
     if state is None:
         raise no_such_thread_error(thread_id)
+    log_context.add(thread_id=thread_id)
     goal: dict[str, Any] | None = state["goal"]
     if goal is None:
         raise typed_error(
             409, "goal_missing", "This conversation has had its goal cleared. Set a new one first."
         )
     if body is not None and body.revision not in (None, int(state["revision"])):
-        raise _goal_conflict_error()
+        raise GoalConflict
     return goal
 
 
@@ -486,11 +485,38 @@ async def get_agent_goal(
     )
     if state is None:
         raise no_such_thread_error(thread_id)
+    log_context.add(thread_id=thread_id)
     return GoalResponse(
         thread_id=thread_id,
         goal=_goal_view(state["goal"]),
         revision=int(state["revision"]),
     )
+
+
+async def _started_goal(
+    store: _JobsStorage,
+    thread_id: str,
+    goal: dict[str, Any],
+    owners: Any,
+    source_control: SourceControlRuntime | None,
+) -> dict[str, Any]:
+    """Queue the first round of ``goal``, just written, and return the goal as that left it."""
+    await start_goal(
+        store=store,
+        thread_id=thread_id,
+        github_app=None if source_control is None else source_control.github,
+        owners=owners,
+    )
+    try:
+        # A cleared goal is another request's doing, and this one wrote what it was asked to.
+        return await store.goals.get_goal(thread_id=thread_id) or goal
+    except Exception:
+        logger.warning(
+            "agent_goal_reread_failed",
+            extra={"event": "agent_goal_reread_failed", "thread_id": thread_id},
+            exc_info=True,
+        )
+        return goal
 
 
 @router.put("/threads/{thread_id}/goal", response_model=GoalResponse)
@@ -499,6 +525,8 @@ async def set_agent_goal(
     body: GoalRequest,
     user: dict[str, Any] = Depends(require_agent_owner),
     store: _JobsStorage | None = Depends(get_storage),
+    owners: Any = Depends(get_owner_directory),
+    source_control: SourceControlRuntime | None = Depends(get_source_control),
 ) -> GoalResponse:
     """Create, replace or edit the conversation's completion condition.
 
@@ -511,15 +539,12 @@ async def set_agent_goal(
     """
     job_store = require_store(store)
     await _require_goal_support(job_store, thread_id, user)
-    try:
-        goal = await job_store.goals.set_goal(
-            thread_id=thread_id,
-            user_id=user["user_id"],
-            goal=body.goal,
-            expected_revision=body.revision,
-        )
-    except GoalConflict as exc:
-        raise _goal_conflict_error() from exc
+    goal = await job_store.goals.set_goal(
+        thread_id=thread_id,
+        user_id=user["user_id"],
+        goal=body.goal,
+        expected_revision=body.revision,
+    )
     if goal is None:
         raise no_such_thread_error(thread_id)
     logger.info(
@@ -532,6 +557,8 @@ async def set_agent_goal(
             "max_rounds": goal["max_rounds"],
         },
     )
+    if goal["state"] == "active":
+        goal = await _started_goal(job_store, thread_id, goal, owners, source_control)
     return _goal_response(thread_id, goal)
 
 
@@ -550,7 +577,7 @@ async def pause_agent_goal(
             thread_id=thread_id, revision=int(goal["revision"]), reason="user"
         )
         if paused is None:
-            raise _goal_conflict_error()
+            raise GoalConflict
         goal = paused
     logger.info(
         "agent_goal_paused_by_owner",
@@ -565,6 +592,8 @@ async def resume_agent_goal(
     body: GoalRevisionRequest | None = None,
     user: dict[str, Any] = Depends(require_agent_owner),
     store: _JobsStorage | None = Depends(get_storage),
+    owners: Any = Depends(get_owner_directory),
+    source_control: SourceControlRuntime | None = Depends(get_source_control),
 ) -> GoalResponse:
     """Start a paused goal moving again, and record the obligation to schedule.
 
@@ -582,12 +611,13 @@ async def resume_agent_goal(
         thread_id=thread_id, user_id=user["user_id"], revision=int(goal["revision"])
     )
     if resumed is None:
-        raise _goal_conflict_error()
+        raise GoalConflict
     logger.info(
         "agent_goal_resumed",
         extra={"event": "agent_goal_resumed", "thread_id": thread_id},
     )
-    return _goal_response(thread_id, resumed)
+    started = await _started_goal(job_store, thread_id, resumed, owners, source_control)
+    return _goal_response(thread_id, started)
 
 
 @router.delete("/threads/{thread_id}/goal", response_model=GoalClearedResponse)
@@ -602,19 +632,17 @@ async def clear_agent_goal(
     One that has moved past ``revision`` since is refused with a 409.
     """
     job_store = require_store(store)
-    try:
-        cleared = await job_store.goals.clear_goal(
-            thread_id=thread_id,
-            user_id=user["user_id"],
-            expected_revision=body.revision if body is not None else None,
-        )
-    except GoalConflict as exc:
-        raise _goal_conflict_error() from exc
+    cleared = await job_store.goals.clear_goal(
+        thread_id=thread_id,
+        user_id=user["user_id"],
+        expected_revision=body.revision if body is not None else None,
+    )
     state = await job_store.goals.get_thread_goal_state(
         user_id=user["user_id"], thread_id=thread_id
     )
     if state is None:
         raise no_such_thread_error(thread_id)
+    log_context.add(thread_id=thread_id)
     logger.info(
         "agent_goal_cleared",
         extra={"event": "agent_goal_cleared", "thread_id": thread_id, "cleared": cleared},

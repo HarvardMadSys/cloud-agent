@@ -20,3 +20,5 @@ class HarnessEvent:
     event_type: str
     payload: dict[str, Any] = field(default_factory=dict)
     raw_line: str | None = None
+    #: When it happened, on the host's monotonic clock; None for "as it is read".
+    mono: float | None = None

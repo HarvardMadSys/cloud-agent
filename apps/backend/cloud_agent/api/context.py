@@ -6,7 +6,7 @@ import asyncio
 from datetime import UTC, date, datetime, time, timedelta
 from typing import TYPE_CHECKING, Annotated, Any, Protocol
 
-from fastapi import APIRouter, Depends, HTTPException, Path, Query, Response
+from fastapi import APIRouter, Depends, HTTPException, Path, Query
 from pydantic import BaseModel, ConfigDict, Field
 
 from cloud_agent.api._owner_auth import require_agent_owner
@@ -14,6 +14,7 @@ from cloud_agent.api._project_filter import (  # noqa: TC001 — FastAPI resolve
     ProjectIdFilter,
     TemporaryFilter,
 )
+from cloud_agent.api._sensitive_routes import never_cached
 from cloud_agent.api.deps import get_storage, require_store
 from cloud_agent.api.errors import typed_error
 from cloud_agent.api.owner_usage import resolve_period, usage_unavailable
@@ -55,6 +56,7 @@ from cloud_agent.logging_utils import get_logger
 from cloud_agent.ports.admin_queries import UsageQueryTooLarge, UsageQueryUnavailable
 from cloud_agent.usage.usage_batches import owner_usage
 from cloud_agent.usage.usage_range import RangePreset  # noqa: TC001 — FastAPI resolves it.
+from cloud_agent_shared import log_context
 from cloud_agent_shared.storable_fields import DbBigint
 
 if TYPE_CHECKING:
@@ -73,12 +75,7 @@ class _ContextStorage(Protocol):
     admin_usage: AdminUsageQueries
 
 
-def _no_store(response: Response) -> None:
-    """An owner's context must not outlive the read."""
-    response.headers["Cache-Control"] = "no-store"
-
-
-router = APIRouter(prefix="/v1/agent", tags=["context"], dependencies=[Depends(_no_store)])
+router = APIRouter(prefix="/v1/agent", tags=["context"], dependencies=[Depends(never_cached)])
 
 
 @router.get("/jobs/{job_id}/thread/context", response_model=ThreadContextView)
@@ -94,6 +91,7 @@ async def get_thread_context(
     )
     if result is None:
         raise typed_error(404, "not_found", f"No thread for {job_id}")
+    log_context.add(job_id=job_id, thread_id=result.get("thread_id"))
     # Tens of milliseconds of CPU at 50 turns of 1,000 requests, read every 5 s, so it leaves
     # the event loop.
     return await asyncio.to_thread(
@@ -118,6 +116,7 @@ async def get_thread_context_timing(
     )
     if result is None:
         raise _not_found(job_id)
+    log_context.add(job_id=job_id, thread_id=result.get("thread_id"))
     # Off the event loop, as the view above.
     return await asyncio.to_thread(assemble_timing, result["attempts"])
 
@@ -141,6 +140,7 @@ async def get_thread_context_dna(
     )
     if bands is None:
         raise _not_found(job_id)
+    log_context.add(job_id=job_id)
     return bands
 
 
@@ -185,6 +185,7 @@ async def get_thread_context_commands(
         raise typed_error(422, "invalid_cursor", str(error)) from None
     if page is None:
         raise _not_found(job_id)
+    log_context.add(job_id=job_id)
     return CommandExecutions.model_validate(page)
 
 
@@ -225,6 +226,7 @@ async def get_request_composition(
     )
     if result is None:
         raise _not_found(job_id)
+    log_context.add(job_id=job_id)
     return result
 
 
@@ -247,6 +249,7 @@ async def get_event_content(
     )
     if row is None:
         raise _not_found(job_id)
+    log_context.add(job_id=job_id)
     total = int(row["total_chars"] or 0)
     end = offset + len(row["text"] or "")
     return EventContent(

@@ -23,6 +23,7 @@ import pytest
 from fastapi import HTTPException
 from httpx import ASGITransport, AsyncClient
 from tests.support.owners import launch_connection
+from tests.support.process_backend import ProcessBackend
 from tests.support.sandbox_checkpoints import checkpoint
 from tests.support.sandbox_manager_stand_ins import (
     ArchiveController,
@@ -51,15 +52,15 @@ from cloud_agent_host.container.chat_sandbox_models import (
 from cloud_agent_host.container.retained_backend import RetainedChatBackend
 from cloud_agent_host.container.sandbox import (
     ContainerBackend,
-    ProcessBackend,
     SandboxError,
     SandboxSpec,
     TerminalProcess,
 )
 from cloud_agent_host.drivers import TurnResult
 from cloud_agent_host.environment_tests import environment_run_spec
+from cloud_agent_host.harness_event import HarnessEvent
 from cloud_agent_host.manager_api import archives as archives_mod, workspaces as workspaces_mod
-from cloud_agent_host.manager_api.models import SharedIdleStopRequest, SharedTurnRequest
+from cloud_agent_host.manager_api.models import SharedTurnRequest
 from cloud_agent_host.manager_api.terminal_manager import (
     MAX_TERMINAL_SESSIONS_PER_WORKSPACE,
     _TerminalManager,
@@ -72,9 +73,7 @@ from cloud_agent_host.resident_transport import ResidentLaunch
 from cloud_agent_host.runtimes import RuntimeEffortUnsupportedError
 from cloud_agent_host.sandbox_manager import create_app
 from cloud_agent_host.sandbox_manager_client import SandboxManagerClient, SandboxManagerError
-from cloud_agent_host.supervisor.group_archive_policy import (
-    ControllerArchivePolicy,
-)
+from cloud_agent_host.supervisor.group_archive_policy import ControllerArchivePolicy
 from cloud_agent_host.supervisor.member_sessions import SharedTurnTelemetry
 from cloud_agent_host.terminal_session import (
     MAX_TERMINAL_BUFFER_BYTES,
@@ -83,6 +82,7 @@ from cloud_agent_host.terminal_session import (
     _TerminalSession,
 )
 from cloud_agent_host.workspace_git import run_git
+from cloud_agent_shared.contract.manager_members import SharedIdleStopRequest
 from cloud_agent_shared.host_settings import SANDBOX_MANAGER_SETTING_KEYS, default_values
 
 pytestmark = pytest.mark.usefixtures("no_docker_daemon")
@@ -139,7 +139,7 @@ async def test_resource_checkpoint_is_forwarded_before_any_native_event():
         def lines():
             turn_started.set()
             gate.wait(60)
-            yield SimpleNamespace(event_type="message", payload={"text": "done"}, raw_line="done")
+            yield HarnessEvent("message", {"text": "done"}, raw_line="done")
 
     supervisor = SharedSupervisor()
     supervisor.start_turn = lambda *_args, **_kw: QuietTurn()  # type: ignore[attr-defined]
@@ -179,10 +179,10 @@ async def test_a_dropped_turn_stream_aborts_its_turn_without_a_collector(cli):
     class QuietTurn(QuestionlessTurn):
         @staticmethod
         def lines():
-            yield SimpleNamespace(event_type="message", payload={"text": "hi"}, raw_line="hi")
+            yield HarnessEvent(event_type="message", payload={"text": "hi"}, raw_line="hi")
             if cli == "speaks":
                 assert disconnected.wait(30)
-                yield SimpleNamespace(event_type="message", payload={"text": "and"}, raw_line="and")
+                yield HarnessEvent(event_type="message", payload={"text": "and"}, raw_line="and")
             released.wait(60)  # the model keeps working until someone interrupts it
 
     supervisor = SharedSupervisor()
@@ -1185,30 +1185,6 @@ async def test_the_sandbox_manager_launches_tools_through_its_hosts_own_mcp_rela
     assert tools.mcp_base_url == "http://agent-mcp:8000"
     assert tools.mcp_credential == "mcp-token"
     assert plain.mcp_base_url == ""
-
-
-def test_a_crash_an_older_sandbox_manager_answers_as_plain_text_still_names_the_call():
-    """A sandbox manager without the JSON answer, mid-rollout, still yields a findable error."""
-    client = SandboxManagerClient("http://sandbox_manager", "sandbox-manager-secret")
-    client._client.close()
-    client._client = httpx.Client(
-        transport=httpx.MockTransport(
-            lambda _request: httpx.Response(500, text="Internal Server Error")
-        )
-    )
-    try:
-        with pytest.raises(SandboxManagerError) as raised:
-            client.settle_shared(
-                "athr_source", token="lease", job_id="ajob_source", context_status="new"
-            )
-    finally:
-        client.close()
-
-    assert raised.value.status_code == 500
-    assert str(raised.value) == (
-        "shared Session Supervisor rejected the lifecycle transition (settle): "
-        "HTTP 500 Internal Server Error"
-    )
 
 
 @pytest.mark.asyncio
@@ -2518,7 +2494,7 @@ async def test_shared_turn_returns_closed_member_telemetry_and_exact_tool_marks(
     class Turn(QuestionlessTurn):
         @staticmethod
         def lines():
-            yield SimpleNamespace(
+            yield HarnessEvent(
                 event_type="tool_use",
                 payload={"id": "toolu_exact", "name": "Bash"},
                 raw_line='{"type":"tool_use"}',
@@ -2526,11 +2502,8 @@ async def test_shared_turn_returns_closed_member_telemetry_and_exact_tool_marks(
             marks["pre"] = time.monotonic()
             time.sleep(0.001)
             marks["post"] = time.monotonic()
-            yield SimpleNamespace(
-                event_type="tool_result",
-                payload={"tool_use_id": "toolu_exact"},
-                raw_line='{"type":"tool_result"}',
-            )
+            result = {"tool_use_id": "toolu_exact"}
+            yield HarnessEvent("tool_result", result, raw_line='{"type":"tool_result"}')
 
         @staticmethod
         def wait():

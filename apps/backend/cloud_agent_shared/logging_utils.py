@@ -1,12 +1,23 @@
-"""The log formats both deployment units emit: JSON, and text with its fields."""
+"""The one logging setup of both deployment units, and its formats: JSON, and text with fields."""
 
 from __future__ import annotations
 
 import json
 import logging
+import os
 import re
 from datetime import UTC, datetime
-from typing import Any
+from typing import TYPE_CHECKING, Any
+
+from cloud_agent_shared import log_context
+
+if TYPE_CHECKING:
+    from collections.abc import Callable
+
+ENV_LOG_LEVEL = "AGENT_LOG_LEVEL"
+
+#: ``json`` renders one JSON object per record; anything else keeps the text format.
+ENV_LOG_FORMAT = "AGENT_LOG_FORMAT"
 
 #: Attributes the stdlib puts on every record, read off a real one so that a
 #: newer interpreter's additions count too.
@@ -60,11 +71,17 @@ _TEXT_SKIPPED = frozenset({"color_message"})
 _BARE_VALUE = re.compile(r"[^\s\"'=]+")
 
 
+#: Each id a message names, with its value.
+_NAMED_ID = re.compile(rf"(?<![\w-])({'|'.join(log_context.LogIds.__annotations__)})=([\w-]+)")
+
+
 class TextLogFormatter(logging.Formatter):
     """The text format, followed by the record's ``extra`` fields as ``key=value``.
 
     A value that would not split unambiguously is printed as JSON. ``event`` is
-    left out when it repeats the message, and so is a field the message names.
+    left out when it repeats the message, and so is a field the message names. An
+    id is left out only if the message has it with the same value, because an
+    access line's message contains the query string its caller chose.
     """
 
     def __init__(self) -> None:
@@ -79,14 +96,20 @@ class TextLogFormatter(logging.Formatter):
 
     def formatMessage(self, record: logging.LogRecord) -> str:
         """Return the text line with the record's ``extra`` fields appended."""
-        line = super().formatMessage(record)
+        # uvicorn ends its message about an unhandled error with a newline.
+        line = super().formatMessage(record).rstrip("\n")
+        named_ids = set(_NAMED_ID.findall(record.message))
         fields = [
             f"{key}={_text_value(value)}"
             for key, value in record.__dict__.items()
             if key not in _RECORD_ATTRS
             and key not in _TEXT_SKIPPED
             and not (key == "event" and value == record.message)
-            and f"{key}=" not in record.message
+            and (
+                (key, str(value)) not in named_ids
+                if key in log_context.LogIds.__annotations__
+                else f"{key}=" not in record.message
+            )
         ]
         return f"{line} {' '.join(fields)}" if fields else line
 
@@ -114,3 +137,33 @@ def adopt_uvicorn_loggers() -> None:
         adopted = logging.getLogger(name)
         adopted.handlers.clear()
         adopted.propagate = True
+
+
+def configure_process_logging(
+    url_filter: Callable[[logging.LogRecord], bool],
+    level: str | None = None,
+    log_format: str | None = None,
+) -> logging.StreamHandler[Any] | None:
+    """Give an entrypoint's process one log handler, uvicorn's lines and the work's ids included.
+
+    ``url_filter`` cuts each URL HTTPX logs to what a log may hold. ``level`` and ``log_format``
+    default to the environment's; an unknown format falls back to text and says so. A root logger
+    that already has handlers keeps its own setup, uvicorn's loggers keep theirs, and the answer
+    is ``None``. An entrypoint that starts uvicorn itself passes it ``log_config=None``, or uvicorn
+    takes its loggers back.
+    """
+    logging.getLogger("httpx").addFilter(url_filter)
+    resolved = (level or os.environ.get(ENV_LOG_LEVEL) or "INFO").upper()
+    requested = (log_format or os.environ.get(ENV_LOG_FORMAT) or "text").strip().lower()
+    handler = logging.StreamHandler()
+    handler.setFormatter(JsonLogFormatter() if requested == "json" else TextLogFormatter())
+    handler.addFilter(log_context.add_to_line)
+    logging.basicConfig(level=resolved, handlers=[handler])
+    installed = handler in logging.getLogger().handlers
+    if installed:
+        adopt_uvicorn_loggers()
+    if requested not in {"text", "json"}:
+        logging.getLogger(__name__).warning(
+            "unrecognised %s=%r; logging as text", ENV_LOG_FORMAT, requested
+        )
+    return handler if installed else None

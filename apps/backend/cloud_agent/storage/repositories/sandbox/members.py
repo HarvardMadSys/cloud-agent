@@ -122,6 +122,7 @@ async def _interrupt_turn(
     detail: str | None,
     idle_timeout_seconds: float,
     native_session_id: str | None,
+    prompt_sent: bool,
 ) -> ThreadSandboxRow | None:
     """End an admitted turn whose agent was cut short, keeping its chat; ``None`` if it cannot.
 
@@ -144,8 +145,10 @@ async def _interrupt_turn(
         )
         if ended is None:
             return None
-        # The history may lack this prompt, or hold it: a Fork of the chat has it counted.
-        await _number_turn(conn, thread_id, ended["job_id"])
+        # The history may lack a prompt that was sent, or hold it: a Fork of the chat has it
+        # counted. One that never was is not in it, and takes no place there.
+        if prompt_sent:
+            await _number_turn(conn, thread_id, ended["job_id"])
         await conn.execute(
             ABANDON_THREAD_SANDBOX_GROUP_SQL,
             ended["sandbox_id"],
@@ -153,6 +156,7 @@ async def _interrupt_turn(
             False,
             detail,
             thread_id,
+            None,
             None,
         )
         # Kept where the turn's end cannot replace it: the runner may die before it reports one, and
@@ -656,12 +660,13 @@ class MemberLifecycleMixin(SandboxRepositoryBase, SandboxRepository):
         lost: bool,
         detail: str | None,
         idle_timeout_seconds: float,
+        unused_start_seq: int | None = None,
         checkpoint_valid: bool | None = None,
         interrupted: bool = False,
         native_session_id: str | None = None,
     ) -> ThreadSandboxRow | None:
         async with self._pool.acquire() as conn, conn.transaction():
-            if lost and interrupted:
+            if interrupted:
                 kept = await _interrupt_turn(
                     conn,
                     thread_id=thread_id,
@@ -672,6 +677,7 @@ class MemberLifecycleMixin(SandboxRepositoryBase, SandboxRepository):
                     detail=detail,
                     idle_timeout_seconds=idle_timeout_seconds,
                     native_session_id=native_session_id,
+                    prompt_sent=lost,
                 )
                 if kept is not None:
                     return kept
@@ -718,6 +724,7 @@ class MemberLifecycleMixin(SandboxRepositoryBase, SandboxRepository):
                 detail,
                 thread_id,
                 checkpoint_valid,
+                unused_start_seq,
             )
             if group_state == "lost" and not lost:
                 # Its checkpoint is invalid, so the queued turns behind this one can never run.

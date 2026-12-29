@@ -66,7 +66,7 @@ _CLIENT_REQUEST_CONSTRAINT = "uq_agent_pending_messages_client_request"
 _PAUSE_FOR_ENDING = {"failed": QUEUE_PAUSED_FAILED, "cancelled": QUEUE_PAUSED_STOPPED}
 
 _SEND_NOW_TARGET_ENDED = (
-    "Send now was not delivered because the target turn ended before taking the message."
+    "The target turn ended before it was known whether it took the message sent now."
 )
 
 
@@ -914,7 +914,7 @@ class PostgresPendingMessageRepository(PendingMessageRepository):
         async with self._pool.acquire() as conn:
             rows = await conn.fetch(
                 f"""
-                SELECT p.id, p.revision,
+                SELECT p.id, p.thread_id, p.revision,
                        CASE WHEN {_TARGET_ENDED_SQL} THEN 'target_ended'
                             WHEN {_without_host_sql("$1")} THEN 'claim_timeout'
                             ELSE 'given_back' END AS reason
@@ -942,6 +942,7 @@ class PostgresPendingMessageRepository(PendingMessageRepository):
         return [
             {
                 "message_id": str(row["id"]),
+                "thread_id": str(row["thread_id"]),
                 "revision": int(row["revision"]),
                 "reason": str(row["reason"]),
             }

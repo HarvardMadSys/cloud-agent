@@ -40,6 +40,11 @@ RETRY_AFTER_SECONDS = 5
 #: backend's crash, not accepting connections, idle timeout, no slot left.
 _SESSION_REFUSED = frozenset({"57P01", "57P02", "57P03", "57P05", "53300"})
 
+#: The SQLSTATE of a write on a server that takes none: a standby during a failover, or one set to
+#: read-only. A write inside one of this service's own read-only transactions, which would be a
+#: bug, has the same state; the warning's traceback names it.
+_READ_ONLY = "25006"
+
 #: The one class 08 state that can be the client's own malformed message.
 _PROTOCOL_VIOLATION = "08P01"
 
@@ -64,7 +69,7 @@ _CONNECTING = "asyncpg.connect_utils"
 
 
 def database_unavailable(exc: BaseException) -> bool:
-    """Whether ``exc``, or an error it was explicitly raised from, is the database out of reach."""
+    """Whether ``exc``, or an error it was explicitly raised from, is an outage of the database."""
     seen: set[int] = set()
     current: BaseException | None = exc
     while current is not None and id(current) not in seen:
@@ -79,7 +84,7 @@ def _out_of_reach(exc: BaseException) -> bool:
     if isinstance(exc, asyncpg.PostgresError):
         state = exc.sqlstate or ""
         return (state.startswith("08") and state != _PROTOCOL_VIOLATION) or (
-            state in _SESSION_REFUSED
+            state in _SESSION_REFUSED or state == _READ_ONLY
         )
     if isinstance(exc, asyncpg.InterfaceError):
         # Not "released back to the pool": that is a caller's bug, and stays a 500.

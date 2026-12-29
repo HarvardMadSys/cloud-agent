@@ -7,7 +7,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { APIError } from '@/lib/utils/errors';
 import { deferred } from '@/test/deferred';
 
-import type { AdminView } from './adminKept';
+import { emptyAdminAnswers, type AdminView, type LeftPages } from './adminKept';
 import { changeUnderWay } from './changeUnderWay';
 import { useCursorPages } from './useCursorPages';
 
@@ -424,6 +424,72 @@ describe('useCursorPages', () => {
       error: 'Try again',
       stale: true,
       moreError: 'Still out of reach',
+    });
+  });
+
+  describe('left with later pages', () => {
+    /** The same selection each time, with what the last visit left. */
+    function visits() {
+      const onDenied = () => {};
+      let kept: LeftPages<Page> | null = null;
+      const first = vi.fn<First>().mockResolvedValue(page(['a'], 'c1'));
+      const next = vi.fn(async (cursor: string) =>
+        cursor === 'c1' ? page(['b'], 'c2') : page(['c']),
+      );
+      const visit = () => {
+        const view: AdminView<Page> = {
+          ...viewOf(first, page(['a'], 'c1')),
+          left: {
+            last: () => kept,
+            keep: (pages) => void (kept = pages),
+            forget: () => void (kept = null),
+          },
+        };
+        return renderHook(() =>
+          useCursorPages({
+            first: view,
+            next,
+            merge: (previous, more) => ({ ...more, rows: [...previous.rows, ...more.rows] }),
+            onDenied,
+          }),
+        );
+      };
+      return { visit, first, next, kept: () => kept };
+    }
+
+    it('opens with all of them again, also when it was left before they were read again', async () => {
+      const { visit, first, next } = visits();
+      const one = visit();
+      await waitFor(() => expect(one.result.current.reading).toBe(false));
+      await act(() => one.result.current.loadMore());
+      one.unmount();
+
+      visit().unmount();
+      first.mockResolvedValueOnce(page(['new', 'a'], 'c1'));
+      const two = visit();
+      expect(two.result.current.page).toEqual(page(['a', 'b'], 'c2'));
+      await act(() => two.result.current.loadMore());
+      // The rows on screen were read again, and then the page after them.
+      expect(two.result.current.page).toEqual(page(['new', 'a', 'b', 'c']));
+      expect(next.mock.calls.slice(-2).map(([cursor]) => cursor)).toEqual(['c1', 'c2']);
+    });
+
+    it('opens with the first alone after a reload, or once access was refused', async () => {
+      const { visit, kept } = visits();
+      const one = visit();
+      await waitFor(() => expect(one.result.current.reading).toBe(false));
+      await act(() => one.result.current.loadMore());
+      act(() => one.result.current.reload());
+      await waitFor(() => expect(one.result.current.page).toEqual(page(['a'], 'c1')));
+      one.unmount();
+      expect(kept()).toBeNull();
+
+      const two = visit();
+      await waitFor(() => expect(two.result.current.reading).toBe(false));
+      await act(() => two.result.current.loadMore());
+      act(() => emptyAdminAnswers());
+      two.unmount();
+      expect(kept()).toBeNull();
     });
   });
 });

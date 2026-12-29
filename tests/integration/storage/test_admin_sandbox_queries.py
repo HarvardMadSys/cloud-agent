@@ -20,11 +20,11 @@ from tests.unit.test_sandbox_resource_protocol import sample
 
 from cloud_agent.domain.cursors import decode_cursor
 from cloud_agent.schemas.admin_sandboxes import (
-    SANDBOX_TRAJECTORY_MEMBER_LIMIT,
+    SANDBOX_HISTORY_MEMBER_LIMIT,
     SandboxCursor,
-    SandboxTrajectoryCursor,
+    SandboxHistoryCursor,
     sandbox_cursor_scope,
-    sandbox_trajectory_cursor_scope,
+    sandbox_history_cursor_scope,
 )
 from cloud_agent.storage.repositories.admin.sandboxes import PostgresAdminSandboxQueries
 from cloud_agent.storage.repositories.sandbox import observation_chunks
@@ -155,7 +155,7 @@ async def test_stale_host_removal_only_changes_audited_inventory_visibility(
         audit = await conn.fetchval(
             "SELECT details FROM agent_admin_audit_log WHERE action='agent.sandbox.archive'"
         )
-        trajectory = await conn.fetchval(
+        history = await conn.fetchval(
             "SELECT details FROM agent_sandbox_events "
             "WHERE sandbox_id='asbx_stale_host' AND event_type='admin_inventory_archived'"
         )
@@ -165,7 +165,7 @@ async def test_stale_host_removal_only_changes_audited_inventory_visibility(
     group_after.pop("updated_at")
     assert group_after == group_before
     assert json.loads(audit)["stale_host_removal"] is True
-    assert json.loads(trajectory)["stale_host_removal"] is True
+    assert json.loads(history)["stale_host_removal"] is True
     assert await archive_request(ledger_store, "asbx_stale_host", archived=False) == "accepted"
 
 
@@ -436,7 +436,7 @@ async def test_all_states_and_detail_include_safe_current_members(ledger_db, led
 
 
 async def test_every_reader_shows_one_group_alike(ledger_db, ledger_store):
-    """The list, its live inventory, the detail and the trajectory, on a filled row."""
+    """The list, its live inventory, the detail and the history, on a filled row."""
     origin = await seed(ledger_db, ledger_store, "asbx_alike")
     historical = await _create_job(ledger_store, user_id=origin["user_id"], repo=origin["repo"])
     await member(ledger_db, "asbx_alike", origin, 0)
@@ -472,10 +472,10 @@ async def test_every_reader_shows_one_group_alike(ledger_db, ledger_store):
 
     queries = ledger_store.admin_sandboxes
     detail = await queries.detail("asbx_alike")
-    trajectory = await queries.trajectory("asbx_alike", cursor=None, limit=10)
+    history = await queries.history("asbx_alike", cursor=None, limit=10)
     listed = await queries.list_sandboxes(cursor=None, limit=10, state="all", include_archived=True)
     live = await queries.inventory.read(cursor=None, state="all", include_archived=True, limit=10)
-    assert detail is not None and trajectory is not None
+    assert detail is not None and history is not None
 
     def shown(sandbox):
         values = sandbox.model_dump()
@@ -492,7 +492,7 @@ async def test_every_reader_shows_one_group_alike(ledger_db, ledger_store):
     assert unset == {"last_incident", "last_incident_at"}
     assert expected["title"] == "Shown title" and expected["host_status"] == "online"
     assert expected["member_count"] == 1 and expected["terminal_count"] == 2
-    assert shown(trajectory.sandbox) == expected and trajectory.member_history_count == 2
+    assert shown(history.sandbox) == expected and history.member_history_count == 2
     assert [shown(sandbox) for sandbox in live.sandboxes] == [expected]
     # The list alone names the newest incident.
     [row] = [shown(sandbox) for sandbox in listed.sandboxes]
@@ -500,18 +500,18 @@ async def test_every_reader_shows_one_group_alike(ledger_db, ledger_store):
     assert row == {name: value for name, value in expected.items() if name not in unset}
 
 
-async def test_trajectory_pages_stably_with_member_history_and_retained_tombstones(
+async def test_history_pages_stably_with_member_history_and_retained_tombstones(
     ledger_db, ledger_store
 ):
-    origin = await seed(ledger_db, ledger_store, "asbx_trajectory")
+    origin = await seed(ledger_db, ledger_store, "asbx_history")
     historical = await _create_job(ledger_store, user_id=origin["user_id"], repo=origin["repo"])
-    await member(ledger_db, "asbx_trajectory", origin, 0)
-    await member(ledger_db, "asbx_trajectory", historical, None)
+    await member(ledger_db, "asbx_history", origin, 0)
+    await member(ledger_db, "asbx_history", historical, None)
     async with ledger_db.acquire() as conn:
-        await conn.execute("UPDATE agent_sandboxes SET state='stopping' WHERE id='asbx_trajectory'")
-        await conn.execute("UPDATE agent_sandboxes SET state='stopped' WHERE id='asbx_trajectory'")
+        await conn.execute("UPDATE agent_sandboxes SET state='stopping' WHERE id='asbx_history'")
+        await conn.execute("UPDATE agent_sandboxes SET state='stopped' WHERE id='asbx_history'")
 
-    first = await ledger_store.admin_sandboxes.trajectory("asbx_trajectory", cursor=None, limit=2)
+    first = await ledger_store.admin_sandboxes.history("asbx_history", cursor=None, limit=2)
     assert first is not None and len(first.events) == 2
     assert [event.id for event in first.events] == sorted(
         [event.id for event in first.events], reverse=True
@@ -527,24 +527,20 @@ async def test_trajectory_pages_stably_with_member_history_and_retained_tombston
     assert any(item.resident_slot_id is None for item in first.members)
     cursor = decode_cursor(
         first.next_cursor,
-        SandboxTrajectoryCursor,
-        sandbox_trajectory_cursor_scope("asbx_trajectory"),
+        SandboxHistoryCursor,
+        sandbox_history_cursor_scope("asbx_history"),
     )
     assert cursor is not None
 
     # Archive creates newer events, but continuation remains fixed to the
     # snapshot selected by the first page.
-    assert await archive_request(ledger_store, "asbx_trajectory") == "accepted"
-    second = await ledger_store.admin_sandboxes.trajectory(
-        "asbx_trajectory", cursor=cursor, limit=100
-    )
+    assert await archive_request(ledger_store, "asbx_history") == "accepted"
+    second = await ledger_store.admin_sandboxes.history("asbx_history", cursor=cursor, limit=100)
     assert second is not None
     assert all(event.id <= cursor.snapshot_id for event in second.events)
     assert not ({event.id for event in first.events} & {event.id for event in second.events})
 
-    archived = await ledger_store.admin_sandboxes.trajectory(
-        "asbx_trajectory", cursor=None, limit=100
-    )
+    archived = await ledger_store.admin_sandboxes.history("asbx_history", cursor=None, limit=100)
     assert archived is not None and archived.sandbox.archived_at is not None
     assert any(event.event_type == "admin_inventory_archived" for event in archived.events)
     async with ledger_db.acquire() as conn:
@@ -552,19 +548,17 @@ async def test_trajectory_pages_stably_with_member_history_and_retained_tombston
             """
             UPDATE agent_sandboxes
             SET state='lost', deletion_state='deleted', deleted_at=NOW(),
-                deletion_archive_key='s3://sandbox-archive-bucket/trajectory.tar',
+                deletion_archive_key='s3://sandbox-archive-bucket/history.tar',
                 deletion_sha256=$1, deletion_size_bytes=4096
-            WHERE id='asbx_trajectory'
+            WHERE id='asbx_history'
             """,
             "a" * 64,
         )
     inventory = await ledger_store.admin_sandboxes.list_sandboxes(
         cursor=None, limit=100, state="all"
     )
-    assert "asbx_trajectory" not in {sandbox.id for sandbox in inventory.sandboxes}
-    tombstone = await ledger_store.admin_sandboxes.trajectory(
-        "asbx_trajectory", cursor=None, limit=100
-    )
+    assert "asbx_history" not in {sandbox.id for sandbox in inventory.sandboxes}
+    tombstone = await ledger_store.admin_sandboxes.history("asbx_history", cursor=None, limit=100)
     assert tombstone is not None
     assert tombstone.sandbox.archived_at is not None
     assert tombstone.sandbox.deleted_at is not None
@@ -577,11 +571,11 @@ async def test_trajectory_pages_stably_with_member_history_and_retained_tombston
     assert "PRIVATE" not in tombstone.model_dump_json()
 
 
-async def test_trajectory_bounds_member_history_and_keeps_origin_first(ledger_db, ledger_store):
+async def test_history_bounds_member_history_and_keeps_origin_first(ledger_db, ledger_store):
     origin = await seed(ledger_db, ledger_store, "asbx_many_members")
     await member(ledger_db, "asbx_many_members", origin, 0)
     historical_thread_ids = [
-        f"athr_historical_{index:03d}" for index in range(SANDBOX_TRAJECTORY_MEMBER_LIMIT)
+        f"athr_historical_{index:03d}" for index in range(SANDBOX_HISTORY_MEMBER_LIMIT)
     ]
     async with ledger_db.acquire() as conn:
         await conn.executemany(
@@ -609,15 +603,15 @@ async def test_trajectory_bounds_member_history_and_keeps_origin_first(ledger_db
             [(thread_id, origin["user_id"], START) for thread_id in historical_thread_ids],
         )
 
-    trajectory = await ledger_store.admin_sandboxes.trajectory(
+    history = await ledger_store.admin_sandboxes.history(
         "asbx_many_members", cursor=None, limit=100
     )
 
-    assert trajectory is not None
-    assert trajectory.member_history_count == SANDBOX_TRAJECTORY_MEMBER_LIMIT + 1
-    assert trajectory.member_history_truncated is True
-    assert len(trajectory.members) == SANDBOX_TRAJECTORY_MEMBER_LIMIT
-    assert trajectory.members[0].thread_id == origin["thread_id"]
+    assert history is not None
+    assert history.member_history_count == SANDBOX_HISTORY_MEMBER_LIMIT + 1
+    assert history.member_history_truncated is True
+    assert len(history.members) == SANDBOX_HISTORY_MEMBER_LIMIT
+    assert history.members[0].thread_id == origin["thread_id"]
 
 
 async def test_admin_stop_survives_running_heartbeats_and_clears_on_confirmation(
@@ -1459,7 +1453,7 @@ async def test_every_projection_names_the_host_as_the_servers_page_does(ledger_d
     for page in (running.sandboxes, every.sandboxes, inventory.sandboxes):
         assert {row.id: (row.host, row.physical_host) for row in page} == expected
     detail = await queries.detail("asbx_named")
-    trajectory = await queries.trajectory("asbx_named", cursor=None, limit=10)
-    assert detail is not None and trajectory is not None
-    for sandbox in (detail.sandbox, trajectory.sandbox):
+    history = await queries.history("asbx_named", cursor=None, limit=10)
+    assert detail is not None and history is not None
+    for sandbox in (detail.sandbox, history.sandbox):
         assert (sandbox.host, sandbox.physical_host) == expected["asbx_named"]

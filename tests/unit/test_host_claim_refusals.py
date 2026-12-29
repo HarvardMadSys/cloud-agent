@@ -3,6 +3,7 @@
 # ruff: noqa: F811 -- imported pytest fixtures remain parameters
 from __future__ import annotations
 
+import logging
 import time
 from typing import Any
 
@@ -101,7 +102,7 @@ def test_a_cap_below_the_tick_never_waits_less_than_the_tick():
     assert host_control.CLAIM_REFUSAL_BACKOFF_CAP_S == 60.0
 
 
-def test_the_claim_loop_backs_off_and_names_the_reason(service, monkeypatch, capsys):
+def test_the_claim_loop_backs_off_and_names_the_reason(service, monkeypatch, caplog):
     """Three refusals, then an empty queue: longer waits, one report, one recovery line."""
     _identity, backend, _released = service
     answers: list[Any] = [_refusal(body=_UNCONFIGURED)] * 3 + [None]
@@ -116,6 +117,7 @@ def test_the_claim_loop_backs_off_and_names_the_reason(service, monkeypatch, cap
 
     monkeypatch.setattr(host_service, "claim_payload", claim)
     monkeypatch.setattr(time, "sleep", sleeps.append)
+    caplog.set_level(logging.INFO, logger="cloud_agent_host.runner")
 
     served = host_service.run_forever(
         base_url="http://control",
@@ -129,8 +131,9 @@ def test_the_claim_loop_backs_off_and_names_the_reason(service, monkeypatch, cap
     assert served == 0
     assert answers == []
     assert sleeps[:3] == [5.0, 10.0, 20.0], "each refusal waits twice as long"
-    err = capsys.readouterr().err
-    assert err.count("claim refused: 503 Service Unavailable (workspace_unavailable)") == 1
-    assert "The retained sandbox manager credential is not configured." in err
-    assert "claims accepted again after 3 refused" in err
-    assert "claim failed unexpectedly" not in err
+    said = [record.getMessage() for record in caplog.records]
+    [refused] = [line for line in said if line.startswith("claim refused: ")]
+    assert "503 Service Unavailable (workspace_unavailable)" in refused
+    assert "The retained sandbox manager credential is not configured." in refused
+    assert "claims accepted again after 3 refused" in said
+    assert "claim failed unexpectedly" not in caplog.text

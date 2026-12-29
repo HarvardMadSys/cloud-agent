@@ -13,6 +13,7 @@ from cloud_agent.storage._sql.fences import (
     lock_running_attempt,
 )
 from cloud_agent.storage._sql.sandbox import (
+    FILES_READY_SQL,
     WORKSPACE_READY_SQL,
     fence_sandbox_start,
     read_terminal_control_route,
@@ -34,17 +35,25 @@ class WorkspaceMixin(SandboxRepositoryBase, SandboxRepository):
 
     @override
     async def thread_workspace_ready(self, *, thread_id: str) -> bool:
+        return await self._member_is(WORKSPACE_READY_SQL, thread_id)
+
+    @override
+    async def thread_files_ready(self, *, thread_id: str) -> bool:
+        return await self._member_is(FILES_READY_SQL, thread_id)
+
+    async def _member_is(self, ready: str, thread_id: str) -> bool:
         async with self._pool.acquire() as conn:
-            ready = await conn.fetchval(
-                f"""
-                SELECT {WORKSPACE_READY_SQL}
-                FROM agent_thread_sandbox_memberships m
-                JOIN agent_sandboxes g ON g.id = m.sandbox_id
-                WHERE m.thread_id = $1
-                """,
-                thread_id,
+            return bool(
+                await conn.fetchval(
+                    f"""
+                    SELECT {ready}
+                    FROM agent_thread_sandbox_memberships m
+                    JOIN agent_sandboxes g ON g.id = m.sandbox_id
+                    WHERE m.thread_id = $1
+                    """,
+                    thread_id,
+                )
             )
-        return bool(ready)
 
     @override
     async def host_advertises(self, *, host: str, capability: str) -> bool:

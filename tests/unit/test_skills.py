@@ -230,6 +230,25 @@ async def test_selection_checks_combined_instruction_size():
         await resolve_skills(store, user_id="owner", skill_ids=[0, 1, 2])
 
 
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("limit", "value", "reason"),
+    [
+        ("skill_max_selected", 2, "You have 3 default skills, and a task can use at most 2"),
+        ("skill_max_selection_bytes", 20, "The instructions of your default skills must total"),
+    ],
+)
+async def test_defaults_over_a_limit_lowered_since_say_where_to_turn_some_off(
+    monkeypatch, limit, value, reason
+):
+    """The user chose no skill, so being told to select fewer would not help."""
+    rows = [{"id": i, "instructions": "x" * 10, "default_enabled": True} for i in range(3)]
+    store = SimpleNamespace(select_skills=AsyncMock(return_value=rows))
+    monkeypatch.setattr(f"cloud_agent.skills.selection.{limit}", lambda: value)
+    with pytest.raises(SkillError, match=f"{reason}.*Turn some off in Settings"):
+        await resolve_skills(store, user_id="owner", skill_ids=None)
+
+
 def test_prompt_without_a_selection_is_unchanged_and_a_selection_replaces_prior_ones():
     assert prompt_with_skills("Fix this", None) == "Fix this"
     empty = prompt_with_skills("Fix this", [])

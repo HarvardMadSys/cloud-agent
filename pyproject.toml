@@ -69,6 +69,10 @@ pythonpath = ["."]
 asyncio_mode = "auto"
 testpaths = ["tests"]
 timeout = 300
+# The limit above raises in the test. A test whose clean-up then waits for ever, for a thread
+# or a program, is not ended by it: this prints where every thread of its process waits. A
+# test with a longer limit of its own can print the same while it still runs.
+faulthandler_timeout = 400
 addopts = [
   "-ra",
   "--strict-markers",

@@ -265,7 +265,7 @@ async def test_a_message_the_turn_accepted_and_never_took_is_back_in_the_queue(
     assert queue["queue_paused_reason"] == paused
     (message,) = queue["messages"]
     assert (message["prompt"], message["state"]) == ("also check the docs", "queued")
-    assert "not delivered" in message["last_error"]
+    assert "ended before it was known" in message["last_error"]
     assert (await _mid_turn_rows(api, job["id"]))[0] == []
     # The owner continues, and it is sent once.
     assert (await api.resume(thread_id)).status_code == 200

@@ -10,6 +10,7 @@ from fastapi import APIRouter, Depends, HTTPException, Query, Response
 from pydantic import BaseModel, ConfigDict, Field, ValidationError
 
 from cloud_agent.api._owner_auth import require_agent_owner
+from cloud_agent.api._sensitive_routes import never_cached
 from cloud_agent.api.deps import get_agent_app_credentials, get_storage, require_store
 from cloud_agent.api.errors import typed_error
 from cloud_agent.skills.imports import (
@@ -41,13 +42,8 @@ if TYPE_CHECKING:
     from cloud_agent.ports.source_control import SourceControlRepository
 
 
-def _no_store(response: Response) -> None:
-    """The owner's library is read again each time, and never kept."""
-    response.headers["Cache-Control"] = "no-store"
-
-
 router = APIRouter(
-    prefix="/v1/agent/skills", tags=["agent-skills"], dependencies=[Depends(_no_store)]
+    prefix="/v1/agent/skills", tags=["agent-skills"], dependencies=[Depends(never_cached)]
 )
 
 
@@ -112,15 +108,6 @@ class ImportGitHubSkill(BaseModel):
     content_digest: str = Field(pattern=r"^[0-9a-f]{64}$")
     name: str = Field(min_length=1, max_length=80)
     default_enabled: bool = False
-
-
-def skill_http_error(exc: SkillError) -> HTTPException:
-    """Map a domain refusal to a useful owner-facing error."""
-    return typed_error(
-        409 if isinstance(exc, SkillConflict) else 400,
-        "skill_conflict" if isinstance(exc, SkillConflict) else "invalid_skill",
-        str(exc),
-    )
 
 
 def skill_not_found() -> HTTPException:
@@ -200,12 +187,9 @@ async def create_skill(
     store: _SkillsStorage | None = Depends(get_storage),
 ) -> SkillView:
     """Save custom or uploaded instructions after explicit confirmation."""
-    try:
-        row = await require_store(store).skills.create_skill(
-            user_id=user["user_id"], values=body.model_dump()
-        )
-    except SkillError as exc:
-        raise skill_http_error(exc) from exc
+    row = await require_store(store).skills.create_skill(
+        user_id=user["user_id"], values=body.model_dump()
+    )
     return SkillView.model_validate(row)
 
 
@@ -218,19 +202,16 @@ async def preview_import(
 ) -> SkillImportPreview:
     """Validate and display instructions without installing anything."""
     if (body.url is None) == (body.content is None):
-        raise skill_http_error(SkillError("Provide one GitHub URL or one SKILL.md file."))
-    try:
-        if body.content is not None:
-            # In a thread: the event loop answers every other request meanwhile.
-            skill = await asyncio.to_thread(parse_skill_document, body.content)
-            return SkillImportPreview(**skill.model_dump(), source="uploaded")
-        assert body.url is not None
-        result = await _github_preview(
-            body.url, user_id=user["user_id"], store=require_store(store), credentials=credentials
-        )
-        return SkillImportPreview.model_validate(result)
-    except SkillError as exc:
-        raise skill_http_error(exc) from exc
+        raise SkillError("Provide one GitHub URL or one SKILL.md file.")
+    if body.content is not None:
+        # In a thread: the event loop answers every other request meanwhile.
+        skill = await asyncio.to_thread(parse_skill_document, body.content)
+        return SkillImportPreview(**skill.model_dump(), source="uploaded")
+    assert body.url is not None
+    result = await _github_preview(
+        body.url, user_id=user["user_id"], store=require_store(store), credentials=credentials
+    )
+    return SkillImportPreview.model_validate(result)
 
 
 @router.post("/import", response_model=SkillView, status_code=201)
@@ -254,9 +235,7 @@ async def import_github_skill(
             values={**result, **content.model_dump(), "default_enabled": body.default_enabled},
         )
     except ValidationError as exc:
-        raise skill_http_error(SkillError("Provide a valid skill name.")) from exc
-    except SkillError as exc:
-        raise skill_http_error(exc) from exc
+        raise SkillError("Provide a valid skill name.") from exc
     return SkillView.model_validate(row)
 
 
@@ -287,9 +266,9 @@ async def update_skill(
         raise skill_not_found()
     values = body.model_dump(exclude_unset=True, exclude={"revision"})
     if not values or any(value is None for value in values.values()):
-        raise skill_http_error(SkillError("Provide nonempty changes to this skill."))
+        raise SkillError("Provide nonempty changes to this skill.")
     if current["source"] == "github" and any(key != "default_enabled" for key in values):
-        raise skill_http_error(SkillError("Imported GitHub skills are read-only."))
+        raise SkillError("Imported GitHub skills are read-only.")
     try:
         # Stored text was held to the size limit of its time, which may have been lowered since.
         if values.keys() & SkillContent.model_fields.keys():
@@ -299,11 +278,7 @@ async def update_skill(
             user_id=user["user_id"], skill_id=skill_id, revision=body.revision, values=values
         )
     except ValidationError as exc:
-        raise skill_http_error(
-            SkillError("Skill fields must contain valid, nonempty text.")
-        ) from exc
-    except SkillError as exc:
-        raise skill_http_error(exc) from exc
+        raise SkillError("Skill fields must contain valid, nonempty text.") from exc
     if row is None:
         raise skill_not_found()
     return SkillView.model_validate(row)
@@ -317,12 +292,9 @@ async def delete_skill(
     store: _SkillsStorage | None = Depends(get_storage),
 ) -> Response:
     """Remove a library entry; conversation snapshots remain available."""
-    try:
-        removed = await require_store(store).skills.delete_skill(
-            user_id=user["user_id"], skill_id=skill_id, revision=revision
-        )
-    except SkillError as exc:
-        raise skill_http_error(exc) from exc
+    removed = await require_store(store).skills.delete_skill(
+        user_id=user["user_id"], skill_id=skill_id, revision=revision
+    )
     if not removed:
         raise skill_not_found()
     return Response(status_code=204)

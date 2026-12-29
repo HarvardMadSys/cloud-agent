@@ -86,6 +86,43 @@ def test_anthropics_own_api_keeps_the_clis_tool_search():
     assert "--effort" not in argv
 
 
+@pytest.mark.parametrize(
+    ("listed", "told", "shown"),
+    [
+        # The provider lists no size, or one the CLI itself would hardly fit in.
+        (None, None, 200_000),
+        (4_096, None, 200_000),
+        # Too small to compact ahead of the provider's refusal, but still the model's size.
+        (64_000, None, 64_000),
+        (128_000, "128000", 128_000),
+        # As much as the CLI assumes, or more.
+        (200_000, None, 200_000),
+        (1_000_000, None, 200_000),
+    ],
+)
+def test_claude_code_works_by_the_context_size_the_provider_lists(listed, told, shown):
+    runtime = ClaudeCodeRuntime()
+    _argv, env = runtime.prepare_live(
+        workdir="/workspace",
+        model="glm-4.6",
+        model_base_url=MessagesBaseUrl("https://api.example.com"),
+        credential=_KEY,
+        context_length=listed,
+    )
+    assert env.get("CLAUDE_CODE_MAX_CONTEXT_TOKENS") == told
+    assert env.get("CLAUDE_CODE_AUTO_COMPACT_WINDOW") == told
+
+    ended = {
+        "type": "result",
+        "subtype": "success",
+        "result": "ok",
+        "modelUsage": {"glm-4.6": {"contextWindow": 200_000}},
+    }
+    event = runtime.parse_event(json.dumps(ended))
+    assert event is not None
+    assert event.payload["context_windows"] == {"glm-4.6": shown}
+
+
 def test_claude_code_waits_longer_than_the_helper_for_a_provider_that_is_still_at_work():
     """Else it asks again, and the owner pays again, after ten minutes of pings."""
     _argv, env = _prepare("https://api.example.com")

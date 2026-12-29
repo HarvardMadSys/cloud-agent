@@ -1,0 +1,110 @@
+@layer components {
+  /*
+   * A soft light at the top of a page that opens on a heading: New task and the signed-out page. It
+   * ends within 300px, and pages of text, code and status colours go without it. The signed-out demo
+   * draws it too (`.main::before` in landing/ProductDemo.module.css).
+   */
+  .ui-page-glow {
+    background-image:
+      radial-gradient(58% 78% at 16% -12%, rgb(var(--ui-glow)), transparent 72%),
+      radial-gradient(46% 64% at 88% -22%, rgb(var(--ui-glow-far)), transparent 72%);
+    background-repeat: no-repeat;
+    background-size: 100% 640px;
+  }
+
+  /*
+   * The left edge is rounded down to a whole pixel: `auto` margins put the column's hairlines half
+   * a pixel off the grid in a pane an odd number of pixels wider. `useRoomUnderBox` offsets it.
+   */
+  .ui-new-task-column {
+    position: relative;
+    width: min(100%, 45rem);
+    margin-inline: auto;
+  }
+
+  @supports (margin-left: round(down, 1px, 1px)) {
+    .ui-new-task-column {
+      margin-inline: 0;
+      margin-left: round(down, calc((100% - min(100%, 45rem)) / 2), 1px);
+    }
+  }
+
+  /*
+   * The frame in the server's HTML (`OpeningShell`) shows in one paint. A browser may paint while the
+   * HTML is still arriving, and what is centred or stands at the foot of the frame would move with
+   * each part that is added after it.
+   */
+  .ui-opening:not(:has(> .ui-opening-end)) {
+    visibility: hidden;
+  }
+
+  /*
+   * The same place `NewTaskFrame` gives the column (`roomOver`), before it can measure the pane: the
+   * room left is shared over and under it, after 14% of the pane, at least 32px, is kept under. A
+   * percentage here is of the pane less the padding over the column, so that padding's share is
+   * added. A column taller than the pane runs on below it.
+   */
+  .ui-new-task-unplaced {
+    --ui-new-task-over: 16px;
+    display: flex;
+    height: 100%;
+    flex-direction: column;
+  }
+
+  .ui-new-task-unplaced::before,
+  .ui-new-task-unplaced::after {
+    content: '';
+    flex: 1 0 0;
+  }
+
+  .ui-new-task-unplaced::after {
+    flex-basis: max(32px, 14% + 0.14 * var(--ui-new-task-over));
+  }
+
+  .ui-new-task-unplaced > * {
+    flex-shrink: 0;
+  }
+
+  @media (min-width: 640px) {
+    .ui-new-task-unplaced {
+      --ui-new-task-over: 24px;
+    }
+  }
+
+  @media (min-width: 640px) and (min-height: 800px) {
+    .ui-new-task-unplaced {
+      --ui-new-task-over: 48px;
+    }
+  }
+
+  /*
+   * The avatar over New task's heading. It is smaller in a short window, where the task box has to
+   * start near the top.
+   */
+  .ui-new-task-avatar {
+    width: 64px;
+    height: 64px;
+    border-radius: 28%;
+  }
+
+  @media (max-width: 639px) and (min-height: 600px) {
+    .ui-new-task-avatar {
+      width: 88px;
+      height: 88px;
+    }
+  }
+
+  @media (min-width: 640px) and (min-height: 740px) {
+    .ui-new-task-avatar {
+      width: 80px;
+      height: 80px;
+    }
+  }
+
+  @media (min-width: 640px) and (min-height: 800px) {
+    .ui-new-task-avatar {
+      width: 96px;
+      height: 96px;
+    }
+  }
+}

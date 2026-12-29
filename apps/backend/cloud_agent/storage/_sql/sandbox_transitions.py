@@ -476,13 +476,23 @@ ABANDON_THREAD_SANDBOX_GROUP_SQL = f"""
                         WHEN g.state = {GroupState.RESTORING.sql} THEN {GroupState.COLD.sql}
                         WHEN $3 AND g.container_id IS NULL THEN {GroupState.LOST.sql}
                         WHEN g.container_id IS NULL THEN {GroupState.PROVISIONING.sql}
+                        -- Its host reported the container stopped since the turn began. As a rule
+                        -- it is not recorded while a turn runs, so this is only a safeguard.
+                        WHEN NOT $3 AND g.state = {GroupState.STOPPED.sql} THEN g.state
                         WHEN g.active_operation_count > 0 OR {member_turn_running("g")} THEN {GroupState.RUNNING.sql}
                         WHEN {_keeps_container("$5")} THEN {GroupState.RUNNING.sql}
                         ELSE {GroupState.STOPPING.sql}
                     END,
+                    -- The count of a start its host was never asked for ($7), unless another
+                    -- request counted one since.
+                    start_seq = CASE
+                        WHEN g.container_id IS NOT NULL AND g.start_seq = $7::bigint
+                        THEN g.start_seq - 1 ELSE g.start_seq
+                    END,
                     last_activity_at = NOW(),
                     idle_timeout_seconds = $2,
                     idle_deadline = CASE
+                        WHEN NOT $3 AND g.state = {GroupState.STOPPED.sql} THEN NULL
                         WHEN g.container_id IS NOT NULL
                          AND {group_is_quiet("g")}
                          AND {_keeps_container("$5")}
@@ -830,6 +840,8 @@ TRANSITION_GROUP_SQL = f"""
                             UPDATE agent_sandboxes g
                             SET state = CASE
                                     WHEN $3 AND g.container_id IS NULL THEN {GroupState.LOST.sql}
+                                    -- Its host reported the container stopped before this end.
+                                    WHEN NOT $3 AND g.state = {GroupState.STOPPED.sql} THEN g.state
                                     WHEN $2 THEN {GroupState.RUNNING.sql}
                                     WHEN g.active_operation_count > 0 OR {member_turn_running("g")} THEN {GroupState.RUNNING.sql}
                                     WHEN {_keeps_container("$4")} THEN {GroupState.RUNNING.sql}
@@ -837,6 +849,7 @@ TRANSITION_GROUP_SQL = f"""
                                 END,
                                 last_activity_at = NOW(),
                                 idle_deadline = CASE
+                                    WHEN NOT $3 AND g.state = {GroupState.STOPPED.sql} THEN NULL
                                     WHEN ($2 OR {_keeps_container("$4")})
                                      AND {group_is_quiet("g")}
                                     THEN COALESCE(
@@ -1181,6 +1194,34 @@ CLEAR_MARKS_MEMBERS_SQL = f"""
                 FROM unnest($1::text[], $2::bigint[]) AS closed(thread_id, generation)
                 WHERE m.thread_id = closed.thread_id
                   AND m.residency_ends_generation = closed.generation AND {_MARKED_ONE_ENDED}
+                """
+
+#: The deleted chats that still have a place in the sandbox of turn ``$1``, which nothing works in.
+DELETED_MEMBERS_SQL = """
+                SELECT m.thread_id, m.residency_generation AS generation, g.host
+                FROM agent_jobs j
+                JOIN agent_thread_sandbox_memberships own ON own.thread_id = j.thread_id
+                JOIN agent_sandboxes g ON g.id = own.sandbox_id
+                JOIN agent_thread_sandbox_memberships m ON m.sandbox_id = g.id
+                JOIN agent_threads t ON t.id = m.thread_id
+                WHERE j.id = $1 AND t.deleted_at IS NOT NULL
+                  AND m.resident_slot_id IS NOT NULL
+                  AND m.resident_state NOT IN ('stopped', 'lost')
+                  AND m.residency_status = 'none'
+                  AND m.active_attempt_id IS NULL
+                ORDER BY m.thread_id
+                """
+
+#: The host has no process of residency ``$2`` of deleted chat ``$1`` any more.
+DELETED_MEMBER_CLOSED_SQL = """
+                UPDATE agent_thread_sandbox_memberships m
+                SET resident_state = 'stopped', updated_at = NOW()
+                FROM agent_threads t
+                WHERE m.thread_id = $1 AND m.residency_generation = $2
+                  AND t.id = m.thread_id AND t.deleted_at IS NOT NULL
+                  AND m.resident_state NOT IN ('stopped', 'lost')
+                  AND m.residency_status = 'none'
+                  AND m.active_attempt_id IS NULL
                 """
 
 STOPPING_TURNS_SQL = f"""

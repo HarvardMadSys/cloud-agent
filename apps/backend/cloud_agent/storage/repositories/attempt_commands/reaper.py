@@ -35,6 +35,7 @@ from cloud_agent.storage._sql.sandbox_transitions import (
     RELEASE_RESIDENCY_MEMBERS_SQL,
 )
 from cloud_agent.storage.repositories.attempt_commands._common import AttemptCommandsBase, logger
+from cloud_agent_shared.log_context import bind
 
 #: The action of an attempt whose turn had already moved on.
 _CLOSED_STALE = "closed_stale"
@@ -215,15 +216,8 @@ async def _write_outcome(conn: Any, job_id: str, outcome: _Outcome) -> None:
             outcome.detail,
         )
     elif outcome.action == QUEUED:
-        # The next attempt answers for itself: an abandoned attempt's report is no evidence
-        # about the retry.
         await conn.execute(
-            "UPDATE agent_jobs SET state = 'queued', "
-            "goal_report_parse = NULL, goal_report_outcome = NULL, "
-            "goal_report_reason = NULL, goal_report_detail = NULL, "
-            "updated_at = NOW() "
-            "WHERE id = $1",
-            job_id,
+            "UPDATE agent_jobs SET state = 'queued', updated_at = NOW() WHERE id = $1", job_id
         )
         await conn.execute(HAND_OVER_AGAIN_SQL, job_id)
 
@@ -241,23 +235,24 @@ class ReaperMixin(AttemptCommandsBase, AttemptCommands):
                     "WHERE status = 'running' AND lease_expires_at < clock_timestamp() ORDER BY id"
                 )
                 for candidate in expired:
-                    try:
-                        async with conn.transaction():
-                            action = await self._reap_attempt(
-                                conn, attempt_id=candidate["id"], max_attempts=max_attempts
+                    with bind(attempt_id=candidate["id"]):
+                        try:
+                            async with conn.transaction():
+                                action = await self._reap_attempt(
+                                    conn, attempt_id=candidate["id"], max_attempts=max_attempts
+                                )
+                        except asyncpg.PostgresError:
+                            logger.warning(
+                                "agent_attempt_reap_failed",
+                                exc_info=True,
+                                extra={
+                                    "event": "agent_attempt_reap_failed",
+                                    "attempt_id": candidate["id"],
+                                },
                             )
-                    except asyncpg.PostgresError:
-                        logger.warning(
-                            "agent_attempt_reap_failed",
-                            exc_info=True,
-                            extra={
-                                "event": "agent_attempt_reap_failed",
-                                "attempt_id": candidate["id"],
-                            },
-                        )
-                        continue
-                    if action is not None:
-                        actions.append(action)
+                            continue
+                        if action is not None:
+                            actions.append(action)
         finally:
             if actions:
                 await self._wakes.committed(job_events=[action["job_id"] for action in actions])

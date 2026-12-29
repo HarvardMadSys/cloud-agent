@@ -231,6 +231,25 @@ test.describe('a finished run', () => {
     await expect(row(page, 1, 5)).toBeAttached();
   });
 
+  test('o acts on the section at the top before the page has heard of the scroll', async ({
+    page,
+  }) => {
+    await page.setViewportSize({ width: 1084, height: 480 });
+    await openTrajectory(page);
+    await page.keyboard.press('f');
+    await page.keyboard.press('e');
+    await expect(row(page, 2, 5)).toBeAttached();
+    // The scroll event comes with the next frame. A key can be handled before it.
+    await header(page, 2).evaluate((node) => {
+      const bar = document.querySelector<HTMLElement>('[data-trajectory-header]')!;
+      node.style.scrollMarginTop = `${bar.offsetHeight}px`;
+      node.scrollIntoView({ block: 'start' });
+      document.body.dispatchEvent(new KeyboardEvent('keydown', { key: 'o', bubbles: true }));
+    });
+    await expect(row(page, 2, 5)).toHaveCount(0);
+    await expect(row(page, 1, 5)).toBeAttached();
+  });
+
   test('O keeps focus in the list, on the header of the row it folds', async ({ page }) => {
     await openTrajectory(page);
     await page.keyboard.press('Shift+O');
@@ -416,6 +435,43 @@ test('Show more at the end of the list keeps the message’s first line in place
 test.describe('a live run', () => {
   test.beforeEach(async ({ request }) => {
     await configure(request, running, history(3, true));
+  });
+
+  test('a step that comes in the frame of a scroll leaves the list where it was scrolled', async ({
+    page,
+    request,
+  }) => {
+    await openTrajectory(page);
+    await expect(row(page, 3, 11)).toBeInViewport();
+    await settled(view(page));
+    await wheel(page, -100);
+    await expect.poll(() => fromEnd(page)).toBe(100);
+    // The list scrolls as the new row is put in it, before the page has heard of the scroll.
+    await view(page).evaluate((scroller) => {
+      const insertBefore = Node.prototype.insertBefore;
+      const appendChild = Node.prototype.appendChild;
+      const NEW = '[data-step-key="tool:source:1:c3-20"]';
+      const scrollFor = (node: Node) => {
+        if (!(node instanceof Element) || !(node.matches(NEW) || node.querySelector(NEW))) return;
+        Node.prototype.insertBefore = insertBefore;
+        Node.prototype.appendChild = appendChild;
+        scroller.scrollTop -= 150;
+      };
+      Node.prototype.insertBefore = function <T extends Node>(node: T, next: Node | null) {
+        if (scroller.contains(this)) scrollFor(node);
+        return insertBefore.call(this, node, next) as T;
+      };
+      Node.prototype.appendChild = function <T extends Node>(node: T) {
+        if (scroller.contains(this)) scrollFor(node);
+        return appendChild.call(this, node) as T;
+      };
+    });
+    const before = await top(row(page, 3, 11));
+
+    await emit(request, command(3, 20));
+
+    await expect(newSteps(page)).toHaveText(/1 new step$/);
+    expect(await top(row(page, 3, 11))).toBeCloseTo(before + 150, 0);
   });
 
   test('its section is open and followed, and a fold neither moves nor counts steps', async ({

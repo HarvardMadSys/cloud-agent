@@ -6,7 +6,7 @@ import asyncio
 import gc
 import weakref
 from contextlib import nullcontext
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from typing import Any
 from unittest.mock import AsyncMock
 
@@ -14,9 +14,12 @@ import asyncpg
 import httpx
 import pytest
 from fastapi import FastAPI
+from tests.support.background_loops import end_loops, loop_names, start_loop
 
 from cloud_agent.app import lifespan
 from cloud_agent.bootstrap import lifespan as lifespan_module
+from cloud_agent.bootstrap.background_loops import BackgroundLoops, Loop
+from cloud_agent.bootstrap.loops import MAIN_LOOPS, RELAY_LOOPS, MainNeeds
 from cloud_agent.mcp import refresh as mcp_refresh
 from cloud_agent.measurement.measurement_writer import MeasurementWriter, reset_writer
 from cloud_agent.settings import number_setting, reset_settings
@@ -26,48 +29,30 @@ from cloud_agent.source_control import (
     source_control_runtime,
 )
 from cloud_agent.source_control.source_control_runtime import SourceControlRuntime
+from cloud_agent.workers.process_services import MainServices
 
-_EXPECTED_SHUTDOWN_TASKS = (
-    "settings_task",
-    "mcp_maintenance_task",
-    "mcp_catalog_task",
-    "reaper_task",
-    "residency_ends_task",
-    "environment_maintenance_task",
-    "notification_maintenance_task",
-    "queued_follow_up_maintenance_task",
-    "goal_wakeup_maintenance_task",
-    "goal_scheduling_maintenance_task",
-    "pending_message_maintenance_task",
-    "sandbox_deletion_task",
-    "sandbox_move_out_task",
-    "capacity_task",
-    "attempt_summaries_task",
-    "agent_memory_task",
-    "queue_monitor_task",
-    "profiling_policy_task",
-    "compute_resource_task",
-    "account_access_task",
-    "account_broadcast_task",
-    "running_turn_exceptions_task",
-    "notification_listener_task",
-)
+#: The loops of the main process as shutdown waits for them; `test_loop_list` holds the places.
+_STOP_ORDER = [loop.name for loop in sorted(MAIN_LOOPS, key=lambda loop: loop.stop_place)]
 
-_BEFORE_SETTINGS_TASK = frozenset(
+_BEFORE_SOURCE = frozenset(
     {
         "storage",
         "initialize_settings",
         "bind_identity_source",
         "synchronize_settings",
-    }
-)
-
-_BEFORE_SOURCE = _BEFORE_SETTINGS_TASK | frozenset(
-    {
         "async_client",
         "source_control",
     }
 )
+
+#: No loop starts before everything that the loops use is built.
+_BEFORE_LOOPS = _BEFORE_SOURCE | {"owner_change_signal"}
+
+
+def _opened(loops: BackgroundLoops, pool: Any, *, http: Any) -> lifespan_module._Opened:
+    """What a start had opened when the shutdown under test begins."""
+    return lifespan_module._Opened(pool, loops=loops, http=http)
+
 
 _QUIET_ENV = (
     "AGENT_GITHUB_APP_ID",
@@ -161,18 +146,6 @@ class _Client:
         self._events.append("http")
 
 
-class _IdleWorker:
-    def __init__(self, events: list[str], label: str) -> None:
-        self._events = events
-        self._label = label
-
-    async def run(self) -> None:
-        try:
-            await asyncio.Event().wait()
-        finally:
-            self._events.append(self._label)
-
-
 class _RaisingWorker:
     def __init__(self, stage: str) -> None:
         self._stage = stage
@@ -198,28 +171,40 @@ def _idle(events: list[str], label: str) -> Any:
     return wait
 
 
-def _idle_method(events: list[str], label: str) -> Any:
-    async def wait(self: object, *_args: object, **_kwargs: object) -> None:
-        del self
-        try:
-            await asyncio.Event().wait()
-        finally:
-            events.append(label)
+def _stand_in(events: list[str], loop: Loop[Any]) -> Loop[Any]:
+    """``loop`` without its work, which notes when it ends.
 
-    return wait
+    The coroutine of the real one is made, so that the start must have built what it needs.
+    """
+
+    def run(needs: Any) -> Any:
+        loop.run(needs).close()
+        return _idle(events, loop.name)()
+
+    return replace(loop, run=run)
+
+
+def _replace_loop(monkeypatch: pytest.MonkeyPatch, name: str, work: Any) -> None:
+    """Let the loop called ``name`` run ``work`` in every listener that starts it."""
+    for which in ("MAIN_LOOPS", "RELAY_LOOPS"):
+        listed = [
+            replace(loop, run=lambda _needs: work()) if loop.name == name else loop
+            for loop in getattr(lifespan_module, which)
+        ]
+        monkeypatch.setattr(lifespan_module, which, listed)
 
 
 @pytest.fixture(autouse=True)
 async def _isolated_lifespan_state():
     reset_settings()
     reset_writer(None)
+    before = asyncio.all_tasks()
     yield
-    leftover = list(lifespan_module._BACKGROUND_TASKS)
+    leftover = asyncio.all_tasks() - before - {asyncio.current_task()}
     for task in leftover:
         task.cancel()
     if leftover:
         await asyncio.gather(*leftover, return_exceptions=True)
-    lifespan_module._BACKGROUND_TASKS.clear()
     reset_settings()
     reset_writer(None)
 
@@ -313,72 +298,15 @@ def _prepare(
 
     monkeypatch.setattr(SourceControlRuntime, "aclose", spy_aclose)
 
-    for target, label in (
-        ("cloud_agent.settings.synchronize_settings", "settings_task"),
-        ("cloud_agent.bootstrap.lifespan.reap_expired_attempts", "reaper_task"),
-        ("cloud_agent.bootstrap.lifespan.run_residency_ends", "residency_ends_task"),
-        (
-            "cloud_agent.bootstrap.lifespan.run_environment_maintenance",
-            "environment_maintenance_task",
-        ),
-        (
-            "cloud_agent.bootstrap.lifespan.run_notification_maintenance",
-            "notification_maintenance_task",
-        ),
-        (
-            "cloud_agent.bootstrap.lifespan.run_queued_follow_up_maintenance",
-            "queued_follow_up_maintenance_task",
-        ),
-        (
-            "cloud_agent.bootstrap.lifespan.run_goal_wakeup_maintenance",
-            "goal_wakeup_maintenance_task",
-        ),
-        (
-            "cloud_agent.bootstrap.lifespan.run_goal_scheduling_maintenance",
-            "goal_scheduling_maintenance_task",
-        ),
-        (
-            "cloud_agent.bootstrap.lifespan.run_pending_message_maintenance",
-            "pending_message_maintenance_task",
-        ),
-        ("cloud_agent.bootstrap.lifespan.coordinate_sandbox_deletions", "sandbox_deletion_task"),
-        ("cloud_agent.bootstrap.lifespan.coordinate_move_out", "sandbox_move_out_task"),
-        ("cloud_agent.bootstrap.lifespan.keep_attempt_summaries", "attempt_summaries_task"),
-        ("cloud_agent.bootstrap.lifespan.maintain_agent_memories", "agent_memory_task"),
-        ("cloud_agent.bootstrap.lifespan.listen", "notification_listener_task"),
-        (
-            "cloud_agent.workers.account_access.run_account_access_enforcement",
-            "account_access_task",
-        ),
-        ("cloud_agent.workers.account_broadcasts.run_account_broadcasts", "account_broadcast_task"),
-        (
-            "cloud_agent.workers.running_turn_exceptions.run_running_turn_exceptions",
-            "running_turn_exceptions_task",
-        ),
-        ("cloud_agent.workers.capacity_history.prune_host_capacity_history", "capacity_task"),
-        ("cloud_agent.deployment.operational_health.monitor_queue", "queue_monitor_task"),
-        ("cloud_agent.mcp.runtime.maintain_host_sessions", "mcp_maintenance_task"),
-    ):
-        monkeypatch.setattr(target, _idle(events, label))
-    monkeypatch.setattr(
-        "cloud_agent.mcp.catalog.McpCatalog.run", _idle_method(events, "mcp_catalog_task")
-    )
-    monkeypatch.setattr(
-        "cloud_agent.workers.profiling_control.ProfilingPolicyWorker.run",
-        _idle_method(events, "profiling_policy_task"),
-    )
-
-    def build_compute(**_kwargs: object) -> tuple[object, _IdleWorker]:
-        return object(), _IdleWorker(events, "compute_resource_task")
-
-    monkeypatch.setattr("cloud_agent.bootstrap.compute.build_compute_runtime", build_compute)
+    for which, loops in (("MAIN_LOOPS", MAIN_LOOPS), ("RELAY_LOOPS", RELAY_LOOPS)):
+        monkeypatch.setattr(lifespan_module, which, [_stand_in(events, loop) for loop in loops])
 
     if maintenance_error:
 
-        async def fail_maintenance(*_args: object, **_kwargs: object) -> None:
+        async def fail_maintenance() -> None:
             raise RuntimeError(maintenance_error)
 
-        monkeypatch.setattr("cloud_agent.mcp.runtime.maintain_host_sessions", fail_maintenance)
+        _replace_loop(monkeypatch, "mcp_maintenance_task", fail_maintenance)
 
     _inject(monkeypatch, stage)
     return _Prepared(FastAPI(), pool, clients, events, resets, writer_resets)
@@ -400,7 +328,7 @@ def _inject(monkeypatch: pytest.MonkeyPatch, stage: str | None) -> None:
         ),
         "mcp_catalog_run": ("cloud_agent.mcp.catalog.McpCatalog.run", _boom(stage)),
         "owner_change_signal": ("cloud_agent.bootstrap.lifespan.OwnerChangeSignal", _boom(stage)),
-        "listen": ("cloud_agent.bootstrap.lifespan.listen", _boom(stage)),
+        "listen": ("cloud_agent.bootstrap.loops.listen", _boom(stage)),
         "measurement_writer": (
             "cloud_agent.measurement.measurement_writer.MeasurementWriter",
             _boom(stage),
@@ -408,6 +336,10 @@ def _inject(monkeypatch: pytest.MonkeyPatch, stage: str | None) -> None:
     }
     target, replacement = injections[stage]
     monkeypatch.setattr(target, replacement)
+
+
+def _running(loops: BackgroundLoops) -> list[str]:
+    return [name for name in loop_names(loops) if not loops.task(name).done()]
 
 
 def _assert_released(prepared: _Prepared, stage: _Stage, caplog: pytest.LogCaptureFixture) -> None:
@@ -426,13 +358,11 @@ def _assert_released(prepared: _Prepared, stage: _Stage, caplog: pytest.LogCaptu
     else:
         assert prepared.clients == []
     assert len(prepared.resets) == 1
-    assert not lifespan_module._BACKGROUND_TASKS
-    settings_task = getattr(prepared.app.state, "settings_task", None)
-    if stage.name in _BEFORE_SETTINGS_TASK:
-        assert settings_task is None
-    else:
-        assert settings_task is not None
-        assert settings_task.done()
+    # Absent when the start failed before they were attached.
+    services = getattr(prepared.app.state, "services", None)
+    loops = BackgroundLoops() if services is None else services.background_loops
+    assert _running(loops) == []
+    assert ("settings_task" in loop_names(loops)) is (stage.name not in _BEFORE_LOOPS)
     if stage.name == "reset_writer":
         assert prepared.writer_resets == [1]
     stopped = "cloud agent control plane stopped" in caplog.text
@@ -456,6 +386,37 @@ async def test_startup_failure_still_releases_the_pool_and_http_client(
     _assert_released(prepared, stage, caplog)
 
 
+async def test_the_loops_work_with_the_services_of_the_routes(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A change that a route makes wakes the loop, and a loop's mail leaves as a route's does."""
+    prepared = _prepare(monkeypatch)
+    given: list[MainNeeds] = []
+
+    async def note(needs: MainNeeds) -> None:
+        given.append(needs)
+
+    loop = Loop[MainNeeds](name="noted", run=note, interval=None, stop_place=0, shares=None)
+    monkeypatch.setattr(lifespan_module, "MAIN_LOOPS", (loop,))
+    async with lifespan(prepared.app):
+        await asyncio.sleep(0)
+        services = prepared.app.state.services
+        [needs] = given
+
+    assert type(services) is MainServices
+    assert needs.storage is services.storage
+    assert needs.owners is services.owners
+    assert needs.github_app is services.source_control.github
+    assert needs.mailer is services.account_mailer
+    assert needs.mcp_catalog is services.mcp_catalog
+    assert needs.profiling_policy_worker is services.profiling_policy_worker
+    assert needs.receivers == (
+        services.work_signal,
+        services.job_event_signal,
+        services.owner_change_signal,
+    )
+
+
 @pytest.mark.parametrize("background", [False, True])
 async def test_successful_shutdown_keeps_its_order(
     monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture, background: bool
@@ -463,22 +424,14 @@ async def test_successful_shutdown_keeps_its_order(
     """The stop sequence is the one operators already have, including its log."""
     caplog.set_level("INFO", logger="cloud_agent.app")
     prepared = _prepare(monkeypatch)
-    expected_tasks = (
-        list(_EXPECTED_SHUTDOWN_TASKS) if background else ["settings_task", "mcp_maintenance_task"]
-    )
+    expected_tasks = _STOP_ORDER if background else ["settings_task", "mcp_maintenance_task"]
 
     async with lifespan(prepared.app, background=background):
         await asyncio.sleep(0)
         assert prepared.events == []
-        for name in expected_tasks:
-            task = getattr(prepared.app.state, name)
-            assert task is not None and not task.done()
-            # Held, so the event loop cannot collect a running loop.
-            assert task in lifespan_module._BACKGROUND_TASKS
-        absent = [name for name in _EXPECTED_SHUTDOWN_TASKS if name not in expected_tasks]
-        assert all(getattr(prepared.app.state, name) is None for name in absent)
+        loops = prepared.app.state.services.background_loops
+        assert sorted(_running(loops)) == sorted(loop_names(loops)) == sorted(expected_tasks)
 
-    assert lifespan_module._SHUTDOWN_TASK_ATTRS == _EXPECTED_SHUTDOWN_TASKS
     assert prepared.events == [
         "writer",
         "reset_writer",
@@ -493,7 +446,7 @@ async def test_successful_shutdown_keeps_its_order(
     assert prepared.pool.closes == 1
     assert prepared.clients[0].closed == 1
     assert len(prepared.resets) == 1
-    assert not lifespan_module._BACKGROUND_TASKS
+    assert _running(prepared.app.state.services.background_loops) == []
     assert "cloud agent control plane stopped" in caplog.text
     started = (
         "cloud agent control plane started" if background else "cloud agent relay listener started"
@@ -709,16 +662,17 @@ async def test_a_failed_background_task_cannot_skip_later_cleanup(
 
     with pytest.raises(Boom) as caught:
         async with lifespan(prepared.app, background=False):
-            await asyncio.wait([prepared.app.state.mcp_maintenance_task])
+            loops = prepared.app.state.services.background_loops
+            await asyncio.wait([loops.task("mcp_maintenance_task")])
             raise Boom("request failed")
     assert str(caught.value) == "request failed"
     assert any("maintenance crashed" in note for note in caught.value.__notes__)
 
-    assert prepared.app.state.settings_task.cancelled()
+    assert loops.task("settings_task").cancelled()
     assert prepared.pool.closes == 1
     assert prepared.clients[0].closed == 1
     assert prepared.events.index("http") < prepared.events.index("pool")
-    assert not lifespan_module._BACKGROUND_TASKS
+    assert _running(prepared.app.state.services.background_loops) == []
 
 
 async def test_shutdown_cancellation_joins_send_now_before_closing_resources() -> None:
@@ -748,12 +702,9 @@ async def test_shutdown_cancellation_joins_send_now_before_closing_resources() -
     async def close_sandbox_managers() -> None:
         events.append("sandbox_managers")
 
-    app = FastAPI()
     shutdown = asyncio.create_task(
         lifespan_module._shutdown_lifespan(
-            app,
-            pool=_Pool(events, None),
-            http=None,
+            _opened(BackgroundLoops(), _Pool(events, None), http=None),
             writer=None,
             log_stopped=False,
             close_host=close_host,
@@ -781,7 +732,6 @@ async def test_shutdown_cancellation_joins_send_now_before_closing_resources() -
 async def test_measurement_writer_cancellation_propagates_after_later_cleanup() -> None:
     """A cancelled writer cannot skip tasks, clients, the pool, or registries."""
     events: list[str] = []
-    app = FastAPI()
     writer = type(
         "_Writer",
         (),
@@ -795,9 +745,7 @@ async def test_measurement_writer_cancellation_propagates_after_later_cleanup() 
         events.append("sandbox_managers")
 
     errors = await lifespan_module._shutdown_lifespan(
-        app,
-        pool=_Pool(events, None),
-        http=_Client(events),
+        _opened(BackgroundLoops(), _Pool(events, None), http=_Client(events)),
         writer=writer,
         log_stopped=False,
         close_host=close_host,
@@ -826,9 +774,9 @@ async def test_owner_cancellation_while_joining_a_resistant_child_finishes_clean
             first_cancel_seen.set()
             await never.wait()
 
-    child = asyncio.create_task(resist_first_cancel())
-    app = FastAPI()
-    app.state.settings_task = child
+    loops = BackgroundLoops()
+    start_loop(loops, "settings_task", resist_first_cancel)
+    child = loops.task("settings_task")
 
     async def close_host() -> None:
         events.append("host")
@@ -838,9 +786,7 @@ async def test_owner_cancellation_while_joining_a_resistant_child_finishes_clean
 
     shutdown = asyncio.create_task(
         lifespan_module._shutdown_lifespan(
-            app,
-            pool=_Pool(events, None),
-            http=_Client(events),
+            _opened(loops, _Pool(events, None), http=_Client(events)),
             writer=None,
             log_stopped=False,
             close_host=close_host,
@@ -874,18 +820,16 @@ async def test_primary_error_survives_owner_cancellation_during_cleanup() -> Non
             first_cancel_seen.set()
             await never.wait()
 
-    child = asyncio.create_task(resist_first_cancel())
-    app = FastAPI()
-    app.state.settings_task = child
+    loops = BackgroundLoops()
+    start_loop(loops, "settings_task", resist_first_cancel)
+    child = loops.task("settings_task")
 
     async def unwind_primary() -> None:
         try:
             raise primary
         finally:
             errors = await lifespan_module._shutdown_lifespan(
-                app,
-                pool=_Pool(events, None),
-                http=_Client(events),
+                _opened(loops, _Pool(events, None), http=_Client(events)),
                 writer=None,
                 log_stopped=False,
                 close_host=lambda: None,
@@ -909,32 +853,28 @@ async def test_primary_error_survives_owner_cancellation_during_cleanup() -> Non
 
 
 @pytest.mark.parametrize(
-    ("background", "attribute", "target"),
-    [
-        (True, "reaper_task", "cloud_agent.bootstrap.lifespan.reap_expired_attempts"),
-        (False, "mcp_maintenance_task", "cloud_agent.mcp.runtime.maintain_host_sessions"),
-    ],
+    ("background", "name"),
+    [(True, "reaper_task"), (False, "mcp_maintenance_task")],
     ids=["reaper", "mcp-maintenance"],
 )
 async def test_a_background_task_that_dies_is_reported_when_it_dies(
     monkeypatch: pytest.MonkeyPatch,
     caplog: pytest.LogCaptureFixture,
     background: bool,
-    attribute: str,
-    target: str,
+    name: str,
 ) -> None:
     """A loop that stops with an error says so then, not first at shutdown."""
     caplog.set_level("INFO", logger="cloud_agent.app")
     prepared = _prepare(monkeypatch)
 
-    async def crash(*_args: object, **_kwargs: object) -> None:
-        raise RuntimeError(f"{attribute} crashed")
+    async def crash() -> None:
+        raise RuntimeError(f"{name} crashed")
 
-    monkeypatch.setattr(target, crash)
+    _replace_loop(monkeypatch, name, crash)
 
-    with pytest.raises(RuntimeError, match=f"{attribute} crashed"):
+    with pytest.raises(RuntimeError, match=f"{name} crashed"):
         async with lifespan(prepared.app, background=background):
-            await asyncio.wait([getattr(prepared.app.state, attribute)])
+            await asyncio.wait([prepared.app.state.services.background_loops.task(name)])
             await asyncio.sleep(0)
             died = [
                 record
@@ -944,14 +884,15 @@ async def test_a_background_task_that_dies_is_reported_when_it_dies(
             assert len(died) == 1, "a background task died without a word"
             assert died[0].levelname == "ERROR"
             assert died[0].exc_info is not None
-            assert f"{attribute} crashed" in str(died[0].exc_info[1])
+            assert f"{name} crashed" in str(died[0].exc_info[1])
 
     assert prepared.pool.closes == 1
 
 
 async def test_a_task_shutdown_would_not_stop_is_never_started() -> None:
-    """Every background task has a place in the shutdown order, or it does not start."""
-    app = FastAPI()
+    """Shutdown finds a loop by its name, so a second one with that name does not start."""
+    loops = BackgroundLoops()
+    start_loop(loops, "reaper_task", lambda: asyncio.sleep(60))
 
     started: list[str] = []
 
@@ -963,10 +904,10 @@ async def test_a_task_shutdown_would_not_stop_is_never_started() -> None:
         return loop()
 
     with pytest.raises(ValueError, match="shutdown order"):
-        lifespan_module._spawn(app, "unlisted_task", work)
+        start_loop(loops, "reaper_task", work)
     await asyncio.sleep(0)
     assert started == []
-    assert not hasattr(app.state, "unlisted_task")
+    assert await end_loops(loops) == []
 
 
 async def test_a_restarted_loop_is_stopped_in_its_place_and_shutdown_raises_nothing(
@@ -979,7 +920,7 @@ async def test_a_restarted_loop_is_stopped_in_its_place_and_shutdown_raises_noth
     restarted = asyncio.Event()
     starts = 0
 
-    async def crash_once(*_args: object) -> None:
+    async def crash_once() -> None:
         nonlocal starts
         starts += 1
         if starts == 1:
@@ -987,18 +928,17 @@ async def test_a_restarted_loop_is_stopped_in_its_place_and_shutdown_raises_noth
         restarted.set()
         await run()
 
-    monkeypatch.setattr("cloud_agent.bootstrap.lifespan.reap_expired_attempts", crash_once)
+    _replace_loop(monkeypatch, "reaper_task", crash_once)
 
     async with lifespan(prepared.app, background=True):
         await asyncio.wait_for(restarted.wait(), 5)
-        states = {state.name: state for state in prepared.app.state.background_loops.states()}
-        assert set(states) == set(_EXPECTED_SHUTDOWN_TASKS)
+        loops = prepared.app.state.services.background_loops
+        states = {state.name: state for state in loops.states()}
+        assert set(states) == set(_STOP_ORDER)
         assert states["reaper_task"].alive
         assert states["reaper_task"].restarts == 1
-        assert prepared.app.state.reaper_task in lifespan_module._BACKGROUND_TASKS
+        assert not loops.task("reaper_task").done()
 
     assert starts == 2
-    assert [event for event in prepared.events if event.endswith("_task")] == list(
-        _EXPECTED_SHUTDOWN_TASKS
-    )
-    assert not lifespan_module._BACKGROUND_TASKS
+    assert [event for event in prepared.events if event.endswith("_task")] == _STOP_ORDER
+    assert _running(prepared.app.state.services.background_loops) == []

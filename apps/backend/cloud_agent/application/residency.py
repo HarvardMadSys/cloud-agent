@@ -7,6 +7,7 @@ from typing import TYPE_CHECKING, Any, Protocol
 
 from cloud_agent.logging_utils import get_logger
 from cloud_agent.settings import number_setting
+from cloud_agent_shared.log_context import bind
 
 if TYPE_CHECKING:
     from collections.abc import Iterable
@@ -69,28 +70,30 @@ async def close_released_residencies(
     closing = asyncio.Semaphore(RELEASED_RESIDENCY_CLOSE_CONCURRENCY)
 
     async def close_one(row: dict[str, Any]) -> None:
-        async with closing:
-            try:
-                host = await host_pool.get_host(host=str(row["host"]))
-                manager = sandbox_manager_for_host(host) if host is not None else None
-                if manager is not None:
-                    await manager.shared_residency_lost(
-                        str(row["thread_id"]), generation=int(row["generation"])
+        with bind(thread_id=row.get("thread_id")):
+            async with closing:
+                try:
+                    host = await host_pool.get_host(host=str(row["host"]))
+                    manager = sandbox_manager_for_host(host) if host is not None else None
+                    if manager is not None:
+                        await manager.shared_residency_lost(
+                            str(row["thread_id"]), generation=int(row["generation"])
+                        )
+                except Exception:
+                    logger.warning(
+                        "agent_released_residency_close_failed",
+                        exc_info=True,
+                        extra={
+                            "event": "agent_released_residency_close_failed",
+                            "thread_id": row.get("thread_id"),
+                            "generation": row.get("generation"),
+                        },
                     )
-            except Exception:
-                logger.warning(
-                    "agent_released_residency_close_failed",
-                    exc_info=True,
-                    extra={
-                        "event": "agent_released_residency_close_failed",
-                        "thread_id": row.get("thread_id"),
-                        "generation": row.get("generation"),
-                    },
-                )
 
     async def interrupt_one(turn: dict[str, Any]) -> None:
-        async with closing:
-            await _interrupt(host_pool, turn)
+        with bind(thread_id=turn.get("thread_id"), attempt_id=turn.get("attempt_id")):
+            async with closing:
+                await _interrupt(host_pool, turn)
 
     try:
         async with asyncio.timeout(RELEASED_RESIDENCY_CLOSE_TIMEOUT_S):
@@ -114,6 +117,61 @@ class ResidencyEndStorage(Protocol):
 
     residency: ResidencyRepository
     host_pool: HostPoolRepository
+
+
+async def free_deleted_places(store: ResidencyEndStorage, *, job_id: str) -> bool:
+    """Free the places that deleted chats still have in this turn's sandbox; whether any is free.
+
+    Deleting a chat has its host close its process, but no heartbeat reports that while the
+    sandbox runs. A host that does not confirm it leaves the place taken until the sandbox stops.
+    """
+    from cloud_agent.sandbox_manager.sandbox_manager_client import SandboxManagerError
+    from cloud_agent.sandbox_manager.sandbox_manager_routing import sandbox_manager_for_host
+
+    async def ended(manager: Any, thread_id: str, generation: int) -> bool:
+        try:
+            left = await manager.shared_residency_lost(thread_id, generation=generation)
+        except SandboxManagerError as exc:
+            # A manager that was restarted knows only the chats it was given since, and so has no
+            # process of this one. What its CLI may have left in the sandbox ends as the next chat's
+            # CLI starts: every start first ends the processes of its place.
+            if exc.workspace_gone and exc.explained:
+                return True
+            raise
+        # Zero once closed; a process of another residency is not the one asked about.
+        return not (left["residency_generation"] or left["busy"] or left["terminal_count"])
+
+    async def close(member: dict[str, Any]) -> bool:
+        thread_id, generation = str(member["thread_id"]), int(member["generation"])
+        try:
+            host = await store.host_pool.get_host(host=str(member["host"]))
+            manager = sandbox_manager_for_host(host) if host is not None else None
+            if manager is None or not await ended(manager, thread_id, generation):
+                return False
+        except Exception as exc:
+            logger.warning(
+                "agent_deleted_chat_close_failed",
+                extra={
+                    "event": "agent_deleted_chat_close_failed",
+                    "thread_id": thread_id,
+                    "error_type": type(exc).__name__,
+                },
+            )
+            return False
+        await store.residency.deleted_member_closed(thread_id=thread_id, generation=generation)
+        return True
+
+    async def close_one(member: dict[str, Any]) -> bool:
+        with bind(thread_id=member.get("thread_id")):
+            return await close(member)
+
+    members = await store.residency.deleted_members(job_id=job_id)
+    try:
+        async with asyncio.timeout(RELEASED_RESIDENCY_CLOSE_TIMEOUT_S):
+            return any(await asyncio.gather(*(close_one(member) for member in members)))
+    except TimeoutError:
+        # Those that did answer are recorded.
+        return True
 
 
 async def end_stale_residencies(

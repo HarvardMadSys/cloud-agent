@@ -142,6 +142,18 @@ describe('ExitGhost', () => {
     expect(animate.mock.contexts[1]).toBe(ghost.querySelector('.ui-dialog-panel'));
   });
 
+  it('sends a drawer back over the edge it came from', async () => {
+    const { animate } = browser();
+    const root = document.createElement('div');
+    root.innerHTML = '<div class="ui-dialog-panel ui-drawer-panel">Entry</div>';
+    document.body.append(root);
+    root.remove();
+    leaveGhost(root, { parent: document.body });
+    await settle();
+    const [frames] = animate.mock.calls[1] as unknown as [Keyframe[]];
+    expect(frames[1]).toEqual({ transform: 'translateX(24px)' });
+  });
+
   it('draws no copy with reduced motion', async () => {
     browser({ reduced: true });
     const { rerender } = render(<Menu open />);

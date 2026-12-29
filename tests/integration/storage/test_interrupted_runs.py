@@ -20,10 +20,13 @@ from tests.integration.storage.test_unadmitted_turn_sandbox import (
 from tests.support import sandbox_restores as restores
 from tests.support.agent_jobs import expire_attempt
 from tests.support.follow_ups import append_follow_up
+from tests.support.session_forks import fork_of, materialized
 
+from cloud_agent.application.session_fork import _numbers_to_count
 from cloud_agent.ports.session_fork import ForkRefused
 from cloud_agent_shared.interrupted_runs import (
     MAX_INTERRUPTED_IN_A_ROW,
+    MESSAGE_NOT_SENT_GUIDANCE,
     RUN_INTERRUPTED,
     RUN_INTERRUPTED_GUIDANCE,
 )
@@ -71,14 +74,18 @@ async def _detail(pool: Any, job: Any) -> str | None:
         return await conn.fetchval("SELECT detail FROM agent_jobs WHERE id = $1", job["id"])
 
 
-async def _fork(pool: Any, store: Any, job: Any) -> Any:
+async def _fork_helper(pool: Any) -> None:
     async with pool.acquire() as conn:
         await conn.execute(
             "UPDATE agent_sandboxes SET fork_helper_version = $1",
             SHARED_SANDBOX_HELPER_PINS[FORK_HELPER],
         )
+
+
+async def _fork(pool: Any, store: Any, job: Any) -> Any:
+    await _fork_helper(pool)
     return await store.session_fork.prepare_session_fork(
-        source_job_id=job["id"], user_id=job["user_id"], idempotency_key="at-the-first-turn"
+        source_job_id=job["id"], user_id=job["user_id"], idempotency_key=f"at-{job['id']}"
     )
 
 
@@ -125,7 +132,8 @@ async def test_a_runner_that_dies_after_the_report_sends_no_prompt_again(job_poo
     assert kept is not None and kept["context_status"] == "restored"
     # The owner is told, and a Fork has the prompts counted, though the reaper ended the turn.
     assert await _detail(job_pool, job) == RUN_INTERRUPTED_GUIDANCE
-    assert (await _fork(job_pool, job_store, first))["interrupted_run"] is True
+    operation = await _fork(job_pool, job_store, first)
+    assert (operation["interrupted_to"], operation["interrupted_after"]) == (0, 1)
 
 
 async def test_too_many_interrupted_runs_in_a_row_give_the_chat_up(job_pool, job_store):
@@ -235,7 +243,8 @@ async def test_a_chat_with_no_settled_turn_has_no_message_to_fork_at(job_pool, j
     after, claim, sandbox = await _next_turn(job_pool, job_store, job, sandbox)
     await _settle(job_store, after, claim, sandbox, lost=False)
     operation = await _fork(job_pool, job_store, after)
-    assert (operation["interrupted_run"], operation["latest_native_turn_no"]) == (True, 2)
+    assert (operation["interrupted_to"], operation["interrupted_after"]) == (1, 0)
+    assert operation["latest_native_turn_no"] == 2
 
 
 async def test_a_chat_with_no_settled_turn_is_archived_and_opened_again(job_pool, job_store):
@@ -250,6 +259,60 @@ async def test_a_chat_with_no_settled_turn_is_archived_and_opened_again(job_pool
     _after, _claimed, sandbox = await _next_turn(job_pool, job_store, job, sandbox)
 
     assert sandbox["native_session_id"] == "native-1"
+
+
+async def _abandon_unheard(store: Any, job: Any, claim: Any, sandbox: Any) -> Any:
+    """What a runner reports that sent no prompt, as it never heard of the turn's admission."""
+    return await store.sandbox.abandon_thread_sandbox(
+        **_fence(job, claim, sandbox),
+        lost=False,
+        interrupted=True,
+        detail=MESSAGE_NOT_SENT_GUIDANCE,
+        idle_timeout_seconds=IDLE_TIMEOUT_S,
+    )
+
+
+async def _release(store: Any, job: Any, claim: Any) -> bool:
+    return await store.attempt_commands.release_claim(
+        job_id=job["id"],
+        attempt_id=claim["attempt_id"],
+        lease_generation=claim["lease_generation"],
+        reason="control_plane_unavailable",
+    )
+
+
+async def test_a_chat_goes_on_when_its_runner_never_heard_of_the_admission(job_pool, job_store):
+    first, job, claim, sandbox = await _running_second_turn(job_pool, job_store)
+
+    for _ in range(2):
+        left = await _abandon_unheard(job_store, job, claim, sandbox)
+        assert (left["context_status"], left["last_settled_job_id"]) == ("restored", job["id"])
+    # An admitted turn is never run again, whatever its runner says.
+    assert not await _release(job_store, job, claim)
+    await _finish(job_store, job, claim, "failed")
+
+    after, claim, sandbox = await _next_turn(job_pool, job_store, job, sandbox)
+    assert sandbox["native_session_id"] == "native-1"
+    await _settle(job_store, after, claim, sandbox, lost=False)
+    # The agent's history has no place for a prompt that was never sent.
+    assert await _numbers(job_pool, first) == [1, None, 2]
+    operation = await _fork(job_pool, job_store, after)
+    assert (operation["source_native_turn_no"], operation["latest_native_turn_no"]) == (2, 2)
+    assert operation["interrupted_run"] is True
+
+
+async def test_a_turn_that_was_not_admitted_goes_back_to_the_queue(job_pool, job_store):
+    first, claim, sandbox = await _first_turn(job_store)
+    await _settle(job_store, first, claim, sandbox, lost=False)
+    job, claim, sandbox = await _next_turn(job_pool, job_store, first, sandbox)
+
+    left = await _abandon_unheard(job_store, job, claim, sandbox)
+
+    assert left["context_status"] != "lost"
+    assert left["last_settled_job_id"] == first["id"]
+    assert await _release(job_store, job, claim)
+    again = await _claim(job_store)
+    assert again is not None and again["id"] == job["id"]
 
 
 @pytest.mark.parametrize("why", ["expired", "container gone", "not admitted"])
@@ -314,8 +377,79 @@ async def test_a_fork_is_told_of_an_interrupted_run(job_pool, job_store, interru
     operation = await _fork(job_pool, job_store, first)
 
     assert operation is not None
-    assert operation["interrupted_run"] is interrupted
+    assert (operation["interrupted_to"], operation["interrupted_after"]) == (0, int(interrupted))
     assert operation["latest_native_turn_no"] == 2
+
+
+async def _answered(pool: Any, store: Any, parent: Any, sandbox: Any) -> tuple[Any, Any]:
+    job, claim, sandbox = await _next_turn(pool, store, parent, sandbox)
+    return await _settle(store, job, claim, sandbox, lost=False), sandbox
+
+
+async def test_a_fork_is_told_on_which_side_of_its_message_runs_were_interrupted(
+    job_pool, job_store
+):
+    first, cut, claim, sandbox = await _running_second_turn(job_pool, job_store)
+    assert await _interrupt(job_store, cut, claim, sandbox)
+    await _finish(job_store, cut, claim, "failed")
+    third, sandbox = await _answered(job_pool, job_store, cut, sandbox)
+    cut, claim, sandbox = await _next_turn(job_pool, job_store, third, sandbox)
+    await _admit(job_store, cut, claim, sandbox)
+    assert await _interrupt(job_store, cut, claim, sandbox)
+    await _finish(job_store, cut, claim, "failed")
+    last, _sandbox = await _answered(job_pool, job_store, cut, sandbox)
+
+    told = []
+    for job in (first, third, last):
+        operation = await _fork(job_pool, job_store, job)
+        told.append(_numbers_to_count(operation))
+        assert await job_store.session_fork.fail_unstarted_session_fork(
+            operation_id=operation["id"], error="not made in this test"
+        )
+    assert told == [(5, 0, 2), (5, 1, 1), (5, 2, 0)]
+
+
+async def test_an_interrupted_run_without_a_number_still_has_the_history_counted(
+    job_pool, job_store
+):
+    first, job, claim, sandbox = await _running_second_turn(job_pool, job_store)
+    assert await _interrupt(job_store, job, claim, sandbox)
+    await _finish(job_store, job, claim, "failed")
+    async with job_pool.acquire() as conn:
+        await conn.execute("UPDATE agent_jobs SET native_turn_no = NULL WHERE id = $1", job["id"])
+
+    assert _numbers_to_count(await _fork(job_pool, job_store, first)) == (1, 0, 0)
+
+
+async def test_a_fork_of_a_fork_is_told_of_the_runs_interrupted_before_both(
+    job_pool, job_store, monkeypatch
+):
+    """The child's history lacks the same prompt, and its copies of the turns keep their numbers."""
+    first, cut, claim, sandbox = await _running_second_turn(job_pool, job_store)
+    assert await _interrupt(job_store, cut, claim, sandbox)
+    await _finish(job_store, cut, claim, "failed")
+    third, sandbox = await _answered(job_pool, job_store, cut, sandbox)
+    await _answered(job_pool, job_store, third, sandbox)
+    await _fork_helper(job_pool)
+    operation = await fork_of(
+        job_store, monkeypatch, third, target="athr_child", idempotency_key="of-the-chat"
+    )
+    await materialized(job_store, operation)
+    assert await job_store.session_fork.finalize_session_fork(operation_id=operation["id"])
+    async with job_pool.acquire() as conn:
+        copies = await conn.fetch(
+            "SELECT id, native_turn_no FROM agent_jobs WHERE thread_id = 'athr_child' "
+            "ORDER BY turn_no"
+        )
+    assert [copy["native_turn_no"] for copy in copies] == [1, 2, 3]
+
+    copy = {"id": copies[-1]["id"], "user_id": first["user_id"]}
+    operation = await fork_of(
+        job_store, monkeypatch, copy, target="athr_grandchild", idempotency_key="of-the-fork"
+    )
+
+    assert operation["source_native_turn_no"] == 3
+    assert _numbers_to_count(operation) == (3, 1, 0)
 
 
 async def _run_on_a_movable_group(pool: Any, store: Any, parent: Any) -> tuple[Any, Any, Any]:

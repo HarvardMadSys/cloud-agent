@@ -82,3 +82,20 @@ async def test_a_client_and_its_secret_stay_with_their_issuer(mcp_store: Storage
     assert row is not None
     assert row["issuer"] == "https://new-issuer.example.com"
     assert row["client_secret_ciphertext"] is None
+
+
+async def test_a_completed_sign_in_is_told_from_a_refresh(mcp_store: Storage) -> None:
+    """A session that was opened while the sign-in was pending must not get the new grant's token."""
+    connection = await _connect(mcp_store, _OWNER, auth_kind="oauth", access_token=None)
+    generations = []
+    for clear_refresh in (True, False, True):
+        assert await mcp_store.mcp.set_mcp_credential(
+            connection_id=connection["id"],
+            expected_authorization_epoch=connection["authorization_epoch"],
+            access_token_ciphertext="access",
+            clear_refresh=clear_refresh,
+        )
+        row = await mcp_store.mcp.get_mcp_connection(connection_id=connection["id"])
+        assert row is not None
+        generations.append(row["oauth_generation"] - connection["oauth_generation"])
+    assert generations == [1, 1, 2]

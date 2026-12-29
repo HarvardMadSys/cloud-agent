@@ -40,7 +40,7 @@ from cloud_agent_host.archive.sandbox_capture_gate import CaptureGate
 from cloud_agent_host.container.chat_sandbox_models import ArchiveExportTooLarge
 from cloud_agent_host.container.retained_backend import RetainedChatBackend
 from cloud_agent_host.sandbox_incidents import SandboxIncidents
-from cloud_agent_host.session_lifecycle import SessionBusy, conflict_kind
+from cloud_agent_host.session_lifecycle import SessionBusy, conflict_refusal
 from cloud_agent_host.supervisor.group_archive_policy import ControllerArchivePolicy
 from cloud_agent_host.supervisor.shared_session_supervisor import SharedChatSessionSupervisor
 from cloud_agent_shared.errors import SandboxError
@@ -439,7 +439,7 @@ def test_a_refused_start_says_that_the_disk_is_full(
 
     with pytest.raises(SessionBusy) as refused:
         _start_again(supervisor)
-    assert conflict_kind(refused.value) == "disk_full"
+    assert conflict_refusal(refused.value).code == "disk_full"
 
     disk.free = 100 * SCRATCH_DISK_RESERVE_BYTES
     time_now.s = 60

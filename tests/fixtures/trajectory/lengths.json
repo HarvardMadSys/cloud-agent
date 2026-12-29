@@ -1,0 +1,21 @@
+{
+  "why": "Times are to the microsecond and lengths in whole milliseconds, between the milliseconds the two times lie in, which is what a browser reads. A length from an exact start to an end that was read is not exact.",
+  "records": [
+    {"record": "open", "no": 1, "kind": "tool", "at": "2026-12-29T10:00:00.000900+00:00"},
+    {"record": "end", "no": 1, "at": "2026-12-29T10:00:00.001100+00:00"},
+    {"record": "open", "no": 2, "kind": "tool", "at": "2026-12-29T10:00:00.001100+00:00"},
+    {"record": "end", "no": 2, "at": "2026-12-29T10:00:00.001900+00:00"},
+    {"record": "open", "no": 3, "kind": "tool", "at": "2026-12-29T10:00:00.000000+00:00", "clock": "exact"},
+    {"record": "end", "no": 3, "at": "2026-12-29T10:00:00.250000+00:00"},
+    {"record": "open", "no": 4, "kind": "tool", "at": "2026-12-29T10:00:00.000000+00:00"},
+    {"record": "end", "no": 4}
+  ],
+  "spans": [
+    {"no": 0, "kind": "attempt", "name": null, "parent": 0, "agent": null, "state": "open", "started_at": null, "duration_ms": null, "clock": "read", "facts": {}, "opened": 0, "ended": null},
+    {"no": 1, "kind": "tool", "name": null, "parent": 0, "agent": null, "state": "done", "started_at": "2026-12-29T10:00:00.000900+00:00", "duration_ms": 1, "clock": "read", "facts": {}, "opened": 1, "ended": 2},
+    {"no": 2, "kind": "tool", "name": null, "parent": 0, "agent": null, "state": "done", "started_at": "2026-12-29T10:00:00.001100+00:00", "duration_ms": 0, "clock": "read", "facts": {}, "opened": 3, "ended": 4},
+    {"no": 3, "kind": "tool", "name": null, "parent": 0, "agent": null, "state": "done", "started_at": "2026-12-29T10:00:00.000000+00:00", "duration_ms": 250, "clock": "read", "facts": {}, "opened": 5, "ended": 6},
+    {"no": 4, "kind": "tool", "name": null, "parent": 0, "agent": null, "state": "done", "started_at": "2026-12-29T10:00:00.000000+00:00", "duration_ms": null, "clock": "read", "facts": {}, "opened": 7, "ended": 8}
+  ],
+  "outputs": {}
+}

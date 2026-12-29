@@ -19,6 +19,7 @@ from cloud_agent_host.container.chat_sandbox import ChatSandboxSpec
 from cloud_agent_host.manager_api.models import SharedForkRequest, SharedSandboxIdentityRequest
 from cloud_agent_host.sandbox_manager_client import _group_identity
 from cloud_agent_host.supervisor.shared_session_state import SharedMemberManifest
+from cloud_agent_shared.fork_prompt import ForkPrompt, fork_prompt
 from cloud_agent_shared.sandbox_manager_wire import MEMBER_FIELDS, member_manifest
 
 #: One member as the control plane's sandbox read shape carries it, with the
@@ -145,12 +146,17 @@ _FORK_OPERATION = {
     "source_job": {
         "user_id": "owner",
         "model": "model-1",
+        "task_prompt": "build it",
         "runtime": "claude-code",
         "thread_id": "athr_origin",
         "model_connection_id": CONNECTION_ID,
     },
     "source_native_turn_no": 1,
     "latest_native_turn_no": 1,
+    "prompt_nth": 1,
+    "prompt_of": 1,
+    "prompt_interrupted_to": 0,
+    "prompt_interrupted_after": 0,
     "own_sandbox_id": None,
     "files_point": None,
 }
@@ -221,6 +227,15 @@ async def test_the_fork_sends_the_group_generation_and_container_it_recorded(for
     assert request.start_seq == 9, "the count this Fork took, not the one its row was read with"
 
 
+async def test_the_fork_sends_how_the_interrupted_runs_lie_around_its_message(fork_bodies):
+    interrupted = {"interrupted_run": True, "interrupted_to": 1, "interrupted_after": 2}
+    await _materialize({**_FORK_OPERATION, **interrupted})
+
+    request = SharedForkRequest.model_validate(fork_bodies[0])
+    assert request.latest_native_turn_no == 1
+    assert (request.interrupted_to, request.interrupted_after) == (1, 2)
+
+
 #: The same Fork with no container on record.
 _NO_CONTAINER = {key: value for key, value in _FORK_OPERATION.items() if key != "container_id"}
 
@@ -236,3 +251,27 @@ async def test_a_fork_without_its_recorded_container_is_never_sent(fork_bodies, 
         await _materialize(operation)
 
     assert not fork_bodies
+
+
+@pytest.mark.parametrize("runtime", ["claude-code", "codex", "kilo", "opencode", "pi"])
+async def test_the_fork_names_the_prompt_that_claudes_history_is_searched_for(fork_bodies, runtime):
+    alike = {"prompt_nth": 2, "prompt_of": 4, "prompt_interrupted_after": 1}
+    await _materialize({**_FORK_OPERATION, "runtime_id": runtime, **alike})
+
+    prompt = SharedForkRequest.model_validate(fork_bodies[0]).prompt
+    if runtime == "claude-code":
+        assert prompt is not None
+        assert ForkPrompt(**prompt.model_dump()) == fork_prompt("build it", 2, 4, 0, 1)
+    else:
+        assert prompt is None
+    assert "build it" not in str(fork_bodies[0]), "the text itself is not sent"
+
+
+async def test_a_prompt_that_cannot_be_compared_leaves_the_fork_to_the_count(fork_bodies):
+    """The database trims less from a text than Python, so it may not find the turn itself."""
+    interrupted = {"interrupted_run": True, "interrupted_to": 0, "interrupted_after": 0}
+    await _materialize({**_FORK_OPERATION, **interrupted, "prompt_nth": 0, "prompt_of": 0})
+
+    request = SharedForkRequest.model_validate(fork_bodies[0])
+    assert request.prompt is None
+    assert request.latest_native_turn_no == 1

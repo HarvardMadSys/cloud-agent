@@ -15,8 +15,9 @@ import pytest
 import yaml
 
 from cloud_agent.bootstrap.background_loops import LoopState
-from cloud_agent.bootstrap.lifespan import _SHUTDOWN_TASK_ATTRS
+from cloud_agent.bootstrap.loops import MAIN_LOOPS
 from cloud_agent.bootstrap.readiness import ESSENTIAL_LOOPS, LONGEST_WITHOUT_A_SUCCESSFUL_PASS_S
+from cloud_agent.domain.execution import FAILED, TERMINAL_STATES
 from cloud_agent.domain.metrics import DeploymentReading, HostSlots, PoolUsage
 from cloud_agent.metrics.http import CLIENT_DISCONNECT, HTTP_DURATION, HTTP_REQUESTS
 from cloud_agent.metrics.listener import build_registry
@@ -157,10 +158,31 @@ def test_the_failing_loop_alert_leaves_out_only_real_loops_and_no_essential_one(
     [alert] = [a for a in _alerts() if a["alert"] == "CloudAgentBackgroundLoopFailing"]
     [left_out] = re.findall(r'loop!~"([^"]*)"', alert["expr"])
     names = set(left_out.split("|"))
-    assert names < set(_SHUTDOWN_TASK_ATTRS)
+    assert names < {loop.name for loop in MAIN_LOOPS}
     assert not names & ESSENTIAL_LOOPS
     [limit] = re.findall(r"> (\d+)$", alert["expr"].strip())
     assert int(limit) > max(LONGEST_WITHOUT_A_SUCCESSFUL_PASS_S.values())
+
+
+def test_turns_by_host_leave_out_those_that_no_host_ran() -> None:
+    """Their ``host`` is empty, and they would look like one more host that fails."""
+    [alert] = [a for a in _alerts() if a["alert"] == "CloudAgentHostTurnsFailing"]
+    panels = [
+        target["expr"] for panel in _dashboard()["panels"] for target in panel.get("targets", [])
+    ]
+    queries = [
+        query
+        for query in (alert["expr"], *panels)
+        if "cloud_agent_turns_finished_total" in query and re.search(r"by \([^)]*\bhost\b", query)
+    ]
+    assert len(queries) == 3
+    for query in queries:
+        for series, matchers in _SELECTOR.findall(query):
+            assert series == "cloud_agent_turns_finished_total"
+            assert 'host!=""' in matchers, query
+        # The failures are a part of the same turns, over the same time.
+        assert set(re.findall(r'result="(\w+)"', query)) == {FAILED} < set(TERMINAL_STATES)
+        assert re.findall(r"\[(\w+)\]", query) == ["30m"] * query.count("increase(")
 
 
 def test_an_abandoned_request_is_in_no_share_of_failed_requests() -> None:

@@ -313,9 +313,9 @@ function SandboxRowView({
             <Link
               href={`/admin/sandboxes/${encodeURIComponent(sandbox.id)}`}
               className={ROW_ACTION}
-              aria-label={`View trajectory for ${name}`}
+              aria-label={`View history for ${name}`}
             >
-              Trajectory
+              History
             </Link>
             <button
               type="button"

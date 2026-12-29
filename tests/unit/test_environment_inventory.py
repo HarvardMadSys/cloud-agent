@@ -133,7 +133,6 @@ _NOT_SET_ON_A_HOST = {
     "AGENT_HOST_CREDENTIAL": "the runner keeps it in AGENT_HOST_CREDENTIAL_FILE",
     "AGENT_OPERATION_PROFILING_DEPLOYMENT": "the control plane's own",
     "AGENT_REPO_CLONE_BASE_URL": "the complete local stack",
-    "AGENT_SANDBOX_ALLOW_UNISOLATED": "tests, for the process backend",
     "AGENT_WORKER_ID": "the complete local stack",
 }
 

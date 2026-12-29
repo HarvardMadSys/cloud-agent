@@ -27,6 +27,15 @@ if TYPE_CHECKING:
 pytestmark = [pytest.mark.dbtest, pytest.mark.asyncio]
 
 
+async def _frozen_repositories(pool: asyncpg.Pool, thread_id: str) -> list[asyncpg.Record]:
+    """The repositories a conversation was created with, in their order."""
+    return await pool.fetch(
+        "SELECT repo, mount_path, base_sha FROM agent_thread_repositories "
+        "WHERE thread_id = $1 ORDER BY ordinal",
+        thread_id,
+    )
+
+
 async def test_named_project_crud_frozen_snapshots_filters_and_fork_on_postgres(
     job_pool, job_store: Storage
 ) -> None:
@@ -214,7 +223,7 @@ async def test_fenced_base_recording_fork_copy_schema_invariants_and_erasure(
         lease_generation=claim["lease_generation"],
         repository_bases=[("org-a/api", sha_api), ("org-a/web", sha_web)],
     )
-    snap = await job_store.projects.list_thread_repositories(thread_id=job["thread_id"])
+    snap = await _frozen_repositories(job_pool, job["thread_id"])
     assert [(r["repo"], r["base_sha"]) for r in snap] == [
         ("org-a/api", sha_api),
         ("org-a/web", sha_web),
@@ -297,9 +306,7 @@ async def test_fenced_base_recording_fork_copy_schema_invariants_and_erasure(
         source_job_id=job["id"], user_id="user-1", idempotency_key="fork-proj-1"
     )
     assert fork_prep is not None
-    fork_snap = await job_store.projects.list_thread_repositories(
-        thread_id=fork_prep["target_thread_id"]
-    )
+    fork_snap = await _frozen_repositories(job_pool, fork_prep["target_thread_id"])
     assert [(r["repo"], r["mount_path"], r["base_sha"]) for r in fork_snap] == [
         ("org-a/api", "api", sha_api),
         ("org-a/web", "web", sha_web),

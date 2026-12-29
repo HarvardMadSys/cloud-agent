@@ -24,17 +24,52 @@ describe('what a recorded change changed', () => {
         revision: 4,
         changes: {
           signup_mode: { previous: 'open', value: 'invite' },
-          smtp_password: { previous: null, value: '[redacted]' },
           unchanged: { previous: 1, value: 1 },
         },
       }),
+    ).toEqual([{ field: 'signup_mode', before: 'open', after: 'invite' }]);
+  });
+
+  it('says of a secret whether it was set, replaced or cleared', () => {
+    expect(
+      auditChanges({
+        changes: {
+          set: { secret: true, previous: false, value: true },
+          replaced: { secret: true, previous: true, value: true },
+          cleared: { secret: true, previous: true, value: false },
+        },
+      }),
     ).toEqual([
-      { field: 'signup_mode', before: 'open', after: 'invite' },
-      { field: 'smtp_password', before: null, after: '[redacted]' },
+      { field: 'set', before: null, after: 'Set' },
+      { field: 'replaced', before: 'Set', after: 'Replaced' },
+      { field: 'cleared', before: 'Set', after: 'Cleared' },
     ]);
   });
 
-  it('reads sandbox settings beside their old values', () => {
+  it('reads the secrets of earlier rows the same way', () => {
+    expect(
+      auditChanges({
+        changes: {
+          set: { previous: null, value: '[redacted]' },
+          replaced: { previous: '[redacted]', value: '[redacted]' },
+          cleared: { previous: '[redacted]', value: null },
+          untouched: { previous: null, value: null },
+        },
+      }),
+    ).toEqual([
+      { field: 'set', before: null, after: 'Set' },
+      { field: 'replaced', before: 'Set', after: 'Replaced' },
+      { field: 'cleared', before: 'Set', after: 'Cleared' },
+    ]);
+  });
+
+  it('reads values recorded without what they replaced, as pgAdmin setup once did', () => {
+    expect(auditChanges({ revision: 2, changes: { pgadmin_url: 'http://pgadmin:5050' } })).toEqual([
+      { field: 'pgadmin_url', before: undefined, after: 'http://pgadmin:5050' },
+    ]);
+  });
+
+  it('reads the sandbox settings of earlier rows beside their old values', () => {
     expect(
       auditChanges({
         host: 'rtx6000b',
@@ -97,7 +132,7 @@ describe('a change as the page shows it', () => {
     expect(changeValue(undefined, 'x', [])).toBe('Not recorded');
     expect(changeValue(null, 'x', [])).toBe('Not set');
     expect(changeValue('', 'x', [])).toBe('Empty');
-    expect(changeValue(false, 'x', [])).toBe('false');
+    expect(changeValue(false, 'x', [])).toBe('Off');
     expect(changeValue(['a', 'b'], 'x', [])).toBe('["a","b"]');
   });
 });

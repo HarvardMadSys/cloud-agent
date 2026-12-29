@@ -1,0 +1,195 @@
+'use client';
+
+import { useRef, type ReactNode } from 'react';
+import { Button } from '@/components/ui/Button';
+import { FilterChip } from '@/components/ui/FilterChip';
+import { RefreshButton } from '@/components/ui/RefreshButton';
+import { SearchField } from '@/components/ui/SearchField';
+import { isComposingText } from '@/lib/keyboardShortcuts';
+import { useSearchText } from '@/lib/useSearchText';
+import { AppliedFilters, FilterButton } from './FilterPanel';
+import type { ListFilter } from './listFilters';
+import { useSearchKey } from './listKeyboard';
+import { useListWords } from './listWords';
+
+export interface ListSearch {
+  value: string;
+  onChange: (value: string) => void;
+  /** The field's name. */
+  label: string;
+  /** What it looks in, where that is not its name. */
+  placeholder?: string;
+  maxLength?: number;
+}
+
+export interface ListView<T extends string = string> {
+  value: T;
+  label: string;
+  /** How many rows it has. Null while they are being counted, which keeps the number's room. */
+  count?: number | null;
+  /** Its rows wait for an administrator. */
+  attention?: boolean;
+}
+
+export interface ListViews<T extends string = string> {
+  items: readonly ListView<T>[];
+  /** One that no view has presses none, as when a filter goes across them. */
+  current: T | null;
+  onChange: (value: T) => void;
+}
+
+/** What can be done with the rows that are ticked. It stands in the bar's place. */
+export interface ListSelection {
+  count: number;
+  actions: ReactNode;
+  onClear: () => void;
+}
+
+/** The width of a list's search. */
+export const LIST_SEARCH =
+  'w-72 min-w-40 shrink list-narrow:w-[12.5rem] list-phone:min-w-0 list-phone:flex-1';
+
+/** Beside a control of the list's own, Filter and Refresh, a phone leaves a search no room. */
+const SEARCH_LINE = 'list-phone:[&>:first-child]:basis-full';
+
+function Search({ value, onChange, ...field }: ListSearch) {
+  const input = useRef<HTMLInputElement>(null);
+  const [text, type, searchNow] = useSearchText(value, onChange);
+  useSearchKey(input);
+  return (
+    <SearchField
+      {...field}
+      ref={input}
+      value={text}
+      onChange={type}
+      onKeyDown={(event) => {
+        if (isComposingText(event.nativeEvent)) return;
+        if (event.key === 'Enter') searchNow();
+        if (event.key !== 'Escape') return;
+        event.preventDefault();
+        if (text) type('');
+        else event.currentTarget.blur();
+      }}
+      className={LIST_SEARCH}
+    />
+  );
+}
+
+/** Room for a number of three digits, so that the views after it stand still when it arrives. */
+const COUNT = 'inline-block min-w-[3ch] text-left';
+
+function Views<T extends string>({ items, current, onChange }: ListViews<T>) {
+  const words = useListWords();
+  // Four views with a count, or seven without, do not fit beside the search of a narrow list.
+  const wide = items.length > 6 || items.filter((view) => view.count !== undefined).length > 4;
+  return (
+    <div
+      role="group"
+      aria-label={words.views}
+      className={`flex [scrollbar-width:none] items-center gap-0.5 list-phone:visible list-phone:order-2 list-phone:-mx-4 list-phone:w-[calc(100%+2rem)] list-phone:shrink-0 list-phone:overflow-x-auto list-phone:px-4 ${
+        wide
+          ? 'list-narrow:visible list-narrow:order-2 list-narrow:-mx-2 list-narrow:w-[calc(100%+1rem)] list-narrow:shrink-0'
+          : ''
+      }`}
+    >
+      {items.map(({ value, label, count, attention }) => (
+        <FilterChip
+          key={value}
+          size="bar"
+          pressed={value === current}
+          count={
+            count === undefined ? undefined : (
+              <span
+                className={`${COUNT} ${attention && count ? 'font-semibold text-status-info' : ''}`}
+              >
+                {count}
+              </span>
+            )
+          }
+          onClick={() => onChange(value)}
+          className="shrink-0"
+        >
+          {label}
+        </FilterChip>
+      ))}
+    </div>
+  );
+}
+
+/**
+ * One line over a list: its search, its views, and at the far end what filters and orders it and
+ * Refresh. What it is held to stands under it, each with the button that ends it.
+ */
+export function ListToolbar<T extends string>({
+  search,
+  find,
+  views,
+  filters = [],
+  onClearFilters,
+  end,
+  onRefresh,
+  refreshing = false,
+  selection,
+}: {
+  search?: ListSearch;
+  /** In its place, a search that offers what to hold the list to. Its width is `LIST_SEARCH`. */
+  find?: ReactNode;
+  views?: ListViews<T>;
+  filters?: ListFilter[];
+  /** Ends every filter, and the search with them. */
+  onClearFilters?: () => void;
+  /**
+   * Controls of this list alone, before Filter, such as its period. On a phone the search then has
+   * a line of its own over them.
+   */
+  end?: ReactNode;
+  onRefresh?: () => void;
+  refreshing?: boolean;
+  selection?: ListSelection | null;
+}) {
+  const words = useListWords();
+  const selected = selection && selection.count > 0 ? selection : null;
+  return (
+    <div className="flex min-w-0 flex-col gap-2">
+      <div className="relative">
+        {/* Under the bar for ticked rows it keeps its height, so the table stands still. Views on a
+            line of their own stay in view. */}
+        <div
+          className={`flex min-h-9 items-center gap-2 list-narrow:flex-wrap ${end ? SEARCH_LINE : ''} ${selected ? 'invisible' : ''}`}
+        >
+          {search ? <Search {...search} /> : find}
+          {views ? <Views {...views} /> : null}
+          <div
+            className={`ml-auto flex shrink-0 items-center gap-1 ${end ? 'list-phone:w-full list-phone:[&>:first-child]:mr-auto' : ''}`}
+          >
+            {end}
+            {filters.some((filter) => filter.field) ? <FilterButton filters={filters} /> : null}
+            {onRefresh ? (
+              <RefreshButton label={words.refresh} busy={refreshing} onClick={onRefresh} />
+            ) : null}
+          </div>
+        </div>
+        {selected ? (
+          <div
+            role="group"
+            aria-label={words.selected(selected.count)}
+            className="absolute inset-x-0 top-0 flex min-h-9 items-center gap-2 overflow-x-auto bg-surface"
+          >
+            <p role="status" className="shrink-0 text-sm font-medium tabular-nums">
+              {words.selected(selected.count)}
+            </p>
+            {selected.actions}
+            <Button look="ghost" onClick={selected.onClear} className="ml-auto shrink-0">
+              {words.clearSelection}
+            </Button>
+          </div>
+        ) : null}
+      </div>
+      <AppliedFilters
+        filters={filters}
+        searching={Boolean(search?.value)}
+        onClear={onClearFilters}
+      />
+    </div>
+  );
+}

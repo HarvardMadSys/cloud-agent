@@ -5,6 +5,7 @@ from __future__ import annotations
 from typing import Any
 
 import pytest
+from tests.support.audit import BY_ADMIN
 
 from cloud_agent.ports.errors import ConflictCode, StorageConflict
 
@@ -51,7 +52,7 @@ async def _update(repo: Any, revision: int, *, enabled: bool) -> dict[str, Any]:
         expected_revision=revision,
         policy=_policy(enabled),
         profile_snapshots={"one-key-route": {"id": "one-key-route"}},
-        requested_by="admin",
+        **BY_ADMIN,
     )
 
 
@@ -65,13 +66,13 @@ async def test_a_policy_is_saved_only_with_a_verified_one_key(host_pool_db, host
         await _update(repo, 0, enabled=True)
     assert missing.value.code is ConflictCode.AUTOSCALING_CONNECTION_UNVERIFIED
 
-    await repo.set_sign_in_key("fresh-key")
+    await repo.set_sign_in_key("fresh-key", **BY_ADMIN)
     with pytest.raises(StorageConflict) as unverified:
         await _update(repo, 0, enabled=True)
     assert unverified.value.code is ConflictCode.AUTOSCALING_CONNECTION_UNVERIFIED
 
     await _save(repo, "checked-key", "existing_ssh", "verified")
-    await repo.set_sign_in_key("checked-key")
+    await repo.set_sign_in_key("checked-key", **BY_ADMIN)
     saved = await _update(repo, 0, enabled=True)
     assert saved["policy"]["enabled"] is True
 
@@ -84,15 +85,15 @@ async def test_an_unverified_key_is_not_named_while_autoscaling_is_on(
     await _save(repo, "lab-account", "cloudlab", "verified")
     await _save(repo, "checked-key", "existing_ssh", "verified")
     await _save(repo, "fresh-key", "existing_ssh", "unverified")
-    await repo.set_sign_in_key("checked-key")
+    await repo.set_sign_in_key("checked-key", **BY_ADMIN)
     await _update(repo, 0, enabled=True)
 
     with pytest.raises(StorageConflict) as refused:
-        await repo.set_sign_in_key("fresh-key")
+        await repo.set_sign_in_key("fresh-key", **BY_ADMIN)
     assert refused.value.code is ConflictCode.AUTOSCALING_CONNECTION_UNVERIFIED
     assert await repo.sign_in_key() == "checked-key"
 
     # Paused, the pool queues nothing, so any saved key may be named.
     await _update(repo, 1, enabled=False)
-    assert await repo.set_sign_in_key("fresh-key") == "fresh-key"
+    assert await repo.set_sign_in_key("fresh-key", **BY_ADMIN) == "fresh-key"
     assert await repo.sign_in_key() == "fresh-key"
