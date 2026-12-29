@@ -76,7 +76,8 @@ def sum_tokens(attempts: Iterable[Attempt]) -> TokenCounts:
     """The tokens of ``attempts`` together."""
     counted = [totals for totals in _totals(attempts) if totals.counted]
     sums = {name: _known_sum(getattr(totals, name) for totals in counted) for name in TOKEN_COUNTS}
-    if any(totals.prompt_tokens is None for totals in counted):
+    # Not all the input, if an attempt did not say its part. One that was cut says that it had none.
+    if any(totals.prompt_tokens is None and totals.input_tokens != 0 for totals in counted):
         sums["prompt_tokens"] = None
     return TokenCounts(**sums)
 
@@ -96,7 +97,7 @@ class ThreadStats(TokenCounts):
     """A conversation's tokens, how much of its input was cached, and how fast it was written."""
 
     turns: NonNegativeInt
-    #: None if a turn does not say how much of its input was cached.
+    #: None if an attempt does not say how much of its input was cached.
     uncached_input_tokens: NonNegativeInt | None = None
     #: Cache reads over all input.
     cache_hit_ratio: float | None = Field(default=None, ge=0, le=1)
@@ -119,9 +120,12 @@ def thread_stats(turns: Collection[Iterable[Attempt]]) -> ThreadStats:
     """The statistics of a conversation, given the attempts of each of its turns."""
     attempts = [attempt for attempts in turns for attempt in attempts]
     tokens = sum_tokens(attempts)
-    uncached = uncached_input(tokens.model_dump())
     prompt, read = tokens.prompt_tokens, tokens.cache_read_tokens
-    hit = read / prompt if uncached is not None and read is not None and prompt else None
+    silent = any(
+        each.prompt_tokens and each.cache_read_tokens is None for each in _totals(attempts)
+    )
+    uncached = None if silent else uncached_input(tokens.model_dump())
+    hit = None if uncached is None or read is None or not prompt else read / prompt
     return ThreadStats(
         **tokens.model_dump(),
         turns=len(turns),

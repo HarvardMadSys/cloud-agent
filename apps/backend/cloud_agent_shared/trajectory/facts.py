@@ -73,7 +73,7 @@ READ_MS: Final = "read_ms"
 FACTS: Final[Mapping[str, Check]] = {
     # Tokens as the runtime reported them, on an answer, or on the attempt for a runtime that
     # reports a total. ``prompt_tokens`` is all the input, cached or not, and is there only if the
-    # runtime's counts say it. ``input_tokens`` is what the runtime calls input, which leaves out
+    # runtime's counts say it, which a 0 does not. ``input_tokens`` is what the runtime calls input, which leaves out
     # the cached part for Claude Code and has it for Codex.
     "prompt_tokens": is_count,
     "input_tokens": is_count,

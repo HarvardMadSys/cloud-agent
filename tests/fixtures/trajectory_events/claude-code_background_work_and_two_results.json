@@ -19,21 +19,21 @@
     {"event_type": "lifecycle", "payload": {"phase": "result", "text": "Both ended.", "usage": {"input_tokens": 10, "output_tokens": 4}, "usage_scope": "attempt"}, "at": "2026-12-29T12:00:17Z"}
   ],
   "spans": [
-    {"no": 0, "kind": "attempt", "state": "open", "facts": {"input_tokens": 40, "output_tokens": 16, "counted_through": 15}},
+    {"no": 0, "kind": "attempt", "state": "open", "facts": {"input_tokens": 40, "output_tokens": 16, "prompt_tokens": 40, "counted_through": 15}},
     {"no": 1, "kind": "event", "name": "init", "state": "done", "started_at": "2026-12-29T12:00:00+00:00"},
-    {"no": 2, "kind": "answer", "state": "done", "started_at": "2026-12-29T12:00:01+00:00", "facts": {"response_id": "m1", "input_tokens": 10, "output_tokens": 1}},
+    {"no": 2, "kind": "answer", "state": "done", "started_at": "2026-12-29T12:00:01+00:00", "facts": {"response_id": "m1", "input_tokens": 10, "output_tokens": 1, "prompt_tokens": 10}},
     {"no": 3, "kind": "tool", "name": "Bash", "parent": 2, "state": "failed", "started_at": "2026-12-29T12:00:01+00:00", "duration_ms": 9000, "facts": {"call_id": "tb", "returned_ms": 1000, "status": "failed"}, "output": "Command running in background with ID: b1"},
-    {"no": 4, "kind": "answer", "state": "done", "started_at": "2026-12-29T12:00:03+00:00", "facts": {"response_id": "m2", "input_tokens": 10, "output_tokens": 1}},
+    {"no": 4, "kind": "answer", "state": "done", "started_at": "2026-12-29T12:00:03+00:00", "facts": {"response_id": "m2", "input_tokens": 10, "output_tokens": 1, "prompt_tokens": 10}},
     {"no": 5, "kind": "tool", "name": "Agent", "parent": 4, "state": "done", "started_at": "2026-12-29T12:00:03+00:00", "duration_ms": 12000, "facts": {"call_id": "ag", "returned_ms": 1000, "status": "completed"}, "output": "Async agent launched successfully."},
-    {"no": 6, "kind": "answer", "state": "done", "started_at": "2026-12-29T12:00:05+00:00", "duration_ms": 1000, "facts": {"response_id": "m3", "input_tokens": 10, "output_tokens": 1}},
+    {"no": 6, "kind": "answer", "state": "done", "started_at": "2026-12-29T12:00:05+00:00", "duration_ms": 1000, "facts": {"response_id": "m3", "input_tokens": 10, "output_tokens": 1, "prompt_tokens": 10}},
     {"no": 7, "kind": "text", "parent": 6, "state": "done", "started_at": "2026-12-29T12:00:05+00:00", "output": "Waiting."},
     {"no": 8, "kind": "event", "name": "result", "state": "done", "started_at": "2026-12-29T12:00:06+00:00", "output": "Waiting."},
-    {"no": 9, "kind": "answer", "parent": 5, "agent": 5, "state": "done", "started_at": "2026-12-29T12:00:07+00:00", "facts": {"response_id": "k-1", "input_tokens": 10, "output_tokens": 1}},
+    {"no": 9, "kind": "answer", "parent": 5, "agent": 5, "state": "done", "started_at": "2026-12-29T12:00:07+00:00", "facts": {"response_id": "k-1", "input_tokens": 10, "output_tokens": 1, "prompt_tokens": 10}},
     {"no": 10, "kind": "tool", "name": "Bash", "parent": 9, "agent": 5, "state": "done", "started_at": "2026-12-29T12:00:07+00:00", "duration_ms": 1000, "facts": {"call_id": "k1"}, "output": "f"},
-    {"no": 11, "kind": "answer", "parent": 5, "agent": 5, "state": "done", "started_at": "2026-12-29T12:00:09+00:00", "facts": {"response_id": "k-2", "input_tokens": 10, "output_tokens": 1}},
+    {"no": 11, "kind": "answer", "parent": 5, "agent": 5, "state": "done", "started_at": "2026-12-29T12:00:09+00:00", "facts": {"response_id": "k-2", "input_tokens": 10, "output_tokens": 1, "prompt_tokens": 10}},
     {"no": 12, "kind": "text", "parent": 11, "agent": 5, "state": "done", "started_at": "2026-12-29T12:00:09+00:00", "output": "Child done."},
     {"no": 13, "kind": "event", "name": "init", "state": "done", "started_at": "2026-12-29T12:00:15+00:00"},
-    {"no": 14, "kind": "answer", "state": "done", "started_at": "2026-12-29T12:00:16+00:00", "duration_ms": 1000, "facts": {"response_id": "m4", "input_tokens": 10, "output_tokens": 1}},
+    {"no": 14, "kind": "answer", "state": "done", "started_at": "2026-12-29T12:00:16+00:00", "duration_ms": 1000, "facts": {"response_id": "m4", "input_tokens": 10, "output_tokens": 1, "prompt_tokens": 10}},
     {"no": 15, "kind": "text", "parent": 14, "state": "done", "started_at": "2026-12-29T12:00:16+00:00", "output": "Both ended."},
     {"no": 16, "kind": "event", "name": "result", "state": "done", "started_at": "2026-12-29T12:00:17+00:00", "output": "Both ended."}
   ]
