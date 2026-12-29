@@ -65,9 +65,9 @@ def warm_first_launch(
 def _warm(manager: ChatSandboxManager, spec: ChatSandboxSpec, container_id: str) -> None:
     steps: tuple[tuple[str, Callable[[], object]], ...] = (
         # First: the checkout's own processes wait for it too, and must not wait behind the rest.
-        ("github_relay_trust", lambda: ensure_github_relay_trust(manager, spec)),
+        ("github_relay_trust", lambda: ensure_github_relay_trust(manager.commands, spec)),
         ("member_process_reaper", lambda: manager.ensure_member_process_reaper(spec)),
-        ("member_loopback_service", lambda: install_compat_helper(manager, spec)),
+        ("member_loopback_service", lambda: install_compat_helper(manager.commands, spec)),
         ("runtime_binary", lambda: _read_binary(manager, spec)),
     )
     for name, step in steps:

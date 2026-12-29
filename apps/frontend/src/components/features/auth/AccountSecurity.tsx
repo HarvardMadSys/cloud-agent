@@ -1,10 +1,11 @@
 'use client';
 // The signed-in local account's own settings. Each change is proven again (password, or a code to
 // the verified phone). Closing a row's form unmounts it, so nothing typed into it is kept.
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useState } from 'react';
 import { FormField } from '@/components/ui/FormField';
 import { useSignedInAccount } from '@/components/providers/AuthProvider';
 import { useT } from '@/components/providers/LocaleProvider';
+import { useRead } from '@/components/providers/useRead';
 import { AvatarImage } from '@/components/features/profile/AvatarImage';
 import { accountDisplayName } from '@/components/features/profile/accountName';
 import { useUserProfile } from '@/components/features/profile/useUserProfile';
@@ -16,7 +17,7 @@ import {
 import { authOptions, ownAccount } from '@/components/features/settings/settingsReads';
 import { Badge } from '@/components/ui/Badge';
 import { StatusText } from '@/components/ui/StatusText';
-import type { AccountIdentity, AuthOptions } from '@/lib/api/accounts';
+import type { AccountIdentity } from '@/lib/api/accounts';
 import { changePassword, deleteOwnAccount, requestEmailBind } from '@/lib/api/accountSelf';
 import { announceSession } from '@/lib/auth/sessionSync';
 import { getErrorMessage } from '@/lib/utils/errors';
@@ -258,23 +259,6 @@ function PasswordRow({ account, options, onChanged }: RowProps) {
   );
 }
 
-/** What this deployment's account pages offer; null until read, or when it cannot be. */
-function useOwnAuthOptions(userId: string | undefined): AuthOptions | null {
-  const [options, setOptions] = useState(() => authOptions.last(userId));
-  useEffect(() => {
-    let current = true;
-    // A read that fails leaves the page on what it has, or on its defaults.
-    authOptions.read(userId).then(
-      (answer) => current && setOptions(answer),
-      () => undefined,
-    );
-    return () => {
-      current = false;
-    };
-  }, [userId]);
-  return options;
-}
-
 export function AccountSecurity({
   isAdmin = false,
   userId,
@@ -284,34 +268,20 @@ export function AccountSecurity({
   userId?: string;
 }) {
   const t = useT();
-  const options = useOwnAuthOptions(userId);
-  const [account, setAccount] = useState<AccountIdentity | null>(() => ownAccount.last(userId));
-  const [error, setError] = useState<string | null>(null);
-  // Only the read sent last may land: one from before a change would undo it on screen.
-  const latest = useRef(0);
-  const load = useCallback(
-    async ({ opening = false }: { opening?: boolean } = {}) => {
-      const request = ++latest.current;
-      try {
-        const answer = await (opening ? ownAccount.read(userId) : ownAccount.reread(userId));
-        if (request !== latest.current) return;
-        setAccount(answer);
-        setError(null);
-      } catch (cause) {
-        if (request === latest.current) setError(getErrorMessage(cause));
-      }
-    },
-    [userId],
-  );
-  useEffect(() => {
-    void load({ opening: true });
-  }, [load]);
-  const reload = () => void load();
-  const notice = error ? (
-    <div className="mt-8">
-      <AccountNotice error>{error}</AccountNotice>
-    </div>
-  ) : null;
+  const signedIn = useSignedInAccount();
+  const { data: options } = useRead(authOptions, []);
+  const { data: account, error, refresh } = useRead(ownAccount, []);
+  /** After a change: what was kept is from before it. */
+  const reload = () => {
+    ownAccount.forget(signedIn);
+    void refresh();
+  };
+  const notice =
+    error === null ? null : (
+      <div className="mt-8">
+        <AccountNotice error>{getErrorMessage(error)}</AccountNotice>
+      </div>
+    );
   if (!account)
     return (
       notice ?? (

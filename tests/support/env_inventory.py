@@ -686,6 +686,12 @@ FAMILIES: tuple[Family, ...] = (
     ),
     Family(
         "tooling",
+        "The folder that `npm run look` writes the web app's pages to, which its script passes "
+        "to Playwright, and npm's name for the folder it was started in.",
+        names=("LOOK_OUT", "INIT_CWD"),
+    ),
+    Family(
+        "tooling",
         "The local development stack (deploy/local).",
         names=("PGHOST", "PGUSER", "PGPASSWORD", "PGDATABASE"),
         prefixes=("LOCAL_",),
@@ -813,8 +819,8 @@ ENVIRONMENT_COPIES: dict[tuple[str, str], str] = {
         "the ssh client, minus SSH_AUTH_SOCK so no agent is forwarded"
     ),
     (
-        "apps/backend/cloud_agent_host/container/chat_sandbox_members.py",
-        "MemberExecMixin.exec_client_env",
+        "apps/backend/cloud_agent_host/container/sandbox_commands.py",
+        "SandboxCommands.exec_client_env",
     ): ("the Docker CLI's own configuration; sandbox values are added only by name"),
     ("apps/backend/cloud_agent_host/container/exact_container.py", "ExactContainer.run_bytes"): (
         "a Docker CLI call, configured by the host's Docker client variables"

@@ -1,0 +1,159 @@
+@layer components {
+  .ui-composer {
+    @apply relative rounded-xl border border-border bg-surface text-foreground;
+    box-shadow: var(--ui-shadow-sm);
+    transition:
+      border-color var(--ui-duration-fast) var(--ui-ease),
+      box-shadow var(--ui-duration-fast) var(--ui-ease),
+      background-color var(--ui-duration-fast) var(--ui-ease);
+  }
+
+  .ui-composer:hover {
+    border-color: rgb(var(--ui-border-control));
+  }
+
+  .ui-composer:focus-within {
+    border-color: rgb(var(--ui-focus));
+    box-shadow:
+      0 0 0 1px rgb(var(--ui-focus)),
+      var(--ui-shadow-md);
+  }
+
+  /* While the follow-up composer changes shape (`ComposerMorph`), two copies of
+     its frame are drawn behind its content in place of its own, each clipped
+     to its part, and look as the frame does. */
+  .ui-composer[data-morphing] {
+    isolation: isolate;
+    border-color: transparent;
+    background: none;
+    box-shadow: none;
+    transition: none;
+  }
+
+  [data-composer-shell] {
+    @apply pointer-events-none absolute -inset-x-[13px] -z-10 overflow-hidden;
+  }
+
+  .ui-composer-shell {
+    @apply absolute inset-x-3 rounded-2xl border border-border bg-surface;
+    box-shadow: var(--ui-shadow-sm);
+  }
+
+  .ui-composer:hover .ui-composer-shell {
+    border-color: rgb(var(--ui-border-control));
+  }
+
+  .ui-composer:focus-within .ui-composer-shell {
+    border-color: rgb(var(--ui-focus));
+    box-shadow:
+      0 0 0 1px rgb(var(--ui-focus)),
+      var(--ui-shadow-md);
+  }
+
+  /*
+   * One row from the `sm` width up; in a narrow composer the words that repeat a control's name
+   * give way.
+   */
+  .ui-composer-controls {
+    container: composer-controls / inline-size;
+  }
+
+  @media (min-width: 640px) {
+    @container composer-controls (max-width: 36rem) {
+      .ui-composer-controls [data-composer-optional] {
+        display: none;
+      }
+    }
+  }
+
+  /* Preserve space for both the project and the account in narrow task panes. */
+  .ui-task-row {
+    container: task-row / inline-size;
+  }
+
+  .ui-task-project > button + button {
+    max-width: 42%;
+  }
+
+  @container task-row (width < 28rem) {
+    .ui-task-project [data-composer-optional] {
+      display: none;
+    }
+
+    .ui-task-project > button {
+      gap: 0.25rem;
+      padding-inline: 0.25rem;
+    }
+  }
+
+  @container task-row (width < 23.5rem) {
+    [data-task-login] > .truncate,
+    [data-task-login] > svg:first-child {
+      display: none;
+    }
+
+    [data-task-login] > [data-short-account] {
+      display: inline-flex;
+      align-items: center;
+      gap: 0.25rem;
+    }
+  }
+
+  @container task-row (width < 20rem) {
+    .ui-task-project [data-popup-chevron] {
+      display: none;
+    }
+  }
+
+  /* Keep the model visible beside Run, even in the smallest phone layout. */
+  .ui-task-model {
+    container: task-model / inline-size;
+  }
+
+  @container task-model (width < 11.5rem) {
+    .ui-task-model > button {
+      gap: 0.25rem;
+      padding-inline: 0.25rem;
+    }
+
+    .ui-task-model [data-run-mark] {
+      display: inline-flex;
+    }
+
+    [data-run-agent] {
+      display: none;
+    }
+
+    .ui-task-model [data-run-model] {
+      margin-inline-start: 0;
+      color: inherit;
+    }
+  }
+
+  /*
+   * The new-task box: 16px corners, concentric with the 8px controls 8px inside them. The caret
+   * starts in it, so focus deepens its shadow instead of drawing a ring.
+   */
+  .ui-composer-hero {
+    border-radius: 1rem;
+    box-shadow: var(--ui-shadow-composer);
+    transition:
+      border-color var(--ui-duration-fast) var(--ui-ease),
+      box-shadow var(--ui-duration-enter) var(--ui-ease),
+      background-color var(--ui-duration-fast) var(--ui-ease);
+  }
+
+  .ui-composer-hero:focus-within {
+    border-color: rgb(var(--ui-border-control));
+    box-shadow: var(--ui-shadow-composer-focus);
+  }
+
+  /*
+   * Files held over the prompt box. The border and the shadow stay, so a focused box keeps its
+   * ring.
+   */
+  .ui-composer-dropping {
+    outline: 2px dashed rgb(var(--ui-border-strong));
+    outline-offset: 3px;
+  }
+}
