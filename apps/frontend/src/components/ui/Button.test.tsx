@@ -99,10 +99,15 @@ describe('a button', () => {
 
   it('gives a link the same look', () => {
     render(
-      <Button look="danger" size="compact" className="mt-3">
-        Delete
-      </Button>,
+      <>
+        <Button look="ghost" size="compact">
+          Copy
+        </Button>
+        <a href="#file" className={buttonClass('ghost', 'compact')}>
+          Download
+        </a>
+      </>,
     );
-    expect(button('Delete')).toHaveClass(...buttonClass('danger', 'compact').split(' '), 'mt-3');
+    expect(screen.getByRole('link')).toHaveAttribute('class', button('Copy').className);
   });
 });

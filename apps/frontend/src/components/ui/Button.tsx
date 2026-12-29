@@ -10,8 +10,6 @@ const LOOKS = {
   quiet: 'ui-button ui-button-ghost ui-button-quiet',
   /** Confirms what cannot be undone. */
   danger: 'ui-button ui-button-danger',
-  /** Words in a text, which look like a link. */
-  link: 'ui-link',
 };
 
 /** `compact` is for a list row or a panel's toolbar. */
@@ -23,27 +21,25 @@ export type ButtonSize = keyof typeof SIZES;
 /** The classes of a button, for a link that looks like one. */
 export const buttonClass = (look: ButtonLook, size: ButtonSize = 'md') => LOOKS[look] + SIZES[size];
 
-export interface ButtonProps extends Omit<
-  ComponentPropsWithoutRef<'button'>,
-  'aria-disabled' | 'aria-busy'
-> {
-  look?: ButtonLook;
-  size?: ButtonSize;
-  /** What it sent is on its way. `primary` and `danger` keep their colour, the others grey. */
-  busy?: boolean;
-  /** Something else has to end first. It greys. */
-  held?: boolean;
-  /** `busy` and `held` say these. */
-  'aria-disabled'?: never;
-  'aria-busy'?: never;
-  /** Where it stands. */
-  className?: string;
-}
+/** `link` is for words in a text, which have their size from it. */
+type Look = { look?: ButtonLook; size?: ButtonSize } | { look: 'link'; size?: never };
+
+export type ButtonProps = Omit<ComponentPropsWithoutRef<'button'>, 'aria-disabled' | 'aria-busy'> &
+  Look & {
+    /** What it sent is on its way. `primary` and `danger` keep their colour, the others grey. */
+    busy?: boolean;
+    /** Something else has to end first. It greys. */
+    held?: boolean;
+    /** `busy` and `held` say these. */
+    'aria-disabled'?: never;
+    'aria-busy'?: never;
+    /** Where it stands. */
+    className?: string;
+  };
 
 /**
- * A button of words. While it is `busy` or `held` it keeps the focus and a press does nothing; as
- * its form's submit button it stops Enter in a field too. `disabled` is for a button that may not
- * be pressed, such as Save on an empty form.
+ * A button of words. While it is `busy` or `held` it keeps the focus and a press does nothing.
+ * `disabled` is for a button that may not be pressed, such as Save on an empty form.
  */
 export const Button = forwardRef(ButtonImpl);
 
@@ -70,7 +66,11 @@ function ButtonImpl(
       aria-disabled={waits ? waiting : undefined}
       aria-busy={busy}
       onClick={waiting ? (event) => event.preventDefault() : onClick}
-      className={[buttonClass(look, size), waits && 'ui-button-held', className]
+      className={[
+        look === 'link' ? 'ui-link' : buttonClass(look, size),
+        waits && 'ui-button-held',
+        className,
+      ]
         .filter(Boolean)
         .join(' ')}
     />

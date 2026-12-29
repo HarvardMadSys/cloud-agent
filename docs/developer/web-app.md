@@ -2662,7 +2662,7 @@ borders and corners written by hand:
 | `ghost` | `ui-button ui-button-ghost` | Cancel, and quiet actions in a row or a toolbar |
 | `danger` | `ui-button ui-button-danger` | Confirming something that can't be undone |
 | `quiet` | `ui-button ui-button-ghost ui-button-quiet` | In the row a turn ends with. An icon alone adds `ui-button-quiet-icon` |
-| `link` | `ui-link` | An action among words, which looks like a link |
+| `link`, which has no `size` | `ui-link` | An action among words, which looks like a link |
 
 A button that only starts something destructive, such as one that opens a
 confirmation, is secondary or ghost with `text-status-error`. `size="compact"`
@@ -2671,8 +2671,8 @@ is for a list row or a panel's toolbar, and `size="sm"` for 13px text.
 `busy` says that what the button sent is on its way: `primary` and `danger`
 keep their colour, and the other looks grey. `held` says that something else
 has to end first: every look greys. Either way the button keeps the focus and
-a press does nothing, nor does Enter in its form. `disabled` is for a button
-that may not be pressed, such as Save on an empty form.
+a press does nothing. `disabled` is for a button that may not be pressed, such
+as Save on an empty form.
 
 Many older buttons still write these classes out. `buttonStyles.test.ts` fails
 on a solid fill with light text written by hand.
