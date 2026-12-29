@@ -114,6 +114,7 @@ const ADMIN = [
   ['Audit log', '/admin/audit'],
   ['Servers', '/admin/servers'],
   ['Sandboxes', '/admin/sandboxes'],
+  ['Models', '/admin/models'],
   ['Activity', '/admin/activity'],
   ['Measurements', '/admin/measurements'],
   ['Database', '/admin/database'],

@@ -7,6 +7,7 @@ from types import SimpleNamespace
 from typing import TYPE_CHECKING, Any
 
 import pytest
+from tests.support.background_loops import end_loops, start_loop
 
 from cloud_agent import settings
 from cloud_agent.application.owner_termination import (
@@ -111,14 +112,13 @@ class _Bench:
             call_later=self.clock.call_later,
             running_time=RunningTime(self.clock, self.clock.call_later),
         )
-        self.tasks: list[asyncio.Task[Any]] = []
         self._readiness = Readiness(_works, self.loops, unconfigured=list)
 
     def start(self, name: str, make: Callable[[], Coroutine[Any, Any, Any]]) -> None:
         """Start ``name`` as given, and every other essential loop as one that succeeds."""
         for other in sorted(ESSENTIAL_LOOPS):
             work = make if other == name else _succeeding
-            self.tasks.append(self.loops.start(other, work, asyncio.create_task))
+            start_loop(self.loops, other, work)
 
     async def ready(self) -> bool:
         """Whether the loops pass the check, once each had many passes at this time."""
@@ -130,10 +130,7 @@ class _Bench:
 async def bench() -> AsyncIterator[_Bench]:
     made = _Bench()
     yield made
-    made.loops.stop()
-    for task in made.tasks:
-        task.cancel()
-    await asyncio.gather(*made.tasks, return_exceptions=True)
+    await end_loops(made.loops)
 
 
 @pytest.fixture(autouse=True)
@@ -485,7 +482,7 @@ async def test_the_listener_succeeds_each_time_its_server_answers(
 
 
 async def test_reaped_mcp_sessions_are_a_success(monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setattr(runtime, "_HOST_MAINTENANCE_INTERVAL_S", 0.001)
+    monkeypatch.setattr(runtime, "HOST_MAINTENANCE_INTERVAL_S", 0.001)
     monkeypatch.setattr(runtime, "reap_host_sessions", lambda _store: _works())
     store: Any = object()
     assert await _successes(lambda: runtime.maintain_host_sessions(store)) > 1

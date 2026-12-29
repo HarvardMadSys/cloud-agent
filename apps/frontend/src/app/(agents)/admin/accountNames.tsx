@@ -296,8 +296,8 @@ export function AccountName({
   localized?: boolean;
   /** Off where the page shows the account's status itself. */
   withState?: boolean;
-  /** A finger's target of 44px, for a list whose rows leave room for it. */
-  reach?: boolean;
+  /** Classes that make the name and its initial larger to press, where the place has the room. */
+  reach?: string;
   className?: string;
 }) {
   const accountOf = useAccounts([id]);

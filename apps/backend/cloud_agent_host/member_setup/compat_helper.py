@@ -30,7 +30,8 @@ from cloud_agent_host.member_setup.trusted_files import install_trusted_file
 from cloud_agent_host.runtimes.base import COMPAT_LAUNCHER
 
 if TYPE_CHECKING:
-    from cloud_agent_host.container.chat_sandbox import ChatSandboxManager, ChatSandboxSpec
+    from cloud_agent_host.container.chat_sandbox_models import ChatSandboxSpec
+    from cloud_agent_host.container.sandbox_commands import SandboxCommands
 
 HELPER_PATH = COMPAT_LAUNCHER[-1]
 HELPER_DIRECTORY, HELPER_NAME = HELPER_PATH.rsplit("/", 1)
@@ -88,14 +89,14 @@ def helper_key() -> str:
     return f"{HELPER_PATH}@{hashlib.sha256(helper_archive()).hexdigest()}"
 
 
-def install_compat_helper(manager: ChatSandboxManager, spec: ChatSandboxSpec) -> None:
+def install_compat_helper(commands: SandboxCommands, spec: ChatSandboxSpec) -> None:
     """Make the container's helper this host's, once per container; no member can change it."""
     install_once(
-        manager,
+        commands,
         spec,
         helper_key(),
         lambda: install_trusted_file(
-            manager,
+            commands,
             spec,
             directory=HELPER_DIRECTORY,
             name=HELPER_NAME,

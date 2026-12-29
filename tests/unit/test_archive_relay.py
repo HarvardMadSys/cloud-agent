@@ -182,9 +182,16 @@ def test_the_control_planes_refusal_is_returned_as_it_came(relay) -> None:
 
 @pytest.mark.parametrize(
     "answer",
-    [httpx.ConnectError("refused")],
+    [
+        httpx.ConnectError("refused"),
+        httpx.Response(401, html="<html><body>Sign in</body></html>"),
+        httpx.Response(403, html="<html><body>Forbidden</body></html>"),
+        httpx.Response(404, html="<html><body>Not Found</body></html>"),
+    ],
 )
-def test_a_control_plane_out_of_reach_is_a_bad_gateway(relay, answer: Exception) -> None:
+def test_a_control_plane_out_of_reach_is_a_bad_gateway(
+    relay, answer: httpx.Response | Exception
+) -> None:
     client, control_plane, _credentials = relay
     control_plane.answer = answer
 

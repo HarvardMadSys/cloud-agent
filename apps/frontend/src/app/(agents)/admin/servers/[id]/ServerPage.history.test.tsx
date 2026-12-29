@@ -71,7 +71,8 @@ function answerLog(pages: Record<string, Record<number | 'first', Page>>) {
 const what = () =>
   within(screen.getByRole('table'))
     .getAllByRole('rowheader')
-    .map((cell) => cell.textContent);
+    // Without who did it, which a phone shows in the same cell.
+    .map((cell) => cell.textContent?.replace(/ada@example\.test.*$/, ''));
 
 beforeEach(resetCalls);
 afterEach(cleanup);
@@ -113,11 +114,10 @@ describe("a server's history", () => {
       { target: { type: 'host', id: 'runner-a' }, actors: 'all', before: null },
     ]);
     const [row] = screen.getAllByRole('rowheader');
-    const toggle = within(row).getByRole('button');
-    expect(toggle).toHaveAttribute('aria-expanded', 'false');
-    fireEvent.click(toggle);
-    expect(toggle).toHaveAttribute('aria-expanded', 'true');
-    expect(screen.getAllByText(/runner-a/).length).toBeGreaterThan(1);
+    fireEvent.click(within(row).getByRole('button', { name: /^Resumed/ }));
+    const drawer = screen.getByRole('dialog', { name: /^Resumed/ });
+    expect(drawer).toHaveTextContent('host runner-a');
+    expect(drawer).toHaveTextContent('agent.runner_host.undrain');
   });
 
   it('lists no row before the newer ones of another target were read', async () => {

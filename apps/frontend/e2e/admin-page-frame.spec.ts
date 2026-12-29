@@ -9,7 +9,7 @@ import { expect, test } from './network-change';
 const OTHERS = [
   { name: 'Teams', path: '/admin/users/teams', answered: 'Fixture team' },
   { name: 'Sign-up policy', path: '/admin/users/policy', answered: 'Older than' },
-  { name: 'Mail', path: '/admin/users/mail', answered: 'No messages yet.' },
+  { name: 'Announcements', path: '/admin/users/announcements', answered: 'No announcements yet' },
   { name: 'GitHub App', path: '/admin/settings/github-app', answered: 'Back to Integrations' },
 ];
 
@@ -20,7 +20,7 @@ const SETTINGS_TABS = [
   { tab: 'general', answered: 'Appearance setting 0' },
   { tab: 'accounts', answered: 'Accounts setting 0' },
   { tab: 'content', answered: 'Attachments setting 0' },
-  { tab: 'models', answered: WIDE },
+  { tab: 'models-category', answered: 'Model sign-in setting 0' },
   { tab: 'integrations', answered: 'Source control setting 0' },
   { tab: 'compute', answered: 'Compute setting 0' },
   { tab: 'sandbox', answered: 'Turn time limit' },
@@ -78,37 +78,6 @@ async function routeLongSettings(page: Page) {
       ],
       default_expiry_days: 90,
       max_expiry_days: 365,
-    },
-    'operator-model-connections': {
-      connections: [
-        {
-          id: 'oconn_1',
-          name: WIDE,
-          base_url: `https://${WIDE}.example.test/v1`,
-          models: [WIDE],
-          enabled: true,
-          prices: {},
-          model_status: [
-            {
-              model: WIDE,
-              status: 'ready',
-              category: null,
-              message: '',
-              runtimes: ['claude-code', 'codex'],
-              paths: [],
-              protocols: {},
-              checked_at: '2026-12-01T00:00:00Z',
-              efforts: {},
-              efforts_checked_at: null,
-            },
-          ],
-          key_refused_at: null,
-          created_at: '2026-12-01T00:00:00Z',
-          updated_at: '2026-12-01T00:00:00Z',
-        },
-      ],
-      relay_hosts: 1,
-      feature_enabled: true,
     },
   };
   for (const [name, json] of Object.entries(answers))
