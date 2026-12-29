@@ -1840,6 +1840,14 @@ export interface ApiSchemas {
   AgentWorkspaceWriteRequest: {
     content: string;
   };
+  /** What came back for a test alert. */
+  AlertTestResult: {
+    delivered: boolean;
+    /** The same in words. */
+    message: string;
+    /** The HTTP status the receiver answered with; null when it did not answer. */
+    status: number | null;
+  };
   /** The metadata every archive object carries, signed into its write. */
   ArchiveObjectMetadata: {
     'archive-format': 'tar-gzip-v1' | 'oci-layer-archive-v1';

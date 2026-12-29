@@ -15,6 +15,7 @@ import os
 import time
 from dataclasses import dataclass
 from datetime import UTC, datetime
+from http import HTTPStatus
 from typing import TYPE_CHECKING
 
 import httpx
@@ -22,6 +23,7 @@ import httpx
 from cloud_agent.application.running_turn_exceptions import running_turn_exceptions_may_exist
 from cloud_agent.domain.loop_passes import pass_recorder
 from cloud_agent.mcp.net_policy import protected_policy
+from cloud_agent.mcp.network_failure import network_failure
 from cloud_agent.mcp.tls import shared_tls_context
 from cloud_agent.mcp.transports import TransportError, guard_target, pinned_transport
 from cloud_agent.sandbox_manager.sandbox_manager_routing import refuses_our_credential
@@ -233,10 +235,69 @@ async def deliver_event(event: str, details: dict[str, str]) -> None:
     )
 
 
-async def _post(payload: dict[str, object]) -> None:
+@dataclass(frozen=True)
+class AlertAnswer:
+    """What came back for a test alert.
+
+    ``message`` never quotes the receiver's body: it can repeat the URL, whose credential the
+    settings page does not show.
+    """
+
+    delivered: bool
+    message: str
+    #: The HTTP status the receiver answered with, if it answered.
+    status: int | None = None
+
+
+async def send_test_alert() -> AlertAnswer:
+    """Post one test message to the webhook and say what came back."""
+    payload: dict[str, object] = {
+        "text": "Cloud Agent: test alert. Alerts of this deployment arrive here.",
+        "event": "test_alert",
+        "deployment_sha": os.environ.get("AGENT_DEPLOYMENT_SHA", ""),
+    }
+    try:
+        # An administrator waits for it, and a receiver could send its answer byte by byte.
+        async with asyncio.timeout(2 * WEBHOOK_TIMEOUT_S):
+            response = await _post(payload)
+    except WebhookRefused as exc:
+        return AlertAnswer(False, f"Nothing was sent: {exc}.")
+    except httpx.HTTPStatusError as exc:
+        response = exc.response
+        hint = (
+            " Alerts follow no redirect: save the address it leads to."
+            if response.is_redirect
+            else ""
+        )
+        return AlertAnswer(
+            False,
+            f"Not delivered: the receiver answered {_status_words(response.status_code)}.{hint}",
+            response.status_code,
+        )
+    except (httpx.HTTPError, OSError) as exc:
+        return AlertAnswer(False, f"Not delivered: {network_failure(exc)}.")
+    if response is None:
+        return AlertAnswer(False, "Nothing was sent: no alert webhook URL is saved.")
+    return AlertAnswer(
+        True,
+        f"Delivered: the receiver answered {_status_words(response.status_code)}.",
+        response.status_code,
+    )
+
+
+def _status_words(status: int) -> str:
+    """``404 Not Found``, or the number alone when it is no registered status."""
+    try:
+        return f"{status} {HTTPStatus(status).phrase}"
+    except ValueError:
+        return str(status)
+
+
+async def _post(payload: dict[str, object]) -> httpx.Response | None:
+    """Post to the operator's webhook, raising unless it takes the message; ``None`` without one."""
     url = (setting_env(ENV_ALERT_WEBHOOK) or "").strip()
     if not url:
-        return
+        return None
     endpoint = await guard_webhook(url)
     async with httpx.AsyncClient(
         timeout=WEBHOOK_TIMEOUT_S,
@@ -245,6 +306,7 @@ async def _post(payload: dict[str, object]) -> None:
     ) as client:
         response = await client.post(endpoint.url, json=payload)
         response.raise_for_status()
+        return response
 
 
 async def monitor_queue(

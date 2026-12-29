@@ -2,31 +2,60 @@
 
 from __future__ import annotations
 
+import math
 from typing import TYPE_CHECKING, Any, Protocol
 
 from fastapi import Depends, HTTPException, Request
 from pydantic import BaseModel, ConfigDict, Field
 
 from cloud_agent import settings
+from cloud_agent.accounts.tokens import rate_limit_key
 from cloud_agent.api._admin_router import admin_router
 from cloud_agent.api.deps import (
     get_client_ip,
     get_storage,
+    log_admin_action,
     require_store,
     verify_admin_access,
 )
+from cloud_agent.api.errors import typed_error
 from cloud_agent.deployment import site_content
-from cloud_agent.deployment.operational_health import WebhookRefused, guard_webhook
+from cloud_agent.deployment.operational_health import (
+    WebhookRefused,
+    guard_webhook,
+    send_test_alert,
+)
 from cloud_agent_shared.storable_fields import DbBigint
 
 if TYPE_CHECKING:
-    from cloud_agent.ports import SettingsRepository
+    from cloud_agent.ports import AuditRepository, LocalAccountRepository, SettingsRepository
+
+#: Test alerts allowed in each window, in seconds. They count for the whole deployment, whoever
+#: sends them and whatever address is saved, so that none can be flooded.
+_TEST_ALERT_LIMITS = ((600, 5), (86400, 30))
 
 
 class _SettingsStorage(Protocol):
     """The settings capability, which records each accepted change."""
 
     settings: SettingsRepository
+
+
+class _AlertTestStorage(_SettingsStorage, Protocol):
+    """What a test alert needs beside the settings: the audit trail, and the counted attempts."""
+
+    audit: AuditRepository
+    local_accounts: LocalAccountRepository
+
+
+class AlertTestResult(BaseModel):
+    """What came back for a test alert."""
+
+    delivered: bool
+    status: int | None = Field(
+        description="The HTTP status the receiver answered with; null when it did not answer."
+    )
+    message: str = Field(description="The same in words.")
 
 
 class UpdateSettingsRequest(BaseModel):
@@ -147,3 +176,61 @@ async def update_settings(
             detail="Settings secrets cannot be loaded. Check the server encryption key.",
         ) from None
     return _settings_view(revision, encoded)
+
+
+@router.post(
+    "/test-alert",
+    responses={
+        409: {"description": "No alert webhook URL is saved."},
+        429: {"description": "Too many test alerts were sent in the last ten minutes or day."},
+    },
+)
+async def post_test_alert(
+    request: Request,
+    store: _AlertTestStorage | None = Depends(get_storage),
+    admin_id: str = Depends(verify_admin_access),
+) -> AlertTestResult:
+    """Post one test message to the saved alert webhook and say what came back."""
+    storage = require_store(store)
+    # The address as saved: this process may not have picked up the last save yet.
+    revision, encoded = await storage.settings.read_settings()
+    try:
+        settings.apply_settings(revision, encoded)
+    except settings.SettingsEncryptionError:
+        raise HTTPException(
+            status_code=503,
+            detail="Settings secrets cannot be loaded. Check the server encryption key.",
+        ) from None
+    if not settings.text_setting(settings.ALERT_WEBHOOK_SETTING).strip():
+        raise typed_error(409, "alert_webhook_missing", "Save an alert webhook URL first.")
+    await _count_test_alert(storage.local_accounts)
+    answer = await send_test_alert()
+    await log_admin_action(
+        storage,
+        get_client_ip(request),
+        "agent.settings.test_alert",
+        {"status": answer.status, "message": answer.message},
+        success=answer.delivered,
+        actor_id=admin_id,
+    )
+    return AlertTestResult(delivered=answer.delivered, status=answer.status, message=answer.message)
+
+
+async def _count_test_alert(accounts: LocalAccountRepository) -> None:
+    """Count one test alert, or refuse it over a limit; a refused one does not count for the day."""
+    for window_s, limit in _TEST_ALERT_LIMITS:
+        bucket = f"test_alert_{window_s}"
+        wait = await accounts.hit_rate_limit(
+            bucket=bucket,
+            key_hash=rate_limit_key(bucket, "deployment"),
+            window_s=window_s,
+            limit=limit,
+        )
+        if wait > 0:
+            raise typed_error(
+                429,
+                "rate_limited",
+                "Too many test alerts were sent: at most 5 in ten minutes and 30 a day. "
+                "Try again later.",
+                **{"Retry-After": str(math.ceil(wait))},
+            )

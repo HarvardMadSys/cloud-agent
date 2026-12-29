@@ -11259,6 +11259,39 @@
         "title": "AgentWorkspaceWriteRequest",
         "type": "object"
       },
+      "AlertTestResult": {
+        "description": "What came back for a test alert.",
+        "properties": {
+          "delivered": {
+            "title": "Delivered",
+            "type": "boolean"
+          },
+          "message": {
+            "description": "The same in words.",
+            "title": "Message",
+            "type": "string"
+          },
+          "status": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The HTTP status the receiver answered with; null when it did not answer.",
+            "title": "Status"
+          }
+        },
+        "required": [
+          "delivered",
+          "status",
+          "message"
+        ],
+        "title": "AlertTestResult",
+        "type": "object"
+      },
       "ArchiveObjectMetadata": {
         "additionalProperties": false,
         "description": "The metadata every archive object carries, signed into its write.",
@@ -44189,6 +44222,59 @@
           }
         },
         "summary": "Update Settings"
+      }
+    },
+    "/admin/agent/settings/test-alert": {
+      "post": {
+        "description": "Post one test message to the saved alert webhook and say what came back.",
+        "operationId": "post_test_alert_admin_agent_settings_test_alert_post",
+        "parameters": [
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AlertTestResult"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "409": {
+            "description": "No alert webhook URL is saved."
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          },
+          "429": {
+            "description": "Too many test alerts were sent in the last ten minutes or day."
+          }
+        },
+        "summary": "Post Test Alert"
       }
     },
     "/admin/agent/source-control/github-app/manifest": {

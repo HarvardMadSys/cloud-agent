@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import asyncio
+import json
 import socket
 from types import SimpleNamespace
 from typing import Any
@@ -14,6 +15,7 @@ import pytest
 
 from cloud_agent import settings
 from cloud_agent.deployment import operational_health as health
+from cloud_agent.mcp.net_policy import UncheckedTarget
 from cloud_agent.tokens import ENV_SIGNING_SECRET
 
 _PUBLIC = "93.184.216.34"
@@ -288,3 +290,91 @@ async def test_the_log_names_the_servers_whose_update_turns_wait_for(monkeypatch
         "queued_for_server_update",
         {"queued": 1, "unavailable": 0, "running": 5, "update_outstanding": 1},
     )
+
+
+def _receiver(monkeypatch: pytest.MonkeyPatch, answer: Any) -> list[httpx.Request]:
+    """A saved webhook on a public address, whose receiver gives ``answer`` or raises it."""
+    monkeypatch.setenv(health.ENV_ALERT_WEBHOOK, "https://alerts.example/hooks/secret")
+    _resolving(monkeypatch, _PUBLIC)
+    received: list[httpx.Request] = []
+
+    def handle(request: httpx.Request) -> httpx.Response:
+        received.append(request)
+        if isinstance(answer, Exception):
+            raise answer
+        return answer
+
+    monkeypatch.setattr(health, "pinned_transport", lambda **_: httpx.MockTransport(handle))
+    return received
+
+
+@pytest.mark.parametrize(
+    ("answer", "delivered", "status", "message"),
+    [
+        (httpx.Response(200), True, 200, "Delivered: the receiver answered 200 OK."),
+        (httpx.Response(299), True, 299, "Delivered: the receiver answered 299."),
+        (
+            # A receiver's body may name the URL it was asked for.
+            httpx.Response(404, text="no such hook: /hooks/secret"),
+            False,
+            404,
+            "Not delivered: the receiver answered 404 Not Found.",
+        ),
+        (
+            httpx.Response(302, headers={"location": "https://other.example/hooks/secret"}),
+            False,
+            302,
+            "Not delivered: the receiver answered 302 Found. Alerts follow no redirect: save the "
+            "address it leads to.",
+        ),
+        (
+            httpx.ReadTimeout("https://alerts.example/hooks/secret"),
+            False,
+            None,
+            "Not delivered: no answer arrived in time.",
+        ),
+        (
+            # What the pinned connection raises itself, outside httpx's own errors.
+            UncheckedTarget("alerts.example could not be reached within its connect budget"),
+            False,
+            None,
+            "Not delivered: the network connection failed.",
+        ),
+    ],
+    ids=["accepted", "unnamed-status", "missing", "redirect", "timeout", "unreached"],
+)
+async def test_a_test_alert_says_what_came_back(monkeypatch, answer, delivered, status, message):
+    received = _receiver(monkeypatch, answer)
+
+    result = await health.send_test_alert()
+
+    assert (result.delivered, result.status, result.message) == (delivered, status, message)
+    [request] = received
+    body = json.loads(request.content)
+    assert (request.method, body["event"]) == ("POST", "test_alert")
+    assert body["text"] == "Cloud Agent: test alert. Alerts of this deployment arrive here."
+
+
+async def test_a_test_alert_never_reaches_a_private_address(monkeypatch):
+    received = _receiver(monkeypatch, httpx.Response(200))
+    _resolving(monkeypatch, "10.0.0.5")
+
+    result = await health.send_test_alert()
+
+    assert not result.delivered
+    assert result.message.startswith("Nothing was sent: ")
+    assert received == []
+
+
+async def test_a_test_alert_ends_when_the_receiver_never_finishes(monkeypatch):
+    _receiver(monkeypatch, httpx.Response(200))
+    monkeypatch.setattr(health, "WEBHOOK_TIMEOUT_S", 0.01)
+
+    async def never(_payload: Any) -> None:
+        await asyncio.Event().wait()
+
+    monkeypatch.setattr(health, "_post", never)
+
+    result = await health.send_test_alert()
+
+    assert result.message == "Not delivered: no answer arrived in time."
