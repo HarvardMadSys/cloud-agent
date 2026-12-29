@@ -1,47 +1,66 @@
 'use client';
-
-// Admin → Users → Teams: every team on the platform, newest first.
-//
-// Read-only. Owners and admins manage their teams from Settings; this view is
-// for answering "which teams are there, and who is in them" across all of
-// them, deleted teams included. An active team whose owner can no longer use
-// Agent says so by the owner. A team's member count opens its members in
-// the People view. The search and the state shown stay in the address bar, as
-// People's filters do, so Back from a team, a reload or a link keeps them.
-
-import { StatusText } from '@/components/ui/StatusText';
+// Admin → Users → Teams: every team on the platform, newest first, deleted ones included. Owners
+// and admins manage their teams from Settings, so nothing is changed here. The search and the state
+// shown stay in the address, so Back from a team, a reload or a link keeps them.
 import Link from 'next/link';
-import { Suspense, useCallback, useEffect, useState } from 'react';
-
+import { Suspense, useCallback, useMemo, useState } from 'react';
+import { ListArea, ListHead, ListStale } from '@/components/features/admin/list/ListHead';
+import {
+  ListTable,
+  RowLine,
+  RowName,
+  type ListColumn,
+} from '@/components/features/admin/list/ListTable';
+import { ListToolbar } from '@/components/features/admin/list/ListToolbar';
+import { PHONE_LINE } from '@/components/features/admin/list/listFolds';
+import { ListWordsProvider } from '@/components/features/admin/list/listWords';
+import { useT } from '@/components/providers/LocaleProvider';
+import { StatusText } from '@/components/ui/StatusText';
 import {
   listAdminTeams,
   personName,
   type AdminTeamStateFilter,
   type AdminTeamSummary,
 } from '@/lib/api/adminTeams';
-import { SegmentedControl } from '@/components/ui/SegmentedControl';
-import { EmptyState } from '@/components/ui/EmptyState';
-import { PageHeader } from '@/components/ui/PageHeader';
-import { DATA_ROW, DATA_TABLE, DATA_TD, DATA_TH, NUMERIC } from '@/components/ui/dataTable';
-import { TableScroll } from '@/components/ui/TableScroll';
-import { SearchField } from '@/components/ui/SearchField';
-
-import { CursorList } from '../../CursorList';
+import type { TranslationKey, Translator } from '@/lib/i18n/translate';
 import { AccountName } from '../../accountNames';
-import { useAdminView } from '../../adminKept';
 import { AdminPage } from '../../AdminPage';
+import { useAdminView } from '../../adminKept';
+import { LoadMore } from '../../CursorList';
 import { teams as teamsRead } from '../../reads/teams';
-import { FILTER_ROW } from '../../console';
-import { UsersTabs } from '../UsersTabs';
-import { cannotAct, OWNER_HINT, STANDING_LABELS } from './standing';
-import { AdminRequired, BUTTON, Time } from '../../shared';
+import { AdminRequired } from '../../shared';
 import { useCursorPages } from '../../useCursorPages';
 import { useQueryFilters } from '../../useQueryFilters';
+import { ListedTime } from '../ListedTime';
+import { useMoreWords, useUsersListWords } from '../listWords';
+import { useUsersTabs } from '../UsersTabs';
+import { OwnerStanding, REACH } from './standing';
 
-const STATES: { value: AdminTeamStateFilter; label: string }[] = [
-  { value: 'active', label: 'Active' },
-  { value: 'deleted', label: 'Deleted' },
-  { value: 'all', label: 'All' },
+/** Each view, what its rows are called and what it says when it has none. */
+const STATES: {
+  value: AdminTeamStateFilter;
+  label: TranslationKey;
+  what: TranslationKey;
+  none: TranslationKey;
+}[] = [
+  {
+    value: 'active',
+    label: 'adminTeams.view.active',
+    what: 'adminTeams.what.active',
+    none: 'adminTeams.none.active',
+  },
+  {
+    value: 'deleted',
+    label: 'adminTeams.view.deleted',
+    what: 'adminTeams.what.deleted',
+    none: 'adminTeams.none.deleted',
+  },
+  {
+    value: 'all',
+    label: 'adminTeams.view.all',
+    what: 'adminTeams.what.all',
+    none: 'adminTeams.none.all',
+  },
 ];
 
 interface TeamFilters {
@@ -64,167 +83,198 @@ function queryFromFilters({ q, state }: TeamFilters): string {
   return params.toString();
 }
 
-/** What an empty list says. Under Active or Deleted, the other state may still hold teams. */
-function nothingFound(state: AdminTeamStateFilter, query: string): string {
-  const kind = state === 'all' ? '' : `${state} `;
-  if (query) return `No ${kind}team matches “${query}”.`;
-  return state === 'all' ? 'No teams yet.' : `No ${kind}teams.`;
-}
-
-/**
- * A team's owner, as every admin page names an account. An owner who cannot
- * use Agent, of a team still active, says why beside the name, in words with
- * a dot; the owner of a deleted team shows the account's own state.
- */
+/** A team's owner. One who cannot use Agent, of a team still active, says why beside the name. */
 function Owner({ team }: { team: AdminTeamSummary }) {
-  const owner = team.owner;
+  const t = useT();
+  const { owner } = team;
   return (
-    <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
+    <span className="flex min-w-0 flex-wrap items-center gap-x-3 gap-y-1">
       <AccountName
         id={owner.user_id}
         recorded={personName(owner) ?? owner.email}
         withState={team.state !== 'active'}
+        reach={REACH}
+        localized
       />
-      {team.state === 'active' && cannotAct(team.owner_standing) && (
-        <span title={OWNER_HINT} className="shrink-0">
-          <StatusText tone="warning">{STANDING_LABELS[team.owner_standing]}</StatusText>
-        </span>
-      )}
-    </div>
+      <OwnerStanding team={team} title={t('adminTeams.owner.hint')} />
+    </span>
   );
 }
 
-function AdminTeams() {
-  const [{ q: query, state }, setFilters] = useQueryFilters(filtersFromQuery, queryFromFilters);
-  const [draft, setDraft] = useState(query);
+/** Its number of members, which opens them in People. */
+function MemberCount({ team: { id, name, member_count: count } }: { team: AdminTeamSummary }) {
+  const t = useT();
+  return (
+    <Link
+      href={`/admin/users?team=${encodeURIComponent(id)}`}
+      aria-label={t(count === 1 ? 'adminAccounts.membersOfOne' : 'adminAccounts.membersOf', {
+        count,
+        team: name,
+      })}
+      className="ui-focus-ring rounded text-foreground hover:underline [@media(pointer:coarse)]:-m-4 [@media(pointer:coarse)]:p-4"
+    >
+      {count}
+    </Link>
+  );
+}
+
+const Count = ({ value }: { value: number }) => (
+  <span className={value ? undefined : 'text-muted'}>{value}</span>
+);
+
+const keyOf = (team: AdminTeamSummary) => team.id;
+
+function columnsOf(t: Translator): ListColumn<AdminTeamSummary>[] {
+  return [
+    {
+      key: 'team',
+      label: t('adminTeams.team'),
+      cell: (team) => (
+        <>
+          <span className="flex flex-wrap items-baseline gap-x-3">
+            <RowName reach href={`/admin/users/teams/${encodeURIComponent(team.id)}`}>
+              {team.name}
+            </RowName>
+            {team.state === 'deleted' && <StatusText>{t('adminTeams.view.deleted')}</StatusText>}
+          </span>
+          <span className={`mt-1 [@media(pointer:coarse)]:mt-6 ${PHONE_LINE}`}>
+            <Owner team={team} />
+          </span>
+          {team.pending_request_count > 0 && (
+            <span className={`mt-1 text-xs text-secondary ${PHONE_LINE}`}>
+              {t('adminTeams.waitingCount', {
+                count: team.pending_request_count,
+              })}
+            </span>
+          )}
+          <RowLine className="hidden tabular-nums list-narrow:block">
+            {t('adminTeams.admins')} {team.admin_count}
+            <span className="hidden list-phone:inline">
+              {' · '}
+              {t('adminTeams.created')} <ListedTime value={team.created_at} />
+            </span>
+          </RowLine>
+        </>
+      ),
+      bones: ['w-28'],
+    },
+    {
+      key: 'owner',
+      label: t('adminTeams.owner'),
+      folds: 'phone',
+      width: 'w-[34%] list-narrow:w-[29%]',
+      cell: (team) => <Owner team={team} />,
+      bones: ['w-36'],
+    },
+    {
+      key: 'members',
+      label: t('adminTeams.members'),
+      end: true,
+      width: 'w-[10%] list-narrow:w-[14%] list-phone:w-20',
+      cell: (team) => <MemberCount team={team} />,
+      bones: ['w-4'],
+    },
+    {
+      key: 'admins',
+      label: t('adminTeams.admins'),
+      folds: 'narrow',
+      end: true,
+      width: 'w-[10%]',
+      cell: (team) => <Count value={team.admin_count} />,
+      bones: ['w-4'],
+    },
+    {
+      key: 'waiting',
+      label: t('adminTeams.waiting'),
+      folds: 'phone',
+      end: true,
+      width: 'w-[12%] list-narrow:w-[16%]',
+      cell: (team) => <Count value={team.pending_request_count} />,
+      bones: ['w-4'],
+    },
+    {
+      key: 'created',
+      label: t('adminTeams.created'),
+      folds: 'phone',
+      end: true,
+      width: 'w-[15%] list-narrow:w-[19%]',
+      cell: (team) => (
+        <span className="text-muted">
+          <ListedTime value={team.created_at} />
+        </span>
+      ),
+      bones: ['w-24'],
+    },
+  ];
+}
+
+function Teams() {
+  const t = useT();
+  const words = useUsersListWords();
+  const tabs = useUsersTabs('teams');
+  const [{ q, state }, setFilters] = useQueryFilters(filtersFromQuery, queryFromFilters);
   const [denied, setDenied] = useState(false);
   const list = useCursorPages({
-    first: useAdminView(teamsRead, query, state),
-    next: async (before, _last, signal) => {
-      const next = await listAdminTeams({ q: query, state, before }, signal);
-      return { teams: next.teams, next_cursor: next.next_before };
+    first: useAdminView(teamsRead, q, state),
+    next: async (before, last, signal) => {
+      const next = await listAdminTeams({ q, state, before }, signal);
+      return { ...last, teams: next.teams, next_cursor: next.next_before };
     },
-    merge: (previous, next) => ({ ...next, teams: [...previous.teams, ...next.teams] }),
+    merge: (previous, next) => ({
+      ...next,
+      teams: [...previous.teams, ...next.teams],
+    }),
     onDenied: useCallback(() => setDenied(true), []),
   });
-  const teams = list.page?.teams ?? [];
-
-  // A search the address bar brings (Back, Forward, a link) shows in the box.
-  useEffect(() => {
-    setDraft((current) => (current.trim() === query ? current : query));
-  }, [query]);
-
+  const { page, reading, error, stale, retry, reload } = list;
+  const columns = useMemo(() => columnsOf(t), [t]);
+  const view = STATES.find(({ value }) => value === state) ?? STATES[0];
+  const more = useMoreWords(t(view.what));
   if (denied) return <AdminRequired />;
-
   return (
-    <AdminPage section="users">
-      <PageHeader title="Users" />
-      <UsersTabs current="teams" />
-
-      <div className={`${FILTER_ROW} gap-x-4`}>
-        <form
-          role="search"
-          className="flex min-w-0 flex-1 basis-64 gap-2 sm:max-w-md"
-          onSubmit={(event) => {
-            event.preventDefault();
-            const q = draft.trim();
-            setFilters((current) => ({ ...current, q }));
-          }}
-        >
-          <SearchField
-            size="lg"
-            label="Search teams"
-            value={draft}
-            onChange={setDraft}
-            placeholder="Team name, team id or member user id"
-            maxLength={256}
-            className="flex-1"
+    <AdminPage section="users" translated>
+      <ListWordsProvider value={words}>
+        <ListHead title={t('adminAccounts.section')} tabs={tabs} />
+        <ListArea>
+          <ListToolbar
+            search={{
+              value: q,
+              onChange: (value) => setFilters((current) => ({ ...current, q: value.trim() })),
+              label: t('adminTeams.search'),
+              placeholder: t('adminTeams.searchIn'),
+              maxLength: 256,
+            }}
+            views={{
+              items: STATES.map(({ value, label }) => ({
+                value,
+                label: t(label),
+              })),
+              current: state,
+              onChange: (next) => setFilters((current) => ({ ...current, state: next })),
+            }}
+            onRefresh={reload}
+            refreshing={reading}
           />
-          <button type="submit" className={`${BUTTON} h-9`}>
-            Search
-          </button>
-        </form>
-        <SegmentedControl
-          kind="pressed"
-          label="Show"
-          items={STATES}
-          value={state}
-          onChange={(next) => setFilters((current) => ({ ...current, state: next }))}
-        />
-      </div>
-
-      <CursorList
-        list={list}
-        what="teams"
-        count={teams.length}
-        empty={<EmptyState>{nothingFound(state, query)}</EmptyState>}
-      >
-        <TableScroll label="Teams table">
-          <table className={`${DATA_TABLE} min-w-[720px]`}>
-            <thead>
-              <tr>
-                <th scope="col" className={DATA_TH}>
-                  Team
-                </th>
-                <th scope="col" className={DATA_TH}>
-                  Owner
-                </th>
-                <th scope="col" className={`${DATA_TH} text-right`}>
-                  Members
-                </th>
-                <th scope="col" className={`${DATA_TH} text-right`}>
-                  Admins
-                </th>
-                <th scope="col" className={`${DATA_TH} text-right`}>
-                  Waiting
-                </th>
-                <th scope="col" className={`${DATA_TH} text-right`}>
-                  Created
-                </th>
-              </tr>
-            </thead>
-            <tbody>
-              {teams.map((team) => (
-                <tr key={team.id} className={DATA_ROW}>
-                  <td className={DATA_TD}>
-                    <div className="flex flex-wrap items-center gap-x-3">
-                      <Link
-                        href={`/admin/users/teams/${encodeURIComponent(team.id)}`}
-                        className="ui-focus-ring rounded font-medium text-foreground hover:underline"
-                      >
-                        {team.name}
-                      </Link>
-                      {team.state === 'deleted' && (
-                        <span className="text-xs">
-                          <StatusText tone="neutral">Deleted</StatusText>
-                        </span>
-                      )}
-                    </div>
-                    <div className="font-mono text-xs text-muted">{team.id}</div>
-                  </td>
-                  <td className={DATA_TD}>
-                    <Owner team={team} />
-                  </td>
-                  <td className={`${DATA_TD} ${NUMERIC}`}>
-                    <Link
-                      href={`/admin/users?team=${encodeURIComponent(team.id)}`}
-                      aria-label={`${team.member_count} ${team.member_count === 1 ? 'member' : 'members'} of ${team.name}`}
-                      className="ui-focus-ring rounded text-foreground hover:underline"
-                    >
-                      {team.member_count}
-                    </Link>
-                  </td>
-                  <td className={`${DATA_TD} ${NUMERIC}`}>{team.admin_count}</td>
-                  <td className={`${DATA_TD} ${NUMERIC}`}>{team.pending_request_count}</td>
-                  <td className={`${DATA_TD} ${NUMERIC} whitespace-nowrap text-muted`}>
-                    <Time value={team.created_at} />
-                  </td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </TableScroll>
-      </CursorList>
+          {stale && page && error !== null && (
+            <ListStale readAt={page.read_at} reason={error} onRetry={retry} />
+          )}
+          <ListTable
+            name="admin:teams"
+            label={t('adminAccounts.view.teams')}
+            what={t(view.what)}
+            columns={columns}
+            rowKey={keyOf}
+            rows={page?.teams ?? null}
+            loading={reading}
+            error={error}
+            onRetry={retry}
+            filtered={q !== ''}
+            onClearFilters={() => setFilters((current) => ({ ...current, q: '' }))}
+            empty={<p>{t(view.none)}</p>}
+            more={<LoadMore list={list} what="teams" words={more} className="mt-3" />}
+          />
+        </ListArea>
+      </ListWordsProvider>
     </AdminPage>
   );
 }
@@ -232,7 +282,7 @@ function AdminTeams() {
 export default function AdminTeamsPage() {
   return (
     <Suspense fallback={null}>
-      <AdminTeams />
+      <Teams />
     </Suspense>
   );
 }
