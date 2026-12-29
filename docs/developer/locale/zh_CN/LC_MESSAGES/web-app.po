@@ -6232,7 +6232,6 @@ msgstr ""
 "[`motion.ts`](../../apps/frontend/src/lib/motion.ts)；如果读者要求减少动效，每个部件都保持静止。部件缺少某项功能时，为它增加一个属性，不要复制一份。"
 
 #: ../developer/web-app.md:2727
-#, fuzzy
 msgid ""
 "An admin page is an "
 "[`AdminPage`](../../apps/frontend/src/app/(agents)/admin/AdminPage.tsx). "
