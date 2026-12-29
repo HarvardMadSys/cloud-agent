@@ -136,6 +136,7 @@ async def test_a_log_without_records_has_the_attempts_own_span(job_store, job_po
 
 
 async def test_writers_at_once_leave_no_gap(job_store, job_pool) -> None:
+    """Each waits for the attempt's row, so a record is stored after the one before it."""
     attempt_id = await _attempt(job_store)
 
     async def write(no: int) -> None:
@@ -147,6 +148,8 @@ async def test_writers_at_once_leave_no_gap(job_store, job_pool) -> None:
     log, spans = await _read(job_pool, attempt_id)
     assert [position for position, _ in log] == list(range(1, 41))
     assert spans == fold(log)
+    times = await job_pool.fetch("SELECT stored_at FROM agent_records ORDER BY seq")
+    assert times == sorted(times)
 
 
 async def test_extreme_values_are_stored(job_store, job_pool) -> None:

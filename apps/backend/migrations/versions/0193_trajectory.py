@@ -32,6 +32,8 @@ depends_on = None
 
 _LOCK_TIMEOUT_SQL = "SET LOCAL lock_timeout = '5s'"
 
+#: ``stored_at`` is read from the clock, not from the start of the transaction: records are written
+#: one after another under the attempt's row lock, so their times are in the order of ``seq``.
 _RECORDS_SQL = """
     CREATE TABLE agent_records (
         attempt_id BIGINT NOT NULL,
@@ -39,7 +41,7 @@ _RECORDS_SQL = """
         no INTEGER NOT NULL,
         record TEXT NOT NULL,
         at TIMESTAMPTZ,
-        stored_at TIMESTAMPTZ DEFAULT now() NOT NULL,
+        stored_at TIMESTAMPTZ DEFAULT clock_timestamp() NOT NULL,
         value JSONB NOT NULL,
         CONSTRAINT agent_records_seq_check CHECK (seq > 0),
         CONSTRAINT agent_records_record_check
@@ -66,8 +68,8 @@ _SPANS_SQL = """
         facts JSONB NOT NULL,
         opened INTEGER NOT NULL,
         ended INTEGER,
-        CONSTRAINT agent_spans_kind_check CHECK (kind IN ('attempt', 'answer', 'thinking', 'text',
-            'tool', 'message', 'request', 'process', 'event')),
+        CONSTRAINT agent_spans_kind_check CHECK (kind IN ('attempt', 'stage', 'answer', 'thinking',
+            'text', 'tool', 'message', 'request', 'process', 'event')),
         CONSTRAINT agent_spans_state_check
             CHECK (state IN ('open', 'done', 'failed', 'stopped')),
         CONSTRAINT agent_spans_clock_check CHECK (clock IN ('exact', 'read', 'stored')),

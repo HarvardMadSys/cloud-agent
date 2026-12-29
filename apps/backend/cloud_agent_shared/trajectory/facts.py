@@ -16,7 +16,16 @@ if TYPE_CHECKING:
 
 #: What a span is one of.
 type Kind = Literal[
-    "attempt", "answer", "thinking", "text", "tool", "message", "request", "process", "event"
+    "attempt",
+    "stage",
+    "answer",
+    "thinking",
+    "text",
+    "tool",
+    "message",
+    "request",
+    "process",
+    "event",
 ]
 
 #: The largest whole number every reader of JSON keeps exact.
