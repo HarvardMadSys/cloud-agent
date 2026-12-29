@@ -2,6 +2,7 @@
  * No unit test may reach the network: a forgotten mock would send real requests, and one that
  * resolves after the environment is torn down throws where no test can catch it.
  */
+import { threadId } from 'node:worker_threads';
 import { cleanup, configure } from '@testing-library/react';
 import { afterEach, beforeEach, vi } from 'vitest';
 import { clearAccountResources } from './src/components/features/profile/accountResource';
@@ -45,6 +46,19 @@ vi.mock('@/lib/api/serviceLoad', () => ({ getServiceLoad: vi.fn(async () => 'nor
 
 // The default 1 s failed correct renders on a busy CI host.
 configure({ asyncUtilTimeout: 5_000 });
+
+// Node's BroadcastChannel, which jsdom leaves in place, reaches every worker thread of the run: a
+// signed-in page in one test file made a page in another read its session again. Each thread gets
+// channel names of its own. Wrapped once, so that a shared worker keeps one set of names.
+const Channel = globalThis.BroadcastChannel as typeof BroadcastChannel & { ownNames?: true };
+if (!Channel.ownNames) {
+  globalThis.BroadcastChannel = class extends Channel {
+    static readonly ownNames = true;
+    constructor(name: string) {
+      super(`${threadId}:${name}`);
+    }
+  };
+}
 
 let blocked: string[] = [];
 
