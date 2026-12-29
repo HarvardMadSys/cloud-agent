@@ -158,9 +158,8 @@ has no **Edit**: choose the **SSH key** every server signs in with, then
 says why; **Back to editing** keeps the drafts. **Admin → Agents** holds each
 agent's version for new tasks: a choice in its menu, **Update**, **Install**,
 **Retry** and **Go back** each ask first, and say in that dialog why the server
-refused. Accounts and SSH
-keys, **Server setup**, provided models and the GitHub App are saved when you
-add or change them, without a review.
+refused. Cloud accounts, SSH keys, **Server setup**, provided models and the
+GitHub App are saved when you add or change them, without a review.
 
 The control plane builds sign-in callbacks and emailed links from **Web
 address**, never from the address a request came to. When it names another origin
@@ -288,11 +287,11 @@ credential encryption keys, and logs a one-time setup code
 1. Open `/setup/administrator`, enter the code and create the first
    administrator.
 2. Confirm the site address the page offers; account emails link to it.
-3. In **Admin → Settings → Compute**, configure **Server setup**, which adds
-   the SSH key new servers sign in with, and add the cloud account the first
-   cloud server uses. Then, on **Admin →
-   Servers**, add the server with **Add server**, which writes the host's
-   configuration ([Compute resources](operations-compute.md)).
+3. In **Admin → Settings → Compute**, create the SSH key new servers sign in
+   with under **SSH keys**, prepare servers under **Server setup**, and add the
+   cloud account the first cloud server uses under **Cloud accounts**. Then, on
+   **Admin → Servers**, add the server with **Add server**, which writes the
+   host's configuration ([Compute resources](operations-compute.md)).
 4. Run the usual deployment command.
 
 ### Recovery access and the settings root key
@@ -561,7 +560,7 @@ the bucket does not redirect verification of an existing request.
 
 **Admin → Database** browses the Agent database in the dashboard: select a table,
 add filters (combined with AND; Contains matches a literal, case-insensitive
-substring), choose a sort column and page size, then select **Run query**. It
+substring), choose a sort column and page size, then select **Run**. It
 shows only reviewed metadata columns, never stored credentials, raw user content
 or opaque configuration documents. Queries are read-only, parameterized, bounded
 and time-limited, each checks current `agent.admin`, and outcomes appear under
@@ -4201,12 +4200,12 @@ ssh-keyscan -p 22 "<control-plane-host>" > /etc/agent-tunnel/known_hosts
 
 #### Authorizing the tunnels on the far machines
 
-Prefer **Admin → Settings → Compute → Server setup → Automatic setup**
-([compute runbook](operations-compute.md#automatic-setup)). It creates the
-accounts below, writes and reads back their sshd policy, refuses an existing
-policy that would widen it, and keeps the reverse sandbox manager ports on the
-Docker bridge with a firewall table of its own. Authorize a tunnel by hand only
-when that is not available, and then reproduce exactly what it generates.
+Prefer **Admin → Settings → Compute → Server setup → Prepare** ([compute
+runbook](operations-compute.md#automatic-setup)). It creates the accounts below,
+writes and reads back their sshd policy, refuses an existing policy that would
+widen it, and keeps the reverse sandbox manager ports on the Docker bridge with
+a firewall table of its own. Authorize a tunnel by hand only when that is not
+available, and then reproduce exactly what it generates.
 
 Give each relay its own account with no shell on the control-plane machine. Each
 account's `authorized_keys` holds one line:

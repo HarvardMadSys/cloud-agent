@@ -69,9 +69,10 @@ function SearchFieldImpl(
       data-search-field=""
       className={`${FRAMES[size]} [&:has(input:disabled)]:opacity-50 ${children ? 'pr-1' : ''} ${className}`}
     >
-      {/* The label holds the padding, so a press at either edge reaches the input. */}
+      {/* The label holds the padding and covers the border, so a press at either edge reaches the
+          input, whose room under a finger is then the frame's 44px. */}
       <label
-        className={`flex min-w-0 flex-1 cursor-text items-center gap-2 self-stretch [&:has(input:disabled)]:cursor-not-allowed ${size === 'sm' ? 'px-2' : 'px-2.5'} ${children ? '!pr-0' : ''}`}
+        className={`flex min-w-0 flex-1 cursor-text items-center gap-2 self-stretch [@media(pointer:coarse)]:-my-px [&:has(input:disabled)]:cursor-not-allowed ${size === 'sm' ? 'px-2' : 'px-2.5'} ${children ? '!pr-0' : ''}`}
       >
         <SearchIcon size={14} className="text-muted" />
         <Input

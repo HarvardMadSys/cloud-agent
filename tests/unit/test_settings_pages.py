@@ -63,8 +63,8 @@ FREE_TEXTS = {
     "site.org_name",
 }
 
-#: Web modules that name a setting by its key. What a page shows of a setting is declared with it, so
-#: this list only shrinks.
+#: Web modules that name a setting by its key, other than for a link to it (``settingHref('key')``).
+#: What a page shows of a setting is declared with it, so this list only shrinks.
 WEB_MODULES_NAMING_SETTINGS = {
     "app/(agents)/admin/hosts/HostSettings.tsx",
     "app/(agents)/admin/hosts/settings.ts",
@@ -299,13 +299,19 @@ def test_only_the_settings_store_knows_the_saved_row() -> None:
     assert found == _SETTINGS_SQL
 
 
+def _settings_named_in(source: str) -> set[str]:
+    others = re.sub(r"\bsettingHref\(\s*'[a-z0-9_.]+'\s*\)", "", source)
+    return {setting.key for setting in PLACED} & set(
+        re.findall(r"""['"`]([a-z0-9_.]+)['"`]""", others)
+    )
+
+
 def test_the_web_app_names_no_setting_outside_the_list() -> None:
-    keys = {setting.key for setting in PLACED}
     naming = {
         path.relative_to(WEB).as_posix()
         for path in WEB.rglob("*.ts*")
         if not re.search(r"/src/test/|\.test\.|TestFixtures\.|/generated\.ts$", path.as_posix())
-        and keys & set(re.findall(r"""['"`]([a-z0-9_.]+)['"`]""", path.read_text("utf-8")))
+        and _settings_named_in(path.read_text("utf-8"))
     }
     assert sorted(naming - WEB_MODULES_NAMING_SETTINGS) == [], "declare it with the setting instead"
     assert sorted(WEB_MODULES_NAMING_SETTINGS - naming) == [], "remove these from the list"

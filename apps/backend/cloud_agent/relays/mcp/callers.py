@@ -25,8 +25,9 @@ from cloud_agent.mcp.refresh import RefreshRefused, ensure_fresh, renew_refused,
 from cloud_agent.mcp.registry import binding_from_row, resolve_connection
 from cloud_agent.mcp.resources import resource_uri
 from cloud_agent.mcp.transports import TransportError
+from cloud_agent.relays.live_turn import NoRunningTurn, log_for, running_turn
+from cloud_agent.relays.placeholder import NotAPlaceholder, Placeholder
 from cloud_agent.tokens import InvalidAgentToken, SigningKeyMissing, parse_residency_mcp_token
-from cloud_agent_shared import log_context
 from cloud_agent_shared.shared_protocol import is_residency_mcp_credential
 
 if TYPE_CHECKING:
@@ -68,6 +69,8 @@ class BindingDisabled(HTTPException):
         super().__init__(403, "this MCP connection is not enabled for this session")
 
 
+#: The credential a chat's process holds for its tools.
+_PLACEHOLDER = Placeholder(is_residency_mcp_credential, parse_residency_mcp_token)
 _CREDENTIAL_REQUIRED = "This endpoint takes a chat's MCP credential."
 
 
@@ -85,13 +88,11 @@ async def authorize_fence(
     store: Storage | None,
 ) -> dict[str, Any]:
     """Resolve the credential to the turn its residency is serving, or refuse."""
-    token = bearer_token(authorization, any_case=True)
-    # Only a resident process's credential opens the relay: a worker token,
-    # whatever its scope, is the runner's and buys no tools.
-    if not token or not is_residency_mcp_credential(token):
-        raise typed_error(401, "invalid_request_error", _CREDENTIAL_REQUIRED)
     try:
-        residency = parse_residency_mcp_token(token)
+        # A worker token, whatever its scope, is the runner's and buys no tools.
+        residency = _PLACEHOLDER.residency(bearer_token(authorization, any_case=True))
+    except NotAPlaceholder:
+        raise typed_error(401, "invalid_request_error", _CREDENTIAL_REQUIRED) from None
     except InvalidAgentToken as exc:
         raise typed_error(401, "invalid_request_error", str(exc)) from exc
     except SigningKeyMissing as exc:
@@ -104,27 +105,19 @@ async def authorize_fence(
         ) from exc
     store = require_relay_store(store)
 
-    # Decided on every call: between turns, or once the residency rotated, expired
-    # or was released, nothing is authorized.
-    claims = await store.credential_queries.resolve_residency_attempt(
-        thread_id=residency["thread_id"],
-        residency_generation=residency["residency_generation"],
-    )
-    if claims is None:
+    try:
+        claims = await running_turn(store.credential_queries.resolve_residency_attempt, residency)
+    except NoRunningTurn:
         raise typed_error(
             401, "invalid_request_error", "This chat has no running turn for tool calls."
-        )
+        ) from None
 
     # Read fresh on every call, so a superseded or cancelled attempt's credential
     # stops buying tools at once.
     identity = await recheck_fence(
-        {**claims, "residency_generation": residency["residency_generation"]}, store
+        {**claims, "residency_generation": residency.residency_generation}, store
     )
-    log_context.add(
-        job_id=identity.get("job_id"),
-        attempt_id=identity.get("attempt_id"),
-        thread_id=residency.get("thread_id"),
-    )
+    log_for(identity)
     return identity
 
 

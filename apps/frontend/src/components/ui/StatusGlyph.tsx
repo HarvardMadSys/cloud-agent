@@ -1,4 +1,11 @@
-export type StatusMark = 'needsYou' | 'failed' | 'unread' | 'running' | 'queued';
+export type StatusMark =
+  | 'needsYou'
+  | 'failed'
+  | 'unread'
+  | 'running'
+  | 'queued'
+  | 'done'
+  | 'stopped';
 
 /** Each mark's ink, and the one line drawn inside its circle. */
 const MARKS: Record<StatusMark, [className: string, line: string]> = {
@@ -7,6 +14,8 @@ const MARKS: Record<StatusMark, [className: string, line: string]> = {
   unread: ['text-status-info', 'm4.6 7.2 1.7 1.7 3.1-3.6'],
   running: ['animate-spin text-muted motion-reduce:animate-none', 'M7 .6A6.4 6.4 0 0 1 13.4 7'],
   queued: ['text-muted', 'M7 4v3.1l1.8 1.1'],
+  done: ['text-status-success', 'm4.6 7.2 1.7 1.7 3.1-3.6'],
+  stopped: ['text-muted', 'M5.3 5.3h3.4v3.4H5.3Z'],
 };
 
 /**

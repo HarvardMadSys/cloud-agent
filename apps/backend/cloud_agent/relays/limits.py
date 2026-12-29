@@ -142,8 +142,7 @@ class RelayLimits:
 
     def admit(self, key: Hashable, *, person: str | None = None) -> RelaySlot:
         """Count one more request in flight for residency ``key`` of ``person``, or refuse it."""
-        residency = self._residencies.get(key)
-        if residency is not None and residency.in_flight >= self.per_residency:
+        if self.in_flight_of(key) >= self.per_residency:
             raise RelayBusy(
                 f"This task already has {self.per_residency} {self.name} requests in flight."
             )
@@ -159,6 +158,15 @@ class RelayLimits:
             raise RelayBusy(
                 f"The {self.name} relay has as many requests in flight as it can serve."
             )
+        return self._take(key, person)
+
+    def in_flight_of(self, key: Hashable) -> int:
+        """How many requests residency ``key`` has in flight."""
+        residency = self._residencies.get(key)
+        return 0 if residency is None else residency.in_flight
+
+    def _take(self, key: Hashable, person: str | None) -> RelaySlot:
+        residency = self._residencies.get(key)
         if residency is None:
             residency = self._residencies[key] = _Residency()
         residency.in_flight += 1

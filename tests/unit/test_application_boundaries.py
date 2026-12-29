@@ -37,26 +37,33 @@ def test_backend_imports_use_installed_package_names() -> None:
     assert not offenders, f"backend imports use the checkout namespace: {offenders}"
 
 
+def _importers_of(package: str, *, but: set[str]) -> list[str]:
+    """The modules of the control plane that import ``package``, outside the folders ``but`` names."""
+    found = []
+    for path in CONTROL.rglob("*.py"):
+        relative = path.relative_to(CONTROL)
+        if relative.parts[0] in but:
+            continue
+        targets = file_imports(path, root=CONTROL, package_name="cloud_agent")
+        taken = sorted(target for target in targets if matches_package(target, package))
+        if taken:
+            found.append(f"{relative}: {taken}")
+    return found
+
+
 def test_only_api_and_app_assembly_import_http_adapters() -> None:
     """Background tasks and service startup must not depend on route modules.
 
     The relays are routes too, and may use what the API answers with.
     """
-    offenders = []
-    for path in CONTROL.rglob("*.py"):
-        relative = path.relative_to(CONTROL)
-        if relative.parts[0] in {"api", "relays"} or relative == Path("app.py"):
-            continue
-        targets = file_imports(path, root=CONTROL, package_name="cloud_agent")
-        forbidden = sorted(
-            target
-            for target in targets
-            if matches_package(target, "cloud_agent.api")
-            or matches_package(target, "cloud_agent.relays")
-        )
-        if forbidden:
-            offenders.append(f"{relative}: {forbidden}")
+    offenders = _importers_of("cloud_agent.api", but={"api", "relays", "app.py"})
     assert not offenders, f"HTTP adapters imported below the API layer: {offenders}"
+
+
+def test_only_the_app_assembly_imports_a_relay() -> None:
+    """The API's routes take nothing from a relay either: what both need belongs below them."""
+    offenders = _importers_of("cloud_agent.relays", but={"relays", "app.py"})
+    assert not offenders, f"relays imported by something other than the listeners: {offenders}"
 
 
 WEB_FRAMEWORKS = ("fastapi", "starlette")
