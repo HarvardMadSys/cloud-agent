@@ -64,8 +64,9 @@ _TOKENS: Final = {
     "cache_write_tokens": ("cache_creation_input_tokens", "cache_write_tokens"),
     "reasoning_tokens": ("reasoning_output_tokens",),
 }
-#: The counts that add up to all the input of a model call, cached or not, by runtime. Of a runtime
-#: that is not here, nobody has checked what it counts.
+#: The counts that add up to all the input of a model call, cached or not, by runtime. A provider
+#: without a cache leaves its counts out. Of a runtime that is not here, nobody has checked what it
+#: counts.
 _PROMPT: Final[Mapping[str, tuple[str, ...]]] = {
     **dict.fromkeys(INCLUSIVE_INPUT_RUNTIMES, ("input_tokens",)),
     **dict.fromkeys(
@@ -323,8 +324,10 @@ class EventReader:
             for fact, names in _TOKENS.items()
         }
         counts = {fact: count for fact, count in found.items() if count is not None}
-        if self._prompt is not None and all(part in counts for part in self._prompt):
-            counts["prompt_tokens"] = sum(counts[part] for part in self._prompt)
+        # No call has an empty input: 0 is a size that the provider did not tell.
+        prompt = sum(counts.get(part, 0) for part in self._prompt or ())
+        if prompt and "input_tokens" in counts:
+            counts["prompt_tokens"] = prompt
         return counts
 
     def _learn(self, answer: Span, facts: Mapping[str, Any]) -> None:
