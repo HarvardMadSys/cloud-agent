@@ -14,7 +14,7 @@ from cloud_agent.domain.bridge_lines import bridge_event
 from cloud_agent.domain.codex_notifications import codex_event
 from cloud_agent.domain.execution import ReportedEvent
 from cloud_agent.domain.trajectory_events import EventReader, named_ids
-from cloud_agent_shared.trajectory.records import read_record, write_record
+from cloud_agent_shared.trajectory.records import Note, read_record, write_record
 from cloud_agent_shared.trajectory.spans import contents, fold
 
 TURNS = sorted((Path(__file__).parents[1] / "fixtures" / "trajectory_events").glob("*.json"))
@@ -149,6 +149,83 @@ def test_a_line_that_was_cut_to_size_still_says_what_a_command_printed() -> None
     name, payload = found
     assert name == "tool_output" and payload["tool_use_id"] == "c"
     assert len(payload["text"]) > 100 and state["metadata"]["output"].startswith(payload["text"])
+
+
+@pytest.mark.parametrize(
+    ("ends_with", "cut"),
+    [('say \\"hi', True), ("say \\", True), ('hi\\"', True), ('hi\\""', None), ('"}, "inp', None)],
+)
+def test_a_line_cut_to_size_says_whether_the_cut_took_some_of_the_output(
+    ends_with: str, cut: bool | None
+) -> None:
+    state = {"status": "running", "metadata": {"output": 'say "hi"'}, "input": {"command": "x"}}
+    line = _bridge({"type": "tool", "callID": "c", "id": "p", "state": state})
+    found = bridge_event({"text": line[: line.index(ends_with) + len(ends_with)]})
+    assert found is not None
+    assert found[1]["truncated"] is cut
+
+
+_CALL = ("tool_use", {"name": "bash", "id": "c", "input": {"command": "make"}})
+
+
+def _running(output: str) -> tuple[str, dict[str, Any]]:
+    """The line that says what the call printed so far, cut if that is more than a few words."""
+    state = {"status": "running", "metadata": {"output": output}}
+    line = _bridge({"type": "tool", "callID": "c", "id": "p", "state": state})
+    return "raw", {"text": line[:250]}
+
+
+def _result(content: str, **said: Any) -> tuple[str, dict[str, Any]]:
+    return "tool_result", {"tool_use_id": "c", "content": content, **said}
+
+
+@pytest.mark.parametrize(
+    ("result", "fact", "output"),
+    [
+        (_result("All of it."), False, "All of it."),
+        (_result("Some", truncated=True), True, "Some"),
+        # Without a result, what the call printed as it ran is all there is.
+        (_result(""), True, None),
+    ],
+    ids=["whole", "cut", "empty"],
+)
+def test_the_result_of_a_call_says_whether_its_output_is_still_cut(
+    result: tuple[str, dict[str, Any]], fact: bool, output: str | None
+) -> None:
+    running = _running("step\n" * 100)
+    [_, call] = _read("opencode", _CALL, running)
+    assert call["facts"]["output_truncated"] is True
+    assert call["output"] and len(call["output"]) < 250
+
+    [_, ended] = _read("opencode", _CALL, running, result)
+    assert ended["facts"]["output_truncated"] is fact
+    assert ended["output"] == (output or call["output"])
+
+
+def test_output_that_was_never_cut_is_not_spoken_of() -> None:
+    events = [_CALL, _running("step 1\n"), _running("step 1\nstep 2\n")]
+    for ending in ([], [_result("Done.")]):
+        [_, call] = _read("opencode", *events, *ending)
+        assert "output_truncated" not in call["facts"]
+
+
+def test_a_cut_output_is_noted_once_also_by_readers_that_go_on_from_the_spans() -> None:
+    outputs = [_running("step\n" * lines) for lines in (1, 100, 101, 102)]
+    events = [
+        ReportedEvent(name, payload, number, NOON)
+        for number, (name, payload) in enumerate([_CALL, *outputs, _result("Done.")])
+    ]
+    whole = _records("opencode", events)
+    notes = [record for _, record in whole if isinstance(record, Note)]
+    assert [note.facts for note in notes] == [{"output_truncated": True}]
+
+    log: list[tuple[int, Any]] = []
+    for event in events:
+        spans = fold(log)
+        reader = EventReader("opencode", spans.values(), last_no=max(spans))
+        reader.read(event)
+        log += enumerate(reader.take(), start=len(log) + 1)
+    assert log == whole
 
 
 @pytest.mark.parametrize(
@@ -293,6 +370,48 @@ def _collaboration(stage: str, call_id: str) -> tuple[str, dict[str, Any]]:
 def _codex_item(stage: str, item: dict[str, Any], **owner: str) -> tuple[str, dict[str, Any]]:
     told = {"method": f"item/{stage}", "params": {"item": item}}
     return "raw", {"protocol": "codex-app-server", "notification": told, **owner}
+
+
+def _codex_call(stage: str, **said: Any) -> tuple[str, dict[str, Any]]:
+    return _codex_item(stage, {"type": "dynamicToolCall", "id": "c", **said})
+
+
+_STOP = ("lifecycle", {"phase": "cancelled_by_owner"})
+
+
+@pytest.mark.parametrize(
+    ("runtime", "events", "state", "error"),
+    [
+        (
+            "claude-code",
+            [_CALL, _result("Not run.", is_error=True, native_tool_status="cancelled")],
+            "stopped",
+            True,
+        ),
+        ("claude-code", [_CALL, _STOP, _result("Exit code 1", is_error=True)], "stopped", True),
+        ("claude-code", [_CALL, _result("Exit code 1", is_error=True)], "failed", False),
+        (
+            "codex",
+            [_codex_call("started"), _codex_call("completed", status="interrupted")],
+            "stopped",
+            False,
+        ),
+        # Told of only once it was over.
+        ("codex", [_codex_call("completed", status="interrupted")], "stopped", False),
+        ("codex", [_STOP, _codex_call("completed", status="failed")], "stopped", True),
+        ("codex", [_codex_call("completed", status="failed")], "failed", False),
+    ],
+)
+def test_a_stopped_call_says_whether_its_result_was_an_error(
+    runtime: str, events: list[tuple[str, dict[str, Any]]], state: str, error: bool
+) -> None:
+    log = _records(
+        runtime,
+        [ReportedEvent(name, payload, n, NOON) for n, (name, payload) in enumerate(events)],
+    )
+    [call] = [span for span in fold(log).values() if span.kind == "tool"]
+    assert call.state == state
+    assert ("is_error" in contents(log)[call.no].data) is error
 
 
 def test_a_codex_agent_goes_on_after_the_call_that_started_it() -> None:
