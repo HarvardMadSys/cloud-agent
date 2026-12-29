@@ -97,6 +97,17 @@ def test_activate_releases_the_image_once_its_containers_are_replaced(tmp_path: 
     assert calls.index(f"image rm {KEPT}") > replaced
 
 
+def test_down_releases_an_image_kept_by_an_update_that_never_activated(tmp_path: Path) -> None:
+    env = _image_store(tmp_path)
+    assert _run(env, "prepare").returncode == 0
+    assert KEPT in _tags(tmp_path)
+
+    result = _run(env, "down")
+
+    assert result.returncode == 0, result.stderr
+    assert KEPT not in _tags(tmp_path)
+
+
 def test_a_serving_image_that_cannot_be_kept_stops_the_rollout_before_the_build(
     tmp_path: Path,
 ) -> None:
