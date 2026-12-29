@@ -571,7 +571,9 @@ async def test_a_provider_only_account_deletes_itself_by_its_id_and_stays_delete
 async def test_an_owner_who_continued_first_deletes_that_account_and_links_the_real_one(
     env, provider
 ):
-    account_id = await make_account(env.state.storage, "eve@example.org", admission="approved")
+    account_id = await make_account(
+        env.state.services.storage, "eve@example.org", admission="approved"
+    )
     async with _browser(env) as http:
         extra = (await _continue_with(http, provider, "gateway-eve")).json()["session"]["id"]
         gone = await http.post("/v1/auth/account/delete", json={"confirm": extra})
@@ -590,10 +592,10 @@ async def test_an_owner_who_continued_first_deletes_that_account_and_links_the_r
 
 
 async def test_the_refusal_of_a_closed_account_s_link_names_who_can_help(env, provider):
-    await make_account(env.state.storage, "eve@example.org")
+    await make_account(env.state.services.storage, "eve@example.org")
     async with _browser(env) as http:
         extra = (await _continue_with(http, provider, "gateway-eve")).json()["session"]["id"]
-        await act(env.state.storage, extra, "delete")
+        await act(env.state.services.storage, extra, "delete")
         await http.post(
             "/v1/auth/login", json={"identifier": "eve@example.org", "password": PASSWORD}
         )
