@@ -1236,7 +1236,7 @@ being replaced serves on it. The downgrade drops the column.
 
 ### Token counts and times come from the trajectories
 
-`0201_attempt_totals` adds `agent_attempt_totals`, empty. The revision waits at most
+`0202_attempt_totals` adds `agent_attempt_totals`, empty. The revision waits at most
 five seconds for the lock of `agent_attempts`, and the control plane being replaced
 serves on it. The downgrade drops the table.
 

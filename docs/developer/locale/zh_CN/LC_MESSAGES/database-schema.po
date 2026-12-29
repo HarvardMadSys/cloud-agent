@@ -1294,7 +1294,7 @@ msgid "What the spans of an attempt that is over add up to: its tool calls, time
 msgstr "一次已经结束的 attempt 的各个 span 的合计：工具调用、时间和报告的 token。没有对应行的 attempt 在读取时求和，结果相同。"
 
 #: ../developer/database-schema.md
-msgid "`0201_attempt_totals.py`"
+msgid "`0202_attempt_totals.py`"
 msgstr ""
 
 #: ../developer/database-schema.md
