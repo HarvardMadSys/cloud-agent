@@ -185,7 +185,8 @@ export function WorkspaceEnvironment({
   const localStarts = useRef(new Set<string>());
   const heading = useRef<HTMLHeadingElement>(null);
   const [reload, setReload] = useState(0);
-  const retrying = useRef(false);
+  // How many Retry requests are out: one may be sent after a step failed again in the one before.
+  const retrying = useRef(0);
   const [skipArmed, setSkipArmed] = useState(false);
   const [editing, setEditing] = useState<{
     config: EnvironmentConfig;
@@ -258,7 +259,7 @@ export function WorkspaceEnvironment({
         setLoadError(null);
         await adoptRuns(value.action_runs ?? [], signal, observedVersions);
         const unsettled =
-          retrying.current ||
+          retrying.current > 0 ||
           ['pending', 'preparing'].includes(status(value)) ||
           value.action_runs?.some((run) => ACTIVE_STATES.includes(run.state));
         // Keep reconciling even after success: a container restart or another tab can invalidate
@@ -317,12 +318,12 @@ export function WorkspaceEnvironment({
   }, [runs, visible, fail]);
   // The scripts run before this answers, and go on when the connection is lost meanwhile.
   const retry = async () => {
-    retrying.current = true;
+    retrying.current += 1;
     setReload((v) => v + 1);
     try {
       await retryWorkspaceEnvironment(jobId);
     } finally {
-      retrying.current = false;
+      retrying.current -= 1;
       setReload((v) => v + 1);
     }
   };
