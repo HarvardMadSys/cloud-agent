@@ -257,3 +257,50 @@ async def test_a_scan_that_lost_takes_the_winner_though_another_setting_was_save
         await catalog.refresh()
 
     assert _names(catalog) == ["com.example/server-1"]
+
+
+async def _saved_from_another_address_meanwhile(pool) -> None:
+    """The address changes, another process saves that directory, and the address changes back."""
+    await _save_setting(pool, "mcp_registry_url", "https://other-registry.example")
+    repository = PostgresMcpCatalogRepository(pool)
+    newer = await repository.begin_mcp_catalog_sync()
+    saved = await repository.save_mcp_catalog([[json.dumps(_entry(1))]], newer)
+    assert saved.saved_at is not None
+    await _save_setting(pool, "mcp_registry_url", _REGISTRY)
+
+
+async def test_a_scan_that_a_newer_one_fenced_out_is_not_saved_again(mcp_pool):
+    asked: list[str | None] = []
+
+    async def registry(request: httpx.Request) -> httpx.Response:
+        asked.append(request.url.params.get("cursor"))
+        if len(asked) == 1:
+            await _saved_from_another_address_meanwhile(mcp_pool)
+        return _page(f"com.example/scan-{len(asked)}")
+
+    async with _stale(mcp_pool, registry) as catalog:
+        with pytest.raises(RuntimeError, match="source fence changed"):
+            await catalog.refresh()
+        await catalog.refresh()
+
+    assert asked == [None, None]
+    assert _names(catalog) == ["com.example/scan-2"]
+
+
+async def test_an_interrupted_scan_that_a_newer_one_fenced_out_starts_again(mcp_pool):
+    asked: list[str | None] = []
+
+    def registry(request: httpx.Request) -> httpx.Response:
+        asked.append(request.url.params.get("cursor"))
+        if len(asked) == 2:
+            return httpx.Response(503)
+        return _page(f"com.example/page-{len(asked)}", "page-2" if len(asked) == 1 else None)
+
+    async with _stale(mcp_pool, registry) as catalog:
+        with pytest.raises(httpx.HTTPStatusError):
+            await catalog.refresh()
+        await _saved_from_another_address_meanwhile(mcp_pool)
+        await catalog.refresh()
+
+    assert asked == [None, "page-2", None]
+    assert _names(catalog) == ["com.example/page-3"]

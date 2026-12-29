@@ -871,7 +871,13 @@ class McpCatalog:
         # Validated only here, so a bad setting does not hide the durable snapshot loaded above.
         registry_url = _registry_url(registry_url)
         checkpoint = self._fetch_checkpoint
-        if checkpoint is None or checkpoint.registry_url != registry_url or checkpoint.sync is None:
+        if (
+            checkpoint is None
+            or checkpoint.registry_url != registry_url
+            or checkpoint.sync is None
+            # A directory saved since that scan began refuses it at every attempt.
+            or (loaded is not None and loaded.generation >= checkpoint.sync.generation)
+        ):
             saved = self.snapshot
             checkpoint = _CatalogFetchCheckpoint(
                 registry_url,
