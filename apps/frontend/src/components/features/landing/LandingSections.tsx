@@ -96,19 +96,6 @@ export function Claims() {
       <Claim id="landing-free" lead="landing.freeTitleLead" tail="landing.freeTitleTail">
         <p>{t('landing.freeLede')}</p>
       </Claim>
-      <Claim id="landing-agents" lead="landing.agentsTitleLead" tail="landing.agentsTitleTail">
-        <p>{t('landing.agentsDetail')}</p>
-        <ul
-          aria-label={t('landing.agentsLabel')}
-          className="mt-5 flex flex-wrap gap-x-5 gap-y-1.5 text-[15px] font-medium leading-7 text-foreground"
-        >
-          {AGENTS.map((agent) => (
-            <li key={agent} className="whitespace-nowrap">
-              {agent}
-            </li>
-          ))}
-        </ul>
-      </Claim>
       <Claim id="landing-teach" lead="landing.teachTitleLead" tail="landing.teachTitleTail">
         <p>
           {t('landing.teachLedeBefore')}
@@ -128,6 +115,19 @@ export function Claims() {
             <span className="whitespace-pre-line">{t('landing.demo.agentability.prompt')}</span>
           </PictureRow>
         </Picture>
+      </Claim>
+      <Claim id="landing-agents" lead="landing.agentsTitleLead" tail="landing.agentsTitleTail">
+        <p>{t('landing.agentsDetail')}</p>
+        <ul
+          aria-label={t('landing.agentsLabel')}
+          className="mt-5 flex flex-wrap gap-x-5 gap-y-1.5 text-[15px] font-medium leading-7 text-foreground"
+        >
+          {AGENTS.map((agent) => (
+            <li key={agent} className="whitespace-nowrap">
+              {agent}
+            </li>
+          ))}
+        </ul>
       </Claim>
       <Claim
         id="landing-anywhere"
