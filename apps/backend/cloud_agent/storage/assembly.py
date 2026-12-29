@@ -85,7 +85,6 @@ if TYPE_CHECKING:
     import asyncpg
 
     from cloud_agent.ports import (
-        AdminTokenRepository,
         AgentMemoryRepository,
         AttachmentRepository,
         AttemptCommands,
@@ -218,7 +217,7 @@ class Storage:
         """The admin audit trail, and the named admin tokens whose actions it records."""
         self.audit: AuditRepository = PostgresAuditRepository(pool)
         self.audit_log: AuditLogQueries = PostgresAuditLogRepository(pool)
-        self.admin_tokens: AdminTokenRepository = PostgresAdminTokenRepository(pool)
+        self.admin_tokens = PostgresAdminTokenRepository(pool)
 
     def _subscriptions(self, pool: asyncpg.Pool) -> None:
         """What owners' own vendor sign-ins keep: their logins, and the models they offer."""

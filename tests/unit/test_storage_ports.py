@@ -51,7 +51,6 @@ PORTS_TO_FOLD = {
     "admin_overview",
     "admin_runs",
     "admin_sandboxes",
-    "admin_tokens",
     "admin_usage",
     "agent_memory",
     "attachments",
