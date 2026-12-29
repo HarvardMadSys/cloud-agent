@@ -212,6 +212,27 @@ not affect requests. Notifications follow state changes, repeat at most every 30
 minutes while unchanged, and retry a failed delivery the next minute.
 Deployment-workflow alerts belong to the downstream distribution.
 
+### A server that goes offline
+
+A host that has sent no heartbeat for 90 seconds is marked `offline` and logged
+as `agent_hosts_offline`. If the next check, 30 seconds later, still finds it
+offline, the alert webhook receives the event `host_offline` with the host's
+name in `details`. Each time a host goes offline is reported once, and a host at
+most once per alert reminder interval: one that goes offline again sooner is
+reported when the interval ends, if it is offline then. A failed delivery is
+tried again at the next check. If the control plane restarts between the two
+checks, the event is not sent.
+
+These hosts send no event:
+
+- one that an administrator disabled or removed;
+- one whose server is being released, by an administrator or by the autoscaler,
+  or is an autoscaled server past the end of its lease;
+- one that a [move to another server](operations-compute.md#automatic-cloudlab-node-replacement)
+  has stopped. If the move fails then, `compute_rotation_failed` says so;
+- one that was draining when its heartbeats ended. It stays `draining` and is
+  never marked `offline`.
+
 ### An empty signing key
 
 The control plane starts without a host and worker signing key, and an

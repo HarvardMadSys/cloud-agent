@@ -494,7 +494,8 @@ async def test_reaper_retires_completed_host_removals(monkeypatch) -> None:
         SimpleNamespace(
             reap_offline_hosts=AsyncMock(return_value=[]),
             finish_host_removals=AsyncMock(return_value=["gone"]),
-        )
+        ),
+        Mock(),
     )
     retirement.assert_called_once_with(["gone"])
     sweep.assert_called_once_with()
