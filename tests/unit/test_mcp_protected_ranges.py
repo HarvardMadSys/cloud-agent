@@ -21,6 +21,7 @@ from cloud_agent.domain.errors import Refused
 from cloud_agent.mcp import net_policy, oauth, oauth_authorization
 from cloud_agent.mcp.host import McpHost
 from cloud_agent.mcp.transports import TransportError, fetch_metadata, guard_target
+from cloud_agent.outbound import addresses
 from cloud_agent_shared.egress import SandboxNetworkError, protected_cidrs
 
 _BLOCKS = "93.184.216.0/24, 10.20.0.0/16"
@@ -119,24 +120,24 @@ def test_the_mcp_policy_refuses_a_protected_block_whatever_it_opens(
     policy = net_policy.policy_from_environment()
 
     for widened in (policy, replace(policy, allowed_hosts=frozenset({"mcp.example"}))):
-        with pytest.raises(net_policy.EndpointRejected, match=_REFUSED):
-            net_policy.check_addresses("mcp.example", [_OUTSIDE, address], widened)
+        with pytest.raises(addresses.EndpointRejected, match=_REFUSED):
+            addresses.check_addresses("mcp.example", [_OUTSIDE, address], widened)
 
 
 def test_an_address_outside_the_blocks_is_still_dialled(protected) -> None:
     policy = net_policy.policy_from_environment()
-    assert net_policy.check_addresses("mcp.example", [_OUTSIDE], policy) == (_OUTSIDE,)
+    assert addresses.check_addresses("mcp.example", [_OUTSIDE], policy) == (_OUTSIDE,)
 
 
 def test_blocks_the_control_plane_cannot_read_refuse_every_dial(unreadable) -> None:
     policy = net_policy.policy_from_environment()
-    with pytest.raises(net_policy.EndpointRejected, match=_UNREADABLE):
-        net_policy.check_addresses("mcp.example", [_OUTSIDE], policy)
+    with pytest.raises(addresses.EndpointRejected, match=_UNREADABLE):
+        addresses.check_addresses("mcp.example", [_OUTSIDE], policy)
 
 
 def test_a_host_built_without_a_policy_still_refuses_the_blocks(protected) -> None:
-    with pytest.raises(net_policy.EndpointRejected, match=_REFUSED):
-        net_policy.check_addresses("mcp.example", [_INSIDE], McpHost()._policy())
+    with pytest.raises(addresses.EndpointRejected, match=_REFUSED):
+        addresses.check_addresses("mcp.example", [_INSIDE], McpHost()._policy())
 
 
 # -- every request built from it ------------------------------------------------------

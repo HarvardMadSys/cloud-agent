@@ -143,7 +143,8 @@ def provider(signing_key, monkeypatch) -> Provider:
 
     monkeypatch.setattr(model_sign_in, "guard_base_url", public)
     monkeypatch.setattr(
-        model_sign_in, "pinned_transport", lambda **_: httpx.MockTransport(fake.handler)
+        "cloud_agent.outbound.clients.pinned_transport",
+        lambda **_: httpx.MockTransport(fake.handler),
     )
     monkeypatch.setattr(flow, "PROVIDER_KEYS", flow.ProviderKeys())
     return fake
