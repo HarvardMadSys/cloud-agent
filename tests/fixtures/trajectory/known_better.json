@@ -1,0 +1,18 @@
+{
+  "why": "A host that sent no times of events still sent how long each call ran. A length it read takes the place of the one between two times of storing, and one that was measured takes the place of both. Neither gives way to one that is known less well.",
+  "records": [
+    {"record": "open", "no": 1, "kind": "tool", "name": "Bash", "at": "2026-12-28T10:00:05.000000+00:00", "clock": "stored", "input": {"command": "make"}},
+    {"record": "end", "no": 1, "at": "2026-12-28T10:00:05.000000+00:00", "output": "ok"},
+    {"record": "note", "no": 1, "window": {"started_at": "2026-12-28T10:00:05.000000+00:00", "duration_ms": 1700, "clock": "read"}},
+    {"record": "open", "no": 2, "kind": "tool", "name": "Read", "at": "2026-12-28T10:00:07.000000+00:00", "clock": "stored"},
+    {"record": "end", "no": 2, "at": "2026-12-28T10:00:07.000000+00:00"},
+    {"record": "note", "no": 2, "window": {"started_at": "2026-12-28T10:00:07.000000+00:00", "duration_ms": 20}},
+    {"record": "note", "no": 2, "window": {"started_at": "2026-12-28T10:00:07.000000+00:00", "duration_ms": 90, "clock": "read"}}
+  ],
+  "spans": [
+    {"no": 0, "kind": "attempt", "name": null, "parent": 0, "agent": null, "state": "open", "started_at": null, "duration_ms": null, "clock": "read", "facts": {}, "opened": 0, "ended": null},
+    {"no": 1, "kind": "tool", "name": "Bash", "parent": 0, "agent": null, "state": "done", "started_at": "2026-12-28T10:00:05.000000+00:00", "duration_ms": 1700, "clock": "read", "facts": {}, "opened": 1, "ended": 2},
+    {"no": 2, "kind": "tool", "name": "Read", "parent": 0, "agent": null, "state": "done", "started_at": "2026-12-28T10:00:07.000000+00:00", "duration_ms": 20, "clock": "exact", "facts": {"read_ms": 0}, "opened": 4, "ended": 5}
+  ],
+  "outputs": {"1": "ok"}
+}
