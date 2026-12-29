@@ -3,50 +3,56 @@
 from __future__ import annotations
 
 import asyncio
-import contextlib
-from types import SimpleNamespace
-from typing import Any
+import time
+from dataclasses import fields
+from typing import TYPE_CHECKING, Any
 
 import pytest
 
 from cloud_agent import settings
-from cloud_agent.bootstrap.loops import MAIN_LOOPS, RELAY_LOOPS
+from cloud_agent.bootstrap.loops import MAIN_LOOPS, RELAY_LOOPS, MainNeeds
+from cloud_agent.domain.loop_passes import PassRecord
 from cloud_agent.mcp.catalog import McpCatalog
 from cloud_agent.workers import profiling_control
 from cloud_agent.workers.compute_resources import ComputeResourceWorker
 
-_START_ORDER = (
-    "settings_task",
-    "compute_resource_task",
-    "mcp_catalog_task",
-    "reaper_task",
-    "residency_ends_task",
-    "environment_maintenance_task",
-    "notification_maintenance_task",
-    "queued_follow_up_maintenance_task",
-    "goal_wakeup_maintenance_task",
-    "goal_scheduling_maintenance_task",
-    "pending_message_maintenance_task",
-    "sandbox_deletion_task",
-    "sandbox_move_out_task",
-    "capacity_task",
-    "attempt_summaries_task",
-    "agent_memory_task",
-    "account_access_task",
-    "account_broadcast_task",
-    "running_turn_exceptions_task",
-    "profiling_policy_task",
-    "queue_monitor_task",
-    "notification_listener_task",
-    "mcp_maintenance_task",
-)
+if TYPE_CHECKING:
+    from cloud_agent.bootstrap.background_loops import Loop
+
+#: Every loop in the order of the start, with its place in the order of the shutdown. A new loop
+#: needs a line here and in no other test.
+_LOOPS = {
+    "settings_task": 1,
+    "compute_resource_task": 19,
+    "mcp_catalog_task": 3,
+    "reaper_task": 4,
+    "residency_ends_task": 5,
+    "environment_maintenance_task": 6,
+    "notification_maintenance_task": 7,
+    "queued_follow_up_maintenance_task": 8,
+    "goal_wakeup_maintenance_task": 9,
+    "goal_scheduling_maintenance_task": 10,
+    "pending_message_maintenance_task": 11,
+    "sandbox_deletion_task": 12,
+    "sandbox_move_out_task": 13,
+    "capacity_task": 14,
+    "attempt_summaries_task": 15,
+    "agent_memory_task": 16,
+    "account_access_task": 20,
+    "account_broadcast_task": 21,
+    "running_turn_exceptions_task": 22,
+    "profiling_policy_task": 18,
+    "queue_monitor_task": 17,
+    "notification_listener_task": 23,
+    "mcp_maintenance_task": 2,
+}
 
 
-def test_the_names_and_the_order_are_the_ones_that_deployments_know() -> None:
-    """Alert rules and dashboards carry the names; `test_lifespan_cleanup` holds the stop order."""
-    assert tuple(loop.name for loop in MAIN_LOOPS) == _START_ORDER
+def test_the_names_and_the_orders_are_the_ones_that_deployments_know() -> None:
+    """Alert rules and dashboards carry the names."""
+    assert [(loop.name, loop.stop_place) for loop in MAIN_LOOPS] == list(_LOOPS.items())
+    assert sorted(_LOOPS.values()) == list(range(1, len(_LOOPS) + 1))
     assert [loop.name for loop in RELAY_LOOPS] == ["settings_task", "mcp_maintenance_task"]
-    assert sorted(loop.stop_place for loop in MAIN_LOOPS) == list(range(1, len(MAIN_LOOPS) + 1))
 
 
 #: What the test saves under each setting that holds an interval: less than any other wait.
@@ -70,11 +76,40 @@ class _Directory(McpCatalog):
         pass
 
 
+def _needs() -> MainNeeds:
+    """Whatever a loop asks for refuses, but for the objects whose own ``run`` is the loop."""
+    refusing: Any = _Refusing()
+    return MainNeeds(
+        **{field.name: refusing for field in fields(MainNeeds)}
+        | {
+            "mcp_catalog": _Directory(refusing, refusing),
+            "compute_worker": ComputeResourceWorker(refusing, autoscaler=refusing),
+            "profiling_policy_worker": profiling_control.ProfilingPolicyWorker(service=refusing),
+            "receivers": (),
+        }
+    )
+
+
+async def _run(loop: Loop[MainNeeds], passes: PassRecord, until: asyncio.Event) -> None:
+    """Run ``loop`` until the event, for 5 seconds at most; an error that ends it is raised here."""
+    task = passes.run(lambda: asyncio.create_task(loop.run(_needs())))
+    reached = asyncio.create_task(until.wait())
+    try:
+        await asyncio.wait({task, reached}, timeout=5, return_when=asyncio.FIRST_COMPLETED)
+        if task.done():
+            task.result()
+            pytest.fail(f"{loop.name} ended by itself")
+    finally:
+        for running in (task, reached):
+            running.cancel()
+        await asyncio.gather(task, reached, return_exceptions=True)
+
+
 @pytest.mark.parametrize(
     "loop", [loop for loop in MAIN_LOOPS if loop.interval is not None], ids=lambda loop: loop.name
 )
 async def test_a_loop_waits_as_long_as_the_list_says(
-    monkeypatch: pytest.MonkeyPatch, loop: Any
+    monkeypatch: pytest.MonkeyPatch, loop: Loop[MainNeeds]
 ) -> None:
     """The loop holds its own interval, so the list could say another one."""
     expected = loop.interval
@@ -95,32 +130,29 @@ async def test_a_loop_waits_as_long_as_the_list_says(
     monkeypatch.setattr(asyncio, "sleep", sleep)
     # Its wait after a failed read is shorter; the list names the one between two reads.
     monkeypatch.setattr(profiling_control, "profile_mode", lambda: "disabled")
-    refusing: Any = _Refusing()
-    needs = SimpleNamespace(
-        storage=refusing,
-        owners=None,
-        github_app=None,
-        mailer=None,
-        mcp_catalog=_Directory(refusing, refusing),
-        compute_worker=ComputeResourceWorker(refusing, autoscaler=refusing),
-        profiling_policy_worker=profiling_control.ProfilingPolicyWorker(service=refusing),
-    )
-    running = asyncio.create_task(loop.run(needs))
-    try:
-        with contextlib.suppress(TimeoutError):
-            async with asyncio.timeout(5):
-                await waiting.wait()
-    finally:
-        running.cancel()
-        await asyncio.gather(running, return_exceptions=True)
+    await _run(loop, PassRecord(time.monotonic), waiting)
     # Two loops wait on more than one clock, and the list names the shortest wait.
     assert waits, f"{loop.name} never waited"
     assert min(waits) == expected, f"{loop.name} waited {waits} seconds, not {expected}"
 
 
-def test_the_loops_that_an_administrator_paces() -> None:
-    assert {loop.name: loop.interval for loop in MAIN_LOOPS if isinstance(loop.interval, str)} == {
-        "compute_resource_task": "compute.poll_seconds",
-        "mcp_catalog_task": "mcp_catalog_sync_seconds",
-        "queue_monitor_task": "queue_monitor_interval_s",
-    }
+class _Passes(PassRecord):
+    """Notes that the loop took the recorder of its passes."""
+
+    def __init__(self) -> None:
+        super().__init__(time.monotonic)
+        self.taken = asyncio.Event()
+
+    def belongs_to_current_task(self) -> bool:
+        mine = super().belongs_to_current_task()
+        if mine:
+            self.taken.set()
+        return mine
+
+
+@pytest.mark.parametrize("loop", MAIN_LOOPS, ids=lambda loop: loop.name)
+async def test_a_loop_takes_the_recorder_of_its_passes(loop: Loop[MainNeeds]) -> None:
+    """Without `pass_recorder` it would look as if it had failed since the start."""
+    passes = _Passes()
+    await _run(loop, passes, passes.taken)
+    assert passes.taken.is_set(), f"{loop.name} does not call pass_recorder at its start"

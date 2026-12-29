@@ -1,8 +1,19 @@
 """Every background loop of the control plane, each as one definition.
 
-To add a loop, define it here, in the place where it should start. The runner
-(:mod:`cloud_agent.bootstrap.background_loops`) starts, restarts and stops what is listed, and
-these names are the only values of the metrics' label ``loop``.
+The runner (:mod:`cloud_agent.bootstrap.background_loops`) starts, restarts and stops what is
+listed, and these names are the only values of the metrics' label ``loop``.
+
+To add a loop:
+
+- List it below, in the place where it should start. Its ``stop_place`` is the next free number,
+  unless shutdown must wait for it before another one: the numbers are 1 to the number of loops,
+  each used once, so the later ones then move up by one.
+- Its function takes :func:`~cloud_agent.domain.loop_passes.pass_recorder` once at its start and
+  calls it after each pass in which nothing failed. ``every`` in ``workers/periodic.py`` does so.
+  Otherwise the loop counts as failing, and raises the alert for it.
+- What it needs and no loop needed before is a new field of ``MainNeeds``, or of ``ListenerNeeds``
+  for a relay's loop, and is given in ``bootstrap/lifespan.py``.
+- Add its name and its place to ``_LOOPS`` in ``tests/unit/test_loop_list.py``.
 
 No setting decides whether a loop starts. One that a setting turns off reads the setting on each
 pass, so that a saved change needs no restart.
