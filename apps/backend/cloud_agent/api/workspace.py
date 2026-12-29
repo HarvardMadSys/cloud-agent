@@ -874,9 +874,7 @@ def _terminal_stream_guard(
 
     async def still_held() -> bool:
         if binding_id:
-            environment = await environment_access(
-                require_store(store).environments, user_id, str(binding_id)
-            )
+            environment = await environment_access(require_store(store), user_id, str(binding_id))
             if isinstance(environment, Denied):
                 return False
             require_allowed(environment)

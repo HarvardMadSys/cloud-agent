@@ -35,7 +35,7 @@ if TYPE_CHECKING:
     from collections.abc import Awaitable, Callable, Mapping, Sequence
 
     from cloud_agent.ports import SourceControlRepository
-    from cloud_agent.ports.environments import EnvironmentBindingRepository
+    from cloud_agent.storage.assembly import Storage
 
 #: The sentence the request path gives for the same decision.
 AGENT_ACCESS_WITHDRAWN = "Agent access has not been granted for this account."
@@ -158,7 +158,7 @@ async def closed_repositories(
 
 
 async def environment_access(
-    bindings: EnvironmentBindingRepository, user_id: str, binding_id: str
+    store: Storage, user_id: str, binding_id: str
 ) -> ConversationAccess[EnvironmentAccessRevoked | EnvironmentNotFound]:
     """Whether the owner may still use the chat's environment, which a team may own.
 
@@ -166,7 +166,7 @@ async def environment_access(
     the transaction of the read.
     """
     try:
-        await bindings.require_binding_access(user_id, binding_id)
+        await store.environments.require_binding_access(user_id, binding_id)
     except (EnvironmentAccessRevoked, EnvironmentNotFound) as exc:
         return Denied(exc)
     except Exception as exc:

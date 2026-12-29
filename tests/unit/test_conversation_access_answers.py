@@ -9,6 +9,7 @@ from typing import Any
 from unittest.mock import AsyncMock
 
 import pytest
+from tests.support.storage import capability_mock, partial_storage
 
 import cloud_agent
 from cloud_agent.accounts.directory import OwnerDirectoryError
@@ -162,9 +163,10 @@ async def test_the_closed_repositories_are_named_each_with_its_own_answer(
 async def test_an_environment_is_denied_only_when_the_database_says_so(
     raised: Exception | None, answer: type
 ) -> None:
-    bindings = SimpleNamespace(require_binding_access=AsyncMock(side_effect=raised))
+    environments = capability_mock("environments")
+    environments.require_binding_access.side_effect = raised
 
-    access = await environment_access(bindings, "owner", "bound")  # type: ignore[arg-type]
+    access = await environment_access(partial_storage(environments=environments), "owner", "bound")
 
     assert type(access) is answer
     if raised is not None:

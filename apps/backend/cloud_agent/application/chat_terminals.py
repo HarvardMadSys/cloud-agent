@@ -10,7 +10,7 @@ import asyncio
 import time
 from dataclasses import dataclass
 from functools import partial
-from typing import TYPE_CHECKING, Any, Protocol
+from typing import TYPE_CHECKING, Any
 
 from cloud_agent.application.chat_workspace import (
     NO_LIVE_HOST,
@@ -38,20 +38,11 @@ if TYPE_CHECKING:
     from collections.abc import Awaitable, Callable
 
     from cloud_agent.domain.execution import JobRow
-    from cloud_agent.ports import SandboxRepository, SourceControlRepository
-    from cloud_agent.ports.environments import EnvironmentBindingRepository
     from cloud_agent.ports.sandbox import TerminalControlRoute
     from cloud_agent.sandbox_manager.sandbox_manager_client import SandboxManagerClient
+    from cloud_agent.storage.assembly import Storage
 
 logger = get_logger(__name__)
-
-
-class _TerminalStorage(Protocol):
-    sandbox: SandboxRepository
-    source_control: SourceControlRepository
-
-    @property
-    def environments(self) -> EnvironmentBindingRepository: ...
 
 
 RECHECK_S = 60.0
@@ -205,7 +196,7 @@ async def open_terminals(
     job: JobRow,
     user: dict[str, Any],
     *,
-    store: _TerminalStorage,
+    store: Storage,
     app_credentials: Any | None,
     require_ready: bool = False,
     recheck_entitlement: bool = True,
@@ -226,7 +217,7 @@ async def open_terminals(
     if recheck_team_access and job.get("environment_binding_id"):
         require_allowed(
             await environment_access(
-                store.environments, str(user["user_id"]), str(job["environment_binding_id"])
+                store, str(user["user_id"]), str(job["environment_binding_id"])
             )
         )
     require_workspace_started(job)

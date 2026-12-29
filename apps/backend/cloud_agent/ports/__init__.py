@@ -18,14 +18,6 @@ from cloud_agent.ports.command_executions import CommandExecutionQueries
 from cloud_agent.ports.compute_resources import ComputeResourceRepository
 from cloud_agent.ports.context_queries import ContextQueries
 from cloud_agent.ports.conversation_queries import ConversationQueries
-from cloud_agent.ports.environments import (
-    EnvironmentBindingRepository,
-    EnvironmentConfigurationRepository,
-    EnvironmentExecutionRepository,
-    EnvironmentRepository,
-    EnvironmentRunRepository,
-    EnvironmentWorkspaceRepository,
-)
 from cloud_agent.ports.execution_queries import ExecutionQueries
 from cloud_agent.ports.file_activity import FileActivityQueries
 from cloud_agent.ports.goal_wakeups import GoalWakeupRepository
@@ -44,12 +36,6 @@ __all__ = [
     "ComputeResourceRepository",
     "ContextQueries",
     "ConversationQueries",
-    "EnvironmentBindingRepository",
-    "EnvironmentConfigurationRepository",
-    "EnvironmentExecutionRepository",
-    "EnvironmentRepository",
-    "EnvironmentRunRepository",
-    "EnvironmentWorkspaceRepository",
     "ExecutionQueries",
     "FileActivityQueries",
     "GoalWakeupRepository",
