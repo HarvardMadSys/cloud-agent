@@ -6,6 +6,7 @@ from typing import TYPE_CHECKING
 
 import asyncpg
 
+from cloud_agent.domain.execution import EVENT_ATTEMPT_ABORTED
 from cloud_agent.domain.sandbox_group import GroupState
 from cloud_agent.storage._sql.goals import PAUSE_GOALS_SQL
 from cloud_agent.storage._sql.rows import job_row_to_dict
@@ -78,6 +79,24 @@ WAITING_FOR_SIGN_IN_SQL = """
 (j.state = 'running' AND EXISTS (
     SELECT 1 FROM agent_attempts waiting
     WHERE waiting.id = j.current_attempt_id AND waiting.waiting_for_sign_in))"""
+
+
+def release_reason_sql(attempt: str) -> str:
+    """SQL: why ``attempt``, which must be ``aborted``, went back to the queue.
+
+    A control plane from before ``0193_release_reason`` left the reason only in the attempt's
+    ``attempt_aborted`` event. That is the attempt's last event, so reading them from the end
+    finds it in one row. Once a migration has copied those reasons, the column alone answers.
+
+    Args:
+        attempt: A trusted SQL alias of an ``agent_attempts`` row.
+    """
+    return f"""COALESCE({attempt}.release_reason, (
+        SELECT released.payload->>'reason' FROM agent_job_events released
+        WHERE released.attempt_id = {attempt}.id
+          AND released.event_type = '{EVENT_ATTEMPT_ABORTED}'
+        ORDER BY released.seq DESC LIMIT 1))"""
+
 
 QUALIFIED_JOB_COLUMNS = (
     ", ".join(f"j.{column.strip()}" for column in JOB_OWN_COLUMNS.split(","))
