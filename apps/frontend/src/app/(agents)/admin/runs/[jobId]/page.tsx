@@ -21,9 +21,10 @@ import { turn } from '../../reads/activity';
 import { samples } from '../../reads/measurements';
 import { Resources } from '../Resources';
 import { serverName } from '../../serverName';
-import { SessionStatistics } from '../SessionStatistics';
 import { TurnFacts } from '../TurnFacts';
 import { TurnFailure } from '../TurnFailure';
+import { TurnFigures } from '../TurnFigures';
+import { TurnSteps } from '../TurnSteps';
 import { duration, sampleResult } from '../../measurements/present';
 import { EMPTY_SELECTION, MEASUREMENTS_PATH, selectionHref } from '../../measurements/selection';
 import { AdminRequired, dateTime } from '../../shared';
@@ -31,6 +32,8 @@ import { DETAIL_COLUMN, DETAIL_LINK, WARNING_TEXT, DetailLines } from '../../con
 import { RunStatus } from '../RunStatus';
 import { UsageSnapshot } from '../UsageSnapshot';
 import { useAdminRead } from '../../useAdminRead';
+
+const TERMINAL = new Set(['succeeded', 'failed', 'cancelled']);
 
 /** How an earlier run of the turn ended, in the words an admin reads it in. */
 function earlierRun(attempt: AdminAttempt): string {
@@ -43,7 +46,7 @@ function earlierRun(attempt: AdminAttempt): string {
 
 /** Which sections describe the latest run and which the whole turn. */
 const RESTART_SCOPE =
-  'Resources and startup show the latest run; turn statistics and token usage cover every run.';
+  'Tool calls, the whole sandbox and startup show the latest run; the other figures and tokens cover every run.';
 
 /**
  * Said only when the turn ran more than once.
@@ -137,83 +140,131 @@ function RunDetails({ jobId }: { jobId: string }) {
   const attempts = [...(detail?.attempts ?? [])].sort(
     (a, b) => b.attempt_no - a.attempt_no || b.attempt_id - a.attempt_id,
   );
-  // The latest run is the one that produced, or is producing, the turn's result.
-  const latest = attempts[0];
-  const first = attempts[attempts.length - 1];
-  const restarted = restartNote(attempts);
-  const startup = useStartupSample(jobId, latest?.attempt_id ?? null, revision, onAccessDenied);
-  const sessionHref = detail?.run.thread_id
-    ? conversationHref(detail.run.thread_id, linked.filters ?? {})
-    : null;
+  const threadId = detail?.run.thread_id;
+  const filters = linked.filters ?? {};
+  const taskHref = threadId ? conversationHref(threadId, filters) : null;
   if (denied) return <AdminRequired />;
   return (
     <AdminPage section="runs">
       <TurnHead
         back={
-          <BackLink href={sessionHref ?? '/admin/activity'}>
-            {sessionHref ? 'Back to session' : 'All sessions'}
+          <BackLink href={taskHref ?? '/admin/activity'}>
+            {taskHref ? (
+              <span className="line-clamp-1 [overflow-wrap:anywhere]">
+                {detail?.run.title ?? 'Task'}
+              </span>
+            ) : (
+              'Activity'
+            )}
           </BackLink>
         }
         run={detail?.run}
-        sessionHref={sessionHref}
         actions={
-          <RefreshButton
-            label="Refresh turn"
-            busy={loading}
-            onClick={() => setRevision((value) => value + 1)}
-          />
+          <>
+            {threadId ? (
+              <TurnSteps
+                threadId={threadId}
+                jobId={jobId}
+                filters={filters}
+                refreshKey={revision}
+                onDenied={onAccessDenied}
+              />
+            ) : null}
+            <RefreshButton
+              label="Refresh turn"
+              busy={loading}
+              onClick={() => setRevision((value) => value + 1)}
+            />
+          </>
         }
       />
       <ReadNotice error={error} stale={stale} onRetry={retry} />
       {loading && !detail && <LoadingLine>Loading turn…</LoadingLine>}
       {detail && (
-        <div className={DETAIL_COLUMN}>
-          <div className="flex min-w-0 flex-col gap-5">
-            {detail.failure && <TurnFailure failure={detail.failure} />}
-            <TurnFacts
-              detail={detail}
-              latest={latest}
-              first={first}
-              startup={startup ? startupValue(startup) : null}
-              sessionHref={sessionHref}
-            />
-            {restarted && (
-              <p className={WARNING_TEXT} title={RESTART_SCOPE}>
-                {restarted}
-              </p>
-            )}
-          </div>
-          {latest && (
-            <Resources
-              key={latest.attempt_id}
-              jobId={jobId}
-              attemptId={latest.attempt_id}
-              refreshKey={revision}
-              onAccessDenied={onAccessDenied}
-            />
-          )}
-          <SessionStatistics statistics={detail.session_statistics} />
-          <UsageSnapshot usage={detail.usage} />
-        </div>
+        <TurnBody
+          detail={detail}
+          attempts={attempts}
+          revision={revision}
+          taskHref={taskHref}
+          onDenied={onAccessDenied}
+        />
       )}
     </AdminPage>
   );
 }
 
-/** The turn's number, session title, state and ID; "Turn details" until it is read. */
+/** What the turn did and used, under its head. */
+function TurnBody({
+  detail,
+  attempts,
+  revision,
+  taskHref,
+  onDenied,
+}: {
+  detail: AdminRunDetail;
+  /** Its runs, the latest first. */
+  attempts: AdminRunDetail['attempts'];
+  revision: number;
+  taskHref: string | null;
+  onDenied: () => void;
+}) {
+  const { id, state } = detail.run;
+  // The latest run is the one that produced, or is producing, the turn's result.
+  const latest = attempts[0];
+  const first = attempts[attempts.length - 1];
+  const restarted = restartNote(attempts);
+  const startup = useStartupSample(id, latest?.attempt_id ?? null, revision, onDenied);
+  const tokens = <UsageSnapshot usage={detail.usage} />;
+  return (
+    <div className={DETAIL_COLUMN}>
+      <div className="flex min-w-0 flex-col gap-5">
+        {detail.failure && <TurnFailure failure={detail.failure} />}
+        {restarted && (
+          <p className={WARNING_TEXT} title={RESTART_SCOPE}>
+            {restarted}
+          </p>
+        )}
+        <TurnFigures
+          started={first?.started_at}
+          finished={TERMINAL.has(state) ? (latest?.finished_at ?? undefined) : null}
+          statistics={detail.session_statistics}
+        />
+      </div>
+      <TurnFacts
+        detail={detail}
+        latest={latest}
+        first={first}
+        startup={startup ? startupValue(startup) : null}
+        taskHref={taskHref}
+      />
+      {latest ? (
+        <Resources
+          key={latest.attempt_id}
+          jobId={id}
+          attemptId={latest.attempt_id}
+          refreshKey={revision}
+          onAccessDenied={onDenied}
+          tokens={tokens}
+        />
+      ) : (
+        tokens
+      )}
+    </div>
+  );
+}
+
+/** The turn's number, state and ID; "Turn" until it is read. */
 function TurnHead({
   back,
   run,
-  sessionHref,
   actions,
 }: {
   back: ReactNode;
   run: AdminRunDetail['run'] | undefined;
-  sessionHref: string | null;
   actions: ReactNode;
 }) {
   return (
-    <PageHeader back={back} title={run ? `Turn ${run.turn_no}` : 'Turn details'} actions={actions}>
+    <PageHeader back={back} title={run ? `Turn ${run.turn_no}` : 'Turn'} actions={actions}>
       <DetailLines
         states={
           run && (
@@ -227,19 +278,7 @@ function TurnHead({
         }
         id={run?.id}
         idName="turn ID"
-      >
-        {run?.title && (
-          <p className="mt-1 break-words text-sm leading-5 text-secondary">
-            {sessionHref ? (
-              <Link href={sessionHref} className={DETAIL_LINK}>
-                {run.title}
-              </Link>
-            ) : (
-              run.title
-            )}
-          </p>
-        )}
-      </DetailLines>
+      />
     </PageHeader>
   );
 }

@@ -25,7 +25,7 @@ function Workplace({ of }: { of: Parameters<typeof workplaceName>[0] }) {
   return <span title={workplaceTitle(of)}>{workplaceName(of)}</span>;
 }
 
-function Agent({ runtime, model }: { runtime: string; model: string }) {
+export function Agent({ runtime, model }: { runtime: string; model: string }) {
   return (
     <>
       {agentName(runtime)}
@@ -36,7 +36,7 @@ function Agent({ runtime, model }: { runtime: string; model: string }) {
   );
 }
 
-function Age({ at }: { at: string }) {
+export function Age({ at }: { at: string }) {
   return (
     <Time value={at} className="whitespace-nowrap text-muted">
       <LiveText read={() => ago(at)} />

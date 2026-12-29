@@ -3,6 +3,7 @@ import type { ReactNode } from 'react';
 
 import type { AdminAttempt, AdminRunDetail } from '@/lib/api/adminRuns';
 import { Fact, Facts } from '@/components/ui/Facts';
+import { Section } from '@/components/ui/Section';
 
 import { runResourceCells, type TurnResourceCells } from './presentTurnResources';
 import { AccountName } from '../accountNames';
@@ -10,7 +11,14 @@ import { adminSandboxHref } from '../adminLinks';
 import { ServerName } from '../serverName';
 import { EMPTY_VALUE, DETAIL_LINK as LINK, ID_LINK } from '../console';
 import { TimeWithUtc } from '../shared';
+import { agentName } from '../settings/AgentVersions';
 import { WorkplaceFact } from '../workplace';
+
+/** What keeps the sandbox apart from its server. */
+const ISOLATION: Record<string, string> = {
+  'untrusted-kata-v1': 'Virtual machine (Kata)',
+  'trusted-v1': 'Container',
+};
 
 const TERMINAL = new Set(['succeeded', 'failed', 'cancelled']);
 
@@ -25,7 +33,7 @@ function Used({ cell: { text, title } }: { cell: TurnResourceCells['cpu'] }) {
 }
 
 /**
- * Who ran the turn, on what and where, and when. The user, session, sandbox
+ * Who ran the turn, on what and where, and when. The user, task, sandbox
  * and server open their own pages; the IDs are what those pages find them by.
  */
 export function TurnFacts({
@@ -33,7 +41,7 @@ export function TurnFacts({
   latest,
   first,
   startup,
-  sessionHref,
+  taskHref,
 }: {
   detail: AdminRunDetail;
   /** The run that produced, or is producing, the turn's result. */
@@ -41,16 +49,21 @@ export function TurnFacts({
   first: AdminAttempt | undefined;
   /** The latest run's startup time, when measurement recorded one. */
   startup: ReactNode | null;
-  sessionHref: string | null;
+  taskHref: string | null;
 }) {
   const { run } = detail;
   const facts: [string, ReactNode][] = [
     ['User', <AccountName key="user" id={run.user_id} />],
     ['Repository', <WorkplaceFact key="repository" of={run} />],
-    ['Agent', run.runtime],
+    ['Agent', agentName(run.runtime)],
     ['Model', run.model],
     ['Effort', run.reasoning_effort || 'Auto'],
-    ['Sandbox profile', run.execution_profile],
+    [
+      'Isolation',
+      <span key="isolation" title={run.execution_profile}>
+        {ISOLATION[run.execution_profile] ?? run.execution_profile}
+      </span>,
+    ],
     ['Created', <TimeWithUtc key="created" value={run.created_at} />],
   ];
   if (first) facts.push(['Started', <TimeWithUtc key="started" value={first.started_at} />]);
@@ -83,11 +96,10 @@ export function TurnFacts({
     ['Peak memory', <Used key="memory" cell={used.memory} />],
     ['Measured', <Used key="measured" cell={used.state} />],
   );
-  facts.push(['Turn', String(run.turn_no)]);
   facts.push([
-    'Session',
-    sessionHref && run.thread_id ? (
-      <Link key="session" href={sessionHref} className={ID_LINK}>
+    'Task',
+    taskHref && run.thread_id ? (
+      <Link key="task" href={taskHref} className={ID_LINK}>
         {run.thread_id}
       </Link>
     ) : (
@@ -96,12 +108,14 @@ export function TurnFacts({
   ]);
 
   return (
-    <Facts look="columns">
-      {facts.map(([label, value]) => (
-        <Fact key={label} label={label}>
-          {value}
-        </Fact>
-      ))}
-    </Facts>
+    <Section id="turn-facts-heading" title="Facts">
+      <Facts look="columns" label="Facts">
+        {facts.map(([label, value]) => (
+          <Fact key={label} label={label}>
+            {value}
+          </Fact>
+        ))}
+      </Facts>
+    </Section>
   );
 }

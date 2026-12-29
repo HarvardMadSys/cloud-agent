@@ -327,7 +327,7 @@ test.describe('beside the task list at 1,100px', () => {
     page,
   }) => {
     await page.goto('/admin/runs/ajob_failed');
-    const failure = page.getByRole('region', { name: 'Why it failed' });
+    const failure = page.getByRole('group', { name: 'Why it failed' });
     await expect(failure).toContainText(
       'The agent exited before it finished the turn. It exited with code 137',
     );
@@ -343,10 +343,72 @@ test.describe('beside the task list at 1,100px', () => {
     await expect(server).toHaveAttribute('title', 'atlas · host ID runner-host-a');
     await expect(page.getByText('runner-host-a')).toHaveCount(0);
     await expect(
-      page.getByText('Unavailable: the turn recorded no agent activity to estimate them from.'),
+      page.getByText('The turn recorded no agent activity to estimate its other figures from.'),
     ).toBeVisible();
   });
 });
+
+/** The first task's turns, newest first; the oldest ran in the task it was forked from. */
+function taskOfTurns() {
+  return {
+    conversation: sessions(ADA).conversations[0],
+    turns: [3, 2, 1].map((turn_no) => ({
+      ...run,
+      id: turn_no === 2 ? run.id : `ajob_${turn_no}`,
+      turn_no,
+      state: turn_no === 2 ? 'failed' : 'succeeded',
+      fork_source_job_id: turn_no === 1 ? 'ajob_original' : null,
+      matches_filters: true,
+    })),
+    next_cursor: null,
+  };
+}
+
+for (const phone of [false, true])
+  test.describe(phone ? 'the pages behind it on a phone' : 'the pages behind it', () => {
+    test.use(
+      phone ? { viewport: { width: 390, height: 760 }, isMobile: true, hasTouch: true } : {},
+    );
+
+    test('lead from a task to its turns, from turn to turn, and back', async ({ page }) => {
+      await page.route('**/api/admin/agent/conversations/thread_0', (route) =>
+        route.fulfill({ json: taskOfTurns() }),
+      );
+      await page.route('**/api/admin/agent/runs/ajob_failed', (route) =>
+        route.fulfill({
+          json: {
+            ...failedTurn,
+            run: { ...run, title: taskOfTurns().conversation.title, turn_no: 2 },
+          },
+        }),
+      );
+      await page.goto('/admin/sessions/thread_0');
+      const turns = page.getByRole('table', { name: 'Turns' });
+      await expect(turns.getByRole('rowheader')).toHaveCount(3);
+      const original = turns.getByRole('link', { name: 'Ran in the original task' });
+      await expect(original).toHaveAttribute('href', '/admin/runs/ajob_original');
+      if (phone) expect((await original.boundingBox())!.height).toBeGreaterThanOrEqual(44);
+      expect(await sideways(page)).toBe(0);
+
+      await turns.getByRole('link', { name: 'Turn 2' }).click();
+      await expect(page.getByRole('heading', { level: 1, name: 'Turn 2' })).toBeVisible();
+      const steps = page.getByRole('navigation', { name: 'Turns of this task' });
+      await expect(steps).toContainText('2 of 3');
+      await expect(steps.getByRole('link', { name: 'Previous turn' })).toHaveAttribute(
+        'href',
+        '/admin/runs/ajob_1',
+      );
+      const next = steps.getByRole('link', { name: 'Next turn' });
+      await expect(next).toHaveAttribute('href', '/admin/runs/ajob_3');
+      const box = (await next.boundingBox())!;
+      if (phone) expect(Math.min(box.width, box.height)).toBeGreaterThanOrEqual(44);
+      expect(await sideways(page)).toBe(0);
+      await page
+        .getByRole('link', { name: 'Fix the flaky scheduler test that times out under load' })
+        .click();
+      await expect(turns).toBeVisible();
+    });
+  });
 
 test.describe('beside the task list at 1,280px', () => {
   test.use({ viewport: { width: 1280, height: 720 } });

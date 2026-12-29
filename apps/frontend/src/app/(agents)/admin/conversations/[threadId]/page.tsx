@@ -11,13 +11,19 @@ import {
   type AdminConversationDetail,
 } from '@/lib/api/adminConversations';
 import type { AdminRunFilters } from '@/lib/api/adminRuns';
+import { PHONE_LINE } from '@/components/features/admin/list/listFolds';
+import { ListArea } from '@/components/features/admin/list/ListHead';
+import {
+  ListTable,
+  RowLine,
+  RowName,
+  type ListColumn,
+} from '@/components/features/admin/list/ListTable';
 import { LoadingLine } from '@/components/ui/LoadingLine';
 import { Section } from '@/components/ui/Section';
 import { Fact, Facts } from '@/components/ui/Facts';
 import { BackLink } from '@/components/ui/BackLink';
 import { PageHeader } from '@/components/ui/PageHeader';
-import { DATA_ROW, DATA_TABLE, DATA_TD, DATA_TH, NUMERIC } from '@/components/ui/dataTable';
-import { TableScroll } from '@/components/ui/TableScroll';
 import { RefreshButton } from '@/components/ui/RefreshButton';
 
 import { LoadMore } from '../../CursorList';
@@ -28,24 +34,25 @@ import { session } from '../../reads/activity';
 import { DETAIL_COLUMN, DETAIL_LINK, FINE_PRINT, DetailLines } from '../../console';
 import { SECTION_TEXT } from '../../runs/detail';
 import { RunStatus } from '../../runs/RunStatus';
-import { AdminRequired, Time, TimeWithUtc } from '../../shared';
+import { AdminRequired, number, Time, TimeWithUtc } from '../../shared';
 import { WorkplaceFact } from '../../workplace';
 import { useCursorPages } from '../../useCursorPages';
+import { Age, Agent } from '../../activity/activityColumns';
 import { conversationLink } from '../../activity/filters';
 import { AccountName } from '../../accountNames';
 
 /**
- * The session's title when admin pages may show it: one its agent or owner
+ * The task's title when admin pages may show it: one its agent or owner
  * gave it. A title taken from the owner's prompt is not sent to admin pages,
- * so such a session is named by where it works rather than by its ID twice.
+ * so such a task is named by where it works rather than by its ID twice.
  */
-function sessionHeading({
+function taskHeading({
   title,
   repo,
   project_name,
 }: AdminConversationDetail['conversation']): string {
   const place = project_name ?? repo;
-  return title ?? (place ? `Session in ${place}` : 'Scratch session');
+  return title ?? (place ? `Task in ${place}` : 'Scratch task');
 }
 
 export default function AdminConversationPage() {
@@ -94,36 +101,59 @@ function ConversationDetails({ threadId, query }: { threadId: string; query: str
     onDenied,
   });
   const { page, loading, reading, error, stale, retry, reload } = list;
+  const context = conversationQuery(linked.filters ?? {});
+  const columns = useMemo(() => turnColumns(context, linked.linked), [context, linked.linked]);
 
   if (denied) return <AdminRequired />;
-  const context = conversationQuery(linked.filters ?? {});
+
   return (
     <AdminPage section="activity">
-      <SessionHead
-        back={<BackLink href={`/admin/activity${context}`}>All sessions</BackLink>}
+      <TaskHead
+        back={<BackLink href={`/admin/activity${context}`}>Tasks</BackLink>}
         conversation={page?.conversation}
+        latest={page?.turns[0]?.state}
         actions={
           <RefreshButton
-            label="Refresh session"
+            label="Refresh task"
             busy={reading || Boolean(linked.error)}
             onClick={reload}
           />
         }
       />
       <ReadNotice error={error} stale={stale} onRetry={retry} />
-      {loading && <LoadingLine>Loading session…</LoadingLine>}
+      {loading && <LoadingLine>Loading task…</LoadingLine>}
       {page && (
         <div className={DETAIL_COLUMN}>
-          <SessionFacts conversation={page.conversation} />
-          <Section id="session-turns-heading" title={`Turns (${page.conversation.turn_count})`}>
+          <TaskFacts conversation={page.conversation} />
+          <Section
+            id="task-turns-heading"
+            title="Turns"
+            ruled={false}
+            actions={
+              <span className="text-[13px] tabular-nums text-muted">
+                {number(page.conversation.turn_count)}
+              </span>
+            }
+          >
             {linked.linked && (
               <div className="mb-3">
                 <p className={SECTION_TEXT}>Turns that match the filters are marked.</p>
                 <LinkedFilters filters={linked.filters} />
               </div>
             )}
-            <TurnsTable turns={page.turns} context={context} linked={linked.linked} />
-            <LoadMore list={list} what="turns" className="mt-4" />
+            <ListArea>
+              <ListTable
+                name="admin:task:turns"
+                label="Turns"
+                what="turns"
+                columns={columns}
+                rows={page.turns}
+                rowKey={(turn) => turn.id}
+                loading={false}
+                empty="No turns yet."
+                more={<LoadMore list={list} what="turns" className="pt-3" />}
+              />
+            </ListArea>
           </Section>
         </div>
       )}
@@ -131,20 +161,23 @@ function ConversationDetails({ threadId, query }: { threadId: string; query: str
   );
 }
 
-/** The session's name, state and ID; "Session details" until it is read. */
-function SessionHead({
+/** The task's name, state and ID; "Task" until it is read. */
+function TaskHead({
   back,
   conversation,
+  latest,
   actions,
 }: {
   back: ReactNode;
   conversation: AdminConversationDetail['conversation'] | undefined;
+  /** How its latest turn ended, which says how a task that rests stands. */
+  latest: string | undefined;
   actions: ReactNode;
 }) {
   return (
     <PageHeader
       back={back}
-      title={conversation ? sessionHeading(conversation) : 'Session details'}
+      title={conversation ? taskHeading(conversation) : 'Task'}
       about={
         conversation && !conversation.title
           ? 'Admin pages do not show titles taken from the owner’s prompt.'
@@ -156,7 +189,9 @@ function SessionHead({
         states={
           conversation && (
             <>
-              <RunStatus state={conversation.state} />
+              <RunStatus
+                state={conversation.state === 'idle' ? (latest ?? 'idle') : conversation.state}
+              />
               {(conversation.deleted_at || conversation.archived_at) && (
                 <span className="text-xs text-muted">
                   {conversation.deleted_at ? 'Deleted by user' : 'Archived'}
@@ -166,14 +201,14 @@ function SessionHead({
           )
         }
         id={conversation?.thread_id}
-        idName="session ID"
+        idName="task ID"
       />
     </PageHeader>
   );
 }
 
-/** Who owns the session, where it works and when it was used. */
-function SessionFacts({ conversation }: { conversation: AdminConversationDetail['conversation'] }) {
+/** Who owns the task, where it works and when it was used. */
+function TaskFacts({ conversation }: { conversation: AdminConversationDetail['conversation'] }) {
   return (
     <Facts look="columns">
       <Fact label="User">
@@ -185,82 +220,82 @@ function SessionFacts({ conversation }: { conversation: AdminConversationDetail[
       <Fact label="Created">
         <TimeWithUtc value={conversation.created_at} />
       </Fact>
-      <Fact label="Last activity">
+      <Fact label="Last active">
         <TimeWithUtc value={conversation.last_activity_at} />
       </Fact>
     </Facts>
   );
 }
 
-const TURN_LINK = 'ui-focus-ring rounded-sm font-medium text-foreground hover:underline';
+type Turn = AdminConversationDetail['turns'][number];
 
-/** The session's turns, newest first: each opens its own page. */
-function TurnsTable({
-  turns,
-  context,
-  linked,
-}: {
-  turns: AdminConversationDetail['turns'];
-  /** The selection the page was opened with, as a query a turn's link carries on. */
-  context: string;
-  linked: boolean;
-}) {
-  return (
-    <TableScroll label="Turns table">
-      <table className={`${DATA_TABLE} min-w-[720px]`}>
-        <thead>
-          <tr>
-            {['Turn', 'Result', 'Agent / model', 'Tool calls', 'Created'].map((label) => (
-              <th
-                key={label}
-                scope="col"
-                className={`${DATA_TH} ${label === 'Tool calls' ? 'text-right' : ''}`}
-              >
-                {label}
-              </th>
-            ))}
-          </tr>
-        </thead>
-        <tbody>
-          {turns.map((turn) => (
-            <tr key={turn.id} className={DATA_ROW}>
-              <th scope="row" className={`${DATA_TD} font-normal`}>
-                <Link
-                  href={`/admin/runs/${encodeURIComponent(turn.id)}${context}`}
-                  className={TURN_LINK}
-                >
-                  Turn {turn.turn_no}
-                </Link>
-                <span className="block break-all font-mono text-xs text-muted">{turn.id}</span>
-                {linked && (
-                  <span className="block text-xs text-secondary">
-                    {turn.matches_filters ? 'Matches filters' : 'Outside filters'}
-                  </span>
-                )}
-                {turn.fork_source_job_id && (
-                  <Link
-                    href={`/admin/runs/${encodeURIComponent(turn.fork_source_job_id)}`}
-                    className={`block text-xs ${DETAIL_LINK}`}
-                  >
-                    Inherited · view original execution
-                  </Link>
-                )}
-              </th>
-              <td className={DATA_TD}>
-                <RunStatus state={turn.state} />
-              </td>
-              <td className={DATA_TD}>
-                {turn.runtime}
-                <span className="block text-xs text-secondary">{turn.model}</span>
-              </td>
-              <td className={`${DATA_TD} ${NUMERIC}`}>{turn.tool_calls}</td>
-              <td className={`${DATA_TD} whitespace-nowrap text-xs text-muted`}>
-                <Time value={turn.created_at} />
-              </td>
-            </tr>
-          ))}
-        </tbody>
-      </table>
-    </TableScroll>
-  );
+/** The columns of a task's turns. `context` is the selection the page was opened with. */
+function turnColumns(context: string, linked: boolean): ListColumn<Turn>[] {
+  return [
+    {
+      key: 'turn',
+      label: 'Turn',
+      bones: ['w-14'],
+      cell: (turn) => (
+        <>
+          <RowName href={`/admin/runs/${encodeURIComponent(turn.id)}${context}`}>
+            Turn {turn.turn_no}
+          </RowName>
+          <RowLine className="truncate">
+            <span title={turn.id} className="font-mono">
+              {turn.id}
+            </span>
+          </RowLine>
+          {linked ? (
+            <RowLine className={turn.matches_filters ? '!text-foreground' : ''}>
+              {turn.matches_filters ? 'Matches filters' : 'Outside filters'}
+            </RowLine>
+          ) : null}
+          {turn.fork_source_job_id ? (
+            <Link
+              href={`/admin/runs/${encodeURIComponent(turn.fork_source_job_id)}`}
+              title="This task is a fork. The turn ran in the task it was forked from."
+              className={`mt-0.5 block w-fit text-xs leading-4 ${DETAIL_LINK} [@media(pointer:coarse)]:-mb-2.5 [@media(pointer:coarse)]:py-3.5`}
+            >
+              Ran in the original task
+            </Link>
+          ) : null}
+          <span className={`mt-1 ${PHONE_LINE}`}>
+            <RunStatus state={turn.state} />
+          </span>
+        </>
+      ),
+    },
+    {
+      key: 'result',
+      label: 'Result',
+      folds: 'phone',
+      width: 'w-[16%]',
+      cell: (turn) => <RunStatus state={turn.state} />,
+    },
+    {
+      key: 'agent',
+      label: 'Agent',
+      folds: 'phone',
+      width: 'w-[24%]',
+      bones: ['w-20', 'w-16'],
+      cell: (turn) => <Agent runtime={turn.runtime} model={turn.model} />,
+    },
+    {
+      key: 'tools',
+      label: 'Tool calls',
+      folds: 'phone',
+      end: true,
+      width: 'w-[16%]',
+      bones: ['w-6'],
+      cell: (turn) => number(turn.tool_calls),
+    },
+    {
+      key: 'started',
+      label: 'Started',
+      end: true,
+      width: 'w-[18%] list-phone:w-[30%]',
+      cell: (turn) => <Age at={turn.created_at} />,
+    },
+  ];
 }

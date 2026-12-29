@@ -131,32 +131,32 @@ beforeEach(() => {
 });
 afterEach(cleanup);
 
-describe('the head of a session', () => {
-  it('heads a session with its title and its ID once, which a button copies', async () => {
+describe('the head of a task', () => {
+  it('heads a task with its title and its ID once, which a button copies', async () => {
     const writeText = vi.fn().mockResolvedValue(undefined);
     vi.stubGlobal('navigator', { ...navigator, clipboard: { writeText } });
     render(<Detail />);
     // Until the session is read, the page is named for what it is.
-    expect(screen.getByRole('heading', { level: 1, name: 'Session details' })).toBeInTheDocument();
+    expect(screen.getByRole('heading', { level: 1, name: 'Task' })).toBeInTheDocument();
     expect(await screen.findByRole('heading', { level: 1, name: 'Fix login' })).toBeInTheDocument();
     expect(screen.getAllByText('thread-1')).toHaveLength(1);
     expect(screen.queryByText(/titles taken from the owner/)).not.toBeInTheDocument();
-    fireEvent.click(screen.getByRole('button', { name: 'Copy session ID' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Copy task ID' }));
     await waitFor(() => expect(writeText).toHaveBeenCalledWith('thread-1'));
-    expect(await screen.findByText('session ID copied')).toHaveAttribute('role', 'status');
+    expect(await screen.findByText('task ID copied')).toHaveAttribute('role', 'status');
     vi.unstubAllGlobals();
   });
 
-  it('names a session whose title came from its prompt by its repository, not its ID twice', async () => {
+  it('names a task whose title came from its prompt by its repository, not its ID twice', async () => {
     vi.mocked(getAdminConversation).mockResolvedValue({
       ...detail(),
       conversation: conversation({ title: null }),
     });
     render(<Detail />);
-    expect(await screen.findByRole('heading', { name: 'Session in org/repo' })).toBeInTheDocument();
+    expect(await screen.findByRole('heading', { name: 'Task in org/repo' })).toBeInTheDocument();
     expect(screen.getAllByText('thread-1')).toHaveLength(1);
     expect(
-      within(openAbout('Session in org/repo')).getByText(/titles taken from the owner/),
+      within(openAbout('Task in org/repo')).getByText(/titles taken from the owner/),
     ).toBeInTheDocument();
     cleanup();
     vi.mocked(getAdminConversation).mockResolvedValue({
@@ -164,10 +164,10 @@ describe('the head of a session', () => {
       conversation: conversation({ title: null, repo: null }),
     });
     render(<SessionDetail />);
-    expect(await screen.findByRole('heading', { name: 'Scratch session' })).toBeInTheDocument();
+    expect(await screen.findByRole('heading', { name: 'Scratch task' })).toBeInTheDocument();
   });
 
-  it('names a session without a repository Scratch, as its owner sees it', async () => {
+  it('names a task without a repository Scratch, as its owner sees it', async () => {
     vi.mocked(getAdminConversation).mockResolvedValue({
       ...detail(),
       conversation: conversation({ repo: null }),
@@ -177,7 +177,7 @@ describe('the head of a session', () => {
     expect(screen.getByText('None (Scratch)')).toBeInTheDocument();
   });
 
-  it("names a project's session after the project, with its repositories", async () => {
+  it("names a project's task after the project, with its repositories", async () => {
     const project = conversation({
       repo: null,
       project_name: 'Checkout',
@@ -192,12 +192,12 @@ describe('the head of a session', () => {
       conversation: { ...project, title: null },
     });
     render(<Detail />);
-    expect(await screen.findByRole('heading', { name: 'Session in Checkout' })).toBeInTheDocument();
+    expect(await screen.findByRole('heading', { name: 'Task in Checkout' })).toBeInTheDocument();
   });
 });
 
-describe('session turns', () => {
-  it('links the session’s user to their account page', async () => {
+describe('the turns of a task', () => {
+  it('links the task’s user to their account page', async () => {
     vi.mocked(lookupAccounts).mockResolvedValueOnce({
       accounts: [{ id: 'owner', email: 'owner@example.edu' } as AccountEntry],
     });
@@ -221,7 +221,7 @@ describe('session turns', () => {
       'href',
       `/admin/runs/job-3?${context.query}`,
     );
-    expect(screen.getByRole('link', { name: 'All sessions' })).toHaveAttribute(
+    expect(screen.getByRole('link', { name: 'Tasks' })).toHaveAttribute(
       'href',
       `/admin/activity?${context.query}`,
     );
@@ -230,26 +230,23 @@ describe('session turns', () => {
   describe('in New York', () => {
     inTimeZone('America/New_York');
 
-    it("prints the session's times in local time and in UTC, with no hover needed", async () => {
+    it("prints the task's times in local time and in UTC, with no hover needed", async () => {
       render(<Detail />);
       await screen.findByRole('heading', { name: 'Fix login' });
       const value = (label: string) =>
         screen.getByText(label, { selector: 'dt' }).nextElementSibling;
       expect(value('Created')).toHaveTextContent('Sep 10, 2026, 4:00:00 AM EDT');
       expect(value('Created')).toHaveTextContent('Sep 10, 2026, 8:00:00 AM UTC');
-      expect(value('Last activity')).toHaveTextContent('Sep 17, 2026, 4:00:00 AM EDT');
-      expect(value('Last activity')).toHaveTextContent('Sep 17, 2026, 8:00:00 AM UTC');
+      expect(value('Last active')).toHaveTextContent('Sep 17, 2026, 4:00:00 AM EDT');
+      expect(value('Last active')).toHaveTextContent('Sep 17, 2026, 8:00:00 AM UTC');
     });
   });
 
-  it('opens a session at its /admin/sessions address with the entire history, not the list default window', async () => {
+  it('opens a task at its /admin/sessions address with the entire history, not the list default window', async () => {
     render(<SessionDetail />);
     await screen.findByRole('heading', { name: 'Fix login' });
     await screen.findByRole('link', { name: 'Turn 1' });
-    expect(screen.getByRole('link', { name: 'All sessions' })).toHaveAttribute(
-      'href',
-      '/admin/activity',
-    );
+    expect(screen.getByRole('link', { name: 'Tasks' })).toHaveAttribute('href', '/admin/activity');
     expect(getAdminConversation).toHaveBeenCalledWith('thread-1', {}, expect.any(AbortSignal));
     expect(screen.queryByText('Matches filters')).not.toBeInTheDocument();
   });
@@ -265,7 +262,7 @@ describe('session turns', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Show more turns' }));
     await screen.findByRole('link', { name: 'Turn 1' });
     expect(screen.getAllByRole('link', { name: /^Turn / })).toHaveLength(3);
-    expect(screen.getByRole('link', { name: /Inherited/ })).toHaveAttribute(
+    expect(screen.getByRole('link', { name: 'Ran in the original task' })).toHaveAttribute(
       'href',
       '/admin/runs/original-job',
     );
@@ -276,7 +273,7 @@ describe('session turns', () => {
     );
   });
 
-  it('clears the previous session and aborts older-turn reads when navigating', async () => {
+  it('clears the previous task and aborts older-turn reads when navigating', async () => {
     const pending = deferred<AdminConversationDetail>();
     vi.mocked(getAdminConversation)
       .mockResolvedValueOnce({ ...detail(), next_cursor: 'older' })
@@ -297,7 +294,7 @@ describe('session turns', () => {
     expect(screen.queryByRole('link', { name: 'Turn 3' })).not.toBeInTheDocument();
   });
 
-  it('clears a session after admin access is revoked during paging', async () => {
+  it('clears a task after admin access is revoked during paging', async () => {
     vi.mocked(getAdminConversation)
       .mockResolvedValueOnce({ ...detail(), next_cursor: 'older' })
       .mockRejectedValueOnce(new APIError('FORBIDDEN', 'Denied', 403));
@@ -306,5 +303,21 @@ describe('session turns', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Show more turns' }));
     await screen.findByText('Admin access required');
     expect(screen.queryByText('Fix login')).not.toBeInTheDocument();
+  });
+
+  it('says how the latest turn ended, how many turns there are, and gives each its result and agent', async () => {
+    render(<Detail />);
+    const head = (await screen.findByRole('heading', { name: 'Fix login' })).closest('header')!;
+    expect(head).toHaveTextContent('Done');
+    expect(head).not.toHaveTextContent('Idle');
+    const section = screen.getByRole('region', { name: 'Turns' });
+    expect(section).toHaveTextContent(/^Turns3/);
+    expect(
+      within(section)
+        .getAllByRole('columnheader')
+        .map((cell) => cell.textContent),
+    ).toEqual(['Turn', 'Result', 'Agent', 'Tool calls', 'Started']);
+    expect(within(section).getAllByText('Claude Code').length).toBeGreaterThan(0);
+    expect(within(section).getAllByTitle(/^job-/)).toHaveLength(3);
   });
 });
