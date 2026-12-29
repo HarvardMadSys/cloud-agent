@@ -86,7 +86,7 @@ class AdminOverview(BaseModel):
     )
 
 
-# Step Z1 of the admin redesign removes this, with its route.
+# COMPAT(remove-after=2027-01-31): it goes with its route, ``/top-users``.
 class OverviewTopUsers(BaseModel):
     """The accounts with the most reported tokens over the window, as the Usage page ranks them."""
 

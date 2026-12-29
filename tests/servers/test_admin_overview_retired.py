@@ -1,6 +1,6 @@
-"""What the Overview page of the release before reads, which may be open during an update.
+"""What an Overview page asks that was open before an update.
 
-Step Z1 of the admin redesign deletes this file, with ``/top-users``.
+The file goes with ``/top-users``, whose mark in the code has the date.
 """
 
 from __future__ import annotations
