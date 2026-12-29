@@ -141,7 +141,10 @@ async def test_a_claim_does_not_read_the_events_of_a_long_turn(job_store, job_po
     returned = await _claim(job_store, worker_id="w1", lease_ttl_seconds=60)
     assert returned is not None
     assert await job_store.attempt_commands.release_claim(
-        job_id=turn["id"], attempt_id=returned["attempt_id"], reason="sandbox_manager_unavailable"
+        job_id=turn["id"],
+        attempt_id=returned["attempt_id"],
+        reason="sandbox_manager_unavailable",
+        retry_after_seconds=0,
     )
     await as_released_by(job_pool, returned["attempt_id"], release)
     await job_pool.execute("ANALYZE agent_attempts, agent_job_events")

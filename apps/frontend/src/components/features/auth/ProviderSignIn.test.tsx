@@ -39,6 +39,8 @@ vi.mock('@/lib/api/accountSelf', () => ({
   deleteOwnAccount: vi.fn(),
   startProviderLink: vi.fn(),
   unlinkProvider: vi.fn(),
+  getProviderModels: vi.fn(() => Promise.resolve('off')),
+  openProviderAccount: vi.fn(),
   removePhone: vi.fn(),
 }));
 
@@ -424,6 +426,41 @@ describe('the provider on the Account page', () => {
       'Add a phone number, or an email address and a password, first',
     );
     expectReady(screen.getByRole('button', { name: 'Unlink' }));
+  });
+
+  it('opens the account the models use once the owner proves it', async () => {
+    vi.mocked(api.getAuthOptions).mockResolvedValue(WITH_PROVIDER);
+    vi.mocked(self.getOwnAccount).mockResolvedValue({ ...IDENTITY, provider_linked: true });
+    vi.mocked(self.getProviderModels).mockResolvedValueOnce('given');
+    vi.mocked(self.openProviderAccount).mockResolvedValue('https://provider.example/open?token=1');
+    render(<AccountSecurity />);
+    await open('Open your Example Inference account');
+    expect(screen.getByText('Use the linked account')).toBeVisible();
+    fireEvent.change(screen.getByLabelText('Current password'), {
+      target: { value: 'Oldpass123' },
+    });
+    fireEvent.click(screen.getByRole('button', { name: 'Continue to Example Inference' }));
+    await waitFor(() =>
+      expect(leaveFor).toHaveBeenCalledWith('https://provider.example/open?token=1'),
+    );
+    expect(self.openProviderAccount).toHaveBeenCalledWith({ password: 'Oldpass123' });
+  });
+
+  it('asks for the models of an account that was linked without them', async () => {
+    vi.mocked(api.getAuthOptions).mockResolvedValue(WITH_PROVIDER);
+    vi.mocked(self.getOwnAccount).mockResolvedValue({ ...IDENTITY, provider_linked: true });
+    vi.mocked(self.getProviderModels).mockResolvedValueOnce('needed');
+    vi.mocked(self.startProviderLink).mockResolvedValue('https://provider.example/authorize?s=4');
+    render(<AccountSecurity />);
+    await open('Allow models from Example Inference');
+    expect(screen.getByText(/allow it to run your models here/)).toBeVisible();
+    fireEvent.change(screen.getByLabelText('Current password'), {
+      target: { value: 'Oldpass123' },
+    });
+    fireEvent.click(screen.getByRole('button', { name: 'Continue to Example Inference' }));
+    await waitFor(() =>
+      expect(leaveFor).toHaveBeenCalledWith('https://provider.example/authorize?s=4'),
+    );
   });
 
   it('says once that a link was just made, and takes that out of the address', async () => {

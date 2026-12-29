@@ -72,6 +72,7 @@ from cloud_agent.domain.turn_endings import (
     handed_back,
     how_far,
     lease_expired,
+    wait_before_retry,
 )
 from cloud_agent.logging_utils import get_logger
 from cloud_agent.storage._sql.events import insert_events
@@ -103,6 +104,7 @@ from cloud_agent.storage._sql.sandbox_transitions import (
     TRANSITION_MEMBERS_SQL,
 )
 from cloud_agent.storage._sql.trajectory_events import record_end
+from cloud_agent.storage._sql.turn_tries import read_tries
 from cloud_agent_shared.sandbox_restore import (
     CHECKPOINT_INVALID_RELEASE_REASON,
     RESTORE_FAILED_RELEASE_REASON,
@@ -142,7 +144,8 @@ class HandedBack:
 
     attempt_id: int
     reason: str
-    retry_after_seconds: float = 0
+    #: How long no host claims the turn again. ``None``: as the rules say for the reason.
+    retry_after_seconds: float | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -513,6 +516,11 @@ async def _hand_back(conn: Any, cause: HandedBack) -> Ended | None:
         await conn.execute("SELECT 1 FROM agent_jobs WHERE id = $1 FOR NO KEY UPDATE", job_id)
         checkpoint_lost = await _give_sandbox_back(conn, cause, facts, thread_id=thread_id)
     ending = handed_back(facts.turn, checkpoint_lost=checkpoint_lost)
+    wait_s = cause.retry_after_seconds
+    if wait_s is None:
+        tries = await read_tries(conn, "a.id = $1", attempt_id)
+        assert tries is not None, "the attempt was just written"
+        wait_s = wait_before_retry(reason, tries)
     # Fenced on this attempt still being current.
     current = await conn.fetchval(
         """
@@ -530,7 +538,7 @@ async def _hand_back(conn: Any, cause: HandedBack) -> Ended | None:
         ending.state,
         ending.detail,
         ending.terminals_left,
-        cause.retry_after_seconds,
+        wait_s,
     )
     if current and ending.state == QUEUED:
         await conn.execute(HAND_OVER_AGAIN_SQL, job_id)

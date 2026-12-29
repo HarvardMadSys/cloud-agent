@@ -10,7 +10,12 @@ from cloud_agent.domain.configuration import SettingRefusal
 from cloud_agent.domain.errors import Unavailable
 from cloud_agent.sandbox_archive.sandbox_archive_credentials import seal_archive_storage
 from cloud_agent.settings_pages import SETTINGS_PAGES
-from cloud_agent_shared.host_settings import HostSetting, validate_admin_change
+from cloud_agent_shared.host_settings import (
+    HOST_SETTINGS_BY_KEY,
+    HostSetting,
+    validate_admin_change,
+)
+from cloud_agent_shared.sandbox_archive_settings import SandboxArchivePolicyError
 from cloud_agent_shared.shared_protocol import (
     HOST_CONCURRENCY_MAX_SLOTS,
     HOST_CONCURRENCY_MIN_SLOTS,
@@ -23,12 +28,19 @@ if TYPE_CHECKING:
     from cloud_agent.setting_definition import Setting
 
 #: Every setting with a place on the Settings pages, by its document and key.
-_PLACED: dict[tuple[DocumentName, str], Setting | HostSetting] = {
+PLACED: dict[tuple[DocumentName, str], Setting | HostSetting] = {
     (setting.document, setting.key): setting
     for page in SETTINGS_PAGES
     for group in page.groups
     for setting in group.settings
 }
+#: One server has values of its own for what every server has, and its turns at once.
+_OF_ONE_SERVER = {*HOST_SETTINGS_BY_KEY, "slots"}
+
+
+def is_setting(document: DocumentName, key: str) -> bool:
+    """Whether this release has a setting of that key in the document."""
+    return key in _OF_ONE_SERVER if document == "server" else (document, key) in PLACED
 
 
 def checked_edits(edits: Iterable[Edit]) -> tuple[list[Edit], list[SettingRefusal]]:
@@ -38,7 +50,6 @@ def checked_edits(edits: Iterable[Edit]) -> tuple[list[Edit], list[SettingRefusa
 
     Raises:
         SettingsEncryptionError: A secret cannot be encrypted.
-        SandboxArchivePolicyError: The secret of the archive cannot be.
     """
     checked, refusals = [], []
     for edit in edits:
@@ -56,7 +67,7 @@ def _stored(document: DocumentName, key: str, value: Any) -> Any:
     """One checked value as it is stored; ``None`` returns the setting to its default."""
     if document == "server":
         return _own_value(key, value)
-    setting = _PLACED.get((document, key))
+    setting = PLACED.get((document, key))
     if setting is None:
         raise ValueError(f"There is no setting {key}.")
     if document == "application":
@@ -66,7 +77,12 @@ def _stored(document: DocumentName, key: str, value: Any) -> Any:
     # An empty text is the default, which is not stored.
     if value is None or setting.validate(value) == "":
         return None
-    return seal_archive_storage({key: value})[key] if setting.secret else value
+    if not setting.secret:
+        return value
+    try:
+        return seal_archive_storage({key: value})[key]
+    except SandboxArchivePolicyError as exc:
+        raise settings.SettingsEncryptionError(str(exc)) from exc
 
 
 def _own_value(key: str, value: Any) -> int | None:

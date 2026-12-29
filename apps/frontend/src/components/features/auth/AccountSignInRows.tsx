@@ -3,7 +3,15 @@
 // sign-in provider. The server refuses to remove the last way in.
 import { useEffect, useState } from 'react';
 import { useT } from '@/components/providers/LocaleProvider';
-import { bindPhone, removePhone, startProviderLink, unlinkProvider } from '@/lib/api/accountSelf';
+import { useRead } from '@/components/providers/useRead';
+import { providerModels } from '@/components/features/agents/accountReads';
+import {
+  bindPhone,
+  openProviderAccount,
+  removePhone,
+  startProviderLink,
+  unlinkProvider,
+} from '@/lib/api/accountSelf';
 import { leaving } from '@/lib/useAction';
 import { departure } from '@/lib/utils/tripReturn';
 import { leaveFor } from '../agents/githubAccess';
@@ -96,7 +104,13 @@ export function PhoneRow({ account, options, onChanged }: RowProps) {
 }
 
 /** Off to the provider; its callback links the account signed in there and returns here. */
-function ProviderLinkForm({ account, options, name, onCancel }: ProviderFormProps) {
+function ProviderLinkForm({
+  account,
+  options,
+  name,
+  onCancel,
+  allow = false,
+}: ProviderFormProps & { allow?: boolean }) {
   const t = useT();
   return (
     <OwnerForm
@@ -113,7 +127,32 @@ function ProviderLinkForm({ account, options, name, onCancel }: ProviderFormProp
       }}
       onCancel={onCancel}
     >
-      {() => <p className="text-sm text-secondary">{t('providerSignIn.linkExplain', { name })}</p>}
+      {() => (
+        <p className="text-sm text-secondary">
+          {t(allow ? 'providerSignIn.allowExplain' : 'providerSignIn.linkExplain', { name })}
+        </p>
+      )}
+    </OwnerForm>
+  );
+}
+
+/** Off to the account the models use: its owner's sign-in there, or the page where they open it. */
+function ProviderOpenForm({ account, options, name, onCancel }: ProviderFormProps) {
+  const t = useT();
+  return (
+    <OwnerForm
+      account={account}
+      options={options}
+      purpose="link_provider"
+      submit={t('providerSignIn.linkContinue', { name })}
+      describe={useProviderRefusal('providerSignIn.openFailed')}
+      send={async (proof) => {
+        leaveFor(await openProviderAccount(proof));
+        await leaving();
+      }}
+      onCancel={onCancel}
+    >
+      {() => <p className="text-sm text-secondary">{t('providerSignIn.openExplain', { name })}</p>}
     </OwnerForm>
   );
 }
@@ -182,15 +221,55 @@ function ProviderLinkRow({ account, options, name, onChanged }: RowProps & { nam
   );
 }
 
+/**
+ * Whether the linked account serves this account's models: allow it, or open it. Shown only where
+ * the provider serves models here.
+ */
+function ProviderModelsRow({ account, options, name, onChanged }: RowProps & { name: string }) {
+  const t = useT();
+  // Unread, the row stays away: the link above it works without it.
+  const { data: models } = useRead(providerModels, []);
+  if (!models || models === 'off') return null;
+  const given = models === 'given';
+  return (
+    <AccountRow
+      label={t('providerSignIn.modelsLabel', { name })}
+      value={
+        given ? (
+          <StatusText tone="success">{t('providerSignIn.modelsGiven')}</StatusText>
+        ) : (
+          t('providerSignIn.modelsNeeded')
+        )
+      }
+      action={t(given ? 'providerSignIn.open' : 'providerSignIn.allow')}
+      actionName={t(given ? 'providerSignIn.openName' : 'providerSignIn.allowName', { name })}
+      form={(props) => {
+        const row = { account, options, name, onChanged, ...props };
+        return given ? <ProviderOpenForm {...row} /> : <ProviderLinkForm {...row} allow />;
+      }}
+    />
+  );
+}
+
 export function ProviderRow({ account, options, onChanged }: RowProps) {
   const provider = options?.sign_in_provider;
   if (!provider) return null;
   return (
-    <ProviderLinkRow
-      account={account}
-      options={options}
-      name={provider.name}
-      onChanged={onChanged}
-    />
+    <>
+      <ProviderLinkRow
+        account={account}
+        options={options}
+        name={provider.name}
+        onChanged={onChanged}
+      />
+      {account.provider_linked && (
+        <ProviderModelsRow
+          account={account}
+          options={options}
+          name={provider.name}
+          onChanged={onChanged}
+        />
+      )}
+    </>
   );
 }

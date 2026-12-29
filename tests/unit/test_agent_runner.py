@@ -17,7 +17,7 @@ from pydantic import ValidationError
 from tests.support.owners import connection_access, residency_connection
 from tests.support.process_backend import ProcessBackend
 from tests.support.process_state import flush_profiling_sink, forget_profiling
-from tests.support.runner_fakes import lease_heart
+from tests.support.runner_fakes import LAST_UNANSWERED_ATTEMPT, decide_retries, lease_heart
 from tests.support.turn_outcomes import completed_turn
 
 from cloud_agent.schemas.workers import WorkerSandboxAbandonRequest
@@ -32,7 +32,6 @@ from cloud_agent_host.turn import (
     group_reservation,
     run_failure,
     shared_live_attempt,
-    startup_requests,
     turn_child,
     turn_stream,
 )
@@ -388,18 +387,20 @@ def _run_shared_boundary_case(
         lambda **_kwargs: turn_stream._TurnOutcome(code, "API error", [], frame, None),
     )
     finish = Mock()
+    job = replace(
+        _JOB,
+        runtime=runtime_id,
+        runtime_version=shared_protocol.SHARED_SANDBOX_RUNTIME_PINS[runtime_id],
+        thread_sandbox=thread_sandbox,
+        **(job_changes or {}),
+    )
+    decide_retries(control, job)
     if configure is not None:
         configure(control, supervisor, finish)
 
     result = shared_live_attempt._run_shared_live_attempt(
         runtime=get_runtime(runtime_id),
-        job=replace(
-            _JOB,
-            runtime=runtime_id,
-            runtime_version=shared_protocol.SHARED_SANDBOX_RUNTIME_PINS[runtime_id],
-            thread_sandbox=thread_sandbox,
-            **(job_changes or {}),
-        ),
+        job=job,
         control=control,
         heart=heart or lease_heart(),
         backend=backend,
@@ -496,7 +497,7 @@ def test_error_upload_failure_does_not_skip_terminal_transition(monkeypatch, fai
         control.append_event.side_effect = append
 
     # The attempt that no longer goes back to the queue for an unanswered request.
-    last = {"attempt_no": startup_requests.LAST_UNANSWERED_ATTEMPT}
+    last = {"attempt_no": LAST_UNANSWERED_ATTEMPT}
     _virtual_clock(monkeypatch)
     result, control, _supervisor, finish = _run_shared_boundary_case(
         monkeypatch, 0, None, "claude-code", configure=configure, job_changes=last
@@ -882,7 +883,7 @@ def test_a_refused_reservation_reaches_the_owner_without_the_address(monkeypatch
     def configure(control, _supervisor, _finish):
         control.reserve_chat_sandbox.side_effect = error
 
-    last = {"attempt_no": startup_requests.LAST_UNANSWERED_ATTEMPT}
+    last = {"attempt_no": LAST_UNANSWERED_ATTEMPT}
     _virtual_clock(monkeypatch)
     result, _control, _supervisor, finish = _run_shared_boundary_case(
         monkeypatch, 0, None, "claude-code", configure=configure, job_changes=last

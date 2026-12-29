@@ -283,8 +283,12 @@ class OperationsMixin(ComputeRepositoryBase, ComputeResourceRepository):
                   AND (a.release_committed_at IS NULL OR o.kind IN ('retire','inspect','discard')
                        -- Its Host runs on the replacement: only the cleanup is left.
                        OR (o.kind='rotate' AND o.result->>'verified'='true'))
-                  AND NOT EXISTS (SELECT 1 FROM agent_compute_operations busy
-                    WHERE busy.allocation_id=o.allocation_id AND busy.id<>o.id
+                  -- OFFSET 0 has each operation read the rows of its own server alone. Until a
+                  -- backlog is in the statistics, PostgreSQL would read all open ones each time.
+                  AND NOT EXISTS (SELECT 1 FROM (
+                      SELECT * FROM agent_compute_operations
+                      WHERE allocation_id=o.allocation_id OFFSET 0) busy
+                    WHERE busy.id<>o.id
                       AND (busy.state='running' OR busy.state='unknown' OR (busy.state='waiting' AND busy.result->>'external_pending'='true'))
                       AND NOT (o.kind='rotate' AND busy.kind='extend'
                                AND busy.state='waiting')

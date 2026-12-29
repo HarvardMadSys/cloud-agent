@@ -9,6 +9,7 @@ from typing import TYPE_CHECKING, Any
 import httpx
 import pytest
 from tests.support.owners import residency_connection
+from tests.support.runner_fakes import LAST_UNANSWERED_ATTEMPT
 from tests.unit.test_agent_runner import (
     _JOB,
     _LEASE_TTL_S,
@@ -20,7 +21,6 @@ from tests.unit.test_agent_runner import (
 )
 
 from cloud_agent_host.claimed_job import LeaseLost
-from cloud_agent_host.turn import startup_requests
 
 if TYPE_CHECKING:
     from collections.abc import Callable
@@ -194,7 +194,7 @@ def test_a_request_unanswered_in_every_attempt_fails_the_turn_in_the_end(monkeyp
     """A hand-back spends no attempt, so the turn would otherwise go round for ever."""
     _virtual_clock(monkeypatch)
 
-    turn = start(path, _unanswered(path), attempt_no=startup_requests.LAST_UNANSWERED_ATTEMPT)
+    turn = start(path, _unanswered(path), attempt_no=LAST_UNANSWERED_ATTEMPT)
 
     assert turn.result == 2
     turn.control.release_turn.assert_not_called()
@@ -216,7 +216,7 @@ def test_a_control_plane_error_reaches_the_owner_without_its_address(monkeypatch
         _DONE,
         "claude-code",
         configure=configure,
-        job_changes={"attempt_no": startup_requests.LAST_UNANSWERED_ATTEMPT},
+        job_changes={"attempt_no": LAST_UNANSWERED_ATTEMPT},
     )
 
     assert result == 2
@@ -273,8 +273,11 @@ def test_an_admission_that_may_have_landed_ends_the_turn(monkeypatch, start):
 # ── a Stop or a lost lease while the turn waits ────────────────────────────
 
 
+@pytest.mark.parametrize("attempt_no", [1, LAST_UNANSWERED_ATTEMPT])
 @pytest.mark.parametrize("path", list(_BEFORE_ADMISSION))
-def test_a_stop_while_a_request_is_repeated_ends_the_turn_at_once(monkeypatch, start, path):
+def test_a_stop_while_a_request_is_repeated_ends_the_turn_at_once(
+    monkeypatch, start, path, attempt_no
+):
     """The Stop is heard 9 s in, during the pause that began at 7 s and would end at 15 s."""
     clock = _virtual_clock(monkeypatch)
     ended: list[float] = []
@@ -292,7 +295,7 @@ def test_a_stop_while_a_request_is_repeated_ends_the_turn_at_once(monkeypatch, s
             ended.append(clock.now)
         return httpx.Response(503) if asked == path else None
 
-    turn = start(path, _Plane(away), heart=_Stopped())
+    turn = start(path, _Plane(away), heart=_Stopped(), attempt_no=attempt_no)
 
     assert turn.result == 0
     assert ended[0] < 9.2

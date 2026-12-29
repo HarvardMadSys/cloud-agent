@@ -16,6 +16,7 @@ from cloud_agent.domain.model_connections import (
 from cloud_agent.domain.model_sign_in import ModelAccountClaim
 from cloud_agent.ports.model_connections import ModelConnectionRepository
 from cloud_agent.storage._sql.accounts import local_access_ended
+from cloud_agent.storage._sql.model_connections import DELETE_CONNECTION_SQL
 from cloud_agent.storage._sql.rows import load_json
 from cloud_agent.storage.repositories.operator_models import (
     bind_operator_residency,
@@ -223,15 +224,7 @@ class PostgresModelConnectionRepository(ModelConnectionRepository):
     ) -> dict[str, Any] | None:
         async with self._pool.acquire() as conn:
             row = await conn.fetchrow(
-                f"""
-                UPDATE agent_model_connections
-                SET deleted_at = NOW(), enabled = FALSE, api_key_ciphertext = NULL,
-                    credential_revision = credential_revision + 1,
-                    config_revision = config_revision + 1, model_checks = '{{}}'::jsonb,
-                    updated_at = NOW()
-                WHERE id = $1 AND user_id = $2 AND deleted_at IS NULL
-                RETURNING {_COLUMNS}
-                """,
+                f"{DELETE_CONNECTION_SQL} RETURNING {_COLUMNS}",
                 connection_id,
                 user_id,
             )
@@ -288,7 +281,8 @@ class PostgresModelConnectionRepository(ModelConnectionRepository):
                 ON CONFLICT (user_id) DO UPDATE
                     SET claimed_until = EXCLUDED.claimed_until
                     WHERE held.claimed_until IS NULL OR held.claimed_until <= NOW()
-                RETURNING held.handle, held.claimed_until
+                RETURNING held.handle, held.claimed_until, held.identity_key,
+                    held.connection_id
                 """,
                 user_id,
                 handle,
@@ -296,7 +290,53 @@ class PostgresModelConnectionRepository(ModelConnectionRepository):
             )
         if row is None:
             return None
-        return ModelAccountClaim(handle=row["handle"], until=row["claimed_until"])
+        return ModelAccountClaim(
+            handle=row["handle"],
+            until=row["claimed_until"],
+            identity_key=row["identity_key"],
+            connection_id=row["connection_id"],
+        )
+
+    @override
+    async def record_model_account(
+        self, *, user_id: str, until: datetime, identity_key: str | None, connection_id: str | None
+    ) -> None:
+        async with self._pool.acquire() as conn:
+            await conn.execute(
+                """
+                UPDATE agent_model_account_handles SET identity_key = $3, connection_id = $4
+                WHERE user_id = $1 AND claimed_until = $2
+                """,
+                user_id,
+                until,
+                identity_key,
+                connection_id,
+            )
+
+    @override
+    async def model_account_identity(self, *, user_id: str) -> str | None:
+        async with self._pool.acquire() as conn:
+            return await conn.fetchval(
+                "SELECT identity_key FROM agent_model_account_handles WHERE user_id = $1", user_id
+            )
+
+    @override
+    async def replace_model_account_key(
+        self, *, user_id: str, connection_id: str, base_url: str, api_key_ciphertext: str
+    ) -> bool:
+        async with self._pool.acquire() as conn:
+            replaced = await conn.fetchval(
+                """
+                UPDATE agent_model_connections SET api_key_ciphertext = $4, updated_at = NOW()
+                WHERE id = $1 AND user_id = $2 AND base_url = $3 AND deleted_at IS NULL
+                RETURNING TRUE
+                """,
+                connection_id,
+                user_id,
+                base_url,
+                api_key_ciphertext,
+            )
+        return bool(replaced)
 
     @override
     async def release_model_account(self, *, user_id: str, until: datetime) -> None:

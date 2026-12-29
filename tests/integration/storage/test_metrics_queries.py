@@ -135,7 +135,7 @@ async def test_a_turn_is_reported_with_the_host_of_its_last_attempt(job_pool, jo
     first = await claim_job(job_store, worker_id="w", lease_ttl_seconds=60, host="runner-a")
     assert await host() == "runner-a"
     assert await job_store.attempt_commands.release_claim(
-        job_id=turn["id"], attempt_id=first["attempt_id"]
+        job_id=turn["id"], attempt_id=first["attempt_id"], retry_after_seconds=0
     )
     assert await host() == "runner-a", "back in the queue, its last attempt is still that one"
     second = await claim_job(job_store, worker_id="w", lease_ttl_seconds=60, host="runner-b")

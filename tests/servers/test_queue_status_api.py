@@ -14,14 +14,16 @@ from fastapi import FastAPI
 from tests.support.owners import SESSIONS, use_session_secret
 
 from cloud_agent.accounts.agent_access import AgentAccess
-from cloud_agent.api import queue_status, worker
+from cloud_agent.api import queue_status
 from cloud_agent.api.deps import get_owner_directory, get_storage, verify_admin_access
 from cloud_agent.deployment import operational_health as health
+from cloud_agent.domain.turn_endings import Tries, wait_before_retry
 from cloud_agent.tokens import ENV_SIGNING_SECRET
 from cloud_agent_host.service.host_runtime import HANDOVER_TIMEOUT_S
 from cloud_agent_host.service.host_service import run_forever
 from cloud_agent_host.session_lifecycle import CONFLICT_WAIT_S
 from cloud_agent_host.turn.acquire_retry import ACQUIRE_RETRY_BUDGET_S
+from cloud_agent_shared.shared_protocol import DISK_FULL_RELEASE_REASON
 
 OWNER_PATH = "/v1/agent/queue-status"
 ADMIN_PATH = "/admin/agent/queue-status"
@@ -281,7 +283,7 @@ async def test_a_turn_handed_back_long_ago_waits_for_the_cap_alone(app, age_s, w
 def test_the_reason_lasts_until_a_host_that_takes_the_turn_hands_it_back_again():
     asks_every_s = inspect.signature(run_forever).parameters["tick_s"].default
     longest = (
-        worker.RELEASE_RETRY_DELAY_S
+        wait_before_retry(DISK_FULL_RELEASE_REASON, Tries(attempt_no=1))
         + asks_every_s
         + HANDOVER_TIMEOUT_S
         + CONFLICT_WAIT_S
