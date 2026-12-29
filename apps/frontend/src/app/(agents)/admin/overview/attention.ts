@@ -176,6 +176,7 @@ function deletionItems(
     detail: `${id} · requested ${spanSince(requested, now)} ago`,
     action: 'Open',
     href: sandboxHref(id),
+    opens: id,
   }));
   const more = count - oldest.length;
   if (more > 0) {

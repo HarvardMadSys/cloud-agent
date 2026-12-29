@@ -274,6 +274,35 @@ describe('the admin Overview', () => {
     expect(within(attention).queryByText('Nothing needs attention')).toBeNull();
   });
 
+  it('gives each button a name of its own, by the server or the sandbox it opens', async () => {
+    const servers = ['elm', 'maple', 'oak'];
+    vi.mocked(getComputeServers).mockResolvedValue({
+      ...inventory(),
+      allocations: servers.map((id) => allocation(id, { expires_at: iso(NOW + 2 * DAY + HOUR) })),
+      hosts: servers.map((id) =>
+        serverHost(`${id}-host`, 'online', { allocation_id: id, status: 'offline' }),
+      ),
+    });
+    vi.mocked(getAdminOverview).mockResolvedValue(
+      quietOverview({
+        unfinished_deletions: {
+          count: 3,
+          oldest: ['sbx_1', 'sbx_2', 'sbx_3'].map((sandbox_id) => ({
+            sandbox_id,
+            requested_at: iso(NOW - DAY),
+          })),
+        },
+      }),
+    );
+    render(<AdminOverviewPage />);
+    const buttons = within(await part('Needs attention')).getAllByRole('link');
+    expect(buttons.map((button) => button.getAttribute('aria-label'))).toEqual([
+      ...servers.map((name) => `Open: Server ${name} is offline`),
+      ...servers.map((name) => `Open: Lease of ${name} ends in 2 days`),
+      ...[1, 2, 3].map((id) => `Open: A sandbox deletion has not finished: sbx_${id}`),
+    ]);
+  });
+
   it('shows six figures, each opening the page behind it', async () => {
     render(<AdminOverviewPage />);
     const strip = await screen.findByLabelText('Headline figures');

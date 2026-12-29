@@ -76,7 +76,7 @@ function Item({ item }: { item: AttentionItem }) {
 }
 
 function Lead({ item }: { item: Extract<AttentionItem, { href: string }> }) {
-  const name = `${item.action}: ${item.text}`;
+  const name = [item.action, item.text, item.opens].filter(Boolean).join(': ');
   return item.external ? (
     <a
       href={item.href}
