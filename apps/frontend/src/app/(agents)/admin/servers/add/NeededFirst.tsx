@@ -9,22 +9,24 @@ import { Button, buttonClass } from '@/components/ui/Button';
 import { ErrorText } from '@/components/ui/ErrorText';
 import { Section } from '@/components/ui/Section';
 import { StatusText } from '@/components/ui/StatusText';
-import type { ComputeConnection, ComputeProvider } from '@/lib/api/compute';
+import type { ComputeProvider } from '@/lib/api/compute';
 import { useAction } from '@/lib/useAction';
 
 import { useAdminView } from '../../adminKept';
 import { SSH_KEY_SECTION, CREDENTIALS_SETUP } from '../../hosts/ComputeCredentials';
-import { serverSetup } from '../../reads/connections';
+import { serverSetup, type ServerChoices } from '../../reads/connections';
 import { SERVER_SETUP } from '../../settings/servers/addresses';
-import { ConnectionDialog, CreateKeyDialog } from '../../settings/servers/ConnectionDialog';
+import { ConnectionDialog } from '../../settings/servers/ConnectionDialog';
+import { FirstKey } from '../../settings/servers/FirstKey';
 import {
   PrepareDialog,
   signInKey,
   unfinishedRun,
 } from '../../settings/servers/setup/PrepareDialog';
-import type { Connections } from '../../settings/servers/useConnections';
 import { useAdminRead } from '../../useAdminRead';
 import { createEncryptionKey } from './createEncryptionKey';
+import { fromAddServer } from './fromAddServer';
+import type { ServerConnections } from './useServerChoices';
 
 const SSH = 'existing_ssh';
 
@@ -58,7 +60,7 @@ const After = ({ children }: { children: string }) => (
   <span className="text-xs text-muted">After {children}</span>
 );
 
-function EncryptionKey({ onCreated }: { onCreated: () => void }) {
+function EncryptionKey({ onAnswer }: { onAnswer: () => void }) {
   const account = useSignedInAccount();
   const { busy, error, run } = useAction();
   return (
@@ -68,62 +70,16 @@ function EncryptionKey({ onCreated }: { onCreated: () => void }) {
         busy={busy !== false}
         onClick={() =>
           void run(async () => {
-            await createEncryptionKey(account);
-            toast.success('Encryption key created');
-            onCreated();
+            try {
+              await createEncryptionKey(account);
+              toast.success('Encryption key created');
+            } finally {
+              // It is also refused where somebody else has made the key by now.
+              onAnswer();
+            }
           })
         }
       >
-        Create
-      </Button>
-    </Line>
-  );
-}
-
-type Open = 'create-key' | 'add-key' | 'add-account';
-
-function SshKey({
-  connections: { data, usable, checking, refusals, check },
-  onOpen,
-}: {
-  connections: Connections;
-  onOpen: (open: Open) => void;
-}) {
-  const keys = data?.connections.filter(({ provider_id }) => provider_id === SSH) ?? [];
-  const [only] = keys;
-  const label = 'SSH key that new servers accept';
-  if (!usable)
-    return (
-      <Line label={label}>
-        <After>the encryption key</After>
-      </Line>
-    );
-  if (keys.length > 1)
-    return (
-      <Line label={label}>
-        <Link
-          href={`${CREDENTIALS_SETUP}#${SSH_KEY_SECTION}`}
-          className={buttonClass('secondary', 'sm')}
-        >
-          Choose
-        </Link>
-      </Line>
-    );
-  // A key that passes its check becomes the one that new servers accept.
-  if (only)
-    return (
-      <Line label={`${label}: ${only.name}`} error={refusals[only.id]}>
-        <Button size="sm" busy={checking.has(only.id)} onClick={() => check(only)}>
-          Check
-        </Button>
-      </Line>
-    );
-  return (
-    <Line label={label}>
-      <Button size="sm" look="ghost" onClick={() => onOpen('add-key')}>
-        Add mine
-      </Button>
-      <Button size="sm" onClick={() => onOpen('create-key')}>
         Create
       </Button>
     </Line>
@@ -161,7 +117,7 @@ function Setup({
   if (blocked)
     return (
       <Line label={label} error={blocked.message}>
-        <Link href={SERVER_SETUP} className={buttonClass('secondary', 'sm')}>
+        <Link href={fromAddServer(SERVER_SETUP)} className={buttonClass('secondary', 'sm')}>
           Open
         </Link>
       </Line>
@@ -195,7 +151,7 @@ function Setup({
 }
 
 function missingParts(
-  { catalog, connections }: NonNullable<Connections['data']>,
+  { catalog, connections }: ServerChoices,
   provider: ComputeProvider,
   observeOnly: boolean,
 ) {
@@ -217,31 +173,41 @@ export function NeededFirst({
   observeOnly,
   onDenied,
 }: {
-  connections: Connections;
+  connections: ServerConnections;
   provider: ComputeProvider;
   observeOnly: boolean;
   onDenied: () => void;
 }) {
   const { data, usable, saved, retry } = connections;
-  const [open, setOpen] = useState<Open | null>(null);
-  const close = useCallback(() => setOpen(null), []);
+  const [adding, setAdding] = useState(false);
+  const close = useCallback(() => setAdding(false), []);
   if (!data) return null;
-  const { catalog } = data;
   const missing = missingParts(data, provider, observeOnly);
   if (!Object.values(missing).includes(true)) return null;
-
-  const ssh = catalog.providers.find(({ id }) => id === SSH);
-  const keep = (connection: ComputeConnection) => {
-    close();
-    saved(connection);
-  };
-  const adding = open === 'add-account' ? provider : open === 'add-key' ? ssh : undefined;
+  const keyLabel = 'SSH key that new servers accept';
   return (
     <>
       <Section title="Needed first">
         <ul>
-          {missing.encryption && <EncryptionKey onCreated={retry} />}
-          {missing.key && <SshKey connections={connections} onOpen={setOpen} />}
+          {missing.encryption && <EncryptionKey onAnswer={retry} />}
+          {missing.key &&
+            (usable ? (
+              <FirstKey
+                catalog={data.catalog}
+                connections={data.connections}
+                onChanged={retry}
+                chooseAt={fromAddServer(`${CREDENTIALS_SETUP}#${SSH_KEY_SECTION}`)}
+                row={(buttons, error) => (
+                  <Line label={keyLabel} error={error}>
+                    {buttons}
+                  </Line>
+                )}
+              />
+            ) : (
+              <Line label={keyLabel}>
+                <After>the encryption key</After>
+              </Line>
+            ))}
           {missing.setup && (
             <Setup
               keysReady={!missing.encryption && !missing.key}
@@ -252,7 +218,7 @@ export function NeededFirst({
           {missing.account && (
             <Line label={`${provider.label} account`}>
               {usable ? (
-                <Button size="sm" onClick={() => setOpen('add-account')}>
+                <Button size="sm" onClick={() => setAdding(true)}>
                   Add
                 </Button>
               ) : (
@@ -262,11 +228,13 @@ export function NeededFirst({
           )}
         </ul>
       </Section>
-      {adding && <ConnectionDialog providers={[adding]} onSaved={keep} onClose={close} />}
-      {open === 'create-key' && (
-        <CreateKeyDialog
-          names={data.connections.map(({ name }) => name)}
-          onSaved={keep}
+      {adding && (
+        <ConnectionDialog
+          providers={[provider]}
+          onSaved={(account) => {
+            close();
+            saved(account);
+          }}
           onClose={close}
         />
       )}

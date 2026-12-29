@@ -1,4 +1,4 @@
-import type { ReactNode } from 'react';
+import type { ReactNode, RefObject } from 'react';
 
 import { SECTION_HEADING } from '@/components/ui/Section';
 
@@ -11,14 +11,18 @@ import { InventoryActions } from './InventoryActions';
 export default function ServersHead({
   header,
   active,
+  operationsButton,
   onActivity,
 }: {
   header?: (actions: ReactNode) => ReactNode;
   /** Operations still running or waiting on the administrator. */
   active: number;
+  operationsButton: RefObject<HTMLButtonElement>;
   onActivity: () => void;
 }) {
-  const actions = <InventoryActions active={active} onActivity={onActivity} />;
+  const actions = (
+    <InventoryActions active={active} operationsButton={operationsButton} onActivity={onActivity} />
+  );
   if (header) return <div>{header(actions)}</div>;
   return (
     <div className="flex flex-wrap items-start justify-between gap-x-6 gap-y-3">

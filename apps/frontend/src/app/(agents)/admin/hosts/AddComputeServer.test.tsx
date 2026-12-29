@@ -2,6 +2,7 @@
 import '@testing-library/jest-dom/vitest';
 
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import type { ComponentProps } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import * as api from '@/lib/api/compute';
@@ -15,6 +16,7 @@ import { connectionFields, operationFields, passingCheck, providerFields } from 
 import { expectReady } from '@/test/heldRequest';
 import { optionNames } from '@/components/ui/__tests__/select';
 
+import { forgetDraft } from '../servers/add/serverDraft';
 import AddComputeServer from './AddComputeServer';
 
 vi.mock('@/lib/api/compute', () => ({
@@ -87,6 +89,7 @@ function operation(): ComputeOperation {
 }
 
 beforeEach(() => {
+  forgetDraft();
   vi.resetAllMocks();
   vi.mocked(api.checkComputeServer).mockResolvedValue({ check: passingCheck() });
   vi.mocked(api.createComputeServer).mockResolvedValue({ operation: operation() });
@@ -94,10 +97,26 @@ beforeEach(() => {
 });
 afterEach(cleanup);
 
-function renderAdd(onOperation = vi.fn()) {
-  render(
-    <AddComputeServer catalog={catalog} connections={connections} onOperation={onOperation} />,
+type AddProps = ComponentProps<typeof AddComputeServer>;
+
+/** The form, which reads again what it shows unless `reread` answers something else. */
+function Add({
+  catalog: offered = catalog,
+  connections: saved = connections,
+  ...props
+}: Partial<AddProps>) {
+  return (
+    <AddComputeServer
+      catalog={offered}
+      connections={saved}
+      reread={async () => ({ catalog: offered, connections: saved })}
+      onOperation={vi.fn()}
+      {...props}
+    />
   );
+}
+function renderAdd(onOperation = vi.fn()) {
+  render(<Add onOperation={onOperation} />);
   return onOperation;
 }
 function fillSshForm(path = '/home/agent/cloud-agent') {
@@ -144,10 +163,10 @@ describe('adding an existing SSH server', () => {
       sandbox_storage_path: '/mnt/custom-data',
     };
     // The machine is checked first, with the values of the server it adds.
-    expect(api.checkComputeServer).toHaveBeenCalledWith({
-      ...checked,
-      deployment_profile: undefined,
-    });
+    expect(api.checkComputeServer).toHaveBeenCalledWith(
+      { ...checked, deployment_profile: undefined },
+      expect.any(AbortSignal),
+    );
     expect(vi.mocked(api.checkComputeServer).mock.invocationCallOrder[0]).toBeLessThan(
       vi.mocked(api.createComputeServer).mock.invocationCallOrder[0],
     );
@@ -345,11 +364,7 @@ describe('adding a CloudLab server', () => {
   };
   function renderCloudLab(profileName = 'worker', signInKey: string | null = 'ssh-account') {
     render(
-      <AddComputeServer
-        catalog={cloudLab(profileName, signInKey)}
-        connections={[...connections, account]}
-        onOperation={vi.fn()}
-      />,
+      <Add catalog={cloudLab(profileName, signInKey)} connections={[...connections, account]} />,
     );
     fireEvent.click(screen.getByRole('radio', { name: /CloudLab/ }));
   }
@@ -364,13 +379,13 @@ describe('adding a CloudLab server', () => {
     expect(saved).toHaveTextContent('Lab keySHA256:labKey');
     expect(screen.getByRole('link', { name: 'Change the SSH key' })).toHaveAttribute(
       'href',
-      '/admin/settings?tab=compute#compute-setting-ssh-key',
+      '/admin/settings?tab=compute&from=add-server#compute-setting-ssh-key',
     );
     expect(screen.queryByRole('region', { name: 'SSH access' })).not.toBeInTheDocument();
     expect(screen.queryByText('Select…')).not.toBeInTheDocument();
     expect(screen.getByRole('link', { name: 'CloudLab settings' })).toHaveAttribute(
       'href',
-      '/admin/settings?tab=compute#compute-setting-cloudlab',
+      '/admin/settings?tab=compute&from=add-server#compute-setting-cloudlab',
     );
     for (const label of ['CloudLab project', 'Template name', 'CloudLab SSH user']) {
       expect(screen.queryByLabelText(label)).not.toBeInTheDocument();
@@ -406,30 +421,28 @@ describe('adding a CloudLab server', () => {
 
   it('warns when new nodes check host keys the sign-in SSH key does not hold', () => {
     render(
-      <AddComputeServer
+      <Add
         catalog={cloudLab('worker')}
         connections={[{ ...connections[0], configuration: {} }, account]}
-        onOperation={vi.fn()}
       />,
     );
     fireEvent.click(screen.getByRole('radio', { name: /CloudLab/ }));
-    expect(
-      screen.getByText(
-        'Lab key has no verified host keys, which this server checks. Add them to it under Settings → Compute.',
-      ),
-    ).toBeVisible();
+    const keys = screen.getByRole('link', { name: 'SSH keys' });
+    expect(keys.closest('p')).toHaveTextContent(
+      'Lab key has no verified host keys, which this server checks. Add them to it under SSH keys.',
+    );
+    expect(keys).toHaveAttribute('href', '/admin/settings/servers/ssh-keys?from=add-server');
   });
 
   it('offers every account of the provider, and marks one that was refused', () => {
     render(
-      <AddComputeServer
+      <Add
         catalog={cloudLab('worker')}
         connections={[
           ...connections,
           { ...account, status: 'rejected' },
           { ...account, id: 'other-account', name: 'Other account' },
         ]}
-        onOperation={vi.fn()}
       />,
     );
     expect(optionNames(screen.getByRole('combobox', { name: 'Account' }))).toEqual(
@@ -442,7 +455,7 @@ describe('adding a CloudLab server', () => {
     expect(screen.getByRole('alert')).toHaveTextContent('Set Template name first.');
     expect(screen.getByRole('link', { name: 'Open CloudLab settings' })).toHaveAttribute(
       'href',
-      '/admin/settings?tab=compute#compute-setting-cloudlab',
+      '/admin/settings?tab=compute&from=add-server#compute-setting-cloudlab',
     );
     expect(screen.getByRole('button', { name: 'Create server' })).toBeDisabled();
     // An existing experiment needs no template.
@@ -500,13 +513,7 @@ it('takes a new Chameleon server’s image, networks and SSH user from Settings'
     provider_id: 'chameleon',
     configuration: {},
   };
-  render(
-    <AddComputeServer
-      catalog={chameleon}
-      connections={[...connections, account]}
-      onOperation={vi.fn()}
-    />,
-  );
+  render(<Add catalog={chameleon} connections={[...connections, account]} />);
   fireEvent.click(screen.getByRole('radio', { name: /Chameleon/ }));
   const settings = screen.getByRole('region', { name: 'From settings' });
   for (const text of ['CC-Ubuntu24.04', 'sharednet1', 'cc'])
@@ -514,7 +521,7 @@ it('takes a new Chameleon server’s image, networks and SSH user from Settings'
   expect(settings).toHaveTextContent('Lab key');
   expect(screen.getByRole('link', { name: 'Chameleon settings' })).toHaveAttribute(
     'href',
-    '/admin/settings?tab=compute#compute-setting-chameleon',
+    '/admin/settings?tab=compute&from=add-server#compute-setting-chameleon',
   );
   expect(screen.queryByLabelText('Image')).not.toBeInTheDocument();
   // The node prepares its own storage: the path is shown, not asked, and not sent.

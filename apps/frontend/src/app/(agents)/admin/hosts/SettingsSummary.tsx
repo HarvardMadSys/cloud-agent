@@ -6,18 +6,20 @@ import type {
   ComputeField,
   ComputeProvider,
 } from '@/lib/api/compute';
+import { Badge } from '@/components/ui/Badge';
 import { Fact, Facts } from '@/components/ui/Facts';
 import { Section } from '@/components/ui/Section';
 
 import { CREDENTIALS_SETUP, SSH_KEY_SECTION, providerSettingsSection } from './ComputeCredentials';
-import { EMPTY_VALUE } from '../console';
-import { buttonClass, LINK_REACH, TEXT_LINK, WARNING_TEXT } from './compute-ui';
+import { EMPTY_VALUE, LINK_REACH } from '../console';
+import { fromAddServer } from '../servers/add/fromAddServer';
+import { buttonClass, TEXT_LINK, WARNING_TEXT } from './compute-ui';
 import { oneSshKey } from './OneSshKey';
 import SshKeyFacts from './SshKeyFacts';
 import SshKeyName from './SshKeyName';
 
 /** A saved setting as Add server shows it: the catalog gives its saved value as the default. */
-function shown(field: ComputeField): string {
+export function settingShown(field: ComputeField): string {
   const value = field.default;
   if (Array.isArray(value)) return value.join(', ');
   return value === undefined || value === null ? '' : String(value).trim();
@@ -42,8 +44,20 @@ export function signInKey(
   return { needed, key: needed ? oneSshKey(catalog, connections) : undefined };
 }
 
+/** The SSH key among the settings, by which `changed` names it. */
+export const SIGN_IN_KEY = 'ssh_key';
+
+/** Another administrator changed the value beside it while the form was open. */
+const Changed = () => <Badge tone="warning">Changed</Badge>;
+
 /** The line an existing machine needs before it can be signed in to. */
-export function KeyToInstall({ sshKey }: { sshKey: ComputeConnection | undefined }) {
+export function KeyToInstall({
+  sshKey,
+  changed,
+}: {
+  sshKey: ComputeConnection | undefined;
+  changed: boolean;
+}) {
   if (!sshKey) return null;
   return (
     <Section title="Let the service sign in">
@@ -51,6 +65,7 @@ export function KeyToInstall({ sshKey }: { sshKey: ComputeConnection | undefined
         <p className="text-sm leading-6 text-secondary">
           Add this key to ~/.ssh/authorized_keys on the server first.
         </p>
+        {changed && <Changed />}
         <SshKeyName sshKey={sshKey} />
         <SshKeyFacts connection={sshKey} />
       </div>
@@ -60,7 +75,7 @@ export function KeyToInstall({ sshKey }: { sshKey: ComputeConnection | undefined
 
 /** The required settings this server needs that Settings has left blank. */
 export function missingSettings(fields: ComputeField[]): ComputeField[] {
-  return fields.filter((field) => field.required && !shown(field));
+  return fields.filter((field) => field.required && !settingShown(field));
 }
 
 /**
@@ -71,14 +86,17 @@ export function FromSettings({
   provider,
   fields,
   signIn: { needed, key },
+  changed,
 }: {
   provider: ComputeProvider;
   fields: ComputeField[];
   signIn: ReturnType<typeof signInKey>;
+  /** The keys of the values that are others than before. */
+  changed: string[];
 }) {
   if (!fields.length && !needed) return null;
   const missing = missingSettings(fields);
-  const href = `${CREDENTIALS_SETUP}#${providerSettingsSection(provider.id)}`;
+  const href = fromAddServer(`${CREDENTIALS_SETUP}#${providerSettingsSection(provider.id)}`);
   return (
     <Section
       title="From settings"
@@ -90,12 +108,18 @@ export function FromSettings({
     >
       <Facts>
         {fields.map((field) => {
-          const value = shown(field);
+          const value = settingShown(field);
           return (
             <Fact key={field.key} label={field.label}>
               <span className={value ? undefined : EMPTY_VALUE} title={value || undefined}>
                 {value || 'Not set'}
               </span>
+              {changed.includes(field.key) && (
+                <>
+                  {' '}
+                  <Changed />
+                </>
+              )}
             </Fact>
           );
         })}
@@ -103,10 +127,11 @@ export function FromSettings({
           <Fact label="SSH key">
             {key ? (
               <>
+                {changed.includes(SIGN_IN_KEY) && <Changed />}
                 <SshKeyName sshKey={key} />
                 <Link
                   className={`text-sm ${TEXT_LINK} ${LINK_REACH}`}
-                  href={`${CREDENTIALS_SETUP}#${SSH_KEY_SECTION}`}
+                  href={fromAddServer(`${CREDENTIALS_SETUP}#${SSH_KEY_SECTION}`)}
                 >
                   Change the SSH key
                 </Link>

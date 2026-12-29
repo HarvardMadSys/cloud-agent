@@ -1,6 +1,7 @@
 'use client';
 
 import Link from 'next/link';
+import type { RefObject } from 'react';
 
 import { GearIcon } from '@/components/features/settings/icons';
 import { Button, buttonClass } from '@/components/ui/Button';
@@ -12,10 +13,12 @@ import { CREDENTIALS_SETUP } from './ComputeCredentials';
 /** What the list of servers leads to. The page of Add server says what one still needs. */
 export function InventoryActions({
   active,
+  operationsButton,
   onActivity,
 }: {
   /** Operations in progress or waiting for an administrator. */
   active: number;
+  operationsButton: RefObject<HTMLButtonElement>;
   onActivity: () => void;
 }) {
   return (
@@ -26,7 +29,7 @@ export function InventoryActions({
       aria-label="Server inventory actions"
       className="flex min-w-[min(100%,20rem)] flex-wrap items-center gap-2 sm:justify-end"
     >
-      <Button onClick={onActivity}>
+      <Button ref={operationsButton} onClick={onActivity}>
         Operations
         {active > 0 && <span className="text-xs text-muted">{active} open</span>}
       </Button>

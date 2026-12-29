@@ -864,13 +864,16 @@ chosen under **SSH key**.
    shows and does not ask for.
 3. Enter the details: for your own server, an address, port and user; for
    CloudLab, an experiment UUID to attach, or a profile and project to
-   provision.
-4. Submit. The Servers page opens with **Operations**; follow the new server there until it is
-   ready. An existing SSH server is checked first and added only once it passes ([Preparing an
-   existing SSH server](#preparing-an-existing-ssh-server)). HTTP 202 only means the operation was
-   recorded; allocation, installation, enrollment and readiness follow. A new CloudLab node usually
-   boots in 10 to 15 minutes, a Chameleon one in 10 to 20; the server shows **Creating** and when it
-   started meanwhile. A status read that times out, fails on the provider's side or is rate limited
+   provision. The form keeps them while the browser tab is open, until the server
+   is added or **Cancel** is pressed.
+4. Submit. The page reads the settings, the SSH key and the account once more. If one of them has
+   changed since you saw it, nothing is sent: the new value is marked **Changed**, and pressing the
+   button again accepts it. The Servers page then opens with **Operations**; follow the new server
+   there until it is ready. An existing SSH server is checked first and added only once it passes
+   ([Preparing an existing SSH server](#preparing-an-existing-ssh-server)). HTTP 202 only means the
+   operation was recorded; allocation, installation, enrollment and readiness follow. A new CloudLab
+   node usually boots in 10 to 15 minutes, a Chameleon one in 10 to 20; the server
+   shows **Creating** and when it started meanwhile. A status read that times out, fails on the provider's side or is rate limited
    leaves the operation's message as it was, and is reported only after reads have failed for 10
    minutes. A server its provider has not shown ready, with all its nodes listed, within two hours
    stops as `blocked` with `boot_timeout`, and `compute_server_boot_timeout` alerts. Time the

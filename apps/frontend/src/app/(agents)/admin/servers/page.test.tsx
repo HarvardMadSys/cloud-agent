@@ -15,6 +15,7 @@ vi.mock('@/lib/api/adminSettings', () => ({
 import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { getComputeProviders } from '@/lib/api/compute';
 import type { AgentAccessApi } from '@/lib/api/session';
 import { chooseOption, openSelect, optionNames } from '@/components/ui/__tests__/select';
 import { answerConfirmations } from '@/test/dialogs';
@@ -100,8 +101,30 @@ describe('AdminServersPage', () => {
     fireEvent.click(within(drawer).getByRole('button', { name: /^Close/ }));
     await waitFor(() => expect(drawer).not.toBeInTheDocument());
     expect(window.location.search).toBe('');
+    expect(screen.getByRole('button', { name: /^Operations/ })).toHaveFocus();
     window.history.replaceState(null, '', at);
     query.value = '';
+  });
+
+  it('says when no server can be added for want of the encryption key, and where to make it', async () => {
+    const answer = {
+      revision: 0,
+      secret_store_configured: true,
+      ssh_connection_id: null,
+      deployment_profiles: [],
+      providers: [],
+    };
+    vi.mocked(getComputeProviders).mockResolvedValue(answer);
+    renderPage();
+    await screen.findByRole('row', { name: 'runner-a' });
+    expect(screen.queryByText(/encryption key/)).not.toBeInTheDocument();
+    cleanup();
+    vi.mocked(getComputeProviders).mockResolvedValue({ ...answer, secret_store_configured: false });
+    renderPage();
+    expect(await screen.findByRole('link', { name: 'Create the encryption key' })).toHaveAttribute(
+      'href',
+      '/admin/servers/add',
+    );
   });
 
   it('admits a free account granted Agent administration', async () => {

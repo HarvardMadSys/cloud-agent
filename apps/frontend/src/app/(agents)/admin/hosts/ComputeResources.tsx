@@ -1,6 +1,7 @@
 'use client';
 
-import { useState, type ReactNode } from 'react';
+import Link from 'next/link';
+import { useRef, useState, type ReactNode } from 'react';
 
 import type { AgentRunnerHost, AgentRunnerHostPool } from '@/lib/api/admin';
 import type { ComputeServerSnapshot } from '@/lib/api/compute';
@@ -8,7 +9,9 @@ import { useDrawn } from '@/components/ui/BelowRead';
 import { Button } from '@/components/ui/Button';
 import { ErrorText } from '@/components/ui/ErrorText';
 
-import { PAGE_STACK } from '../console';
+import { LINK_REACH, Notice, PAGE_STACK } from '../console';
+import { ADD_SERVER_HREF } from '../serverName';
+import { TEXT_LINK } from './compute-ui';
 import ComputeServerList, { type ComputeServerGroup } from './ComputeServerList';
 import InventoryUnread from './InventoryUnread';
 import { OperationsDrawer } from './OperationsDrawer';
@@ -62,6 +65,7 @@ export default function ComputeResources({
     showOperations ? 'operations' : null,
   );
   const close = () => setOpen(null);
+  const operationsButton = useRef<HTMLButtonElement>(null);
   const removed = removedServers(inventory.allocations, hosts, catalog);
 
   // The list is drawn once, when its rows, their figures and the controls over it are all known.
@@ -83,9 +87,18 @@ export default function ComputeResources({
       <ServersHead
         header={header}
         active={inventory.visibleOperations.filter(isActive).length}
+        operationsButton={operationsButton}
         onActivity={() => setOpen('operations')}
       />
       {banners}
+      {catalog?.secret_store_configured === false && (
+        <Notice warning>
+          No server can be added before there is an encryption key for its credentials.{' '}
+          <Link href={ADD_SERVER_HREF} className={`${TEXT_LINK} ${LINK_REACH}`}>
+            Create the encryption key
+          </Link>
+        </Notice>
+      )}
       <InventoryUnread inventory={inventory} />
       <ComputeServerList
         loading={!drawn}
@@ -109,6 +122,7 @@ export default function ComputeResources({
       {open === 'operations' && (
         <OperationsDrawer
           inventory={inventory}
+          returnFocus={operationsButton}
           onClose={() => {
             close();
             onOperationsClosed?.();

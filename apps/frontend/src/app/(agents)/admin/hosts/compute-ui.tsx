@@ -40,9 +40,6 @@ export const CHECK_ROW = `${FORM_ROW} flex items-start gap-3 text-sm leading-6 t
 /** A link inside a sentence. */
 export const TEXT_LINK =
   'ui-focus-ring rounded text-accent underline underline-offset-2 hover:text-accent-hover';
-/** With it, a link on a line of its own is 44px high under a finger, in the room it had. */
-export const LINK_REACH =
-  'inline-block [@media(pointer:coarse)]:-my-3.5 [@media(pointer:coarse)]:py-3.5';
 
 export function Reasons({ reasons }: { reasons: BlockedReason[] }) {
   if (!reasons.length) return null;

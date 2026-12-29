@@ -1,3 +1,5 @@
+import Link from 'next/link';
+
 import { FormField, type FieldLayout } from '@/components/ui/FormField';
 import {
   saveComputeConnection,
@@ -5,7 +7,17 @@ import {
   type ComputeProvider,
 } from '@/lib/api/compute';
 
-import { initialFields, inputClass, parseFields, ProviderFields, WARNING_TEXT } from './compute-ui';
+import { LINK_REACH } from '../console';
+import { fromAddServer } from '../servers/add/fromAddServer';
+import { SSH_KEYS } from '../settings/servers/addresses';
+import {
+  initialFields,
+  inputClass,
+  parseFields,
+  ProviderFields,
+  TEXT_LINK,
+  WARNING_TEXT,
+} from './compute-ui';
 
 export interface CredentialDraft {
   name: string;
@@ -172,8 +184,11 @@ export function CredentialNotes({
     <>
       {requireHostKeys && !hasHostKeys(selected) && (
         <p className={WARNING_TEXT}>
-          {selected.name} has no verified host keys, which this server checks. Add them to it under
-          Settings → Compute.
+          {selected.name} has no verified host keys, which this server checks. Add them to it under{' '}
+          <Link href={fromAddServer(SSH_KEYS)} className={`${TEXT_LINK} ${LINK_REACH}`}>
+            SSH keys
+          </Link>
+          .
         </p>
       )}
       {selected.blocked_reasons

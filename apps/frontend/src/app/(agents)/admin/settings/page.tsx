@@ -63,6 +63,7 @@ import { useAgainAfterChange } from '../adminKept';
 import { AdminPage } from '../AdminPage';
 import { runnerPool } from '../reads/servers';
 import { archiveSettings as archiveSettingsRead } from '../reads/settings';
+import { BackToAddServer } from '../servers/add/fromAddServer';
 import { addAccountHref } from './servers/addresses';
 import type { NamedHost } from '../hosts/HostSettings';
 import { runtimeMenu, serverInventory } from '../hosts/format';
@@ -482,6 +483,7 @@ function SettingsView({ onDenied }: { onDenied: () => void }) {
   return (
     <AdminPage section="settings">
       <PageHeader
+        back={<BackToAddServer />}
         title="Settings"
         actions={
           <SettingsSearch

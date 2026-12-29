@@ -25,6 +25,7 @@ import {
   serverHost,
 } from '@/test/compute';
 import { openAbout } from '../aboutTestFixtures';
+import { forgetDraft } from '../servers/add/serverDraft';
 import AddComputeServer from './AddComputeServer';
 import ComputeConnectionForm from './ComputeConnectionForm';
 import ComputeResourcePanel from './ComputeResourcePanel';
@@ -203,10 +204,20 @@ beforeEach(() => {
     blocked_reasons: [],
   });
 });
-afterEach(cleanup);
+afterEach(() => {
+  cleanup();
+  forgetDraft();
+});
 
 function renderAdd(onOperation = vi.fn(), testCatalog = catalog, saved = connections) {
-  render(<AddComputeServer catalog={testCatalog} connections={saved} onOperation={onOperation} />);
+  render(
+    <AddComputeServer
+      catalog={testCatalog}
+      connections={saved}
+      reread={async () => ({ catalog: testCatalog, connections: saved })}
+      onOperation={onOperation}
+    />,
+  );
   // The providers come first.
   fireEvent.click(screen.getByRole('radio', { name: 'Own server' }));
   return onOperation;
@@ -332,11 +343,7 @@ describe('server acquisition UI', () => {
     expect(screen.queryByText(/has no verified host keys/)).not.toBeInTheDocument();
 
     chooseOption(checking, 'Verified keys saved on the SSH key');
-    expect(
-      screen.getByText(
-        'Lab key has no verified host keys, which this server checks. Add them to it under Settings → Compute.',
-      ),
-    ).toBeVisible();
+    expect(screen.getByText(/^Lab key has no verified host keys/)).toBeVisible();
   });
 
   it('checks an existing CloudLab experiment against the keys saved on its SSH key', () => {

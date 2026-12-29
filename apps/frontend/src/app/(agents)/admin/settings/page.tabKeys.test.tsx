@@ -53,6 +53,20 @@ afterEach(() => {
 const tabKey = () => new URLSearchParams(window.location.search).get('tab');
 
 describe('settings tab keys', () => {
+  it('leads back to Add server where it was opened from there', async () => {
+    window.history.replaceState(null, '', '/admin/settings?tab=sandbox&from=add-server');
+    render(<AdminSettingsPage />);
+    expect(await screen.findByRole('link', { name: 'Back to Add server' })).toHaveAttribute(
+      'href',
+      '/admin/servers/add',
+    );
+    cleanup();
+    window.history.replaceState(null, '', '/admin/settings?tab=sandbox');
+    render(<AdminSettingsPage />);
+    expect(await screen.findByRole('heading', { name: 'Settings' })).toBeVisible();
+    expect(screen.queryByRole('link', { name: /^Back/ })).not.toBeInTheDocument();
+  });
+
   it('leads a link that adds an account to the page that has its form', () => {
     window.history.replaceState(null, '', '/admin/settings?tab=compute&add=cloud%26lab#accounts');
     vi.spyOn(console, 'error').mockImplementation(() => undefined);

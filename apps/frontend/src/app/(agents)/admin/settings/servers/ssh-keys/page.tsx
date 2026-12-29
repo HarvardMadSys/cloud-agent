@@ -17,6 +17,7 @@ import type { ComputeConnection } from '@/lib/api/compute';
 import { useRefocus } from '@/lib/useRefocus';
 
 import { EMPTY_VALUE, LINK_REACH } from '../../../console';
+import { savedConnections } from '../../../reads/connections';
 import { ConnectionDialog, CreateKeyDialog } from '../ConnectionDialog';
 import { ConnectionState } from '../ConnectionState';
 import { NO_USES, usesLine } from '../connectionUses';
@@ -125,7 +126,7 @@ function useColumns(
 }
 
 export default function SshKeysPage() {
-  const connections = useConnections();
+  const connections = useConnections(savedConnections);
   const { data, usable } = connections;
   const [open, setOpen] = useState<Open | null>(null);
   const columns = useColumns(connections, setOpen);

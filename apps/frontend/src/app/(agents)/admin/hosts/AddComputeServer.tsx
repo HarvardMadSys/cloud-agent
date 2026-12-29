@@ -3,6 +3,7 @@
 import Link from 'next/link';
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 
+import { useSignedInAccount } from '@/components/providers/AuthProvider';
 import { Button, buttonClass } from '@/components/ui/Button';
 import { Disclosure } from '@/components/ui/Disclosure';
 import { FormField } from '@/components/ui/FormField';
@@ -14,7 +15,6 @@ import {
   createComputeServer,
   getComputeOperations,
   importComputeResource,
-  type ComputeCatalog,
   type ComputeConnection,
   type ComputeField,
   type ComputeOperation,
@@ -23,15 +23,23 @@ import {
 } from '@/lib/api/compute';
 import { getErrorMessage } from '@/lib/utils/errors';
 
-import { CheckRow, EMPTY_VALUE, Notice } from '../console';
+import { CheckRow, EMPTY_VALUE, LINK_REACH, Notice } from '../console';
+import type { ServerChoices } from '../reads/connections';
 import { SERVERS_HREF } from '../serverName';
+import { fromAddServer } from '../servers/add/fromAddServer';
+import { forgetDraft, keepDraft, keptDraft, type ServerDraft } from '../servers/add/serverDraft';
+import {
+  changedSince,
+  CLOUDLAB_DATA_MOUNT,
+  serverOffer,
+  type ServerOffer,
+} from '../servers/add/serverOffer';
+import { useChangedSettings } from '../servers/add/useChangedSettings';
 import { addAccountHref } from '../settings/servers/addresses';
 import { SETTING_LABEL, SETTING_ROW } from '../settings/settingRows';
-import { credentialChoice, CredentialNotes } from './ComputeCredentials';
+import { CredentialNotes } from './ComputeCredentials';
 import {
-  initialFields,
   inputClass,
-  LINK_REACH,
   parseFields,
   ProviderFieldError,
   ProviderFields,
@@ -39,21 +47,9 @@ import {
   TEXT_LINK,
 } from './compute-ui';
 import ServerCheckNotice, { type FailedServerCheck } from './ServerCheckNotice';
-import { FromSettings, KeyToInstall, missingSettings, signInKey } from './SettingsSummary';
-
-// Where CloudLab's small-lan profile, and deploy/cloudlab/cloud-agent-node.py,
-// mount a new experiment's data disk unless told otherwise.
-const CLOUDLAB_DATA_MOUNT = '/mydata';
+import { FromSettings, KeyToInstall, SIGN_IN_KEY } from './SettingsSummary';
 
 const OWN_SERVER = 'existing_ssh';
-
-function firstMode(provider: ComputeProvider | undefined): 'attach' | 'provision' {
-  return provider?.modes.includes('provision') ? 'provision' : 'attach';
-}
-
-function defaultSandboxStoragePath(providerId: string, mode: 'attach' | 'provision'): string {
-  return providerId === 'cloudlab' && mode === 'provision' ? CLOUDLAB_DATA_MOUNT : '';
-}
 
 function parseSandboxStoragePath(value: string): string {
   const path = value.trim();
@@ -180,14 +176,18 @@ function Row({ label, children }: { label: string; children: ReactNode }) {
 function AccountField({
   provider,
   saved,
-  value,
+  account,
+  state,
   onChange,
 }: {
   provider: ComputeProvider;
   saved: ComputeConnection[];
-  value: string;
+  account: ComputeConnection | undefined;
+  /** Whether it can be used, and what to do where not. */
+  state?: (account: ComputeConnection) => ReactNode;
   onChange: (id: string) => void;
 }) {
+  const value = account?.id ?? '';
   if (saved.length === 0)
     return (
       <Row label="Account">
@@ -200,7 +200,10 @@ function AccountField({
         layout="setting"
         label="Account"
         hint={
-          <Link href={addAccountHref(provider.id)} className={`${TEXT_LINK} ${LINK_REACH}`}>
+          <Link
+            href={fromAddServer(addAccountHref(provider.id))}
+            className={`${TEXT_LINK} ${LINK_REACH}`}
+          >
             Add another account
           </Link>
         }
@@ -219,41 +222,27 @@ function AccountField({
           ]}
         />
       </FormField>
-      <CredentialNotes selected={saved.find(({ id }) => id === value)} />
+      {account && state ? state(account) : <CredentialNotes selected={account} />}
     </>
   );
-}
-
-/**
- * The provider's fields this server uses: those of its mode, less the ones
- * setup needs when it only tracks the resource. Each one set in Settings goes
- * in `saved`; the form shows it and sends none, and the control plane fills it.
- */
-function serverFields(
-  provider: ComputeProvider | undefined,
-  mode: 'attach' | 'provision',
-  observeOnly: boolean,
-): { asked: ComputeField[]; saved: ComputeField[] } {
-  const used = (provider?.fields ?? []).filter(
-    (field) =>
-      (!field.modes || field.modes.includes(mode)) && !(observeOnly && field.deployment_only),
-  );
-  return {
-    asked: used.filter((field) => !field.setting),
-    saved: used.filter((field) => field.setting),
-  };
 }
 
 // An existing machine is checked before it is added: what to fix shows in the
 // form, and no server is recorded until the check passes. The server it adds
 // is checked again before anything is installed there.
-async function checkBeforeAdding(body: ServerRequest): Promise<FailedServerCheck | null> {
-  const { check } = await checkComputeServer({
-    provider_id: body.provider_id,
-    configuration: body.configuration,
-    deployment_profile: body.deployment_profile,
-    sandbox_storage_path: body.sandbox_storage_path,
-  });
+async function checkBeforeAdding(
+  body: ServerRequest,
+  signal: AbortSignal | undefined,
+): Promise<FailedServerCheck | null> {
+  const { check } = await checkComputeServer(
+    {
+      provider_id: body.provider_id,
+      configuration: body.configuration,
+      deployment_profile: body.deployment_profile,
+      sandbox_storage_path: body.sandbox_storage_path,
+    },
+    signal,
+  );
   if (check.ready) return null;
   return {
     check,
@@ -285,6 +274,35 @@ function submitLabel({
   return mode === 'provision' ? 'Create server' : 'Connect server';
 }
 
+/** What to send for this server, or the field that is wrong. */
+function requestOf(offer: ServerOffer, draft: ServerDraft, requestId: string): ServerRequest {
+  const configuration = parseFields(offer.asked, offer.values);
+  const folder =
+    draft.observeOnly || offer.preparedFolder ? null : parseSandboxStoragePath(offer.folder);
+  if (offer.cloud && !offer.account) throw new Error(`Select a ${offer.provider.label} account.`);
+  return {
+    request_id: requestId,
+    name: draft.name,
+    provider_id: offer.provider.id,
+    mode: offer.mode,
+    // An existing machine names no key: it signs in with the one SSH key.
+    ...(offer.account ? { connection_id: offer.account.id } : {}),
+    configuration,
+    ...(folder ? { sandbox_storage_path: folder } : {}),
+  };
+}
+
+/** Fails where the server would now get anything else than the form shows. */
+function refuseChanged(offer: ServerOffer, now: ServerOffer | null, button: string) {
+  const changed = now ? changedSince(offer, now) : [];
+  if (changed.length)
+    throw new Error(
+      `Nothing was sent, because this has changed: ${changed.join(', ')}. Press ${button} again to go on with what is shown now.`,
+    );
+  if (!now || now.provider.id !== offer.provider.id || now.blocked)
+    throw new Error('Nothing was sent, because something this server needs is no longer there.');
+}
+
 /**
  * Adds one server with a saved cloud account and the one SSH key that new
  * servers accept, an existing machine included. What those need first is the
@@ -293,152 +311,126 @@ function submitLabel({
 export default function AddComputeServer({
   catalog,
   connections,
+  reread,
   neededFirst,
+  accountState,
   onOperation,
-}: {
-  catalog: ComputeCatalog;
-  connections: ComputeConnection[];
+}: ServerChoices & {
+  /** Reads what the server is made of once more, and shows it. */
+  reread: () => Promise<ServerChoices>;
   /** What is missing for such a server, over the form. */
   neededFirst?: (server: { provider: ComputeProvider; observeOnly: boolean }) => ReactNode;
+  accountState?: (account: ComputeConnection) => ReactNode;
   onOperation: (operation: ComputeOperation, submitted: boolean) => void;
 }) {
+  const admin = useSignedInAccount();
   const form = useRef<HTMLFormElement>(null);
-  // Providers first, then the machine an administrator brings.
-  const providers = [...catalog.providers].sort(
-    (a, b) => Number(a.id === OWN_SERVER) - Number(b.id === OWN_SERVER),
-  );
-  const [providerId, setProviderId] = useState(providers[0]?.id ?? '');
-  const provider = catalog.providers.find((item) => item.id === providerId);
-  const [mode, setMode] = useState(() => firstMode(provider));
-  const [name, setName] = useState('');
-  // Null until the administrator types one: a new CloudLab experiment's disk
-  // is where small-lan mounts it, and that follows the server type until then.
-  const [sandboxStorageInput, setSandboxStorageInput] = useState<string | null>(null);
-  const sandboxStoragePath = sandboxStorageInput ?? defaultSandboxStoragePath(providerId, mode);
-  // A node the provider creates may prepare its own storage: nothing to ask.
-  const preparedStorage = (mode === 'provision' && provider?.provision_storage_path) || null;
-  const accountsOf = (owner?: ComputeProvider) =>
-    connections.filter((item) => item.provider_id === owner?.id);
-  const [account, setAccount] = useState(() => credentialChoice('', accountsOf(provider)));
-  const deploymentConfigured = catalog.deployment_profiles.length > 0;
-  const [values, setValues] = useState(() => initialFields(provider?.fields ?? []));
+  const [draft, setDraft] = useState(() => keptDraft(admin));
+  const latest = useRef(draft);
+  // Kept at once: the next press may be a link that leaves the page.
+  const edit = (patch: Partial<ServerDraft>) => {
+    latest.current = { ...latest.current, ...patch };
+    keepDraft(admin, latest.current);
+    setDraft(latest.current);
+  };
+  const { observeOnly } = draft;
+  const offer = serverOffer({ catalog, connections }, draft);
+  const { changed: changedSettings, accept } = useChangedSettings(offer, observeOnly);
   const [busy, setBusy] = useState(false);
   const [checking, setChecking] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [fieldErrors, setFieldErrors] = useState<Record<string, string>>({});
   const [failedCheck, setFailedCheck] = useState<FailedServerCheck | null>(null);
-  const [observeOnly, setObserveOnly] = useState(false);
-  const [moreOpen, setMoreOpen] = useState(false);
-  // Retained after an ambiguous network result; repeated submits use the same intent.
-  const requestIds = useRef<Partial<Record<'deploy' | 'import', string>>>({});
-  // The request ID last sent to create a server. Sending it again recovers that
-  // server without checking the machine again: the first send may already hold
-  // the setup a new check would need.
-  const sentRequest = useRef<string | null>(null);
-  const { asked: fields, saved: providerSettings } = serverFields(provider, mode, observeOnly);
-  // Every server signs in with the one SSH key named in Settings → Compute.
-  const signIn = signInKey(catalog, provider, connections, observeOnly);
-  const settingsMissing =
-    missingSettings(providerSettings).length > 0 || (signIn.needed && !signIn.key);
-  const mainFields = fields.filter((field) => !field.advanced || field.required);
-  const advancedFields = fields.filter((field) => field.advanced && !field.required);
-  const resourceFields = mainFields.filter((field) => !field.section);
-  const templateFields = mainFields.filter((field) => field.section === 'template');
-  const accessFields = mainFields.filter((field) => field.section === 'access');
-  // A node that registers its host key at first boot is checked against that
-  // key alone, so its SSH key needs no verified host keys. Every other node is
-  // checked against the keys saved on the SSH key.
-  const registersHostKey =
-    fields.some((field) => field.key === 'host_key_source') &&
-    values.host_key_source === 'registration';
-  const cloud = provider?.id !== OWN_SERVER;
-  const accounts = accountsOf(provider);
-  const accountId = credentialChoice(account, accounts);
-  const canObserve = mode === 'attach' && provider?.capabilities.import;
-  const changed = () => {
-    requestIds.current = {};
-    setError(null);
-    setFieldErrors({});
-    setFailedCheck(null);
-  };
+  /** Aborted when the page is left: a check stops there, and nothing is sent after it. */
+  const stay = useRef<AbortController>();
+  useEffect(() => {
+    const controller = new AbortController();
+    stay.current = controller;
+    return () => controller.abort();
+  }, []);
   useEffect(() => {
     if (Object.keys(fieldErrors).length) {
       form.current?.querySelector<HTMLElement>('[aria-invalid="true"]')?.focus();
     }
   }, [fieldErrors]);
-
-  /** The saved cloud account chosen for this server. */
-  function chosen(owner: ComputeProvider): string {
-    const saved = accountsOf(owner);
-    const id = credentialChoice(account, saved);
-    if (!id) {
-      const what = `a ${owner.label} account`;
-      throw new Error(saved.length ? `Select ${what}.` : `Add ${what} first.`);
-    }
-    return id;
-  }
-
-  async function submit() {
-    if (busy || !provider) return;
-    setBusy(true);
+  const forgetAnswers = () => {
     setError(null);
     setFieldErrors({});
     setFailedCheck(null);
+  };
+  /** A field was changed. Other values are another request. */
+  const fill = (patch: Partial<ServerDraft>) => {
+    edit({ ...patch, requests: {} });
+    forgetAnswers();
+  };
+
+  if (!offer)
+    return <Notice error>No way to add a server is turned on for this deployment.</Notice>;
+  const { provider, providers, mode, cloud, asked, signIn } = offer;
+  const label = submitLabel({ busy: false, checking: false, observeOnly, mode, cloud });
+  const mainFields = asked.filter((field) => !field.advanced || field.required);
+  const advancedFields = asked.filter((field) => field.advanced && !field.required);
+  // A node that registers its host key at first boot is checked against that
+  // key alone, so its SSH key needs no verified host keys. Every other node is
+  // checked against the keys saved on the SSH key.
+  const registersHostKey =
+    asked.some((field) => field.key === 'host_key_source') &&
+    offer.values.host_key_source === 'registration';
+  const canObserve = mode === 'attach' && provider.capabilities.import;
+
+  function added(operation: ComputeOperation, left: AbortSignal | undefined) {
+    forgetDraft();
+    if (!left?.aborted) onOperation(operation, true);
+  }
+
+  async function send(shown: ServerOffer) {
+    const left = stay.current?.signal;
     const action = observeOnly ? 'import' : 'deploy';
-    const requestId = requestIds.current[action] ?? crypto.randomUUID();
-    requestIds.current[action] = requestId;
-    let readingFields = true;
-    let submitted = false;
+    // Kept after an ambiguous network result; repeated submits use the same intent.
+    const requestId = latest.current.requests[action] ?? crypto.randomUUID();
+    edit({ requests: { ...latest.current.requests, [action]: requestId } });
+    const body = requestOf(shown, draft, requestId);
+    refuseChanged(shown, serverOffer(await reread(), draft), label);
+    if (left?.aborted) return;
+    accept();
+    // Sending a request ID again recovers its server without checking the machine again: the first
+    // send may already hold the setup a new check would need.
+    if (!cloud && !observeOnly && latest.current.sent !== requestId) {
+      setChecking(true);
+      const failed = await checkBeforeAdding(body, left);
+      if (left?.aborted) return;
+      setChecking(false);
+      if (failed) {
+        setFailedCheck(failed);
+        return;
+      }
+    }
+    edit({ sent: requestId });
     try {
-      if (!observeOnly && !deploymentConfigured) {
-        throw new Error('Prepare servers first.');
-      }
-      const configuration = parseFields(fields, values);
-      const storagePath =
-        observeOnly || preparedStorage ? undefined : parseSandboxStoragePath(sandboxStoragePath);
-      readingFields = false;
-      // An existing machine names no key: it signs in with the one SSH key.
-      const connectionId = cloud ? chosen(provider) : undefined;
-      const body: ServerRequest = {
-        request_id: requestId,
-        name,
-        provider_id: provider.id,
-        mode,
-        ...(connectionId ? { connection_id: connectionId } : {}),
-        configuration,
-        ...(storagePath ? { sandbox_storage_path: storagePath } : {}),
-      };
-      if (!cloud && !observeOnly && sentRequest.current !== requestId) {
-        setChecking(true);
-        const failed = await checkBeforeAdding(body);
-        setChecking(false);
-        if (failed) {
-          setFailedCheck(failed);
-          return;
-        }
-      }
-      submitted = true;
-      sentRequest.current = requestId;
       const { operation } = await (observeOnly ? importComputeResource : createComputeServer)(body);
-      onOperation(operation, true);
-    } catch (error) {
+      added(operation, left);
+    } catch (cause) {
       // A lost response does not justify creating a second resource. Ask by the
       // stable request ID before allowing a retry with the same payload.
-      try {
-        const recovered = submitted ? await getComputeOperations(requestId) : { operations: [] };
-        const operation = recovered.operations.find((item) => item.request_id === requestId);
-        if (operation) {
-          onOperation(operation, true);
-          return;
-        }
-      } catch {
-        /* The same request ID remains available for reconciliation. */
-      }
-      const message = getErrorMessage(error);
-      if (readingFields && error instanceof ProviderFieldError) {
+      const found = await getComputeOperations(requestId).catch(() => null);
+      const operation = found?.operations.find((item) => item.request_id === requestId);
+      if (!operation) throw cause;
+      added(operation, left);
+    }
+  }
+
+  async function submit(shown: ServerOffer) {
+    if (busy) return;
+    setBusy(true);
+    forgetAnswers();
+    try {
+      await send(shown);
+    } catch (cause) {
+      const message = getErrorMessage(cause);
+      if (cause instanceof ProviderFieldError) {
         // The field takes the focus, which it cannot while it is folded away.
-        if (advancedFields.some(({ key }) => key === error.field)) setMoreOpen(true);
-        setFieldErrors({ [error.field]: message });
+        if (advancedFields.some(({ key }) => key === cause.field)) edit({ moreOpen: true });
+        setFieldErrors({ [cause.field]: message });
       } else setError(message);
     } finally {
       setBusy(false);
@@ -446,31 +438,31 @@ export default function AddComputeServer({
     }
   }
 
-  const choose = (next: ComputeProvider) => {
-    setProviderId(next.id);
-    setMode(firstMode(next));
-    setObserveOnly(false);
-    setValues(initialFields(next.fields));
-    setAccount(credentialChoice('', accountsOf(next)));
-  };
   const providerFields = (group: ComputeField[]) => (
-    <ProviderFields fields={group} values={values} onChange={setValues} errors={fieldErrors} />
+    <ProviderFields
+      fields={group}
+      values={offer.values}
+      onChange={(next) =>
+        fill({
+          values: Object.fromEntries(
+            Object.entries(next).filter(
+              ([key, value]) => key in draft.values || value !== offer.values[key],
+            ),
+          ),
+        })
+      }
+      errors={fieldErrors}
+    />
   );
-  const blocked =
-    settingsMissing || (cloud && accounts.length === 0) || (!observeOnly && !deploymentConfigured);
-
-  if (!provider)
-    return <Notice error>No way to add a server is turned on for this deployment.</Notice>;
   return (
     <div className="max-w-[736px] space-y-9">
       {neededFirst?.({ provider, observeOnly })}
       <form
         ref={form}
         onInvalid={revealInvalidControl}
-        onChange={changed}
         onSubmit={(event) => {
           event.preventDefault();
-          void submit();
+          void submit(offer);
         }}
       >
         <fieldset disabled={busy} className="m-0 mb-8 min-w-0 space-y-9 border-0 p-0">
@@ -481,15 +473,14 @@ export default function AddComputeServer({
                 layout="fill"
                 name="provider"
                 label="Where"
-                items={providers.map(({ id, label }) => ({
+                items={providers.map(({ id, label: name }) => ({
                   value: id,
-                  label: id === OWN_SERVER ? 'Own server' : label,
+                  label: id === OWN_SERVER ? 'Own server' : name,
                 }))}
                 value={provider.id}
-                onChange={(id) => {
-                  const next = providers.find((item) => item.id === id);
-                  if (next) choose(next);
-                }}
+                onChange={(id) =>
+                  fill({ providerId: id, mode: null, observeOnly: false, values: {}, account: '' })
+                }
               />
             </Row>
             {provider.modes.length > 1 && (
@@ -504,10 +495,7 @@ export default function AddComputeServer({
                     { value: 'attach' as const, label: 'One I have' },
                   ]}
                   value={mode}
-                  onChange={(next) => {
-                    setMode(next);
-                    setObserveOnly(false);
-                  }}
+                  onChange={(next) => fill({ mode: next, observeOnly: false })}
                 />
               </Row>
             )}
@@ -515,33 +503,32 @@ export default function AddComputeServer({
               <input
                 className={inputClass}
                 required
-                value={name}
+                value={draft.name}
                 autoComplete="off"
-                onChange={(event) => setName(event.target.value)}
+                onChange={(event) => fill({ name: event.target.value })}
               />
             </FormField>
             {cloud && (
               <AccountField
                 provider={provider}
-                saved={accounts}
-                value={accountId}
-                onChange={(id) => {
-                  setAccount(id);
-                  changed();
-                }}
+                saved={offer.accounts}
+                account={offer.account}
+                state={accountState}
+                onChange={(account) => fill({ account })}
               />
             )}
-            {providerFields(resourceFields)}
-            {providerFields(templateFields)}
-            {!observeOnly && providerFields(accessFields)}
+            {providerFields(mainFields.filter((field) => !field.section))}
+            {providerFields(mainFields.filter((field) => field.section === 'template'))}
+            {!observeOnly &&
+              providerFields(mainFields.filter((field) => field.section === 'access'))}
             {!observeOnly && (
               <SandboxStorage
-                prepared={preparedStorage}
-                value={sandboxStoragePath}
-                onChange={setSandboxStorageInput}
+                prepared={offer.preparedFolder}
+                value={offer.folder}
+                onChange={(folder) => fill({ folder })}
                 error={fieldErrors.sandbox_storage_path}
                 about={
-                  providerId === 'cloudlab' && mode === 'provision'
+                  provider.id === 'cloudlab' && mode === 'provision'
                     ? ` CloudLab’s small-lan profile mounts its data disk at ${CLOUDLAB_DATA_MOUNT}.`
                     : ''
                 }
@@ -549,9 +536,14 @@ export default function AddComputeServer({
             )}
           </Section>
           {cloud ? (
-            <FromSettings provider={provider} fields={providerSettings} signIn={signIn} />
+            <FromSettings
+              provider={provider}
+              fields={offer.saved}
+              signIn={signIn}
+              changed={changedSettings}
+            />
           ) : (
-            <KeyToInstall sshKey={signIn.key} />
+            <KeyToInstall sshKey={signIn.key} changed={changedSettings.includes(SIGN_IN_KEY)} />
           )}
           <CredentialNotes
             selected={signIn.key}
@@ -562,8 +554,8 @@ export default function AddComputeServer({
             <Disclosure
               summary="More options"
               summaryClassName="text-sm font-medium text-foreground"
-              open={moreOpen}
-              onOpenChange={setMoreOpen}
+              open={draft.moreOpen}
+              onOpenChange={(moreOpen) => edit({ moreOpen })}
             >
               <div className="mt-1">
                 {canObserve && (
@@ -571,7 +563,7 @@ export default function AddComputeServer({
                     label="Only list it"
                     about="Nothing is installed, and it cannot run sandboxes."
                     checked={observeOnly}
-                    onChange={(event) => setObserveOnly(event.target.checked)}
+                    onChange={(event) => fill({ observeOnly: event.target.checked })}
                   />
                 )}
                 {providerFields(advancedFields)}
@@ -585,10 +577,17 @@ export default function AddComputeServer({
         </Notice>
         {/* Outside the fieldset: disabled with the fields, the button pressed would lose focus. */}
         <div className="flex justify-end gap-2 border-t border-border pt-4">
-          <Link href={SERVERS_HREF} className={buttonClass('ghost')}>
+          <Link
+            href={SERVERS_HREF}
+            className={buttonClass('ghost')}
+            onNavigate={() => {
+              stay.current?.abort();
+              forgetDraft();
+            }}
+          >
             Cancel
           </Link>
-          <Button type="submit" look="primary" disabled={blocked} busy={busy}>
+          <Button type="submit" look="primary" disabled={offer.blocked} busy={busy}>
             {submitLabel({ busy, checking, observeOnly, mode, cloud })}
           </Button>
         </div>
