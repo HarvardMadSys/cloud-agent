@@ -25,7 +25,6 @@ from dataclasses import dataclass
 from typing import TYPE_CHECKING
 
 from cloud_agent import settings
-from cloud_agent.accounts.delivery import DeliveryMailer
 from cloud_agent.application.account_broadcasts import BROADCAST_INTERVAL_S
 from cloud_agent.application.owner_termination import ENFORCEMENT_INTERVAL_S
 from cloud_agent.bootstrap.background_loops import Loop
@@ -80,8 +79,7 @@ class MainNeeds(ListenerNeeds):
 
     owners: LocalOwnerDirectory
     github_app: GitHubAppSource
-    #: ``None`` sends account mail by the transport that the settings select.
-    mailer: AccountMailer | None
+    mailer: AccountMailer
     mcp_catalog: McpCatalog
     compute_worker: ComputeResourceWorker
     profiling_policy_worker: profiling_control.ProfilingPolicyWorker
@@ -240,7 +238,7 @@ MAIN_LOOPS: tuple[Loop[MainNeeds], ...] = (
     ),
     Loop(
         name="account_broadcast_task",
-        run=lambda needs: run_account_broadcasts(needs.storage, needs.mailer or DeliveryMailer()),
+        run=lambda needs: run_account_broadcasts(needs.storage, needs.mailer),
         interval=BROADCAST_INTERVAL_S,
         stop_place=21,
         shares="the few threads that hand mail to its server (`accounts.mail_threads`)",

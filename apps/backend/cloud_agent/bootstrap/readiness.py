@@ -11,7 +11,7 @@ from __future__ import annotations
 
 import asyncio
 import time
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Final
 
 from cloud_agent.logging_utils import get_logger
 
@@ -21,6 +21,7 @@ if TYPE_CHECKING:
     import asyncpg
 
     from cloud_agent.bootstrap.background_loops import BackgroundLoops
+    from cloud_agent.workers.process_services import ReadinessCheck
 
 logger = get_logger("cloud_agent.app")
 
@@ -43,12 +44,12 @@ LONGEST_WITHOUT_A_SUCCESSFUL_PASS_S = {
 }
 ESSENTIAL_LOOPS = frozenset(LONGEST_WITHOUT_A_SUCCESSFUL_PASS_S)
 
-DATABASE = "database"
-BACKGROUND_LOOPS = "background_loops"
+DATABASE: Final = "database"
+BACKGROUND_LOOPS: Final = "background_loops"
 #: The host and worker signing key is empty, so every claim is refused and no turn
 #: can start. A deployment rolled out without ``deploy.sh``, whose readiness command
 #: refuses this, ran no turn for 57 hours with nothing failing here (#1532).
-EXECUTION = "execution"
+EXECUTION: Final = "execution"
 
 
 def unconfigured_execution() -> list[str]:
@@ -93,7 +94,7 @@ class Readiness:
         self._probe_ended = 0.0
         self._reported: tuple[str, ...] = ()
 
-    async def failed_checks(self) -> tuple[str, ...]:
+    async def failed_checks(self) -> tuple[ReadinessCheck, ...]:
         """The checks that fail now; empty when the control plane is ready."""
         answers = await self._database_answers()
         # Not merely alive: a loop that crashes on every pass is, between passes, and so is one
@@ -106,7 +107,7 @@ class Readiness:
             if name in running and running[name].since_success_s > longest
         )
         unconfigured = sorted(self._unconfigured())
-        failed = (
+        failed: tuple[ReadinessCheck, ...] = (
             *(() if answers else (DATABASE,)),
             *((BACKGROUND_LOOPS,) if stopped or failing else ()),
             *((EXECUTION,) if unconfigured else ()),
