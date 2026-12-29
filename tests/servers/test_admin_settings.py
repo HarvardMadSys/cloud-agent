@@ -212,16 +212,28 @@ async def test_partial_update_preserves_values_applies_locally_and_audits_safely
     assert "encrypted-replacement" not in response.text + repr(audit.calls)
 
 
-async def test_a_long_text_is_audited_by_its_start_and_length(settings_api) -> None:
+async def test_a_long_text_is_audited_so_that_every_change_of_it_shows(settings_api) -> None:
     client, repository, audit, _, _ = settings_api
-    for text in ("a" * 50_000, "b" * 40_000):
+    for text in ("a" * 50_000, "a" * 49_999 + "b"):
         response = await client.put(
             "/admin/agent/settings", headers=ADMIN, json={"settings": {"name": text}}
         )
         assert response.json()["values"]["name"] == repository.values["name"] == text
+    change = audit.calls[1]["details"]["changes"]["name"]
+    assert change["previous"] != change["value"]
+    for recorded in change.values():
+        assert recorded.startswith("a" * 4096 + "… (50,000 characters, SHA-256 ")
+        assert len(recorded) < 4200
+
+
+async def test_a_list_of_usual_length_is_audited_in_full(settings_api) -> None:
+    client, _, audit, _, _ = settings_api
+    addresses = ",".join(f"person{number}@example.edu" for number in range(100))
+    for text in (addresses, f"{addresses},new@example.edu"):
+        await client.put("/admin/agent/settings", headers=ADMIN, json={"settings": {"name": text}})
     assert audit.calls[1]["details"]["changes"]["name"] == {
-        "previous": "a" * 1000 + "… (50,000 characters)",
-        "value": "b" * 1000 + "… (40,000 characters)",
+        "previous": addresses,
+        "value": f"{addresses},new@example.edu",
     }
 
 

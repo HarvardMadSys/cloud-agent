@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import hashlib
 from typing import TYPE_CHECKING, Any, Protocol
 
 from fastapi import APIRouter, Depends, HTTPException, Request, Response
@@ -59,8 +60,8 @@ def _settings_view(revision: int, encoded: Any) -> dict[str, Any]:
     return view
 
 
-#: The most characters of one value an audit entry repeats.
-_AUDITED_CHARS = 1000
+#: A longer text is audited by this many of its first characters, its length and a hash.
+_AUDITED_CHARS = 4096
 
 
 def _refuse_managed(changes: dict[str, Any]) -> None:
@@ -87,10 +88,14 @@ async def _refuse_unreachable_webhook(changes: dict[str, Any]) -> None:
 
 
 def _audited(value: Any) -> Any:
-    """``value`` as the audit entry records it: a long text by its start and its length."""
+    """``value`` as the audit entry records it: a long text shortened.
+
+    The hash tells apart two texts that differ only in what is left out.
+    """
     if not isinstance(value, str) or len(value) <= _AUDITED_CHARS:
         return value
-    return f"{value[:_AUDITED_CHARS]}… ({len(value):,} characters)"
+    digest = hashlib.sha256(value.encode()).hexdigest()[:16]
+    return f"{value[:_AUDITED_CHARS]}… ({len(value):,} characters, SHA-256 {digest})"
 
 
 def _no_store(response: Response) -> None:
