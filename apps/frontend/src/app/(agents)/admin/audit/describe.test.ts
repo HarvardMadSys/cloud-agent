@@ -230,6 +230,7 @@ describe('describeAuditEntry', () => {
     );
     expect(said('agent.compute.allocation.policy')).toBe('Changed a server’s lease policy');
     expect(said('agent.compute.cloudlab_defaults.set')).toBe('Changed CloudLab defaults');
+    expect(said('agent.settings.test_alert')).toBe('Sent a test alert');
     expect(said('agent.compute.chameleon_defaults.set')).toBe('Changed Chameleon defaults');
   });
 

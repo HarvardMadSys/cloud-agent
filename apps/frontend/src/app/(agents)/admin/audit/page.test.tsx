@@ -271,6 +271,40 @@ describe('admin Audit log', () => {
     expect(screen.getByText('Resumed new work on runner-b')).toBeInTheDocument();
   });
 
+  it('counts the last hours from the newest read, in later pages and in the export too', async () => {
+    const start = Date.now();
+    const hours = (count: number) =>
+      vi.spyOn(Date, 'now').mockReturnValue(start + count * 3_600_000);
+    const dayBefore = (count: number) => new Date(start + (count - 24) * 3_600_000).toISOString();
+    const more = () => fireEvent.click(screen.getByRole('button', { name: 'Show more entries' }));
+    hours(0);
+    search.value = 'period=24h';
+    list.mockImplementation(async (query) => page([entry(query?.before ? 4 : 5)], 5));
+    render(<AdminAuditLogPage />);
+    await screen.findByText('Paused new work on runner-b');
+
+    hours(30);
+    more();
+    const asked = { ...FIRST, since: dayBefore(0), before: 5 };
+    await waitFor(() => expect(list).toHaveBeenLastCalledWith(asked, expect.anything()));
+
+    fireEvent.click(screen.getByRole('button', { name: /^Refresh/ }));
+    const again = { ...FIRST, since: dayBefore(30) };
+    await waitFor(() => expect(list).toHaveBeenLastCalledWith(again, expect.anything()));
+    await waitFor(() => expect(records()).toHaveLength(1));
+    hours(40);
+    more();
+    const later = { ...again, before: 5 };
+    await waitFor(() => expect(list).toHaveBeenLastCalledWith(later, expect.anything()));
+    await waitFor(() => expect(records()).toHaveLength(2));
+
+    list.mockResolvedValue(page([entry(5)]));
+    fireEvent.click(screen.getByRole('button', { name: 'Export' }));
+    fireEvent.click(screen.getByRole('menuitem', { name: 'Export CSV' }));
+    await screen.findByText(/Exported 1 row/);
+    expect(list).toHaveBeenLastCalledWith({ ...again, limit: 100 }, expect.anything());
+  });
+
   it('opens an entry with everything recorded about it, and keeps it in the address', async () => {
     list.mockResolvedValue(
       page([
@@ -346,6 +380,27 @@ describe('admin Audit log', () => {
       expect(await screen.findByRole('dialog', { name: 'Forgot runner-b' })).toBeVisible();
       expect(list).toHaveBeenCalledWith(alone, expect.anything());
       expect(list).toHaveBeenCalledWith({ ...FIRST, category: 'accounts' }, expect.anything());
+    });
+
+    it('names what it was about, and gives the focus to the first row once closed', async () => {
+      search.value = 'entry=7';
+      const about = { target_type: 'account', target_id: 'acct-7', target_label: 'Kit Rowan' };
+      answer(page([entry(7, about)]));
+      render(<AdminAuditLogPage />);
+      await screen.findByRole('dialog', { name: 'Paused new work on runner-b' });
+      expect(fact('On')).toHaveTextContent('Kit Rowan');
+      expect(fact('On')).toHaveTextContent('account acct-7');
+      fireEvent.click(screen.getByRole('button', { name: 'Close' }));
+      expect(screen.getByRole('button', { name: /^Paused new work/ })).toHaveFocus();
+    });
+
+    it('gives the focus to the heading where the list has no rows', async () => {
+      search.value = 'entry=7';
+      list.mockImplementation(async (query) => page(query?.limit === 1 ? [entry(7)] : []));
+      render(<AdminAuditLogPage />);
+      await screen.findByRole('dialog', { name: 'Paused new work on runner-b' });
+      fireEvent.click(screen.getByRole('button', { name: 'Close' }));
+      expect(screen.getByRole('heading', { name: 'Audit log' })).toHaveFocus();
     });
 
     it('says when the log has no such entry', async () => {
@@ -729,6 +784,23 @@ describe('admin Audit log', () => {
       expect(window.location.search).toBe('');
     });
 
+    it('clear the one account too, which Back returns to with the rest', async () => {
+      search.value = 'user=acct-7&actors=all&q=runner';
+      window.history.replaceState(null, '', `/admin/audit?${search.value}`);
+      render(<AdminAuditLogPage />);
+      await screen.findByText('No entries match');
+      fireEvent.click(screen.getAllByRole('button', { name: 'Clear filters' })[0]);
+      await waitFor(() => expect(list).toHaveBeenLastCalledWith(FIRST, expect.anything()));
+      expect(window.location.search).toBe('');
+      expect(screen.queryByText('Only about')).not.toBeInTheDocument();
+
+      window.history.back();
+      expect(await screen.findByText('Only about')).toBeVisible();
+      expect(window.location.search).toBe('?user=acct-7&actors=all&q=runner');
+      expect(screen.getByRole('searchbox', { name: 'Search' })).toHaveValue('runner');
+      expect(screen.getByRole('button', { name: 'Remove the filter Automation' })).toBeVisible();
+    });
+
     it('read a day range given backwards forwards', async () => {
       search.value = 'from=2026-12-20&to=2026-12-01';
       render(<AdminAuditLogPage />);
@@ -986,16 +1058,21 @@ describe('admin Audit log', () => {
     });
 
     it('is given up for good when other rows are asked for', async () => {
-      list.mockImplementation(async (query) =>
-        query?.limit === 100 ? new Promise(() => undefined) : page([entry(1)]),
-      );
+      let signal: AbortSignal | undefined;
+      list.mockImplementation(async (query, asked) => {
+        if (!query?.limit) return page([entry(1)]);
+        signal = asked;
+        return new Promise(() => undefined);
+      });
       render(<AdminAuditLogPage />);
       await screen.findByText('Paused new work on runner-b');
       const button = screen.getByRole('button', { name: 'Export' });
       fireEvent.click(button);
       fireEvent.click(screen.getByRole('menuitem', { name: 'Export CSV' }));
       expect(screen.getByText(/Reading rows/)).toBeVisible();
+      expect(signal?.aborted).toBe(false);
       fireEvent.click(screen.getByRole('button', { name: 'Settings' }));
+      expect(signal?.aborted).toBe(true);
       expect(screen.queryByText(/Reading rows/)).not.toBeInTheDocument();
       fireEvent.click(screen.getByRole('button', { name: 'All' }));
       expect(screen.queryByText(/Reading rows/)).not.toBeInTheDocument();

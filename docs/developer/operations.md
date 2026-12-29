@@ -1122,6 +1122,9 @@ Grok Build leaves the subagents it runs in the background out of what it reports
 and Antigravity leaves out all of its subagents. What these two spend by
 themselves between two runs is not counted either.
 
+OpenCode and Kilo figures include the requests of the subagents that the main
+conversation starts. Requests of a subagent's own subagents are not counted.
+
 ### The admin Usage page
 
 **Admin → Usage** reads `GET /admin/agent/usage`. Beside the reported tokens it
