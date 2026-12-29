@@ -115,7 +115,7 @@ export interface ApiSchemas {
     limit: number | null;
     mode: 'default' | 'unlimited' | 'limited';
   };
-  /** The account's cap on running turns: the deployment's, none, or a number of its own. */
+  /** A new cap on running turns, at the version the administrator read. */
   AccountRunningTurnsRequest: {
     expected_version: number;
     limit?: number | null;
@@ -126,6 +126,15 @@ export interface ApiSchemas {
     id: string;
     name: string;
     role: 'owner' | 'admin' | 'member';
+  };
+  /** An account's limit and notes, saved together or not at all. One left out stays. */
+  AccountValuesRequest: {
+    admin_note?: string | null;
+    expected_version: number;
+    /** Why, for the audit record */
+    note?: string | null;
+    running_turns?: ApiSchemas['RunningTurnsCap'] | null;
+    suspension_message?: string | null;
   };
   /** Atomically replace the expected drain owner with a new opaque owner. */
   AcquireHostDrainFenceRequest: {
@@ -5165,6 +5174,11 @@ export interface ApiSchemas {
     observed_through_ms?: number | null;
     state: 'collecting' | 'final' | 'interrupted';
     storage_io: ApiSchemas['ResourceMetricBrief'];
+  };
+  /** An account's cap on running turns: the deployment's, none, or a number of its own. */
+  RunningTurnsCap: {
+    limit?: number | null;
+    mode: 'default' | 'unlimited' | 'limited';
   };
   /** Compare-and-swap the current runtime selection. */
   RuntimeRefreshInput: {
