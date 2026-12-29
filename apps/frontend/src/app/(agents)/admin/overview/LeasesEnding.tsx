@@ -6,11 +6,11 @@ import { Bone } from '@/components/ui/Bone';
 import { EmptyState } from '@/components/ui/EmptyState';
 import type { ComputeOperation } from '@/lib/api/compute';
 
+import { leaseNeedsAttention, leaseOutlook, type LeaseOutlook } from '../hosts/lease';
 import { SERVERS_HREF, serverHref } from '../serverName';
 import { timeTitle } from '../shared';
 import { OverviewPart } from './OverviewPart';
 import { DAY_MS, leaseLeft, leaseWeeks, soonestLeases } from './present';
-import { leaseNeedsAttention, leaseOutlook, type LeaseOutlook } from './serverAttention';
 import type { OverviewServer, OverviewServers } from './servers';
 import type { PartRead } from './useOverview';
 
@@ -50,10 +50,6 @@ export function LeasesEnding({
   );
 }
 
-/** A renewal may have been refused, which only the operations tell. */
-const known = (outlook: LeaseOutlook, read: boolean) =>
-  outlook === 'renews' && !read ? null : outlook;
-
 type Lease = OverviewServer & { expiresAt: string };
 
 /** Each lease is a bar from today to its end, all on one axis with a line for each week. */
@@ -79,7 +75,7 @@ function Leases({
           <LeaseRow
             key={lease.key}
             lease={lease}
-            outlook={known(leaseOutlook(lease, operations ?? [], now), operations !== null)}
+            outlook={lease.allocation && leaseOutlook(lease.allocation, operations, now)}
             weeks={weeks}
             now={now}
           />
@@ -104,7 +100,7 @@ function LeaseRow({
 }) {
   const left = Date.parse(expiresAt) - now;
   const share = Math.min(1, Math.max(0, left / (weeks * 7 * DAY_MS)));
-  const act = outlook !== null && leaseNeedsAttention(outlook, left);
+  const act = leaseNeedsAttention(outlook, left);
   return (
     <li className={`relative ${ROW}`}>
       <Link
