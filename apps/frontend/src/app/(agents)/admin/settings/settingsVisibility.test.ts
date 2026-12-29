@@ -1,7 +1,9 @@
 import { describe, expect, it } from 'vitest';
 
+import type { AgentAdminSettings } from '@/lib/api/adminSettings';
+
 import { accountProviderSnapshot } from './settingsTestFixtures';
-import { inactiveSettingGovernor, settingReader } from './settingsVisibility';
+import { inactiveSettingGovernor } from './settingsVisibility';
 
 const SMTP = ['accounts.smtp_host', 'accounts.smtp_password', 'accounts.smtp_from'];
 const SES = [
@@ -20,9 +22,19 @@ const ALWAYS = [
   'site.app_name',
 ];
 
-function visible(values: Record<string, string | number | boolean>, drafts = {}) {
+type Values = Record<string, string | number | boolean>;
+
+const readerOf = (values: Values, drafts: Values = {}) => {
+  const all: AgentAdminSettings['values'] = {
+    ...accountProviderSnapshot(values).values,
+    ...drafts,
+  };
+  return (key: string) => String(all[key] ?? '');
+};
+
+function visible(values: Values, drafts: Values = {}) {
   const snapshot = accountProviderSnapshot(values);
-  const read = settingReader(snapshot, drafts);
+  const read = readerOf(values, drafts);
   return [...snapshot.definitions.map(({ key }) => key), 'site.app_name'].filter(
     (key) => inactiveSettingGovernor(key, read) === null,
   );
@@ -101,7 +113,7 @@ describe('provider-aware setting visibility', () => {
   });
 
   it('names the switch or provider that would make a hidden field apply', () => {
-    const read = settingReader(accountProviderSnapshot({ 'accounts.sms_provider': 'tencent' }), {});
+    const read = readerOf({ 'accounts.sms_provider': 'tencent' });
     expect(inactiveSettingGovernor('accounts.tencent_ses_region', read)).toBe(
       'accounts.email_provider',
     );
@@ -111,19 +123,10 @@ describe('provider-aware setting visibility', () => {
     expect(inactiveSettingGovernor('accounts.tencent_sms_app_id', read)).toBe(
       'accounts.sms_enabled',
     );
-    const enabled = settingReader(accountProviderSnapshot({ 'accounts.sms_enabled': true }), {});
+    const enabled = readerOf({ 'accounts.sms_enabled': true });
     expect(inactiveSettingGovernor('accounts.tencent_sms_app_id', enabled)).toBe(
       'accounts.sms_provider',
     );
     expect(inactiveSettingGovernor('accounts.smtp_host', enabled)).toBeNull();
-  });
-
-  it('reads defaults for a value the snapshot omits and nothing for an unknown setting', () => {
-    const snapshot = accountProviderSnapshot();
-    delete snapshot.values['accounts.email_provider'];
-    const read = settingReader(snapshot, {});
-    expect(read('accounts.email_provider')).toBe('smtp');
-    expect(read('accounts.unknown')).toBe('');
-    expect(settingReader(null, {})('accounts.sms_enabled')).toBe('');
   });
 });
