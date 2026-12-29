@@ -11883,10 +11883,11 @@ msgstr ""
 msgid ""
 "**What the relay holds at once is bounded.** Every turn's requests pass "
 "through the one `model-relay` process, so what a single sandbox can make "
-"it hold is capped (`relays/limits.py`):"
+"it hold is capped (`relays/limits.py` and `relays/model/limits.py`):"
 msgstr ""
 "**中继同时持有的内容有上限**。所有轮次的请求都经过同一个 `model-relay` "
-"进程，所以单个沙箱能让它持有多少内容是有上限的（`relays/limits.py`）："
+"进程，所以单个沙箱能让它持有多少内容是有上限的（`relays/limits.py` "
+"和 `relays/model/limits.py`）："
 
 #: ../developer/operations.md:5334
 msgid ""

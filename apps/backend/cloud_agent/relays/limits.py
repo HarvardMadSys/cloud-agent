@@ -1,11 +1,8 @@
-"""What the model relay holds at once: requests in flight, the bodies it read, and their decoding.
+"""What one relay holds at once: its requests in flight, and the bodies it read.
 
-The MCP relay counts its own requests and bodies with the same :class:`RelayLimits`.
-
-A request past a bound is answered at once, with a time to try again. Requests are counted
-before the placeholder's turn is looked up or any body is read; body bytes until handed to the
-provider. Per process and in memory, like ``api._stream_slots``: what is protected is this
-process's memory and event loop.
+A request past a bound is answered at once, with a time to try again: none waits for a place. Each
+relay names its own bounds, and takes a place before it reads any of a body. Per process and in
+memory, like ``api._stream_slots``: what is protected is this process's memory and event loop.
 """
 
 from __future__ import annotations
@@ -14,41 +11,21 @@ import asyncio
 from collections import Counter
 from typing import TYPE_CHECKING
 
-from cloud_agent.application.process_lane import LaneFailed as ReadFailed, ProcessLane
-from cloud_agent.domain.model_request import read_model_request
-
 if TYPE_CHECKING:
-    from collections.abc import Callable, Hashable
-
-    from cloud_agent.domain.model_request import ModelRequest
+    from collections.abc import Hashable
 
 #: Requests one residency may have in flight: room for a CLI's ten or so subagents, a small
 #: share of :data:`MAX_IN_FLIGHT`.
 RESIDENCY_MAX_IN_FLIGHT = 32
-#: Requests the process may have in flight: as many as it keeps connections to providers, so
-#: that none waits for one.
+#: Requests the process may have in flight: as many as it keeps connections upstream, so that none
+#: waits for one.
 MAX_IN_FLIGHT = 1000
-#: The largest request body forwarded: the Messages API takes up to 32 MB.
-MAX_BODY_BYTES = 32 * 1024 * 1024
-#: Body bytes one residency may hold at once.
-RESIDENCY_MAX_BODY_BYTES = 2 * MAX_BODY_BYTES
+#: Body bytes one residency may hold at once: two of the largest that the model relay takes.
+RESIDENCY_MAX_BODY_BYTES = 64 * 1024 * 1024
 #: Body bytes the process may hold at once.
-MAX_BODY_BYTES_HELD = 32 * MAX_BODY_BYTES
-#: How long a body may take to arrive: carries the largest at about two megabits a second.
-BODY_DEADLINE_S = 120.0
-#: A body no larger is decoded on the event loop: about a millisecond at worst.
-INLINE_READ_BYTES = 16 * 1024
-#: A larger body is decoded in a lane of its own, so another residency's usual ones never wait for
-#: it. The slowest shapes of a body this size decode in under half a second.
-LARGE_READ_BYTES = 4 * 1024 * 1024
-#: How long the lane may spend on one body; the slowest shapes of the largest body decode in
-#: under three seconds.
-READ_DEADLINE_S = 30.0
-#: Long enough for one of the residency's calls to end.
+MAX_BODY_BYTES_HELD = 1024 * 1024 * 1024
+#: Long enough for one of the residency's requests to end.
 RETRY_AFTER_S = 5
-
-
-__all__ = ["ReadFailed", "ReadLane", "RelayBusy", "RelayLimits", "RelaySlot"]
 
 
 class RelayBusy(Exception):
@@ -60,28 +37,8 @@ class RelayBusy(Exception):
         self.message = message
 
 
-class ReadLane(ProcessLane["bytes", "ModelRequest"]):
-    """One process request bodies are decoded in, one at a time, started when first needed.
-
-    A process, not a thread: decoding JSON holds the interpreter lock, and a 32 MB body of empty
-    arrays stopped the event loop for over a second.
-    """
-
-    def __init__(
-        self,
-        *,
-        reader: Callable[[bytes], ModelRequest] = read_model_request,
-    ) -> None:
-        """Start nothing until a body needs it; ``reader``, a module's own function, decodes."""
-        super().__init__(reader, deadline_s=READ_DEADLINE_S)
-
-    async def read(self, body: bytes) -> ModelRequest:
-        """What the relay needs of ``body``, decoded in the lane's process."""
-        return await self.run(body)
-
-
 class _Residency:
-    """One residency's share: its requests in flight, its body bytes and its turn in the lane."""
+    """One residency's share: its requests in flight, its body bytes, and whose turn it is."""
 
     __slots__ = ("held", "in_flight", "reading")
 
@@ -132,17 +89,13 @@ class RelaySlot:
         """Count ``size`` bytes more than are counted now, or refuse them."""
         self.hold(self._held + size)
 
-    async def read(self, body: bytes) -> ModelRequest:
-        """What the relay needs of this request's ``body``."""
-        if len(body) <= self._limits.inline_read_bytes:
-            return read_model_request(body)
-        limits = self._limits
-        lane = limits.lane if len(body) <= limits.large_read_bytes else limits.large_lane
-        async with self._residency.reading:
-            return await lane.read(body)
+    @property
+    def alone(self) -> asyncio.Lock:
+        """What one request of the residency holds at a time, as :meth:`take_turn` does."""
+        return self._residency.reading
 
     def sent(self) -> None:
-        """The body has been handed to the provider: it is no longer held here."""
+        """The body has been handed on: it is no longer held here."""
         self._residency.held -= self._held
         self._limits.held -= self._held
         self._held = 0
@@ -168,31 +121,20 @@ class RelayLimits:
     def __init__(
         self,
         *,
-        name: str = "model",
+        name: str,
         per_residency: int = RESIDENCY_MAX_IN_FLIGHT,
         total: int = MAX_IN_FLIGHT,
         per_person: int | None = None,
         residency_body_bytes: int = RESIDENCY_MAX_BODY_BYTES,
         body_bytes: int = MAX_BODY_BYTES_HELD,
-        inline_read_bytes: int = INLINE_READ_BYTES,
-        large_read_bytes: int = LARGE_READ_BYTES,
-        lane: ReadLane | None = None,
-        large_lane: ReadLane | None = None,
     ) -> None:
-        """Start with nothing in flight; a test passes smaller limits, or its own lanes.
-
-        ``name`` is the relay a refusal names.
-        """
+        """Start with nothing in flight; ``name`` is the relay a refusal names."""
         self.name = name
         self.per_residency = per_residency
         self.total = total
         self.per_person = per_person
         self.residency_body_bytes = residency_body_bytes
         self.body_bytes = body_bytes
-        self.inline_read_bytes = inline_read_bytes
-        self.large_read_bytes = large_read_bytes
-        self.lane = lane if lane is not None else ReadLane()
-        self.large_lane = large_lane if large_lane is not None else ReadLane()
         self.in_flight = 0
         self.held = 0
         self._residencies: dict[Hashable, _Residency] = {}
@@ -224,11 +166,6 @@ class RelayLimits:
         if person is not None:
             self._people[person] += 1
         return RelaySlot(self, key, residency, person)
-
-    def close(self) -> None:
-        """End the lanes' processes; nothing else is held past a request."""
-        self.lane.close()
-        self.large_lane.close()
 
     def _leave(self, key: Hashable, residency: _Residency, person: str | None) -> None:
         residency.in_flight -= 1

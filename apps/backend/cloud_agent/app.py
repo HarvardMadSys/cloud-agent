@@ -452,6 +452,7 @@ def create_model_relay_app() -> FastAPI:
     from cloud_agent.relays.model import relay as model_relay
     from cloud_agent.relays.model.charges import HoldRequests
     from cloud_agent.relays.model.key_checks import KeyChecks
+    from cloud_agent.relays.model.refusals import database_unavailable_response
     from cloud_agent.relays.model.services import ModelRelayServices
 
     @asynccontextmanager
@@ -488,7 +489,7 @@ def create_model_relay_app() -> FastAPI:
     # A model's answer cut short must not look complete, so no stream is ended cleanly.
     app.add_middleware(
         DatabaseUnavailableGuard,
-        answer=model_relay.database_unavailable_response,
+        answer=database_unavailable_response,
         resumable_streams=False,
     )
     app.add_middleware(RequestLogContext)

@@ -51,12 +51,8 @@ from cloud_agent.mcp.resources import (
 from cloud_agent.mcp.runtime import get_host as _host
 from cloud_agent.memory import memory_tool
 from cloud_agent.providers import web_search
-from cloud_agent.relays.limits import (
-    BODY_DEADLINE_S,
-    RETRY_AFTER_S,
-    RelayBusy,
-    RelayLimits,
-)
+from cloud_agent.relays.bodies import BODY_DEADLINE_S
+from cloud_agent.relays.limits import RETRY_AFTER_S, RelayBusy, RelayLimits
 from cloud_agent.relays.mcp.callers import (
     authorize_fence,
     host_catalogue,

@@ -31,6 +31,7 @@ from cloud_agent.domain.model_usage import (
 )
 from cloud_agent.domain.operator_models import ChargeOutcomeUnknown, ModelPrices, relay_route
 from cloud_agent.relays.model import relay as model_relay
+from cloud_agent.relays.model.admitted import Admitted
 from cloud_agent.relays.model.services import ModelRelayServices
 from cloud_agent.tokens import (
     mint_residency_mcp_token,
@@ -1059,7 +1060,7 @@ async def test_a_charge_cancelled_while_it_is_written_is_reported(caplog) -> Non
 
 def _admitted(store: _Store, pending: model_relay.PendingCharges) -> Any:
     """An inference request the relay admitted, as it stands when its answer has ended."""
-    return model_relay._Admitted(
+    return Admitted(
         store=store,  # type: ignore[arg-type]
         pending=pending,
         caller={"connection": store.connection, "user_id": "user_1", "job_id": "ajob_1"},

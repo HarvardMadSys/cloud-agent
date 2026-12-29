@@ -5551,7 +5551,7 @@ Usage shows it as an estimated cost
 
 **What the relay holds at once is bounded.** Every turn's requests pass through
 the one `model-relay` process, so what a single sandbox can make it hold is
-capped (`relays/limits.py`):
+capped (`relays/limits.py` and `relays/model/limits.py`):
 
 - A request's placeholder is checked against its turn before any of its body is
   read. A placeholder never expires, but one from a turn that is over costs a

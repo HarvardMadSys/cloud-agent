@@ -19,9 +19,9 @@ from cloud_agent.outbound.addresses import (
     EgressPolicy,
     check_addresses,
 )
-from cloud_agent.relays.limits import ReadLane, RelayLimits
 from cloud_agent.relays.model import relay as model_relay
 from cloud_agent.relays.model.charges import CANCEL_WAIT_S, CUT_REQUESTS_S, LAST_TRY_S
+from cloud_agent.relays.model.limits import ModelLimits, ReadLane
 from cloud_agent.tokens import mint_residency_model_token
 
 pytestmark = pytest.mark.asyncio
@@ -67,7 +67,7 @@ async def test_the_listener_ends_the_process_large_bodies_are_decoded_in(monkeyp
         yield
 
     monkeypatch.setattr(app_module, "lifespan", nothing)
-    monkeypatch.setattr(model_relay, "_LIMITS", RelayLimits(lane=_Lane()))
+    monkeypatch.setattr(model_relay, "_LIMITS", ModelLimits(lane=_Lane()))
     relay = app_module.create_model_relay_app()
     async with relay.router.lifespan_context(relay):
         assert closed == []
