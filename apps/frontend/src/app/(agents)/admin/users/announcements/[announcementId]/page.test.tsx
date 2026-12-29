@@ -113,10 +113,10 @@ describe('one announcement', () => {
     vi.mocked(admin.mailDetail).mockResolvedValue(detail({ status: 'sent', sent_at: NOON }));
     render(<AnnouncementPage />);
     await screen.findByText('mailbox full');
-    expect(rowOf('person1@example.test')).toHaveTextContent('Sent');
+    expect(rowOf('person1@example.test')).toHaveTextContent('Accepted');
     // By name, over the address that it went to.
     expect(await screen.findByText('Ada Marsh')).toBeInTheDocument();
-    expect(rowOf('person2@example.test')).toHaveTextContent(/Ada Marsh.*Failedmailbox full/);
+    expect(rowOf('person2@example.test')).toHaveTextContent(/Ada Marsh.*Not confirmedmailbox full/);
     expect(rowOf('person3@example.test')).toHaveTextContent('Skipped');
     expect(rowOf('person4@example.test')).toHaveTextContent('Waiting');
     // It has gone: nothing is left to cancel.
@@ -180,8 +180,8 @@ describe('one announcement', () => {
       </LocaleProvider>,
     );
     await screen.findByText('mailbox full');
-    expect(rowOf('person1@example.test')).toHaveTextContent('已发送');
-    expect(rowOf('person2@example.test')).toHaveTextContent('发送失败');
+    expect(rowOf('person1@example.test')).toHaveTextContent('已接受');
+    expect(rowOf('person2@example.test')).toHaveTextContent('未确认');
     expect(rowOf('person3@example.test')).toHaveTextContent('已跳过');
     expect(rowOf('person4@example.test')).toHaveTextContent('待发送');
     expect(document.querySelector('dl')).toHaveTextContent('已批准的用户，4 人');
@@ -239,5 +239,53 @@ describe('cancelling', () => {
     );
     refresh();
     expect(screen.queryByText('A sent message cannot be cancelled.')).not.toBeInTheDocument();
+  });
+});
+
+describe('what became of a message', () => {
+  const outcome = async () =>
+    (await screen.findByText('Accepted by the mail server')).closest('div')!;
+  const shown = (change: Partial<MailEntry>, text = {}) => {
+    vi.mocked(admin.mailDetail).mockResolvedValue({ ...detail(change), ...text });
+    render(<AnnouncementPage />);
+  };
+
+  it('is how many the mail server accepted and how many it did not confirm, beside its text', async () => {
+    shown(
+      { status: 'sent', sent_at: NOON, recipient_count: 121, sent_count: 119, failed_count: 2 },
+      { html: '<p>Hi</p>', text: 'Hi' },
+    );
+    expect(await outcome()).toHaveTextContent('119 of 121');
+    // There, and over the people.
+    expect(screen.getAllByText('2 not confirmed')).toHaveLength(2);
+    fireEvent.click(screen.getByRole('button', { name: 'About Accepted by the mail server' }));
+    expect(await screen.findByText(/so it may have arrived\.$/)).toBeInTheDocument();
+    const mail = screen.getByTitle('Message preview');
+    expect(mail).toHaveAttribute('srcdoc', '<p>Hi</p>');
+    // The text of a mail runs nothing and opens nothing here.
+    expect(mail).toHaveAttribute('sandbox', '');
+  });
+
+  it('accounts for everybody it was written to', async () => {
+    const counts = { recipient_count: 20, sent_count: 9, failed_count: 1, skipped_count: 3 };
+    shown({ status: 'sending', ...counts, erased_count: 2 });
+    expect(await outcome()).toHaveTextContent(
+      /9 of 20 ?1 not confirmed ?3 skipped, the address is no longer in use ?2 erased since, outcome not kept ?5 waiting/,
+    );
+  });
+
+  it.each<[MailEntry['status'], string]>([
+    ['scheduled', 'Not yet'],
+    ['cancelled', 'Never'],
+  ])('is not a number for one that is %s', async (status, words) => {
+    shown({ status, sent_count: 0, failed_count: 0 });
+    expect(await outcome()).toHaveTextContent(words);
+  });
+
+  it('is said to be unread where the server leaves it out', async () => {
+    shown({ status: 'sent', sent_at: NOON });
+    expect(await outcome()).toHaveTextContent('Could not be read');
+    expect(screen.getAllByText('Could not be read')).toHaveLength(2);
+    expect(screen.queryByTitle('Message preview')).not.toBeInTheDocument();
   });
 });

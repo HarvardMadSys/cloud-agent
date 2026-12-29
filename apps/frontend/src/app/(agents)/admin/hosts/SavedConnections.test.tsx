@@ -537,7 +537,7 @@ describe('SavedConnections', () => {
 
     expect(
       screen.getByText(
-        'Set the compute credential encryption key, under Settings → Operations → Advanced, to add accounts and SSH keys.',
+        'Set the server credential key, under Settings → Operations → Advanced, to add accounts and SSH keys.',
       ),
     ).toBeVisible();
     expect(screen.queryByRole('button', { name: /^Add / })).not.toBeInTheDocument();

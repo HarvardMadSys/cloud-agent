@@ -31,7 +31,7 @@ async def test_a_deployment_drain_round_trip_is_fenced_and_audited_as_a_service(
         }
     )
 
-    drained = await run("drain", "runner-a", acquire, host_pool=hosts, audit=host_pool_store.audit)
+    drained = await run("drain", "runner-a", acquire, store=host_pool_store)
     (row,) = drained["hosts"]
     assert (row["status"], row["drain_fence_token"], row["drain_fence_active"]) == (
         HOST_DRAINING,
@@ -40,7 +40,7 @@ async def test_a_deployment_drain_round_trip_is_fenced_and_audited_as_a_service(
     )
 
     # The same body again is the response-loss retry the helper relies on.
-    again = await run("drain", "runner-a", acquire, host_pool=hosts, audit=host_pool_store.audit)
+    again = await run("drain", "runner-a", acquire, store=host_pool_store)
     assert again["hosts"][0]["drain_fence_epoch"] == row["drain_fence_epoch"]
 
     # Another deployment's token cannot release this one's drain.
@@ -49,8 +49,7 @@ async def test_a_deployment_drain_round_trip_is_fenced_and_audited_as_a_service(
             "undrain",
             "runner-a",
             json.dumps({"fence_token": str(uuid4())}),
-            host_pool=hosts,
-            audit=host_pool_store.audit,
+            store=host_pool_store,
         )
     assert foreign.value.status == 409
 
@@ -58,8 +57,7 @@ async def test_a_deployment_drain_round_trip_is_fenced_and_audited_as_a_service(
         "undrain",
         "runner-a",
         json.dumps({"fence_token": str(token)}),
-        host_pool=hosts,
-        audit=host_pool_store.audit,
+        store=host_pool_store,
     )
     assert released["hosts"][0]["status"] == HOST_ONLINE
 

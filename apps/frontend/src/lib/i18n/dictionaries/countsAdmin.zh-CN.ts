@@ -7,6 +7,8 @@ export const countsAdminZhCN: Record<AdminCountKey, string> = {
   'adminAccounts.total': '共 {count} 个账号',
   'adminAccounts.membersOfOne': '{team} 的 1 名成员',
   'adminAccounts.membersOf': '{team} 的 {count} 名成员',
+  'adminAccounts.mail.peopleOne': '1 人',
+  'adminAccounts.mail.peopleCount': '{count} 人',
   'adminAccounts.mail.sendToOne': '发送给 1 人',
   'adminAccounts.mail.sendTo': '发送给 {count} 人',
   'adminAccounts.mail.scheduleForOne': '定时发送给 1 人',

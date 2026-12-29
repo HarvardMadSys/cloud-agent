@@ -3,9 +3,8 @@
 from __future__ import annotations
 
 import json
-from typing import Any, override
+from typing import Any
 
-from cloud_agent.ports.mcp import McpConnectionRepository
 from cloud_agent.storage._sql.mcp import (
     ensure_mcp_bindings,
     mcp_binding_row,
@@ -15,11 +14,11 @@ from cloud_agent.storage._sql.rows import load_json as _load_json
 from cloud_agent.storage.repositories.mcp._common import McpRepositoryBase
 
 
-class CapabilitiesMixin(McpRepositoryBase, McpConnectionRepository):
+class CapabilitiesMixin(McpRepositoryBase):
     """Store capabilities and a session's bindings."""
 
-    @override
     async def get_mcp_capabilities(self, *, connection_id: int) -> dict[str, Any] | None:
+        """The stored capability snapshot for one connection."""
         async with self._pool.acquire() as conn:
             row = await conn.fetchrow(
                 "SELECT * FROM agent_mcp_capabilities WHERE connection_id = $1",
@@ -32,10 +31,14 @@ class CapabilitiesMixin(McpRepositoryBase, McpConnectionRepository):
             record[key] = _load_json(record.get(key)) or []
         return record
 
-    @override
     async def get_mcp_capability_summaries(
         self, *, connection_ids: list[int]
     ) -> dict[int, dict[str, Any]]:
+        """Each connection's server, and how many tools, resources and prompts it offers.
+
+        The database counts them, so no stored list is read or decoded. A connection whose
+        server was never read is left out.
+        """
         async with self._pool.acquire() as conn:
             rows = await conn.fetch(
                 """
@@ -50,10 +53,13 @@ class CapabilitiesMixin(McpRepositoryBase, McpConnectionRepository):
             )
         return {row["connection_id"]: dict(row) for row in rows}
 
-    @override
     async def list_mcp_offers(
         self, *, connection_ids: list[int]
     ) -> dict[int, list[dict[str, Any]]]:
+        """The kind, name and description of everything each connection offers.
+
+        The database picks them out, so no schema is read or decoded.
+        """
         async with self._pool.acquire() as conn:
             rows = await conn.fetch(
                 """
@@ -74,7 +80,6 @@ class CapabilitiesMixin(McpRepositoryBase, McpConnectionRepository):
             )
         return {row["connection_id"]: _load_json(row["offers"]) for row in rows}
 
-    @override
     async def save_mcp_capabilities(
         self,
         *,
@@ -91,6 +96,12 @@ class CapabilitiesMixin(McpRepositoryBase, McpConnectionRepository):
         expected_capability_revision: int | None = None,
         expected_credential_version: int | None = None,
     ) -> int:
+        """Store a discovery result and return the new capability revision.
+
+        The revision is incremented in the same statement that writes the
+        snapshot, so a binding's fence can never be checked against a snapshot
+        written by a different discovery.
+        """
         async with self._pool.acquire() as conn, conn.transaction():
             revision = await conn.fetchval(
                 """
@@ -144,8 +155,8 @@ class CapabilitiesMixin(McpRepositoryBase, McpConnectionRepository):
             )
         return int(revision)
 
-    @override
     async def list_mcp_bindings(self, *, thread_id: str) -> list[dict[str, Any]]:
+        """Ensure default bindings for the owner's servers and return all overrides."""
         async with self._pool.acquire() as conn, conn.transaction():
             await ensure_mcp_bindings(conn, thread_id=thread_id)
             rows = await conn.fetch(
@@ -170,8 +181,8 @@ class CapabilitiesMixin(McpRepositoryBase, McpConnectionRepository):
             bindings.append(record)
         return bindings
 
-    @override
     async def save_mcp_binding(self, *, thread_id: str, binding: dict[str, Any]) -> None:
+        """Store one server of a conversation's selection; the others keep theirs."""
         async with self._pool.acquire() as conn, conn.transaction():
             # Two saves of one conversation take turns, also before it has a binding.
             await conn.fetchval(

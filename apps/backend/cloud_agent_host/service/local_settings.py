@@ -38,10 +38,12 @@ def host_setting(key: str, settings: Mapping[str, float] | None) -> float:
     """
     setting = HOST_SETTINGS_BY_KEY[key]
     value = (settings or {}).get(key)
+    name = setting.full_name
     if value is None:
         value = _environment_value(setting.env)
+        name = f"{setting.label} ({setting.env})"
     if key in _REFUSED_WHEN_UNUSABLE:
-        return _whole_number_within_bounds(setting, value)
+        return _whole_number_within_bounds(setting, value, name)
     return value
 
 
@@ -76,7 +78,7 @@ def _environment_value(name: str) -> float:
         try:
             return int(raw) if raw else setting.default
         except ValueError as exc:
-            raise ValueError(f"{setting.label} must be a whole number") from exc
+            raise ValueError(f"{setting.label} ({setting.env}) must be a whole number") from exc
     raw = (raw or "").strip()
     if not raw:
         return setting.default
@@ -95,15 +97,15 @@ def _environment_value(name: str) -> float:
     return value
 
 
-def _whole_number_within_bounds(setting: HostSetting, value: float) -> int:
+def _whole_number_within_bounds(setting: HostSetting, value: float, name: str) -> int:
     """``value`` as a whole number within the setting's bounds; a zero disk quota is kept."""
     try:
         checked = int(value)
     except (OverflowError, ValueError) as exc:
-        raise ValueError(f"{setting.label} must be a whole number") from exc
+        raise ValueError(f"{name} must be a whole number") from exc
     if isinstance(value, bool) or value != checked or not setting.accepts(checked):
         raise ValueError(
-            f"{setting.label} must be a whole number from "
+            f"{name} must be a whole number from "
             f"{setting.minimum} through {setting.maximum} {setting.unit}"
         )
     return checked

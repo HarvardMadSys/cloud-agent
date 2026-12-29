@@ -1,6 +1,14 @@
 'use client';
 
-import { useCallback, useId, useRef, useState, type ReactNode } from 'react';
+import {
+  useCallback,
+  useEffect,
+  useId,
+  useRef,
+  useState,
+  type ReactNode,
+  type RefObject,
+} from 'react';
 import { useT } from '@/components/providers';
 import { useAnchoredPopover } from '@/components/ui/anchoredPopover';
 import { MENU_POSITIONED } from '@/components/ui/menuStyles';
@@ -9,9 +17,11 @@ import { SCROLL_AREA } from '@/components/ui/ScrollArea';
 import { useDismissOutside } from '@/components/ui/useDismissOutside';
 import { AroundChange } from '@/lib/aroundChange';
 import { leaveGhost } from '@/lib/exitGhost';
+import { useBackCloses } from '@/lib/backCloses';
 import { useEscape } from '@/components/ui/escapeLayers';
 import { useComposerPlacement } from '../composer/composerFrame';
 import { iconButtonSize, iconButtonTone } from '../composer/composerMenuStyles';
+import { OptionsIcon } from '../composer/OptionsIcon';
 import { isEmptyMessageBoxEscape, isPageEscape } from './escapeStopsRun';
 
 /**
@@ -60,19 +70,32 @@ export function ComposerOptionsButton({
         onClick={options.toggle}
         className={`ui-focus-ring ui-press inline-flex shrink-0 items-center justify-center disabled:cursor-default ${iconButtonSize(toolbar)} ${iconButtonTone(options.open, toolbar)}`}
       >
-        <svg
-          aria-hidden="true"
-          viewBox="0 0 20 20"
-          fill="none"
-          stroke="currentColor"
-          strokeWidth={1.5}
-          className={toolbar ? 'h-4 w-4' : 'h-[17px] w-[17px]'}
-        >
-          <path strokeLinecap="round" d="M3.5 6h7m4 0h2M3.5 14h2m4 0h7M12.5 4v4M7.5 12v4" />
-        </svg>
+        <OptionsIcon className={toolbar ? 'h-4 w-4' : 'h-[17px] w-[17px]'} />
       </button>
     </Tooltip>
   );
+}
+
+/**
+ * In a phone's one-row message box the + sheet opens the panel, and its own button is not drawn:
+ * focus goes into the panel, and back to the + button, the first of the row.
+ */
+function useUndrawnTrigger(
+  opened: boolean,
+  panel: RefObject<HTMLElement>,
+  trigger: RefObject<HTMLButtonElement>,
+) {
+  const undrawn = useCallback(() => trigger.current?.checkVisibility?.() === false, [trigger]);
+  useEffect(() => {
+    if (opened && undrawn()) panel.current?.focus({ preventScroll: true });
+  }, [opened, panel, undrawn]);
+  return {
+    focusBack: () =>
+      (undrawn()
+        ? panel.current?.parentElement?.querySelector<HTMLElement>('button')
+        : trigger.current
+      )?.focus(),
+  };
 }
 
 /**
@@ -95,6 +118,7 @@ export function ComposerOptionsPanel({
     useComposerPlacement({ width: 384, maxHeight: 440 }),
   );
   const { open, forced, trigger, dismiss } = options;
+  const { focusBack } = useUndrawnTrigger(open && !forced, panel, trigger);
   /**
    * Lets the panel fade out as every other popover does. It is hidden rather
    * than removed, so the exit has to be drawn from what it shows just before
@@ -108,6 +132,10 @@ export function ComposerOptionsPanel({
 
   // Beside the box rather than over it: the draft can have focus, and keeps it, while this is open.
   useDismissOutside(open && !forced, [panel, trigger], dismiss, { focus: false });
+  useBackCloses(open && !forced, () => {
+    dismiss();
+    focusBack();
+  });
   // An Escape is the panel's from its own parts, and where it would otherwise stop the run: with
   // nothing focused, as after a click in Safari, or in the empty message box. While work holds the
   // panel open, one pressed in it is taken and closes nothing.
@@ -118,7 +146,7 @@ export function ComposerOptionsPanel({
     if (!within && !fromPage) return false;
     if (forced) return undefined;
     dismiss();
-    if (!isEmptyMessageBoxEscape(event)) trigger.current?.focus();
+    if (!isEmptyMessageBoxEscape(event)) focusBack();
     return undefined;
   });
 

@@ -10,7 +10,8 @@ from urllib.parse import quote
 import httpx
 
 from cloud_agent.domain.errors import Refused, Unavailable
-from cloud_agent.mcp.tls import shared_tls_context
+from cloud_agent.outbound.clients import AddressPolicy, outbound_client
+from cloud_agent.outbound.tls import shared_tls_context
 from cloud_agent.source_control.github_app import (
     AppNotInstalled,
     GitHubAppError,
@@ -58,7 +59,7 @@ async def _read(repo: str, suffix: str, credentials: Any, *, accept: str) -> byt
     api_base = text_setting("github_api_url") or GITHUB_API
     if not github_api_url_is_usable(api_base):
         # Checked before a repository token is read for it; the App refuses this URL too.
-        raise Unavailable(None, "Repository metadata is unavailable; check the GitHub API URL")
+        raise Unavailable(None, "Repository metadata is unavailable; check the GitHub API address")
     api_base = api_base.rstrip("/")
     headers = {"Accept": accept}
     token = await read_repository_token(repo, credentials)
@@ -66,7 +67,9 @@ async def _read(repo: str, suffix: str, credentials: Any, *, accept: str) -> byt
         headers["Authorization"] = f"Bearer {token}"
     try:
         async with (
-            httpx.AsyncClient(timeout=15, verify=shared_tls_context()) as client,
+            outbound_client(
+                AddressPolicy.CODE_NAMED, timeout=15, verify=shared_tls_context()
+            ) as client,
             client.stream("GET", f"{api_base}/repos/{repo}{suffix}", headers=headers) as response,
         ):
             if not response.is_success:

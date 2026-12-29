@@ -42,7 +42,7 @@ const EXPLANATIONS: Record<AccountAction, TranslationKey> = {
   resume: 'adminAccounts.explain.resume',
 };
 
-// Administrator email addresses (Admin → Settings → Accounts) make a listed,
+// The addresses under Always administrators (Admin → Settings → Accounts) make a listed,
 // proven address administrator again at sign-in, so the service refuses to
 // withdraw what the list would hand back; the address leaves the list first.
 const UNDONE_BY_ADMIN_LIST: ReadonlySet<AccountAction> = new Set([

@@ -40,7 +40,7 @@ export function queueNoticeText(
       ? ' The control plane’s environment has a value for AGENT_CONTROL_TOKEN_SECRET: save that one.'
       : '';
     return {
-      text: `No turn can start: the host and worker signing key is empty, so every server is refused work.${fix}`,
+      text: `No turn can start: the server signing key is empty, so every server is refused work.${fix}`,
       href: '/admin/settings',
       action: 'Open Settings',
     };

@@ -11,6 +11,8 @@ import { useSandboxInventory } from './useSandboxInventory';
 
 vi.mock('@/lib/api/adminSandboxes', () => ({ getAdminSandboxes: vi.fn() }));
 
+const denied = vi.fn();
+
 afterEach(() => {
   cleanup();
   vi.restoreAllMocks();
@@ -29,19 +31,7 @@ it('does not poll a hidden tab and resumes with a delta rather than a full walk'
     next_cursor: null,
     change_cursor: 'latest',
   });
-  const options = {
-    revision: 0,
-    stateFilter: 'running' as const,
-    includeArchived: false,
-    denied: false,
-    denyAccess: vi.fn(),
-    autoRefreshRef: { current: true },
-    batchBusyRef: { current: false },
-    setLoading: vi.fn(),
-    setError: vi.fn(),
-    setSnapshot: vi.fn(),
-  };
-  renderHook(() => useSandboxInventory(options));
+  renderHook(() => useSandboxInventory('running', false, denied));
   await act(async () => {
     await Promise.resolve();
   });
@@ -74,19 +64,7 @@ it('reads the list again once a change under way when it opened has ended', asyn
     next_cursor: null,
     change_cursor: 'latest',
   });
-  const options = {
-    revision: 0,
-    stateFilter: 'running' as const,
-    includeArchived: false,
-    denied: false,
-    denyAccess: vi.fn(),
-    autoRefreshRef: { current: true },
-    batchBusyRef: { current: false },
-    setLoading: vi.fn(),
-    setError: vi.fn(),
-    setSnapshot: vi.fn(),
-  };
-  renderHook(() => useSandboxInventory(options));
+  renderHook(() => useSandboxInventory('running', false, denied));
   // A read waits for the change only so long.
   await act(() => vi.advanceTimersByTimeAsync(ADMIN_UNANSWERED_CHANGE_MS));
   expect(getAdminSandboxes).toHaveBeenCalledTimes(1);
@@ -94,26 +72,14 @@ it('reads the list again once a change under way when it opened has ended', asyn
   expect(getAdminSandboxes).toHaveBeenCalledTimes(2);
 });
 
-it('reads the list once a tab opened in the background is shown, also with auto refresh off', async () => {
+it('reads the list once a tab opened in the background is shown, and then every 30 seconds', async () => {
   vi.useFakeTimers();
   vi.mocked(getAdminSandboxes).mockClear();
-  const options = {
-    revision: 0,
-    stateFilter: 'stopped' as const,
-    includeArchived: false,
-    denied: false,
-    denyAccess: vi.fn(),
-    autoRefreshRef: { current: false },
-    batchBusyRef: { current: false },
-    setLoading: vi.fn(),
-    setError: vi.fn(),
-    setSnapshot: vi.fn(),
-  };
   setPageHidden(true);
-  renderHook(() => useSandboxInventory(options));
+  renderHook(() => useSandboxInventory('stopped', false, denied));
   expect(getAdminSandboxes).not.toHaveBeenCalled();
   await act(async () => setPageHidden(false));
   expect(getAdminSandboxes).toHaveBeenCalledTimes(1);
-  await act(() => vi.advanceTimersByTimeAsync(90_000));
-  expect(getAdminSandboxes).toHaveBeenCalledTimes(1);
+  await act(() => vi.advanceTimersByTimeAsync(30_000));
+  expect(getAdminSandboxes).toHaveBeenCalledTimes(2);
 });

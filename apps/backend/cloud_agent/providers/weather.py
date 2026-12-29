@@ -12,6 +12,7 @@ from typing import TYPE_CHECKING, Final, Literal
 import httpx
 from pydantic import BaseModel, ConfigDict, Field, ValidationError
 
+from cloud_agent.outbound.clients import AddressPolicy, outbound_client
 from cloud_agent.schemas.weather import Weather
 
 if TYPE_CHECKING:
@@ -111,7 +112,7 @@ async def current_weather(place: Place, *, client: httpx.AsyncClient | None = No
         async with asyncio.timeout(REQUEST_TIMEOUT_S):
             if client is not None:
                 return _parsed(await _read(client, place))
-            async with httpx.AsyncClient() as owned:
+            async with outbound_client(AddressPolicy.CODE_NAMED) as owned:
                 return _parsed(await _read(owned, place))
     except (TimeoutError, httpx.TimeoutException):
         raise WeatherUnavailable("timeout") from None

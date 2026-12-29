@@ -148,7 +148,9 @@ def key_endpoint(monkeypatch) -> KeyEndpoint:
 
     monkeypatch.setattr(flow, "guard_base_url", public)
     monkeypatch.setattr(
-        flow, "pinned_transport", lambda **_: httpx.MockTransport(endpoint.handler), raising=True
+        "cloud_agent.outbound.clients.pinned_transport",
+        lambda **_: httpx.MockTransport(endpoint.handler),
+        raising=True,
     )
     return endpoint
 

@@ -50,7 +50,7 @@ from cloud_agent.domain.model_connections import (
     taken_model,
 )
 from cloud_agent.domain.model_sign_in import ModelAccountClaim
-from cloud_agent.ports.residency import EndedResidencies
+from cloud_agent.domain.residency import EndedResidencies
 from cloud_agent_shared.model_connections import (
     MODEL_CONTEXT_CAPABILITY,
     MODEL_RELAY_CAPABILITY,

@@ -81,7 +81,7 @@ async def test_the_download_is_refused_while_the_setting_is_off(backup_api):
     client, audit, _ = backup_api
     response = await client.post(ROUTE, headers=ADMIN)
     assert response.status_code == 409
-    assert "Allow database backup download" in response.json()["detail"]
+    assert "Turn on Backup download" in response.json()["detail"]
     assert audit.record_admin_action.await_count == 0
 
 

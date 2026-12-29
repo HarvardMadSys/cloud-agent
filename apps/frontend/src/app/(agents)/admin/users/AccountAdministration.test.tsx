@@ -286,7 +286,7 @@ describe('account decisions', () => {
   it('explains that the administrator list undoes withdrawing a listed account', () => {
     render(<AccessActions account={{ ...base, is_admin: true }} {...heard()} />);
     expect(ask('Remove administrator')).toHaveTextContent(
-      /Refused while its email is in Administrator email addresses/,
+      /Refused while its email is under Always administrators/,
     );
   });
 

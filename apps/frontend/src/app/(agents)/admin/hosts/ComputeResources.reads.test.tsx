@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import '@testing-library/jest-dom/vitest';
-import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, expect, it, vi } from 'vitest';
 import * as api from '@/lib/api/compute';
 import type { ComputeOperation, ComputeServerSnapshot } from '@/lib/api/compute';
@@ -115,20 +115,19 @@ it('holds the form of every unknown operation while one is reconciled', async ()
   const reconciling = held<{ operation: ComputeOperation }>();
   vi.mocked(api.resolveComputeOperation).mockReturnValueOnce(reconciling.promise);
   render(<ComputeResources onHostsChanged={vi.fn()} />);
-  fireEvent.click(await screen.findByRole('button', { name: /Activity/ }));
-  const open = async (index: number) =>
-    fireEvent.click((await screen.findAllByRole('button', { name: /acquire · node-one/ }))[index]);
-  const adopt = () => screen.getByRole('button', { name: 'Adopt this experiment and continue' });
-  await open(0);
-  fireEvent.change(screen.getByLabelText('Existing experiment UUID'), {
-    target: { value: 'uuid' },
-  });
+  fireEvent.click(await screen.findByRole('button', { name: /Operations/ }));
+  await screen.findByRole('dialog', { name: 'Operations' });
+  const fill = (index: number) => {
+    const entry = within(screen.getAllByRole('listitem')[index]);
+    fireEvent.click(entry.getByText('Use this experiment', { selector: 'summary, summary *' }));
+    fireEvent.change(entry.getByLabelText('Experiment UUID'), { target: { value: 'uuid' } });
+    return () => entry.getByRole('button', { name: 'Use this experiment' });
+  };
+  const adopt = fill(0);
   press(adopt());
   expectWaiting(adopt(), api.resolveComputeOperation);
-  fireEvent.click(screen.getByRole('button', { name: 'Back' }));
-  await open(1);
-  press(adopt());
-  expectWaiting(adopt(), api.resolveComputeOperation);
+  // The other one has a request of its own.
+  expectReady(fill(1)());
   await reconciling.answer({ operation: { ...unknown('first'), state: 'pending' } });
   expectReady(adopt());
 });
@@ -159,7 +158,7 @@ it('cancels a move kept from the last visit only for the reason it shows', async
   vi.mocked(api.getComputeServers).mockResolvedValue(servers);
   vi.mocked(api.getComputeOperations).mockResolvedValueOnce({ operations: [waiting] });
   const visit = render(<ComputeResources onHostsChanged={vi.fn()} />);
-  await screen.findByRole('button', { name: /Activity.*1 active/ });
+  await screen.findByRole('button', { name: /Operations.*1 open/ });
   await act(async () => {});
   visit.unmount();
 
@@ -177,17 +176,17 @@ it('cancels a move kept from the last visit only for the reason it shows', async
     .mockResolvedValueOnce(Response.json({ operation: cancelled }, { status: 202 }));
   vi.stubGlobal('fetch', send);
   render(<ComputeResources onHostsChanged={vi.fn()} />);
-  fireEvent.click(await screen.findByRole('button', { name: /Activity.*1 active/ }));
-  fireEvent.click(screen.getByRole('button', { name: /rotate · node-one · waiting/ }));
-  const cancel = () => fireEvent.click(screen.getByRole('button', { name: 'Cancel operation' }));
+  fireEvent.click(await screen.findByRole('button', { name: /Operations.*1 open/ }));
+  expect(screen.getByText('Replace the server, node-one')).toBeVisible();
+  const cancel = () => fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
   const sent = (call: number) => JSON.parse(send.mock.calls[call][1].body);
 
   cancel();
   expect(await screen.findByText(refusal)).toBeInTheDocument();
   expect(sent(0)).toEqual({});
-  expect(await screen.findByText('rotate: blocked')).toBeInTheDocument();
+  expect(await screen.findByText('Stopped')).toBeInTheDocument();
   await act(async () => late.resolve({ operations: [waiting] }));
-  expect(screen.getByText('rotate: blocked')).toBeInTheDocument();
+  expect(screen.getByText('Stopped')).toBeInTheDocument();
 
   cancel();
   expect(send).toHaveBeenCalledOnce();
@@ -196,7 +195,7 @@ it('cancels a move kept from the last visit only for the reason it shows', async
   );
   vi.mocked(api.getComputeOperations).mockResolvedValue({ operations: [cancelled] });
   fireEvent.click(screen.getByRole('button', { name: 'Cancel move and delete copy' }));
-  expect(await screen.findByText('rotate: cancelled')).toBeInTheDocument();
+  expect(await screen.findByText('Cancelled')).toBeInTheDocument();
   expect(sent(1)).toEqual({ acknowledged_reason: 'source_ended_copy_kept' });
 });
 
@@ -232,11 +231,12 @@ it('counts a renewal that is refused again and again as one', async () => {
     ],
   });
   render(<ComputeResources onHostsChanged={vi.fn()} />);
-  press(await screen.findByRole('button', { name: /Activity.*3 active/ }));
+  press(await screen.findByRole('button', { name: /Operations.*3 open/ }));
   expect(screen.getByText('Still unanswered')).toBeVisible();
   expect(screen.getByText('Refused a third time')).toBeVisible();
   expect(screen.getByText('Refused an administrator')).toBeVisible();
-  press(screen.getByRole('button', { name: 'Show recent operations' }));
-  expect(screen.getByText('Extended before')).toBeVisible();
+  expect(
+    within(screen.getByRole('region', { name: 'Finished' })).getAllByRole('listitem'),
+  ).toHaveLength(1);
   expect(screen.queryByText(/a (first|second) time/)).toBeNull();
 });

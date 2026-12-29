@@ -27,7 +27,6 @@ import re
 import time
 import zlib
 from functools import partial
-from http.cookiejar import CookieJar, DefaultCookiePolicy
 from typing import TYPE_CHECKING, Any
 
 import httpx
@@ -51,6 +50,7 @@ from cloud_agent.api._relay_pool import limit_idle_connections
 from cloud_agent.api._relay_response import RelayedAnswer
 from cloud_agent.api.deps import get_agent_app_credentials, get_storage
 from cloud_agent.logging_utils import get_logger
+from cloud_agent.outbound.clients import AddressPolicy, no_cookies, outbound_client
 from cloud_agent.settings import application_name
 from cloud_agent.source_control.github_app import GitHubAppError
 from cloud_agent.source_control.github_relay_policy import (
@@ -207,11 +207,12 @@ def relay_client(transport: httpx.AsyncBaseTransport | None = None) -> httpx.Asy
     It forwards every owner's requests with their tokens: a kept cookie would be sent with
     another owner's next request. ``transport`` replaces the network in a test.
     """
-    client = httpx.AsyncClient(
+    client = outbound_client(
+        AddressPolicy.CODE_NAMED,
         transport=transport,
         limits=_UPSTREAM_LIMITS,
         timeout=_UPSTREAM_TIMEOUT,
-        cookies=CookieJar(policy=DefaultCookiePolicy(allowed_domains=[])),
+        cookies=no_cookies(),
     )
     return client if transport is not None else limit_idle_connections(client)
 

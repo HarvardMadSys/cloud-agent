@@ -17,7 +17,7 @@ import functools
 import time
 from collections.abc import Mapping
 from dataclasses import dataclass
-from typing import TYPE_CHECKING, Any, override
+from typing import TYPE_CHECKING, Any, Protocol, override
 
 import httpx
 
@@ -25,21 +25,20 @@ from cloud_agent.crypto.credential_cipher import CredentialCipher, CredentialCip
 from cloud_agent.logging_utils import get_logger
 from cloud_agent.mcp import github_oauth, oauth
 from cloud_agent.mcp.models import ConnectionErrorKind, ConnectionStatus
-from cloud_agent.mcp.net_policy import (
+from cloud_agent.mcp.registry import can_refresh, expiry_is_near, mcp_cipher, oauth_cipher
+from cloud_agent.mcp.transports import TransportError, exchange
+from cloud_agent.outbound.addresses import (
     EndpointRejected,
     protected_policy,
     resolve_checked,
     validate_endpoint,
 )
-from cloud_agent.mcp.network_failure import network_failure
-from cloud_agent.mcp.registry import can_refresh, expiry_is_near, mcp_cipher, oauth_cipher
-from cloud_agent.mcp.transports import TransportError, exchange
+from cloud_agent.outbound.network_failure import network_failure
 from cloud_agent.source_control.token_renewal import SharedRotations
 
 if TYPE_CHECKING:
-    from cloud_agent.mcp.net_policy import EgressPolicy
     from cloud_agent.mcp.transports import Reply
-    from cloud_agent.ports.mcp import McpConnectionRepository
+    from cloud_agent.outbound.addresses import EgressPolicy
 
 logger = get_logger(__name__)
 
@@ -159,8 +158,53 @@ def should_refresh(row: Mapping[str, Any]) -> bool:
     )
 
 
+class _RefreshStore(Protocol):
+    """What a refresh asks of ``Storage.mcp``."""
+
+    async def get_mcp_connection(self, *, connection_id: int) -> dict[str, Any] | None: ...
+
+    async def claim_mcp_refresh(
+        self, *, connection_id: int, expected_credential_version: int, lease_seconds: float
+    ) -> dict[str, Any] | None: ...
+
+    async def release_mcp_refresh_claim(
+        self, *, connection_id: int, refresh_generation: int
+    ) -> bool: ...
+
+    async def set_mcp_credential(
+        self,
+        *,
+        connection_id: int,
+        expected_authorization_epoch: int,
+        access_token_ciphertext: str | None,
+        refresh_token_ciphertext: str | None,
+        expires_at: Any,
+        scopes: list[str] | None,
+        issuer: str | None,
+        resource: str | None,
+        refresh_rotates: bool,
+        expected_oauth_generation: int | None,
+        expected_config_revision: int | None,
+        expected_refresh_generation: int | None,
+        expected_credential_version: int | None,
+    ) -> bool: ...
+
+    async def set_mcp_connection_status(
+        self,
+        *,
+        connection_id: int,
+        status: str,
+        error_kind: str,
+        error_detail: str | None,
+        expected_config_revision: int | None,
+        expected_authorization_epoch: int | None,
+        expected_capability_revision: int | None,
+        expected_credential_version: int | None,
+    ) -> bool: ...
+
+
 async def refresh_credential(
-    store: McpConnectionRepository,
+    store: _RefreshStore,
     *,
     row: Mapping[str, Any],
     policy: EgressPolicy | None = None,
@@ -259,7 +303,7 @@ async def refresh_credential(
 
 
 async def _store_credential(
-    store: McpConnectionRepository,
+    store: _RefreshStore,
     claimed: Mapping[str, Any],
     credential: Mapping[str, Any],
     *,
@@ -334,9 +378,7 @@ def _same_grant(row: Mapping[str, Any], claimed: Mapping[str, Any]) -> bool:
     )
 
 
-async def _require_sign_in(
-    store: McpConnectionRepository, claimed: Mapping[str, Any], reason: str
-) -> None:
+async def _require_sign_in(store: _RefreshStore, claimed: Mapping[str, Any], reason: str) -> None:
     """Show a connection whose grant the issuer refused as needing a sign-in, best effort.
 
     Fenced on the revisions the refresh claimed: a credential stored since is not the one refused.
@@ -367,7 +409,7 @@ async def _require_sign_in(
     logger.warning(event, extra={"event": event, "connection_id": claimed["id"], "marked": marked})
 
 
-async def _release(store: McpConnectionRepository, claimed: Mapping[str, Any]) -> None:
+async def _release(store: _RefreshStore, claimed: Mapping[str, Any]) -> None:
     """Drop a lease this call still holds, best effort: it expires anyway."""
     try:
         await store.release_mcp_refresh_claim(
@@ -383,7 +425,7 @@ async def _release(store: McpConnectionRepository, claimed: Mapping[str, Any]) -
 
 
 async def ensure_fresh(
-    store: McpConnectionRepository,
+    store: _RefreshStore,
     *,
     row: Mapping[str, Any],
     policy: EgressPolicy | None = None,
@@ -413,7 +455,7 @@ def token_refused(exc: Exception) -> bool:
 
 
 async def renew_refused(
-    store: McpConnectionRepository,
+    store: _RefreshStore,
     *,
     connection_id: int,
     credential_version: int,
@@ -449,7 +491,7 @@ async def renew_refused(
 
 
 async def _renewed(
-    store: McpConnectionRepository,
+    store: _RefreshStore,
     *,
     row: Mapping[str, Any],
     policy: EgressPolicy | None,
@@ -502,7 +544,7 @@ def _unusable(row: Mapping[str, Any]) -> bool:
 
 
 async def _after_contended_refresh(
-    store: McpConnectionRepository, *, connection_id: int, unwanted_version: int | None = None
+    store: _RefreshStore, *, connection_id: int, unwanted_version: int | None = None
 ) -> Mapping[str, Any]:
     """Return the row as soon as its credential is live, waiting for the lease holder if it is not.
 

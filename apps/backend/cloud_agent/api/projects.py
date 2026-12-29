@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from typing import TYPE_CHECKING, Any, Literal, Protocol
+from typing import TYPE_CHECKING, Any, Literal
 
 from fastapi import APIRouter, Depends, Path, Query
 
@@ -45,18 +45,10 @@ from cloud_agent_shared.environment import EnvironmentInputError
 if TYPE_CHECKING:
     from collections.abc import Sequence
 
-    from cloud_agent.ports import HostPoolRepository, ProjectRepository, SourceControlRepository
-    from cloud_agent.ports.environments import EnvironmentConfigurationRepository
+    from cloud_agent.storage.assembly import Storage
 
 
 router = APIRouter(prefix="/v1/agent", tags=["projects"], route_class=EnvironmentSensitiveRoute)
-
-
-class _ProjectsStorage(Protocol):
-    environments: EnvironmentConfigurationRepository
-    host_pool: HostPoolRepository
-    projects: ProjectRepository
-    source_control: SourceControlRepository
 
 
 def _project_response(row: dict[str, Any]) -> NamedProjectResponse:
@@ -84,7 +76,7 @@ async def _validate_and_entitle(
     entries: Sequence[ProjectRepositoryInput],
     *,
     user_id: str,
-    store: _ProjectsStorage,
+    store: Storage,
     app_credentials: Any | None,
 ) -> list[ResolvedProjectRepository]:
     resolved = resolve_project_repositories([(entry.repo, entry.mount_path) for entry in entries])
@@ -107,7 +99,7 @@ async def _validate_and_entitle(
 @router.get("/named-projects", response_model=NamedProjectListResponse)
 async def list_named_projects(
     user: dict[str, Any] = Depends(require_agent_owner),
-    store: _ProjectsStorage | None = Depends(get_storage),
+    store: Storage | None = Depends(get_storage),
 ) -> NamedProjectListResponse:
     """List the caller's active named multi-repository projects."""
     project_store = require_store(store)
@@ -119,7 +111,7 @@ async def list_named_projects(
 async def create_named_project(
     body: NamedProjectCreateRequest,
     user: dict[str, Any] = Depends(require_agent_owner),
-    store: _ProjectsStorage | None = Depends(get_storage),
+    store: Storage | None = Depends(get_storage),
     app_credentials: Any | None = Depends(get_agent_app_credentials),
 ) -> NamedProjectResponse:
     """Create a named multi-repository project after verifying access to every repository."""
@@ -142,7 +134,7 @@ async def create_named_project(
 async def get_named_project(
     project_id: str = Path(..., pattern=PROJECT_ID_PATTERN),
     user: dict[str, Any] = Depends(require_agent_owner),
-    store: _ProjectsStorage | None = Depends(get_storage),
+    store: Storage | None = Depends(get_storage),
 ) -> NamedProjectResponse:
     """Read one owned named project."""
     project_store = require_store(store)
@@ -159,7 +151,7 @@ async def update_named_project(
     body: NamedProjectUpdateRequest,
     project_id: str = Path(..., pattern=PROJECT_ID_PATTERN),
     user: dict[str, Any] = Depends(require_agent_owner),
-    store: _ProjectsStorage | None = Depends(get_storage),
+    store: Storage | None = Depends(get_storage),
     app_credentials: Any | None = Depends(get_agent_app_credentials),
 ) -> NamedProjectResponse:
     """Update a named project's name and repository bindings for future conversations."""
@@ -190,7 +182,7 @@ async def delete_named_project(
     project_id: str = Path(..., pattern=PROJECT_ID_PATTERN),
     conversations: Literal["keep", "archive", "delete"] = Query("keep"),
     user: dict[str, Any] = Depends(require_agent_owner),
-    store: _ProjectsStorage | None = Depends(get_storage),
+    store: Storage | None = Depends(get_storage),
 ) -> NamedProjectDeleteResponse:
     """Soft-delete a named project and optionally archive or delete its conversations."""
     project_store = require_store(store)
@@ -225,7 +217,7 @@ async def delete_named_project(
 async def get_named_project_environment(
     project_id: str = Path(..., pattern=PROJECT_ID_PATTERN),
     user: dict[str, Any] = Depends(require_agent_owner),
-    store: _ProjectsStorage | None = Depends(get_storage),
+    store: Storage | None = Depends(get_storage),
 ) -> ProjectEnvironmentEnvelope:
     """Read a Named Project's built-in 1:1 environment and inherited Global Variables."""
     project_store = require_store(store)
@@ -246,7 +238,7 @@ async def save_named_project_environment(
     body: SaveProjectEnvironmentRequest,
     project_id: str = Path(..., pattern=PROJECT_ID_PATTERN),
     user: dict[str, Any] = Depends(require_agent_owner),
-    store: _ProjectsStorage | None = Depends(get_storage),
+    store: Storage | None = Depends(get_storage),
 ) -> ProjectEnvironmentEnvelope:
     """Create or publish a new revision of a Named Project's built-in 1:1 environment."""
     project_store = require_store(store)

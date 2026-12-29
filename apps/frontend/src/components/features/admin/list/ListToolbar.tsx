@@ -56,6 +56,8 @@ export interface ListSelection {
   note?: string;
   /** The first is always a button. Not shown where none are left. */
   actions: ListAction[];
+  /** Other rows are on their way in the place of these. The actions wait, and keep the focus. */
+  held?: boolean;
   onClear: () => void;
 }
 
@@ -140,7 +142,7 @@ const UNFOLDS: Record<ListFold, string> = {
 };
 
 /** A button each, and where they do not fit beside the count and Clear, a menu after the first. */
-function Actions({ actions }: { actions: ListAction[] }) {
+function Actions({ actions, held }: Pick<ListSelection, 'actions' | 'held'>) {
   const words = useListWords();
   // Four do not fit in a narrow list, which is what a window of 1,024 px has room for.
   const fold = actions.length > 3 ? 'narrow' : 'phone';
@@ -154,6 +156,7 @@ function Actions({ actions }: { actions: ListAction[] }) {
           aria-label={name}
           title={title}
           disabled={disabled}
+          held={held}
           onClick={(event) => onSelect(event.currentTarget)}
           className={`shrink-0 ${destructive ? '!text-status-error' : ''} ${at > 0 ? FOLDS[fold] : ''}`}
         >
@@ -163,7 +166,7 @@ function Actions({ actions }: { actions: ListAction[] }) {
       ))}
       {actions.length > 1 ? (
         <span className={UNFOLDS[fold]}>
-          <MenuButton label={words.moreActions} items={actions.slice(1)} />
+          <MenuButton label={words.moreActions} items={actions.slice(1)} held={held} />
         </span>
       ) : null}
     </>
@@ -238,7 +241,8 @@ export function ListToolbar<T extends string>({
           <div
             role="group"
             aria-label={words.selected(selected.count)}
-            className="absolute inset-x-0 top-0 flex min-h-9 items-center gap-2 bg-surface"
+            // On a phone Clear ends in the page's margin: the narrowest has no room to spare.
+            className="absolute inset-x-0 top-0 flex min-h-9 items-center gap-2 bg-surface list-phone:-right-2 list-phone:gap-1"
           >
             <p role="status" className="min-w-0 text-sm font-medium tabular-nums">
               {words.selected(selected.count)}
@@ -248,7 +252,9 @@ export function ListToolbar<T extends string>({
                 </span>
               ) : null}
             </p>
-            {selected.count > 0 ? <Actions actions={selected.actions} /> : null}
+            {selected.count > 0 ? (
+              <Actions actions={selected.actions} held={selected.held} />
+            ) : null}
             <Button
               look="ghost"
               onClick={() => {

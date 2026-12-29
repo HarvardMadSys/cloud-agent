@@ -47,8 +47,8 @@ if TYPE_CHECKING:
     from cloud_agent.application.model_connection_check import ReportProgress
     from cloud_agent.application.model_connection_efforts import EffortRead
     from cloud_agent.application.model_connection_service import Checks, Row
-    from cloud_agent.application.model_connections import ModelConnectionStorage
     from cloud_agent.crypto.credential_cipher import CredentialCipher
+    from cloud_agent.storage.assembly import Storage
 
 #: What a verified commit compares besides the connection being live
 #: (``commit_verified_update``); a model edit raises no revision, so the list and its facts
@@ -85,7 +85,7 @@ class OwnerModelConnections(ModelConnections):
         ),
     )
 
-    def __init__(self, store: ModelConnectionStorage, user_id: str) -> None:
+    def __init__(self, store: Storage, user_id: str) -> None:
         """Read and write the connections of ``user_id`` alone."""
         self._store = store
         self._user_id = user_id

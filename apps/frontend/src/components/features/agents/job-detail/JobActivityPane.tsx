@@ -6,6 +6,7 @@
 
 import { useCallback, useEffect, useRef, type CSSProperties } from 'react';
 import { useT } from '@/components/providers';
+import { useBackCloses } from '@/lib/backCloses';
 import { useEscape } from '@/components/ui/escapeLayers';
 import { KEYBOARD_INPUT_SELECTOR } from '@/lib/keyboardShortcuts';
 import { PaneResizer } from '../PaneResizer';
@@ -101,6 +102,7 @@ export type ActivityPaneState = ReturnType<typeof useActivityPane>;
 /** Escape inside the pane closes it, unless a field or a dialog in it has the key. */
 export function useActivityPaneEscape({ activityVisible, closeActivity }: ActivityPaneState) {
   const narrow = useNarrowLayout();
+  useBackCloses(activityVisible, closeActivity);
   useEscape(activityVisible, 'pane', ({ target }) => {
     const from = target instanceof Element ? target : null;
     if (!narrow && !from?.closest(`#${ACTIVITY_PANE_ID}`)) return false;

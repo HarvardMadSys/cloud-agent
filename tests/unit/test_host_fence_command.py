@@ -8,6 +8,7 @@ from typing import Any
 from uuid import UUID, uuid4
 
 import pytest
+from tests.support.storage import partial_storage
 from tests.unit.test_host_pool_api import (  # noqa: F401 - shared pytest fixtures
     ADMIN,
     FakeHostPoolStore,
@@ -61,7 +62,9 @@ async def test_the_snapshot_is_the_document_the_admin_api_answers(client):  # no
     store.seed("runner-b", status=HOST_DRAINING)
 
     api = await async_client.get("/admin/agent/runner-hosts", headers=ADMIN)
-    command = await run("snapshot", None, "", host_pool=store, audit=RecordingAudit())
+    command = await run(
+        "snapshot", None, "", store=partial_storage(host_pool=store, audit=RecordingAudit())
+    )
 
     assert api.status_code == 200
     assert _stable(command) == _stable(api.json())
@@ -71,7 +74,12 @@ async def test_drain_acquires_the_fence_and_is_audited_as_the_deployment():
     store, audit, token = FakeHostPoolStore(), RecordingAudit(), uuid4()
     store.seed("runner-a", status=HOST_ONLINE)
 
-    document = await run("drain", "runner-a", _acquire(store, token), host_pool=store, audit=audit)
+    document = await run(
+        "drain",
+        "runner-a",
+        _acquire(store, token),
+        store=partial_storage(host_pool=store, audit=audit),
+    )
 
     row = store.rows["runner-a"]
     assert (row["status"], row["drain_fence_token"], row["drain_fence_active"]) == (
@@ -98,15 +106,19 @@ async def test_drain_acquires_the_fence_and_is_audited_as_the_deployment():
 async def test_undrain_releases_only_this_deployments_fence():
     store, audit, token = FakeHostPoolStore(), RecordingAudit(), uuid4()
     store.seed("runner-a", status=HOST_ONLINE)
-    await run("drain", "runner-a", _acquire(store, token), host_pool=store, audit=audit)
+    await run(
+        "drain",
+        "runner-a",
+        _acquire(store, token),
+        store=partial_storage(host_pool=store, audit=audit),
+    )
 
     with pytest.raises(FenceRefused) as refused:
         await run(
             "undrain",
             "runner-a",
             json.dumps({"fence_token": str(uuid4())}),
-            host_pool=store,
-            audit=audit,
+            store=partial_storage(host_pool=store, audit=audit),
         )
     assert refused.value.status == 409
     assert store.rows["runner-a"]["status"] == HOST_DRAINING
@@ -115,8 +127,7 @@ async def test_undrain_releases_only_this_deployments_fence():
         "undrain",
         "runner-a",
         json.dumps({"fence_token": str(token)}),
-        host_pool=store,
-        audit=audit,
+        store=partial_storage(host_pool=store, audit=audit),
     )
     assert store.rows["runner-a"]["status"] == HOST_ONLINE
     assert [row["action"] for row in audit.rows] == [
@@ -131,7 +142,10 @@ async def test_a_stale_epoch_is_refused_as_the_api_refuses_it_and_records_nothin
 
     with pytest.raises(FenceRefused) as refused:
         await run(
-            "drain", "runner-a", _acquire(store, token, epoch=uuid4()), host_pool=store, audit=audit
+            "drain",
+            "runner-a",
+            _acquire(store, token, epoch=uuid4()),
+            store=partial_storage(host_pool=store, audit=audit),
         )
 
     assert refused.value.status == 409
@@ -147,8 +161,7 @@ async def test_an_unknown_host_is_refused_with_404():
             "undrain",
             "nowhere",
             json.dumps({"fence_token": str(uuid4())}),
-            host_pool=store,
-            audit=RecordingAudit(),
+            store=partial_storage(host_pool=store, audit=RecordingAudit()),
         )
     assert refused.value.status == 404
 
@@ -166,7 +179,12 @@ async def test_an_invalid_body_names_fields_never_values(body: str):
     store.seed("runner-a", status=HOST_ONLINE)
 
     with pytest.raises(FenceRefused) as refused:
-        await run("drain", "runner-a", body, host_pool=store, audit=RecordingAudit())
+        await run(
+            "drain",
+            "runner-a",
+            body,
+            store=partial_storage(host_pool=store, audit=RecordingAudit()),
+        )
 
     assert refused.value.status == 422
     assert "secret" not in refused.value.detail
@@ -182,8 +200,7 @@ async def test_an_oversized_body_is_refused_before_parsing():
             "drain",
             "runner-a",
             " " * (host_fence.MAX_INPUT_BYTES + 1),
-            host_pool=store,
-            audit=RecordingAudit(),
+            store=partial_storage(host_pool=store, audit=RecordingAudit()),
         )
     assert refused.value.status == 422
 
@@ -196,8 +213,7 @@ async def test_a_failed_audit_write_does_not_undo_or_fail_the_drain(capsys):
         "drain",
         "runner-a",
         _acquire(store, token),
-        host_pool=store,
-        audit=RecordingAudit(fail=True),
+        store=partial_storage(host_pool=store, audit=RecordingAudit(fail=True)),
     )
 
     assert store.rows["runner-a"]["status"] == HOST_DRAINING

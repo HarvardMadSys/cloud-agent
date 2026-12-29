@@ -593,7 +593,7 @@ def test_an_existing_untrusted_sandbox_without_a_quota_is_not_warned_about(monke
             runtime=get_runtime("claude-code"),
             job=job,
             control=control,
-            heart=SimpleNamespace(),
+            heart=SimpleNamespace(cancel_requested=False),
             backend=backend,
             host="host-a",
             finish_attempt=finish,

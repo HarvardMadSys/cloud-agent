@@ -54,6 +54,8 @@ class JobStreamState:
 ConversationState = Literal["queued", "running", "idle", "failed"]
 #: Who asked for a turn: a person, or the conversation's goal.
 TurnSource = Literal["human", "goal"]
+#: An attempt as its fence names it: its job, its id and its lease generation.
+AttemptFence = tuple[str, int, int]
 
 
 class JobRow(TypedDict):

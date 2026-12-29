@@ -10,16 +10,10 @@ from __future__ import annotations
 from dataclasses import dataclass, replace
 from typing import TYPE_CHECKING, Any, NoReturn
 
+from cloud_agent.application.conversation_access import Denied, Unknown, closed_repositories
 from cloud_agent.domain.errors import Refused
 from cloud_agent.domain.projects import conversation_repositories
-from cloud_agent.source_control.entitlement import (
-    RepoAccessUnavailable,
-    RepoNotAllowed,
-    RepoRenamed,
-    project_refusal,
-    refused_repositories,
-    require_entitled_repo,
-)
+from cloud_agent.source_control.entitlement import RepoNotAllowed, RepoRenamed, project_refusal
 from cloud_agent_shared.shared_protocol import CLOSED_REPOSITORIES_CAPABILITY
 from cloud_agent_shared.workspace_browser import CLOSED_REPOSITORY_STATUS, repository_folders
 
@@ -30,46 +24,46 @@ if TYPE_CHECKING:
     from cloud_agent.sandbox_manager.sandbox_manager_client import SandboxManagerError
     from cloud_agent_shared.workspace_browser import ClosedReason
 
-_Refusal = RepoNotAllowed | RepoAccessUnavailable
+_Closed = Denied[RepoNotAllowed] | Unknown
 
 
-def _reason(refusal: _Refusal) -> ClosedReason:
-    return "access_unconfirmed" if isinstance(refusal, RepoAccessUnavailable) else "no_access"
+def _reason(closed: _Closed) -> ClosedReason:
+    return "access_unconfirmed" if isinstance(closed, Unknown) else "no_access"
 
 
-def _raise(refusal: _Refusal, project: str | None, before: str = "") -> NoReturn:
-    """Answer a refusal: 503 for one that a retry may pass, else 403 with what the owner can do."""
-    if isinstance(refusal, RepoAccessUnavailable):
-        raise refusal
-    message = f"{before}{project_refusal(refusal, project)}"
-    raise Refused("forbidden", "repo_not_allowed", message) from refusal
+def _raise(closed: _Closed, project: str | None, before: str = "") -> NoReturn:
+    """Answer for a closed repository: 503 if a retry may open it, else 403 with what to do."""
+    if isinstance(closed, Unknown):
+        raise closed.reason
+    message = f"{before}{project_refusal(closed.reason, project)}"
+    raise Refused("forbidden", "repo_not_allowed", message) from closed.reason
 
 
-def _settled(refusals: Mapping[str, _Refusal]) -> _Refusal:
-    """The refusal of what needs every repository: a settled one, which no retry mends, first."""
-    settled = (exc for exc in refusals.values() if isinstance(exc, RepoNotAllowed))
-    return next(settled, None) or next(iter(refusals.values()))
+def _settled(closed: Mapping[str, _Closed]) -> _Closed:
+    """The answer to what needs every repository: a denied one, which no retry opens, first."""
+    denied = (access for access in closed.values() if isinstance(access, Denied))
+    return next(denied, None) or next(iter(closed.values()))
 
 
-def _passing(refusals: Mapping[str, _Refusal]) -> _Refusal:
-    """The refusal of what one repository would do for: one that a retry may pass first."""
-    passing = (exc for exc in refusals.values() if isinstance(exc, RepoAccessUnavailable))
-    return next(passing, None) or next(iter(refusals.values()))
+def _passing(closed: Mapping[str, _Closed]) -> _Closed:
+    """The answer to what one repository would do for: one that a retry may open first."""
+    unknown = (access for access in closed.values() if isinstance(access, Unknown))
+    return next(unknown, None) or next(iter(closed.values()))
 
 
 @dataclass(frozen=True)
 class WorkspaceRepositories:
-    """The repositories of one workspace, and the refusal of each that is closed, by its folder."""
+    """The repositories of one workspace, and why each that is closed is, by its folder."""
 
     entries: list[dict[str, Any]]
-    closed: dict[str, _Refusal]
+    closed: dict[str, _Closed]
     project: str | None
 
     def require_open(self, path: str) -> None:
         """Refuse a path in a closed repository's folder, with that repository's own message."""
-        refusal = self.closed.get(path.split("/", 1)[0])
-        if refusal is not None:
-            _raise(refusal, self.project)
+        closed = self.closed.get(path.split("/", 1)[0])
+        if closed is not None:
+            _raise(closed, self.project)
 
     def require_led_open(self, exc: SandboxManagerError) -> None:
         """Answer the host's refusal of a path that led into a closed repository's folder."""
@@ -111,21 +105,25 @@ class WorkspaceRepositories:
         return {**body, "entries": entries}
 
 
-async def _refusals(
+async def _closed(
     *, job: JobRow, user: dict[str, Any], store: Any, app_credentials: Any | None
-) -> dict[str, _Refusal]:
-    """The refused repositories.
+) -> dict[str, _Closed]:
+    """The chat's repositories that are closed to the owner.
 
-    One renamed or moved since the chat started is not refused to an owner who may still push to
-    it: a workspace operation asks GitHub for nothing by name.
+    One renamed or moved since the chat started stays open to an owner who may still push to it:
+    a workspace operation asks GitHub for nothing by name.
     """
-    refused = await refused_repositories(
+    closed = await closed_repositories(
         conversation_repositories(job),
-        lambda repo: require_entitled_repo(
-            repo, user["user_id"], store=store.source_control, app_credentials=app_credentials
-        ),
+        user["user_id"],
+        source_control=store.source_control,
+        app_credentials=app_credentials,
     )
-    return {repo: exc for repo, exc in refused.items() if not isinstance(exc, RepoRenamed)}
+    return {
+        repo: access
+        for repo, access in closed.items()
+        if not isinstance(access.reason, RepoRenamed)
+    }
 
 
 async def _host_closes_folders(job: JobRow, store: Any) -> bool:
@@ -144,19 +142,19 @@ async def open_repositories(
     A host that does not know of closed folders would serve them, so there every repository has to
     pass.
     """
-    refused = await _refusals(job=job, user=user, store=store, app_credentials=app_credentials)
+    closed = await _closed(job=job, user=user, store=store, app_credentials=app_credentials)
     project = job.get("project_name")
-    if refused and len(refused) == len(conversation_repositories(job)):
-        _raise(_passing(refused), project)
-    if refused and not await _host_closes_folders(job, store):
-        _raise(_settled(refused), project)
+    if closed and len(closed) == len(conversation_repositories(job)):
+        _raise(_passing(closed), project)
+    if closed and not await _host_closes_folders(job, store):
+        _raise(_settled(closed), project)
     repositories = every_repository(job)
-    closed = {
-        str(entry["mount_path"]): refused[entry["repo"]]
+    folders = {
+        str(entry["mount_path"]): closed[entry["repo"]]
         for entry in repositories.entries
-        if entry["repo"] in refused
+        if entry["repo"] in closed
     }
-    return replace(repositories, closed=closed)
+    return replace(repositories, closed=folders)
 
 
 def every_repository(job: JobRow) -> WorkspaceRepositories:
@@ -169,8 +167,8 @@ async def require_every_repository(
     *, job: JobRow, user: dict[str, Any], store: Any, app_credentials: Any | None
 ) -> WorkspaceRepositories:
     """Recheck every repository, for what shows the whole workspace at once."""
-    refused = await _refusals(job=job, user=user, store=store, app_credentials=app_credentials)
-    if not refused:
+    closed = await _closed(job=job, user=user, store=store, app_credentials=app_credentials)
+    if not closed:
         return every_repository(job)
     before = (
         "Terminals, the workspace download and restoring files reach every repository of this chat's "
@@ -178,4 +176,4 @@ async def require_every_repository(
         if len(conversation_repositories(job)) > 1
         else ""
     )
-    _raise(_settled(refused), job.get("project_name"), before)
+    _raise(_settled(closed), job.get("project_name"), before)

@@ -7,7 +7,7 @@ import { auditChanges, changeField, changeValue } from './changes';
 const TIMEOUT: HostSettingDefinition = {
   key: 'agent_timeout_s',
   env: 'AGENT_TIMEOUT_S',
-  label: 'Turn time limit',
+  label: 'Longest turn',
   description: '',
   unit: 'seconds',
   default: 3600,
@@ -122,13 +122,21 @@ describe('what a recorded change changed', () => {
 
 describe('a change as the page shows it', () => {
   it('names a sandbox setting as Settings does, and anything else by its key', () => {
-    expect(changeField('agent_timeout_s', [TIMEOUT])).toBe('Turn time limit');
+    expect(changeField('agent_timeout_s', [TIMEOUT])).toBe('Longest turn');
     expect(changeField('admission', [TIMEOUT])).toBe('admission');
+  });
+
+  it('says which one, by its key, where two settings have one name', () => {
+    const regions = ['email.region', 'sms.region'].map((key) => ({ key, label: 'Region' }));
+    expect(changeField('sms.region', [TIMEOUT, ...regions])).toBe('Region (sms.region)');
   });
 
   it('shows each kind of value in words', () => {
     expect(changeValue(7200, 'agent_timeout_s', [TIMEOUT])).toBe('2 h');
     expect(changeValue(7200, 'other', [TIMEOUT])).toBe('7200');
+    const days = { key: 'days', label: 'Sign in again after', unit: 'days' };
+    expect(changeValue(30, 'days', [days])).toBe('30 days');
+    expect(changeValue(1, 'days', [days])).toBe('1 day');
     expect(changeValue(undefined, 'x', [])).toBe('Not recorded');
     expect(changeValue(null, 'x', [])).toBe('Not set');
     expect(changeValue('', 'x', [])).toBe('Empty');

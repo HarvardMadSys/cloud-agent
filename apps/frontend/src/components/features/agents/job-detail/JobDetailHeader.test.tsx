@@ -7,6 +7,8 @@ import { afterEach, beforeAll, beforeEach, expect, it, vi } from 'vitest';
 import { LocaleProvider } from '@/components/providers/LocaleProvider';
 import { LOCALE_STORAGE_KEY } from '@/lib/i18n/locales';
 import { loadDictionary } from '@/lib/i18n/translate';
+import { stubMedia } from '@/lib/mediaTestSupport';
+import { PHONE_QUERY } from '@/lib/phoneQuery';
 import { UI_DURATION_ENTER_MS, UI_DURATION_FAST_MS } from '@/lib/motion';
 import type { RunState } from '../runState';
 import type { AgentJob } from '../types';
@@ -124,6 +126,16 @@ it('names the views, Stop, the workspace toggle and Changes in Chinese', async (
   );
   expect(screen.getByRole('button', { name: /更改/ })).toBeInTheDocument();
   expect(screen.getByRole('group', { name: '运行状态' })).toHaveTextContent('排队中');
+});
+
+it('leaves Stop to a phone’s message box, and has it while no message box shows', () => {
+  stubMedia((query) => query === PHONE_QUERY);
+  const running: AgentJob = { ...job, state: 'running' };
+  const { rerender } = render(header(undefined, running, 'thinking'));
+  expect(screen.queryByRole('button', { name: 'Stop' })).not.toBeInTheDocument();
+  rerender(header(undefined, { ...running, archivedAt: '2026-01-01T00:00:00Z' }, 'thinking'));
+  expect(screen.getByRole('button', { name: 'Stop' })).toBeInTheDocument();
+  vi.unstubAllGlobals();
 });
 
 it('says the run’s state and time in one pill, and offers Stop until the run has ended', () => {

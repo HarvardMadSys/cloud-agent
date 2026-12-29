@@ -66,13 +66,14 @@ vi.mock('next/navigation', () => ({
 vi.mock('@/lib/api/adminRuns', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@/lib/api/adminRuns')>()),
   getAdminRuns: vi.fn(),
+  getAdminRunCounts: vi.fn(() => new Promise(() => {})),
 }));
 vi.mock('@/lib/api/adminConversations', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@/lib/api/adminConversations')>()),
   getAdminConversations: vi.fn(),
 }));
 
-import { getAdminRuns } from '@/lib/api/adminRuns';
+import { getAdminRunCounts, getAdminRuns } from '@/lib/api/adminRuns';
 import { getAdminConversations } from '@/lib/api/adminConversations';
 import ActivityPage from './page';
 import { chooseOption, optionNames } from '@/components/ui/__tests__/select';
@@ -522,5 +523,131 @@ describe('the turns of Activity', () => {
     fireEvent.click(await screen.findByRole('button', { name: 'Show more turns' }));
     await screen.findByText('Admin access required');
     expect(queryRow('job-1')).toBeNull();
+  });
+});
+
+describe('when the turns were created', () => {
+  const link = 'since=2026-09-03T08:00:00Z&until=2026-09-10T08:00:00Z';
+  const chart = () => screen.findByRole('listbox', { name: 'Turns by time created' });
+
+  beforeEach(() => {
+    search.value = `${link}&state=failed&user_id=ada`;
+    vi.mocked(getAdminRuns).mockResolvedValue(page());
+    vi.mocked(getAdminRunCounts).mockResolvedValue({
+      since: '2026-09-03T08:00:00Z',
+      until: '2026-09-10T08:00:00Z',
+      step_hours: 6,
+      counts: [
+        { since: '2026-09-05T12:00:00Z', turns: 42, failed: 3 },
+        { since: '2026-09-06T00:00:00Z', turns: 8, failed: 0 },
+      ],
+    });
+  });
+
+  it('is counted for the rows in the list, whatever their result', async () => {
+    render(<ActivityPage />);
+    const columns = within(await chart()).getAllByRole('option');
+    expect(columns).toHaveLength(29);
+    expect(await chart()).toHaveAccessibleDescription('50 turns, 3 failed');
+    expect(vi.mocked(getAdminRunCounts).mock.lastCall![0]).toEqual({
+      since: '2026-09-03T08:00:00Z',
+      until: '2026-09-10T08:00:00Z',
+      user_id: 'ada',
+      step_hours: 6,
+    });
+    expect(columns[9]).toHaveAccessibleName('5 Sep, 12:00 to 18:00 UTC, 42 turns, 3 failed');
+    expect(columns[8]).toHaveAccessibleName('5 Sep, 06:00 to 12:00 UTC, 0 turns, none failed');
+    const section = screen.getByRole('region', { name: 'By time created' });
+    expect(section).toHaveTextContent('50 turns · 3 failed');
+  });
+
+  it('holds the list to the hours pressed until they are pressed again', async () => {
+    render(<ActivityPage />);
+    await findRow('job-1');
+    const column = within(await chart()).getByRole('option', { name: /^5 Sep, 12:00/ });
+    fireEvent.click(column);
+    expect(column).toHaveAttribute('aria-selected', 'true');
+    await waitFor(() =>
+      expect(vi.mocked(getAdminRuns).mock.lastCall![0]).toMatchObject({
+        since: '2026-09-05T12:00:00.000Z',
+        until: '2026-09-05T18:00:00.000Z',
+        state: 'failed',
+        user_id: 'ada',
+      }),
+    );
+    expect(screen.getByText('5 Sep, 12:00 to 18:00 UTC')).toBeInTheDocument();
+    // The chart keeps its period.
+    expect(getAdminRunCounts).toHaveBeenCalledTimes(1);
+    fireEvent.click(column);
+    expect(column).toHaveAttribute('aria-selected', 'false');
+    expect(screen.queryByText('5 Sep, 12:00 to 18:00 UTC')).not.toBeInTheDocument();
+  });
+
+  it('is one stop for the keyboard, and arrows and Enter do the rest', async () => {
+    render(<ActivityPage />);
+    const plot = await chart();
+    expect(plot).toHaveAttribute('aria-orientation', 'horizontal');
+    act(() => plot.focus());
+    const now = () => document.getElementById(plot.getAttribute('aria-activedescendant')!);
+    fireEvent.keyDown(plot, { key: 'ArrowLeft' });
+    expect(now()).toHaveAccessibleName(/^10 Sep, 00:00/);
+    fireEvent.keyDown(plot, { key: 'Home' });
+    fireEvent.keyDown(plot, { key: 'ArrowRight' });
+    expect(now()).toHaveAccessibleName(/^3 Sep, 12:00/);
+    fireEvent.keyDown(plot, { key: 'Enter' });
+    expect(now()).toHaveAttribute('aria-selected', 'true');
+  });
+
+  it('says so when it cannot be read, and leaves the list as it is', async () => {
+    vi.mocked(getAdminRunCounts).mockRejectedValueOnce(new APIError('INTERNAL', 'down', 500));
+    render(<ActivityPage />);
+    await findRow('job-1');
+    expect(await screen.findByText('The times could not be read.')).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Try again' }));
+    expect(await chart()).toBeInTheDocument();
+  });
+
+  it('reads out the hours of an address that no one column stands for', async () => {
+    // Half of what one column holds, as after a press where there was more room.
+    search.value = `${link}&from=2026-09-05T12:00:00Z&to=2026-09-06T06:00:00Z`;
+    render(<ActivityPage />);
+    await chart();
+    expect(screen.getByRole('region', { name: 'By time created' })).toHaveTextContent(
+      '5 Sep to 6 Sep UTC · 50 turns · 3 failed',
+    );
+  });
+
+  it('counts nothing for hours outside its period', async () => {
+    search.value = `${link}&from=2026-08-05T12:00:00Z&to=2026-08-05T18:00:00Z`;
+    render(<ActivityPage />);
+    await chart();
+    const section = screen.getByRole('region', { name: 'By time created' });
+    expect(section).toHaveTextContent('5 Aug, 12:00 to 18:00 UTC');
+    expect(section).not.toHaveTextContent(/turns ·|No turns/);
+  });
+
+  it('keeps the rows of its newest hours through a Refresh', async () => {
+    search.value = 'level=turns&days=7';
+    render(<ActivityPage />);
+    await findRow('job-1');
+    const latest = () => within(screen.getByRole('listbox')).getAllByRole('option').at(-1)!;
+    await chart();
+    fireEvent.click(latest());
+    await waitFor(() => expect(getAdminRuns).toHaveBeenCalledTimes(2));
+    await findRow('job-1');
+    vi.mocked(getAdminRuns).mockRejectedValueOnce(new APIError('INTERNAL', 'down', 500));
+    fireEvent.click(screen.getByRole('button', { name: 'Refresh' }));
+    await waitFor(() => expect(getAdminRuns).toHaveBeenCalledTimes(3));
+    await findRow('job-1');
+  });
+
+  it('marks counts that a Refresh could not renew', async () => {
+    render(<ActivityPage />);
+    await chart();
+    vi.mocked(getAdminRunCounts).mockRejectedValueOnce(new APIError('INTERNAL', 'down', 500));
+    fireEvent.click(screen.getByRole('button', { name: 'Refresh' }));
+    expect(await screen.findByText(/^Could not refresh/)).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Try again' }));
+    await waitFor(() => expect(screen.queryByText(/^Could not refresh/)).not.toBeInTheDocument());
   });
 });

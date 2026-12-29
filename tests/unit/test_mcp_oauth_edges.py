@@ -10,7 +10,7 @@ from urllib.parse import parse_qs, urlsplit
 import pytest
 
 from cloud_agent.mcp import oauth
-from cloud_agent.mcp.net_policy import EgressPolicy
+from cloud_agent.outbound.addresses import EgressPolicy
 
 _RESOURCE = "https://mcp.example.com/mcp"
 _ISSUER = "https://auth.example.com"

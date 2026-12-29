@@ -7,7 +7,9 @@ upload as fit. What an upload is, and how it is retried, belongs to
 
 from __future__ import annotations
 
+import contextlib
 import threading
+import time
 from collections import deque
 from typing import TYPE_CHECKING
 
@@ -26,6 +28,9 @@ _EVENT_BATCH_LINGER_S = 0.05
 #: reading a CLI whose events cannot be recorded.
 _EVENT_QUEUE_MAX_EVENTS = 1000
 _EVENT_QUEUE_MAX_BYTES = 4 * 1024 * 1024
+#: How long a quiet event waits for one that is sent anyway. Then it goes by itself, so that a turn
+#: whose process dies has lost no more of them than that.
+_EVENT_QUIET_S = 5.0
 
 
 class OrderedSender:
@@ -36,6 +41,9 @@ class OrderedSender:
     and is raised by the next :meth:`put` or :meth:`flush`. Events put after it are still
     sent, so the ending turn's error reaches a control plane that is back, unless the
     lease was lost.
+
+    An event of :meth:`put_quietly` keeps its place in the order and costs nobody a wait: it
+    goes with the next event of :meth:`put`, or by itself after a while.
     """
 
     def __init__(self, deliver: Callable[[list[bytes], Callable[[], bool]], None]) -> None:
@@ -43,7 +51,11 @@ class OrderedSender:
         self._state = threading.Condition()
         self._pending: deque[bytes] = deque()
         self._pending_bytes = 0
-        self._in_flight = 0
+        # Events are counted as they come. ``_wanted`` is the last that is to go at once, and
+        # ``_gone`` the last that was delivered or dropped.
+        self._queued = self._wanted = self._gone = 0
+        #: When the oldest event that waits goes by itself.
+        self._quiet_until = 0.0
         self._thread: threading.Thread | None = None
         # Closing starts a new epoch, at which a thread of an older one stops.
         self._epoch = 0
@@ -64,18 +76,51 @@ class OrderedSender:
                 or self._pending_bytes + len(body) > _EVENT_QUEUE_MAX_BYTES
             ):
                 # Only a sender makes room, and a failed start left none.
+                self._wanted = self._queued
+                self._state.notify_all()
                 self._start_sender()
                 self._state.wait()
                 self._raise_lost_lease()
-            self._pending.append(body)
-            self._pending_bytes += len(body)
+            self._append(body)
+            self._wanted = self._queued
             self._state.notify_all()
             self._start_sender()
             self._raise_failure()
 
-    def flush(self) -> None:
-        """Wait until every queued event is delivered, or raise what stopped one."""
+    def put_quietly(self, body: bytes) -> bool:
+        """Queue one encoded event that nobody waits for; whether there was room.
+
+        It waits for nothing, and leaves what stopped the sender for :meth:`put` to raise.
+        """
         with self._state:
+            full = (
+                len(self._pending) >= _EVENT_QUEUE_MAX_EVENTS
+                or self._pending_bytes + len(body) > _EVENT_QUEUE_MAX_BYTES
+            )
+            if self.lease_lost or full:
+                return False
+            if not self._pending:
+                self._quiet_until = time.monotonic() + _EVENT_QUIET_S
+                self._state.notify_all()
+            self._append(body)
+            # Out of threads: it goes once an event of :meth:`put` has started one.
+            with contextlib.suppress(RuntimeError):
+                self._start_sender()
+            return True
+
+    def _append(self, body: bytes) -> None:
+        self._pending.append(body)
+        self._pending_bytes += len(body)
+        self._queued += 1
+
+    def flush(self, *, quiet: bool = False) -> None:
+        """Wait until every event of :meth:`put` is delivered, or raise what stopped one.
+
+        With ``quiet``, those of :meth:`put_quietly` too.
+        """
+        with self._state:
+            if quiet:
+                self._wanted = self._queued
             self._start_sender()
             epoch = self._epoch
             self._flushing += 1
@@ -83,7 +128,7 @@ class OrderedSender:
             try:
                 self._state.wait_for(
                     lambda: (
-                        (not self._pending and not self._in_flight)
+                        self._gone >= self._wanted
                         or self._failure is not None
                         or self._epoch != epoch
                     )
@@ -97,10 +142,13 @@ class OrderedSender:
         with self._state:
             self._epoch += 1
             self._thread = None
-            self._pending.clear()
-            self._pending_bytes = 0
-            self._in_flight = 0
+            self._drop_pending()
             self._state.notify_all()
+
+    def _drop_pending(self) -> None:
+        self._pending.clear()
+        self._pending_bytes = 0
+        self._gone = self._queued
 
     def _start_sender(self) -> None:
         """Start a thread for the queued events, unless one already sends them.
@@ -134,7 +182,7 @@ class OrderedSender:
         idle = True
         while True:
             with self._state:
-                self._state.wait_for(lambda: self._pending or self._epoch != epoch)
+                self._wait_for_work(epoch)
                 if idle:
                     self._state.wait_for(
                         lambda: (
@@ -147,6 +195,9 @@ class OrderedSender:
                     )
                 if self._epoch != epoch:
                     return
+                # Whether an upload that fails stops anything: one of quiet events alone does not,
+                # unless the lease is lost.
+                heard = self._gone < self._wanted
                 batch = self._take_batch()
             failure: Exception | None = None
             try:
@@ -156,15 +207,23 @@ class OrderedSender:
             with self._state:
                 if self._epoch != epoch:
                     return
-                self._in_flight = 0
-                if failure is not None:
+                self._gone += len(batch)
+                if isinstance(failure, LeaseLost) or (failure is not None and heard):
                     self._failure = failure
                     if isinstance(failure, LeaseLost):
                         self.lease_lost = True
-                    self._pending.clear()
-                    self._pending_bytes = 0
-                idle = not self._pending
+                    self._drop_pending()
+                idle = self._gone >= self._wanted
+                self._quiet_until = time.monotonic() + _EVENT_QUIET_S
                 self._state.notify_all()
+
+    def _wait_for_work(self, epoch: int) -> None:
+        """Wait until an event is to go at once, or a quiet one has waited its time."""
+        while self._epoch == epoch and self._gone >= self._wanted:
+            left = self._quiet_until - time.monotonic() if self._pending else None
+            if left is not None and left <= 0:
+                return
+            self._state.wait(left)
 
     def _take_batch(self) -> list[bytes]:
         batch = [self._pending.popleft()]
@@ -177,6 +236,5 @@ class OrderedSender:
             size += len(self._pending[0])
             batch.append(self._pending.popleft())
         self._pending_bytes -= size
-        self._in_flight = len(batch)
         self._state.notify_all()
         return batch

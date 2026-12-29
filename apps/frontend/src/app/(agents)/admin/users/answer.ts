@@ -1,8 +1,9 @@
 // For a change that must not be sent twice unseen: how long its answer may take, and what is known
 // when none came.
-import { getAccount } from '@/lib/api/accountAdmin';
 import type { AccountEntry } from '@/lib/api/accounts';
 import { APIError, noAnswer } from '@/lib/utils/errors';
+
+import { account } from '../reads/users';
 
 /** How long one request may go without an answer. */
 export const ANSWER_MS = 30_000;
@@ -22,9 +23,15 @@ const atTheGateway = (cause: unknown) =>
 /** Sends one request with a limit on its time, and throws `AnswerLost` where no answer came. */
 export async function answered<T>(send: (signal: AbortSignal) => Promise<T>): Promise<T> {
   const limit = new AbortController();
-  const timer = setTimeout(() => limit.abort(), ANSWER_MS);
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const over = new Promise<never>((_, reject) => {
+    timer = setTimeout(() => {
+      limit.abort();
+      reject(new AnswerLost(true));
+    }, ANSWER_MS);
+  });
   try {
-    return await send(limit.signal);
+    return await Promise.race([send(limit.signal), over]);
   } catch (cause) {
     if (limit.signal.aborted) throw new AnswerLost(true);
     if (noAnswer(cause) || atTheGateway(cause)) throw new AnswerLost(false);
@@ -36,4 +43,8 @@ export async function answered<T>(send: (signal: AbortSignal) => Promise<T>): Pr
 
 /** The account as it is after a lost answer, or null where it cannot be read either. */
 export const accountNow = (id: string): Promise<AccountEntry | null> =>
-  answered((signal) => getAccount(id, signal)).catch(() => null);
+  // Read anew, whatever the page has.
+  answered(() => account.read(undefined, id)).then(
+    (read) => read.account,
+    () => null,
+  );

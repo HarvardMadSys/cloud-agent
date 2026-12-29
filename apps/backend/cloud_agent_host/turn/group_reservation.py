@@ -24,7 +24,6 @@ from cloud_agent_host.turn.startup_requests import (
     HandBack,
     ask_control_plane,
 )
-from cloud_agent_shared import operation_profiling
 from cloud_agent_shared.host_settings import MAX_RESIDENT_SLOTS, MIN_RESIDENT_SLOTS
 from cloud_agent_shared.log_context import bind_process
 from cloud_agent_shared.sandbox_manager_wire import member_manifest
@@ -36,6 +35,7 @@ if TYPE_CHECKING:
     from cloud_agent_host.container.sandbox import SandboxBackend
     from cloud_agent_host.control_plane_client import ControlPlane
     from cloud_agent_host.service.attempt_lease import Heartbeater
+    from cloud_agent_host.turn.startup_stages import StartupStages
 
 logger = get_logger("cloud_agent_host.runner")
 
@@ -54,7 +54,7 @@ UNTRUSTED_EXECUTION_PROFILE = "untrusted-kata-v1"
 #: Recommended, not required: a group's writable layer survives ``docker stop``,
 #: so without a quota one tenant can fill the disk every other group writes to.
 UNTRUSTED_DISK_QUOTA_RECOMMENDED = (
-    "this untrusted sandbox has no container disk quota: set Container disk "
+    "this untrusted sandbox has no disk quota: set Disk "
     "(sandbox_disk_mib) above 0 for this server, on Docker overlay2 backed by XFS "
     "with project quotas"
 )
@@ -227,7 +227,7 @@ def reserve_group(
     control: ControlPlane,
     heart: Heartbeater,
     host: str | None,
-    measurement: operation_profiling.Measurement | None,
+    startup: StartupStages,
 ) -> dict[str, Any]:
     """Reserve the group under this attempt's fence and check the limits it confirms."""
     requested = plan.seed_spec.reservation_fields()
@@ -241,7 +241,7 @@ def reserve_group(
             None if plan.existing else (plan.stamp.get("helper_versions") or {}).get(FORK_HELPER)
         ),
     }
-    operation_profiling.mark(measurement, "reserve")
+    startup.mark("reserve")
     try:
         reservation = ask_control_plane(
             "sandbox_reserve_retry",
