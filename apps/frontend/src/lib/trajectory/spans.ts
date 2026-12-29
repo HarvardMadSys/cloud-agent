@@ -1,12 +1,6 @@
 // What the task page and the admin pages read from an attempt's spans, so that both read the same.
 
-import type { ApiSchemas } from '@/lib/api/generated';
-import type { Sent } from '@/lib/api/sent';
-
-type SpanView = ApiSchemas['SpanView'];
-
-/** The server leaves out a fact that is not known, so `facts` is not `Sent`. */
-export type Span = Omit<Sent<SpanView>, 'facts'> & Pick<SpanView, 'facts'>;
+import type { Span } from '@/lib/api/agents/spans';
 
 export function spansOfKind(spans: Span[], kind: Span['kind']): Span[] {
   return spans.filter((span) => span.kind === kind);
