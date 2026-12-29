@@ -1,5 +1,6 @@
 'use client';
 
+import '@/lib/i18n/dictionaries/workspacePanes';
 import { useLocale, useT } from '@/components/providers';
 import { About } from '@/components/ui/About';
 import { SegmentedControl } from '@/components/ui/SegmentedControl';

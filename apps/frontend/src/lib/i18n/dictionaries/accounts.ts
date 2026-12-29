@@ -1,4 +1,6 @@
-export const accountsEn = {
+import { english } from '../english';
+
+export const accountsEn = english({
   'account.login': 'Sign in',
   'signup.stepAccount': 'Account',
   'signup.stepVerify': 'Verify email',
@@ -72,4 +74,4 @@ export const accountsEn = {
   'waitlist.refresh': 'Refresh status',
   'waitlist.openAgent': 'Open {app_name}',
   'waitlist.loadFailed': 'Could not load your application. Try refreshing its status.',
-} as const;
+});

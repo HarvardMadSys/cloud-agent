@@ -1,4 +1,6 @@
-export const trajectoryStepsEn = {
+import { english } from '../english';
+
+export const trajectoryStepsEn = english({
   // Lowercase inside the span frames; `stepDetails.kind.*` is the capitalized word.
   'trajectory.kind.user': 'user',
   'trajectory.kind.assistant': 'assistant',
@@ -94,4 +96,4 @@ export const trajectoryStepsEn = {
     'The run stopped before it could finish. No failure details were recorded.',
   'runDetails.usageTitle': 'Run {number} usage',
   'trajectory.time.noTime': 'Not available: no loaded run has a recorded time.',
-};
+});

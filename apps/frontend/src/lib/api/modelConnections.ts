@@ -1,3 +1,4 @@
+import '@/lib/i18n/dictionaries/modelSignIn';
 import type { TranslationKey } from '@/lib/i18n/translate';
 import { APIError, worded } from '@/lib/utils/errors';
 import { fetchWithAuth } from './client';

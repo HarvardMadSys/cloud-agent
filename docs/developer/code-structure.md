@@ -610,11 +610,12 @@ The shell's modules are in one file, which every page under `(agents)` loads.
 module that the shell shares with a page in the files of both.
 
 The English strings are in `lib/i18n/dictionaries/`. `shell.ts` lists the
-dictionaries that every page needs. Each of the others wraps its strings in
-`english()` and ships with the code that says them, which imports it, as in
+dictionaries that every page needs, and `agents.ts` those that every page under
+`(agents)` needs. Each of the others wraps its strings in `english()` and ships
+with the code that says them, which imports it, as in
 `import '@/lib/i18n/dictionaries/teams'`. `englishStrings.test.ts` names every
-string that a page could show without its dictionary. Chinese is one chunk that
-only its readers download.
+string that a page could show without its dictionary, which would appear as its
+key. Chinese is one chunk that only its readers download.
 
 ## Add a feature without losing the structure
 

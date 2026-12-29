@@ -124,15 +124,19 @@ function everyImport(starts: string[]): Set<string> {
   return seen;
 }
 
+/** The keys of a dictionary, and of those it puts together. */
+function keysIn(path: string): string[] {
+  const parts = moduleAt(path).imports.filter((part) => dirname(part) === DICTIONARIES);
+  const own = [...readFileSync(path, 'utf8').matchAll(/^ {2}'([\w.-]+)':/gm)];
+  return [...own.map((match) => match[1]), ...parts.flatMap(keysIn)];
+}
+
 /** The keys an area's dictionary adds, by the dictionary's path. */
 const areas = new Map<string, string[]>(
   readdirSync(DICTIONARIES)
     .map((file) => join(DICTIONARIES, file))
     .filter((path) => moduleAt(path).imports.includes(join(SRC, 'lib/i18n/english.ts')))
-    .map((path) => {
-      const keys = [...readFileSync(path, 'utf8').matchAll(/^ {2}'([\w.-]+)':/gm)];
-      return [path, keys.map((match) => match[1])];
-    }),
+    .map((path) => [path, keysIn(path)]),
 );
 const areaOf = new Map([...areas].flatMap(([path, keys]) => keys.map((key) => [key, path])));
 
@@ -224,6 +228,11 @@ for (const path of reached) {
 }
 
 describe("an area's English strings", () => {
+  it('are each in one dictionary, which a page can have', () => {
+    const shell = keysIn(join(DICTIONARIES, 'shell.ts'));
+    expect([...shell, ...[...areas.values()].flat()].sort()).toEqual(Object.keys(en).sort());
+  });
+
   it('are found where they are said', () => {
     expect(areas.size).toBeGreaterThan(20);
     // A name put together from parts begins with one, so a string found nowhere is unused, or is
@@ -242,8 +251,10 @@ describe("an area's English strings", () => {
     const lacking = routes.flatMap((path) => {
       const { server, clients } = handOver(path);
       const outer = everyImport(layoutsAround(path));
-      // The server's own part imports nothing into the page.
-      const passedOn = [...said(server).keys()].filter((key) => !outer.has(areaOf.get(key)!));
+      // The server's own part imports nothing into the page, and a `.server.ts` file sends the
+      // strings it names.
+      const names = [...server].filter((file) => !file.endsWith('.server.ts'));
+      const passedOn = [...said(names).keys()].filter((key) => !outer.has(areaOf.get(key)!));
       const strings = [...passedOn, ...[...clients].flatMap((client) => missing(client, outer))];
       return strings.length > 0 ? [{ page: name(path), strings }] : [];
     });

@@ -1,4 +1,6 @@
-export const conversationPageEn = {
+import { english } from '../english';
+
+export const conversationPageEn = english({
   'conversationPage.progress': 'Task progress',
   'conversationPage.activity': 'Agent activity',
   'conversationPage.runActivity': 'Run {turn} agent activity',
@@ -39,4 +41,4 @@ export const conversationPageEn = {
   'fork.openParent': 'Open the original task',
   'conversationPage.stopTooLate': 'This run had already ended. Nothing was stopped.',
   'conversationPage.stopFailed': 'Could not stop this run',
-};
+});

@@ -1,4 +1,6 @@
-export const environmentEn = {
+import { english } from '../english';
+
+export const environmentEn = english({
   'environment.loading': 'Loading…',
   'environment.loadFailed':
     'Environments could not be loaded. You can still run the task with the repository default, or retry.',
@@ -87,4 +89,4 @@ export const environmentEn = {
   'environment.editSaved': 'Edit saved environment',
   'environment.openTeamSaved': 'Open team environment',
   'environment.createForRepository': 'Create an environment for this repository',
-};
+});

@@ -1,4 +1,14 @@
 import { shellEn } from './shell';
+import { agentsEn } from './agents';
+import { accountsEn } from './accounts';
+import { environmentEn } from './environment';
+import { modelSignInEn } from './modelSignIn';
+import { metricsEn } from './metrics';
+import { trajectoryStepsEn } from './trajectorySteps';
+import { conversationPageEn } from './conversationPage';
+import { avatarGuideEn } from './avatarGuide';
+import { pluginSelectionEn } from './pluginSelection';
+import { workspacePanesEn } from './workspacePanes';
 import { accountAdminEn } from './accountAdmin';
 import { accountImpactEn } from './accountImpact';
 import { providedModelsEn } from './providedModels';
@@ -58,6 +68,16 @@ import { goalEn } from './goal';
  */
 export const en = {
   ...shellEn,
+  ...agentsEn,
+  ...accountsEn,
+  ...environmentEn,
+  ...modelSignInEn,
+  ...metricsEn,
+  ...trajectoryStepsEn,
+  ...conversationPageEn,
+  ...avatarGuideEn,
+  ...pluginSelectionEn,
+  ...workspacePanesEn,
   ...accountAdminEn,
   ...accountImpactEn,
   ...providedModelsEn,
