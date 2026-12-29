@@ -198,7 +198,7 @@ class ServersDocument(Document):
             """,
             host,
             json.dumps(values),
-            [key for key in (*self.changes, *self.forgotten) if key != ACTIVE_HOST],
+            [key for key in (*self.changes, *self.unseen) if key != ACTIVE_HOST],
             raised,
         )
 

@@ -171,15 +171,24 @@ class ComputeDeploymentProfileResponse(BaseModel):
 
 
 class ComputeSetupMachineAddress(BaseModel):
-    """Where a machine answers SSH; empty when this deployment does not say."""
+    """Where a machine answers SSH; empty when nothing says so."""
 
     address: str
+    port: int | Omitted = None
+    username: str | Omitted = None
 
 
 class ComputeAutomaticSetupMachineDefaults(BaseModel):
-    """The control-plane machine's address, as this deployment says."""
+    """What the first setup starts from: the values saved for it, and where the control plane is.
+
+    The address is the saved one, or else what this deployment says.
+    """
 
     control: ComputeSetupMachineAddress
+    slots: int | Omitted = None
+    chat_network_pool: str | Omitted = None
+    dns_server: str | Omitted = None
+    protected_cidrs: list[str] | Omitted = None
 
 
 class ComputeAutomaticSetupStatus(BaseModel):

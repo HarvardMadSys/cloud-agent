@@ -2655,9 +2655,17 @@ export interface ApiSchemas {
   ComputeAllocationResponse: {
     allocation: ApiSchemas['ComputeAllocation'];
   };
-  /** The control-plane machine's address, as this deployment says. */
+  /**
+   * What the first setup starts from: the values saved for it, and where the control plane is.
+   *
+   * The address is the saved one, or else what this deployment says.
+   */
   ComputeAutomaticSetupMachineDefaults: {
+    chat_network_pool?: string;
     control: ApiSchemas['ComputeSetupMachineAddress'];
+    dns_server?: string;
+    protected_cidrs?: string[];
+    slots?: number;
   };
   /** The server setups automatic setup made, in slot order. */
   ComputeAutomaticSetupResponse: {
@@ -2917,9 +2925,11 @@ export interface ApiSchemas {
     hosts: ApiSchemas['ComputeServerHost'][];
     observed_at: string;
   };
-  /** Where a machine answers SSH; empty when this deployment does not say. */
+  /** Where a machine answers SSH; empty when nothing says so. */
   ComputeSetupMachineAddress: {
     address: string;
+    port?: number;
+    username?: string;
   };
   /** The SSH key every server and Server setup's machine sign in with. */
   ComputeSignInKey: {

@@ -34,6 +34,16 @@ _SETUP = {
 }
 
 
+def _setup(compute) -> AutomaticComputeSetup:
+    return AutomaticComputeSetup(
+        repository=compute.repo,
+        secrets=SimpleNamespace(configured=False),
+        resolver=None,
+        tunnels=None,
+        release_directory=Path("/nonexistent"),
+    )
+
+
 @pytest.fixture(name="compute")
 async def _compute(host_pool_db, host_pool_store):
     repo = host_pool_store.compute_resources
@@ -121,8 +131,7 @@ async def test_what_does_not_go_together_is_refused_with_every_other_mistake(com
     }
     # The pool was saved before, and the other half of the pair is named.
     assert await compute.refused(1, values) == {
-        "server_setup.dns_server": "DNS server (server_setup.dns_server): The DNS resolver must be "
-        "outside the sandbox network pool."
+        "server_setup.dns_server": "The DNS server must be outside the sandbox networks."
     }
     both = await compute.refused(
         1,
@@ -173,7 +182,7 @@ async def test_the_ssh_key_is_not_cleared_while_auto_scaling_is_on(compute):
     [
         ({"slots": 4}, {"slots": 2}),
         ({"dns_server": None}, {"dns_server": "192.0.2.53"}),
-        # 2 is the default, which a save no longer stores.
+        # The run had what is the default too.
         ({"slots": 4}, {"slots": None}),
         ({"control.port": 2222}, {"control.port": None}),
     ],
@@ -181,13 +190,7 @@ async def test_the_ssh_key_is_not_cleared_while_auto_scaling_is_on(compute):
 async def test_an_interrupted_run_is_offered_again_once_its_values_are_back(compute, changes, back):
     run = {"request": {"request_id": "first", **_SETUP}, "source_commit": None}
     await compute.repo.save_setup_request(run, **BY_ADMIN)
-    setup = AutomaticComputeSetup(
-        repository=compute.repo,
-        secrets=SimpleNamespace(configured=False),
-        resolver=None,
-        tunnels=None,
-        release_directory=Path("/nonexistent"),
-    )
+    setup = _setup(compute)
     assert (await setup.read_status())["pending_request_id"] == "first"
 
     revision = await compute.save(None, {f"server_setup.{key}": to for key, to in changes.items()})
@@ -223,6 +226,39 @@ async def test_setup_values_start_nothing_and_a_run_replaces_them(compute):
     assert await compute.repo.provider_defaults("automatic_setup") == again
     # The run changed no value.
     assert await compute.repo.compute_defaults_revision() == before + 1
+
+
+async def test_a_value_is_stored_also_when_it_is_the_default(compute):
+    """Null returns to the default, and then nothing is stored."""
+    assert await compute.save(0, {"cloudlab.duration": 4}) == 0
+    assert (await compute.stored())["cloudlab"] == {"duration": 4}
+    assert await compute.save(0, {"cloudlab.duration": None, "chameleon.duration": 24}) == 0
+    assert await compute.stored() == {"cloudlab": {}, "chameleon": {"duration": 24}}
+    assert await compute.recorded() == []
+
+
+async def test_values_saved_before_the_first_run_are_what_it_starts_from(compute, monkeypatch):
+    monkeypatch.setenv("AGENT_CONTROL_PLANE_SSH_HOST", "service-node.example.org")
+    setup = _setup(compute)
+
+    await compute.save(0, {"server_setup.slots": 5, "server_setup.dns_server": "192.0.2.53"})
+
+    status = await setup.read_status()
+    assert status["machine_defaults"] == {
+        "control": {"address": "service-node.example.org"},
+        "slots": 5,
+        "dns_server": "192.0.2.53",
+    }
+    assert "defaults" not in status
+    machine = {
+        "server_setup.control.address": "control.example",
+        "server_setup.control.username": "deploy",
+    }
+    await compute.save(1, machine)
+    assert (await setup.read_status())["machine_defaults"]["control"] == {
+        "address": "control.example",
+        "username": "deploy",
+    }
 
 
 async def test_a_stored_value_a_model_refuses_is_named_and_replaced(compute):

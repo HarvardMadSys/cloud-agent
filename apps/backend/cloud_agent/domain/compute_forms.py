@@ -17,6 +17,7 @@ from cloud_agent.domain.compute_values import (
     AutomaticDeploymentSetup,
     ChameleonDefaults,
     CloudLabDefaults,
+    UnfitValues,
 )
 from cloud_agent.setting_definition import Setting
 
@@ -67,8 +68,6 @@ class SettingsForm:
 
     name: str
     model: type[BaseModel]
-    #: Where a rule between several of its values is reported.
-    whole: str = ""
     #: Fields of the model that are no settings.
     left_out: frozenset[str] = frozenset()
 
@@ -118,18 +117,28 @@ class SettingsForm:
                 nested({**dict.fromkeys(self.left_out, "-"), **values})
             )
         except ValidationError as exc:
-            refused = {}
-            for error in exc.errors(include_url=False, include_input=False):
-                path = ".".join(str(step) for step in error["loc"])
-                # An entry of a list is refused with its place in it.
-                path = next((one for one in self.fields if f"{path}.".startswith(f"{one}.")), path)
-                if error["type"] == "missing" or (path and path not in values):
-                    continue
-                own_words = error["type"] == "value_error"
-                refused[path or self.whole] = str(error["ctx"]["error"]) if own_words else ""
-            return dict(values), refused
+            refused = self.refused(exc)
+            return dict(values), {path: refused[path] for path in refused if path in values}
         written = flattened(form.model_dump(mode="json"))
         return {path: written[path] for path in values}, {}
+
+    def refused(self, exc: ValidationError) -> dict[str, str]:
+        """Why the model refuses a value, by path: a sentence, or what is wrong with it.
+
+        The message is empty where the model has no words of its own. A missing value is left out.
+        """
+        refused = {}
+        for error in exc.errors(include_url=False, include_input=False):
+            path = ".".join(str(step) for step in error["loc"])
+            reason = error.get("ctx", {}).get("error")
+            if isinstance(reason, UnfitValues):
+                prefix = f"{path}." if path else ""
+                refused.update({prefix + one: words for one, words in reason.problems.items()})
+            elif error["type"] != "missing":
+                # An entry of a list is refused with its place in it.
+                path = next((one for one in self.fields if f"{path}.".startswith(f"{one}.")), path)
+                refused[path] = str(reason) if error["type"] == "value_error" else ""
+        return refused
 
 
 CLOUDLAB = SettingsForm("cloudlab", CloudLabDefaults)
@@ -138,7 +147,6 @@ CHAMELEON = SettingsForm("chameleon", ChameleonDefaults)
 SERVER_SETUP = SettingsForm(
     "server_setup",
     AutomaticDeploymentSetup,
-    whole="dns_server",
     # The run's own id, and a key that replaces the one every server has.
     left_out=frozenset({"request_id", "control.connection_id"}),
 )
@@ -157,6 +165,15 @@ def default_of(key: str) -> Any:
         return None
     field = COMPUTE_FORMS[name].fields[path]
     return None if field.is_required() else field.get_default(call_default_factory=True)
+
+
+def refusal_of(setting: Setting, message: str) -> str:
+    """What the page shows when the model of a form refuses the value of ``setting``."""
+    if message.endswith("."):
+        return message
+    if message:
+        return f"{setting.full_name}: {message}."
+    return f"Invalid value for {setting.full_name}. {setting.hint}".strip()
 
 
 def stored_value(key: str, value: Any) -> Any:

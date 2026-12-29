@@ -186,12 +186,16 @@ class Document:
         return audited_changes(before, after, secrets=self.secrets)
 
     @property
-    def forgotten(self) -> list[str]:
-        """The stored values that only repeat the default, and are no longer stored."""
+    def unseen(self) -> list[str]:
+        """The settings that are stored differently although their value stays.
+
+        One is set to what is its default, or returned to a default that it repeated.
+        """
+        changes = self.changes
         return [
             key
             for key in self.edit.changes
-            if key in self.before and key not in self.after and key not in self.changes
+            if key not in changes and self.before.get(key) != self.after.get(key)
         ]
 
     async def records(self, conn: Any, after: int) -> list[Record]:
@@ -240,9 +244,8 @@ async def save_documents(
 ) -> list[SavedDocument]:
     """Save every document or none; each as it is now, in the order given.
 
-    A document in which nothing changes keeps its revision and is not recorded, also when a stored
-    value that repeats the default is removed: it follows the default of a later release from then
-    on.
+    A document in which no value changes keeps its revision and is not recorded, also when one is
+    stored that is the default, or no longer stored: only what a later release makes of it differs.
 
     Raises:
         ConfigurationChanged: Somebody else changed a setting of the save since it was reviewed.
@@ -266,7 +269,7 @@ async def save_documents(
     for document in ordered:
         changes = document.changes
         if not changes:
-            if document.forgotten:
+            if document.unseen:
                 # What everybody sees stays, so there is nothing to conflict with or to record.
                 await document.write(conn, raised=0)
             else:

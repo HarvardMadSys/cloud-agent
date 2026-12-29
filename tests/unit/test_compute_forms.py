@@ -71,7 +71,7 @@ def test_a_form_is_checked_and_written_by_its_model() -> None:
     assert form.check({"slots": 3}) == ({"slots": 3}, {})
     assert form.check({"control.port": 70000, "slots": 3})[1].keys() == {"control.port"}
     assert form.check({**SETUP, "dns_server": "10.200.0.1"})[1] == {
-        "dns_server": "The DNS resolver must be outside the sandbox network pool"
+        "dns_server": "The DNS server must be outside the sandbox networks."
     }
     refused = COMPUTE_FORMS["cloudlab"].check({"node_types": ["r650", "a b"]})[1]
     assert refused.keys() == {"node_types"}

@@ -351,7 +351,7 @@ async def test_saving_the_saved_values_again_records_nothing(admin, change) -> N
 
 
 async def test_a_first_save_of_the_defaults_records_nothing(admin) -> None:
-    """No value an administrator sees changes. The form goes on following the defaults."""
+    """No value an administrator sees changes, so no revision is raised either."""
     await admin.db.execute("""UPDATE agent_settings SET "values" = "values" - 'max_attempts'""")
     await admin.db.execute("UPDATE agent_runner_policy SET compute_defaults = '{}'::jsonb")
     read = (await admin.client.get("/admin/agent/settings")).json()
@@ -366,7 +366,7 @@ async def test_a_first_save_of_the_defaults_records_nothing(admin) -> None:
 
     assert await _records(admin) == []
     assert await admin.db.fetchval(
-        "SELECT compute_defaults -> 'cloudlab' IS NULL FROM agent_runner_policy"
+        "SELECT compute_defaults -> 'cloudlab' IS NOT NULL FROM agent_runner_policy"
     )
     after = (await admin.client.get("/admin/agent/settings")).json()
     assert after["revision"] == read["revision"]

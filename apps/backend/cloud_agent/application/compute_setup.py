@@ -261,9 +261,12 @@ class AutomaticComputeSetup:
         saved = await self.repository.provider_defaults("automatic_setup")
         request, values = saved.get("request"), saved.get("values")
         if not isinstance(request, dict):
-            address = ((values or {}).get("control") or {}).get("address")
-            address = address or os.environ.get("AGENT_CONTROL_PLANE_SSH_HOST", "").strip()
-            status["machine_defaults"] = {"control": {"address": address}}
+            first = nested(flattened(values or {}))
+            control = first.setdefault("control", {})
+            if not control.get("address"):
+                named = os.environ.get("AGENT_CONTROL_PLANE_SSH_HOST", "")
+                control["address"] = named.strip()
+            status["machine_defaults"] = first
             return status
         defaults = {key: value for key, value in request.items() if key != "request_id"}
         request_id = request.get("request_id")

@@ -13,6 +13,7 @@ from cloud_agent.domain.compute_forms import (
     default_of,
     flattened,
     nested,
+    refusal_of,
 )
 from cloud_agent.settings_pages import settings_of
 from cloud_agent.storage._sql.configuration import Document, Record, read_records
@@ -93,9 +94,7 @@ class ComputeDocument(Document):
             written.update({f"{name}.{path}": value for path, value in checked.items()})
             for path, message in unfit.items():
                 setting = settings_of("compute")[f"{name}.{path}"]
-                refused[setting.key] = (
-                    message and f"{setting.full_name}: {message}."
-                ) or f"Invalid value for {setting.full_name}. {setting.hint}".strip()
+                refused[setting.key] = refusal_of(setting, message)
         return written, refused
 
     @override
