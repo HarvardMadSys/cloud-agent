@@ -232,7 +232,12 @@ async def test_a_stored_value_that_cannot_be_read_is_named_and_replaced(
         f"jsonb_set(sandbox_archive_settings, {damage})"
     )
     documents, _ = await archive.store.configuration.read()
-    assert [one.document for one in documents] == ["application", "servers", "sandbox-archive"]
+    assert [one.document for one in documents] == [
+        "application",
+        "servers",
+        "sandbox-archive",
+        "compute",
+    ]
     assert set(documents[2].problems) == {key}
 
     # Every reader takes the policy whole.

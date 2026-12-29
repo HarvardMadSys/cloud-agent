@@ -39,7 +39,7 @@ class SettingConsequence(BaseModel):
 class SettingDefinition(BaseModel):
     """One setting: its rules, and the words the admin pages show for it. Never a saved value."""
 
-    document: Literal["application", "servers", "sandbox-archive"] = Field(
+    document: Literal["application", "servers", "sandbox-archive", "compute"] = Field(
         ..., description="The settings that are stored and saved together with it."
     )
     key: str = Field(..., description="Unique in its document.")
@@ -67,7 +67,7 @@ class SettingDefinition(BaseModel):
         None, description='What 0 means where it is not an amount, such as "No limit".'
     )
     choices: list[SettingChoice] | None = Field(None, description="The only texts it takes.")
-    refers_to: Literal["server"] | None = Field(
+    refers_to: Literal["server", "ssh-key"] | None = Field(
         None, description="What a text names; empty is any of them."
     )
     comma_separated: bool = Field(False, description="A text of entries separated by commas.")

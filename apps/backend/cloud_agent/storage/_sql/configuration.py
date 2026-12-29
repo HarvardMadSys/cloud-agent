@@ -15,6 +15,7 @@ from cloud_agent.domain.audited_changes import (
     recorded_changes,
     recorded_value,
 )
+from cloud_agent.domain.compute_forms import as_text
 from cloud_agent.domain.configuration import (
     ChangedDestination,
     ConfigurationChanged,
@@ -155,9 +156,9 @@ class Document:
         return self.seen(key, self.before.get(key))
 
     def now(self, key: str) -> Any:
-        """The same as it is told: of a secret only whether it is set."""
+        """The same as it is told: a list as a text, and of a secret only whether it is set."""
         value = self.current(key)
-        return bool(value) if key in self.secrets else value
+        return bool(value) if key in self.secrets else as_text(value)
 
     def record(self) -> tuple[str, dict[str, Any]]:
         """The action that records the save, and what its details hold beside the changes."""
@@ -215,7 +216,8 @@ class Document:
             key = cls.former_names.get((action, one.key), one.key)
             if key in cls.secrets:
                 one = replace(one, previous=bool(one.previous), value=bool(one.value), secret=True)
-            changes[key] = replace(one, key=key)
+            previous, value = as_text(one.previous), as_text(one.value)
+            changes[key] = replace(one, key=key, previous=previous, value=value)
         return list(changes.values())
 
     @classmethod
@@ -297,8 +299,8 @@ def _answered(key: str, change: Mapping[str, Any], *, saved: bool) -> RecordedCh
     One that was not saved has no value to go back to; the record says which default was in use.
     """
     secret = "secret" in change
-    previous = change["previous"] if saved or secret else None
-    return RecordedChange(key, True, previous, change["value"], secret=secret)
+    previous = as_text(change["previous"]) if saved or secret else None
+    return RecordedChange(key, True, previous, as_text(change["value"]), secret=secret)
 
 
 @dataclass(frozen=True)

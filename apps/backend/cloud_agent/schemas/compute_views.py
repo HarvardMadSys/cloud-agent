@@ -186,7 +186,8 @@ class ComputeAutomaticSetupStatus(BaseModel):
     """Whether automatic server setup can run, and the inputs of one already asked for.
 
     ``machine_defaults`` is sent before any setup was asked for; ``defaults``,
-    ``pending_request_id`` and ``finished_request_ids`` after.
+    ``pending_request_id``, ``finished_request_ids`` and ``values_changed``, whether a value was
+    saved since, after.
     """
 
     revision: ComputeDefaultsRevision
@@ -198,6 +199,7 @@ class ComputeAutomaticSetupStatus(BaseModel):
     pending_request_id: str | None = None
     #: The runs known to have finished: the last one, and every one that still has a setup.
     finished_request_ids: list[str] | Omitted = None
+    values_changed: bool | Omitted = None
 
 
 class ComputeAutomaticSetupResponse(BaseModel):

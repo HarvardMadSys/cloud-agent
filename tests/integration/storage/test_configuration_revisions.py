@@ -195,18 +195,16 @@ async def test_the_compute_defaults_share_a_revision(host_pool_db, host_pool_sto
     )
     assert [(row["details"]["revision"], row["details"]["changes"]) for row in records] == [
         (1, {"ssh_connection_id": {"previous": None, "value": "key-a"}}),
-        (2, {"project": {"previous": "", "value": "lab"}}),
+        (2, {"cloudlab.project": {"previous": "", "value": "lab"}}),
         (
             3,
             {
-                "control.address": {"previous": None, "value": "control.example"},
-                "control.connection_id": {"previous": None, "value": "key-a"},
-                "control.port": {"previous": None, "value": 22},
-                "dns_server": {"previous": None, "value": "192.0.2.53"},
-                "slots": {"previous": None, "value": 2},
+                "server_setup.control.address": {"previous": None, "value": "control.example"},
+                "server_setup.control.connection_id": {"previous": None, "value": "key-a"},
+                "server_setup.dns_server": {"previous": None, "value": "192.0.2.53"},
             },
         ),
-        (4, {"slots": {"previous": 2, "value": 3}}),
+        (4, {"server_setup.slots": {"previous": 2, "value": 3}}),
     ]
 
 

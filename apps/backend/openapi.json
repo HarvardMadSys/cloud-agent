@@ -14395,7 +14395,8 @@
               "application",
               "servers",
               "server",
-              "sandbox-archive"
+              "sandbox-archive",
+              "compute"
             ],
             "title": "Document",
             "type": "string"
@@ -15777,7 +15778,7 @@
         "type": "object"
       },
       "ComputeAutomaticSetupStatus": {
-        "description": "Whether automatic server setup can run, and the inputs of one already asked for.\n\n``machine_defaults`` is sent before any setup was asked for; ``defaults``,\n``pending_request_id`` and ``finished_request_ids`` after.",
+        "description": "Whether automatic server setup can run, and the inputs of one already asked for.\n\n``machine_defaults`` is sent before any setup was asked for; ``defaults``,\n``pending_request_id``, ``finished_request_ids`` and ``values_changed``, whether a value was\nsaved since, after.",
         "properties": {
           "available": {
             "title": "Available",
@@ -15832,6 +15833,10 @@
             "description": "Raised by one with each change of a provider's defaults, the SSH key or the Server setup values.",
             "title": "Revision",
             "type": "integer"
+          },
+          "values_changed": {
+            "title": "Values Changed",
+            "type": "boolean"
           }
         },
         "required": [
@@ -17309,7 +17314,8 @@
                 "application",
                 "servers",
                 "server",
-                "sandbox-archive"
+                "sandbox-archive",
+                "compute"
               ]
             },
             "title": "Documents",
@@ -19894,7 +19900,8 @@
               "application",
               "servers",
               "server",
-              "sandbox-archive"
+              "sandbox-archive",
+              "compute"
             ],
             "title": "Document",
             "type": "string"
@@ -30569,7 +30576,8 @@
               "application",
               "servers",
               "server",
-              "sandbox-archive"
+              "sandbox-archive",
+              "compute"
             ],
             "title": "Document",
             "type": "string"
@@ -32649,7 +32657,8 @@
               "application",
               "servers",
               "server",
-              "sandbox-archive"
+              "sandbox-archive",
+              "compute"
             ],
             "title": "Document",
             "type": "string"
@@ -33380,7 +33389,8 @@
               "application",
               "servers",
               "server",
-              "sandbox-archive"
+              "sandbox-archive",
+              "compute"
             ],
             "title": "Document",
             "type": "string"
@@ -33739,7 +33749,8 @@
             "enum": [
               "application",
               "servers",
-              "sandbox-archive"
+              "sandbox-archive",
+              "compute"
             ],
             "title": "Document",
             "type": "string"
@@ -33848,7 +33859,10 @@
           "refers_to": {
             "anyOf": [
               {
-                "const": "server",
+                "enum": [
+                  "server",
+                  "ssh-key"
+                ],
                 "type": "string"
               },
               {
@@ -41923,7 +41937,8 @@
                     "application",
                     "servers",
                     "server",
-                    "sandbox-archive"
+                    "sandbox-archive",
+                    "compute"
                   ],
                   "type": "string"
                 },
@@ -44139,7 +44154,8 @@
                     "application",
                     "servers",
                     "server",
-                    "sandbox-archive"
+                    "sandbox-archive",
+                    "compute"
                   ],
                   "type": "string"
                 },

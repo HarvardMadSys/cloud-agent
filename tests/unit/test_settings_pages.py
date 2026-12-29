@@ -279,7 +279,9 @@ def test_every_setting_is_read_outside_its_declaration() -> None:
     unread = [
         setting.key
         for setting in PLACED
-        if setting.key not in texts
+        # Those of the compute forms are read through their models, see test_compute_forms.py.
+        if setting.document != "compute"
+        and setting.key not in texts
         and setting.env not in texts
         and not setting.key.startswith(COMPLETED_KEYS)
     ]
@@ -339,6 +341,7 @@ def client(monkeypatch: pytest.MonkeyPatch) -> TestClient:
         CurrentDocument("application", 1, settings.initial_settings(), {}),
         CurrentDocument("servers", 0, {}, {}),
         CurrentDocument("sandbox-archive", 0, {}, {}),
+        CurrentDocument("compute", 0, {}, {}),
     ]
     configuration = SimpleNamespace(read=AsyncMock(return_value=(current, [])))
     use_services(app, storage=partial_storage(configuration=configuration))

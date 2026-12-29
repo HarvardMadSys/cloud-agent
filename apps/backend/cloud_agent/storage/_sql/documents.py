@@ -8,6 +8,7 @@ from typing import TYPE_CHECKING, Any, ClassVar, override
 from cloud_agent import settings
 from cloud_agent.storage._sql.archive_document import ArchiveDocument
 from cloud_agent.storage._sql.compute_admission import host_compute_admission
+from cloud_agent.storage._sql.compute_document import ComputeDocument
 from cloud_agent.storage._sql.configuration import Document, Record, read_records
 from cloud_agent.storage._sql.rows import load_json
 from cloud_agent_shared.host_settings import HOST_SETTINGS_BY_KEY, admin_values
@@ -230,7 +231,7 @@ class ServersDocument(Document):
 class ServerDocument(Document):
     """One server's own settings, and the turns it is asked to run at once."""
 
-    order = 3
+    order = 6
     target_type = "host"
     actions = ("agent.runner_host.set_settings", "agent.runner_host.set_slots")
     alone: ClassVar = {"agent.runner_host.set_slots": SLOTS}
@@ -318,4 +319,5 @@ DOCUMENTS: dict[DocumentName, type[Document]] = {
     "servers": ServersDocument,
     "server": ServerDocument,
     "sandbox-archive": ArchiveDocument,
+    "compute": ComputeDocument,
 }

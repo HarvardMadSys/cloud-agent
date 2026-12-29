@@ -185,6 +185,11 @@
     "kind": "change"
   },
   {
+    "action": "agent.compute.defaults.set",
+    "category": "settings",
+    "kind": "change"
+  },
+  {
     "action": "agent.compute.ssh_key.set",
     "category": "settings",
     "kind": "change"
