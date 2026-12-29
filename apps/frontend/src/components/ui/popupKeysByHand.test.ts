@@ -47,11 +47,10 @@ const RULES: { name: string; use: string; pattern: RegExp; allowed: Record<strin
       // app with it (`first-load.spec.ts`).
       'components/features/landing/ProductWindowWorkspace.tsx': 'the tabs of a picture of the app',
       'components/ui/ListField.tsx': 'from its input to its entries, and Alt moves an entry',
-      // Not lists: a value, a width, an order or a scroll position.
+      // Not lists: a value, a width or an order.
       'components/ui/AmountField.tsx': 'the next number up or down',
       'app/(agents)/admin/hosts/CapacityChart.tsx': 'a point on a chart',
       [`${AGENTS}/context/dashboard/ContextTrend.tsx`]: 'a point on a chart',
-      'components/ui/TableScrollbar.tsx': 'a scrollbar',
       [`${AGENTS}/useResizablePane.ts`]: 'the width of a pane',
       [`${AGENTS}/sidebar/useSidebarReorder.ts`]: 'Alt and an arrow move a row',
       'lib/scroll.ts': 'the keys that scroll',

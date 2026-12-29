@@ -59,7 +59,7 @@ card links to the page where an administrator acts on it:
   counted once it fails. The turns a Fork copied from its source are not
   counted, because they ran in the source. Activity's **Turns** leaves them out
   too; the Fork's session page lists them, each linked to the original.
-  **Sessions** lists a Fork by its own turns. It lists a Fork without any as
+  **Tasks** lists a Fork by its own turns. It lists a Fork without any as
   well, unless a turn result is selected.
 - **Servers**: how many are online, the ones that are not, and the five leases
   that end first, linked to Servers.
@@ -393,6 +393,15 @@ A listener also logs the requests it sends itself, such as those to GitHub, a
 model provider, an MCP server or the alert webhook. Such a line names the method,
 the scheme and host, and the status of the answer. The path and the query are
 left out, because they can hold a credential.
+
+A line also names the work that caused it, where the control plane knows it:
+`job_id`, `attempt_id`, `thread_id` (the conversation) and `sandbox_id`. Search
+for one of them to find what a turn or a conversation caused, for example
+`docker compose logs control-plane | grep thread_id=athr_0123456789abcdef`. A
+request that is refused because its caller may not use an id does not get that
+id. One that is refused later, for another reason, has it. An access line
+contains the address that the caller wrote, which can hold any id: read the
+fields after the status, or in JSON the object's own fields.
 
 Docker keeps each service's log in json-file files of at most 100 MB, five per
 service, and deletes the oldest. `docker compose logs` shows only what is still

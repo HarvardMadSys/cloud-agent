@@ -21,6 +21,7 @@ from cloud_agent.file_activity.models import (
     FilterKey,
     SortKey,
 )
+from cloud_agent_shared import log_context
 
 if TYPE_CHECKING:
     from cloud_agent.ports.file_activity import FileActivityQueries
@@ -78,6 +79,7 @@ async def read_file_activity(
         raise _invalid(str(exc)) from exc
     if view is None:
         raise _not_found(job_id)
+    log_context.add(job_id=job_id)
     return view
 
 
@@ -107,4 +109,5 @@ async def read_file_operations(
         raise _invalid(str(exc)) from exc
     if page is None:
         raise _not_found(job_id)
+    log_context.add(job_id=job_id)
     return page

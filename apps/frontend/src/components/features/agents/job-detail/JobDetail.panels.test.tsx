@@ -328,6 +328,15 @@ describe('JobDetail panels and workspace', () => {
       expect(cancelAgentJob).not.toHaveBeenCalled();
     });
 
+    it('comes back when the workspace opened over it closes', () => {
+      render(<JobDetail {...did(makeJob(), planAndAgent())} />);
+      open();
+      openWorkspace();
+      expect(screen.queryByRole('region', WINDOW)).not.toBeInTheDocument();
+      fireEvent.click(screen.getByRole('button', { name: 'Close workspace' }));
+      expect(screen.getByRole('region', WINDOW)).toBeVisible();
+    });
+
     it('follows the selected attempt instead of mixing activity', () => {
       const turn = settledTurn('ajob_1', 1);
       const attempts = [
@@ -572,6 +581,14 @@ describe('JobDetail panels and workspace', () => {
 
     openWorkspace();
     expect(screen.getByRole('tab', { name: 'Terminal' })).toHaveAttribute('aria-selected', 'true');
+  });
+
+  it('stays open from the trajectory to Chat', () => {
+    render(<JobDetail job={makeJob()} />);
+    fireEvent.click(screen.getByRole('button', { name: 'trajectory' }));
+    openWorkspace();
+    fireEvent.click(screen.getByRole('button', { name: 'chat' }));
+    expect(screen.getByRole('region', { name: 'Task workspace' })).toBeVisible();
   });
 
   it('updates the workspace shortcut and hint live and can disable the chord', () => {

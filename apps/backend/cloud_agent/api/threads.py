@@ -14,6 +14,7 @@ from cloud_agent.domain.attempt_totals import ThreadStats, thread_stats
 from cloud_agent.domain.thread_history import THREAD_DETAIL_CHARS, THREAD_PAGE_MAX, THREAD_PAGE_SIZE
 from cloud_agent.schemas.conversations import AgentThreadResponse
 from cloud_agent.schemas.messages import AgentThreadMessageResponse
+from cloud_agent_shared import log_context
 
 if TYPE_CHECKING:
     from cloud_agent.storage.assembly import Storage
@@ -54,6 +55,7 @@ async def get_agent_thread(
         raise HTTPException(status_code=400, detail=str(exc)) from exc
     if thread is None:
         raise typed_error(404, "not_found", f"No thread for {job_id}")
+    log_context.add(job_id=job_id, thread_id=thread["id"])
     return thread_response(thread)
 
 
@@ -78,6 +80,7 @@ async def get_agent_thread_message(
     )
     if message is None:
         raise HTTPException(status_code=404, detail="Thread message not found")
+    log_context.add(job_id=job_id)
     return message_response(message, offset)
 
 
@@ -94,4 +97,5 @@ async def get_agent_thread_stats(
     turns = await require_store(store).trajectories.conversation(job_id, user_id=user["user_id"])
     if turns is None:
         raise typed_error(404, "not_found", f"No thread for {job_id}")
+    log_context.add(job_id=job_id)
     return thread_stats(turns.values())

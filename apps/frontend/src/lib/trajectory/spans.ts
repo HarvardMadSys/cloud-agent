@@ -62,3 +62,5 @@ export function processObservation({ spans, spans_cut }: { spans: Span[]; spans_
     complete: facts.process_observation_complete === true && eventsLost === 0 && !truncated,
   };
 }
+
+export type ProcessObservation = NonNullable<ReturnType<typeof processObservation>>;

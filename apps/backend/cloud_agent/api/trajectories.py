@@ -23,6 +23,7 @@ from cloud_agent.schemas.trajectory import (
     AgentAttemptTrajectory,
     AgentThreadTrajectory,
 )
+from cloud_agent_shared import log_context
 from cloud_agent_shared.storable_fields import (
     BIGINT_MAX,
     INTEGER_MAX,
@@ -81,6 +82,7 @@ async def read_thread_trajectory(
     )
     if page is None:
         raise HTTPException(status_code=404, detail="Job not found")
+    log_context.add(job_id=job_id)
     return revalidated_json(request, history_json(page).encode())
 
 
