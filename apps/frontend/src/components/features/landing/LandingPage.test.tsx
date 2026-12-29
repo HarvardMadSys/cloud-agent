@@ -88,7 +88,7 @@ describe('the signed-out home page', () => {
     render(<LandingPage />);
     await advance(0);
 
-    const hero = screen.getByRole('region', { name: /Coding agents/ });
+    const hero = screen.getByRole('region', { name: /Free coding agents/ });
     expect(hero.querySelector('h1')?.previousElementSibling).toBeNull();
     expect(hero).toHaveTextContent('No setup, and no machine to keep running.');
     expect(screen.getAllByRole('heading', { level: 2 }).map((h) => h.textContent)).toEqual([
@@ -267,7 +267,7 @@ describe('the signed-out home page', () => {
     await advance(0);
 
     expect(screen.getByRole('heading', { level: 1 })).toHaveTextContent(
-      '编程 Agent，点一下就开工。',
+      '免费编程 Agent，点一下就开工。',
     );
     expect(screen.getByRole('button', { name: '自动记忆' })).toHaveAttribute(
       'aria-pressed',
@@ -609,7 +609,7 @@ describe('the signed-out home page', () => {
     );
     await advance(0);
 
-    const hero = screen.getByRole('region', { name: /Coding agents/ });
+    const hero = screen.getByRole('region', { name: /Free coding agents/ });
     const link = within(hero).getByRole('link', { name: 'Example Lab' });
     expect(link).toHaveAttribute('href', 'https://lab.example/');
     expect(link).toHaveAttribute('target', '_blank');
@@ -622,7 +622,7 @@ describe('the signed-out home page', () => {
       </SiteConfigProvider>,
     );
     await advance(0);
-    const named = screen.getByRole('region', { name: /Coding agents/ });
+    const named = screen.getByRole('region', { name: /Free coding agents/ });
     expect(within(named).getByText('Example Lab')).toBeInTheDocument();
     expect(within(named).queryByRole('link', { name: 'Example Lab' })).not.toBeInTheDocument();
   });

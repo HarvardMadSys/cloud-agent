@@ -403,11 +403,11 @@ test.describe('a reader whose session has ended', () => {
     );
     const release = await holdScripts(page);
     await page.goto('/', { waitUntil: 'commit' });
-    await expect(heading(page)).toHaveText('Coding agents, a click away.');
+    await expect(heading(page)).toHaveText('Free coding agents, a click away.');
     await expect(prompt(page)).toHaveCount(0);
     release();
     await page.waitForResponse('**/api/v1/session/me');
-    await expect(heading(page)).toHaveText('Coding agents, a click away.');
+    await expect(heading(page)).toHaveText('Free coding agents, a click away.');
   });
 });
 

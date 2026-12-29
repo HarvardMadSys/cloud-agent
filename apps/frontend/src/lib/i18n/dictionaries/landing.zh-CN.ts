@@ -5,7 +5,7 @@ export const landingZhCN: Record<keyof typeof landingEn, string> = {
   'landing.signIn': '登录',
   'landing.signUp': '注册',
   'landing.signupHint': '注册后，由管理员审核使用权限。',
-  'landing.titleLead': '编程 Agent，',
+  'landing.titleLead': '免费编程 Agent，',
   'landing.titleTail': '点一下就开工。',
   'landing.lede':
     '不用配置环境，也不用自备机器。在任何浏览器里交给 Agent 一个任务，它就在自己的云端沙箱里开工。',
