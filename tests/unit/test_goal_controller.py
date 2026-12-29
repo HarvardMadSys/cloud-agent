@@ -9,13 +9,13 @@ from uuid import uuid4
 
 import pytest
 
-from cloud_agent.accounts.agent_access import AgentAccess
 from cloud_agent.application.goals.controller import (
     consume_wakeup,
     continue_after_finish,
     run_goal_wakeups,
 )
 from cloud_agent.application.goals.retry_policy import wakeup_backoff
+from cloud_agent.domain.agent_access import AgentAccess
 from cloud_agent.domain.pending_messages import SettleOutcome
 from cloud_agent.settings import integer_setting
 from cloud_agent.storage.repositories.goals import _action_columns

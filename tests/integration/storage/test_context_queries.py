@@ -20,7 +20,6 @@ from tests.support.context_queries import (
 )
 from tests.support.owners import SESSIONS, use_session_secret
 
-from cloud_agent.accounts.agent_access import AgentAccess
 from cloud_agent.api import context as context_api, owner_usage as owner_usage_api
 from cloud_agent.api.deps import get_owner_directory, get_storage
 from cloud_agent.context import context_view
@@ -31,6 +30,7 @@ from cloud_agent.context.context_insights import (
 )
 from cloud_agent.context.context_profile import CONTEXT_PROFILE_VERSION
 from cloud_agent.context.context_view import assemble_thread_context
+from cloud_agent.domain.agent_access import AgentAccess
 from cloud_agent.storage._sql.context import ASCII_CLASS, CJK_CLASS
 from cloud_agent.storage.repositories import context_queries
 from cloud_agent_shared.request_prefix import measure

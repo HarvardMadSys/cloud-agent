@@ -12,9 +12,9 @@ from httpx import ASGITransport, AsyncClient
 from tests.support.observers import parked_waits
 from tests.support.services import use_services
 
-from cloud_agent.accounts.agent_access import AgentAccess
 from cloud_agent.api import environments, worker
 from cloud_agent.api.deps import get_agent_app_credentials, get_owner_directory, get_storage
+from cloud_agent.domain.agent_access import AgentAccess
 from cloud_agent.ports.change_wakes import environment_run_payload
 from cloud_agent.workers.work_signal import WorkSignal
 

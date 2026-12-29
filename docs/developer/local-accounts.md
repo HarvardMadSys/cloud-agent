@@ -129,7 +129,7 @@ the owner can read. When the account store cannot answer, none of them goes
 ahead: the goal and the message wait for the next check, and the claim returns
 to the queue without spending an attempt.
 
-Code: [`accounts/agent_access.py`](../../apps/backend/cloud_agent/accounts/agent_access.py),
+Code: [`domain/agent_access.py`](../../apps/backend/cloud_agent/domain/agent_access.py),
 [`accounts/directory.py`](../../apps/backend/cloud_agent/accounts/directory.py),
 [`api/deps.py`](../../apps/backend/cloud_agent/api/deps.py) and
 [`api/session.py`](../../apps/backend/cloud_agent/api/session.py).

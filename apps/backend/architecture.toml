@@ -21,7 +21,7 @@
 [control_plane]
 title = "Control plane"
 package = "cloud_agent"
-max_exceptions = 22
+max_exceptions = 21
 layers = [
     { name = "programs", holds = "The listeners, and what starts and stops with a process", modules = ["__init__", "app", "bootstrap"] },
     { name = "routes", holds = "HTTP routes, background loops and the metrics listener", modules = ["api", "metrics", "relays", "workers"] },
@@ -66,7 +66,6 @@ schemas = [
     "schemas.admin_overview -> usage.admin_usage",
     "schemas.config -> source_control.source_control_runtime",
     "schemas.integrations -> source_control.source_control_runtime",
-    "schemas.session -> accounts.agent_access",
     # The check of a storage path moves to `domain`.
     "schemas.compute -> ports.external.host_bootstrap",
 ]

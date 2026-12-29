@@ -38,8 +38,8 @@ _StoreT = TypeVar("_StoreT")
 if TYPE_CHECKING:
     import httpx
 
-    from cloud_agent.accounts.agent_access import AgentAccess
     from cloud_agent.accounts.directory import LocalOwnerDirectory
+    from cloud_agent.domain.agent_access import AgentAccess
     from cloud_agent.ports.accounts import BrowserState, SessionOwner
     from cloud_agent.storage.assembly import Storage
     from cloud_agent.workers.job_event_signal import JobEventSignal

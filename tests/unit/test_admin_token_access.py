@@ -25,11 +25,11 @@ from httpx import ASGITransport, AsyncClient
 from tests.support.owners import use_session_secret
 from tests.support.services import use_services
 
-from cloud_agent.accounts.agent_access import AgentAccess
 from cloud_agent.accounts.tokens import admin_token_hash, new_admin_token
 from cloud_agent.api import admin_compute, admin_token_access, deps
 from cloud_agent.api.deps import verify_admin_access
 from cloud_agent.application import detached_work
+from cloud_agent.domain.agent_access import AgentAccess
 
 pytestmark = pytest.mark.asyncio
 
