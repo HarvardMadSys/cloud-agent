@@ -22,7 +22,6 @@ import tempfile
 import time
 from typing import TYPE_CHECKING, Any
 
-from cloud_agent_host.archive.sandbox_checkpoints import checkpoint_image_reference
 from cloud_agent_host.container.census_channel import CensusChannels
 from cloud_agent_host.container.chat_sandbox_create import ContainerCreationMixin
 from cloud_agent_host.container.chat_sandbox_exec import network_proof
@@ -47,6 +46,7 @@ from cloud_agent_host.container.chat_sandbox_models import (
     RetainedChatLost,
     SandboxActionFacts,
     SandboxImageReplaced,
+    checkpoint_image_reference,
 )
 from cloud_agent_host.container.chat_sandbox_observation import GuestObserverMixin
 from cloud_agent_host.container.exact_container import ExactContainer

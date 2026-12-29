@@ -120,7 +120,7 @@ modules = [
 [host]
 title = "Host"
 package = "cloud_agent_host"
-max_exceptions = 50
+max_exceptions = 47
 layers = [
     { name = "programs", holds = "The runner and the Sandbox Manager: their commands, routes, claims and turns", modules = [
         "archive_relay", "candidate_check", "claimed_job", "control_plane_answers", "control_plane_client",
@@ -204,8 +204,6 @@ sessions = [
 ]
 sandbox = [
     # Step 1, the splits of `ChatSandboxManager`.
-    "container.chat_sandbox -> archive.sandbox_checkpoints",
-    "container.chat_sandbox_create -> archive.sandbox_checkpoints",
     "container.chat_sandbox_create -> environment_process",
     "container.chat_sandbox_writers -> environment_process",
     "container.retained_backend -> environment_process",
@@ -221,7 +219,6 @@ guard = [
 ]
 engine = [
     # Step 1, the splits on the host.
-    "container.exact_container -> archive.sandbox_checkpoints",
     "container.sandbox -> container.chat_sandbox",
     "container.sandbox -> network.network_guard",
     "container.sandbox -> network.network_guard_helper",

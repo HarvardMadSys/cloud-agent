@@ -60,6 +60,8 @@ from cloud_agent_host.archive.sandbox_checkpoint_store import (
 )
 from cloud_agent_host.container.chat_sandbox_models import (
     CHAT_NAMESPACE_LABEL,
+    CHECKPOINT_IMAGE_REPOSITORY,
+    checkpoint_image_reference,
 )
 from cloud_agent_shared.environment_snapshots import (
     SNAPSHOT_IMAGE_REPOSITORY,
@@ -88,7 +90,6 @@ _T = TypeVar("_T")
 
 #: Where host Compose mounts containerd's content store, read-only.
 DEFAULT_CONTAINERD_CONTENT_DIR: Final = "/var/lib/hybridinference/containerd-content"
-CHECKPOINT_IMAGE_REPOSITORY: Final = "freeinference-checkpoint"
 _COMMIT_TIMEOUT_S: Final = 600.0
 _COMMIT_WATCH_INTERVAL_S: Final = 0.25
 #: How often a count or an export's reader looks whether its retry was told to stop.
@@ -194,12 +195,6 @@ def _require_room(needed: int = 1, *, directory: Path | None = None) -> None:
     free = free_scratch_bytes(directory)
     if free < needed:
         raise ArchiveNoSpace(free, free_bytes=free)
-
-
-def checkpoint_image_reference(sandbox_id: str, checkpoint_id: str) -> str:
-    """The one local name a checkpoint image has, on the host that took it or restores it."""
-    sandbox_hash = hashlib.sha256(sandbox_id.encode("utf-8")).hexdigest()[:32]
-    return f"{CHECKPOINT_IMAGE_REPOSITORY}/{sandbox_hash}:{checkpoint_id}"
 
 
 class SandboxCheckpointCapture:
