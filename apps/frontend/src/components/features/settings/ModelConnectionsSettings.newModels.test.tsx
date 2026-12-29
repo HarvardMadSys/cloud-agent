@@ -8,7 +8,7 @@ import { LocaleProvider } from '@/components/providers/LocaleProvider';
 import * as api from '@/lib/api/modelConnections';
 import { agentConfig } from '@/test/connectionConfig';
 import { ModelConnectionsSettings } from './ModelConnectionsSettings';
-import { DISMISSED_KEPT_MODELS } from './newModels';
+import { DISMISSED_KEPT_MODELS } from '@/components/features/agents/models/newModels';
 import { expectReady, held } from '@/test/heldRequest';
 import { connectionList, modelConnection } from '@/test/modelConnections';
 

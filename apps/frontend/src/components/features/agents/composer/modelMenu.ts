@@ -6,7 +6,7 @@ import { formatUsd } from '@/lib/money';
 import type { ModelChoice } from './modelSource';
 import type { PickerGroupAction } from './PickerOptions';
 import { PLAN_SIGN_IN_NOTE, PLAN_SIGN_IN_SHORT, planSignIn } from './planSignIn';
-import { findSource, isProvidedId, isSubscriptionId } from './providedModels';
+import { findSource, isProvidedId, isSubscriptionId } from '@/components/features/agents/models/providedModels';
 import type { PreTaskSignInTarget } from '../workspace/PreTaskSignInDialog';
 
 // Nothing here describes a model on its own authority: a provided model with no note and nothing

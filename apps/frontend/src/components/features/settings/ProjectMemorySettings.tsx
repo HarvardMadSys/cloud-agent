@@ -9,7 +9,7 @@ import { RefreshButton } from '@/components/ui/RefreshButton';
 import { memoryProjectLabel } from '@/lib/api/memoryProjectLabels';
 import { MemoryScopePanel } from './MemoryScopePanel';
 import { SettingsGroup, SettingsRow, SettingsSection } from '@/components/ui/SettingsRows';
-import { memoryProjects } from '@/components/features/agents/settingsReads';
+import { memoryProjects } from '@/components/features/agents/accountReads';
 
 const NONE: string[] = [];
 

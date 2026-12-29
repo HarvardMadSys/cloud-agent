@@ -38,7 +38,7 @@ import {
   isSettingsPath,
   SETTINGS_PATHS,
   USAGE_PATH,
-} from '@/lib/navigation';
+} from '@/lib/appPaths';
 import { usePreloadedUsage } from '@/components/features/usage/usePreloadedUsage';
 import {
   MENU_ACTIONS,
