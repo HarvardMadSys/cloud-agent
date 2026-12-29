@@ -64,7 +64,8 @@ def _chat(*repos: str) -> dict[str, Any]:
 
 
 async def _ask(chat: dict[str, Any]) -> Any:
-    return await chat_repository_access(chat, "owner", source_control=None, app_credentials=None)
+    store = partial_storage(source_control=None)
+    return await chat_repository_access(chat, "owner", store=store, app_credentials=None)
 
 
 def _owners(**answer: Any) -> SimpleNamespace:
@@ -145,7 +146,10 @@ async def test_the_closed_repositories_are_named_each_with_its_own_answer(
     github.update({"a/one": _SILENT, "a/two": _LOST})
 
     closed = await closed_repositories(
-        ["a/one", "a/two", "a/three"], "owner", source_control=None, app_credentials=None
+        ["a/one", "a/two", "a/three"],
+        "owner",
+        store=partial_storage(source_control=None),
+        app_credentials=None,
     )
 
     assert closed == {"a/one": Unknown(_SILENT), "a/two": Denied(_LOST)}

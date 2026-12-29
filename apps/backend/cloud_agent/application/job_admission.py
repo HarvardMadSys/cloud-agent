@@ -40,9 +40,6 @@ if TYPE_CHECKING:
     from typing import Any
 
     from cloud_agent.domain.execution import JobRow
-    from cloud_agent.ports import (
-        SourceControlRepository as SourceControlPort,
-    )
     from cloud_agent.schemas.jobs import AgentJobCreate
     from cloud_agent.schemas.mcp import McpBindingInput
     from cloud_agent.storage.assembly import Storage
@@ -199,7 +196,7 @@ async def _admit_repository(
     repo: str,
     user: dict[str, Any],
     *,
-    source_control: SourceControlPort,
+    store: Storage,
     app_credentials: Any | None,
 ) -> str | None:
     """Check the owner may work on ``repo`` and return the commit the job starts from."""
@@ -209,7 +206,7 @@ async def _admit_repository(
         await repository_access(
             [repo],
             user["user_id"],
-            source_control=source_control,
+            store=store,
             app_credentials=app_credentials,
         )
     )
@@ -235,7 +232,6 @@ async def _admit_project(
     user: dict[str, Any],
     *,
     job_store: Storage,
-    source_control: SourceControlPort,
     app_credentials: Any | None,
 ) -> list[dict[str, Any]]:
     """Verify the owner's named project and current access to every bound repository."""
@@ -251,7 +247,7 @@ async def _admit_project(
         await repository_access(
             [str(item["repo"]) for item in repos],
             user["user_id"],
-            source_control=source_control,
+            store=job_store,
             app_credentials=app_credentials,
             project=str(project["name"]),
         )
@@ -333,7 +329,6 @@ async def _admit_and_create_job(
             body.project_id,
             user,
             job_store=job_store,
-            source_control=job_store.source_control,
             app_credentials=app_credentials,
         )
         base_sha: str | None = None
@@ -346,7 +341,7 @@ async def _admit_and_create_job(
             body,
             body.repo,
             user,
-            source_control=job_store.source_control,
+            store=job_store,
             app_credentials=app_credentials,
         )
 

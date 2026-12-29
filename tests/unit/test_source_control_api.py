@@ -5,18 +5,18 @@ from __future__ import annotations
 from contextlib import asynccontextmanager
 from datetime import UTC, datetime, timedelta
 from typing import TYPE_CHECKING, Any
-from unittest.mock import AsyncMock, Mock
+from unittest.mock import Mock
 from urllib.parse import parse_qs, urlparse
 
 import httpx
 import pytest
 from fastapi import FastAPI
 from tests.support.services import use_services
+from tests.support.storage import capability_mock
 
 from cloud_agent.api import source_control
 from cloud_agent.api._owner_auth import require_agent_owner
 from cloud_agent.api.deps import get_agent_gitlab_oauth, get_storage
-from cloud_agent.ports import SourceControlRepository
 from cloud_agent.source_control.source_control import (
     GitLabOAuthClient,
     GitLabOAuthConfig,
@@ -45,7 +45,7 @@ def store() -> Storage:
     # Use the real assembly: flat capability fakes also expose repository
     # methods at the top level and hide a miswired client argument.
     assembly = Storage(Mock())
-    repository = AsyncMock(spec=SourceControlRepository)
+    repository = capability_mock("source_control")
 
     @asynccontextmanager
     async def try_serialize_gitlab_account(*, user_id: str):

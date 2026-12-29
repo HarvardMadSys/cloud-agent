@@ -119,7 +119,7 @@ async def prepare_follow_up(
         await chat_repository_access(
             parent,
             user["user_id"],
-            source_control=store.source_control,
+            store=store,
             app_credentials=app_credentials,
         )
     )
