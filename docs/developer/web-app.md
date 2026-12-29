@@ -2277,7 +2277,7 @@ several turns:
 10. Repeat the keyboard checks in both languages and themes, and with reduced
     motion.
 
-Sources: [`JobDetail.tsx`](../../apps/frontend/src/components/features/agents/JobDetail.tsx),
+Sources: [`JobDetail.tsx`](../../apps/frontend/src/components/features/agents/job-detail/JobDetail.tsx),
 [`TranscriptOverlays.tsx`](../../apps/frontend/src/components/features/agents/job-detail/TranscriptOverlays.tsx),
 [`useJobConversation.ts`](../../apps/frontend/src/components/features/agents/job-detail/useJobConversation.ts),
 [`TurnNavigator.tsx`](../../apps/frontend/src/components/features/agents/conversation/TurnNavigator.tsx),

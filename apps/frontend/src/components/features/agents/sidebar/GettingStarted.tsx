@@ -5,7 +5,7 @@ import { useId, useState } from 'react';
 import { useT } from '@/components/providers';
 import { GitHubMark, PencilIcon } from '@/components/ui/icons';
 
-import { useFirstRun, type FirstRunStep } from '../firstRun';
+import { useFirstRun, type FirstRunStep } from '@/components/features/agents/composer/firstRun';
 import {
   ArrowIcon,
   GitHubStep,
@@ -14,7 +14,7 @@ import {
   StepAction,
   stepLabel,
   useSkip,
-} from '../GettingStartedSteps';
+} from '@/components/features/agents/composer/GettingStartedSteps';
 
 // One quiet row above Settings for someone who has not started a task yet: the next step of the
 // app's first-run answer, and a way to put it away. On the new-task page the checklist lists every

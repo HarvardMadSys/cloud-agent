@@ -17,6 +17,13 @@ export const CATEGORY_FILTERS: { key: AdminAuditCategory | null; label: string }
   { key: 'admin_access', label: 'Admin access' },
 ];
 
+/** The kinds beside All in the bar. The others are behind Filter. */
+const VIEW_KEYS = [null, 'settings', 'accounts', 'servers', 'sensitive_access'];
+export const VIEWS = VIEW_KEYS.map((key) => CATEGORY_FILTERS.find((item) => item.key === key)!);
+export const OTHER_KINDS = CATEGORY_FILTERS.filter((item) => !VIEWS.includes(item));
+
+const HOURS = { '24h': 24, '7d': 7 * 24 };
+
 export interface AuditFilters {
   category: AdminAuditCategory | null;
   /** Automation, the system and accounts changing themselves, besides people. */
@@ -27,12 +34,16 @@ export interface AuditFilters {
   /** Text in what was acted on, or whose it is. */
   target: string;
   action: string;
+  /** Up to now, or `dates`: between `from` and `to`. */
+  period: '' | keyof typeof HOURS | 'dates';
   /** The viewer's local days, `YYYY-MM-DD`, both included. */
   from: string;
   to: string;
   /** One account's history: rows about it or about what it owns. */
   user: string | null;
   object: { type: string; id: string } | null;
+  /** The entry that is open. It narrows nothing. */
+  entry: number | null;
 }
 
 export const NO_FILTERS: AuditFilters = {
@@ -42,14 +53,16 @@ export const NO_FILTERS: AuditFilters = {
   actor: '',
   target: '',
   action: '',
+  period: '',
   from: '',
   to: '',
   user: null,
   object: null,
+  entry: null,
 };
 
 /** The longest text the server takes in a filter. */
-const TEXT_LIMIT = 200;
+export const TEXT_LIMIT = 200;
 const DAY = /^\d{4}-\d{2}-\d{2}$/;
 
 function text(value: string | null): string {
@@ -66,8 +79,15 @@ function day(value: string | null): string {
   return real ? value : '';
 }
 
+function period(value: string | null, from: string, to: string): AuditFilters['period'] {
+  if (from || to) return 'dates';
+  return value === '24h' || value === '7d' ? value : '';
+}
+
 export function auditFiltersFromQuery(query: string): AuditFilters {
   const params = new URLSearchParams(query);
+  const [from, to] = [day(params.get('from')), day(params.get('to'))];
+  const entry = Number(params.get('entry'));
   const type = params.get('target_type');
   const id = params.get('target_id');
   return {
@@ -77,10 +97,12 @@ export function auditFiltersFromQuery(query: string): AuditFilters {
     actor: text(params.get('actor')),
     target: text(params.get('target')),
     action: text(params.get('action')),
-    from: day(params.get('from')),
-    to: day(params.get('to')),
+    period: period(params.get('period'), from, to),
+    from,
+    to,
     user: params.get('user') || null,
     object: type && id ? { type, id } : null,
+    entry: Number.isSafeInteger(entry) && entry > 0 ? entry : null,
   };
 }
 
@@ -96,21 +118,18 @@ export function queryFromAuditFilters(filters: AuditFilters): string {
   for (const key of ['q', 'actor', 'target', 'action', 'from', 'to'] as const) {
     if (filters[key]) params.set(key, filters[key]);
   }
+  if (filters.period in HOURS) params.set('period', filters.period);
+  if (filters.entry) params.set('entry', String(filters.entry));
   return params.toString();
 }
 
-export function isFiltered(filters: AuditFilters): boolean {
-  return queryFromAuditFilters({ ...filters, everyone: false }) !== '';
+/** The part of the address that says which rows there are, whichever of them is open. */
+export function rowsQuery(filters: AuditFilters): string {
+  return queryFromAuditFilters({ ...filters, entry: null });
 }
 
-/**
- * Keeps one account's or object's history and Include automation. Null when clearing changes
- * nothing.
- */
-export function clearForm(filters: AuditFilters): AuditFilters | null {
-  const { user, object, everyone } = filters;
-  const cleared = { ...NO_FILTERS, user, object, everyone };
-  return queryFromAuditFilters(cleared) === queryFromAuditFilters(filters) ? null : cleared;
+export function isFiltered(filters: AuditFilters): boolean {
+  return rowsQuery({ ...filters, everyone: false }) !== '';
 }
 
 /** Midnight at the start of a local day, `offset` days on, as an ISO instant. */
@@ -121,7 +140,8 @@ function localDay(value: string, offset = 0): string | null {
 }
 
 /** A day range covers whole local days, and one given backwards is read forwards. */
-export function auditQuery(filters: AuditFilters): AdminAuditLogQuery {
+export function auditQuery(filters: AuditFilters, now = Date.now()): AdminAuditLogQuery {
+  const recent = filters.period === '24h' || filters.period === '7d' ? HOURS[filters.period] : 0;
   const [first, last] =
     filters.from && filters.to && filters.from > filters.to
       ? [filters.to, filters.from]
@@ -135,7 +155,11 @@ export function auditQuery(filters: AuditFilters): AdminAuditLogQuery {
     actor: filters.actor || null,
     targetText: filters.target || null,
     q: filters.q || null,
-    since: first ? localDay(first) : null,
+    since: recent
+      ? new Date(now - recent * 3_600_000).toISOString()
+      : first
+        ? localDay(first)
+        : null,
     until: last ? localDay(last, 1) : null,
   };
 }

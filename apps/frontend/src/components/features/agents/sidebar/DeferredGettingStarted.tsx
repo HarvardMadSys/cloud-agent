@@ -2,7 +2,7 @@
 
 import { useState } from 'react';
 import { onDemandUnseen, useLoadWhen } from '@/lib/onDemand';
-import { useFirstRun } from '../firstRun';
+import { useFirstRun } from '@/components/features/agents/composer/firstRun';
 
 const Row = onDemandUnseen(() =>
   import('./GettingStarted').then((module) => module.GettingStarted),

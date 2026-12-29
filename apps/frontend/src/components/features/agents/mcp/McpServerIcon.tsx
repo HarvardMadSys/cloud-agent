@@ -13,7 +13,7 @@ const SERVICE_ICONS: Record<string, string> = {
   linear: 'https://linear.app/favicon.ico',
   notion: 'https://www.notion.so/images/favicon.ico',
   figma: 'https://static.figma.com/app/icon/1/favicon.ico',
-  supabase: 'https://supabase.com/favicon/favicon-96x96.png',
+  supabase: 'https://supabase.com/favicon/apple-icon-180x180.png',
   sentry: 'https://sentry.io/favicon.ico',
 };
 const PUBLISHERS: Record<string, string> = {
