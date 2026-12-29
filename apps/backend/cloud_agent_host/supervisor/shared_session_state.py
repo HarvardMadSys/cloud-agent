@@ -197,6 +197,8 @@ class _Member:
     #: How many calls are closing the process of a run that was given up. It may change the
     #: workspace until the last of them is done.
     lost_run_closes: int = 0
+    #: Whether nothing is left of the runs of this lost member. A lost member gets no other.
+    lost_runs_ended: bool = False
     # Only the last completed activation can replay its acknowledgement.
     settlement_receipt: tuple[str, SharedSessionDescriptor] | None = field(default=None, repr=False)
     transport: ResidentTransport[DialectRuntime] | None = None

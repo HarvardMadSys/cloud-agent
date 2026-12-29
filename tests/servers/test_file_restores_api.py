@@ -118,6 +118,10 @@ class _Host:
     async def compare_files(self, workspace_id: str, point: str) -> dict[str, Any]:
         return self._answered("compare", workspace_id, point)
 
+    async def write_file(self, workspace_id: str, path: str, *_args: Any, **_words: Any) -> Any:
+        self.calls.append(("write", workspace_id, path))
+        return {"kind": "file", "path": path}
+
     async def restore_files(
         self, workspace_id: str, point: str, *, request_id: str, asked_at: int
     ) -> dict[str, Any]:
@@ -361,7 +365,7 @@ async def test_what_cannot_be_asked(page: _Page) -> None:
 
 async def test_a_repeat_is_answered_while_the_next_run_works(page: _Page) -> None:
     done = (await page.restore()).json()
-    page.store.thread_workspace_readiness[page.workspace_id] = False
+    page.store.thread_files_readiness[page.workspace_id] = False
     again = await page.restore()
     assert (again.status_code, again.json()) == (200, done)
 
@@ -376,7 +380,7 @@ async def test_a_repeat_is_answered_while_the_server_cannot_be_reached(page: _Pa
 
 
 async def test_a_restore_waits_for_a_run_of_any_chat_of_the_files(page: _Page) -> None:
-    page.store.thread_workspace_readiness[page.workspace_id] = False
+    page.store.thread_files_readiness[page.workspace_id] = False
     assert _type(await page.restore()) == "workspace_not_ready"
     assert page.host.calls == []
 
@@ -404,3 +408,17 @@ async def test_a_host_that_would_leave_a_lost_run_going_restores_nothing(page: _
     assert page.host.calls == []
     page.job["thread_sandbox"]["context_status"] = "live"
     assert (await page.restore()).status_code == 200
+
+
+async def test_a_lost_chats_files_can_be_changed_and_no_terminal_opened(page: _Page) -> None:
+    """The storage asks for an intact session for a terminal alone."""
+    page.store.advertised_capabilities.add(LOST_RUN_CLEANUP_CAPABILITY)
+    page.job["thread_sandbox"]["context_status"] = "lost"
+    page.store.thread_workspace_readiness[page.workspace_id] = False
+    url = f"/v1/agent/jobs/{page.job_id}"
+    assert (await page.restore()).status_code == 200
+    saved = await page.client.put(f"{url}/files?path=a.py", json={"content": "x"})
+    assert saved.status_code == 200
+    opened = await page.client.post(f"{url}/terminals", json={"rows": 24, "cols": 80})
+    assert (opened.status_code, _type(opened)) == (409, "workspace_not_ready")
+    assert [call[0] for call in page.host.calls] == ["restore", "write"]

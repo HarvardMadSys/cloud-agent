@@ -550,16 +550,27 @@ class MemberExecMixin(GuestRootExec):
         member_preparation.run_member_steps(self, spec, step, user_uid=user_uid, user_gid=user_gid)
 
     def reap_lost_member(
-        self, spec: ChatSandboxSpec, *, slot_id: int, user_uid: int, user_gid: int, login_dir: str
+        self,
+        spec: ChatSandboxSpec,
+        *,
+        slot_id: int,
+        user_uid: int,
+        user_gid: int,
+        login_dir: str,
+        only_look: bool = False,
     ) -> None:
         """End every process of a member whose session is lost, but a sign-in for ``login_dir``.
+
+        With ``only_look`` it ends none, and raises if there is one.
 
         That includes a CLI that outlived its close or its sandbox manager. It looks like any other
         exec of the host's, so :meth:`reap_after_member_cli` would leave it. The caller makes sure
         that no chat still runs in the slot.
         """
         self._validate_member_identity(spec, slot_id=slot_id, user_uid=user_uid)
-        step = _left_commands_step(user_uid, _all_but_sign_in(login_dir))
+        step = _left_commands_step(
+            user_uid, {**_all_but_sign_in(login_dir), "only_look": only_look}
+        )
         member_preparation.run_member_steps(self, spec, step, user_uid=user_uid, user_gid=user_gid)
 
     @staticmethod

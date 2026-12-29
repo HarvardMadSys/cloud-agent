@@ -602,7 +602,7 @@ def test_a_restore_waits_for_requests_and_is_refused_while_a_run_goes_on(
 
 
 def test_a_restore_waits_until_a_lost_run_and_its_commands_have_ended(
-    chat: _Chat, monkeypatch: pytest.MonkeyPatch
+    chat: _Chat, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
 ) -> None:
     point = _settled(chat)
     token = chat.acquire()
@@ -629,26 +629,68 @@ def test_a_restore_waits_until_a_lost_run_and_its_commands_have_ended(
         restore("r1")
     chat.supervisor.abandon(_SOURCE, token, lost=True)
 
-    def reap(_spec: Any, *, slot_id: int, login_dir: str, **_user: Any) -> None:
+    def reap(_spec: Any, *, slot_id: int, login_dir: str, only_look: bool, **_user: Any) -> None:
         assert chat.group.life.exclusive is not None
+        # A stopped process could not clean up before its end.
+        assert (chat.manager.events[-1][0] == "freeze") is only_look
         assert login_dir == member_login_dir(slot_id, _SOURCE)
-        order.append(f"reaped {slot_id}")
-        if stuck:
+        order.append(f"{'looked at' if only_look else 'reaped'} {slot_id}")
+        if refuses == [only_look]:
             raise SandboxError("a command survived")
 
     monkeypatch.setattr(chat.manager, "reap_lost_member", reap, raising=False)
-    stuck, calls = True, len(chat.program.calls)
-    with pytest.raises(HistoryError) as failed:
-        restore("r2")
-    assert failed.value.code == "not_started"
+    calls, refuses = len(chat.program.calls), [False]
+    for looks in (False, True):
+        refuses[:] = [looks]
+        with pytest.raises(HistoryError) as failed:
+            restore("r2")
+        assert failed.value.code == "not_started"
+        assert "slot=0" in caplog.text
+        caplog.clear()
     assert len(chat.program.calls) == calls
-    stuck = False
+    assert order == ["closed", "reaped 0", "reaped 0", "looked at 0"]
+    # While another chat has the slot, what runs there is its own.
+    peer = chat.group.members[_PEER]
+    peer.resident_slot_id = 0
     assert restore("r2")["now"]
-    assert order == ["closed", "reaped 0", "reaped 0"]
-    # The peer has the slot by now, and what runs there is its own.
-    chat.group.members[_PEER].resident_slot_id = 0
+    assert len(order) == 4
+    peer.resident_slot_id = 1
+    refuses.clear()
     assert restore("r3")["now"]
-    assert len(order) == 3
+    assert order[4:] == ["reaped 0", "looked at 0"]
+    # Nothing was left, and a lost chat gets no other run.
+    assert restore("r4")["now"]
+    assert len(order) == 6
+
+
+def test_what_a_lost_run_left_is_ended_once_no_program_of_the_history_runs(
+    chat: _Chat, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Such a program runs as a member, and would be ended too."""
+    point = _settled(chat)
+    chat.group.members[_SOURCE].lose()
+    during: list[bool] = []
+    monkeypatch.setattr(
+        chat.manager,
+        "reap_lost_member",
+        lambda _spec, **_who: during.append(chat.group.history.running),
+        raising=False,
+    )
+    chat.program.entered.clear()
+    chat.program.gate.clear()
+    preview = threading.Thread(target=lambda: chat.history.compare_with_point(_SOURCE, point))
+    preview.start()
+    assert chat.program.entered.wait(_WAIT_S)
+    restoring = threading.Thread(
+        target=lambda: chat.history.restore_point(_SOURCE, point, request_id="r1", asked_at=1)
+    )
+    restoring.start()
+    restoring.join(0.1)
+    assert during == []
+    chat.program.gate.set()
+    preview.join(_WAIT_S)
+    restoring.join(_WAIT_S)
+    assert during == [False, False]
 
 
 def test_a_restore_is_refused_until_the_last_close_of_the_process_is_done(

@@ -617,7 +617,8 @@ def test_the_host_sends_the_reaper_to_an_isolated_interpreter(monkeypatch):
         reap()
 
 
-def test_a_lost_member_keeps_only_its_open_sign_in(monkeypatch):
+@pytest.mark.parametrize("only_look", [False, True])
+def test_a_lost_member_keeps_only_its_open_sign_in(monkeypatch, only_look):
     """Its CLI may have outlived its close, and is then an exec of the host's like any other."""
     sent: list[dict] = []
 
@@ -638,6 +639,7 @@ def test_a_lost_member_keeps_only_its_open_sign_in(monkeypatch):
         user_uid=uid,
         user_gid=10001,
         login_dir=login,
+        only_look=only_look,
     )
     [request] = sent
     assert (request.pop("user_uid"), request.pop("user_gid")) == (uid, 10001)
@@ -645,12 +647,13 @@ def test_a_lost_member_keeps_only_its_open_sign_in(monkeypatch):
     survivor = {10: Process(100, _OUTSIDE, 10), 11: Process(110, 10, 11)}
     left = {50: Process(500, _INIT, 50)}
     sign_in = {30: Process(300, _OUTSIDE, 30, _TERMINAL), 31: Process(310, 30, 30, _TERMINAL)}
-    kept: list[set[int]] = []
+    kept: list[tuple[str, set[int]]] = []
     monkeypatch.setattr(
         reaper,
         "Reaper",
         lambda _uid, keep: SimpleNamespace(
-            reap=lambda: kept.append(keep({**survivor, **left, **sign_in}))
+            reap=lambda: kept.append(("reap", keep({**survivor, **left, **sign_in}))),
+            look=lambda: kept.append(("look", keep({**survivor, **left, **sign_in}))),
         ),
     )
     monkeypatch.setattr(reaper, "read_process", lambda _pid, _uid: None)
@@ -663,7 +666,7 @@ def test_a_lost_member_keeps_only_its_open_sign_in(monkeypatch):
     body = io.BytesIO(json.dumps(request).encode())
     monkeypatch.setattr(reaper.sys, "stdin", SimpleNamespace(buffer=body))
     assert reaper.main(["-c", "11001"]) == 0
-    assert kept == [{*sign_in}]
+    assert kept == [("look" if only_look else "reap", {*sign_in})]
 
 
 def test_no_other_chat_and_no_terminal_runs_as_a_member():
