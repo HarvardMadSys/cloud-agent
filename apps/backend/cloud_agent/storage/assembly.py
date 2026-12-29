@@ -101,7 +101,6 @@ if TYPE_CHECKING:
         ExecutionQueries,
         FileActivityQueries,
         FileRestoreRepository,
-        GitHubRelayRepository,
         GoalRepository,
         GoalWakeupRepository,
         HostCapacityRepository,
@@ -168,7 +167,7 @@ class Storage:
         self.execution_queries: ExecutionQueries = PostgresExecutionQueries(pool)
         self.file_activity_queries: FileActivityQueries = PostgresFileActivityQueries(pool)
         self.file_restores: FileRestoreRepository = PostgresFileRestoreRepository(pool)
-        self.github_relay: GitHubRelayRepository = PostgresGitHubRelayRepository(pool)
+        self.github_relay = PostgresGitHubRelayRepository(pool)
         self.goals: GoalRepository = PostgresGoalRepository(pool)
         self.goal_wakeups: GoalWakeupRepository = PostgresGoalWakeupRepository(pool)
         self.host_capacity: HostCapacityRepository = PostgresHostCapacityRepository(pool)

@@ -70,7 +70,6 @@ PORTS_TO_FOLD = {
     "execution_queries",
     "file_activity_queries",
     "file_restores",
-    "github_relay",
     "goal_wakeups",
     "goals",
     "host_capacity",
