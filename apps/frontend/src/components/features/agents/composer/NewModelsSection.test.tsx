@@ -51,6 +51,7 @@ function Composer({
   return (
     <>
       <RunSettings
+        runtime="codex"
         open={open}
         onOpenChange={setOpen}
         unseen={newModels.unseen}

@@ -41,7 +41,13 @@ function ComposerChip() {
   const config = agentConfig({ model_connections_enabled: true, kept_models: true });
   const { unseen } = useNewModels(config, false);
   return (
-    <RunSettings open={false} onOpenChange={() => undefined} unseen={unseen} summary={['Codex']}>
+    <RunSettings
+      runtime="codex"
+      open={false}
+      onOpenChange={() => undefined}
+      unseen={unseen}
+      summary={['Codex']}
+    >
       {null}
     </RunSettings>
   );

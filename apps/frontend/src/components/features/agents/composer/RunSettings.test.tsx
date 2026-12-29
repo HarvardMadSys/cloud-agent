@@ -16,6 +16,7 @@ function Settings({ models, unseen = 0 }: { models: string[]; unseen?: number })
   const [model, setModel] = useState('');
   return (
     <RunSettings
+      runtime="codex"
       open={open}
       onOpenChange={setOpen}
       unseen={unseen}
@@ -168,6 +169,7 @@ describe('RunSettings', () => {
   it('leaves Auto off the chip’s face and keeps it in its description', () => {
     const settings = (level: string, quiet: boolean) => (
       <RunSettings
+        runtime="codex"
         open={false}
         onOpenChange={() => {}}
         summary={['Codex', 'glm-5.4', level]}
@@ -177,7 +179,7 @@ describe('RunSettings', () => {
       </RunSettings>
     );
     const { rerender } = render(settings('Auto', true));
-    const face = () => chip().querySelector('[aria-hidden]:not(svg)');
+    const face = () => chip().querySelector('[data-run-agent]')!.parentElement;
     expect(chip()).toHaveAccessibleDescription('Codex · glm-5.4 · Auto');
     expect(chip()).toHaveAttribute('title', 'Agent, model and reasoning: Codex · glm-5.4 · Auto');
     expect(face()).toHaveTextContent(/^Codexglm-5\.4$/);

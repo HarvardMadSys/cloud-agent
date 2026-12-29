@@ -478,6 +478,9 @@ describe('TaskComposer own-subscription mode', () => {
     ]);
     expect(modelSections()).toEqual([[OWN, 'sonnet-5']]);
     expect(screen.queryByRole('button', { name: /^Task account/ })).toBeNull();
+    // The project stays under the box, as where plans are offered.
+    const box = document.querySelector('.ui-composer')!;
+    expect(box).not.toContainElement(screen.getByRole('button', { name: /^Project:/ }));
     expect(screen.queryByText(/your own plan|Your Claude plan/)).toBeNull();
     expect(getSubscriptionState).not.toHaveBeenCalled();
   });
