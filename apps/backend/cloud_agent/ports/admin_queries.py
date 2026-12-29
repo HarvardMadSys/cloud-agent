@@ -18,12 +18,6 @@ if TYPE_CHECKING:
     from collections.abc import AsyncGenerator, AsyncIterator
     from datetime import date, datetime
 
-    from cloud_agent.schemas.admin_conversations import (
-        AdminConversationDetail,
-        AdminConversationList,
-        ConversationCursor,
-        ConversationTurnsCursor,
-    )
     from cloud_agent.schemas.admin_database import (
         DatabaseQuery,
         DatabaseQueryResult,
@@ -60,39 +54,6 @@ class UsageQueryUnavailable(Exception):
 #: Sums, then a batch of runs left out of them and those runs' attempt rows; see
 #: :meth:`AdminUsageQueries.run_sums`.
 RunSumsPart = tuple[list[dict[str, Any]], list[dict[str, Any]], list[dict[str, Any]]]
-
-
-class AdminConversationQueries(Protocol):
-    """Conversations whose turns match a run cohort, and one conversation's turns."""
-
-    async def list_conversations(
-        self,
-        *,
-        filters: RunFilters,
-        since: datetime,
-        until: datetime,
-        cursor: ConversationCursor | None,
-        limit: int,
-    ) -> AdminConversationList:
-        """Conversations ordered by their newest matching turn, then identity.
-
-        A Fork's copied turns match nothing, except that a Fork without a turn
-        of its own is listed by them while ``filters`` names no state.
-        """
-        ...
-
-    async def detail(
-        self,
-        thread_id: str,
-        *,
-        filters: RunFilters,
-        since: datetime | None,
-        until: datetime | None,
-        cursor: ConversationTurnsCursor | None,
-        limit: int,
-    ) -> AdminConversationDetail | None:
-        """Keep all turns in context, marking matches instead of hiding siblings."""
-        ...
 
 
 class AdminDatabaseQueries(Protocol):
@@ -217,7 +178,7 @@ class AdminRunQueries(Protocol):
         """A creation-time window of runs and a keyset page within it.
 
         A Fork's copies of its source's turns are left out: they never ran.
-        :meth:`AdminConversationQueries.detail` returns them.
+        ``Storage.admin_conversations.detail`` returns them.
         """
         ...
 

@@ -121,7 +121,6 @@ if TYPE_CHECKING:
         SubscriptionLoginRepository,
     )
     from cloud_agent.ports.admin_queries import (
-        AdminConversationQueries,
         AdminDatabaseQueries,
         AdminOverviewQueries,
         AdminRunQueries,
@@ -221,7 +220,7 @@ class Storage:
     def _admin_read_models(self, pool: asyncpg.Pool) -> None:
         """The admin read models, and the read behind the private metrics endpoint."""
         self.admin_account_impact = PostgresAdminAccountImpactQueries(pool)
-        self.admin_conversations: AdminConversationQueries = PostgresAdminConversationQueries(pool)
+        self.admin_conversations = PostgresAdminConversationQueries(pool)
         self.admin_credentials = PostgresAdminCredentialQueries(pool)
         self.admin_database: AdminDatabaseQueries = PostgresAdminDatabaseQueries(pool)
         self.admin_overview: AdminOverviewQueries = PostgresAdminOverviewQueries(pool)
