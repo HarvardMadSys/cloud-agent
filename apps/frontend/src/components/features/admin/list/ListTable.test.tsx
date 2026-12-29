@@ -266,6 +266,7 @@ describe('the rows', () => {
 
     it('have the focus on what says that there are none, where it was the only one', () => {
       render(<main>{table({ columns, rows: [], filtered: true })}</main>);
+      expect(document.body).not.toHaveFocus();
       expect(document.activeElement).toHaveTextContent(/^No servers match/);
     });
 
