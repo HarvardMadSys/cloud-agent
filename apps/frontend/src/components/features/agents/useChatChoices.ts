@@ -9,9 +9,9 @@ import { getErrorMessage } from '@/lib/utils/errors';
  * What an existing chat may use, such as its MCP or SSH servers, and the change a switch makes to
  * it on the server. `atOnce` reads it as soon as that is true; otherwise the first `reload` does.
  *
- * A change sends what was read along with it, and old choices could undo a change made elsewhere.
- * So it reads again first where the last request failed or a read is under way, and the read is
- * declared with `most: 0`: nothing is kept for the next visit.
+ * A change sends the choices along with it, and old ones could undo a change made elsewhere. So
+ * each change reads them again first, and nothing is sent where that fails. The read is declared
+ * with `most: 0`: nothing is kept for the next visit.
  */
 export function useChatChoices<T>(
   choices: KeptRead<T, [threadId: string]>,
@@ -28,7 +28,7 @@ export function useChatChoices<T>(
   return {
     /** Null until they are read: no switch is shown before it is known. */
     data: read.data,
-    loading,
+    loading: loading && !saving,
     saving,
     error: loading ? null : failed,
     reload: () => {
@@ -36,14 +36,26 @@ export function useChatChoices<T>(
       clear();
       void read.refresh();
     },
-    /** Sends a change to what it may use `now`, whose answer is what it may use from then on. */
-    change: async (send: (threadId: string, now: T) => Promise<T>) => {
+    /**
+     * Sends a change to what it may use `now`, whose answer is what it may use from then on.
+     * `onError` is for a control outside the menu, which shows no `error`.
+     */
+    change: async (
+      send: (threadId: string, now: T) => Promise<T>,
+      onError?: (error: string | null) => void,
+    ) => {
       if (!threadId) return;
+      onError?.(null);
       await run(async () => {
-        const now = failed !== null || loading ? await read.refresh() : read.data;
-        if (now === null) return;
-        const answer = await send(threadId, now);
-        read.replace(() => answer);
+        try {
+          const now = await read.refreshOrThrow();
+          if (now === null) return;
+          const answer = await send(threadId, now);
+          read.replace(() => answer);
+        } catch (cause) {
+          onError?.(getErrorMessage(cause));
+          throw cause;
+        }
       });
     },
   };

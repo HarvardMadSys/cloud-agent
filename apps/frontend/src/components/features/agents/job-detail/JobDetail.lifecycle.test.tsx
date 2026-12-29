@@ -88,7 +88,8 @@ describe('JobDetail lifecycle and actions', () => {
     const toggle = await screen.findByRole('switch', { name: 'Notion' });
     expect(toggle).toHaveAttribute('aria-checked', 'true');
     expect(getMcpThreadBindings).toHaveBeenCalledWith('thread-existing');
-    fireEvent.click(toggle);
+    // It reads them again before it sends the change.
+    await act(async () => fireEvent.click(toggle));
     expect(updateMcpThreadBinding).toHaveBeenCalledWith('thread-existing', {
       connection_id: 7,
       alias: 'notes',

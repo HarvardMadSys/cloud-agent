@@ -26,6 +26,8 @@ export interface Read<T> extends Shown<T> {
    * a change came first. After a change that may be in no answer yet, `forget` the kept one before.
    */
   refresh: () => Promise<T | null>;
+  /** `refresh` for a change that needs the newest answer: its failure is shown and thrown. */
+  refreshOrThrow: () => Promise<T | null>;
   /**
    * Shows what a change left; a read sent before it is not shown. The answer kept for the next
    * visit changes with it, where there is one.
@@ -33,13 +35,16 @@ export interface Read<T> extends Shown<T> {
   replace: (change: (old: T | null) => T) => void;
 }
 
+/** A failure is in `error` already. */
+const isShown = () => null;
+
 /**
  * A kept read as a view shows it: the last answer at once, and a read behind it. While not
  * `active`, it sends none, and `loading` stays true where nothing is kept.
  *
  * A list may be old for a moment, a choice made from it may not. So what a reader has not touched
- * is not sent as their choice, a selection whose last read failed is not changed, and what a newer
- * list no longer has is not chosen any more, which the form shows.
+ * is not sent as their choice, a selection that could not be read again is not changed, and what a
+ * newer list no longer has is not chosen any more, which the form shows.
  */
 export function useRead<T, A extends readonly unknown[]>(
   resource: KeptRead<T, A>,
@@ -82,10 +87,9 @@ export function useRead<T, A extends readonly unknown[]>(
         show(() => ({ data: answer, error: null, refreshing: false }));
         return answer;
       } catch (cause) {
-        if (request === visit.last) {
-          show((old) => ({ error: cause, failures: old.failures + 1, refreshing: false }));
-        }
-        return null;
+        if (request !== visit.last) return null;
+        show((old) => ({ error: cause, failures: old.failures + 1, refreshing: false }));
+        throw cause;
       }
     },
     [resource, account, visit, show],
@@ -93,16 +97,17 @@ export function useRead<T, A extends readonly unknown[]>(
 
   useEffect(() => {
     if (!active) return;
-    void send('read');
+    send('read').catch(isShown);
     return () => {
       visit.last += 1;
     };
   }, [send, visit, active]);
 
-  const refresh = useCallback(() => {
+  const refreshOrThrow = useCallback(() => {
     show(() => ({ refreshing: true }));
     return send('retry');
   }, [show, send]);
+  const refresh = useCallback(() => refreshOrThrow().catch(isShown), [refreshOrThrow]);
 
   const replace = (change: (old: T | null) => T) => {
     visit.last += 1;
@@ -114,5 +119,5 @@ export function useRead<T, A extends readonly unknown[]>(
   };
 
   const loading = data === null && error === null;
-  return { data, error, failures, refreshing, loading, refresh, replace };
+  return { data, error, failures, refreshing, loading, refresh, refreshOrThrow, replace };
 }

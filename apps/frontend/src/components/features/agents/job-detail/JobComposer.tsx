@@ -156,7 +156,7 @@ export function JobComposer({
   draft: ComposerDraftStore;
   attachments: ReturnType<typeof useAttachments>;
   mcp: ReturnType<typeof useThreadComposerMcp>;
-  ssh?: ComposerSsh;
+  ssh: ComposerSsh;
   queue: ReturnType<typeof usePendingMessages>;
   applyGoalObjective: (objective: string) => Promise<boolean>;
   composerRef: (element: HTMLElement | null) => void;
@@ -398,9 +398,10 @@ export function JobComposer({
                   skills={selectedSkills}
                   sentSkills={job.skills}
                   onOpenSkills={() => setSkillsOpen(true)}
-                  mcp={mcp}
+                  // The menu shows why a switch failed. For a chip, the line under the box does.
+                  mcp={{ ...mcp, toggle: (server, on) => mcp.toggle(server, on, onError) }}
                   mcpBlocked={mcpBlockedReason !== undefined}
-                  ssh={ssh}
+                  ssh={{ ...ssh, toggle: (id, on) => ssh.toggle(id, on, onError) }}
                   disabled={submitting}
                   hidden={rest.resting}
                   returnFocus={followUpBox}
@@ -465,7 +466,7 @@ export function JobComposer({
                       submitting ||
                       attachments.uploading ||
                       mcp.saving ||
-                      Boolean(ssh?.saving) ||
+                      ssh.saving ||
                       goalCommand.busy
                     }
                     busy={submitting || goalCommand.busy}

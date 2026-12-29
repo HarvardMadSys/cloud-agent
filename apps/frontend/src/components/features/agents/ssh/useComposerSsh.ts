@@ -39,7 +39,8 @@ export interface ComposerSsh {
   error: string | null;
   count: number;
   reload: () => void;
-  toggle: (id: string, on: boolean) => void;
+  /** `onError` hears why a chat's server stayed as it was; in the menu, `error` says it. */
+  toggle: (id: string, on: boolean, onError?: (error: string | null) => void) => void;
 }
 
 function toChoice(server: SshServerApi, selected: boolean, blocked: boolean): SshChoice {
@@ -122,13 +123,13 @@ export function useThreadComposerSsh(threadId?: string): ComposerSsh {
   const chat = useChatChoices(chatBindings, threadId, { atOnce: false });
   const enabled = turnedOn(chat.data);
 
-  function toggle(id: string, on: boolean) {
+  function toggle(id: string, on: boolean, onError?: (error: string | null) => void) {
     void chat.change((thread, now) => {
       const next = turnedOn(now);
       if (on) next.add(id);
       else next.delete(id);
       return replaceSshThreadBindings(thread, [...next]);
-    });
+    }, onError);
   }
 
   function asChoice(server: SshServerApi) {

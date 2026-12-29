@@ -142,8 +142,9 @@ it('has no switch in a chat whose servers could not be read again', async () => 
 });
 
 it.each([
-  ['failed', () => vi.mocked(getSshThreadBindings).mockRejectedValueOnce(new Error('Away.'))],
-  ['is under way', () => vi.mocked(getSshThreadBindings).mockReturnValueOnce(never)],
+  ['was long ago', null],
+  ['failed', () => Promise.reject(new Error('Away.'))],
+  ['is under way', () => never],
 ])('keeps what was turned on elsewhere when the last read %s', async (_name, readAgain) => {
   vi.mocked(listSshServers).mockResolvedValue(listed(gpu, lab));
   vi.mocked(getSshThreadBindings).mockResolvedValueOnce([binding('gpu')]);
@@ -151,8 +152,10 @@ it.each([
   const { result } = renderHook(() => useThreadComposerSsh('athr_1'));
   act(() => result.current.reload());
   await waitFor(() => expect(result.current.count).toBe(1));
-  readAgain();
-  await act(async () => result.current.reload());
+  if (readAgain) {
+    vi.mocked(getSshThreadBindings).mockImplementationOnce(readAgain);
+    await act(async () => result.current.reload());
+  }
 
   // The chip of a server stays, and its button turns the server off.
   vi.mocked(getSshThreadBindings).mockResolvedValue([binding('gpu'), binding('lab')]);
