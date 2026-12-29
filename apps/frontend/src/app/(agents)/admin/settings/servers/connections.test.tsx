@@ -199,6 +199,8 @@ describe('Cloud accounts', () => {
       ],
     });
     await openAccounts();
+    // The browser's tab names the page, and not Settings, which it belongs to.
+    expect(document.title).toMatch(/^Cloud accounts · Admin/);
     expect(row('lab account')).toHaveTextContent('CloudLab');
     expect(row('lab account')).toHaveTextContent('Checked');
     expect(row('lab account')).toHaveTextContent('Auto-scaling, 1 server');

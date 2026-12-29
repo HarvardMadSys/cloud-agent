@@ -2,6 +2,7 @@
 
 import type { ReactNode, Ref } from 'react';
 
+import { DocumentTitle } from '@/components/DocumentTitle';
 import { BackLink } from '@/components/ui/BackLink';
 import { PageHeader } from '@/components/ui/PageHeader';
 
@@ -39,6 +40,7 @@ export function ServerSettingsPage({
   if (denied) return <AdminRequired />;
   return (
     <AdminPage section="settings">
+      <DocumentTitle title={`${title} · Admin`} />
       <PageHeader
         back={<BackLink href={back.href}>{back.label}</BackLink>}
         title={title}
