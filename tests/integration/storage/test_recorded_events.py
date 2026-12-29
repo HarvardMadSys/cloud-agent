@@ -11,11 +11,11 @@ from typing import Any
 import pytest
 from tests.support.agent_jobs import claim_job, create_job
 
-from cloud_agent.domain import trajectory_events
 from cloud_agent.domain.execution import ReportedEvent
-from cloud_agent.domain.trajectory_events import EventReader
 from cloud_agent.storage._sql import events as events_sql, trajectory_events as stored_events
 from cloud_agent.storage._sql.trajectory import read_records, read_spans
+from cloud_agent_shared.trajectory.events import reader
+from cloud_agent_shared.trajectory.events.reader import EventReader
 from cloud_agent_shared.trajectory.records import ATTEMPT, Open
 from cloud_agent_shared.trajectory.spans import fold
 
@@ -66,11 +66,11 @@ async def test_uploads_of_any_size_leave_the_log_of_the_whole_turn(
         for _ in range(2):
             assert await job_store.attempt_commands.append_events(**fence, events=batch)
 
-    reader = EventReader(turn["runtime"])
+    whole = EventReader(turn["runtime"])
     for event in events:
-        reader.read(event)
+        whole.read(event)
     log, spans = await _log(job_pool, fence["attempt_id"])
-    assert [record for _, record in log] == reader.records
+    assert [record for _, record in log] == whole.records
     assert spans == fold(log)
 
 
@@ -118,7 +118,7 @@ async def test_an_event_that_cannot_be_read_is_kept_as_it_came(
     def fail(*_: object) -> None:
         raise RuntimeError("no reading of this")
 
-    monkeypatch.setitem(trajectory_events._READERS, "diff", fail)
+    monkeypatch.setitem(reader._READERS, "diff", fail)
     appended = await job_store.attempt_commands.append_events(
         **fence,
         events=[

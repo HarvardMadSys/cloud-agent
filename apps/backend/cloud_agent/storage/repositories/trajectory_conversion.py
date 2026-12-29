@@ -14,12 +14,12 @@ import asyncpg
 
 from cloud_agent.domain.execution import ReportedEvent
 from cloud_agent.domain.trajectory import ConversionPass
-from cloud_agent.domain.trajectory_events import EventReader
-from cloud_agent.domain.trajectory_resources import resource_records
 from cloud_agent.logging_utils import get_logger
 from cloud_agent.storage._sql.rows import load_json
 from cloud_agent.storage._sql.trajectory import append_records, read_spans
 from cloud_agent.storage._sql.trajectory_events import forget_records, read_stored
+from cloud_agent_shared.trajectory.events.reader import EventReader
+from cloud_agent_shared.trajectory.events.resources import resource_records
 from cloud_agent_shared.trajectory.records import ATTEMPT, Note
 
 if TYPE_CHECKING:
