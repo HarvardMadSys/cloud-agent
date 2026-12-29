@@ -447,7 +447,7 @@ advertises them without loading host adapters. Version pins are in
 | `event_payloads`, `secret_redaction`, `storable_text`, `storable_fields`, `json_values`, `text_tokens`, `native_memories`, `workspace_browser` | Bounded event previews, masking, storable text, counting a JSON text's values, token estimates, a CLI's own notes, and safe workspace paths |
 | `trajectory/` | The records a turn's log is made of, the spans they add up to, and the rules between the two |
 | `git/` | Branch names, the source-archive builders, and a temporary workspace's first commit |
-| `errors`, `logging_utils` | The error both sides raise, and the log formats |
+| `errors`, `logging_utils`, `log_context` | The error both sides raise, the one logging setup with its formats, and the ids of the work under way on each log line |
 
 ## Shared operation profiling
 

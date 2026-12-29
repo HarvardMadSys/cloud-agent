@@ -1692,12 +1692,14 @@ msgid ""
 msgstr "分支名、源码归档的构建器，以及临时工作区的首次提交"
 
 #: ../developer/code-structure.md
-msgid "`errors`, `logging_utils`"
+msgid "`errors`, `logging_utils`, `log_context`"
 msgstr ""
 
 #: ../developer/code-structure.md
-msgid "The error both sides raise, and the log formats"
-msgstr "两边都会抛出的错误，以及日志格式"
+msgid ""
+"The error both sides raise, the one logging setup with its formats, and "
+"the ids of the work under way on each log line"
+msgstr "两边都会抛出的错误，唯一一份日志设置及其格式，以及每行日志上当前工作的 id"
 
 #: ../developer/code-structure.md:254
 msgid "Shared operation profiling"
