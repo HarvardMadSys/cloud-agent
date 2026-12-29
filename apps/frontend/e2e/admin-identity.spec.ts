@@ -238,7 +238,7 @@ test.describe('at the width an administrator reads it', () => {
     await expect(name).toBeVisible();
     await expect(page.getByRole('img', { name: 'Same name as another account' })).toHaveCount(2);
 
-    await name.focus();
+    await page.getByRole('button', { name: 'About Ada Example' }).click();
 
     const card = page.getByRole('group', { name: 'About Ada Example' });
     await expect(card).toBeVisible();

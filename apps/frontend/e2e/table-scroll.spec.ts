@@ -47,13 +47,15 @@ const settled = (page: Page, name: string) =>
   });
 
 for (const width of [390, 700, 1084]) {
-  test(`at ${width}px the button shows every part of every column of People`, async ({ page }) => {
+  test(`at ${width}px the button shows every part of every column of Sandboxes`, async ({
+    page,
+  }) => {
     await page.setViewportSize({ width, height: 760 });
     const reads = await heldAdministrator(page, 'few');
-    for (const read of readsOf('/admin/users')) await reads.answer(read);
-    await page.goto('/admin/users');
-    const table = page.getByRole('region', { name: 'People' });
-    await expect(table.getByRole('columnheader', { name: 'Joined' })).toBeAttached();
+    for (const read of readsOf('/admin/sandboxes')) await reads.answer(read);
+    await page.goto('/admin/sandboxes');
+    const table = page.getByRole('region', { name: 'Sandboxes table' });
+    await expect(table.getByRole('columnheader', { name: 'Host heartbeat' })).toBeAttached();
     /** What shows beside the pinned column, in distances along the table. */
     const shown = () =>
       table.evaluate((box) => {
@@ -66,7 +68,7 @@ for (const width of [390, 700, 1084]) {
     let presses = 0;
     while (await next.isVisible()) {
       await next.click();
-      await settled(page, 'People');
+      await settled(page, 'Sandboxes table');
       const [from, to] = await shown();
       expect(from, 'no part of a column is passed over').toBeLessThanOrEqual(reached + 1);
       expect(to).toBeGreaterThan(reached);
@@ -76,7 +78,7 @@ for (const width of [390, 700, 1084]) {
     expect(presses).toBeGreaterThan(0);
     expect(reached).toBeGreaterThanOrEqual(end - 1);
     await page.getByRole('button', { name: 'Back to the first columns' }).click();
-    expect(await settled(page, 'People')).toBe(0);
+    expect(await settled(page, 'Sandboxes table')).toBe(0);
   });
 }
 
@@ -142,12 +144,12 @@ test('the scrollbar over the turns stays in view, drags to any column and takes 
 test('a window widened until the table fits leaves the focus with the table', async ({ page }) => {
   await page.setViewportSize({ width: 1084, height: 760 });
   const reads = await heldAdministrator(page, 'few');
-  for (const read of readsOf('/admin/users')) await reads.answer(read);
-  await page.goto('/admin/users');
+  for (const read of readsOf('/admin/sandboxes')) await reads.answer(read);
+  await page.goto('/admin/sandboxes');
   await page.getByRole('button', { name: 'Show the remaining columns' }).focus();
   await page.setViewportSize({ width: 1600, height: 760 });
   await expect(page.getByTestId('columns-strip')).toHaveCount(0);
-  const table = page.getByRole('region', { name: 'People' });
+  const table = page.getByRole('region', { name: 'Sandboxes table' });
   await expect(table).toBeFocused();
   await page.setViewportSize({ width: 1084, height: 760 });
   await expect(page.getByTestId('columns-strip')).toBeVisible();

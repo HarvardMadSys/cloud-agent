@@ -116,34 +116,34 @@ for (const [name, viewport] of [
   });
 }
 
-test('the counts of many accounts leave the account state its place in their row', async ({
+test('the counts of many accounts move no view as they arrive', async ({
   page,
 }) => {
   await page.setViewportSize(DESKTOP);
   const reads = await heldAdministrator(page, 'many');
   await page.goto('/admin/users');
-  const views = page.getByRole('group', { name: 'Account counts' });
-  const state = page.getByRole('combobox', { name: 'Account state' });
-  const before = (await state.boundingBox())!;
+  const views = page.getByRole('group', { name: 'Show' });
+  const last = views.getByRole('button', { name: /^Closed/ });
+  const before = (await last.boundingBox())!;
   await reads.answer('accounts');
   await expect(views.getByRole('button', { name: 'All 132' })).toBeVisible();
-  expect(await state.boundingBox()).toEqual(before);
-  const row = (await views.boundingBox())!;
-  expect(Math.abs(before.y + before.height / 2 - (row.y + row.height / 2))).toBeLessThanOrEqual(1);
+  expect(await last.boundingBox()).toEqual(before);
 });
 
 test.describe('a list that is read again', () => {
   test.use({ viewport: DESKTOP });
 
-  test('the next page of users keeps the page buttons in place', async ({ page }) => {
+  test('reading more users keeps the rows, and the button in place', async ({ page }) => {
     await openInTurn(page, '/admin/users', readsOf('/admin/users'), 'many');
-    const next = page.getByRole('button', { name: 'Next', exact: true });
-    await next.scrollIntoViewIfNeeded();
-    const before = await next.boundingBox();
+    const more = page.getByRole('button', { name: 'Show more accounts' });
+    await more.scrollIntoViewIfNeeded();
+    const { x, y } = (await more.boundingBox())!;
     await page.route('**/api/v1/admin/accounts?*', () => {});
-    await next.click();
-    await expect(page.locator('[data-outline] tbody tr')).toHaveCount(50);
-    expect(await next.boundingBox()).toEqual(before);
+    await more.click();
+    const loading = page.getByRole('button', { name: 'Loading accounts…' });
+    await expect(loading).toBeVisible();
+    expect(await loading.boundingBox()).toMatchObject({ x, y });
+    await expect(page.getByRole('table', { name: 'People' }).locator('tbody tr')).toHaveCount(50);
   });
 
   test('a refresh of the sandboxes says so without pushing the table', async ({ page }) => {
@@ -295,7 +295,7 @@ test('a control that takes the focus is scrolled out from under the notices', as
   await page.setViewportSize(PHONE);
   const replies = { queue: ALARM, settings: settings(true) };
   await openInTurn(page, '/admin/users', readsOf('/admin/users'), 'many', replies);
-  await page.getByRole('combobox', { name: 'Account state' }).focus();
+  await page.getByRole('button', { name: 'Refresh', exact: true }).focus();
   const covered: string[] = [];
   for (let press = 0; press < 40; press += 1) {
     await page.keyboard.press('Tab');
@@ -318,7 +318,7 @@ test('the end of a page is clear of the notices once it is scrolled to', async (
   await page.setViewportSize(PHONE);
   const replies = { queue: ALARM, settings: settings(true) };
   await openInTurn(page, '/admin/users', readsOf('/admin/users'), 'many', replies);
-  const last = page.getByRole('button', { name: 'Next', exact: true });
+  const last = page.getByRole('button', { name: 'Show more accounts' });
   const scrolled = await page.locator('#agents-workspace').evaluate((main) => {
     main.scrollTo(0, main.scrollHeight);
     return main.scrollTop;

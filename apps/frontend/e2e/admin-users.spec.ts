@@ -129,7 +129,7 @@ test('Users follows the Overview in the admin sections, and its filter survives 
   );
 
   await page
-    .getByRole('group', { name: 'Account counts' })
+    .getByRole('group', { name: 'Show' })
     .getByRole('button', { name: /Waiting/ })
     .click();
   await expect(page).toHaveURL(/\/admin\/users\?status=pending$/);
@@ -138,14 +138,14 @@ test('Users follows the Overview in the admin sections, and its filter survives 
 
   await page.reload();
   await expect(
-    page.getByRole('group', { name: 'Account counts' }).getByRole('button', { name: /Waiting/ }),
+    page.getByRole('group', { name: 'Show' }).getByRole('button', { name: /Waiting/ }),
   ).toHaveAttribute('aria-pressed', 'true');
 });
 
-test('an account opens at an address of its own from its name', async ({ page }) => {
+test('an account opens at an address of its own from its row', async ({ page }) => {
   await asAdministrator(page, []);
   await page.goto('/admin/users');
-  await page.getByRole('link', { name: 'Grace Hopper' }).click();
+  await page.getByRole('row').filter({ hasText: 'Grace Hopper' }).getByText('Active').click();
   await expect(page).toHaveURL(/\/admin\/users\/01LEAD$/);
   await expect(page.getByText('lead@example.test · 01LEAD')).toBeVisible();
   await expect(page.getByRole('region', { name: 'Review lead@example.test' })).toBeVisible();
@@ -194,98 +194,91 @@ test("an account's page lists what it connected, without widening the page", asy
   expect(overflow.workspace).toBeLessThanOrEqual(0);
 });
 
-test.describe('beside the task list at 1,084px', () => {
-  test.use({ viewport: { width: 1084, height: 685 } });
-
-  const covered = (page: Page) =>
-    page.evaluate(() => {
-      const button = document
-        .querySelector('[data-testid="columns-strip"] button')!
-        .getBoundingClientRect();
-      // Its outline, hidden from assistive technology, may still be fading over it.
-      const table = document.querySelector('table:not([aria-hidden] *)')!;
-      const card = table.parentElement!.getBoundingClientRect();
-      const hits: string[] = [];
-      for (const cell of table.querySelectorAll('thead th')) {
-        const range = document.createRange();
-        range.selectNodeContents(cell);
-        for (const text of range.getClientRects()) {
-          const left = Math.max(text.left, card.left);
-          const right = Math.min(text.right, card.right);
-          const across = left < button.right && right > button.left && right > left;
-          if (across && text.top < button.bottom && text.bottom > button.top) {
-            hits.push(cell.textContent ?? '');
-          }
-        }
-      }
-      return hits;
-    });
-
-  test('the columns past the card are faded at its edge, and a button beside the header scrolls to them', async ({
-    page,
-  }) => {
-    await asAdministrator(page, []);
+test("the list never scrolls sideways: its last columns fold into the account's page", async ({
+  page,
+}) => {
+  await asAdministrator(page, []);
+  const headings = page.getByRole('columnheader');
+  for (const [width, shown] of [
+    [1440, ['User', 'Access', 'Account', 'Teams', 'Last active', 'Joined']],
+    [1084, ['User', 'Access', 'Account', 'Teams', 'Last active']],
+    [390, ['User']],
+  ] as const) {
+    await page.setViewportSize({ width, height: 760 });
     await page.goto('/admin/users');
-    const scroller = page.getByRole('table').locator('..');
-    const joined = page.getByRole('columnheader', { name: 'Joined' });
-    await expect(joined).toBeAttached();
-    const inView = async () => {
-      const card = (await scroller.boundingBox())!;
-      const header = (await joined.boundingBox())!;
-      // A pixel of slack for the fractions of one a layout leaves.
-      return header.x + header.width <= card.x + card.width + 1;
-    };
-    expect(await inView()).toBe(false);
-    const fade = page.getByTestId('more-columns-fade');
-    await expect(fade).toBeVisible();
-    const head = (await page.getByRole('table').locator('thead').boundingBox())!;
-    const strip = (await page.getByTestId('columns-strip').boundingBox())!;
-    expect(Math.abs(strip.y - head.y)).toBeLessThanOrEqual(1);
-    expect(Math.abs(strip.height - head.height)).toBeLessThanOrEqual(1);
-    expect(await covered(page)).toEqual([]);
-
-    await scroller.evaluate((element) => {
-      element.scrollLeft = (element.scrollWidth - element.clientWidth) / 2;
+    await expect(page.getByRole('link', { name: 'Grace Hopper' })).toBeVisible();
+    await expect(headings.filter({ visible: true })).toHaveText([...shown]);
+    const over = await page.evaluate(() => {
+      const main = document.getElementById('agents-workspace')!;
+      return main.scrollWidth - main.clientWidth;
     });
-    expect(await covered(page)).toEqual([]);
+    expect(over, `at ${width}px`).toBeLessThanOrEqual(0);
+  }
+  // What no column says, the row says under or beside the name.
+  await expect(page.getByRole('row').filter({ hasText: 'applicant@' })).toContainText('Waiting');
+});
 
-    await page.getByRole('button', { name: 'Show the remaining columns' }).click();
-    await expect.poll(inView).toBe(true);
-    await expect(fade).toBeHidden();
-    expect(await covered(page)).toEqual([]);
-    await page.getByRole('button', { name: 'Back to the first columns' }).click();
-    await expect.poll(() => scroller.evaluate((element) => element.scrollLeft)).toBe(0);
-    await expect(fade).toBeVisible();
+test('a filter combines the states, and is named under the bar', async ({ page }) => {
+  await asAdministrator(page, []);
+  await page.goto('/admin/users');
+  const views = page.getByRole('group', { name: 'Show' });
+  await views.getByRole('button', { name: /^Approved/ }).click();
+  await expect(views.getByRole('button', { pressed: true })).toHaveText(/^Approved/);
+  await page.getByRole('button', { name: 'Sort and filter' }).click();
+  await page.getByRole('combobox', { name: 'Account state' }).click();
+  await page.getByRole('option', { name: 'Suspended' }).click();
+  await expect(page).toHaveURL(/\/admin\/users\?status=approved&state=suspended$/);
+  await expect(views.getByRole('button', { pressed: true })).toHaveCount(0);
+  await page.keyboard.press('Escape');
+  await page.getByRole('button', { name: 'Remove the filter Account state' }).click();
+  await expect(page).toHaveURL(/\/admin\/users\?status=approved$/);
+});
+
+test('applications ticked are named before they are approved, and only they are', async ({
+  page,
+}) => {
+  await asAdministrator(page, []);
+  const people = ['ada', 'bo', 'cy'].map((id) => ({
+    ...applicant,
+    id,
+    identity: { ...applicant.identity, label: `${id}@example.test`, user_name: `Person ${id}` },
+  }));
+  const decided: string[] = [];
+  await page.route('**/api/v1/admin/accounts?*', (route) => {
+    const accounts = people.filter(({ id }) => !decided.includes(id));
+    return route.fulfill({
+      json: { accounts, total: accounts.length, counts: { 'admission:pending': accounts.length } },
+    });
   });
-
-  test('the account state sits in the row of views, and combines with any status', async ({
-    page,
-  }) => {
-    await asAdministrator(page, []);
-    await page.goto('/admin/users');
-    const views = page.getByRole('group', { name: 'Account counts' });
-    const state = page.getByRole('combobox', { name: 'Account state' });
-    await expect(state).toHaveText('Any state');
-    const first = (await views.getByRole('button').first().boundingBox())!;
-    const box = (await state.boundingBox())!;
-    expect(Math.abs(box.y + box.height / 2 - (first.y + first.height / 2))).toBeLessThanOrEqual(1);
-    const card = (await page.getByRole('table').locator('xpath=../../..').boundingBox())!;
-    expect(box.x + box.width).toBeLessThanOrEqual(card.x + card.width);
-
-    await views.getByRole('button', { name: /^Approved/ }).click();
-    await state.click();
-    await page.getByRole('option', { name: 'Suspended' }).click();
-    await expect(page).toHaveURL(/\/admin\/users\?status=approved&state=suspended$/);
-    await expect(state).toHaveText('Suspended');
-    await expect(views.getByRole('button', { pressed: true })).toHaveCount(0);
-
-    await page.goto('/admin/users?status=revoked');
-    await expect(page.getByRole('combobox', { name: 'Application status' })).toHaveText(
-      'Access withdrawn',
-    );
-    await expect(state).toHaveText('Any state');
-    await expect(views.getByRole('button', { pressed: true })).toHaveCount(0);
-  });
+  for (const person of people)
+    await page.route(`**/api/v1/admin/accounts/${person.id}`, (route) => {
+      expect(route.request().postDataJSON()).toEqual({
+        action: 'approve',
+        reason: '',
+        expected_version: 3,
+      });
+      decided.push(person.id);
+      return route.fulfill({ json: person });
+    });
+  await page.goto('/admin/users?status=pending');
+  const table = page.getByRole('table', { name: 'People' });
+  const place = await table.boundingBox();
+  await page.getByRole('checkbox', { name: 'Select ada@example.test' }).check();
+  await page.getByRole('checkbox', { name: 'Select cy@example.test' }).check();
+  // The bar for them stands in the place of the search, so the rows stay where they are.
+  const bar = page.getByRole('group', { name: '2 selected' });
+  expect(await table.boundingBox()).toEqual(place);
+  await bar.getByRole('button', { name: 'Approve' }).click();
+  const question = page.getByRole('dialog', { name: 'Approve access for 2 people' });
+  await expect(question.getByRole('listitem')).toHaveCount(2);
+  await expect(question.getByRole('button', { name: 'Cancel' })).toBeFocused();
+  await question.getByRole('button', { name: 'Approve access for 2 people' }).click();
+  await expect(question).toBeHidden();
+  await expect(page.getByText('Approved 2 people')).toBeVisible();
+  expect(decided).toEqual(['ada', 'cy']);
+  await expect(page.getByRole('link', { name: 'Person bo' })).toBeVisible();
+  await expect(page.getByRole('link', { name: 'Person ada' })).toHaveCount(0);
+  await expect(bar).toHaveCount(0);
 });
 
 test.describe('on a phone', () => {
@@ -309,95 +302,30 @@ test.describe('on a phone', () => {
     expect(card.x + card.width).toBeLessThanOrEqual(390);
   });
 
-  test('the quick views and the account state are touch-sized targets', async ({ page }) => {
+  test('every control of the list is a touch-sized target', async ({ page }) => {
     await asAdministrator(page, []);
-    await page.goto('/admin/users');
+    await page.goto('/admin/users?status=pending');
     await expect(page.getByRole('table')).toBeVisible();
+    await page.getByRole('checkbox', { name: 'Select applicant@example.test' }).check();
+    const bar = page.getByRole('group', { name: '1 selected' });
+    const inBar = await bar.getByRole('button').all();
+    expect(inBar).toHaveLength(3);
+    for (const target of inBar) {
+      const box = (await target.boundingBox())!;
+      expect(box.height).toBeGreaterThanOrEqual(44);
+      expect(box.x + box.width).toBeLessThanOrEqual(390);
+    }
+    await bar.getByRole('button', { name: 'Clear' }).click();
     const targets = [
-      ...(await page.getByRole('group', { name: 'Account counts' }).getByRole('button').all()),
-      ...(await page.getByRole('group', { name: 'Density' }).getByRole('button').all()),
-      page.getByRole('combobox', { name: 'Account state' }),
+      ...(await page.getByRole('group', { name: 'Show' }).getByRole('button').all()),
+      page.getByRole('button', { name: 'Sort and filter' }),
+      page.getByRole('button', { name: 'Refresh' }),
+      page.getByRole('link', { name: 'Sign-up rules' }),
     ];
-    expect(targets.length).toBeGreaterThan(3);
+    expect(targets.length).toBeGreaterThan(5);
     for (const target of targets) {
       expect((await target.boundingBox())!.height).toBeGreaterThanOrEqual(44);
     }
-  });
-
-  test('an icon in a row is a 44px target that leaves the row its height', async ({ page }) => {
-    await asAdministrator(page, []);
-    await page.goto('/admin/users');
-    const toggle = page.getByRole('button', { name: 'Details for lead@example.test' });
-    const target = (await toggle.boundingBox())!;
-    expect(target.width).toBeGreaterThanOrEqual(44);
-    expect(target.height).toBeGreaterThanOrEqual(44);
-    const row = page.getByRole('row').filter({ has: toggle });
-    expect((await row.boundingBox())!.height).toBeLessThanOrEqual(42);
-    // A second one right beside it keeps its whole 44px, and so does the first.
-    const [first, second] = await toggle.evaluate((button) => {
-      const other = button.cloneNode(true) as HTMLElement;
-      button.after(other);
-      button.parentElement!.style.gap = '0';
-      const edges = [button, other].map((each) => each.getBoundingClientRect());
-      other.remove();
-      return edges.map(({ left, right }) => ({ left, right }));
-    });
-    expect(second.right - second.left).toBeGreaterThanOrEqual(44);
-    expect(second.left - first.right).toBeGreaterThan(-0.01);
-  });
-
-  test('the table scrolls inside its own box, not the page', async ({ page }) => {
-    await asAdministrator(page, []);
-    await page.goto('/admin/users');
-    await expect(page.getByRole('table')).toBeVisible();
-
-    const overflow = await page.evaluate(() => {
-      const workspace = document.getElementById('agents-workspace')!;
-      const table = document.querySelector('table:not([aria-hidden] *)')!.parentElement!;
-      return {
-        page: document.documentElement.scrollWidth - document.documentElement.clientWidth,
-        workspace: workspace.scrollWidth - workspace.clientWidth,
-        table: table.scrollWidth - table.clientWidth,
-      };
-    });
-    expect(overflow.page).toBeLessThanOrEqual(0);
-    expect(overflow.workspace).toBeLessThanOrEqual(0);
-    expect(overflow.table).toBeGreaterThan(0);
-  });
-  test('an open account fits the phone, however far the table is scrolled', async ({ page }) => {
-    await asAdministrator(page, []);
-    await page.goto('/admin/users');
-    const scroller = page.getByRole('table').locator('..');
-    await scroller.evaluate((element) => {
-      element.scrollLeft = element.scrollWidth;
-    });
-    const toggle = page.getByRole('button', { name: 'Details for applicant@example.test' });
-    await toggle.focus();
-    await page.keyboard.press('Enter');
-    await expect(toggle).toHaveAttribute('aria-expanded', 'true');
-    const panel = page.locator('#account-detail-01APPLICANT > td > div');
-    await expect(panel.getByRole('combobox', { name: 'Action' })).toBeVisible();
-
-    const fit = await page.evaluate(() => {
-      const box = document
-        .querySelector('#account-detail-01APPLICANT > td > div')!
-        .getBoundingClientRect();
-      const action = document.getElementById('account-action')!.getBoundingClientRect();
-      const scroller = document
-        .querySelector('table:not([aria-hidden] *)')!
-        .parentElement!.getBoundingClientRect();
-      return {
-        page: document.documentElement.scrollWidth - document.documentElement.clientWidth,
-        panelLeft: box.left - scroller.left,
-        panelRight: scroller.right - box.right,
-        actionInside: action.left >= scroller.left && action.right <= scroller.right,
-      };
-    });
-    expect(fit.page).toBeLessThanOrEqual(0);
-    expect(Math.abs(fit.panelLeft)).toBeLessThanOrEqual(1);
-    expect(Math.abs(fit.panelRight)).toBeLessThanOrEqual(1);
-    expect(fit.actionInside).toBe(true);
-    await expect(panel.getByText('Coursework for a systems class', { exact: false })).toBeVisible();
   });
 
   test('an application says how long it has waited and whose name it shares', async ({ page }) => {
@@ -430,11 +358,17 @@ test.describe('on a phone', () => {
       }),
     );
     await page.goto('/admin/users');
-    const row = page.getByRole('row', { name: /^Details for applicant@example\.test / });
-    await expect(row.getByText('3 days', { exact: true })).toBeVisible();
+    await page.route('**/api/v1/admin/accounts/01APPLICANT', (route) =>
+      route.fulfill({ json: namesake }),
+    );
+    await page.route('**/api/v1/admin/accounts/01APPLICANT/credentials', (route) =>
+      route.fulfill({ json: { credentials: [] } }),
+    );
+    const row = page.getByRole('row').filter({ hasText: 'applicant@example.test' });
+    await expect(row.getByText('3 days', { exact: true }).filter({ visible: true })).toBeVisible();
 
-    await page.getByRole('button', { name: 'Details for applicant@example.test' }).click();
-    const panel = page.locator('#account-detail-01APPLICANT > td > div');
+    await row.getByRole('link', { name: 'Grace Hopper' }).click();
+    const panel = page.locator('#agents-workspace');
     await expect(
       panel.getByText('Another account already has the name “Grace Hopper”:'),
     ).toBeVisible();
@@ -442,13 +376,10 @@ test.describe('on a phone', () => {
       name: 'a-long-sign-in-address-for-the-lead@example.test',
     });
     const fit = await link.evaluate((element) => {
-      const scroller = document
-        .querySelector('table:not([aria-hidden] *)')!
-        .parentElement!.getBoundingClientRect();
       const box = element.getBoundingClientRect();
       return {
         page: document.documentElement.scrollWidth - document.documentElement.clientWidth,
-        inside: box.left >= scroller.left && box.right <= scroller.right,
+        inside: box.left >= 0 && box.right <= document.documentElement.clientWidth,
       };
     });
     expect(fit.page).toBeLessThanOrEqual(0);
