@@ -24,12 +24,15 @@ const WHY_LAST: Record<LastCopyReason, string> = {
 export default function OperationActions({
   operation,
   titleId,
+  server,
   onOperation,
   onRefused,
 }: {
   operation: ComputeOperation;
   /** The element that names it. */
   titleId: string;
+  /** The name of its server, where that has a record. */
+  server?: string;
   onOperation: (operation: ComputeOperation) => void;
   /** Read the operation again: it may no longer be what this page shows. */
   onRefused: () => void;
@@ -54,7 +57,7 @@ export default function OperationActions({
     const { id, cancel_acknowledgement: reason } = operation;
     if (!reason) return act(() => actOnComputeOperation(id, 'cancel'));
     const agreed = await confirm({
-      title: 'Cancel the move and delete the copy?',
+      title: `Cancel the move${server ? ` of ${server}` : ''} and delete the copy?`,
       danger: true,
       confirmLabel: 'Cancel move and delete copy',
       children: (

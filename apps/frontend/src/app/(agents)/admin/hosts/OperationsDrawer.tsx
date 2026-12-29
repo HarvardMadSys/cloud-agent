@@ -119,6 +119,7 @@ function Item({
       <OperationBody
         operation={operation}
         titleId={id}
+        server={server?.name}
         onOperation={keepOperation}
         onRefused={() => void refresh()}
       />
@@ -151,6 +152,7 @@ export function OperationDrawer({
         key={operation.id}
         operation={operation}
         titleId={titleId}
+        server={allocations.find((item) => item.id === operation.allocation_id)?.name}
         open
         onOperation={keepOperation}
         onRefused={() => void refresh()}
