@@ -207,7 +207,7 @@ async def test_an_administrators_server_stops_with_an_alert_and_what_to_do(monke
     diagnostic = h.operation["result"]["provider_diagnostic"]
     assert diagnostic["provider_reason_code"] == "boot_timeout"
     assert (
-        "choose Remove server and Force removal"
+        "choose Forget server here, and Force removal once that is refused"
         in (h.repository.finish_operation.await_args.kwargs["message"])
     )
     h.provider.release.assert_not_awaited()

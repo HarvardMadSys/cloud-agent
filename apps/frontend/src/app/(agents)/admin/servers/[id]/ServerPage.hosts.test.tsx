@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import '@testing-library/jest-dom/vitest';
-import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { Toaster } from 'react-hot-toast';
 import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from 'vitest';
 
@@ -61,6 +61,59 @@ describe('what can be done with a server', () => {
     expect(confirm).not.toHaveBeenCalled();
   });
 
+  describe('with two hosts at work on its machine', () => {
+    const pair = (first: Record<string, unknown> = {}, second: Record<string, unknown> = {}) =>
+      pool([
+        host({ host: 'box-1', labels: { physical_host: 'box' }, ...first }),
+        host({ host: 'box-2', labels: { physical_host: 'box' }, ...second }),
+      ]);
+    const PAUSED = { status: 'draining' };
+
+    it('pauses both, and lets both take turns again', async () => {
+      answerPool(pair());
+      mocked.drain.mockResolvedValueOnce(pair(PAUSED)).mockResolvedValueOnce(pair(PAUSED, PAUSED));
+      mocked.undrain.mockResolvedValueOnce(pair({}, PAUSED)).mockResolvedValueOnce(pair());
+      openServer('box');
+
+      fireEvent.click(await screen.findByRole('button', { name: 'Pause' }));
+      const resume = await screen.findByRole('button', { name: 'Resume' });
+      expect(mocked.drain.mock.calls).toEqual([['box-1'], ['box-2']]);
+      expect(screen.getByText('Takes no new turns')).toBeInTheDocument();
+
+      fireEvent.click(resume);
+      await screen.findByRole('button', { name: 'Pause' });
+      expect(mocked.undrain.mock.calls).toEqual([['box-1'], ['box-2']]);
+    });
+
+    it('shows what was done when the second one is refused', async () => {
+      answerPool(pair());
+      mocked.drain.mockImplementationOnce(async () => {
+        answerPool(pair(PAUSED));
+        return pair(PAUSED);
+      });
+      mocked.drain.mockRejectedValueOnce(new Error('Host is being updated'));
+      openServer('box');
+
+      fireEvent.click(await screen.findByRole('button', { name: 'Pause' }));
+      expect(await screen.findByText('Host is being updated')).toBeInTheDocument();
+      fireEvent.click(await screen.findByRole('button', { name: 'Server actions' }));
+      expect(await screen.findByRole('menuitem', { name: 'Resume box-1' })).toBeInTheDocument();
+    });
+
+    it.each([
+      ['Resume box-1', PAUSED],
+      ['Keep box-1', { ...PAUSED, removal_pending: true, slots_used: 1 }],
+    ])('offers "%s" while the other one takes turns', async (item, state) => {
+      answerPool(pair(state));
+      mocked.undrain.mockResolvedValue(pair());
+      openServer('box');
+
+      await screen.findByRole('button', { name: 'Pause' });
+      await chooseAction(item);
+      await waitFor(() => expect(mocked.undrain.mock.calls).toEqual([['box-1']]));
+    });
+  });
+
   it('starts new sandboxes on a server, and puts back what was chosen before', async () => {
     const rows = [host(), host({ host: 'runner-b' })];
     answerPool(pool(rows, 'runner-b'));
@@ -82,6 +135,22 @@ describe('what can be done with a server', () => {
     );
   });
 
+  it('takes the offer to undo that away with the page, which would say why it failed', async () => {
+    const rows = [host(), host({ host: 'runner-b' })];
+    answerPool(pool(rows, 'runner-b'));
+    mocked.pin.mockResolvedValueOnce(pool(rows, 'runner-a'));
+    vi.stubGlobal('matchMedia', () => ({ matches: true }));
+    onTestFinished(() => void vi.unstubAllGlobals());
+    render(<Toaster />);
+    const { leave } = openServer();
+
+    await chooseAction('Start new sandboxes here');
+    const undo = await screen.findByRole('button', { name: /Undo/ });
+    await act(async () => leave());
+    fireEvent.click(undo);
+    expect(mocked.pin).toHaveBeenCalledTimes(1);
+  });
+
   it('cancels a pending removal by putting the host back to work', async () => {
     answerPool(pool([host({ status: 'draining', removal_pending: true, slots_used: 1 })]));
     mocked.undrain.mockResolvedValue(pool([host()]));
@@ -97,11 +166,11 @@ describe('what can be done with a server', () => {
   it.each([
     ['whose agent never reported', { status: 'enrolling', sandbox_runtime: null }],
     ['whose agent cannot run its sandboxes', { sandbox_runtime: null }],
-  ])('can take a server %s off the list, as nothing here can stop it first', async (_, over) => {
+  ])('can forget a server %s, as nothing here can stop it first', async (_, over) => {
     answerPool(pool([host(over)]));
     openServer();
-    await chooseAction('Remove from the list');
-    expect(screen.getByRole('button', { name: 'Permanently remove server' })).toBeInTheDocument();
+    await chooseAction('Forget server');
+    expect(screen.getByRole('button', { name: 'Forget server' })).toBeInTheDocument();
   });
 
   it('names a deployment drain as an update and offers no way to undo it', async () => {

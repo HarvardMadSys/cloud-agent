@@ -1,5 +1,8 @@
 'use client';
 
+import { useEffect, useRef } from 'react';
+import toast from 'react-hot-toast';
+
 import { showActionToast } from '@/components/ui/ActionToast';
 import { useConfirm } from '@/components/ui/useConfirm';
 import {
@@ -12,6 +15,7 @@ import {
   setAgentRunnerHostSlots,
   undrainAgentRunnerHost,
   type AgentRunnerHost,
+  type AgentRunnerHostPool,
 } from '@/lib/api/admin';
 import { APIError } from '@/lib/utils/errors';
 
@@ -27,6 +31,9 @@ const UNMOVED_REASONS: Record<string, (host: string) => string> = {
     'because a checkpoint failed, so they cannot move. The others still move first.',
 };
 
+/** The toast that says where new sandboxes start. */
+const START_HERE = 'start-new-sandboxes';
+
 /** Whether Remove now offers to cut short what a removal still waits for. */
 export function removalWaits(host: AgentRunnerHost): boolean {
   return Boolean(host.removal_pending) && (host.slots_used > 0 || (host.sandboxes_left ?? 0) > 0);
@@ -36,8 +43,16 @@ export function removalWaits(host: AgentRunnerHost): boolean {
  * What an administrator does to a host of the pool. An action whose effect shows on the page by
  * itself leaves no notice. Draw `confirmation` with the page.
  */
-export function useHostActions({ pool, servers, run }: RunnerPool) {
+export function useHostActions({ pool, servers, run, load }: RunnerPool) {
   const { confirm, confirmation } = useConfirm(ADMIN_CONFIRM);
+  /** Whether the way back from `startHere` may be on the screen: this page says why it failed. */
+  const undo = useRef(false);
+  useEffect(
+    () => () => {
+      if (undo.current) toast.dismiss(START_HERE);
+    },
+    [],
+  );
 
   const pin = (host: string | null) =>
     run(
@@ -53,17 +68,33 @@ export function useHostActions({ pool, servers, run }: RunnerPool) {
     run(
       () => setActiveAgentRunnerHost(host),
       null,
-      () =>
+      () => {
+        undo.current = true;
         showActionToast({
-          id: 'start-new-sandboxes',
+          id: START_HERE,
           message: `New sandboxes start on ${name}`,
           action: {
             label: 'Undo',
             run: () => run(() => setActiveAgentRunnerHost(before), null),
           },
-        }),
+        });
+      },
     );
   };
+
+  /** The same for each of the hosts, in turn. */
+  const forEach = (hosts: AgentRunnerHost[], act: (host: string) => Promise<AgentRunnerHostPool>) =>
+    run(async () => {
+      let answer: AgentRunnerHostPool | null = null;
+      try {
+        for (const { host } of hosts) answer = await act(host);
+      } catch (e) {
+        // What was done before the refusal shows as well.
+        if (answer) void load(true);
+        throw e;
+      }
+      return answer ?? getAgentRunnerHosts();
+    }, null);
 
   // A busy host is not cut off: it stops taking new work, and the control plane removes it once
   // its turns and environment runs end. Its sandboxes move to other servers first when they can.
@@ -135,9 +166,9 @@ export function useHostActions({ pool, servers, run }: RunnerPool) {
     confirmation,
     pin,
     startHere,
-    pause: (host: string) => run(() => drainAgentRunnerHost(host), null),
+    pause: (hosts: AgentRunnerHost[]) => forEach(hosts, drainAgentRunnerHost),
     /** Also cancels a removal. */
-    resume: (host: string) => run(() => undrainAgentRunnerHost(host), null),
+    resume: (hosts: AgentRunnerHost[]) => forEach(hosts, undrainAgentRunnerHost),
     remove: (host: AgentRunnerHost) =>
       removalWaits(host) ? void removeNow(host) : removeOnceIdle(host.host),
     forget: (host: string) => void forget(host),

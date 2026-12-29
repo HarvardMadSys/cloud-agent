@@ -45,14 +45,14 @@ beforeEach(() => {
 });
 afterEach(cleanup);
 
-/** Opens the removal from the list, which only a server without a running host offers. */
-async function openRemoval(name: string) {
-  await chooseAction('Remove from the list');
-  return within(screen.getByRole('dialog', { name: `Remove ${name} from the list` }));
+/** Opens what forgets a server, which only one without a running host offers. */
+async function openForget(name: string) {
+  await chooseAction('Forget server');
+  return within(screen.getByRole('dialog', { name: `Forget ${name}` }));
 }
 
-const remove = (dialog: ReturnType<typeof within>) =>
-  fireEvent.click(dialog.getByRole('button', { name: 'Permanently remove server' }));
+const forget = (dialog: ReturnType<typeof within>) =>
+  fireEvent.click(dialog.getByRole('button', { name: 'Forget server' }));
 
 describe('a managed server', () => {
   it('keeps a half-written lease change, and its own operations, from tab to tab', async () => {
@@ -117,20 +117,20 @@ describe('a managed server', () => {
     openServer('resource-a');
     await serverShown('Pending server');
     expect(screen.getByText('Pending acquisition')).toBeInTheDocument();
-    const dialog = await openRemoval('Pending server');
+    const dialog = await openForget('Pending server');
 
     expect(dialog.getByText(/resource, node and Host records/)).toBeInTheDocument();
     expect(
       dialog.getByText('Conversations, run history and shared credentials stay.'),
     ).toBeInTheDocument();
-    expect(dialog.getByRole('button', { name: 'Permanently remove server' })).toBeDisabled();
+    expect(dialog.getByRole('button', { name: 'Forget server' })).toBeDisabled();
     expect(api.removeComputeServer).not.toHaveBeenCalled();
     confirmServerRemoval(screen.getByRole('dialog'), 'Pending server');
-    remove(dialog);
+    forget(dialog);
 
     await waitFor(() => expect(api.removeComputeServer).toHaveBeenCalledWith('resource-a', 2));
     await waitFor(() => expect(router.replace).toHaveBeenCalledWith('/admin/servers'));
-    expect(toast.success).toHaveBeenCalledWith('Pending server is off the list.');
+    expect(toast.success).toHaveBeenCalledWith('Forgot Pending server.');
     expect(api.retireComputeAllocation).not.toHaveBeenCalled();
   });
 
@@ -140,15 +140,15 @@ describe('a managed server', () => {
       new APIError('resource_bound', 'Release this server before removing its records.', 409),
     );
     openServer('resource-a');
-    const dialog = await openRemoval(NAME);
+    const dialog = await openForget(NAME);
     expect(dialog.getByText(/Release this cloud resource first/)).toBeInTheDocument();
     confirmServerRemoval(screen.getByRole('dialog'), NAME);
-    remove(dialog);
+    forget(dialog);
 
     expect(await dialog.findByRole('alert')).toHaveTextContent(
       'Release this server before removing its records.',
     );
-    expectReady(dialog.getByRole('button', { name: 'Permanently remove server' }));
+    expectReady(dialog.getByRole('button', { name: 'Forget server' }));
     fireEvent.click(dialog.getByRole('button', { name: 'Cancel' }));
     expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
     await serverShown(NAME);
@@ -163,11 +163,11 @@ describe('a managed server', () => {
     expect(screen.getByText('Released')).toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: 'Server actions' }));
     expect(screen.getAllByRole('menuitem').map((item) => item.textContent)).toEqual([
-      'Remove from the list',
+      'Forget server',
     ]);
   });
 
-  it('does not offer to take a running server off the list', async () => {
+  it('does not offer to forget a running server', async () => {
     openServer('resource-a');
     await serverShown(NAME);
     fireEvent.click(screen.getByRole('button', { name: 'Server actions' }));
@@ -176,6 +176,14 @@ describe('a managed server', () => {
       'Release server',
       'Remove server',
     ]);
+  });
+
+  it('offers no way to be rid of a server while nobody knows what its hosts do', async () => {
+    mocked.list.mockRejectedValue(new Error('Gateway down'));
+    openServer('resource-a');
+    await serverShown(NAME);
+    expect(screen.getByText('Gateway down')).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Server actions' })).not.toBeInTheDocument();
   });
 
   it('opens the history when an unresolved operation holds a removal', async () => {
@@ -193,10 +201,10 @@ describe('a managed server', () => {
       ),
     );
     const { showTab } = openServer('resource-a');
-    const dialog = await openRemoval(NAME);
+    const dialog = await openForget(NAME);
     expect(dialog.queryByRole('button', { name: 'Open history' })).not.toBeInTheDocument();
     confirmServerRemoval(screen.getByRole('dialog'), NAME);
-    remove(dialog);
+    forget(dialog);
 
     expect(await dialog.findByRole('alert')).toHaveTextContent(
       'The external operation is unresolved; reconcile its result before continuing.',
@@ -214,18 +222,16 @@ describe('a managed server', () => {
     vi.mocked(api.removeComputeServer).mockRejectedValue(
       new APIError(
         'resource_release_required',
-        "Release cloud resources or disable attached hosts before removing this server's records.",
+        'Release this server first. If it is an attached one that cannot be released, use Remove server first.',
         409,
       ),
     );
     openServer('resource-a');
-    const dialog = await openRemoval(NAME);
+    const dialog = await openForget(NAME);
     confirmServerRemoval(screen.getByRole('dialog'), NAME);
-    remove(dialog);
+    forget(dialog);
 
-    expect(await dialog.findByRole('alert')).toHaveTextContent(
-      'Release cloud resources or disable attached hosts',
-    );
+    expect(await dialog.findByRole('alert')).toHaveTextContent('Release this server first.');
     expect(dialog.queryByRole('button', { name: 'Open history' })).not.toBeInTheDocument();
     fireEvent.click(dialog.getByRole('button', { name: 'Release server' }));
     const release = within(screen.getByRole('dialog', { name: `Release ${NAME}` }));
@@ -243,18 +249,18 @@ describe('a managed server', () => {
       )
       .mockResolvedValueOnce(pool([]));
     openServer('old-host');
-    const dialog = await openRemoval('Team server');
+    const dialog = await openForget('Team server');
     expect(dialog.getByText(/Stop the host agent first/)).toBeInTheDocument();
     confirmServerRemoval(screen.getByRole('dialog'), 'Team server');
     const reads = mocked.list.mock.calls.length;
-    remove(dialog);
+    forget(dialog);
 
     expect(await dialog.findByRole('alert')).toHaveTextContent(
       '1 host record removed. Remaining records: Retained sandboxes block removal.',
     );
     // One record is gone, so what the page shows is read again.
     await waitFor(() => expect(mocked.list.mock.calls.length).toBeGreaterThan(reads));
-    remove(dialog);
+    forget(dialog);
     await waitFor(() => expect(mocked.forget).toHaveBeenCalledTimes(3));
     expect(mocked.forget.mock.calls.map(([name]) => name)).toEqual([
       'old-host',
@@ -262,9 +268,75 @@ describe('a managed server', () => {
       'kata-host',
     ]);
     await waitFor(() => expect(router.replace).toHaveBeenCalledWith('/admin/servers'));
-    expect(toast.success).toHaveBeenCalledWith('Team server is off the list.');
+    expect(toast.success).toHaveBeenCalledWith('Forgot Team server.');
     expect(api.removeComputeServer).not.toHaveBeenCalled();
   });
+
+  it.each(['pool', 'servers'] as const)(
+    'stays on the page, with the refusal, once the host its address names is gone: %s read first',
+    async (first) => {
+      const box = { labels: { physical_host: 'Team server' }, status: 'disabled' };
+      const kept = host({ ...box, host: 'kata-host' });
+      answerPool(pool([host({ ...box, host: 'old-host' }), kept]));
+      const other = first === 'pool' ? vi.mocked(api.getComputeServers) : mocked.list;
+      let answer = () => {};
+      mocked.forget.mockImplementationOnce(async () => {
+        answerPool(pool([kept]));
+        const late = other.getMockImplementation() as () => Promise<never>;
+        const held = new Promise<void>((resolve) => (answer = resolve));
+        other.mockImplementation(() => held.then(() => late()));
+        return pool([]);
+      });
+      mocked.forget.mockRejectedValueOnce(
+        new APIError('resource_bound', 'Retained sandboxes block removal.', 409),
+      );
+      window.history.replaceState(null, '', '/admin/servers/old-host/settings');
+      onTestFinished(() => window.history.replaceState(null, '', '/'));
+      openServer('old-host', 'settings');
+      const dialog = await openForget('Team server');
+      confirmServerRemoval(screen.getByRole('dialog'), 'Team server');
+      forget(dialog);
+
+      const refusal = '1 host record removed. Remaining records: Retained sandboxes block removal.';
+      expect(await dialog.findByRole('alert')).toHaveTextContent(refusal);
+      const stays = async () => {
+        await waitFor(() =>
+          expect(window.location.pathname).toBe('/admin/servers/kata-host/settings'),
+        );
+        await serverShown('Team server');
+        expect(dialog.getByRole('alert')).toHaveTextContent(refusal);
+        expectReady(dialog.getByRole('button', { name: 'Forget server' }));
+      };
+      await stays();
+      await act(async () => answer());
+      await stays();
+      fireEvent.click(dialog.getByRole('button', { name: 'Cancel' }));
+      expect(screen.getByRole('link', { name: 'Overview' })).toHaveAttribute(
+        'href',
+        '/admin/servers/kata-host',
+      );
+    },
+  );
+});
+
+it('reads the hosts again when what it asked for is done by the first look', async () => {
+  const asked = operation({ kind: 'extend', state: 'pending', allowed_actions: [] });
+  vi.mocked(api.extendComputeAllocation).mockImplementation(async () => {
+    vi.mocked(api.getComputeOperations).mockResolvedValue({
+      operations: [{ ...asked, state: 'succeeded' }],
+    });
+    return { operation: asked, created: true };
+  });
+  openServer('resource-a', 'lease');
+  await serverShown(NAME);
+  fireEvent.change(screen.getByLabelText('Requested expiry (your local time)'), {
+    target: { value: '2026-10-06T08:00' },
+  });
+  fireEvent.change(screen.getByLabelText('Extension reason'), { target: { value: 'Longer' } });
+  await waitFor(() => expect(mocked.list).toHaveBeenCalled());
+  const reads = mocked.list.mock.calls.length;
+  fireEvent.submit(screen.getByLabelText('Extension reason').closest('form')!);
+  await waitFor(() => expect(mocked.list.mock.calls.length).toBeGreaterThan(reads));
 });
 
 describe('a server whose release is held by a blocked move', () => {
@@ -339,9 +411,9 @@ describe('a server read once, while every later read fails', () => {
   it('goes on counting its lease down', async () => {
     await openThenFail({ expires_at: fromNow(61) }, 'lease');
     await pass(2 * MINUTE);
-    expect(screen.getByText('59m remaining')).toBeVisible();
+    expect(screen.getByText('58 minutes left')).toBeVisible();
     await pass(60 * MINUTE);
-    expect(screen.getByText('Deadline passed')).toBeVisible();
+    expect(screen.getByText('Ended')).toBeVisible();
   });
 });
 

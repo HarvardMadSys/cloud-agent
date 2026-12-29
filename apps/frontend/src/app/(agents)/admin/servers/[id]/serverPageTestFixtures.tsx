@@ -8,10 +8,11 @@ import ServerPage from './ServerPage';
 
 /** Opens the page of the server on the host `id`, or of the managed server with that id. */
 export function openServer(id = 'runner-a', tab: ServerTab = 'overview') {
-  const { rerender } = render(<ServerPage id={id} tab={tab} />);
+  const { rerender, unmount } = render(<ServerPage id={id} tab={tab} />);
   return {
     /** What following the tab's link does: the layout draws the page with another tab. */
     showTab: (next: ServerTab) => rerender(<ServerPage id={id} tab={next} />),
+    leave: unmount,
   };
 }
 

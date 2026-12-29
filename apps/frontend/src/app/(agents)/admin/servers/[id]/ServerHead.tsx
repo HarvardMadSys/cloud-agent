@@ -11,7 +11,7 @@ import { isTerminalAllocation } from '../../hosts/serverStatus';
 import { removalWaits, type HostActions } from '../../hosts/useHostActions';
 import type { RunnerPool } from '../../hosts/useRunnerPool';
 import type { ServerInventory } from '../../hosts/useServerInventory';
-import { NodeReason, PauseButton } from './nodeState';
+import { heldBeside, NodeReason, PauseButton } from './nodeState';
 import type { OneServer, ServerNode } from './oneServer';
 
 /** Whether a blocked move that can be cancelled is why the release is not offered. */
@@ -41,7 +41,7 @@ export function ServerHead({
   inventory,
   actions,
   onRelease,
-  onRemove,
+  onForget,
 }: {
   back: ReactNode;
   server: OneServer;
@@ -50,7 +50,7 @@ export function ServerHead({
   inventory: ServerInventory;
   actions: HostActions;
   onRelease: () => void;
-  onRemove: () => void;
+  onForget: () => void;
 }) {
   // Where there are several, each has its own state and controls under the tabs.
   const node = nodes.length === 1 ? nodes[0] : undefined;
@@ -65,8 +65,11 @@ export function ServerHead({
     label: `Start new sandboxes here${ready.length > 1 ? ` · ${host}` : ''}`,
     onSelect: () => actions.startHere(host, server.name),
   }));
+  for (const held of nodes.flatMap(heldBeside))
+    items.push({ label: held.label, onSelect: () => actions.resume([held.host]) });
   const leaving: RowMenuItem[] = [];
-  if (offersRelease(server.allocation))
+  // Nothing that ends a server is offered before it is known what its hosts do.
+  if (pool.pool !== null && offersRelease(server.allocation))
     leaving.push({ label: 'Release server', onSelect: onRelease });
   if (node)
     leaving.push({
@@ -74,8 +77,8 @@ export function ServerHead({
       onSelect: () => actions.remove(node.host),
     });
   // Also where no agent of the server can be stopped here, such as one that never came up.
-  if (!nodes.some(({ host }) => AT_WORK.has(host.status)))
-    leaving.push({ label: 'Remove from the list', onSelect: onRemove });
+  if (pool.pool !== null && !nodes.some(({ host }) => AT_WORK.has(host.status)))
+    leaving.push({ label: 'Forget server', onSelect: onForget });
   leaving.forEach((item, index) =>
     items.push({ ...item, destructive: true, separated: index === 0 && items.length > 0 }),
   );
@@ -86,7 +89,7 @@ export function ServerHead({
       title={server.name}
       actions={
         <>
-          {node && <PauseButton host={node.host} busy={busy} actions={actions} />}
+          {node && <PauseButton node={node} busy={busy} actions={actions} />}
           <RowMenu label="Server actions" items={items} width={224} busy={busy} />
         </>
       }

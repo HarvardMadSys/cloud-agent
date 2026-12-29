@@ -2,7 +2,7 @@
 
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
-import { useEffect, useState, type ReactNode } from 'react';
+import { useEffect, useRef, useState, type ReactNode } from 'react';
 import toast from 'react-hot-toast';
 
 import { BackLink } from '@/components/ui/BackLink';
@@ -29,7 +29,7 @@ import { AdminRequired } from '../../shared';
 import { HistoryTab } from './HistoryTab';
 import { LeaseTab } from './LeaseTab';
 import { NodeBar } from './NodeBar';
-import { findServer, serverNodes, withPool, type OneServer } from './oneServer';
+import { findServer, namesOf, serverNodes, withPool, type OneServer } from './oneServer';
 import { OverviewTab } from './OverviewTab';
 import { ServerDialogs, type ServerDialog } from './ServerDialogs';
 import { ServerHead } from './ServerHead';
@@ -40,6 +40,20 @@ function hasLease(allocation: ComputeAllocation | null): boolean {
   return Boolean(
     allocation?.allowed_actions.some((action) => action === 'policy' || action === 'extend'),
   );
+}
+
+/** The server that the address names, or that it named when the page last showed it. */
+function useServer(id: string, pool: RunnerPool, inventory: ServerInventory): OneServer | null {
+  const before = useRef<OneServer | null>(null);
+  const servers = withPool(inventory.inventory, pool.hosts);
+  const groups = pool.pool === null ? undefined : pool.servers;
+  let server: OneServer | null = null;
+  for (const name of namesOf(id, before.current, pool.hosts))
+    server ??= findServer(name, servers, groups);
+  useEffect(() => {
+    before.current = server ?? before.current;
+  });
+  return server;
 }
 
 export default function ServerPage({ id, tab }: { id: string; tab: ServerTab }) {
@@ -57,21 +71,17 @@ export default function ServerPage({ id, tab }: { id: string; tab: ServerTab }) 
     (inventory.catalog !== null || inventory.providersFailed) &&
     (inventory.inventory !== null || inventory.serversFailed);
   const drawn = useDrawn(answered);
+  const server = useServer(id, pool, inventory);
   if (pool.denied || inventory.denied)
     return <AdminRequired message="Your access to the servers was revoked." />;
 
-  const server = findServer(
-    id,
-    withPool(inventory.inventory, pool.hosts),
-    pool.pool === null ? undefined : pool.servers,
-  );
   // One kept from the last visit may be gone, and one added since is not in the kept answer.
   const missing = server === null && answered && (inventory.current || inventory.serversFailed);
   return (
     <AdminPage section="servers">
       {server && drawn ? (
         <FoundServer
-          address={id}
+          id={id}
           tab={tab}
           server={server}
           pool={pool}
@@ -161,15 +171,14 @@ function ServerOutline() {
 }
 
 function FoundServer({
-  address,
+  id,
   tab,
   server,
   pool,
   inventory,
   actions,
 }: {
-  /** What the address names the server by, which its tabs keep. */
-  address: string;
+  id: string;
   tab: ServerTab;
   server: OneServer;
   pool: RunnerPool;
@@ -180,6 +189,11 @@ function FoundServer({
   const [dialog, setDialog] = useState<ServerDialog>(null);
   const [picked, setPicked] = useState<string | null>(null);
   const { allocation } = server;
+  // What the address names the server by, which its tabs keep.
+  const address = [server.name, ...server.hosts].includes(id) ? id : server.id;
+  useEffect(() => {
+    if (address !== id) window.history.replaceState(null, '', serverHref(address, tab));
+  }, [address, id, tab]);
   const nodes = serverNodes(server, pool.hosts, pool.executionProfile);
   const node = nodes.find((item) => item.name === picked) ?? nodes[0];
   const lease = hasLease(allocation);
@@ -207,7 +221,7 @@ function FoundServer({
         pool={pool}
         actions={actions}
         onRelease={() => setDialog('release')}
-        onRemove={() => setDialog('remove')}
+        onForget={() => setDialog('forget')}
       />
       <div className="flex flex-col gap-3 empty:hidden">
         <Unread pool={pool} inventory={inventory} />
@@ -277,8 +291,8 @@ function FoundServer({
           void pool.load(true);
           void inventory.refresh();
         }}
-        onRemoved={() => {
-          toast.success(`${server.name} is off the list.`);
+        onForgotten={() => {
+          toast.success(`Forgot ${server.name}.`);
           router.replace(SERVERS_HREF);
         }}
       />

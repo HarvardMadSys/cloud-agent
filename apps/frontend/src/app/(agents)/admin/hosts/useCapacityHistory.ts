@@ -99,6 +99,8 @@ export function useCapacityHistory({
   const [error, setError] = useState<string | null>(null);
   const request = useRef<AbortController | null>(null);
   const target = useRef<HistoryTarget | null>(null);
+  /** What the curves on the page are of. */
+  const drawn = useRef<HistoryTarget | null>(null);
   useEffect(() => () => request.current?.abort(), []);
   const wanted: HistoryTarget | null = host === null ? null : { host, epoch, range };
 
@@ -126,6 +128,7 @@ export function useCapacityHistory({
           data.capacity_epoch !== requested.epoch
         )
           return;
+        drawn.current = requested;
         setHistory({ key: requested, data });
       } catch (e) {
         if (controller.signal.aborted) return;
@@ -145,7 +148,7 @@ export function useCapacityHistory({
   useEffect(() => {
     target.current = host === null ? null : { host, epoch, range };
     if (host === null) request.current?.abort();
-    else if (shown) void load();
+    else if (shown) void load(sameTarget(drawn.current, target.current));
   }, [host, epoch, range, shown, load]);
 
   usePoll(

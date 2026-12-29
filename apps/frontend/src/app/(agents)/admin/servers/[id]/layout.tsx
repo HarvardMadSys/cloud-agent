@@ -1,10 +1,11 @@
 'use client';
 
-import { useParams } from 'next/navigation';
+import { useParams, usePathname } from 'next/navigation';
 import type { ReactNode } from 'react';
 
 import { useAuth } from '@/components/providers';
 
+import { SERVERS_HREF } from '../../serverName';
 import ServerPage from './ServerPage';
 import { serverTab } from './tabs';
 
@@ -15,13 +16,16 @@ import { serverTab } from './tabs';
  */
 export default function AdminServerLayout({ children }: { children: ReactNode }) {
   const { state } = useAuth();
-  const params = useParams<{ id: string; tab?: string[] }>();
-  // The router gives a part of the address as it is written there.
-  const id = decodeURIComponent(params?.id ?? '');
+  const params = useParams<{ tab?: string[] }>();
+  // From the address, which the page itself corrects when the host it names is forgotten. The
+  // parameter would still be the old one. Going to another server draws another layout.
+  const [part] = usePathname().slice(`${SERVERS_HREF}/`.length).split('/');
   const tab = serverTab(params?.tab);
   return (
     <>
-      {tab && <ServerPage key={`${state.user?.id ?? 'admin'}:${id}`} id={id} tab={tab} />}
+      {tab && (
+        <ServerPage key={state.user?.id ?? 'admin'} id={decodeURIComponent(part)} tab={tab} />
+      )}
       {children}
     </>
   );

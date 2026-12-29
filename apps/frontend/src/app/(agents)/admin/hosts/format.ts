@@ -15,10 +15,9 @@ import { serverName } from '../serverName';
 /**
  * A host's status as an operator reads it.
  *
- * `draining` is never something an operator chooses on this page: it is the
- * step a Remove or a deployment takes while running turns finish. So it is
- * named by what it is on the way to — a removal, an update — and only a drain
- * started outside the page, through the API, reads as plainly paused.
+ * `draining` is also the step a removal or a deployment takes while running
+ * turns finish. Those are named by what they are on the way to, and only a
+ * drain that is neither reads as paused.
  */
 export function hostStatusLabel(host: {
   status: string;
@@ -94,6 +93,8 @@ export function serverInventory(hosts: AgentRunnerHost[], profile: string) {
     return {
       name,
       host,
+      /** The enrollments that can take this deployment's sandboxes, `host` first. */
+      compatible: ranked,
       // Every enrollment behind this physical name, for the capacity columns:
       // one member's CPU is the machine's, but retained sandboxes are counted
       // across all of them, and a previous enrollment's containers are real.

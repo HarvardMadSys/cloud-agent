@@ -6,6 +6,7 @@ import { useLiveClock } from '@/lib/liveClock';
 import { liveAgeSeconds } from '../../hosts/capacity';
 import type { HostActions } from '../../hosts/useHostActions';
 import { countOf, formatAge } from '../../shared';
+import type { ServerNode } from './oneServer';
 
 // What a removal waits for. Unmovable sandboxes hold a moving one until it is removed again.
 function removalProgress(host: AgentRunnerHost): string {
@@ -38,32 +39,53 @@ export function NodeReason({ host, readAtMs }: { host: AgentRunnerHost; readAtMs
 }
 
 /**
- * Pause, or the way back from what holds the host from new turns. A deployment that updates the
+ * The way back for a host that an administrator holds from new turns. A deployment that updates the
  * host puts it back to work itself.
  */
+function wayBack(host: AgentRunnerHost): 'Resume' | 'Keep' | null {
+  if (host.status !== 'draining' || host.drain_fence_active) return null;
+  return host.removal_pending ? 'Keep' : 'Resume';
+}
+
+/**
+ * Pause, or the way back from what holds the machine from new turns. A machine may have several
+ * hosts at work, and pausing only one would leave it taking turns.
+ */
 export function PauseButton({
-  host,
+  node: { host, compatible },
   busy,
   actions,
 }: {
-  host: AgentRunnerHost;
+  node: ServerNode;
   busy: boolean;
   actions: HostActions;
 }) {
-  let button: { label: string; act: (host: string) => void } | null = null;
-  if (host.status === 'online') button = { label: 'Pause', act: actions.pause };
-  else if (host.status === 'draining' && !host.drain_fence_active)
-    button = { label: host.removal_pending ? 'Keep server' : 'Resume', act: actions.resume };
-  if (!button) return null;
-  const { label, act } = button;
+  const back = wayBack(host);
+  const online = host.status === 'online';
+  if (!online && back === null) return null;
+  const label = online ? 'Pause' : back === 'Keep' ? 'Keep server' : back;
+  const act = () =>
+    online
+      ? actions.pause(compatible.filter((item) => item.status === 'online'))
+      : actions.resume(compatible.filter((item) => wayBack(item) === back));
   return (
     <button
       type="button"
       className="ui-button ui-button-secondary ui-button-held"
       aria-disabled={busy}
-      onClick={() => act(host.host)}
+      onClick={act}
     >
       {label}
     </button>
   );
+}
+
+/** The hosts held from new turns on a machine whose own button does not bring them back. */
+export function heldBeside({ host, compatible }: ServerNode) {
+  return compatible.flatMap((item) => {
+    const back = wayBack(item);
+    return back === null || back === wayBack(host)
+      ? []
+      : [{ host: item, label: `${back} ${item.host}` }];
+  });
 }

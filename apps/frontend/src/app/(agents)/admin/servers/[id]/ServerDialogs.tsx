@@ -8,7 +8,7 @@ import type { ServerInventory } from '../../hosts/useServerInventory';
 import type { OneServer } from './oneServer';
 import { moveHoldsRelease } from './ServerHead';
 
-export type ServerDialog = 'release' | 'remove' | { operation: string } | null;
+export type ServerDialog = 'release' | 'forget' | { operation: string } | null;
 
 export function ServerDialogs({
   open,
@@ -18,7 +18,7 @@ export function ServerDialogs({
   onOperation,
   onHistory,
   onChanged,
-  onRemoved,
+  onForgotten,
 }: {
   open: ServerDialog;
   onOpen: (dialog: ServerDialog) => void;
@@ -28,7 +28,7 @@ export function ServerDialogs({
   onHistory: () => void;
   /** Some of the server's records are gone, and it is not. */
   onChanged: () => void;
-  onRemoved: () => void;
+  onForgotten: () => void;
 }) {
   const close = () => onOpen(null);
   if (open === 'release' && allocation)
@@ -37,14 +37,14 @@ export function ServerDialogs({
         <Release allocation={allocation} onOperation={onOperation} />
       </Panel>
     );
-  if (open === 'remove')
+  if (open === 'forget')
     return (
-      <Panel title={`Remove ${name} from the list`} onClose={close}>
+      <Panel title={`Forget ${name}`} onClose={close}>
         <RemoveComputeServer
           name={name}
           allocation={allocation ?? undefined}
           hosts={hosts}
-          onRemoved={onRemoved}
+          onRemoved={onForgotten}
           onPartialRemoval={onChanged}
           onCancel={close}
           onShowActivity={allocation ? onHistory : undefined}

@@ -200,12 +200,12 @@ export function useServerInventory({
     run,
     refresh,
     keepOperation: (operation: ComputeOperation) =>
-      change(() =>
-        setOperations((current) => [
-          operation,
-          ...current.filter((item) => item.id !== operation.id),
-        ]),
-      ),
+      change(() => {
+        const known = previousOperations.current.filter((item) => item.id !== operation.id);
+        // The next read may already find it finished.
+        previousOperations.current = [operation, ...known];
+        setOperations(previousOperations.current);
+      }),
     keepConnection: (connection: ComputeConnection) =>
       change(() =>
         setConnections((current) => [

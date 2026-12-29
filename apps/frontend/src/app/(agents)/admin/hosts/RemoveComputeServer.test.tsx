@@ -17,7 +17,7 @@ vi.mock('@/lib/api/admin', () => ({ forgetAgentRunnerHost: vi.fn() }));
 
 const RELEASE_FIRST = new APIError(
   'resource_release_required',
-  "Release cloud resources or disable attached hosts before removing this server's records.",
+  'Release this server first. If it is an attached one that cannot be released, use Remove server first.',
   409,
 );
 
@@ -57,8 +57,8 @@ function typeName(scope: HTMLElement, name = 'experiment') {
 async function removeRefused(error: APIError) {
   vi.mocked(api.removeComputeServer).mockRejectedValueOnce(error);
   fireEvent.click(screen.getByRole('checkbox', { name: /I confirm permanent removal/ }));
-  typeName(screen.getByRole('group', { name: 'Remove server' }));
-  fireEvent.click(screen.getByRole('button', { name: 'Permanently remove server' }));
+  typeName(screen.getByRole('group', { name: 'Forget server' }));
+  fireEvent.click(screen.getByRole('button', { name: 'Forget server' }));
   expect(await screen.findByRole('alert')).toHaveTextContent(error.message);
 }
 
@@ -77,8 +77,8 @@ afterEach(cleanup);
 describe('permanent removal', () => {
   it('waits for the box and the server name typed out before it sends anything', async () => {
     const callbacks = renderRemoval();
-    const removal = screen.getByRole('group', { name: 'Remove server' });
-    const remove = within(removal).getByRole('button', { name: 'Permanently remove server' });
+    const removal = screen.getByRole('group', { name: 'Forget server' });
+    const remove = within(removal).getByRole('button', { name: 'Forget server' });
     expect(remove).toHaveClass('ui-button-danger');
     expect(removal).toHaveTextContent('The removed records cannot be recovered.');
     typeName(removal);

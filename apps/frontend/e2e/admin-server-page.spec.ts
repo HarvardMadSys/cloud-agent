@@ -52,14 +52,19 @@ test("a server's tabs open without reading the server again, and Back returns", 
   await expect(title(page, 'Servers')).toBeVisible();
 });
 
-test('a server is found by a name that an address has to encode', async ({ page }) => {
+/** Hosts added by hand, on one machine; `boxes` is what is left of them. */
+async function routeBoxes(page: Page, boxes: ReturnType<typeof host>[]) {
   await routeAdmin(page);
-  const box = host({ host: 'gpu-box-kata', labels: { physical_host: 'GPU box 1' } });
   await page.route('**/api/admin/agent/servers', (route) =>
     route.fulfill({
       json: {
         allocations: [],
-        hosts: [{ host: box.host, labels: box.labels, retained_groups: 0, status: 'online' }],
+        hosts: boxes.map((box) => ({
+          host: box.host,
+          labels: box.labels,
+          retained_groups: 0,
+          status: box.status,
+        })),
         active_host: null,
         observed_at: null,
       },
@@ -68,7 +73,7 @@ test('a server is found by a name that an address has to encode', async ({ page 
   await page.route('**/api/admin/agent/runner-hosts', (route) =>
     route.fulfill({
       json: {
-        hosts: [box],
+        hosts: boxes,
         active_host: null,
         execution_profile: 'trusted-v1',
         host_settings: {},
@@ -78,12 +83,53 @@ test('a server is found by a name that an address has to encode', async ({ page 
       },
     }),
   );
+}
+
+const labels = { physical_host: 'GPU box 1' };
+
+test('a server is found by a name that an address has to encode', async ({ page }) => {
+  await routeBoxes(page, [host({ host: 'gpu-box-kata', labels })]);
   await page.goto('/admin/servers/GPU%20box%201');
   await expect(title(page, 'GPU box 1')).toBeVisible();
   await expect(tabs(page).getByRole('link', { name: 'History' })).toHaveAttribute(
     'href',
     '/admin/servers/GPU%20box%201/history',
   );
+});
+
+test('a server keeps its page, and the answer, when the host its address names is forgotten', async ({
+  page,
+}) => {
+  const boxes = ['old host', 'new host'].map((name) =>
+    host({ host: name, labels, status: 'offline' }),
+  );
+  await routeBoxes(page, boxes);
+  await page.route('**/api/admin/agent/runner-hosts/*', async (route) => {
+    if (!route.request().url().endsWith('old%20host'))
+      return route.fulfill({
+        status: 409,
+        json: { detail: { code: 'retained_groups_present', message: 'It keeps sandboxes.' } },
+      });
+    boxes.shift();
+    return route.fulfill({ json: { hosts: boxes, runtime_versions: {} } });
+  });
+  await page.goto('/admin/servers/old%20host/settings');
+  await page.getByRole('button', { name: 'Server actions' }).click();
+  await page.getByRole('menuitem', { name: 'Forget server' }).click();
+  const dialog = page.getByRole('dialog', { name: 'Forget GPU box 1' });
+  await dialog.getByRole('checkbox').check();
+  await dialog.getByLabel('Type the server name to confirm').fill('GPU box 1');
+  await dialog.getByRole('button', { name: 'Forget server' }).click();
+
+  await expect(page).toHaveURL(/\/admin\/servers\/new%20host\/settings$/);
+  await expect(dialog.getByRole('alert')).toContainText('1 host record removed.');
+  await dialog.getByRole('button', { name: 'Cancel' }).click();
+  await tabs(page).getByRole('link', { name: 'History' }).click();
+  await expect(page).toHaveURL(/\/admin\/servers\/new%20host\/history$/);
+  await expect(title(page, 'GPU box 1')).toBeVisible();
+  await page.goBack();
+  await expect(page).toHaveURL(/\/admin\/servers\/new%20host\/settings$/);
+  await expect(page.getByLabel(/^Turns at once for/)).toBeVisible();
 });
 
 test('an address that names no tab of a server says so', async ({ page }) => {

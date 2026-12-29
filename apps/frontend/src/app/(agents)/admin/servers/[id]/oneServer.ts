@@ -86,6 +86,18 @@ export function findServer(
   };
 }
 
+/**
+ * What to find a server by: its address, or once it was `before` on the page, what else it is known
+ * by. The host that the address names may be forgotten while the server has others.
+ */
+export function namesOf(id: string, before: OneServer | null, hosts: AgentRunnerHost[]): string[] {
+  if (before === null) return [id];
+  if (before.allocation) return [id, before.id];
+  const left = before.hosts.filter((name) => hosts.some(({ host }) => host === name));
+  // The inventory may still have a host that the pool has forgotten, as a server of its own.
+  return left.includes(id) ? [id, ...left, before.name] : [...left, id, before.name];
+}
+
 export type ServerNode = ReturnType<typeof serverInventory>[number] & { host: AgentRunnerHost };
 
 /**

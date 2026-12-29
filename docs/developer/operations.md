@@ -2615,11 +2615,11 @@ the chat is terminal.
 
 #### Removing a server
 
-Open the server's page under **Admin → Servers** and choose **Remove from the
-list** in the menu beside its name. The menu offers it once none of the server's
-hosts is at work; **Remove server** there stops a host first. Tick the box and
-type the server's name to enable **Permanently remove server**; the removed
-records cannot be recovered. Confirming deletes its allocation, nodes, hosts,
+Open the server's page under **Admin → Servers** and choose **Forget server** in
+the menu beside its name. The menu offers it once none of the server's hosts is
+at work; **Remove server** there stops a host first. Tick the box and type the
+server's name to enable the dialog's own **Forget server**; the removed records
+cannot be recovered. Confirming deletes its allocation, nodes, hosts,
 host settings, capacity history, registration tokens, admission holds and compute
 activity; shared connections, deployment profiles, conversations, runs and
 deleted-sandbox audit records stay. First:

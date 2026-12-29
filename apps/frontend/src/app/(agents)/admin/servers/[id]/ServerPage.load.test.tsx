@@ -235,6 +235,12 @@ describe('capacity panel', () => {
     showTab('settings');
     await vi.advanceTimersByTimeAsync(90_000);
     expect(mocked.history).toHaveBeenCalledTimes(2);
+
+    // Back on it, the curves are read again behind the ones that show.
+    mocked.history.mockReturnValue(new Promise(() => {}));
+    showTab('overview');
+    await vi.waitFor(() => expect(mocked.history).toHaveBeenCalledTimes(3));
+    expect(screen.queryByText('Refreshing history…')).not.toBeInTheDocument();
   });
 
   it('keeps the enrollment it fell back to when nothing was measured yet', async () => {

@@ -120,7 +120,7 @@ export default function RemoveComputeServer({
       {/* The records are gone for good: the box and the server's name, typed
           out, both stand before the red button. */}
       <TypedConfirmation
-        label="Remove server"
+        label="Forget server"
         consequence={
           <>
             Permanently remove <strong>{name}</strong> from the inventory and delete its{' '}
@@ -131,7 +131,7 @@ export default function RemoveComputeServer({
         warning="The removed records cannot be recovered."
         prompt="Type the server name to confirm"
         phrase={name}
-        confirm={busy ? 'Removing server…' : 'Permanently remove server'}
+        confirm={busy ? 'Forgetting server…' : 'Forget server'}
         cancel="Cancel"
         busy={busy}
         blocked={!confirmed}
@@ -141,7 +141,7 @@ export default function RemoveComputeServer({
         <p className="text-sm leading-6 text-foreground">
           {allocation
             ? allocation.provider_id === 'existing_ssh'
-              ? 'Disable or disconnect this server first. Its machine and files remain intact.'
+              ? 'Choose Release server or Remove server first. Its machine and files remain intact.'
               : 'Release this cloud resource first, unless acquisition failed before a resource was created.'
             : 'Stop the host agent first. Its machine and files remain intact.'}{' '}
           Delete retained sandboxes and clear running work and placement references before removing
