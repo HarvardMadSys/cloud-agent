@@ -172,6 +172,50 @@ describe('resource dashboard', () => {
     expect(within(dialog).queryByRole('button', { name: 'Cancel' })).not.toBeInTheDocument();
   });
 
+  it('counts a stopped renewal as open until the server is updated or replaced', async () => {
+    const day = (number: number) => `2026-10-0${number}T08:00:00Z`;
+    const renewal = operation({
+      id: 'renewal',
+      kind: 'extend',
+      state: 'blocked',
+      message: 'The provider refused it',
+      allowed_actions: ['retry'],
+      created_at: day(1),
+    });
+    const update = operation({
+      id: 'update',
+      kind: 'upgrade',
+      state: 'failed',
+      message: 'The update failed',
+      allowed_actions: ['retry'],
+      created_at: day(1),
+    });
+    const later = operation({
+      id: 'later',
+      kind: 'upgrade',
+      state: 'succeeded',
+      message: '',
+      created_at: day(2),
+    });
+    vi.mocked(api.getComputeOperations).mockResolvedValue({ operations: [renewal] });
+    const page = render(<ComputeResources onHostsChanged={vi.fn()} />);
+    await screen.findByRole('button', { name: /Operations.*1 open/ });
+    page.unmount();
+
+    vi.mocked(api.getComputeOperations).mockResolvedValue({
+      operations: [later, renewal, update],
+    });
+    render(<ComputeResources onHostsChanged={vi.fn()} />);
+    await waitFor(() => expect(api.getComputeOperations).toHaveBeenCalledTimes(2));
+    // Only the renewal is over: another operation that stopped is still for somebody to settle.
+    fireEvent.click(await screen.findByRole('button', { name: /Operations.*1 open/ }));
+    const open = within(screen.getByRole('region', { name: 'Under way' }));
+    expect(open.getByText('The update failed')).toBeInTheDocument();
+    expect(open.queryByText('The provider refused it')).not.toBeInTheDocument();
+    const finished = within(screen.getByRole('region', { name: 'Finished' }));
+    expect(finished.getByText('The provider refused it')).toBeInTheDocument();
+  });
+
   it('offers explicit reconciliation for an unknown acquisition without creating a resource', async () => {
     vi.mocked(api.getComputeOperations).mockResolvedValue({
       operations: [operation({ state: 'unknown', allowed_actions: ['resolve'] })],

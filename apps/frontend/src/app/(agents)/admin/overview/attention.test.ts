@@ -337,6 +337,21 @@ describe('leases that need attention', () => {
     ]);
   });
 
+  it('says nothing of a last renewal that is over, however it ended', () => {
+    const long = { request_id: 'by-hand', created_at: iso(NOW - 40 * DAY) };
+    const far = servers([allocation('elm', { ...automatic, expires_at: iso(NOW + 9 * DAY) })]);
+    for (const state of ['succeeded', 'cancelled'] as const)
+      expect(
+        said({ servers: far, operations: [serverOperation('elm', 'extend', { ...long, state })] }),
+      ).toEqual([]);
+    const refused = serverOperation('elm', 'extend', { ...long, state: 'blocked' });
+    const updated = serverOperation('elm', 'upgrade', {
+      created_at: iso(NOW - 30 * DAY),
+    });
+    expect(said({ servers: far, operations: [refused] })).toHaveLength(1);
+    expect(said({ servers: far, operations: [updated, refused] })).toEqual([]);
+  });
+
   it('forgets a refusal once the lease was renewed after it', () => {
     expect(said({ servers: elm(automatic), operations: [refusal(ends - DAY)] })).toEqual([]);
     expect(

@@ -4,7 +4,7 @@
 import type { ComputeAllocation, ComputeOperation } from '@/lib/api/compute';
 
 import { LEASE_SOON_MS } from '../overview/present';
-import { hasStopped, isStuck } from './operationWords';
+import { hasStopped, isMadeUpFor, isStuck } from './operationWords';
 
 /** The newest request to extend the lease. The API lists operations newest first. */
 export function lastAsked(
@@ -18,7 +18,8 @@ export function lastAsked(
 
 /**
  * The last renewal of the lease as it is now. An automatic one names the end it was asked at
- * (`renew:<server>:<end>:…`), and a lease that has moved since was renewed another way.
+ * (`renew:<server>:<end>:…`), and a lease that has moved since was renewed another way. One asked
+ * for by hand names none, and is over once the server was updated or replaced.
  */
 function lastRenewal(
   allocation: ComputeAllocation,
@@ -27,7 +28,7 @@ function lastRenewal(
   const extend = lastAsked(allocation, operations);
   if (!extend) return null;
   const [by, , end] = extend.request_id.split(':');
-  if (by !== 'renew') return extend;
+  if (by !== 'renew') return isMadeUpFor(extend, operations) ? null : extend;
   return Number(end) === Math.floor(Date.parse(allocation.expires_at ?? '') / 1000) ? extend : null;
 }
 

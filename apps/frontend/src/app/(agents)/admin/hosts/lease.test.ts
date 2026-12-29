@@ -54,6 +54,26 @@ describe('what becomes of a lease', () => {
     expect(leaseOutlook(elm({ desired_state: 'absent' }), null, NOW)).toBe('released');
   });
 
+  it('is not refused because of a request by hand that an update or a replacement followed', () => {
+    const asked = renewal({ request_id: 'by-hand', created_at: iso(NOW - 9 * DAY) });
+    const later = (over: Partial<ComputeOperation> = {}) =>
+      serverOperation('elm', 'upgrade', { created_at: iso(NOW - 8 * DAY), ...over });
+    expect(outlook({}, asked)).toBe('refused');
+    expect(outlook({}, later(), asked)).toBe('ends');
+    expect(outlook(automatic, later({ kind: 'rotate' }), asked)).toBe('renews');
+    for (const other of [
+      later({ state: 'failed' }),
+      later({ kind: 'inspect' }),
+      later({ allocation_id: 'oak' }),
+      later({ created_at: iso(NOW - 10 * DAY) }),
+    ])
+      expect(outlook({}, other, asked)).toBe('refused');
+    // An automatic one was asked for this very end, which an update has not moved.
+    expect(outlook(automatic, later(), renewal({ created_at: iso(NOW - 9 * DAY) }))).toBe(
+      'refused',
+    );
+  });
+
   it('is called out where it was refused, or ends soon with nothing to renew it', () => {
     expect(leaseNeedsAttention('ends', 3 * DAY)).toBe(true);
     expect(leaseNeedsAttention('ends', 4 * DAY)).toBe(false);

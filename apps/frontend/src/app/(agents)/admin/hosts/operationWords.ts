@@ -40,6 +40,23 @@ export const operationState = ({ state }: ComputeOperation) => STATES[state] ?? 
 export const hasStopped = ({ state }: ComputeOperation) =>
   state === 'failed' || state === 'blocked';
 
+/**
+ * Whether the server was updated or replaced after an operation, so that nobody has to act on one
+ * that stopped. The API lists that success with the last renewal, however long ago both were.
+ */
+export function isMadeUpFor(
+  { allocation_id, created_at }: ComputeOperation,
+  operations: ComputeOperation[],
+): boolean {
+  return operations.some(
+    (later) =>
+      later.allocation_id === allocation_id &&
+      later.state === 'succeeded' &&
+      (later.kind === 'upgrade' || later.kind === 'rotate') &&
+      Date.parse(later.created_at) > Date.parse(created_at),
+  );
+}
+
 const IN_PROGRESS = new Set(['pending', 'running', 'waiting']);
 export const isInProgress = (state: string) => IN_PROGRESS.has(state);
 
