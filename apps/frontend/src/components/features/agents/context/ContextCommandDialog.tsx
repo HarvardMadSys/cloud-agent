@@ -5,7 +5,7 @@
 import Link from 'next/link';
 import { useCallback, useState } from 'react';
 import { useT } from '@/components/providers';
-import { USAGE_PATH } from '@/components/features/settings/navigation';
+import { USAGE_PATH } from '@/lib/navigation';
 import { DialogFrame } from '@/components/ui/DialogFrame';
 
 const CONTEXT_INSIGHTS_HREF = `${USAGE_PATH}#usage-context-insights`;

@@ -19,12 +19,12 @@ import { Disclosing, DisclosingSlot } from '@/components/ui/Disclosing';
 import { MovingRows } from '@/components/ui/MovingRows';
 import { APIError } from '@/lib/utils/errors';
 import { RetryNotice } from '@/components/ui/RetryNotice';
-import { SettingsGroup, SettingsLoading, SettingsRow, SettingsSection } from './layout';
+import { SettingsGroup, SettingsLoading, SettingsRow, SettingsSection } from '@/components/ui/SettingsRows';
 import {
   MODEL_CONNECTIONS_ANCHOR,
   MODEL_CONNECTIONS_REQUESTED,
   NEW_MODELS_ANCHOR,
-} from './navigation';
+} from '@/lib/navigation';
 import { setAsideModels, useNewModelsLanding } from './newModels';
 import { useConnectionList, withAnswer, type ConnectionList } from './useConnectionList';
 import { useKeptModels } from './useKeptModels';

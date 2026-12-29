@@ -2,8 +2,8 @@
 
 import { Switch } from '@/components/ui/Switch';
 import { useAuth, useT } from '@/components/providers';
-import { SettingsGroup, SettingsRow, SettingsSection } from './layout';
-import { useSidebarFoldPreference } from '@/components/features/agents/sidebar/sidebarFoldPreference';
+import { SettingsGroup, SettingsRow, SettingsSection } from '@/components/ui/SettingsRows';
+import { useSidebarFoldPreference } from '@/lib/sidebarFoldPreference';
 
 export function TaskListSettings() {
   const { state } = useAuth();

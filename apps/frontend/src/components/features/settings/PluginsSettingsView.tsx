@@ -6,7 +6,7 @@ import {
   type McpAuthorizationResult,
 } from '@/components/features/agents/mcp/McpConnectionsSection';
 import { SkillsSection } from '@/components/features/agents/skills/SkillsSection';
-import { SettingsPage } from './SettingsPage';
+import { SettingsPage } from '@/components/ui/SettingsPage';
 import '@/lib/i18n/dictionaries/settings';
 
 export function PluginsSettingsView({

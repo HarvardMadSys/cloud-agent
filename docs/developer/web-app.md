@@ -130,12 +130,12 @@ which covers every account. `/settings/usage`, where it was, redirects to it
 (`next.config.js`), and the browser keeps the fragment. Each section also answers
 to the id it had there, such as `settings-context-insights`, so a link saved then
 still lands on it (`formerId` in
-[`layout.tsx`](../../apps/frontend/src/components/features/settings/layout.tsx)).
+[`layout.tsx`](../../apps/frontend/src/components/ui/SettingsRows.tsx)).
 
 Moving between the settings pages does not wait for the API either. Each page
 shows the last answer the account got, and reads it again behind that. The
 answers are kept in the browser's memory under the account they were read for
-([`settingsReads.ts`](../../apps/frontend/src/components/features/settings/settingsReads.ts)),
+([`settingsReads.ts`](../../apps/frontend/src/components/features/agents/settingsReads.ts)),
 and a session that ends or changes drops them all. Once Settings is open
 and the browser is idle, it reads what the other pages open with, three
 requests at a time, so that the first click on one shows its content too

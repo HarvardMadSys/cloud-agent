@@ -20,7 +20,7 @@ import {
   sshServers,
   subscriptionState,
   teamDetails,
-} from './settingsReads';
+} from '@/components/features/agents/settingsReads';
 
 // Kept by hooks of their own (`useAgentConfig`, `useSkillLibrary`, `lastModelAnswers.ts`), whose
 // answers these put there.

@@ -4,7 +4,7 @@ import { useSearchParams } from 'next/navigation';
 import { Suspense, useEffect, useRef, useState } from 'react';
 
 import { FormField } from '@/components/ui/FormField';
-import { useDocumentTitle } from '@/components/DocumentTitle';
+import { useDocumentTitle } from '@/components/ui/DocumentTitle';
 import { useSignedInAccount } from '@/components/providers/AuthProvider';
 import { callbackAlreadyUsed, markCallbackUsed } from '@/components/features/agents/githubReturn';
 import {

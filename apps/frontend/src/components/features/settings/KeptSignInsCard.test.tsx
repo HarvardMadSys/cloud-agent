@@ -16,7 +16,7 @@ import { notifyKeptSignInsChanged } from '../agents/composer/subscriptionSignInE
 import { expectReady } from '@/test/heldRequest';
 import { deferred } from '@/test/deferred';
 import { KeptSignInsCard } from './KeptSignInsCard';
-import { subscriptionState } from './settingsReads';
+import { subscriptionState } from '@/components/features/agents/settingsReads';
 
 vi.mock('@/components/providers/AuthProvider', async (original) => ({
   ...(await original<object>()),
