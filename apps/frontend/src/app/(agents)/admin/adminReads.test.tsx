@@ -68,7 +68,7 @@ function settings(missing: string | null, over: Partial<AgentAdminSettings> = {}
 function admin(page: React.ReactNode) {
   return <AdminLayout>{page}</AdminLayout>;
 }
-const overview = <AdminNavigation key="overview" current="overview" />;
+const activity = <AdminNavigation key="activity" current="activity" />;
 const users = <AdminNavigation key="users" current="users" />;
 const settingsPage = <ApplicationSettings key="settings" />;
 
@@ -109,7 +109,7 @@ afterEach(() => {
 
 describe('the reads every admin page shares', () => {
   it('sends each once, and the next page shows the answers at once', async () => {
-    const { rerender } = render(admin(overview));
+    const { rerender } = render(admin(activity));
     expect(await setupNotice()).toHaveTextContent('Sign-in');
     expect(await screen.findByText(/1 turn waiting/)).toBeVisible();
 
@@ -124,7 +124,7 @@ describe('the reads every admin page shares', () => {
   it('goes on with a read when its page is left before the answer', async () => {
     const answer = deferred<AgentAdminSettings>();
     readSettings.mockReturnValue(answer.promise);
-    const { rerender } = render(admin(overview));
+    const { rerender } = render(admin(activity));
     rerender(admin(users));
     expect(readSettings.mock.calls[0][0]?.aborted).toBe(false);
     answer.resolve(settings('Compute'));
@@ -134,7 +134,7 @@ describe('the reads every admin page shares', () => {
 
   it("reads again in the background, so another administrator's change shows", async () => {
     vi.useFakeTimers();
-    render(admin(overview));
+    render(admin(activity));
     await settle();
     readSettings.mockResolvedValue(settings(null, { revision: 2 }));
     readQueue.mockResolvedValue({
@@ -156,7 +156,7 @@ describe('the reads every admin page shares', () => {
 
   it('reads nothing while the tab is hidden, and at once when it is shown again', async () => {
     vi.useFakeTimers();
-    render(admin(overview));
+    render(admin(activity));
     await settle();
     showTab(true);
     await pass(ADMIN_SETTINGS_REFRESH_MS);
@@ -169,7 +169,7 @@ describe('the reads every admin page shares', () => {
 
   it('keeps an answer when a later read fails, and empties it when one is refused', async () => {
     vi.useFakeTimers();
-    render(admin(overview));
+    render(admin(activity));
     await settle();
     readSettings.mockRejectedValueOnce(new APIError('INTERNAL_ERROR', 'Unavailable', 503));
     await pass(ADMIN_SETTINGS_REFRESH_MS);
@@ -184,7 +184,7 @@ describe('the reads every admin page shares', () => {
   it('gives up a read that never ends, and reads again in its turn', async () => {
     vi.useFakeTimers();
     readQueue.mockReturnValueOnce(new Promise(() => {}));
-    render(admin(overview));
+    render(admin(activity));
     await pass(ADMIN_READ_LIMIT_MS);
     expect(readQueue).toHaveBeenCalledOnce();
     expect(readQueue.mock.calls[0][0]?.aborted).toBe(true);
@@ -194,19 +194,19 @@ describe('the reads every admin page shares', () => {
   });
 
   it('empties both when the account may no longer administer', async () => {
-    const { rerender } = render(admin(overview));
+    const { rerender } = render(admin(activity));
     await setupNotice();
     auth.user = {
       id: 'admin-a',
       agent_access: { allowed: true, permissions: ['agent.use'] },
     };
-    rerender(admin(overview));
+    rerender(admin(activity));
     expect(screen.getByRole('heading', { name: 'Admin access required' })).toBeVisible();
     expect(appQueryClient.getQueryCache().getAll()).toEqual([]);
   });
 
   it("never shows one account the other's answer", async () => {
-    const { rerender } = render(admin(overview));
+    const { rerender } = render(admin(activity));
     await setupNotice();
     readSettings.mockReturnValue(new Promise(() => {}));
     clearAccountResources();
@@ -217,7 +217,7 @@ describe('the reads every admin page shares', () => {
   });
 
   it('reads again at once after this tab changed the settings by another route', async () => {
-    render(admin(overview));
+    render(admin(activity));
     await setupNotice();
     readSettings.mockResolvedValue(settings(null, { revision: 2 }));
     act(() => settingsChanged('admin-a'));
@@ -230,7 +230,7 @@ describe('the reads every admin page shares', () => {
 
 describe('the settings editor beside them', () => {
   it('shows the shared answer at once, reads its own, and shares that', async () => {
-    const { rerender } = render(admin(overview));
+    const { rerender } = render(admin(activity));
     await setupNotice();
     const own = deferred<AgentAdminSettings>();
     readSettings.mockReturnValue(own.promise);
@@ -247,7 +247,7 @@ describe('the settings editor beside them', () => {
   });
 
   it('applies a review only once its own read has confirmed the values shown', async () => {
-    const { rerender } = render(admin(overview));
+    const { rerender } = render(admin(activity));
     await setupNotice();
     const own = deferred<AgentAdminSettings>();
     readSettings.mockReturnValue(own.promise);
@@ -265,7 +265,7 @@ describe('the settings editor beside them', () => {
   });
 
   it('applies no review of an older answer while its own read fails', async () => {
-    const { rerender } = render(admin(overview));
+    const { rerender } = render(admin(activity));
     await setupNotice();
     readSettings.mockRejectedValue(new APIError('INTERNAL_ERROR', 'Settings unavailable', 503));
     rerender(admin(settingsPage));
@@ -297,7 +297,7 @@ describe('the settings editor beside them', () => {
   });
 
   it('reads again when a change made elsewhere drops its own read', async () => {
-    const { rerender } = render(admin(overview));
+    const { rerender } = render(admin(activity));
     await setupNotice();
     readSettings.mockReturnValue(new Promise(() => {}));
     rerender(admin(settingsPage));

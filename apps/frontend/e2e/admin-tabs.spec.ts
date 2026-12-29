@@ -13,10 +13,9 @@ const AHEAD = ['/v1/admin/accounts/signup-domains', '/v1/admin/account-mail'];
 
 /**
  * Not read ahead: they add up many records, or ask another service. So Usage is outlined on a first
- * visit, and Measurements opens with its samples and Overview without its most active users.
+ * visit, and Measurements opens with its samples and Overview without the week's usage.
  */
 const HEAVY = [
-  '/admin/agent/overview/top-users',
   '/admin/agent/usage',
   '/admin/agent/profiling-runs/prun-1/summary',
   '/admin/agent/database-tools',

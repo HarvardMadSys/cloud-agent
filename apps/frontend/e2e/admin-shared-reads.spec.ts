@@ -83,11 +83,14 @@ async function open(page: Page, section: string) {
 
 const setupNotice = (page: Page) => page.getByText('Administrator setup required: Sign-in.');
 const queueNotice = (page: Page) => page.getByText('Turns are not starting.');
+/** The Overview has a line for each in the place of a notice. */
+const setupLine = (page: Page) => page.getByText('Not set up: Sign-in');
+const queueLine = (page: Page) => page.getByRole('link', { name: 'Open: Turns are not starting' });
 
 test('five admin pages share one settings read and one queue read', async ({ page }) => {
   await page.goto('/admin');
-  await expect(setupNotice(page)).toBeVisible();
-  await expect(queueNotice(page)).toBeVisible();
+  await expect(setupLine(page)).toBeVisible();
+  await expect(queueLine(page)).toBeVisible();
   for (const section of ['Users', 'Usage', 'Servers', 'Activity']) {
     await open(page, section);
     // No read is sent, so what shows came with the page.
@@ -101,7 +104,7 @@ test('Settings opens on the shared answer, and a read that lands keeps the edit'
   page,
 }) => {
   await page.goto('/admin');
-  await expect(setupNotice(page)).toBeVisible();
+  await expect(setupLine(page)).toBeVisible();
 
   let release = () => {};
   const held = new Promise<void>((resolve) => (release = resolve));
@@ -134,7 +137,7 @@ test('Settings opens on the shared answer, and a read that lands keeps the edit'
 
 test('a save the page was left during shows once the server has made it', async ({ page }) => {
   await page.goto('/admin');
-  await expect(setupNotice(page)).toBeVisible();
+  await expect(setupLine(page)).toBeVisible();
   await open(page, 'Settings');
   await page.getByRole('button', { name: 'Edit Branding settings' }).click();
   await page.getByRole('textbox', { name: 'Application name' }).fill('Team Agent');
@@ -151,7 +154,7 @@ test('a save the page was left during shows once the server has made it', async 
   await expect(page).toHaveURL(/\/admin$/);
   // This read still returns the settings from before the save.
   await expect.poll(() => reads.filter((read) => read === 'settings').length).toBe(before + 1);
-  await expect(setupNotice(page)).toBeVisible();
+  await expect(setupLine(page)).toBeVisible();
   answerSettings = (route) => route.fulfill({ json: settings(2, 'Team Agent', []) });
-  await expect(setupNotice(page)).toHaveCount(0, { timeout: 15_000 });
+  await expect(setupLine(page)).toHaveCount(0, { timeout: 15_000 });
 });

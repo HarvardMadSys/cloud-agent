@@ -94,7 +94,7 @@ export function adminSettingsQuery(account: Account, recoveryToken?: string) {
   );
 }
 
-function adminQueueQuery(account: Account) {
+export function adminQueueQuery(account: Account) {
   return sharedRead(account, 'queue-status', ADMIN_QUEUE_REFRESH_MS, getAdminQueueStatus);
 }
 

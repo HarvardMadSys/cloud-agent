@@ -1,0 +1,33 @@
+import { number } from '../shared';
+
+/** One line of "Needs attention": one thing, said once, and the button that leads to it. */
+export interface AttentionItem {
+  key: string;
+  tone: 'info' | 'warning' | 'error';
+  text: string;
+  /** What is known beside it, such as whose or since when. */
+  detail?: string;
+  action: 'Review' | 'Open' | 'Set up';
+  href: string;
+  /** The link leaves the app. */
+  external?: boolean;
+}
+
+/** How many names a line has room for before it counts the rest. */
+const NAMED = 3;
+
+/** "maple, elm, oak and 2 more". `total` is how many there are, where not all are named here. */
+export function namesOf(names: string[], total = names.length): string {
+  const shown = names.slice(0, NAMED);
+  const rest = total - shown.length;
+  return rest > 0 ? `${shown.join(', ')} and ${number(rest)} more` : shown.join(', ');
+}
+
+/** One line each while they are few, else one for them all. */
+export function oneOrAll<T>(
+  things: T[],
+  each: (thing: T) => AttentionItem,
+  all: (things: T[]) => AttentionItem,
+): AttentionItem[] {
+  return things.length > NAMED ? [all(things)] : things.map(each);
+}
