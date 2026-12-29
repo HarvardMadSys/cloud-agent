@@ -9,15 +9,13 @@ from __future__ import annotations
 
 from typing import Final
 
-from cloud_agent.domain.attempt_totals import TOKEN_COUNTS
 from cloud_agent.domain.carried_context import CATEGORIES, CONTEXT_TOTALS, PLATFORM
 
 #: The events of a compaction. One that is over and did not fail happened.
 COMPACTIONS_SQL: Final = "('compaction_start', 'compact_boundary')"
-#: Whether the answer ``s`` came from a request that is counted: its size is known, or will not be.
-_COUNTED: Final = f"""s.kind = 'answer'
-    AND s.facts ?| ARRAY[{", ".join(f"'{name}'" for name in TOKEN_COUNTS)}]
-    AND (s.facts ? 'prompt_tokens' OR s.state <> 'open')"""
+#: Whether ``s`` stands for a request: an answer that is over, or whose request has a known size. One
+#: that was cut before its size was told is not counted.
+_COUNTED: Final = "s.kind = 'answer' AND (s.facts ? 'prompt_tokens' OR s.state = 'done')"
 
 #: The texts of a span, once the records that opened and ended it are joined with
 #: :data:`JOIN_LOG_SQL`. The output of one whose end has none is the text it grew since the last
@@ -83,6 +81,7 @@ _STEPS: Final = f"""
         place="s.ended",
         category=f"""CASE
         WHEN s.name IN {COMPACTIONS_SQL} OR s.name = 'compaction_summary' THEN 'summary'
+        WHEN s.name = 'tool_result' THEN 'tool_results'
         WHEN s.name = '{PLATFORM}skills' OR 'Skill' = (
             SELECT cause.name FROM agent_spans cause
             WHERE cause.attempt_id = s.attempt_id AND cause.no = s.parent AND cause.kind = 'tool'
@@ -95,8 +94,9 @@ _STEPS: Final = f"""
     FROM agent_spans s
     WHERE {{spans}} AND s.agent IS NULL AND s.kind = 'event' AND s.state = 'done'
           AND (s.name IN {COMPACTIONS_SQL}
-               OR s.output_chars > 0 AND (s.name IN ('compaction_summary', 'context_injection')
-                                          OR STARTS_WITH(s.name, '{PLATFORM}')))
+               OR s.output_chars > 0 AND (
+                   s.name IN ('compaction_summary', 'context_injection', 'tool_result')
+                   OR STARTS_WITH(s.name, '{PLATFORM}')))
     UNION ALL
     SELECT s.attempt_id, s.no, NULL, 'request', s.opened, NULL, (s.facts->'prompt_tokens')::bigint, 0,
            FALSE, FALSE, FALSE
@@ -135,9 +135,9 @@ CARRIED_SQL: Final = f"""
     WHERE sums.side = 'request'
 """
 
-_LAST: Final = """
-    (ARRAY_AGG(steps.{what} ORDER BY steps.place DESC) FILTER (WHERE steps.side = 'request'))[1]
-"""
+#: Of the last request whose size is known.
+_LAST: Final = """(ARRAY_AGG(steps.{what} ORDER BY steps.place DESC)
+        FILTER (WHERE steps.side = 'request' AND steps.tokens IS NOT NULL))[1]"""
 _TOTALS: Final = {
     "requests": "COUNT(*) FILTER (WHERE side = 'request')::integer",
     "subagent_requests": f"""(

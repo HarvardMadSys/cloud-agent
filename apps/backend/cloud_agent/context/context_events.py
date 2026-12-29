@@ -153,8 +153,10 @@ def _read(mark: ContextMark, runtime: str | None) -> dict[str, Any] | None:
         mode = _PLAN_TOOLS[mark.name]
         return {"kind": "mode", "source": "claude_plan_tool", "to_value": mode}
     if mark.name == "init":
-        mode = _short(data.get("permission_mode"))
-        return {"kind": "mode", "source": "claude_init", "to_value": mode} if mode else None
+        first = _short(data.get("permission_mode"))
+        return (
+            None if first is None else {"kind": "mode", "source": "claude_init", "to_value": first}
+        )
     if mark.name.startswith(PLATFORM):
         names = data.get("names")
         return {

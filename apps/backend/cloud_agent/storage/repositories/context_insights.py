@@ -106,7 +106,7 @@ def _per_thread_sql(f: int) -> str:
                COALESCE(SUM(r.requests), 0) AS main_requests,
                COALESCE(SUM(r.subagent_requests), 0) AS subagent_requests,
                MAX(r.peak_prompt_tokens) AS peak_prompt_tokens,
-               -- The newest request's, which is NULL when its size was not reported.
+               -- The size of the newest request that has a known one.
                (ARRAY_AGG(r.latest_prompt_tokens ORDER BY r.latest_request_at DESC)
                     FILTER (WHERE r.latest_request_at IS NOT NULL))[1]
                    AS latest_prompt_tokens,

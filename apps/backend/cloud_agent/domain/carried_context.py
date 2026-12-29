@@ -41,12 +41,12 @@ class Share(NamedTuple):
 class AttemptContext:
     """What one attempt's own agent sent to its model and what texts it recorded."""
 
-    #: Its answered requests. One whose size is still to come is not counted yet.
+    #: Its answered requests. One that was cut before its size was told is not counted.
     requests: int
     #: Those of its subagents, whose contexts are their own.
     subagent_requests: int
     peak_prompt_tokens: int | None
-    #: The last request's, and None if its size was not told.
+    #: The size of the last request that has a known one, and when it was answered.
     latest_prompt_tokens: int | None
     latest_request_at: datetime | None
     #: How many tokens fit in the model, as last told.

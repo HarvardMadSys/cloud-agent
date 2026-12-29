@@ -39,7 +39,7 @@ _ACTIVE_JOB_STATES = frozenset({"queued", "waiting", "running"})
 
 
 class LatestContext(BaseModel):
-    """The latest observed request, and what is known about it."""
+    """The latest request with a known size, or the latest if none has one."""
 
     model_config = ConfigDict(extra="forbid")
 
@@ -118,16 +118,18 @@ def assemble_thread_context(read: ContextOverview, *, generated_at: datetime) ->
         for index in range(max(0, conversation.requests - MAX_VIEW_POINTS), conversation.requests)
     ]
     events, event_counts, events_omitted = assemble_context_events(requests, read.marks)
+    latest = next((point for point in reversed(listed) if point.prompt_tokens), None)
+    latest = latest or (listed[-1] if listed else None)
     return ThreadContextView(
         thread_id=conversation.thread_id,
         generated_at=generated_at,
         latest=LatestContext(
-            point=listed[-1],
+            point=latest,
             compacted_after=conversation.compactions
-            > conversation.compactions_until(requests[listed[-1].index]),
+            > conversation.compactions_until(requests[latest.index]),
             turn_active=turns[-1].state in _ACTIVE_JOB_STATES,
         )
-        if listed
+        if latest
         else None,
         peak=_largest(read.largest),
         turns=[
