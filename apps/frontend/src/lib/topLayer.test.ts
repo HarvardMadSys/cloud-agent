@@ -31,6 +31,7 @@ beforeEach(() => {
       if (!this.isConnected || layer.includes(this)) throw new Error('InvalidStateError');
       layer.push(this);
     },
+    getAnimations: () => [],
     hidePopover(this: HTMLElement) {
       layer = layer.filter((one) => one !== this);
     },
@@ -40,7 +41,7 @@ beforeEach(() => {
 afterEach(() => {
   vi.restoreAllMocks();
   document.body.replaceChildren();
-  for (const name of ['showPopover', 'hidePopover']) {
+  for (const name of ['showPopover', 'hidePopover', 'getAnimations']) {
     delete (HTMLElement.prototype as unknown as Record<string, unknown>)[name];
   }
 });
