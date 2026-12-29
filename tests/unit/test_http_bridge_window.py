@@ -190,7 +190,8 @@ class OpenCode(Server):
         part.update(messageID=message_id, sessionID="session-a")
 
     def add(self, role: str, *parts: dict[str, Any], **info: Any) -> dict[str, Any]:
-        message = {"info": {"id": f"m-{next(self.ids):05}", "role": role, **info}, "parts": []}
+        info = {"role": role, "time": {"created": time.time() * 1000}, **info}
+        message = {"info": {"id": f"m-{next(self.ids):05}", **info}, "parts": []}
         for part in parts:
             message["parts"].append({k: v for k, v in part.items() if k != "id"})
             self._own(message["parts"][-1], message["info"]["id"])
