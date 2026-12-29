@@ -18,13 +18,16 @@ from tests.support.sandbox_manager_stand_ins import (
     manager_app,
 )
 from tests.support.served_logs import ask, ids_in, ids_of, process_logs, serving
+from tests.support.services import use_services
 from tests.unit.test_claude_turn_settlement import _INIT, _RESULT, _read, _ResidentProcess, _say
 from tests.unit.test_member_launch_census import _context as _launch_context
 
 from cloud_agent import app as control_plane
+from cloud_agent.api.services import ApiServices, ModelRelayServices
 from cloud_agent.sandbox_manager.sandbox_manager_client import (
     SandboxManagerClient as ControlPlaneClient,
 )
+from cloud_agent.workers.process_services import GitHubRelayServices, ListenerServices
 from cloud_agent_host import archive_relay, sandbox_manager
 from cloud_agent_host.drivers import LaunchContext, TurnInput
 from cloud_agent_host.logging_utils import configure_process_logging
@@ -223,15 +226,22 @@ def test_an_unhandled_error_of_the_sandbox_manager_names_the_turn(
 _FORGED = "job_id=ajob_forged;attempt_id=9;thread_id=athr_forged;sandbox_id=asbx_forged"
 
 
+def _listener(create: Callable[[], FastAPI], kind: type[ListenerServices]) -> FastAPI:
+    """One of the control plane's listeners, with the services that its start would give it."""
+    app = create()
+    use_services(app, kind)
+    return app
+
+
 @pytest.mark.parametrize(
     ("create", "token"),
     [
         (lambda: manager_app(SharedSupervisor()), None),
         (lambda: manager_app(SharedSupervisor()), "another-secret"),
-        (control_plane.create_app, _TOKEN),
-        (control_plane.create_mcp_app, _TOKEN),
-        (control_plane.create_github_relay_app, _TOKEN),
-        (control_plane.create_model_relay_app, _TOKEN),
+        (lambda: _listener(control_plane.create_app, ApiServices), _TOKEN),
+        (lambda: _listener(control_plane.create_mcp_app, ListenerServices), _TOKEN),
+        (lambda: _listener(control_plane.create_github_relay_app, GitHubRelayServices), _TOKEN),
+        (lambda: _listener(control_plane.create_model_relay_app, ModelRelayServices), _TOKEN),
         (
             lambda: archive_relay.create_app(control_plane_url="http://api", manager_token=_TOKEN),
             _TOKEN,
