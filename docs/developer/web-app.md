@@ -144,9 +144,10 @@ A read sent before a change never replaces what the change left, and one
 that finishes while a profile is being edited leaves the edits alone. A kept
 Integrations answer older than eight minutes hides its links until it is read
 again, since the authorization they start is refused after ten. A new settings
-page keeps its read with
-[`keptRead`](../../apps/frontend/src/lib/query/keptRead.ts) and adds it to the
-reads ahead
+page declares its read with
+[`keptRead`](../../apps/frontend/src/lib/query/keptRead.ts), shows it with
+`useRead` ([Shared components](#shared-components)) and adds it to the reads
+ahead
 ([`settings-tabs.spec.ts`](../../apps/frontend/e2e/settings-tabs.spec.ts)).
 
 Usage keeps its answers in the same way
@@ -2694,6 +2695,8 @@ drawing one by hand:
 | A section that a row or a button opens | [`Disclosing`, `DisclosingSlot`](../../apps/frontend/src/components/ui/Disclosing.tsx), [`TableDetailRow`](../../apps/frontend/src/components/ui/TableDetailRow.tsx) | What is below slides to its new place. `DisclosedChange` does the same for a section that reads its content once it is open |
 | A list whose rows come and go | [`MovingRows`](../../apps/frontend/src/components/ui/MovingRows.tsx) | `SettingsGroup` takes the same `rows` |
 | A labelled field | [`FormField`](../../apps/frontend/src/components/ui/FormField.tsx) | Ties the label, hint and error to the control |
+| A number with its unit | [`AmountField`](../../apps/frontend/src/components/ui/AmountField.tsx) | Its value stays in the stored unit. The reader picks the unit it is shown in, and the arrow keys change it by one |
+| A list of short entries | [`ListField`](../../apps/frontend/src/components/ui/ListField.tsx) | Enter or a comma adds an entry, and pasted text adds each of its parts. `ordered` lets an entry be moved |
 | A search box | [`SearchField`](../../apps/frontend/src/components/ui/SearchField.tsx) | [`useSearchText`](../../apps/frontend/src/lib/useSearchText.ts) sends what is typed: after a pause, without the spaces around it, and at once when the box is emptied |
 | A dialog | [`DialogFrame`](../../apps/frontend/src/components/ui/DialogFrame.tsx) | A press outside closes it until something is typed; `closeOnScrim={false}` never lets it |
 | One entry of a list, over its page | [`Drawer`](../../apps/frontend/src/components/ui/Drawer.tsx) | A dialog at the window's right edge, which covers a phone |
@@ -2751,10 +2754,23 @@ the `ListToolbar` and the `ListTable`:
 - `ListWordsProvider` gives the parts their words on a page in the
   administrator's language.
 
+Values that an administrator changes use the parts in
+[`features/admin/values`](../../apps/frontend/src/components/features/admin/values).
+[`useValueEditor`](../../apps/frontend/src/components/features/admin/values/useValueEditor.ts)
+holds the unsaved changes of one editor. It knows a setting by its document and
+key, and saves through one function of the type `Save`
+([`types.ts`](../../apps/frontend/src/components/features/admin/values/types.ts)),
+so it does not know where a value is stored. `SettingRow` is one setting, whose
+control can always be edited. `ValueEditing` adds the bar of unsaved changes,
+the review before a save, Undo after it, and the question before the page is
+left. What a setting needs beside its value, such as a unit, the names of its
+choices or what follows from a change, is a field of `SettingField`.
+
 What parts and pages do is shared too:
 
 | For | Use | Note |
 | --- | --- | --- |
+| What a page reads from the server | [`keptRead`](../../apps/frontend/src/lib/query/keptRead.ts), [`useRead`](../../apps/frontend/src/components/providers/useRead.ts) | The first declares a read once. The second shows it: the last answer at once, a new one behind it, and both the old answer and the error where that fails. [`reads.json`](../../apps/frontend/src/config/reads.json) lists the modules that still read in their own way. Do not add to it |
 | A button that sends a request | [`useAction`](../../apps/frontend/src/lib/useAction.ts) | One request at a time, whether it is out, and why it failed. In a list, `busy === row.id` marks the row. `leaving()` keeps the button busy while the browser goes to another page |
 | A button whose request is out | [`Button`](../../apps/frontend/src/components/ui/Button.tsx) with `busy`, and with `held` while another is out | In a list, `busy={busy === row.id} held={busy !== false}`. `SegmentedControl` takes `held` for the same. A button that still writes its classes out has `ui-button-held` with `aria-disabled`, and its handler checks `busy` first |
 | Focus after a row or a button has gone | [`useRefocus`](../../apps/frontend/src/lib/useRefocus.ts) | It takes the `data-focus` of the controls to try, in order |
