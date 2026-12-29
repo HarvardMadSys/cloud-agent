@@ -5,6 +5,7 @@ from __future__ import annotations
 import json
 from typing import TYPE_CHECKING, override
 
+from cloud_agent.domain.audited_changes import audited_changes
 from cloud_agent.domain.host_pool import (
     HOST_ENROLLING,
     HOST_OFFLINE,
@@ -16,6 +17,7 @@ from cloud_agent.schemas.capacity_protocol import (
     CAPACITY_HISTORY_MAX_AGE_S,
     history_point_write_from_block,
 )
+from cloud_agent.storage._sql.admin_audit import insert_audit_row
 from cloud_agent.storage._sql.hosts import HOST_COLUMNS
 from cloud_agent.storage._sql.rows import load_json
 from cloud_agent.storage._sql.runner_policy import (
@@ -23,7 +25,7 @@ from cloud_agent.storage._sql.runner_policy import (
     heartbeat_policy,
     lock_runner_policy,
 )
-from cloud_agent.storage.host_settings_import import plan_settings_import
+from cloud_agent.storage.host_settings_import import SETTINGS_IMPORT_ACTOR, plan_settings_import
 from cloud_agent.storage.repositories.host_capacity import insert_capacity_history_point
 from cloud_agent.storage.repositories.host_pool._common import logger
 from cloud_agent.storage.repositories.host_pool.archive_access import ArchiveAccessMixin
@@ -82,6 +84,7 @@ class PostgresHostPoolRepository(
         sandbox_archive_settings_applied_revision: int | None = None,
         runtime_downloads: Sequence[Mapping[str, Any]] | None = None,
         config_reports: Mapping[str, str] | None = None,
+        host_loops: Mapping[str, int | None] | None = None,
     ) -> dict[str, Any] | None:
         async with self._pool.acquire() as conn, conn.transaction():
             # Policy before host, as the admin writer locks them.
@@ -118,7 +121,18 @@ class PostgresHostPoolRepository(
                     settings_local = COALESCE($13::jsonb, settings_local),
                     sandbox_archive_settings_applied_revision = $14,
                     runtime_downloads = COALESCE($16::jsonb, runtime_downloads),
-                    config_reports = COALESCE($17::jsonb, config_reports)
+                    config_reports = COALESCE($17::jsonb, config_reports),
+                    -- By this clock, which the metrics' readers share. A loop that is not
+                    -- reported keeps its time. So does one without a success since its process
+                    -- started, as a restart is none; without a time it gets this one.
+                    host_loops = agent_runner_hosts.host_loops || COALESCE((
+                        SELECT jsonb_object_agg(loop.name, COALESCE(
+                            to_jsonb(EXTRACT(EPOCH FROM NOW())::bigint - loop.age::bigint),
+                            agent_runner_hosts.host_loops -> loop.name,
+                            to_jsonb(EXTRACT(EPOCH FROM NOW())::bigint)
+                        ))
+                        FROM jsonb_each_text($19::jsonb) AS loop(name, age)
+                    ), '{{}}'::jsonb)
                 -- The credential the request authenticated with must still be
                 -- the row's: a beat delayed past a re-enrollment or a removal
                 -- must not mark the new machine online, or a removed one alive.
@@ -150,6 +164,7 @@ class PostgresHostPoolRepository(
                 else json.dumps([dict(report) for report in runtime_downloads]),
                 None if config_reports is None else json.dumps(dict(config_reports)),
                 new_sandbox_error,
+                None if host_loops is None else json.dumps(dict(host_loops)),
             )
             if row is None:
                 return None
@@ -161,17 +176,32 @@ class PostgresHostPoolRepository(
             )
             if plan is not None:
                 desired, complete = plan
+                imported = audited_changes(load_json(row["settings_desired"]) or {}, desired)
                 row = await conn.fetchrow(
                     f"""
                     UPDATE agent_runner_hosts
-                    SET settings_desired = $2::jsonb, settings_imported = $3
+                    SET settings_desired = $2::jsonb, settings_imported = $3,
+                        settings_revision = settings_revision + $4
                     WHERE host = $1
                     RETURNING {HOST_COLUMNS}, settings_imported, settings_import_excluded
                     """,
                     host,
                     json.dumps(desired),
                     complete,
+                    int(bool(imported)),
                 )
+                if imported:
+                    await insert_audit_row(
+                        conn,
+                        action="agent.runner_host.set_settings",
+                        actor_id=SETTINGS_IMPORT_ACTOR,
+                        admin_ip="internal",
+                        details={
+                            "host": host,
+                            "revision": row["settings_revision"],
+                            "changes": imported,
+                        },
+                    )
             if (
                 capacity is not None
                 and capacity_sample_age_ms is not None

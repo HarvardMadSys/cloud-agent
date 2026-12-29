@@ -257,6 +257,14 @@ class ConversationQueries(Protocol):
         """
         ...
 
+    async def list_side_chats(self, *, thread_id: str, user_id: str) -> list[dict[str, Any]] | None:
+        """The side chats of the user's conversation, the one last active first.
+
+        Archived ones too, as each still has a place in the sandbox. ``None`` when the
+        conversation is not the user's or is deleted.
+        """
+        ...
+
     async def get_thread(self, thread_id: str) -> dict[str, Any] | None:
         """Read a visible thread for the owner's MCP selection surface."""
         ...

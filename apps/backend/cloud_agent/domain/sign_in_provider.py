@@ -13,12 +13,12 @@ from typing import TYPE_CHECKING
 
 from cloud_agent.domain.model_connections import ModelConnectionInvalid, clean_name
 from cloud_agent.domain.model_sign_in import empty_or, plain_https
-from cloud_agent.setting_definition import Setting
+from cloud_agent.setting_definition import Setting, SettingGroup
+from cloud_agent_shared.host_settings import Consequence
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Mapping
 
-CATEGORY = "Sign-in provider"
 #: The web app's page the provider sends the browser back to; the provider must allow exactly it.
 CALLBACK_PATH = "/sign-in/provider"
 
@@ -56,106 +56,106 @@ def _token(limit: int) -> Callable[[str], bool]:
 
 _URL_HINT = "An https:// address without a query or fragment."
 
-SIGN_IN_PROVIDER_SETTINGS: tuple[Setting, ...] = (
-    Setting(
-        KEY_NAME,
-        "Provider name",
-        CATEGORY,
-        "",
-        check=empty_or(clean_name),
-        hint="1 to 64 characters.",
-        description=(
-            "The identity provider people can sign in with. Off until every setting above "
-            "Create accounts is filled in."
+SIGN_IN_PROVIDER_GROUP = SettingGroup(
+    "Single sign-on",
+    (
+        Setting(
+            KEY_NAME,
+            "Provider name",
+            default="",
+            check=empty_or(clean_name),
+            hint="1 to 64 characters.",
+            description=(
+                "The identity provider people can sign in with. Off until every setting above "
+                "Create accounts is filled in."
+            ),
+            guide="local-accounts.md#signing-in-with-another-service",
         ),
-        guide="local-accounts.md#signing-in-with-another-service",
-    ),
-    Setting(
-        KEY_AUTHORIZE_URL,
-        "Authorization page URL",
-        CATEGORY,
-        "",
-        url=True,
-        https_only=True,
-        check=_url,
-        hint=_URL_HINT,
-        description=(
-            "The provider's sign-in page. The provider must allow exactly <web app URL>"
-            f"{CALLBACK_PATH} as the redirect."
+        Setting(
+            KEY_ISSUER,
+            "Issuer",
+            default="",
+            check=_token(MAX_ISSUER_CHARS),
+            consequence=Consequence(count="provider_links", when="changed"),
+            hint="The exact iss the provider's tokens carry, without spaces.",
+            description=(
+                "Tokens must name this issuer. Changing it unlinks every account, and their owners "
+                "must link again."
+            ),
+            guide="local-accounts.md#signing-in-with-another-service",
         ),
-        guide="local-accounts.md#signing-in-with-another-service",
-    ),
-    Setting(
-        KEY_TOKEN_URL,
-        "Token URL",
-        CATEGORY,
-        "",
-        url=True,
-        https_only=True,
-        check=_url,
-        hint=_URL_HINT,
-        description=(
-            "Where the control plane trades the provider's one-time code for an identity token. "
-            "Called from the control plane only."
+        Setting(
+            KEY_CLIENT_ID,
+            "Client ID",
+            default="cloud-agent",
+            check=_token(MAX_CLIENT_ID_CHARS),
+            hint="Printable characters without spaces.",
+            description=(
+                "The client id this service presents, and the audience its tokens must name."
+            ),
+            guide="local-accounts.md#signing-in-with-another-service",
         ),
-        guide="local-accounts.md#signing-in-with-another-service",
-    ),
-    Setting(
-        KEY_JWKS_URL,
-        "Keys URL",
-        CATEGORY,
-        "",
-        url=True,
-        https_only=True,
-        check=_url,
-        hint=_URL_HINT,
-        description="The provider's published keys (a JWKS) that identity tokens are checked with.",
-        guide="local-accounts.md#signing-in-with-another-service",
-    ),
-    Setting(
-        KEY_ISSUER,
-        "Issuer",
-        CATEGORY,
-        "",
-        check=_token(MAX_ISSUER_CHARS),
-        hint="The exact iss the provider's tokens carry, without spaces.",
-        description=(
-            "Tokens must name this issuer. Changing it unlinks every account, and their owners "
-            "must link again."
+        Setting(
+            KEY_AUTHORIZE_URL,
+            "Authorization page URL",
+            default="",
+            url=True,
+            https_only=True,
+            check=_url,
+            hint=_URL_HINT,
+            description=(
+                "The provider's sign-in page. The provider must allow exactly <web app URL>"
+                f"{CALLBACK_PATH} as the redirect."
+            ),
+            guide="local-accounts.md#signing-in-with-another-service",
         ),
-        guide="local-accounts.md#signing-in-with-another-service",
-    ),
-    Setting(
-        KEY_CLIENT_ID,
-        "Client ID",
-        CATEGORY,
-        "cloud-agent",
-        check=_token(MAX_CLIENT_ID_CHARS),
-        hint="Printable characters without spaces.",
-        description=("The client id this service presents, and the audience its tokens must name."),
-        guide="local-accounts.md#signing-in-with-another-service",
-    ),
-    Setting(
-        KEY_CREATE,
-        "Create accounts",
-        CATEGORY,
-        True,
-        description=(
-            "Lets people sign up with the provider while public sign-up is on. When off, it signs "
-            "in only to accounts linked under Settings → Account."
+        Setting(
+            KEY_TOKEN_URL,
+            "Token URL",
+            default="",
+            url=True,
+            https_only=True,
+            check=_url,
+            hint=_URL_HINT,
+            description=(
+                "Where the control plane trades the provider's one-time code for an identity token. "
+                "Called from the control plane only."
+            ),
+            guide="local-accounts.md#signing-in-with-another-service",
         ),
-        guide="local-accounts.md#signing-in-with-another-service",
-    ),
-    Setting(
-        KEY_APPROVE,
-        "Approve new accounts",
-        CATEGORY,
-        False,
-        description=(
-            "Approves at once each account the provider's sign-in creates. Leave off unless the "
-            "provider's own sign-up is gated as you want."
+        Setting(
+            KEY_JWKS_URL,
+            "Keys URL",
+            default="",
+            url=True,
+            https_only=True,
+            check=_url,
+            hint=_URL_HINT,
+            description="The provider's published keys (a JWKS) that identity tokens are checked with.",
+            guide="local-accounts.md#signing-in-with-another-service",
         ),
-        guide="local-accounts.md#signing-in-with-another-service",
+        Setting(
+            KEY_CREATE,
+            "Create accounts",
+            default=True,
+            applies_to="New sign-ups",
+            description=(
+                "Lets people sign up with the provider while public sign-up is on. When off, it signs "
+                "in only to accounts linked under Settings → Account."
+            ),
+            guide="local-accounts.md#signing-in-with-another-service",
+        ),
+        Setting(
+            KEY_APPROVE,
+            "Approve new accounts",
+            default=False,
+            applies_to="New sign-ups",
+            description=(
+                "Approves at once each account the provider's sign-in creates. Leave off unless the "
+                "provider's own sign-up is gated as you want."
+            ),
+            guide="local-accounts.md#signing-in-with-another-service",
+        ),
     ),
 )
 

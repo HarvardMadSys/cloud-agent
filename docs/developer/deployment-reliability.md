@@ -207,10 +207,41 @@ adapter. The receiver must be on a public address: a URL whose host resolves to
 loopback, a private or link-local network, the cloud metadata service or a block
 in `AGENT_EGRESS_PROTECTED_CIDRS` is refused when it is saved and before every
 delivery, and each delivery connects only to the addresses just checked.
-Redirects are refused, and a failed delivery is logged without the URL and does
-not affect requests. Notifications follow state changes, repeat at most every 30
-minutes while unchanged, and retry a failed delivery the next minute.
+Redirects are refused, a delivery fails after 30 seconds in all, and a failed one
+is logged with the reason but without the URL and does not affect requests.
+Notifications follow state changes, repeat at most every 30 minutes while
+unchanged, and retry a failed delivery the next minute.
 Deployment-workflow alerts belong to the downstream distribution.
+
+`POST /admin/agent/settings/test-alert` sends one test message (`event` is
+`test_alert`) to the saved URL in the same way and answers in words what came
+back: whether it was delivered, the HTTP status, or why nothing arrived. It
+neither replaces nor delays another notification. The Audit log records it with
+that answer; a test whose control plane stops before the answer has no record. A
+deployment sends at most 5 in each ten-minute period and 30 in each day, UTC.
+
+### A server that goes offline
+
+A host that has sent no heartbeat for 90 seconds is marked `offline` and logged
+as `agent_hosts_offline`. If the next check, 30 seconds later, still finds it
+offline, the alert webhook receives the event `host_offline` with the host's
+name in `details`. Each time a host goes offline is reported once, and a host at
+most once per alert reminder interval: one that goes offline again sooner is
+reported when the interval ends, if it is offline then. A failed delivery is
+tried again at the next check. If the control plane restarts between the two
+checks, the event is not sent.
+
+These hosts send no event:
+
+- one that an administrator disabled or removed;
+- one whose server its provider ended during a release, or an autoscaled server
+  past the end of its lease. While a release still waits, the host is reported
+  like any other, also when the release has stopped its runner and then cannot
+  go on;
+- one that a [move to another server](operations-compute.md#automatic-cloudlab-node-replacement)
+  has stopped. If the move fails then, `compute_rotation_failed` says so;
+- one that was draining when its heartbeats ended. It stays `draining` and is
+  never marked `offline`.
 
 ### An empty signing key
 
@@ -300,6 +331,57 @@ and the one of a pass that ran out of time within 10 seconds. A statement that
 never reached the database, in work without a time limit, waits until the kernel
 gives up, on Linux up to about 15 minutes.
 
+### The loops of a host
+
+A host's runner and sandbox manager work in loops too. After a failed pass a loop
+goes on with the next one. Each heartbeat reports the seconds since each loop's
+last success, and the control plane keeps the times, by its own clock. Each loop
+passes at least once a minute when it has nothing to do.
+
+| Loop | Process | What waits while it fails |
+| --- | --- | --- |
+| `claims` | Runner | New turns. It succeeds when a turn's process accepted the turn, when no turn waited, and when the host is full, but not while the host reports why it claims nothing. A draining host always succeeds. |
+| `network_guard` | Sandbox manager | The check of the host's network rules between turns. |
+| `lost_turns` | Sandbox manager | Ending turns whose connection to the runner was lost. |
+| `idle_sweep` | Sandbox manager | Stopping idle sandboxes, so their memory stays in use. |
+| `member_samples` | Sandbox manager | Measuring the running chats. It fails when none of them can be measured. With one running chat, it cannot tell a sandbox that does not answer from a fault of the host. |
+| `run_recorder` | Sandbox manager | Noting on disk what a running sandbox's next checkpoint must cover, without which another host cannot take the sandbox over if this sandbox manager is killed. It fails when nothing can be noted. |
+| `checkpoint_retry` | Sandbox manager | Taking the checkpoints that could not be taken when their sandbox stopped. One that fails again is reported on its sandbox and does not count here. |
+| `terminal_reaper` | Sandbox manager | Closing terminals that nobody uses. |
+| `sign_in_reaper` | Sandbox manager | Removing the containers of sign-ins that ended. |
+
+A failed pass is logged as `host_loop_failed` with `loop` and `failed_passes`, the
+number of failed passes since the last logged success. A pass that ended with an
+error adds `error_type` and `errors`, the types of the errors and the lines of
+code they came from, without their messages, which can quote Docker or the archive
+provider. Any other failed pass adds `reason`. The first failure is logged, then a
+change of its cause, then one record every ten minutes. The first success after a
+failure is logged as `host_loop_recovered`. A loop that fails and succeeds in turn
+writes the same record at most once a minute.
+
+For `claims`, `reason` is one of these:
+
+| `reason` | Meaning |
+| --- | --- |
+| `launch_error` | The host reports why it claims nothing, and the Servers page shows it. After several turns in a row did not start, this ends with the next turn that starts, so a host that has nothing to do keeps it. |
+| `runtime_unqualified` | The [check of the runtime](#host-runtime-qualification) failed. |
+| `deployment_not_ready` | The checks of a deployment have not passed yet. One record during a deployment is normal. |
+| `sandbox_manager_away` | The sandbox manager did not answer, or does not serve chats yet. |
+| `control_plane_unreachable`, `claim_refused`, `claim_failed` | The control plane gave no answer, refused the claim, or answered with something the runner cannot use. The runner's log has the details. |
+| `turn_not_accepted` | A claimed turn's process did not take the turn. |
+
+For `network_guard`, `host_rules` means that the host could not show its network
+rules, and `running_sandboxes` that its running sandboxes could not be listed.
+
+A host also claims nothing until its sandbox manager has confirmed the archive
+settings. A failed confirmation is logged as
+`agent_sandbox_archive_settings_apply_failed`.
+
+A loop without a success since its process started keeps the time it had, since a
+restart is not a success. If the sandbox manager does not answer, its loops keep
+their times too, and the runner claims nothing, so all nine grow old together. A
+runner that is stopping reports its loop as passing until its last turn has ended.
+
 ## Metrics
 
 The control-plane API process serves metrics in Prometheus's text format at
@@ -362,6 +444,7 @@ A relay needs the same, with another port of the machine for each, such as
 | `cloud_agent_turn_start_wait_seconds` | Histogram: from when a turn could start (it was sent, the turn before it ended, or its user was last at their limit on running turns, whichever is latest) to when a Host first took it. |
 | `cloud_agent_turns_finished_total{result,host}` | Turns that ended as `succeeded`, `failed` or `cancelled`, by the Host of their last attempt. `host` is empty for a turn that ended without an attempt, or after its Host was deleted. Sum over `host` for the whole deployment. |
 | `cloud_agent_host_slots_total{host}`, `cloud_agent_host_slots_used{host}` | The slots each Host may fill, and those filled, environment runs included. Only `online` and `draining` Hosts are listed, and a draining one takes no new turns. |
+| `cloud_agent_host_loop_last_success_timestamp_seconds{host,loop}` | When a pass of a [host's loop](#the-loops-of-a-host) last succeeded, in seconds since 1970. The loop `heartbeat` is the Host's last heartbeat. Every Host that has sent a heartbeat and is not disabled is listed, offline ones too. |
 | `cloud_agent_http_requests_total{route,method,status_class}` | The process's requests by route template, method and status class (`2xx`). Requests that no route matched share `unmatched`. An upload its client abandoned counts as `client_disconnect` if no response had begun, and never as `5xx`; an abandoned upload counts as `4xx` if the process was reading a whole JSON body. A streamed answer counts by the status it began with, also when its client stops reading. The GitHub and model relays have one route for everything they forward, `/{path:path}`; a model request whose caller leaves before the provider answers counts as `4xx`. |
 | `cloud_agent_http_request_duration_seconds{route,method}` | Histogram: the time until the response starts, for requests that got one, so an event stream counts as fast however long it stays open. Hosts' long polls wait on purpose. |
 | `cloud_agent_db_pool_connections_in_use`, `cloud_agent_db_pool_connections_max` | The process's database connections taken, and how many there can be. |
@@ -468,6 +551,16 @@ When it fires, look in this order:
    model key.
 3. Otherwise look for the cause on the host, in the logs of its runner and
    sandbox manager.
+
+`CloudAgentHostSilent` fires when a host's last heartbeat is over five minutes
+old. It also finds a host that died while it drained, which is never marked
+`offline`. If you retired the machine, remove the host to end the alert.
+`CloudAgentHostLoopFailing` fires when a [loop of a host](#the-loops-of-a-host) has
+not succeeded for 15 minutes while the host still sends heartbeats. It is a
+`warning` for `member_samples`, `terminal_reaper` and `sign_in_reaper`, which hold
+up no turn, and `critical` for the others. For `claims` with the reason
+`launch_error`, it can last until the next turn that starts. Group these alerts by
+`host` in Alertmanager: a sandbox manager that is down stops all nine loops at once.
 
 The API error alerts do not count the errors that a route already had when its
 first error was scraped, so a single short burst can go unreported. Errors that

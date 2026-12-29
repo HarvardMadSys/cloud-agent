@@ -22,13 +22,12 @@ from cloud_agent.domain.model_connections import (
     clean_models,
     clean_name,
 )
-from cloud_agent.setting_definition import MINIMUM_CREDENTIAL_BYTES, Setting
+from cloud_agent.setting_definition import MINIMUM_CREDENTIAL_BYTES, Setting, SettingGroup
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Mapping
     from datetime import datetime
 
-CATEGORY = "Model sign-in"
 #: The web app's page the provider sends the browser back to; the operator registers it.
 CALLBACK_PATH = "/settings/models/connected"
 
@@ -70,105 +69,104 @@ def _no_fragment(value: str) -> bool:
     return "#" not in value
 
 
-MODEL_SIGN_IN_SETTINGS: tuple[Setting, ...] = (
-    Setting(
-        KEY_NAME,
-        "Provider name",
-        CATEGORY,
-        "",
-        description=(
-            "The model provider owners can sign in to for a key of their own. Off until this "
-            "section is filled in."
+MODEL_SIGN_IN_GROUP = SettingGroup(
+    "Sign in with a model provider",
+    (
+        Setting(
+            KEY_NAME,
+            "Provider name",
+            default="",
+            description=(
+                "The model provider owners can sign in to for a key of their own. Off until this "
+                "section is filled in."
+            ),
+            guide="operations.md#signing-in-at-a-provider-for-a-key",
+            check=empty_or(clean_name),
+            hint="1 to 64 characters.",
         ),
-        guide="operations.md#signing-in-at-a-provider-for-a-key",
-        check=empty_or(clean_name),
-        hint="1 to 64 characters.",
-    ),
-    Setting(
-        KEY_AUTHORIZE_URL,
-        "Authorization page URL",
-        CATEGORY,
-        "",
-        url=True,
-        https_only=True,
-        check=_no_fragment,
-        hint="An https:// address without a query or fragment.",
-        description=(
-            "The provider's page where owners sign in and approve a key. Register <web app URL>"
-            f"{CALLBACK_PATH} as its callback."
+        Setting(
+            KEY_AUTHORIZE_URL,
+            "Authorization page URL",
+            default="",
+            url=True,
+            https_only=True,
+            check=_no_fragment,
+            hint="An https:// address without a query or fragment.",
+            description=(
+                "The provider's page where owners sign in and approve a key. Register <web app URL>"
+                f"{CALLBACK_PATH} as its callback."
+            ),
+            guide="operations.md#signing-in-at-a-provider-for-a-key",
         ),
-        guide="operations.md#signing-in-at-a-provider-for-a-key",
-    ),
-    Setting(
-        KEY_KEY_URL,
-        "Key exchange URL",
-        CATEGORY,
-        "",
-        url=True,
-        https_only=True,
-        check=_no_fragment,
-        hint="An https:// address without a query or fragment.",
-        description=(
-            "Where the control plane trades the provider's one-time code for the owner's key. "
-            "Never called from a browser or a sandbox."
+        Setting(
+            KEY_KEY_URL,
+            "Key exchange URL",
+            default="",
+            url=True,
+            https_only=True,
+            check=_no_fragment,
+            hint="An https:// address without a query or fragment.",
+            description=(
+                "Where the control plane trades the provider's one-time code for the owner's key. "
+                "Never called from a browser or a sandbox."
+            ),
+            guide="operations.md#signing-in-at-a-provider-for-a-key",
         ),
-        guide="operations.md#signing-in-at-a-provider-for-a-key",
-    ),
-    Setting(
-        KEY_ACCOUNT_URL,
-        "Account creation URL",
-        CATEGORY,
-        "",
-        url=True,
-        https_only=True,
-        check=_no_fragment,
-        hint="An https:// address on the Base URL's origin, without a query or fragment.",
-        description=(
-            "Optional. Owners get an account and key in one click instead of signing in at the "
-            "provider. Needs the Application secret."
+        Setting(
+            KEY_ACCOUNT_URL,
+            "Account creation URL",
+            default="",
+            url=True,
+            https_only=True,
+            check=_no_fragment,
+            hint="An https:// address on the Base URL's origin, without a query or fragment.",
+            description=(
+                "Optional. Owners get an account and key in one click instead of signing in at the "
+                "provider. Needs the Application secret."
+            ),
+            guide="operations.md#one-click-where-the-provider-makes-the-account",
         ),
-        guide="operations.md#one-click-where-the-provider-makes-the-account",
-    ),
-    Setting(
-        KEY_BASE_URL,
-        "Inference Base URL",
-        CATEGORY,
-        "",
-        description=(
-            "The Base URL the new connection uses. Owners who already have a connection to it "
-            "are not offered sign-in."
+        Setting(
+            KEY_BASE_URL,
+            "Inference Base URL",
+            default="",
+            applies_to="New connections",
+            description=(
+                "The Base URL the new connection uses. Owners who already have a connection to it "
+                "are not offered sign-in."
+            ),
+            guide="operations.md#signing-in-at-a-provider-for-a-key",
+            check=empty_or(clean_base_url),
+            hint="An https:// address on port 443, without a query.",
         ),
-        guide="operations.md#signing-in-at-a-provider-for-a-key",
-        check=empty_or(clean_base_url),
-        hint="An https:// address on port 443, without a query.",
-    ),
-    Setting(
-        KEY_MODELS,
-        "Models",
-        CATEGORY,
-        "",
-        description=(
-            "Model ids the new connection lists, comma-separated. Each is checked with the new key."
+        Setting(
+            KEY_MODELS,
+            "Models",
+            default="",
+            comma_separated=True,
+            applies_to="New connections",
+            description=(
+                "Model ids the new connection lists, comma-separated. Each is checked with the new key."
+            ),
+            guide="operations.md#signing-in-at-a-provider-for-a-key",
+            check=empty_or(lambda value: clean_models(split_models(value))),
+            hint="1 to 16 model ids.",
         ),
-        guide="operations.md#signing-in-at-a-provider-for-a-key",
-        check=empty_or(lambda value: clean_models(split_models(value))),
-        hint="1 to 16 model ids.",
-    ),
-    Setting(
-        KEY_SECRET,
-        "Application secret",
-        CATEGORY,
-        "",
-        secret=True,
-        minimum_bytes=MINIMUM_CREDENTIAL_BYTES,
-        check=_header_value,
-        hint="Printable characters without spaces.",
-        sent_to=(KEY_BASE_URL,),
-        description=(
-            "Optional. A secret the provider issued for models it serves to this deployment "
-            "only. Sent to the Base URL's host and nowhere else."
+        Setting(
+            KEY_SECRET,
+            "Application secret",
+            default="",
+            secret=True,
+            minimum_bytes=MINIMUM_CREDENTIAL_BYTES,
+            check=_header_value,
+            hint="Printable characters without spaces.",
+            sent_to=(KEY_BASE_URL,),
+            description=(
+                "Optional. A secret the provider issued for models it serves to this deployment "
+                "only. Sent to the Base URL's host and nowhere else."
+            ),
+            guide="operations.md#models-the-provider-keeps-for-this-deployment",
         ),
-        guide="operations.md#models-the-provider-keeps-for-this-deployment",
     ),
 )
 
@@ -238,7 +236,7 @@ def configured_provider(values: Mapping[str, str]) -> SignInProvider | None:
     """
     raw = {
         setting.key: str(values.get(setting.key) or "").strip()
-        for setting in MODEL_SIGN_IN_SETTINGS
+        for setting in MODEL_SIGN_IN_GROUP.settings
     }
     if not all(raw[key] for key in (KEY_NAME, KEY_BASE_URL, KEY_MODELS)):
         return None

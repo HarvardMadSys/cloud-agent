@@ -119,10 +119,14 @@ class SettingsMixin(HostPoolBase, HostPoolRepository):
     """Read and change host-wide and archive settings."""
 
     @override
-    async def host_settings(self) -> dict[str, Any]:
+    async def host_settings(self) -> tuple[int, dict[str, Any]]:
         async with self._pool.acquire() as conn:
-            stored = await conn.fetchval("SELECT host_settings FROM agent_runner_policy WHERE id")
-        return dict(load_json(stored) or {})
+            policy = await conn.fetchrow(
+                "SELECT host_settings, host_settings_revision FROM agent_runner_policy WHERE id"
+            )
+        if policy is None:
+            return 0, {}
+        return policy["host_settings_revision"], dict(load_json(policy["host_settings"]) or {})
 
     @override
     async def set_host_settings(
@@ -135,15 +139,20 @@ class SettingsMixin(HostPoolBase, HostPoolRepository):
             )
             previous = dict(load_json(stored) or {})
             values = _changed_settings(previous, changes)
+            changed = audited_changes(previous, values)
+            if not changed:
+                return
             # Upsert for the same reason the pin and the version selection are
             # one: against a database whose singleton row is missing, a bare
             # UPDATE touches nothing and still reports success.
-            await conn.execute(
+            revision = await conn.fetchval(
                 """
-                INSERT INTO agent_runner_policy (id, host_settings, host_settings_import_excluded)
-                VALUES (TRUE, $1::jsonb, $2::text[])
+                INSERT INTO agent_runner_policy
+                    (id, host_settings, host_settings_import_excluded, host_settings_revision)
+                VALUES (TRUE, $1::jsonb, $2::text[], 1)
                 ON CONFLICT (id) DO UPDATE
                 SET host_settings = EXCLUDED.host_settings,
+                    host_settings_revision = agent_runner_policy.host_settings_revision + 1,
                     host_settings_import_excluded = ARRAY(
                         SELECT DISTINCT key FROM unnest(
                             agent_runner_policy.host_settings_import_excluded ||
@@ -151,18 +160,18 @@ class SettingsMixin(HostPoolBase, HostPoolRepository):
                         ) AS touched(key)
                     ),
                     updated_at = NOW()
+                RETURNING host_settings_revision
                 """,
                 json.dumps(values),
-                list(changes),
+                list(changed),
             )
-            if values != previous:
-                await insert_audit_row(
-                    conn,
-                    action="agent.host_settings.set",
-                    actor_id=actor_id,
-                    admin_ip=admin_ip,
-                    details={"changes": audited_changes(previous, values)},
-                )
+            await insert_audit_row(
+                conn,
+                action="agent.host_settings.set",
+                actor_id=actor_id,
+                admin_ip=admin_ip,
+                details={"revision": revision, "changes": changed},
+            )
 
     @override
     async def sandbox_archive_settings(self) -> dict[str, Any]:

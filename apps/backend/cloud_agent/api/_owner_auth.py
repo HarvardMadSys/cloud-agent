@@ -21,6 +21,7 @@ from cloud_agent.api.deps import (
     resolve_agent_access,
 )
 from cloud_agent.api.errors import typed_error
+from cloud_agent_shared import log_context
 
 if TYPE_CHECKING:
     from collections.abc import Awaitable, Callable
@@ -118,6 +119,7 @@ async def _owned_job(
     job = await store.get_job(job_id)
     if job is None or job["user_id"] != user["user_id"] or job.get("deleted_at") is not None:
         raise _no_such_job(job_id)
+    log_context.add(job_id=job_id, thread_id=job.get("thread_id"))
     return job
 
 
@@ -129,6 +131,7 @@ async def _require_owned_job(
     """Refuse a job that is not the caller's, without reading it whole."""
     if not await store.owns_job(job_id=job_id, user_id=user["user_id"]):
         raise _no_such_job(job_id)
+    log_context.add(job_id=job_id)
 
 
 def _no_such_job(job_id: str) -> HTTPException:

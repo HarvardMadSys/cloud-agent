@@ -14,11 +14,10 @@ from starlette.responses import PlainTextResponse
 from cloud_agent.api._database_unavailable import DatabaseUnavailableGuard
 from cloud_agent.api._parameters import refuse_unstorable_parameters
 from cloud_agent.api._sensitive_routes import no_store, validation_answer
-from cloud_agent.api.errors import error_response, install_domain_errors
+from cloud_agent.api.errors import install_domain_errors
 from cloud_agent.api.services import ApiServices, ModelRelayServices
 from cloud_agent.bootstrap.lifespan import lifespan
 from cloud_agent.logging_utils import configure_process_logging, get_logger
-from cloud_agent.source_control.entitlement import RepoAccessUnavailable
 from cloud_agent.workers.process_services import (
     GitHubRelayServices,
     ListenerServices,
@@ -33,20 +32,6 @@ if TYPE_CHECKING:
     from collections.abc import AsyncIterator
 
 logger = get_logger(__name__)
-
-
-def install_repository_access_errors(app: FastAPI) -> None:
-    """Return a retryable, bounded error when repository permissions are unknown."""
-
-    async def unavailable(request: Request, exc: Exception) -> Response:
-        return error_response(
-            503,
-            "repo_access_unavailable",
-            "Repository access is temporarily unavailable. Please try again.",
-            **{"Retry-After": "30"},
-        )
-
-    app.add_exception_handler(RepoAccessUnavailable, unavailable)
 
 
 #: Paths whose answers no intermediary may store, matched whole or as a prefix.
@@ -219,6 +204,7 @@ def create_app() -> FastAPI:
         admin_accounts,
         admin_audit,
         admin_compute,
+        admin_configuration,
         admin_conversations,
         admin_database,
         admin_database_backup,
@@ -324,6 +310,7 @@ def create_app() -> FastAPI:
         admin_runs,
         admin_sandboxes,
         admin_settings,
+        admin_configuration,
         admin_github_app,
         admin_operator_models,
         admin_usage,
@@ -349,7 +336,6 @@ def create_app() -> FastAPI:
         app.include_router(module.router)
     install_environment_errors(app)
     install_admin_no_store(app)
-    install_repository_access_errors(app)
     install_domain_errors(app)
 
     @app.get("/healthz")

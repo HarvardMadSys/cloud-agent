@@ -4,6 +4,7 @@ import '@/test/jobDetailPage';
 import { navigation } from '@/test/jobDetailPage';
 import { stepRow, stepToggle } from '@/test/chatSteps';
 
+import '@/test/panelsLoaded';
 import '@testing-library/jest-dom/vitest';
 
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';

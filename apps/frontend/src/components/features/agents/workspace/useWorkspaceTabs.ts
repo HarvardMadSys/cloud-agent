@@ -94,11 +94,18 @@ export function useWorkspaceTabs(
     select(selected: WorkspaceTab) {
       update({ ...state, selected });
     },
-    add() {
+    /** Opens a new side chat, or the one that `kept` names. */
+    add(kept?: Omit<SideChatTab, 'number'>) {
+      if (kept && state.chats.some((chat) => chat.id === kept.id)) {
+        update({ ...state, selected: kept.id });
+        return kept.id;
+      }
       const chat: SideChatTab = {
-        id: `side-chat-${crypto.randomUUID()}`,
+        ...(kept ?? {
+          id: `side-chat-${crypto.randomUUID()}`,
+          anchor: sideChatAnchor(source, jobs),
+        }),
         number: state.nextNumber,
-        anchor: sideChatAnchor(source, jobs),
       };
       update({
         selected: chat.id,

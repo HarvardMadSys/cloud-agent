@@ -254,3 +254,72 @@ async def test_the_end_of_a_run_does_not_mark_a_stopped_container_as_running(job
     await _finish(job_store, job, claim, state="failed")
 
     assert await restores.state(job_pool) == before
+
+
+# -- a message given back before its sandbox manager heard of it -----------------------------------
+
+
+async def _reserved(pool: Any, store: Any, parent: Any) -> tuple[Any, Any]:
+    """The next turn of the resting chat of ``parent``, claimed and reserved on its server."""
+    await append_follow_up(pool, parent_job_id=parent["id"], user_id="user-1", prompt="next")
+    claim = await restores.claim_on_host(store, "runner-a", restores.ARCHIVE_HOST)
+    return claim, await restores.reserve(store, claim, claim, "runner-a")
+
+
+async def _given_back(store: Any, claim: Any, sandbox: Any, **said: Any) -> Any:
+    left = await store.sandbox.abandon_thread_sandbox(
+        **restores.sandbox_fence(claim, claim, sandbox),
+        lost=False,
+        detail="the sandbox manager is restarting",
+        idle_timeout_seconds=IDLE_TIMEOUT_S,
+        **said,
+    )
+    await store.attempt_commands.release_claim(
+        job_id=claim["id"],
+        attempt_id=claim["attempt_id"],
+        lease_generation=claim["lease_generation"],
+        reason="sandbox_manager_unavailable",
+    )
+    return left
+
+
+@pytest.mark.parametrize("after", ["settled", "interrupted"])
+async def test_a_start_nobody_was_asked_for_ties_the_chat_to_no_server(job_pool, job_store, after):
+    if after == "interrupted":
+        parent, receipt = await _cut_short(job_pool, job_store)
+        assert await _record(job_store, parent, receipt)
+    else:
+        parent, group = await restores.covered(job_pool, job_store)
+        receipt = restores.receipt(group, parent)
+    claim, sandbox = await _reserved(job_pool, job_store, parent)
+    assert sandbox["start_seq"] == receipt["start_seq"] + 1
+
+    said = {"unused_start_seq": sandbox["start_seq"]}
+    assert (await _given_back(job_store, claim, sandbox, **said))["start_seq"] == receipt[
+        "start_seq"
+    ]
+    # An answer that was lost makes the runner say it again.
+    assert await _given_back(job_store, claim, sandbox, **said) is None
+    await _beat(job_store, receipt)
+
+    state = await restores.state(job_pool)
+    assert (state["state"], state["restore_checkpoint_id"]) == ("stopped", receipt["checkpoint_id"])
+    assert await _leaves(job_pool, job_store) == ["runner-c"]
+
+
+@pytest.mark.parametrize("since", [False, True], ids=["may-have-started", "another-start-since"])
+async def test_a_start_that_may_have_happened_stays_counted(job_pool, job_store, since):
+    parent, group = await restores.covered(job_pool, job_store)
+    receipt = restores.receipt(group, parent)
+    claim, sandbox = await _reserved(job_pool, job_store, parent)
+    if since:
+        assert await job_store.sandbox.fence_workspace_start(
+            thread_id=claim["thread_id"], host="runner-a", generation=1
+        )
+    said = {"unused_start_seq": sandbox["start_seq"]} if since else {}
+    await _given_back(job_store, claim, sandbox, **said)
+
+    await _beat(job_store, receipt)
+
+    assert (await restores.state(job_pool))["restore_checkpoint_id"] is None
+    assert await _leaves(job_pool, job_store) == []

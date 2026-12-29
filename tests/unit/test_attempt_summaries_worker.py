@@ -34,7 +34,7 @@ async def test_it_goes_back_to_the_first_attempt_and_then_starts_again() -> None
             8000: [_seen(oldest=None)],
         }
     )
-    keeper = SummaryKeeper(windows)
+    keeper = SummaryKeeper(windows.settle)
 
     for _ in range(5):
         await keeper.run_once()
@@ -62,7 +62,7 @@ async def test_the_newest_come_first_and_older_ones_get_what_is_left_of_the_budg
             9000: [_seen(events=50, settled=False, oldest=8000), _seen(oldest=None)],
         }
     )
-    keeper = SummaryKeeper(windows)
+    keeper = SummaryKeeper(windows.settle)
 
     for _ in range(4):
         await keeper.run_once()

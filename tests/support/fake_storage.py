@@ -209,7 +209,7 @@ class FakeGoals:
         current = self._goal(thread_id)
         revision = self._store.goal_revisions.get(thread_id, 0)
         if expected_revision is not None and expected_revision != revision:
-            raise GoalConflict("This goal changed since you read it. Reload and try again.")
+            raise GoalConflict
         objective_changed = current is None or current["objective"] != goal.objective
         # A finished goal is authorized again, even in identical words, or an
         # old report would look current.
@@ -318,7 +318,7 @@ class FakeGoals:
             return False
         revision = self._store.goal_revisions.get(thread_id, 0)
         if expected_revision is not None and expected_revision != revision:
-            raise GoalConflict("This goal changed since you read it. Reload and try again.")
+            raise GoalConflict
         if self._goal(thread_id) is None:
             return False
         del self._store.thread_goals[thread_id]
@@ -1909,7 +1909,6 @@ class FakeStorage(EmptySkillLibrary, EmptyAttachments, NoAccounts, AllCapabiliti
         job_id: str,
         attempt_id: int,
         lease_generation: int,
-        from_states: tuple[str, ...],
         to_state: str,
         detail: str | None = None,
         base_sha: str | None = None,
@@ -1919,7 +1918,7 @@ class FakeStorage(EmptySkillLibrary, EmptyAttachments, NoAccounts, AllCapabiliti
         job = self.jobs.get(job_id)
         if job is None or not self._fenced(attempt_id, lease_generation):
             return False
-        if job["state"] not in from_states:
+        if job["state"] != "running":
             return False
         job["state"] = to_state
         # As the store, with the outcome: the report is the turn's final

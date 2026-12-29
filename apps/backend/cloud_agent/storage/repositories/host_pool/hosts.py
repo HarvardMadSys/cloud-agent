@@ -6,6 +6,7 @@ import json
 from typing import TYPE_CHECKING, override
 
 from cloud_agent.domain.audited_changes import audited_changes
+from cloud_agent.domain.compute import RECLAIMED_QUIET_SECONDS
 from cloud_agent.domain.host_pool import (
     HOST_DISABLED,
     HOST_DRAINING,
@@ -26,6 +27,7 @@ from cloud_agent.storage._sql.hosts import (
     CHANGING_NODE_SQL,
     COVERED_GROUP_SQL,
     HOST_RETAINED_GROUP,
+    SILENT_BY_PLAN_SQL,
     cancel_enroll_tokens,
     lock_revocation_rows,
     release_late_covered_sandboxes,
@@ -46,8 +48,10 @@ from cloud_agent.storage.repositories.host_pool._common import (
 )
 
 if TYPE_CHECKING:
-    from collections.abc import Mapping
+    from collections.abc import Collection, Mapping
     from typing import Any
+
+    from cloud_agent.domain.host_pool import ForceReason
 
 
 #: A removal that moves groups out still waits on host ``h``: for a group that
@@ -202,8 +206,13 @@ class HostAdminMixin(HostPoolBase, HostPoolRepository):
                 return "unknown"
             if current["autoscaling_managed"]:
                 return "autoscaling_managed"
-            await conn.execute(
-                "UPDATE agent_runner_hosts SET slots_desired=$2 WHERE host=$1",
+            changes = audited_changes({"slots": current["slots_desired"]}, {"slots": slots})
+            if not changes:
+                return "ok"
+            revision = await conn.fetchval(
+                "UPDATE agent_runner_hosts "
+                "SET slots_desired=$2, settings_revision=settings_revision+1 "
+                "WHERE host=$1 RETURNING settings_revision",
                 host,
                 slots,
             )
@@ -214,8 +223,8 @@ class HostAdminMixin(HostPoolBase, HostPoolRepository):
                 admin_ip=admin_ip,
                 details={
                     "host": host,
-                    "old_slots": current["slots_desired"],
-                    "new_slots": slots,
+                    "revision": revision,
+                    "changes": changes,
                     "reported": current["slots_total"],
                 },
             )
@@ -234,23 +243,26 @@ class HostAdminMixin(HostPoolBase, HostPoolRepository):
                 return False
             previous = dict(load_json(current["settings_desired"]) or {})
             values = _changed_settings(previous, changes)
-            await conn.execute(
+            changed = audited_changes(previous, values)
+            if not changed:
+                return True
+            revision = await conn.fetchval(
                 "UPDATE agent_runner_hosts SET settings_desired = $2::jsonb, "
+                "settings_revision = settings_revision + 1, "
                 "settings_import_excluded = ARRAY(SELECT DISTINCT key FROM "
                 "unnest(settings_import_excluded || $3::text[]) AS touched(key)) "
-                "WHERE host = $1",
+                "WHERE host = $1 RETURNING settings_revision",
                 host,
                 json.dumps(values),
-                list(changes),
+                list(changed),
             )
-            if values != previous:
-                await insert_audit_row(
-                    conn,
-                    action="agent.runner_host.set_settings",
-                    actor_id=actor_id,
-                    admin_ip=admin_ip,
-                    details={"host": host, "changes": audited_changes(previous, values)},
-                )
+            await insert_audit_row(
+                conn,
+                action="agent.runner_host.set_settings",
+                actor_id=actor_id,
+                admin_ip=admin_ip,
+                details={"host": host, "revision": revision, "changes": changed},
+            )
         return True
 
     @staticmethod
@@ -269,6 +281,27 @@ class HostAdminMixin(HostPoolBase, HostPoolRepository):
             )
 
     @staticmethod
+    def _refused(row: Any, *, force: bool, reason: ForceReason | None) -> str | None:
+        """Why the Host is not removed, or its work not ended now, read under its lock.
+
+        It may have reported again, or its removal may have been cancelled, since the
+        administrator looked. A removed Host has no work left, so a repeat is let through.
+        """
+        if not force:
+            return "fenced" if row["drain_fence_active"] else None
+        if row["status"] == HOST_DISABLED:
+            return None
+        pending = row["removal_requested_at"] is not None
+        if reason == "deployment":
+            return None if row["drain_fence_active"] else "not_held"
+        if reason == "now":
+            return None if pending else "not_removing"
+        # Without a reason either will do, for a page or script of before there was one.
+        if row["reporting"] and not (reason is None and pending):
+            return "still_reporting"
+        return None
+
+    @staticmethod
     def _may_drain(row: Any) -> bool:
         """Whether a removal may wait on this Host: in a move also before its first heartbeat."""
         return (
@@ -279,7 +312,12 @@ class HostAdminMixin(HostPoolBase, HostPoolRepository):
 
     @override
     async def remove_host(
-        self, *, host: str, force: bool = False, allow_unmoved: bool = False
+        self,
+        *,
+        host: str,
+        force: bool = False,
+        reason: ForceReason | None = None,
+        allow_unmoved: bool = False,
     ) -> str:
         async with self._pool.acquire() as conn, conn.transaction():
             # Before any row: two hosts removed together cannot each count on the other as a
@@ -298,15 +336,19 @@ class HostAdminMixin(HostPoolBase, HostPoolRepository):
             row = await conn.fetchrow(
                 "SELECT status, slots_used, drain_fence_active, removal_requested_at, "
                 "removal_moves_out, removal_leaves_unmoved, "
+                # Registering clears the heartbeat. Without a credential no machine has the name.
+                "credential_hash IS NOT NULL AND COALESCE(last_heartbeat_at, last_seen_at) "
+                ">= NOW() - make_interval(secs => $2) AS reporting, "
                 f"{slots_beside_turns('$1')} AS beside_turns, "
                 f"{CHANGING_NODE_SQL.format(host='$1')} AS changing_node "
                 "FROM agent_runner_hosts WHERE host = $1 FOR UPDATE",
                 host,
+                RECLAIMED_QUIET_SECONDS,
             )
             if row is None:
                 return "unknown"
-            if row["drain_fence_active"] and not force:
-                return "fenced"
+            if refused := self._refused(row, force=force, reason=reason):
+                return refused
             if force:
                 await self._remove_now(conn, host, changing_node=row["changing_node"])
                 return "ok"
@@ -447,6 +489,17 @@ class HostAdminMixin(HostPoolBase, HostPoolRepository):
         return [row["host"] for row in rows]
 
     @override
+    async def offline_hosts(self, *, hosts: Collection[str]) -> dict[str, bool]:
+        async with self._pool.acquire() as conn:
+            rows = await conn.fetch(
+                f"SELECT h.host, {SILENT_BY_PLAN_SQL.format(host='h.host')} AS silent_by_plan "
+                "FROM agent_runner_hosts h "
+                f"WHERE h.host = ANY($1::text[]) AND h.status = '{HOST_OFFLINE}'",
+                list(hosts),
+            )
+        return {row["host"]: row["silent_by_plan"] for row in rows}
+
+    @override
     async def set_active_runner_host(
         self, *, host: str | None, actor_id: str, admin_ip: str
     ) -> bool:
@@ -466,12 +519,19 @@ class HostAdminMixin(HostPoolBase, HostPoolRepository):
                 admitted, _ = await host_compute_admission(conn, host)
                 if not admitted:
                     return False
+            changes = audited_changes({"active_host": previous}, {"active_host": host})
+            if not changes:
+                return True
             # An upsert: with the policy row missing, an UPDATE would report success.
-            await conn.execute(
+            revision = await conn.fetchval(
                 """
-                INSERT INTO agent_runner_policy (id, active_host) VALUES (TRUE, $1)
+                INSERT INTO agent_runner_policy (id, active_host, host_settings_revision)
+                VALUES (TRUE, $1, 1)
                 ON CONFLICT (id) DO UPDATE
-                SET active_host = EXCLUDED.active_host, updated_at = NOW()
+                SET active_host = EXCLUDED.active_host,
+                    host_settings_revision = agent_runner_policy.host_settings_revision + 1,
+                    updated_at = NOW()
+                RETURNING host_settings_revision
                 """,
                 host,
             )
@@ -480,7 +540,7 @@ class HostAdminMixin(HostPoolBase, HostPoolRepository):
                 action="agent.runner_host.set_active",
                 actor_id=actor_id,
                 admin_ip=admin_ip,
-                details={"old_host": previous, "new_host": host},
+                details={"new_host": host, "revision": revision, "changes": changes},
             )
             return True
 

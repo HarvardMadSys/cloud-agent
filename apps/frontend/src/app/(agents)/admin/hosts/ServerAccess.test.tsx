@@ -33,6 +33,7 @@ const provider: ComputeCatalog['providers'][number] = {
   secret_label: 'Portal API token',
 };
 const catalog: ComputeCatalog = {
+  revision: 0,
   ssh_connection_id: null,
   secret_store_configured: true,
   deployment_profiles: [],
@@ -188,7 +189,7 @@ describe("a server's SSH key", () => {
       />,
     );
 
-    const access = screen.getByRole('region', { name: 'Server access' });
+    const access = screen.getByRole('region', { name: 'Sign-in to this server' });
     expect(access).toHaveTextContent(
       'SSH keyagent26SHA256:nodeKeyPublicHalfAdded 3d ago by ada …00000A',
     );

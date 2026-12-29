@@ -40,7 +40,7 @@ from cloud_agent.domain.sign_in_provider import (
     KEY_APPROVE,
     KEY_CREATE,
     MAX_SUBJECT_CHARS,
-    SIGN_IN_PROVIDER_SETTINGS,
+    SIGN_IN_PROVIDER_GROUP,
     IdentityProvider,
     configured_provider,
 )
@@ -99,7 +99,7 @@ def sign_in_provider() -> IdentityProvider | None:
     return configured_provider(
         {
             setting.key: text_setting(setting.key)
-            for setting in SIGN_IN_PROVIDER_SETTINGS
+            for setting in SIGN_IN_PROVIDER_GROUP.settings
             if setting.key not in (KEY_APPROVE, KEY_CREATE)
         }
     )

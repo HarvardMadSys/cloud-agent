@@ -160,7 +160,6 @@ async def settled_stopped_group(
         job_id=job["id"],
         attempt_id=claim["attempt_id"],
         lease_generation=claim["lease_generation"],
-        from_states=("running",),
         to_state="succeeded",
     )
     async with pool.acquire() as conn:

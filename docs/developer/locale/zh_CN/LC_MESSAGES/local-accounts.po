@@ -2294,6 +2294,21 @@ msgstr ""
 "数据的每一行，但从不删除其他所有者的行；除此之外，其他所有者的行如果引用了该账号的数据，清除就会被阻止。其已删除沙箱的历史记录，以及其对话的目标唤醒和操作测量记录，也会删除。标识、密码、会话、令牌、验证码、登录事件和邮件收件记录也会一并删除。管理审计记录保留与该账号有关的每一行。账号行留作已清除的墓碑，所有门禁都拒绝它，且永远不能重新开启。清除自身的审计行会列出删除了什么，以及留在存储桶中的沙箱删除归档和环境快照；它们遵循存储桶的保留策略：这些快照的行删除之后，就没有主机知道要删除它们。只记录某人而不拥有行的列中的"
 " ID（团队所有者和创建者、团队审计的操作者和对象、邀请创建者、加入申请的审批人）会保留，但不再指向任何人。"
 
+#: ../developer/local-accounts.md:783
+msgid ""
+"The services' logs are personal data, and erasing an account does not "
+"reach them. Their lines name tasks, conversations and sandboxes by id, "
+"and a conversation's id leads to its owner, through other lines and on "
+"GitHub, where its branch is named after it. They end when Docker deletes "
+"them, which keeps at most five files of 100 MB for each service ([The "
+"edge and request logs](operations.md#the-edge-and-request-logs)), or when"
+" whoever keeps them longer deletes them."
+msgstr ""
+"各服务的日志也是个人数据，彻底清除账号时不会删除它们。日志用 id 指明任务、对话和沙箱，而从对话的 id "
+"可以查到它的所有者：通过其他日志行，也可以通过 GitHub，因为那里的分支以它命名。Docker 为每个服务最多保留五个 100 MB "
+"的文件，日志在 Docker 删除它们时消失；如果有人把日志保存得更久，则要等保存者自己删除（见 [edge "
+"与请求日志](operations.md#the-edge-and-request-logs)）。"
+
 #: ../developer/local-accounts.md:801
 msgid "What an action reaches"
 msgstr "操作会影响到什么"

@@ -7,7 +7,7 @@ claimable only on its owning host.
 
 from __future__ import annotations
 
-from typing import TYPE_CHECKING, Any, Protocol, TypeVar
+from typing import TYPE_CHECKING, Any, TypeVar
 
 from fastapi import Depends, HTTPException, Query, Request
 
@@ -22,7 +22,12 @@ from cloud_agent.api.deps import (
 from cloud_agent.api.errors import typed_error
 from cloud_agent.application.host_commands import HostCommandError, HostCommands, SandboxPlacement
 from cloud_agent.application.host_pool_view import pool_snapshot
-from cloud_agent.domain.host_pool import ENROLL_TOKEN_TTL_S, HOST_DRAINING, HOST_ONLINE
+from cloud_agent.domain.host_pool import (
+    ENROLL_TOKEN_TTL_S,
+    HOST_DRAINING,
+    HOST_ONLINE,
+    ForceReason,
+)
 from cloud_agent.schemas.admin_hosts import (
     AcquireHostDrainFenceRequest,
     ListAgentRunnerHostsResponse,
@@ -43,6 +48,7 @@ from cloud_agent.schemas.capacity_protocol import (
     history_point_grid,
 )
 from cloud_agent.schemas.hosts import IssueHostEnrollTokenRequest, IssueHostEnrollTokenResponse
+from cloud_agent.storage.assembly import Storage  # noqa: TC001 — FastAPI resolves _PoolChange's.
 from cloud_agent_shared.sandbox_archive_settings import (
     SandboxArchivePolicy,
     SandboxArchivePolicyError,
@@ -52,19 +58,7 @@ from cloud_agent_shared.sandbox_archive_settings import (
 if TYPE_CHECKING:
     from collections.abc import Awaitable
 
-    from cloud_agent.ports import (
-        AuditRepository,
-        HostCapacityRepository,
-        HostPoolRepository,
-    )
-
-
-class _AdminHostsStorage(Protocol):
-    """The capabilities this module's handlers reach the store for."""
-
-    audit: AuditRepository
-    host_capacity: HostCapacityRepository
-    host_pool: HostPoolRepository
+    from cloud_agent.ports import HostPoolRepository
 
 
 router = admin_router("/admin")
@@ -89,7 +83,7 @@ class _PoolChange:
         self,
         request: Request,
         actor: str = Depends(verify_admin_access),
-        store: _AdminHostsStorage | None = Depends(get_storage),
+        store: Storage | None = Depends(get_storage),
     ) -> None:
         self._request = request
         self._store = store
@@ -114,7 +108,7 @@ class _PoolChange:
 
 @router.get("/agent/runner-hosts", response_model=ListAgentRunnerHostsResponse)
 async def list_agent_runner_hosts(
-    store: _AdminHostsStorage | None = Depends(get_storage),
+    store: Storage | None = Depends(get_storage),
 ) -> ListAgentRunnerHostsResponse:
     """List every machine in the agent runner pool, and the pinned one."""
     return await pool_snapshot(require_store(store).host_pool)
@@ -168,7 +162,7 @@ async def set_agent_host_settings(
 
 @router.get("/agent/sandbox-archive-settings", response_model=SandboxArchiveSettingsResponse)
 async def get_sandbox_archive_settings(
-    store: _AdminHostsStorage | None = Depends(get_storage),
+    store: Storage | None = Depends(get_storage),
 ) -> SandboxArchiveSettingsResponse:
     """Read the one database-backed archive policy shared by every host."""
     values = await require_store(store).host_pool.sandbox_archive_settings()
@@ -324,6 +318,15 @@ async def remove_agent_runner_host(
             "instead of waiting for them."
         ),
     ),
+    reason: ForceReason | None = Query(
+        None,
+        description=(
+            "Why `force` ends them: `gone` for a host that has neither registered nor reported "
+            "for 10 minutes, `now` while its removal is under way, `deployment` while a "
+            "deployment holds it. 409 refuses it when that does not hold. Without a reason, one "
+            "of the first two must."
+        ),
+    ),
     allow_unmoved: bool = Query(
         False,
         description="Leave sandboxes that cannot move on the host; otherwise 409 refuses it.",
@@ -340,11 +343,17 @@ async def remove_agent_runner_host(
     LOST, not replayed. The row survives, disabled, for the attempts that name it.
     """
     deferred = await _apply(
-        change.commands.remove(host=host, force=force, allow_unmoved=allow_unmoved)
+        change.commands.remove(host=host, force=force, reason=reason, allow_unmoved=allow_unmoved)
     )
     await change.record_change(
         "agent.runner_host.remove",
-        {"host": host, "force": force, "allow_unmoved": allow_unmoved, "deferred": deferred},
+        {
+            "host": host,
+            "force": force,
+            "reason": reason if force else None,
+            "allow_unmoved": allow_unmoved,
+            "deferred": deferred,
+        },
     )
     return await pool_snapshot(change.pool)
 
@@ -377,7 +386,7 @@ async def get_agent_runner_host_capacity_history(
         alias="range",
         description="How far back to read: 1h, 6h or 24h.",
     ),
-    store: _AdminHostsStorage | None = Depends(get_storage),
+    store: Storage | None = Depends(get_storage),
 ) -> AgentHostCapacityHistoryResponse:
     """Read one host's stored CPU and memory history, of its current epoch only.
 

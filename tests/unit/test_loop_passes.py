@@ -174,7 +174,7 @@ async def test_a_reaper_step_that_never_ends_is_cut_off_and_the_next_ones_run(
     bench: _Bench, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     monkeypatch.setattr(attempts, "REAP_PASS_DEADLINE_S", 0.01)
-    monkeypatch.setattr(attempts, "_reap_offline_hosts", lambda _store: _hangs())
+    monkeypatch.setattr(attempts, "_reap_offline_hosts", lambda *_args: _hangs())
     purged = asyncio.Event()
 
     async def purge(_store: Any) -> None:
@@ -323,7 +323,7 @@ def _capacity(work: Callable[[], Awaitable[None]]) -> Coroutine[Any, Any, None]:
         await work()
         return 0
 
-    store: Any = SimpleNamespace(prune_capacity_history=prune)
+    store: Any = SimpleNamespace(host_capacity=SimpleNamespace(prune_capacity_history=prune))
     return capacity_history.prune_host_capacity_history(store, interval_seconds=0.001)
 
 

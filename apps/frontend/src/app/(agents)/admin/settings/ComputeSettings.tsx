@@ -174,7 +174,7 @@ export default function ComputeSettings({
             {setupSaved && (
               <p role="status" className="text-sm text-secondary">
                 Server setup is saved. Add servers under{' '}
-                <Link href="/admin/hosts" className="underline underline-offset-2">
+                <Link href="/admin/servers" className="underline underline-offset-2">
                   Admin → Servers
                 </Link>
                 .

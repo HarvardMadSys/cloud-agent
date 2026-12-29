@@ -8,9 +8,9 @@ one typed ``X | Omitted`` is left out rather than sent as null.
 from __future__ import annotations
 
 from datetime import datetime  # noqa: TC003 — Pydantic resolves annotations at runtime.
-from typing import Any, Literal
+from typing import Annotated, Any, Literal
 
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 from pydantic.json_schema import SkipJsonSchema
 
 from cloud_agent.domain.compute import (
@@ -28,6 +28,13 @@ from cloud_agent.schemas.compute import (
 AcquisitionMode = Literal["attach", "provision"]
 #: Left out of a response, never sent as null.
 Omitted = SkipJsonSchema[None]
+ComputeDefaultsRevision = Annotated[
+    int,
+    Field(
+        description="Raised by one with each change of a provider's defaults, the SSH key or the "
+        "Server setup values."
+    ),
+]
 
 
 class ComputeBlockedReason(BaseModel):
@@ -88,6 +95,7 @@ class ComputeProfileName(BaseModel):
 class ComputeCatalog(BaseModel):
     """The providers, ready server setups and the SSH key every server signs in with."""
 
+    revision: ComputeDefaultsRevision
     providers: list[ComputeProvider]
     deployment_profiles: list[ComputeProfileName]
     secret_store_configured: bool
@@ -180,6 +188,7 @@ class ComputeAutomaticSetupStatus(BaseModel):
     ``pending_request_id`` after.
     """
 
+    revision: ComputeDefaultsRevision
     available: bool
     deployment_sha: str | None
     blocked_reasons: list[ComputeBlockedReason]
@@ -197,18 +206,21 @@ class ComputeAutomaticSetupResponse(BaseModel):
 class ComputeSignInKey(BaseModel):
     """The SSH key every server and Server setup's machine sign in with."""
 
+    revision: ComputeDefaultsRevision
     ssh_connection_id: str
 
 
 class CloudLabDefaultsResponse(BaseModel):
     """Every saved CloudLab default."""
 
+    revision: ComputeDefaultsRevision
     defaults: CloudLabDefaults
 
 
 class ChameleonDefaultsResponse(BaseModel):
     """Every saved Chameleon default."""
 
+    revision: ComputeDefaultsRevision
     defaults: ChameleonDefaults
 
 

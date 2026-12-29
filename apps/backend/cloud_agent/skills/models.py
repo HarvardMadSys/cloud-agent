@@ -7,6 +7,7 @@ from typing import Any, Literal
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
+from cloud_agent.domain.errors import Refused
 from cloud_agent.settings import integer_setting
 
 MAX_SKILL_BYTES = 64 * 1024
@@ -49,12 +50,18 @@ def skill_size_label(size: int) -> str:
     return f"{size / 1024:g} KB" if size >= 1024 else f"{size} bytes"
 
 
-class SkillError(ValueError):
+class SkillError(Refused):
     """An invalid skill, selection, or import the owner can correct."""
 
+    def __init__(self, message: str) -> None:
+        super().__init__("invalid", "invalid_skill", message)
 
-class SkillConflict(SkillError):
+
+class SkillConflict(Refused):
     """A duplicate name or a write made against an older revision."""
+
+    def __init__(self, message: str) -> None:
+        super().__init__("conflict", "skill_conflict", message)
 
 
 class SkillContent(BaseModel):

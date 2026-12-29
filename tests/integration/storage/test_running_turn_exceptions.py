@@ -137,7 +137,6 @@ async def test_a_removed_exception_puts_the_deployments_cap_back(job_pool, job_s
             job_id=claim["id"],
             attempt_id=claim["attempt_id"],
             lease_generation=claim["lease_generation"],
-            from_states=("running",),
             to_state="succeeded",
         )
     assert await _claim(job_store, default=1) is not None

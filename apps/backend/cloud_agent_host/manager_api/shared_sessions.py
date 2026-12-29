@@ -12,6 +12,7 @@ from fastapi import HTTPException, Query, Request
 from cloud_agent_host.container.sandbox import SandboxError
 from cloud_agent_host.drivers import DriverError
 from cloud_agent_host.logging_utils import get_logger
+from cloud_agent_host.manager_api.calls import _Underway
 from cloud_agent_host.manager_api.context import (
     fork_error_detail,
     shared_manifest,
@@ -31,6 +32,7 @@ from cloud_agent_host.manager_api.models import (  # noqa: TC001 — FastAPI res
     SharedSandboxAcquireRequest,
     SharedSandboxIdentityRequest,
     SharedStopTurnRequest,
+    SharedUnusedRequest,
 )
 from cloud_agent_host.manager_api.routing import route, serves
 from cloud_agent_host.resident_launch_config import resident_launch
@@ -78,8 +80,10 @@ from cloud_agent_shared.contract.manager_members import (
     SignInWait,
 )
 from cloud_agent_shared.fork_prompt import ForkPrompt
+from cloud_agent_shared.host_loops import SANDBOX_MANAGER_LOOPS
 from cloud_agent_shared.interrupted_runs import NumberedTurns
 from cloud_agent_shared.kept_logins import encode_login
+from cloud_agent_shared.log_context import carry
 from cloud_agent_shared.sandbox_manager_wire import member_manifest
 from cloud_agent_shared.secret_redaction import merged_secrets
 
@@ -100,6 +104,7 @@ class SharedSessionRoutes:
 
     def __init__(self, context: ManagerContext) -> None:
         self._context = context
+        self._acquiring = _Underway()
 
     @route("POST", "/shared-sandboxes/{thread_id}/acquire")
     async def acquire_shared_chat_sandbox(
@@ -114,7 +119,7 @@ class SharedSessionRoutes:
         try:
             lease = await self._context.endpoint_calls.run_on(
                 self._context.archive_pool if loads_image else self._context.container_pool,
-                owner.acquire,
+                self._acquiring.tracked(thread_id, owner.acquire),
                 shared_spec(body),
                 thread_id=thread_id,
                 owner=body.owner,
@@ -463,6 +468,22 @@ class SharedSessionRoutes:
         )
         return MemberState.model_construct(**asdict(descriptor))
 
+    @route("POST", "/shared-sandboxes/{thread_id}/unused")
+    async def require_unmade_sandbox(
+        self, thread_id: str, body: SharedUnusedRequest
+    ) -> dict[str, Any]:
+        """Say that this host has no container of a sandbox and makes none; busy otherwise."""
+        # A request whose caller gave up may still wait for its thread here.
+        if thread_id in self._acquiring or not await self._context.supervisor_call(
+            lambda owner: owner.admin_deletion_target_absent(
+                thread_id, sandbox_id=body.sandbox_id, container_id=None
+            ),
+            SandboxError,
+            executor=self._context.container_pool,
+        ):
+            raise HTTPException(status_code=409, detail="the sandbox was made, or still may be")
+        return {"ok": True}
+
     @route("POST", "/shared-sandboxes/{thread_id}/fork")
     async def fork_shared_chat_session(
         self, thread_id: str, body: SharedForkRequest
@@ -585,7 +606,7 @@ class SharedSessionRoutes:
             row["checkpoint"] = None if receipt is None else receipt.as_dict()
         aside = (
             await asyncio.get_running_loop().run_in_executor(
-                pool, self._context.deletion_backup.aside.rows
+                pool, carry(self._context.deletion_backup.aside.rows)
             )
             if thread_id is None
             else []
@@ -594,4 +615,5 @@ class SharedSessionRoutes:
             sandboxes=[_listed(row) for row in rows],
             unreadable=[UnreadableContainer.model_construct(**asdict(item)) for item in unreadable],
             aside=[AsideContainer.model_construct(**item) for item in aside],
+            loops=self._context.loops.report(SANDBOX_MANAGER_LOOPS),
         )

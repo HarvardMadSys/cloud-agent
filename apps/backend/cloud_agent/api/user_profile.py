@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from typing import TYPE_CHECKING, Any, ClassVar, Protocol
+from typing import TYPE_CHECKING, Any, ClassVar
 
 from fastapi import APIRouter, Depends, HTTPException
 from fastapi.exceptions import RequestValidationError
@@ -26,8 +26,8 @@ from cloud_agent.profile.user_profile import (
 )
 
 if TYPE_CHECKING:
-    from cloud_agent.ports.user_profile import UserProfileRepository
     from cloud_agent.schemas.user_profile import ProfileView
+    from cloud_agent.storage.assembly import Storage
 
 #: The type of the 422 that refuses the picture, and nothing else.
 IMAGE_REFUSED = "invalid_profile_image"
@@ -63,12 +63,6 @@ class _SaveProfileRoute(_ProfileRoute, AdmittedBodyRoute):
 router = APIRouter(prefix="/v1/agent/profile", tags=["profile"], route_class=_ProfileRoute)
 
 
-class _ProfileStorage(Protocol):
-    """The profile surface reaches only its owner's display-profile repository."""
-
-    user_profile: UserProfileRepository
-
-
 def _response(saved: ProfileView, *, user_id: str, email: str) -> ProfileResponse:
     """Answer with the saved fields, the email and the account's fixed companion."""
     return ProfileResponse(
@@ -90,7 +84,7 @@ async def _email(owners: LocalOwnerDirectory, user_id: str) -> str:
 @router.get("", response_model=ProfileResponse)
 async def read_profile(
     user: dict[str, Any] = Depends(require_agent_owner),
-    store: _ProfileStorage | None = Depends(get_storage),
+    store: Storage | None = Depends(get_storage),
     owners: LocalOwnerDirectory = Depends(get_owner_directory),
 ) -> ProfileResponse:
     """Read the signed-in owner's display profile and current account email."""
@@ -102,7 +96,7 @@ async def read_profile(
 async def save_profile(
     body: UpdateProfile,
     user: dict[str, Any] = Depends(require_agent_owner),
-    store: _ProfileStorage | None = Depends(get_storage),
+    store: Storage | None = Depends(get_storage),
     owners: LocalOwnerDirectory = Depends(get_owner_directory),
 ) -> ProfileResponse:
     """Persist names and a sanitized picture at the profile revision the owner read."""

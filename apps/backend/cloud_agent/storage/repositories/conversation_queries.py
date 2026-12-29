@@ -8,7 +8,7 @@ from cloud_agent.domain.cursors import cursor_scope, decode_cursor, encode_curso
 from cloud_agent.domain.execution import ATTEMPT_ABORTED
 from cloud_agent.domain.read_receipts import READ_RECEIPT_BATCH_SIZE
 from cloud_agent.domain.sandbox_group import GroupState, sql_list
-from cloud_agent.domain.thread_history import THREAD_PAGE_SIZE
+from cloud_agent.domain.thread_history import SIDE_CHAT_MESSAGE_CHARS, THREAD_PAGE_SIZE
 from cloud_agent.ports.conversation_queries import ConversationQueries
 from cloud_agent.storage._sql.jobs import (
     CONVERSATION_STATE_SQL,
@@ -694,6 +694,41 @@ class PostgresConversationQueries(ConversationQueries):
                 else None
             ),
         }
+
+    @override
+    async def list_side_chats(self, *, thread_id: str, user_id: str) -> list[dict[str, Any]] | None:
+        async with self._pool.acquire() as conn:
+            if not await conn.fetchval(
+                "SELECT 1 FROM agent_threads WHERE id = $1 AND user_id = $2 AND deleted_at IS NULL",
+                thread_id,
+                user_id,
+            ):
+                return None
+            rows = await conn.fetch(
+                """
+                SELECT t.id AS thread_id, latest.id AS job_id, latest.state,
+                       own.first_message, m.sandbox_id, m.fork_anchor_job_id,
+                       GREATEST(t.created_at, t.last_activity_at) AS last_activity_at
+                FROM agent_threads t
+                JOIN LATERAL (
+                    SELECT j.id, j.state FROM agent_jobs j
+                    WHERE j.thread_id = t.id ORDER BY j.turn_no DESC LIMIT 1
+                ) latest ON TRUE
+                LEFT JOIN LATERAL (
+                    SELECT left(j.task_prompt, $3) AS first_message FROM agent_jobs j
+                    WHERE j.thread_id = t.id AND j.fork_source_job_id IS NULL
+                      AND j.turn_source = 'human'
+                    ORDER BY j.turn_no LIMIT 1
+                ) own ON TRUE
+                LEFT JOIN agent_thread_sandbox_memberships m ON m.thread_id = t.id
+                WHERE t.side_chat_of = $1 AND t.user_id = $2 AND t.deleted_at IS NULL
+                ORDER BY last_activity_at DESC, t.id
+                """,
+                thread_id,
+                user_id,
+                SIDE_CHAT_MESSAGE_CHARS,
+            )
+        return [dict(row) for row in rows]
 
     @override
     async def get_thread(self, thread_id: str) -> dict[str, Any] | None:

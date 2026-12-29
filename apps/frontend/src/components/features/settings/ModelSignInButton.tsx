@@ -1,5 +1,6 @@
 'use client';
 
+import { Button } from '@/components/ui/Button';
 import { ErrorText } from '@/components/ui/ErrorText';
 import { useEffect, useRef, useState } from 'react';
 import { useT } from '@/components/providers';
@@ -28,12 +29,10 @@ import type { ConnectionList } from './useConnectionList';
 export function ModelSignInButton({
   offer,
   page,
-  className = 'ui-button ui-button-primary',
 }: {
   offer: ModelSignInOffer;
   /** The page whose list the offer is from: a press acts on that list as it is now. */
   page?: ConnectionList;
-  className?: string;
 }) {
   const t = useT();
   const [busy, setBusy] = useState(false);
@@ -109,19 +108,15 @@ export function ModelSignInButton({
 
   return (
     <div className="min-w-0 space-y-2">
-      {/* aria-disabled, not disabled, so the button just pressed keeps focus. */}
-      <button
+      <Button
         ref={button}
-        type="button"
-        className={`${className} inline-flex max-w-full items-center whitespace-normal ui-button-held`}
-        aria-disabled={busy}
-        aria-busy={busy}
-        onClick={() => {
-          if (!busy) void press();
-        }}
+        look="primary"
+        className="inline-flex max-w-full items-center whitespace-normal"
+        busy={busy}
+        onClick={() => void press()}
       >
         {label}
-      </button>
+      </Button>
       {error ? (
         <ErrorText role="alert" className="text-sm">
           {say(t, error)}
@@ -167,7 +162,7 @@ export function ModelSignInCard({
           offer.creates_account ? undefined : t('modelSignIn.description', { name: offer.name })
         }
       >
-        <ModelSignInButton offer={offer} page={page} className="ui-button ui-button-primary" />
+        <ModelSignInButton offer={offer} page={page} />
       </SettingsRow>
     </SettingsGroup>
   );

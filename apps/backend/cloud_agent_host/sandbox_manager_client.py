@@ -7,7 +7,7 @@ import json
 import os
 import threading
 from dataclasses import asdict, dataclass
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any, NamedTuple
 from urllib.parse import quote
 
 import httpx
@@ -15,7 +15,7 @@ from pydantic import ValidationError
 
 from cloud_agent_host.bounded_output import MAX_PROTOCOL_LINE_BYTES, protocol_lines
 from cloud_agent_host.logging_utils import get_logger
-from cloud_agent_host.manager_api.models import SharedTurnRequest
+from cloud_agent_host.manager_api.models import SharedTurnRequest, SharedUnusedRequest
 from cloud_agent_host.session_lifecycle import (
     CHECKPOINT_VALID_HEADER,
     CONFLICT_HEADER,
@@ -31,6 +31,7 @@ from cloud_agent_host.session_lifecycle import (
     resident_start_timeout_s,
 )
 from cloud_agent_host.shared_client import SharedClient
+from cloud_agent_shared import log_context
 from cloud_agent_shared.contract.call import REFUSAL_HEADER, NoFields
 from cloud_agent_shared.contract.manager_host import (
     APPLY_ARCHIVE_SETTINGS,
@@ -74,6 +75,7 @@ from cloud_agent_shared.contract.manager_snapshots import (
 )
 from cloud_agent_shared.environment import environment_payload
 from cloud_agent_shared.errors import SandboxError
+from cloud_agent_shared.host_loops import HostLoopReport, read_loop_report
 from cloud_agent_shared.subscription_models import listed_models
 
 if TYPE_CHECKING:
@@ -160,9 +162,21 @@ class SandboxManagerError(RuntimeError):
         return self.status_code == 503 and self.message in (MANAGER_NOT_READY, MANAGER_STOPPING)
 
     @property
+    def not_begun(self) -> bool:
+        """The manager did nothing of the request: it was not reached, or serves no chat."""
+        if isinstance(self.__cause__, (httpx.ConnectError, httpx.ConnectTimeout)):
+            return True
+        return self.__cause__ is None and self.not_served
+
+    @property
     def activation_unknown(self) -> bool:
         """The manager restarted since the activation, and serves chats but does not know it."""
         return self.refusal == ACTIVATION_UNKNOWN or self.conflict == ACTIVATION_UNKNOWN.code
+
+    @property
+    def never_sent(self) -> bool:
+        """The connection was refused, so the manager heard nothing of the request."""
+        return isinstance(self.__cause__, httpx.ConnectError)
 
 
 #: Where a FastAPI validation error says a field came from; dropped from the field path.
@@ -300,6 +314,19 @@ _SANDBOX_MANAGER_LIMITS = httpx.Limits(
 _SUPERVISOR = "shared Session Supervisor"
 
 
+def _name_its_work(request: httpx.Request) -> None:
+    """Give the sandbox manager the ids of the work this request belongs to, for its log."""
+    request.headers.update(log_context.request_headers())
+
+
+class HostObservation(NamedTuple):
+    """What the sandbox manager says of its host."""
+
+    sandboxes: list[dict[str, Any]]
+    #: Empty from a sandbox manager that does not report its loops.
+    loops: HostLoopReport
+
+
 class SandboxManagerClient:
     """Use the sandbox manager credential without ever exposing it to a chat container."""
 
@@ -309,6 +336,7 @@ class SandboxManagerClient:
             timeout=timeout,
             headers={"X-Agent-Workspace-Token": token},
             limits=_SANDBOX_MANAGER_LIMITS,
+            event_hooks={"request": [_name_its_work]},
         )
 
     def ready(self) -> bool:
@@ -564,10 +592,15 @@ class SandboxManagerClient:
         return status.model_dump(exclude_unset=True)
 
     def list(self) -> builtins.list[dict[str, Any]]:
-        """Observe every retained container owned by this host's sandbox manager.
+        """Observe every retained container owned by this host's sandbox manager."""
+        return self.observe().sandboxes
+
+    def observe(self) -> HostObservation:
+        """Every retained container, as :meth:`list`, and how the sandbox manager's loops do.
 
         A row that breaks its type is left out, for that sandbox alone to go unobserved: a refused
-        listing would stop the idle stops, checkpoints and incidents of the whole host.
+        listing would stop the idle stops, checkpoints and incidents of the whole host. So is a
+        loop or an age that :func:`read_loop_report` does not take.
         """
         service = "chat Session Supervisor"
         body = self._ask(
@@ -579,7 +612,7 @@ class SandboxManagerClient:
         rows = body.get("sandboxes")
         if not isinstance(rows, list) or not all(isinstance(row, dict) for row in rows):
             raise SandboxManagerError(502, f"{service} returned invalid data")
-        return _usable_rows(rows)
+        return HostObservation(_usable_rows(rows), read_loop_report(body.get("loops")))
 
     def confirm_incidents(self, confirmed: dict[str, builtins.list[str]]) -> None:
         """Tell the sandbox manager which incident rows the control plane stored."""
@@ -940,6 +973,11 @@ class SandboxManagerClient:
             # The caller's turn waits for it. The manager goes on without the caller.
             timeout=_FULL_STOP_TIMEOUT_S,
         )
+
+    def require_unmade_sandbox(self, thread_id: str, *, sandbox_id: str) -> None:
+        """Raise unless this host has no container of a chat's sandbox and makes none."""
+        body = SharedUnusedRequest.model_construct(sandbox_id=sandbox_id)
+        self._shared_request(thread_id, "unused", _body(body), timeout=60.0)
 
 
 def sandbox_manager_from_env(*, timeout: float = 180) -> SandboxManagerClient:

@@ -6,6 +6,7 @@ import re
 from dataclasses import dataclass
 from typing import TYPE_CHECKING
 
+from cloud_agent.domain.errors import Refused
 from cloud_agent.domain.source_control import REPO_PATTERN
 
 if TYPE_CHECKING:
@@ -22,24 +23,33 @@ _MOUNT_RE = re.compile(MOUNT_PATH_PATTERN)
 _UNSAFE_LEADING_RE = re.compile(r"^[^A-Za-z0-9]+")
 
 
-class ProjectNotFound(Exception):
+class ProjectNotFound(Refused):
     """No active named project with this id belongs to the caller."""
 
+    def __init__(self, message: str = "Project not found.") -> None:
+        super().__init__("not_found", "project_not_found", message)
 
-class ProjectNameTaken(Exception):
+
+class ProjectNameTaken(Refused):
     """The caller already has an active named project with this name."""
 
+    def __init__(self, message: str) -> None:
+        super().__init__("conflict", "project_name_taken", message)
 
-class ProjectConflict(Exception):
+
+class ProjectConflict(Refused):
     """The project's revision moved since the caller read it."""
 
     def __init__(self, message: str, *, current_revision: int | None = None) -> None:
-        super().__init__(message)
+        super().__init__("conflict", "project_conflict", message)
         self.current_revision = current_revision
 
 
-class ProjectInvalid(ValueError):
+class ProjectInvalid(Refused):
     """A project's name, repository list or mount alias violates domain bounds."""
+
+    def __init__(self, message: str) -> None:
+        super().__init__("invalid", "invalid_project", message)
 
 
 @dataclass(frozen=True, slots=True)

@@ -31,6 +31,7 @@ from cloud_agent.api.deps import get_owner_directory, get_storage
 from cloud_agent.application import (
     model_connection_check as check,
     model_connection_save as save,
+    owner_model_connections as owned,
     session_fork,
 )
 from cloud_agent.application.follow_ups import prepare_follow_up
@@ -844,7 +845,7 @@ class _Listing:
 @pytest.fixture
 def listing(monkeypatch) -> _Listing:
     fake = _Listing()
-    monkeypatch.setattr(api, "discover_models", fake)
+    monkeypatch.setattr(owned, "discover_models", fake)
     return fake
 
 

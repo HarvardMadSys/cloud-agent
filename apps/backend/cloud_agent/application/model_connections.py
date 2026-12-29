@@ -33,7 +33,7 @@ from cloud_agent.crypto.credential_cipher import (
 )
 from cloud_agent.crypto.domain_cipher import settings_root_key
 from cloud_agent.domain.errors import RefusalKind, Refused, Unavailable
-from cloud_agent.domain.execution import FAILED, RUNNING
+from cloud_agent.domain.execution import FAILED, LeaseLost
 from cloud_agent.domain.model_connections import (
     PROVIDED_MODEL_REASONS,
     ModelConnectionUnusable,
@@ -387,9 +387,7 @@ async def claim_model_connection(
         await store.attempt_commands.release_claim(**fence, retry_after_seconds=30)
         raise waiting from None
     except ModelConnectionUnusable as exc:
-        await store.attempt_commands.transition(
-            **fence, from_states=(RUNNING,), to_state=FAILED, detail=str(exc)
-        )
+        await store.attempt_commands.transition(**fence, to_state=FAILED, detail=str(exc))
         logger.warning(
             "agent_job_model_connection_unusable",
             extra={
@@ -435,7 +433,7 @@ async def connection_residency_credential(
     return access
 
 
-class ResidencyGone(Exception):
+class ResidencyGone(LeaseLost):
     """The new residency was released before its connection was bound to it."""
 
 
@@ -474,7 +472,6 @@ async def residency_credential(
             job_id=fence["job_id"],
             attempt_id=fence["attempt_id"],
             lease_generation=fence["lease_generation"],
-            from_states=(RUNNING,),
             to_state=FAILED,
             detail=str(exc),
         )

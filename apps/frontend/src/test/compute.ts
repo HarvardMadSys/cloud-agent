@@ -108,10 +108,9 @@ export function passingCheck(overrides: Partial<ServerCheck> = {}): ServerCheck 
   };
 }
 
-/** Tick the box and type the server's `name`, in `scope`. */
-export function confirmServerRemoval(scope: HTMLElement, name: string) {
-  fireEvent.click(within(scope).getByRole('checkbox', { name: /I confirm permanent removal/ }));
-  fireEvent.change(within(scope).getByLabelText('Type the server name to confirm'), {
+/** Types the `name` that a dialog asks for before it takes a server away. */
+export function typeServerName(scope: HTMLElement, name: string) {
+  fireEvent.change(within(scope).getByLabelText(`Type ${name} to confirm`), {
     target: { value: name },
   });
 }

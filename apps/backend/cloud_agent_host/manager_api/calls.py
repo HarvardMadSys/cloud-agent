@@ -5,12 +5,14 @@ from __future__ import annotations
 import asyncio
 import functools
 import threading
+from collections import Counter
 from typing import TYPE_CHECKING, Any
 
 from fastapi import HTTPException
 from fastapi.responses import StreamingResponse
 
 from cloud_agent_host.session_lifecycle import MANAGER_STOPPING, SessionLeaseLost
+from cloud_agent_shared.log_context import carry
 
 if TYPE_CHECKING:
     from collections.abc import AsyncIterator, Awaitable, Callable
@@ -50,7 +52,9 @@ class _EndpointLifecycleCalls:
         async with self._lock:
             if not self._accepting:
                 raise HTTPException(status_code=503, detail=MANAGER_STOPPING)
-            future = loop.run_in_executor(executor, functools.partial(function, *args, **kwargs))
+            future = loop.run_in_executor(
+                executor, carry(functools.partial(function, *args, **kwargs))
+            )
             self._calls.add(future)
             future.add_done_callback(self._call_finished)
         # A cancelled request must not detach a running call from shutdown's ownership.
@@ -151,6 +155,34 @@ class _EndingStreamingResponse(StreamingResponse):
             await super().__call__(scope, receive, send)
         finally:
             await self._on_end()
+
+
+class _Underway:
+    """The names that calls work for, from their arrival until their work has really ended."""
+
+    def __init__(self) -> None:
+        self._lock = threading.Lock()
+        self._calls: Counter[str] = Counter()
+
+    def __contains__(self, name: str) -> bool:
+        with self._lock:
+            return self._calls[name] > 0
+
+    def tracked(self, name: str, function: Callable[..., Any]) -> Callable[..., Any]:
+        """Count ``function`` from now on, as it may wait for a thread, until it has run."""
+        with self._lock:
+            self._calls[name] += 1
+
+        def run(*args: Any, **kwargs: Any) -> Any:
+            try:
+                return function(*args, **kwargs)
+            finally:
+                with self._lock:
+                    self._calls[name] -= 1
+                    if not self._calls[name]:
+                        del self._calls[name]
+
+        return run
 
 
 class _CommandSlots:

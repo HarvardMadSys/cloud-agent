@@ -255,6 +255,14 @@ ROUTES: tuple[tuple[str, str, str, str, str | None, tuple[str, ...]], ...] = (
     ),
     (
         "POST",
+        "/shared-sandboxes/{thread_id}/unused",
+        "require_unmade_sandbox",
+        _ANY,
+        "SharedUnusedRequest",
+        (),
+    ),
+    (
+        "POST",
         "/shared-sandboxes/{thread_id}/admin-delete/prepare",
         "prepare_sandbox_archive",
         _ANY,
