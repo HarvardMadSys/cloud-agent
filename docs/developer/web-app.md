@@ -45,15 +45,15 @@ these that holds.
 | Mark | Meaning |
 |---|---|
 | Amber, an exclamation mark | The run waits for its owner: an answer to a question, or a sign-in |
-| Grey, turning | Running |
+| Blue, turning | Running |
 | Grey, a clock's hands | Queued |
 | Red, a cross | The latest turn failed |
-| Blue, a check | An unread result |
+| Green, a check | An unread result |
 
 All are one 14px circle with one line in it, in the 1.2px outline of the
-sidebar's other icons (`StatusGlyph.tsx`). A mark has a colour where the owner
-has something to do or read, and is grey while the task goes on by itself.
-Each has its own line, so none depends on colour alone. A turn that is done
+sidebar's other icons (`StatusGlyph.tsx`). Each colour is that of the
+state everywhere: blue at work, green done, amber waiting for the reader, red
+failed. Each has its own line, so none depends on colour alone. A turn that is done
 has no mark once it is read, and one that was stopped has none, since they ask
 for nothing. The mark's
 label says the rest: whether the result is unread, the state and when the

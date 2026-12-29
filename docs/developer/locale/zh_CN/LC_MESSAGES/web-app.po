@@ -112,8 +112,8 @@ msgid "The run waits for its owner: an answer to a question, or a sign-in"
 msgstr "运行在等待所有者：回答一个问题，或者登录"
 
 #: ../developer/web-app.md
-msgid "Grey, turning"
-msgstr "灰色，旋转"
+msgid "Blue, turning"
+msgstr "蓝色，旋转"
 
 #: ../developer/web-app.md
 msgid "Running"
@@ -136,8 +136,8 @@ msgid "The latest turn failed"
 msgstr "最新一轮失败"
 
 #: ../developer/web-app.md
-msgid "Blue, a check"
-msgstr "蓝色，对勾"
+msgid "Green, a check"
+msgstr "绿色，对勾"
 
 #: ../developer/web-app.md
 msgid "An unread result"
@@ -146,9 +146,9 @@ msgstr "有未读结果"
 #: ../developer/web-app.md:53
 msgid ""
 "All are one 14px circle with one line in it, in the 1.2px outline of the "
-"sidebar's other icons (`StatusGlyph.tsx`). A mark has a colour where the "
-"owner has something to do or read, and is grey while the task goes on by "
-"itself. Each has its own line, so none depends on colour alone. A turn "
+"sidebar's other icons (`StatusGlyph.tsx`). Each colour is that "
+"of the state everywhere: blue at work, green done, amber waiting for the "
+"reader, red failed. Each has its own line, so none depends on colour alone. A turn "
 "that is done has no mark once it is read, and one that was stopped has "
 "none, since they ask for nothing. The mark's label says the rest: whether"
 " the result is unread, the state and when the conversation last moved, "
@@ -162,7 +162,7 @@ msgid ""
 " as running."
 msgstr ""
 "所有标记都是同样大小的 14px 圆，里面有一条线，线宽 "
-"1.2px，与侧边栏的其他图标一致（`StatusGlyph.tsx`）。所有者有事要做或有内容要读时，标记才有颜色；任务自己在进行时，标记是灰色。每个标记里的线各不相同，所以不会只靠颜色区分。已完成的轮次在已读之后没有标记，被停止的轮次也没有，因为它们不需要任何处理。标记的标签写明其余信息：结果是否未读、状态，以及对话最近一次变化的时间，例如“有未读结果。已完成"
+"1.2px，与侧边栏的其他图标一致（`StatusGlyph.tsx`）。每种颜色在各处表示同一状态：蓝色为进行中，绿色为已完成，琥珀色为等待读者，红色为失败。每个标记里的线各不相同，所以不会只靠颜色区分。已完成的轮次在已读之后没有标记，被停止的轮次也没有，因为它们不需要任何处理。标记的标签写明其余信息：结果是否未读、状态，以及对话最近一次变化的时间，例如“有未读结果。已完成"
 " · "
 "3分钟前”。无论有没有标记，屏幕阅读器都会把它作为这一行链接的描述读出，它也是这一行提示文字的第二行（`ConversationStatusIcon.tsx`）。任务页面正在显示的对话，只要列表里还没有更新的一轮，它在侧边栏的那一行就读取页面上的这一轮，所以这一行的标记和页面同时显示运行结束（`shownRun.ts`）。列表一旦读到这一轮已经结束，就以列表的读数为准，所以页面的事件流卡住时，这一行也不会一直显示为运行中。"
 
