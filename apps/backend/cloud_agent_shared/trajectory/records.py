@@ -9,12 +9,14 @@ with a number below 0 is therefore refused by whoever stores it.
 
 from __future__ import annotations
 
+import json
+from collections.abc import Callable, Mapping
 from dataclasses import dataclass, field, fields
 from datetime import UTC, datetime
-from typing import TYPE_CHECKING, Any, Final, Literal, get_args
+from typing import Any, Final, Literal, get_args
 
 from cloud_agent_shared.event_payloads import flattened_event_payload
-from cloud_agent_shared.storable_text import finite_json, storable_json, storable_text
+from cloud_agent_shared.storable_text import storable_json, storable_text
 from cloud_agent_shared.trajectory.facts import (
     MAX_NAME_CHARS,
     Kind,
@@ -22,9 +24,6 @@ from cloud_agent_shared.trajectory.facts import (
     is_integer,
     known_facts,
 )
-
-if TYPE_CHECKING:
-    from collections.abc import Callable, Mapping
 
 #: How a span ended.
 type Ending = Literal["done", "failed", "stopped"]
@@ -49,31 +48,15 @@ def _need(holds: bool, rule: str) -> None:
         raise InvalidRecordError(rule)
 
 
-def _need_moment(at: datetime) -> None:
+def _utc(at: datetime) -> datetime:
+    try:
+        moment = at.astimezone(UTC) if at.tzinfo is not None else None
+    except OverflowError:
+        moment = None
     # Postgres reads the last moment of the year 9999 as infinity.
-    _need(
-        at.tzinfo is not None and 1970 <= at.year < 9999, "a time names its zone and is plausible"
-    )
-
-
-def _need_length(duration_ms: int | None) -> None:
-    fits = duration_ms is None or is_count(duration_ms)
-    _need(fits, "a length is a whole number of milliseconds")
-
-
-def _settle(record: Open | Grow | Note | End) -> None:
-    """Refuse a record that cannot be, and bring the values of any other into their stored form.
-
-    A record is therefore equal to what is read back of it, whoever made it.
-    """
-    no_fits = is_integer(record.no) and abs(record.no) <= MAX_NO
-    _need(no_fits, "a span has a whole number of 32 bits")
-    if record.at is not None:
-        _need_moment(record.at)
-    for each in fields(record):
-        held = getattr(record, each.name)
-        if each.name in _STORED_FORMS and held is not None:
-            object.__setattr__(record, each.name, _STORED_FORMS[each.name](held))
+    if moment is None or not 1970 <= moment.year < 9999:
+        raise InvalidRecordError("a time names its zone and is plausible")
+    return moment
 
 
 def _name(held: str) -> str | None:
@@ -86,25 +69,44 @@ def _facts(held: Mapping[str, Any]) -> dict[str, Any]:
 
 
 def _content(held: Any) -> Any:
-    """A copy of ``held`` that Postgres and the API take.
+    """``held`` as JSON that Postgres and the API take.
 
     Text and numbers they refuse are replaced, and what nests too deep for them is its JSON text.
     """
     if isinstance(held, str):
         return storable_text(held)
     try:
-        return storable_json(finite_json(flattened_event_payload({"": held})[""]))
-    except RecursionError:
-        raise InvalidRecordError("a record nests too deep") from None
+        text = json.dumps(flattened_event_payload({"": held})[""])
+        return storable_json(json.loads(text, parse_constant=lambda _number: None))
+    except (TypeError, ValueError, RecursionError):
+        raise InvalidRecordError("an input or output is JSON") from None
 
 
+#: The form each field of a record is stored in.
 _STORED_FORMS: Final[Mapping[str, Callable[[Any], Any]]] = {
+    "at": _utc,
     "name": _name,
     "text": storable_text,
     "input": _content,
     "output": _content,
     "facts": _facts,
 }
+
+
+def _settle(record: Open | Grow | Note | End) -> None:
+    """Refuse a record that cannot be, and bring the values of any other into their stored form.
+
+    A record is therefore equal to what is read back of it, whoever made it. Only a number may
+    be written another way: Postgres keeps ``1e23`` as a whole number.
+    """
+    for each in fields(record):
+        held = getattr(record, each.name)
+        check = _CHECKS.get(each.name)
+        if held is None and each.default is None:
+            continue
+        _need(check is None or check(held), f"a record cannot have this {each.name}")
+        if each.name in _STORED_FORMS:
+            object.__setattr__(record, each.name, _STORED_FORMS[each.name](held))
 
 
 @dataclass(frozen=True, slots=True)
@@ -115,9 +117,9 @@ class Window:
     duration_ms: int
 
     def __post_init__(self) -> None:
-        """Refuse what :func:`read_record` would."""
-        _need_moment(self.started_at)
-        _need_length(self.duration_ms)
+        """See :func:`_settle`."""
+        object.__setattr__(self, "started_at", _utc(self.started_at))
+        _need(is_count(self.duration_ms), "a length is a whole number of milliseconds")
 
 
 @dataclass(frozen=True, slots=True, kw_only=True)
@@ -144,7 +146,6 @@ class Open:
         """See :func:`_settle`."""
         _settle(self)
         _need(self.no != ATTEMPT and self.kind != "attempt", "the attempt is open from the start")
-        _need_length(self.duration_ms)
         if self.no < ATTEMPT:
             uncaused = self.parent == ATTEMPT and self.agent is None
             _need(uncaused, "a span of the control plane is caused by nothing in the turn")
@@ -205,6 +206,7 @@ class End:
         """See :func:`_settle`."""
         _settle(self)
         _need(self.no != ATTEMPT, "the attempt itself is only noted on")
+        _need(self.state != "open", "a span cannot end open")
 
 
 type Record = Open | Grow | Note | End
@@ -217,9 +219,6 @@ _TYPES: Final[dict[str, type[Open | Grow | Note | End]]] = {
 }
 _NAMES: Final = {cls: name for name, cls in _TYPES.items()}
 _REQUIRED: Final = {"no", "kind", "text"}
-_KINDS: Final = get_args(Kind.__value__)
-_STATES: Final = get_args(State.__value__)
-_CLOCKS: Final = get_args(Clock.__value__)
 
 
 def write_record(record: Record) -> dict[str, Any]:
@@ -256,53 +255,45 @@ def read_record(value: Any) -> Record:
     known = {each.name for each in fields(cls)}
     if not given.keys() <= known or not (_REQUIRED & known) <= given.keys():
         raise InvalidRecordError("a record has fields it cannot have, or lacks one")
-    if cls is End and given.get("state") == "open":
-        raise InvalidRecordError("a span cannot end open")
-    for name, held in given.items():
-        try:
-            given[name] = _READERS[name](held) if name in _READERS else held
-        except (ValueError, TypeError, OverflowError):
-            raise InvalidRecordError(f"a record's {name} cannot be read") from None
+    if None in (held for name, held in given.items() if name not in ("input", "output")):
+        raise InvalidRecordError("a field that says nothing is left out")
+    if "at" in given:
+        given["at"] = _moment(given["at"])
+    if "window" in given:
+        given["window"] = _window(given["window"])
     return cls(**given)
 
 
-def _checked(check: Callable[[Any], bool]) -> Callable[[Any], Any]:
-    def read(held: Any) -> Any:
-        if not check(held):
-            raise ValueError
-        return held
-
-    return read
-
-
 def _moment(held: Any) -> datetime:
-    moment = datetime.fromisoformat(held)
-    if moment.tzinfo is None:
-        raise ValueError
-    return moment.astimezone(UTC)
+    try:
+        return datetime.fromisoformat(held)
+    except (TypeError, ValueError):
+        raise InvalidRecordError("a time is written as ISO 8601") from None
 
 
 def _window(held: Any) -> Window:
     if not isinstance(held, dict) or held.keys() != {"started_at", "duration_ms"}:
-        raise ValueError
-    if not is_count(held["duration_ms"]):
-        raise ValueError
+        raise InvalidRecordError("a window is a start and a length")
     return Window(_moment(held["started_at"]), held["duration_ms"])
 
 
-#: ``input`` and ``output`` are any JSON.
-_READERS: Final[dict[str, Callable[[Any], Any]]] = {
-    "no": _checked(is_integer),
-    "kind": _checked(lambda held: held in _KINDS),
-    "at": _moment,
-    "clock": _checked(lambda held: held in _CLOCKS),
-    "parent": _checked(is_count),
-    "agent": _checked(lambda held: is_count(held) and held > ATTEMPT),
-    "name": _checked(lambda held: isinstance(held, str)),
-    "state": _checked(lambda held: held in _STATES),
-    "duration_ms": _checked(is_count),
-    "text": _checked(lambda held: isinstance(held, str)),
-    "reset": _checked(lambda held: isinstance(held, bool)),
-    "window": _window,
-    "facts": _checked(lambda held: isinstance(held, dict)),
+def _one_of(words: tuple[str, ...]) -> Callable[[Any], bool]:
+    return lambda held: isinstance(held, str) and held in words
+
+
+#: What a field must be. ``input`` and ``output`` are any JSON, which their stored form checks.
+_CHECKS: Final[Mapping[str, Callable[[Any], bool]]] = {
+    "no": lambda held: is_integer(held) and abs(held) <= MAX_NO,
+    "kind": _one_of(get_args(Kind.__value__)),
+    "at": lambda held: isinstance(held, datetime),
+    "clock": _one_of(get_args(Clock.__value__)),
+    "parent": is_count,
+    "agent": is_count,
+    "name": lambda held: isinstance(held, str),
+    "state": _one_of(get_args(State.__value__)),
+    "duration_ms": is_count,
+    "text": lambda held: isinstance(held, str),
+    "reset": lambda held: isinstance(held, bool),
+    "window": lambda held: isinstance(held, Window),
+    "facts": lambda held: isinstance(held, Mapping),
 }

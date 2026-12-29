@@ -5,7 +5,7 @@ from __future__ import annotations
 import dataclasses
 import json
 import time
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta, timezone
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
@@ -50,6 +50,11 @@ def test_records_add_up_to_the_spans_of_each_example(path: Path) -> None:
     ]
     assert [_json(span) for _, span in sorted(spans.items())] == expected
     assert {str(no): output for no, output in outputs(records).items()} == example["outputs"]
+
+
+def _as_any(value: object) -> Any:
+    """``value`` for a parameter it does not fit, as one read at run time may not."""
+    return value
 
 
 def _same_moment(text: str) -> str:
@@ -130,6 +135,17 @@ def test_anything_else_is_no_record_and_the_error_does_not_repeat_it(value: Any)
     [
         lambda: Open(no=0, kind="event"),
         lambda: Note(no=2**31),
+        lambda: Open(no=1, kind=_as_any("bogus")),
+        lambda: Open(no=1, kind="tool", clock=_as_any("guess")),
+        lambda: Open(no=1, kind="tool", state=_as_any("cancelled")),
+        lambda: Open(no=3, kind="tool", parent=_as_any(1.5)),
+        lambda: Open(no=1, kind="tool", input={1, 2}),
+        lambda: Open(no=1, kind="tool", input=10**5000),
+        lambda: End(no=1, state=_as_any("open")),
+        lambda: Grow(no=1, text=_as_any(None)),
+        lambda: Note(no=1, facts=_as_any(None)),
+        lambda: Note(no=1, at=datetime(1970, 1, 1, tzinfo=timezone(timedelta(hours=1)))),
+        lambda: Note(no=1, at=datetime(9998, 12, 31, 23, tzinfo=timezone(timedelta(hours=-5)))),
         lambda: Open(no=1, kind="attempt"),
         lambda: Open(no=2, kind="tool", parent=2),
         lambda: Open(no=2, kind="tool", agent=3),
@@ -173,7 +189,8 @@ def test_a_record_is_what_is_read_back_of_it_whoever_made_it() -> None:
         Open(no=2, kind="tool", name=""),
         Grow(no=1, text="a\x00"),
         Note(no=1, facts=values),
-        End(no=1, output={"\x00": [float("inf"), 10**400]}, facts=values),
+        End(no=1, output={"\x00": [float("inf"), 10**400], 1: ("a",)}, facts=values),
+        Note(no=1, at=datetime(2026, 12, 29, 7, tzinfo=timezone(timedelta(hours=-5)))),
     ]
     assert [read_record(json.loads(json.dumps(write_record(record)))) for record in made] == made
     assert made[3] == Note(no=1, facts={"model": "a\ufffd", "exit_code": -9})
