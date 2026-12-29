@@ -81,7 +81,7 @@ modules = [
 [host]
 title = "Host"
 package = "cloud_agent_host"
-max_exceptions = 7
+max_exceptions = 5
 layers = [
     { name = "programs", holds = "The runner and the Sandbox Manager: their commands, routes, claims and turns", modules = [
         "archive_relay", "candidate_check", "claimed_job", "control_plane_answers", "control_plane_client",
@@ -99,7 +99,7 @@ layers = [
         "native_process_input", "platform_instructions", "protocol_translator", "resident_launch_config",
         "resident_probe", "resident_transport", "retained_workspace", "runtimes", "sandbox_browser",
         "sandbox_incidents", "sandbox_mcp", "setup", "ssh_access", "subscription_sign_in",
-        "workspace_download", "workspace_git", "workspace_history",
+        "workspace_commands", "workspace_download", "workspace_git", "workspace_history",
     ] },
     { name = "sandbox", holds = "The container of one group: its members, files, terminals and markers", modules = [
         "container.chat_sandbox", "container.chat_sandbox_create", "container.chat_sandbox_exec",
@@ -133,8 +133,6 @@ programs = [
 ]
 sessions = [
     # What these use of the programs, such as the path of a credential, moves down.
-    "retained_workspace -> manager_api.workspace_commands",
-    "workspace_git -> manager_api.workspace_commands",
     # Step 2, `Call`, as above.
     "subscription_sign_in -> manager_api.models (types)",
     # Step 4, the facts of a CLI in the catalog.

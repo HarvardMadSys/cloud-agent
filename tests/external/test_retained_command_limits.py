@@ -37,7 +37,7 @@ from cloud_agent_host.container.sandbox import (
     SandboxProcess,
     SandboxSpec,
 )
-from cloud_agent_host.manager_api.workspace_commands import _run_sandbox
+from cloud_agent_host.workspace_commands import _run_sandbox
 
 if TYPE_CHECKING:
     from pathlib import Path

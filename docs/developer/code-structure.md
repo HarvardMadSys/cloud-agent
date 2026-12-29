@@ -92,7 +92,8 @@ HOST  cloud_agent_host/
                 platform_instructions  protocol_translator  resident_launch_config
                 resident_probe  resident_transport  retained_workspace  runtimes
                 sandbox_browser  sandbox_incidents  sandbox_mcp  setup  ssh_access
-                subscription_sign_in  workspace_download  workspace_git  workspace_history
+                subscription_sign_in  workspace_commands  workspace_download  workspace_git
+                workspace_history
   sandbox       container.chat_sandbox  container.chat_sandbox_create
                 container.chat_sandbox_exec  container.chat_sandbox_listing
                 container.chat_sandbox_members  container.chat_sandbox_observation

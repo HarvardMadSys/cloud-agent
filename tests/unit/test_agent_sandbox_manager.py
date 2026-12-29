@@ -64,7 +64,6 @@ from cloud_agent_host.manager_api.terminal_manager import (
     _TerminalManager,
 )
 from cloud_agent_host.manager_api.terminals import _terminal_sse_frame
-from cloud_agent_host.manager_api.workspace_commands import _run_sandbox
 from cloud_agent_host.observe.guest_observer import GuestObservation, GuestProcess
 from cloud_agent_host.observe.tool_windows import ToolMark
 from cloud_agent_host.observe.turn_recorder import SharedTurnTelemetry
@@ -78,6 +77,7 @@ from cloud_agent_host.terminal_session import (
     _TerminalLimits,
     _TerminalSession,
 )
+from cloud_agent_host.workspace_commands import _run_sandbox
 from cloud_agent_host.workspace_git import run_git
 from cloud_agent_shared.contract.manager_members import SharedIdleStopRequest
 from cloud_agent_shared.contract.manager_start import SharedTurnRequest
