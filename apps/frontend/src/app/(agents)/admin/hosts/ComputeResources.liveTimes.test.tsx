@@ -8,6 +8,8 @@ import { allocationFields, connectionFields, operationFields, renewalPolicy } fr
 import ComputeResources from './ComputeResources';
 import SshKeyName from './SshKeyName';
 
+// These read the table; ServerDials.test.tsx reads the dials.
+vi.mock('./serversView', () => ({ useServersAsTable: () => [true, () => undefined] }));
 vi.mock('@/lib/api/compute', async (original) => ({
   ...(await original<typeof import('@/lib/api/compute')>()),
   getComputeProviders: vi.fn(),

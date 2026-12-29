@@ -1,0 +1,184 @@
+/*
+ * The dials of the Servers page. The crimson is for turns alone and the two inks for the machine's
+ * load, so amber is free to say that something is nearly full, and colour-blind readers tell the
+ * rings apart by how light they are.
+ */
+/*
+ * The cards, as many beside each other as fit. A group of machines has a row of its own: its dial is
+ * as wide as the inside of one card, and its machines take the columns beside it, so that everything
+ * stays in line down the page.
+ */
+.list {
+  container-type: inline-size;
+}
+
+.grid {
+  --columns: 1;
+
+  display: grid;
+  grid-template-columns: repeat(var(--columns), minmax(0, 1fr));
+  gap: 1rem;
+}
+
+.group {
+  grid-column: 1 / -1;
+}
+
+.parts {
+  display: grid;
+  gap: 1.25rem;
+}
+
+.nodes {
+  display: grid;
+  grid-template-columns: repeat(max(1, var(--columns) - 1), minmax(0, 1fr));
+  /* A card's padding twice, and the gap between two cards. */
+  column-gap: 3.5rem;
+}
+
+/* One set of headings over each column of machines. */
+.headings:nth-child(n + 2) {
+  display: none;
+}
+
+@container (width >= 42rem) {
+  .grid {
+    --columns: 2;
+  }
+
+  .parts {
+    grid-template-columns:
+      calc((100cqi - (var(--columns) - 1) * 1rem) / var(--columns) - 2.5rem)
+      minmax(0, 1fr);
+    align-items: start;
+    column-gap: 3.5rem;
+  }
+}
+
+@container (width >= 63.5rem) {
+  .grid {
+    --columns: 3;
+  }
+
+  .headings:nth-child(2) {
+    display: grid;
+  }
+}
+
+@container (width >= 85rem) {
+  .grid {
+    --columns: 4;
+  }
+
+  .headings:nth-child(3) {
+    display: grid;
+  }
+}
+
+.track {
+  fill: none;
+  stroke: rgb(var(--ui-border));
+  stroke-linecap: round;
+}
+
+.mark {
+  fill: none;
+  stroke-linecap: round;
+  transition:
+    stroke-dasharray var(--ui-duration-gentle) var(--ui-spring-gentle),
+    stroke var(--ui-duration-enter) var(--ui-ease);
+}
+
+.turns {
+  stroke: rgb(var(--ui-accent));
+}
+
+.cpu {
+  stroke: rgb(var(--ui-foreground));
+}
+
+.memory {
+  stroke: rgb(var(--ui-muted));
+}
+
+/* Lighter than the amber of text, which is close to the crimson and to the ink as a wide mark. */
+.high {
+  stroke: #d97706;
+}
+
+.highSwatch {
+  background-color: #d97706;
+}
+
+:global(.dark) .high {
+  stroke: rgb(var(--ui-status-warning));
+}
+
+:global(.dark) .highSwatch {
+  background-color: rgb(var(--ui-status-warning));
+}
+
+/* A free place on a server that takes no new work, and every mark of a reading that is old. */
+.track[data-closed='true'] {
+  stroke: rgb(var(--ui-border) / 0.55);
+}
+
+.stale .mark {
+  stroke: rgb(var(--ui-border-strong));
+}
+
+/* The rings run up to their figures as the dial is drawn, and the turns light one after another. */
+.arc {
+  animation: fill var(--ui-duration-gentle) var(--ui-spring-gentle) backwards;
+}
+
+.segment {
+  animation: light var(--ui-duration-enter) var(--ui-ease) backwards;
+  animation-delay: calc(var(--ui-duration-gentle) * var(--dial-at));
+}
+
+@keyframes fill {
+  from {
+    stroke-dasharray: 0 2;
+  }
+}
+
+@keyframes light {
+  from {
+    opacity: 0;
+  }
+}
+
+/* Of the ring pointed at, the others stand back. */
+.ring {
+  transition: opacity var(--ui-duration-fast) var(--ui-ease);
+}
+
+.ring[data-back='true'] {
+  opacity: 0.22;
+}
+
+/* A server that is being made has no figures yet: a light goes round its ring. */
+.making {
+  transform-origin: center;
+  animation: turn 2.4s linear infinite;
+}
+
+@keyframes turn {
+  to {
+    transform: rotate(1turn);
+  }
+}
+
+@media (forced-colors: active) {
+  .track {
+    stroke: GrayText;
+  }
+
+  .turns,
+  .cpu,
+  .memory,
+  .high {
+    stroke: CanvasText;
+  }
+}

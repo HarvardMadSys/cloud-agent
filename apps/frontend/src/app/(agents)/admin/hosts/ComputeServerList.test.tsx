@@ -7,7 +7,11 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { ComputeAllocation } from '@/lib/api/compute';
 import { allocationFields, hostFields, nodeAddress } from '@/test/compute';
 
-import ComputeServerList, { State } from './ComputeServerList';
+import ComputeServerList from './ComputeServerList';
+import { State } from './serverCells';
+
+// These read the table; ServerDials.test.tsx reads the dials.
+vi.mock('./serversView', () => ({ useServersAsTable: () => [true, () => undefined] }));
 
 afterEach(() => {
   cleanup();
@@ -153,7 +157,7 @@ describe("a server's row", () => {
     const { columns, cells } = row((hosts) => {
       asked.push(hosts);
       return {
-        slots: { text: '1 / 8', title: null },
+        slots: { text: '1 / 8', title: null, running: 1, limit: 8 },
         cpu: { text: '12%', share: 0.12, title: null },
         memory: { text: '18%', share: 0.18, title: null },
         stale: false,
@@ -174,6 +178,45 @@ describe("a server's row", () => {
       `/admin/servers/${ready.id}`,
     );
     expect(asked[0]).toContain('host-b');
+  });
+
+  it('lists the machines of a group under it, each with its own sandboxes', () => {
+    const group = {
+      ...ready,
+      nodes: ['host-b', 'host-c'].map((host) => ({
+        ...nodeAddress,
+        id: `node-${host}`,
+        name: `node ${host}`,
+        hosts: [host],
+      })),
+    };
+    render(
+      <ComputeServerList
+        allocations={[group]}
+        inventory={{
+          allocations: [group],
+          hosts: ['host-b', 'host-c'].map((host, index) => ({
+            ...hostFields,
+            host,
+            status: index === 0 ? 'online' : 'offline',
+            retained_groups: index + 3,
+            allocation_id: ready.id,
+            compute_node_id: `node-${host}`,
+          })),
+          active_host: null,
+          observed_at: '2026-12-20T05:10:00Z',
+        }}
+        catalog={null}
+        activeHost={null}
+      />,
+    );
+    const cells = (name: string) => within(screen.getByRole('row', { name }));
+    expect(cells('node-b').getByRole('cell', { name: '7' })).toBeInTheDocument();
+    expect(cells('node host-b, node-b').getByRole('cell', { name: '3' })).toBeInTheDocument();
+    const offline = cells('node host-c, node-b');
+    expect(offline.getByText('Offline')).toBeInTheDocument();
+    expect(offline.getByRole('cell', { name: '4' })).toBeInTheDocument();
+    expect(offline.getByRole('link')).toHaveAttribute('href', '/admin/servers/host-c');
   });
 
   it('says so when nothing reports a load, and never a zero', () => {

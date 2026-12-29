@@ -1,7 +1,7 @@
 import { FormField } from '@/components/ui/FormField';
 import { Select } from '@/components/ui/Select';
 
-import { LiveState } from '../../hosts/ComputeServerList';
+import { LiveState } from '../../hosts/serverCells';
 import { hostStatusLabel } from '../../hosts/format';
 import type { HostActions } from '../../hosts/useHostActions';
 import type { RunnerPool } from '../../hosts/useRunnerPool';

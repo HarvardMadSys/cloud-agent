@@ -4070,7 +4070,12 @@ creation time alone: images with the same time may be of different releases.
 
 **Admin → Servers** lists every enrolled execution environment with
 authenticated heartbeats, grouped by the physical server it reported. Each server
-has a page of its own, with its load, settings, lease and history. The
+has a page of its own, with its load, settings, lease and history. The list draws
+a server as a dial: around it a segment for each turn it runs at once, lit where one
+runs, and inside it an arc for CPU and one for memory, amber from 80%. A server of several
+machines adds up their turns and shows the highest CPU and memory among them, with each
+machine and its own figures beside the dial. **Table** shows
+the same servers in rows, and the choice is kept in the browser. The
 **New sandbox location** selector over the list picks where a chat with no sandbox is
 created; the default, **Automatic**, lets whichever host polls first take it.
 Once a group exists, only its owning host can claim its turns. Runners pull work,
