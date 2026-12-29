@@ -115,7 +115,7 @@ export function WatchPullRequestButton({
     <Button
       {...(quiet ? QUIET : PANEL)}
       onClick={onWatchPr}
-      disabled={!onWatchPr}
+      held={!onWatchPr}
       title={t(onWatchPr ? 'watchPr.start' : 'watchPr.unavailable')}
     >
       {t('watchPr.action')}
