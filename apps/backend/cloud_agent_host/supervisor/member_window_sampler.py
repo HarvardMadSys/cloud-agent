@@ -45,6 +45,22 @@ class WindowSampler:
         self._state = state
         self._manager = state.manager
         self._checkpoints = _checkpoint_pool()
+        #: The windows that were open at the last tick.
+        self._open: builtins.list[MemberWindow] = []
+
+    @property
+    def samples_nothing(self) -> bool:
+        """Whether windows are open and the last census of each failed.
+
+        A window without a baseline failed at its first and gets no other. A tick at which none is
+        due says nothing new, and a sandbox that cannot be sampled beside one that can is no fault
+        of the host.
+        """
+        taken = [
+            window.census_taken if window.handle.baseline_taken else False for window in self._open
+        ]
+        known = [answer for answer in taken if answer is not None]
+        return bool(known) and not any(known)
 
     def quiesce(self) -> None:
         """Finish the checkpoints under way; the thread that samples must have ended."""
@@ -62,19 +78,26 @@ class WindowSampler:
         """
         now = time.monotonic()
         due: dict[str, builtins.list[DueCensus]] = {}
+        opened: builtins.list[MemberWindow] = []
+        asked: builtins.list[MemberWindow] = []
         with self._state.lock:
             for sandbox_id, group in self._state.groups.items():
                 for member in group.members.values():
-                    if (window := member.window) is not None and (
-                        census := window.census_due(now)
-                    ) is not None:
+                    if (window := member.window) is None:
+                        continue
+                    opened.append(window)
+                    if (census := window.census_due(now)) is not None:
+                        asked.append(window)
                         due.setdefault(sandbox_id, []).append(
                             (window.handle, window.sampler, census)
                         )
-        take_censuses(list(due.values()))
+        taken = take_censuses(list(due.values()))
+        for window in asked:
+            window.census_taken = window.handle.measurement_id in taken
+        self._open = opened
         # After this tick's censuses, so a checkpoint folds them in.
         self._report_due_checkpoints()
-        return sum(len(censuses) for censuses in due.values())
+        return len(asked)
 
     def take_reported_checkpoint(
         self, thread_id: str, turn: HarnessTurn[DialectRuntime]

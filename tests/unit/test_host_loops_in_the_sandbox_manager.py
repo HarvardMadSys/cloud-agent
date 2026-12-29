@@ -17,6 +17,8 @@ from cloud_agent_host.container.sandbox import ContainerBackend
 from cloud_agent_host.ephemeral_sign_in import EphemeralSignInManager
 from cloud_agent_host.loops import HostLoops
 from cloud_agent_host.manager_api.terminal_manager import _TerminalManager
+from cloud_agent_host.observe.member_resources import MemberWindowHandle
+from cloud_agent_host.observe.member_window_census import MemberWindow
 from cloud_agent_host.sandbox_manager import create_app
 from cloud_agent_shared.errors import SandboxError
 
@@ -77,6 +79,7 @@ def test_the_loops_of_the_process_share_one_record():
     assert context.ephemeral_sign_ins._loops is loops
     assert context.supervisor._runs._loops is loops
     assert context.supervisor._checkpoints._loops is loops
+    assert context.loops is loops
 
 
 @pytest.mark.parametrize(
@@ -281,3 +284,55 @@ def test_recording_runs_fails_only_when_none_can_be_recorded(
     _passes(monkeypatch, supervisor._runs._closed, 1)
     supervisor._runs._run()
     assert loops.since_success("run_recorder") is not None
+
+
+def test_a_tick_without_a_due_census_hides_no_failed_one(monkeypatch, caplog):
+    _manager, loops, supervisor = _supervisor()
+    works: dict[str, bool] = {}
+
+    def window(name: str) -> MemberWindow:
+        handle = MemberWindowHandle(
+            measurement_id=name,
+            uid=1,
+            cursor=None,
+            opened_host_mono=0.0,
+            open_scan_ms=0,
+            baseline_taken=not name.startswith("unopened"),
+        )
+        sampler = SimpleNamespace(
+            interval_s=1e9, sample=lambda asked, _seq: works[asked.measurement_id]
+        )
+        return MemberWindow(handle, sampler, None, None, journal_offset=0)  # type: ignore[arg-type]
+
+    unopened = ("unopened", "unopened too")
+    windows = {name: window(name) for name in ("one", "other", *unopened)}
+
+    def fails(*opened: str, due: tuple[str, ...] = (), **now_works: bool) -> bool:
+        """Whether one tick counts as failed while these windows are open."""
+        works.update(now_works)
+        for name in due:
+            windows[name].next_census_mono = 0.0
+        supervisor.state.groups.clear()
+        for name in opened:
+            member = SimpleNamespace(window=windows[name], lease_token=None)
+            supervisor.state.groups[name] = SimpleNamespace(members={name: member})
+        before = loops._records["member_samples"].succeeded_at
+        _passes(monkeypatch, supervisor._stop, 1)
+        supervisor._sample_loop()
+        return loops._records["member_samples"].succeeded_at == before
+
+    both = ("one", "other")
+    assert not fails(), "nothing was to be sampled"
+    assert fails(*both, due=both, one=False, other=False)
+    assert fails(*both), "nothing was due, and the last samples had failed"
+    assert _said(caplog) == [("failed", "member_samples", "nothing_sampled")]
+    assert not fails(*both, due=("other",), other=True), "one of the sandboxes can be sampled"
+    assert not fails(*both)
+    assert not fails(*both, due=("one",))
+    assert fails("one"), "the only one left cannot be sampled"
+    assert not fails(), "its turn ended"
+
+    # A window without a baseline is never due.
+    assert fails(*unopened), "no window could be opened"
+    assert fails("one", *unopened), "nor can the only other one be sampled"
+    assert not fails("other", *unopened), "one of the sandboxes can be sampled"

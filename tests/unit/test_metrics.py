@@ -33,7 +33,13 @@ from cloud_agent import app as app_module
 from cloud_agent.bootstrap.background_loops import LoopState
 from cloud_agent.bootstrap.lifespan import DATABASE_POOL_SIZE, create_database_pool
 from cloud_agent.domain.execution import TERMINAL_STATES
-from cloud_agent.domain.metrics import DeploymentReading, HostSlots, PoolUsage, TurnProgress
+from cloud_agent.domain.metrics import (
+    DeploymentReading,
+    HostSlots,
+    HostSuccesses,
+    PoolUsage,
+    TurnProgress,
+)
 from cloud_agent.metrics import (
     METRICS_PORT,
     http as http_module,
@@ -59,6 +65,7 @@ DEPLOYMENT_METRICS = {
     "cloud_agent_turns_finished": {"result", "host"},
     "cloud_agent_host_slots_total": {"host"},
     "cloud_agent_host_slots_used": {"host"},
+    "cloud_agent_host_loop_last_success_timestamp_seconds": {"host", "loop"},
     "cloud_agent_db_pool_connections_in_use": set(),
     "cloud_agent_db_pool_connections_max": set(),
     "cloud_agent_background_loop_up": {"loop"},
@@ -82,6 +89,10 @@ def _reading(*turns: TurnProgress, at: datetime = NOW) -> DeploymentReading:
             HostSlots(host="host-b", slots=None, used=0),
         ),
         turns=turns,
+        successes=(
+            HostSuccesses("host-a", 1000.5, {"claims": 900, "idle_sweep": 10}),
+            HostSuccesses("host-gone", 5.0, {}),
+        ),
     )
 
 
@@ -253,6 +264,14 @@ async def test_a_scrape_holds_the_expected_metrics_and_labels_and_nothing_a_user
     host = (("host", "host-a"),)
     assert samples[("cloud_agent_host_slots_total", host)] == 3
     assert samples[("cloud_agent_host_slots_used", host)] == 2
+    # A Host that is gone keeps its line, by which an alert finds it.
+    succeeded = "cloud_agent_host_loop_last_success_timestamp_seconds"
+    assert {labels: at for (name, labels), at in samples.items() if name == succeeded} == {
+        (("host", "host-a"), ("loop", "heartbeat")): 1000.5,
+        (("host", "host-a"), ("loop", "claims")): 900,
+        (("host", "host-a"), ("loop", "idle_sweep")): 10,
+        (("host", "host-gone"), ("loop", "heartbeat")): 5,
+    }
     assert samples[("cloud_agent_db_pool_connections_in_use", ())] == 4
     assert samples[("cloud_agent_db_pool_connections_max", ())] == 10
 

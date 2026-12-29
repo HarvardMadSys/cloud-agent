@@ -441,8 +441,10 @@ class SharedChatSessionSupervisor:
     def _sample_loop(self) -> None:
         """Census every open window once a second until the supervisor stops."""
         while not self._stop.wait(self._sample_tick_s):
-            with self._loops.run("member_samples"):
+            with self._loops.run("member_samples") as this_pass:
                 self.sample_open_windows()
+                if self._windows.samples_nothing:
+                    this_pass.failed("nothing_sampled")
 
     def _guard_loop(self) -> None:
         """Check the host rules, then lost turns, every pass, whatever the sweep is doing."""

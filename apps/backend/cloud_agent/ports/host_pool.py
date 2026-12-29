@@ -251,6 +251,7 @@ class HostPoolRepository(Protocol):
         sandbox_archive_settings_applied_revision: int | None = None,
         runtime_downloads: Sequence[Mapping[str, Any]] | None = None,
         config_reports: Mapping[str, str] | None = None,
+        host_loops: Mapping[str, int | None] | None = None,
     ) -> dict[str, Any] | None:
         """Record a heartbeat, promoting the host to ``online`` when it may.
 
@@ -317,6 +318,11 @@ class HostPoolRepository(Protocol):
                 was asked to hold, already validated. ``None`` leaves it.
             config_reports: Non-numeric configuration the host says it uses
                 now, such as its npm registry. ``None`` leaves the report.
+            host_loops: Whole seconds since the last success of each loop of the
+                host, ``None`` for a loop without one since its process started.
+                Stored as this clock's time less the age. A loop left out keeps
+                its time, and so does one with ``None``; without a time, that one
+                gets the time of this heartbeat.
 
         Returns:
             The updated host row, or ``None`` when the host no longer exists

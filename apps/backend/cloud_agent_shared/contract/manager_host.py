@@ -2,12 +2,13 @@
 
 from __future__ import annotations
 
-from typing import Any, Final
+from typing import Annotated, Any, Final
 
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, BeforeValidator, ConfigDict, Field
 
 from cloud_agent_shared.contract.call import CONFLICT, INVALID, UNAVAILABLE, Call
 from cloud_agent_shared.contract.manager_members import CONFLICTS, GONE, MemberState
+from cloud_agent_shared.host_loops import HostLoopReport, read_loop_report
 from cloud_agent_shared.sandbox_manager_wire import (  # noqa: TC001 — Pydantic resolves the types.
     ContextStatus,
     ResidentState,
@@ -130,11 +131,16 @@ class AsideContainer(BaseModel):
 
 
 class Inventory(BaseModel):
-    """The sandboxes on the host."""
+    """The sandboxes on the host, and how the manager's own loops do."""
 
     sandboxes: list[ListedSandbox]
     unreadable: list[UnreadableContainer] = Field(default_factory=list)
     aside: list[AsideContainer] = Field(default_factory=list)
+    #: The manager and its caller can be a release apart: an earlier manager sends none, and a
+    #: caller drops a loop that it does not know.
+    loops: Annotated[HostLoopReport, BeforeValidator(read_loop_report)] = Field(
+        default_factory=dict
+    )
 
 
 APPLY_PROFILING_POLICY: Final = Call(

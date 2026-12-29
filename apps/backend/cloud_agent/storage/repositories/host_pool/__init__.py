@@ -82,6 +82,7 @@ class PostgresHostPoolRepository(
         sandbox_archive_settings_applied_revision: int | None = None,
         runtime_downloads: Sequence[Mapping[str, Any]] | None = None,
         config_reports: Mapping[str, str] | None = None,
+        host_loops: Mapping[str, int | None] | None = None,
     ) -> dict[str, Any] | None:
         async with self._pool.acquire() as conn, conn.transaction():
             # Policy before host, as the admin writer locks them.
@@ -118,7 +119,18 @@ class PostgresHostPoolRepository(
                     settings_local = COALESCE($13::jsonb, settings_local),
                     sandbox_archive_settings_applied_revision = $14,
                     runtime_downloads = COALESCE($16::jsonb, runtime_downloads),
-                    config_reports = COALESCE($17::jsonb, config_reports)
+                    config_reports = COALESCE($17::jsonb, config_reports),
+                    -- By this clock, which the metrics' readers share. A loop that is not
+                    -- reported keeps its time. So does one without a success since its process
+                    -- started, as a restart is none; without a time it gets this one.
+                    host_loops = agent_runner_hosts.host_loops || COALESCE((
+                        SELECT jsonb_object_agg(loop.name, COALESCE(
+                            to_jsonb(EXTRACT(EPOCH FROM NOW())::bigint - loop.age::bigint),
+                            agent_runner_hosts.host_loops -> loop.name,
+                            to_jsonb(EXTRACT(EPOCH FROM NOW())::bigint)
+                        ))
+                        FROM jsonb_each_text($19::jsonb) AS loop(name, age)
+                    ), '{{}}'::jsonb)
                 -- The credential the request authenticated with must still be
                 -- the row's: a beat delayed past a re-enrollment or a removal
                 -- must not mark the new machine online, or a removed one alive.
@@ -150,6 +162,7 @@ class PostgresHostPoolRepository(
                 else json.dumps([dict(report) for report in runtime_downloads]),
                 None if config_reports is None else json.dumps(dict(config_reports)),
                 new_sandbox_error,
+                None if host_loops is None else json.dumps(dict(host_loops)),
             )
             if row is None:
                 return None

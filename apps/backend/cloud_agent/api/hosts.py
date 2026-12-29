@@ -218,6 +218,7 @@ async def heartbeat_host(
         sandbox_archive_settings_applied_revision=body.sandbox_archive_settings_applied_revision,
         runtime_downloads=body.runtime_downloads,
         config_reports=body.config_reports,
+        host_loops=body.host_loops,
     )
     if updated is None:
         # A forget, a removal or a re-enrollment landed mid-request, so nothing below may be

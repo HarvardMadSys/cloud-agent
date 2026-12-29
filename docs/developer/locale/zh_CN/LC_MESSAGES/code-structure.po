@@ -1615,10 +1615,10 @@ msgstr ""
 
 #: ../developer/code-structure.md
 msgid ""
-"Host settings and capacity, the names of a host's loops, how many owners'"
-" requests a host takes at once, and a group's identity as the Sandbox "
-"Manager's callers send it"
-msgstr "主机设置和容量、主机各循环的名称、一台主机同时处理多少个所有者的请求，以及 Sandbox Manager 的调用方发送的沙箱组身份"
+"Host settings and capacity, a host's loops and their report, how many "
+"owners' requests a host takes at once, and a group's identity as the "
+"Sandbox Manager's callers send it"
+msgstr "主机设置和容量、主机的各循环及其上报内容、一台主机同时处理多少个所有者的请求，以及 Sandbox Manager 的调用方发送的沙箱组身份"
 
 #: ../developer/code-structure.md
 msgid "`environment`, `environment_snapshots`, `plugins`, `sandbox_mcp`"

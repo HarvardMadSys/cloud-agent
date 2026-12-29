@@ -1115,6 +1115,26 @@ writes them in this release. The revision waits at most five seconds for the loc
 of `agent_attempts`, and the control plane being replaced serves on it. The
 downgrade drops both tables.
 
+### Hosts report whether their loops work
+
+`0196_host_loops` adds the column `agent_runner_hosts.host_loops`, empty at first.
+It rewrites no row and waits at most five seconds for the table's lock. The control
+plane being replaced serves on it. The downgrade drops the column, and the next
+heartbeats fill it again after another upgrade.
+
+Update the control plane and the hosts in either order. An older control plane
+ignores the report, and an older host sends none, so its loops are missing from
+the [metrics](deployment-reliability.md#the-loops-of-a-host) until it is updated.
+
+Copy the two new sample alerts, `CloudAgentHostSilent` and
+`CloudAgentHostLoopFailing`, from `deploy/monitoring/prometheus-alerts.yml`. If a
+host goes back to a release without the report, its stored times stay and grow
+old, and the second alert fires. Clear them on the control plane's database:
+
+```sql
+UPDATE agent_runner_hosts SET host_loops = '{}' WHERE host = '<host>';
+```
+
 ### Records stored by earlier builds
 
 The web app reads only the forms of records that current builds store. Older
