@@ -1225,8 +1225,10 @@ its target (`target_type`, `target_id`) and the user it affected
   `%` and `_` taken literally. `since=` and `until=` bound `created_at` (from,
   inclusive; until, exclusive). Every filter is a condition on the row, so
   `before` pages the same filtered list. The page keeps its filters in the
-  address bar and asks for whole days in the viewer's time zone.
-- **Changes.** An opened row shows a change field by field, before and after,
+  address bar, with `entry=<id>` for the entry that is open, so a link opens
+  the same rows and the same entry. It asks for the last 24 hours or 7 days, or
+  for whole days in the viewer's time zone.
+- **Changes.** An opened entry shows a change field by field, before and after,
   with the raw `details` one click away. A change to the configuration
   (application, server and archive settings, compute defaults, the SSH key and
   autoscaling) is saved in one transaction with its row, which holds the fields

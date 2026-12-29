@@ -116,16 +116,17 @@ export function Time({
 
 /**
  * For a details view: touch, keyboard and screen-reader users cannot reach the UTC reading on
- * hover.
+ * hover. It is left out where the local time is UTC.
  */
 export function TimeWithUtc({ value }: { value: string | null | undefined }) {
   if (!readable(value)) return <Time value={value} />;
+  const utc = dateTime(value, { utc: true });
   return (
     <>
       <Time value={value} />
-      <span className="block text-xs text-gray-500 dark:text-gray-400">
-        {dateTime(value, { utc: true })}
-      </span>
+      {utc === dateTime(value) ? null : (
+        <span className="block text-xs text-gray-500 dark:text-gray-400">{utc}</span>
+      )}
     </>
   );
 }
