@@ -11,6 +11,7 @@ from cloud_agent.storage._sql.jobs import SESSION_FORKING_SQL
 from cloud_agent.storage._sql.pending_messages import PAUSE_QUEUE_SQL
 from cloud_agent.storage._sql.residency_ends import end_residencies
 from cloud_agent.storage._sql.sandbox import lock_memberships
+from cloud_agent.storage._sql.turn_ledger import ChatsDeleted, end_turns
 
 if TYPE_CHECKING:
     import asyncpg
@@ -114,14 +115,8 @@ async def delete_conversations(
         thread_ids,
         user_id,
     )
-    # Claims read the tombstone only for an automatic round, so any other queued turn
-    # is cancelled here. A running one stops through its worker's fenced transition.
-    await conn.execute(
-        "UPDATE agent_jobs SET state = 'cancelled', cancel_requested = TRUE, "
-        "terminal_resume_pending = TRUE, updated_at = NOW() "
-        "WHERE thread_id = ANY($1::text[]) AND state = 'queued'",
-        thread_ids,
-    )
+    await end_turns(conn, ChatsDeleted(thread_ids))
+    # A running turn stops through its worker's fenced transition.
     await conn.execute(
         "UPDATE agent_jobs SET cancel_requested = TRUE, updated_at = NOW() "
         "WHERE thread_id = ANY($1::text[]) AND state = 'running'",

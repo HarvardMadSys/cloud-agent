@@ -13,10 +13,12 @@ from tests.support.row_records import recorder
 from cloud_agent.storage._sql.jobs import lock_conversation_by_job
 from cloud_agent.storage._sql.turn_ledger import (
     RUNNING_TURN_SQL,
+    ChatsDeleted,
     Ended,
     Finished,
     HandedBack,
     LeaseExpired,
+    QueuedCause,
     StoppedInQueue,
     end_attempt,
     end_turns,
@@ -64,7 +66,7 @@ async def _assert_changed(
     assert said == {job_id: row for job_id, row in after.items() if row != before[job_id]}
 
 
-async def _ends_queued(scene: _Scene, cause: StoppedInQueue) -> dict[str, str]:
+async def _ends_queued(scene: _Scene, cause: QueuedCause) -> dict[str, str]:
     """End queued turns, compare what is said with the rows, and return the states by turn."""
     before = await _states(scene)
     async with scene.pool.acquire() as conn, conn.transaction():
@@ -273,3 +275,20 @@ async def test_a_stop_in_the_queue_names_the_turns_behind_it_that_cannot_run(
     stopped = scene.turn["id"]
     ended = await _ends_queued(scene, StoppedInQueue(stopped, scene.chat))
     assert ended == {stopped: "cancelled"} | (dict.fromkeys(behind, "failed") if lost else {})
+
+
+async def _another_chat(scene: _Scene) -> list[str]:
+    """The queued turns of a second chat. The first one stays the scene's."""
+    first = scene.turn
+    await scene.first_turn()
+    others = [scene.turn["id"], *await _two_behind(scene)]
+    scene.turn = first
+    return others
+
+
+async def test_deleted_chats_name_their_queued_turns(scene: _Scene) -> None:
+    await scene.later_turn("admitted")
+    behind = await _two_behind(scene)
+    await _another_chat(scene)
+    ended = await _ends_queued(scene, ChatsDeleted([scene.chat]))
+    assert ended == dict.fromkeys(behind, "cancelled")

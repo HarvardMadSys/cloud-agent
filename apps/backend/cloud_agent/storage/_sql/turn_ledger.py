@@ -31,6 +31,7 @@ The other causes end turns that wait in the queue. They have no attempt and are 
 Cause           The turns  The goal
 ==============  =========  ================================
 StoppedInQueue  Cancelled  Pauses if the turn was its round
+ChatsDeleted    Cancelled  Its caller pauses it
 ==============  =========  ================================
 
 Both functions run in their caller's transaction and write the turn, its attempt, its chat's
@@ -55,7 +56,7 @@ from __future__ import annotations
 
 import json
 from dataclasses import dataclass, replace
-from typing import Any, overload
+from typing import TYPE_CHECKING, Any, overload
 
 import asyncpg
 
@@ -119,6 +120,9 @@ from cloud_agent_shared.sandbox_restore import (
     CHECKPOINT_INVALID_RELEASE_REASON,
     RESTORE_FAILED_RELEASE_REASON,
 )
+
+if TYPE_CHECKING:
+    from collections.abc import Sequence
 
 logger = get_logger(__name__)
 
@@ -195,6 +199,20 @@ class StoppedInQueue:
 
 
 @dataclass(frozen=True, slots=True)
+class ChatsDeleted:
+    """The owner deletes these chats. Their running turns are only asked to stop, by the caller.
+
+    It has locked the conversations, in id order.
+    """
+
+    thread_ids: Sequence[str]
+
+
+#: Why turns end that wait in the queue.
+type QueuedCause = StoppedInQueue | ChatsDeleted
+
+
+@dataclass(frozen=True, slots=True)
 class Ended:
     """What a call wrote."""
 
@@ -215,19 +233,21 @@ class Ended:
 @overload
 async def end_turns(conn: Any, cause: Finished) -> Ended | None: ...
 @overload
-async def end_turns(conn: Any, cause: StoppedInQueue) -> list[ChangedTurn]: ...
-async def end_turns(
-    conn: Any, cause: Finished | StoppedInQueue
-) -> Ended | list[ChangedTurn] | None:
+async def end_turns(conn: Any, cause: QueuedCause) -> list[ChangedTurn]: ...
+async def end_turns(conn: Any, cause: Finished | QueuedCause) -> Ended | list[ChangedTurn] | None:
     """End the turns that ``cause`` is about.
 
     A finish returns ``None``, with nothing written, when the turn no longer runs under the
     attempt's lease. It raises :class:`~cloud_agent.domain.conversation_refusals.TurnNotSettled` for
     a success that never settled. For turns that wait in the queue, returns each that ended.
     """
-    if isinstance(cause, Finished):
-        return await _finish(conn, cause)
-    return await _stop_in_queue(conn, cause)
+    match cause:
+        case Finished():
+            return await _finish(conn, cause)
+        case StoppedInQueue():
+            return await _stop_in_queue(conn, cause)
+        case ChatsDeleted():
+            return await _cancel_with_chats(conn, cause)
 
 
 @overload
@@ -812,3 +832,15 @@ async def _stop_in_queue(conn: Any, cause: StoppedInQueue) -> list[ChangedTurn]:
     )
     failed = await fail_discontinuous_follow_ups(conn, parent_job_id=job_id)
     return [ChangedTurn(job_id, thread_id, CANCELLED), *failed]
+
+
+async def _cancel_with_chats(conn: Any, cause: ChatsDeleted) -> list[ChangedTurn]:
+    # Claims read the tombstone only for an automatic round, so any other queued turn
+    # is cancelled here.
+    rows = await conn.fetch(
+        "UPDATE agent_jobs SET state = 'cancelled', cancel_requested = TRUE, "
+        "terminal_resume_pending = TRUE, updated_at = NOW() "
+        "WHERE thread_id = ANY($1::text[]) AND state = 'queued' RETURNING id, thread_id",
+        cause.thread_ids,
+    )
+    return [ChangedTurn(row["id"], row["thread_id"], CANCELLED) for row in rows]
