@@ -251,6 +251,9 @@ class WorkerClaimResponse(BaseModel):
     #: Whether this control plane shows its owner a turn that waits for their sign-in. A host
     #: fails the turn at once without it, as the control plane of an earlier release expects.
     waits_for_sign_in: bool = False
+    #: Whether this control plane reads the ``stage`` events of a turn's startup. A host sends none
+    #: without it, since they would be kept as events that nobody can place.
+    reads_stages: bool = False
     #: Uploads of the whole conversation, which a rebuilt sandbox restores; zero skips the fetch.
     thread_attachment_count: int = 0
     #: Uploads this turn added; a retained container already holds the earlier ones.

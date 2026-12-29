@@ -2479,7 +2479,7 @@ class TestSandboxActionFacts:
         that, because it supplies the spelling the classifier wants, so this one
         drives the real ``create`` and hands the result to the real classifier.
         """
-        from cloud_agent_host.turn.shared_live_attempt import _classify_startup_path
+        from cloud_agent_host.turn.startup_stages import startup_path
 
         spec = _spec()
         manager = ChatSandboxManager(ContainerBackend(image="img"))
@@ -2519,4 +2519,4 @@ class TestSandboxActionFacts:
             "a container this attempt created must say so in the word the "
             "classifier recognises, not a near-miss spelling"
         )
-        assert _classify_startup_path(facts.container_action, "unknown") == "new_group"
+        assert startup_path(facts.container_action, "unknown") == "new_group"

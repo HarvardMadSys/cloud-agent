@@ -24,6 +24,7 @@ from cryptography.hazmat.primitives.serialization import load_pem_private_key
 from cloud_agent import settings
 from cloud_agent.domain.errors import Refused, Unavailable
 from cloud_agent.logging_utils import get_logger
+from cloud_agent.outbound.clients import AddressPolicy, outbound_client
 from cloud_agent.source_control.github_app import GITHUB_API
 from cloud_agent.source_control.source_control import (
     OAuthStateError,
@@ -286,8 +287,8 @@ def github_transport() -> httpx.AsyncBaseTransport | None:
 
 
 def _client() -> httpx.AsyncClient:
-    return httpx.AsyncClient(
-        timeout=_timeout(), follow_redirects=False, transport=github_transport()
+    return outbound_client(
+        AddressPolicy.CODE_NAMED, timeout=_timeout(), transport=github_transport()
     )
 
 
