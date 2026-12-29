@@ -160,6 +160,8 @@ export type AdminAuditLogResponse = Omit<
 
 export interface AdminAuditLogQuery {
   category?: AdminAuditCategory | null;
+  /** `change` leaves out what was only looked at, and accounts changing themselves. */
+  kind?: AdminAuditLogEntry['kind'];
   actors?: 'people' | 'all';
   user?: string | null;
   target?: { type: string; id: string } | null;
@@ -179,6 +181,7 @@ export async function listAdminAuditLog(
 ): Promise<AdminAuditLogResponse> {
   const path = withQuery('/admin/agent/audit-log', {
     category: filters.category,
+    kind: filters.kind,
     actors: filters.actors === 'all' ? 'all' : undefined,
     user: filters.user,
     target_type: target?.type,

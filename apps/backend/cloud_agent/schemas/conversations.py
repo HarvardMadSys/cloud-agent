@@ -297,3 +297,23 @@ class AgentThreadResponse(BaseModel):
     archived_at: str | None = None
     #: The conversation this one was copied from, while its owner still has it.
     forked_from: AgentThreadForkSource | None = None
+
+
+class AgentSideChat(BaseModel):
+    """One side chat of a conversation. No task list has it."""
+
+    thread_id: str
+    #: Its newest turn: the one Stop ends and its page opens on.
+    job_id: str
+    state: Literal["queued", "running", "succeeded", "failed", "cancelled"]
+    #: The start of the first message sent in it; null while none was.
+    first_message: str | None
+    sandbox_id: str | None
+    fork_anchor_job_id: str | None
+    last_activity_at: str
+
+
+class AgentSideChatsResponse(BaseModel):
+    """A conversation's side chats, the one last active first."""
+
+    side_chats: list[AgentSideChat]

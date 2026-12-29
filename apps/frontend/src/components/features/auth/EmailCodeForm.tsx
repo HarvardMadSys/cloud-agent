@@ -8,6 +8,7 @@ import Link from 'next/link';
 import { FormField } from '@/components/ui/FormField';
 import { useT } from '@/components/providers/LocaleProvider';
 import { useSiteConfig } from '@/components/providers/SiteConfigProvider';
+import { Button } from '@/components/ui/Button';
 import { verifyAccountEmailCode } from '@/lib/api/accounts';
 import { useAction } from '@/lib/useAction';
 import { APIError, worded } from '@/lib/utils/errors';
@@ -114,13 +115,9 @@ export function EmailCodeForm({
           />
         </FormField>
       )}
-      <button
-        className="ui-button ui-button-primary ui-button-held w-full"
-        aria-disabled={busy}
-        aria-busy={busy}
-      >
+      <Button type="submit" look="primary" className="w-full" busy={busy}>
         {busy ? t('account.saving') : t('account.verifyEmail')}
-      </button>
+      </Button>
     </form>
   );
 }

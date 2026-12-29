@@ -94,8 +94,18 @@ class ComputeResourceRepository(Protocol):
         """The saved SSH key every server signs in with, if one is named."""
         ...
 
-    async def set_sign_in_key(self, connection_id: str, *, actor_id: str, admin_ip: str) -> str:
-        """Name the saved SSH key every server signs in with, and record the change.
+    async def compute_defaults_revision(self) -> int:
+        """How often a saved compute default changed: a provider's form, the SSH key, Server setup.
+
+        A change whose record could not be written stands and is counted too.
+        Read it before the values: they may be newer than the revision, never older.
+        """
+        ...
+
+    async def set_sign_in_key(self, connection_id: str, *, actor_id: str, admin_ip: str) -> int:
+        """Name the saved SSH key every server signs in with; return the defaults' revision.
+
+        A change raises the revision and is recorded in the same transaction.
 
         A removal holds the runner policy shared while it checks that nothing
         names the key, so it either finishes first and this refuses, or sees
@@ -109,15 +119,20 @@ class ComputeResourceRepository(Protocol):
 
     async def set_provider_defaults(
         self, provider_id: str, defaults: dict[str, Any], *, actor_id: str, admin_ip: str
-    ) -> dict[str, Any]:
-        """Replace one provider's defaults without disturbing other providers.
+    ) -> int:
+        """Replace one provider's defaults without disturbing others; return their revision.
 
-        The fields that changed are recorded in the same transaction.
+        A change raises the revision and is recorded in the same transaction.
         """
         ...
 
-    async def save_setup_request(self, saved: dict[str, Any]) -> None:
+    async def save_setup_request(
+        self, saved: dict[str, Any], *, actor_id: str, admin_ip: str
+    ) -> None:
         """Keep Server setup's request, under ``automatic_setup``, as the next run's defaults.
+
+        A changed input raises the defaults' revision and is recorded in the same transaction.
+        The id of the run and the commit it installs are no inputs.
 
         The request names the control-plane machine's SSH key, and is saved
         only while that key exists. A removal holds the runner policy shared

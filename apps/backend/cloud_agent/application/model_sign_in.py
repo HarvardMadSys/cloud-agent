@@ -37,7 +37,7 @@ from cloud_agent.application.model_connections import (
     new_connection_id,
 )
 from cloud_agent.application.model_sign_in_secret import secret_headers
-from cloud_agent.crypto.credential_cipher import CredentialCipherError
+from cloud_agent.application.owner_model_connections import OwnerModelConnections
 from cloud_agent.domain.errors import Refused, Unavailable
 from cloud_agent.domain.model_connections import (
     MAX_NAME_CHARS,
@@ -95,8 +95,17 @@ SETUP_SECONDS = 420
 SETUP_CLAIM_SECONDS = 600
 
 
-class SignInLimitReached(Exception):
+class SignInLimitReached(Refused):
     """The owner started :data:`STARTS_PER_HOUR` sign-ins in the last hour; none was issued."""
+
+    def __init__(self) -> None:
+        super().__init__(
+            "limited",
+            "model_sign_in_rate_limited",
+            "You started signing in too many times in the last hour. "
+            "Try again later, or add the connection by hand.",
+            retry_after_seconds=3600,
+        )
 
 
 class SignInStorage(Protocol):
@@ -142,10 +151,7 @@ def _verifier_cipher() -> SourceControlCipher:
 
 
 def _unconfigured() -> Unavailable:
-    return Unavailable(
-        "model_connections_unconfigured",
-        "Model connections need the deployment's credential encryption key.",
-    )
+    return Unavailable(*OwnerModelConnections.words.unconfigured)
 
 
 def _ready() -> SignInProvider:
@@ -157,16 +163,8 @@ def _ready() -> SignInProvider:
             "model_sign_in_unavailable",
             "This deployment does not offer signing in at a model provider.",
         )
-    if not model_connections_enabled():
-        raise Refused(
-            "forbidden",
-            "model_connections_disabled",
-            "This deployment has not turned on model connections.",
-        )
-    try:
-        model_connection_cipher()
-    except CredentialCipherError:
-        raise _unconfigured() from None
+    OwnerModelConnections.require_enabled()
+    OwnerModelConnections.cipher()
     return provider
 
 

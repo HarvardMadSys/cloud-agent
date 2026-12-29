@@ -90,10 +90,10 @@ HOST  cloud_agent_host/
                 upload_import  workspace_download  workspace_git  workspace_history
   sandbox       container.chat_sandbox  container.chat_sandbox_create
                 container.chat_sandbox_exec  container.chat_sandbox_listing
-                container.chat_sandbox_markers  container.chat_sandbox_members
-                container.chat_sandbox_observation  container.chat_sandbox_terminal
-                container.chat_sandbox_workspace  container.chat_sandbox_writers
+                container.chat_sandbox_members  container.chat_sandbox_observation
+                container.chat_sandbox_terminal  container.chat_sandbox_writers
                 container.retained_backend  container.sandbox_commands
+                container.sandbox_files  container.sandbox_markers
   guard         network  observe
   engine        action_receipts  container  host_capacity  memory_room  runtime_images
                 storage_admission  storage_attestation
@@ -252,7 +252,7 @@ Import each model from the module that owns it, such as
 | `accounts`, `user_profile`, `model_preferences`, `notification_state` | Accounts, the waiting list and their administration; an owner's display profile, last-used model, and notification cursors |
 | `admin_overview`, `admin_security_checks`, `admin_observability`, `admin_conversations`, `admin_database`, `admin_tokens` | The admin Overview and its security checklist, stored observations, conversation metadata, the database browser, and named admin tokens |
 | `admin_sandboxes`, `admin_sandbox_inventory` | Admin sandbox inventory and controls, and the inventory's synchronization |
-| `compute`, `operator_models` | Servers and provider accounts, and the models a deployment provides |
+| `compute`, `operator_models`, `model_connections` | Servers and provider accounts, the models a deployment provides, and what a check found of a connection's model |
 | `prompt_rewrite` | Draft rewriting |
 | `weather` | The weather the mascot shows |
 | `archive_settings`, `archive_requests`, `audit`, `config` | Archive settings, the archive requests the control plane signs for hosts, admin audit, and advertised configuration |
@@ -366,13 +366,16 @@ stored in neither.
   sandbox and runs the ones that end by themselves. Its `SandboxCommands` is what an
   installer or a launch step takes, as the manager's `commands`, and it shares
   the manager's one `ExactContainer`.
+- `container/sandbox_files.py` keeps the shared workspace and the members' home
+  folders, and copies trees in and out. `container/sandbox_markers.py` reads
+  and writes the manager's private markers in a container's layer. Both run
+  their commands through `SandboxCommands`.
 - `container/chat_sandbox.py` manages retained groups and their members. Its
-  `ChatSandboxManager` holds those commands, and is otherwise assembled from
-  one mixin per concern: container creation (`chat_sandbox_create.py`), member
-  processes (`chat_sandbox_members.py`), workspace and home files
-  (`chat_sandbox_workspace.py`), the guest observer
-  (`chat_sandbox_observation.py`) and archive markers
-  (`chat_sandbox_markers.py`). `chat_sandbox_listing.py` lists the host's
+  `ChatSandboxManager` holds these three parts, as `commands`, `files` and
+  `markers`, and is otherwise assembled from one mixin per concern: container
+  creation (`chat_sandbox_create.py`), member processes
+  (`chat_sandbox_members.py`) and the guest observer
+  (`chat_sandbox_observation.py`). `chat_sandbox_listing.py` lists the host's
   containers, and names the ones Docker cannot read instead of leaving them
   out or failing. Terminals and the retained backend are in
   `chat_sandbox_terminal.py` and `retained_backend.py`.

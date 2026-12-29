@@ -1,5 +1,3 @@
-import { shortId } from '@/lib/shortId';
-
 import type { ApiSchemas } from './generated';
 import { getJson, withQuery } from './request';
 
@@ -48,18 +46,8 @@ export function listAdminTeamAudit(
   return getJson(withQuery(path, { before }), signal);
 }
 
-const UNNAMED_PERSON = 'Unnamed user';
-
 /** Null when they have none: the server fills `display_name` with the email of such a person. */
 export function personName(person: AdminTeamPerson): string | null {
   const name = person.display_name.trim();
   return name && name !== person.email ? name : null;
-}
-
-/**
- * A name, an email, or Unnamed user with the end of the id, so that two such people read
- * differently.
- */
-export function personLabel(person: AdminTeamPerson): string {
-  return personName(person) ?? (person.email || `${UNNAMED_PERSON} (${shortId(person.user_id)})`);
 }

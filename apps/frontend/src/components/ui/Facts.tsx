@@ -8,7 +8,7 @@ const LISTS = {
   /** The same in a `Drawer`, with less room for the labels. */
   drawer: '',
   /** The same, two abreast on a wide screen. */
-  columns: 'grid gap-x-12 lg:grid-cols-2',
+  columns: 'grid grid-cols-1 gap-x-12 lg:grid-cols-2',
   /** Without hairlines, for a dialog or the details of a row. */
   plain: 'grid grid-cols-[minmax(0,8rem)_minmax(0,1fr)] gap-x-4 gap-y-1.5 text-[13px] leading-5',
   /** The same in small print, for a narrow pane. */
