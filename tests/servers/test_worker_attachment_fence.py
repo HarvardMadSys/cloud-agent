@@ -13,7 +13,7 @@ from httpx import ASGITransport, AsyncClient
 from cloud_agent.api.deps import get_storage
 from cloud_agent.api.errors import install_domain_errors
 from cloud_agent.api.worker import router
-from cloud_agent.attachments.models import AttachmentLeaseLost
+from cloud_agent.domain.attachments import AttachmentLeaseLost
 from cloud_agent.tokens import mint_worker_token
 
 pytestmark = pytest.mark.asyncio

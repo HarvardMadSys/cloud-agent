@@ -8,9 +8,6 @@ from typing import Annotated, Any, Literal
 from pydantic import BaseModel, Field, field_validator, model_validator
 from pydantic_core import InitErrorDetails, ValidationError
 
-from cloud_agent.attachments.models import (
-    AttachmentRef,  # noqa: TC001 — Pydantic resolves annotations at runtime.
-)
 from cloud_agent.domain.execution_profiles import ExecutionProfile
 from cloud_agent.domain.goals import (  # noqa: TC001 — Pydantic resolves annotations at runtime.
     GoalReportOutcome,
@@ -19,6 +16,9 @@ from cloud_agent.domain.goals import (  # noqa: TC001 — Pydantic resolves anno
 from cloud_agent.domain.projects import PROJECT_ID_PATTERN
 from cloud_agent.domain.source_control import REPO_PATTERN, is_ref_name
 from cloud_agent.schemas._prompts import _visible_prompt
+from cloud_agent.schemas.attachments import (
+    AttachmentRef,  # noqa: TC001 — Pydantic resolves annotations at runtime.
+)
 from cloud_agent.schemas.goals import (  # noqa: TC001 — Pydantic resolves annotations at runtime.
     GoalInput,
     GoalView,

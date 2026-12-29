@@ -1,11 +1,9 @@
-"""Bounds and shapes for files a user attaches to one task."""
+"""What a user may attach to one task: the bounds, the paths, and what ``/uploads`` then holds."""
 
 from __future__ import annotations
 
 import re
 from typing import TYPE_CHECKING, Any
-
-from pydantic import BaseModel, ConfigDict, Field
 
 from cloud_agent.domain.errors import Refused
 from cloud_agent.domain.execution import LeaseLost
@@ -52,15 +50,6 @@ class AttachmentLeaseLost(LeaseLost):
     """A worker no longer authorized to read its conversation's uploads."""
 
 
-class AttachmentLimits(BaseModel):
-    """The server's upload bounds."""
-
-    max_files: int = Field(default_factory=lambda: attachment_max_files())
-    max_file_bytes: int = Field(default_factory=lambda: attachment_max_file_bytes())
-    max_total_bytes: int = Field(default_factory=lambda: attachment_max_total_bytes())
-    max_path_length: int = MAX_ATTACHMENT_PATH_LENGTH
-
-
 def attachment_max_files() -> int:
     """Read how many files one message can carry."""
     return integer_setting("attachments.max_files")
@@ -93,26 +82,6 @@ def attachment_size_label(size: int) -> str:
     if size >= 1024:
         return f"{size / 1024:g} KB"
     return f"{size} bytes"
-
-
-class AttachmentView(BaseModel):
-    """One stored upload, without its bytes."""
-
-    model_config = ConfigDict(extra="ignore")
-
-    id: int
-    path: str
-    size_bytes: int
-    content_type: str
-
-
-class AttachmentRef(BaseModel):
-    """What a turn retains about an upload it attached."""
-
-    id: int
-    path: str
-    size_bytes: int = Field(ge=0)
-    content_type: str = ""
 
 
 def safe_attachment_path(path: str) -> str:

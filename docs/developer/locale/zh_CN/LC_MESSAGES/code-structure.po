@@ -580,8 +580,8 @@ msgid "`attachments/`"
 msgstr ""
 
 #: ../developer/code-structure.md
-msgid "A task's uploaded files: their bounds, paths and prompt"
-msgstr "任务的上传文件：大小和数量限制、路径，以及写进提示词的内容"
+msgid "Which uploaded files a turn takes, and how its prompt names them"
+msgstr "一个轮次使用哪些上传的文件，以及提示词如何列出它们"
 
 #: ../developer/code-structure.md
 msgid "`context/`"

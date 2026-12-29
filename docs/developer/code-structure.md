@@ -187,7 +187,7 @@ call:
 | Package | Owns |
 |---|---|
 | `accounts/` | Sign-up, sign-in, sessions, the waiting list, admission and account mail |
-| `attachments/` | A task's uploaded files: their bounds, paths and prompt |
+| `attachments/` | Which uploaded files a turn takes, and how its prompt names them |
 | `context/` | A conversation's context: its profile, timing, events, insights and views |
 | `crypto/` | Domain-separated encryption for stored credentials |
 | `deployment/` | Deployment commands and setup: keys, readiness, the host drain fence, pgAdmin, alerts and site content |

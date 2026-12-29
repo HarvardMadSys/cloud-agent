@@ -21,7 +21,7 @@
 [control_plane]
 title = "Control plane"
 package = "cloud_agent"
-max_exceptions = 27
+max_exceptions = 24
 layers = [
     { name = "programs", holds = "The listeners, and what starts and stops with a process", modules = ["__init__", "app", "bootstrap"] },
     { name = "routes", holds = "HTTP routes, background loops and the metrics listener", modules = ["api", "metrics", "relays", "workers"] },
@@ -64,14 +64,11 @@ schemas = [
     # The types move to `domain` or `schemas`.
     "schemas.admin_observability -> usage.turn_report",
     "schemas.admin_overview -> usage.admin_usage",
-    "schemas.config -> attachments.models",
     "schemas.config -> skills.models",
     "schemas.config -> source_control.source_control_runtime",
     "schemas.integrations -> source_control.source_control_runtime",
-    "schemas.jobs -> attachments.models",
     "schemas.jobs -> skills.models",
     "schemas.session -> accounts.agent_access",
-    "schemas.workers -> attachments.models",
     # The check of a storage path moves to `domain`.
     "schemas.compute -> ports.external.host_bootstrap",
 ]

@@ -18,16 +18,16 @@ from cloud_agent.api._admitted_bodies import AdmittedBodyRoute
 from cloud_agent.api._owner_auth import require_agent_owner
 from cloud_agent.api.deps import get_storage, require_store
 from cloud_agent.api.errors import typed_error
-from cloud_agent.attachments.models import (
+from cloud_agent.domain.attachments import (
     MAX_ATTACHMENT_FILE_BYTES,
     MAX_ATTACHMENT_PATH_LENGTH,
     MAX_CONTENT_TYPE_LENGTH,
     AttachmentError,
-    AttachmentView,
     attachment_max_file_bytes,
     attachment_size_label,
     safe_attachment_path,
 )
+from cloud_agent.schemas.attachments import AttachmentView
 
 if TYPE_CHECKING:
     from cloud_agent.storage.assembly import Storage

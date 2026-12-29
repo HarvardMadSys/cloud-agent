@@ -41,7 +41,7 @@ from cloud_agent.application import (
 from cloud_agent.application.model_connection_stream import CheckStop
 from cloud_agent.application.model_connections import ResidencyGone
 from cloud_agent.application.owner_model_connections import OwnerModelConnections
-from cloud_agent.attachments.models import AttachmentError, AttachmentLeaseLost
+from cloud_agent.domain.attachments import AttachmentError, AttachmentLeaseLost
 from cloud_agent.domain.conversation_refusals import SelectedSessionForking
 from cloud_agent.domain.goals import GoalConflict
 from cloud_agent.domain.model_connections import ModelConnectionAccessEnded, ModelConnectionConflict

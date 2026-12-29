@@ -10,8 +10,8 @@ from cloud_agent.application.model_connections import (
     model_connections_enabled,
     resolve_turn_connection,
 )
-from cloud_agent.attachments.models import AttachmentError
 from cloud_agent.attachments.selection import resolve_attachments
+from cloud_agent.domain.attachments import AttachmentError
 from cloud_agent.domain.errors import Refused, Unavailable
 from cloud_agent.domain.execution_profiles import (
     RESERVED_EXECUTION_METADATA_KEYS,
