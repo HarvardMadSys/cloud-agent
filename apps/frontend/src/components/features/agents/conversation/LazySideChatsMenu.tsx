@@ -1,7 +1,7 @@
 'use client';
 
 import { onDemand } from '@/lib/onDemand';
-import type { SideChatTab, WorkspaceTab } from './useWorkspaceTabs';
+import type { SideChatTab, WorkspaceTab } from '../workspace/useWorkspaceTabs';
 
 export interface SideChatsMenuProps {
   threadId: string;

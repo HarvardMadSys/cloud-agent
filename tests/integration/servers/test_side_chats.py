@@ -27,6 +27,11 @@ async def _listed(api: Api, thread_id: str) -> list[dict[str, Any]]:
     return response.json()["side_chats"]
 
 
+async def _delete(api: Api, thread_id: str) -> None:
+    response = await api.client.post("/v1/agent/sessions/delete", json={"thread_ids": [thread_id]})
+    assert response.status_code == 200, response.text
+
+
 async def test_the_list_names_each_side_chat_with_its_own_first_message(
     api: Api, host: _Host
 ) -> None:
@@ -64,11 +69,62 @@ async def test_a_listed_side_chat_can_be_stopped_and_deleted(api: Api, host: _Ho
     states = {c["thread_id"]: c["state"] for c in await _listed(api, job["thread_id"])}
     assert states == {gone["thread_id"]: "cancelled", kept["thread_id"]: "succeeded"}
 
-    deleted = await api.client.post(
-        "/v1/agent/sessions/delete", json={"thread_ids": [gone["thread_id"]]}
-    )
-    assert deleted.status_code == 200, deleted.text
+    await _delete(api, gone["thread_id"])
     assert [c["thread_id"] for c in await _listed(api, job["thread_id"])] == [kept["thread_id"]]
+
+
+async def test_a_side_chat_can_be_deleted_before_its_turn_starts(api: Api, host: _Host) -> None:
+    job = await _chat(api)
+    side = await _side_chat(api, job, "side")
+    turn = (await api.send(side["thread_id"], "Look at it")).json()["job"]
+    assert turn["state"] == "queued"
+
+    await _delete(api, side["thread_id"])
+
+    assert await _listed(api, job["thread_id"]) == []
+    state = "SELECT state FROM agent_jobs WHERE id = $1"
+    assert await api.pool.fetchval(state, turn["id"]) == "cancelled"
+    # Nothing is left for a host, and the conversation goes on.
+    await api.run((await api.send(job["thread_id"], "Go on")).json()["job"])
+
+
+async def test_a_side_chat_can_be_deleted_while_it_runs(api: Api, host: _Host) -> None:
+    job = await _chat(api)
+    side = await _side_chat(api, job, "side")
+    turn = (await api.send(side["thread_id"], "Look at it")).json()["job"]
+    api._sandboxes[side["thread_id"]] = await api.store.sandbox.thread_sandbox(
+        thread_id=side["thread_id"]
+    )
+    started = await api.start(turn)
+
+    await _delete(api, side["thread_id"])
+
+    assert await _listed(api, job["thread_id"]) == []
+    beat = await api.client.post(
+        f"/v1/agent/worker/jobs/{turn['id']}/heartbeat",
+        json={"lease_ttl_seconds": 60},
+        headers={"Authorization": f"Bearer {started['worker_token']}"},
+    )
+    assert beat.status_code == 200, beat.text
+    assert beat.json()["cancel_requested"], "its host is not told to stop"
+    await api.finish(started, "cancelled")
+    assert await _listed(api, job["thread_id"]) == []
+    await api.run((await api.send(job["thread_id"], "Go on")).json()["job"])
+
+
+async def test_archived_side_chats_stay_in_the_list(api: Api, host: _Host) -> None:
+    job = await _chat(api)
+    alone, along = await _side_chat(api, job, "alone"), await _side_chat(api, job, "along")
+    both = {alone["thread_id"], along["thread_id"]}
+
+    # One by itself, then the other with its conversation.
+    for archived in (alone, job):
+        response = await api.client.post(f"/v1/agent/jobs/{archived['id']}/archive")
+        assert response.status_code == 200, response.text
+        assert {c["thread_id"] for c in await _listed(api, job["thread_id"])} == both
+
+    left = await api.pool.fetchval("SELECT count(*) FROM agent_threads WHERE archived_at IS NULL")
+    assert left == 0
 
 
 async def test_the_list_is_only_the_owners(api: Api, host: _Host) -> None:
@@ -81,5 +137,5 @@ async def test_the_list_is_only_the_owners(api: Api, host: _Host) -> None:
     assert (await api.client.get(url)).status_code == 404
 
     api.app.dependency_overrides[authenticate_agent_owner] = lambda: owner
-    await api.client.post("/v1/agent/sessions/delete", json={"thread_ids": [job["thread_id"]]})
+    await _delete(api, job["thread_id"])
     assert (await api.client.get(url)).status_code == 404

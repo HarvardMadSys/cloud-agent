@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useState } from 'react';
+import { useEffect, useState, type ReactNode } from 'react';
 import { useT } from '@/components/providers';
 import {
   SLIDING_INDICATOR,
@@ -9,7 +9,6 @@ import {
 } from '@/components/ui/useSlidingIndicator';
 import { CloseIcon, FolderIcon, PlusIcon, TerminalIcon } from '@/components/ui/icons';
 import { useChangeCount } from './changeCount';
-import { SideChatsMenu } from './LazySideChatsMenu';
 import type { SideChatTab, WorkspaceTab } from './useWorkspaceTabs';
 import { IconButton } from '@/components/ui/IconButton';
 import { moveBetweenTabs } from '@/components/ui/choiceItems';
@@ -79,27 +78,23 @@ function TabIcon({ tab }: { tab: FixedTab }) {
 export function WorkspaceTabBar({
   selected,
   chats,
-  threadId,
-  userId,
-  open,
   diffCount,
   onSelect,
   onAdd,
   onClose,
+  earlierChats,
   onBack,
   fullScreen = false,
   onToggleFullScreen,
 }: {
   selected: WorkspaceTab;
   chats: SideChatTab[];
-  threadId: string;
-  userId?: string;
-  /** Whether the workspace is open; it stays mounted while closed. */
-  open: boolean;
   diffCount: number;
   onSelect: (tab: WorkspaceTab) => void;
-  onAdd: (kept?: Omit<SideChatTab, 'number'>) => WorkspaceTab;
+  onAdd: () => WorkspaceTab;
   onClose: (id: SideChatTab['id']) => WorkspaceTab;
+  /** Draws the list of the task's side chats; it calls `focus` with the tab it opens. */
+  earlierChats?: (focus: (tab: WorkspaceTab) => void) => ReactNode;
   onBack?: () => void;
   fullScreen?: boolean;
   onToggleFullScreen?: () => void;
@@ -198,14 +193,7 @@ export function WorkspaceTabBar({
           />
         </nav>
         <div className="flex shrink-0 items-center pl-1">
-          <SideChatsMenu
-            threadId={threadId}
-            userId={userId}
-            shown={open}
-            chats={chats}
-            onOpen={(chat) => setFocusTab(onAdd(chat))}
-            onClose={onClose}
-          />
+          {earlierChats?.(setFocusTab)}
           <IconButton
             label={t('sideChat.new')}
             title={t('sideChat.new')}

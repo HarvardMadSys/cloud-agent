@@ -10,8 +10,6 @@ import { loadDictionary } from '@/lib/i18n/translate';
 import { WorkspaceTabBar } from './WorkspaceTabBar';
 import type { SideChatTab, WorkspaceTab } from './useWorkspaceTabs';
 
-vi.mock('@/lib/api/agents', () => ({ listSideChats: async () => [] }));
-
 afterEach(cleanup);
 
 function WorkspaceTabs({ initialChats = [] }: { initialChats?: SideChatTab[] }) {
@@ -22,8 +20,6 @@ function WorkspaceTabs({ initialChats = [] }: { initialChats?: SideChatTab[] }) 
       <WorkspaceTabBar
         selected={selected}
         chats={chats}
-        threadId="main"
-        open
         diffCount={3}
         onSelect={setSelected}
         onAdd={() => {
@@ -81,8 +77,6 @@ it('always offers the environment entry without a feature flag, and no Context t
     <WorkspaceTabBar
       selected="git"
       chats={[]}
-      threadId="main"
-      open
       diffCount={0}
       onSelect={() => {}}
       onAdd={() => 'git'}
@@ -121,8 +115,6 @@ function Bar(props: { fullScreen?: boolean; onToggleFullScreen?: () => void }) {
     <WorkspaceTabBar
       selected="git"
       chats={[]}
-      threadId="main"
-      open
       diffCount={0}
       onSelect={() => {}}
       onAdd={() => 'git'}
@@ -163,8 +155,6 @@ describe('in Chinese', () => {
         <WorkspaceTabBar
           selected="git"
           chats={[]}
-          threadId="main"
-          open
           diffCount={0}
           onSelect={() => {}}
           onAdd={() => 'git'}

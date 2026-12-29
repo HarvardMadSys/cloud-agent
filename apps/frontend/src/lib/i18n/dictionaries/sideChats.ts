@@ -5,6 +5,8 @@ export const sideChatsEn = english({
   'sideChats.title': 'Side chats',
   'sideChats.titleRunning': 'Side chats, {count} running',
   'sideChats.running': '{name}, running',
+  'sideChats.noWorkspace':
+    'This side chat cannot be opened: its workspace is gone. You can still delete it.',
   'sideChats.stop': 'Stop {name}',
   'sideChats.delete': 'Delete {name}',
   'sideChats.deleteTitle': 'Delete this side chat?',

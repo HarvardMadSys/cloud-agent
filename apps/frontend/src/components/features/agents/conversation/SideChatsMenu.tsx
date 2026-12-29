@@ -1,8 +1,9 @@
 'use client';
 
 import '@/lib/i18n/dictionaries/sideChats';
-import { useCallback, useEffect, useId, useRef, useState } from 'react';
+import { useEffect, useId, useRef, useState } from 'react';
 import { useLocale, useT } from '@/components/providers';
+import { useRead } from '@/components/providers/useRead';
 import { ConfirmDialog } from '@/components/ui/ConfirmDialog';
 import { ErrorText } from '@/components/ui/ErrorText';
 import { IconButton } from '@/components/ui/IconButton';
@@ -10,25 +11,15 @@ import { TrashIcon } from '@/components/ui/icons';
 import { MENU_ACTIONS, MENU_POSITIONED, MENU_ROW } from '@/components/ui/menuStyles';
 import { StatusGlyph } from '@/components/ui/StatusGlyph';
 import { usePopupMenu } from '@/components/ui/usePopupMenu';
-import {
-  cancelAgentJob,
-  deleteAgentSessions,
-  getAgentJobThread,
-  listSideChats,
-  type SideChatApi,
-} from '@/lib/api/agents';
+import { cancelAgentJob, deleteAgentSessions, type SideChatApi } from '@/lib/api/agents';
 import { onAgentSessionsChanged } from '@/lib/api/agentSessionEvents';
 import { cachedDateTimeFormat } from '@/lib/intlCache';
 import { useAction } from '@/lib/useAction';
 import { usePoll } from '@/lib/usePoll';
-import { getErrorMessage } from '@/lib/utils/errors';
-import { REVIEW_OPENING } from '../conversation/reviewPrompt';
-import {
-  keepSideChat,
-  markSideChatDeleted,
-  sideChatKeys,
-  sideChatTabOf,
-} from '../conversation/sideChatStorage';
+import { getErrorMessage, Refusal } from '@/lib/utils/errors';
+import { REVIEW_OPENING } from './reviewPrompt';
+import { keepSideChat, markSideChatDeleted, sideChatKeys, sideChatTabOf } from './sideChatStorage';
+import { sideChats, sideChatTurns } from './sideChatReads';
 import type { SideChatsMenuProps } from './LazySideChatsMenu';
 
 const RUNNING_POLL_MS = 5_000;
@@ -39,8 +30,8 @@ const isRunning = (chat: SideChatApi) => chat.state === 'running' || chat.state 
 const isReview = (chat: SideChatApi) => Boolean(chat.first_message?.startsWith(REVIEW_OPENING));
 
 /** The prompt of a review's own first turn; its tab offers the fix only when it knows it. */
-async function reviewPromptOf(chat: SideChatApi): Promise<string | undefined> {
-  const thread = await getAgentJobThread(chat.job_id);
+async function reviewPromptOf(userId: string, chat: SideChatApi): Promise<string | undefined> {
+  const thread = await sideChatTurns.read(userId, chat.job_id);
   return thread?.jobs.find((job) => job.task_prompt.startsWith(REVIEW_OPENING))?.task_prompt;
 }
 
@@ -58,7 +49,6 @@ export function SideChatsMenu({
   const id = useId();
   const trigger = useRef<HTMLButtonElement>(null);
   const menu = useRef<HTMLDivElement>(null);
-  const [listed, setListed] = useState<SideChatApi[]>([]);
   const [open, setOpen] = useState(false);
   const [deleting, setDeleting] = useState<SideChatApi | null>(null);
   const action = useAction<string>();
@@ -70,16 +60,11 @@ export function SideChatsMenu({
     placement: { width: 288 },
   });
 
-  const newest = useRef(0);
-  const load = useCallback(async () => {
-    const read = ++newest.current;
-    const answer = await listSideChats(threadId).catch(() => null);
-    // A read that failed keeps what is shown; the next one is not far.
-    if (answer && read === newest.current) setListed(answer);
-  }, [threadId]);
+  // A read that failed keeps what is shown; the next one is not far.
+  const { data, refresh: load, replace } = useRead(sideChats, [threadId], { active: shown });
+  const listed = data ?? [];
   useEffect(() => {
     if (!shown) return undefined;
-    void load();
     return onAgentSessionsChanged(() => void load());
   }, [load, shown]);
   const running = listed.filter(isRunning).length;
@@ -105,14 +90,14 @@ export function SideChatsMenu({
 
   async function show(chat: SideChatApi) {
     const { job_id: jobId, sandbox_id: sandboxId, fork_anchor_job_id: anchorJobId } = chat;
-    if (!sandboxId || !anchorJobId) return;
     const known = sideChatTabOf(userId!, threadId, chat.thread_id);
     const tab = chats.find(({ id: open }) => open === known);
     if (tab) {
       onOpen(tab);
       return;
     }
-    const reviewPrompt = isReview(chat) ? await reviewPromptOf(chat) : undefined;
+    if (!sandboxId || !anchorJobId) throw new Refusal('sideChats.noWorkspace');
+    const reviewPrompt = isReview(chat) ? await reviewPromptOf(userId!, chat) : undefined;
     const sideId = known ?? (`side-chat-${crypto.randomUUID()}` as const);
     // A tab that was closed in this browser still has its record, and its draft.
     if (!known) {
@@ -131,7 +116,7 @@ export function SideChatsMenu({
     // Read first: an open tab marks its record once it hears of the deletion.
     const known = sideChatTabOf(userId!, threadId, chat.thread_id);
     await deleteAgentSessions([chat.thread_id]);
-    setListed((shown) => shown.filter((row) => row.thread_id !== chat.thread_id));
+    replace((old) => (old ?? []).filter((row) => row.thread_id !== chat.thread_id));
     if (!known) return;
     markSideChatDeleted(sideChatKeys(userId!, threadId, known).session);
     if (chats.some((tab) => tab.id === known)) onClose(known);

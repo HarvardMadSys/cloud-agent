@@ -49,6 +49,8 @@ export function keepSideChat(
 }
 
 const DELETED_KEPT = 100;
+/** Longer than a window is likely to stay open with the tab of a deleted chat. */
+const DELETED_KEPT_MS = 7 * 24 * 60 * 60 * 1000;
 
 /** When the side chat of a record was deleted; 0 for one that was not. */
 export function deletedAt(raw: string | null): number {
@@ -62,16 +64,20 @@ export function deletedAt(raw: string | null): number {
 
 /**
  * Leave in a side chat's record that it was deleted. A tab that finds no record makes a new chat,
- * and another window may still have this one's tab open. The oldest marks go once there are many.
+ * and another window may still have this one's tab open. Of many marks, those past a week go. What
+ * was typed in the chat and never sent goes at once.
  */
 export function markSideChatDeleted(key: string) {
-  localStorage.setItem(key, JSON.stringify({ deletedAt: Date.now() }));
+  const now = Date.now();
+  localStorage.setItem(key, JSON.stringify({ deletedAt: now }));
+  sessionStorage.removeItem(key.replace('.session.', '.draft.'));
   Object.keys(localStorage)
     .filter((other) => other.startsWith('agents.sideChat.session.'))
     .map((other) => ({ other, at: deletedAt(localStorage.getItem(other)) }))
     .filter(({ at }) => at > 0)
     .sort((a, b) => b.at - a.at)
     .slice(DELETED_KEPT)
+    .filter(({ at }) => now - at > DELETED_KEPT_MS)
     .forEach(({ other }) => localStorage.removeItem(other));
 }
 

@@ -12,16 +12,22 @@ import {
   type SideChatApi,
 } from '@/lib/api/agents';
 import { announceAgentSessionsChanged } from '@/lib/api/agentSessionEvents';
-import { REVIEW_OPENING } from '../conversation/reviewPrompt';
-import { keepSideChat, sideChatKeys, sideChatTabOf } from '../conversation/sideChatStorage';
+import { appQueryClient } from '@/lib/query/appQueryClient';
+import { REVIEW_OPENING } from './reviewPrompt';
+import { keepSideChat, sideChatKeys, sideChatTabOf } from './sideChatStorage';
 import { SideChatsMenu } from './SideChatsMenu';
-import type { SideChatTab } from './useWorkspaceTabs';
+import type { SideChatTab } from '../workspace/useWorkspaceTabs';
 
 vi.mock('@/lib/api/agents', () => ({
   cancelAgentJob: vi.fn(),
   deleteAgentSessions: vi.fn(),
   getAgentJobThread: vi.fn(),
   listSideChats: vi.fn(),
+}));
+
+vi.mock('@/components/providers/AuthProvider', async (original) => ({
+  ...(await original<typeof import('@/components/providers/AuthProvider')>()),
+  useSignedInAccount: () => 'me',
 }));
 
 function sideChat(thread_id: string, over: Partial<SideChatApi> = {}): SideChatApi {
@@ -72,6 +78,7 @@ const kept = (thread: string) => ({
 
 beforeEach(() => {
   localStorage.clear();
+  appQueryClient.clear();
   vi.clearAllMocks();
 });
 afterEach(() => {
@@ -112,6 +119,20 @@ it('reads the list as the workspace opens, and again only while there is a side 
   rerender(menu(false));
   await wait(120_000);
   expect(listSideChats).toHaveBeenCalledTimes(3);
+});
+
+it('shows the list of the last visit at once, and as it was if it cannot be read', async () => {
+  show([sideChat('one')]);
+  await screen.findByRole('button', { name: 'Side chats' });
+  cleanup();
+
+  vi.mocked(listSideChats).mockRejectedValue(new Error('offline'));
+  render(menu(true));
+  expect(screen.getByRole('button', { name: 'Side chats' })).toBeVisible();
+
+  await openMenu();
+  await waitFor(() => expect(listSideChats).toHaveBeenCalledTimes(3));
+  expect(screen.getByRole('menuitem', { name: 'Question of one' })).toBeVisible();
 });
 
 it('tells side chats without a text of their own apart by their time', async () => {
@@ -157,6 +178,21 @@ it('goes to the tab that has the side chat, also one that was closed', async () 
     expect(onOpen).toHaveBeenLastCalledWith(expect.objectContaining({ id: 'side-chat-b' })),
   );
 });
+
+it.each(['sandbox_id', 'fork_anchor_job_id'] as const)(
+  'says why a side chat without its %s cannot be opened',
+  async (missing) => {
+    show([sideChat('one', { [missing]: null })]);
+    await openMenu();
+
+    fireEvent.click(screen.getByRole('menuitem', { name: 'Question of one' }));
+
+    expect(await screen.findByRole('alert')).toHaveTextContent('its workspace is gone');
+    expect(screen.getByRole('menu')).toBeVisible();
+    expect(onOpen).not.toHaveBeenCalled();
+    expect(localStorage.length).toBe(0);
+  },
+);
 
 it('names a review as one, and opens it with the prompt its fix needs', async () => {
   const prompt = `${REVIEW_OPENING} o/r. Review it.`;

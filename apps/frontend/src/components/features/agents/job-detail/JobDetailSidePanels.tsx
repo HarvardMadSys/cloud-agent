@@ -14,6 +14,7 @@ import type { RecordedFileSelection } from '../conversation/recordedTurnOutputs'
 import type { AgentJob } from '../types';
 import { useInspectorSteps, type ForkLineage } from '../fork/useForkLineage';
 import type { SideChatTab, WorkspaceTab } from '../workspace/useWorkspaceTabs';
+import { SideChatsMenu } from '../conversation/LazySideChatsMenu';
 import { shownChangeCount } from '../workspace/changeCount';
 import { changedFileCount } from '../workspace/workspaceGitMetadata';
 import { workspaceMayHaveChanged } from '../workspace/workspaceGitNews';
@@ -190,13 +191,20 @@ function WorkspacePanelsView({
       <WorkspaceTabBar
         selected={tab}
         chats={chats}
-        threadId={threadId}
-        userId={userId}
-        open={open}
         diffCount={changedFileCount(job)}
         onSelect={onSelect}
         onAdd={onAddChat}
         onClose={onCloseChat}
+        earlierChats={(focus) => (
+          <SideChatsMenu
+            threadId={threadId}
+            userId={userId}
+            shown={open}
+            chats={chats}
+            onOpen={(chat) => focus(onAddChat(chat))}
+            onClose={onCloseChat}
+          />
+        )}
         onBack={onBack}
         fullScreen={fullScreen}
         onToggleFullScreen={onToggleFullScreen}
