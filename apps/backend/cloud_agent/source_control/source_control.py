@@ -23,6 +23,10 @@ from cloud_agent.crypto.credential_cipher import (
     CredentialCipher,
     CredentialCipherError,
 )
+from cloud_agent.domain.source_control import (
+    github_install_url_is_usable,
+    gitlab_redirect_uri_is_usable,
+)
 from cloud_agent.logging_utils import get_logger
 from cloud_agent.mcp.tls import shared_tls_context
 from cloud_agent.settings import number_setting, setting_env, settings_environment
@@ -194,41 +198,6 @@ def github_connect_configured(app_credentials: GitHubAppCredentials | None) -> b
     )
 
 
-def github_install_url_is_usable(base_url: str) -> bool:
-    """Whether :func:`github_authorization_url` sends people to this URL; the settings editor's rule too."""
-    parsed = urlparse(base_url)
-    try:
-        invalid_port = parsed.port not in {None, 443}
-    except ValueError:
-        invalid_port = True
-    return not (
-        parsed.scheme != "https"
-        or parsed.hostname not in {"github.com", "www.github.com"}
-        or parsed.username
-        or parsed.password
-        or parsed.fragment
-        or invalid_port
-    )
-
-
-def github_api_url_is_usable(api_base: str) -> bool:
-    """Whether the GitHub App may send its credentials to this API base URL.
-
-    HTTPS to a named host, with no user name or password and nothing a
-    request's path would be appended to. The settings editor's rule too.
-    """
-    if any(char.isspace() or ord(char) < 32 or ord(char) == 127 for char in api_base) or any(
-        char in api_base for char in "@?#\\"
-    ):
-        return False
-    parsed = urlparse(api_base)
-    try:
-        _ = parsed.port
-    except ValueError:
-        return False
-    return parsed.scheme == "https" and bool(parsed.hostname)
-
-
 def github_authorization_url(base_url: str, *, state: str) -> str:
     """Add state to an operator-configured GitHub authorization URL safely."""
     if not github_install_url_is_usable(base_url):
@@ -237,19 +206,6 @@ def github_authorization_url(base_url: str, *, state: str) -> str:
     query = [(key, value) for key, value in parse_qsl(parsed.query) if key != "state"]
     query.append(("state", state))
     return urlunparse(parsed._replace(query=urlencode(query)))
-
-
-def gitlab_redirect_uri_is_usable(redirect_uri: str) -> bool:
-    """Whether GitLab may send an authorization code here; the settings editor's rule too."""
-    parsed = urlparse(redirect_uri)
-    local_http = parsed.scheme == "http" and parsed.hostname in {"localhost", "127.0.0.1"}
-    return not (
-        not parsed.hostname
-        or (parsed.scheme != "https" and not local_http)
-        or parsed.username
-        or parsed.password
-        or parsed.fragment
-    )
 
 
 @dataclass(frozen=True)

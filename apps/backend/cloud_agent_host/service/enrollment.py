@@ -41,6 +41,8 @@ from cloud_agent_shared.shared_protocol import (
 if TYPE_CHECKING:
     from collections.abc import Callable, Iterator
 
+    from cloud_agent_shared.host_loops import HostLoopReport
+
 logger = get_logger(__name__)
 
 _T = TypeVar("_T")
@@ -79,6 +81,8 @@ READINESS_MARKER_POLL_S = 1.0
 #: ``cloud_agent.domain.host_pool.CLAIMABLE_STATUSES``, which this package cannot
 #: import; ``test_host_enrollment.py`` asserts the two agree.
 CLAIMABLE_STATUSES: tuple[str, ...] = ("online",)
+#: ``cloud_agent.domain.host_pool.HOST_DRAINING``: this host takes no new turn on purpose.
+DRAINING_STATUS = "draining"
 
 #: Assumed until the first heartbeat answers. Safe, since the control plane gates
 #: claims on the status itself, while guessing ``enrolling`` would idle every
@@ -617,6 +621,8 @@ class BeatReport(TypedDict, total=False):
     sandbox_archive_settings_applied_revision: int | None
     runtime_downloads: list[dict[str, Any]] | None
     config_reports: dict[str, str] | None
+    #: Of this process's loops and, when it answered, of the sandbox manager's.
+    host_loops: HostLoopReport
 
 
 def heartbeat(

@@ -156,7 +156,6 @@ async def test_a_turn_that_lost_the_context_before_a_queued_one(
             job_id=job["id"],
             attempt_id=claim["attempt_id"],
             lease_generation=claim["lease_generation"],
-            from_states=("running",),
             to_state="failed",
             detail="the agent exited",
         )

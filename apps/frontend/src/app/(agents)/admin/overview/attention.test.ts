@@ -117,15 +117,15 @@ describe('what needs attention', () => {
       NOW,
     );
     expect(items.map(({ text, action, href }) => [text, action, href])).toEqual([
-      ['Turns are not starting', 'Open', '/admin/hosts'],
+      ['Turns are not starting', 'Open', '/admin/servers'],
       ['1 person is waiting for approval', 'Review', '/admin/users?status=pending'],
-      ['Server maple is offline', 'Open', '/admin/hosts?server=maple'],
+      ['Server maple is offline', 'Open', '/admin/servers/maple'],
       [
         '4 turns failed in the last 24 hours',
         'Open',
         `/admin/activity?level=turns&since=${encodeURIComponent(iso(NOW - DAY))}&until=${encodeURIComponent(iso(NOW))}&state=failed`,
       ],
-      ['Lease of elm ends in 2 days', 'Open', '/admin/hosts?server=elm'],
+      ['Lease of elm ends in 2 days', 'Open', '/admin/servers/elm/lease'],
       ['No alert webhook', 'Set up', '/admin/settings#application-setting-alert_webhook_url'],
       ['1 action is missing from the audit log', 'Open', '/admin/audit'],
     ]);
@@ -221,7 +221,7 @@ describe('servers that need attention', () => {
     ]);
   });
 
-  it('opens the list for a server that has no page of its own', () => {
+  it('opens the page of a server that was added by hand', () => {
     const inventory: ComputeServerSnapshot = {
       allocations: [],
       hosts: [serverHost('lab-box', 'offline')],
@@ -233,7 +233,7 @@ describe('servers that need attention', () => {
       { ...UNREAD, servers: overviewServers(inventory, { pool, readAtMs: 0 }) },
       NOW,
     );
-    expect(item.href).toBe('/admin/hosts');
+    expect(item.href).toBe('/admin/servers/lab-box');
   });
 });
 

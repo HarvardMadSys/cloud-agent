@@ -55,6 +55,7 @@ import { LOCALES, LOCALE_LABELS } from '@/lib/i18n/locales';
 import { THEME_PREFERENCES, type ThemePreference } from '@/lib/theme';
 import { ExitGhost } from '@/lib/exitGhost';
 import { raise } from '@/lib/topLayer';
+import { safeInset } from '@/lib/windowEdges';
 import { SectionLink } from '../SectionLink';
 import { useSectionPath } from '../sectionOpening';
 
@@ -349,7 +350,8 @@ export function AccountMenu({ variant }: { variant: 'sidebar' | 'header' }) {
       let left = panel.right + 4;
       if (left + width > window.innerWidth - EDGE) left = panel.left - width - 4;
       if (left < EDGE) left = Math.max(EDGE, window.innerWidth - width - EDGE);
-      const top = Math.max(EDGE, Math.min(item.top - 6, window.innerHeight - height - EDGE));
+      const end = window.innerHeight - safeInset('bottom') - EDGE;
+      const top = Math.max(EDGE, Math.min(item.top - 6, end - height));
       // It grows from its parent row (`ui-pop`): from the edge beside the menu,
       // at the row's middle, or from the row itself where it covers the menu.
       const originX = Math.max(

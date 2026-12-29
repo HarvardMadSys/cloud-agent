@@ -22,7 +22,7 @@ from cloud_agent.application.turn_claim import (
 )
 from cloud_agent.crypto.credential_cipher import CredentialCipherError
 from cloud_agent.domain.errors import Refused, Unavailable
-from cloud_agent.domain.execution import FAILED, RUNNING
+from cloud_agent.domain.execution import FAILED
 from cloud_agent.environments.environments import EnvironmentAccessRevoked
 from cloud_agent.memory import memory_tool
 from cloud_agent.schemas.workers import WorkerClaimAttestation
@@ -67,7 +67,7 @@ def _released(store: Any) -> None:
 
 def _failed(store: Any, detail: str) -> None:
     store.attempt_commands.transition.assert_awaited_once_with(
-        **_FENCE, from_states=(RUNNING,), to_state=FAILED, detail=detail
+        **_FENCE, to_state=FAILED, detail=detail
     )
     store.attempt_commands.release_claim.assert_not_awaited()
 

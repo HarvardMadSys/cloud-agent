@@ -416,7 +416,6 @@ async def _lost(pool: Any, store: Storage, **owner: str) -> dict:
         job_id=message["id"],
         attempt_id=attempt["id"],
         lease_generation=attempt["lease_generation"],
-        from_states=("running",),
         to_state="failed",
     )
     return message

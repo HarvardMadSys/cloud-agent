@@ -8,8 +8,10 @@
       background-color var(--ui-duration-fast) var(--ui-ease);
   }
 
-  .ui-input:hover:not(:disabled, :focus-visible, [aria-invalid='true']) {
-    border-color: rgb(var(--ui-border-strong) / 0.75);
+  @media (hover: hover) and (pointer: fine) {
+    .ui-input:hover:not(:disabled, :focus-visible, [aria-invalid='true']) {
+      border-color: rgb(var(--ui-border-strong) / 0.75);
+    }
   }
 
   /* A field that holds a command, a path or a script. */
@@ -62,8 +64,10 @@
     background-color: rgb(var(--ui-surface-hover) / 0.55);
   }
 
-  .ui-quiet-fields .ui-input:hover:not(:disabled, :focus-visible, [aria-invalid='true']) {
-    border-color: rgb(var(--ui-border-control));
+  @media (hover: hover) and (pointer: fine) {
+    .ui-quiet-fields .ui-input:hover:not(:disabled, :focus-visible, [aria-invalid='true']) {
+      border-color: rgb(var(--ui-border-control));
+    }
   }
 
   .ui-quiet-fields .ui-input:focus-visible,
@@ -89,8 +93,10 @@
       box-shadow var(--ui-duration-fast) var(--ui-ease);
   }
 
-  .account-form .ui-input:hover:not(:disabled, :focus-visible, [aria-invalid='true']) {
-    border-color: rgb(var(--ui-border-strong));
+  @media (hover: hover) and (pointer: fine) {
+    .account-form .ui-input:hover:not(:disabled, :focus-visible, [aria-invalid='true']) {
+      border-color: rgb(var(--ui-border-strong));
+    }
   }
 
   /* Outranks the frame's own border colour above. */
@@ -116,8 +122,10 @@
     @apply cursor-pointer align-top text-left transition-colors disabled:cursor-not-allowed disabled:opacity-50;
   }
 
-  .ui-select:hover:not(:disabled) {
-    @apply bg-surface-hover;
+  @media (hover: hover) and (pointer: fine) {
+    .ui-select:hover:not(:disabled) {
+      @apply bg-surface-hover;
+    }
   }
 
   .ui-select[aria-expanded='true'] {

@@ -358,7 +358,6 @@ async def test_a_fork_is_told_of_an_interrupted_run(job_pool, job_store, interru
             job_id=job["id"],
             attempt_id=claim["attempt_id"],
             lease_generation=claim["lease_generation"],
-            from_states=("running",),
             to_state="failed",
             detail=f"{RUN_INTERRUPTED} And so on.",
         )

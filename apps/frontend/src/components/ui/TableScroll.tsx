@@ -179,8 +179,8 @@ export function TableScroll({
                   type="button"
                   aria-label={words}
                   onClick={move}
-                  // On touch its target reaches 10px past it on each side, to 44px.
-                  className="ui-focus-ring relative inline-flex h-6 w-6 [@media(pointer:coarse)]:before:absolute [@media(pointer:coarse)]:before:-inset-2.5 [@media(pointer:coarse)]:before:content-[''] items-center justify-center rounded-md border border-border bg-surface-raised text-muted shadow-xs transition-colors hover:bg-surface-hover hover:text-foreground"
+                  // On touch its target reaches 10px past its border on each side, to 44px.
+                  className="ui-focus-ring relative inline-flex h-6 w-6 [@media(pointer:coarse)]:before:absolute [@media(pointer:coarse)]:before:-inset-[11px] [@media(pointer:coarse)]:before:content-[''] items-center justify-center rounded-md border border-border bg-surface-raised text-muted shadow-xs transition-colors hover:bg-surface-hover hover:text-foreground"
                 >
                   <ForwardIcon
                     size={14}

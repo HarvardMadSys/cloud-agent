@@ -55,4 +55,24 @@ describe('RowMenu', () => {
     fireEvent.click(trigger);
     expect(screen.queryByRole('menu')).not.toBeInTheDocument();
   });
+
+  it('keeps the focus when an update takes the item that has it', () => {
+    const menu = (...labels: string[]) => (
+      <RowMenu
+        label="More actions"
+        items={labels.map((label) => ({ label, onSelect: vi.fn(), disabled: label === 'Off' }))}
+      />
+    );
+    const { rerender } = render(menu('Pause', 'Copy', 'Remove'));
+    fireEvent.click(screen.getByRole('button', { name: 'More actions' }));
+    fireEvent.keyDown(screen.getByRole('menu'), { key: 'ArrowDown' });
+    expect(screen.getByRole('menuitem', { name: 'Copy' })).toHaveFocus();
+
+    rerender(menu('Pause', 'Remove'));
+    expect(screen.getByRole('menuitem', { name: 'Remove' })).toHaveFocus();
+    rerender(menu('Pause'));
+    expect(screen.getByRole('menuitem', { name: 'Pause' })).toHaveFocus();
+    rerender(menu('Off'));
+    expect(screen.getByRole('button', { name: 'More actions' })).toHaveFocus();
+  });
 });

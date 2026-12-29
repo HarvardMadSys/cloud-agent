@@ -10,6 +10,7 @@ import asyncio
 from typing import TYPE_CHECKING, Any
 
 import pytest
+from tests.integration.storage.test_compute_rotation_host_status import fall_silent
 from tests.support import sandbox_restores
 from tests.support.agent_jobs import reserve_shared_chat
 from tests.support.compute_resources import resource
@@ -192,6 +193,7 @@ async def test_handing_on_late_checkpoints_meets_a_writer_of_the_same_groups(
     job_pool, job_store: Storage, monkeypatch, rival: str
 ):
     held = await _stopped_groups(job_pool, job_store, monkeypatch)
+    await fall_silent(job_pool, "runner-a")
     assert await job_store.host_pool.remove_host(host="runner-a", force=True) == "ok"
     await _cover(job_store, held)
     await _lay_out_backwards(job_pool)
@@ -244,6 +246,7 @@ async def test_erasing_an_account_meets_the_reaper_of_its_stalled_fork(
         source_job_id=job["id"], user_id=_OWNER, idempotency_key="stalled"
     )
     assert fork is not None
+    await fall_silent(job_pool, sandbox["host"])
     assert await job_store.host_pool.remove_host(host=sandbox["host"], force=True) == "ok"
     await act(job_store, _OWNER, "delete")
     await finish_termination(job_store, _OWNER)
@@ -287,6 +290,7 @@ async def test_a_write_of_several_groups_meets_the_rename_of_their_project(
         ),
     }
     if write == "late checkpoints":
+        await fall_silent(job_pool, "runner-a")
         assert await job_store.host_pool.remove_host(host="runner-a", force=True) == "ok"
     if write == "spent deletions":
         for group in held:

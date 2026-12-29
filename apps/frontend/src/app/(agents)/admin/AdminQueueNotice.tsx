@@ -9,7 +9,7 @@ function turns(count: number): string {
   return count === 1 ? '1 turn' : `${count} turns`;
 }
 
-const SERVERS = { href: '/admin/hosts', action: 'Open Servers' };
+const SERVERS = { href: '/admin/servers', action: 'Open Servers' };
 
 /** What an alarm that the Servers page explains says of the turns that wait. */
 function waitingTurnsText(status: AdminQueueStatus): string {
