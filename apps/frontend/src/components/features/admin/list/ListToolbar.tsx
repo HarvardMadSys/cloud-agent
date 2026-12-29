@@ -241,8 +241,8 @@ export function ListToolbar<T extends string>({
           <div
             role="group"
             aria-label={words.selected(selected.count)}
-            // On a phone Clear ends in the page's margin: the narrowest has no room to spare.
-            className="absolute inset-x-0 top-0 flex min-h-9 items-center gap-2 bg-surface list-phone:-right-2 list-phone:gap-1"
+            // The narrowest phone has no room to spare: Clear ends in the page's margin there.
+            className="absolute inset-x-0 top-0 flex min-h-9 items-center gap-2 bg-surface max-[374px]:-right-2 max-[374px]:gap-1 max-[374px]:[&_.ui-button]:!px-2"
           >
             <p role="status" className="min-w-0 text-sm font-medium tabular-nums">
               {words.selected(selected.count)}
