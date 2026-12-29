@@ -82,7 +82,9 @@ def _asked_for(thread_id: str) -> Mapping[str, Mapping[str, Any]]:
         "agent_operator_connection_residencies": {"operator_connection_id": PROVIDED},
         "agent_sandbox_checkpoints": {"sha256": digest},
         "agent_sandbox_deletion_attempts": {"stage": "stop_verification", "outcome": "running"},
+        "agent_records": {"record": "note"},
         "agent_skills": {"source": "created"},
+        "agent_spans": {"kind": "event", "state": "open", "clock": "read"},
         "agent_ssh_server_events": {"kind": "created"},
         "agent_subscription_models": {"models": ["m1"]},
     }
