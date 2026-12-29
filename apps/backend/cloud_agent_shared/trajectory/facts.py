@@ -78,6 +78,8 @@ FACTS: Final[Mapping[str, Check]] = {
     # name it, ``server`` the MCP server that has the tool, and ``status`` the runtime's own word
     # for how it went.
     "call_id": is_name,
+    # A text or reasoning. The runtime's own id of it, by which its pieces find it.
+    "block_id": is_name,
     "server": is_name,
     "status": is_name,
     # Below 0 where the runtime names the signal that ended it that way.

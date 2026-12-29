@@ -5,6 +5,9 @@ opens, and every later record names its span by that number. It sends its record
 record of a span comes before its opening only if the opening was lost. The host's writer counts up
 from 1, and the control plane's down from -1, so that neither waits for the other. What a host sends
 with a number below 0 is therefore refused by whoever stores it.
+
+``facts`` are the small typed values a span holds. ``data`` is anything else that was said, by name:
+it stays in the log, for whoever opens the record.
 """
 
 from __future__ import annotations
@@ -90,6 +93,7 @@ _STORED_FORMS: Final[Mapping[str, Callable[[Any], Any]]] = {
     "input": _content,
     "output": _content,
     "facts": _facts,
+    "data": _content,
 }
 
 
@@ -141,6 +145,7 @@ class Open:
     duration_ms: int | None = None
     output: Any = None
     facts: Mapping[str, Any] = field(default_factory=dict)
+    data: Mapping[str, Any] = field(default_factory=dict)
 
     def __post_init__(self) -> None:
         """See :func:`_settle`."""
@@ -185,6 +190,7 @@ class Note:
     at: datetime | None = None
     window: Window | None = None
     facts: Mapping[str, Any] = field(default_factory=dict)
+    data: Mapping[str, Any] = field(default_factory=dict)
 
     def __post_init__(self) -> None:
         """See :func:`_settle`."""
@@ -201,6 +207,7 @@ class End:
     #: What came out. None: the text it grew.
     output: Any = None
     facts: Mapping[str, Any] = field(default_factory=dict)
+    data: Mapping[str, Any] = field(default_factory=dict)
 
     def __post_init__(self) -> None:
         """See :func:`_settle`."""
@@ -226,7 +233,8 @@ def write_record(record: Record) -> dict[str, Any]:
     value: dict[str, Any] = {"record": _NAMES[type(record)]}
     for each in fields(record):
         held = getattr(record, each.name)
-        nothing = not held if each.name == "facts" else held is None or held == each.default
+        by_name = each.name in ("facts", "data")
+        nothing = not held if by_name else held is None or held == each.default
         if nothing and each.name not in _REQUIRED:
             continue
         if isinstance(held, datetime):
@@ -296,4 +304,5 @@ _CHECKS: Final[Mapping[str, Callable[[Any], bool]]] = {
     "reset": lambda held: isinstance(held, bool),
     "window": lambda held: isinstance(held, Window),
     "facts": lambda held: isinstance(held, Mapping),
+    "data": lambda held: isinstance(held, Mapping),
 }
