@@ -841,6 +841,13 @@
       ui-dialog-in var(--ui-duration-smooth) var(--ui-spring-smooth) backwards;
   }
 
+  /* A dialog at the window's right edge. */
+  .ui-dialog-panel.ui-drawer-panel {
+    animation:
+      ui-fade-in var(--ui-duration-enter) var(--ui-ease) backwards,
+      ui-drawer-end-in var(--ui-duration-enter) var(--ui-ease) backwards;
+  }
+
   .ui-drawer-enter {
     animation:
       ui-fade-in var(--ui-duration-enter) var(--ui-ease) backwards,
@@ -901,6 +908,12 @@
   @keyframes ui-drawer-in {
     from {
       transform: translateX(calc(-1 * var(--ui-shift-lg)));
+    }
+  }
+
+  @keyframes ui-drawer-end-in {
+    from {
+      transform: translateX(var(--ui-shift-lg));
     }
   }
 
