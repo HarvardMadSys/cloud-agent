@@ -495,7 +495,7 @@ async def test_a_recorded_use_is_sent_to_the_alert_webhook(door, monkeypatch) ->
         sent.append((event, details))
 
     monkeypatch.setenv("AGENT_ALERT_WEBHOOK_URL", "https://hooks.example.test/alert")
-    monkeypatch.setattr("cloud_agent.deployment.operational_health.deliver_event", deliver)
+    monkeypatch.setattr("cloud_agent.providers.alert_webhook.deliver_event", deliver)
 
     await door.client.get("/admin/agent/runner-hosts", headers=_bearer(SHARED))
     await asyncio.gather(*detached_work.under_way)
@@ -515,7 +515,7 @@ async def test_a_webhook_that_fails_does_not_log_its_message(door, monkeypatch, 
         raise RuntimeError("https://hooks.example.test/secret-path refused")
 
     monkeypatch.setenv("AGENT_ALERT_WEBHOOK_URL", "https://hooks.example.test/secret-path")
-    monkeypatch.setattr("cloud_agent.deployment.operational_health.deliver_event", deliver)
+    monkeypatch.setattr("cloud_agent.providers.alert_webhook.deliver_event", deliver)
 
     response = await door.client.get("/admin/agent/runner-hosts", headers=_bearer(SHARED))
     await asyncio.gather(*detached_work.under_way)

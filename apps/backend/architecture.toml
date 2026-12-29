@@ -21,7 +21,7 @@
 [control_plane]
 title = "Control plane"
 package = "cloud_agent"
-max_exceptions = 11
+max_exceptions = 8
 layers = [
     { name = "programs", holds = "The listeners, and what starts and stops with a process", modules = ["__init__", "app", "bootstrap"] },
     { name = "routes", holds = "HTTP routes, background loops and the metrics listener", modules = ["api", "metrics", "relays", "workers"] },
@@ -38,12 +38,6 @@ layers = [
 ]
 
 [control_plane.exceptions]
-application = [
-    # Step 4, packages in `application/`, of which `deployment` becomes one.
-    "application.compute_autoscale -> deployment.operational_health",
-    "application.compute_steps -> deployment.operational_health",
-    "application.owner_termination -> deployment.operational_health",
-]
 ports = [
     # Step 4, ports: the types move to `domain` or `schemas`.
     "ports.context_queries -> context.context_dna (types)",

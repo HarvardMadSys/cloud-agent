@@ -206,7 +206,7 @@ async def test_a_cleanup_that_stays_open_is_reported_until_that_is_delivered(
         if away:
             raise OSError("the webhook is away")
 
-    monkeypatch.setattr("cloud_agent.deployment.operational_health.deliver_event", deliver)
+    monkeypatch.setattr("cloud_agent.application.owner_termination.deliver_event", deliver)
     account_id, _generation = await _revoked(storage, hosts, "hung", "hung-host")
 
     async def told_by_a_pass(opened: str) -> int:
