@@ -66,6 +66,7 @@ class _Handler(BaseHTTPRequestHandler):
         size = int(self.headers.get("content-length") or 0)
         done = subprocess.run(
             ["git", "http-backend"],
+            cwd=self.server.root,
             env={
                 "PATH": os.environ["PATH"],
                 "GIT_PROJECT_ROOT": str(self.server.root),
