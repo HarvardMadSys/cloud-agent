@@ -172,6 +172,15 @@ async def test_every_token_counts_once(job_pool, job_store: Storage, records, ex
             id="a process that outlives everything",
         ),
         pytest.param(
+            [
+                _open(1, "answer", 100, 80),
+                _open(2, "text", 110, 60),
+                _open(3, "stage", -9000, 9000),
+            ],
+            {"recorded_ms": 80, "first_output_at": _at(170)},
+            id="a startup before everything",
+        ),
+        pytest.param(
             [_open(1, "thinking", 5, 20), _open(2, "text", 30, None, state="open")],
             {"recorded_ms": 25, "first_output_at": _at(25)},
             id="a text that is not over is no output yet",
@@ -239,7 +248,9 @@ async def test_random_attempts_add_up_as_counting_them_by_hand_does(
 
 
 def _random_span(chance: random.Random, no: int) -> Open:
-    kind = chance.choice(["answer", "thinking", "text", "tool", "tool", "process", "event"])
+    kind = chance.choice(
+        ["answer", "thinking", "text", "tool", "tool", "process", "stage", "event"]
+    )
     facts: dict[str, int] = {}
     if kind == "answer":
         facts = {name: chance.randrange(50) for name in TOKEN_COUNTS if chance.random() < 0.8}
@@ -266,7 +277,7 @@ def _by_hand(spans: list[Open], whole: dict[str, int], untimed: list[Open]) -> A
     seen = [
         (start, start + (span.duration_ms or 0))
         for span, start in zip(spans, started, strict=True)
-        if span.kind != "process"
+        if span.kind not in ("process", "stage")
     ]
     busy = {
         (span.at - NOON) // timedelta(milliseconds=1) + passed
