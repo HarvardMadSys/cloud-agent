@@ -7,15 +7,13 @@ import { addConnectionModel, type KeptModelOffer } from '@/lib/api/modelConnecti
 import { NEW_MODELS_HREF } from '@/components/features/settings/navigation';
 import { nearby, OfferedModels } from '@/components/features/settings/OfferedModels';
 import { announceModelConnectionsChanged } from './modelConnectionEvents';
+import { NEW_MODELS_SECTION } from './useNewModels';
 
 /** A model's Add, by `data-focus`: one model can be offered for two connections. */
 const addKey = (connection: string, model: string) => `add:${connection}:${model}`;
 const addName = (offer: KeptModelOffer, model: string) => addKey(offer.connection_id, model);
 
 const isNew = () => true;
-
-/** Marks the section, for the panel's Model heading to find and go to. */
-export const NEW_MODELS_SECTION = 'data-new-models-section';
 
 /** How much of a row's Add must be in view for its model to count as seen. */
 const SEEN_SHARE = 0.5;

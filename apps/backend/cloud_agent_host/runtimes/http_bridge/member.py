@@ -11,7 +11,10 @@ from cloud_agent_host.member_setup.member_homes import (
     member_state_dir,
 )
 from cloud_agent_host.member_setup.other_plugins import install_other_runtime_plugins
-from cloud_agent_host.runtimes.http_bridge.kilo_mcp import KILO_MCP_VERSION
+from cloud_agent_host.runtimes.http_bridge.kilo_mcp import (
+    KILO_MCP_VERSION,
+    ensure_kilo_runtime_once,
+)
 from cloud_agent_host.runtimes.member_launch import MemberLaunch
 
 if TYPE_CHECKING:
@@ -87,8 +90,8 @@ class KiloMember(HttpBridgeMember):
     @override
     def install_helpers(self, context: PrepareContext, runtime: RuntimeFacet) -> None:
         super().install_helpers(context, runtime)
-        context.manager.ensure_kilo_mcp_runtime(
-            context.spec, runtime.runtime_version or KILO_MCP_VERSION
+        ensure_kilo_runtime_once(
+            context.commands, context.spec, runtime.runtime_version or KILO_MCP_VERSION
         )
 
 

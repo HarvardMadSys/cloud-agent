@@ -316,9 +316,7 @@ export function JobComposer({
             {isArchived ? (
               <div className="flex flex-wrap items-center justify-between gap-4 ui-card p-4">
                 <div className="min-w-0 flex-1 basis-64">
-                  <p className="text-sm font-medium text-gray-900 dark:text-gray-100">
-                    {t('sessionArchive.title')}
-                  </p>
+                  <p className="text-sm font-medium text-foreground">{t('sessionArchive.title')}</p>
                   <p className="mt-1 text-xs leading-relaxed text-secondary">
                     {t(
                       contextLost
