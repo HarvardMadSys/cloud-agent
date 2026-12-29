@@ -285,6 +285,7 @@ test.describe('at 1,440px', () => {
       }),
     );
     await page.goto('/admin/servers');
+    await page.getByRole('button', { name: 'Table', exact: true }).click();
     const row = page.getByRole('table', { name: 'Server inventory' }).getByRole('row').nth(1);
     await expect(row).toContainText('33%');
     const tops = await row.evaluate((element) =>

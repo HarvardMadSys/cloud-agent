@@ -198,7 +198,11 @@ function FoundServer({
     if (address !== id) window.history.replaceState(null, '', serverHref(address, tab));
   }, [address, id, tab]);
   const nodes = serverNodes(server, pool.hosts, pool.executionProfile);
-  const node = nodes.find((item) => item.name === picked) ?? nodes[0];
+  // The machine picked here, else the one the address names by a host on it.
+  const node =
+    nodes.find((item) => item.name === picked) ??
+    nodes.find((item) => item.members.some((member) => member.host === id)) ??
+    nodes[0];
   const lease = hasLease(allocation);
   const tabs = (['overview', 'settings', 'lease', 'history'] as const).filter(
     (item) => item !== 'lease' || lease,
