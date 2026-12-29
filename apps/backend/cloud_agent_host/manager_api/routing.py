@@ -73,7 +73,8 @@ def _headers_naming(exc: Refused, call: Call[Any, Any]) -> dict[str, str]:
     the runner and every turn before it replaces the manager. If the manager were replaced alone, a
     turn already running would no longer learn that the new one does not know its activation. Its
     point before the run would count as failed, and a refused ``forget-installation`` would fail
-    the turn, where both now give it back to the queue.
+    the turn, where both now give it back to the queue. An acquire that meets a momentary conflict
+    would go back to the queue at once, where it is now asked again.
     """
     headers = dict(exc.headers or {})
     if exc.refusal in call.refusals:

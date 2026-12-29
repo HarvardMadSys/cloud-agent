@@ -9,7 +9,8 @@ from __future__ import annotations
 import asyncio
 import json
 from dataclasses import replace
-from typing import TYPE_CHECKING, Any
+from types import MappingProxyType
+from typing import TYPE_CHECKING, Any, NamedTuple
 
 import httpx
 import pytest
@@ -44,12 +45,13 @@ from cloud_agent_host.session_lifecycle import (
 )
 from cloud_agent_host.subscription_sign_in import SubscriptionSignInRequired
 from cloud_agent_host.turn.startup_stages import StartupStages
+from cloud_agent_shared.contract.manager_start import StagesHad
 from cloud_agent_shared.sandbox_manager_wire import SharedMember
 from cloud_agent_shared.subscriptions import subscription_vendor
 from cloud_agent_shared.trajectory.stages import MAX_STAGES, StageLog
 
 if TYPE_CHECKING:
-    from collections.abc import Callable
+    from collections.abc import Callable, Mapping
 
 #: How long the client of a turn waits where a request does not say.
 TURN_S = 180.0
@@ -371,114 +373,128 @@ def _start_failed(error: DriverError, *, listed: tuple[str, ...] = (), sign_ins:
 
 VENDOR = subscription_vendor("codex")
 assert VENDOR is not None
-READABLE = {"x-sandbox-owner-readable": "1"}
 
-#: What a refused acquire answers: its status, the header with its code, and what else it tells.
+
+class Refused(NamedTuple):
+    """A failure of the supervisor, the answer that it becomes, and what the runner reads of it."""
+
+    failure: Exception
+    status: int
+    code: str
+    #: The headers of what it tells besides.
+    told: Mapping[str, str] = MappingProxyType({})
+    facts: dict[str, Any] | None = None
+    owner_readable: bool = False
+
+
+def _conflicted(failure: Exception, code: str, action: str | None) -> Refused:
+    told = {} if action is None else {"x-sandbox-container-action": action}
+    return Refused(failure, 409, code, told, {"container_action": action}, owner_readable=True)
+
+
 ACQUIRE_REFUSALS = {
-    "transition": (
-        _conflict(SessionInTransition("a check runs"), action="none"),
-        409,
-        {"x-sandbox-conflict": "transition", "x-sandbox-container-action": "none", **READABLE},
+    "transition": _conflicted(
+        _conflict(SessionInTransition("a check runs"), action="none"), "transition", "none"
     ),
-    "busy": (
-        _conflict(SessionBusy("another turn is active")),
-        409,
-        {"x-sandbox-conflict": "busy", "x-sandbox-container-action": "create", **READABLE},
-    ),
-    "disk full": (
+    "busy": _conflicted(_conflict(SessionBusy("another turn is active")), "busy", "create"),
+    "disk full": _conflicted(
         _conflict(SessionBusy("the final archive waits"), action="reuse", disk_full=True),
-        409,
-        {"x-sandbox-conflict": "disk_full", "x-sandbox-container-action": "reuse", **READABLE},
+        "disk_full",
+        "reuse",
     ),
-    "changed": (
-        _conflict(SessionChanged("the lifecycle changed"), action="start"),
-        409,
-        {"x-sandbox-conflict": "changed", "x-sandbox-container-action": "start", **READABLE},
+    "changed": _conflicted(
+        _conflict(SessionChanged("the lifecycle changed"), action="start"), "changed", "start"
     ),
-    "lease lost": (
-        SessionLeaseLost("the lease is stale"),
-        409,
-        {"x-sandbox-conflict": "lease_lost", **READABLE},
+    "lease lost": _conflicted(SessionLeaseLost("the lease is stale"), "lease_lost", None),
+    "gone": Refused(RetainedChatLost("the chat is gone"), 410, "gone", owner_readable=True),
+    "restore failed": Refused(
+        SandboxRestoreFailed("no space left"),
+        424,
+        "restore_failed",
+        facts={"checkpoint_valid": None},
     ),
-    "gone": (RetainedChatLost("the chat is gone"), 410, READABLE),
-    "restore failed": (SandboxRestoreFailed("no space left"), 424, {}),
-    "checkpoint read": (
+    "checkpoint read": Refused(
         SandboxRestoreFailed("no space left", checkpoint_valid=True),
         424,
+        "restore_failed",
         {"x-checkpoint-valid": "1"},
+        {"checkpoint_valid": True},
     ),
-    "checkpoint invalid": (
+    "checkpoint invalid": Refused(
         SandboxRestoreFailed("another digest", checkpoint_valid=False),
         424,
+        "restore_failed",
         {"x-checkpoint-valid": "0"},
+        {"checkpoint_valid": False},
     ),
-    "value": (ValueError("no such format"), 422, {}),
-    "failed": (SandboxError("docker did not answer"), 503, {}),
+    "value": Refused(ValueError("no such format"), 422, "invalid"),
+    "failed": Refused(SandboxError("docker did not answer"), 503, "unavailable"),
 }
-#: The same of a refused resident start.
 RESIDENT_REFUSALS = {
-    "busy": (
-        SessionBusy("another turn is active"),
-        409,
-        {"x-sandbox-conflict": "busy", **READABLE},
-    ),
-    "activation unknown": (
-        ActivationUnknown(),
-        409,
-        {"x-sandbox-conflict": "activation_unknown", **READABLE},
-    ),
-    "gone": (NativeSessionGone("the session is gone"), 410, READABLE),
-    "value": (ValueError("no such plugin"), 422, {}),
-    "failed": (DriverError("the CLI exited"), 503, {}),
-    "models listed": (
+    "busy": _conflicted(SessionBusy("another turn is active"), "busy", None),
+    "activation unknown": _conflicted(ActivationUnknown(), "activation_unknown", None),
+    "gone": Refused(NativeSessionGone("the session is gone"), 410, "gone", owner_readable=True),
+    "value": Refused(ValueError("no such plugin"), 422, "invalid"),
+    "failed": Refused(DriverError("the CLI exited"), 503, "unavailable"),
+    "models listed": Refused(
         _start_failed(AgentChoiceRefused("no such model"), listed=("model-a", "model-b")),
         503,
-        {"x-sandbox-listed-models": "model-a,model-b", **READABLE},
+        "agent_not_started",
+        {"x-sandbox-listed-models": "model-a,model-b"},
+        {"listed_models": ("model-a", "model-b")},
+        owner_readable=True,
     ),
-    "sign-in required": (
+    "sign-in required": Refused(
         _start_failed(SubscriptionSignInRequired(VENDOR), sign_ins=2),
         503,
-        {"x-sandbox-sign-in-required": "2", **READABLE},
+        "sign_in_required",
+        {"x-sandbox-sign-in-required": "2"},
+        {"listed_models": (), "sign_ins": 2},
+        owner_readable=True,
     ),
-    "sign-in required after its models": (
+    "sign-in required after its models": Refused(
         _start_failed(SubscriptionSignInRequired(VENDOR), listed=("model-a",)),
         503,
-        {"x-sandbox-sign-in-required": "0", "x-sandbox-listed-models": "model-a", **READABLE},
+        "sign_in_required",
+        {"x-sandbox-sign-in-required": "0", "x-sandbox-listed-models": "model-a"},
+        {"listed_models": ("model-a",), "sign_ins": 0},
+        owner_readable=True,
     ),
 }
+
+
+def _stages_told(refusal: SandboxManagerError) -> list[Any]:
+    assert isinstance(refusal.call_facts, StagesHad)
+    return refusal.call_facts.startup_stages
 
 
 def _assert_refused(
-    wire: ManagerWire, refusal: SandboxManagerError, expected: Any, *, stages: str
+    wire: ManagerWire, refusal: SandboxManagerError, expected: Refused, *, stages: str
 ) -> None:
-    failure, status, headers = expected
-    detail = str(failure) if status in {409, 410, 422} else str(failure)[:300]
-    assert (refusal.status_code, refusal.message) == (status, detail)
-    assert refusal.owner_readable is ("x-sandbox-owner-readable" in headers)
-    assert refusal.activation_unknown is isinstance(failure, ActivationUnknown)
-    assert wire.last().status == status
+    said = str(expected.failure)
+    detail = said if expected.status in {409, 410, 422} else said[:300]
+    readable = {"x-sandbox-owner-readable": "1"} if expected.owner_readable else {}
+    assert wire.last().status == expected.status
     assert json.loads(wire.last().answer) == {"detail": detail}
     assert wire.last().answered_as == {
         "content-type": "application/json",
+        "x-refusal": expected.code,
         "x-sandbox-stages": stages,
-        **headers,
+        **expected.told,
+        **readable,
     }
-    assert list(refusal.startup_stages) == json.loads(stages)
-    assert refusal.conflict == headers.get("x-sandbox-conflict")
-    assert refusal.container_action == headers.get("x-sandbox-container-action")
-    assert (
-        refusal.checkpoint_valid
-        == {"1": True, "0": False, None: None}[headers.get("x-checkpoint-valid")]
-    )
-    listed = headers.get("x-sandbox-listed-models")
-    assert refusal.listed_models == (tuple(listed.split(",")) if listed else ())
-    finished = headers.get("x-sandbox-sign-in-required")
-    assert refusal.sign_ins == (int(finished) if finished else None)
+
+    assert (refusal.status_code, refusal.message) == (expected.status, detail)
+    assert refusal.owner_readable is expected.owner_readable
+    assert refusal.activation_unknown is isinstance(expected.failure, ActivationUnknown)
+    assert refusal.refusal is not None and refusal.refusal.code == expected.code
+    assert (refusal.facts and vars(refusal.facts)) == expected.facts
+    assert _stages_told(refusal) == json.loads(stages)
 
 
 @pytest.mark.parametrize("expected", ACQUIRE_REFUSALS.values(), ids=ACQUIRE_REFUSALS.keys())
 def test_an_acquire_that_is_refused(wire, supervisor, expected):
-    supervisor.failure = expected[0]
+    supervisor.failure = expected.failure
 
     refusal = _refused(lambda: _acquire(wire.client))
 
@@ -487,7 +503,7 @@ def test_an_acquire_that_is_refused(wire, supervisor, expected):
 
 @pytest.mark.parametrize("expected", RESIDENT_REFUSALS.values(), ids=RESIDENT_REFUSALS.keys())
 def test_a_resident_start_that_is_refused(wire, supervisor, expected):
-    supervisor.failure = expected[0]
+    supervisor.failure = expected.failure
 
     refusal = _refused(
         lambda: wire.client.ensure_shared_resident("athr_source", token="lease", launch=LAUNCH)
@@ -578,7 +594,7 @@ def test_a_refusal_tells_the_first_stages_that_its_header_has_room_for(wire, sup
     count = len(json.loads(header))
     assert header == json.dumps(everything[:count], separators=(",", ":"))
     assert len(header) <= 8192 < len(json.dumps(everything[: count + 1], separators=(",", ":")))
-    assert list(refusal.startup_stages) == everything[:count]
+    assert _stages_told(refusal) == everything[:count]
 
 
 #: What a manager of another build may say in place of the stages, as JSON.
@@ -607,4 +623,4 @@ def test_a_refused_start_is_the_same_without_stages_that_it_can_read(start, said
     refusal = _refused(lambda: StartupStages().call(start, client))
 
     assert (refusal.status_code, refusal.message) == (503, "docker did not answer")
-    assert list(refusal.startup_stages) == ([7, {"name": True}] if said == OTHER_STAGES[-1] else [])
+    assert _stages_told(refusal) == ([7, {"name": True}] if said == OTHER_STAGES[-1] else [])

@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from typing import Annotated, Any
+from typing import Annotated
 
 from pydantic import BaseModel, ConfigDict, Field, NonNegativeInt
 
@@ -11,20 +11,20 @@ from cloud_agent_host.archive.sandbox_archive_presigned import (
     MAX_SIGNED_OPERATIONS,
 )
 from cloud_agent_host.member_setup.history_program import RESTORE_POINT
-
-# Pydantic resolves the field types at runtime.
-from cloud_agent_host.resident_launch_config import SharedResidentLaunchConfig  # noqa: TC001
 from cloud_agent_shared.contract.manager_members import SharedLeaseRequest
-from cloud_agent_shared.environment import BoundEnvironment  # noqa: TC001
-from cloud_agent_shared.environment_snapshots import EnvironmentSnapshotRef  # noqa: TC001
+from cloud_agent_shared.contract.manager_start import (
+    SharedResidentLaunchConfig,
+    SharedSandboxIdentityRequest,
+)
+from cloud_agent_shared.environment import (  # noqa: TC001 — Pydantic resolves the types.
+    BoundEnvironment,
+)
 from cloud_agent_shared.host_settings import SANDBOX_MANAGER_SETTING_KEYS, default_values
 from cloud_agent_shared.sandbox_archive_settings import (
     MAX_DELETION_ARCHIVE_BYTES,
     MAX_MULTIPART_PARTS,
 )
-from cloud_agent_shared.sandbox_manager_wire import SharedGroupIdentity
-from cloud_agent_shared.sandbox_restore import CheckpointRestore
-from cloud_agent_shared.ssh_access import SshAccess  # noqa: TC001
+from cloud_agent_shared.ssh_access import SshAccess  # noqa: TC001 — as above.
 
 MAX_FILE_WRITE_BYTES = (
     default_values(SANDBOX_MANAGER_SETTING_KEYS)["workspace_file_write_max_mib"] * 1024 * 1024
@@ -210,43 +210,6 @@ class SandboxArchiveUploadRequest(SandboxArchiveCommitRequest):
     parts: list[SandboxArchivePartRequest] = Field(
         ..., min_length=1, max_length=MAX_SIGNED_OPERATIONS
     )
-
-
-class SharedSandboxRestoreRequest(CheckpointRestore):
-    """The control plane's record of a moved group's checkpoint."""
-
-
-class SharedSandboxIdentityRequest(SharedGroupIdentity):
-    """Immutable group identity plus its current member manifest."""
-
-    #: The checkpoint a moved group is recreated from, only while it is restoring.
-    restore: SharedSandboxRestoreRequest | None = None
-
-
-class SharedSandboxAcquireRequest(SharedSandboxIdentityRequest):
-    """Lease one member while preserving sibling concurrency."""
-
-    owner: str = Field(..., min_length=1, max_length=256)
-    activation_generation: int = Field(..., ge=1)
-    has_settled_context: bool = False
-    #: An installation snapshot a new group may start from.
-    environment_snapshot: EnvironmentSnapshotRef | None = None
-    #: The most this request may wait at conflicts, across every wait it meets: what is left of
-    #: the caller's own budget. Absent, each wait keeps its own 30 seconds.
-    conflict_wait_s: float | None = Field(None, ge=0, allow_inf_nan=False)
-    #: The caller's measurement selection. Deliberately unvalidated: a malformed one must never
-    #: reject the business call with 422.
-    profiling: Any = None
-
-
-class SharedResidentLaunchRequest(SharedLeaseRequest):
-    """Lease fence plus resident launch configuration."""
-
-    launch: SharedResidentLaunchConfig
-    #: A runner's probe: reuse the live process or refuse, never open one.
-    borrow_only: bool = False
-    #: Unvalidated, as ``SharedSandboxAcquireRequest.profiling`` is.
-    profiling: Any = None
 
 
 class SharedTurnRequest(SharedLeaseRequest):

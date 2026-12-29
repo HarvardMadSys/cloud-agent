@@ -6,7 +6,7 @@ import contextlib
 import json
 import os
 import threading
-from dataclasses import asdict, dataclass
+from dataclasses import dataclass, fields
 from typing import TYPE_CHECKING, Any, NamedTuple
 from urllib.parse import quote
 
@@ -17,18 +17,12 @@ from cloud_agent_host.bounded_output import MAX_PROTOCOL_LINE_BYTES, protocol_li
 from cloud_agent_host.logging_utils import get_logger
 from cloud_agent_host.manager_api.models import SharedTurnRequest, SharedUnusedRequest
 from cloud_agent_host.session_lifecycle import (
-    CHECKPOINT_VALID_HEADER,
     CONFLICT_HEADER,
     CONFLICTS,
-    CONTAINER_ACTION_HEADER,
-    CONTAINER_ACTIONS,
-    LISTED_MODELS_HEADER,
     LOADING_ACQUIRE_TIMEOUT_S,
     MANAGER_NOT_READY,
     MANAGER_STOPPING,
     OWNER_READABLE_HEADER,
-    SIGN_IN_REQUIRED_HEADER,
-    STAGES_HEADER,
     resident_start_timeout_s,
 )
 from cloud_agent_host.shared_client import SharedClient
@@ -74,10 +68,16 @@ from cloud_agent_shared.contract.manager_snapshots import (
     EnvironmentSnapshotDeleteRequest,
     EnvironmentSnapshotDeletion,
 )
+from cloud_agent_shared.contract.manager_start import (
+    ACQUIRE,
+    OPEN_RESIDENT,
+    SharedResidentLaunchConfig,
+    SharedResidentLaunchRequest,
+    SharedSandboxAcquireRequest,
+)
 from cloud_agent_shared.environment import environment_payload
 from cloud_agent_shared.errors import SandboxError
 from cloud_agent_shared.host_loops import HostLoopReport, read_loop_report
-from cloud_agent_shared.subscription_models import listed_models
 
 if TYPE_CHECKING:
     import builtins
@@ -87,7 +87,7 @@ if TYPE_CHECKING:
 
     from cloud_agent_host.container.chat_sandbox import ChatSandboxSpec
     from cloud_agent_host.resident_transport import ResidentLaunch
-    from cloud_agent_shared.contract.call import Call, Refusal
+    from cloud_agent_shared.contract.call import Call, Facts, Refusal
 
 logger = get_logger("cloud_agent_host.runner")
 
@@ -137,22 +137,16 @@ class SandboxManagerError(RuntimeError):
     #: Which refusal a 409 is, as its :data:`CONFLICT_HEADER` names it, from a route that answers no
     #: :class:`.Call` yet.
     conflict: str | None = None
-    #: What a refused acquire had done to the container by then.
-    container_action: str | None = None
-    #: The models a failed resident start's CLI had listed on its owner's sign-in.
-    listed_models: tuple[str, ...] = ()
     #: The request was sent and no answer came in time, so it may still be carried out.
     timed_out: bool = False
     #: The sandbox manager says that ``message`` is written for the chat's owner.
     owner_readable: bool = False
-    #: Whether the stored checkpoint is what its record says, once a failed restore had read it.
-    checkpoint_valid: bool | None = None
-    #: On a resident start its owner has to sign in for: the sign-ins finished before it.
-    sign_ins: int | None = None
     #: Which of its call's own refusals the answer named; ``None`` for any other failure.
     refusal: Refusal | None = None
-    #: The stages that a failed acquire or resident start had, as its result tells them.
-    startup_stages: tuple[dict[str, Any], ...] = ()
+    #: What the answer told besides, of the type that ``refusal`` declares.
+    facts: Facts | None = None
+    #: What it told of the call besides, of the type that the call declares for each refusal.
+    call_facts: Facts | None = None
 
     def __str__(self) -> str:
         return self.message
@@ -229,37 +223,9 @@ def _conflict(response: httpx.Response) -> str | None:
     return kind if kind in CONFLICTS else None
 
 
-def _container_action(response: httpx.Response) -> str | None:
-    """What a refused acquire's 409 says it did to the container, when it says so."""
-    if response.status_code != 409:
-        return None
-    action = response.headers.get(CONTAINER_ACTION_HEADER)
-    return action if action in CONTAINER_ACTIONS else None
-
-
-def _listed_models(response: httpx.Response) -> tuple[str, ...]:
-    """The model ids a failed resident start names, if it names any."""
-    return listed_models(response.headers.get(LISTED_MODELS_HEADER, "").split(","))
-
-
 def _owner_readable(response: httpx.Response) -> bool:
     """Whether an error answer's detail is written for the chat's owner."""
     return response.headers.get(OWNER_READABLE_HEADER) == "1"
-
-
-def _sign_ins(response: httpx.Response) -> int | None:
-    """The sign-ins finished before a resident start that needs one; ``None`` for any other."""
-    value = response.headers.get(SIGN_IN_REQUIRED_HEADER, "")
-    return int(value) if value.isdecimal() else None
-
-
-def _startup_stages(response: httpx.Response) -> tuple[dict[str, Any], ...]:
-    """The stages a call that failed says it had; none if they do not read."""
-    try:
-        told = json.loads(response.headers.get(STAGES_HEADER, "[]"))
-    except ValueError:
-        return ()
-    return tuple(told) if isinstance(told, list) else ()
 
 
 def _body(model: BaseModel) -> dict[str, Any]:
@@ -463,21 +429,21 @@ class SandboxManagerClient:
         except httpx.HTTPError as exc:
             raise SandboxManagerError(503, f"{service} is unavailable") from exc
         if response.is_error:
+            code = response.headers.get(REFUSAL_HEADER)
+            refusal = None if call is None else call.refusal(response.status_code, code)
+            told = None if refusal is None else refusal.facts
             raise SandboxManagerError(
                 response.status_code,
                 _error_detail(response, refused),
                 conflict=_conflict(response),
-                container_action=_container_action(response),
-                listed_models=_listed_models(response),
                 owner_readable=_owner_readable(response),
-                checkpoint_valid={"1": True, "0": False}.get(
-                    response.headers.get(CHECKPOINT_VALID_HEADER, "")
+                refusal=refusal,
+                facts=None if told is None else told.read(response.headers),
+                call_facts=(
+                    None
+                    if call is None or call.refusal_facts is None
+                    else call.refusal_facts.read(response.headers)
                 ),
-                sign_ins=_sign_ins(response),
-                refusal=None
-                if call is None
-                else call.refusal(response.status_code, response.headers.get(REFUSAL_HEADER)),
-                startup_stages=_startup_stages(response),
             )
         try:
             body = response.json()
@@ -540,7 +506,7 @@ class SandboxManagerClient:
         thread_id: str,
         request: Request,
         *,
-        timeout: float | None = None,
+        timeout: float | httpx.Timeout | None = None,
     ) -> dict[str, Any]:
         """Send one step of a member; the fields that the manager answered with."""
         step = call.path.rpartition("/")[2]
@@ -658,22 +624,22 @@ class SandboxManagerClient:
         sandbox manager's own deadline for the load, so the answer says how it ended.
         """
         loads = restore is not None or environment_snapshot is not None
-        return self._shared_request(
+        return self.send_step(
+            ACQUIRE,
             thread_id,
-            "acquire",
-            {
+            SharedSandboxAcquireRequest.model_construct(
                 **_group_identity(
                     spec, members=members, expected_container_id=expected_container_id
                 ),
-                "owner": owner,
-                "activation_generation": activation_generation,
-                "has_settled_context": has_settled_context,
-                "profiling": profiling,
-                "start_seq": start_seq,
-                "restore": restore,
-                "environment_snapshot": environment_snapshot,
-                **({"conflict_wait_s": conflict_wait_s} if conflict_wait_s is not None else {}),
-            },
+                owner=owner,
+                activation_generation=activation_generation,
+                has_settled_context=has_settled_context,
+                profiling=profiling,
+                start_seq=start_seq,
+                restore=restore,
+                environment_snapshot=environment_snapshot,
+                conflict_wait_s=conflict_wait_s,
+            ),
             timeout=(
                 httpx.Timeout(
                     LOADING_ACQUIRE_TIMEOUT_S, connect=_CONNECT_TIMEOUT_S, pool=_CONNECT_TIMEOUT_S
@@ -741,26 +707,17 @@ class SandboxManagerClient:
 
         ``borrow_only`` is a probe's: reuse the live process or refuse.
         """
-        return self._shared_request(
+        # The two have the same fields.
+        config = {field.name: getattr(launch, field.name) for field in fields(launch)}
+        return self.send_step(
+            OPEN_RESIDENT,
             thread_id,
-            "resident",
-            {
-                "token": token,
-                "borrow_only": borrow_only,
-                "launch": {
-                    **asdict(launch),
-                    "environment": launch.environment.model_dump(mode="json")
-                    if launch.environment
-                    else None,
-                    "sandbox_mcp_servers": [
-                        server.model_dump(mode="json") for server in launch.sandbox_mcp_servers
-                    ],
-                    "kept_login": launch.kept_login.model_dump(mode="json")
-                    if launch.kept_login
-                    else None,
-                },
-                "profiling": profiling,
-            },
+            SharedResidentLaunchRequest.model_construct(
+                token=token,
+                borrow_only=borrow_only,
+                launch=SharedResidentLaunchConfig.model_construct(**config),
+                profiling=profiling,
+            ),
             timeout=resident_start_timeout_s(plugins=bool(launch.plugins)),
         )
 

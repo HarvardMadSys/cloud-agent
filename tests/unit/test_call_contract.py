@@ -28,6 +28,7 @@ from pydantic import BaseModel, Field
 from tests.support.manager_members import MemberSupervisor
 from tests.support.manager_pushes import ARCHIVE_POLICY, PROFILING_POLICY, list_everything
 from tests.support.manager_snapshots import CAPTURE, DELETIONS, SnapshotController, snapshot_manager
+from tests.support.manager_starts import LAUNCH, MEMBER, SPEC
 from tests.support.manager_wire import ManagerWire, client_over
 from tests.support.process_state import forget_applied_profiling_policy
 
@@ -38,9 +39,13 @@ from cloud_agent_host.container.chat_sandbox_listing import UnreadableSandbox
 from cloud_agent_host.container.sandbox import ContainerBackend, SandboxError
 from cloud_agent_host.manager_api.routing import bind, served_call, serves
 from cloud_agent_host.refused_call import Refused
+from cloud_agent_host.resident_transport import ResidentLaunch
 from cloud_agent_host.sandbox_manager_client import SandboxManagerClient, SandboxManagerError
 from cloud_agent_host.session_lifecycle import CONFLICT_HEADER
-from cloud_agent_host.supervisor.shared_session_state import SharedSessionDescriptor
+from cloud_agent_host.supervisor.shared_session_state import (
+    SharedSessionDescriptor,
+    SharedSessionLease,
+)
 from cloud_agent_shared import contract
 from cloud_agent_shared.contract.call import (
     CONFLICT,
@@ -73,6 +78,7 @@ from cloud_agent_shared.contract.manager_members import (
     SETTLE,
     SIGN_IN_WAIT,
     STOP_IDLE,
+    ContainerChange,
     MemberState,
     SharedSettleRequest,
 )
@@ -82,6 +88,16 @@ from cloud_agent_shared.contract.manager_snapshots import (
     SNAPSHOT_IMAGES,
     EnvironmentSnapshotImages,
     EnvironmentSnapshotReceipt,
+)
+from cloud_agent_shared.contract.manager_start import (
+    ACQUIRE,
+    OPEN_RESIDENT,
+    SIGN_IN_REQUIRED,
+    CheckpointRead,
+    MemberLease,
+    ModelsListed,
+    SharedResidentLaunchConfig,
+    SignInNeeded,
 )
 from cloud_agent_shared.sandbox_archive_settings import SandboxArchivePolicy
 from cloud_agent_shared.sandbox_manager_wire import MEMBER_FIELDS, SharedMember
@@ -143,6 +159,17 @@ SENT: dict[Call[Any, Any], Callable[[SandboxManagerClient], Any]] = {
     APPLY_ARCHIVE_SETTINGS: lambda client: client.apply_sandbox_archive_settings(ARCHIVE_POLICY),
     CONFIRM_INCIDENTS: lambda client: client.confirm_incidents({"asbx_1": ["incident-1"]}),
     READ_INVENTORY: lambda client: client.list(),
+    ACQUIRE: lambda client: client.acquire_shared(
+        SPEC,
+        thread_id="athr_source",
+        activation_generation=4,
+        owner="attempt:1",
+        has_settled_context=True,
+        members=[MEMBER],
+    ),
+    OPEN_RESIDENT: lambda client: client.ensure_shared_resident(
+        "athr_source", token="lease", launch=LAUNCH
+    ),
 }
 
 #: A value for each name that a path of the contract has.
@@ -306,16 +333,25 @@ def _names_in(code: CodeType) -> set[str]:
     return set(code.co_names).union(*(_names_in(part) for part in inner))
 
 
+def _names_of(endpoint: Any) -> set[str]:
+    """The names an endpoint uses, itself and in the methods of its own class that it calls."""
+    names = _names_in(inspect.unwrap(endpoint).__code__)
+    own = vars(type(endpoint.__self__))
+    helpers = [own[name] for name in names if inspect.isfunction(own.get(name))]
+    return names.union(*(_names_in(helper.__code__) for helper in helpers))
+
+
 def test_a_call_that_the_supervisor_answers_declares_each_of_its_conflicts(wire):
     """A conflict that a call leaves out would reach the runner as a status alone."""
     answers = {
-        call: _names_in(inspect.unwrap(route.endpoint).__code__)
+        call: _names_of(route.endpoint)
         for route in wire.app.routes
         if isinstance(route, APIRoute) and (call := served_call(route.endpoint)) is not None
     }
-    asked = [call for call, names in answers.items() if names & {"supervisor_call", "supervised"}]
+    ways = {"supervisor_call", "supervised", "supervisor_error"}
+    asked = [call for call, names in answers.items() if names & ways]
 
-    assert SETTLE in asked and SNAPSHOT_IMAGES not in asked
+    assert {SETTLE, ACQUIRE} <= set(asked) and SNAPSHOT_IMAGES not in asked
     assert {call.path: set(CONFLICTS) - set(call.refusals) for call in asked} == {
         call.path: set() for call in asked
     }
@@ -370,7 +406,7 @@ def test_a_route_names_only_a_refusal_that_its_call_declares(refusal, named):
     class Routes:
         @serves(SNAPSHOT_IMAGES)
         async def images(self) -> EnvironmentSnapshotImages:
-            raise Refused(refusal, "not now", {"X-Fact": "1", CONFLICT_HEADER: "busy"})
+            raise Refused(refusal, "not now", headers={"X-Fact": "1", CONFLICT_HEADER: "busy"})
 
     app = FastAPI()
     bind(app.router, Routes())
@@ -386,6 +422,60 @@ def test_a_route_names_only_a_refusal_that_its_call_declares(refusal, named):
     # The older header goes only where the code replaces it.
     assert raised.value.conflict == ("busy" if named is None and refusal.status == 409 else None)
     assert (CONFLICT_HEADER.lower() in wire.last().answered_as) is (named is None)
+
+
+#: What a refusal can tell besides its code, as the headers that carry it.
+TOLD = [
+    (ContainerChange(container_action="none"), {"X-Sandbox-Container-Action": "none"}),
+    (ContainerChange(), {}),
+    (CheckpointRead(checkpoint_valid=True), {"X-Checkpoint-Valid": "1"}),
+    (CheckpointRead(checkpoint_valid=False), {"X-Checkpoint-Valid": "0"}),
+    (CheckpointRead(), {}),
+    (ModelsListed(listed_models=("a", "b/c")), {"X-Sandbox-Listed-Models": "a,b/c"}),
+    (
+        SignInNeeded(listed_models=("a",), sign_ins=0),
+        {"X-Sandbox-Listed-Models": "a", "X-Sandbox-Sign-In-Required": "0"},
+    ),
+    (SignInNeeded(sign_ins=12), {"X-Sandbox-Sign-In-Required": "12"}),
+]
+
+
+@pytest.mark.parametrize(("facts", "headers"), TOLD)
+def test_what_a_refusal_tells_is_read_as_it_was_written(facts, headers):
+    assert facts.headers() == headers
+    assert type(facts).read(httpx.Headers(headers)) == facts
+
+
+def test_every_type_of_facts_has_its_headers_recorded_here():
+    declared = {refusal.facts for call in CALLS.values() for refusal in call.refusals}
+    assert declared - {None} == {type(facts) for facts, _ in TOLD}
+
+
+@pytest.mark.parametrize(
+    ("kind", "headers"),
+    [
+        (ContainerChange, {"X-Sandbox-Container-Action": "created"}),
+        (CheckpointRead, {"X-Checkpoint-Valid": "maybe"}),
+        (SignInNeeded, {"X-Sandbox-Listed-Models": "a"}),
+        (SignInNeeded, {"X-Sandbox-Sign-In-Required": "-1"}),
+        (SignInNeeded, {"X-Sandbox-Sign-In-Required": "two"}),
+    ],
+)
+def test_facts_that_do_not_fit_their_type_are_not_read(kind, headers):
+    assert kind.read(httpx.Headers(headers)) is None
+
+
+def test_a_refusal_is_known_without_the_facts_it_should_tell():
+    headers = {REFUSAL_HEADER: "sign_in_required"}
+    with pytest.raises(SandboxManagerError) as raised:
+        SENT[OPEN_RESIDENT](client_over(lambda _: httpx.Response(503, headers=headers)))
+
+    assert (raised.value.refusal, raised.value.facts) == (SIGN_IN_REQUIRED, None)
+
+
+def test_a_refusal_tells_only_what_it_declares():
+    with pytest.raises(TypeError, match="unavailable does not declare ModelsListed"):
+        Refused(UNAVAILABLE, "not now", ModelsListed(listed_models=("a",)))
 
 
 def test_a_request_that_got_no_answer_was_not_refused():
@@ -550,6 +640,16 @@ def _annotated(held: type[Any]) -> dict[str, Any]:
 def test_a_members_state_names_every_field_the_supervisor_holds():
     assert MemberState.__annotations__ == _annotated(SharedSessionDescriptor)
     assert list(MemberState.model_fields) == list(_annotated(SharedSessionDescriptor))
+
+
+def test_a_lease_names_every_field_the_supervisor_gives():
+    given = dict(MemberLease.__annotations__)
+    del given["startup_stages"]  # what the route timed
+    assert given == _annotated(SharedSessionLease)
+
+
+def test_a_launch_is_asked_for_with_every_field_the_runner_builds():
+    assert set(SharedResidentLaunchConfig.model_fields) == set(_annotated(ResidentLaunch))
 
 
 def test_the_inventory_names_every_field_the_manager_lists():

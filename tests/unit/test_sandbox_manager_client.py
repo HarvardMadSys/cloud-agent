@@ -200,7 +200,7 @@ def _refused_acquire(
 @pytest.mark.parametrize(
     ("loads", "waited"),
     [
-        ({}, 5.0),
+        ({}, 180.0),
         ({"restore": {"checkpoint_id": "c" * 32}}, LOADING_ACQUIRE_TIMEOUT_S),
         ({"environment_snapshot": {"snapshot_id": "s" * 32}}, LOADING_ACQUIRE_TIMEOUT_S),
     ],
