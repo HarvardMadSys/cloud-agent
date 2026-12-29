@@ -10,8 +10,8 @@ import {
   type AgentRunnerHostPool,
 } from '@/lib/api/admin';
 import { deferred } from '@/test/deferred';
-import { capacity, host } from './capacityTestFixtures';
-import AdminHostsPage from './page';
+import { capacity, host } from '../hosts/capacityTestFixtures';
+import AdminServersPage from './page';
 
 vi.mock('@/components/providers', () => ({
   useAuth: () => ({
@@ -27,7 +27,7 @@ vi.mock('@/lib/api/admin', async (original) => ({
 vi.mock('../AdminNavigation', () => ({ AdminNavigation: () => null }));
 
 const drawn = vi.hoisted(() => ({ count: 0 }));
-vi.mock('./ComputeResources', () => ({
+vi.mock('../hosts/ComputeResources', () => ({
   default: (props: {
     banners: ReactNode;
     hostsPending: boolean;
@@ -90,7 +90,7 @@ it('offers Retry when the poll that replaced the first load fails', async () => 
     .mockReturnValueOnce(deferred<AgentRunnerHostPool>().promise)
     .mockRejectedValueOnce(new Error('Service unavailable'))
     .mockResolvedValueOnce(POOL);
-  render(<AdminHostsPage />);
+  render(<AdminServersPage />);
   expect(screen.getByText('Reading hosts')).toBeVisible();
   setHidden(false);
   await pass(0);
@@ -105,7 +105,7 @@ it('offers Retry when the poll that replaced the first load fails', async () => 
 
 it('keeps the error and Retry of a failed first load while the polls after it fail too', async () => {
   vi.mocked(getAgentRunnerHosts).mockRejectedValue(new Error('Service unavailable'));
-  render(<AdminHostsPage />);
+  render(<AdminServersPage />);
   await pass(0);
   expect(screen.getByRole('button', { name: 'Retry' })).toBeVisible();
 
@@ -128,7 +128,7 @@ it('draws the page again when a reading expires, not every second', async () => 
   vi.mocked(getAgentRunnerHosts)
     .mockResolvedValueOnce(POOL)
     .mockReturnValue(deferred<AgentRunnerHostPool>().promise);
-  render(<AdminHostsPage />);
+  render(<AdminServersPage />);
   await pass(0);
   expect(screen.getByText(/last reported 10m ago/)).toBeVisible();
   const before = drawn.count;
@@ -148,7 +148,7 @@ it('stops its clock while the tab is hidden, and is up to date as soon as it is 
   vi.mocked(getAgentRunnerHosts)
     .mockResolvedValueOnce(POOL)
     .mockReturnValue(deferred<AgentRunnerHostPool>().promise);
-  render(<AdminHostsPage />);
+  render(<AdminServersPage />);
   await pass(0);
   setHidden(true);
   const before = drawn.count;
@@ -166,7 +166,7 @@ it('leaves a slow history read to answer, and says that it loads until then', as
   vi.mocked(getAgentRunnerHosts).mockResolvedValue(POOL);
   const slow = deferred<never>();
   vi.mocked(getAgentRunnerHostCapacityHistory).mockReturnValue(slow.promise);
-  render(<AdminHostsPage />);
+  render(<AdminServersPage />);
   await pass(0);
   fireEvent.click(screen.getByRole('button', { name: 'Show details for runner-a' }));
   await pass(45_000);

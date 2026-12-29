@@ -39,7 +39,7 @@ describe('server names', () => {
     );
     expect(screen.getByText('rack-a-03').closest('a')).toBeNull();
     const link = screen.getByRole('link', { name: 'runner-host-b' });
-    expect(link).toHaveAttribute('href', '/admin/hosts');
+    expect(link).toHaveAttribute('href', '/admin/servers');
     expect(link).toHaveAttribute('title', 'runner-host-b');
   });
 });

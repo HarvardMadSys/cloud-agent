@@ -341,7 +341,7 @@ describe('the admin Overview', () => {
     ).toEqual(['cloudlab-b5h 0m left', 'cloudlab-a147h 12m left']);
     expect(within(servers).getByRole('link', { name: 'Open Servers: Servers' })).toHaveAttribute(
       'href',
-      '/admin/hosts',
+      '/admin/servers',
     );
   });
 
@@ -475,7 +475,7 @@ describe('the admin Overview', () => {
       '/admin/users?status=pending',
     );
     expect((await figure('Failed turns: 4')).getAttribute('href')).toContain('state=failed');
-    expect(await figure('Servers online: 2 of 3')).toHaveAttribute('href', '/admin/hosts');
+    expect(await figure('Servers online: 2 of 3')).toHaveAttribute('href', '/admin/servers');
     expect(await figure('Turns: 12')).toHaveAttribute('href', usageLink(NOW - 7 * DAY, NOW));
     expect(await figure('Tokens: 1.2M')).toHaveAttribute('title', '1,200,000 tokens');
     expect(await figure('Security checks passed: 4 of 6')).toHaveAttribute(

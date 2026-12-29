@@ -11,7 +11,7 @@ const APP = path.join(SRC, 'app');
 
 // The pages that name nothing, and why.
 const EXCEPTIONS: Record<string, string> = {
-  '(agents)/admin/servers/page.tsx': 'only redirects, to Servers, which names itself',
+  '(agents)/admin/hosts/page.tsx': 'only redirects, to Servers, which names itself',
   '(agents)/admin/[...missing]/page.tsx': 'only calls notFound(); admin/not-found.tsx names itself',
   '(agents)/settings/page.tsx': 'only redirects, to My settings, which names itself',
 };

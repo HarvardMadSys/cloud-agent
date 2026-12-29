@@ -17,7 +17,7 @@ export function useServerNames(): Map<string, ServerName> {
 }
 
 export function serverHref(allocationId: string): string {
-  return `/admin/hosts?server=${encodeURIComponent(allocationId)}`;
+  return `/admin/servers?server=${encodeURIComponent(allocationId)}`;
 }
 
 export function HostName({
@@ -31,7 +31,7 @@ export function HostName({
 }) {
   return (
     <Link
-      href={server ? serverHref(server.allocationId) : '/admin/hosts'}
+      href={server ? serverHref(server.allocationId) : '/admin/servers'}
       className={`block truncate hover:underline ${className}`}
       title={server ? `${server.name} · ${host}` : host}
     >

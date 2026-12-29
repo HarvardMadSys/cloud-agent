@@ -183,7 +183,7 @@ test('notices known from one page are at the foot of the next as it opens', asyn
 const NAMES = {
   '/admin': 'Overview',
   '/admin/users': 'Users',
-  '/admin/hosts': 'Servers',
+  '/admin/servers': 'Servers',
   '/admin/sandboxes': 'Sandboxes',
   '/admin/database': 'Database',
   '/admin/settings': 'Settings',

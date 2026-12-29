@@ -1,6 +1,6 @@
 import Link from 'next/link';
 
-export const SERVERS_HREF = '/admin/hosts';
+export const SERVERS_HREF = '/admin/servers';
 
 /** The physical server name the host reported, else its host ID. */
 export function serverName(host: string, reported?: unknown): string {

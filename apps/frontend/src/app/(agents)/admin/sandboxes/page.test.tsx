@@ -168,7 +168,7 @@ describe('running sandbox inventory', () => {
     } as never);
     render(<AdminSandboxesPage />);
     const link = await screen.findByRole('link', { name: 'pot' });
-    expect(link).toHaveAttribute('href', '/admin/hosts?server=alloc-pot');
+    expect(link).toHaveAttribute('href', '/admin/servers?server=alloc-pot');
     expect(link).toHaveAttribute('title', 'pot · host-one');
     // The search finds a sandbox by the server name the table shows.
     fireEvent.change(screen.getByRole('searchbox', { name: 'Search sandboxes' }), {
@@ -520,7 +520,7 @@ describe('running sandbox inventory', () => {
     const firstRow = titles[0].closest('tr')!;
     expect(within(firstRow).getByRole('link', { name: 'host-one' })).toHaveAttribute(
       'href',
-      '/admin/hosts',
+      '/admin/servers',
     );
     expect(firstRow).toHaveTextContent('container-one');
     expect(firstRow).toHaveTextContent('codex');

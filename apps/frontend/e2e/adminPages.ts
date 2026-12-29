@@ -381,7 +381,7 @@ export const answerTo = (read: Read, size: Size): unknown => READS[read][1](size
 export const PAGES = {
   '/admin': ['overview', 'topUsers', 'security', 'servers', 'hosts'],
   '/admin/users': ['accounts'],
-  '/admin/hosts': ['providers', 'connections', 'servers', 'operations', 'hosts'],
+  '/admin/servers': ['providers', 'connections', 'servers', 'operations', 'hosts'],
   '/admin/sandboxes': ['sandboxes', 'servers'],
   '/admin/database': ['tables', 'pgAdmin', 'backup'],
   '/admin/settings': ['hosts', 'archive'],

@@ -13,7 +13,7 @@ import { getSessionUser, type AgentAccessApi } from '@/lib/api/session';
 
 import SessionPage from './conversations/[threadId]/page';
 import ActivityPage from './conversations/page';
-import ServersPage from './hosts/page';
+import ServersPage from './servers/page';
 import AdminLayout from './layout';
 import TurnPage from './runs/[jobId]/page';
 import SandboxPage from './sandboxes/[sandboxId]/page';

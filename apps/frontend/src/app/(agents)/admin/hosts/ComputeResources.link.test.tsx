@@ -5,7 +5,7 @@ import { afterEach, it, expect, vi } from 'vitest';
 import { renewalPolicy } from '@/test/compute';
 import ComputeResources from './ComputeResources';
 
-// The Sandboxes host column links to /admin/hosts?server=<allocation id>.
+// The Sandboxes host column links to /admin/servers?server=<allocation id>.
 vi.mock('@/lib/api/compute', async (original) => ({
   ...(await original<typeof import('@/lib/api/compute')>()),
   getComputeProviders: vi.fn(async () => ({
@@ -47,24 +47,24 @@ vi.mock('@/lib/api/compute', async (original) => ({
 
 afterEach(() => {
   cleanup();
-  window.history.replaceState(null, '', '/admin/hosts');
+  window.history.replaceState(null, '', '/admin/servers');
 });
 
 it('opens the server a link names once the inventory arrives', async () => {
-  window.history.replaceState(null, '', '/admin/hosts?server=resource-a');
+  window.history.replaceState(null, '', '/admin/servers?server=resource-a');
   render(<ComputeResources onHostsChanged={vi.fn()} />);
   expect(await screen.findByRole('dialog', { name: 'CloudLab experiment' })).toBeInTheDocument();
 });
 
 it('opens nothing for a link to a server the inventory does not hold', async () => {
-  window.history.replaceState(null, '', '/admin/hosts?server=gone');
+  window.history.replaceState(null, '', '/admin/servers?server=gone');
   render(<ComputeResources onHostsChanged={vi.fn()} />);
   await screen.findByRole('table', { name: 'Server inventory' });
   expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
 });
 
 it('keeps the server’s menu button clear of Close beside it', async () => {
-  window.history.replaceState(null, '', '/admin/hosts?server=resource-a');
+  window.history.replaceState(null, '', '/admin/servers?server=resource-a');
   render(<ComputeResources onHostsChanged={vi.fn()} />);
   // A row's last button hangs past the row's edge. Here that would cover part of Close.
   expect(await screen.findByRole('button', { name: 'Server actions' })).not.toHaveClass(

@@ -258,7 +258,7 @@ export const ADMIN_TABS = [
     heading: 'Audit log',
     answered: 'Paused new work on runner-a',
   },
-  { name: 'Servers', path: '/admin/hosts', heading: 'Servers', answered: 'cloudlab-node-7' },
+  { name: 'Servers', path: '/admin/servers', heading: 'Servers', answered: 'cloudlab-node-7' },
   {
     name: 'Sandboxes',
     path: '/admin/sandboxes',

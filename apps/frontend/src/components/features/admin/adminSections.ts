@@ -19,8 +19,7 @@ export const ADMIN_SECTION_GROUPS: { name?: string; sections: AdminSection[] }[]
   {
     name: 'Infrastructure',
     sections: [
-      // The address predates the name; `/admin/servers` redirects here.
-      { key: 'servers', label: 'Servers', href: '/admin/hosts' },
+      { key: 'servers', label: 'Servers', href: '/admin/servers' },
       { key: 'sandboxes', label: 'Sandboxes', href: '/admin/sandboxes' },
     ],
   },

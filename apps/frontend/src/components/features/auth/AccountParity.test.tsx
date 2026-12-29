@@ -620,7 +620,7 @@ describe('first-run setup', () => {
     expect(currentStep()).toBe('Site address');
     expect(assign).not.toHaveBeenCalled();
     fireEvent.click(screen.getByRole('button', { name: 'Skip for now' }));
-    expect(assign).toHaveBeenCalledWith('/admin/hosts');
+    expect(assign).toHaveBeenCalledWith('/admin/servers');
     expect(adminSettings.setAgentAdminSettings).not.toHaveBeenCalled();
   });
   it('prefills an unset address with this page’s origin and saves it at the read revision', async () => {
@@ -632,7 +632,7 @@ describe('first-run setup', () => {
     expect(screen.queryByText(/already saved/)).toBeNull();
     fill('Web app URL', ' https://lab.example.edu ');
     fireEvent.click(await readySaveButton());
-    await waitFor(() => expect(assign).toHaveBeenCalledWith('/admin/hosts'));
+    await waitFor(() => expect(assign).toHaveBeenCalledWith('/admin/servers'));
     expect(adminSettings.setAgentAdminSettings).toHaveBeenCalledWith(
       { web_base_url: 'https://lab.example.edu' },
       7,
@@ -665,7 +665,7 @@ describe('first-run setup', () => {
     await waitFor(() => expect(siteField().value).toBe('https://saved.example.edu'));
     expect(screen.getByText(/This address is already saved/)).toBeInTheDocument();
     fireEvent.click(await readySaveButton());
-    await waitFor(() => expect(assign).toHaveBeenCalledWith('/admin/hosts'));
+    await waitFor(() => expect(assign).toHaveBeenCalledWith('/admin/servers'));
     expect(adminSettings.setAgentAdminSettings).not.toHaveBeenCalled();
   });
   it('offers to read the settings again when the first read failed, and saves at that revision', async () => {
@@ -678,7 +678,7 @@ describe('first-run setup', () => {
     expect(screen.getByRole('button', { name: 'Reading the saved settings…' })).toBeDisabled();
     fireEvent.click(screen.getByRole('button', { name: 'Read the saved settings again' }));
     fireEvent.click(await readySaveButton());
-    await waitFor(() => expect(assign).toHaveBeenCalledWith('/admin/hosts'));
+    await waitFor(() => expect(assign).toHaveBeenCalledWith('/admin/servers'));
     expect(adminSettings.setAgentAdminSettings).toHaveBeenCalledWith(
       { web_base_url: 'https://agent.example.edu' },
       4,
@@ -696,7 +696,7 @@ describe('first-run setup', () => {
     expect(currentStep()).toBe('Site address');
     await waitFor(() => expect(siteField().value).toBe('https://saved.example.edu'));
     fireEvent.click(await readySaveButton());
-    await waitFor(() => expect(assign).toHaveBeenCalledWith('/admin/hosts'));
+    await waitFor(() => expect(assign).toHaveBeenCalledWith('/admin/servers'));
     expect(screen.queryByText(/already has an administrator/)).toBeNull();
   });
   it.each([

@@ -11,7 +11,7 @@ import {
 } from '@/lib/api/admin';
 import { APIError } from '@/lib/utils/errors';
 import { sayNo, sayYesTwice } from '@/test/dialogs';
-import AdminHostsPage from './page';
+import AdminServersPage from './page';
 
 // Setup notices have their own tests; this page uses a configured deployment.
 vi.mock('@/lib/api/adminSettings', () => ({
@@ -43,7 +43,7 @@ vi.mock('@/lib/api/admin', async () => ({
   removeAgentRunnerHost: vi.fn(),
 }));
 
-vi.mock('./ComputeResources', () => ({
+vi.mock('../hosts/ComputeResources', () => ({
   default: (props: {
     footer?: ReactNode;
     serverGroups?: { members: { host: string }[] }[];
@@ -160,7 +160,7 @@ async function ask({ host, button, title, asks }: Case) {
     if (host.status || anyway) return pool(host);
     throw new APIError('no_move_target', 'No other server can take the sandboxes', 409);
   });
-  render(<AdminHostsPage />);
+  render(<AdminServersPage />);
   if (button.startsWith('Forget')) {
     fireEvent.click(await screen.findByText('Unavailable servers and removed Host records'));
   }

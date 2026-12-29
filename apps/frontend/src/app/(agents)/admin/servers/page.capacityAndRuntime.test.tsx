@@ -68,12 +68,12 @@ import {
 } from '@/lib/api/admin';
 
 import { openAbout } from '../aboutTestFixtures';
-import AdminHostsPage from './page';
+import AdminServersPage from './page';
 import { chooseOption } from '@/components/ui/__tests__/select';
 
 // Exercise the parent's Host commands and polling through its scoped render contract.
 // ComputeResources.test verifies the real drawer selection and navigation.
-vi.mock('./ComputeResources', async () => {
+vi.mock('../hosts/ComputeResources', async () => {
   const { useEffect } = await vi.importActual<typeof import('react')>('react');
   type Props = Partial<Record<'banners' | 'footer' | 'placementControl', ReactNode>> & {
     header?: (actions: ReactNode) => ReactNode;
@@ -267,7 +267,7 @@ async function openPanel(name = 'runner-a'): Promise<void> {
 }
 
 function renderPage() {
-  return render(<AdminHostsPage />);
+  return render(<AdminServersPage />);
 }
 
 describe('capacity panel', () => {

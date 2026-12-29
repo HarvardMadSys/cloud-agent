@@ -348,7 +348,7 @@ describe('AgentsLayout sidebar collapse', () => {
       const view = render(page('/job-1'));
       const listToggle = () =>
         screen.getByRole('button', { name: /^(Collapse|Expand) (task list|(set|adm)\w+ \w+)$/ });
-      for (const route of ['/job-1', '/admin/hosts', '/settings/plugins', '/admin/users', '/']) {
+      for (const route of ['/job-1', '/admin/servers', '/settings/plugins', '/admin/users', '/']) {
         view.rerender(page(route));
         const list = document.getElementById('agents-sidebar');
         if (folded === '0') {
@@ -367,7 +367,7 @@ describe('AgentsLayout sidebar collapse', () => {
         }
       }
 
-      view.rerender(page('/admin/hosts'));
+      view.rerender(page('/admin/servers'));
       fireEvent.click(listToggle());
       expect(localStorage.getItem(SIDEBAR_COLLAPSED_STORAGE_KEY)).toBe(folded === '0' ? '1' : '0');
       view.rerender(page('/job-1'));

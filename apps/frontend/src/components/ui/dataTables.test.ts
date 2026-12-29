@@ -14,10 +14,10 @@ const SOURCE = join(__dirname, '../..');
 const OTHER_TABLES = [
   // What a change was before and after, inside a row of the log.
   'app/(agents)/admin/audit/AuditRowDetails.tsx',
-  // A host's facts, each on a row of its own: `host-controls.module.css`.
-  'app/(agents)/admin/hosts/page.tsx',
   // A chart: a bar for each stage, on one time line.
   'app/(agents)/admin/measurements/Timeline.tsx',
+  // A host's facts, each on a row of its own: `host-controls.module.css`.
+  'app/(agents)/admin/servers/page.tsx',
   // The small print under a turn, and in the trajectory's panel.
   'components/features/agents/measurements/ProcessObservationTable.tsx',
   'components/features/agents/measurements/ToolTimingTable.tsx',

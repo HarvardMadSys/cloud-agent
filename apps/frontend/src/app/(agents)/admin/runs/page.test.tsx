@@ -633,7 +633,7 @@ describe('admin run observation', () => {
     });
     render(<AdminRunPage />);
     const server = await screen.findByRole('link', { name: 'rack-b-01' });
-    expect(server).toHaveAttribute('href', '/admin/hosts');
+    expect(server).toHaveAttribute('href', '/admin/servers');
     // The host ID is what the name stands for; it stays on hover.
     expect(server).toHaveAttribute('title', 'rack-b-01 · host ID runner-host-b');
     expect(screen.queryByText('runner-host-b')).not.toBeInTheDocument();

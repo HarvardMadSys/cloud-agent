@@ -82,7 +82,7 @@
     {
       "files": [
         "src/app/(agents)/admin/hosts/ComputeResources.tsx",
-        "src/app/(agents)/admin/hosts/page.tsx"
+        "src/app/(agents)/admin/servers/page.tsx"
       ],
       "rules": { "complexity": ["error", 26] }
     },

@@ -1,6 +1,694 @@
-import { redirect } from 'next/navigation';
+'use client';
 
-/** The section's address is `/admin/hosts`; this is for an administrator who types its name. */
+// Host admission and capacity, alongside the independent compute resource lifecycle.
+//
+// Runners pull work, so nothing here moves a sandbox to a machine. The pin
+// chooses where chats without a sandbox may be materialized; an existing
+// retained chat remains claimable only by its Docker-owning host. "Pinned",
+// not "assigned".
+//
+// ── Capacity ──────────────────────────────────────────────────────────
+//
+// Each host now also reports what its Docker host is actually doing: CPU,
+// memory, storage and how many sandboxes are retained. Three rules govern how
+// it is shown, and each is the difference between a number and a claim:
+//
+//   * a missing measurement is never rendered as zero, and a stale one is
+//     never rendered as current;
+//   * staleness advances by local monotonic time — the server's figure plus
+//     `performance.now()` deltas — so a failed poll eventually marks the last
+//     good numbers stale, and a wall-clock adjustment cannot make an old
+//     reading look new;
+//   * a poll that was issued before an action cannot overwrite the action's
+//     answer, and a history response is dropped unless it still matches the
+//     host, epoch and range it was requested for.
+//
+// Storage is the third indicator on the row and the same kind of fact as
+// memory: one instantaneous observation of the filesystem the sandboxes write
+// to, taken alongside the CPU and memory in the same 30-second sample. It gets
+// no curve of its own — a disk fills over days, and the minutes-long history
+// the panel already holds would show noise — and its cell therefore reads the
+// observation `groupCapacityFacts` picked for CPU and memory, never a source
+// of its own.
+
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+
+import { useAuth } from '@/components/providers';
+import { useSignedInAccount } from '@/components/providers/AuthProvider';
+import type {
+  AgentHostCapacityHistory,
+  AgentRunnerHost,
+  AgentRunnerHostPool,
+  CapacityRange,
+} from '@/lib/api/admin';
+import {
+  forgetAgentRunnerHost,
+  getAgentRunnerHostCapacityHistory,
+  getAgentRunnerHosts,
+  removeAgentRunnerHost,
+  setActiveAgentRunnerHost,
+  setAgentRunnerHostSettings,
+  setAgentRunnerHostSlots,
+  undrainAgentRunnerHost,
+} from '@/lib/api/admin';
+import type { ComputeServerSnapshot } from '@/lib/api/compute';
+import { useConfirm } from '@/components/ui/useConfirm';
+import { APIError, getErrorMessage } from '@/lib/utils/errors';
+import { useLiveClock } from '@/lib/liveClock';
+import { useAction } from '@/lib/useAction';
+import { awaitsRead, startRead, usePoll } from '@/lib/usePoll';
+import { EmptyState } from '@/components/ui/EmptyState';
+import { PageHeader } from '@/components/ui/PageHeader';
+
+import ComputeResources from '../hosts/ComputeResources';
+import HostGroupRows from '../hosts/HostGroupRows';
+import HostsBanners from '../hosts/HostsBanners';
+import { ServerDefaultsNote } from '../hosts/HostSettings';
+import { HostTableHead, StaleReadNote, TableSkeleton } from '../hosts/HostTableHead';
+import PlacementControl from '../hosts/PlacementControl';
+import UnavailableServers from '../hosts/UnavailableServers';
+import hostStyles from '../hosts/host-controls.module.css';
+import {
+  type HostGroupCapacity,
+  groupCapacityFacts,
+  lastExpiryMs,
+  monotonicNow,
+} from '../hosts/capacity';
+import { curveSource, curveSourceHosts, serverInventory } from '../hosts/format';
+import { serverLoad } from '../hosts/serverLoad';
+import { accessDenied, ADMIN_CONFIRM, AdminRequired, countOf } from '../shared';
+import { useAgainAfterChange } from '../adminKept';
+import { AdminPage } from '../AdminPage';
+import { computeServers, runnerPool, type RunnerPoolRead } from '../reads/servers';
+import { snapshotOf, type PoolSnapshot } from '../hosts/poolSnapshot';
+
+// A host heartbeats every 30 seconds, busy or idle, so ten missed heartbeats
+// mean it has gone quiet, not that it is busy.
+const QUIET_HOST_SECONDS = 300;
+
+// Well under the staleness threshold, so a host that stops heartbeating is
+// reported as stale within a poll or two of actually becoming so.
+const REFRESH_MS = 30_000;
+
+const DEFAULT_EXECUTION_PROFILE = 'untrusted-kata-v1';
+
 export default function AdminServersPage() {
-  redirect('/admin/hosts');
+  const { state } = useAuth();
+  // Keyed on the account: switching users remounts the view, which aborts
+  // every request and drops the pool rather than showing one account the
+  // other's fleet.
+  return <ServersView key={state.user?.id ?? 'admin'} />;
+}
+
+interface HistoryTarget {
+  host: string;
+  epoch: string | null;
+  range: CapacityRange;
+}
+
+interface HistorySnapshot {
+  key: HistoryTarget;
+  data: AgentHostCapacityHistory;
+}
+
+function sameTarget(a: HistoryTarget | null, b: HistoryTarget | null): boolean {
+  return (
+    a !== null && b !== null && a.host === b.host && a.epoch === b.epoch && a.range === b.range
+  );
+}
+
+// Why a removal would leave sandboxes on the host, by the server's refusal.
+const UNMOVED_REASONS: Record<string, (host: string) => string> = {
+  no_move_target: (host) =>
+    `No other server can take the sandboxes on ${host} now, or checkpoints are off.`,
+  cannot_move: (host) =>
+    `Some sandboxes on ${host} have no checkpoint another server can restore, for example ` +
+    'because a checkpoint failed, so they cannot move. The others still move first.',
+};
+
+function ServersView() {
+  const account = useSignedInAccount();
+  const [computeInventory, setComputeInventory] = useState<ComputeServerSnapshot | null>(() =>
+    computeServers.last(account),
+  );
+  const [pool, setPool] = useState<PoolSnapshot | null>(() => {
+    const kept = runnerPool.last(account);
+    return kept && snapshotOf(kept);
+  });
+  const [loading, setLoading] = useState(pool === null);
+  const [error, setError] = useState<string | null>(null);
+  const [notice, setNotice] = useState<string | null>(null);
+  const { busy, run: send } = useAction();
+  const [denied, setDenied] = useState(false);
+  /** A failed background poll: the last good numbers stay, flagged. */
+  const [refreshFailed, setRefreshFailed] = useState(false);
+
+  const [expanded, setExpanded] = useState<string | null>(null);
+  /** Which enrollment's curve the open panel shows; null means the default. */
+  const [sourceChoice, setSourceChoice] = useState<string | null>(null);
+  const [panelEpoch, setPanelEpoch] = useState<string | null>(null);
+  const [range, setRange] = useState<CapacityRange>('1h');
+  const [history, setHistory] = useState<HistorySnapshot | null>(null);
+  const [historyLoading, setHistoryLoading] = useState(false);
+  const [historyError, setHistoryError] = useState<string | null>(null);
+
+  const mounted = useRef(true);
+  /** The newest poll, so a slow one cannot land on a newer answer. */
+  const pollSeq = useRef(0);
+  /** Bumped whenever a pool is applied, so an action beats an earlier poll. */
+  const appliedSeq = useRef(0);
+  const historyRequest = useRef<AbortController | null>(null);
+  const historyTargetRef = useRef<HistoryTarget | null>(null);
+
+  useEffect(() => {
+    mounted.current = true;
+    return () => {
+      mounted.current = false;
+      historyRequest.current?.abort();
+    };
+  }, []);
+
+  /** Whether there is a pool on screen: at first, the one kept from the last visit. */
+  const shown = useRef(pool !== null);
+  const applyPool = useCallback((next: RunnerPoolRead) => {
+    shown.current = true;
+    const nextEpochs = new Map(
+      next.pool.hosts.map((host) => [host.host, host.capacity_epoch] as const),
+    );
+    setLoading(false);
+    setError(null);
+    setRefreshFailed(false);
+    setPool(snapshotOf(next));
+    // A rotated epoch is a different machine behind the same name: whatever is
+    // cached for the old one describes hardware that is no longer there.
+    setHistory((current) => {
+      if (current === null || !nextEpochs.has(current.key.host)) return current;
+      return nextEpochs.get(current.key.host) === current.key.epoch ? current : null;
+    });
+  }, []);
+
+  const clearAll = useCallback(() => {
+    historyRequest.current?.abort();
+    pollSeq.current += 1;
+    historyTargetRef.current = null;
+    setDenied(true);
+    shown.current = false;
+    setPool(null);
+    setHistory(null);
+    setHistoryError(null);
+    setHistoryLoading(false);
+    setLoading(false);
+    setNotice(null);
+    setError(null);
+    setRefreshFailed(false);
+    setExpanded(null);
+  }, []);
+
+  const load = useCallback(
+    async (background = false) => {
+      if (!background) {
+        setLoading(true);
+        setError(null);
+      }
+      const seq = (pollSeq.current += 1);
+      // A poll issued before an action must not land on top of its answer: the
+      // action is a fresh read of the same pool and is always the newer fact.
+      const applied = appliedSeq.current;
+      try {
+        const next = await runnerPool.read(account);
+        if (!mounted.current || seq !== pollSeq.current || applied !== appliedSeq.current) return;
+        applyPool(next);
+        appliedSeq.current += 1;
+      } catch (e) {
+        if (!mounted.current || seq !== pollSeq.current) return;
+        if (accessDenied(e)) {
+          clearAll();
+          return;
+        }
+        // A failed background poll leaves the last good pool on screen rather
+        // than replacing it with an error: the numbers going stale is a
+        // smaller lie than the page claiming there is nothing there. The
+        // indication matters, though — unlabelled stale numbers are the lie.
+        // With no pool yet there is nothing to leave there, only the error.
+        if (background && shown.current) setRefreshFailed(true);
+        else setError(getErrorMessage(e));
+      } finally {
+        // Also a background read, which may have taken the place of the first one.
+        if (mounted.current && seq === pollSeq.current) setLoading(false);
+      }
+    },
+    [account, applyPool, clearAll],
+  );
+
+  const loadHistory = useCallback(
+    async (background = false) => {
+      const requested = historyTargetRef.current;
+      if (requested === null) return;
+      historyRequest.current?.abort();
+      const controller = startRead();
+      historyRequest.current = controller;
+      if (!background) setHistoryLoading(true);
+      setHistoryError(null);
+      try {
+        const data = await getAgentRunnerHostCapacityHistory(
+          requested.host,
+          requested.range,
+          controller.signal,
+        );
+        if (!mounted.current || controller.signal.aborted) return;
+        // Tagged with what it was requested for. A late response that no
+        // longer matches the open panel — another server, another range, or a
+        // re-enrollment — is discarded rather than drawn under a new title.
+        const current = historyTargetRef.current;
+        if (
+          !sameTarget(current, requested) ||
+          data.host !== requested.host ||
+          data.capacity_epoch !== requested.epoch
+        ) {
+          return;
+        }
+        setHistory({ key: requested, data });
+      } catch (e) {
+        if (!mounted.current || controller.signal.aborted) return;
+        if (accessDenied(e)) {
+          clearAll();
+          return;
+        }
+        setHistoryError(getErrorMessage(e));
+      } finally {
+        // One that a later read replaced leaves the loading state to it.
+        if (historyRequest.current === controller) {
+          historyRequest.current = null;
+          if (mounted.current) setHistoryLoading(false);
+        }
+      }
+    },
+    [clearAll],
+  );
+
+  useEffect(() => {
+    void load(shown.current);
+  }, [load]);
+  useAgainAfterChange(() => void load(true));
+
+  // Everything here is time-relative — heartbeat ages, and the warning that fires
+  // when the pinned host goes quiet. Fetched once, the ages freeze at whatever
+  // they were when the tab was opened and the warning can never appear for a
+  // machine that dies afterwards, which is exactly when an operator is looking.
+  usePoll(() => load(true), REFRESH_MS, { everyReturn: true });
+
+  const executionProfile = pool?.executionProfile ?? DEFAULT_EXECUTION_PROFILE;
+  const hostSettings = pool?.hostSettings ?? {};
+  const settingDefinitions = pool?.hostSettingDefinitions ?? [];
+  // Memoised so the inventory below is rebuilt only when a response lands.
+  const hosts = useMemo(() => pool?.hosts ?? [], [pool]);
+  const servers = useMemo(
+    () => serverInventory(hosts, executionProfile),
+    [hosts, executionProfile],
+  );
+  const availableHosts = hosts.filter(
+    (host) =>
+      computeInventory?.hosts.find((resource) => resource.host === host.host)?.allows_new_groups !==
+        false &&
+      host.enrolled &&
+      host.status === 'online' &&
+      (executionProfile === 'trusted-v1' || host.sandbox_runtime === 'io.containerd.kata.v2'),
+  );
+  const activeHost = pool?.activeHost ?? null;
+  const selectionUnavailable = Boolean(
+    activeHost && !availableHosts.some((host) => host.host === activeHost),
+  );
+  // The local half of staleness. `performance.now()` cannot be moved by a clock
+  // adjustment, which is the property that matters: an operator watching a sick
+  // machine must not see its age go backwards. It ticks every second, but the
+  // page is drawn again only when a reading expires.
+  const readAtMs = pool?.readAtMs ?? 0;
+  const elapsedMs = useLiveClock((nowMs) => lastExpiryMs(hosts, nowMs - readAtMs));
+
+  const openServer = expanded === null ? null : (servers.find((s) => s.name === expanded) ?? null);
+  const openFacts = openServer === null ? null : groupCapacityFacts(openServer.members, elapsedMs);
+  // Every live enrollment behind this physical name is a candidate curve,
+  // because a server that reports as one row can be several deployments and
+  // only the operator knows which one they came to look at. A removed one is
+  // not: its row survives for the attempts and history that name it, but it is
+  // not an environment to read a curve from. The default is the source the
+  // row's own CPU and memory came from, so the panel opens on the machine the
+  // numbers above it describe.
+  const openMembers = openServer === null ? [] : curveSourceHosts(openServer.members);
+  const openSources = openMembers.map((member) => member.host);
+  const chosenSource =
+    sourceChoice === null
+      ? null
+      : (openMembers.find((member) => member.host === sourceChoice) ?? null);
+  const openSource =
+    chosenSource ??
+    curveSource(
+      openServer?.members ?? [],
+      openFacts?.source?.host ?? null,
+      openServer?.host?.host ?? null,
+    );
+  // The enrollment whose history the panel reads, named by the three things a
+  // response has to match to be drawn: a curve is only ever shown under the
+  // host, generation and window it was requested for.
+  const historyHost = openServer === null ? null : (openSource?.host ?? null);
+  const historyEpoch = openServer === null ? null : (openSource?.capacity_epoch ?? null);
+  const historyTarget: HistoryTarget | null =
+    historyHost === null ? null : { host: historyHost, epoch: historyEpoch, range };
+
+  useEffect(() => {
+    historyTargetRef.current =
+      historyHost === null ? null : { host: historyHost, epoch: historyEpoch, range };
+    // Closing the panel stops its polling and drops its curve; the control
+    // plane keeps sampling regardless.
+    if (historyHost === null) {
+      historyRequest.current?.abort();
+      setHistory(null);
+      setHistoryError(null);
+      setHistoryLoading(false);
+      return;
+    }
+    void loadHistory();
+  }, [historyHost, historyEpoch, range, loadHistory]);
+
+  usePoll(
+    () => (awaitsRead(historyRequest.current) ? undefined : loadHistory(true)),
+    historyHost === null ? null : REFRESH_MS,
+    { everyReturn: true },
+  );
+
+  // Every action returns the whole pool, so they all end the same way. An
+  // action whose effect is visible on the row it changed passes no notice:
+  // the row is the confirmation, and a banner restating it is noise.
+  const { confirm, confirmation } = useConfirm(ADMIN_CONFIRM);
+
+  const run = useCallback(
+    (
+      action: () => Promise<AgentRunnerHostPool>,
+      ok: string | null | ((pool: AgentRunnerHostPool) => string | null),
+    ) =>
+      void send(async () => {
+        setNotice(null);
+        try {
+          const next = await action();
+          if (!mounted.current) return;
+          // The action's snapshot is newer than any poll already in flight.
+          pollSeq.current += 1;
+          appliedSeq.current += 1;
+          const answer = { pool: next, readAtMs: monotonicNow() };
+          runnerPool.keep(account, answer);
+          applyPool(answer);
+          setNotice(typeof ok === 'function' ? ok(next) : ok);
+        } catch (e) {
+          if (!mounted.current) return;
+          if (accessDenied(e)) clearAll();
+          else setNotice(getErrorMessage(e));
+        }
+      }),
+    [account, applyPool, clearAll, send],
+  );
+
+  const handlePin = (host: string | null) =>
+    run(
+      () => setActiveAgentRunnerHost(host),
+      host
+        ? `New chats now go to ${servers.find((server) => server.host?.host === host)?.name ?? host}. Existing retained chats stay on their owning hosts.`
+        : 'New chats are assigned automatically. Existing retained chats stay on their owning hosts.',
+    );
+
+  // No notice: the number lands in the row's own cell, which says "applying"
+  // until the host confirms it and then shows it in force. Whether the host
+  // has taken it up is on the row, where it keeps being true.
+  const handleSlots = (host: string, slots: number) =>
+    run(() => setAgentRunnerHostSlots(host, slots), null);
+
+  // No notice either: each setting's own line says how far a saved value has
+  // reached, and keeps saying it as the servers take it up.
+  const handleServerSetting = (host: string, key: string, value: number | null) =>
+    run(() => setAgentRunnerHostSettings(host, { [key]: value }), null);
+
+  // A busy host is not cut off: it stops taking new work, and the control
+  // plane removes it once its turns and environment runs end. The row says
+  // "removing" until then, so only the idle case needs a notice.
+  // Its sandboxes move to other servers first when they can. When some would
+  // stay on it, the server says why, and removing anyway is the
+  // administrator's decision.
+  const handleRemove = (host: string) =>
+    run(
+      async () => {
+        try {
+          return await removeAgentRunnerHost(host, false);
+        } catch (e) {
+          if (!(e instanceof APIError)) throw e;
+          const why = UNMOVED_REASONS[e.code];
+          if (why === undefined) throw e;
+          const anyway = await confirm({
+            title: 'Remove server',
+            danger: true,
+            confirmLabel: 'Remove anyway',
+            children:
+              `${why(host)} Removing it anyway leaves them on it, and their chats cannot ` +
+              'continue until it returns. Remove anyway?',
+          });
+          return anyway ? removeAgentRunnerHost(host, false, true) : getAgentRunnerHosts();
+        }
+      },
+      (pool) => {
+        const after = pool.hosts.find((item) => item.host === host);
+        if (!after?.removal_pending) {
+          return after?.status === 'disabled' ? `Removed ${host} from the pool.` : null;
+        }
+        return after.removal_moves_out
+          ? `${host} stops taking new work, moves its sandboxes to other servers, and is removed once they have moved.`
+          : `${host} stops taking new work and is removed when its ${countOf(after.slots_used, 'turn or environment run finishes', 'turns or environment runs finish')}.`;
+      },
+    );
+
+  // The way out of waiting, with the consequence stated before the request.
+  const handleRemoveNow = async (host: string, slotsUsed: number, sandboxesLeft: number) => {
+    const ok = await confirm({
+      title: 'Remove server now',
+      danger: true,
+      confirmLabel: 'Remove now',
+      children:
+        `${host} is still running ${countOf(slotsUsed, 'turn or environment run', 'turns or environment runs')} and holds ${countOf(sandboxesLeft, 'sandbox', 'sandboxes')} ` +
+        'not yet moved. Removing it now ends the turns: their leases expire now, and the ' +
+        'work is requeued once, or a chat whose turn may already have run is marked lost. ' +
+        'Environment tests and prebuilds fail. Sandboxes not yet moved stay on it. Remove now?',
+    });
+    if (!ok) return;
+    void run(() => removeAgentRunnerHost(host, true), `Removed ${host} from the pool.`);
+  };
+
+  // A removal still waiting on turns, environment runs or sandboxes offers to force it instead.
+  const handleRemoveClick = (host: AgentRunnerHost) => {
+    const sandboxesLeft = host.sandboxes_left ?? 0;
+    if (host.removal_pending && (host.slots_used > 0 || sandboxesLeft > 0)) {
+      void handleRemoveNow(host.host, host.slots_used, sandboxesLeft);
+    } else {
+      handleRemove(host.host);
+    }
+  };
+
+  const handleForget = async (host: string) => {
+    const ok = await confirm({
+      title: 'Forget server',
+      danger: true,
+      confirmLabel: 'Forget',
+      children:
+        `Forget the management record for ${host}? This leaves the machine and its files intact. ` +
+        'Retained sandboxes, running work, placement references, or managed cloud resources block this action.',
+    });
+    if (!ok) return;
+    run(
+      () => forgetAgentRunnerHost(host),
+      `Forgot ${host}. The machine and its files were not deleted.`,
+    );
+  };
+
+  const toggleServer = (server: string, facts: HostGroupCapacity) => {
+    if (expanded === server) {
+      setExpanded(null);
+      setSourceChoice(null);
+      return;
+    }
+    setExpanded(server);
+    // **Pinned here, to the source the row is showing.** Left null, the
+    // default would be recomputed on every poll and the curve would follow
+    // whichever enrollment happened to report most recently — two
+    // environments alternating their beats would swap the chart under the
+    // operator, and the epoch check would call the swap a re-enrollment.
+    // Opening the panel is the moment the choice is made; only the operator
+    // changes it afterwards.
+    //
+    // The fallback is pinned too, and it has to be: when nothing has been
+    // measured yet the panel opens on the representative enrollment, and
+    // leaving the choice null would let the first enrollment to report — a
+    // different machine — take the chart without anybody asking.
+    const group = servers.find((item) => item.name === server);
+    const opened = curveSource(
+      group?.members ?? [],
+      facts.source?.host ?? null,
+      group?.host?.host ?? null,
+    );
+    setSourceChoice(opened?.host ?? null);
+    // Recorded so a re-enrollment while the panel is open can be named as
+    // such, rather than looking like a curve that lost its history.
+    setPanelEpoch(opened?.capacity_epoch ?? null);
+    setHistory(null);
+    setHistoryError(null);
+  };
+
+  /**
+   * Follow the operator's choice of source, and its generation with it.
+   *
+   * The two move together: the restart note is a comparison between the
+   * generation on screen and the one the panel opened on, so a switch that
+   * changed only the host would read as the new host having re-enrolled. The
+   * operator asked to look at another deployment on this machine, not to be
+   * told the machine was rebuilt.
+   */
+  const selectSource = (host: string) => {
+    const member = openServer?.members.find((item) => item.host === host) ?? null;
+    setSourceChoice(host);
+    setPanelEpoch(member?.capacity_epoch ?? null);
+  };
+
+  const renderHostControls = (hostIds: string[]) => {
+    const scopedHosts = hosts.filter((host) => hostIds.includes(host.host));
+    const scopedServers = serverInventory(scopedHosts, executionProfile);
+    const scopedVisible = scopedServers.filter(
+      (server) => server.host && server.host.status !== 'disabled',
+    );
+    return (
+      <div>
+        {refreshFailed && <StaleReadNote observedAt={pool?.observedAt} />}
+        {loading && pool === null ? (
+          <TableSkeleton />
+        ) : scopedVisible.length === 0 ? (
+          <EmptyState className="mt-4 text-sm">No servers available.</EmptyState>
+        ) : (
+          <div className="mt-4">
+            <table className={`${hostStyles.table} w-full text-left text-sm`}>
+              <HostTableHead />
+              <tbody>
+                <HostGroupRows
+                  servers={scopedVisible}
+                  elapsedMs={elapsedMs}
+                  expanded={expanded}
+                  openFacts={openFacts}
+                  panel={{
+                    source: openSource?.host ?? null,
+                    sources: openSources,
+                    onSourceChange: selectSource,
+                    range,
+                    onRangeChange: setRange,
+                    history: sameTarget(history?.key ?? null, historyTarget)
+                      ? (history?.data ?? null)
+                      : null,
+                    loading: historyLoading,
+                    error: historyError,
+                    onRetry: () => void loadHistory(),
+                    restarted:
+                      panelEpoch !== null &&
+                      openSource?.capacity_epoch != null &&
+                      openSource.capacity_epoch !== panelEpoch,
+                  }}
+                  computeInventory={computeInventory}
+                  busy={busy}
+                  settingDefinitions={settingDefinitions}
+                  hostSettings={hostSettings}
+                  onToggle={toggleServer}
+                  onSlots={handleSlots}
+                  onUndrain={(name, host) =>
+                    run(() => undrainAgentRunnerHost(host), `${name} is taking work again.`)
+                  }
+                  onRemove={handleRemoveClick}
+                  onServerSetting={handleServerSetting}
+                />
+              </tbody>
+            </table>
+          </div>
+        )}
+      </div>
+    );
+  };
+
+  if (denied) {
+    return <AdminRequired message="Your access to the runner host pool was revoked." />;
+  }
+
+  // Silence blocks new-chat placement on the selected host. Existing retained
+  // chats have the same host-local dependency on each of their own owners.
+  const staleActive = hosts.find((h) => h.active && h.seconds_since_seen > QUIET_HOST_SECONDS);
+
+  return (
+    <AdminPage section="servers">
+      {confirmation}
+      <ComputeResources
+        header={(actions) => (
+          <>
+            <PageHeader title="Servers" actions={actions} />
+            <ServerDefaultsNote />
+          </>
+        )}
+        banners={
+          <HostsBanners
+            error={error}
+            onRetry={() => void load()}
+            notice={notice}
+            quiet={
+              staleActive && {
+                host: staleActive.host,
+                secondsSinceSeen: staleActive.seconds_since_seen,
+                readAtMs,
+              }
+            }
+          />
+        }
+        placementControl={
+          <PlacementControl
+            busy={busy}
+            loaded={pool !== null}
+            activeHost={activeHost}
+            selectionUnavailable={selectionUnavailable}
+            availableHosts={availableHosts}
+            servers={servers}
+            computeInventory={computeInventory}
+            onPin={handlePin}
+          />
+        }
+        footer={
+          <UnavailableServers
+            servers={servers}
+            hosts={hosts}
+            busy={busy}
+            onForget={(host) => void handleForget(host)}
+          />
+        }
+        loadOf={(ids) =>
+          serverLoad(
+            servers
+              .map((server) => server.members.filter((member) => ids.includes(member.host)))
+              .filter((members) => members.length > 0),
+            elapsedMs,
+          )
+        }
+        onHostsChanged={() => void load(true)}
+        onInventory={setComputeInventory}
+        activeHost={activeHost}
+        serverGroups={pool === null ? undefined : servers}
+        hostsPending={loading}
+        renderHostControls={renderHostControls}
+        onHostControlsClosed={() => {
+          setExpanded(null);
+          setSourceChoice(null);
+          setNotice(null);
+        }}
+        eligibleHosts={availableHosts.map((host) => host.host)}
+        onUseHost={(host) => void handlePin(host)}
+        settingBusy={busy}
+        hostNotice={notice}
+      />
+    </AdminPage>
+  );
 }

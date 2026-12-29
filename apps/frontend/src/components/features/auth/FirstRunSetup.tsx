@@ -15,7 +15,7 @@ import { SiteAddressStep } from './SiteAddressStep';
 import { useAuthOptions } from './useAuthOptions';
 import '@/lib/i18n/dictionaries/accountParity';
 
-const FINISH = '/admin/hosts';
+const FINISH = '/admin/servers';
 
 function SetupSteps({ current }: { current: number }) {
   const t = useT();
