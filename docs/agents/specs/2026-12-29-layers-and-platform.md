@@ -2,7 +2,7 @@
 
 - **Date**: 2026-12-29.
 - **Status**: Proposed. Nothing here is built, and it changes the architecture, so each step needs another core developer's review.
-- **Builds on**: [the November plan](2026-11-28-code-restructure-plan.md), whose moves this replaces where they overlap; [One trajectory](https://github.com/HarvardMadSys/cloud-agent/pull/2909), which this leaves as it is; [Code structure](../../developer/code-structure.md).
+- **Builds on**: [the November plan](2026-11-28-code-restructure-plan.md), whose phase 1 (the host's top level) step 2 here replaces, and whose other phases stay; [the frontend plan](2026-12-20-frontend-refactor.md), whose Wave D becomes part of step 9; [One trajectory](https://github.com/HarvardMadSys/cloud-agent/pull/2909), which this leaves as it is; [Code structure](../../developer/code-structure.md).
 
 ## Summary
 
@@ -12,7 +12,8 @@ Can this code be drawn as a layer diagram? Not truthfully today, and it is close
 |---|---|---|
 | Control plane | 3,194 | 32 |
 | Host | 1,288 | 72 |
-| Web app | | 30 of its 44 folders are in one import cycle |
+
+In the web app no order is written down, and 30 of its 44 folders are in one import cycle.
 
 This calls for a targeted refactor and no rewrite. The design has three parts:
 
@@ -62,7 +63,11 @@ flowchart TB
     Manager -->|checkpoints| S3
 ```
 
-Every host opens its own connections to the control plane's relays through tunnels, which the picture leaves out.
+The picture leaves out three things:
+
+- **Tunnels.** The API and the relays are reached from a host through tunnels that the host opens, and the API reaches the Sandbox Manager back through the same one.
+- **Signatures for S3.** The Sandbox Manager has no S3 credential. It gets each request signed by the control plane through its host's archive relay.
+- **The main process's own calls to the outside**, such as checking a model connection or reading a repository's branches.
 
 ## The layers
 
@@ -174,12 +179,13 @@ async def settle(job_id: str, body: SettleRequest) -> ThreadSandbox: ...
 
 - **Two clients**, a synchronous one in the host and an asynchronous one in the control plane. They own the credential, the deadline, the largest answer read, repeating, and turning a refusal into an error.
 - **The call says whether it is safe to repeat, and the caller says for how long.** A settlement is repeated while the lease holds, because an admitted turn whose settlement is never stored is marked lost. Asking to repeat a call that is not repeatable is an error. This replaces about ten retry rules on the host.
+- **A repeatable call is safe on the serving side.** Its route answers a repeat with what the first try stored and changes nothing, as `settle_thread_sandbox` does today, keyed on the turn, its attempt and the lease generation. The test of the calls sends each repeatable one twice.
 - **The host's client masks secrets in every body**, as `ControlPlane._post` does today. A call that must not be masked, such as a kept sign-in, says so in its definition with the reason.
 - **A refusal has a type**: a code from one enumeration and an optional sentence. A call may add fields, since the Sandbox Manager's refusals say today whether the checkpoint is valid, which action the container needs and which models exist. The sentence is for logs unless the call marks it as written for the owner.
 - **A failed turn sends its reason as a code**, which the admin's page and the web app read. The two parsers stay for turns stored before.
 - **The receiver validates, the sender does not.** Each side treats the other as untrusted, as today, and an unvalidated `model_construct` is how the host already builds the bodies it shares.
-- **A new field has a default on the receiving side.** A new control plane is up before its compute hosts have rolled forward, and those finish their turns with the old code.
-- **A test walks the calls**: each has one route with the same models, and each route between the programs has a call.
+- **Old and new code meet during a deploy**, since a new control plane is up before its compute hosts have rolled forward, and a page stays open longer than that. So a new field of a request has a default where it is received, a receiver of an answer ignores fields it does not know, and an unknown code is read as `unknown`, which has a general sentence.
+- **A test walks the calls**: each has one route with the same models, each route between the programs has a call, and the three rules above hold for its models.
 
 Streams keep their own code for the frames and take their path and deadline from the contract.
 
@@ -187,7 +193,7 @@ Streams keep their own code for the frames and take their path and deadline from
 
 **Today.** Ten statements in seven modules end a turn or send it back to the queue. Each caller puts together the rest: the attempt, its event, the sandbox member, the group, the goal, the messages that wait, the host's slot. Three of them do most of it (`transition`, `release_claim`, `_reap_attempt`), each in its own order and with a comment on why it differs. The work after the commit differs too: the finish route and the cancel route each send the next waiting message, the worker that reaps leases closes processes, and a sweep repairs what a path left out.
 
-**The design.** One function writes it, and each cause is a type with only the fields that it has:
+**The design.** One function writes it, and each cause is a type with only the fields that it has. The [vocabulary](../../developer/code-structure.md#vocabulary) explains attempt, member and group. A prompt is *admitted* when it is given to the agent CLI, and a turn *settles* when the host has stored how the CLI's session ended.
 
 ```python
 ended = await end_turns(conn, locked, LeaseExpired(reached=Reached.ADMITTED, tries_left=False))
@@ -197,12 +203,12 @@ await after_turns(services, ended)    # in the application layer
 
 | Cause | The turn becomes | Its attempt | Its sandbox member | Its goal |
 |---|---|---|---|---|
-| Finished by the runner, or refused by the control plane as it is claimed | What was reported | `finished` | Released. Its context is lost if the prompt was admitted and never settled | Is woken, and decides |
-| Handed back before it began | Queued. Cancelled if a Stop waits. Failed if the checkpoint is invalid | `aborted` | Released, and the restore with it | Pauses if the turn ended and was its round |
+| Finished by the runner, or refused by the control plane as it is claimed | What was reported | `finished` | Released. Its context is lost if the turn never settled and either its prompt was admitted or the group has no container | Is woken, and decides |
+| Handed back before it began | Queued. Cancelled if a Stop waits. Failed once the checkpoint is given up as invalid, which takes more than one report | `aborted` | Released, and the restore with it | Pauses if the turn ended and was its round |
 | Lease expired, and at most a restore had begun | Queued, or failed after the last try. Cancelled if a Stop waits | `superseded` | A group that was being restored goes back to its checkpoint | As above |
 | Lease expired after the member was reserved or the prompt admitted | **Failed, and never run again.** Cancelled if a Stop waits | `superseded` | Its context is lost | As above |
 | Lease expired after the turn settled | **Failed, and never run again.** Cancelled if a Stop waits | `superseded` | Released, context kept | As above |
-| Lease expired on an attempt that is no longer the turn's | Unchanged | `superseded` | As its own rows say | Not touched |
+| Lease expired on an attempt that is no longer the turn's, or whose turn has ended | Unchanged | `superseded` | As its own rows say | Not touched |
 | Stopped in the queue | Cancelled | | | Is woken, and pauses if the turn was its round |
 | Chat deleted, access ended | Cancelled. A running turn is asked to stop | | Its residency ends | Pauses |
 | Goal round withdrawn | Cancelled | | | Its caller decides |
@@ -212,7 +218,7 @@ A Stop and the end of access also pause the messages that wait. Sending the next
 
 - **The boundary of a turn is three calls**, and all three belong here: settle or abandon the member, then finish. Today `repositories/sandbox/members.py` has the first two and `lifecycle.py` the third.
 - **The caller still locks**, because the ways differ: a fence for the runner, `SKIP LOCKED` for expired leases. `end_turns` takes locked rows, any number of them, and writes in the order that `storage/__init__.py` documents.
-- **Every path returns the turns it ended, and `after_turns` takes them.** It handles the waiting messages, the goal and the processes to close. A request runs it before it answers, because the page stops polling when it sees no next round. The reaper only wakes the loops that do the same, since sending a waiting message can call GitHub, and one slow owner would hold up every other lease. The sweeps stay as the repair.
+- **Every path returns the turns it ended, and `after_turns` takes them.** It handles the waiting messages, the goal and the processes to close. A request runs it before it answers, because the page stops polling when it sees no next round. The reaper only wakes the loops that do the same, since sending a waiting message can call GitHub, and one slow owner would hold up every other lease. When it fails, that is logged and left to the sweeps. It never becomes the answer to the request, whose turn has ended.
 - The transition tables in `domain/` stay, and so do the tests that compare them with the SQL. The table above becomes data beside them, and a test goes through every row.
 
 ### 3. Background work
@@ -234,14 +240,16 @@ A Stop and the end of access also pause the messages that wait. Sending the next
 
 ```python
 GOAL_WAKEUPS = Queue(
-    table="agent_goal_wakeups", holder="lease_owner", until="lease_expires_at",
-    due="state = 'pending' AND waiting_job_id IS NULL", order="work_not_before, created_at",
+    table="agent_goal_wakeups", holder="lease_owner", lease=Until("lease_expires_at"),
+    due="state = 'pending' AND not_before <= NOW()", order="not_before, created_at",
     retry=Retry.from_settings("goals.wakeup"),   # first wait, longest wait, tries
     lanes=(Lane(workers=1),),
 )
 ```
 
 - `claim`, `renew`, `done` and `failed` are written once, each fenced by the holder. `done` takes a connection, so that a result and the row's new state are one transaction.
+- A lease is a column that says until when, or one that says since when with a fixed time: announcements use `Since("claimed_at", minutes=...)`. So no column is added.
+- Table names, columns and conditions are constants in the code and never input. A test checks that each queue's claim uses an index.
 - A queue may give its own query for candidates. Compute keeps its long condition, which holds back a second operation on one server.
 - A queue has lanes. Compute has four workers, one of them kept for work with a deadline, and a fifth for short reads, so a release that updates every server never holds up the rest.
 - A loop wakes when something is put in a queue, and at the time the next row is due.
@@ -288,7 +296,13 @@ Two programs work on one container. The Sandbox Manager owns its life, and the r
 
 This removes most of the 27 upward imports of the containers layer and changes no behaviour.
 
-**Second half: one owner.** An [open decision](#open-decisions). The Sandbox Manager alone would have an `Engine` for chats. The runner would prepare the source outside the sandbox as now, place it in a volume that both programs mount, and ask for it to be put in place with one fenced call. An import can be 64 GiB, so it cannot be the body of a call. The gain is a truthful picture and one holder of each lock. It is a gain in security only if the runner also gives up the Docker socket, and `environment_tests.py` uses that too.
+**Second half: one owner.** An [open decision](#open-decisions). The Sandbox Manager alone would have an `Engine` for chats. The runner would prepare the source outside the sandbox as now, place it in a volume that both programs mount, and ask for it to be put in place with one fenced call. An import can be 64 GiB, so it cannot be the body of a call. The gain is a truthful picture and one holder of each lock. Before it is chosen, the volume needs rules:
+
+- The Sandbox Manager makes a directory for each group and lease, and names it in its answer. The runner writes nowhere else.
+- The Sandbox Manager deletes it when the call has placed it, when the lease is lost, and at its own start for what a crash left.
+- It copies the files without following links and sets their owner, since another program wrote them.
+
+It is a gain in security only if the runner also gives up the Docker socket, and `environment_tests.py` uses that too.
 
 ### 6. Requests to the outside
 
@@ -302,7 +316,7 @@ MODEL_LIST = Target("model list", addresses=Addresses.PUBLIC, timeout_s=10, max_
 
 `addresses` has no default, so whoever adds a target has to choose between public addresses only, one configured service, and our own hosts. The two classes named `RelayLimits` become one.
 
-The three relays stay three. They are about 4,500 lines, and most of it is what each protocol needs. Sharing the body reader, the limits and the late writer would save an estimated 300 to 450 lines.
+The three relays stay three. They are about 4,500 lines, and most of it is what each protocol needs. Sharing how they read a body and apply their limits would save an estimated 300 to 450 lines.
 
 ### 7. An agent CLI
 
@@ -333,6 +347,7 @@ platform   API client, i18n, storage
 
 - An ESLint rule holds the order, with a list of exceptions that only gets shorter, like the complexity ratchet.
 - `features/agents` and `features/settings` import each other 75 times. What both need moves to `domain` and `data`.
+- [The frontend plan](2026-12-20-frontend-refactor.md)'s Wave D moves pieces that both share, and goes first. Where the two name different folders, the order above decides.
 - This waits for step 4 of the trajectory, which removes many of the files it would move.
 
 ## What stays
@@ -340,7 +355,7 @@ platform   API client, i18n, storage
 - **The two images and their boundary.** Neither imports the other.
 - **Ports, repositories and the storage assembly**, and the tests that hold them.
 - **`GroupLifecycleState`**, its admission table, `ExactContainer`, and one package per CLI.
-- **The attempt fence** in `_sql/fences.py`. Seven statements still spell it by hand and should use it. The one for environment runs leaves out that the attempt is still running, so it is looked at first.
+- **The attempt fence** in `_sql/fences.py`. Seven statements still spell it by hand and should use it.
 - **Background loops' supervision**, the periodic pass, the settings registry, the relays' credentials, the triggers that wake streams.
 - **Names on the wire and in the database.**
 
@@ -368,9 +383,10 @@ Each step is a few pull requests, leaves the product working and can be the last
 
 | Step | What | Needs |
 |---|---|---|
+| 0 | **The order of locks in `release_claim`**: it takes the host's row before the group's, against the documented order. No deadlock was seen or proven | |
 | 1 | **The map and its test**, with 104 exceptions, and the diagram in Code structure | |
 | 2 | **Moves** that shorten the list, and folders for the host's 65 modules. One subject per pull request, no change of behaviour | 1 |
-| 3 | **The end of a turn**, starting with the lock order below | |
+| 3 | **The end of a turn** | 0 |
 | 4 | **Calls**: failure codes, then runner to Sandbox Manager, then host to control plane, then control plane to Sandbox Manager | 1 |
 | 5 | **Background work**: the figures, then announcements, goal wakeups, sandbox deletions, compute | |
 | 6 | **Wiring** and **requests to the outside** | 2 |
@@ -379,9 +395,7 @@ Each step is a few pull requests, leaves the product working and can be the last
 | 9 | **The web app's order** | Trajectory, step 4 |
 | 10 | **The container**, second half, if chosen | 4, 8 |
 
-Steps 3 and 5 are independent of the others. Step 10 has the most risk, since it changes how each turn starts, so it is measured before and after with real containers.
-
-One fix does not wait for step 3: `release_claim` locks the host's row before the group's, against the documented order. No deadlock was seen or proven.
+Steps 0, 3 and 5 are independent of the others. Step 10 has the most risk, since it changes how each turn starts, so it is measured before and after with real containers.
 
 Moves conflict with open pull requests. Each is made when few open ones touch its files, and an open pull request is never asked to wait.
 
@@ -392,4 +406,4 @@ Moves conflict with open pull requests. Each is made when few open ones touch it
 
 ## How this was measured
 
-At `96063407b9`. Import pairs are pairs of first-party modules, whatever the number of names, and include imports inside functions and for types only. Calls, queues and turn ends were counted by reading the code. Changes are the commits on `dev` since 2026-11-28. A second reviewer checked the design against the code; the corrections are in this text.
+At `96063407b9`. Import pairs are pairs of first-party modules, whatever the number of names, and include imports inside functions and for types only. The test of step 1 prints these counts for each layer, so they can be taken again at any commit. Calls, queues and turn ends were counted by reading the code. Changes are the commits on `dev` since 2026-11-28. A second reviewer checked the design against the code; the corrections are in this text.
