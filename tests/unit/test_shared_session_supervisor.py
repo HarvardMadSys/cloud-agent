@@ -1765,7 +1765,7 @@ def test_a_host_that_cannot_show_its_rules_stops_every_running_group():
     manager, supervisor = _running_group(stopped_archive_hook=lambda *args: archived.append(args))
     manager.host_rule_failures = 2
 
-    stopped = supervisor.guard_network()
+    stopped = supervisor.guard_network().stopped
 
     assert manager.host_rule_checks == 2
     assert manager.stop_count == 2
@@ -1801,7 +1801,7 @@ def test_network_fail_stop_final_archive_log_omits_provider_details(
     manager, supervisor = _running_group(stopped_archive_hook=archive)
     manager.host_rule_failures = 2
 
-    assert supervisor.guard_network() == []
+    assert supervisor.guard_network().stopped == []
 
     assert unsafe not in caplog.text
     assert any(
@@ -1862,7 +1862,7 @@ def test_one_failed_check_is_retried_before_anything_is_stopped():
     manager, supervisor = _running_group()
     manager.host_rule_failures = 1
 
-    assert supervisor.guard_network() == []
+    assert supervisor.guard_network().stopped == []
     assert manager.host_rule_checks == 2
     assert manager.stop_count == 0
 
@@ -1873,7 +1873,7 @@ def test_while_nothing_runs_the_sweep_renews_the_rules_without_reading_them():
     supervisor = hooked_supervisor(manager)
 
     for _ in range(120):
-        assert supervisor.guard_network() == []
+        assert supervisor.guard_network().stopped == []
     assert manager.host_rule_checks == 0
     assert manager.host_rule_renewals == 120, "each pass asks; the guard renews at 45 s"
     assert manager.stop_count == 0
@@ -1887,7 +1887,7 @@ def test_a_running_group_without_an_active_turn_keeps_every_guard_check():
     assert not any(member.current_turn for member in group.members.values())
 
     for _ in range(3):
-        assert supervisor.guard_network() == []
+        assert supervisor.guard_network().stopped == []
 
     assert manager.host_rule_checks == 3
     assert manager.host_rule_running == [[_spec()]] * 3
@@ -3659,7 +3659,7 @@ def test_network_guard_exact_stops_a_running_native_flush_blocked_group() -> Non
 
     manager.stop = original_stop  # type: ignore[method-assign]
     manager.host_rule_failures = 2
-    stopped = supervisor.guard_network()
+    stopped = supervisor.guard_network().stopped
 
     assert [item.thread_id for item in stopped] == ["athr_source"]
     current = manager.items[_spec().container_name]
@@ -3721,7 +3721,7 @@ def test_network_guard_stops_every_group_before_the_first_final_upload_completes
 
     def guard() -> None:
         try:
-            stopped.extend(supervisor.guard_network())
+            stopped.extend(supervisor.guard_network().stopped)
         except BaseException as exc:  # pragma: no cover - asserted below
             errors.append(exc)
 
@@ -3785,7 +3785,7 @@ def test_network_guard_prepare_failure_exact_stops_and_skips_the_upload() -> Non
     )
     manager.host_rule_failures = 2
 
-    stopped = supervisor.guard_network()
+    stopped = supervisor.guard_network().stopped
 
     assert [item.thread_id for item in stopped] == [spec.thread_id]
     current = manager.items[spec.container_name]

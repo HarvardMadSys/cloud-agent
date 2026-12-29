@@ -13,13 +13,13 @@ import time
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any, Final
 
-from cloud_agent_host.archive.archive_failure_diagnostics import _safe_error_type
 from cloud_agent_host.archive.sandbox_checkpoint_store import checkpoint_members
 
 if TYPE_CHECKING:
     from collections.abc import Callable
 
     from cloud_agent_host.container.chat_sandbox import ChatSandboxInspection, ChatSandboxSpec
+    from cloud_agent_host.loops import HostLoops
     from cloud_agent_host.supervisor.shared_session_state import (
         SharedMemberManifest,
         SharedSessionState,
@@ -53,9 +53,14 @@ class RunRecorder:
     """Record each running group's members and start fence whenever one of them changes."""
 
     def __init__(
-        self, state: SharedSessionState, *, clock: Callable[[], float] = time.monotonic
+        self,
+        state: SharedSessionState,
+        *,
+        loops: HostLoops,
+        clock: Callable[[], float] = time.monotonic,
     ) -> None:
         self._state = state
+        self._loops = loops
         self._archive = state.archive
         #: What was recorded last of each sandbox.
         self._recorded: dict[str, tuple[Any, ...]] = {}
@@ -131,13 +136,8 @@ class RunRecorder:
 
     def _run(self) -> None:
         while not self._closed.wait(RUN_RECORD_POLL_S):
-            try:
+            with self._loops.run("run_recorder"):
                 self.record_changed()
-            except Exception as exc:
-                logger.warning(
-                    "running sandboxes could not be recorded",
-                    extra={"event": "sandbox_runs_unrecorded", "error_type": _safe_error_type(exc)},
-                )
 
 
 def _runs_on_locked(group: _Group) -> bool:
