@@ -364,8 +364,10 @@ def test_the_program_reaps_nothing_on_a_request_it_cannot_read(monkeypatch, requ
 
 def test_a_process_tells_the_environment_it_was_started_with():
     with subprocess.Popen(
-        ["/bin/sh", "-c", "echo; exec sleep 60"],
+        # Wait on stdin, with no exec: mid-exec, /proc/<pid>/environ reads as empty.
+        ["/bin/sh", "-c", "echo; read _"],
         env={"PATH": os.environ["PATH"], "SIGN_IN": "/logins/one"},
+        stdin=subprocess.PIPE,
         stdout=subprocess.PIPE,
     ) as process:
         try:
