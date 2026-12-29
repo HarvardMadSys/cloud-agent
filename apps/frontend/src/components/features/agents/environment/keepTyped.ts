@@ -29,7 +29,7 @@ export function keepTyped(
   now: EnvironmentForm,
   saved: EnvironmentForm,
 ): EnvironmentForm {
-  const typed = TYPED_FIELDS.filter((field) => !sameField(now.value[field], asked.value[field]));
+  const typed = TYPED_FIELDS.filter((field) => !alike(now.value[field], asked.value[field]));
   return {
     value: {
       ...saved.value,
@@ -39,8 +39,9 @@ export function keepTyped(
   };
 }
 
-/** The actions are a list, which an edit replaces also when it is typed back. */
-const sameField = (a: unknown, b: unknown) => a === b || JSON.stringify(a) === JSON.stringify(b);
+/** By content, as an edit makes a new list of actions. No text is the same as an empty one. */
+export const alike = (a: unknown, b: unknown) =>
+  JSON.stringify(a ?? '') === JSON.stringify(b ?? '');
 
 /** Each row becomes an edit of the version now saved: the server refuses to keep a missing one. */
 function keepTypedVariables(

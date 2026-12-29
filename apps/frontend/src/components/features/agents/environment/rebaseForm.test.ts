@@ -79,6 +79,12 @@ describe('moving an edited form to a newer version', () => {
     expect(row('REGION')).toMatchObject({ value: 'north', operation: 'keep' });
   });
 
+  it('counts a script that was typed and cleared again as not changed', () => {
+    const { form, fields } = rebase({ update_script: '' }, {}, { update_script: 'generate' });
+    expect(fields).toEqual([]);
+    expect(form.value.update_script).toBe('generate');
+  });
+
   it('names a Secret replaced elsewhere, apart from one that was typed here as well', () => {
     expect(rebase({}, {}, {}, ['TOKEN'])).toMatchObject({ secrets: ['TOKEN'], variables: [] });
     const typed = { TOKEN: { value: 'typed-secret', operation: 'replace' as const } };

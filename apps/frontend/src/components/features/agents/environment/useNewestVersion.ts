@@ -54,10 +54,13 @@ export function useNewestVersion(
       if (id && refusedWith(cause, 404)) throw new Refusal('environment.goneElsewhere');
       // A new environment has no version: its name is taken.
       if (!refusedWith(cause, 409) || (!id && !global)) throw cause;
-      const { versions } = await getEnvironmentHistory(id ?? '', global);
+      const { versions } = await getEnvironmentHistory(id ?? '', global).catch((unread) => {
+        throw refusedWith(unread, 404) ? new Refusal('environment.goneElsewhere') : unread;
+      });
       const newest: EnvironmentConfig | undefined = versions[0];
       if (newest?.archived) throw new Refusal('environment.goneElsewhere');
       if (!newest || newest.revision <= revision) throw cause;
+      // As far as the history tells: it holds 50 versions, and a restore names no variables.
       const replaced = versions
         .filter((version) => version.revision > revision)
         .flatMap((version) => version.changes)

@@ -142,6 +142,25 @@ it('keeps the text on screen when the environment is gone', async () => {
   expect(screen.getByLabelText('Install script')).toHaveValue('pnpm i');
 });
 
+it.each([
+  [404, 'no longer available'],
+  [503, 'Try again later'],
+])('keeps the form when the newest version cannot be read: %s', async (status, said) => {
+  savedElsewhere({ setup_script: 'yarn' });
+  vi.mocked(getEnvironmentHistory).mockRejectedValueOnce(
+    new APIError('UNKNOWN_ERROR', 'Try again later', status),
+  );
+  open();
+  typeScript('pnpm i');
+  press('Save');
+  expect(await screen.findByRole('alert')).toHaveTextContent(said);
+  expect(screen.getByLabelText('Install script')).toHaveValue('pnpm i');
+  // It still names the version it came from, so the next Save is no overwrite either.
+  press('Save');
+  expect(await screen.findByText(/Changed in both places: Install script/)).toBeInTheDocument();
+  expect(vi.mocked(saveEnvironment).mock.calls.map(([sent]) => sent.revision)).toEqual([1, 1]);
+});
+
 it('says why a name was refused while the version is still the newest', async () => {
   versions = [version(opened)];
   vi.mocked(saveEnvironment).mockRejectedValue(

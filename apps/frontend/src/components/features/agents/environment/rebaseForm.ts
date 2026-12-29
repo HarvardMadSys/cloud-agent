@@ -1,5 +1,5 @@
 import type { VariableEdit } from '@/lib/api/environments';
-import { keepTyped, TYPED_FIELDS, type EnvironmentForm } from './keepTyped';
+import { alike, keepTyped, TYPED_FIELDS, type EnvironmentForm } from './keepTyped';
 
 type TypedField = (typeof TYPED_FIELDS)[number];
 
@@ -14,8 +14,6 @@ export interface Rebased {
   /** Secrets edited here without a new value, but removed elsewhere: there is none left to keep. */
   removed: string[];
 }
-
-const alike = (a: unknown, b: unknown) => JSON.stringify(a ?? '') === JSON.stringify(b ?? '');
 
 /** The row that a save makes the variable `name` of: none for one that is removed. */
 const live = (rows: VariableEdit[], name: string) =>
