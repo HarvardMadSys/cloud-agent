@@ -331,7 +331,7 @@ async def _create(
             "then link it under Settings → Account.",
         )
     await prepare_sign_in(request, None)
-    await enforce_rate_limits(request, signup_rules(request))
+    await enforce_rate_limits(request, signup_rules(request, vouched=True))
     account = await provider_flow.create_linked_account(flows, provider, subject)
     if account is None:
         existing = await flows.accounts.find_provider_account(provider.identity_key(subject))

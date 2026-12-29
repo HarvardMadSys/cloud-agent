@@ -302,6 +302,25 @@ async def test_closed_sign_up_refuses_a_new_account_but_lets_a_linked_one_in(env
         assert (await http.get("/v1/auth/account")).status_code == 200
 
 
+@pytest.mark.parametrize("window", ["hour", "day"])
+async def test_people_behind_one_address_sign_up_past_the_email_limit_up_to_their_own(
+    env, provider, pool, window
+):
+    _configure(**{"accounts.signup_per_hour": 1, f"accounts.provider_signup_per_{window}": 2})
+    transport = ASGITransport(app=env, client=("203.0.113.9", 4000))
+
+    async def sign_up(subject: str) -> Any:
+        async with AsyncClient(transport=transport, base_url="https://test") as http:
+            return await _continue_with(http, provider, subject)
+
+    assert [(await sign_up(f"class-{n}")).status_code for n in range(3)] == [200, 200, 429]
+    # The limit is on new accounts: someone who has one still signs in.
+    assert (await sign_up("class-0")).json()["outcome"] == "signed_in"
+    # Nor did they use up what email sign-up has left at this address.
+    counted = await _rows(pool, "SELECT DISTINCT bucket FROM agent_local_auth_rate_limits")
+    assert {row["bucket"] for row in counted}.isdisjoint({"signup_ip", "signup_ip_day"})
+
+
 async def test_two_sign_ins_started_in_one_browser_each_finish(env, provider):
     """Two tabs share the browser's cookie: finishing one leaves it to the other."""
     async with _browser(env) as http:

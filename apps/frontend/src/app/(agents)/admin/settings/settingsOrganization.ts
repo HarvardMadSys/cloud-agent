@@ -142,6 +142,8 @@ const SETTING_GROUPS: SettingGroup[] = [
       'accounts.login_ip_per_hour',
       'accounts.signup_per_hour',
       'accounts.signup_per_day',
+      'accounts.provider_signup_per_hour',
+      'accounts.provider_signup_per_day',
       'accounts.signup_require_resolved_ip',
       'accounts.unresolved_signup_per_hour',
       'accounts.unresolved_signup_per_day',
