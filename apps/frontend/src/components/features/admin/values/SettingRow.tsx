@@ -158,6 +158,8 @@ export interface SettingRowProps {
   /** Makes what every server has the server's own value, for one that has none. */
   onKeep?: (field: SettingField) => void;
   onHistory?: (field: SettingField) => void;
+  /** When it was changed last, and by whom. It is drawn as the (i) opens, and may read it then. */
+  lastChange?: (field: SettingField) => ReactNode;
 }
 
 function useRow(row: SettingRowProps) {
@@ -264,7 +266,7 @@ function RowName({
   /** On a phone the name stands over the field, and the line beside it: it adds no height. */
   over: boolean;
 }) {
-  const { field, link, refusal, draft, onKeep, onHistory } = row;
+  const { field, link, refusal, draft, onKeep, onHistory, lastChange } = row;
   const keeps = onKeep && followsAll(saved) && draft === undefined && field.readOnly === undefined;
   let place = '';
   if (field.kind === 'longText') place = 'self-start pt-1.5';
@@ -290,6 +292,7 @@ function RowName({
           onReset={onReset}
           onKeep={keeps ? () => onKeep(field) : undefined}
           onHistory={onHistory && (() => onHistory(field))}
+          lastChange={lastChange?.(field)}
           className="-ml-6 !align-top [@media(pointer:coarse)]:-ml-11"
         />
       </div>

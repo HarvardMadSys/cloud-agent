@@ -311,4 +311,20 @@ describe('the notes of a setting', () => {
       expect(within(await about('Running turns')).queryAllByRole('button')).toEqual([]);
     });
   });
+
+  it('asks when the setting was changed only once the notes are opened', async () => {
+    const turns = field('turns', 'number', { label: 'Running turns', default: 4 });
+    const read = vi.fn(() => 'Yesterday, 18:20');
+    const LastChange = () => <>{read()}</>;
+    row(turns, { lastChange: ({ key }) => <LastChange key={key} /> });
+    expect(read).not.toHaveBeenCalled();
+    const notes = await about('Running turns');
+    expect(within(notes).getByText('Changed').nextElementSibling).toHaveTextContent(
+      'Yesterday, 18:20',
+    );
+    cleanup();
+
+    row(turns);
+    expect(within(await about('Running turns')).queryByText('Changed')).not.toBeInTheDocument();
+  });
 });

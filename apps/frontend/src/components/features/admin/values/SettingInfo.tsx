@@ -1,3 +1,5 @@
+import type { ReactNode } from 'react';
+
 import { About } from '@/components/ui/About';
 import { Button, buttonClass } from '@/components/ui/Button';
 import { CopyButton } from '@/components/ui/CopyButton';
@@ -20,6 +22,8 @@ interface SettingInfoProps {
   onKeep?: () => void;
   /** Opens every value it had. */
   onHistory?: () => void;
+  /** When it was changed last, and by whom. */
+  lastChange?: ReactNode;
   className?: string;
 }
 
@@ -101,7 +105,7 @@ function OnServers({ field, saved }: Pick<SettingInfoProps, 'field' | 'saved'>) 
  * The (i) beside a setting's name: what it does, what it may be, and what is seldom done with it.
  */
 export function SettingInfo(props: SettingInfoProps) {
-  const { field, saved, link, onKeep, onHistory, className } = props;
+  const { field, saved, link, onKeep, onHistory, lastChange, className } = props;
   const { description, guide } = field;
   const allowed = allowedInWords(field);
   const acts = canReset(field, saved) || link || onKeep || onHistory;
@@ -125,6 +129,7 @@ export function SettingInfo(props: SettingInfoProps) {
         <OnServers field={field} saved={saved} />
         {allowed ? <Fact label="Allowed">{allowed}</Fact> : null}
         {field.appliesTo ? <Fact label="Applies to">{field.appliesTo}</Fact> : null}
+        {lastChange ? <Fact label="Changed">{lastChange}</Fact> : null}
         <Fact label="Key">
           <code className="font-mono">{field.key}</code>
         </Fact>
