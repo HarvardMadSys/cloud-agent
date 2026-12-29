@@ -595,6 +595,8 @@ test.describe('on a phone', () => {
       };
       for (const button of await bar.getByRole('button').all()) await inSight(button);
       await expect(bar.getByText('12 selected')).toBeInViewport({ ratio: 1 });
+      // On one line.
+      expect((await bar.getByRole('status').boundingBox())!.height).toBeLessThan(24);
       // Nothing in it is wider than it is, so it does not scroll.
       expect(await bar.evaluate((element) => element.scrollWidth - element.clientWidth)).toBe(0);
 

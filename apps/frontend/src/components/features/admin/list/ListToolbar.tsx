@@ -238,7 +238,8 @@ export function ListToolbar<T extends string>({
           <div
             role="group"
             aria-label={words.selected(selected.count)}
-            className="absolute inset-x-0 top-0 flex min-h-9 items-center gap-2 bg-surface"
+            // On a phone Clear ends in the page's margin: the narrowest has no room to spare.
+            className="absolute inset-x-0 top-0 flex min-h-9 items-center gap-2 bg-surface list-phone:-right-2 list-phone:gap-1"
           >
             <p role="status" className="min-w-0 text-sm font-medium tabular-nums">
               {words.selected(selected.count)}
