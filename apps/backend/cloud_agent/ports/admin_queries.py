@@ -18,11 +18,6 @@ if TYPE_CHECKING:
     from collections.abc import AsyncGenerator, AsyncIterator
     from datetime import date, datetime
 
-    from cloud_agent.schemas.admin_database import (
-        DatabaseQuery,
-        DatabaseQueryResult,
-        DatabaseTables,
-    )
     from cloud_agent.schemas.admin_observability import (
         AdminRunCounts,
         AdminRunList,
@@ -54,24 +49,6 @@ class UsageQueryUnavailable(Exception):
 #: Sums, then a batch of runs left out of them and those runs' attempt rows; see
 #: :meth:`AdminUsageQueries.run_sums`.
 RunSumsPart = tuple[list[dict[str, Any]], list[dict[str, Any]], list[dict[str, Any]]]
-
-
-class AdminDatabaseQueries(Protocol):
-    """Read-only, parameterized access to explicitly reviewed Agent columns."""
-
-    async def list_tables(self) -> DatabaseTables:
-        """The reviewed tables and the columns of each that may be read."""
-        ...
-
-    async def query(self, request: DatabaseQuery) -> DatabaseQueryResult:
-        """One bounded, filtered page of a reviewed table.
-
-        Raises:
-            DatabaseQueryInvalid: If the request names an unreviewed column or value.
-            DatabaseQueryTimeout: If the statement exceeds its timeout.
-            DatabaseQueryUnavailable: If the database cannot answer.
-        """
-        ...
 
 
 @dataclass(frozen=True, slots=True)
