@@ -11,7 +11,6 @@ import { ListWordsProvider } from '@/components/features/admin/list/listWords';
 import { GearIcon } from '@/components/features/settings/icons';
 import { useAuth, useSignedInAccount } from '@/components/providers/AuthProvider';
 import { useT } from '@/components/providers/LocaleProvider';
-import { Button } from '@/components/ui/Button';
 import type { AccountEntry } from '@/lib/api/accounts';
 import { AdminPage } from '../AdminPage';
 import { useAdminView } from '../adminKept';
@@ -103,16 +102,14 @@ function useDecisions(view: string, waiting: boolean, list: CursorPages<PeoplePa
     selection: {
       count: accounts.size,
       note: gone > 0 ? t('adminAccounts.many.gone', { count: gone }) : undefined,
-      actions: (
-        <>
-          <Button look="primary" size="sm" onClick={() => ask('approve')}>
-            {t('adminAccounts.many.approve')}
-          </Button>
-          <Button size="sm" onClick={() => ask('reject')}>
-            {t('adminAccounts.many.reject')}
-          </Button>
-        </>
-      ),
+      actions: [
+        {
+          label: t('adminAccounts.many.approve'),
+          primary: true,
+          onSelect: () => ask('approve'),
+        },
+        { label: t('adminAccounts.many.reject'), onSelect: () => ask('reject') },
+      ],
       onClear: clear,
     },
     question: asked && (

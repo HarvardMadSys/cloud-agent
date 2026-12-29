@@ -267,6 +267,7 @@ export const accountAdminEn = english({
   'adminAccounts.list.retry': 'Try again',
   'adminAccounts.list.selected': '{count} selected',
   'adminAccounts.list.clearSelection': 'Clear',
+  'adminAccounts.list.moreActions': 'More',
   'adminAccounts.list.selectAll': 'Select all',
   'adminAccounts.list.select': 'Select {row}',
   'adminAccounts.list.loading': 'Loading {what}…',

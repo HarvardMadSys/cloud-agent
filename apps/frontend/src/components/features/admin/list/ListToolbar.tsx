@@ -4,12 +4,15 @@ import { useEffect, useRef, type ReactNode } from 'react';
 import { Bone } from '@/components/ui/Bone';
 import { Button } from '@/components/ui/Button';
 import { FilterChip } from '@/components/ui/FilterChip';
+import { MenuButton } from '@/components/ui/MenuButton';
 import { RefreshButton } from '@/components/ui/RefreshButton';
+import type { RowMenuItem } from '@/components/ui/RowMenu';
 import { SearchField } from '@/components/ui/SearchField';
 import { isComposingText } from '@/lib/keyboardShortcuts';
 import { useSearchText } from '@/lib/useSearchText';
 import { AppliedFilters, FilterButton } from './FilterPanel';
 import type { ListFilter } from './listFilters';
+import { FOLDS, type ListFold } from './listFolds';
 import { useSearchKey } from './listKeyboard';
 import { focusListStart, focusLost } from './listFocus';
 import { useListWords } from './listWords';
@@ -40,13 +43,19 @@ export interface ListViews<T extends string = string> {
   onChange: (value: T) => void;
 }
 
+/** One thing to do with the rows that are ticked. */
+export interface ListAction extends RowMenuItem {
+  /** What the rows wait for, such as Approve. */
+  primary?: boolean;
+}
+
 /** What can be done with the rows that are ticked. It stands in the bar's place. */
 export interface ListSelection {
   count: number;
   /** What became of rows that are no longer ticked. It keeps the bar, also where none are left. */
   note?: string;
-  /** Not shown where none are left. */
-  actions: ReactNode;
+  /** The first is always a button. Not shown where none are left. */
+  actions: ListAction[];
   onClear: () => void;
 }
 
@@ -124,6 +133,43 @@ function Views<T extends string>({ items, current, onChange }: ListViews<T>) {
   );
 }
 
+/** Shown from the width down at which `FOLDS` hides. */
+const UNFOLDS: Record<ListFold, string> = {
+  narrow: 'hidden list-narrow:contents',
+  phone: 'hidden list-phone:contents',
+};
+
+/** A button each, and where they do not fit beside the count and Clear, a menu after the first. */
+function Actions({ actions }: { actions: ListAction[] }) {
+  const words = useListWords();
+  // Four do not fit in a narrow list, which is what a window of 1,024 px has room for.
+  const fold = actions.length > 3 ? 'narrow' : 'phone';
+  return (
+    <>
+      {actions.map(({ label, name, title, icon, primary, destructive, disabled, onSelect }, at) => (
+        <Button
+          key={label}
+          look={primary ? 'primary' : 'secondary'}
+          size="sm"
+          aria-label={name}
+          title={title}
+          disabled={disabled}
+          onClick={(event) => onSelect(event.currentTarget)}
+          className={`shrink-0 ${destructive ? '!text-status-error' : ''} ${at > 0 ? FOLDS[fold] : ''}`}
+        >
+          {icon}
+          {label}
+        </Button>
+      ))}
+      {actions.length > 1 ? (
+        <span className={UNFOLDS[fold]}>
+          <MenuButton label={words.moreActions} items={actions.slice(1)} />
+        </span>
+      ) : null}
+    </>
+  );
+}
+
 /**
  * One line over a list: its search, its views, and at the far end what filters and orders it and
  * Refresh. What it is held to stands under it, each with the button that ends it.
@@ -192,9 +238,9 @@ export function ListToolbar<T extends string>({
           <div
             role="group"
             aria-label={words.selected(selected.count)}
-            className="absolute inset-x-0 top-0 flex min-h-9 items-center gap-2 overflow-x-auto bg-surface"
+            className="absolute inset-x-0 top-0 flex min-h-9 items-center gap-2 bg-surface"
           >
-            <p role="status" className="shrink-0 text-sm font-medium tabular-nums">
+            <p role="status" className="min-w-0 text-sm font-medium tabular-nums">
               {words.selected(selected.count)}
               {selected.note ? (
                 <span className="ml-2 font-normal text-status-warning list-phone:ml-0 list-phone:block list-phone:text-xs">
@@ -202,7 +248,7 @@ export function ListToolbar<T extends string>({
                 </span>
               ) : null}
             </p>
-            {selected.count > 0 ? selected.actions : null}
+            {selected.count > 0 ? <Actions actions={selected.actions} /> : null}
             <Button
               look="ghost"
               onClick={() => {

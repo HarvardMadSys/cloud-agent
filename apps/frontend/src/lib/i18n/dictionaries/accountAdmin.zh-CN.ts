@@ -257,6 +257,7 @@ export const accountAdminZhCN: Record<keyof typeof accountAdminEn, string> = {
   'adminAccounts.list.retry': '重试',
   'adminAccounts.list.selected': '已选 {count} 项',
   'adminAccounts.list.clearSelection': '清除',
+  'adminAccounts.list.moreActions': '更多',
   'adminAccounts.list.selectAll': '全选',
   'adminAccounts.list.select': '选择 {row}',
   'adminAccounts.list.loading': '正在加载{what}…',

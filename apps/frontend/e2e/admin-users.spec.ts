@@ -569,6 +569,35 @@ test.describe('on a phone', () => {
     }
   });
 
+  for (const width of [390, 320])
+    test(`at ${width} px the bar for ticked rows has everything in sight`, async ({ page }) => {
+      await page.setViewportSize({ width, height: 844 });
+      await asAdministrator(page, []);
+      await manyWaiting(page, 12);
+      await page.goto('/admin/users?status=pending');
+      await page.getByRole('checkbox', { name: 'Select all' }).check();
+      const bar = page.getByRole('group', { name: '12 selected' });
+      await expect(bar.getByRole('button')).toHaveText(['Approve', 'More', 'Clear']);
+      const inSight = async (target: Locator) => {
+        const box = (await target.boundingBox())!;
+        expect(box.x).toBeGreaterThanOrEqual(0);
+        expect(box.x + box.width).toBeLessThanOrEqual(width);
+        expect(box.height).toBeGreaterThanOrEqual(44);
+      };
+      for (const button of await bar.getByRole('button').all()) await inSight(button);
+      await expect(bar.getByText('12 selected')).toBeInViewport({ ratio: 1 });
+      // Nothing in it is wider than it is, so it does not scroll.
+      expect(await bar.evaluate((element) => element.scrollWidth - element.clientWidth)).toBe(0);
+
+      await bar.getByRole('button', { name: 'More' }).tap();
+      const decline = page.getByRole('menuitem', { name: 'Decline' });
+      await inSight(decline);
+      await decline.tap();
+      await expect(page.getByRole('dialog', { name: 'Decline 12 applications' })).toBeVisible();
+      await page.getByRole('button', { name: 'Cancel' }).tap();
+      await expect(bar.getByRole('button', { name: 'More' })).toBeFocused();
+    });
+
   test('an application says how long it has waited and whose name it shares', async ({ page }) => {
     await asAdministrator(page, []);
     const namesake = {

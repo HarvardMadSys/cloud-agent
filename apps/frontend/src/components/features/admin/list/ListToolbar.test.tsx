@@ -8,7 +8,7 @@ import { openSelect } from '@/components/ui/__tests__/select';
 import { SEARCH_SETTLE_MS } from '@/lib/useSearchText';
 
 import { choiceFilter, linkFilter, textFilter } from './listFilters';
-import { ListToolbar, type ListSelection } from './ListToolbar';
+import { ListToolbar, type ListAction, type ListSelection } from './ListToolbar';
 import { ENGLISH_LIST_WORDS, ListWordsProvider } from './listWords';
 
 const INITIAL = { q: '', view: 'all', state: 'any', order: 'name', owner: '', team: 'Blue' };
@@ -294,7 +294,7 @@ describe('ticked rows', () => {
       return (
         <section>
           <div>
-            <List selection={{ count, actions: null, onClear: () => setCount(0) }} />
+            <List selection={{ count, actions: [], onClear: () => setCount(0) }} />
             {box && (
               <table>
                 <thead>
@@ -318,15 +318,59 @@ describe('ticked rows', () => {
     expect(box ? screen.getByRole('checkbox', { name: box }) : field()).toHaveFocus();
   });
 
+  it('keep the first action a button, and have the others in a menu where they do not fit', () => {
+    const action = (label: string, rest: Partial<ListAction> = {}) => ({
+      label,
+      onSelect: vi.fn(),
+      ...rest,
+    });
+    const actions = [
+      action('Stop'),
+      action('Remove'),
+      action('Restore', { disabled: true }),
+      action('Delete', { destructive: true }),
+    ];
+    const buttons = (some: ListAction[]) => {
+      cleanup();
+      render(<List selection={{ count: 2, actions: some, onClear: vi.fn() }} />);
+      return within(screen.getByRole('group', { name: '2 selected' }));
+    };
+    // No stylesheet is loaded here, so both ways to an action are found.
+    let bar = buttons(actions.slice(0, 3));
+    expect(bar.getByRole('button', { name: 'Stop' })).not.toHaveClass('list-phone:hidden');
+    expect(bar.getByRole('button', { name: 'Remove' })).toHaveClass('list-phone:hidden');
+    expect(bar.getByRole('button', { name: 'More' }).parentElement).toHaveClass(
+      'hidden',
+      'list-phone:contents',
+    );
+    // More than three do not fit in a narrow list either.
+    bar = buttons(actions);
+    expect(bar.getByRole('button', { name: 'Stop' })).not.toHaveClass('list-narrow:hidden');
+    expect(bar.getByRole('button', { name: 'Remove' })).toHaveClass('list-narrow:hidden');
+    const more = bar.getByRole('button', { name: 'More' });
+    expect(more.parentElement).toHaveClass('hidden', 'list-narrow:contents');
+    fireEvent.click(more);
+    expect(screen.getAllByRole('menuitem').map((item) => item.textContent)).toEqual([
+      'Remove',
+      'Restore',
+      'Delete',
+    ]);
+    expect(screen.getByRole('menuitem', { name: 'Restore' })).toBeDisabled();
+    fireEvent.click(screen.getByRole('menuitem', { name: 'Delete' }));
+    expect(actions[3].onSelect).toHaveBeenCalledExactlyOnceWith(more);
+  });
+
   it('put what can be done with them in the place of the bar', () => {
     const onClear = vi.fn();
-    const { rerender } = render(
-      <List selection={{ count: 0, actions: <button>Stop</button>, onClear }} />,
-    );
+    const actions = [{ label: 'Stop', onSelect: vi.fn() }];
+    const { rerender } = render(<List selection={{ count: 0, actions, onClear }} />);
     expect(field()).toBeVisible();
-    rerender(<List selection={{ count: 3, actions: <button>Stop</button>, onClear }} />);
+    rerender(<List selection={{ count: 3, actions, onClear }} />);
     const bar = screen.getByRole('group', { name: '3 selected' });
-    expect(within(bar).getByRole('button', { name: 'Stop' })).toBeVisible();
+    fireEvent.click(within(bar).getByRole('button', { name: 'Stop' }));
+    expect(actions[0].onSelect).toHaveBeenCalledOnce();
+    // One action needs no menu.
+    expect(within(bar).queryByRole('button', { name: 'More' })).toBeNull();
     // The bar keeps its place, unseen.
     expect(document.querySelector('[data-search-field]')!.parentElement).toHaveClass('invisible');
     fireEvent.click(within(bar).getByRole('button', { name: 'Clear' }));
