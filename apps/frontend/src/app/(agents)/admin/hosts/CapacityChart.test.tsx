@@ -126,6 +126,21 @@ describe('CapacityChart', () => {
     expect(screen.getByText('No data in this range')).toBeInTheDocument();
   });
 
+  it('counts the minutes measured since the history began, beside their highest', () => {
+    const minutes = (first: number) =>
+      Array.from({ length: 21 }, (_, minute) => point(minute, minute < first ? null : 40));
+    const until = at(20, 0);
+    const { rerender } = render(<CapacityChart {...props({ until, points: minutes(8) })} />);
+    expect(screen.getByText('· Highest in 13 of 21 minutes: 40.0%')).toBeInTheDocument();
+    // Over the part without a line, and only while the words fit there.
+    expect(screen.getByText('History is accumulating')).toHaveStyle({
+      left: `${(CHART_VIEW.left / CHART_VIEW.width) * 100}%`,
+    });
+    rerender(<CapacityChart {...props({ until, points: minutes(3) })} />);
+    expect(screen.getByText('· Highest in 18 of 21 minutes: 40.0%')).toBeInTheDocument();
+    expect(screen.queryByText('History is accumulating')).not.toBeInTheDocument();
+  });
+
   it('names the curve and describes it in text as well as in ink', () => {
     render(<CapacityChart {...props()} />);
     const chart = screen.getByRole('img', { name: 'CPU usage (%)' });
