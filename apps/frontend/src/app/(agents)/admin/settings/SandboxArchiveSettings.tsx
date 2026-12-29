@@ -280,8 +280,8 @@ export default function SandboxArchiveSettingsCard({
           name="Sandbox archives"
           about={
             <>
-              Archive to S3 and delete uses these settings too. Servers hold no S3 credential: the
-              control plane signs each of their requests.{' '}
+              Archive and delete uses these settings too. Servers hold no S3 credential: the control
+              plane signs each of their requests.{' '}
               <LearnMore guide="operations.md#sandbox-archives" about="sandbox archives" />
             </>
           }
