@@ -110,6 +110,7 @@ function pool(over: Partial<AgentRunnerHostPool> = {}): AgentRunnerHostPool {
     runtime_versions: {},
     execution_profile: 'untrusted-kata-v1',
     observed_at: '2026-10-08T00:00:00Z',
+    host_settings_revision: 0,
     host_settings: {},
     host_setting_definitions: hostSettingDefinitions,
     ...over,

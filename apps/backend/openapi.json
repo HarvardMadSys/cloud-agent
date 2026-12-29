@@ -9544,6 +9544,12 @@
             "description": "The host's bootstrap environment values, for diagnostics.",
             "title": "Settings Local"
           },
+          "settings_revision": {
+            "default": 0,
+            "description": "Raised by one with each change of `settings_desired` or of the turns at once.",
+            "title": "Settings Revision",
+            "type": "integer"
+          },
           "slots_desired": {
             "anyOf": [
               {
@@ -12905,9 +12911,15 @@
         "properties": {
           "defaults": {
             "$ref": "#/components/schemas/ChameleonDefaults"
+          },
+          "revision": {
+            "description": "Raised by one with each change of a provider's defaults, the SSH key or the Server setup values.",
+            "title": "Revision",
+            "type": "integer"
           }
         },
         "required": [
+          "revision",
           "defaults"
         ],
         "title": "ChameleonDefaultsResponse",
@@ -13215,9 +13227,15 @@
         "properties": {
           "defaults": {
             "$ref": "#/components/schemas/CloudLabDefaults"
+          },
+          "revision": {
+            "description": "Raised by one with each change of a provider's defaults, the SSH key or the Server setup values.",
+            "title": "Revision",
+            "type": "integer"
           }
         },
         "required": [
+          "revision",
           "defaults"
         ],
         "title": "CloudLabDefaultsResponse",
@@ -14325,9 +14343,15 @@
               }
             ],
             "title": "Pending Request Id"
+          },
+          "revision": {
+            "description": "Raised by one with each change of a provider's defaults, the SSH key or the Server setup values.",
+            "title": "Revision",
+            "type": "integer"
           }
         },
         "required": [
+          "revision",
           "available",
           "deployment_sha",
           "blocked_reasons"
@@ -14371,6 +14395,11 @@
             "title": "Providers",
             "type": "array"
           },
+          "revision": {
+            "description": "Raised by one with each change of a provider's defaults, the SSH key or the Server setup values.",
+            "title": "Revision",
+            "type": "integer"
+          },
           "secret_store_configured": {
             "title": "Secret Store Configured",
             "type": "boolean"
@@ -14388,6 +14417,7 @@
           }
         },
         "required": [
+          "revision",
           "providers",
           "deployment_profiles",
           "secret_store_configured",
@@ -15581,12 +15611,18 @@
       "ComputeSignInKey": {
         "description": "The SSH key every server and Server setup's machine sign in with.",
         "properties": {
+          "revision": {
+            "description": "Raised by one with each change of a provider's defaults, the SSH key or the Server setup values.",
+            "title": "Revision",
+            "type": "integer"
+          },
           "ssh_connection_id": {
             "title": "Ssh Connection Id",
             "type": "string"
           }
         },
         "required": [
+          "revision",
           "ssh_connection_id"
         ],
         "title": "ComputeSignInKey",
@@ -22930,6 +22966,12 @@
             "description": "Runtime settings set for every server.",
             "title": "Host Settings",
             "type": "object"
+          },
+          "host_settings_revision": {
+            "default": 0,
+            "description": "Raised by one with each change of `host_settings` or `active_host`.",
+            "title": "Host Settings Revision",
+            "type": "integer"
           },
           "hosts": {
             "items": {

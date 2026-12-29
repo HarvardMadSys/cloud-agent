@@ -78,6 +78,7 @@ def host_item(row: dict[str, Any], *, now: datetime | None = None) -> AgentRunne
         ),
         # The filter the heartbeat answer uses: only what the host would be sent.
         settings_desired=admin_values(row.get("settings_desired")),
+        settings_revision=row["settings_revision"],
         settings_applied=reported_values(row.get("settings_applied")),
         settings_local=reported_values(row.get("settings_local")),
         sandbox_archive_settings_applied_revision=row.get(
@@ -93,14 +94,17 @@ async def pool_snapshot(store: HostPoolRepository) -> ListAgentRunnerHostsRespon
     ``active_host`` is the policy's own value, which the claim gate enforces, and
     every age is measured from that transaction's instant.
     """
+    # Before the pool, whose active host it counts too: a value may be newer than the
+    # revision, never older.
+    settings_revision, global_settings = await store.host_settings()
     rows, active, selected_versions, observed_at = await store.runner_pool()
-    global_settings = await store.host_settings()
     return ListAgentRunnerHostsResponse(
         execution_profile=default_execution_profile().value,
         hosts=[host_item(row, now=observed_at) for row in rows],
         active_host=active,
         runtime_versions=selected_versions,
         host_settings=admin_values(global_settings),
+        host_settings_revision=settings_revision,
         host_setting_definitions=host_setting_definitions(),
         observed_at=observed_at,
     )

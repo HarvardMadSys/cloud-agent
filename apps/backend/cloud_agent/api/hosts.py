@@ -288,7 +288,7 @@ async def _heartbeat_response(
     runtime_downloads = await _runtime_downloads(store, updated["host"], policy)
     host_settings = policy["host_settings"]
     if host_settings is None:
-        host_settings = await store.host_pool.host_settings()
+        _, host_settings = await store.host_pool.host_settings()
     archive = policy["sandbox_archive_settings"]
     if archive is None:
         archive = await store.host_pool.sandbox_archive_settings()
