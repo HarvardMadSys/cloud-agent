@@ -57,6 +57,7 @@ def test_ci_runner_routing_isolates_every_fork_pull_request() -> None:
         "gitleaks": hosted,
         "ci-gate": hosted,
         "test-docker": hosted,
+        "test-db": hosted,
         "compose": "needs.changes.outputs.arm64",
     }
     assert special_runners.keys() <= jobs.keys()
