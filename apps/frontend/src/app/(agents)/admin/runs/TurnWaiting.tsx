@@ -63,6 +63,9 @@ const KEEPS: Record<ServerCause, (wait: AdminTurnWait) => string> = {
   server_offline: () => 'is offline',
   server_outdated: () => 'has to be updated first',
   server_held: () => 'is kept from new turns by its lease or by an operation on it',
+  server_provider_not_ready: () => 'is not ready at its cloud provider',
+  server_provider_not_read: () =>
+    'takes no new sandbox while its state at the cloud provider is not known',
   server_draining: () => 'is paused, being updated or being removed',
   server_not_ready: () => 'is not ready yet',
   restore_failed: () => 'failed to restore the sandbox, and waits a while',
@@ -239,10 +242,18 @@ const WORDS: Record<Exclude<Cause, 'unknown'>, (of: Waiting) => ReactNode> = {
   server_offline: ofServers('server_offline'),
   server_outdated: ofServers('server_outdated'),
   server_held: ofServers('server_held'),
+  server_provider_not_ready: ofServers('server_provider_not_ready'),
+  server_provider_not_read: ofServers('server_provider_not_read'),
   server_draining: ofServers('server_draining'),
   server_not_ready: ofServers('server_not_ready'),
   server_short_of_room: ofServers('server_short_of_room'),
   server_full: ofServers('server_full'),
+  sandbox_left_server: (of) => (
+    <>
+      Its <Sandbox {...of} /> was moved away from <Server {...of} />, which cannot take it back, and
+      there is no other server that can run this turn.
+    </>
+  ),
   sandbox_busy: (of) => (
     <>
       Its <Sandbox {...of} /> is being stopped, deleted, copied or restored.

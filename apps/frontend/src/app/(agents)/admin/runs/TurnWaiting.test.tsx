@@ -130,6 +130,16 @@ describe('why a turn waits', () => {
       [SERVERS],
     ],
     [
+      { cause: 'server_provider_not_ready', ...ONLY_OAK },
+      'Only oak can run this turn, and it is not ready at its cloud provider.',
+      [OAK],
+    ],
+    [
+      { cause: 'server_provider_not_read', ...NEAREST_OAK },
+      'No server can take this turn now. The nearest is oak, which takes no new sandbox while its state at the cloud provider is not known.',
+      [SERVERS, OAK],
+    ],
+    [
       { cause: 'server_draining', ...ONLY_OAK },
       'Only oak can run this turn, and it is paused, being updated or being removed.',
       [OAK],
@@ -183,6 +193,11 @@ describe('why a turn waits', () => {
       { cause: 'restore_failed', ...NEAREST_OAK, ...ITS_SANDBOX },
       'No server can take this turn now. The nearest is oak, which failed to restore the sandbox, and waits a while.',
       [SERVERS, OAK],
+    ],
+    [
+      { cause: 'sandbox_left_server', ...ON_OAK, ...ITS_SANDBOX },
+      'Its sandbox was moved away from oak, which cannot take it back, and there is no other server that can run this turn.',
+      [SANDBOX, OAK],
     ],
     [
       { cause: 'sandbox_busy', ...ITS_SANDBOX },

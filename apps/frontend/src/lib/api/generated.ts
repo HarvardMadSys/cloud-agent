@@ -779,10 +779,10 @@ export interface ApiSchemas {
   /** The one cause a turn that has not begun waits for, and what it is about. */
   AdminTurnWait: {
     /** The first cause in the order that servers are handed turns; `said_of` says which servers a cause about servers means. `unknown` when nothing that is known keeps it, or that could not be read. */
-    cause: 'not_set_up' | 'account_out_of_use' | 'handed_back' | 'earlier_turn' | 'account_limit' | 'server_removed' | 'server_without_isolation' | 'server_offline' | 'server_outdated' | 'server_held' | 'server_draining' | 'server_not_ready' | 'server_short_of_room' | 'server_full' | 'sandbox_busy' | 'archives_off' | 'restore_failed' | 'sign_in' | 'restoring' | 'starting' | 'unknown';
+    cause: 'not_set_up' | 'account_out_of_use' | 'handed_back' | 'earlier_turn' | 'account_limit' | 'server_removed' | 'server_without_isolation' | 'server_offline' | 'server_outdated' | 'server_held' | 'server_provider_not_ready' | 'server_provider_not_read' | 'server_draining' | 'server_not_ready' | 'server_short_of_room' | 'server_full' | 'sandbox_left_server' | 'sandbox_busy' | 'archives_off' | 'restore_failed' | 'sign_in' | 'restoring' | 'starting' | 'unknown';
     /** With `earlier_turn`: that turn. */
     earlier: ApiSchemas['AdminEarlierTurn'] | null;
-    /** The server it waits for, that starts it, or that had it when it was given back. */
+    /** The server it waits for, that starts it, that had it when it was given back, or that its sandbox left. */
     host: string | null;
     /** With `account_limit`: whether the limit was set for this account alone. */
     own_limit: boolean | null;
@@ -796,7 +796,7 @@ export interface ApiSchemas {
     running_turns: number | null;
     /** Which servers the cause is about: `host`, the `only` one that can run the turn; `every` one that could; or, where their causes differ, `host`, the `nearest` to taking it. */
     said_of: 'only' | 'every' | 'nearest' | null;
-    /** The turn's sandbox, with `sandbox_busy`, `archives_off`, `restore_failed` and `restoring`. */
+    /** The turn's sandbox, with `sandbox_busy`, `sandbox_left_server`, `archives_off`, `restore_failed` and `restoring`. */
     sandbox_id: string | null;
     /** With `server_full`: how many slots there are. */
     slots: number | null;

@@ -416,6 +416,10 @@ async def test_a_turn_waits_until_its_agent_has_the_message(job_pool, job_store:
     claim = await claim_on_host(job_store, "runner-a", RESTORE_HOST)
     assert claim is not None
     assert await _wait(job_store, task) == {"cause": "starting", **ON_A}
+    # Stopped before it began, it starts no more.
+    await _sql(job_pool, "UPDATE agent_jobs SET cancel_requested = TRUE")
+    assert await _wait(job_store, task) is None
+    await _sql(job_pool, "UPDATE agent_jobs SET cancel_requested = FALSE")
 
     await _sql(job_pool, "UPDATE agent_attempts SET waiting_for_sign_in = TRUE")
     assert await _wait(job_store, task) == {"cause": "sign_in"}

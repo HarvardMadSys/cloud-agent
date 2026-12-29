@@ -10,7 +10,11 @@ from cloud_agent.domain.host_pool import HOST_DISABLED, HOST_DRAINING
 from cloud_agent.domain.sandbox_group import GroupState, sql_list
 from cloud_agent.domain.turn_wait import EarlierTurn, WaitingTurn, WaitServer
 from cloud_agent.ports.host_pool import HostPoolRepository
-from cloud_agent.storage._sql.compute_admission import host_compute_admission
+from cloud_agent.storage._sql.compute_admission import (
+    compute_admission,
+    host_compute_row,
+    provider_refuses,
+)
 from cloud_agent.storage._sql.environment_runs import env_run_blocks_host
 from cloud_agent.storage._sql.host_slots import slots_beside_turns
 from cloud_agent.storage._sql.hosts import (
@@ -37,7 +41,6 @@ from cloud_agent.storage.repositories.host_pool.runner_pool import (
     _WAITING_COLUMNS_SQL,
     _WAITING_TABLES_SQL,
     _archive_requirement,
-    _host_may_run,
 )
 
 if TYPE_CHECKING:
@@ -81,6 +84,7 @@ _WAITING_TURN_SQL = f"""
                     AND g.restore_attempt_id = j.current_attempt_id, FALSE) AS restoring,
            -- Kept until the turn ends.
            COALESCE(m.admitted_job_id = j.id, FALSE) AS begun,
+           j.cancel_requested AS stopping,
            tried.host_id AS tried_host, tried.reason AS hand_back_reason,
            (SELECT {server_name_sql("h", "h.host")} FROM agent_runner_hosts h
             WHERE h.host = tried.host_id) AS tried_physical_host
@@ -134,7 +138,9 @@ _ITS_SERVERS_SQL = f"""
                WHERE er.host = h.host AND {env_run_blocks_host("er")}
            ) AS ready,
            ({_ISOLATES_SQL}) IS TRUE AS isolates,
-           ({_host_may_run()} OR ($6 AND h.host = waiting.owner)) IS TRUE AS may_run,
+           -- Its name may be enrolled again: a claim asks only whose container the sandbox names.
+           (waiting.cold AND NOT $6 AND NOT waiting.uncontained AND h.host = waiting.owner) IS TRUE
+               AS left_behind,
            waiting.owner IS NULL OR (waiting.cold AND NOT ($6 AND h.host = waiting.owner))
                AS needs_new_sandbox,
            {_LEAVES_RESTORE_SQL} AS leaves_restore,
@@ -145,21 +151,19 @@ _ITS_SERVERS_SQL = f"""
 """
 
 
-async def _server(conn: Any, row: Any, *, only: bool) -> WaitServer | None:
-    """One host as the turn finds it, or ``None`` for one that its sandbox does not go to."""
-    # One that does not isolate it, or runs another release, may not either, and is told apart.
-    if not (only or row["may_run"]) and row["isolates"] and row["current"]:
-        return None
+async def _server(conn: Any, row: Any) -> WaitServer:
+    """One host as the turn finds it."""
     removed, heard_from = row["status"] == HOST_DISABLED, row["heard_from"]
-    admits_new = admits_turns = False
-    if heard_from and not removed:
-        admits_new, admits_turns = await host_compute_admission(conn, row["host"])
+    # Nothing is said of the machine of one that is gone or silent.
+    compute = await host_compute_row(conn, row["host"]) if heard_from and not removed else None
+    admits_new, admits_turns = compute_admission(compute)
     return WaitServer(
         host=row["host"],
         physical_host=row["physical_host"],
         sandbox_manager_url=row["sandbox_manager_url"],
         removed=removed,
         isolates=row["isolates"],
+        left_behind=row["left_behind"],
         needs_new_sandbox=row["needs_new_sandbox"],
         leaves_restore=row["leaves_restore"],
         heard_from=heard_from,
@@ -167,6 +171,7 @@ async def _server(conn: Any, row: Any, *, only: bool) -> WaitServer | None:
         current=row["current"],
         admits_turns=admits_turns,
         admits_new_sandboxes=admits_new,
+        provider_refuses=provider_refuses(compute, new_group=row["needs_new_sandbox"]),
         ready=row["ready"],
         has_room=row["has_room"],
         slots_used=row["slots_used"],
@@ -204,8 +209,7 @@ class TurnWaitsMixin(HostPoolBase, HostPoolRepository):
                     may_move,
                     timeout=_READ_TIMEOUT_S,
                 )
-            only_host = None if may_move else row["only_host"]
-            servers = [await _server(conn, one, only=only_host is not None) for one in rows]
+            servers = [await _server(conn, one) for one in rows]
         return WaitingTurn(
             state=row["state"],
             user_id=row["user_id"],
@@ -228,9 +232,10 @@ class TurnWaitsMixin(HostPoolBase, HostPoolRepository):
             archives_on=archives_on,
             restore_waits=row["next_restore_waits"],
             sandbox_busy=row["sandbox_busy"],
-            only_host=only_host,
-            servers=[server for server in servers if server is not None],
+            only_host=None if may_move else row["only_host"],
+            servers=servers,
             waits_for_sign_in=row["waits_for_sign_in"],
             restoring=row["restoring"],
             begun=row["begun"],
+            stopping=row["stopping"],
         )

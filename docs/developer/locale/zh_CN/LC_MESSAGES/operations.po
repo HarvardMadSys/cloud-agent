@@ -7855,15 +7855,23 @@ msgid ""
 "archives) are off or the last restore failed and the next one is not due."
 msgstr "该轮次的沙箱只存在于 S3 检查点中，而[归档](#sandbox-archives)已关闭，或上一次恢复失败且下一次尚未到时间。"
 
-#: ../developer/operations.md:3494
+#: ../developer/operations.md:3521
 msgid ""
 "Its server was removed, has no virtual machine isolation for a turn that "
 "needs it, is offline, has to be updated, is held by its lease or an "
-"operation, takes no new turns, is not ready, is short of storage or "
-"memory, or is full. When several servers could run the turn and the same "
-"thing keeps all of them from it, the page says so of every server. "
-"Otherwise it names the one nearest to taking the turn."
-msgstr "它的服务器已被移除、没有该轮次所需的虚拟机隔离、离线、需要更新、因租约或某项操作而暂不接新轮次、已停止接收新轮次、尚未就绪、存储或内存不足，或已满。如果有多台服务器可以运行该轮次，而它们受阻的原因相同，页面会说明所有服务器都是如此；否则只说明最接近能接它的那一台。"
+"operation, is not ready at its cloud provider, takes no new sandbox "
+"because its state there was not read in the last five minutes or not in "
+"full, takes no new turns, is not ready, is short of storage or memory, or"
+" is full. When several servers could run the turn and the same thing "
+"keeps all of them from it, the page says so of every server. Otherwise it"
+" names the one nearest to taking the turn."
+msgstr "它的服务器已被移除、没有该轮次所需的虚拟机隔离、离线、需要更新、因租约或某项操作而暂不接新轮次、在云服务商处尚未就绪、因最近五分钟内没有（完整）读取其在云服务商处的状态而不接新沙箱、已停止接收新轮次、尚未就绪、存储或内存不足，或已满。如果有多台服务器可以运行该轮次，而它们受阻的原因相同，页面会说明所有服务器都是如此；否则只说明最接近能接它的那一台。"
+
+#: ../developer/operations.md:3528
+msgid ""
+"Its sandbox was moved away from its server, which cannot take it back, "
+"and no other server could run the turn."
+msgstr "它的沙箱已从原服务器移走，原服务器无法收回它，也没有其他服务器可以运行该轮次。"
 
 #: ../developer/operations.md:3500
 msgid ""

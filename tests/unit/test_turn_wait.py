@@ -35,6 +35,7 @@ FREE = WaitServer(
     sandbox_manager_url="https://runner-a.example",
     removed=False,
     isolates=True,
+    left_behind=False,
     needs_new_sandbox=True,
     leaves_restore=False,
     heard_from=True,
@@ -42,6 +43,7 @@ FREE = WaitServer(
     current=True,
     admits_turns=True,
     admits_new_sandboxes=True,
+    provider_refuses=None,
     ready=True,
     has_room=True,
     slots_used=1,
@@ -72,6 +74,7 @@ NEW = WaitingTurn(
     waits_for_sign_in=False,
     restoring=False,
     begun=False,
+    stopping=False,
 )
 
 #: A later turn, whose sandbox is on one server.
@@ -102,12 +105,14 @@ def test_the_first_of_several_causes_is_said():
                 FREE,
                 removed=True,
                 isolates=False,
+                left_behind=True,
                 leaves_restore=True,
                 heard_from=False,
                 draining=True,
                 current=False,
                 admits_turns=False,
                 admits_new_sandboxes=False,
+                provider_refuses="not_ready",
                 ready=False,
                 has_room=False,
                 slots_used=4,
@@ -127,8 +132,10 @@ def test_the_first_of_several_causes_is_said():
     for fixed in (
         {"removed": False},
         {"isolates": True},
+        {"left_behind": False},
         {"heard_from": True},
         {"current": True},
+        {"provider_refuses": None},
         {"admits_new_sandboxes": True},
         {"draining": False},
         {"ready": True},
@@ -150,8 +157,10 @@ def test_the_first_of_several_causes_is_said():
         "restore_failed",
         "server_removed",
         "server_without_isolation",
+        "sandbox_left_server",
         "server_offline",
         "server_outdated",
+        "server_provider_not_ready",
         "server_held",
         "server_draining",
         "server_not_ready",
@@ -229,6 +238,25 @@ def test_no_server_that_isolates_a_turn_is_told_from_none_online():
     )
 
 
+def test_a_sandbox_that_left_its_server_needs_another():
+    """The server it left is no help, so it is named only where there is no other."""
+    left = replace(FREE, left_behind=True)
+    turn = replace(NEW, cold=True, sandbox_id="asbx_1")
+    no_other = TurnWait(
+        "sandbox_left_server", host="runner-a", physical_host="oak", sandbox_id="asbx_1"
+    )
+    other = replace(FREE, host="runner-b")
+    for beside in ([], [replace(other, isolates=False)], [replace(other, removed=True)]):
+        assert why_turn_waits(replace(turn, servers=[left, *beside])) == no_other
+    away = replace(turn, servers=[left, replace(other, draining=True)])
+    assert why_turn_waits(away) == TurnWait("server_draining", said_of="every")
+    assert _cause(replace(turn, servers=[left, other])) == "unknown"
+    # Nor did it isolate the turn, or it is no server any more.
+    without = replace(turn, servers=[replace(left, isolates=False)])
+    assert _cause(without) == "server_without_isolation"
+    assert _cause(replace(turn, servers=[replace(left, removed=True)])) == "server_offline"
+
+
 def test_a_failed_restore_is_said_of_the_server_that_leaves_the_next_one_to_another():
     leaves = replace(FREE, leaves_restore=True)
     turn = replace(NEW, cold=True, sandbox_id="asbx_1")
@@ -243,6 +271,13 @@ def test_a_failed_restore_is_said_of_the_server_that_leaves_the_next_one_to_anot
     assert why_turn_waits(replace(turn, servers=[leaves])) == TurnWait(
         "restore_failed", said_of="every", sandbox_id="asbx_1"
     )
+
+
+@pytest.mark.parametrize("state", ["queued", "running"])
+def test_a_turn_that_is_being_stopped_waits_for_nothing(state: str):
+    stopped = replace(LATER_TURN, state=state, stopping=True, tried_host="runner-a")
+    assert why_turn_waits(stopped) is None
+    assert why_turn_waits(replace(stopped, waits_for_sign_in=True)) is None
 
 
 @pytest.mark.parametrize("state", ["succeeded", "failed", "cancelled"])

@@ -141,13 +141,19 @@ class AdminTurnWait(BaseModel):
         )
     )
     host: str | None = Field(
-        description="The server it waits for, that starts it, or that had it when it was given back."
+        description=(
+            "The server it waits for, that starts it, that had it when it was given back, or that "
+            "its sandbox left."
+        )
     )
     physical_host: str | None = Field(
         description="That server's physical server name, else its ID."
     )
     sandbox_id: str | None = Field(
-        description="The turn's sandbox, with `sandbox_busy`, `archives_off`, `restore_failed` and `restoring`."
+        description=(
+            "The turn's sandbox, with `sandbox_busy`, `sandbox_left_server`, `archives_off`, "
+            "`restore_failed` and `restoring`."
+        )
     )
     slots_used: int | None = Field(
         description="With `server_full`: the slots in use on that server, or on all of them."

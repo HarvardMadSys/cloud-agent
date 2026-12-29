@@ -129,12 +129,14 @@ _ISOLATES_SQL = "(waiting.execution_profile = 'trusted-v1' OR h.sandbox_runtime 
 _RUNS_THIS_RELEASE_SQL = "($1 = '' OR h.capabilities ? ('shared-sandbox-deployment:' || $1))"
 
 
-def _host_may_run(new_sandbox: str = "TRUE") -> str:
-    """SQL: whether a serving host ``h`` could run a ``waiting`` turn, with a slot free for it.
+def _no_host_serves(new_sandbox: str = "TRUE") -> str:
+    """SQL: whether no host could run a ``waiting`` turn, however many slots were free.
 
-    ``new_sandbox`` is a further condition on the host of a turn that needs a new sandbox.
+    ``new_sandbox`` is a further condition on the host ``h`` of a turn that needs a new sandbox.
     """
-    return f"""{_ISOLATES_SQL}
+    return f"""NOT EXISTS (
+                           SELECT 1 FROM serving h
+                           WHERE {_ISOLATES_SQL}
                              AND (
                                  (waiting.owner IS NOT NULL AND NOT waiting.cold
                                   AND h.host = waiting.owner)
@@ -144,14 +146,7 @@ def _host_may_run(new_sandbox: str = "TRUE") -> str:
                                      AND {_RUNS_THIS_RELEASE_SQL}
                                      AND ((SELECT active_host FROM agent_runner_policy WHERE id) IS NULL
                                           OR h.host = (SELECT active_host FROM agent_runner_policy WHERE id)))
-                             )"""
-
-
-def _no_host_serves(new_sandbox: str = "TRUE") -> str:
-    """SQL: whether no host could run a ``waiting`` turn, however many slots were free."""
-    return f"""NOT EXISTS (
-                           SELECT 1 FROM serving h
-                           WHERE {_host_may_run(new_sandbox)}
+                             )
                        )"""
 
 

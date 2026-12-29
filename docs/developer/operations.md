@@ -3520,12 +3520,15 @@ shown:
    [archives](#sandbox-archives) are off or the last restore failed and the next
    one is not due.
 7. Its server was removed, has no virtual machine isolation for a turn that needs
-   it, is offline, has to be updated, is held by its lease or an operation, takes
-   no new turns, is not ready, is short of storage or memory, or is full. When
-   several servers could run the turn and the same thing keeps all of them from
-   it, the page says so of every server. Otherwise it names the one nearest to
-   taking the turn.
-8. Its sandbox is being stopped, deleted, copied or restored for another chat.
+   it, is offline, has to be updated, is held by its lease or an operation, is not
+   ready at its cloud provider, takes no new sandbox because its state there was
+   not read in the last five minutes or not in full, takes no new turns, is not
+   ready, is short of storage or memory, or is full. When several servers could run
+   the turn and the same thing keeps all of them from it, the page says so of every
+   server. Otherwise it names the one nearest to taking the turn.
+8. Its sandbox was moved away from its server, which cannot take it back, and no
+   other server could run the turn.
+9. Its sandbox is being stopped, deleted, copied or restored for another chat.
 
 A turn that a server has taken shows that it is starting, that its sandbox is
 being restored, or that its user has to sign in to the agent first. Two causes

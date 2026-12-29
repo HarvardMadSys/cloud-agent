@@ -1,9 +1,10 @@
 """The cause an administrator reads, against what a claim by each server really does.
 
 Each kind of turn waits beside two servers in every pair of states. While a server would be handed
-the turn, no cause may be given. While none would, the cause has to be in the way: a server that it
-is said of still gets nothing once all else is put right, and what is said of every server has to
-hold for every one that could run the turn.
+the turn, no cause may be given. While none would, the claims say what is in the way of each: what
+still keeps it from the turn once all else is put right. The cause has to be the one that keeps the
+server longest, said of every server that could run the turn if it is the same for all, and else of
+the one that is nearest to taking it.
 
 The claims are the real ones, each undone at once.
 """
@@ -27,7 +28,7 @@ from tests.support.sandbox_restores import (
 )
 
 from cloud_agent.domain.execution_profiles import KATA_RUNTIME
-from cloud_agent.domain.turn_wait import TurnWait, why_turn_waits
+from cloud_agent.domain.turn_wait import why_turn_waits
 from cloud_agent.storage.assembly import Storage
 from cloud_agent_shared.shared_protocol import SHARED_SANDBOX_CAPABILITY
 
@@ -35,20 +36,21 @@ if TYPE_CHECKING:
     from collections.abc import AsyncIterator
     from typing import Any
 
-    from cloud_agent.domain.turn_wait import TurnWaitCause
+    from cloud_agent.domain.turn_wait import TurnWait, TurnWaitCause
 
 pytestmark = [pytest.mark.dbtest, pytest.mark.asyncio]
 
 A, B = "runner-a", "runner-b"
 RELEASE = "test-deployment"
-#: A minute, when the restore may be tried again and only the server it failed on leaves it to
-#: another, and a day, when that is over too.
-LATELY, LONG_AGO = 60, 86400
+#: How long ago a restore failed, in seconds: when none is due yet, when only the server it failed
+#: on leaves the next one to another, and when that is over too.
+JUST_NOW, LATELY, LONG_AGO = 5, 60, 86400
 
 #: What each state is called, and how its server's row differs from that of a server that takes
 #: every turn.
 STATES: dict[str, tuple[TurnWaitCause | None, str]] = {
     "free": (None, ""),
+    "removed": ("server_removed", "status = 'disabled'"),
     "offline": ("server_offline", "status = 'offline', last_heartbeat_at = NOW() - INTERVAL '5m'"),
     "silent": ("server_offline", "status = 'offline', last_heartbeat_at = NOW() - INTERVAL '1h'"),
     "without isolation": ("server_without_isolation", "sandbox_runtime = 'runc'"),
@@ -58,6 +60,14 @@ STATES: dict[str, tuple[TurnWaitCause | None, str]] = {
     ),
     "held": ("server_held", ""),
     "held for new sandboxes": ("server_held", ""),
+    "near the end of its lease": ("server_held", "compute_node_id = host"),
+    "failed at its provider": ("server_provider_not_ready", "compute_node_id = host"),
+    "starting at its provider": ("server_provider_not_ready", "compute_node_id = host"),
+    "never read at its provider": ("server_provider_not_read", "compute_node_id = host"),
+    "read long ago": ("server_provider_not_read", "compute_node_id = host"),
+    "refused by its provider": ("server_provider_not_read", "compute_node_id = host"),
+    "read in part": ("server_provider_not_read", "compute_node_id = host"),
+    "without a known end": ("server_provider_not_read", "compute_node_id = host"),
     "draining": ("server_draining", "status = 'draining'"),
     "not ready": ("server_not_ready", "sandbox_archive_settings_applied_revision = 0"),
     "ends an environment run": ("server_not_ready", ""),
@@ -69,13 +79,43 @@ STATES: dict[str, tuple[TurnWaitCause | None, str]] = {
 #: The other server's: one of each that is told apart by how near it is to taking the turn.
 STATES_OF_B = (
     "free",
+    "removed",
     "offline",
     "without isolation",
     "outdated",
+    "never read at its provider",
     "draining",
     "short of room",
     "full",
 )
+#: What keeps a server from a turn, from what does so longest to what the next free place ends.
+FARTHEST_FIRST: list[TurnWaitCause] = [
+    "server_removed",
+    "server_without_isolation",
+    "server_offline",
+    "server_outdated",
+    "server_held",
+    "server_provider_not_ready",
+    "server_provider_not_read",
+    "server_draining",
+    "server_not_ready",
+    "restore_failed",
+    "server_short_of_room",
+    "server_full",
+]
+
+
+def _at_its_provider(differs: str) -> str:
+    """SQL: a cloud server that is ready and was just read, but for what ``differs``."""
+    return (
+        "INSERT INTO agent_compute_allocations (id, name, provider_id, mode, observed_state, "
+        "observed_at, scope_complete, expiration_known, expires_at) VALUES ('{host}', '{host}', "
+        "'cloudlab', 'attach', 'ready', NOW(), TRUE, TRUE, NOW() + INTERVAL '1 day'); "
+        "INSERT INTO agent_compute_nodes (id, allocation_id, provider_node_id, instance_identity, "
+        "name) VALUES ('{host}', '{host}', '{host}', '{host}', '{host}'); "
+        f"UPDATE agent_compute_allocations SET {differs} WHERE id = '{{host}}'"
+    )
+
 
 #: What a state has in other tables.
 _BESIDE = {
@@ -83,6 +123,16 @@ _BESIDE = {
     "scope) VALUES ('{host}', 'one', 'retirement', '{host}', 'all_claims')",
     "held for new sandboxes": "INSERT INTO agent_host_admission_holds (host, allocation_id, "
     "purpose, source_id, scope) VALUES ('{host}', 'one', 'retirement', '{host}', 'new_groups')",
+    "near the end of its lease": _at_its_provider("expires_at = NOW() + INTERVAL '10 minutes'"),
+    "failed at its provider": _at_its_provider("observed_state = 'failed'"),
+    "starting at its provider": _at_its_provider("observed_state = 'pending'"),
+    "never read at its provider": _at_its_provider("observed_at = NULL"),
+    "read long ago": _at_its_provider("observed_at = NOW() - INTERVAL '10 minutes'"),
+    "refused by its provider": _at_its_provider("observation_error = 'credential_invalid'"),
+    "read in part": _at_its_provider("scope_complete = FALSE"),
+    "without a known end": _at_its_provider(
+        "lease_managed = TRUE, expiration_known = FALSE, expires_at = NULL"
+    ),
     "ends an environment run": "INSERT INTO agent_environment_runs (id, user_id, repo, base_sha, "
     "binding_id, state, host, lease_expires_at) VALUES ('{host}', 'u', 'a/b', 'sha', 'binding', "
     "'failed', '{host}', NOW() - INTERVAL '1 day')",
@@ -150,7 +200,16 @@ async def _restore_failed(pool: Any, store: Storage) -> dict[str, Any]:
     return await _cold(pool, store, failed=1)
 
 
-#: The kinds of turn, and how long ago the last restore of its sandbox failed, in seconds.
+def _in_a_virtual_machine(make: Any) -> Any:
+    async def made(pool: Any, store: Storage) -> dict[str, Any]:
+        turn = await make(pool, store)
+        await pool.execute("UPDATE agent_threads SET execution_profile = 'untrusted-kata-v1'")
+        return {**turn, "execution_profile": "untrusted-kata-v1"}
+
+    return made
+
+
+#: The kinds of turn, and how long ago the last restore of its sandbox failed.
 KINDS = {
     "a new task": (_new, LONG_AGO),
     "a new task in a virtual machine": (_isolated, LONG_AGO),
@@ -158,11 +217,37 @@ KINDS = {
     "a pinned task in a virtual machine": (_isolated_and_pinned, LONG_AGO),
     "a later turn": (_later, LONG_AGO),
     "a later turn with a checkpoint": (_later_with_a_checkpoint, LONG_AGO),
+    "a later turn of a virtual machine with a checkpoint": (
+        _in_a_virtual_machine(_later_with_a_checkpoint),
+        LONG_AGO,
+    ),
     "a sandbox in its checkpoint": (_cold, LONG_AGO),
     "a sandbox that left its server": (_cold_beside_its_container, LONG_AGO),
-    "a restore that failed just now": (_restore_failed, 5),
+    "a virtual machine in its checkpoint": (_in_a_virtual_machine(_cold), LONG_AGO),
+    "a virtual machine that left its server": (
+        _in_a_virtual_machine(_cold_beside_its_container),
+        LONG_AGO,
+    ),
+    "a restore that failed just now": (_restore_failed, JUST_NOW),
     "a restore that failed lately": (_restore_failed, LATELY),
+    "a restore of a virtual machine that failed lately": (
+        _in_a_virtual_machine(_restore_failed),
+        LATELY,
+    ),
 }
+#: Those that only the first server can run, but for one that has been silent for long: another
+#: takes over a sandbox with a checkpoint.
+OF_ITS_SERVER = {
+    "a new task while new tasks are pinned",
+    "a pinned task in a virtual machine",
+    "a later turn",
+}
+OF_ITS_SERVER_UNLESS_SILENT = {
+    "a later turn with a checkpoint",
+    "a later turn of a virtual machine with a checkpoint",
+}
+#: Those whose sandbox the first server cannot take back.
+LEFT_ITS_SERVER = {"a sandbox that left its server", "a virtual machine that left its server"}
 
 
 class _OneConnection:
@@ -196,6 +281,8 @@ class _Pair:
                 "agent_host_admission_holds",
                 "agent_environment_runs",
                 "agent_sign_in_slots",
+                "agent_compute_nodes",
+                "agent_compute_allocations",
             ):
                 await conn.execute(f"DELETE FROM {table}")
             for host, state in ((A, a), (B, b)):
@@ -203,6 +290,7 @@ class _Pair:
                     "UPDATE agent_runner_hosts SET status = 'online', "
                     "last_heartbeat_at = NOW(), slots_used = 0, new_sandbox_error = NULL, "
                     "sandbox_archive_settings_applied_revision = 1, sandbox_runtime = $2, "
+                    "compute_node_id = NULL, "
                     "capabilities = $3::jsonb WHERE host = $1",
                     host,
                     KATA_RUNTIME,
@@ -271,39 +359,53 @@ class _Pair:
         return claim is not None
 
 
-async def _is_true(pair: _Pair, wait: TurnWait, a: str, b: str, failed_s: int) -> bool:
-    """Whether ``wait`` names what is in the way, while neither server is handed the turn."""
+async def _in_the_way(pair: _Pair, host: str, states: dict[str, str], failed_s: int) -> list[str]:
+    """What alone still keeps ``host`` from the turn, by what its claims get."""
 
-    async def takes(host: str, state: str | None = None, failed: int = LONG_AGO) -> bool:
-        """The claim of ``host``, put in another state, once no restore is too recent."""
-        states = {A: a, B: b} | ({} if state is None else {host: state})
-        return await pair.takes(host, states[A], states[B], failed)
+    async def takes(state: str, failed: int) -> bool:
+        return await pair.takes(
+            host, *[state if one == host else states[one] for one in (A, B)], failed
+        )
 
-    async def in_the_way(host: str) -> bool:
-        """Whether it alone still keeps ``host`` from the turn."""
-        if wait.cause == "restore_failed":
-            return not await takes(host, "free", failed_s)
-        return STATES[a if host == A else b][0] == wait.cause and not await takes(host)
+    cause = STATES[states[host]][0]
+    found = {cause} if cause and not await takes(states[host], LONG_AGO) else set()
+    if not await takes("free", failed_s):
+        found.add("restore_failed")
+    return [one for one in FARTHEST_FIRST if one in found]
 
-    # Those that would be handed it with nothing in their way.
-    could = [host for host in (A, B) if await takes(host, "free")]
-    if wait.said_of == "only":
-        return could == [wait.host] and await in_the_way(wait.host or "")
-    if pair.isolated:
-        # Others may run it, so a server that does not isolate it is not one that could.
-        could = [h for h in could if (a if h == A else b) != "without isolation"]
-        if wait.cause == "server_without_isolation":
-            return not could
-    kept = {host: await in_the_way(host) for host in could}
-    if wait.said_of == "nearest":
-        # The one that also leaves the restore to another is farther, whatever else keeps both.
-        differ = not all(kept.values()) or failed_s != LONG_AGO
-        return kept.get(wait.host or "", False) and differ
-    return wait.host is None and bool(could) and all(kept.values())
+
+async def _said(
+    pair: _Pair, kind: str, states: dict[str, str], failed_s: int
+) -> tuple[str, str | None, str | None]:
+    """The cause to give while neither server is handed the turn, of what, and of which."""
+    if failed_s == JUST_NOW:
+        return "restore_failed", None, None
+    if kind in OF_ITS_SERVER or (kind in OF_ITS_SERVER_UNLESS_SILENT and states[A] != "silent"):
+        return (await _in_the_way(pair, A, states, failed_s))[0], "only", A
+
+    there = [host for host in (A, B) if states[host] != "removed"]
+    isolate = [host for host in there if not pair.isolated or states[host] != "without isolation"]
+    could = [host for host in isolate if not (host == A and kind in LEFT_ITS_SERVER)]
+    # What two claims agree on: with nothing in its way, each of these is handed the turn.
+    for host in could:
+        assert await pair.takes(
+            host, *["free" if one == host else states[one] for one in (A, B)], LONG_AGO
+        )
+    if not there:
+        return "server_offline", "every", None
+    if not isolate:
+        return "server_without_isolation", "every", None
+    if not could:
+        return "sandbox_left_server", None, A
+    causes = {host: (await _in_the_way(pair, host, states, failed_s))[0] for host in could}
+    if len(set(causes.values())) == 1:
+        return causes[could[0]], "every", None
+    nearest = max(could, key=lambda host: FARTHEST_FIRST.index(causes[host]))
+    return causes[nearest], "nearest", nearest
 
 
 @pytest.mark.parametrize("kind", list(KINDS))
-async def test_the_cause_is_in_the_way_and_no_server_would_be_handed_the_turn(
+async def test_the_cause_is_what_keeps_the_turn_from_the_servers(
     job_pool, job_store: Storage, kind: str
 ):
     make, failed_s = KINDS[kind]
@@ -313,15 +415,12 @@ async def test_the_cause_is_in_the_way_and_no_server_would_be_handed_the_turn(
     wrong = []
     for a, b in product(STATES, STATES_OF_B):
         wait = await pair.cause(a, b, failed_s)
-        taken = [host for host in (A, B) if await pair.takes(host, a, b, failed_s)]
         assert wait is not None
+        taken = [host for host in (A, B) if await pair.takes(host, a, b, failed_s)]
         right = (
-            wait.cause == "unknown"
-            if taken
-            else wait.cause != "unknown" and await _is_true(pair, wait, a, b, failed_s)
+            ("unknown", None, None) if taken else await _said(pair, kind, {A: a, B: b}, failed_s)
         )
-        if not right:
-            wrong.append(
-                f"{a} | {b}: taken by {taken}, said {wait.cause} {wait.said_of} {wait.host}"
-            )
-    assert wrong == []
+        said = (wait.cause, wait.said_of, wait.host)
+        if said != right:
+            wrong.append(f"{a} | {b}: taken by {taken}, said {said}, should be {right}")
+    assert not wrong, "\n".join(wrong)
