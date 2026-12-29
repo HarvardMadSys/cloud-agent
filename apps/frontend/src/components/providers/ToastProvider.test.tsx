@@ -3,7 +3,10 @@ import { act, cleanup, fireEvent, render, screen } from '@testing-library/react'
 import toast from 'react-hot-toast';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { UI_DURATION_EXIT_MS } from '@/lib/motion';
+import { raise } from '@/lib/topLayer';
 import { ToastProvider } from './ToastProvider';
+
+vi.mock('@/lib/topLayer', () => ({ raise: vi.fn(() => () => {}) }));
 
 const pass = (ms: number) => act(async () => vi.advanceTimersByTimeAsync(ms));
 const shell = (text: string) => screen.getByText(text).closest<HTMLElement>('.ui-toast')!;
@@ -72,6 +75,22 @@ describe('ToastProvider', () => {
     await pass(100);
     await pass(UI_DURATION_EXIT_MS);
     expect(screen.queryByText('Failed')).toBeNull();
+  });
+
+  it('goes over what is open when a toast comes, and stays where it is when one goes', async () => {
+    render(<ToastProvider />);
+    vi.mocked(raise).mockClear();
+    act(() => void toast.success('Older', { duration: 9000 }));
+    act(() => void toast.success('Newer'));
+    expect(raise).toHaveBeenCalledTimes(2);
+    // A menu opened now is over both, also once the newer one has gone.
+    await pass(4000);
+    await pass(UI_DURATION_EXIT_MS);
+    expect(screen.queryByText('Newer')).toBeNull();
+    expect(screen.getByText('Older')).toBeTruthy();
+    expect(raise).toHaveBeenCalledTimes(2);
+    act(() => void toast.success('Last'));
+    expect(raise).toHaveBeenCalledTimes(3);
   });
 
   it('keeps toasts while the pointer is on one, and lets them go after', async () => {

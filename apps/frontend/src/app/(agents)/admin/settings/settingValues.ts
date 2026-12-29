@@ -15,8 +15,8 @@ interface SettingOption {
   label: string;
 }
 
-// Named choices for free-text settings whose usual values are internal names. The server accepts
-// any value, so a saved one outside this list stays selectable.
+// Names for choices whose values are internal names. The server keeps a value saved before it
+// listed the choices, so a saved one outside this list stays selectable.
 const NAMED_OPTIONS = new Map<string, SettingOption[]>([
   [
     'accounts.email_provider',

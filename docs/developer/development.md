@@ -55,7 +55,7 @@ common changes, start with these files (backend paths are relative to
 | Request or response validation | The owning module in `cloud_agent/schemas/`, imported directly. |
 | A new caller of task creation | `cloud_agent/application/job_admission.py`; `api/jobs.py` is an existing caller. |
 | Workspace files, terminals, or Git views | `cloud_agent/api/workspace.py` and `sandbox_manager/sandbox_manager_client.py`; host handling is in `cloud_agent_host/manager_api/workspaces.py` and `terminals.py`, which `sandbox_manager.py` assembles into the app. |
-| A query or persistent field | The relevant `cloud_agent/ports/` interface and `storage/` implementation, plus an additive revision under `apps/backend/migrations/versions/` for schema changes. |
+| A query or persistent field | The repository in `cloud_agent/storage/repositories/` that owns the data, plus an additive revision under `apps/backend/migrations/versions/` for schema changes. |
 | Compute-resource lifecycle | `cloud_agent/application/compute_resources.py`, `compute_reconcile.py`, `workers/compute_resources.py`, and `providers/compute/`. |
 | Host claims or worker HTTP calls | `cloud_agent_host/claimed_job.py`, `control_plane_client.py`, and the orchestration in `service/host_service.py` and `turn/turn_child.py`. |
 | Retained-container values or lifecycle | `cloud_agent_host/container/chat_sandbox_models.py` for value types; `container/chat_sandbox.py` for Docker lifecycle. |
@@ -91,10 +91,10 @@ imports inside functions and `TYPE_CHECKING` blocks:
   modules. Application flows and domain rules never import FastAPI or
   Starlette: they raise the domain errors in `domain/errors.py`, which
   `api/errors.py` maps onto HTTP.
-- `ports/` defines capabilities without importing their implementations.
-  `Depends(get_storage)` returns the `Storage` assembly; type against the
-  narrow protocol you use and call a capability such as `store.audit`. Callers
-  outside storage never import `storage/repositories/`.
+- `Depends(get_storage)` returns the `Storage` assembly. Annotate it as
+  `Storage` and call a capability's method, such as
+  `store.teams.list_teams(...)`. Callers outside storage never import
+  `storage/repositories/`, and `ports/` never imports an implementation.
 - Nothing depends on the HybridInference Gateway
   ([AGENTS.md §5](../../AGENTS.md#5-permanent-rules)).
 
