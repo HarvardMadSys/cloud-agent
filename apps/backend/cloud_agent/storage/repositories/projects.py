@@ -147,7 +147,8 @@ async def _lock_project_conversations(
 async def _mark_admin_sandboxes(conn: asyncpg.Connection, project_id: str) -> None:
     """Have an open admin list read the project's sandboxes again, which show its name.
 
-    The last thing a rename does, in id order, since it locks each sandbox's marker.
+    The last thing a rename does. It locks each sandbox before its marker, in id order: a write of
+    several sandboxes holds them all, but writes their markers in the order of its plan.
     """
     await conn.execute(
         """
@@ -155,7 +156,7 @@ async def _mark_admin_sandboxes(conn: asyncpg.Connection, project_id: str) -> No
         FROM (
             SELECT g.id FROM agent_threads t JOIN agent_sandboxes g ON g.origin_thread_id = t.id
             WHERE t.project_id = $1
-            ORDER BY g.id
+            ORDER BY g.id FOR NO KEY UPDATE OF g
         ) shown
         """,
         project_id,

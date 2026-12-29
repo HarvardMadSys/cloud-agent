@@ -82,6 +82,26 @@ def test_the_host_lets_an_idle_connection_go_before_the_sandbox_manager_does(mon
 
 _SSH_ACCESS = SimpleNamespace(model_dump=lambda **_kwargs: {"revision": 7})
 
+#: What a sandbox manager answers to the requests that read more than an ``ok``.
+_ANSWERS: dict[str, dict[str, Any]] = {
+    "/profiling-policy": {
+        "revision": 7,
+        "run_id": None,
+        "applied_at": None,
+        "accepted": True,
+        "changed": True,
+    },
+    "/host-settings": {"applied": {}, "local": {}},
+    "/sandbox-archive-settings": {
+        "configured": True,
+        "enabled": False,
+        "running": False,
+        "applied_revision": 7,
+    },
+    "/sandboxes": {"sandboxes": []},
+    "/environment-snapshots/images": {"snapshot_ids": []},
+}
+
 _ORDINARY_REQUESTS = [
     pytest.param(
         lambda client: client.interrupt_shared("athr/request", token="lease-token"),
@@ -98,7 +118,7 @@ _ORDINARY_REQUESTS = [
         "sandbox manager returned invalid data",
         "POST",
         b"/profiling-policy",
-        5.0,
+        180,
         id="profiling-policy",
     ),
     pytest.param(
@@ -125,7 +145,7 @@ _ORDINARY_REQUESTS = [
         "chat Session Supervisor returned invalid data",
         "GET",
         b"/sandboxes",
-        5.0,
+        10,
         id="inventory",
     ),
     pytest.param(
@@ -391,11 +411,7 @@ def test_ordinary_requests_preserve_method_path_and_timeout(
 
     def handler(request: httpx.Request) -> httpx.Response:
         seen.append(request)
-        if request.url.raw_path == b"/sandboxes":
-            return httpx.Response(200, json={"sandboxes": []})
-        if request.url.raw_path == b"/environment-snapshots/images":
-            return httpx.Response(200, json={"snapshot_ids": []})
-        return httpx.Response(200, json={"ok": True})
+        return httpx.Response(200, json=_ANSWERS.get(request.url.path, {"ok": True}))
 
     client = _client(handler)
     try:
