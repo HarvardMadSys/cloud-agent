@@ -6,6 +6,8 @@ import { expect, test } from './network-change';
 
 test.afterEach(noUnknownCalls);
 
+const TABLE = 'Servers table';
+
 const settled = (page: Page, name: string) =>
   page.getByRole('region', { name }).evaluate(async (box) => {
     for (let last = -1; last !== box.scrollLeft; ) {
@@ -15,16 +17,19 @@ const settled = (page: Page, name: string) =>
     return box.scrollLeft;
   });
 
+async function serversTable(page: Page, width: number) {
+  await page.setViewportSize({ width, height: 760 });
+  const reads = await heldAdministrator(page, 'few');
+  for (const read of readsOf('/admin/servers')) await reads.answer(read);
+  await page.goto('/admin/servers');
+  await page.getByRole('button', { name: 'Table', exact: true }).click();
+  return page.getByRole('region', { name: TABLE });
+}
+
 for (const width of [390, 700, 1084]) {
-  test(`at ${width}px the button shows every part of every column of Sandboxes`, async ({
-    page,
-  }) => {
-    await page.setViewportSize({ width, height: 760 });
-    const reads = await heldAdministrator(page, 'few');
-    for (const read of readsOf('/admin/sandboxes')) await reads.answer(read);
-    await page.goto('/admin/sandboxes');
-    const table = page.getByRole('region', { name: 'Sandboxes table' });
-    await expect(table.getByRole('columnheader', { name: 'Host heartbeat' })).toBeAttached();
+  test(`at ${width}px the button shows every part of every column of Servers`, async ({ page }) => {
+    const table = await serversTable(page, width);
+    await expect(table).toBeAttached();
     /** What shows, beside a first column that stays there, in distances along the table. */
     const shown = () =>
       table.evaluate((box) => {
@@ -39,7 +44,7 @@ for (const width of [390, 700, 1084]) {
     let presses = 0;
     while (await next.isVisible()) {
       await next.click();
-      await settled(page, 'Sandboxes table');
+      await settled(page, TABLE);
       const [from, to] = await shown();
       expect(from, 'no part of a column is passed over').toBeLessThanOrEqual(reached + 1);
       expect(to).toBeGreaterThan(reached);
@@ -49,23 +54,19 @@ for (const width of [390, 700, 1084]) {
     expect(presses).toBeGreaterThan(0);
     expect(reached).toBeGreaterThanOrEqual(end - 1);
     await page.getByRole('button', { name: 'Back to the first columns' }).click();
-    expect(await settled(page, 'Sandboxes table')).toBe(0);
+    expect(await settled(page, TABLE)).toBe(0);
   });
 }
 
 test('a window widened until the table fits leaves the focus with the table', async ({ page }) => {
-  await page.setViewportSize({ width: 1084, height: 760 });
-  const reads = await heldAdministrator(page, 'few');
-  for (const read of readsOf('/admin/sandboxes')) await reads.answer(read);
-  await page.goto('/admin/sandboxes');
+  const table = await serversTable(page, 1084);
   await page.getByRole('button', { name: 'Show the remaining columns' }).focus();
-  await page.setViewportSize({ width: 2400, height: 760 });
+  await page.setViewportSize({ width: 1600, height: 760 });
   await expect(page.getByTestId('columns-strip')).toHaveCount(0);
-  const table = page.getByRole('region', { name: 'Sandboxes table' });
   await expect(table).toBeFocused();
   await page.setViewportSize({ width: 1084, height: 760 });
   await expect(page.getByTestId('columns-strip')).toBeVisible();
-  await page.setViewportSize({ width: 2400, height: 760 });
+  await page.setViewportSize({ width: 1600, height: 760 });
   await expect(page.getByTestId('columns-strip')).toHaveCount(0);
   await expect(table).toBeFocused();
 });
