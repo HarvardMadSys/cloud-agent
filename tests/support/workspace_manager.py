@@ -50,6 +50,10 @@ def files(*paths: str) -> dict[str, Any]:
     return {"count": len(paths), "paths": list(paths)}
 
 
+#: What the history's program adds to each of its answers.
+_OF_EACH_RUN = {"finished_restore": None, "interrupted_restore": None, "restarted": False}
+
+
 def signs_in_as(runtime_id: str) -> dict[str, Any]:
     """The sign-in of the chat's one member, to its own CLI."""
     return {"runtime_id": runtime_id, "slot_id": 0, "thread_id": CHAT}
@@ -89,12 +93,26 @@ class WorkspaceSupervisor(SharedSupervisor):
     def _compare_with_point(self, thread_id: str, point: str) -> dict[str, Any]:
         self._may()
         self.calls.append(("compare_with_point", thread_id, point))
-        return {"returns": files(), "changes": files("Über.txt"), "goes": files()}
+        changes = {"returns": files(), "changes": files("Über.txt"), "goes": files()}
+        return {**changes, "left_alone": files(), **_OF_EACH_RUN}
 
     def _restore_point(self, thread_id: str, point: str, **asked: Any) -> dict[str, Any]:
         self._may()
         self.calls.append(("restore_point", thread_id, point, asked))
-        return {"before": "f" * 16, "returns": files(), "changes": files("Über.txt")}
+        changes = {"returns": files(), "changes": files("Über.txt"), "goes": files()}
+        earlier = {"id": "restore-0", "before": None, **changes, "left_alone": files()}
+        return {
+            "before": "f" * 16,
+            "now": "e" * 16,
+            "repeated": False,
+            "unequal": ["Über.txt"],
+            "unkept": [],
+            **changes,
+            "left_alone": files("link"),
+            "ended_restores": [{**earlier, "unequal": []}],
+            "heard": {"since": 1, "until": 5},
+            **_OF_EACH_RUN,
+        }
 
     def prepare_environment(
         self, thread_id: str, environment: Any, _preparation: Any, **asked: Any
@@ -141,11 +159,11 @@ class WorkspaceManager:
         context: ManagerContext = self.app.state.context
         return context
 
-    def git(self, *args: str) -> str:
-        """What Git prints for a command in the workspace."""
+    def git(self, *args: str, folder: str = "") -> str:
+        """What Git prints for a command in the workspace, or in one of its folders."""
         return subprocess.run(
             ["git", "-c", "user.name=Alice", "-c", "user.email=alice@example.com", *args],
-            cwd=self.folder,
+            cwd=self.folder / folder,
             check=True,
             capture_output=True,
             text=True,
@@ -170,6 +188,18 @@ class WorkspaceManager:
         text.write_text("one\ntwo “2”\n")
         (self.folder / "api").mkdir()
         assert self.git("rev-parse", "HEAD") == BASE
+
+    def add_repository(self, repo: str, folder: str) -> str:
+        """Give ``folder`` a commit of ``repo``, and change its text; the commit."""
+        self.git("init", "-q", "-b", "main", folder=folder)
+        # By which the host knows whose folder it is.
+        self.git("remote", "add", "origin", f"https://github.com/{repo}.git", folder=folder)
+        text = self.folder / folder / "README.md"
+        text.write_text("one\n")
+        self.git("add", "-A", folder=folder)
+        self.git("commit", "-q", "-m", "First", folder=folder)
+        text.write_text("two\n")
+        return self.git("rev-parse", "HEAD", folder=folder)
 
     async def shell_ends(self) -> None:
         """End the program of the first terminal, and wait until the terminal says so."""

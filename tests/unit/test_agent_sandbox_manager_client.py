@@ -487,13 +487,15 @@ async def test_a_compressed_broker_reply_is_refused_before_decoding():
 
 @pytest.mark.asyncio
 async def test_a_bounded_reply_still_decodes_and_errors_keep_their_detail():
+    folder = {"path": "", "kind": "directory", "entries": []}
+
     def respond(request):
         if request.url.path.endswith("/files"):
-            return httpx.Response(200, json={"kind": "directory", "entries": []})
+            return httpx.Response(200, json=folder)
         return httpx.Response(404, json={"detail": "terminal not found"})
 
     broker = _broker(respond)
-    assert await broker.files("athr_one", "") == {"kind": "directory", "entries": []}
+    assert await broker.files("athr_one", "") == folder
     with pytest.raises(SandboxManagerError) as missing:
         await broker.list_terminals("athr_one")
     assert (missing.value.status_code, missing.value.message) == (404, "terminal not found")
@@ -524,7 +526,7 @@ async def test_a_fenced_client_names_its_fence_on_every_workspace_request() -> N
 
     def answer(request: httpx.Request) -> httpx.Response:
         seen.append(request.headers.get(START_FENCE_HEADER))
-        return httpx.Response(200, json={"ok": True})
+        return httpx.Response(200, json={"available": True})
 
     async with httpx.AsyncClient(transport=httpx.MockTransport(answer)) as http:
         client = SandboxManagerClient("http://manager.test", "token", client=http)
@@ -549,7 +551,8 @@ async def test_a_start_is_counted_by_the_first_request_that_may_start_the_contai
 
     def answer(request: httpx.Request) -> httpx.Response:
         seen.append((request.url.path, request.headers.get(START_FENCE_HEADER)))
-        return httpx.Response(200, json={"ok": True})
+        # What the types of these answers need, together.
+        return httpx.Response(200, json={"path": "", "kind": "directory", "available": True})
 
     def http() -> httpx.AsyncClient:
         return httpx.AsyncClient(transport=httpx.MockTransport(answer))

@@ -13,6 +13,7 @@ is why these are tests and not a comment.
 from __future__ import annotations
 
 import asyncio
+import json
 import re
 from contextlib import AsyncExitStack
 from types import SimpleNamespace
@@ -263,6 +264,9 @@ async def test_idle_sweep_expires_missed_removals_but_keeps_active_requests(
         assert not sandbox_manager_routing._PROBE_CACHE
 
 
+_FOLDER = {"path": "", "kind": "directory", "entries": []}
+
+
 class _SilentManager:
     """A sandbox manager on a loopback port. Requests to ``route`` end only once ``answer`` is set."""
 
@@ -282,7 +286,9 @@ class _SilentManager:
                     self.open += 1
                     await self.answer.wait()
                     self.open -= 1
-                writer.write(b"HTTP/1.1 200 OK\r\ncontent-length: 2\r\n\r\n{}")
+                body = json.dumps(_FOLDER).encode()
+                writer.write(b"HTTP/1.1 200 OK\r\ncontent-length: %d\r\n\r\n" % len(body))
+                writer.write(body)
                 await writer.drain()
         except (asyncio.IncompleteReadError, ConnectionError):
             return
@@ -323,7 +329,7 @@ async def test_a_chats_waiting_reads_leave_connections_for_every_other_call(
                 read.cancel()
             await asyncio.gather(*reads, return_exceptions=True)
             manager.answer.set()
-            assert await client.files("athr_one", "") == {}
+            assert await client.files("athr_one", "") == _FOLDER
         finally:
             manager.answer.set()
             for read in reads:

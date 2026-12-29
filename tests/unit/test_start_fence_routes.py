@@ -55,6 +55,9 @@ _CALLS: dict[str, Callable[[SandboxManagerClient], Awaitable[Any]]] = {
     "resume_settled_terminals": lambda host: host.resume_settled_terminals(_CHAT, **_JOB),
 }
 
+#: What the types of the answers need, together.
+_ANSWER = {"path": "", "kind": "file", "size": 0, "images": [], "available": True}
+
 
 @pytest.fixture(scope="module")
 def host_routes() -> list[APIRoute]:
@@ -82,7 +85,7 @@ async def test_a_request_counts_a_start_where_its_route_on_the_host_takes_the_fe
 
     def answer(request: httpx.Request) -> httpx.Response:
         sent.append(request)
-        return httpx.Response(200, json={"ok": True})
+        return httpx.Response(200, json=_ANSWER)
 
     def http() -> httpx.AsyncClient:
         return httpx.AsyncClient(transport=httpx.MockTransport(answer))
