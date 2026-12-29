@@ -317,8 +317,8 @@ a runner) and the modules several packages share, such as `claimed_job.py`,
 
 | Top-level modules | Own |
 |---|---|
-| `drivers`, `driver_errors`, `harness_event`, `line_guard`, `native_process_input` | The Driver, Session and Turn contract, its errors and stream items, and a CLI's stdin |
-| `resident_transport`, `resident_launch_config`, `resident_probe`, `session_lifecycle` | Live CLI processes in retained containers, and how each is launched and reused |
+| `drivers`, `driver_errors`, `harness_event`, `reply_preview`, `unreadable_fields`, `line_guard`, `cli_connection`, `native_process_input` | The Driver, Session and Turn contract, its errors and stream items, what a CLI is connected to, and its stdin |
+| `resident_transport`, `launch_record`, `resident_launch_config`, `resident_probe`, `session_lifecycle` | Live CLI processes in retained containers, and how each is launched and reused |
 | `claimed_job`, `control_plane_client`, `event_sender`, `question_change_signals` | A turn's claim, its worker HTTP calls and its event uploads |
 | `sandbox_manager_client`, `refused_call`, `sandbox_manager_profiling_policy`, `operation_call`, `measurement_delivery` | The runner's client for the Sandbox Manager, the manager's answer when it declines a call, its copy of the profiling policy, and call measurements and their delivery |
 | `runtime_downloads`, `runtime_images`, `runtime_probe`, `runtime_probe_model`, `runtime_qualification` | Agent CLI versions downloaded on demand and their checks, and the Kata proof |
@@ -446,7 +446,6 @@ packages by itself:
 |---|---|
 | `base.py` | Adapter contracts, capabilities, MCP configuration, and runtime errors |
 | `events.py` | Normalized event vocabulary and bounded payload helpers |
-| `preview.py` | Partial-reply preview batching |
 | `member_launch.py` | The steps one CLI adds to a member's launch, with a CLI-free default |
 | `claude/` | Claude Code: its launch and event parsing (`adapter`), live session (`session`), background tasks (`background`), plugins (`plugins`), and member config, launch steps and native Fork (`member`) |
 | `codex/` | Codex: its app-server launch (`adapter`), notification readings (`app_server`), live session (`session`), MCP relay policy (`mcp`), plugins (`plugins`), and member home, launch steps and Fork recovery (`member`) |
@@ -460,10 +459,10 @@ packages by itself:
 classes the sessions share. `resident_transport.py` opens member processes and
 journals native Forks without branching on the CLI: each CLI's `member` module
 defines its launch steps (member config or private home, trusted helpers,
-plugin installer, where platform instructions go, and Claude's commit
-attribution), and the factory calls them. Only native Fork still branches on
-the CLI. `member_setup/member_homes.py` holds the private provider homes of
-Codex, OpenCode and Kilo members.
+plugin installer, where platform instructions go, Claude's commit
+attribution, and how a native Fork is made), and the factory calls them.
+`member_setup/member_homes.py` holds the private provider homes of Codex,
+OpenCode and Kilo members.
 
 Callers import `cloud_agent_host.runtimes`, which exports the public dialect
 API; sessions, `live` and the `member` and `cli` modules build on `drivers.py`, so

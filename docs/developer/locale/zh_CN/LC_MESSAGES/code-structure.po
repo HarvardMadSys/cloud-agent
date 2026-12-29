@@ -1138,20 +1138,21 @@ msgstr "负责的内容"
 
 #: ../developer/code-structure.md
 msgid ""
-"`drivers`, `driver_errors`, `harness_event`, `line_guard`, "
+"`drivers`, `driver_errors`, `harness_event`, `reply_preview`, "
+"`unreadable_fields`, `line_guard`, `cli_connection`, "
 "`native_process_input`"
 msgstr ""
 
 #: ../developer/code-structure.md
 msgid ""
-"The Driver, Session and Turn contract, its errors and stream items, and a"
-" CLI's stdin"
-msgstr "Driver、Session 和 Turn 契约，它的错误和流条目，以及 CLI 的 stdin"
+"The Driver, Session and Turn contract, its errors and stream items, what "
+"a CLI is connected to, and its stdin"
+msgstr "Driver、Session 和 Turn 契约，它的错误和流条目，CLI 连接的模型和 MCP 服务器，以及 CLI 的 stdin"
 
 #: ../developer/code-structure.md
 msgid ""
-"`resident_transport`, `resident_launch_config`, `resident_probe`, "
-"`session_lifecycle`"
+"`resident_transport`, `launch_record`, `resident_launch_config`, "
+"`resident_probe`, `session_lifecycle`"
 msgstr ""
 
 #: ../developer/code-structure.md
@@ -1549,14 +1550,6 @@ msgid "Normalized event vocabulary and bounded payload helpers"
 msgstr "统一的事件类型，以及控制数据大小的辅助函数"
 
 #: ../developer/code-structure.md
-msgid "`preview.py`"
-msgstr ""
-
-#: ../developer/code-structure.md
-msgid "Partial-reply preview batching"
-msgstr "把部分回复攒成批次做预览"
-
-#: ../developer/code-structure.md
 msgid "`member_launch.py`"
 msgstr ""
 
@@ -1653,15 +1646,15 @@ msgid ""
 "processes and journals native Forks without branching on the CLI: each "
 "CLI's `member` module defines its launch steps (member config or private "
 "home, trusted helpers, plugin installer, where platform instructions go, "
-"and Claude's commit attribution), and the factory calls them. Only native"
-" Fork still branches on the CLI. `member_setup/member_homes.py` holds the"
-" private provider homes of Codex, OpenCode and Kilo members."
+"Claude's commit attribution, and how a native Fork is made), and the "
+"factory calls them. `member_setup/member_homes.py` holds the private "
+"provider homes of Codex, OpenCode and Kilo members."
 msgstr ""
 "`drivers.py` 存放通用的 Driver、Session 和 Turn "
 "契约，以及各会话共用的基类。`resident_transport.py` 启动成员进程并记录原生 Fork，不按 CLI 分支：每个 CLI 的"
-" `member` 模块定义自己的启动步骤（成员配置或私有 home、可信辅助程序、插件安装器、平台指令放在哪里，以及 Claude "
-"的提交署名），由工厂调用。只有原生 Fork 仍按 CLI 分支。`member_setup/member_homes.py` 存放 "
-"Codex、OpenCode 和 Kilo 成员的私有服务商 home。"
+" `member` 模块定义自己的启动步骤（成员配置或私有 home、可信辅助程序、插件安装器、平台指令放在哪里、Claude "
+"的提交署名，以及怎样创建原生 Fork），由工厂调用。`member_setup/member_homes.py` 存放 Codex、OpenCode 和 Kilo "
+"成员的私有服务商 home。"
 
 #: ../developer/code-structure.md:247
 msgid ""
