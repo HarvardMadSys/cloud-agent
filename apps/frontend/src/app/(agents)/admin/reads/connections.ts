@@ -65,6 +65,12 @@ export const savedConnections = adminKept(
   },
 );
 
+/** Every saved server setup, ready or not, and what uses it. */
+export const computeSetups = adminKept('setups', async (signal) => {
+  const { setups } = await getComputeSetups(signal);
+  return setups;
+});
+
 /** {@link ServerChoices} alone, for the page that adds a server. */
 export const serverChoices = adminKept('server-choices', async (signal): Promise<ServerChoices> => {
   const [catalog, { connections }] = await Promise.all([

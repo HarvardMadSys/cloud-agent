@@ -50,7 +50,7 @@
       var(--ui-shadow-xs);
   }
 
-  .ui-input.ui-input-around:has(input[aria-invalid='true']) {
+  .ui-input.ui-input-around:has([aria-invalid='true']) {
     border-color: rgb(var(--ui-status-error));
   }
 
@@ -78,7 +78,7 @@
   }
 
   .ui-quiet-fields .ui-input[aria-invalid='true'],
-  .ui-quiet-fields .ui-input.ui-input-around:has(input[aria-invalid='true']) {
+  .ui-quiet-fields .ui-input.ui-input-around:has([aria-invalid='true']) {
     border-color: rgb(var(--ui-status-error));
   }
 
