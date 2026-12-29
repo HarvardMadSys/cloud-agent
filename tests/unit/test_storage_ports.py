@@ -91,7 +91,6 @@ PORTS_TO_FOLD = {
     "source_control",
     "ssh_servers",
     "subscription_logins",
-    "subscription_models",
 }
 
 #: Ports that stay, because storage is one of several implementations: the
@@ -106,10 +105,6 @@ PARTS_OF_LISTED_PORTS = {"AdminSandboxInventory", "EnvironmentExecutionRepositor
 #: Packages above storage that the imports do not show to be: ``metrics`` does not
 #: import it yet, and storage still imports ``goals.models``.
 ALSO_ABOVE_STORAGE = {"goals", "metrics"}
-
-#: Protocols that stood in for a port before ``Storage`` did. Remove an entry
-#: with its Protocol; add none.
-PROTOCOLS_TO_REMOVE = {("api/config.py", "ModelPreferenceReader")}
 
 #: Shared vocabulary beside the ports, with no Protocol of its own.
 NOT_PORTS = {"__init__.py", "errors.py"}
@@ -273,13 +268,10 @@ def test_callers_above_storage_take_the_assembly() -> None:
         if path.relative_to(PRODUCTION).parts[0] in above
         for name in _stand_ins(path.read_text(encoding="utf-8"), folded)
     }
-    added = sorted(declared - PROTOCOLS_TO_REMOVE)
-    assert not added, (
-        f"{added}: take Storage from cloud_agent.storage.assembly and call "
+    assert not declared, (
+        f"{sorted(declared)}: take Storage from cloud_agent.storage.assembly and call "
         "store.<capability>.<method>, as api/teams.py does"
     )
-    gone = sorted(PROTOCOLS_TO_REMOVE - declared)
-    assert not gone, f"{gone} are gone; remove them from PROTOCOLS_TO_REMOVE"
 
 
 def test_the_packages_above_storage_are_found() -> None:

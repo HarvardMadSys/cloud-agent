@@ -120,7 +120,6 @@ if TYPE_CHECKING:
         SourceControlRepository,
         SshServerRepository,
         SubscriptionLoginRepository,
-        SubscriptionModelRepository,
     )
     from cloud_agent.ports.admin_queries import (
         AdminConversationQueries,
@@ -220,9 +219,7 @@ class Storage:
         self.subscription_logins: SubscriptionLoginRepository = PostgresSubscriptionLoginRepository(
             pool
         )
-        self.subscription_models: SubscriptionModelRepository = PostgresSubscriptionModelRepository(
-            pool
-        )
+        self.subscription_models = PostgresSubscriptionModelRepository(pool)
 
     def _admin_read_models(self, pool: asyncpg.Pool) -> None:
         """The admin read models, and the read behind the private metrics endpoint."""
