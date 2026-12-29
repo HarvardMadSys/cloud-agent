@@ -74,4 +74,5 @@ class TrajectoryReader:
             output = content.output if record.output is None else record.output
             content = replace(content, output=output, data=data)
         held.contents[record.no] = content
-        held.spans[record.no] = apply(span, record, seq)
+        # Where a span's records stand is not told on a page, so it is not kept here either.
+        held.spans[record.no] = replace(apply(span, record, seq), opened=0, ended=None)

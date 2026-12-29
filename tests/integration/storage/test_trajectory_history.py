@@ -92,14 +92,13 @@ async def _expect(pool: Any, reader: TrajectoryReader, attempt_id: int) -> None:
     for no, span in fold(log).items():
         if span.kind in NOT_TOLD:
             continue
-        # Where its records stand is not told.
         spans[no] = replace(span, opened=0, ended=None)
         said[no] = told[no]
         ended = next((r for at, r in log if at == span.ended), None)
         if span.kind == "event" and getattr(ended, "output", None) is None:
             said[no] = replace(told[no], output=None)
     held = reader.attempts[attempt_id]
-    assert {no: replace(span, opened=0, ended=None) for no, span in held.spans.items()} == spans
+    assert held.spans == spans
     assert held.contents == said
 
 
