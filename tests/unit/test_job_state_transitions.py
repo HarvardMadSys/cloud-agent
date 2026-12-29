@@ -26,14 +26,10 @@ UNFINISHED = frozenset({QUEUED, RUNNING})
 #: ``(module, anchor, from states, to states)`` for every statement that
 #: writes ``state``. An anchor with several statements is listed once each.
 SITES = (
-    # Each of these is ``WHERE ... state = 'queued'``.
+    # ``WHERE ... state = 'queued'``: every end of a turn that waits, but for a goal's round that
+    # is withdrawn, whose statement writes the conversation too.
+    (LEDGER, "_end_queued", {QUEUED}, {CANCELLED, FAILED}),
     (LEDGER, "_withdraw_rounds", {QUEUED}, {CANCELLED}),
-    (LEDGER, "_fail_without_context", {QUEUED}, {FAILED}),
-    (LEDGER, "_fail_discontinuous", {QUEUED}, {FAILED}),
-    (LEDGER, "_cancel_with_chats", {QUEUED}, {CANCELLED}),
-    (LEDGER, "_cancel_with_access", {QUEUED}, {CANCELLED}),
-    # ``request_cancel`` cancels a queued turn; a running one is only flagged.
-    (LEDGER, "_stop_in_queue", {QUEUED}, {CANCELLED}),
     # The claim selects a claimable, that is queued, turn.
     (CLAIMS, "_start_attempt", {QUEUED}, {RUNNING}),
     # ``WHERE ... state = 'running'``: back to the queue, or cancelled.

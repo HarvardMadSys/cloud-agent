@@ -85,11 +85,14 @@ from cloud_agent.domain.turn_endings import (
     Reached,
     RunningTurn,
     SettledOutcome,
+    called_off,
+    context_found_lost,
+    context_lost,
     finished,
     handed_back,
     how_far,
     lease_expired,
-    not_run_because,
+    stopped_in_queue,
     wait_before_retry,
 )
 from cloud_agent.logging_utils import get_logger
@@ -307,9 +310,13 @@ async def end_turns(conn: Any, cause: Finished | QueuedCause) -> Ended | list[Ch
         case StoppedInQueue():
             return await _stop_in_queue(conn, cause)
         case ChatsDeleted():
-            return await _cancel_with_chats(conn, cause)
+            # Claims read the tombstone only for an automatic round, so any other queued turn
+            # has to end here.
+            return await _end_queued(
+                conn, called_off(), "thread_id = ANY($1::text[])", cause.thread_ids
+            )
         case AccessEnded():
-            return await _cancel_with_access(conn, cause)
+            return await _end_queued(conn, called_off(), "user_id = $1", cause.user_id)
         case RoundsWithdrawn():
             return await _withdraw_rounds(conn, cause)
         case ContextLost():
@@ -674,7 +681,7 @@ async def _hand_back(conn: Any, cause: HandedBack) -> Ended | None:
         failed = await _fail_turns_behind(conn, ending, job_id=job_id, thread_id=thread_id)
         if this_failed and not failed:
             # An owner's message stops the goal too, as one that failed behind it would have.
-            await _pause_goal_without_context(conn, ContextLost(thread_id, ending.chat_ends))
+            await _pause_goals(conn, context_lost(ending.chat_ends), [thread_id])
     if current and ending.state == CANCELLED:
         await _tell_goal(conn, ending, job_id=job_id, thread_id=thread_id)
         if ending.chat_ends is None:
@@ -883,45 +890,35 @@ async def _lose_member_context(
 # -- turns that wait in the queue ---------------------------------------------
 
 
+async def _end_queued(conn: Any, ending: Ending, which: str, *args: Any) -> list[ChangedTurn]:
+    """End the queued turns that the condition ``which`` over ``args`` finds."""
+    state, detail, terminals_left = (f"${len(args) + place}" for place in (1, 2, 3))
+    # A queued turn has no detail, no Stop and no terminals to resume that this could overwrite.
+    rows = await conn.fetch(
+        f"""
+        UPDATE agent_jobs
+        SET state = {state}, detail = {detail}, cancel_requested = ({state} = 'cancelled'),
+            terminal_resume_pending = {terminals_left}, updated_at = NOW()
+        WHERE {which} AND state = 'queued'
+        RETURNING id, thread_id
+        """,
+        *args,
+        ending.state,
+        ending.detail,
+        ending.terminals_left,
+    )
+    return [ChangedTurn(row["id"], row["thread_id"], ending.state) for row in rows]
+
+
 async def _stop_in_queue(conn: Any, cause: StoppedInQueue) -> list[ChangedTurn]:
     job_id, thread_id = cause.job_id, cause.thread_id
-    await conn.execute(
-        "UPDATE agent_jobs SET state = 'cancelled', cancel_requested = TRUE, "
-        "terminal_resume_pending = TRUE, updated_at = NOW() WHERE id = $1",
-        job_id,
-    )
-    # An automatic round's goal stops in the same transaction.
+    ending = stopped_in_queue()
+    ended = await _end_queued(conn, ending, "id = $1", job_id)
+    # No wakeup waits for the turn any more: the caller's Stop has voided them all.
     await goal_after_terminal(
-        conn,
-        job_id=job_id,
-        thread_id=thread_id,
-        state=CANCELLED,
-        detail="the automatic round was cancelled before it ran",
+        conn, job_id=job_id, thread_id=thread_id, state=ending.state, detail=ending.goal_detail
     )
-    failed = await _fail_discontinuous(conn, ContextFoundLost(job_id))
-    return [ChangedTurn(job_id, thread_id, CANCELLED), *failed]
-
-
-async def _cancel_with_chats(conn: Any, cause: ChatsDeleted) -> list[ChangedTurn]:
-    # Claims read the tombstone only for an automatic round, so any other queued turn
-    # is cancelled here.
-    rows = await conn.fetch(
-        "UPDATE agent_jobs SET state = 'cancelled', cancel_requested = TRUE, "
-        "terminal_resume_pending = TRUE, updated_at = NOW() "
-        "WHERE thread_id = ANY($1::text[]) AND state = 'queued' RETURNING id, thread_id",
-        cause.thread_ids,
-    )
-    return [ChangedTurn(row["id"], row["thread_id"], CANCELLED) for row in rows]
-
-
-async def _cancel_with_access(conn: Any, cause: AccessEnded) -> list[ChangedTurn]:
-    rows = await conn.fetch(
-        "UPDATE agent_jobs SET state = 'cancelled', cancel_requested = TRUE, "
-        "terminal_resume_pending = TRUE, updated_at = NOW() "
-        "WHERE user_id = $1 AND state = 'queued' RETURNING id, thread_id",
-        cause.user_id,
-    )
-    return [ChangedTurn(row["id"], row["thread_id"], CANCELLED) for row in rows]
+    return [*ended, *await _fail_turns_behind(conn, ending, job_id=job_id, thread_id=thread_id)]
 
 
 async def _withdraw_rounds(conn: Any, cause: RoundsWithdrawn) -> list[ChangedTurn]:
@@ -931,12 +928,13 @@ async def _withdraw_rounds(conn: Any, cause: RoundsWithdrawn) -> list[ChangedTur
     ``cancelled`` as one, and pauses a waiting queue for it, so the withdrawn round's ending is
     recorded here as already acted on.
     """
+    ending = called_off()
     rows = await conn.fetch(
         """
         WITH withdrawn AS (
             UPDATE agent_jobs
-            SET state = 'cancelled', cancel_requested = TRUE,
-                terminal_resume_pending = TRUE, updated_at = NOW()
+            SET state = $2, cancel_requested = TRUE,
+                terminal_resume_pending = $3, updated_at = NOW()
             WHERE thread_id = ANY($1::text[]) AND state = 'queued' AND turn_source = 'goal'
             RETURNING id, thread_id, turn_no
         ), acted_on AS (
@@ -953,8 +951,10 @@ async def _withdraw_rounds(conn: Any, cause: RoundsWithdrawn) -> list[ChangedTur
         SELECT id, thread_id FROM withdrawn
         """,
         cause.thread_ids,
+        ending.state,
+        ending.terminals_left,
     )
-    return [ChangedTurn(row["id"], row["thread_id"], CANCELLED) for row in rows]
+    return [ChangedTurn(row["id"], row["thread_id"], ending.state) for row in rows]
 
 
 async def _fail_without_context(conn: Any, cause: ContextLost) -> list[ChangedTurn]:
@@ -963,28 +963,16 @@ async def _fail_without_context(conn: Any, cause: ContextLost) -> list[ChangedTu
     A round that failed in the queue asks for no other, so the goal would stay active with nothing
     to run.
     """
-    failed = await conn.fetch(
-        """
-        UPDATE agent_jobs
-        SET state = 'failed', detail = $2, updated_at = NOW()
-        WHERE thread_id = $1 AND state = 'queued'
-        RETURNING id
-        """,
-        cause.thread_id,
-        not_run_because(cause.why),
-    )
+    ending = context_lost(cause.why)
+    failed = await _end_queued(conn, ending, "thread_id = $1", cause.thread_id)
     if failed:
-        await _pause_goal_without_context(conn, cause)
-    return [ChangedTurn(row["id"], cause.thread_id, FAILED) for row in failed]
+        await _pause_goals(conn, ending, [cause.thread_id])
+    return failed
 
 
-async def _pause_goal_without_context(conn: Any, cause: ContextLost) -> None:
-    await conn.execute(
-        PAUSE_GOALS_SQL,
-        [cause.thread_id],
-        "context_lost",
-        f"no round can run because {cause.why}",
-    )
+async def _pause_goals(conn: Any, ending: Ending, thread_ids: Sequence[str]) -> None:
+    """Pause the goals of chats that can run nothing more."""
+    await conn.execute(PAUSE_GOALS_SQL, thread_ids, "context_lost", ending.goal_detail)
 
 
 #: The conversations with a queued turn that cannot keep its native session:
@@ -1020,28 +1008,15 @@ async def _fail_discontinuous(conn: Any, cause: ContextFoundLost) -> list[Change
     )
     if not held:
         return []
-    invalid = await conn.fetch(
-        f"""
-            WITH invalid_threads AS ({_DISCONTINUOUS_THREADS_SQL})
-            UPDATE agent_jobs pending
-            SET state = 'failed',
-                detail = 'not run because the chat''s sandbox was lost',
-                updated_at = NOW()
-            FROM invalid_threads invalid
-            WHERE pending.thread_id = invalid.thread_id
-              AND pending.thread_id = ANY($2::text[])
-              AND pending.state = 'queued'
-            RETURNING pending.id, pending.thread_id
-            """,
+    ending = context_found_lost()
+    failed = await _end_queued(
+        conn,
+        ending,
+        # Asked again, now that the conversations are locked.
+        f"thread_id IN ({_DISCONTINUOUS_THREADS_SQL}) AND thread_id = ANY($2::text[])",
         cause.parent_job_id,
         [row["id"] for row in held],
     )
-    failed_threads = sorted({str(row["thread_id"]) for row in invalid})
-    if failed_threads:
-        await conn.execute(
-            PAUSE_GOALS_SQL,
-            failed_threads,
-            "context_lost",
-            "the conversation's session is gone; it cannot be resumed from a transcript",
-        )
-    return [ChangedTurn(row["id"], row["thread_id"], FAILED) for row in invalid]
+    if failed:
+        await _pause_goals(conn, ending, sorted({turn.thread_id for turn in failed}))
+    return failed
