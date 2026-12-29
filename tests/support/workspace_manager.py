@@ -1,0 +1,194 @@
+"""A Sandbox Manager whose one chat has a real folder for its workspace.
+
+The programs that read and save its files, and Git, run for real. Its history, its environment's
+preparation and its shells are stand-ins.
+"""
+
+from __future__ import annotations
+
+import asyncio
+import io
+import os
+import subprocess
+import tarfile
+from dataclasses import replace
+from types import SimpleNamespace
+from typing import TYPE_CHECKING, Any
+
+from tests.support.control_plane_wire import ControlPlaneWire
+from tests.support.local_sandbox import local_sandbox
+from tests.support.sandbox_manager_stand_ins import (
+    RunningTerminalProcess,
+    SharedSupervisor,
+    manager_app,
+)
+
+from cloud_agent_host.container.retained_backend import RetainedChatBackend
+from cloud_agent_host.manager_api import terminal_manager
+from cloud_agent_host.retained_workspace import ARTIFACTS_RELATIVE
+
+if TYPE_CHECKING:
+    from collections.abc import Callable
+    from pathlib import Path
+
+    import pytest
+
+    from cloud_agent_host.manager_api.context import ManagerContext
+
+CHAT = "athr_source"
+#: The first terminal that is opened.
+SHELL = "term_" + "a" * 18
+#: Every commit is made then, so its id is always the same.
+_THEN = "2026-01-02T03:04:05Z"
+#: The commit that :meth:`WorkspaceManager.fill` makes.
+BASE = "f299748cb47d3eb57aa5cc13edd304de2e3aca08"
+PICTURE = b"\x89PNG\r\n\x1a\n\x00image"
+
+
+def files(*paths: str) -> dict[str, Any]:
+    """Files that a restore changes, as the workspace's history names them."""
+    return {"count": len(paths), "paths": list(paths)}
+
+
+def signs_in_as(runtime_id: str) -> dict[str, Any]:
+    """The sign-in of the chat's one member, to its own CLI."""
+    return {"runtime_id": runtime_id, "slot_id": 0, "thread_id": CHAT}
+
+
+class WorkspaceSupervisor(SharedSupervisor):
+    """A supervisor whose chat can be used until it is given a ``failure``."""
+
+    def __init__(self) -> None:
+        super().__init__()
+        self.failure: Exception | None = None
+        self.history = SimpleNamespace(
+            compare_with_point=self._compare_with_point, restore_point=self._restore_point
+        )
+
+    def _may(self) -> None:
+        if self.failure is not None:
+            raise self.failure
+
+    def operation_opened(self, thread_id: str, **asked: Any):
+        self._may()
+        return super().operation_opened(thread_id, **asked)
+
+    def terminal_opened(self, thread_id: str, **asked: Any):
+        self._may()
+        return super().terminal_opened(thread_id, **asked)
+
+    def status(self, thread_id: str):
+        self._may()
+        return super().status(thread_id)
+
+    @staticmethod
+    def on_sign_in_end(_thread_id: str) -> Callable[[dict[str, Any]], None]:
+        """What is told how the member's sign-in ended."""
+        return lambda _result: None
+
+    def _compare_with_point(self, thread_id: str, point: str) -> dict[str, Any]:
+        self._may()
+        self.calls.append(("compare_with_point", thread_id, point))
+        return {"returns": files(), "changes": files("Über.txt"), "goes": files()}
+
+    def _restore_point(self, thread_id: str, point: str, **asked: Any) -> dict[str, Any]:
+        self._may()
+        self.calls.append(("restore_point", thread_id, point, asked))
+        return {"before": "f" * 16, "returns": files(), "changes": files("Über.txt")}
+
+    def prepare_environment(
+        self, thread_id: str, environment: Any, _preparation: Any, **asked: Any
+    ) -> dict[str, Any]:
+        self._may()
+        self.calls.append(("prepare_environment", thread_id, environment.binding_id, asked))
+        return {"binding_id": environment.binding_id, "ready": True, "steps": []}
+
+
+class WorkspaceManager:
+    """The app, the control plane's client in front of it, and what stands behind it."""
+
+    def __init__(self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+        self.monkeypatch = monkeypatch
+        self.folder = tmp_path / "workspace"
+        self.folder.mkdir()
+        docker, spec, _backend = local_sandbox(tmp_path / "sandbox", self.folder, monkeypatch)
+        self.backend = RetainedChatBackend(docker, replace(spec, thread_id=CHAT))
+        self.shells: list[RunningTerminalProcess] = []
+        monkeypatch.setattr(self.backend, "spawn_terminal", self._spawn_terminal)
+        monkeypatch.setattr(self.backend.manager.files, "export_archive", self._export)
+        # Docker has no container here, for the pushes that ask it.
+        monkeypatch.setattr(self.backend.manager, "inspect", lambda _name: None)
+        # A terminal's id is random.
+        ids = iter("abcdefgh")
+        monkeypatch.setattr(
+            terminal_manager,
+            "secrets",
+            SimpleNamespace(token_urlsafe=lambda size: next(ids) * size),
+        )
+        # Beside it are the receipts of the actions that were run.
+        monkeypatch.setenv("AGENT_HOST_CREDENTIAL_FILE", str(tmp_path / "host" / "credential"))
+        self.supervisor = WorkspaceSupervisor()
+        self.supervisor.workspace_backend = self.backend
+        self.app = manager_app(self.supervisor)
+        self.context.environment_preparation = SimpleNamespace(  # type: ignore[assignment]
+            status=lambda _backend, binding: {"binding_id": binding, "ready": True}
+        )
+        self.wire = ControlPlaneWire(self.app, monkeypatch)
+
+    @property
+    def context(self) -> ManagerContext:
+        """What the app's routers share."""
+        context: ManagerContext = self.app.state.context
+        return context
+
+    def git(self, *args: str) -> str:
+        """What Git prints for a command in the workspace."""
+        return subprocess.run(
+            ["git", "-c", "user.name=Alice", "-c", "user.email=alice@example.com", *args],
+            cwd=self.folder,
+            check=True,
+            capture_output=True,
+            text=True,
+            env={
+                "PATH": "/usr/bin:/bin",
+                "GIT_CONFIG_GLOBAL": "/dev/null",
+                "GIT_AUTHOR_DATE": _THEN,
+                "GIT_COMMITTER_DATE": _THEN,
+            },
+        ).stdout.strip()
+
+    def fill(self) -> None:
+        """Give the workspace :data:`BASE`, which has a text and a picture, and change the text."""
+        self.git("init", "-q", "-b", "main")
+        text, saved = self.folder / "README.md", self.folder / ARTIFACTS_RELATIVE
+        text.write_text("one\n")
+        saved.mkdir()
+        (saved / "plot.png").write_bytes(PICTURE)
+        os.utime(saved / "plot.png", (1_767_000_000, 1_767_000_000))
+        self.git("add", "-A")
+        self.git("commit", "-q", "-m", "First")
+        text.write_text("one\ntwo “2”\n")
+        (self.folder / "api").mkdir()
+        assert self.git("rev-parse", "HEAD") == BASE
+
+    async def shell_ends(self) -> None:
+        """End the program of the first terminal, and wait until the terminal says so."""
+        self.shells[0].kill()
+        async with asyncio.timeout(10):
+            while self.context.terminals.get(CHAT, SHELL).descriptor()["state"] == "running":
+                await asyncio.sleep(0.01)
+
+    def _spawn_terminal(self, _spec: Any, *, rows: int, cols: int) -> RunningTerminalProcess:
+        assert rows > 0 and cols > 0
+        self.shells.append(RunningTerminalProcess())
+        return self.shells[-1]
+
+    @staticmethod
+    def _export(_spec: Any, _path: str, destination: Any, *, max_bytes: int) -> int:
+        """Docker's copy of a workspace that holds one file."""
+        with tarfile.open(fileobj=destination, mode="w") as archive:
+            entry = tarfile.TarInfo("workspace/README.md")
+            entry.size = 4
+            archive.addfile(entry, io.BytesIO(b"one\n"))
+        assert max_bytes > 0
+        return 4

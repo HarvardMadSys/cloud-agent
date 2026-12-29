@@ -192,6 +192,8 @@ Six are not declared:
 | `environment/cancel` | It belongs to `environment/prepare`. It is also a POST whose value is in the query, where a call puts it in the body |
 | `/health` | The control plane and the host's update script read it too. The runner reads one field, and takes an answer that it cannot read for a manager that serves |
 
+The control plane's own requests become calls one group at a time. The refusals of those about a chat's workspace are declared first, in `manager_workspaces`. The control plane acts on three. It still understands two of them from a host that sends the sentence and no code, until every enrolled host is newer. The third has a status of its own.
+
 ### Opening a chat's workspace
 
 `ChatWorkspace.open(job, user)` checks access, finds the host and arms the start fence. The transport takes the fence just before it sends, and only for a call that may start the container, so listing terminals counts no start. Files, Git, terminals, archives and restores use it, and none imports another's private helpers.

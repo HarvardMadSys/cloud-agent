@@ -102,6 +102,7 @@ export function useFleet(filters: SandboxFilters, listed: Listed, onDenied: () =
   );
   return {
     running: running?.sandboxes ?? null,
+    readAtMs: running?.appliedAtMs,
     counts: {
       running: running?.sandboxes.length ?? null,
       stopped: stopped.count,

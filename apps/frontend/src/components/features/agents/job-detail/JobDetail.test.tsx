@@ -357,7 +357,7 @@ describe('JobDetail', () => {
       fireEvent.click(within(git).getByRole('tab', { name: 'review' }));
       const watch = within(git).getByRole('button', { name: 'Watch PR and merge' });
       await act(async () => undefined);
-      expect(watch).toBeDisabled();
+      expect(watch).toHaveAttribute('aria-disabled', 'true');
       fireEvent.click(watch);
       expect(submitThreadMessage).not.toHaveBeenCalled();
       expect(forkAgentJob).not.toHaveBeenCalled();
@@ -379,11 +379,11 @@ describe('JobDetail', () => {
     );
 
     const watch = screen.getByRole('button', { name: 'Watch PR and merge' });
-    expect(watch).toBeDisabled();
+    expect(watch).toHaveAttribute('aria-disabled', 'true');
     fireEvent.click(watch);
     expect(submitThreadMessage).not.toHaveBeenCalled();
     await act(async () => held.resolve(emptyQueue('original-thread', 'ajob_1')));
-    await waitFor(() => expect(watch).toBeEnabled());
+    await waitFor(() => expect(watch).toHaveAttribute('aria-disabled', 'false'));
   });
 
   it.each([
@@ -406,7 +406,7 @@ describe('JobDetail', () => {
     await act(async () => undefined);
 
     const watch = screen.getByRole('button', { name: 'Watch PR and merge' });
-    expect(watch).toBeDisabled();
+    expect(watch).toHaveAttribute('aria-disabled', 'true');
     fireEvent.click(watch);
     expect(submitThreadMessage).not.toHaveBeenCalled();
   });
@@ -439,7 +439,7 @@ describe('JobDetail', () => {
     fireEvent.click(model);
     fireEvent.click(screen.getByRole('option', { name: 'glm-test' }));
     const watch = screen.getByRole('button', { name: 'Watch PR and merge' });
-    await waitFor(() => expect(watch).toBeEnabled());
+    await waitFor(() => expect(watch).toHaveAttribute('aria-disabled', 'false'));
     const initialReads = vi.mocked(getThreadQueue).mock.calls.length;
     fireEvent.click(watch);
 
@@ -447,7 +447,7 @@ describe('JobDetail', () => {
     await waitFor(() =>
       expect(vi.mocked(getThreadQueue).mock.calls.length).toBeGreaterThan(initialReads),
     );
-    expect(watch).toBeDisabled();
+    expect(watch).toHaveAttribute('aria-disabled', 'true');
     expect(box).toHaveValue('Keep this draft for later');
     expect(model).toHaveValue('glm-test');
     expect(screen.queryByRole('region', { name: 'Queued messages' })).not.toBeInTheDocument();
@@ -488,14 +488,14 @@ describe('JobDetail', () => {
       const watch = screen.getByRole('button', { name: 'Watch PR and merge' });
       const initialReads = vi.mocked(getThreadQueue).mock.calls.length;
       expect(initialReads).toBeGreaterThan(0);
-      expect(watch).toBeDisabled();
+      expect(watch).toHaveAttribute('aria-disabled', 'true');
       fireEvent.click(watch);
       expect(submitThreadMessage).not.toHaveBeenCalled();
 
       recovered = true;
       await act(async () => vi.advanceTimersByTimeAsync(IDLE_QUEUE_POLL_MS));
       expect(vi.mocked(getThreadQueue).mock.calls.length).toBeGreaterThan(initialReads);
-      expect(watch).toBeEnabled();
+      expect(watch).toHaveAttribute('aria-disabled', 'false');
       const verifiedReads = vi.mocked(getThreadQueue).mock.calls.length;
       await act(async () => vi.advanceTimersByTimeAsync(IDLE_QUEUE_POLL_MS));
       expect(getThreadQueue).toHaveBeenCalledTimes(verifiedReads);
@@ -526,13 +526,13 @@ describe('JobDetail', () => {
       await act(async () => undefined);
 
       const watch = screen.getByRole('button', { name: 'Watch PR and merge' });
-      expect(watch).toBeDisabled();
+      expect(watch).toHaveAttribute('aria-disabled', 'true');
       const initialReads = vi.mocked(getThreadQueue).mock.calls.length;
       latestJobState = 'succeeded';
       await act(async () => vi.advanceTimersByTimeAsync(IDLE_QUEUE_POLL_MS));
 
       expect(vi.mocked(getThreadQueue).mock.calls.length).toBeGreaterThan(initialReads);
-      expect(watch).toBeEnabled();
+      expect(watch).toHaveAttribute('aria-disabled', 'false');
       expect(submitThreadMessage).not.toHaveBeenCalled();
       const verifiedReads = vi.mocked(getThreadQueue).mock.calls.length;
       await act(async () => vi.advanceTimersByTimeAsync(IDLE_QUEUE_POLL_MS));
@@ -577,13 +577,13 @@ describe('JobDetail', () => {
     const queue = await screen.findByRole('region', { name: 'Queued messages' });
     expect(within(queue).getByText('Update the documentation next')).toBeInTheDocument();
     const watch = screen.getByRole('button', { name: 'Watch PR and merge' });
-    expect(watch).toBeDisabled();
+    expect(watch).toHaveAttribute('aria-disabled', 'true');
     fireEvent.click(watch);
     expect(submitThreadMessage).not.toHaveBeenCalled();
 
     messages = [];
     receiveHint('queue', 'original-thread');
-    await waitFor(() => expect(watch).toBeEnabled());
+    await waitFor(() => expect(watch).toHaveAttribute('aria-disabled', 'false'));
     expect(screen.queryByRole('region', { name: 'Queued messages' })).not.toBeInTheDocument();
     fireEvent.click(watch);
     await waitFor(() =>
@@ -622,7 +622,7 @@ describe('JobDetail', () => {
 
     await screen.findByRole('region', { name: 'Queued messages' });
     const watch = screen.getByRole('button', { name: 'Watch PR and merge' });
-    expect(watch).toBeDisabled();
+    expect(watch).toHaveAttribute('aria-disabled', 'true');
     fireEvent.click(watch);
     expect(submitThreadMessage).not.toHaveBeenCalled();
   });
@@ -671,14 +671,14 @@ describe('JobDetail', () => {
     const watch = screen.getByRole('button', { name: 'Watch PR and merge' });
     fireEvent.click(watch);
     expect(await screen.findByText('Could not start watching')).toBeInTheDocument();
-    expect(watch).toBeEnabled();
+    expect(watch).toHaveAttribute('aria-disabled', 'false');
     expect(box).toHaveValue('Use this spec next');
     expect(model).toHaveValue('glm-test');
     expect(screen.getByText('spec.txt')).toBeInTheDocument();
     fireEvent.click(watch);
     await waitFor(() => expect(submitThreadMessage).toHaveBeenCalledTimes(2));
     await waitFor(() => expect(window.location.pathname).toBe('/ajob_watch'));
-    expect(watch).toBeDisabled();
+    expect(watch).toHaveAttribute('aria-disabled', 'true');
     expect(screen.queryByText('Could not start watching')).not.toBeInTheDocument();
     expect(box).toHaveValue('Use this spec next');
     expect(model).toHaveValue('glm-test');

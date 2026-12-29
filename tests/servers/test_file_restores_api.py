@@ -25,7 +25,8 @@ from cloud_agent.sandbox_manager.sandbox_manager_client import (
     SandboxManagerError,
 )
 from cloud_agent_host.manager_api.models import RestoreRequest
-from cloud_agent_shared.shared_protocol import LOST_RUN_CLEANUP_CAPABILITY, RUNS_NOT_ENDED
+from cloud_agent_shared.contract.manager_workspaces import RUNS_NOT_ENDED
+from cloud_agent_shared.shared_protocol import LOST_RUN_CLEANUP_CAPABILITY
 
 pytestmark = pytest.mark.asyncio
 
@@ -390,11 +391,12 @@ async def test_a_chat_that_lost_its_session_is_told_when_its_run_has_not_ended_y
 ) -> None:
     page.store.advertised_capabilities.add(LOST_RUN_CLEANUP_CAPABILITY)
     page.job["thread_sandbox"]["context_status"] = "lost"
-    for said, type in (
-        (RUNS_NOT_ENDED, "files_in_use"),
-        ("the sandbox has just stopped", "workspace_unavailable"),
+    for said, code, type in (
+        ("this waits for the workspace's runs to end", None, "files_in_use"),
+        ("in other words", RUNS_NOT_ENDED.code, "files_in_use"),
+        ("the sandbox has just stopped", "transition", "workspace_unavailable"),
     ):
-        page.host.answer = SandboxManagerError(409, said)
+        page.host.answer = SandboxManagerError(409, said, code=code)
         refused = await page.restore()
         assert (refused.status_code, _type(refused)) == (409, type)
         assert page.restores.rows == {}
