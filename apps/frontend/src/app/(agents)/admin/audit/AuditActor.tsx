@@ -30,8 +30,8 @@ export function TokenOwner({
 }
 
 /**
- * With `lines` (the Audit log's own column), a named admin token takes a line each for what it is,
- * its name and its owner, and the shared recovery token carries its warning.
+ * With `lines`, a second line says whose a named admin token is, and that no person is attached to
+ * the shared recovery token.
  */
 export function AuditActor({
   actor,
@@ -68,20 +68,15 @@ export function AuditActor({
   }
   return (
     <span title={described.title} className={`min-w-0 break-words ${tone} ${className}`}>
-      {described.token === undefined ? (
-        described.label
-      ) : (
-        <>
-          Admin token<span className="sr-only"> · </span>
-          <span className="block break-all font-medium text-foreground">{described.token}</span>
-          <span className="block text-xs font-normal text-secondary">
-            <span className="sr-only"> · </span>
-            owned by <TokenOwner actor={actor} currentUserId={currentUserId} />
-          </span>
-        </>
+      <span className="block">{described.token ?? described.label}</span>
+      {described.token !== undefined && (
+        <span className="mt-0.5 block text-xs leading-4 text-muted">
+          <span className="sr-only"> · </span>
+          Admin token, owned by <TokenOwner actor={actor} currentUserId={currentUserId} />
+        </span>
       )}
       {described.warning && (
-        <span className="mt-1 block text-xs font-medium text-status-error">
+        <span className="mt-0.5 block text-xs font-normal leading-4">
           <span className="sr-only"> · </span>
           {described.warning}
         </span>

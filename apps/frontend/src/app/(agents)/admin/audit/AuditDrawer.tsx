@@ -1,0 +1,254 @@
+import Link from 'next/link';
+import type { ReactNode } from 'react';
+
+import { listTime } from '@/components/features/admin/list/listTime';
+import { Bone } from '@/components/ui/Bone';
+import { CodeBox } from '@/components/ui/CodeBox';
+import { DATA_TABLE, DATA_TD, DATA_TH } from '@/components/ui/dataTable';
+import { Disclosure } from '@/components/ui/Disclosure';
+import { Drawer } from '@/components/ui/Drawer';
+import { Fact, Facts } from '@/components/ui/Facts';
+import { RetryNotice } from '@/components/ui/RetryNotice';
+import type { AdminAuditLogEntry, HostSettingDefinition } from '@/lib/api/admin';
+import type { ServerName } from '@/lib/api/serverNames';
+
+import { AccountName } from '../accountNames';
+import { useAdminView } from '../adminKept';
+import { auditEntry } from '../reads/audit';
+import { Time, TimeWithUtc } from '../shared';
+import { useAdminRead } from '../useAdminRead';
+import { AuditActor } from './AuditActor';
+import { AuditResult } from './AuditResult';
+import { describeActor, describeRow, recordedChanges } from './describe';
+import { auditHref, type AuditFilters } from './filters';
+
+/** Actors the list shows while Automation is hidden. */
+const PEOPLE = new Set(['admin', 'named_token', 'break_glass']);
+const CODE = 'font-mono text-[13px]';
+
+/** The list held to this one. */
+function Only({ filters, children }: { filters: Partial<AuditFilters>; children: ReactNode }) {
+  return (
+    <Link
+      href={auditHref(filters)}
+      className="ui-focus-ring mt-0.5 block w-fit rounded text-xs leading-4 text-accent hover:underline"
+    >
+      {children}
+    </Link>
+  );
+}
+
+function By({ entry }: { entry: AdminAuditLogEntry }) {
+  const actor = describeActor(entry, null);
+  const account = entry.actor_type === 'admin' || entry.actor_type === 'user';
+  return (
+    <>
+      <AuditActor actor={entry} currentUserId={null} lines />
+      {!account && entry.actor_id && entry.actor_id !== actor.label ? (
+        <span className={`mt-0.5 block text-secondary ${CODE}`}>{entry.actor_id}</span>
+      ) : null}
+      {actor.warning ? (
+        <span className="mt-0.5 block text-status-error">
+          Anyone holding the deployment’s ADMIN_TOKEN could have done this.
+        </span>
+      ) : null}
+      {entry.actor_id ? (
+        <Only filters={{ actor: entry.actor_id, everyone: !PEOPLE.has(entry.actor_type) }}>
+          Show only this actor
+        </Only>
+      ) : null}
+    </>
+  );
+}
+
+type Changes = ReturnType<typeof recordedChanges>;
+
+function ChangeTable({ changes }: { changes: Changes }) {
+  return (
+    <table aria-label="Changes" className={`${DATA_TABLE} mt-4 table-fixed`}>
+      <thead>
+        <tr>
+          {['Changed', 'Before', 'After'].map((label) => (
+            <th key={label} scope="col" className={`${DATA_TH} first:pl-0 last:pr-0`}>
+              {label}
+            </th>
+          ))}
+        </tr>
+      </thead>
+      <tbody className="align-top [overflow-wrap:anywhere]">
+        {changes.map((change, at) => (
+          <tr key={`${at}:${change.field}`}>
+            <th scope="row" className={`${DATA_TD} pl-0 !align-top font-normal`}>
+              {change.field}
+            </th>
+            <td className={`${DATA_TD} !align-top text-secondary`}>{change.before}</td>
+            <td className={`${DATA_TD} pr-0 !align-top`}>{change.after}</td>
+          </tr>
+        ))}
+      </tbody>
+    </table>
+  );
+}
+
+function Details({
+  entry,
+  definitions,
+}: {
+  entry: AdminAuditLogEntry;
+  definitions: HostSettingDefinition[];
+}) {
+  const { target_user_id: subject, target_type: type, target_id: id } = entry;
+  const changes = recordedChanges(entry, definitions);
+  const [change] = changes.length === 1 ? changes : [];
+  return (
+    <>
+      <Facts look="drawer">
+        <Fact label="Result">
+          <AuditResult entry={entry} />
+        </Fact>
+        <Fact label="By">
+          <By entry={entry} />
+        </Fact>
+        {subject ? (
+          <Fact label="User">
+            <AccountName
+              id={subject}
+              recorded={entry.subject_label}
+              deleted={entry.subject_deleted}
+              erased={entry.subject_erased}
+            />
+            <Only filters={{ user: subject }}>Show only this account</Only>
+          </Fact>
+        ) : null}
+        <Fact label="On">
+          <span className={CODE}>
+            {type} {id}
+          </span>
+          {type !== 'account' && type !== 'unknown' ? (
+            <Only filters={{ object: { type, id } }}>Show only this</Only>
+          ) : null}
+        </Fact>
+        {change ? (
+          <>
+            <Fact label="Changed">{change.field}</Fact>
+            <Fact label="Before">{change.before}</Fact>
+            <Fact label="After">{change.after}</Fact>
+          </>
+        ) : null}
+        <Fact label="Note" tone={entry.reason ? 'default' : 'muted'}>
+          {entry.reason || 'None'}
+        </Fact>
+        <Fact label="Address">
+          <span className={CODE}>{entry.admin_ip}</span>
+        </Fact>
+        <Fact label="Action">
+          <span className={CODE}>{entry.action}</span>
+        </Fact>
+        <Fact label="When">
+          <TimeWithUtc value={entry.created_at} />
+        </Fact>
+        <Fact label="Entry">#{entry.id}</Fact>
+      </Facts>
+      {changes.length > 1 ? <ChangeTable changes={changes} /> : null}
+      {entry.details ? (
+        <Disclosure
+          summary={
+            <>
+              <span className="font-medium text-foreground">As recorded</span>
+              <span className="ml-auto text-xs text-muted">JSON</span>
+            </>
+          }
+          className="border-b border-border/60"
+          summaryClassName="!w-full py-3 text-sm"
+          bodyClassName="pb-3"
+        >
+          <CodeBox label="Details">{JSON.stringify(entry.details, null, 2)}</CodeBox>
+        </Disclosure>
+      ) : null}
+    </>
+  );
+}
+
+function Outline() {
+  return (
+    <div aria-hidden="true">
+      {Array.from({ length: 8 }, (_, row) => (
+        <div key={row} className="flex h-[41px] items-center gap-6 border-b border-border/60">
+          <span className="w-32">
+            <Bone className="h-2.5 w-14" />
+          </span>
+          <Bone className="h-2.5 w-32" />
+        </div>
+      ))}
+    </div>
+  );
+}
+
+interface DrawerProps {
+  id: number;
+  definitions: HostSettingDefinition[];
+  servers: Map<string, ServerName>;
+  onClose: () => void;
+}
+
+/** One entry of the log: who did what to what, and everything that was recorded with it. */
+export function AuditDrawer({
+  id,
+  entry,
+  definitions,
+  servers,
+  onClose,
+  children,
+}: DrawerProps & {
+  entry?: AdminAuditLogEntry | null;
+  /** What stands in the place of an entry that is not here. */
+  children?: ReactNode;
+}) {
+  return (
+    <Drawer
+      title={entry ? describeRow(entry, definitions, servers).what : `Entry #${id}`}
+      description={
+        entry ? <Time value={entry.created_at}>{listTime(entry.created_at)}</Time> : undefined
+      }
+      onClose={onClose}
+      lang="en"
+    >
+      {entry ? <Details entry={entry} definitions={definitions} /> : children}
+    </Drawer>
+  );
+}
+
+/** The entry of a link, read by itself: the list may not have come to it, or a filter hides it. */
+export function LinkedEntry({
+  listed,
+  onDenied,
+  ...props
+}: DrawerProps & {
+  /** The same entry, where the list has it. */
+  listed?: AdminAuditLogEntry;
+  onDenied: () => void;
+}) {
+  const { data, error, retry } = useAdminRead(useAdminView(auditEntry, props.id), 0, onDenied);
+  return (
+    <AuditDrawer {...props} entry={data?.entry ?? listed}>
+      {error !== null ? (
+        <RetryNotice
+          className="text-sm"
+          message="Could not load this entry."
+          detail={error}
+          label="Try again"
+          onRetry={retry}
+        />
+      ) : data ? (
+        <p className="text-sm text-secondary">The log has no entry with this number.</p>
+      ) : (
+        <>
+          <p role="status" className="sr-only">
+            Loading the entry…
+          </p>
+          <Outline />
+        </>
+      )}
+    </AuditDrawer>
+  );
+}

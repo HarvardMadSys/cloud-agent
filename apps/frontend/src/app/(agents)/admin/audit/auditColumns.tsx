@@ -1,0 +1,81 @@
+import { listTime } from '@/components/features/admin/list/listTime';
+import { PHONE_LINE } from '@/components/features/admin/list/listFolds';
+import { RowLine, RowName, type ListColumn } from '@/components/features/admin/list/ListTable';
+import type { AdminAuditLogEntry, HostSettingDefinition } from '@/lib/api/admin';
+import type { ServerName } from '@/lib/api/serverNames';
+
+import { Time } from '../shared';
+import { AuditActor } from './AuditActor';
+import { AuditResult, plainlyDone } from './AuditResult';
+import { describeRow } from './describe';
+
+/** The columns of the Audit log. Keep what this answers: every row is drawn again with another. */
+export function auditColumns({
+  definitions,
+  servers,
+  userId,
+  onOpen,
+}: {
+  definitions: HostSettingDefinition[];
+  servers: Map<string, ServerName>;
+  userId: string | null;
+  onOpen: (entry: AdminAuditLogEntry) => void;
+}): ListColumn<AdminAuditLogEntry>[] {
+  return [
+    {
+      key: 'what',
+      label: 'What',
+      bones: ['w-44', 'w-24'],
+      cell: (entry) => {
+        const { what, target, values } = describeRow(entry, definitions, servers);
+        const detail = [target, values.join(', ')].filter(Boolean).join(' · ');
+        return (
+          <>
+            <RowName onOpen={() => onOpen(entry)}>{what}</RowName>
+            {plainlyDone(entry) ? null : (
+              <RowLine>
+                <AuditResult entry={entry} />
+              </RowLine>
+            )}
+            {detail ? (
+              <RowLine className="truncate">
+                <span title={detail}>{detail}</span>
+              </RowLine>
+            ) : null}
+            <RowLine className={PHONE_LINE}>
+              <AuditActor actor={entry} currentUserId={userId} lines />
+            </RowLine>
+          </>
+        );
+      },
+    },
+    {
+      key: 'by',
+      label: 'By',
+      folds: 'phone',
+      width: 'w-[19%] list-narrow:w-[23%]',
+      bones: ['w-28'],
+      cell: (entry) => <AuditActor actor={entry} currentUserId={userId} lines />,
+    },
+    {
+      key: 'note',
+      label: 'Note',
+      folds: 'phone',
+      width: 'w-[30%] list-narrow:w-[18%]',
+      bones: ['w-20'],
+      cell: (entry) => <span className="text-secondary">{entry.reason}</span>,
+    },
+    {
+      key: 'when',
+      label: 'When',
+      end: true,
+      width: 'w-40 list-phone:w-32',
+      bones: ['w-24'],
+      cell: (entry) => (
+        <Time value={entry.created_at} className="whitespace-nowrap text-muted">
+          {listTime(entry.created_at)}
+        </Time>
+      ),
+    },
+  ];
+}
