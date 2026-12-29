@@ -73,8 +73,12 @@ for (const width of [1440, 390]) {
     const panel = page.getByRole('tabpanel', { name: 'Operations', exact: true });
     await expect(setting(page, 'log_level')).toBeVisible();
     await expect(setting(page, 'pgadmin_url')).toBeVisible();
-    const advanced = panel.locator('summary', { hasText: 'Advanced' });
-    await expect(advanced).toHaveText(/Advanced\s*4 settings/);
+    await expect(panel.getByRole('heading', { name: 'Advanced', exact: true })).toBeVisible();
+    await expect(panel.locator('summary')).toHaveText([
+      /All at default/,
+      /All at default/,
+      /All at default/,
+    ]);
     await expect(setting(page, 'queue_alert_after_s')).toBeHidden();
     await expect(setting(page, 'trust_proxy_headers')).toBeHidden();
     expect(await panel.evaluate((element) => element.scrollWidth <= element.clientWidth)).toBe(
@@ -89,7 +93,7 @@ for (const width of [1440, 390]) {
       .click();
     await expect(setting(page, 'queue_alert_after_s')).toBeFocused();
     await expect(setting(page, 'queue_alert_after_s')).toBeInViewport();
-    await expect(setting(page, 'goals.arm_after_seconds')).toBeVisible();
+    await expect(setting(page, 'goals.arm_after_seconds')).toBeHidden();
     await page.screenshot({ path: testInfo.outputPath('opened.png'), fullPage: true });
   });
 }
