@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import functools
 from typing import TYPE_CHECKING
 
 import asyncpg
@@ -381,7 +382,8 @@ async def test_project_builtin_environment_and_isolated_project_memory_on_postgr
             },
         ],
     )
-    saved_proj_env = await job_store.environments.save_project_environment(
+    save = functools.partial(
+        job_store.environments.save_project_environment,
         "user-env",
         project["id"],
         revision=0,
@@ -409,6 +411,11 @@ async def test_project_builtin_environment_and_isolated_project_memory_on_postgr
             },
         ],
     )
+    saved_proj_env = await save()
+    # Sent again after its answer was lost, the save makes no second version.
+    repeated = await save()
+    assert repeated["environment"]["id"] == saved_proj_env["environment"]["id"]
+    assert repeated["environment"]["revision"] == 1
     assert saved_proj_env["environment"]["revision"] == 1
     assert saved_proj_env["environment"]["project_id"] == project["id"]
     assert saved_proj_env["globals"]["revision"] == 1

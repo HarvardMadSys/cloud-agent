@@ -690,9 +690,13 @@ class HostPoolRepository(Protocol):
         """
         ...
 
-    async def host_settings(self) -> dict[str, Any]:
-        """The runtime settings set for every server, as stored.
+    async def host_settings(self) -> tuple[int, dict[str, Any]]:
+        """The runtime settings set for every server, as stored, and their revision.
 
+        The revision counts every change of a value here or of the server for
+        new sandboxes, whoever makes it. The record of each change holds it. A
+        change whose record could not be written stands and is counted too, so
+        its number is then missing among the records.
         A server's own values win over these, and a setting set nowhere falls
         back to the built-in default. Read through
         ``cloud_agent_shared.host_settings.admin_values``, which drops anything

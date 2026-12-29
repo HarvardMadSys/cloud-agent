@@ -2063,6 +2063,33 @@ msgid ""
 msgstr "先更新控制平面，再更新各主机。旧版控制平面会拒绝已更新主机的资源报告，因此在这期间结束的轮次不会留下工具调用的时间和资源，也不会留下进程记录。轮次本身不受影响。"
 
 #: ../developer/upgrade-notes.md:1065
+msgid "Server settings and compute defaults get a revision"
+msgstr ""
+"服务器设置和计算默认值有了修订号"
+
+#: ../developer/upgrade-notes.md:1067
+msgid ""
+"`0196_configuration_revisions` adds `host_settings_revision` and "
+"`compute_defaults_revision` on `agent_runner_policy` and "
+"`settings_revision` on `agent_runner_hosts`, 0 for every row. The "
+"revision changes only the catalog and waits at most five seconds for each"
+" table's lock. The control plane being replaced serves on it, and what it"
+" saves meanwhile raises none of the three. On each of its database "
+"connections, the first claim of an environment test or prebuild after the"
+" migration can fail once with `InvalidCachedStatementError`, and so can "
+"the step that binds a new compute server to its node. The server asks "
+"again, and the step is tried again from there. The downgrade drops the "
+"columns."
+msgstr ""
+"`0196_configuration_revisions` 在 `agent_runner_policy` 上新增 `host_setti"
+"ngs_revision` 和 `compute_defaults_revision`，在 `agent_runner_hosts` 上新"
+"增 `settings_revision`，每一行都从 0 开始。该修订只改动系统目录，对每张表的"
+"锁最多等待五秒。被替换的控制平面可以在新结构上继续服务，它在此期间保存的内"
+"容不会提高这三个修订号。迁移之后，在它的每个数据库连接上，对环境测试或预构"
+"建的第一次领取可能会以 `InvalidCachedStatementError` 失败一次，把新的计算服"
+"务器绑定到其节点的步骤也是如此。服务器会再次请求，该步骤会从那里重试。降级"
+"会删除这些列。"
+
 msgid "Sign-ups through the sign-in provider have their own limits"
 msgstr "通过登录提供方注册有单独的限制"
 
@@ -2147,13 +2174,13 @@ msgstr "主机上报各循环是否正常"
 
 #: ../developer/upgrade-notes.md:1120
 msgid ""
-"`0196_host_loops` adds the column `agent_runner_hosts.host_loops`, empty "
+"`0197_host_loops` adds the column `agent_runner_hosts.host_loops`, empty "
 "at first. It rewrites no row and waits at most five seconds for the "
 "table's lock. The control plane being replaced serves on it. The "
 "downgrade drops the column, and the next heartbeats fill it again after "
 "another upgrade."
 msgstr ""
-"`0196_host_loops` 新增列 "
+"`0197_host_loops` 新增列 "
 "`agent_runner_hosts.host_loops`，最初为空。它不改写任何行，等待表锁最多五秒。被替换的控制平面可以在该修订上继续提供服务。降级会删除这一列；再次升级后，随后的心跳会重新填入数据。"
 
 #: ../developer/upgrade-notes.md:1125

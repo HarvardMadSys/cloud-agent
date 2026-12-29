@@ -41,6 +41,7 @@ _WRITERS = {
     "insert_audit_row": None,
     "_audit_admin_deletion": None,
     "record_change": 0,
+    "_save_default": None,
 }
 
 #: Writes whose action is computed. Each is checked against what it expands to
@@ -61,7 +62,8 @@ _COMPUTED = {
     ("storage/repositories/audit.py", "insert_audit_row"),  # record_admin_action(action=...)
     ("api/deps.py", "record_admin_action"),  # log_admin_action(action=...)
     # f"agent.compute.{provider_id}_defaults.set", for each of PROVIDER_DEFAULTS
-    ("storage/repositories/compute/profiles.py", "insert_audit_row"),
+    ("storage/repositories/compute/profiles.py", "_save_default"),
+    ("storage/repositories/compute/profiles.py", "insert_audit_row"),  # _save_default(action=...)
     # _audit(request, store, actor, "<name>", ...), see _provided_model_actions
     ("api/admin_operator_models.py", "log_admin_action"),
 }

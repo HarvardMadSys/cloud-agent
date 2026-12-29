@@ -274,6 +274,8 @@ catalog.RUNTIME_CATALOG += (
         reports_goals=True,
         keeps_notes=True,
         command_tools=("run",),
+        exit_code_line=catalog.ExitCodeLine(r"left with ([0-9]+)$", at_end=True),
+        background_commands=catalog.BackgroundCommands(("look",), ("halt",), {"over": "completed"}),
         context_events={"compaction": ("reported", None)},
         context_snapshot=True,
         input_counts="inclusive",
@@ -288,7 +290,11 @@ cli = "made-up"
 #: Asks each owner of a fact in the control plane and the shared package.
 _FACTS = """
 from cloud_agent.application.session_fork import _numbers_to_count
-from cloud_agent.context.command_executions import runtime_command_tools
+from cloud_agent.context.command_executions import (
+    _stated_exit_code,
+    poll_tool_names,
+    runtime_command_tools,
+)
 from cloud_agent.context.context_events import event_capabilities
 from cloud_agent.context.context_request import SNAPSHOT_RUNTIMES
 from cloud_agent.domain.execution_profiles import SHARED_SANDBOX_RUNTIME_PINS
@@ -314,6 +320,8 @@ assert validate_sandbox_plugins(cli, [plugin]) == [plugin]
 assert cli in GOAL_REPORT_RUNTIMES
 assert keeps_native_memory(cli)
 assert runtime_command_tools(cli) == {"run"}
+assert _stated_exit_code(cli, {"content_tail": "it left with 7"}) == 7
+assert {"look", "halt"} <= set(poll_tool_names())
 assert any(
     "('made-up', 'run')" in text for text in vars(command_sql).values() if isinstance(text, str)
 )

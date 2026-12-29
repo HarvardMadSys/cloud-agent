@@ -627,7 +627,8 @@ _PREPARE_REFUSALS: dict[ForkRefusalCode, tuple[str, str]] = {
     "resident_capacity_exhausted": (
         "resident_capacity_exhausted",
         "This task's workspace already has as many chats as it can hold, side chats included. "
-        "Delete a chat that shares the workspace, or start a new task.",
+        "Delete one under Side chats in the workspace panel, or another chat that shares the "
+        "workspace, or start a new task.",
     ),
     "native_context_unavailable": (
         "native_context_unavailable",

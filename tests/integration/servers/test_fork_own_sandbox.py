@@ -277,7 +277,7 @@ async def test_a_fork_of_a_full_workspace_says_what_makes_room(api: Api, host: _
     refused = await _refused(api, job, "one")
 
     assert refused["type"] == "resident_capacity_exhausted"
-    assert "Delete a chat that shares the workspace, or start a new task" in refused["message"]
+    assert "Delete one under Side chats in the workspace panel" in refused["message"]
 
 
 async def test_a_fork_whose_answer_was_lost_is_ended_with_its_sandbox(

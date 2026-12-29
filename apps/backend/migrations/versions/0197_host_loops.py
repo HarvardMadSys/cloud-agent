@@ -9,16 +9,16 @@ The column has a constant default, so adding it rewrites no row. It waits at mos
 plane this release replaces serves on this revision and leaves the column alone. The
 downgrade drops it; the next heartbeats fill it again after an upgrade.
 
-Revision ID: 0196_host_loops
-Revises: 0195_forget_unused_sandbox
+Revision ID: 0197_host_loops
+Revises: 0196_configuration_revisions
 """
 
 from __future__ import annotations
 
 from alembic import op
 
-revision = "0196_host_loops"
-down_revision = "0195_forget_unused_sandbox"
+revision = "0197_host_loops"
+down_revision = "0196_configuration_revisions"
 branch_labels = None
 depends_on = None
 
