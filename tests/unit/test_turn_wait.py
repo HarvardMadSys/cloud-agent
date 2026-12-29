@@ -34,6 +34,9 @@ FREE = WaitServer(
     physical_host="oak",
     sandbox_manager_url="https://runner-a.example",
     removed=False,
+    isolates=True,
+    needs_new_sandbox=True,
+    leaves_restore=False,
     heard_from=True,
     draining=False,
     current=True,
@@ -59,7 +62,6 @@ NEW = WaitingTurn(
     running_turns=0,
     turn_limit=None,
     own_limit=False,
-    needs_new_sandbox=True,
     sandbox_id=None,
     cold=False,
     archives_on=True,
@@ -73,7 +75,8 @@ NEW = WaitingTurn(
 )
 
 #: A later turn, whose sandbox is on one server.
-LATER_TURN = replace(NEW, needs_new_sandbox=False, only_host="runner-a")
+ITS_OWN = replace(FREE, needs_new_sandbox=False)
+LATER_TURN = replace(NEW, only_host="runner-a", servers=[ITS_OWN])
 
 
 def _cause(turn: WaitingTurn) -> TurnWaitCause | None:
@@ -91,7 +94,6 @@ def test_the_first_of_several_causes_is_said():
         running_turns=3,
         turn_limit=3,
         sandbox_busy=True,
-        needs_new_sandbox=True,
         cold=True,
         archives_on=False,
         restore_waits=True,
@@ -99,6 +101,8 @@ def test_the_first_of_several_causes_is_said():
             replace(
                 FREE,
                 removed=True,
+                isolates=False,
+                leaves_restore=True,
                 heard_from=False,
                 draining=True,
                 current=False,
@@ -122,11 +126,13 @@ def test_the_first_of_several_causes_is_said():
         seen.append(_cause(turn))
     for fixed in (
         {"removed": False},
+        {"isolates": True},
         {"heard_from": True},
         {"current": True},
         {"admits_new_sandboxes": True},
         {"draining": False},
         {"ready": True},
+        {"leaves_restore": False},
         {"has_room": True},
         {"slots_used": 3},
     ):
@@ -143,11 +149,13 @@ def test_the_first_of_several_causes_is_said():
         "archives_off",
         "restore_failed",
         "server_removed",
+        "server_without_isolation",
         "server_offline",
         "server_outdated",
         "server_held",
         "server_draining",
         "server_not_ready",
+        "restore_failed",
         "server_short_of_room",
         "server_full",
         "sandbox_busy",
@@ -164,24 +172,76 @@ def test_the_first_of_several_causes_is_said():
     ],
 )
 def test_what_only_a_new_sandbox_needs_keeps_no_turn_from_its_own(keeps: dict[str, Any], cause):
-    server = replace(FREE, **keeps)
-    assert _cause(replace(NEW, servers=[server])) == cause
-    assert _cause(replace(LATER_TURN, servers=[server])) == "unknown"
+    assert _cause(replace(NEW, servers=[replace(FREE, **keeps)])) == cause
+    assert _cause(replace(LATER_TURN, servers=[replace(ITS_OWN, **keeps)])) == "unknown"
 
 
 def test_one_free_server_is_enough():
     full = replace(FREE, host="runner-b", slots_used=4)
     assert why_turn_waits(replace(NEW, servers=[full])) == TurnWait(
-        "server_full", slots_used=4, slots=4
+        "server_full", said_of="every", slots_used=4, slots=4
     )
     assert _cause(replace(NEW, servers=[full, FREE])) == "unknown"
     unmetered = replace(full, slots=None, slots_used=900)
     assert _cause(replace(NEW, servers=[unmetered])) == "unknown"
 
 
+def test_every_server_is_said_only_of_the_same_obstacle():
+    """Otherwise the nearest is named, and only its places are counted."""
+    a_full = replace(FREE, slots_used=4)
+    b_full = replace(a_full, host="runner-b", physical_host=None, slots_used=3, slots=2)
+    paused = replace(FREE, host="runner-c", draining=True)
+
+    assert why_turn_waits(replace(NEW, servers=[a_full, b_full])) == TurnWait(
+        "server_full", said_of="every", slots_used=7, slots=6
+    )
+    nearest = TurnWait(
+        "server_full",
+        said_of="nearest",
+        host="runner-a",
+        physical_host="oak",
+        slots_used=4,
+        slots=4,
+    )
+    assert why_turn_waits(replace(NEW, servers=[paused, a_full, b_full])) == nearest
+    # One that was removed is no server, and one that does not isolate the turn could not run it.
+    for beside in ({"removed": True}, {"isolates": False}):
+        servers = [a_full, replace(paused, **beside)]
+        assert why_turn_waits(replace(NEW, servers=servers)) == TurnWait(
+            "server_full", said_of="every", slots_used=4, slots=4
+        )
+
+
 def test_a_removed_server_is_not_said_of_a_turn_that_any_may_take():
     assert why_turn_waits(replace(NEW, servers=[replace(FREE, removed=True)])) == TurnWait(
-        "server_offline"
+        "server_offline", said_of="every"
+    )
+
+
+def test_no_server_that_isolates_a_turn_is_told_from_none_online():
+    without = replace(FREE, isolates=False)
+    assert why_turn_waits(replace(NEW, servers=[without])) == TurnWait(
+        "server_without_isolation", said_of="every"
+    )
+    away = replace(FREE, host="runner-b", heard_from=False)
+    assert why_turn_waits(replace(NEW, servers=[without, away])) == TurnWait(
+        "server_offline", said_of="every"
+    )
+
+
+def test_a_failed_restore_is_said_of_the_server_that_leaves_the_next_one_to_another():
+    leaves = replace(FREE, leaves_restore=True)
+    turn = replace(NEW, cold=True, sandbox_id="asbx_1")
+    paused = replace(FREE, host="runner-b", draining=True)
+    assert why_turn_waits(replace(turn, servers=[leaves, paused])) == TurnWait(
+        "restore_failed",
+        said_of="nearest",
+        host="runner-a",
+        physical_host="oak",
+        sandbox_id="asbx_1",
+    )
+    assert why_turn_waits(replace(turn, servers=[leaves])) == TurnWait(
+        "restore_failed", said_of="every", sandbox_id="asbx_1"
     )
 
 
@@ -216,9 +276,14 @@ def test_a_turn_that_has_begun_waits_only_for_its_owner_to_sign_in():
 def test_a_cause_about_its_sandbox_names_it(kept: dict[str, Any], cause: TurnWaitCause):
     wait = why_turn_waits(replace(LATER_TURN, sandbox_id="asbx_1", **kept))
     assert wait == TurnWait(cause, sandbox_id="asbx_1", host=kept.get("tried_host"))
-    full = replace(LATER_TURN, sandbox_id="asbx_1", servers=[replace(FREE, slots_used=4)])
+    full = replace(LATER_TURN, sandbox_id="asbx_1", servers=[replace(ITS_OWN, slots_used=4)])
     assert why_turn_waits(full) == TurnWait(
-        "server_full", host="runner-a", physical_host="oak", slots_used=4, slots=4
+        "server_full",
+        said_of="only",
+        host="runner-a",
+        physical_host="oak",
+        slots_used=4,
+        slots=4,
     )
 
 
@@ -281,7 +346,9 @@ async def test_a_server_that_refuses_the_control_plane_is_outdated(monkeypatch):
 
     monkeypatch.setattr(answer, "lately_refused_our_credential", refuses)
     silent = replace(FREE, host="runner-b", heard_from=False)
-    assert await _asked(replace(NEW, servers=[FREE, silent])) == TurnWait("server_outdated")
+    assert await _asked(replace(NEW, servers=[FREE, silent])) == TurnWait(
+        "server_outdated", said_of="nearest", host="runner-a", physical_host="oak"
+    )
     assert asked == [{"host": "runner-a", "sandbox_manager_url": "https://runner-a.example"}]
 
 

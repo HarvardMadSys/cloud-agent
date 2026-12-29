@@ -134,6 +134,7 @@ afterEach(cleanup);
 describe('a task whose newest turn waits', () => {
   const wait: NonNullable<AdminConversationDetail['wait']> = {
     cause: 'server_offline',
+    said_of: 'only',
     host: 'runner-a',
     physical_host: 'oak',
     sandbox_id: null,

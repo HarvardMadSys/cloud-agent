@@ -15,6 +15,7 @@ from cloud_agent.domain.turn_failures import (
 )
 from cloud_agent.domain.turn_wait import (
     TurnWaitCause,  # noqa: TC001 — Pydantic resolves this at runtime.
+    TurnWaitScope,  # noqa: TC001 — Pydantic resolves this at runtime.
 )
 from cloud_agent.schemas.resources import (
     RunResourceSummary,  # noqa: TC001 — Pydantic resolves this at runtime.
@@ -127,13 +128,20 @@ class AdminTurnWait(BaseModel):
 
     cause: TurnWaitCause = Field(
         description=(
-            "The first cause in the order that servers are handed turns. A `server_` cause is about "
-            "`host`, or, without one, about every server that could run the turn. `unknown` when "
-            "nothing that is known keeps it, or that could not be read."
+            "The first cause in the order that servers are handed turns; `said_of` says which "
+            "servers a cause about servers means. `unknown` when nothing that is known keeps it, "
+            "or that could not be read."
+        )
+    )
+    said_of: TurnWaitScope | None = Field(
+        description=(
+            "Which servers the cause is about: `host`, the `only` one that can run the turn; "
+            "`every` one that could; or, where their causes differ, `host`, the `nearest` to "
+            "taking it."
         )
     )
     host: str | None = Field(
-        description="The server it waits for, that gave it back, or that starts it."
+        description="The server it waits for, that starts it, or that had it when it was given back."
     )
     physical_host: str | None = Field(
         description="That server's physical server name, else its ID."
@@ -157,7 +165,7 @@ class AdminTurnWait(BaseModel):
         description="With `handed_back`: when it is offered to a server again, if not yet."
     )
     reason: str | None = Field(
-        description="With `handed_back`: the code of the reason that server gave."
+        description="With `handed_back`: the code of the reason, which a server or the control plane gave."
     )
 
 

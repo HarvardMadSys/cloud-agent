@@ -3512,16 +3512,20 @@ shown:
 1. The server signing key is empty, so no turn starts.
 2. The user may not use agents any more, and the turn will be cancelled.
 3. A server gave the turn back before it began, for example because it had no
-   disk space.
+   disk space, or the control plane did, for example because GitHub gave it no
+   credential.
 4. An earlier turn of the same task has not ended.
 5. The user is at their limit of running turns.
 6. The turn's sandbox is only in its S3 checkpoint, and
-   [archives](#sandbox-archives) are off or the last restore failed.
-7. Its server was removed, is offline, has to be updated, is held by its lease or
-   an operation, takes no new turns, is not ready, is short of storage or memory,
-   or is full. A turn that any server may take shows what keeps the server
-   nearest to taking it.
-8. Its sandbox is being stopped, deleted or copied.
+   [archives](#sandbox-archives) are off or the last restore failed and the next
+   one is not due.
+7. Its server was removed, has no virtual machine isolation for a turn that needs
+   it, is offline, has to be updated, is held by its lease or an operation, takes
+   no new turns, is not ready, is short of storage or memory, or is full. When
+   several servers could run the turn and the same thing keeps all of them from
+   it, the page says so of every server. Otherwise it names the one nearest to
+   taking the turn.
+8. Its sandbox is being stopped, deleted, copied or restored for another chat.
 
 A turn that a server has taken shows that it is starting, that its sandbox is
 being restored, or that its user has to sign in to the agent first. Two causes

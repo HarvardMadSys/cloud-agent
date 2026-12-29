@@ -778,22 +778,24 @@ export interface ApiSchemas {
   };
   /** The one cause a turn that has not begun waits for, and what it is about. */
   AdminTurnWait: {
-    /** The first cause in the order that servers are handed turns. A `server_` cause is about `host`, or, without one, about every server that could run the turn. `unknown` when nothing that is known keeps it, or that could not be read. */
-    cause: 'not_set_up' | 'account_out_of_use' | 'handed_back' | 'earlier_turn' | 'account_limit' | 'server_removed' | 'server_offline' | 'server_outdated' | 'server_held' | 'server_draining' | 'server_not_ready' | 'server_short_of_room' | 'server_full' | 'sandbox_busy' | 'archives_off' | 'restore_failed' | 'sign_in' | 'restoring' | 'starting' | 'unknown';
+    /** The first cause in the order that servers are handed turns; `said_of` says which servers a cause about servers means. `unknown` when nothing that is known keeps it, or that could not be read. */
+    cause: 'not_set_up' | 'account_out_of_use' | 'handed_back' | 'earlier_turn' | 'account_limit' | 'server_removed' | 'server_without_isolation' | 'server_offline' | 'server_outdated' | 'server_held' | 'server_draining' | 'server_not_ready' | 'server_short_of_room' | 'server_full' | 'sandbox_busy' | 'archives_off' | 'restore_failed' | 'sign_in' | 'restoring' | 'starting' | 'unknown';
     /** With `earlier_turn`: that turn. */
     earlier: ApiSchemas['AdminEarlierTurn'] | null;
-    /** The server it waits for, that gave it back, or that starts it. */
+    /** The server it waits for, that starts it, or that had it when it was given back. */
     host: string | null;
     /** With `account_limit`: whether the limit was set for this account alone. */
     own_limit: boolean | null;
     /** That server's physical server name, else its ID. */
     physical_host: string | null;
-    /** With `handed_back`: the code of the reason that server gave. */
+    /** With `handed_back`: the code of the reason, which a server or the control plane gave. */
     reason: string | null;
     /** With `handed_back`: when it is offered to a server again, if not yet. */
     retry_at: string | null;
     /** With `account_limit`: how many turns the account runs. */
     running_turns: number | null;
+    /** Which servers the cause is about: `host`, the `only` one that can run the turn; `every` one that could; or, where their causes differ, `host`, the `nearest` to taking it. */
+    said_of: 'only' | 'every' | 'nearest' | null;
     /** The turn's sandbox, with `sandbox_busy`, `archives_off`, `restore_failed` and `restoring`. */
     sandbox_id: string | null;
     /** With `server_full`: how many slots there are. */

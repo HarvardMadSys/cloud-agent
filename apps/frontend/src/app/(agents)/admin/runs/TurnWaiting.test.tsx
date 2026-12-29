@@ -13,6 +13,7 @@ import { TurnWaiting } from './TurnWaiting';
 const RUN = { user_id: 'user-ada', runtime: 'claude-code' };
 
 const NOTHING: Omit<AdminTurnWait, 'cause'> = {
+  said_of: null,
   host: null,
   physical_host: null,
   sandbox_id: null,
@@ -27,6 +28,9 @@ const NOTHING: Omit<AdminTurnWait, 'cause'> = {
 };
 const ITS_SANDBOX = { sandbox_id: 'asbx_1' };
 const ON_OAK = { host: 'runner-a', physical_host: 'oak' };
+const ONLY_OAK = { ...ON_OAK, said_of: 'only' } as const;
+const NEAREST_OAK = { ...ON_OAK, said_of: 'nearest' } as const;
+const EVERY = { said_of: 'every' } as const;
 
 function line(wait: Partial<AdminTurnWait> & Pick<AdminTurnWait, 'cause'>) {
   render(<TurnWaiting wait={{ ...NOTHING, ...wait }} run={RUN} />);
@@ -71,8 +75,18 @@ describe('why a turn waits', () => {
       [OAK],
     ],
     [
-      { cause: 'handed_back', reason: 'some_new_code', retry_at: '2026-12-29T12:00:30Z' },
-      'A server gave this turn back before it began (some_new_code). It is offered again at Dec 29, 2026',
+      { cause: 'handed_back', ...ON_OAK, reason: 'credential_unavailable' },
+      'The control plane gave this turn back before it began: something the turn needs, such as a credential, was not available. It is offered to the servers again.',
+      [],
+    ],
+    [
+      { cause: 'handed_back', ...ON_OAK, reason: 'some_code', retry_at: '2026-12-29T12:00:30Z' },
+      'This turn was given back before it began (some_code). It is offered again at Dec 29, 2026',
+      [],
+    ],
+    [
+      { cause: 'handed_back', ...ON_OAK },
+      'This turn was given back before it began. It is offered to the servers again.',
       [],
     ],
     [
@@ -86,59 +100,93 @@ describe('why a turn waits', () => {
       ['/admin/runs/job-2'],
     ],
     [
-      { cause: 'server_removed', ...ON_OAK },
+      { cause: 'server_removed', ...ONLY_OAK },
       'Only oak can run this turn, and it was removed. The turn starts if the server is added back.',
       [OAK],
     ],
     [
-      { cause: 'server_offline', ...ON_OAK },
+      { cause: 'server_offline', ...ONLY_OAK },
       'Only oak can run this turn, and it is offline.',
       [OAK],
     ],
-    [{ cause: 'server_offline' }, 'No server that can run this turn is online.', [SERVERS]],
     [
-      { cause: 'server_outdated', ...ON_OAK },
+      { cause: 'server_offline', ...EVERY },
+      'No server that can run this turn is online.',
+      [SERVERS],
+    ],
+    [
+      { cause: 'server_outdated', ...ONLY_OAK },
       'Only oak can run this turn, and it has to be updated first.',
       [OAK],
     ],
     [
-      { cause: 'server_outdated' },
+      { cause: 'server_outdated', ...EVERY },
       'No server that is online runs the current version, which a new sandbox needs.',
       [SERVERS],
     ],
     [
-      { cause: 'server_held' },
+      { cause: 'server_held', ...EVERY },
       'Every server that could run this turn is kept from new turns by its lease or by an operation on it.',
       [SERVERS],
     ],
     [
-      { cause: 'server_draining', ...ON_OAK },
-      'Only oak can run this turn, and it takes no new turns while it is paused, updated or removed.',
+      { cause: 'server_draining', ...ONLY_OAK },
+      'Only oak can run this turn, and it is paused, being updated or being removed.',
       [OAK],
     ],
     [
-      { cause: 'server_not_ready' },
+      { cause: 'server_not_ready', ...EVERY },
       'Every server that could run this turn is not ready yet.',
       [SERVERS],
     ],
     [
-      { cause: 'server_short_of_room' },
+      { cause: 'server_short_of_room', ...EVERY },
       'Every server that could run this turn is short of storage or memory.',
       [SERVERS],
     ],
     [
-      { cause: 'server_full', ...ON_OAK, slots_used: 8, slots: 8 },
+      { cause: 'server_full', ...ONLY_OAK, slots_used: 8, slots: 8 },
       'Only oak can run this turn, and it is full, with 8 of 8 places taken.',
       [OAK],
     ],
     [
-      { cause: 'server_full', slots_used: 24, slots: 24 },
+      { cause: 'server_full', ...EVERY, slots_used: 24, slots: 24 },
       'Every server that could run this turn is full, with 24 of 24 places taken.',
       [SERVERS],
     ],
     [
+      { cause: 'server_full', ...NEAREST_OAK, slots_used: 8, slots: 8 },
+      'No server can take this turn now. The nearest is oak, which is full, with 8 of 8 places taken.',
+      [SERVERS, OAK],
+    ],
+    [
+      { cause: 'server_full', ...ONLY_OAK, slots_used: 11, slots: 10 },
+      'Only oak can run this turn, and it is full, with 11 places taken, and its limit is 10.',
+      [OAK],
+    ],
+    [
+      { cause: 'server_full', ...EVERY, slots_used: 27, slots: 26 },
+      'Every server that could run this turn is full, with 27 places taken, and their limit is 26.',
+      [SERVERS],
+    ],
+    [
+      { cause: 'server_without_isolation', ...ONLY_OAK },
+      'Only oak can run this turn, and it has no virtual machine isolation (Kata), which the turn needs.',
+      [OAK],
+    ],
+    [
+      { cause: 'server_without_isolation', ...EVERY },
+      'This turn needs a server with virtual machine isolation (Kata), and there is none.',
+      [SERVERS],
+    ],
+    [
+      { cause: 'restore_failed', ...NEAREST_OAK, ...ITS_SANDBOX },
+      'No server can take this turn now. The nearest is oak, which failed to restore the sandbox, and waits a while.',
+      [SERVERS, OAK],
+    ],
+    [
       { cause: 'sandbox_busy', ...ITS_SANDBOX },
-      'Its sandbox is being stopped, deleted or copied.',
+      'Its sandbox is being stopped, deleted, copied or restored.',
       [SANDBOX],
     ],
     [
@@ -161,6 +209,34 @@ describe('why a turn waits', () => {
     const shown = line(wait);
     expect(shown).toHaveTextContent(words);
     expect(links(shown)).toEqual(hrefs);
+  });
+
+  it.each<[string, string]>([
+    ['control_plane_unavailable', 'the control plane did not answer it'],
+    ['launch_failed', 'it could not start the turn’s process'],
+    ['sandbox_busy', 'the sandbox was busy'],
+    ['sandbox_checkpoint_invalid', 'it found the sandbox’s checkpoint invalid'],
+    ['sandbox_manager_timeout', 'it did not load the environment’s snapshot in time'],
+    ['sandbox_manager_unavailable', 'its sandbox service did not answer'],
+    ['sandbox_out_of_processes', 'the sandbox had no process left for it'],
+    ['sandbox_restore_failed', 'it could not restore the sandbox'],
+    ['sandbox_stopped', 'the sandbox was not running'],
+    ['source_stopped', 'the download of its repository was stopped'],
+  ])('says what %s means of the server that sent it', (reason, words) => {
+    const shown = line({ cause: 'handed_back', ...ON_OAK, reason });
+    expect(shown).toHaveTextContent(`oak gave this turn back before it began: ${words}.`);
+  });
+
+  it.each<[string, string]>([
+    ['claim_failed', 'it could not prepare the turn for a server'],
+    ['fork_in_progress', 'the task was being forked'],
+    ['host_not_online', 'the server had stopped taking new tasks'],
+  ])('does not blame the server for %s, which the control plane decides', (reason, words) => {
+    const shown = line({ cause: 'handed_back', ...ON_OAK, reason });
+    expect(shown).toHaveTextContent(
+      `The control plane gave this turn back before it began: ${words}.`,
+    );
+    expect(shown).not.toHaveTextContent('oak');
   });
 
   it('names the account, and links to where its limit is set', async () => {

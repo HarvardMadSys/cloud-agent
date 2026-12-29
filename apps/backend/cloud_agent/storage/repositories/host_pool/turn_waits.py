@@ -13,13 +13,18 @@ from cloud_agent.ports.host_pool import HostPoolRepository
 from cloud_agent.storage._sql.compute_admission import host_compute_admission
 from cloud_agent.storage._sql.environment_runs import env_run_blocks_host
 from cloud_agent.storage._sql.host_slots import slots_beside_turns
-from cloud_agent.storage._sql.hosts import TAKES_NEW_SANDBOXES_SQL, host_claim_ceiling
+from cloud_agent.storage._sql.hosts import (
+    SILENT_HOST_GROUP_SQL,
+    TAKES_NEW_SANDBOXES_SQL,
+    host_claim_ceiling,
+)
 from cloud_agent.storage._sql.jobs import (
     WAITING_FOR_SIGN_IN_SQL,
     first_unfinished_turn,
     release_reason_sql,
     runnable_queued_turn,
 )
+from cloud_agent.storage._sql.sandbox import restore_claim_due, restore_host_due
 from cloud_agent.storage._sql.server_names import server_name_sql
 from cloud_agent.storage._sql.turn_caps import effective_running_cap
 from cloud_agent.storage.repositories.host_pool._common import HostPoolBase
@@ -42,7 +47,9 @@ if TYPE_CHECKING:
 _READ_TIMEOUT_S = 5
 
 #: The turn ``$1``, its owner under the deployment's cap ``$2``, and its sandbox. A turn whose
-#: chat lost its sandbox or its context is failed by a sweep, and none is ever handed out.
+#: chat lost its sandbox or its context is failed by a sweep, and none is ever handed out. The
+#: queue's alarm keeps a sandbox at its silent host and waits longer after a failed restore, so
+#: ``may_move`` and ``next_restore_waits`` ask as a claim does.
 _WAITING_TURN_SQL = f"""
     SELECT {_WAITING_COLUMNS_SQL},
            j.state, j.user_id, j.claim_retry_at, g.id AS sandbox_id,
@@ -65,11 +72,15 @@ _WAITING_TURN_SQL = f"""
                g.state IN {sql_list(GroupState.PROVISIONING, GroupState.STARTING, GroupState.RUNNING, GroupState.STOPPED, GroupState.COLD)}
                AND {_CONTINUABLE_CHAT_SQL}
            ) AS sandbox_busy,
+           COALESCE({SILENT_HOST_GROUP_SQL}, FALSE) AS may_move,
+           COALESCE(g.state = {GroupState.COLD.sql}
+                    AND NOT {restore_claim_due("g.restore_attempts", "g.last_activity_at")}, FALSE)
+               AS next_restore_waits,
            {WAITING_FOR_SIGN_IN_SQL} AS waits_for_sign_in,
            COALESCE(g.state = {GroupState.RESTORING.sql}
                     AND g.restore_attempt_id = j.current_attempt_id, FALSE) AS restoring,
-           COALESCE(m.admitted_job_id = j.id, FALSE)
-               OR COALESCE(m.last_settled_job_id = j.id, FALSE) AS begun,
+           -- Kept until the turn ends.
+           COALESCE(m.admitted_job_id = j.id, FALSE) AS begun,
            tried.host_id AS tried_host, tried.reason AS hand_back_reason,
            (SELECT {server_name_sql("h", "h.host")} FROM agent_runner_hosts h
             WHERE h.host = tried.host_id) AS tried_physical_host
@@ -90,10 +101,28 @@ _WAITING_TURN_SQL = f"""
     WHERE j.id = $1
 """
 
-#: The one host that can run the turn ``$3``, or each that may take its sandbox.
+#: Whether host ``h`` leaves the next restore to another, because the last one failed there.
+_LEAVES_RESTORE_SQL = f"""waiting.cold AND NOT {
+    restore_host_due(
+        host="h.host",
+        last_host="waiting.owner",
+        attempts="waiting.restore_attempts",
+        failed_at="waiting.last_activity_at",
+    )
+}"""
+
+#: The hosts, as the turn ``$3`` finds each; only the one that can run it, where there is one. When
+#: its sandbox may move from its silent host (``$6``), another host restores it from its checkpoint
+#: as if it were cold, and its own goes on with it if it returns.
 _ITS_SERVERS_SQL = f"""
-    WITH waiting AS (
-        SELECT {_WAITING_COLUMNS_SQL} {_WAITING_TABLES_SQL} WHERE j.id = $3
+    WITH turn AS (
+        SELECT {_WAITING_COLUMNS_SQL}, g.restore_attempts, g.last_activity_at
+        {_WAITING_TABLES_SQL} WHERE j.id = $3
+    ), waiting AS (
+        SELECT owner, execution_profile, restore_attempts, last_activity_at,
+               CASE WHEN NOT $6::boolean THEN only_host END AS only_host,
+               cold OR $6 AS cold, uncontained AND NOT $6 AS uncontained
+        FROM turn
     )
     SELECT h.host, {server_name_sql("h", "h.host")} AS physical_host,
            h.broker_url AS sandbox_manager_url, h.status, h.slots_total, h.slots_desired,
@@ -105,7 +134,10 @@ _ITS_SERVERS_SQL = f"""
                WHERE er.host = h.host AND {env_run_blocks_host("er")}
            ) AS ready,
            ({_ISOLATES_SQL}) IS TRUE AS isolates,
-           ({_host_may_run()}) IS TRUE AS may_run,
+           ({_host_may_run()} OR ($6 AND h.host = waiting.owner)) IS TRUE AS may_run,
+           waiting.owner IS NULL OR (waiting.cold AND NOT ($6 AND h.host = waiting.owner))
+               AS needs_new_sandbox,
+           {_LEAVES_RESTORE_SQL} AS leaves_restore,
            {TAKES_NEW_SANDBOXES_SQL} AS has_room
     FROM agent_runner_hosts h CROSS JOIN waiting
     WHERE waiting.only_host IS NULL OR h.host = waiting.only_host
@@ -114,9 +146,9 @@ _ITS_SERVERS_SQL = f"""
 
 
 async def _server(conn: Any, row: Any, *, only: bool) -> WaitServer | None:
-    """One host as the turn finds it, or ``None`` for one that never could run it."""
-    # A host of another release could, once it is updated.
-    if not only and not (row["may_run"] or (row["isolates"] and not row["current"])):
+    """One host as the turn finds it, or ``None`` for one that its sandbox does not go to."""
+    # One that does not isolate it, or runs another release, may not either, and is told apart.
+    if not (only or row["may_run"]) and row["isolates"] and row["current"]:
         return None
     removed, heard_from = row["status"] == HOST_DISABLED, row["heard_from"]
     admits_new = admits_turns = False
@@ -127,12 +159,15 @@ async def _server(conn: Any, row: Any, *, only: bool) -> WaitServer | None:
         physical_host=row["physical_host"],
         sandbox_manager_url=row["sandbox_manager_url"],
         removed=removed,
+        isolates=row["isolates"],
+        needs_new_sandbox=row["needs_new_sandbox"],
+        leaves_restore=row["leaves_restore"],
         heard_from=heard_from,
         draining=row["status"] == HOST_DRAINING,
         current=row["current"],
         admits_turns=admits_turns,
         admits_new_sandboxes=admits_new,
-        ready=row["ready"] and (row["may_run"] or not row["current"]),
+        ready=row["ready"],
         has_room=row["has_room"],
         slots_used=row["slots_used"],
         slots=host_claim_ceiling(row["slots_total"], row["slots_desired"]),
@@ -156,6 +191,7 @@ class TurnWaitsMixin(HostPoolBase, HostPoolRepository):
             if row is None:
                 return None
             archives_on, archive_revision = await _archive_requirement(conn)
+            may_move = row["may_move"] and archives_on
             rows = []
             if row["state"] == QUEUED:
                 rows = await conn.fetch(
@@ -165,9 +201,10 @@ class TurnWaitsMixin(HostPoolBase, HostPoolRepository):
                     job_id,
                     archives_on,
                     archive_revision,
+                    may_move,
                     timeout=_READ_TIMEOUT_S,
                 )
-            only_host = row["only_host"]
+            only_host = None if may_move else row["only_host"]
             servers = [await _server(conn, one, only=only_host is not None) for one in rows]
         return WaitingTurn(
             state=row["state"],
@@ -186,11 +223,10 @@ class TurnWaitsMixin(HostPoolBase, HostPoolRepository):
             running_turns=row["running_turns"],
             turn_limit=row["turn_limit"],
             own_limit=row["own_limit"],
-            needs_new_sandbox=row["owner"] is None or row["cold"],
             sandbox_id=row["sandbox_id"],
             cold=row["cold"],
             archives_on=archives_on,
-            restore_waits=row["restore_waits"],
+            restore_waits=row["next_restore_waits"],
             sandbox_busy=row["sandbox_busy"],
             only_host=only_host,
             servers=[server for server in servers if server is not None],

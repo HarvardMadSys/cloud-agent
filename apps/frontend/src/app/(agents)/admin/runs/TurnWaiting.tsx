@@ -47,36 +47,89 @@ function Sandbox({ wait }: Waiting) {
   );
 }
 
-/** Of the one server that can run the turn, or, without one, of all that could. */
-function serverCause(one: string, all: ReactNode) {
-  return function OfServer(of: Waiting) {
-    if (!of.wait.host) return all;
+type ServerCause = Extract<Cause, `server_${string}` | 'restore_failed'>;
+
+/** The places taken; a limit that was lowered can be below them. */
+function places({ slots_used: used, slots, said_of: of }: AdminTurnWait): string {
+  if (used == null || slots == null) return '';
+  if (used <= slots) return `, with ${used} of ${slots} places taken`;
+  return `, with ${used} places taken, and ${of === 'every' ? 'their' : 'its'} limit is ${slots}`;
+}
+
+/** What keeps a server from the turn, said of one server or of every one. */
+const KEEPS: Record<ServerCause, (wait: AdminTurnWait) => string> = {
+  server_removed: () => 'was removed. The turn starts if the server is added back',
+  server_without_isolation: () => 'has no virtual machine isolation (Kata), which the turn needs',
+  server_offline: () => 'is offline',
+  server_outdated: () => 'has to be updated first',
+  server_held: () => 'is kept from new turns by its lease or by an operation on it',
+  server_draining: () => 'is paused, being updated or being removed',
+  server_not_ready: () => 'is not ready yet',
+  restore_failed: () => 'failed to restore the sandbox, and waits a while',
+  server_short_of_room: () => 'is short of storage or memory',
+  server_full: (wait) => `is full${places(wait)}`,
+};
+
+/** What says it better of every server than the words for one. */
+const OF_EVERY: Partial<Record<ServerCause, ReactNode>> = {
+  server_without_isolation: (
+    <>
+      This turn needs a <Servers>server</Servers> with virtual machine isolation (Kata), and there
+      is none.
+    </>
+  ),
+  server_offline: (
+    <>
+      <Servers>No server</Servers> that can run this turn is online.
+    </>
+  ),
+  server_outdated: (
+    <>
+      <Servers>No server</Servers> that is online runs the current version, which a new sandbox
+      needs.
+    </>
+  ),
+};
+
+/** Of the one server that can run the turn, of every one that could, or of the nearest of them. */
+function ofServers(cause: ServerCause) {
+  return function OfServers(of: Waiting) {
+    const keeps = KEEPS[cause](of.wait);
+    if (of.wait.said_of === 'only') {
+      return (
+        <>
+          Only <Server {...of} /> can run this turn, and it {keeps}.
+        </>
+      );
+    }
+    if (of.wait.said_of === 'nearest') {
+      return (
+        <>
+          <Servers>No server</Servers> can take this turn now. The nearest is <Server {...of} />,
+          which {keeps}.
+        </>
+      );
+    }
     return (
-      <>
-        Only <Server {...of} /> can run this turn, and {one}.
-      </>
+      OF_EVERY[cause] ?? (
+        <>
+          <Servers>Every server</Servers> that could run this turn {keeps}.
+        </>
+      )
     );
   };
 }
 
-function every(rest: string): ReactNode {
+const LeavesRestore = ofServers('restore_failed');
+
+function RestoreFailed(of: Waiting) {
+  // One server leaves the next restore to the others, which cannot take it.
+  if (of.wait.said_of === 'nearest') return <LeavesRestore {...of} />;
   return (
     <>
-      <Servers>Every server</Servers> that could run this turn {rest}.
+      The last restore of its <Sandbox {...of} /> failed. The next one waits a while.
     </>
   );
-}
-
-const none = (
-  <>
-    <Servers>No server</Servers> that can run this turn is online.
-  </>
-);
-
-function Full(of: Waiting) {
-  const { slots_used: used, slots } = of.wait;
-  const places = `${used} of ${slots} places taken`;
-  return serverCause(`it is full, with ${places}`, every(`is full, with ${places}`))(of);
 }
 
 function AccountLimit(of: Waiting) {
@@ -109,24 +162,54 @@ function Earlier({ wait }: Waiting) {
   );
 }
 
-/** Why a server gave the turn back; any other reason is shown by its code. */
-const GIVEN_BACK: Record<string, string> = {
-  credential_unavailable: 'a credential it needs was not available',
+/** Why a server gave the turn back, by the code that it sends. */
+const SERVER_GAVE_BACK: Record<string, string> = {
+  control_plane_unavailable: 'the control plane did not answer it',
+  launch_failed: 'it could not start the turn’s process',
+  sandbox_busy: 'the sandbox was busy',
+  sandbox_checkpoint_invalid: 'it found the sandbox’s checkpoint invalid',
   sandbox_disk_full: 'it has no disk space to save the task’s files',
+  sandbox_manager_timeout: 'it did not load the environment’s snapshot in time',
   sandbox_manager_unavailable: 'its sandbox service did not answer',
+  sandbox_out_of_processes: 'the sandbox had no process left for it',
   sandbox_restore_failed: 'it could not restore the sandbox',
+  sandbox_stopped: 'the sandbox was not running',
+  source_stopped: 'the download of its repository was stopped',
 };
 
-function givenBackFor(reason: string): string {
-  const words = GIVEN_BACK[reason];
-  return words ? `: ${words}` : ` (${reason})`;
+/** Why the control plane took the turn back from a server, which did nothing wrong. */
+const CONTROL_PLANE_GAVE_BACK: Record<string, string> = {
+  claim_failed: 'it could not prepare the turn for a server',
+  credential_unavailable: 'something the turn needs, such as a credential, was not available',
+  fork_in_progress: 'the task was being forked',
+  host_not_online: 'the server had stopped taking new tasks',
+};
+
+function GivenBack(of: Waiting) {
+  const reason = of.wait.reason ?? '';
+  const before = 'gave this turn back before it began';
+  if (SERVER_GAVE_BACK[reason]) {
+    return (
+      <>
+        <Server {...of} /> {before}: {SERVER_GAVE_BACK[reason]}.
+      </>
+    );
+  }
+  if (CONTROL_PLANE_GAVE_BACK[reason]) {
+    return (
+      <>
+        The control plane {before}: {CONTROL_PLANE_GAVE_BACK[reason]}.
+      </>
+    );
+  }
+  return <>This turn was given back before it began{reason && ` (${reason})`}.</>;
 }
 
 function HandedBack(of: Waiting) {
-  const { reason, retry_at: until } = of.wait;
+  const { retry_at: until } = of.wait;
   return (
     <>
-      <Server {...of} /> gave this turn back before it began{reason ? givenBackFor(reason) : ''}.{' '}
+      <GivenBack {...of} />{' '}
       {until ? `It is offered again at ${dateTime(until)}.` : 'It is offered to the servers again.'}
     </>
   );
@@ -151,32 +234,18 @@ const WORDS: Record<Exclude<Cause, 'unknown'>, (of: Waiting) => ReactNode> = {
   handed_back: HandedBack,
   earlier_turn: Earlier,
   account_limit: AccountLimit,
-  server_removed: serverCause('it was removed. The turn starts if the server is added back', none),
-  server_offline: serverCause('it is offline', none),
-  server_outdated: serverCause(
-    'it has to be updated first',
-    <>
-      <Servers>No server</Servers> that is online runs the current version, which a new sandbox
-      needs.
-    </>,
-  ),
-  server_held: serverCause(
-    'its lease or an operation on it keeps new turns away',
-    every('is kept from new turns by its lease or by an operation on it'),
-  ),
-  server_draining: serverCause(
-    'it takes no new turns while it is paused, updated or removed',
-    every('is paused, being updated or being removed'),
-  ),
-  server_not_ready: serverCause('it is not ready yet', every('is not ready yet')),
-  server_short_of_room: serverCause(
-    'it is short of storage or memory',
-    every('is short of storage or memory'),
-  ),
-  server_full: Full,
+  server_removed: ofServers('server_removed'),
+  server_without_isolation: ofServers('server_without_isolation'),
+  server_offline: ofServers('server_offline'),
+  server_outdated: ofServers('server_outdated'),
+  server_held: ofServers('server_held'),
+  server_draining: ofServers('server_draining'),
+  server_not_ready: ofServers('server_not_ready'),
+  server_short_of_room: ofServers('server_short_of_room'),
+  server_full: ofServers('server_full'),
   sandbox_busy: (of) => (
     <>
-      Its <Sandbox {...of} /> is being stopped, deleted or copied.
+      Its <Sandbox {...of} /> is being stopped, deleted, copied or restored.
     </>
   ),
   archives_off: (of) => (
@@ -188,11 +257,7 @@ const WORDS: Record<Exclude<Cause, 'unknown'>, (of: Waiting) => ReactNode> = {
       is off.
     </>
   ),
-  restore_failed: (of) => (
-    <>
-      The last restore of its <Sandbox {...of} /> failed. The next one waits a while.
-    </>
-  ),
+  restore_failed: RestoreFailed,
   sign_in: (of) => (
     <>
       <Owner {...of} /> has to sign in to {agentName(of.run.runtime)} first.
@@ -237,7 +302,11 @@ export function TurnWaiting({ wait, run, lead }: Waiting & { lead?: ReactNode })
   );
   if (ORDINARY.has(wait.cause)) {
     return (
-      <p role="group" aria-label="Why it waits" className="text-sm leading-5 text-secondary">
+      <p
+        role="group"
+        aria-label="Why it waits"
+        className="text-sm leading-5 text-secondary [overflow-wrap:anywhere]"
+      >
         {words}
       </p>
     );
@@ -249,7 +318,7 @@ export function TurnWaiting({ wait, run, lead }: Waiting & { lead?: ReactNode })
       className="flex items-start gap-2.5 text-sm leading-5"
     >
       <WarningIcon size={14} className="mt-[3px] shrink-0 text-status-warning" />
-      <p className="min-w-0">{words}</p>
+      <p className="min-w-0 [overflow-wrap:anywhere]">{words}</p>
     </Callout>
   );
 }

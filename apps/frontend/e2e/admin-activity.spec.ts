@@ -412,13 +412,15 @@ test.describe('beside the task list at 1,100px', () => {
 });
 
 test('a turn that waits says why in one line, and leads to what it waits for', async ({ page }) => {
-  let wait: Record<string, unknown> | null = {
+  const full = {
     cause: 'server_full',
+    said_of: 'only',
     host: 'runner-host-a',
     physical_host: 'atlas',
     slots_used: 8,
     slots: 8,
   };
+  let wait: Record<string, unknown> | null = full;
   await page.route('**/api/admin/agent/runs/ajob_failed', (route) =>
     route.fulfill({
       json: {
@@ -441,6 +443,18 @@ test('a turn that waits says why in one line, and leads to what it waits for', a
   await page.getByRole('button', { name: 'Refresh turn' }).click();
   await expect(line).toHaveText('Turn 2 of this task is still running.');
   await expect(line.getByRole('link')).toHaveAttribute('href', '/admin/runs/ajob_2');
+
+  // A name that breaks nowhere, on the narrowest phone.
+  const long = 'atlas'.repeat(12);
+  wait = { ...full, said_of: 'nearest', physical_host: long };
+  await page.getByRole('button', { name: 'Refresh turn' }).click();
+  await expect(line).toHaveText(
+    `No server can take this turn now. The nearest is ${long}, which is full, with 8 of 8 places taken.`,
+  );
+  await page.setViewportSize({ width: 360, height: 760 });
+  expect(await sideways(page)).toBe(0);
+  const { x, width } = (await line.boundingBox())!;
+  expect(x + width).toBeLessThanOrEqual(360);
 
   wait = null;
   await page.getByRole('button', { name: 'Refresh turn' }).click();
@@ -470,7 +484,12 @@ test('the page of a task says the same of its newest turn', async ({ page }) => 
       json: {
         ...task,
         turns: [{ ...turns[0], state: 'queued' }, ...turns.slice(1)],
-        wait: { cause: 'server_offline', host: 'runner-host-a', physical_host: 'atlas' },
+        wait: {
+          cause: 'server_offline',
+          said_of: 'only',
+          host: 'runner-host-a',
+          physical_host: 'atlas',
+        },
       },
     }),
   );

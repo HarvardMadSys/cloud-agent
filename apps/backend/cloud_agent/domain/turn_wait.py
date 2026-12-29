@@ -12,6 +12,9 @@ would not put right comes before a host that is full, as in the queue's alarm
 Two things a host says only as it asks, so its last heartbeat stands in for them: whether its
 storage is short, and its kernels, for which its sandbox runtime does. The limit on restores at once is
 the claim's own and is not told apart here: such a turn waits for a cause that is not known.
+
+Of a turn that several hosts could run, "every" is said only when the same thing is in the way of
+all of them. Otherwise the host nearest to taking it is named, with what keeps it.
 """
 
 from __future__ import annotations
@@ -34,8 +37,9 @@ TurnWaitCause = Literal[
     "handed_back",
     "earlier_turn",
     "account_limit",
-    # Of the one host that can run the turn, or, without one, of all that could.
+    # Of hosts: ``TurnWaitScope`` says of which.
     "server_removed",
+    "server_without_isolation",
     "server_offline",
     "server_outdated",
     "server_held",
@@ -46,6 +50,7 @@ TurnWaitCause = Literal[
     # Its sandbox is being stopped, deleted, copied or restored for another chat.
     "sandbox_busy",
     "archives_off",
+    # The next restore is not due; of one host, that another gets the next try.
     "restore_failed",
     # A host has the turn, and its agent does not have the message yet.
     "sign_in",
@@ -54,14 +59,20 @@ TurnWaitCause = Literal[
     "unknown",
 ]
 
+#: Of which hosts a cause is said: the one that can run the turn, every one that could, or, where
+#: they differ, the one nearest to taking it.
+TurnWaitScope = Literal["only", "every", "nearest"]
+
 #: What can keep a host from a turn, from the farthest from taking it to the nearest.
 _OBSTACLES: tuple[TurnWaitCause, ...] = (
     "server_removed",
+    "server_without_isolation",
     "server_offline",
     "server_outdated",
     "server_held",
     "server_draining",
     "server_not_ready",
+    "restore_failed",
     "server_short_of_room",
     "server_full",
 )
@@ -69,13 +80,19 @@ _OBSTACLES: tuple[TurnWaitCause, ...] = (
 
 @dataclass(frozen=True, slots=True)
 class WaitServer:
-    """What one host says to a waiting turn that it may run."""
+    """What one host says to a waiting turn."""
 
     host: str
     #: The name of its machine, if it reported one.
     physical_host: str | None
     sandbox_manager_url: str | None
     removed: bool
+    #: Whether it isolates a sandbox as the turn asks.
+    isolates: bool
+    #: Whether the turn needs a new sandbox there, for a new chat or for a restore.
+    needs_new_sandbox: bool
+    #: The last restore of the turn's sandbox failed there, and another host gets the next try.
+    leaves_restore: bool
     #: Enrolled, and heard from lately.
     heard_from: bool
     draining: bool
@@ -121,16 +138,14 @@ class WaitingTurn:
     turn_limit: int | None
     #: The limit is the account's own, not the deployment's.
     own_limit: bool
-    #: It starts a new chat, or its sandbox is only in its checkpoint.
-    needs_new_sandbox: bool
     #: ``None`` before its task has a sandbox.
     sandbox_id: str | None
     cold: bool
     archives_on: bool
-    #: A restore failed, and the next one is not due.
+    #: A restore failed, and the next one is not due on any host.
     restore_waits: bool
     sandbox_busy: bool
-    #: The one host that can run it.
+    #: The one host that can run it; ``None`` too once its sandbox may move to another.
     only_host: str | None
     servers: Sequence[WaitServer]
     #: Of a running turn: how far it is.
@@ -144,12 +159,14 @@ class TurnWait:
     """The one cause a turn waits for, and what it is about."""
 
     cause: TurnWaitCause
-    #: The one host it waits for, or that gave it back.
+    #: With a cause that is said of hosts.
+    said_of: TurnWaitScope | None = None
+    #: The one host the cause is about. Without one it is about every host that could run the turn.
     host: str | None = None
     physical_host: str | None = None
     #: Its sandbox, when the cause is about that.
     sandbox_id: str | None = None
-    #: The slots of that host, or of every host that could run the turn.
+    #: The slots of that host, or of all those hosts together.
     slots_used: int | None = None
     slots: int | None = None
     earlier: EarlierTurn | None = None
@@ -163,60 +180,72 @@ class TurnWait:
 UNKNOWN_WAIT = TurnWait("unknown")
 
 
-def _obstacle(server: WaitServer, *, new_sandbox: bool) -> TurnWaitCause | None:
+def _obstacle(server: WaitServer) -> TurnWaitCause | None:
     """The first thing that keeps ``server`` from the turn, or ``None``."""
+    new_sandbox = server.needs_new_sandbox
     admitted = server.admits_new_sandboxes if new_sandbox else server.admits_turns
     in_the_way: dict[TurnWaitCause, bool] = {
         "server_removed": server.removed,
+        "server_without_isolation": not server.isolates,
         "server_offline": not server.heard_from,
         "server_outdated": not server.current,
         "server_held": not admitted,
         "server_draining": server.draining,
         "server_not_ready": not server.ready,
+        "restore_failed": server.leaves_restore,
         "server_short_of_room": new_sandbox and not server.has_room,
         "server_full": server.slots is not None and server.slots_used >= server.slots,
     }
     return next((cause for cause in _OBSTACLES if in_the_way[cause]), None)
 
 
-def _of_one_server(turn: WaitingTurn, host: str) -> TurnWait | None:
-    server = next((one for one in turn.servers if one.host == host), None)
-    if server is None:
-        return TurnWait("server_removed", host=host)
-    cause = _obstacle(server, new_sandbox=turn.needs_new_sandbox)
-    if cause is None:
-        return None
+def _of_server(
+    turn: WaitingTurn, server: WaitServer, cause: TurnWaitCause, said_of: TurnWaitScope
+) -> TurnWait:
     full = cause == "server_full"
     return TurnWait(
         cause,
-        host=host,
+        said_of=said_of,
+        host=server.host,
         physical_host=server.physical_host,
+        sandbox_id=turn.sandbox_id if cause == "restore_failed" else None,
         slots_used=server.slots_used if full else None,
         slots=server.slots if full else None,
     )
 
 
+def _of_one_server(turn: WaitingTurn, host: str) -> TurnWait | None:
+    server = next((one for one in turn.servers if one.host == host), None)
+    if server is None:
+        return TurnWait("server_removed", said_of="only", host=host)
+    cause = _obstacle(server)
+    return None if cause is None else _of_server(turn, server, cause, "only")
+
+
 def _of_any_server(turn: WaitingTurn) -> TurnWait | None:
-    """What keeps every host from the turn: the obstacle of those nearest to taking it."""
-    obstacles = [
-        (server, _obstacle(server, new_sandbox=turn.needs_new_sandbox)) for server in turn.servers
-    ]
-    if any(cause is None for _server, cause in obstacles):
-        return None
-    causes = {cause for _server, cause in obstacles}
-    nearest: TurnWaitCause = next(
-        (cause for cause in reversed(_OBSTACLES) if cause in causes), "server_removed"
-    )
-    if nearest == "server_removed":
-        # No host is left that is not removed: to an administrator, none is online.
-        return TurnWait("server_offline")
-    if nearest != "server_full":
-        return TurnWait(nearest)
-    full = [server for server, cause in obstacles if cause == "server_full"]
+    """What keeps every host from the turn, or ``None`` when one may take it."""
+    kept: list[tuple[WaitServer, TurnWaitCause]] = []
+    for server in turn.servers:
+        cause = _obstacle(server)
+        if cause is None:
+            return None
+        # To an administrator, a removed host is no host.
+        if cause != "server_removed":
+            kept.append((server, cause))
+    could = [(server, cause) for server, cause in kept if cause != "server_without_isolation"]
+    if not could:
+        return TurnWait("server_without_isolation" if kept else "server_offline", said_of="every")
+    nearest = max((cause for _server, cause in could), key=_OBSTACLES.index)
+    servers = [server for server, cause in could if cause == nearest]
+    if len(servers) < len(could):
+        return _of_server(turn, servers[0], nearest, "nearest")
+    full = nearest == "server_full"
     return TurnWait(
-        "server_full",
-        slots_used=sum(server.slots_used for server in full),
-        slots=sum(server.slots or 0 for server in full),
+        nearest,
+        said_of="every",
+        sandbox_id=turn.sandbox_id if nearest == "restore_failed" else None,
+        slots_used=sum(server.slots_used for server in servers) if full else None,
+        slots=sum(server.slots or 0 for server in servers) if full else None,
     )
 
 

@@ -479,6 +479,7 @@ describe('admin run observation', () => {
       detail({ run: run({ state: 'queued' }), attempts: [], wait });
     const wait: AdminRunDetail['wait'] = {
       cause: 'server_offline',
+      said_of: 'only',
       host: 'runner-a',
       physical_host: 'oak',
       sandbox_id: null,
