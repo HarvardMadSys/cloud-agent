@@ -43,11 +43,11 @@ async function serve(page: Page, fleet: { rows: Row[] }) {
       json: { sandboxes: rows, next_cursor: null, total_count: rows.length, observed_at: at(0) },
     });
   });
-  await page.route(/\/api\/admin\/agent\/sandboxes\/[^/?]+(\/history.*)?$/, (route) => {
+  await page.route(/\/api\/admin\/agent\/sandboxes\/[^/?]+(\/(history|delete).*)?$/, (route) => {
     const [, id] = /sandboxes\/([^/?]+)/.exec(route.request().url())!;
     const sandbox = fleet.rows.find((one) => one.id === id) ?? row(id);
     const shared = { sandbox, members: [], latest_checkpoint: null, observed_at: at(0) };
-    if (route.request().method() === 'DELETE') {
+    if (/\/delete(\?|$)/.test(route.request().url())) {
       deleted.push({ id, body: route.request().postDataJSON() as Record<string, unknown> });
       const pending = { ...sandbox, deletion_state: 'pending' };
       return route.fulfill({
@@ -104,7 +104,7 @@ test.describe('at the width an administrator reads it', () => {
     await expect(page).toHaveURL(/\?state=stopped$/);
     // A press beside the name opens it too.
     const opened = page.getByRole('row').filter({ hasText: 'Task e' });
-    await opened.getByText('Stopped').click();
+    await opened.getByText('Stopped').filter({ visible: true }).click();
     await expect(page).toHaveURL(/\/admin\/sandboxes\/e$/);
     await expect(page.getByRole('heading', { name: 'Task e', level: 1 })).toBeVisible();
     await page.goBack();
@@ -221,7 +221,8 @@ for (const [name, width, columns] of [
       const headings = page.getByRole('columnheader').filter({ visible: true });
       const shown = (await headings.allInnerTexts()).map((text) => text.trim());
       expect(shown.filter((text) => text && text !== 'Actions')).toEqual(columns);
-      await expect(page.getByText('Idle').filter({ visible: true })).toHaveCount(2);
+      const table = page.getByRole('table', { name: 'Sandboxes' });
+      await expect(table.getByText('Idle').filter({ visible: true })).toHaveCount(2);
       const within = () =>
         page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth);
       expect(await within()).toBe(true);
