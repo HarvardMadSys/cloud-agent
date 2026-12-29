@@ -139,7 +139,8 @@ CLAIM_HAND_OVER_DEADLINE_S = CLAIM_REQUEST_TIMEOUT_S - 10
 RELEASE_RETRY_DELAY_S = 30
 
 #: How long past the hand-over's deadline a claim is still given back while the database is out of
-#: reach. It ends before the host drops the request.
+#: reach. It ends before the host drops the request, unless taking the turn itself passed that
+#: deadline. The claim is given back even then, though the host no longer hears of it.
 CLAIM_RETURN_S = 8
 
 #: The pause between two tries of it.
