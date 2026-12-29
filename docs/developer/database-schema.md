@@ -274,8 +274,8 @@ are deleted, and its turns, attempts, events and transcript stay.
 
 Rows that belong to one attempt record what it measured, what its agent was
 told and what it was admitted to do, and go with the attempt. The context
-profile and the thread stats are caches: a reader rebuilds a row that is
-missing or older than the attempt's events. A sandbox incident is an
+profile is a cache: a reader rebuilds a row that is missing or older than the
+attempt's events. A sandbox incident is an
 `incident.*` row of `agent_sandbox_events` that a host reported, and the
 prompt of a conversation's next turn tells its agent of those it has not been
 told yet. An `incident.files_restored` row is no incident: the control plane
