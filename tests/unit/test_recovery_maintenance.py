@@ -120,7 +120,7 @@ async def test_a_hanging_queue_sweep_does_not_hold_up_the_reaper(
 async def test_the_queue_sweep_resumes_from_its_cursor_after_a_deadline(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """A pass cut short goes on from the last queue it finished, not the first."""
+    """A pass cut short goes on after the queue that held it up, not from the first."""
     after_values: list[str | None] = []
     visited: list[str] = []
     resumed = asyncio.Event()
@@ -136,7 +136,7 @@ async def test_the_queue_sweep_resumes_from_its_cursor_after_a_deadline(
         _store: object, *, thread_id: str, owners: object, app_credentials: object
     ) -> SettleOutcome:
         visited.append(thread_id)
-        if visited == ["thread-a", "thread-b"]:
+        if thread_id == "thread-b":
             await asyncio.Event().wait()
         if thread_id == "thread-c":
             resumed.set()
@@ -158,8 +158,8 @@ async def test_the_queue_sweep_resumes_from_its_cursor_after_a_deadline(
         await asyncio.gather(task, return_exceptions=True)
 
     assert task.cancelled()
-    assert after_values[:2] == [None, "thread-a"]
-    assert visited[:4] == ["thread-a", "thread-b", "thread-b", "thread-c"]
+    assert after_values[:2] == [None, "thread-b"]
+    assert visited[:3] == ["thread-a", "thread-b", "thread-c"]
 
 
 async def test_timed_out_maintenance_retries_on_the_next_pass(

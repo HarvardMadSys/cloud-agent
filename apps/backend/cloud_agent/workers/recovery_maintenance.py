@@ -76,8 +76,8 @@ async def run_pending_message_maintenance(
 ) -> None:
     """Settle owners' waiting queues, whose checks can wait on GitHub.
 
-    The cursor outlives a pass, so one the deadline cuts short resumes at the
-    queue it was on.
+    The cursor outlives a pass, so the one after a pass that the deadline cut short goes on with
+    the queue after the one that it was on.
     """
     settle = partial(
         settle_waiting_queues, store, owners=owners, github_app=github_app, sweep=QueueSweep()

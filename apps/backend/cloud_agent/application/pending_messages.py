@@ -222,7 +222,7 @@ async def settle_queue_with(
 
 @dataclass
 class QueueSweep:
-    """Where the next periodic sweep starts: past the last queue one reached."""
+    """Where the next periodic sweep starts: past the last queue that one began with."""
 
     after: str | None = None
 
@@ -256,6 +256,11 @@ async def settle_waiting_queues(
         )
         reached_end = len(page) < left
         for thread_id in page:
+            after = thread_id
+            if sweep is not None:
+                # Before the queue is settled: one that outlasts the pass would come first in every
+                # pass after it, and no other queue would get a turn.
+                sweep.after = thread_id
             over_limit = False
             with bind(thread_id=thread_id):
                 try:
@@ -275,9 +280,6 @@ async def settle_waiting_queues(
                     )
             if not over_limit:
                 left -= 1
-            after = thread_id
-            if sweep is not None:
-                sweep.after = after
         if reached_end:
             if sweep is not None:
                 sweep.after = None

@@ -1,4 +1,4 @@
-"""A cancelled queue sweep resumes without skipping the rest of its page."""
+"""A queue sweep that is cut short goes on with the queues after the one that held it up."""
 
 from __future__ import annotations
 
@@ -28,7 +28,7 @@ class _SweepRepository:
 
 
 @pytest.mark.asyncio
-async def test_cancellation_mid_page_keeps_cursor_at_last_completed_queue(
+async def test_a_queue_that_outlasts_the_pass_does_not_hold_up_the_ones_after_it(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     repository = _SweepRepository(["thread-a", "thread-b", "thread-c"])
@@ -41,7 +41,7 @@ async def test_cancellation_mid_page_keeps_cursor_at_last_completed_queue(
     ) -> SettleOutcome:
         del owners, app_credentials
         visited.append(thread_id)
-        if thread_id == "thread-b" and not entered_second.is_set():
+        if thread_id == "thread-b":
             entered_second.set()
             await asyncio.Event().wait()
         return SettleOutcome()
@@ -56,12 +56,14 @@ async def test_cancellation_mid_page_keeps_cursor_at_last_completed_queue(
     with pytest.raises(asyncio.CancelledError):
         await task
 
-    assert sweep.after == "thread-a"
+    # The second queue would hold up every pass that began with it.
+    assert sweep.after == "thread-b"
     assert (
-        await settle_waiting_queues(store, owners=None, github_app=None, limit=3, sweep=sweep) == 2
+        await settle_waiting_queues(store, owners=None, github_app=None, limit=3, sweep=sweep) == 1
     )
-    assert visited == ["thread-a", "thread-b", "thread-b", "thread-c"]
-    assert repository.after_values == [None, "thread-a"]
+    assert visited == ["thread-a", "thread-b", "thread-c"]
+    assert repository.after_values == [None, "thread-b"]
+    # It is looked at again once the sweep has been through all of them.
     assert sweep.after is None
 
 
