@@ -6,6 +6,7 @@ export const pageTitlesEn = {
   'pageTitle.admin.servers': 'Servers · Admin',
   'pageTitle.admin.sandboxes': 'Sandboxes · Admin',
   'pageTitle.admin.agents': 'Agents · Admin',
+  'pageTitle.admin.models': 'Models · Admin',
   'pageTitle.admin.activity': 'Activity · Admin',
   'pageTitle.admin.usage': 'Usage · Admin',
   'pageTitle.admin.measurements': 'Measurements · Admin',

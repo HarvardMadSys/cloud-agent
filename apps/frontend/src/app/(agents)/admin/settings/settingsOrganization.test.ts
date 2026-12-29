@@ -205,7 +205,7 @@ describe('settings tab keys', () => {
     expect(categoryTabKey('Future / category ✓')).toBe('future-category');
     expect(categoryTabKey('Données 2')).toBe('données-2');
     expect(applicationCategoryTab('Sandbox')).toBe('sandbox');
-    expect(applicationCategoryTab('Model sign-in')).toBe('models');
+    expect(applicationCategoryTab('Agent versions')).toBe('compute');
   });
 
   it("never gives a category a key of the page's own tabs", () => {

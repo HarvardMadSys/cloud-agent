@@ -28,6 +28,11 @@ const SECURITY_HEADERS = [
 // release image or a local `npm run build` keeps them.
 const skipBuildChecks = process.env.CLOUD_AGENT_BUILD_SKIP_CHECKS === '1';
 
+// VS Code takes more than half of a build's time. CI builds a pull request without it when the
+// change is to none of its files (`scripts/ci_affected.py`). Where the editor would open, such a
+// build says that the page could not be displayed.
+const withoutVsCode = process.env.CLOUD_AGENT_BUILD_WITHOUT_VSCODE === '1';
+
 const SHELL = 'app/(agents)/layout';
 
 /**
@@ -182,7 +187,7 @@ const nextConfig = {
   typescript: { ignoreBuildErrors: skipBuildChecks },
   webpack(config, { dev, isServer, webpack }) {
     leaveOutNodeParts(config, webpack);
-    if (isServer) leaveOutVsCode(config, webpack);
+    if (isServer || withoutVsCode) leaveOutVsCode(config, webpack);
     if (!dev && !isServer) {
       sendShellOnce(config);
       sendVsCodeAsOne(config);
@@ -212,6 +217,12 @@ const nextConfig = {
         source: '/admin/settings',
         has: [{ type: 'query', key: 'tab', value: 'versions' }],
         destination: '/admin/agents',
+        permanent: false,
+      },
+      {
+        source: '/admin/settings',
+        has: [{ type: 'query', key: 'tab', value: 'models' }],
+        destination: '/admin/models',
         permanent: false,
       },
     ];

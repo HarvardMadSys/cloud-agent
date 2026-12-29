@@ -12,6 +12,7 @@ from typing import TYPE_CHECKING, Any, cast
 
 import pytest
 from httpx import ASGITransport, AsyncClient
+from tests.support.process_backend import ProcessBackend
 from tests.support.sandbox_manager_stand_ins import (
     ArchiveController,
     SharedSupervisor,
@@ -48,7 +49,6 @@ from cloud_agent_host.archive.sandbox_initial_uploads import (
     SpooledInitialUpload,
 )
 from cloud_agent_host.container.retained_backend import RetainedChatBackend
-from cloud_agent_host.container.sandbox import ProcessBackend
 from cloud_agent_host.sandbox_manager import create_app
 from cloud_agent_host.supervisor.group_archive_policy import ControllerArchivePolicy
 from cloud_agent_host.supervisor.shared_session_state import SharedMemberManifest

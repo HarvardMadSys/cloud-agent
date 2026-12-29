@@ -15,10 +15,11 @@ from unittest.mock import Mock
 
 import pytest
 from tests.support.claims import CLAIM_DEFAULTS
+from tests.support.process_backend import ProcessBackend
 
 from cloud_agent_host.claimed_job import ClaimedJob, ClaimedRepository
 from cloud_agent_host.container.chat_sandbox import CHAT_WORKDIR
-from cloud_agent_host.container.sandbox import ProcessBackend, SandboxSpec
+from cloud_agent_host.container.sandbox import SandboxSpec
 from cloud_agent_host.turn import source_preparation
 from cloud_agent_host.turn.source_preparation import (
     SANDBOX_GIT_ENV,

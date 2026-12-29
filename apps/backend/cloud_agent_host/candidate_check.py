@@ -44,8 +44,6 @@ def main() -> None:
         {**os.environ, "AGENT_SANDBOX_NAMESPACE": "deploy-candidate"},
         with_network=False,
     )
-    if not isinstance(backend, ContainerBackend):
-        raise SandboxError("candidate validation requires a container backend")
     check_candidate(backend)
     print("candidate kernel, guest observer and image attestation passed", flush=True)
 

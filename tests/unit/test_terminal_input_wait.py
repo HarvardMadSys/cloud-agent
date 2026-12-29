@@ -28,6 +28,22 @@ pytestmark = pytest.mark.skipif(sys.platform != "linux", reason="needs a Linux P
 _PASTE = b"a line of a pasted log file\n" * 2000
 
 
+@pytest.fixture(autouse=True)
+def _a_close_with_time(monkeypatch):
+    """A close looks through every process of this machine, thousands of them where a sandbox has
+    few, and a busy one runs the writer of a paste again late. A close that gives up on either
+    leaves the writer of these tests waiting for good."""
+    monkeypatch.setattr(chat_sandbox_terminal, "_END_INPUT_S", 60)
+    program = chat_sandbox_terminal._END_WITH_INPUT
+    pause = "time.sleep(0.001 if unread else 0.02)"
+    assert pause in program
+    monkeypatch.setattr(
+        chat_sandbox_terminal,
+        "_END_WITH_INPUT",
+        program.replace(pause, "time.sleep(0.001 if unread else 0.5)"),
+    )
+
+
 @contextmanager
 def _terminal(*command: str):
     """A session whose program is ``command``, on a real PTY that passes every byte through."""
@@ -317,6 +333,18 @@ def _job_states(pids: list[int]) -> str:
     return "".join(state(pid) for pid in pids).replace("Z", "-")
 
 
+def _settled_states(pids: list[int]) -> str:
+    """Their states once none is on its way to another.
+
+    A signal is acted on when its process runs next, which a busy machine puts off. Until then
+    the process shows as running, so these sleepers have to leave that state first.
+    """
+    deadline = time.monotonic() + 10
+    while set("RD") & set(states := _job_states(pids)) and time.monotonic() < deadline:
+        time.sleep(0.01)
+    return states
+
+
 @contextmanager
 def _beside_jobs(tmp_path, *, cut: bool):
     listed = tmp_path / "jobs"
@@ -348,8 +376,8 @@ def _beside_jobs(tmp_path, *, cut: bool):
 def test_a_close_leaves_the_jobs_that_outlive_a_terminal(tmp_path, cut):
     with _beside_jobs(tmp_path, cut=cut) as (session, jobs):
         session.close()
-        time.sleep(0.1)
-        assert _job_states(jobs) == "SSS"
+        session._process.wait()
+        assert _settled_states(jobs) == "SSS"
 
 
 @pytest.mark.parametrize("cut", [False, True], ids=["key", "cut paste"])
@@ -357,10 +385,10 @@ def test_a_close_of_a_paused_terminal_leaves_nothing_paused(tmp_path, cut):
     """Its whole process group was paused, so that is what has to end."""
     with _beside_jobs(tmp_path, cut=cut) as (session, jobs):
         session.suspend()
-        assert _job_states(jobs)[0] == "T"
+        assert _settled_states(jobs)[0] == "T"
         session.close()
-        time.sleep(0.1)
-        assert _job_states(jobs) == "-SS"
+        session._process.wait()
+        assert _settled_states(jobs) == "-SS"
 
 
 @pytest.mark.parametrize("fault", ["raise MemoryError", "os.kill(os.getpid(), signal.SIGKILL)"])
@@ -374,9 +402,8 @@ def test_nothing_stays_stopped_when_the_close_is_interrupted(tmp_path, monkeypat
     )
     with _beside_jobs(tmp_path, cut=False) as (session, jobs):
         session.close()
-        time.sleep(0.1)
         assert session._process.wait() == -signal.SIGHUP
-        assert _job_states(jobs) == "SSS"
+        assert _settled_states(jobs) == "SSS"
 
 
 def test_input_stays_when_its_readers_cannot_be_stopped(tmp_path, monkeypatch):

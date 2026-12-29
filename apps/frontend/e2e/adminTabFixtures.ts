@@ -205,7 +205,8 @@ const ANSWERS: Record<string, unknown> = {
     operations: { selectable: {} },
   },
   '/admin/agent/admin-tokens': { tokens: [], default_expiry_days: 90, max_expiry_days: 365 },
-  '/admin/agent/operator-model-connections': { connections: [] },
+  '/admin/agent/operator-model-connections': answerTo('modelConnections', 'few'),
+  '/admin/agent/operator-model-connections/oconn_0/usage': answerTo('modelUsage', 'few'),
   '/v1/admin/accounts': answerTo('accounts', 'many'),
   '/v1/admin/accounts/signup-domains': { domains: [], approval_policy: 'manual' },
   '/v1/admin/account-mail': { broadcasts: [], total: 0 },
@@ -273,6 +274,12 @@ export const ADMIN_TABS = [
     answered: 'Fix the flaky scheduler test 1',
   },
   { name: 'Agents', path: '/admin/agents', heading: 'Agents', answered: 'Default (2.1.0)' },
+  {
+    name: 'Models',
+    path: '/admin/models',
+    heading: 'Models',
+    answered: 'Estimated cost in the last 7 days: $48.20',
+  },
   { name: 'Activity', path: '/admin/activity', heading: 'Activity', answered: 'Fixture session 1' },
   { name: 'Measurements', path: '/admin/measurements', heading: 'Measurements', answered: '4,321' },
   {

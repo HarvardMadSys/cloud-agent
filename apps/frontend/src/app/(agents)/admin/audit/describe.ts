@@ -5,6 +5,7 @@ import { shortId } from '@/lib/shortId';
 import { formatSettingValue } from '../hosts/settings';
 import { agentName } from '../agents/agentNames';
 import { countOf } from '../shared';
+import { auditChanges, settingChanges } from './changes';
 
 type Details = Record<string, unknown>;
 
@@ -16,31 +17,26 @@ function count(value: unknown): number | null {
   return typeof value === 'number' && Number.isFinite(value) ? value : null;
 }
 
-function flag(value: unknown): boolean | null {
-  return typeof value === 'boolean' ? value : null;
-}
-
 /**
  * One sentence per changed setting. A cleared value falls back to what the scope inherits, so it is
  * named as that.
  */
-function settingChanges(
+function hostSettingChanges(
   details: Details,
   definitions: HostSettingDefinition[],
   scope: { where: string; inherited: string },
 ): string[] {
-  const old = asRecord(details.old_values);
-  return Object.entries(asRecord(details.changes)).map(([key, value]) => {
-    const definition = definitions.find((item) => item.key === key);
-    const label = definition?.label ?? key;
+  return settingChanges(details).map(({ field, before, after: value }) => {
+    const definition = definitions.find((item) => item.key === field);
+    const label = definition?.label ?? field;
     const show = (raw: unknown) => {
       const number = count(raw);
       if (number === null) return scope.inherited;
       return definition ? formatSettingValue(definition, number) : String(number);
     };
     return count(value) === null
-      ? `Reset ${label} ${scope.where} to ${scope.inherited} (was ${show(old[key])})`
-      : `Set ${label} to ${show(value)} ${scope.where} (was ${show(old[key])})`;
+      ? `Reset ${label} ${scope.where} to ${scope.inherited} (was ${show(before)})`
+      : `Set ${label} to ${show(value)} ${scope.where} (was ${show(before)})`;
   });
 }
 
@@ -361,22 +357,20 @@ const SENTENCES: Record<string, Sentence> = {
     return table ? `Queried database table ${table}` : 'Queried the database';
   },
   'agent.sandbox_archive_settings.set': ({ details }) => {
-    const previous = flag(asRecord(details.old_settings).enabled);
-    const next = flag(asRecord(details.new_settings).enabled);
-    if (previous !== null && next !== null && previous !== next) {
-      return next ? 'Enabled sandbox archives' : 'Disabled sandbox archives';
-    }
+    const enabled = auditChanges(details).find((change) => change.field === 'enabled');
+    if (enabled?.after === true) return 'Enabled sandbox archives';
+    if (enabled?.after === false) return 'Disabled sandbox archives';
     return 'Changed sandbox archive settings';
   },
   'agent.host_settings.set': ({ details, definitions }) => {
-    const lines = settingChanges(details, definitions, {
+    const lines = hostSettingChanges(details, definitions, {
       where: 'for all servers',
       inherited: 'the deployment default',
     });
     return lines.length > 0 ? lines.join('; ') : 'Changed sandbox settings for all servers';
   },
   'agent.runner_host.set_settings': ({ details, host, definitions }) => {
-    const lines = settingChanges(details, definitions, {
+    const lines = hostSettingChanges(details, definitions, {
       where: `on ${host}`,
       inherited: 'the Settings value',
     });

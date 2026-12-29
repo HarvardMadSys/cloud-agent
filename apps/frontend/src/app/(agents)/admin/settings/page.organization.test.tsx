@@ -60,6 +60,13 @@ const FIELDS: Field[] = [
   ['default_execution_profile', 'Execution', 'New session isolation policy'],
   ['trust_proxy_headers', 'Security', 'Trust forwarded client addresses', 'boolean'],
   ['runtime_registry_url', 'Agent versions', 'Agent package registry'],
+  ['model_sign_in.name', 'Model sign-in', 'Provider name'],
+  [
+    'subscription.codex.enabled',
+    'Bring your own subscription',
+    'Codex subscription sign-in',
+    'boolean',
+  ],
   ['accounts.signup_enabled', 'Accounts', 'Public sign-up', 'boolean'],
   ['accounts.login_per_15min', 'Accounts', 'Sign-in attempts per address (15 min)', 'integer'],
 ];

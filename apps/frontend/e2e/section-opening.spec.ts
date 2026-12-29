@@ -115,6 +115,7 @@ const ADMIN = [
   ['Servers', '/admin/hosts'],
   ['Sandboxes', '/admin/sandboxes'],
   ['Agents', '/admin/agents'],
+  ['Models', '/admin/models'],
   ['Activity', '/admin/activity'],
   ['Measurements', '/admin/measurements'],
   ['Database', '/admin/database'],

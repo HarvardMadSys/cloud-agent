@@ -42,6 +42,7 @@ from cloud_agent.storage._sql.sandbox_transitions import (
     RELEASE_RESIDENCY_MEMBERS_SQL,
 )
 from cloud_agent.storage.repositories.goals import new_goal_id
+from cloud_agent_shared.fork_prompt import WHITESPACE, prompt_parts
 from cloud_agent_shared.interrupted_runs import RUN_INTERRUPTED
 from cloud_agent_shared.shared_protocol import WORKSPACE_COPY_CAPABILITY, chat_container_name
 
@@ -1357,6 +1358,39 @@ class PostgresSessionForkRepository(SessionForkRepository):
             result["latest_native_turn_no"] = await conn.fetchval(
                 "SELECT COALESCE(MAX(native_turn_no), 0) FROM agent_jobs WHERE thread_id = $1",
                 operation["source_thread_id"],
+            )
+            # The same of the turns alone whose prompts end with this turn's text.
+            result.update(
+                await conn.fetchrow(
+                    """
+                    SELECT COUNT(*) FILTER (WHERE NOT later) AS prompt_nth,
+                           COUNT(*) AS prompt_of,
+                           COUNT(*) FILTER (WHERE cut_short AND NOT later) AS prompt_interrupted_to,
+                           COUNT(*) FILTER (WHERE cut_short AND later) AS prompt_interrupted_after
+                    FROM (
+                        SELECT native_turn_no > $3 AS later,
+                               POSITION($2 IN COALESCE(detail, '')) > 0 AS cut_short
+                        FROM agent_jobs
+                        CROSS JOIN LATERAL (
+                            SELECT RTRIM(task_prompt, $6::text) AS prompt
+                        ) trimmed
+                        CROSS JOIN LATERAL (
+                            SELECT LEFT(prompt, GREATEST(LENGTH(prompt) - LENGTH($5::text), 0))
+                                AS before
+                        ) cut
+                        WHERE thread_id = $1 AND native_turn_no IS NOT NULL
+                          AND RIGHT(prompt, LENGTH($5)) = $5
+                          -- Any space may be between a command's name and its arguments.
+                          AND RIGHT(RTRIM(before, $6), LENGTH($4::text)) = $4
+                          AND ($4 = '' OR $5 = '' OR RTRIM(before, $6) <> before)
+                    ) alike
+                    """,
+                    operation["source_thread_id"],
+                    RUN_INTERRUPTED,
+                    result["source_native_turn_no"],
+                    *prompt_parts(str(source["task_prompt"])),
+                    WHITESPACE,
+                )
             )
             result["files_point"] = await conn.fetchval(
                 _FILES_AFTER_SQL,

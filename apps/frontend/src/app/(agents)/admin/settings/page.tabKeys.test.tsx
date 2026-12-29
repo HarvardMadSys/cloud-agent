@@ -56,13 +56,12 @@ describe('settings tab keys', () => {
     expect(keys).toEqual({
       General: 'general',
       Accounts: 'accounts',
-      Models: 'models',
       Compute: 'compute',
       Sandbox: 'sandbox',
       'Admin tokens': 'admin-tokens',
       'Future / category ✓': 'future-category',
     });
-    // Compute and Models read more from the server when they open.
+    // Compute reads more from the server when it opens.
     for (const name of ['Accounts', 'Future / category ✓', 'Sandbox', 'General']) {
       fireEvent.click(screen.getByRole('tab', { name }));
       expect(tabKey()).toBe(keys[name]);

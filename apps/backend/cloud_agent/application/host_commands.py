@@ -30,10 +30,11 @@ class SandboxPlacement:
     def __init__(self, repository: HostPoolRepository) -> None:
         self.repository = repository
 
-    async def set_active(self, host: str | None) -> str | None:
+    async def set_active(self, host: str | None, *, actor_id: str, admin_ip: str) -> None:
         """Validate and change placement atomically through the pool contract."""
-        previous = await self.repository.active_runner_host()
-        if not await self.repository.set_active_runner_host(host=host):
+        if not await self.repository.set_active_runner_host(
+            host=host, actor_id=actor_id, admin_ip=admin_ip
+        ):
             current = await self.repository.get_host(host=host) if host else None
             if current is not None:
                 raise HostCommandError(
@@ -45,7 +46,6 @@ class SandboxPlacement:
                 f"No runner on {host!r} has ever polled. Start one there "
                 "(deploy/host/sandbox_host.sh up) and it will appear here.",
             )
-        return previous
 
 
 class HostCommands:
@@ -64,10 +64,13 @@ class HostCommands:
         )
         return token, issued
 
-    async def runtime_version(self, *, runtime: str, version: str | None) -> dict[str, str]:
-        """Select only an installed runtime and return previous selections for audit."""
-        _, _, previous, _ = await self.repository.runner_pool()
-        if not await self.repository.set_runtime_version(runtime=runtime, version=version):
+    async def runtime_version(
+        self, *, runtime: str, version: str | None, actor_id: str, admin_ip: str
+    ) -> None:
+        """Select only an installed runtime."""
+        if not await self.repository.set_runtime_version(
+            runtime=runtime, version=version, actor_id=actor_id, admin_ip=admin_ip
+        ):
             if runtime in downloadable_runtimes():
                 how = (
                     "Update to it from Admin → Agents: every host downloads "
@@ -80,7 +83,6 @@ class HostCommands:
                     "SHARED_SANDBOX_RUNTIME_PINS together, then redeploy."
                 )
             raise HostCommandError(404, f"No host in the pool offers {runtime} {version!r}. {how}")
-        return previous
 
     async def forget(self, host: str) -> None:
         """Forget administrative history only when no retained dependencies remain."""
@@ -221,23 +223,20 @@ class HostCommands:
             retire_sandbox_manager_hosts([host])
         return deferred
 
-    async def global_settings(self, changes: Mapping[str, int | None]) -> dict[str, Any]:
-        """Change runtime settings for every server; return the old values for audit."""
-        return await self.repository.set_host_settings(changes=changes)
-
-    async def settings(self, *, host: str, changes: Mapping[str, int | None]) -> dict[str, Any]:
-        """Change one server's runtime settings; return its old values for audit."""
-        previous = await self.repository.set_runner_host_settings(host=host, changes=changes)
-        if previous is None:
+    async def settings(
+        self, *, host: str, changes: Mapping[str, int | None], actor_id: str, admin_ip: str
+    ) -> None:
+        """Change one server's runtime settings."""
+        if not await self.repository.set_runner_host_settings(
+            host=host, changes=changes, actor_id=actor_id, admin_ip=admin_ip
+        ):
             raise HostCommandError(404, f"Unknown runner host: {host}")
-        return previous
 
-    async def slots(self, *, host: str, slots: int | None) -> dict[str, Any]:
-        """Save desired capacity and return the old observation for audit."""
-        before = await self.repository.get_host(host=host)
-        if before is None:
-            raise HostCommandError(404, f"Unknown runner host: {host}")
-        outcome = await self.repository.set_host_slots_desired(host=host, slots=slots)
+    async def slots(self, *, host: str, slots: int | None, actor_id: str, admin_ip: str) -> None:
+        """Save the number of turns one server is asked to run at once."""
+        outcome = await self.repository.set_host_slots_desired(
+            host=host, slots=slots, actor_id=actor_id, admin_ip=admin_ip
+        )
         if outcome == "unknown":
             raise HostCommandError(404, f"Unknown runner host: {host}")
         if outcome == "autoscaling_managed":
@@ -246,4 +245,3 @@ class HostCommands:
                 f"{host!r} is managed by autoscaling; its slot target is derived "
                 "from fresh capacity telemetry and cannot be edited directly.",
             )
-        return before

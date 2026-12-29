@@ -113,7 +113,7 @@ the admin pages check values against. After changing the registry, run
 | Variable | Admin group | Admin label | Default | Accepts |
 |---|---|---|---|---|
 | `AGENT_LOCAL_ADMIN_EMAILS` | Accounts | Administrator email addresses | Empty |  |
-| `AGENT_LOCAL_EMAIL_PROVIDER` | Accounts | Email provider | `smtp` |  |
+| `AGENT_LOCAL_EMAIL_PROVIDER` | Accounts | Email provider | `smtp` | `smtp`, `tencent_ses` |
 | `AGENT_LOCAL_LOGIN_ACCOUNT_RATE_LIMIT_PER_15MIN` | Accounts | Sign-in attempts per account from every address (15 min) | 50 | 1 to 10,000 |
 | `AGENT_LOCAL_LOGIN_RATE_LIMIT_PER_15MIN` | Accounts | Sign-in attempts per account per address (15 min) | 5 | 1 to 1,000 |
 | `AGENT_LOCAL_LOGIN_RATE_LIMIT_PER_HOUR_PER_IP` | Accounts | Sign-in attempts per address (hour) | 20 | 1 to 10,000 |
@@ -138,7 +138,7 @@ the admin pages check values against. After changing the registry, run
 | `AGENT_SMTP_HOST` | Accounts | SMTP host | Empty |  |
 | `AGENT_SMTP_PASSWORD` | Accounts | SMTP password | Empty | Secret, encrypted |
 | `AGENT_SMTP_PORT` | Accounts | SMTP port | 0 | 0 to 65,535 |
-| `AGENT_SMTP_SECURITY` | Accounts | SMTP security | `starttls` |  |
+| `AGENT_SMTP_SECURITY` | Accounts | SMTP security | `starttls` | `starttls`, `tls`, `none` |
 | `AGENT_SMTP_USERNAME` | Accounts | SMTP username | Empty |  |
 | `AGENT_TENCENT_CLOUD_SECRET_ID` | Accounts | Tencent Cloud SecretId | Empty | Secret, encrypted |
 | `AGENT_TENCENT_CLOUD_SECRET_KEY` | Accounts | Tencent Cloud SecretKey | Empty | Secret, encrypted |
@@ -448,8 +448,9 @@ servers nor grant access to them. Credentials live per user in
 [`AGENT_SOURCE_CONTROL_ENCRYPTION_KEY`](#own-secrets). The public base URL,
 GitHub sign-in and both `ALLOW` switches below are *initial imports* into
 Admin → Settings → Integrations: GitHub sign-in in its MCP group, the rest under
-Advanced. The switches apply to new MCP transports after the MCP listener
-restarts. The MCP tunnel is a host setting
+Advanced. A switch applies from the next request on, and turning one off ends
+the open MCP sessions it refuses, with the calls running in them, within a
+minute. The MCP tunnel is a host setting
 ([Tunnels and relays](#tunnels-and-relays)).
 
 | Variable | Value / who provisions |
@@ -701,11 +702,10 @@ sandbox location is described in
 
 | Variable | Notes |
 |---|---|
-| `AGENT_SANDBOX_BACKEND` | Defaults to `kata`, the runtime `io.containerd.kata.v2`. `container` is the explicit trusted-repository downgrade to Docker's default runtime. `process` is a non-claimable test seam and cannot serve retained chats. |
+| `AGENT_SANDBOX_BACKEND` | Defaults to `kata`, the runtime `io.containerd.kata.v2`. `container` is the explicit trusted-repository downgrade to Docker's default runtime. |
 | `AGENT_SANDBOX_IMAGE` | Required sandbox image, with no application default. Use distinct tags for sibling environments, such as `cloud-agent-job:staging` / `:prod`, so one rebuild cannot replace the other's image. This is the job image, distinct from the runner image. |
 | `AGENT_SANDBOX_IMAGE_PULL` | `true` makes a source deployment (`sandbox_host.sh`) pull `AGENT_SANDBOX_IMAGE` instead of building it; default `false`. It pulls only by digest, `<repository>@sha256:<digest>`, and refuses a tag, which anyone who can write to the package can move. A deployment template names the image published for the deployed commit by its tag, `ghcr.io/harvardmadsys/cloud-agent-sandbox:sandbox-{deployment_sha}`; the control plane writes the digest behind it into the Host's `.env` only when the publish workflow's Sigstore attestation proves that workflow built it from that commit, and refuses the deploy otherwise ([automatic setup](docs/developer/operations-compute.md#automatic-setup)). A pulled image is recorded by its registry digest, so another host can restore this host's chats from their checkpoints; a locally built image cannot be fetched elsewhere, so its groups stay on this host. Artifact deployments always pull, by the digests their release manifest names. |
 | `AGENT_SANDBOX_NAMESPACE` | *Required.* Stable deployment namespace stamped onto retained containers and group bridges, so sibling stacks on one Docker daemon cannot discover, stop or prune each other's chats. It also names this deployment's nftables table and bridge-interface prefix; a runner or sandbox manager without one refuses to start. The host stack uses its Compose project; the complete local stack derives it from `LOCAL_PROJECT_NAME`. |
-| `AGENT_SANDBOX_ALLOW_UNISOLATED` | **Isolation escape hatch.** It only opens the `process` backend, a non-claimable test seam that can never serve a retained chat. It must be unset in any environment untrusted repositories can reach. |
 | `AGENT_EGRESS_CHAT_NETWORK_POOL` | *Required.* This deployment's RFC1918 IPv4 pool; Docker allocates one `/29` per active group bridge (a `/16` holds 8192). No default. It must not overlap another deployment on the machine (the host rules refuse the later of two overlapping pools) or any network the host already routes (LAN, VPN, private services): preflight refuses such a pool, because a bridge there would draw the host's own traffic. Idle and lost stops remove a group's bridge at once; reconciliation removes stale bridges from interrupted creates after five minutes. |
 | `AGENT_EGRESS_DNS_SERVER` | *Required.* The one IPv4 resolver sandboxes may use, on TCP and UDP 53. It is the only exception to the protected ranges, so a site resolver on a private address, or on this host, works. Under runc Docker's embedded resolver forwards to it; a Kata guest is given it in `/etc/resolv.conf` by the trusted guest helper. Not loopback: a sandbox cannot reach the host's `127.0.0.53`. |
 | `AGENT_EGRESS_PROTECTED_CIDRS` | Comma-separated IPv4 blocks sandboxes must not reach, on top of the built-in host, private, link-local/metadata, CGNAT, multicast and reserved ranges, for example an institution's services on public addresses. It can only add protection. The control plane reads the same variable when it checks an owner's SSH server or model connection, and when its API or MCP relay dials an MCP server or its OAuth endpoints, so set it there to the hosts' value. A control plane or relay that cannot read the value does not start, and the deployment stops before it migrates the database. |

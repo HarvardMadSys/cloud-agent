@@ -23,6 +23,7 @@ export const ADMIN_SECTION_GROUPS: { name?: string; sections: AdminSection[] }[]
       { key: 'servers', label: 'Servers', href: '/admin/hosts' },
       { key: 'sandboxes', label: 'Sandboxes', href: '/admin/sandboxes' },
       { key: 'agents', label: 'Agents', href: '/admin/agents' },
+      { key: 'models', label: 'Models', href: '/admin/models' },
     ],
   },
   {
@@ -43,6 +44,7 @@ export type AdminSectionKey =
   | 'servers'
   | 'sandboxes'
   | 'agents'
+  | 'models'
   | 'runs'
   | 'activity'
   | 'usage'

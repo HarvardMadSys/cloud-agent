@@ -291,10 +291,7 @@ export function buildSettingsSearchItems({
   ];
 }
 
-/** The section's heading, which is there before the list has loaded and can take focus. */
-export const PROVIDED_MODELS_TARGET = 'provided-models-setting-connections';
-
-/** Its text follows the administrator's language, as the tab does. */
+/** Its text follows the administrator's language, as the page it opens does. */
 export function providedModelsSearchItem(t: Translator, lang: string): SettingsSearchItem {
   return {
     id: 'provided-models:connections',
@@ -302,8 +299,7 @@ export function providedModelsSearchItem(t: Translator, lang: string): SettingsS
     label: t('adminModels.search.label'),
     description: t('adminModels.search.description'),
     section: t('adminModels.tab'),
-    tab: 'models',
-    targetId: PROVIDED_MODELS_TARGET,
+    href: '/admin/models',
     opens: t('adminModels.search.open', {
       label: t('adminModels.search.label'),
       section: t('adminModels.tab'),

@@ -42,12 +42,7 @@ export function SettingsSectionNav({
       <SectionList
         kind="tab"
         idPrefix="admin-settings"
-        items={tabs.map(({ id, label, lang }) => ({
-          value: id,
-          label,
-          lang,
-          unsaved: unsaved.get(id),
-        }))}
+        items={tabs.map(({ id, label }) => ({ value: id, label, unsaved: unsaved.get(id) }))}
         current={selected}
         onChange={onSelect}
       />
@@ -77,7 +72,7 @@ const ABOUT = new Map<string, ReactNode>([
 export function SettingsSectionHeader({ tab, action }: { tab: SettingsTab; action?: ReactNode }) {
   return (
     <div className="mb-6 flex min-h-8 items-center justify-between gap-6 [@media(pointer:coarse)]:min-h-11">
-      <div lang={tab.lang} className="min-w-0">
+      <div className="min-w-0">
         <HeadingAbout name={tab.label} about={ABOUT.get(tab.id)}>
           <h2 className={SECTION_HEADING}>{tab.label}</h2>
         </HeadingAbout>

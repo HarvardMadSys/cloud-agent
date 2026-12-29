@@ -1,0 +1,22 @@
+The sweep finds a queued turn whose chat was lost with another chat's turn.
+
+locks, in order
+  - agent_threads chat-1: no key update
+  - agent_jobs turn-2: no key update
+    agent_notification_changes turn-2 job: no key update
+  - agent_environment_bindings #1: key share
+
+rows
+agent_jobs turn-2: updated
+  state: "queued" -> "failed"
+  detail: null -> "not run because the chat's sandbox was lost"
+  renewed updated_at, revision
+agent_notification_changes turn-2 job: updated
+  terminal: false -> true
+  renewed change_xid, changed_at
+agent_threads chat-1: updated
+  goal_state: "active" -> "paused"
+  goal_pause_reason: null -> "context_lost"
+  goal_revision: 1 -> 2
+  goal_pause_detail: null -> "the conversation's session is gone; it cannot be resumed from a transcript"
+  renewed updated_at, goal_updated_at, revision, last_activity_at

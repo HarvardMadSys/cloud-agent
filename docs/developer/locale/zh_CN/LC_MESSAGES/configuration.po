@@ -324,6 +324,10 @@ msgid "`smtp`"
 msgstr ""
 
 #: ../developer/configuration.md:1
+msgid "`smtp`, `tencent_ses`"
+msgstr ""
+
+#: ../developer/configuration.md:1
 msgid "`AGENT_LOCAL_LOGIN_ACCOUNT_RATE_LIMIT_PER_15MIN`"
 msgstr ""
 
@@ -597,6 +601,10 @@ msgstr "SMTP 安全方式"
 
 #: ../developer/configuration.md:1
 msgid "`starttls`"
+msgstr ""
+
+#: ../developer/configuration.md:1
+msgid "`starttls`, `tls`, `none`"
 msgstr ""
 
 #: ../developer/configuration.md:1
@@ -2545,16 +2553,18 @@ msgid ""
 "[`AGENT_SOURCE_CONTROL_ENCRYPTION_KEY`](#own-secrets). The public base "
 "URL, GitHub sign-in and both `ALLOW` switches below are *initial imports*"
 " into Admin → Settings → Integrations: GitHub sign-in in its MCP group, "
-"the rest under Advanced. The switches apply to new MCP transports after "
-"the MCP listener restarts. The MCP tunnel is a host setting ([Tunnels and"
-" relays](#tunnels-and-relays))."
+"the rest under Advanced. A switch applies from the next request on, and "
+"turning one off ends the open MCP sessions it refuses, with the calls "
+"running in them, within a minute. The MCP tunnel is a host setting "
+"([Tunnels and relays](#tunnels-and-relays))."
 msgstr ""
 "MCP 的发现、按用户保存的凭据、授权和 attempt 栅栏都由 Cloud Agent 负责。用户可以添加远程 URL、导入的 "
 "`mcpServers` 片段或 stdio 启动配置；模板只预填表单，环境变量既不会添加服务器，也不会授予访问权限。凭据按用户保存在 "
 "`agent_mcp_connections` 中，用 [`AGENT_SOURCE_CONTROL_ENCRYPTION_KEY`](#own-"
 "secrets) 加密。下面的公开基础 URL、GitHub 登录和两个 `ALLOW` 开关都会*首次导入*到 Admin → Settings"
-" → Integrations：GitHub 登录在其中的 MCP 分组，其余在 Advanced 下。两个开关在 MCP 监听进程重启后，对新的"
-" MCP 传输连接生效。MCP 隧道属于主机设置（见[隧道与中继](#tunnels-and-relays)）。"
+" → Integrations：GitHub 登录在其中的 MCP 分组，其余在 Advanced 下。开关从下一个请求起生效；关闭某个开关后，"
+"它所拒绝的已打开的 MCP 会话会连同其中正在运行的调用在一分钟内结束。MCP 隧道属于主机设置"
+"（见[隧道与中继](#tunnels-and-relays)）。"
 
 #: ../developer/configuration.md:1
 msgid ""
@@ -4418,11 +4428,10 @@ msgstr ""
 #: ../developer/configuration.md:1
 msgid ""
 "Defaults to `kata`, the runtime `io.containerd.kata.v2`. `container` is "
-"the explicit trusted-repository downgrade to Docker's default runtime. "
-"`process` is a non-claimable test seam and cannot serve retained chats."
+"the explicit trusted-repository downgrade to Docker's default runtime."
 msgstr ""
 "默认 `kata`，即运行时 `io.containerd.kata.v2`。`container` 是明确选择的降级方案，使用 Docker "
-"的默认运行时，只用于受信任的仓库。`process` 只是测试用的接口，不能被认领，也不能服务保留对话。"
+"的默认运行时，只用于受信任的仓库。"
 
 #: ../developer/configuration.md:1
 msgid "`AGENT_SANDBOX_IMAGE`"
@@ -4489,19 +4498,6 @@ msgstr ""
 "守护进程上并存的几套服务无法发现、停止或清理彼此的对话。它还用作这个部署的 nftables 表名和网桥接口前缀；没有它的 runner 或 "
 "sandbox manager 会拒绝启动。主机这套服务使用自己的 Compose 项目名；完整的本地环境根据 "
 "`LOCAL_PROJECT_NAME` 推导。"
-
-#: ../developer/configuration.md:1
-msgid "`AGENT_SANDBOX_ALLOW_UNISOLATED`"
-msgstr ""
-
-#: ../developer/configuration.md:1
-msgid ""
-"**Isolation escape hatch.** It only opens the `process` backend, a non-"
-"claimable test seam that can never serve a retained chat. It must be "
-"unset in any environment untrusted repositories can reach."
-msgstr ""
-"**隔离的逃生口**。它只开放 `process` "
-"后端，那是一个只供测试、不能认领工作的后端，永远不能服务保留对话。在不可信仓库可能接触到的任何环境中，都必须保持未设置。"
 
 #: ../developer/configuration.md:1
 msgid "`AGENT_EGRESS_CHAT_NETWORK_POOL`"

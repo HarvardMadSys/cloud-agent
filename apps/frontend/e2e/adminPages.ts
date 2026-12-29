@@ -223,6 +223,68 @@ const upgrades = (size: Size) => ({
   registry_waiting_on: [],
 });
 
+const modelStatus = (model: string, runtimes = ['claude-code', 'codex']) => ({
+  model,
+  status: runtimes.length ? 'ready' : 'failed',
+  category: runtimes.length ? null : 'endpoint_missing',
+  message: '',
+  runtimes,
+  paths: [],
+  protocols: {},
+  checked_at: iso(20),
+  efforts: {},
+  efforts_checked_at: null,
+  agent_efforts: {},
+});
+
+/** The connections whose models the deployment provides. The last model works with no agent. */
+const modelConnections = (size: Size) => ({
+  connections: rows(size, 1, 6, (index) => ({
+    id: `oconn_${index}`,
+    name: `Provider ${index}`,
+    base_url: `https://models-${index}.example.test/v1`,
+    models: ['large-1', 'small-1', 'embed-1'],
+    enabled: index % 3 !== 2,
+    prices: {
+      'large-1': {
+        input_price: 3_000_000,
+        output_price: 15_000_000,
+        cache_read_price: 300_000,
+        cache_write_price: null,
+      },
+    },
+    model_status: [
+      modelStatus('large-1'),
+      modelStatus('small-1', ['codex']),
+      modelStatus('embed-1', []),
+    ],
+    model_notes: { 'large-1': { description: 'For long work', recommended: true } },
+    key_refused_at: null,
+    created_at: iso(900 - index),
+    updated_at: iso(20),
+  })),
+  relay_hosts: 1,
+  feature_enabled: true,
+});
+
+/** What each connection was used for on two days. */
+const modelUsage = () => ({
+  rows: [2, 50].map((hoursAgo, index) => ({
+    day: iso(hoursAgo).slice(0, 10),
+    account_id: account(index).id,
+    email: account(index).email,
+    model: 'large-1',
+    requests: 1_200 + index,
+    cost_microusd: 24_100_000,
+    input_tokens: 5_400_000,
+    cache_read_tokens: 3_100_000,
+    cache_write_tokens: 0,
+    output_tokens: 320_000,
+    estimated_requests: index,
+  })),
+  truncated: false,
+});
+
 const operations = (size: Size) => ({
   operations: rows(size, 1, 20, (index) => ({
     id: `op-${index}`,
@@ -341,6 +403,8 @@ const CATEGORIES = [
   ['Sign-in', 2],
   ['Accounts', 24],
   ['Attachments', 5],
+  ['Model sign-in', 7],
+  ['Bring your own subscription', 5],
   ['Source control', 9],
   ['Operations', 13],
   ['Execution', 3],
@@ -390,6 +454,8 @@ const READS = {
   servers: [`${ADMIN}/servers`, servers],
   hosts: [`${ADMIN}/runner-hosts`, runnerHosts],
   upgrades: [`${ADMIN}/runtime-upgrades`, upgrades],
+  modelConnections: [`${ADMIN}/operator-model-connections`, modelConnections],
+  modelUsage: [`${ADMIN}/operator-model-connections/*/usage?*`, modelUsage],
   providers: [`${ADMIN}/compute-providers`, () => providers],
   connections: [`${ADMIN}/compute-connections`, () => ({ connections: [] })],
   operations: [`${ADMIN}/compute-operations`, operations],
@@ -415,6 +481,7 @@ export const PAGES = {
   '/admin/hosts': ['providers', 'connections', 'servers', 'operations', 'hosts'],
   '/admin/sandboxes': ['sandboxes', 'servers'],
   '/admin/agents': ['hosts', 'upgrades'],
+  '/admin/models': ['modelConnections', 'modelUsage'],
   '/admin/database': ['tables', 'pgAdmin', 'backup'],
   '/admin/settings': ['hosts', 'archive'],
 } satisfies Record<string, Read[]>;

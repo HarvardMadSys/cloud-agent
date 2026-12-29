@@ -1227,7 +1227,14 @@ its target (`target_type`, `target_id`) and the user it affected
   `before` pages the same filtered list. The page keeps its filters in the
   address bar and asks for whole days in the viewer's time zone.
 - **Changes.** An opened row shows a change field by field, before and after,
-  with the raw `details` one click away.
+  with the raw `details` one click away. A change to the configuration
+  (application, server and archive settings, compute defaults, the SSH key and
+  autoscaling) is saved in one transaction with its row, which holds the fields
+  that changed as `changes: {field: {previous, value}}`. Of a secret it says
+  only whether it was set, replaced or cleared, and a text over 4,096
+  characters is cut there, with its length and a hash. A save that changes no
+  value adds no row, except for autoscaling, whose every save starts a new
+  revision.
 - **Export.** The page's export reads the same route a page of 100 at a time
   and writes the rows the filters match, newest first, as CSV or JSON, each
   with the sentence the page shows. It stops at 5,000 rows and says whether
@@ -2004,7 +2011,8 @@ exchanges it at `POST /app-manifests/{code}/conversions` and saves the App ID,
 client ID and secret, private key and installation URL in **one** settings
 write, with the App's bot as **Agent commit co-author** when GitHub names it.
 The state is single-use and bound to the administrator, and the audit trail
-records `agent.source_control.github_app_created` without a secret. Replacing
+records `agent.source_control.github_app_created` and, for the settings write,
+`agent.settings.update`, both without a secret. Replacing
 a configured App needs confirmation, because every user connects and installs
 the new one again. GitHub answers the secrets only once: if the save fails
 after the exchange, the error names the App to delete on GitHub. The page is
@@ -2374,7 +2382,7 @@ sharding.
 
 | Variable | Default | Notes |
 | --- | --- | --- |
-| `AGENT_SANDBOX_BACKEND` | `kata` | Deploy refuses `kata` until the host has the shim and a real container proves it gets its own kernel. `container` is an explicit shared-kernel downgrade. `process` (no isolation) refuses to start unless `AGENT_SANDBOX_ALLOW_UNISOLATED=1` |
+| `AGENT_SANDBOX_BACKEND` | `kata` | Deploy refuses `kata` until the host has the shim and a real container proves it gets its own kernel. `container` is an explicit shared-kernel downgrade. |
 | `AGENT_SANDBOX_IMAGE` | required | Image built from `Dockerfile.agent-sandbox`, or an equivalent deployment-owned image |
 | `AGENT_RUNTIME_DOWNLOAD_NETWORK` | `bridge` | Docker network for the download step of an agent update from Admin Settings. Only npm runs there, with package scripts off and `/bin/false` as its script shell, or, for a vendor's release such as Muse Code, `curl`, which fetches only the HTTPS file pinned by digest: under the sandboxes' runtime on `bridge`, and on Docker's default runtime on any other network, which a Kata guest may not be able to use; the scripts and the check run with no network, under the sandboxes' runtime |
 | `AGENT_RUNTIME_REGISTRY_URL` | public npm | Registry for agent updates until the host's first heartbeat answer; after that, **Agent package registry** in Admin → Settings → Compute. pi updates come from `@earendil-works/pi-coding-agent`, so a private mirror must carry it as well as the image's `@mariozechner` package |
@@ -3507,9 +3515,9 @@ Admission checks free space only through the
 
 Downstream deployment automation runs the host and control-plane scripts; this
 repository publishes neutral artifacts (see
-[the release contract](../../deploy/release/README.md)). Until the first
-release, hosts and the control plane are deployed together, and neither
-supports the other's previous release
+[the release contract](../../deploy/release/README.md)). Deploy hosts and the
+control plane from one commit. Each works with the other's previous release
+while a host finishes its turns
 ([AGENTS.md §4](../../AGENTS.md#4-workflow)). The two tracks can run in
 parallel behind an exact-SHA readiness fence.
 
@@ -5314,10 +5322,9 @@ agent state.
 ## Provided models
 
 A deployment can offer models of its own. An administrator saves a provider's
-Base URL and the deployment's key under **Admin → Settings → Models**; the
-connection offers every model the provider lists for that key, and every
-admitted owner finds them in the composer with nothing to set up. The
-provided models entry in
+Base URL and the deployment's key under **Admin → Models**; the connection
+offers every model the provider lists for that key, and every admitted owner
+finds them in the composer with nothing to set up. The provided models entry in
 [AGENTS.md](../../AGENTS.md) §7 describes the
 boundaries.
 
@@ -5390,10 +5397,10 @@ own enabled connection offering the same model takes precedence for that owner.
 
 **What owners read about a model.** The composer's Model menu lists a
 connection's models under **Included · *name***, by their IDs. Under
-**Describe models for accounts** on the connection's card, give a model a
-description of at most 60 characters, such as *Fast* or *Strongest*, and tick
-**Recommended** for the ones to suggest: owners see the description under the
-model and a **Recommended** tag beside it. **Save descriptions**
+**Notes for users** in the connection's menu, give a model a
+description of at most 60 characters, such as *Fast* or *Strongest*, and switch
+**Recommended** on in the table for the ones to suggest: owners see the
+description under the model and a **Recommended** tag beside it. Each save
 (`PUT /admin/agent/operator-model-connections/{id}/model-notes`) replaces every
 note of the connection at once, calls no provider, and is audited as a change
 to the connection. A model the listing stops offering loses its note.
@@ -5469,8 +5476,8 @@ page warns while there are none.
    command="",restrict,port-forwarding,permitopen="127.0.0.1:8002" ssh-ed25519 AAAA... models
    ```
 
-2. In **Admin → Settings → Models**, add the connection (a name, the Base URL and
-   the key), let the save verify it, then enable it.
+2. In **Admin → Models**, add the connection (a name, the Base URL and
+   the key), let the save verify it, then turn it on from its menu.
 
 **Operating it:**
 

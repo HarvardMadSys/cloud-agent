@@ -59,7 +59,13 @@ type AccountField = [
 // A slice of the server's account registry; labels match it.
 const ACCOUNT_FIELDS: AccountField[] = [
   ['accounts.signup_enabled', 'Open sign-up', 'boolean', true],
-  ['accounts.email_provider', 'Email provider', 'string', 'smtp'],
+  [
+    'accounts.email_provider',
+    'Email provider',
+    'string',
+    'smtp',
+    { choices: ['smtp', 'tencent_ses'] },
+  ],
   ['accounts.smtp_host', 'SMTP host', 'string', ''],
   [
     'accounts.smtp_password',

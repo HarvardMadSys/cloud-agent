@@ -49,6 +49,8 @@ class FakeAnthropicGateway:
         self.keys: list[str] = []
         self.requests: list[dict[str, Any]] = []
         self.reply_text = "ok"
+        #: Shell commands that the next requests are answered with, instead of the text.
+        self.commands: deque[str] = deque()
         self.response_status = 200
         self.response_statuses: deque[int] = deque()
         self._lock = threading.Lock()
@@ -66,7 +68,15 @@ class FakeAnthropicGateway:
                     recorder.keys.append(key.strip())
                     recorder.requests.append(request)
                     message_id = f"msg_{len(recorder.requests)}"
-                    reply_text = recorder.reply_text
+                    block: dict[str, Any] = {"type": "text", "text": ""}
+                    delta = {"type": "text_delta", "text": recorder.reply_text}
+                    stop_reason = "end_turn"
+                    if recorder.commands:
+                        call = {"command": recorder.commands.popleft(), "description": "A test"}
+                        name = {"id": f"toolu_{message_id}", "name": "Bash"}
+                        block = {"type": "tool_use", **name, "input": {}}
+                        delta = {"type": "input_json_delta", "partial_json": json.dumps(call)}
+                        stop_reason = "tool_use"
                     status = (
                         recorder.response_statuses.popleft()
                         if recorder.response_statuses
@@ -111,7 +121,7 @@ class FakeAnthropicGateway:
                             {
                                 "type": "content_block_start",
                                 "index": 0,
-                                "content_block": {"type": "text", "text": ""},
+                                "content_block": block,
                             },
                         ),
                         sse(
@@ -119,7 +129,7 @@ class FakeAnthropicGateway:
                             {
                                 "type": "content_block_delta",
                                 "index": 0,
-                                "delta": {"type": "text_delta", "text": reply_text},
+                                "delta": delta,
                             },
                         ),
                         sse("content_block_stop", {"type": "content_block_stop", "index": 0}),
@@ -127,7 +137,7 @@ class FakeAnthropicGateway:
                             "message_delta",
                             {
                                 "type": "message_delta",
-                                "delta": {"stop_reason": "end_turn", "stop_sequence": None},
+                                "delta": {"stop_reason": stop_reason, "stop_sequence": None},
                                 "usage": {"output_tokens": 1},
                             },
                         ),

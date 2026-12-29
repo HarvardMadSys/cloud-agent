@@ -44134,7 +44134,7 @@
         "summary": "Read Settings"
       },
       "put": {
-        "description": "Validate and atomically persist the submitted settings, recording safe changes.",
+        "description": "Validate the submitted settings, then persist and record them in one transaction.",
         "operationId": "update_settings_admin_agent_settings_put",
         "parameters": [
           {

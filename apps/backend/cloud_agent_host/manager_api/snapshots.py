@@ -3,19 +3,24 @@
 from __future__ import annotations
 
 import contextlib
-from typing import TYPE_CHECKING, Any
-
-from fastapi import HTTPException
+from typing import TYPE_CHECKING
 
 from cloud_agent_host.container.chat_sandbox_models import ENVIRONMENT_TEST_LABEL
 from cloud_agent_host.container.sandbox import SandboxError
 from cloud_agent_host.environment_tests import as_created, environment_run_spec
 from cloud_agent_host.logging_utils import get_logger
-from cloud_agent_host.manager_api.models import (  # noqa: TC001 — FastAPI resolves the request models.
+from cloud_agent_host.manager_api.routing import Refused, serves
+from cloud_agent_shared.contract.call import CONFLICT, NOT_FOUND, UNAVAILABLE
+from cloud_agent_shared.contract.manager_snapshots import (
+    CAPTURE_SNAPSHOT,
+    DELETE_SNAPSHOTS,
+    SNAPSHOT_IMAGES,
     EnvironmentSnapshotCaptureRequest,
     EnvironmentSnapshotDeleteRequest,
+    EnvironmentSnapshotImages,
+    EnvironmentSnapshotReceipt,
+    EnvironmentSnapshotsDeleted,
 )
-from cloud_agent_host.manager_api.routing import route
 
 if TYPE_CHECKING:
     from cloud_agent_host.manager_api.context import ManagerContext
@@ -29,10 +34,10 @@ class SnapshotRoutes:
     def __init__(self, context: ManagerContext) -> None:
         self._context = context
 
-    @route("POST", "/environment-snapshots/capture")
+    @serves(CAPTURE_SNAPSHOT)
     async def capture_installation_snapshot(
         self, body: EnvironmentSnapshotCaptureRequest
-    ) -> dict[str, Any]:
+    ) -> EnvironmentSnapshotReceipt:
         """Commit and upload a stopped environment run's container, and nothing else.
 
         Only a container labelled as that exact run qualifies, so a runner
@@ -41,7 +46,7 @@ class SnapshotRoutes:
         archive_controller = self._context.archive_controller
         retained_manager = self._context.retained_manager
         if archive_controller is None or retained_manager is None:
-            raise HTTPException(status_code=409, detail="snapshots are not configured here")
+            raise Refused(CONFLICT, "snapshots are not configured here")
         spec = environment_run_spec(body.run_id, body.lease_generation, body.sandbox_image_digest)
         try:
             inspection = await self._context.endpoint_calls.run_on(
@@ -52,8 +57,8 @@ class SnapshotRoutes:
                 or inspection.container_id != body.container_id
                 or inspection.labels.get(ENVIRONMENT_TEST_LABEL) != body.run_id
             ):
-                raise HTTPException(status_code=404, detail="environment run container not found")
-            return await self._context.endpoint_calls.run_on(
+                raise Refused(NOT_FOUND, "environment run container not found")
+            receipt = await self._context.endpoint_calls.run_on(
                 self._context.archive_pool,
                 archive_controller.capture_environment_snapshot,
                 as_created(spec, inspection),
@@ -62,31 +67,31 @@ class SnapshotRoutes:
                 snapshot_id=body.snapshot_id,
             )
         except (SandboxError, ValueError) as exc:
-            raise HTTPException(status_code=409, detail=str(exc)[:300]) from exc
+            raise Refused(CONFLICT, str(exc)[:300]) from exc
+        return EnvironmentSnapshotReceipt.model_construct(**receipt)
 
-    @route("POST", "/environment-snapshots/images")
-    async def environment_snapshot_images(self) -> dict[str, Any]:
+    @serves(SNAPSHOT_IMAGES)
+    async def environment_snapshot_images(self) -> EnvironmentSnapshotImages:
         """Name the snapshot images on this host, so the runner can ask which are retired."""
         archive_controller = self._context.archive_controller
         if archive_controller is None:
-            return {"snapshot_ids": []}
+            return EnvironmentSnapshotImages.model_construct(snapshot_ids=[])
         try:
-            return {
-                "snapshot_ids": await self._context.endpoint_calls.run_on(
-                    self._context.container_pool, archive_controller.environment_snapshot_images
-                )
-            }
+            found = await self._context.endpoint_calls.run_on(
+                self._context.container_pool, archive_controller.environment_snapshot_images
+            )
         except SandboxError as exc:
-            raise HTTPException(status_code=503, detail=str(exc)[:300]) from exc
+            raise Refused(UNAVAILABLE, str(exc)[:300]) from exc
+        return EnvironmentSnapshotImages.model_construct(snapshot_ids=found)
 
-    @route("POST", "/environment-snapshots/delete")
+    @serves(DELETE_SNAPSHOTS)
     async def delete_environment_snapshots(
         self, body: EnvironmentSnapshotDeleteRequest
-    ) -> dict[str, Any]:
+    ) -> EnvironmentSnapshotsDeleted:
         """Drop retired snapshots' local images, and delete the stored objects named."""
         archive_controller = self._context.archive_controller
         if archive_controller is None:
-            return {"deleted": []}
+            return EnvironmentSnapshotsDeleted.model_construct(deleted=[])
         deleted: list[str] = []
 
         def run() -> None:
@@ -118,4 +123,4 @@ class SnapshotRoutes:
                 deleted.append(item.snapshot_id)
 
         await self._context.endpoint_calls.run_on(self._context.archive_pool, run)
-        return {"deleted": deleted}
+        return EnvironmentSnapshotsDeleted.model_construct(deleted=deleted)
