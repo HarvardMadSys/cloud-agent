@@ -18,6 +18,7 @@ import { isActiveJobState } from './conversationJob';
 import { mergeEventRows } from './conversation/eventLog';
 import { createThreadHistoryReader, resumeAfter } from './conversation/threadHistory';
 import { isForbidden, isMissing } from './readFailures';
+import { createReadsPace } from './readsPace';
 import type { SidebarConversation } from './sidebar/useConversationList';
 
 /** How many of the conversations with the newest activity are read ahead. */
@@ -130,6 +131,7 @@ export function createTasksAhead(reads: AgentReadScope): TasksAhead {
   const { shownTasks } = reads;
   const controller = new AbortController();
   const { signal } = controller;
+  const pace = createReadsPace();
   let waiting: SidebarConversation[] = [];
   let working = 0;
   /** What each row showed when it was last read, so that one that cannot be kept is read once. */
@@ -178,16 +180,33 @@ export function createTasksAhead(reads: AgentReadScope): TasksAhead {
     waiting.push(row);
   }
 
+  async function pause(ms: number): Promise<void> {
+    await new Promise((resolve) => setTimeout(resolve, ms));
+    signal.throwIfAborted();
+  }
+
   async function work(): Promise<void> {
     working += 1;
     try {
-      for (let row = waiting.shift(); row; row = waiting.shift()) {
+      while (waiting.length) {
         if (document.visibilityState === 'hidden') return;
+        const [row] = waiting;
         const { kept, behind } = look(row);
+        const rest = behind ? pace.rest() : 0;
+        if (rest) {
+          await pause(rest);
+          // The list may have changed meanwhile, or the reader opened the task.
+          continue;
+        }
+        waiting.shift();
         if (!behind) continue;
-        await readOne(row, kept);
-        await new Promise((resolve) => setTimeout(resolve, AHEAD_PAUSE_MS));
-        signal.throwIfAborted();
+        const done = pace.begin();
+        try {
+          await readOne(row, kept);
+          await pause(AHEAD_PAUSE_MS);
+        } finally {
+          done();
+        }
       }
     } catch {
       // Stopped, or the server is out of reach or busy. The list asks again when it changes next.
@@ -206,6 +225,7 @@ export function createTasksAhead(reads: AgentReadScope): TasksAhead {
     stop: () => {
       waiting = [];
       unsubscribe();
+      pace.stop();
       controller.abort();
     },
   };

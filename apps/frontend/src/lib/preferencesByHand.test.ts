@@ -15,6 +15,8 @@ const STORES = [
   'components/features/agents/composer/useComposerDraft.ts',
   'components/features/agents/conversation/useSideChatSession.ts',
   'components/features/agents/sidebar/useConversationReadState.ts',
+  // A count of the requests just sent, shared by the tabs and never drawn from.
+  'components/features/agents/readsPace.ts',
   // What Nimbo has said, read as it is changed and never drawn from. A browser that keeps nothing
   // is told so, and hears no line that would then come at every visit.
   'components/features/agents/composer/nimbo/seen.ts',
