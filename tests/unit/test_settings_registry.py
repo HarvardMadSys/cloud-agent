@@ -139,6 +139,11 @@ def test_a_text_over_its_limit_is_refused_with_the_limit():
         settings.encode_changes({"accounts.terms_text": terms * 2})
     with pytest.raises(ValueError, match="use at most 4,096 characters"):
         settings.encode_changes({"site.app_name": "x" * 4097})
+    limits = {
+        key: settings.SETTINGS_BY_KEY[key].definition().get("maximum_length")
+        for key in ("accounts.terms_text", "site.app_name", "max_attempts")
+    }
+    assert limits == {"accounts.terms_text": 50_000, "site.app_name": 4096, "max_attempts": None}
 
 
 def test_merged_validation_refuses_inconsistent_limits():

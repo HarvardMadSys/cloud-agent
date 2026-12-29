@@ -212,6 +212,19 @@ async def test_partial_update_preserves_values_applies_locally_and_audits_safely
     assert "encrypted-replacement" not in response.text + repr(audit.calls)
 
 
+async def test_a_long_text_is_audited_by_its_start_and_length(settings_api) -> None:
+    client, repository, audit, _, _ = settings_api
+    for text in ("a" * 50_000, "b" * 40_000):
+        response = await client.put(
+            "/admin/agent/settings", headers=ADMIN, json={"settings": {"name": text}}
+        )
+        assert response.json()["values"]["name"] == repository.values["name"] == text
+    assert audit.calls[1]["details"]["changes"]["name"] == {
+        "previous": "a" * 1000 + "… (50,000 characters)",
+        "value": "b" * 1000 + "… (40,000 characters)",
+    }
+
+
 async def test_invalid_values_are_rejected_without_a_write(settings_api) -> None:
     client, repository, audit, _, applied = settings_api
     response = await client.put(

@@ -59,6 +59,10 @@ def _settings_view(revision: int, encoded: Any) -> dict[str, Any]:
     return view
 
 
+#: The most characters of one value an audit entry repeats.
+_AUDITED_CHARS = 1000
+
+
 def _refuse_managed(changes: dict[str, Any]) -> None:
     """Refuse an edit the deployment's Terms files would silently override."""
     if site_content.site_content().terms and set(changes) & set(site_content.TERMS_SETTINGS):
@@ -80,6 +84,13 @@ async def _refuse_unreachable_webhook(changes: dict[str, Any]) -> None:
         raise settings.InvalidSetting(
             setting.key, f"Invalid value for {setting.label} ({setting.key}). {exc}"
         ) from None
+
+
+def _audited(value: Any) -> Any:
+    """``value`` as the audit entry records it: a long text by its start and its length."""
+    if not isinstance(value, str) or len(value) <= _AUDITED_CHARS:
+        return value
+    return f"{value[:_AUDITED_CHARS]}… ({len(value):,} characters)"
 
 
 def _no_store(response: Response) -> None:
@@ -164,8 +175,8 @@ async def update_settings(
             }
         else:
             safe_changes[key] = {
-                "previous": previous.get(key, defaults.get(key)),
-                "value": current_view["values"].get(key),
+                "previous": _audited(previous.get(key, defaults.get(key))),
+                "value": _audited(current_view["values"].get(key)),
             }
     await log_admin_action(
         storage,

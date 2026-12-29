@@ -124,6 +124,7 @@ class Setting:
             )
         if not valid:
             hint = f". {self.refusal_hint}" if self.refusal_hint else ""
+            # Before any other reason: the text must be shortened first.
             if self.kind == "string" and isinstance(value, str) and len(value) > self.length_limit:
                 hint = f": use at most {self.length_limit:,} characters"
             refusal = (
@@ -143,7 +144,9 @@ class Setting:
     @property
     def length_limit(self) -> int:
         """The most characters the setting's text may have."""
-        return self.maximum_length or (131072 if self.secret else 4096)
+        if self.maximum_length is not None:
+            return self.maximum_length
+        return 131072 if self.secret else 4096
 
     @property
     def refusal_hint(self) -> str:
@@ -182,6 +185,8 @@ class Setting:
             result["maximum"] = self.maximum
         if self.choices:
             result["choices"] = list(self.choices)
+        if self.kind == "string":
+            result["maximum_length"] = self.length_limit
         if self.minimum_bytes:
             result["minimum_bytes"] = self.minimum_bytes
         if self.sent_to:

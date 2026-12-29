@@ -20,6 +20,8 @@ def _emails(value: str) -> bool:
     return all("@" in item and " " not in item.strip() for item in value.split(",") if item.strip())
 
 
+_TERMS_TEXT_LENGTH = 50_000
+
 ACCOUNT_SETTINGS: tuple[Setting, ...] = (
     Setting(
         "accounts.signup_enabled",
@@ -84,9 +86,9 @@ ACCOUNT_SETTINGS: tuple[Setting, ...] = (
         CATEGORY,
         "",
         env="AGENT_LOCAL_TERMS_TEXT",
-        maximum_length=50_000,
-        description="Shown on the /terms page and in the sign-up consent step, when no Terms URL is "
-        "set. Plain text; blank lines separate paragraphs.",
+        maximum_length=_TERMS_TEXT_LENGTH,
+        description="Shown on /terms and in the sign-up consent, when no Terms URL is set. Plain text "
+        f"of at most {_TERMS_TEXT_LENGTH:,} characters; blank lines separate paragraphs.",
     ),
     Setting(
         "accounts.admin_emails",
