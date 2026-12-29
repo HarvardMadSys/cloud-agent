@@ -21,8 +21,8 @@ from cloud_agent_host.container.chat_sandbox_models import (
     MEMBER_UID_BASE,
     RetainedChatLost,
 )
+from cloud_agent_host.container.environment_process import ACTION_UIDS, ENVIRONMENT_UIDS
 from cloud_agent_host.container.sandbox import SandboxError
-from cloud_agent_host.environment_process import ACTION_UIDS, ENVIRONMENT_UIDS
 from cloud_agent_shared.log_context import carry
 
 if TYPE_CHECKING:

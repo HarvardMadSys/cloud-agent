@@ -12,9 +12,9 @@ from typing import TYPE_CHECKING, Any
 
 from cloud_agent_host.action_receipts import ActionReceipts
 from cloud_agent_host.bounded_output import ReadyThread
+from cloud_agent_host.container.environment_process import tool_environment
 from cloud_agent_host.container.retained_backend import RetainedChatBackend
 from cloud_agent_host.container.sandbox import SandboxError, SandboxSpec, TerminalNotSupportedError
-from cloud_agent_host.environment_process import tool_environment
 from cloud_agent_host.logging_utils import get_logger
 from cloud_agent_host.loops import HostLoops
 from cloud_agent_host.refused_call import Refused

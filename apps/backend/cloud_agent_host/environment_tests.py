@@ -17,6 +17,7 @@ from cloud_agent_host.container.chat_sandbox import (
     ChatSandboxSpec,
 )
 from cloud_agent_host.container.chat_sandbox_models import ENVIRONMENT_TEST_LABEL
+from cloud_agent_host.container.environment_process import PHASE_UIDS
 from cloud_agent_host.container.retained_backend import RetainedChatBackend
 from cloud_agent_host.container.sandbox import SandboxError
 from cloud_agent_host.control_plane_client import worker_client
@@ -26,7 +27,6 @@ from cloud_agent_host.environment_preparation import (
     run_step,
     write_setup_marker,
 )
-from cloud_agent_host.environment_process import PHASE_UIDS
 from cloud_agent_host.sandbox_manager_client import (
     SandboxManagerError,
     sandbox_manager_from_env,

@@ -356,7 +356,7 @@ def test_service_output_stops_mutating_start_receipt(retained_command_container,
 
 
 def test_action_reuses_tools_created_by_another_operation_uid(retained_command_container, tmp_path):
-    from cloud_agent_host.environment_process import prepare_tool_home
+    from cloud_agent_host.container.environment_process import prepare_tool_home
 
     backend = retained_command_container
     backend.manager.exec_capture(

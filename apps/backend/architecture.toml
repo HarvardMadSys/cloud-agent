@@ -81,7 +81,7 @@ modules = [
 [host]
 title = "Host"
 package = "cloud_agent_host"
-max_exceptions = 20
+max_exceptions = 17
 layers = [
     { name = "programs", holds = "The runner and the Sandbox Manager: their commands, routes, claims and turns", modules = [
         "archive_relay", "candidate_check", "claimed_job", "control_plane_answers", "control_plane_client",
@@ -94,21 +94,21 @@ layers = [
         "archive", "member_manifest", "supervisor",
     ] },
     { name = "sessions", holds = "Live CLI sessions, the adapter of each CLI, and what a member gets before and beside its CLI", modules = [
-        "cli_connection", "drivers", "environment_preparation", "environment_process", "kept_logins",
-        "launch", "launch_record", "loopback_service", "member_setup", "model_passthrough",
-        "model_request_log", "native_memories", "native_process_input", "platform_instructions",
-        "protocol_translator", "resident_launch_config", "resident_probe", "resident_transport",
-        "retained_workspace", "runtimes", "sandbox_browser", "sandbox_incidents", "sandbox_mcp", "setup",
-        "ssh_access", "subscription_sign_in", "upload_import", "workspace_download", "workspace_git",
-        "workspace_history",
+        "cli_connection", "drivers", "environment_preparation", "kept_logins", "launch", "launch_record",
+        "loopback_service", "member_setup", "model_passthrough", "model_request_log", "native_memories",
+        "native_process_input", "platform_instructions", "protocol_translator", "resident_launch_config",
+        "resident_probe", "resident_transport", "retained_workspace", "runtimes", "sandbox_browser",
+        "sandbox_incidents", "sandbox_mcp", "setup", "ssh_access", "subscription_sign_in", "upload_import",
+        "workspace_download", "workspace_git", "workspace_history",
     ] },
     { name = "sandbox", holds = "The container of one group: its members, files, terminals and markers", modules = [
         "container.chat_sandbox", "container.chat_sandbox_create", "container.chat_sandbox_exec",
         "container.chat_sandbox_listing", "container.chat_sandbox_members",
         "container.chat_sandbox_observation", "container.chat_sandbox_writers",
-        "container.github_relay_trust", "container.guest_observer_warmup", "container.install_locks",
-        "container.member_preparation", "container.retained_backend", "container.sandbox_commands",
-        "container.sandbox_files", "container.sandbox_markers", "container.sandbox_terminals",
+        "container.environment_process", "container.github_relay_trust", "container.guest_observer_warmup",
+        "container.install_locks", "container.member_preparation", "container.retained_backend",
+        "container.sandbox_commands", "container.sandbox_files", "container.sandbox_markers",
+        "container.sandbox_terminals",
     ] },
     { name = "guard", holds = "The network of a group, and the observers of a sandbox", modules = ["network", "observe"] },
     { name = "engine", holds = "Docker and Kata, the host's network rules, and facts about the host", modules = [
@@ -149,9 +149,6 @@ sessions = [
 ]
 sandbox = [
     # Step 1, the splits of `ChatSandboxManager`.
-    "container.chat_sandbox_create -> environment_process",
-    "container.chat_sandbox_writers -> environment_process",
-    "container.retained_backend -> environment_process",
 ]
 engine = [
     # Step 1, the splits on the host.

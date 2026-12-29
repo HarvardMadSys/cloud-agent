@@ -453,7 +453,7 @@ def test_wait_reads_foreground_failure_even_while_a_guest_wait_is_in_flight():
     import threading
     from unittest.mock import Mock
 
-    from cloud_agent_host.environment_process import EnvironmentProcess
+    from cloud_agent_host.container.environment_process import EnvironmentProcess
 
     process = EnvironmentProcess.__new__(EnvironmentProcess)
     process._code = None
@@ -493,7 +493,7 @@ def test_missing_completion_receipt_never_reports_success():
     import threading
     from unittest.mock import Mock
 
-    from cloud_agent_host.environment_process import EnvironmentProcess
+    from cloud_agent_host.container.environment_process import EnvironmentProcess
 
     process = EnvironmentProcess.__new__(EnvironmentProcess)
     process._code = None
@@ -516,7 +516,7 @@ def test_missing_completion_receipt_never_reports_success():
 def test_environment_script_starts_in_the_workspace_without_importing_from_it(tmp_path):
     import subprocess
 
-    from cloud_agent_host.environment_process import EnvironmentProcess
+    from cloud_agent_host.container.environment_process import EnvironmentProcess
 
     workspace = tmp_path / "workspace"
     workspace.mkdir()
