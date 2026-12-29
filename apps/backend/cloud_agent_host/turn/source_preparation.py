@@ -958,11 +958,14 @@ def import_retained_base(
     manager: ChatSandboxManager,
     spec: ChatSandboxSpec,
     backend: SandboxBackend,
+    max_bytes: int | None = None,
+    stop: threading.Event | None = None,
 ) -> str:
     """Fetch a follow-up base outside the sandbox and import objects only.
 
     The bundle carries only what the commit adds when the workspace holds its
-    parent: the whole tree of a large repository does not fit one.
+    parent: the whole tree of a large repository does not fit one. ``max_bytes``
+    bounds each repository's checkout, of which one is on the disk at a time.
     """
     if request.repositories:
         lacking = _mounts_without_base(CHAT_WORKDIR, request.repositories, backend)
@@ -977,7 +980,7 @@ def import_retained_base(
                 clone_token=entry.clone_token,
             )
             with tempfile.TemporaryDirectory(prefix="cloud-agent-base-") as source:
-                resolved = materialize(sub_request, source)
+                resolved = materialize(sub_request, source, max_bytes=max_bytes, stop=stop)
                 parent = _run_git(["rev-parse", "--verify", "--quiet", "HEAD^1"], cwd=source)
                 sub_held = (parent.stdout.strip() or None) if parent.returncode == 0 else None
                 if sub_held and not _sandbox_has_commit(
@@ -996,7 +999,7 @@ def import_retained_base(
             [(entry.repo, entry.base_sha) for entry in request.repositories if entry.base_sha]
         )
     with tempfile.TemporaryDirectory(prefix="cloud-agent-base-") as source:
-        resolved = materialize(request, source)
+        resolved = materialize(request, source, max_bytes=max_bytes, stop=stop)
         held: str | None = None
         # A temporary workspace's empty commit has no parent.
         if request.repo is not None:

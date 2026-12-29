@@ -10,17 +10,19 @@ import threading
 import time
 from dataclasses import replace
 from types import SimpleNamespace
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Any
+from unittest.mock import Mock
 
 import pytest
 from tests.support.claims import CLAIM_DEFAULTS
 
-from cloud_agent_host.claimed_job import ClaimedJob
+from cloud_agent_host.claimed_job import ClaimedJob, ClaimedRepository
 from cloud_agent_host.container.chat_sandbox import CHAT_WORKDIR
 from cloud_agent_host.container.sandbox import ProcessBackend, SandboxSpec
 from cloud_agent_host.turn import source_preparation
 from cloud_agent_host.turn.source_preparation import (
     SANDBOX_GIT_ENV,
+    CheckoutTooLarge,
     GitSourcePrefetch,
     RepositoryNotFetched,
     SourceRequest,
@@ -548,6 +550,41 @@ def test_a_missing_follow_up_base_ships_only_what_it_adds_to_a_held_parent(
     assert _prerequisites(imported["bundle"]) == ([first] if parent_held else [])
     # The import's Git reads the workspace's member-written configuration too.
     assert imported["env"] == SANDBOX_GIT_ENV
+
+
+@pytest.mark.parametrize("several", [False, True], ids=["repository", "project"])
+@pytest.mark.parametrize("limit", ["size", "stop"])
+def test_a_follow_ups_fetch_ends_at_the_import_limit_and_with_its_turn(
+    remote, monkeypatch, limit: str, several: bool
+):
+    base, repo, _first, head = remote
+    monkeypatch.setattr(source_preparation, "repo_clone_base_url", lambda **_: base)
+    monkeypatch.setattr(
+        source_preparation, "_mounts_without_base", lambda *_args: frozenset({"api"})
+    )
+    entry = ClaimedRepository(repo=repo, mount_path="api", base_sha=head)
+    request = SourceRequest(
+        repo=None if several else repo,
+        base_sha=None if several else head,
+        thread_id="thread",
+        repositories=(entry,) if several else (),
+    )
+    manager, stop = Mock(), threading.Event()
+    bounds: dict[str, Any] = {"max_bytes": 1, "stop": stop}
+    if limit == "stop":
+        stop.set()
+        bounds["max_bytes"] = 1 << 30
+
+    with pytest.raises(CheckoutTooLarge if limit == "size" else SourcePreparationCancelled):
+        import_retained_base(
+            request=request,
+            manager=manager,
+            spec=SimpleNamespace(thread_id="athr_origin"),
+            backend=None,
+            **bounds,
+        )
+
+    manager.import_base_bundle.assert_not_called()
 
 
 class _SandboxHere(ProcessBackend):
