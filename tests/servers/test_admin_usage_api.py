@@ -392,6 +392,10 @@ async def test_provided_models_cost_is_the_relays_record_over_the_windows_utc_da
         "estimated_requests": 1,
         "by_user": {"owner-one": 1_000_000},
         "by_model": {"model-a": 1_250_000},
+        "by_day": [
+            {"date": day, "cost_microusd": 0, "requests": 0}
+            for day in ("2026-09-08", "2026-09-09", "2026-09-10")
+        ],
         # The stub answers the days before with the same rows.
         "previous": {
             "first_day": "2026-09-05",
@@ -455,6 +459,46 @@ async def test_the_cost_is_compared_with_as_many_utc_days_just_before_its_own(se
         "cost_microusd": 1_000_000,
         "requests": 10,
     }
+
+
+def cost_day(day: date, cost_microusd: int, requests: int) -> dict:
+    """The relay's record of one day, as a read by day returns it."""
+    [row] = cost_total(cost_microusd, requests)
+    return {**row, "level": "day", "day": day}
+
+
+async def test_the_cost_of_each_day_is_of_the_whole_utc_day_the_window_touches(setup):
+    """From within a day to within another: the first counts in full, the last up to now."""
+    app, queries = setup
+    queries.provided_cost.side_effect = [
+        [
+            *cost_total(1_250_000, 14),
+            # In the order the database groups them. No request on Sep 9.
+            cost_day(date(2026, 9, 11), 250_000, 2),
+            cost_day(date(2026, 9, 8), 1_000_000, 9),
+            # Requests of a model without a price.
+            cost_day(date(2026, 9, 10), 0, 3),
+        ],
+        cost_total(0, 0),
+    ]
+    response = await get(app, f"{PATH}?since=2026-09-08T18:00:00Z&until=2026-09-11T06:00:00Z")
+    assert response.status_code == 200
+    body = response.json()
+    cost = body["provided_cost"]
+    assert cost["by_day"] == [
+        {"date": "2026-09-08", "cost_microusd": 1_000_000, "requests": 9},
+        {"date": "2026-09-09", "cost_microusd": 0, "requests": 0},
+        {"date": "2026-09-10", "cost_microusd": 0, "requests": 3},
+        {"date": "2026-09-11", "cost_microusd": 250_000, "requests": 2},
+    ]
+    assert sum(day["cost_microusd"] for day in cost["by_day"]) == cost["cost_microusd"]
+    # The same days as the turns are counted by.
+    assert [day["date"] for day in cost["by_day"]] == [day["date"] for day in body["days"]]
+    # One read has every day; the days before are compared as a whole.
+    assert [call.kwargs["by_day"] for call in queries.provided_cost.await_args_list] == [
+        True,
+        False,
+    ]
 
 
 @pytest.mark.parametrize("narrowed", ["runtime=codex", "repo=org/repo"])

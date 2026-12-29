@@ -143,6 +143,7 @@ function week({ since, until }: { since?: string; until?: string }): AdminUsage 
       cost_microusd: 61_400_000,
       by_user: {},
       by_model: {},
+      by_day: [],
       previous: { cost_microusd: 0, first_day: '2026-12-06', last_day: '2026-12-13', requests: 0 },
     },
     accounts: {},

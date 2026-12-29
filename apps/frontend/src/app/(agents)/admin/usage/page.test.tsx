@@ -588,6 +588,7 @@ describe('admin usage page', () => {
       estimated_requests: 0,
       by_user: { 'owner-one': 1_000_000 },
       by_model: { 'model-a': microusd },
+      by_day: [],
       previous: {
         first_day: '2026-08-26',
         last_day: '2026-09-02',
@@ -634,6 +635,7 @@ describe('admin usage page', () => {
           estimated_requests: 0,
           by_user: {},
           by_model: {},
+          by_day: [],
           previous: {
             first_day: '2026-08-26',
             last_day: '2026-09-02',

@@ -100,6 +100,7 @@ describe('rankingCsv', () => {
     estimated_requests: 0,
     by_user: { 'owner-one': 1_250_000 },
     by_model: { 'model-a': 2_000_000 },
+    by_day: [],
     previous: { first_day: '2026-08-26', last_day: '2026-09-02', cost_microusd: 0, requests: 0 },
   };
 
