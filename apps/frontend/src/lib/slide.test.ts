@@ -36,10 +36,13 @@ describe('playSlide', () => {
     expect(timing()).toEqual({ duration, easing, fill: 'none' });
   });
 
-  it('holds what waits where it starts', () => {
-    playSlide(element, { y: 8 }, { delay: 30 });
-    expect(timing()).toMatchObject({ delay: 30, fill: 'backwards' });
-  });
+  it.each(['smooth', 'snappy', 'short'] as const)(
+    'holds what waits where it starts, at the pace %s',
+    (pace) => {
+      playSlide(element, { y: 8 }, { pace, delay: 30 });
+      expect(timing()).toMatchObject({ delay: 30, fill: 'backwards' });
+    },
+  );
 });
 
 it('playSlideAcross leaves the transform to another slide', () => {
