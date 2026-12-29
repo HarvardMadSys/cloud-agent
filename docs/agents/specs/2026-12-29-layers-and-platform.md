@@ -1,29 +1,22 @@
 # Layers and platform
 
 - **Date**: 2026-12-29.
-- **Status**: Proposed. Nothing here is built, and it changes the architecture, so each step needs another core developer's review.
-- **Builds on**: [the November plan](2026-11-28-code-restructure-plan.md), whose phase 1 (the host's top level) step 2 here replaces, and whose other phases stay; [the frontend plan](2026-12-20-frontend-refactor.md), whose Wave D becomes part of step 9; [One trajectory](https://github.com/HarvardMadSys/cloud-agent/pull/2909), which this leaves as it is; [Code structure](../../developer/code-structure.md).
+- **Status**: accepted. Five agents reviewed the architecture independently, each from one specialty, objected to single lines and agreed on this version. The steps under [Order](#order) are being built.
+- **Builds on**: [the November plan](2026-11-28-code-restructure-plan.md), whose phase 1 (the host's top level) step 4 here replaces, and whose other phases stay; [the frontend plan](2026-12-20-frontend-refactor.md), whose Wave D goes before the web part of step 4; [One trajectory](https://github.com/HarvardMadSys/cloud-agent/pull/2909), which this leaves as it is; [Code structure](../../developer/code-structure.md).
 
 ## Summary
 
-Can this code be drawn as a layer diagram? Not truthfully today, and it is close.
+The set of programs is right and almost no code is dead. Three things are wrong:
 
-| | Import pairs between modules | Against the order below |
-|---|---|---|
-| Control plane | 3,194 | 32 |
-| Host | 1,288 | 72 |
+1. **Decisions without an owner.** Ten statements in seven modules end a turn. Four loops work out what a conversation does next. Each feature opens a chat's files, maps errors and caches reads in its own way.
+2. **Imports against the layers.** 104 of 4,482 pairs of modules: 32 of 3,194 in the control plane and 72 of 1,288 on the host. In the web app no order is written down, and 30 of its 44 folders are in one import cycle.
+3. **Parts with too many jobs.** `ChatSandboxManager` has 81 public methods. `application/` holds 79 modules in one folder. Two host programs work on the same container.
 
-In the web app no order is written down, and 30 of its 44 folders are in one import cycle.
+This is a targeted refactor and no rewrite. Behaviour stays the same except where this document names a change.
 
-This calls for a targeted refactor and no rewrite. The design has three parts:
+## The programs
 
-1. **One order.** Each program is a stack of layers, and imports go down. A test holds it, and the diagram is made from the same file as the test.
-2. **Seven shared parts** for what is written many times today: calls between programs, the end of a turn, background work, wiring, the container, requests to the outside, and the definition of an agent CLI.
-3. **Nothing else moves.** [What stays](#what-stays) and [Rejected](#rejected) list the rest.
-
-## The whole system
-
-Solid lines are the design. The dashed line exists today and goes away if the last step is taken ([The container](#5-the-container)).
+Solid lines stay. The dashed line exists today; whether it goes is an [open decision](#open-decisions).
 
 ```mermaid
 flowchart TB
@@ -71,71 +64,34 @@ The picture leaves out three things:
 
 ## The layers
 
-**A module imports only from its own layer and the layers below it. Packages in one layer do not form a cycle.** In a layer with several lines, a lower line is also below the ones above it.
+A module imports only from its own layer and the layers below it. Packages in one layer do not form a cycle.
 
 ```text
-CONTROL PLANE (cloud_agent)                       HOST (cloud_agent_host)
+WEB            routes > features > data (one resource store) > domain > ui > platform (API client)
 
-entry         app  bootstrap                      programs     runner: service + turn
-              api  workers  metrics                            sandbox_manager: manager_api
-flows         application  goals  deployment      sandboxes    supervisor
-adapters      storage  providers  host_client                  archive
-capabilities  accounts  mcp  source_control       agents       session (resident_*)
-              context  usage  memory  skills                   cli (runtimes, drivers, launch)
-              environments  attachments                        member (member_setup, workspace files)
-              sandbox_archive  profile  insights  containers   group container
-              measurement  profiling                           network  observe
-              file_activity                                    engine (Docker, Kata)
-core          ports                               foundation   bounded output, atomic files, logging
-              schemas
-              domain
-foundation    outbound  settings  tokens  crypto
-              logging
+CONTROL PLANE  one main process, three relay processes
+ routes        owner, admin and worker API; relays
+ application   turns  workspace  models  compute  projects  environments  accounts
+               integrations  goals  deployment
+ adapters      storage (repositories and shared SQL)   providers   host_client
+ capabilities  mcp  source_control  context  usage  memory  skills  account rules  sandbox_archive ...
+ core          domain   schemas   ports with several implementations
+ foundation    outbound   settings   tokens   crypto   logging
 
-                  SHARED (cloud_agent_shared): contract, catalog, egress rules, masking
+SHARED         contract, trajectory model, agent CLI catalog, egress rules, masking
+
+HOST           two programs, replaced together
+ runner        claims, leases, Git credentials, event upload; one child process for each turn
+ manager       routes > supervisor and archive > sessions and CLI adapters
+                      > sandbox (one group) > network guard > engine (Docker, Kata)
 ```
 
-The picture is the target. This is how far each layer is from it:
+- **A route** parses, authenticates and makes one call: a flow, or one repository method where there is no flow.
+- **Adapters are above capabilities.** Storage imports a capability's rules to run them over rows. With storage below, 81 pairs would be against the order instead of 32.
+- **On the host**, only the sandbox layer and the network guard import the engine.
+- **`host_client`** is the new name of the control plane's package `sandbox_manager`, which is the client for hosts.
 
-| Control plane | Lines | Imports up | Host | Lines | Imports up |
-|---|---|---|---|---|---|
-| entry | 39,794 | 0 | programs | 20,099 | 0 |
-| flows | 29,024 | 0 | sandboxes | 20,932 | 8 |
-| adapters | 59,901 | 1 | agents | 28,699 | 31 |
-| capabilities | 29,678 | 5 | containers | 18,633 | 27 |
-| core | 27,293 | 19 | foundation | 2,069 | 6 |
-| foundation | 1,979 | 7 | | | |
-
-Three things about the picture:
-
-- **Adapters are above capabilities.** A capability package holds rules, such as how usage is summed, and storage imports them to run them over rows. With storage below the capabilities, 81 pairs would be against the order instead of 32.
-- **The two host programs use different layers.** Only the Sandbox Manager uses the supervisor and the archive. The runner uses containers and agents today, because its turn child works on the container itself.
-- **`host_client` is a new name** for the control plane's package `sandbox_manager`, which is the client for hosts. Today the same name also means a program and a module on the host.
-
-**Why packages matter when no module has an import cycle at load time.** 24 control-plane packages form one cycle, and so do 45 packages and top-level modules of the host. The host also has a cycle of 37 modules, which imports inside functions hide. Nothing in a cycle can be read, tested or loaded alone: the runner's client for the Sandbox Manager is 875 lines, and importing it loads 203 of our modules, 58,609 lines.
-
-### The map is a file
-
-`apps/backend/architecture.toml` names the layers, and lists each import that is against them today:
-
-```toml
-[control_plane]
-layers = [
-  { name = "flows",    packages = ["application", "goals", "deployment"] },
-  { name = "adapters", packages = ["storage", "providers", "host_client"] },
-]
-
-[[control_plane.exceptions]]
-from = "mcp.pictures"
-to   = "application.process_lane"
-```
-
-One test reads it, beside `test_import_boundary.py`, which holds the boundary between the images. A new import against the order fails, and so does an exception that is no longer needed, so the list only gets shorter. Imports inside functions and under `TYPE_CHECKING` count too. The diagram in Code structure is written from the same file, and the test fails if the two differ.
-
-The test also refuses a cycle between packages of one layer. These are left today and are listed in the same way:
-
-- Control plane: `application`, `goals` and `deployment` (11 pairs); `mcp` and `source_control` (2).
-- Host: nine modules of `container/`; `drivers`, `launch` and `runtimes`; two pairs of two modules; and one of ten, which joins `service`, `turn`, `manager_api`, both clients and `environment_tests`.
+`apps/backend/architecture.toml` names the layers and lists each import that is against them. A test beside `test_import_boundary.py` reads it. A new import against the order fails, and so does an exception that is no longer needed, so the list only gets shorter. The test prints the counts for each layer, and the picture in Code structure is written from the same file.
 
 ### What the 104 exceptions are
 
@@ -147,59 +103,30 @@ Most are one type or one function in the wrong place.
 | `settings` to `domain`, `accounts`, `ports` (6), and to `source_control` (1) | The registry imports each owner's list of settings | Owners hand their lists to the registry at assembly |
 | `accounts` to `application`, `storage` (4) | Two command-line programs | They move to `deployment/` |
 | Three single ones (3) | `storage` to `goals`, `mcp` to `application`, `schemas` to `ports` | One type or function moves down |
-| Host, `containers` upward (27) | The container manager installs CLIs, names checkpoints and builds the network guard | See [The container](#5-the-container) |
+| Host, `containers` upward (27) | The container manager installs CLIs, names checkpoints and builds the network guard | See [The container](#the-host) |
 | Host, `agents` and the rest upward (45) | Mostly plain data declared beside the code that uses it. 34 of the host's 72 are for types only | The data moves down |
 
-`cloud_agent_host/` also has 65 modules, 21,714 lines, directly at its top level. They move into folders named after the layers, so that a path says which layer a module is in.
 
-## The shared parts
+## Who owns what
 
-### 1. Calls
+| State or decision | Owner |
+|---|---|
+| Turn, attempt, host slot | **Turn ledger** in storage: `enqueue`, `copy_ended` for a Fork, `claim`, `admit`, `end_turns`, `requeue_turn`, `request_stop`. Nothing else writes the state of a turn |
+| How a turn ends and whether it is tried again | **Turn rules** in `domain/`: functions over facts, without I/O |
+| What a conversation does next | **Conversation advancer** in `application/turns` |
+| Sandbox group and member state | `sandbox_transitions`, as today |
+| A call between programs | One `Call` value in the shared contract |
+| Whether a chat may run | `ConversationAccess`: allowed, refused with a reason, or unknown. Asked wherever it is asked today |
+| Opening a chat's files, Git and terminals | `ChatWorkspace` |
+| Model connections of owners and of the deployment | One `ModelConnections` service with a scope. The two tables stay, which keeps the deployment's keys out of a claim |
+| Requests to outside addresses | `outbound`, with the address policy as a required argument |
+| Errors as HTTP answers | `Refused` and `Unavailable`, mapped in one place |
+| Containers | The Sandbox Manager, with the open decision below |
+| The record of a turn | The trajectory redesign |
 
-**Today.** The control plane, the runner and the Sandbox Manager make 107 calls to each other. None has one definition of both the request and the answer: 12 share the request, and in the others the sender types the field names of a dict by hand. No route of the Sandbox Manager declares its answer. `sandbox/settle` has nine fields, spelled in `control_plane_client.py` and again in `schemas/workers.py`.
+### The end of a turn
 
-A failed turn has a reason, and the host sends it as a sentence. Two programs read the sentence back: `domain/turn_failures.py` has 21 regular expressions for the admin's Runs page, and `adapt/jobState.ts` in the web app matches the host's exact words to choose what the owner reads. Rewording a message on the host changes both.
-
-**The design.** A call is a value that both sides import, in `cloud_agent_shared/contract/`. It is data only, since the shared package does no I/O:
-
-```python
-SETTLE = Call(
-    "POST", "/v1/agent/worker/jobs/{job_id}/sandbox/settle",
-    request=SettleRequest, answer=ThreadSandbox, refusal=Refusal,
-    timeout_s=10, repeatable=True,
-)
-
-# The host sends it. The caller says how long to repeat it.
-control_plane.call(SETTLE, SettleRequest.model_construct(...), repeat=while_leased(heart))
-
-# The control plane serves it.
-@serves(router, SETTLE)
-async def settle(job_id: str, body: SettleRequest) -> ThreadSandbox: ...
-```
-
-- **Two clients**, a synchronous one in the host and an asynchronous one in the control plane. They own the credential, the deadline, the largest answer read, repeating, and turning a refusal into an error.
-- **The call says whether it is safe to repeat, and the caller says for how long.** A settlement is repeated while the lease holds, because an admitted turn whose settlement is never stored is marked lost. Asking to repeat a call that is not repeatable is an error. This replaces about ten retry rules on the host.
-- **A repeatable call is safe on the serving side.** Its route answers a repeat with what the first try stored and changes nothing, as `settle_thread_sandbox` does today, keyed on the turn, its attempt and the lease generation. The test of the calls sends each repeatable one twice.
-- **The host's client masks secrets in every body**, as `ControlPlane._post` does today. A call that must not be masked, such as a kept sign-in, says so in its definition with the reason.
-- **A refusal has a type**: a code from one enumeration and an optional sentence. A call may add fields, since the Sandbox Manager's refusals say today whether the checkpoint is valid, which action the container needs and which models exist. The sentence is for logs unless the call marks it as written for the owner.
-- **A failed turn sends its reason as a code**, which the admin's page and the web app read. The two parsers stay for turns stored before.
-- **The receiver validates, the sender does not.** Each side treats the other as untrusted, as today, and an unvalidated `model_construct` is how the host already builds the bodies it shares.
-- **Old and new code meet during a deploy**, since a new control plane is up before its compute hosts have rolled forward, and a page stays open longer than that. So a new field of a request has a default where it is received, a receiver of an answer ignores fields it does not know, and an unknown code is read as `unknown`, which has a general sentence.
-- **A test walks the calls**: each has one route with the same models, each route between the programs has a call, and the three rules above hold for its models.
-
-Streams keep their own code for the frames and take their path and deadline from the contract.
-
-### 2. The end of a turn
-
-**Today.** Ten statements in seven modules end a turn or send it back to the queue. Each caller puts together the rest: the attempt, its event, the sandbox member, the group, the goal, the messages that wait, the host's slot. Three of them do most of it (`transition`, `release_claim`, `_reap_attempt`), each in its own order and with a comment on why it differs. The work after the commit differs too: the finish route and the cancel route each send the next waiting message, the worker that reaps leases closes processes, and a sweep repairs what a path left out.
-
-**The design.** One function writes it, and each cause is a type with only the fields that it has. The [vocabulary](../../developer/code-structure.md#vocabulary) explains attempt, member and group. A prompt is *admitted* when it is given to the agent CLI, and a turn *settles* when the control plane has stored the state in which the turn left the CLI's session.
-
-```python
-ended = await end_turns(conn, locked, LeaseExpired(reached=Reached.ADMITTED, tries_left=False))
-...                                   # the repository commits and returns `ended`
-await after_turns(services, ended)    # in the application layer
-```
+`end_turns` and `requeue_turn` take rows that their caller has locked, since the ways differ: a fence for the runner, `SKIP LOCKED` for expired leases, `NOWAIT` for a withdrawn goal round. They write in the order that `storage/__init__.py` documents. The reason an attempt ended is stored on the attempt, so a claim no longer reads it from the events. The [vocabulary](../../developer/code-structure.md#vocabulary) explains attempt, member and group. A prompt is *admitted* when it is given to the agent CLI, and a turn *settles* when the control plane has stored the state in which the turn left the CLI's session.
 
 | Cause | The turn becomes | Its attempt | Its sandbox member | Its goal |
 |---|---|---|---|---|
@@ -214,127 +141,79 @@ await after_turns(services, ended)    # in the application layer
 | Goal round withdrawn | Cancelled | | | Its caller decides |
 | Context lost, sandbox lost | Failed, for every queued turn of the chat | | | Pauses |
 
-A Stop and the end of access also pause the messages that wait. Sending the next one is left to `after_turns`.
 
-- **The boundary of a turn is three calls**, and all three belong here: settle or abandon the member, then finish. Today `repositories/sandbox/members.py` has the first two and `lifecycle.py` the third.
-- **The caller still locks**, because the ways differ: a fence for the runner, `SKIP LOCKED` for expired leases. `end_turns` takes locked rows, any number of them, and writes in the order that `storage/__init__.py` documents.
-- **Every path returns the turns it ended, and `after_turns` takes them.** It handles the waiting messages, the goal and the processes to close. A request runs it before it answers, because the page stops polling when it sees no next round. The reaper only wakes the loops that do the same, since sending a waiting message can call GitHub, and one slow owner would hold up every other lease. When it fails, that is logged and left to the sweeps. It never becomes the answer to the request, whose turn has ended.
-- The transition tables in `domain/` stay, and so do the tests that compare them with the SQL. The table above becomes data beside them, and a test goes through every row.
+The host reports what happened, as a code with a sentence for the owner. The control plane decides whether to try again. Today the host decides that for some reasons.
 
-### 3. Background work
+**One change of behaviour.** A settlement also stores the outcome that the host has decided. The finish follows once the turn's events are uploaded, as today. If the lease lapses between the two, the reaper applies the stored outcome, with the goal report unavailable. Today it fails a turn whose agent had completed it. If a message that was sent into the turn has no stored event yet, the queue pauses as today, so the agent does not get it twice.
 
-**Today.** Eight queues have a similar life: claim a row that is due, do something outside the database, store the result, try again later. Each has its own columns, claim statement and backoff. The metrics say that a loop runs, and nothing says how much waits.
+### What a conversation does next
+
+`advance(thread_id)` runs after the commit, sends a waiting message or judges the goal, and returns the turn it started. A mark for each conversation says only when to look. The transaction that creates the work writes it, only when a message waits or a goal is active. It has a counter, and is cleared only if the counter has not moved. Goal wakeups keep their rows, because an owner's edit and the end of a round can both be pending and decide differently.
+
+One sweep reads turns, messages and goals, never only the marks, so a missing mark costs a delay and no work. It replaces four loops.
+
+A failure of `advance` is logged and left to the sweep. It never becomes the answer to a request whose turn has ended.
+
+### Calls between programs
+
+```python
+SETTLE = Call(
+    "POST", "/v1/agent/worker/jobs/{job_id}/sandbox/settle",
+    request=SettleRequest, answer=ThreadSandbox, refusal=Refusal,
+    timeout_s=10, repeatable=True,
+)
+```
+
+A call also says the largest answer to read and whether it may start the container. The rules:
+
+- The caller says how long to repeat it. A settlement is repeated while the lease holds. A repeatable route answers a repeat with what the first try stored. A test sends each one twice.
+- The host's client masks secrets in what it sends to the control plane. A call that must not be masked says so with the reason. Calls to the Sandbox Manager are never masked, since that would corrupt prompts and launch credentials.
+- A refusal has a code and an optional sentence, and never repeats a value of the request.
+- The receiver validates and the sender does not.
+- Between the control plane and hosts, a change is additive for one release in both directions, because hosts finish their turns and roll forward after the control plane. A receiver ignores unknown fields, and an unknown code is read as `unknown`. The runner and the Sandbox Manager are replaced together and need no such care.
+
+### Opening a chat's workspace
+
+`ChatWorkspace.open(job, user)` checks access, finds the host and arms the start fence. The transport takes the fence just before it sends, and only for a call that may start the container, so listing terminals counts no start. Files, Git, terminals, archives and restores use it, and none imports another's private helpers.
+
+### Storage
+
+57 of the 72 ports have exactly the methods of their one repository. They go, with the Protocols of single modules that name them. The contract becomes the docstring of the repository's method. Routes and flows take `Storage` from the assembly and never import a repository. A capability below storage declares a small Protocol of its own. Ports with several implementations stay.
+
+### Background work
+
+Every loop is one definition in one list: its name, interval, needs, place in the shutdown order and the process memory it shares with routes. All are cancelled together before any is awaited, as today. The main process is not split into two now, and the list makes that possible later.
 
 | Queue | Who holds it | Until | In this design |
 |---|---|---|---|
-| Compute operations | `worker_id`, `generation` | `lease_expires_at` | Yes |
-| Sandbox deletions | `deletion_claim_token` | `deletion_claim_expires_at` | Yes |
-| Goal wakeups | `lease_owner` | `lease_expires_at` | Yes |
-| Announcements | `claim_token` | `claimed_at` and a fixed time | Yes |
+| Compute operations | `worker_id`, `generation` | `lease_expires_at` | Shares the fence, the backoff and the loop |
+| Sandbox deletions | `deletion_claim_token` | `deletion_claim_expires_at` | Shares the fence, the backoff and the loop |
+| Goal wakeups | `lease_owner` | `lease_expires_at` | Figures only: the advancer uses them |
+| Announcements | `claim_token` | `claimed_at` and a fixed time | Shares the fence, the backoff and the loop |
 | Environment runs | `host`, `lease_generation` | `lease_expires_at` | Figures only: a host claims them, with its slots |
 | Snapshot deletions | `deletion_host` | `updated_at` and a fixed time | Figures only: the host that has the image claims them |
 | Forks | `coordinator_token` | `coordinator_lease_expires_at` | Figures only: a request drives them, and the claim only recovers one |
 | Messages sent now | `updated_at` is later than the request | `updated_at` and a fixed time | Figures only: the claim is one step of sending |
 
-**The design.** Rows and their columns stay where they are. The first step is the figures, for all eight: how many wait, how long the oldest has been due, how many were given up. Then the four queues that the control plane works on itself share one fence, one backoff and one loop:
+Each of the eight gets three figures: how many wait, how long the oldest has been due, how many were given up. Rows and columns stay where they are.
 
-```python
-GOAL_WAKEUPS = Queue(
-    table="agent_goal_wakeups", holder="lease_owner", lease=Until("lease_expires_at"),
-    due="state = 'pending' AND not_before <= NOW()", order="not_before, created_at",
-    retry=Retry.from_settings("goals.wakeup"),   # first wait, longest wait, tries
-    lanes=(Lane(workers=1),),
-)
-```
+### Relays
 
-- `claim`, `renew`, `done` and `failed` are written once, each fenced by the holder. `done` takes a connection, so that a result and the row's new state are one transaction.
-- A lease is a column that says until when, or one that says since when with a fixed time: announcements use `Since("claimed_at", minutes=...)`. So no column is added.
-- Table names, columns and conditions are constants in the code and never input. A test checks that each queue's claim uses an index.
-- A queue may give its own query for candidates. Compute keeps its long condition, which holds back a second operation on one server.
-- A queue has lanes. Compute has four workers, one of them kept for work with a deadline, and a fifth for short reads, so a release that updates every server never holds up the rest.
-- A loop wakes when something is put in a queue, and at the time the next row is due.
+The three relay processes stay and move from `api/` to `relays/`. They share parts that each one composes: the placeholder check, the check for a live turn, limits, the body policy and forwarding. A push to GitHub stays streamed, and a GitHub request without a placeholder uses fewer parts. A placeholder works only at its own relay, and the turn is checked again after a wait.
 
-There is no single table of jobs. A deletion is a state of a sandbox, and constraints on that row protect it.
+### The host
 
-### 4. Wiring
+The runner and the Sandbox Manager stay two programs. The program that runs Git on a repository's content and holds one turn's secrets should not also hold every live session.
 
-**Today.** `bootstrap/lifespan.py` sets 36 names on `app.state`, which has no types. A listener that lacks a service has `None` there. Six more names are made on first use inside route modules, and others are globals of a module: the settings, the MCP host, the pools of connections to Sandbox Managers, the measurement writer and the relays' limits. A background loop is wired in three places, one of them a tuple of 23 names in shutdown order.
+`ChatSandboxManager` is split into the exact identity of a container with its commands, the life of a group, member processes, files, terminals, and observation. All share one `ExactContainer`. Commands, labels, and the paths of markers and journals stay as they are, since containers outlive releases.
 
-**The design.** Each listener has a frozen dataclass of what it has:
+The suspension of terminals goes from the runner to the Sandbox Manager directly, keyed by the turn and its activation. The marker, the replay and the control plane's own suspension stay until the Sandbox Manager is shown to end the suspension of a dead attempt by itself.
 
-```python
-@dataclass(frozen=True, slots=True)
-class OwnerServices:
-    storage: Storage
-    owners: OwnerDirectory
-    source_control: SourceControlRuntime
-    hosts: HostClients
-    signals: Signals
-    outbound: Outbound
-```
+### An agent CLI
 
-- A relay has a class of its own, without the fields it does not have, so no route checks for `None`.
-- One stack closes what was opened, in reverse, and collects errors as the lifespan does now.
-- A loop is one entry in a list: its name, its interval and what it needs. The list is one entry of the stack, since all loops are cancelled together before any is awaited, as today.
-- `build_compute_runtime` works this way already and is the pattern.
+One entry in the shared catalog and one package under `runtimes/`. The catalog holds every fact that both sides and the web app need. A test adds a made-up CLI and fails if any other file has to name it.
 
-Only one process may run the background loops today, and this does not change that.
-
-### 5. The container
-
-**Today.** `ChatSandboxManager` has 81 public methods. It is the Docker client, the installer of CLIs, the runtime of members and the place where other code finds things. The lowest class, `ContainerBackend`, imports the network guard, the Kata qualification and this manager. Docker is reached through two API clients and at least six places that start `docker`.
-
-Two programs work on one container. The Sandbox Manager owns its life, and the runner's turn child resets the workspace, imports the source and prepares files through a manager of its own (`turn/group_reservation.py`). Locks and proofs of identity are held per process, so only the lease keeps the two apart. No race was found.
-
-**The design, first half: three objects, each with one job.** Recommended.
-
-| Object | Knows | Does not know |
-|---|---|---|
-| `Engine` | Docker and Kata: run, exec, copy, inspect, stop | Chats, members, CLIs |
-| `Sandbox` | One group: its container, network, members, workspace, checkpoints | Which CLI speaks |
-| `Session` | One member's live CLI process and its turns | How a container is made |
-
-This removes most of the 27 upward imports of the containers layer and changes no behaviour.
-
-**Second half: one owner.** An [open decision](#open-decisions). The Sandbox Manager alone would have an `Engine` for chats. The runner would prepare the source outside the sandbox as now, place it in a volume that both programs mount, and ask for it to be put in place with one fenced call. An import can be 64 GiB, so it cannot be the body of a call. The gain is a truthful picture and one holder of each lock. Before it is chosen, the volume needs rules:
-
-- The Sandbox Manager makes a directory for each group and lease, and names it in its answer. The runner writes nowhere else.
-- The Sandbox Manager deletes it when the call has placed it, when the lease is lost, and at its own start for what a crash left.
-- It copies the files without following links and sets their owner, since another program wrote them.
-
-It is a gain in security only if the runner also gives up the Docker socket, and `environment_tests.py` uses that too.
-
-### 6. Requests to the outside
-
-**Today.** The code that keeps a request away from private addresses, bounds the answer and checks certificates is in `mcp/` (`net_policy`, `http_body`, `tls`, `network_failure`). 17 modules outside `mcp/` import it from there, among them model connections, compute providers, source control and the client for hosts. 26 places build an HTTP client with their own limits.
-
-**The design.** These modules move to `cloud_agent/outbound/`, in the foundation. A target is declared once, with its deadline and limits:
-
-```python
-MODEL_LIST = Target("model list", addresses=Addresses.PUBLIC, timeout_s=10, max_bytes=2 * MIB)
-```
-
-`addresses` has no default, so whoever adds a target has to choose between public addresses only, one configured service, and our own hosts. The two classes named `RelayLimits` become one.
-
-The three relays stay three. They are about 4,500 lines, and most of it is what each protocol needs. Sharing how they read a body and apply their limits would save an estimated 300 to 450 lines.
-
-### 7. An agent CLI
-
-**Today.** Adding Antigravity changed 19 back-end files, four in the web app and the image. It is named in 28 files now, among them the container's models and eleven files of the web app.
-
-**The design.** An agent CLI is one entry in the catalog and one package:
-
-- `cloud_agent_shared/runtime_catalog.py` has every fact that both sides need: name, publisher, efforts, sign-in, terms, where its state is kept.
-- `cloud_agent_host/runtimes/<cli>/` has what it does, and exports one `AgentCli`: launch, session, member steps, sign-in, plugins, failures. It is thin. What CLIs have in common is in a package for each protocol, such as `acp` and `http_bridge`, and the definition picks one.
-- The web app gets the facts from the API. It keeps the picture and the words in its dictionary.
-
-A test adds a made-up CLI and fails if any other file has to name it.
-
-### The record of a turn
-
-[One trajectory](https://github.com/HarvardMadSys/cloud-agent/pull/2909) is a further shared part and the largest. It is designed and under way, and nothing here changes it. It removes most of what is scattered in the web app: about 18 modules there read the same event list, each in its own way, and some repeat rules of the server.
-
-## The web app
+### The web app
 
 ```text
 app        routes
@@ -345,65 +224,62 @@ ui         buttons, dialogs, tables
 platform   API client, i18n, storage
 ```
 
-- An ESLint rule holds the order, with a list of exceptions that only gets shorter, like the complexity ratchet.
-- `features/agents` and `features/settings` import each other 75 times. What both need moves to `domain` and `data`.
-- [The frontend plan](2026-12-20-frontend-refactor.md)'s Wave D moves pieces that both share, and goes first. Where the two name different folders, the order above decides.
-- This waits for step 4 of the trajectory, which removes many of the files it would move.
+One store keeps what is read, by resource and owner, and the change feed refreshes it. It replaces nine ways of keeping a read, one family of pages at a time, and the old way is deleted in the same pull request. An ESLint rule holds the order, with a list of exceptions that only gets shorter.
 
-## What stays
+## What goes
 
-- **The two images and their boundary.** Neither imports the other.
-- **Ports, repositories and the storage assembly**, and the tests that hold them.
-- **`GroupLifecycleState`**, its admission table, `ExactContainer`, and one package per CLI.
-- **The attempt fence** in `_sql/fences.py`. Seven statements still spell it by hand and should use it.
-- **Background loops' supervision**, the periodic pass, the settings registry, the relays' credentials, the triggers that wake streams.
-- **Names on the wire and in the database.**
+No program reads these, so they go: unused functions and constants, resets of goal reports that are always empty, columns that only the baseline migration names, the tables `agent_native_session_edges` and `agent_model_connection_scan_keys`, and `ProcessBackend`, which moves to the tests that use it.
+
+## Open decisions
+
+Each removes data, a feature or a public route, or changes a security boundary written in `AGENTS.md`, so the owner decides. Until then each stays as it is.
+
+| Decision | For | Against |
+|---|---|---|
+| Stop taking the initial and final archives of a sandbox | Nothing reads them back, and the first prompt waits for the initial one | They are kept for export and forensics |
+| Remove the move of a whole server | Moving chats out through checkpoints does the same job in about a fifth of the code | Groups without a checkpoint cannot move |
+| Remove operation profiling | About 7,000 lines and five tables, off by default | Stage times for each sample |
+| Replace the admin's sandbox change feed and the copy of recent requests with plain queries | Fewer triggers on every heartbeat | A page reads more at a time |
+| Take the Docker socket from the runner | One owner of containers | It changes how every turn starts, and environment tests, downloads and capacity counts move too |
+| Give the Sandbox Manager a credential for archive requests only, in place of the archive relay | One process less on each host | One more kind of credential |
+
+## Order
+
+Pieces of one step can be built at the same time unless the text says otherwise. Each is one or more pull requests, and the work can stop after any of them.
+
+| Step | Pieces |
+|---|---|
+| 0 | The layer map and its test. A test on PostgreSQL that records what each way of ending a turn leaves: rows, rows written by triggers and the order of locks. After it, the order of locks in `release_claim`. Unused code. The rule for ports. `AGENTS.md` on mixed versions |
+| 1 | `outbound`, then `relays/`. Definitions of loops and services. The splits on the host. One mapping of errors. The figures for queues |
+| 2 | The turn ledger, first for running turns and then for queued ones. After it, one after another: the stored outcome, decisions to retry, the advancer. The `Call` contract between runner and Sandbox Manager. The suspension of terminals |
+| 3 | `ChatWorkspace`, `ModelConnections`, `ConversationAccess`, the shared parts of queues |
+| 4 | Ports, one capability at a time. After them, packages in `application/`, compute first, and folders for the host's 65 loose modules. Agent CLI facts in the catalog. The web app's store and order |
+| 5 | What the owner decides above. `agent_sandboxes`, with 61 columns, split into state, readings and deletion |
+
+| Piece | What it shows before it merges |
+|---|---|
+| Splits on the host | Commands, labels and paths byte for byte the same |
+| Turn ledger | The recorded endings are identical, `test_lock_order.py` is unchanged, and finish, reaper and Stop are raced on PostgreSQL |
+| Stored outcome | A lost finish and a runner lost during the upload both end as decided. A message that the turn took is not sent again. An older runner and an older control plane each still work |
+| Advancer | No goal gets two rounds while old and new loops run together. Waiting messages and goals are backfilled first |
+| `ChatWorkspace` | The order of registration, fence and request. A run on a real host |
+| `ModelConnections` | Both sets of API tests unchanged. No claim carries a key of the deployment |
+| Ports | The SQL text is unchanged |
+| Web store | The number of requests and the size of the first load |
+
+Moves are made when few open pull requests touch the files, and an open pull request is never asked to wait.
 
 ## Rejected
 
 | Idea | Why not |
 |---|---|
-| A new code base or new services | 97.7% of import pairs already follow the order, and 96.2% of those between two packages. The faults are in the rest and in what is written many times |
-| One folder per feature, holding its API, flow, rules and SQL | MCP is in six packages and compute in nine, so it is tempting. It moves most files, conflicts with every open pull request, and removes no duplicate. The median change touches one area already |
+| A new code base or new services | The programs are right. 96.2% of the pairs between two packages already follow the order |
+| One program on the host | It would put each turn's secrets and all live sessions in one process |
+| One folder per feature | It moves most files and removes no duplicate. The median change touches one area already |
 | One table of jobs, or a workflow engine | Constraints on the rows would be lost, and a second system would need to be run |
-| gRPC or generated clients | Both sides are Python in one repository. A shared value is enough |
-| A dependency injection framework, an ORM | A dataclass does the first. The SQL is tuned by hand and tested |
-| A unit of work for every flow | What must be in one transaction is the end of a turn, and part 2 gives it one owner |
-
-## What it gives
-
-- **Fewer faults of one kind**: a rule changed in one copy and not in the others. The end of a turn, the calls and the queues are where that can happen today.
-- **Smaller changes, for some.** In the last month 315 changes touched the path of a turn, and 38 of them crossed four or more of its 15 parts. Calls and the CLI definition shorten those. The other changes gain little.
-- **A backlog that can be seen.** The figures for the queues are new.
-- **Speed is not the main reason.** Work starts on a wake-up instead of the next pass, and the runner's processes load less. The large gains in speed are in the trajectory's storage, measured there.
-
-## Order of work
-
-Each step is a few pull requests, leaves the product working and can be the last one.
-
-| Step | What | Needs |
-|---|---|---|
-| 0 | **The order of locks in `release_claim`**: it takes the host's row before the group's, against the documented order. No deadlock was seen or proven | |
-| 1 | **The map and its test**, with 104 exceptions, and the diagram in Code structure | |
-| 2 | **Moves** that shorten the list, and folders for the host's 65 modules. One subject per pull request, no change of behaviour | 1 |
-| 3 | **The end of a turn** | 0 |
-| 4 | **Calls**: failure codes, then runner to Sandbox Manager, then host to control plane, then control plane to Sandbox Manager | 1 |
-| 5 | **Background work**: the figures, then announcements, goal wakeups, sandbox deletions, compute | |
-| 6 | **Wiring** and **requests to the outside** | 2 |
-| 7 | **An agent CLI** | 2, 4 |
-| 8 | **The container**, first half | 2 |
-| 9 | **The web app's order** | Trajectory, step 4 |
-| 10 | **The container**, second half, if chosen | 4, 8 |
-
-Steps 0, 3 and 5 are independent of the others. Step 10 has the most risk, since it changes how each turn starts, so it is measured before and after with real containers.
-
-Moves conflict with open pull requests. Each is made when few open ones touch its files, and an open pull request is never asked to wait.
-
-## Open decisions
-
-1. **Does the runner stop touching containers (step 10)?** Recommended only together with taking the Docker socket from the runner. Without it, the dashed line stays in the picture and the map lists it.
-2. **Do old turns get a stored failure code?** Recommended: no. The two parsers stay for them.
+| Settle and finish as one request | The turn's events are uploaded between them. A runner that died meanwhile would lose the chat's context |
+| gRPC, a dependency injection framework, an ORM | A shared value, a dataclass and tested SQL do the same with less |
 
 ## How this was measured
 
-At `96063407b9`. Import pairs are pairs of first-party modules, whatever the number of names, and include imports inside functions and for types only. The test of step 1 prints these counts for each layer, so they can be taken again at any commit. Calls, queues and turn ends were counted by reading the code. Changes are the commits on `dev` since 2026-11-28. A second reviewer checked the design against the code; the corrections are in this text.
+At `96063407b9`. Import pairs are pairs of first-party modules and include imports inside functions and for types only. Calls, queues and turn ends were counted by reading the code.
