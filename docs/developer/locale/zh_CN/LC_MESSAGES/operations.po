@@ -2800,6 +2800,17 @@ msgstr ""
 "Declined（响应中的 `accounts`）。用户的显示方式与所有管理页面显示账号的方式相同（[本地账号](local-"
 "accounts.md)）。名称会打开该账号的页面，行的其余部分则把页面缩小到这个用户。"
 
+#: ../../operations.md
+msgid ""
+"**One user or model.** Held to one user or one model and nothing else, "
+"the page also reads all turns of the same window. Each day then shows the"
+" selection's part of all turns, and the ranking it was chosen from keeps "
+"every row with the chosen one marked. If all turns cannot be read, the "
+"part is drawn alone and the page says so. With more filters, only the "
+"selection is shown."
+msgstr ""
+"**单个用户或模型。** 只限定到一个用户或一个模型、没有其他筛选时，页面还会读取同一时间窗口内的全部轮次。每一天会显示所选部分在全部轮次中所占的多少，选中它的那张排行仍保留所有行，并标出选中的一行。如果读不到全部轮次，就只画出所选部分，页面会加以说明。有更多筛选时，只显示所选内容。"
+
 #: ../developer/operations.md:1091
 msgid ""
 "**Estimated cost.** What the model relay recorded for provided models: "

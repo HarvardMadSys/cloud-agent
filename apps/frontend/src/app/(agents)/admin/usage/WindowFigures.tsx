@@ -1,7 +1,10 @@
 'use client';
 
+import type { ReactNode } from 'react';
+
 import { Button } from '@/components/ui/Button';
 import { EmptyState } from '@/components/ui/EmptyState';
+import { Outlined } from '@/components/ui/Outlined';
 import type {
   AdminUsage,
   AdminUsageAggregate,
@@ -11,74 +14,184 @@ import type {
 
 import { FINE_PRINT } from '../console';
 import { number } from '../shared';
-import { DailyChart } from './DailyChart';
+import type { ChartMeasure } from './chartDays';
+import { DailyChart, type DaysRead } from './DailyChart';
 import { hasNoPrice, notFinal } from './dashboard';
-import { costHint, Headline, showsCost } from './Headline';
-import { RANKINGS, UNDER_FIGURES } from './places';
-import { Ranking, type RankedDimension } from './Ranking';
+import { DaysOutline } from './DaysOutline';
+import { costHint, Headline, HeadlineOutline, showsCost } from './Headline';
+import { KEPT_IN_SIGHT, RANKINGS, UNDER_FIGURES } from './places';
+import { Ranking, RankingOutline, type RankedDimension } from './Ranking';
 import { costsByDay, rankedCosts } from './rows';
 
-/** The figures of a window that has turns: in all, day by day, and by user and model. */
+/** All turns of the window, while the page is held to one user or model and to nothing else. */
+export interface Whole {
+  /** What the page is held to. */
+  dimension: RankedDimension;
+  key: string;
+  /** Null where it could not be read. */
+  usage: AdminUsage | null;
+}
+
+const RANKED = {
+  user_id: { title: 'Users', noun: 'user', groups: 'by_user' },
+  model: { title: 'Models', noun: 'model', groups: 'by_model' },
+} as const;
+
+/** The days, with their cost where the relay recorded any. */
+const daysRead = (usage: AdminUsage, priced: boolean): DaysRead => ({
+  days: usage.days,
+  costs: priced && usage.provided_cost ? costsByDay(usage.provided_cost) : null,
+});
+
+/** The days of the part. While it is read, no day has one. */
+const partRead = (usage: AdminUsage | null): DaysRead =>
+  usage ? daysRead(usage, true) : { days: [], costs: null };
+
+/** The figures of a window: in all, day by day, and by user and model. */
 export function WindowFigures({
   usage,
+  drawn,
+  instead,
   readAt,
   previous,
+  whole,
+  applied,
+  measure,
+  onMeasure,
   filters,
   onNarrow,
 }: {
-  usage: AdminUsage;
+  /** Null while it is read. */
+  usage: AdminUsage | null;
+  /** What the days are drawn from: all turns, where they are there, or `usage`. */
+  drawn: AdminUsage | null;
+  /** Stands there where there are no figures to come. */
+  instead: ReactNode;
   readAt: number;
   previous: AdminUsage | null;
+  whole: Whole | null;
+  /** What the page is held to, each with the button that ends it: there whatever is read. */
+  applied: ReactNode;
+  measure: ChartMeasure;
+  onMeasure: (measure: ChartMeasure) => void;
   filters: AdminUsageFilters;
-  onNarrow: (dimension: RankedDimension, key: string) => void;
+  onNarrow: (dimension: RankedDimension, key: string | null) => void;
 }) {
-  const { summary, provided_cost: cost } = usage;
-  const priced = showsCost(cost);
-  const ranking = {
-    whole: summary,
-    filters,
-    costHint: priced ? costHint(cost) : '',
-    unpriced: Boolean(cost?.unpriced_requests),
-    onNarrow,
-  };
   return (
-    <>
-      <Headline
-        summary={summary}
-        previous={previous?.summary ?? null}
-        cost={cost}
-        filters={filters}
-      />
-      <div className={UNDER_FIGURES}>
-        <NotFinal summary={summary} />
-        <NotInCost cost={cost} />
+    // The page itself keeps a pressed row in place (`useHeldRow`).
+    <div className="[overflow-anchor:none]">
+      {!instead && (
+        <Outlined
+          name="admin:usage"
+          loading={!usage}
+          label="Loading usage…"
+          outline={<HeadlineOutline filters={filters} />}
+        >
+          {usage && (
+            <Headline
+              summary={usage.summary}
+              previous={previous?.summary ?? null}
+              cost={usage.provided_cost}
+              filters={filters}
+            />
+          )}
+        </Outlined>
+      )}
+      {(applied || !instead) && (
+        <div className={`${UNDER_FIGURES} ${applied ? KEPT_IN_SIGHT : ''}`}>
+          {applied}
+          {!instead && usage && (
+            <>
+              <NotFinal summary={usage.summary} />
+              <NotInCost cost={usage.provided_cost} />
+            </>
+          )}
+        </div>
+      )}
+      {instead || (
+        <Outlined
+          name="admin:usage-days"
+          loading={!drawn}
+          label="Loading the days…"
+          outline={<DaysOutline />}
+        >
+          {drawn && (
+            <>
+              <DailyChart
+                whole={daysRead(drawn, showsCost(drawn.provided_cost))}
+                part={whole?.usage ? partRead(usage) : null}
+                note={
+                  whole && !whole.usage
+                    ? 'All turns could not be read, so this part is drawn alone.'
+                    : undefined
+                }
+                readAt={readAt}
+                measure={measure}
+                onMeasure={onMeasure}
+                filters={filters}
+              />
+              <div className={RANKINGS}>
+                {(['user_id', 'model'] as const).map((dimension) => (
+                  <Rank
+                    key={dimension}
+                    dimension={dimension}
+                    usage={usage}
+                    whole={whole}
+                    filters={filters}
+                    onNarrow={onNarrow}
+                  />
+                ))}
+              </div>
+            </>
+          )}
+        </Outlined>
+      )}
+    </div>
+  );
+}
+
+/** The users or the models. The one that the page is held to stays marked among all of them. */
+function Rank({
+  dimension,
+  usage: selected,
+  whole,
+  filters,
+  onNarrow,
+}: {
+  dimension: RankedDimension;
+  usage: AdminUsage | null;
+  whole: Whole | null;
+  filters: AdminUsageFilters;
+  onNarrow: (dimension: RankedDimension, key: string | null) => void;
+}) {
+  const { groups, ...names } = RANKED[dimension];
+  const all = whole?.dimension === dimension ? whole.usage : null;
+  // One after the largest is only in the row of the rest, and is then listed by itself.
+  const marked = all?.[groups].groups.some(({ key }) => key === whole?.key) ? all : null;
+  const usage = marked ?? selected;
+  if (!usage)
+    return (
+      <div aria-hidden>
+        <RankingOutline {...names} />
       </div>
-      <DailyChart
-        days={usage.days}
-        costs={priced ? costsByDay(cost) : null}
-        readAt={readAt}
-        filters={filters}
-      />
-      <div className={RANKINGS}>
-        <Ranking
-          {...ranking}
-          title="Users"
-          noun="user"
-          dimension="user_id"
-          breakdown={usage.by_user}
-          accounts={usage.accounts}
-          costs={priced ? rankedCosts(cost, 'user') : null}
-        />
-        <Ranking
-          {...ranking}
-          title="Models"
-          noun="model"
-          dimension="model"
-          breakdown={usage.by_model}
-          costs={priced ? rankedCosts(cost, 'model') : null}
-        />
-      </div>
-    </>
+    );
+  const cost = usage.provided_cost;
+  const priced = showsCost(cost);
+  return (
+    <Ranking
+      {...names}
+      dimension={dimension}
+      breakdown={usage[groups]}
+      whole={usage.summary}
+      base={marked ? 'all turns' : 'selection'}
+      filters={marked ? { ...filters, [dimension]: undefined } : filters}
+      chosen={marked && whole ? whole.key : null}
+      accounts={dimension === 'user_id' ? usage.accounts : undefined}
+      costs={priced ? rankedCosts(cost, names.noun) : null}
+      costHint={priced ? costHint(cost) : ''}
+      unpriced={Boolean(cost?.unpriced_requests)}
+      onNarrow={onNarrow}
+    />
   );
 }
 

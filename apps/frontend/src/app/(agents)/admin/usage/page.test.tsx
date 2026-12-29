@@ -244,14 +244,161 @@ describe('admin usage page', () => {
     await loaded();
     const [first] = reads();
     fireEvent.click(screen.getByRole('button', { name: 'Show only owner-one' }));
-    await waitFor(() => expect(reads()).toHaveLength(2));
+    await waitFor(() => expect(reads()).toHaveLength(3));
     expect(reads()[1]).toEqual({ since: first.since, until: first.until, user_id: 'owner-one' });
-    await waitFor(() => expect(getAdminUsage).toHaveBeenCalledTimes(4));
+    // All turns of the same window, which the user's are a part of.
+    expect(reads()[2]).toEqual({ since: first.since, until: first.until });
+    await waitFor(() => expect(getAdminUsage).toHaveBeenCalledTimes(5));
     expect(vi.mocked(getAdminUsage).mock.calls[3][0].user_id).toBe('owner-one');
 
     fireEvent.click(await screen.findByRole('button', { name: 'Remove the filter User' }));
-    await waitFor(() => expect(reads()).toHaveLength(3));
-    expect(reads()[2]).toEqual({ since: first.since, until: first.until });
+    await waitFor(() => expect(reads()).toHaveLength(4));
+    expect(reads()[3]).toEqual({ since: first.since, until: first.until });
+  });
+
+  describe('held to one user', () => {
+    const window = 'since=2026-09-01T00:00:00.000Z&until=2026-09-08T00:00:00.000Z';
+    const halfOf = (count: number) => Math.floor(count / 2);
+    const part = usage({
+      summary: reporting(30_000, { run_count: 3 }),
+      days: usage().days.map((day) => ({
+        ...day,
+        usage: { ...day.usage, run_count: halfOf(day.usage.run_count) },
+      })),
+      by_user: breakdown([{ key: 'owner-one', usage: reporting(30_000, { run_count: 3 }) }]),
+      by_model: breakdown([{ key: 'model-a', usage: reporting(30_000, { run_count: 3 }) }]),
+    });
+    const users = () => screen.getByRole('region', { name: 'Users' });
+    const showOne = () => within(users()).findByRole('button', { name: 'Show only owner-one' });
+
+    beforeEach(() => {
+      search.value = `${window}&user_id=owner-one`;
+    });
+
+    it('draws their part of each day, and marks them among all users', async () => {
+      vi.mocked(getAdminUsage).mockImplementation(async ({ user_id }) =>
+        user_id ? part : usage(),
+      );
+      render(<AdminUsagePageComponent />);
+      await loaded();
+      expect(headline('Turns')).toHaveTextContent('3');
+      const busy = usage().days.findIndex((day) => day.usage.run_count > 1);
+      const { run_count: all } = usage().days[busy].usage;
+      const chart = screen.getByRole('region', { name: 'Turns per day' });
+      const bar = within(chart).getAllByRole('link')[busy];
+      expect(bar).toHaveAccessibleName(new RegExp(` ${halfOf(all)} of ${all} turns$`));
+      expect(bar.querySelector('[data-part]')).toHaveStyle({
+        height: `${(halfOf(all) / all) * 100}%`,
+      });
+      expect(params(bar.getAttribute('href')).user_id).toBe('owner-one');
+
+      expect(ranked(users())).toHaveLength(2);
+      expect(await showOne()).toHaveAttribute('aria-pressed', 'true');
+      expect(ranked(screen.getByRole('region', { name: 'Models' }))).toHaveLength(1);
+      expect(within(users()).getByRole('columnheader', { name: 'Share' })).toHaveAttribute(
+        'title',
+        'Share of all turns in this window',
+      );
+
+      const chosen = await showOne();
+      chosen.focus();
+      fireEvent.click(chosen);
+      await waitFor(async () => expect(await showOne()).toHaveAttribute('aria-pressed', 'false'));
+      expect(await showOne()).toHaveFocus();
+    });
+
+    it('keeps all turns, the measure and the pressed row while another’s part is read', async () => {
+      search.value = window;
+      render(<AdminUsagePageComponent />);
+      await loaded();
+      fireEvent.click(screen.getByRole('button', { name: 'Input tokens' }));
+      const answers: ((value: AdminUsage) => void)[] = [];
+      vi.mocked(getAdminUsage).mockImplementation(({ user_id }) =>
+        user_id ? new Promise((resolve) => answers.push(resolve)) : Promise.resolve(usage()),
+      );
+      const row = await showOne();
+      row.focus();
+      fireEvent.click(row);
+      expect(row).toHaveAttribute('aria-pressed', 'true');
+      expect(row).toHaveFocus();
+      expect(ranked(users())).toHaveLength(2);
+      expect(screen.getByRole('region', { name: 'Input tokens per day' })).toBeInTheDocument();
+      expect(document.querySelector('[data-part]')).toBeNull();
+      await act(async () => answers.forEach((resolve) => resolve(part)));
+      expect(document.querySelector('[data-part]')).not.toBeNull();
+      expect(screen.getByRole('region', { name: 'Input tokens per day' })).toBeInTheDocument();
+
+      fireEvent.click(screen.getByRole('button', { name: 'Remove the filter User' }));
+      await waitFor(async () => expect(await showOne()).toHaveAttribute('aria-pressed', 'false'));
+    });
+
+    it('lets go of the user while nothing is read yet', async () => {
+      vi.mocked(getAdminUsage).mockImplementation(() => new Promise(() => {}));
+      render(<AdminUsagePageComponent />);
+      await screen.findByText('Loading usage…');
+      const remove = screen.getByRole('button', { name: 'Remove the filter User' });
+      expect(remove.closest('[data-outline]')).toBeNull();
+      fireEvent.click(remove);
+      await waitFor(() => expect(remove).not.toBeInTheDocument());
+    });
+
+    it('starts from the newest all-turns figures that it showed', async () => {
+      search.value = window;
+      const { unmount } = render(<AdminUsagePageComponent />);
+      await loaded();
+      unmount();
+      const newer = usage({
+        by_user: breakdown([{ key: 'owner-one' }, { key: 'owner-two' }, { key: 'owner-three' }]),
+      });
+      vi.mocked(getAdminUsage).mockResolvedValue(newer);
+      render(<AdminUsagePageComponent />);
+      await waitFor(() => expect(ranked(users())).toHaveLength(3));
+      vi.mocked(getAdminUsage).mockImplementation(() => new Promise(() => {}));
+      fireEvent.click(await showOne());
+      await waitFor(async () => expect(await showOne()).toHaveAttribute('aria-pressed', 'true'));
+      expect(ranked(users())).toHaveLength(3);
+    });
+
+    it('calls nothing old over a page without figures', async () => {
+      search.value = window;
+      const { unmount } = render(<AdminUsagePageComponent />);
+      await loaded();
+      unmount();
+      search.value = `${window}&user_id=owner-one`;
+      vi.mocked(getAdminUsage).mockRejectedValue(new APIError('INTERNAL', 'down', 500));
+      render(<AdminUsagePageComponent />);
+      expect(await screen.findByText('Could not load usage.')).toBeInTheDocument();
+      expect(screen.getAllByRole('button', { name: 'Try again' })).toHaveLength(1);
+    });
+
+    it('says so when a Refresh could not renew all turns', async () => {
+      vi.mocked(getAdminUsage).mockImplementation(async ({ user_id }) =>
+        user_id ? part : usage(),
+      );
+      render(<AdminUsagePageComponent />);
+      await loaded();
+      vi.mocked(getAdminUsage).mockImplementation(async ({ user_id }) => {
+        if (!user_id) throw new APIError('INTERNAL', 'down', 500);
+        return part;
+      });
+      fireEvent.click(screen.getByRole('button', { name: 'Refresh' }));
+      expect(await screen.findByRole('button', { name: 'Try again' })).toBeInTheDocument();
+      expect(ranked(users())).toHaveLength(2);
+    });
+
+    it('draws the part alone where all turns cannot be read, and says so', async () => {
+      vi.mocked(getAdminUsage).mockImplementation(async ({ user_id }) => {
+        if (!user_id) throw new APIError('INTERNAL', 'down', 500);
+        return part;
+      });
+      render(<AdminUsagePageComponent />);
+      await loaded();
+      expect(
+        screen.getByText('All turns could not be read, so this part is drawn alone.'),
+      ).toBeInTheDocument();
+      expect(ranked(users())).toHaveLength(1);
+      expect(document.querySelector('[data-part]')).toBeNull();
+    });
   });
 
   it('re-anchors the window when another one is chosen, keeping the identities', async () => {
@@ -259,8 +406,8 @@ describe('admin usage page', () => {
     render(<AdminUsagePageComponent />);
     await loaded();
     chooseOption(screen.getByLabelText('Turn created'), 'Last 30 days');
-    await waitFor(() => expect(reads()).toHaveLength(2));
-    const second = reads()[1];
+    await waitFor(() => expect(reads()).toHaveLength(4));
+    const second = reads()[2];
     expect(Date.parse(second.until!) - Date.parse(second.since!)).toBe(30 * DAY_MS);
     expect(Date.now() - Date.parse(second.until!)).toBeLessThan(60_000);
     expect(second.model).toBe('model-a');
@@ -609,10 +756,13 @@ describe('admin usage page', () => {
     );
     fireEvent.click(screen.getByRole('button', { name: 'Show only owner-one' }));
     await screen.findByText('Loading usage…');
-    expect(screen.queryByRole('link', { name: 'Open owner-one in Activity' })).toBeNull();
     expect(screen.queryByRole('term')).not.toBeInTheDocument();
-    await waitFor(() => expect(pending).toHaveLength(2));
+    expect(screen.queryByRole('region', { name: 'Models' })).toBeNull();
+    // All turns are still theirs, and say so.
+    expect(ranked(screen.getByRole('region', { name: 'Users' }))).toHaveLength(2);
+    await waitFor(() => expect(pending).toHaveLength(3));
     pending[0](usage({ summary: aggregate({ run_count: 3 }) }));
+    pending[2](usage());
     await waitFor(() => expect(headline('Turns')).toHaveTextContent('3'));
   });
 
@@ -636,7 +786,7 @@ describe('admin usage page', () => {
     render(<AdminUsagePageComponent />);
     await loaded();
     search.set('since=2026-08-01T00:00:00.000Z&until=2026-08-08T00:00:00.000Z&user_id=owner-two');
-    await waitFor(() => expect(reads()).toHaveLength(2));
+    await waitFor(() => expect(reads()).toHaveLength(3));
     expect(reads()[1]).toEqual({
       since: '2026-08-01T00:00:00.000Z',
       until: '2026-08-08T00:00:00.000Z',
@@ -744,7 +894,7 @@ describe('admin usage page', () => {
     expect(name).toHaveAttribute('href', '/admin/users/owner-one');
     expect(within(users).getAllByText('Suspended')).toHaveLength(1);
     fireEvent.click(within(users).getByRole('button', { name: 'Show only one@example.edu' }));
-    await waitFor(() => expect(reads()).toHaveLength(2));
+    await waitFor(() => expect(reads()).toHaveLength(3));
     expect(reads()[1].user_id).toBe('owner-one');
   });
 
