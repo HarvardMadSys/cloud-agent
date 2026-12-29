@@ -10,6 +10,7 @@ from unittest.mock import Mock
 
 import httpx
 import pytest
+from tests.support.process_backend import ProcessBackend
 from tests.unit.test_host_beat_sandboxes import beat_client  # noqa: F401 - the pytest fixture
 from tests.unit.test_runner_host_service import (
     FakeHandle,
@@ -19,7 +20,6 @@ from tests.unit.test_runner_host_service import (
 from tests.unit.test_runner_host_settings import _JOB
 
 from cloud_agent_host import claimed_job
-from cloud_agent_host.container.sandbox import ProcessBackend
 from cloud_agent_host.sandbox_manager_client import SandboxManagerError
 from cloud_agent_host.service import host_service, runner_stop
 from cloud_agent_host.service.host_runtime import LAUNCH_STARTED, LaunchResult
