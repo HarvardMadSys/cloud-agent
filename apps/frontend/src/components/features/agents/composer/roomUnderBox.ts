@@ -72,8 +72,14 @@ export function createRoom() {
   let frame = 0;
   let timer = 0;
   let pressed = false;
-  /** The popup has closed under a press that is not over. */
+  /** The box moves once a press is over: a popup has closed under it, or needs more room. */
   let afterPress = false;
+  /**
+   * Places the popups again as what they hold changes. One that got just the room it asked for
+   * keeps its size when more comes into it, such as a list that was downloading. Made for the
+   * first popup: the server has no observer.
+   */
+  let contents: MutationObserver | null = null;
 
   const draw = (offset: number) => {
     at = offset;
@@ -106,14 +112,25 @@ export function createRoom() {
     frame = requestAnimationFrame(step);
   };
 
-  const lower = () => {
+  const settle = () => {
     timer = 0;
     afterPress = pressed;
     if (!afterPress) moveTo(needed());
   };
   const wait = (ms: number) => {
     window.clearTimeout(timer);
-    timer = window.setTimeout(lower, ms);
+    timer = window.setTimeout(settle, ms);
+  };
+
+  /**
+   * Whether the box waits with what a popup that was open already asks for, in the `same` window.
+   * It is not lowered while another that closed still fades, nor raised under a press by what
+   * comes into the popup: what is pressed would move before its click.
+   */
+  const stays = (same: boolean) => {
+    const more = needed() > target;
+    if (more && pressed) afterPress = true;
+    return more ? same && afterPress : needed() < target && (timer > 0 || afterPress);
   };
 
   const room: RoomUnder = {
@@ -128,18 +145,21 @@ export function createRoom() {
       const over = (edge: number) => edge + at - top - GAP_OVER;
       const area = [top, bottom, pane.clientWidth].join();
       const before = open.get(popup);
+      const same = before?.area === area;
+      if (!before) {
+        contents ??= new MutationObserver(() => open.forEach(({ moved: place }) => place()));
+        contents.observe(popup, { childList: true, subtree: true });
+      }
       const rise = riseFor({
         free: bottom - rect.bottom - at,
         wanted,
         least,
         boxOver: over(task.getBoundingClientRect().top),
         rowOver: over(trigger.getBoundingClientRect().top),
-        risen: before?.area === area ? before.rise : 0,
+        risen: same ? Math.min(before.rise, target) : 0,
       });
       open.set(popup, { rise, area, moved });
-      // One that was open already does not lower the box while another that closed still fades.
-      const held = before && (timer || afterPress) && needed() < target;
-      if (!held) {
+      if (!before || !stays(same)) {
         window.clearTimeout(timer);
         timer = 0;
         afterPress = false;
@@ -152,6 +172,7 @@ export function createRoom() {
     },
     release(popup) {
       if (!open.delete(popup)) return;
+      if (!open.size) contents?.disconnect();
       // Once the popup has faded, so that the box does not pass under it. Not under a press: what
       // is pressed would move before its click.
       if (needed() < Math.max(target, at)) wait(UI_DURATION_EXIT_MS);
@@ -176,6 +197,7 @@ export function createRoom() {
       window.removeEventListener('pointerup', lift, true);
       window.removeEventListener('pointercancel', lift, true);
       window.removeEventListener('contextmenu', lift, true);
+      contents?.disconnect();
       cancelAnimationFrame(frame);
       frame = 0;
       window.clearTimeout(timer);
