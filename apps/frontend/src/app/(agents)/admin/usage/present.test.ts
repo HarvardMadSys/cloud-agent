@@ -3,11 +3,16 @@ import { describe, expect, it } from 'vitest';
 import { number } from '@/app/(agents)/admin/shared';
 import {
   activityHref,
+  daysOf,
+  daysWindow,
+  openDays,
+  PERIODS,
   presetKey,
   runsHref,
   selectionFromQuery,
   usageQuery,
   windowFor,
+  windowTimes,
 } from '@/app/(agents)/admin/usage/present';
 
 describe('admin usage window', () => {
@@ -66,6 +71,34 @@ describe('admin usage window', () => {
     expect(presetKey(seven, new Date(now.getTime() + 500))).toBe('7');
     expect(presetKey({ ...seven, since: '2026-08-01T00:00:00Z' }, now)).toBe('custom');
     expect(presetKey({}, now)).toBe('custom');
+  });
+
+  it('has one day only where the page offers it', () => {
+    expect(presetKey(windowFor(1, now), now, PERIODS)).toBe('1');
+    expect(presetKey(windowFor(1, now), now)).toBe('custom');
+  });
+
+  it('is of whole UTC days, whichever is given first, and ends now while the last is not over', () => {
+    const past = { since: '2026-09-03T00:00:00.000Z', until: '2026-09-06T00:00:00.000Z' };
+    expect(daysWindow('2026-09-03', '2026-09-05', now)).toEqual(past);
+    expect(daysWindow('2026-09-05', '2026-09-03', now)).toEqual(past);
+    expect(daysOf(past)).toEqual(['2026-09-03', '2026-09-05']);
+    expect(windowTimes(past)).toBeNull();
+    expect(openDays(past)).toBeNull();
+
+    const open = { since: '2026-09-09T00:00:00.000Z', until: '2026-09-10T12:00:00.000Z' };
+    expect(daysWindow('2026-09-09', '2026-09-10', now)).toEqual(open);
+    expect(daysWindow('2026-09-09', '2027-01-01', now)).toEqual(open);
+    expect(daysOf(open)).toEqual(['2026-09-09', '2026-09-10']);
+    expect(windowTimes(open)).toBe('00:00 to 12:00 UTC');
+    expect(openDays(open)).toBe('2026-09-09');
+  });
+
+  it('names the days that a window touches, and where in them it starts and ends', () => {
+    const linked = { since: '2026-09-03T09:30:00Z', until: '2026-09-10T14:00:00Z' };
+    expect(daysOf(linked)).toEqual(['2026-09-03', '2026-09-10']);
+    expect(windowTimes(linked)).toBe('09:30 to 14:00 UTC');
+    expect(openDays(linked)).toBeNull();
   });
 
   it('keeps every applied filter when linking to a group', () => {

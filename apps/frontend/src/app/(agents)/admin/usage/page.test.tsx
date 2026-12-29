@@ -177,7 +177,7 @@ describe('admin usage page', () => {
     expect(Date.parse(comparison.until!) - Date.parse(comparison.since!)).toBe(7 * DAY_MS);
     expect(screen.getByLabelText('Turn created')).toHaveTextContent('Last 7 days');
 
-    const day = screen.getByRole('link', { name: 'Sep 3 · 40.1K · 4 turns' });
+    const day = screen.getByRole('link', { name: 'Sep 3 · 4 turns' });
     expect(params(day.getAttribute('href'))).toEqual({
       since: '2026-09-03T00:00:00Z',
       until: '2026-09-04T00:00:00Z',
@@ -249,7 +249,7 @@ describe('admin usage page', () => {
     await waitFor(() => expect(getAdminUsage).toHaveBeenCalledTimes(4));
     expect(vi.mocked(getAdminUsage).mock.calls[3][0].user_id).toBe('owner-one');
 
-    fireEvent.click(await screen.findByRole('button', { name: 'Remove the user filter' }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Remove the filter User' }));
     await waitFor(() => expect(reads()).toHaveLength(3));
     expect(reads()[2]).toEqual({ since: first.since, until: first.until });
   });
@@ -265,6 +265,135 @@ describe('admin usage page', () => {
     expect(Date.now() - Date.parse(second.until!)).toBeLessThan(60_000);
     expect(second.model).toBe('model-a');
     expect(screen.getByLabelText('Turn created')).toHaveTextContent('Last 30 days');
+  });
+
+  it('has one heading of its name, and one for each part of the page', async () => {
+    render(<AdminUsagePageComponent />);
+    await loaded();
+    const headings = screen.getAllByRole('heading').map((heading) => heading.textContent);
+    expect(headings).toEqual(['Usage', 'Per day', 'Users', 'Models']);
+  });
+
+  it('reads the last 24 hours, against the 24 before', async () => {
+    answer(usage(), usage({ summary: aggregate({ run_count: 2 }) }));
+    render(<AdminUsagePageComponent />);
+    await loaded();
+    chooseOption(screen.getByLabelText('Turn created'), 'Last 24 hours');
+    await waitFor(() => expect(reads()).toHaveLength(2));
+    const { since, until } = reads()[1];
+    expect(Date.parse(until!) - Date.parse(since!)).toBe(DAY_MS);
+    expect(screen.getByLabelText('Turn created')).toHaveTextContent('Last 24 hours');
+    await waitFor(() =>
+      expect(headline('Turns').nextElementSibling).toHaveTextContent('+100% from the previous day'),
+    );
+  });
+
+  describe('of days chosen here', () => {
+    const typeDay = (label: string, value: string) =>
+      fireEvent.change(screen.getByLabelText(label), { target: { value } });
+
+    async function open() {
+      vi.useFakeTimers({ toFake: ['Date'] });
+      vi.setSystemTime(new Date('2026-09-28T09:30:00.000Z'));
+      render(<AdminUsagePageComponent />);
+      await loaded();
+      await waitFor(() => expect(getAdminUsage).toHaveBeenCalledTimes(2));
+      chooseOption(screen.getByLabelText('Turn created'), 'Dates…');
+    }
+
+    it('starts from the days on screen, and reads whole UTC days once one is changed', async () => {
+      await open();
+      expect(screen.getByLabelText('From')).toHaveValue('2026-09-21');
+      expect(screen.getByLabelText('To')).toHaveValue('2026-09-28');
+      expect(screen.getByText('09:30 to 09:30 UTC')).toBeInTheDocument();
+      expect(getAdminUsage).toHaveBeenCalledTimes(2);
+
+      typeDay('To', '2026-09-24');
+      await waitFor(() => expect(reads()).toHaveLength(2));
+      expect(reads()[1]).toEqual({
+        since: '2026-09-21T00:00:00.000Z',
+        until: '2026-09-25T00:00:00.000Z',
+      });
+      expect(screen.queryByText(/UTC$/)).toBeNull();
+      // Given backwards, it is read forwards.
+      typeDay('From', '2026-09-26');
+      await waitFor(() => expect(reads()).toHaveLength(3));
+      expect(reads()[2]).toEqual({
+        since: '2026-09-24T00:00:00.000Z',
+        until: '2026-09-27T00:00:00.000Z',
+      });
+      expect(screen.getByLabelText('From')).toHaveValue('2026-09-24');
+      chooseOption(screen.getByLabelText('Turn created'), 'Last 7 days');
+      expect(screen.queryByLabelText('From')).toBeNull();
+    });
+
+    it('ends today’s part now, and keeps its numbers when a later read fails', async () => {
+      await open();
+      typeDay('From', '2026-09-26');
+      await waitFor(() => expect(reads()).toHaveLength(2));
+      expect(reads()[1]).toEqual({
+        since: '2026-09-26T00:00:00.000Z',
+        until: '2026-09-28T09:30:00.000Z',
+      });
+      expect(screen.getByText('00:00 to 09:30 UTC')).toBeInTheDocument();
+      await loaded();
+      await waitFor(() => expect(getAdminUsage).toHaveBeenCalledTimes(4));
+
+      vi.setSystemTime(new Date('2026-09-28T10:00:00.000Z'));
+      vi.mocked(getAdminUsage).mockRejectedValue(new APIError('SERVER_ERROR', 'boom', 500));
+      fireEvent.click(screen.getByRole('button', { name: 'Refresh' }));
+      await waitFor(() => expect(reads()).toHaveLength(3));
+      expect(reads()[2]).toEqual({
+        since: '2026-09-26T00:00:00.000Z',
+        until: '2026-09-28T10:00:00.000Z',
+      });
+      const at = new Date('2026-09-28T09:30:00.000Z');
+      const time = `${String(at.getHours()).padStart(2, '0')}:${String(at.getMinutes()).padStart(2, '0')}`;
+      const failed = `Could not refresh. Showing ${time}.`;
+      expect(await screen.findByText(failed)).toBeInTheDocument();
+      expect(headline('Input tokens')).toHaveTextContent('40.1K');
+
+      // The notice stays in its place while it is tried again.
+      const again = deferred<AdminUsage>();
+      vi.mocked(getAdminUsage).mockReturnValue(again.promise);
+      fireEvent.click(screen.getByRole('button', { name: 'Try again' }));
+      expect(screen.getByText(failed)).toBeInTheDocument();
+      expect(screen.getByRole('button', { name: 'Try again' })).toHaveAttribute(
+        'aria-disabled',
+        'true',
+      );
+      await act(async () => again.resolve(usage()));
+      expect(screen.queryByText(failed)).toBeNull();
+    });
+  });
+
+  it('says that nothing matches what it is held to, and lets go of it', async () => {
+    search.value =
+      'since=2026-08-01T00:00:00.000Z&until=2026-08-08T00:00:00.000Z&model=model-a&repo=a/b';
+    vi.mocked(getAdminUsage).mockResolvedValue(
+      usage({ summary: aggregate({ run_count: 0, totals: null, unknown_rows: null }) }),
+    );
+    render(<AdminUsagePageComponent />);
+    expect(await screen.findByText('No turns match')).toBeInTheDocument();
+    expect(screen.getByTitle('a/b')).toBeInTheDocument();
+    fireEvent.click(screen.getAllByRole('button', { name: 'Clear filters' })[1]);
+    await waitFor(() => expect(reads()).toHaveLength(2));
+    expect(reads()[1]).toEqual({
+      since: '2026-08-01T00:00:00.000Z',
+      until: '2026-08-08T00:00:00.000Z',
+    });
+    expect(await screen.findByText('No turns were created in this window.')).toBeInTheDocument();
+  });
+
+  it('says why nothing could be read, and reads again', async () => {
+    vi.mocked(getAdminUsage).mockRejectedValue(new APIError('SERVER_ERROR', 'boom', 500));
+    render(<AdminUsagePageComponent />);
+    const alert = await screen.findByRole('alert');
+    expect(alert).toHaveTextContent('Could not load usage.');
+    vi.mocked(getAdminUsage).mockResolvedValue(usage());
+    fireEvent.click(within(alert).getByRole('button', { name: 'Try again' }));
+    await loaded();
+    expect(screen.queryByRole('alert')).toBeNull();
   });
 
   it('re-anchors a window chosen here on Refresh', async () => {
@@ -321,8 +450,7 @@ describe('admin usage page', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Refresh' }));
     await waitFor(() => expect(reads()).toHaveLength(2));
     expect(reads()[1]).toEqual(reads()[0]);
-    const alert = await screen.findByRole('alert');
-    expect(alert).toHaveTextContent('The numbers below are from the previous read.');
+    expect(await screen.findByText(/^Could not refresh\. Showing \d\d:\d\d\.$/)).toBeVisible();
     expect(headline('Input tokens')).toHaveTextContent('40.1K');
   });
 
@@ -395,8 +523,10 @@ describe('admin usage page', () => {
       user_id: 'owner-two',
     });
     expect(await screen.findByTitle('owner-two')).toBeInTheDocument();
-    expect(screen.getByLabelText('Turn created')).toHaveTextContent('Custom');
-    expect(screen.getByText('Aug 1 – Aug 8')).toBeInTheDocument();
+    expect(screen.getByLabelText('Turn created')).toHaveTextContent('Dates…');
+    // The window ends as Aug 8 starts.
+    expect(screen.getByLabelText('From')).toHaveValue('2026-08-01');
+    expect(screen.getByLabelText('To')).toHaveValue('2026-08-07');
   });
 
   it('reports a link this page cannot serve instead of widening it', async () => {
@@ -528,8 +658,12 @@ describe('admin usage page', () => {
     until: new Date(Date.parse(`${date}T00:00:00Z`) + hours * 3_600_000).toISOString(),
     usage: reporting(input, { run_count: 1 }),
   });
+  async function inputTokens() {
+    await loaded();
+    fireEvent.click(screen.getByRole('button', { name: 'Input tokens' }));
+  }
   const bar = (name: RegExp) =>
-    within(screen.getByRole('region', { name: 'Input tokens by day' })).getByRole('link', { name })
+    within(screen.getByRole('region', { name: 'Input tokens per day' })).getByRole('link', { name })
       .firstElementChild as HTMLElement;
 
   it('draws each day in a legible ink, and the day read out above the chart in its own', async () => {
@@ -538,8 +672,8 @@ describe('admin usage page', () => {
       usage(),
     );
     render(<AdminUsagePageComponent />);
-    await loaded();
-    const chart = screen.getByRole('region', { name: 'Input tokens by day' });
+    await inputTokens();
+    const chart = screen.getByRole('region', { name: 'Input tokens per day' });
     const shown = () =>
       within(chart)
         .getAllByRole('link')
@@ -568,7 +702,7 @@ describe('admin usage page', () => {
       usage(),
     );
     render(<AdminUsagePageComponent />);
-    await loaded();
+    await inputTokens();
     const empty = bar(/^Sep 4 \(part of the day\)/);
     expect(empty.style.height).toBe('0%');
     expect(empty.className).not.toMatch(/(?:^|\s)(?:bg|outline|border)-(?:muted|foreground)/);
@@ -577,6 +711,29 @@ describe('admin usage page', () => {
     expect(few.style.height).toBe('2%');
     expect(few).toHaveClass('outline-2', '-outline-offset-2', 'outline-muted');
     expect(few.className).not.toMatch(/(?:^|\s)border/);
+  });
+
+  it('says the value of each of a few days over its bar, and the highest of many', async () => {
+    const days = Array.from({ length: 9 }, (_, day) =>
+      chartDay(`2026-09-0${day + 1}`, (day + 1) * 10_000),
+    );
+    days[1].usage = aggregate({ run_count: 1, totals: null });
+    days[2].usage = aggregate({ run_count: 0, totals: null });
+    answer(usage({ days: days.slice(0, 8) }), usage());
+    render(<AdminUsagePageComponent />);
+    await inputTokens();
+    const chart = () => screen.getByRole('region', { name: 'Input tokens per day' });
+    const values = () =>
+      within(chart())
+        .getAllByRole('link')
+        .map((day) => day.textContent);
+    expect(values()).toEqual(['10K', '—', '0', '40K', '50K', '60K', '70K', '80K']);
+    expect(within(chart()).getAllByText('80K')).toHaveLength(1);
+
+    answer(usage({ days }), usage());
+    fireEvent.click(screen.getByRole('button', { name: 'Refresh' }));
+    await waitFor(() => expect(values()).toEqual(Array(9).fill('')));
+    expect(within(chart()).getByText('90K')).toBeInTheDocument();
   });
 
   it('estimates what provided models cost, and says it is an estimate of those alone', async () => {

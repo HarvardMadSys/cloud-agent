@@ -12,9 +12,12 @@ import type {
 } from '@/lib/api/adminUsage';
 import { formatUsd, formatUsdCost } from '@/lib/money';
 import { saveFile } from '@/lib/saveFile';
+import { Bone } from '@/components/ui/Bone';
+import { Button } from '@/components/ui/Button';
 import { EmptyState } from '@/components/ui/EmptyState';
 import { DATA_ROW, DATA_TABLE, DATA_TD, DATA_TH, NUMERIC } from '@/components/ui/dataTable';
 import { DownloadIcon } from '@/components/ui/icons';
+import { Section } from '@/components/ui/Section';
 
 import type { StatusTone } from '@/components/ui/StatusText';
 import { compactCount } from '@/lib/metricFormat';
@@ -35,11 +38,16 @@ import {
 
 export type RankedDimension = 'user_id' | 'model';
 
-// Two rankings sit side by side, so a cell is padded less than a full-width table's.
+// Two rankings can sit side by side, so a cell is padded less than a full-width table's.
+const EDGES = '[&>*:first-child]:!pl-0 [&>*:last-child]:!pr-0';
 const HEAD = `${DATA_TH} !px-2`;
 const CELL = `${DATA_TD} !px-2`;
 const FIGURE = `${CELL} ${NUMERIC} whitespace-nowrap`;
-const WIDE_ONLY = 'hidden sm:table-cell';
+/** The share and the cost have columns of their own from this width up, and stand under the name
+ * below it. */
+const RANKING = '[container-type:inline-size]';
+const WIDE_ONLY = 'hidden [@container(min-width:30rem)]:table-cell';
+const NARROW_ONLY = '[@container(min-width:30rem)]:hidden';
 
 interface RankingProps {
   title: string;
@@ -57,72 +65,103 @@ interface RankingProps {
 export function Ranking(props: RankingProps) {
   const { title, noun, dimension, breakdown, filters, onNarrow } = props;
   const rows = rankingRows(breakdown, noun);
-  const headingId = `ranking-${dimension}`;
   const nameOf = useAccountNames(dimension === 'user_id' ? rows.map((row) => row.key) : []);
   return (
-    <section aria-labelledby={headingId} className="min-w-0">
-      <h3 id={headingId} className="sr-only">
-        {title}
-      </h3>
-      {/* Fixed columns that fit any width. Positioned, to hold the labels for screen readers. */}
-      <div className="relative">
-        <table className={`${DATA_TABLE} table-fixed`}>
-          <thead>
-            <tr>
-              <th scope="col" className={`${HEAD} !text-foreground`}>
-                {title}
-              </th>
-              <th scope="col" className={`${HEAD} ${WIDE_ONLY} w-16`}>
-                <span className="sr-only">Share of the selection</span>
-              </th>
-              <th scope="col" className={`${HEAD} ${NUMERIC} w-14`}>
-                Turns
-              </th>
-              <th scope="col" className={`${HEAD} ${NUMERIC} w-16`}>
-                Tokens
-              </th>
-              {props.costs && (
-                <th
-                  scope="col"
-                  className={`${HEAD} ${NUMERIC} ${WIDE_ONLY} w-[5.25rem]`}
-                  title={props.costHint}
-                >
-                  Est. cost
-                </th>
-              )}
-              <th scope="col" className={`${DATA_TH} w-6 !px-0`}>
-                <span className="sr-only">Activity</span>
-              </th>
-            </tr>
-          </thead>
-          <tbody>
-            {rows.map((row) => {
-              const identity =
-                row.key !== null && row.key.length <= MAX_FILTER_LENGTH ? row.key : null;
-              return (
-                <RankRow
-                  key={row.rest ? 'other' : (row.key ?? 'unknown')}
-                  row={row}
-                  name={
-                    (dimension === 'user_id' && row.key !== null && nameOf(row.key)) || row.name
-                  }
-                  ranking={props}
-                  identity={identity}
-                  narrowed={!row.rest && filters[dimension] === row.key}
-                  href={row.rest ? null : runsHref(filters, { dimension, value: row.key })}
-                  onNarrow={(key) => onNarrow(dimension, key)}
-                />
-              );
-            })}
-          </tbody>
-        </table>
-      </div>
+    <Section
+      title={title}
+      ruled={false}
+      actions={rows.length > 0 && <DownloadRows ranking={props} rows={rows} />}
+      className={RANKING}
+    >
       {rows.length === 0 ? (
-        <EmptyState className="px-2 py-2 text-sm">No {noun}s.</EmptyState>
+        <EmptyState className="border-t border-border py-3 text-sm">No {noun}s.</EmptyState>
       ) : (
-        <DownloadRows ranking={props} rows={rows} />
+        // Fixed columns that fit any width. Positioned, to hold the labels for screen readers.
+        <div className="relative">
+          <table className={`${DATA_TABLE} table-fixed`}>
+            <RankingHead noun={noun} costHint={props.costs ? props.costHint : null} />
+            <tbody>
+              {rows.map((row) => {
+                const identity =
+                  row.key !== null && row.key.length <= MAX_FILTER_LENGTH ? row.key : null;
+                return (
+                  <RankRow
+                    key={row.rest ? 'other' : (row.key ?? 'unknown')}
+                    row={row}
+                    name={
+                      (dimension === 'user_id' && row.key !== null && nameOf(row.key)) || row.name
+                    }
+                    ranking={props}
+                    identity={identity}
+                    narrowed={!row.rest && filters[dimension] === row.key}
+                    href={row.rest ? null : runsHref(filters, { dimension, value: row.key })}
+                    onNarrow={(key) => onNarrow(dimension, key)}
+                  />
+                );
+              })}
+            </tbody>
+          </table>
+        </div>
       )}
-    </section>
+    </Section>
+  );
+}
+
+/** Without a hint there is no cost, and no column for it. */
+function RankingHead({ noun, costHint }: { noun: RankedNoun; costHint: string | null }) {
+  return (
+    <thead>
+      <tr className={EDGES}>
+        <th scope="col" className={HEAD}>
+          {noun === 'user' ? 'User' : 'Model'}
+        </th>
+        <th scope="col" title="Share of the selection" className={`${HEAD} ${WIDE_ONLY} w-28`}>
+          Share
+        </th>
+        <th scope="col" className={`${HEAD} ${NUMERIC} w-14`}>
+          Turns
+        </th>
+        <th scope="col" className={`${HEAD} ${NUMERIC} w-[4.375rem]`}>
+          Tokens
+        </th>
+        {costHint !== null && (
+          <th
+            scope="col"
+            title={costHint}
+            className={`${HEAD} ${NUMERIC} ${WIDE_ONLY} w-[5.25rem]`}
+          >
+            Est. cost
+          </th>
+        )}
+        <th scope="col" className={`${DATA_TH} w-7 !px-0 [@media(pointer:coarse)]:w-11`}>
+          <span className="sr-only">Activity</span>
+        </th>
+      </tr>
+    </thead>
+  );
+}
+
+/** A ranking while it is read. */
+export function RankingOutline({ title, noun }: { title: string; noun: RankedNoun }) {
+  return (
+    <Section title={title} ruled={false} className={RANKING}>
+      <table className={`${DATA_TABLE} table-fixed`}>
+        <RankingHead noun={noun} costHint={null} />
+        <tbody>
+          {['w-40', 'w-28', 'w-36', 'w-32', 'w-24'].map((width) => (
+            <tr key={width} className={`h-11 ${EDGES}`}>
+              {[width, null, 'w-6', 'w-9', 'w-0'].map((bone, column) => (
+                <td key={column} className={`${CELL} ${bone ? '' : WIDE_ONLY}`}>
+                  <Bone
+                    className={`h-2.5 max-w-full ${bone ?? 'w-20'} ${column > 1 ? 'ml-auto' : ''}`}
+                  />
+                </td>
+              ))}
+            </tr>
+          ))}
+        </tbody>
+      </table>
+    </Section>
   );
 }
 
@@ -173,7 +212,7 @@ function RankRow({
     identity === null ? unfilterable(row, ranking.noun, ranking.breakdown.groups.length) : null;
   return (
     <tr
-      className={`group ${DATA_ROW}`}
+      className={`group h-11 ${EDGES} ${DATA_ROW}`}
       title={[
         name,
         identity !== name ? identity : null,
@@ -194,9 +233,14 @@ function RankRow({
           status={status}
           onNarrow={onNarrow}
         />
+        <span className={`mt-0.5 block text-xs leading-4 tabular-nums text-muted ${NARROW_ONLY}`}>
+          {formatShare(part)} share
+          {cost === undefined ? null : `, ${formatUsdCost(cost)} est. cost`}
+        </span>
       </th>
-      <td className={`${CELL} ${WIDE_ONLY}`}>
-        <Meter share={part} className="w-12" />
+      <td className={`${CELL} ${WIDE_ONLY} whitespace-nowrap tabular-nums text-secondary`}>
+        <Meter share={part} />
+        <span className="ml-2">{formatShare(part)}</span>
       </td>
       <td className={`${FIGURE} text-secondary`}>{number(usage.run_count)}</td>
       <td
@@ -210,8 +254,8 @@ function RankRow({
           {cost === undefined ? '—' : formatUsdCost(cost)}
         </td>
       )}
-      <td className={`${DATA_TD} !px-0`}>
-        <RowLinks name={name} activity={href} />
+      <td className={`${DATA_TD} !p-0`}>
+        <RowLink name={name} activity={href} />
       </td>
     </tr>
   );
@@ -262,24 +306,22 @@ function RowName({
   );
 }
 
+/** Seen with the row's pointer or focus, and always under a finger, which has neither. */
 const ROW_LINK =
-  'relative z-10 rounded p-0.5 text-muted opacity-0 transition-opacity hover:text-foreground focus-visible:opacity-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus group-hover:opacity-100';
+  'relative z-10 flex h-7 w-7 items-center justify-center rounded text-muted opacity-0 transition-opacity hover:text-foreground focus-visible:opacity-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus group-hover:opacity-100 [@media(pointer:coarse)]:h-11 [@media(pointer:coarse)]:w-11 [@media(pointer:coarse)]:opacity-100';
 
-function RowLinks({ name, activity }: { name: string; activity: string | null }) {
+function RowLink({ name, activity }: { name: string; activity: string | null }) {
+  if (!activity) return null;
   return (
-    <span className="flex w-5 justify-end">
-      {activity && (
-        <Link
-          href={activity}
-          prefetch={false}
-          aria-label={`Open ${name} in Activity`}
-          title="Open in Activity"
-          className={ROW_LINK}
-        >
-          <ArrowIcon />
-        </Link>
-      )}
-    </span>
+    <Link
+      href={activity}
+      prefetch={false}
+      aria-label={`Open ${name} in Activity`}
+      title="Open in Activity"
+      className={ROW_LINK}
+    >
+      <ArrowIcon />
+    </Link>
   );
 }
 
@@ -308,21 +350,21 @@ function DownloadRows({ ranking, rows }: { ranking: RankingProps; rows: RankingR
     saveFile(new Blob([text], { type: 'text/csv;charset=utf-8' }), rankingFileName(noun, filters));
   }
   return (
-    <div className="mt-2">
-      <button
-        type="button"
-        className="ui-button ui-button-ghost text-secondary"
-        title={title}
-        onClick={download}
-      >
-        <DownloadIcon size={14} />
-        {label}
-      </button>
-    </div>
+    <Button
+      look="ghost"
+      size="sm"
+      className="!px-2"
+      aria-label={label}
+      title={title}
+      onClick={download}
+    >
+      <DownloadIcon size={14} />
+      CSV
+    </Button>
   );
 }
 
-export function ArrowIcon() {
+function ArrowIcon() {
   return (
     <svg aria-hidden viewBox="0 0 16 16" fill="none" stroke="currentColor" className="h-3.5 w-3.5">
       <path

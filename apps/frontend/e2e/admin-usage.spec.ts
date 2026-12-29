@@ -124,23 +124,28 @@ test.describe('beside the task list at 1,100px', () => {
       last.usage.totals.tokens_in = 0;
     });
     await page.goto('/admin/usage');
-    const days = page.getByRole('region', { name: 'Input tokens by day' }).getByRole('link');
+    await page.getByRole('button', { name: 'Input tokens', exact: true }).click();
+    const days = page.getByRole('region', { name: 'Input tokens per day' }).getByRole('link');
     await expect(days.first()).toHaveAccessibleName(/\(part of the day\)/);
     await expect(days.last()).toHaveAccessibleName(/\(part of the day\)/);
     const drawn = (day: typeof days) =>
-      day.locator('span').evaluate((bar) => {
-        const style = getComputedStyle(bar);
-        return {
-          height: bar.getBoundingClientRect().height,
-          room: bar.parentElement!.getBoundingClientRect().height,
-          outline: style.outlineStyle,
-          fill: style.backgroundColor,
-        };
-      });
+      day
+        .locator('span')
+        .first()
+        .evaluate((bar) => {
+          const style = getComputedStyle(bar);
+          return {
+            height: bar.getBoundingClientRect().height,
+            room: bar.parentElement!.getBoundingClientRect().height,
+            outline: style.outlineStyle,
+            fill: style.backgroundColor,
+          };
+        });
+    // The bar's colour fades as the measure changes.
+    await expect.poll(async () => (await drawn(days.last())).fill).toBe('rgba(0, 0, 0, 0)');
     const none = await drawn(days.last());
     expect(none.height).toBe(0);
     expect(none.outline).toBe('none');
-    expect(none.fill).toBe('rgba(0, 0, 0, 0)');
     const few = await drawn(days.first());
     expect(few.outline).toBe('solid');
     expect(few.height).toBeGreaterThan(2);
@@ -164,8 +169,76 @@ test.describe('at 1,440px', () => {
   });
 });
 
+for (const width of [1440, 1024, 390]) {
+  test(`nothing moves as the figures arrive at ${width}px`, async ({ page }) => {
+    await page.setViewportSize({ width, height: 900 });
+    let release!: () => void;
+    const released = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    await page.route('**/api/admin/agent/usage?*', async (route) => {
+      await released;
+      return route.fallback();
+    });
+    const words = ['Turns', 'Input tokens', 'Output tokens', 'Per day', 'Users'];
+    // Where the rankings are stacked, only the answer says how many users stand over the models.
+    if (width === 1440) words.push('Models');
+    const places = (within: string) =>
+      page.evaluate(
+        ([parts, named]) =>
+          (named as string[]).map((text) => {
+            const found = [...document.querySelectorAll(`${parts} dt, ${parts} h2`)];
+            const { x, y } = found
+              .find((element) => element.textContent === text)!
+              .getBoundingClientRect();
+            return [text, x, y];
+          }),
+        [within, words],
+      );
+    await page.goto('/admin/usage');
+    await expect(page.locator('[data-outline]')).toBeVisible();
+    const before = await places('[data-outline]');
+    release();
+    await expect(users(page)).toBeVisible();
+    await expect(page.locator('[data-outline]')).toHaveCount(0);
+    expect(await places('.admin-canvas')).toEqual(before);
+  });
+}
+
 test.describe('on a phone', () => {
-  test.use({ viewport: { width: 404, height: 760 } });
+  test.use({ viewport: { width: 404, height: 760 }, hasTouch: true, isMobile: true });
+
+  test('a row says its share and cost under its name, and its way to Activity is in reach', async ({
+    page,
+  }) => {
+    await page.goto('/admin/usage');
+    const row = ranked(users(page)).first();
+    await expect(row.getByText('41% share, $21.4000 est. cost')).toBeVisible();
+    const link = row.getByRole('link', { name: /^Open .* in Activity$/ });
+    await expect(link).toHaveCSS('opacity', '1');
+    const { width, height } = (await link.boundingBox())!;
+    expect(Math.min(width, height)).toBeGreaterThanOrEqual(44);
+    await expectNoSpill(page);
+  });
+
+  test('the days of a window are chosen under the title', async ({ page }) => {
+    await page.goto('/admin/usage');
+    await page.getByRole('combobox', { name: 'Turn created' }).click();
+    await page.getByRole('option', { name: 'Dates…' }).click();
+    const [from, to] = [
+      page.getByLabel('From', { exact: true }),
+      page.getByLabel('To', { exact: true }),
+    ];
+    await expect(from).toBeVisible();
+    await from.fill('2026-01-05');
+    await to.fill('2026-01-07');
+    await expect(page).toHaveURL(/since=2026-01-05T00%3A00%3A00\.000Z&until=2026-01-08T00%3A00/);
+    const [first, last] = [(await from.boundingBox())!, (await to.boundingBox())!];
+    expect(last.y).toBe(first.y);
+    expect(last.x).toBeGreaterThan(first.x + first.width);
+    expect(last.x + last.width).toBeLessThanOrEqual(404 - 16);
+    await expectNoSpill(page);
+  });
 
   test('a status fits beside a long name, and the cost stays in the headline', async ({ page }) => {
     await page.goto('/admin/usage');

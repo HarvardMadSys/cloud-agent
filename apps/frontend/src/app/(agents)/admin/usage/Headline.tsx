@@ -3,6 +3,7 @@
 // The relay records cost by whole UTC day, so the cost's change is from as many whole UTC days
 // before its own, not from the previous window.
 
+import { Bone } from '@/components/ui/Bone';
 import { Stat, StatStrip } from '@/components/ui/StatStrip';
 import { cachedShare, formatShare } from '@/components/features/usage/usagePresent';
 import type {
@@ -24,7 +25,7 @@ import {
   type UsageMetric,
 } from './dashboard';
 
-export const HEADLINE: { metric: UsageMetric; label: string; hint: string }[] = [
+const HEADLINE: { metric: UsageMetric; label: string; hint: string }[] = [
   { metric: 'turns', label: 'Turns', hint: 'Turns created in this window, from every session.' },
   {
     metric: 'tokens_in',
@@ -37,6 +38,9 @@ export const HEADLINE: { metric: UsageMetric; label: string; hint: string }[] = 
     hint: 'Output tokens these turns’ agents reported, reasoning included.',
   },
 ];
+
+const COST_NOTES = ['provided models', 'whole UTC days'];
+const NOTES = 'flex min-h-5 flex-wrap gap-x-2 tabular-nums';
 
 export function costHint(cost: AdminUsageProvidedCost): string {
   const estimated = cost.estimated_requests;
@@ -105,7 +109,7 @@ export function Headline({
           before={formatUsd(cost.previous.cost_microusd)}
           earlier={previousDaysName(cost.previous)}
           days={dayRange(cost.previous.first_day, cost.previous.last_day)}
-          notes={['provided models', 'whole UTC days']}
+          notes={COST_NOTES}
         />
       )}
     </StatStrip>
@@ -142,7 +146,7 @@ function Tile({
       label={<span title={hint}>{label}</span>}
       value={<span title={exact !== null && exact !== display ? exact : undefined}>{display}</span>}
       note={
-        <span className="flex min-h-5 flex-wrap gap-x-2 tabular-nums">
+        <span className={NOTES}>
           {change && before !== null && (
             <span title={`${capitalize(named)}: ${before}${relative}`}>
               {change.text}
@@ -154,13 +158,76 @@ function Tile({
             </span>
           )}
           {notes.map((note) => (
-            <span key={note} className="whitespace-nowrap">
-              {note}
-            </span>
+            <Note key={note}>{note}</Note>
           ))}
         </span>
       }
     />
+  );
+}
+
+function Note({ children }: { children: string }) {
+  return <span className="whitespace-nowrap">{children}</span>;
+}
+
+/** The strip while it is read. Its notes' words hold their room, however they wrap. */
+export function HeadlineOutline({ filters }: { filters: AdminUsageFilters }) {
+  const earlier = previousLabel(filters);
+  return (
+    <StatStrip>
+      {HEADLINE.map(({ metric, label }) => (
+        <OutlineTile
+          key={metric}
+          label={label}
+          earlier={earlier}
+          notes={metric === 'tokens_in' ? ['00% cached'] : []}
+        />
+      ))}
+      {/* Only the answer tells whether there is a cost. */}
+      <OutlineTile
+        label={null}
+        earlier={earlier.replace(/ (days?)$/, ' UTC $1')}
+        notes={COST_NOTES}
+      />
+    </StatStrip>
+  );
+}
+
+function OutlineTile({
+  label,
+  earlier,
+  notes,
+}: {
+  label: string | null;
+  earlier: string;
+  notes: string[];
+}) {
+  return (
+    <Stat
+      label={label ?? <OutlineLine className="h-5" bone="h-3 w-20" />}
+      value={<OutlineLine className="h-7" bone="h-4 w-16" />}
+      note={
+        <span className="relative block">
+          <span className={`${NOTES} invisible`}>
+            <span>
+              +00% from the <Note>{earlier}</Note>
+            </span>
+            {notes.map((note) => (
+              <Note key={note}>{note}</Note>
+            ))}
+          </span>
+          <Bone className="absolute left-0 top-1 h-3 w-28 max-w-full" />
+        </span>
+      }
+    />
+  );
+}
+
+function OutlineLine({ className, bone }: { className: string; bone: string }) {
+  return (
+    <span className={`flex items-center ${className}`}>
+      <Bone className={bone} />
+    </span>
   );
 }
 
