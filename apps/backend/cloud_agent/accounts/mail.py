@@ -268,6 +268,11 @@ class SmtpAccountMailer:
         """Host, sender and a known security mode; credentials are optional for a relay."""
         return bool(_env(ENV_SMTP_HOST) and _env(ENV_SMTP_FROM)) and _security() is not None
 
+    @property
+    def sender(self) -> str:
+        """The address mail comes from, with its name if it has one; empty if none is set."""
+        return _env(ENV_SMTP_FROM)
+
     async def send(self, mail: AccountMail) -> bool | None:
         """Deliver on a thread of its own; log only the kind on failure."""
         if not self.configured:
@@ -294,7 +299,7 @@ class SmtpAccountMailer:
     def _deliver(self, mail: AccountMail) -> bool:
         subject, text, body = render(mail)
         message = EmailMessage()
-        message["From"] = _env(ENV_SMTP_FROM)
+        message["From"] = self.sender
         message["To"] = mail.to
         message["Subject"] = subject
         message.set_content(text)
