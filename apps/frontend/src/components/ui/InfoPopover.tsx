@@ -17,9 +17,18 @@ function nextLink(panel: HTMLElement, back: boolean): HTMLElement | undefined {
 
 /**
  * An (i) button that opens notes in a non-modal dialog, so mouse, keyboard and touch all reach
- * them, and the links in them.
+ * them, and the links in them. `actions` stay in view under the notes; one that ends what the notes
+ * are open for calls the `close` it is given.
  */
-export function InfoPopover({ label, children }: { label: string; children: ReactNode }) {
+export function InfoPopover({
+  label,
+  actions,
+  children,
+}: {
+  label: string;
+  actions?: (close: () => void) => ReactNode;
+  children: ReactNode;
+}) {
   const [open, setOpen] = useState(false);
   const id = useId();
   const trigger = useRef<HTMLButtonElement>(null);
@@ -33,6 +42,10 @@ export function InfoPopover({ label, children }: { label: string; children: Reac
   }, [placed]);
 
   const close = () => setOpen(false);
+  const closeAndReturn = () => {
+    setOpen(false);
+    trigger.current?.focus();
+  };
   useDismissOutside(open, [panel, trigger], close);
   useTopLayerEscape(open, close, trigger);
 
@@ -80,6 +93,11 @@ export function InfoPopover({ label, children }: { label: string; children: Reac
             className={`z-[110] rounded-lg border border-border bg-surface-raised p-3 text-xs leading-5 text-foreground shadow-lg outline-none ${SCROLL_AREA}`}
           >
             {children}
+            {actions ? (
+              <div className="sticky -bottom-3 -mx-3 -mb-3 mt-3 flex items-center gap-0.5 border-t border-border bg-surface-raised p-1">
+                {actions(closeAndReturn)}
+              </div>
+            ) : null}
           </div>,
           container,
         )}
