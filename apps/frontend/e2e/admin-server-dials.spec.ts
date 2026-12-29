@@ -93,7 +93,7 @@ test('the cards fit a phone', async ({ page }) => {
   await expect(card.getByText('Awaiting agent')).toBeVisible();
   const cut = await dials(page).evaluate(
     (list) =>
-      [...list.querySelectorAll('li, dd, dt, a')].filter(
+      [...list.querySelectorAll('li, dl, dl > div, dd, dt, a')].filter(
         (element) =>
           element.scrollWidth > element.clientWidth + 1 &&
           getComputedStyle(element).display !== 'inline',

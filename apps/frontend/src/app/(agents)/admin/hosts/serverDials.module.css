@@ -170,6 +170,13 @@
   }
 }
 
+/* Without the motion it would read as turns that run. */
+@media (prefers-reduced-motion: reduce) {
+  .making {
+    display: none;
+  }
+}
+
 @media (forced-colors: active) {
   .track {
     stroke: GrayText;

@@ -71,14 +71,14 @@ function Figure({
     <div
       data-part={part}
       title={title ?? undefined}
-      className="flex items-baseline justify-between gap-2 py-2"
+      className="flex flex-wrap items-baseline justify-between gap-x-2 py-2"
     >
       <dt className="flex items-center gap-2 text-secondary">
         <span aria-hidden="true" className={`h-2 w-2 shrink-0 rounded-full ${swatch}`} />
         {label}
       </dt>
       <dd
-        className={`whitespace-nowrap text-right ${missing ? 'text-xs leading-5' : 'font-medium tabular-nums'} ${ink}`}
+        className={`ml-auto whitespace-nowrap text-right ${missing ? 'text-xs leading-5' : 'font-medium tabular-nums'} ${ink}`}
       >
         {children}
       </dd>
@@ -246,7 +246,9 @@ function Nodes({ nodes, server }: { nodes: ServerNodeEntry[]; server: ServerEntr
       <div className={`${styles.nodes} pb-2 text-xs text-secondary`}>
         {nodes.slice(0, 3).map((node, column) => (
           <div key={node.id} className={`${NODE_COLUMNS} ${styles.headings}`}>
-            <span className="col-span-2">{column === 0 && `${nodes.length} nodes`}</span>
+            <span className="col-span-2">
+              {column === 0 && `${nodes.filter(({ apart }) => !apart).length} nodes`}
+            </span>
             {['Turns', 'CPU', 'Memory'].map((heading) => (
               <span key={heading} aria-hidden="true" className="text-right">
                 {heading}

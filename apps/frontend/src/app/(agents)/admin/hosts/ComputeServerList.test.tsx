@@ -10,11 +10,13 @@ import { allocationFields, hostFields, nodeAddress } from '@/test/compute';
 import ComputeServerList from './ComputeServerList';
 import { State } from './serverCells';
 
-// These read the table; ServerDials.test.tsx reads the dials.
-vi.mock('./serversView', () => ({ useServersAsTable: () => [true, () => undefined] }));
+// These read the table unless one asks for the dials, which ServerDials.test.tsx reads too.
+const view = vi.hoisted(() => ({ asTable: true }));
+vi.mock('./serversView', () => ({ useServersAsTable: () => [view.asTable, () => undefined] }));
 
 afterEach(() => {
   cleanup();
+  view.asTable = true;
   vi.restoreAllMocks();
 });
 
@@ -180,7 +182,7 @@ describe("a server's row", () => {
     expect(asked[0]).toContain('host-b');
   });
 
-  it('lists the machines of a group under it, each with its own sandboxes', () => {
+  const renderGroup = (loadOf?: Parameters<typeof ComputeServerList>[0]['loadOf']) => {
     const group = {
       ...ready,
       nodes: ['host-b', 'host-c'].map((host) => ({
@@ -208,8 +210,13 @@ describe("a server's row", () => {
         }}
         catalog={null}
         activeHost={null}
+        loadOf={loadOf}
       />,
     );
+  };
+
+  it('lists the machines of a group under it, each with its own sandboxes', () => {
+    renderGroup();
     const cells = (name: string) => within(screen.getByRole('row', { name }));
     expect(cells('node-b').getByRole('cell', { name: '12' })).toBeInTheDocument();
     expect(cells('node host-b, node-b').getByRole('cell', { name: '3' })).toBeInTheDocument();
@@ -219,6 +226,24 @@ describe("a server's row", () => {
     expect(offline.getByRole('link')).toHaveAttribute('href', '/admin/servers/host-c');
     // On none of the machines, and in the group's total.
     expect(cells('host-d, node-b').getByRole('cell', { name: '5' })).toBeInTheDocument();
+  });
+
+  it('draws the group as a card that counts its machines alone', () => {
+    view.asTable = false;
+    renderGroup(() => ({
+      slots: { text: '1 / 4', title: null, running: 1, limit: 4 },
+      cpu: { text: '12%', share: 0.12, title: null },
+      memory: { text: '18%', share: 0.18, title: null },
+      stale: false,
+    }));
+    const card = screen.getByRole('listitem', { name: 'node-b' });
+    expect(card).toHaveTextContent('2 nodes');
+    expect(card).not.toHaveTextContent('Current target');
+    const line = (name: string) => within(card).getByRole('listitem', { name });
+    expect(line('host-d')).toHaveTextContent('5 sandboxes');
+    // The free places of a machine that is offline are not on offer.
+    expect(line('node host-b').querySelector('[data-closed="true"]')).toBeNull();
+    expect(line('node host-c').querySelector('[data-closed="true"]')).not.toBeNull();
   });
 
   it('says so when nothing reports a load, and never a zero', () => {

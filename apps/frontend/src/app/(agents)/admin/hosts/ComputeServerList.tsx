@@ -204,7 +204,12 @@ function ListControls({ placement, children }: { placement: ReactNode; children:
 function ServerListOutline({ asTable }: { asTable: boolean }) {
   return (
     <div className="flex flex-col gap-4">
-      <Bone className="h-8 w-72 max-w-full !rounded-lg [@media(pointer:coarse)]:h-11" />
+      <div className={FILTER_ROW}>
+        <Bone className="h-8 w-72 max-w-full !rounded-lg [@media(pointer:coarse)]:h-11" />
+        <div className="ml-auto max-sm:w-full">
+          <Bone className="h-8 w-28 !rounded-lg [@media(pointer:coarse)]:h-11" />
+        </div>
+      </div>
       {asTable ? <ServerTableOutline /> : <ServerDialsOutline />}
     </div>
   );
@@ -281,7 +286,10 @@ function groupNodes(
   });
   // A host of the server on none of its machines counts in the totals, so it has a line too.
   const others = hosts.filter((host) => !placed.has(host));
-  return [...machines, ...others.map((host) => entry(host.host, host.host, [host]))];
+  return [
+    ...machines,
+    ...others.map((host) => ({ ...entry(host.host, host.host, [host]), apart: true })),
+  ];
 }
 
 /** Every current server, managed ones first. */

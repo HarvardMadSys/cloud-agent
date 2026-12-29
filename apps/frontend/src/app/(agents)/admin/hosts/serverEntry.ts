@@ -15,6 +15,8 @@ export interface ServerNodeEntry {
   load: ServerLoad | null;
   /** It takes new sandboxes. */
   open: boolean;
+  /** A host of the server on none of its machines, and so no machine to count. */
+  apart?: boolean;
 }
 
 export interface ServerEntry {
