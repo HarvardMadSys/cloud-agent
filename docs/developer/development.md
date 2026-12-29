@@ -196,6 +196,11 @@ node scripts/check-runtime-site-config.mjs
 it for the builds these checks make, since they lint and type-check
 separately; a release image and a plain `npm run build` keep both.
 
+VS Code takes more than half of a build's time.
+`CLOUD_AGENT_BUILD_WITHOUT_VSCODE=1` leaves it out, and `/vscode/<task>` then
+says that the page could not be displayed. `npm run test:browser` with the same
+setting skips the tests that open the editor.
+
 Browser recovery tests run the production Next.js build in Chromium:
 
 ```bash
@@ -316,7 +321,13 @@ import a changed module, directly or through other modules
 (`apps/frontend/scripts/affected-unit-tests.mjs`), and ESLint and Prettier
 check only the changed files their ignore files do not name. `Web builds` is
 skipped when the web app's changes are only unit tests, Markdown, the ESLint
-ratchets or the OpenAPI snapshot. TypeScript always checks the whole program.
+ratchets or the OpenAPI snapshot. It builds without VS Code, and skips the
+browser tests that open it, unless the change is to VS Code's own files, the
+package manifest or lock, the build's configuration files and loaders, or the
+Content-Security-Policy. What those tests alone would catch therefore shows on
+`dev`, after the merge. A push, an image and a run started by hand always have
+VS Code.
+TypeScript always checks the whole program.
 
 Everything runs whenever these rules cannot tell what a change affects: for a
 push to `dev` or `main`, a manual dispatch, a change to CI itself (the
