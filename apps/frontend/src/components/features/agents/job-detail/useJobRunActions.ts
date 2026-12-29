@@ -16,6 +16,7 @@ import { makeFork } from '../fork/makeFork';
 import { useGoToTask } from '../taskMove';
 import type { AgentJob } from '../types';
 import { sayIfTooLate } from '../conversation/stopTooLate';
+import { useEscape } from '@/components/ui/escapeLayers';
 import { isPageEscape } from './escapeStopsRun';
 
 /** A new task made of this one, waiting for the owner to confirm it. */
@@ -88,16 +89,9 @@ export function useJobRunActions({
     }
   }, [job.id, onReload, onError, stopRequested, t]);
 
-  useEffect(() => {
-    if (!isActive || stopRequested) return;
-    const onKeyDown = (event: KeyboardEvent) => {
-      if (!isPageEscape(event)) return;
-      event.preventDefault();
-      void stop();
-    };
-    window.addEventListener('keydown', onKeyDown);
-    return () => window.removeEventListener('keydown', onKeyDown);
-  }, [isActive, stop, stopRequested]);
+  useEscape(isActive && !stopRequested, 'page', (event) =>
+    isPageEscape(event) ? void stop() : false,
+  );
 
   // These only ask for the confirmation.
   function askFor(request: ForkRequest) {

@@ -328,7 +328,7 @@ function GoalEditor({
               if (canSave) onSave(trimmed);
             }
           }}
-          className="ui-input w-full text-base leading-relaxed sm:text-sm"
+          className="ui-input w-full text-base leading-relaxed sm:text-sm max-md:[@media(pointer:coarse)]:text-base/relaxed"
         />
       </FormField>
       <div className="mt-2 flex flex-wrap items-center justify-end gap-2">
