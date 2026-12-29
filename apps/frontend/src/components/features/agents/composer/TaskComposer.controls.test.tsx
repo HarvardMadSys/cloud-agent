@@ -100,6 +100,7 @@ import { chooseIn, chosen } from '@/test/runSettings';
 import { mcpCapability, mcpConnection } from '@/test/mcp';
 import { skillSummary } from '@/test/skills';
 import { environmentList, globalEnvironment } from '@/test/environments';
+import '@/test/composerParts';
 vi.mock('../githubAccess', () => ({ githubAccessUrl: vi.fn(), leaveFor: vi.fn() }));
 
 function config(overrides: Partial<AgentConfigApi> = {}): AgentConfigApi {
