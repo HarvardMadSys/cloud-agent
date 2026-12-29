@@ -245,6 +245,7 @@ class EventReader:
                 parent=self._answer(agent, named),
                 agent=agent,
                 facts={"block_id": block_id, "summary": piece.get("summary")},
+                data=_held({"agent_thread_id": piece.get("agent_thread_id")}),
             )
         )
         if text or reset:
@@ -777,9 +778,10 @@ class EventReader:
         self._stopped = self._stopped or (span.kind == "event" and span.name == OWNER_STOPPED)
 
     def _since(self, span: Span) -> int | None:
-        if self._at is None or span.started_at is None or self._at < span.started_at:
+        """How long ago the span started: 0 if the clock was set back since."""
+        if self._at is None or span.started_at is None:
             return None
-        return int((self._at - span.started_at) / timedelta(milliseconds=1))
+        return max(0, int((self._at - span.started_at) / timedelta(milliseconds=1)))
 
 
 class _Said:
