@@ -860,31 +860,49 @@ def test_other_answers_are_kept_after_a_kill(runtime, answer):
     assert server.history == history
 
 
-def test_an_answer_that_a_run_still_writes_is_kept(monkeypatch):
-    monkeypatch.setitem(BRIDGE["Bridge"].command.__globals__, "REST_TIMEOUT_S", 0)
-    history = [_user("m-1", "first"), _reply("m-2", "m-1", "stop"), _user("m-3", "second")]
-    server = Server()
-    _next_turn(server, *history, _cut(_STEP, _THOUGHT), running=True)
-
-    assert server.history == [*history, _cut(_STEP, _THOUGHT)]
-
-
-def test_an_empty_answer_that_cannot_be_removed_does_not_hold_up_the_repair():
-    server = Server()
+def _refuses_to_remove(server: Server, message_id: str) -> None:
     request = server.bridge.request
 
     def refuse(method: str, path: str, *args: Any, **kwargs: Any) -> Any:
-        if method == "DELETE" and path.endswith("/m-4"):
+        if method == "DELETE" and path.endswith(f"/{message_id}"):
             raise BRIDGE["BridgeError"](f"{method} {path} returned 500")
         return request(method, path, *args, **kwargs)
 
     server.bridge.request = refuse
+
+
+@pytest.mark.parametrize("running", [True, False], ids=["a run goes on", "removal fails"])
+def test_an_empty_answer_that_had_to_stay_is_removed_before_the_next_prompt(running, monkeypatch):
+    """A run that goes on may still be writing it."""
+    monkeypatch.setitem(BRIDGE["Bridge"].command.__globals__, "REST_TIMEOUT_S", 0)
+    history = [_user("m-1", "first"), _reply("m-2", "m-1", "stop"), _user("m-3", "second")]
+    server = Server()
+    answering = server.bridge.request
+    if not running:
+        _refuses_to_remove(server, "m-4")
+    _next_turn(server, *history, _cut(_STEP, _THOUGHT), running=running)
+    assert server.history == [*history, _cut(_STEP, _THOUGHT)]
+    assert server.asked["parts"][0]["text"] == "again"
+    assert server.bridge._compaction_open
+
+    server.running, server.bridge.request = False, answering
+    server.status("busy")
+    server.aborted()
+    server.bridge.command({"id": "turn-c", "type": "turn", "prompt": "once more"})
+    assert server.history == history
+    assert not server.bridge._compaction_open
+
+
+def test_an_empty_answer_that_cannot_be_removed_does_not_hold_up_the_repair():
+    server = Server()
+    _refuses_to_remove(server, "m-4")
     history = _left_in_a_compaction()
     history[3]["parts"] = [_STEP, _EMPTY]
     _next_turn(server, *history)
 
     assert _texts(server.history)[1] == ["the long one", "again"]
     assert server.asked["messageID"] == "m-5"
+    assert server.bridge._compaction_open
 
 
 def test_a_message_with_only_kilos_snapshot_notice_is_removed():

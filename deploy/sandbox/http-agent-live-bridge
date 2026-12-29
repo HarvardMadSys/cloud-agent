@@ -1329,7 +1329,8 @@ class Bridge:
     _errors = TurnErrors()
     #: Whether the history may end in an unfinished compaction, which the next
     #: admission looks for. True for a resumed session, whose last process may
-    #: have been killed in one.
+    #: have been killed in one, and while what a kill left of an answer could not
+    #: be removed.
     _compaction_open = False
     #: The Stop that waits for its turn's run to start.
     _stopper: threading.Thread | None = None
@@ -2284,22 +2285,13 @@ class Bridge:
             time.sleep(0.1)
         self._end_piece()
         history = _history(self.request("GET", self._session_path("message")))
-        kilo = self.runtime == "kilo"
-        for message in list(history):
-            # A run that goes on may still be writing its answer.
-            cut_empty = not running and _is_cut_empty(message)
-            if cut_empty or (kilo and _is_transient(message)):
-                try:
-                    self._delete(message)
-                except BridgeError as exc:
-                    self._log(f"cut answer: {exc}")
-                else:
-                    history.remove(message)
+        # What stays is looked for again before the next prompt.
+        stays = self._remove_cut(history, running)
         left = unfinished_compaction(history)
         if left is None:
             if self.runtime != "kilo" and compacted_in_vain(history):
                 self._shorten(visible_prompts(history), history)
-            self._compaction_open = False
+            self._compaction_open = stays
             return body
         if self._will_join(left):
             return self._join(left, body, text)
@@ -2315,8 +2307,27 @@ class Bridge:
                 self._shorten([*left.earlier, *left.prompts], history)
         for message in [*left.leftovers, left.request]:
             self._delete(message)
-        self._compaction_open = False
+        self._compaction_open = stays
         return body
+
+    def _remove_cut(self, history: list[dict[str, Any]], running: bool) -> bool:
+        """Remove what a kill left of answers; whether some of it had to stay."""
+        stays = False
+        for message in list(history):
+            cut_empty = _is_cut_empty(message)
+            if not cut_empty and not (self.runtime == "kilo" and _is_transient(message)):
+                continue
+            if cut_empty and running:
+                stays = True  # The run may still be writing its answer.
+                continue
+            try:
+                self._delete(message)
+            except BridgeError as exc:
+                self._log(f"cut answer: {exc}")
+                stays = True
+            else:
+                history.remove(message)
+        return stays
 
     def _delete(self, message: dict[str, Any], *, timeout: float = 30) -> None:
         path = self._session_path("message", message["info"]["id"])
