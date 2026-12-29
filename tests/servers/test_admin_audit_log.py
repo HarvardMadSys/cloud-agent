@@ -9,6 +9,7 @@ from typing import Any
 import pytest
 from fastapi import FastAPI
 from httpx import ASGITransport, AsyncClient
+from tests.support.services import use_services
 
 from cloud_agent.api import admin_audit
 from cloud_agent.domain.audit import ACTIONS, PEOPLE, actions_in
@@ -67,7 +68,7 @@ async def audit_api(monkeypatch):
     monkeypatch.setenv("ADMIN_TOKEN", "test-audit-admin")
     trail = FakeTrail()
     app = FastAPI()
-    app.state.storage = SimpleNamespace(audit_log=trail)
+    use_services(app, storage=SimpleNamespace(audit_log=trail))
     app.include_router(admin_audit.router)
     async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
         yield client, trail, app
@@ -297,7 +298,7 @@ async def test_sensitive_access_has_its_own_filter(audit_api) -> None:
 @pytest.mark.asyncio
 async def test_without_a_database_the_route_says_so(audit_api) -> None:
     client, _, app = audit_api
-    app.state.storage = None
+    use_services(app, storage=None)
     response = await client.get("/admin/agent/audit-log", headers=ADMIN)
     assert response.status_code == 503
 
