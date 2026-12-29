@@ -24,7 +24,7 @@ from tests.unit.test_shared_session_supervisor import _Manager
 from tests.unit.test_shared_session_supervisor_archive_worker import _groups, _idle_groups
 
 from cloud_agent_host.container import chat_sandbox_members, chat_sandbox_terminal
-from cloud_agent_host.container.chat_sandbox_models import ChatSandboxStatus
+from cloud_agent_host.container.chat_sandbox_models import ChatSandboxStatus, SandboxNotRunning
 from cloud_agent_host.container.chat_sandbox_terminal import _RetainedTerminalProcess
 from cloud_agent_host.container.sandbox import SandboxError
 from cloud_agent_host.sandbox_manager_client import SandboxManagerError
@@ -181,6 +181,19 @@ def test_a_message_whose_sandbox_ended_before_the_prompt_is_tried_again(
         )
 
 
+def test_a_failed_environment_script_is_not_tried_again_though_its_sandbox_stopped(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    said = "Environment start failed (2)"
+    failed = SandboxManagerError(422, said, owner_readable=True)
+
+    turn = _turn(monkeypatch, failed, at="agent", rooms=(_STOPPED,))
+
+    turn.asked.assert_not_called()
+    turn.control.release_turn.assert_not_called()
+    assert turn.finish.call_args.args[:2] == ("failed", said)
+
+
 _NO_SPACE = "tar: src/main.py: Cannot write: No space left on device"
 _DISK_FULL = SandboxRoom(disk=False)
 
@@ -273,6 +286,8 @@ def test_a_sandbox_says_what_it_has_left(monkeypatch: pytest.MonkeyPatch, tmp_pa
 @pytest.mark.parametrize(
     ("seen", "stopped"),
     [
+        # Another container has the chat's name by now.
+        (["another"], False),
         ([ChatSandboxStatus.STOPPED], True),
         # Docker refused to start it.
         ([ChatSandboxStatus.CREATED], True),
@@ -297,15 +312,33 @@ def test_a_sandbox_that_gives_no_answer_has_ended_only_if_docker_says_so(
         exec_capture=Mock(side_effect=SandboxError("chat sandbox must be started before exec")),
         inspect=Mock(
             side_effect=[
-                SimpleNamespace(status=one) if isinstance(one, ChatSandboxStatus) else one
+                SimpleNamespace(status=one, container_id="ran")
+                if isinstance(one, ChatSandboxStatus)
+                else SimpleNamespace(status=ChatSandboxStatus.STOPPED, container_id=one)
+                if isinstance(one, str)
+                else one
                 for one in seen
             ]
         ),
     )
+    spec = SimpleNamespace(container_name="chat")
 
-    room = sandbox_room.sandbox_room(manager, SimpleNamespace(container_name="chat"))  # type: ignore[arg-type]
+    room = sandbox_room.sandbox_room(manager, spec, container_id="ran")  # type: ignore[arg-type]
 
     assert room == SandboxRoom(stopped=stopped)
+
+
+def test_a_sandbox_known_not_to_run_is_not_waited_for(monkeypatch: pytest.MonkeyPatch) -> None:
+    clock = SimpleNamespace(monotonic=lambda: 0.0, sleep=Mock())
+    monkeypatch.setattr(sandbox_room, "time", clock)
+    manager = SimpleNamespace(
+        exec_capture=Mock(side_effect=SandboxNotRunning("chat sandbox is not running")),
+        inspect=lambda _name: SimpleNamespace(status=ChatSandboxStatus.RUNNING, container_id="ran"),
+    )
+    spec = SimpleNamespace(container_name="chat")
+
+    assert sandbox_room.sandbox_room(manager, spec) == SandboxRoom()  # type: ignore[arg-type]
+    clock.sleep.assert_not_called()
 
 
 @pytest.mark.parametrize("stdout", [b"", b"[]", b"{}", json.dumps({"processes": False}).encode()])

@@ -36139,6 +36139,20 @@
             "minimum": 1.0,
             "title": "Sandbox Generation",
             "type": "integer"
+          },
+          "unused_start_seq": {
+            "anyOf": [
+              {
+                "maximum": 9.223372036854776e+18,
+                "minimum": 1.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The reservation's start_seq when the sandbox manager was never asked to start anything under it.",
+            "title": "Unused Start Seq"
           }
         },
         "required": [
@@ -36219,6 +36233,51 @@
           "residency_generation"
         ],
         "title": "WorkerSandboxAdmissionRequest",
+        "type": "object"
+      },
+      "WorkerSandboxForgetRequest": {
+        "description": "The sandbox of a new chat for which its host never made a container.",
+        "properties": {
+          "activation_generation": {
+            "maximum": 9.223372036854776e+18,
+            "minimum": 1.0,
+            "title": "Activation Generation",
+            "type": "integer"
+          },
+          "sandbox_generation": {
+            "maximum": 9.223372036854776e+18,
+            "minimum": 1.0,
+            "title": "Sandbox Generation",
+            "type": "integer"
+          },
+          "sandbox_id": {
+            "maxLength": 256,
+            "minLength": 1,
+            "pattern": "^[^\\x00]*$",
+            "title": "Sandbox Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "sandbox_id",
+          "sandbox_generation",
+          "activation_generation"
+        ],
+        "title": "WorkerSandboxForgetRequest",
+        "type": "object"
+      },
+      "WorkerSandboxForgetResponse": {
+        "description": "Whether the sandbox is off the record, so that any host may take the chat.",
+        "properties": {
+          "forgotten": {
+            "title": "Forgotten",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "forgotten"
+        ],
+        "title": "WorkerSandboxForgetResponse",
         "type": "object"
       },
       "WorkerSandboxMember": {
@@ -61793,6 +61852,72 @@
           }
         },
         "summary": "Worker Admit Thread Sandbox Turn"
+      }
+    },
+    "/v1/agent/worker/jobs/{job_id}/sandbox/forget": {
+      "post": {
+        "description": "Forget a new chat's sandbox that was never made, so that another host may take the chat.",
+        "operationId": "worker_forget_unused_sandbox_v1_agent_worker_jobs__job_id__sandbox_forget_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "job_id",
+            "required": true,
+            "schema": {
+              "title": "Job Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/WorkerSandboxForgetRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WorkerSandboxForgetResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Worker Forget Unused Sandbox"
       }
     },
     "/v1/agent/worker/jobs/{job_id}/sandbox/process": {

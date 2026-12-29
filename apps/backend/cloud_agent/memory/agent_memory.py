@@ -10,6 +10,7 @@ from typing import TYPE_CHECKING, Any, Literal
 
 from pydantic import BaseModel, Field
 
+from cloud_agent.domain.errors import Refused
 from cloud_agent.domain.user_text import CREDENTIAL, holds_typed_credential, normalize_text
 from cloud_agent.logging_utils import get_logger
 from cloud_agent_shared.native_memories import keeps_native_memory
@@ -71,20 +72,36 @@ class AgentMemoryScopeView(BaseModel):
     archived_next_cursor: str | None = None
 
 
-class AgentMemoryConflict(ValueError):
+class AgentMemoryConflict(Refused):
     """The memory changed after the version its owner examined."""
 
+    def __init__(self) -> None:
+        super().__init__("conflict", "memory_changed", "Memory changed. Refresh and try again.")
 
-class AgentMemoryNotFound(ValueError):
+
+class AgentMemoryNotFound(Refused):
     """The owner has no such memory."""
 
+    def __init__(self) -> None:
+        super().__init__("not_found", "memory_not_found", "Memory not found.")
 
-class AgentMemoryFull(ValueError):
+
+class AgentMemoryFull(Refused):
     """The scope already holds its limit of memories its owner wrote."""
 
+    def __init__(self) -> None:
+        super().__init__(
+            "conflict",
+            "memory_scope_full",
+            "This scope is full of memories you wrote. Remove one before adding another.",
+        )
 
-class AgentMemoryExists(ValueError):
+
+class AgentMemoryExists(Refused):
     """The scope already has an active memory with this text."""
+
+    def __init__(self) -> None:
+        super().__init__("conflict", "memory_exists", "This rule is already saved here.")
 
 
 class AgentMemoryDisabled(ValueError):
@@ -94,12 +111,14 @@ class AgentMemoryDisabled(ValueError):
 InvalidReason = Literal["empty", "length", "credential", "temporary"]
 
 
-class AgentMemoryInvalid(ValueError):
+class AgentMemoryInvalid(Refused):
     """The text is no memory; its message says which rule it broke, never the text."""
 
     def __init__(self, reason: InvalidReason) -> None:
         """Word the refusal for whoever wrote the text."""
-        super().__init__(_INVALID_MESSAGES[reason])
+        super().__init__(
+            "invalid", "memory_invalid", _INVALID_MESSAGES[reason], details={"reason": reason}
+        )
         self.reason = reason
 
 
