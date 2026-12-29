@@ -8,6 +8,7 @@ import { useAuth } from '@/components/providers';
 import { useSignedInAccount } from '@/components/providers/AuthProvider';
 import { Section } from '@/components/ui/Section';
 import type { AdminAuditLogEntry, HostSettingDefinition } from '@/lib/api/admin';
+import { serverNames, type ServerName } from '@/lib/api/serverNames';
 
 import { useAdminView } from '../../adminKept';
 import { auditColumns } from '../../audit/auditColumns';
@@ -22,9 +23,10 @@ import {
   type HistoryTarget,
   type ServerHistoryPage,
 } from '../../reads/serverHistory';
-import { useServerNames } from '../../serverNames';
 import { useCursorPages, type CursorPages } from '../../useCursorPages';
 import type { OneServer } from './oneServer';
+
+const UNREAD = new Map<string, ServerName>();
 
 const merge = (previous: ServerHistoryPage, next: ServerHistoryPage): ServerHistoryPage => ({
   ...next,
@@ -56,6 +58,8 @@ export function HistoryTab({
   onShowOperation: (id: string) => void;
 }) {
   const account = useSignedInAccount();
+  const snapshot = inventory.inventory;
+  const servers = useMemo(() => (snapshot ? serverNames(snapshot) : UNREAD), [snapshot]);
   const targets = targetsOf(server);
   const list = useCursorPages<ServerHistoryPage>({
     first: useAdminView(serverHistory, targets, null),
@@ -77,7 +81,7 @@ export function HistoryTab({
         </Section>
       )}
       <Section title="Changes">
-        <Changes list={list} definitions={definitions} />
+        <Changes list={list} definitions={definitions} servers={servers} />
       </Section>
     </div>
   );
@@ -89,12 +93,13 @@ const entryKey = (entry: AdminAuditLogEntry) => String(entry.id);
 function Changes({
   list,
   definitions,
+  servers,
 }: {
   list: CursorPages<ServerHistoryPage>;
   definitions: HostSettingDefinition[];
+  servers: Map<string, ServerName>;
 }) {
   const userId = useAuth().state.user?.id ?? null;
-  const servers = useServerNames();
   const [open, setOpen] = useState<AdminAuditLogEntry | null>(null);
   const columns = useMemo(
     () => auditColumns({ definitions, servers, userId, onOpen: setOpen }),
