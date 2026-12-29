@@ -33,7 +33,7 @@ from cloud_agent.crypto.credential_cipher import (
 )
 from cloud_agent.crypto.domain_cipher import settings_root_key
 from cloud_agent.domain.errors import RefusalKind, Refused, Unavailable
-from cloud_agent.domain.execution import FAILED, RUNNING
+from cloud_agent.domain.execution import FAILED, RUNNING, LeaseLost
 from cloud_agent.domain.model_connections import (
     PROVIDED_MODEL_REASONS,
     ModelConnectionUnusable,
@@ -435,7 +435,7 @@ async def connection_residency_credential(
     return access
 
 
-class ResidencyGone(Exception):
+class ResidencyGone(LeaseLost):
     """The new residency was released before its connection was bound to it."""
 
 
