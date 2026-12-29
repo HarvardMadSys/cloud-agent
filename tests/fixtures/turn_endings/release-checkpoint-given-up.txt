@@ -25,7 +25,7 @@ agent_job_events new: inserted
   seq: 1
   event_type: "attempt_aborted"
   payload: {"reason": "sandbox_checkpoint_invalid"}
-  usage_summary: {"has_text": false, "_usage_projection": "random"}
+  usage_summary: {"has_text": false, "_usage_projection": "random-1"}
   now: created_at, occurred_at
 agent_jobs turn-2: updated
   state: "running" -> "failed"
@@ -44,7 +44,7 @@ agent_notification_changes turn-3 job: updated
   terminal: false -> true
   renewed change_xid, changed_at
 agent_pending_messages #1: updated
-  updated_at: earlier -> earlier
+  updated_at: earlier -> = send_now_requested_at
   send_now_handed_off: true -> false
   renewed revision
 agent_runner_hosts runner-c: updated
@@ -62,7 +62,7 @@ agent_sandboxes asbx_restore: updated
   state: "restoring" -> "lost"
   last_error: null -> "sandbox restore released: sandbox_checkpoint_invalid"
   restore_attempt_id: turn-2-attempt-4 -> null
-  checkpoint_invalid_reports: {"runner-c": {"last": earlier, "count": 3, "first": earlier}} -> {"runner-c": {"last": now, "count": 4, "first": earlier}}
+  checkpoint_invalid_reports: {"runner-c": {"last": earlier, "count": 3, "first": earlier}} -> {"runner-c": {"last": now, "count": 4, "first": = first}}
   renewed last_activity_at, updated_at
 agent_threads chat-1: updated
   goal_state: "active" -> "paused"

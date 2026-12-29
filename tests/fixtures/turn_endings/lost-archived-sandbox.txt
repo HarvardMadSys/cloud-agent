@@ -32,7 +32,7 @@ agent_sandbox_events new-1: inserted
   to_state: "deleted"
   source: "system"
   actor_id: "sandbox-deletion-worker"
-  details: {"sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", "request_id": "random", "size_bytes": 4096, "archive_key": "s3://archives/one.tar", "archive_version_id": null}
+  details: {"sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", "request_id": "random-1", "size_bytes": 4096, "archive_key": "s3://archives/one.tar", "archive_version_id": null}
   now: created_at
 agent_sandbox_events new-2: inserted
   sandbox_id: "asbx_restore"

@@ -22,7 +22,7 @@ agent_job_events new: inserted
   seq: 1
   event_type: "attempt_aborted"
   payload: {"reason": "sandbox_busy"}
-  usage_summary: {"has_text": false, "_usage_projection": "random"}
+  usage_summary: {"has_text": false, "_usage_projection": "random-1"}
   now: created_at, occurred_at
 agent_jobs turn-2: updated
   state: "running" -> "cancelled"

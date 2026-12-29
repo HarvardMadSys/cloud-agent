@@ -15,13 +15,13 @@ agent_admin_audit_log new: inserted
   action: "agent.sandbox.delete.requested"
   admin_ip: "127.0.0.1"
   target_user_id: "user-1"
-  details: {"host": "runner-a", "thread_id": "chat-1", "generation": 1, "request_id": "random", "sandbox_id": "asbx_restore", "archive_key": null, "container_id": "container-aa"}
+  details: {"host": "runner-a", "thread_id": "chat-1", "generation": 1, "request_id": "random-1", "sandbox_id": "asbx_restore", "archive_key": null, "container_id": "container-aa"}
   success: true
   actor_id: "admin:operator"
   target_type: "sandbox"
   target_id: "asbx_restore"
   outcome: "requested"
-  correlation_id: "random"
+  correlation_id: "random-1"
   actor_type: "admin"
   now: created_at
 agent_admin_audit_outcomes new: inserted
@@ -47,7 +47,7 @@ agent_sandbox_events new-1: inserted
   to_state: "pending"
   source: "admin"
   actor_id: "admin:operator"
-  details: {"discard": true, "request_id": "random", "checkpoint_only": true}
+  details: {"discard": true, "request_id": "random-1", "checkpoint_only": true}
   now: created_at
 agent_sandbox_events new-2: inserted
   sandbox_id: "asbx_restore"
@@ -66,7 +66,7 @@ agent_sandbox_events new-3: inserted
   to_state: "deleted"
   source: "admin"
   actor_id: "admin:operator"
-  details: {"discard": true, "request_id": "random", "checkpoint_only": true, "retired_checkpoints": 1}
+  details: {"discard": true, "request_id": "random-1", "checkpoint_only": true, "retired_checkpoints": 1}
   now: created_at
 agent_sandbox_events new-4: inserted
   sandbox_id: "asbx_restore"
@@ -99,11 +99,11 @@ agent_sandboxes asbx_restore: updated
   state: "cold" -> "lost"
   archived_at: null -> now
   deletion_state: "none" -> "deleted"
-  deletion_request_id: null -> "random"
+  deletion_request_id: null -> "random-1"
   deletion_requested_at: null -> now
   deletion_generation: null -> 1
   deletion_container_id: null -> "container-aa"
-  deletion_last_activity_at: null -> earlier
+  deletion_last_activity_at: null -> = last_activity_at
   deleted_at: null -> now
   deletion_discard: false -> true
   deletion_retry_started_at: null -> now

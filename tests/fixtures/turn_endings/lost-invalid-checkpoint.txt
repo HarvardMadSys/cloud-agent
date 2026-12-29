@@ -32,7 +32,7 @@ agent_sandboxes asbx_restore: updated
   state: "restoring" -> "lost"
   last_error: null -> "the restore failed"
   restore_attempt_id: turn-2-attempt-4 -> null
-  checkpoint_invalid_reports: {"runner-c": {"last": earlier, "count": 3, "first": earlier}} -> {"runner-c": {"last": now, "count": 4, "first": earlier}}
+  checkpoint_invalid_reports: {"runner-c": {"last": earlier, "count": 3, "first": earlier}} -> {"runner-c": {"last": now, "count": 4, "first": = first}}
   renewed last_activity_at, updated_at
 agent_thread_sandbox_memberships chat-1: updated
   resident_state: "starting" -> "restarting"

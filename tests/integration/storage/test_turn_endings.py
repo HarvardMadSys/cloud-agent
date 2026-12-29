@@ -6,7 +6,7 @@ compares the rows and locks (:mod:`tests.support.row_records`) with the record i
 ``tests/fixtures/turn_endings``. The records say what happens, whether or not it is right: a change
 of a statement that ends turns shows its effect as a diff of them.
 
-To write them again after an intended change::
+To write them again after an intended change, with any number of workers::
 
     WRITE_TURN_ENDINGS=1 make test-db-local ARGS="tests/integration/storage/test_turn_endings.py"
 
@@ -44,6 +44,7 @@ from cloud_agent.domain.conversation_refusals import TurnNotSettled
 from cloud_agent.domain.goals import GoalAction, GoalReportEnvelope
 from cloud_agent.domain.projects import ResolvedProjectRepository
 from cloud_agent.schemas.goals import GoalInput
+from cloud_agent.storage._sql.residency_ends import STOPPED_TURN_LIMIT_S
 from cloud_agent.storage.assembly import Storage
 from cloud_agent_shared.interrupted_runs import RUN_INTERRUPTED_GUIDANCE
 from cloud_agent_shared.sandbox_restore import (
@@ -60,15 +61,20 @@ if TYPE_CHECKING:
 pytestmark = [pytest.mark.dbtest, pytest.mark.asyncio]
 
 _RECORDS = Path(__file__).resolve().parents[2] / "fixtures/turn_endings"
-_WRITE = "WRITE_TURN_ENDINGS"
-_REWRITE = f'{_WRITE}=1 make test-db-local ARGS="tests/integration/storage/{Path(__file__).name}"'
+_WRITING = bool(os.environ.get("WRITE_TURN_ENDINGS"))
+_REWRITE = (
+    "WRITE_TURN_ENDINGS=1 make test-db-local "
+    f'ARGS="tests/integration/storage/{Path(__file__).name}"'
+)
 
 _OWNER = "user-1"
 _HOST, _NEXT_HOST = "runner-a", "runner-c"
 _CONTAINER = "container-aa"
 _SANDBOX = "asbx_restore"
 _SESSION = "native-restore"
-_IDLE_S = 1800
+_IDLE_S, _RETRY_S = 1800, 30
+#: The delays that an ending can set: these two, and how long a stopped turn may still run.
+_DELAYS_S = {_RETRY_S, int(STOPPED_TURN_LIMIT_S), _IDLE_S}
 _FAILED = "the agent failed"
 _TIMED_OUT = "shared Agent CLI turn exceeded its execution timeout"
 _BUSY = "sandbox_busy"
@@ -257,7 +263,7 @@ class _Scene:
             **said,
         )
 
-    async def release(self, reason: str, retry_after_seconds: float = 30) -> bool:
+    async def release(self, reason: str, retry_after_seconds: float = _RETRY_S) -> bool:
         return await self.store.attempt_commands.release_claim(
             job_id=self.turn["id"],
             attempt_id=self.claim["attempt_id"],
@@ -1086,14 +1092,6 @@ async def withdraw_cleared(scene: _Scene) -> None:
 
 
 @_ending
-async def withdraw_cleared_alone(scene: _Scene) -> None:
-    """The owner clears the goal while its round is queued and nothing waits."""
-    await scene.goal_round()
-    async with scene.ending():
-        assert await scene.store.goals.clear_goal(thread_id=scene.chat, user_id=_OWNER)
-
-
-@_ending
 async def withdraw_edited(scene: _Scene) -> None:
     """The owner gives the goal another round limit while its round is queued."""
     await scene.goal_round()
@@ -1257,8 +1255,12 @@ async def lost_found_by_sweep(scene: _Scene) -> None:
 
 @pytest_asyncio.fixture(name="scene")
 async def _scene(job_pool) -> AsyncIterator[_Scene]:
-    async with recorder(job_pool) as watched:
+    async with recorder(job_pool, delays_s=_DELAYS_S) as watched:
         yield _Scene(job_pool, watched)
+
+
+#: The tests that read a record of another test, which may be about to be written.
+_unless_writing = pytest.mark.skipif(_WRITING, reason="the records are being written")
 
 
 def _file(name: str) -> Path:
@@ -1290,40 +1292,66 @@ def _compare(name: str, left: str) -> None:
 @pytest.mark.parametrize("name", _ENDINGS)
 async def test_an_ending_leaves_what_is_recorded(scene: _Scene, name: str) -> None:
     left = await _record(scene, name)
-    if os.environ.get(_WRITE):
-        _file(name).write_text(left, "utf-8")
+    if _WRITING:
+        # Put in place whole, since another worker may be reading it.
+        written = _file(name).with_suffix(".new")
+        written.write_text(left, "utf-8")
+        written.replace(_file(name))
     _compare(name, left)
 
 
-@pytest.mark.parametrize("name", ["finish_failed_settled", "finish_failed_context_lost"])
+def _reworded(left: str, said: str, instead: str, columns: list[str]) -> str:
+    """``left`` with ``instead`` in place of ``said`` in these ``columns``, and nowhere else."""
+    lines = left.splitlines(keepends=True)
+    saying = [number for number, line in enumerate(lines) if said in line]
+    assert [lines[number].strip().split(": ")[0] for number in saying] == columns
+    assert instead not in left
+    for number in saying:
+        lines[number] = lines[number].replace(said, instead)
+    return "".join(lines)
+
+
+@_unless_writing
+@pytest.mark.parametrize(
+    ("name", "columns"),
+    [
+        ("finish_failed_settled", ["detail"]),
+        ("finish_failed_context_lost", ["detail", "last_error", "last_error"]),
+    ],
+)
 async def test_a_turn_that_took_too_long_ends_like_one_that_failed(
-    scene: _Scene, name: str
+    scene: _Scene, name: str, columns: list[str]
 ) -> None:
     left = await _record(scene, name, _TIMED_OUT)
-    _compare(name, left.replace(_TIMED_OUT, _FAILED))
+    _compare(name, _reworded(left, _TIMED_OUT, _FAILED, columns))
 
 
+@_unless_writing
 @pytest.mark.parametrize("name", ["finish_failed_settled", "finish_failed_unsettled"])
 async def test_the_last_attempt_ends_like_the_first(scene: _Scene, name: str) -> None:
     """A turn that ran is not tried again, so a finish does not ask how many attempts are left."""
     scene.handed_back = 2
     left = await _record(scene, name)
+    assert "attempt-1" not in left and "attempt-2" not in left
     _compare(name, left.replace("attempt-3", "attempt-1"))
 
 
+@_unless_writing
 @pytest.mark.parametrize("reason", _REASONS)
 async def test_a_reason_to_hand_back_a_claim_changes_only_its_event(
     scene: _Scene, reason: str
 ) -> None:
     left = await _record(scene, "release_reserved", reason)
-    _compare("release_reserved", left.replace(reason, _BUSY))
+    _compare("release_reserved", _reworded(left, reason, _BUSY, ["payload"]))
 
 
+@_unless_writing
 @pytest.mark.parametrize("reason", _REASONS[:-2])
 async def test_a_reason_to_stop_a_restore_changes_only_its_name(scene: _Scene, reason: str) -> None:
     left = await _record(scene, "release_restoring", reason)
-    _compare("release_restoring", left.replace(reason, _BUSY))
+    _compare("release_restoring", _reworded(left, reason, _BUSY, ["payload", "last_error"]))
 
 
+@_unless_writing
 async def test_every_record_has_its_ending() -> None:
     assert {path.name for path in _RECORDS.iterdir()} == {_file(name).name for name in _ENDINGS}

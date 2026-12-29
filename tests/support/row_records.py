@@ -7,29 +7,34 @@
   lock. So a foreign key's check and a trigger's write count too. Rows that one statement locked
   have no order among themselves. A row the call inserted is not listed, since no other
   transaction can see it to wait for it, and neither is what a statement outside a transaction
-  locks, since it has let go by the time it returns.
+  locks, since it has let go by the time it returns. Advisory locks are listed without their keys,
+  which are hashes. Locks on whole tables are not listed.
 * **rows**: every row of any table that differs afterwards, column by column, whoever wrote it.
 
 Ids, times and tokens differ between runs. :class:`_Names` replaces an id by the row's place among
-its kind and a time by where it lies: before the call, during it, or so many seconds after it.
+its kind, any other random value by a number, and a time by where it lies: before the call, during
+it, or so many seconds after it. An earlier time that the call wrote is named by the column that
+held it.
+
+What the recorder cannot tell, it refuses: a call that uses two connections or runs a statement
+through a cursor, two rows with nothing to tell them apart, and a delay it does not know.
 """
 
 from __future__ import annotations
 
 import contextlib
 import json
-import math
 import re
 from collections import defaultdict
 from dataclasses import dataclass, field
-from datetime import UTC, datetime
-from typing import TYPE_CHECKING, Any, override
+from datetime import UTC, datetime, timedelta
+from typing import TYPE_CHECKING, Any, NoReturn, override
 
 import asyncpg
 from tests.support.db import db_config
 
 if TYPE_CHECKING:
-    from collections.abc import AsyncIterator, Awaitable, Callable, Iterable
+    from collections.abc import AsyncIterator, Awaitable, Callable, Collection, Iterable
 
 #: A row: its table, and its primary key as JSON text.
 type _Row = tuple[str, str]
@@ -51,6 +56,13 @@ JOIN pg_attribute a ON a.attrelid = c.oid AND a.attnum = ANY(i.indkey)
 WHERE c.relkind = 'r' AND c.relnamespace = 'public'::regnamespace
   AND c.relname <> 'alembic_version'
 GROUP BY c.relname ORDER BY c.relname
+"""
+
+_ADVISORY_LOCKS_SQL = """
+SELECT concat_ws('/', classid, objid, objsubid) AS key,
+       CASE mode WHEN 'ShareLock' THEN 'share' ELSE 'exclusive' END AS strength
+FROM pg_locks WHERE locktype = 'advisory' AND granted AND pid = $1
+ORDER BY strength, classid, objid, objsubid
 """
 
 
@@ -85,6 +97,12 @@ class _PausingConnection(asyncpg.Connection):
     async def fetchval(self, *args: Any, **kwargs: Any) -> Any:
         return await self._reported(super().fetchval(*args, **kwargs))
 
+    def _refused(self, *_args: Any, **_kwargs: Any) -> NoReturn:
+        raise AssertionError("the recorder does not see what this statement locks")
+
+    prepare = cursor = fetchmany = _refused
+    copy_from_table = copy_from_query = copy_to_table = copy_records_to_table = _refused
+
 
 @dataclass
 class Recorder:
@@ -94,10 +112,16 @@ class Recorder:
     pool: asyncpg.Pool
     _observer: asyncpg.Connection
     _keys: dict[str, list[str]]
-    #: One list per transaction, of the rows that each of its statements locked.
-    _transactions: list[list[dict[_Row, int]]] = field(default_factory=list)
+    _delays_s: Collection[int]
+    #: One list per transaction, of the rows that each of its statements locked, and the strengths
+    #: of the advisory locks it took.
+    _transactions: list[list[tuple[dict[_Row, int], list[str]]]] = field(default_factory=list)
     _held: dict[_Row, int] = field(default_factory=dict)
+    _held_advisory: set[tuple[str, str]] = field(default_factory=set)
     _in_transaction: bool = False
+    #: The one connection that a watched call may use.
+    _connection: _PausingConnection | None = None
+    _used_two: bool = False
     _locks_sql: str = ""
     _text: str | None = None
 
@@ -105,16 +129,18 @@ class Recorder:
     async def watching(self) -> AsyncIterator[None]:
         """Record what the body does through :attr:`pool`."""
         self._transactions.clear()
+        self._connection = None
         before = await self._snapshot()
         self._locks_sql = self._locks_statement({table for table, _ in before})
         started = await self._observer.fetchval("SELECT clock_timestamp()")
         yield
+        # Again here, in case the call caught what ``look`` raised.
+        self._refuse_two_connections()
         ended = await self._observer.fetchval("SELECT clock_timestamp()")
         after = await self._snapshot()
-        names = _Names(before, after, started, ended)
-        self._text = (
-            "\n".join([*self._locks(names), "", *_changes(before, after, names, self._keys)]) + "\n"
-        )
+        names = _Names(before, after, started, ended, self._delays_s)
+        lines = [*self._locks(names), "", *_changes(before, after, names, self._keys)]
+        self._text = _numbered("\n".join(lines)) + "\n"
 
     @property
     def text(self) -> str:
@@ -174,14 +200,20 @@ class Recorder:
         except asyncpg.LockNotAvailableError:
             return True
 
+    def _refuse_two_connections(self) -> None:
+        assert not self._used_two, "the call used two connections: whose locks are whose?"
+
     async def look(self, conn: _PausingConnection) -> None:
         """Note the rows that the statement ``conn`` just ran has locked."""
+        self._connection = self._connection or conn
+        self._used_two = self._used_two or conn is not self._connection
+        self._refuse_two_connections()
         if not conn.is_in_transaction():
             self._in_transaction = False
             return
         if not self._in_transaction:
             self._in_transaction = True
-            self._held = {}
+            self._held, self._held_advisory = {}, set()
             self._transactions.append([])
         locked = {
             (row["name"], row["key"]): row["refused"]
@@ -192,8 +224,14 @@ class Recorder:
                 locked[row] = 4
         new = {row: held for row, held in locked.items() if held > self._held.get(row, 0)}
         self._held |= new
-        if new:
-            self._transactions[-1].append(new)
+        advisory = [
+            (row["key"], row["strength"])
+            for row in await self._observer.fetch(_ADVISORY_LOCKS_SQL, conn.get_server_pid())
+            if (row["key"], row["strength"]) not in self._held_advisory
+        ]
+        self._held_advisory.update(advisory)
+        if new or advisory:
+            self._transactions[-1].append((new, [strength for _, strength in advisory]))
 
     def _locks(self, names: _Names) -> list[str]:
         lines = []
@@ -201,14 +239,17 @@ class Recorder:
             if not transaction:
                 continue
             lines.append("locks, in order" if not lines else "locks of the next transaction")
-            for statement in transaction:
-                rows = sorted(
-                    (table, names.of(table, key), _STRENGTHS[held - 1])
-                    for (table, key), held in statement.items()
-                )
+            for rows, advisory in transaction:
+                locks = [
+                    *(f"advisory lock: {strength}" for strength in advisory),
+                    *sorted(
+                        f"{table} {names.of(table, key)}: {_STRENGTHS[held - 1]}"
+                        for (table, key), held in rows.items()
+                    ),
+                ]
                 lines += [
-                    f"{'  - ' if number == 0 else '    '}{table} {name}: {strength}"
-                    for number, (table, name, strength) in enumerate(rows)
+                    f"{'  - ' if number == 0 else '    '}{lock}"
+                    for number, lock in enumerate(locks)
                 ]
         return lines or ["locks nothing"]
 
@@ -220,34 +261,38 @@ def _key_sql(key: Iterable[str]) -> str:
 def _changes(
     before: _Snapshot, after: _Snapshot, names: _Names, keys: dict[str, list[str]]
 ) -> list[str]:
-    entries = []
+    entries: dict[str, list[str]] = {}
     for table, key in before.keys() | after.keys():
         old, new = before.get((table, key)), after.get((table, key))
         if old == new:
             continue
         row = f"{table} {names.of(table, key)}"
         if new is None:
-            entries.append([f"{row}: deleted"])
+            entry = [f"{row}: deleted"]
         elif old is None:
             unsaid = keys[table] if names.by_place(table, key) else []
-            entries.append([f"{row}: inserted", *_values(new, names, unsaid)])
+            entry = [f"{row}: inserted", *_values((table, key), new, names, unsaid)]
         else:
-            lines, again = _moves(old, new, names)
+            lines, again = _moves((table, key), old, new, names)
             renewed = f"renewed {', '.join(again)}"
-            if lines:
-                entries.append([f"{row}: updated", *lines, *([f"  {renewed}"] if again else [])])
-            else:
-                entries.append([f"{row}: {renewed}"])
+            entry = (
+                [f"{row}: updated", *lines, *([f"  {renewed}"] if again else [])]
+                if lines
+                else [f"{row}: {renewed}"]
+            )
+        place = _UNNUMBERED.sub("random", row)
+        assert place not in entries, f"two rows are called {place}"
+        entries[place] = entry
     if not entries:
         return ["writes nothing"]
-    return ["rows", *(line for entry in sorted(entries) for line in entry)]
+    return ["rows", *(line for _, entry in sorted(entries.items()) for line in entry)]
 
 
-def _values(row: dict[str, Any], names: _Names, unsaid: list[str]) -> list[str]:
+def _values(row: _Row, values: dict[str, Any], names: _Names, unsaid: list[str]) -> list[str]:
     """The columns of a new row that hold something, those that hold the time in one line."""
     shown = {
-        column: names.show(column, value)
-        for column, value in row.items()
+        column: names.show(row, column, value)
+        for column, value in values.items()
         if value is not None and column not in unsaid
     }
     now = [column for column, value in shown.items() if value == "now"]
@@ -257,13 +302,15 @@ def _values(row: dict[str, Any], names: _Names, unsaid: list[str]) -> list[str]:
     ]
 
 
-def _moves(old: dict[str, Any], new: dict[str, Any], names: _Names) -> tuple[list[str], list[str]]:
+def _moves(
+    row: _Row, old: dict[str, Any], new: dict[str, Any], names: _Names
+) -> tuple[list[str], list[str]]:
     """The columns of a row that changed, and those that only say that it was written again."""
     lines, again = [], []
     for column, value in new.items():
         if old[column] == value:
             continue
-        was, now = names.show(column, old[column], new=False), names.show(column, value)
+        was, now = names.show(row, column, old[column], new=False), names.show(row, column, value)
         if (was, now) == ("earlier", "now") or column in _COUNTERS:
             again.append(column)
         else:
@@ -272,22 +319,38 @@ def _moves(old: dict[str, Any], new: dict[str, Any], names: _Names) -> tuple[lis
 
 
 _TIME = re.compile(r"\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d(\.\d+)?([+-]\d\d:\d\d|Z)")
-#: A time inside a JSON value, as seconds since 1970.
-_EPOCH = re.compile(r"\b\d{10}(\.\d+)?\b")
+#: A time inside a JSON value, as seconds since 1970, with its name there.
+_EPOCH = re.compile(r'(?<=")(\w+)": (\d{10}(?:\.\d+)?)\b')
 #: A UUID with or without its dashes, a shorter random part of an id, or a short digest.
 _RANDOM = re.compile(
     r"(?<![0-9a-f])([0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}|[0-9a-f]{32}|[0-9a-f]{24}"
     r"|[0-9a-f]{16})(?![0-9a-f])"
 )
+#: A random value on its way to :func:`_numbered`.
+_UNNUMBERED = re.compile("\x00([^\x00]*)\x00")
+
+
+def _numbered(text: str) -> str:
+    """``text`` with each random value called by a number, the same wherever the value stands."""
+    numbers: dict[str, int] = {}
+    return _UNNUMBERED.sub(
+        lambda found: f"random-{numbers.setdefault(found[1], len(numbers) + 1)}", text
+    )
 
 
 class _Names:
     """The stable name of each id and time in two snapshots."""
 
     def __init__(
-        self, before: _Snapshot, after: _Snapshot, started: datetime, ended: datetime
+        self,
+        before: _Snapshot,
+        after: _Snapshot,
+        started: datetime,
+        ended: datetime,
+        delays_s: Collection[int],
     ) -> None:
-        self._started, self._ended = started, ended
+        self._before = before
+        self._started, self._ended, self._delays_s = started, ended, delays_s
         #: What an id is called wherever a text holds it.
         self._texts: dict[str, str] = {}
         #: Attempts are named by a number, which means an attempt only in some columns.
@@ -299,9 +362,8 @@ class _Names:
             rows[table][key] = row
         self._name_turns(rows)
         for table, keys in sorted(rows.items()):
-            unnamed = sorted(
-                (key for key in keys if self._is_untold(table, key)),
-                key=lambda key: _age(keys[key]),
+            unnamed = _by_age(
+                table, {key: row for key, row in keys.items() if self._is_untold(table, key)}
             )
             there = [key for key in unnamed if (table, key) in before]
             made = [key for key in unnamed if (table, key) not in before]
@@ -318,7 +380,7 @@ class _Names:
 
     def _name_turns(self, rows: dict[str, dict[str, dict[str, Any]]]) -> None:
         """Chats and goals by age, and turns and attempts by their numbers."""
-        chats = sorted(rows["agent_threads"].values(), key=lambda row: row["created_at"])
+        chats = [rows["agent_threads"][key] for key in _by_age("chats", rows["agent_threads"])]
         for number, chat in enumerate(chats, 1):
             self._texts[chat["id"]] = f"chat-{number}"
         turns = sorted(rows["agent_jobs"].values(), key=lambda row: row["created_at"])
@@ -352,48 +414,94 @@ class _Names:
             return self._attempts[values[0]]
         return " ".join(self._words(str(value)) for value in values)
 
-    def show(self, column: str, value: Any, *, new: bool = True) -> str:
-        """A column's value as JSON, with stable names in it; ``new`` if the call wrote it."""
+    def show(self, row: _Row, column: str, value: Any, *, new: bool = True) -> str:
+        """A row's value as JSON, with stable names in it; ``new`` if the call wrote it."""
         if column.endswith("attempt_id") and value in self._attempts:
             return self._attempts[value]
         if isinstance(value, str) and _TIME.fullmatch(value):
-            return self._time(datetime.fromisoformat(value), new=new)
+            source = self._source(row, value) if new else ""
+            return self._time(datetime.fromisoformat(value), new=new, source=source)
         text = self._words(json.dumps(value, ensure_ascii=False))
-        if isinstance(value, dict):
-            text = _EPOCH.sub(
-                lambda found: self._time(datetime.fromtimestamp(float(found[0]), UTC), new=new),
-                text,
+        if not isinstance(value, dict):
+            return text
+        # The times that the column held before, by their names there.
+        was = json.dumps(self._before.get(row, {}).get(column)) if new else ""
+        held = {second: name for name, second in _EPOCH.findall(was)}
+        return _EPOCH.sub(
+            lambda found: (
+                f'{found[1]}": '
+                + self._time(
+                    datetime.fromtimestamp(float(found[2]), UTC),
+                    new=new,
+                    source=held.get(found[2], ""),
+                )
+            ),
+            text,
+        )
+
+    def _source(self, row: _Row, value: str) -> str:
+        """The columns that held this very time before the call: the row's own, or another's."""
+        own = [column for column, held in self._before.get(row, {}).items() if held == value]
+        return ", ".join(own) or ", ".join(
+            sorted(
+                f"{table} {self.of(table, key)} {column}"
+                for (table, key), values in self._before.items()
+                for column, held in values.items()
+                if held == value
             )
-        return text
+        )
 
     def _words(self, text: str) -> str:
         for value in sorted(self._texts, key=len, reverse=True):
             text = text.replace(value, self._texts[value])
-        return _RANDOM.sub("random", text)
+        return _RANDOM.sub(lambda found: f"\x00{found[0]}\x00", text)
 
-    def _time(self, moment: datetime, *, new: bool) -> str:
+    def _time(self, moment: datetime, *, new: bool, source: str = "") -> str:
         if moment < self._started:
-            return "earlier"
+            return f"= {source}" if source else "earlier"
         if moment <= self._ended:
             return "now"
-        # A deadline is counted from some moment of the call, and the call may take longer than a
-        # second under load: of the whole seconds it can be, the roundest.
-        least = math.ceil((moment - self._ended).total_seconds())
-        most = math.floor((moment - self._started).total_seconds())
-        if not new or least > most:
+        if not new:
             return "later"
-        return f"in {max(range(least, most + 1), key=lambda seconds: math.gcd(seconds, 3600))} s"
+        # A deadline is counted from some moment of the call, and a call can take seconds under load.
+        delays = [
+            delay
+            for delay in sorted(self._delays_s)
+            if self._started <= moment - timedelta(seconds=delay) <= self._ended
+        ]
+        after = (moment - self._ended).total_seconds()
+        assert len(delays) == 1, (
+            f"a time {after:.3f} s after the call is {delays or 'none'} of the known delays "
+            f"{sorted(self._delays_s)} s"
+        )
+        return f"in {delays[0]} s"
 
 
-def _age(row: dict[str, Any]) -> tuple[str, int, int, str]:
-    key = row.get("id")
-    counted = key if isinstance(key, int) else 0
-    return str(row.get("created_at")), row.get("position") or 0, counted, str(key)
+def _by_age(kind: str, rows: dict[str, dict[str, Any]]) -> list[str]:
+    """The keys of ``rows``, oldest first."""
+
+    def age(key: str) -> tuple[str, int, int]:
+        row = rows[key]
+        counted = row.get("id")
+        return (
+            str(row.get("created_at")),
+            row.get("position") or 0,
+            counted if isinstance(counted, int) else 0,
+        )
+
+    ages = {key: age(key) for key in rows}
+    assert len(set(ages.values())) == len(ages), f"nothing tells which of two {kind} is older"
+    return sorted(ages, key=ages.__getitem__)
 
 
 @contextlib.asynccontextmanager
-async def recorder(observing: asyncpg.Pool) -> AsyncIterator[Recorder]:
-    """A recorder over this worker's test database, which ``observing`` is a pool of."""
+async def recorder(
+    observing: asyncpg.Pool, *, delays_s: Collection[int]
+) -> AsyncIterator[Recorder]:
+    """A recorder over this worker's test database, which ``observing`` is a pool of.
+
+    ``delays_s`` are the seconds by which the watched calls set a time in the future.
+    """
     async with observing.acquire() as observer:
         # Only a lock of the paused call can hold up the observer, so a longer wait tells no more.
         await observer.execute("SET lock_timeout = '20ms'")
@@ -410,5 +518,5 @@ async def recorder(observing: asyncpg.Pool) -> AsyncIterator[Recorder]:
             connection_class=_PausingConnection,
             init=prepare,
         ) as pool:
-            made.append(Recorder(pool, observer, keys))
+            made.append(Recorder(pool, observer, keys, delays_s))
             yield made[0]
