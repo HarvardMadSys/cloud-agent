@@ -32,7 +32,7 @@ const LABEL: Record<TimingKind, TranslationKey> = {
 };
 
 const TIP: Partial<Record<TimingKind, TranslationKey>> = {
-  tools: 'metric.toolRuns',
+  tools: 'metric.usingTools',
   unsplit: 'dashboard.timing.unsplitTip',
 };
 
@@ -107,7 +107,7 @@ export function timingRows(
 
 function timingNotes(timing: ThreadTimingApi | null, overhead: boolean, t: Translator): CardNote[] {
   const notes: CardNote[] = [
-    { term: t('dashboard.timing.tools'), text: t('metric.toolRuns') },
+    { term: t('dashboard.timing.tools'), text: t('metric.usingTools') },
     { text: t('dashboard.timing.unsplitTip') },
   ];
   if (overhead) {
@@ -158,10 +158,10 @@ export function TimingStats({
   ];
   const counted = (count: number, one: TranslationKey, other: TranslationKey) =>
     count === 1 ? t(one) : t(other, { count: count.toLocaleString(locale) });
-  const calls = timing.tool_calls_unpaired;
+  const calls = timing.untimed_tool_calls;
   if (calls > 0) {
     notes.push({
-      text: counted(calls, 'dashboard.timing.unpairedOne', 'dashboard.timing.unpaired'),
+      text: counted(calls, 'dashboard.timing.untimedTipOne', 'dashboard.timing.untimedTip'),
     });
   }
   return (

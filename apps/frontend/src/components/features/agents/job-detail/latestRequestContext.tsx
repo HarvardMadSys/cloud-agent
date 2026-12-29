@@ -18,7 +18,7 @@ function same(a: LatestRequest | null, b: LatestRequest | null): boolean {
 }
 
 /**
- * The conversation's latest finished request, read from its trajectory. The value keeps its
+ * The conversation's latest request, read from its trajectory. The value keeps its
  * identity until the numbers change. The trajectory is read in pages, so there is no value until
  * all of it has been read once.
  */

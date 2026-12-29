@@ -6,15 +6,15 @@ import { attemptLog, happened, text, told } from '@/test/trajectories';
 import { readLatestRequest, type RunRow } from './latestRequest';
 
 // The header must name the request, size and window that the Context tab shows, which the server
-// reads (`tests/unit/test_context_profile.py`).
+// reads (`tests/integration/storage/test_conversation_contexts.py`).
 
 type Told = ReturnType<typeof told>;
 
 /** An answer to a request of `prompt_tokens`, or to one that said no size. */
 const answer = (prompt_tokens?: number, fields: Partial<Told> = {}) =>
   told('answer', { ...fields, facts: { prompt_tokens, ...fields.facts } });
-const ended = (context_windows: Record<string, number>) => happened('result', { context_windows });
-const init = (model: string | null) => happened('init', { model });
+/** The attempt's own span, with what its runtime told once for all of it. */
+const whole = (facts: Told['facts']) => told('attempt', { state: 'open', facts });
 
 const readLogs = (logs: AttemptLog[], jobs?: RunRow[]) =>
   readLatestRequest(withRead(NO_TRAJECTORY, logs), jobs);
@@ -51,19 +51,15 @@ describe('the latest request', () => {
     expect(read(happened('started'), text('Hi'))).toBeNull();
   });
 
-  it('has no known size where its endpoint counted no input, and never 0', () => {
-    expect(read(answer(1210), answer(0))).toMatchObject({ tokens: null });
+  it('is the newest answer that is over, of no known size, where no request said one', () => {
+    const window = { facts: { context_window: 128_000 } };
+    const latest = read(answer(undefined, window), answer(undefined, { state: 'stopped' }));
+    expect(latest).toMatchObject({ tokens: null, window: 128_000 });
+    expect(read(answer(undefined, { state: 'open' }))).toBeNull();
   });
 
-  it('is the one before while an answer without a size is still being written', () => {
-    const spans = [answer(1210), answer(0, { state: 'open' })];
-    expect(readLogs([attemptLog(spans, { status: 'running' })])?.tokens).toBe(1210);
-    expect(readLogs([attemptLog(spans.slice(1), { status: 'running' })])).toBeNull();
-    // One that says its size as it begins is not waited for.
-    const sized = [answer(1210), answer(1355, { state: 'open' })];
-    expect(readLogs([attemptLog(sized, { status: 'running' })])?.tokens).toBe(1355);
-    // The attempt ended before the answer did.
-    expect(read(...spans)).toMatchObject({ tokens: null });
+  it('counts as soon as its size is told', () => {
+    expect(read(answer(1210), answer(1355, { state: 'open' }))?.tokens).toBe(1355);
   });
 });
 
@@ -73,28 +69,26 @@ describe('the window of the latest request', () => {
     expect(read(answer(1200), codex)).toMatchObject({ tokens: 38_800, window: 258_400 });
   });
 
-  it('is that of the agent’s own model once its attempt reports it', () => {
-    const windows = { 'claude-haiku': 100_000, 'claude-sonnet': 200_000 };
-    expect(read(init('claude-sonnet'), answer(1210), ended(windows))?.window).toBe(200_000);
+  it('is that of its attempt where its answer names none', () => {
+    expect(read(whole({ context_window: 200_000 }), answer(1210))?.window).toBe(200_000);
   });
 
-  it('is not named when several were reported and none is of the agent’s model', () => {
-    expect(read(answer(10), ended({ a: 100_000, b: 200_000 }))?.window).toBeNull();
-  });
-
-  it('is that of the runtime’s snapshot (pi)', () => {
-    const snapshot = { status: 'ok', context_window: 128_000 };
-    expect(read(happened('context_snapshot', { snapshot }), answer(123))?.window).toBe(128_000);
+  it('is not one of a subagent', () => {
+    const other = answer(500, { agent: 1, facts: { context_window: 100_000 } });
+    expect(read(answer(10), other)?.window).toBeNull();
   });
 
   describe('before the attempt has reported one', () => {
     const jobs = (...rows: [id: string, runtime: string, model: string][]): RunRow[] =>
       rows.map(([id, runtime, model]) => ({ id, runtime, model }));
     /** A finished run of `model`, and its window. */
-    const run = (attempt_id: number, job_id: string, model: string | null, window: number) =>
-      attemptLog([init(model), answer(10), ended({ w: window })], { attempt_id, job_id });
-    const running = (model: string | null, ...more: Told[]) =>
-      attemptLog([init(model), answer(20), ...more], { attempt_id: 9, job_id: 'job-z' });
+    const run = (attempt_id: number, job_id: string, model: string | undefined, window: number) =>
+      attemptLog([whole({ model, context_window: window }), answer(10)], { attempt_id, job_id });
+    const running = (model?: string, context_window?: number) =>
+      attemptLog([whole({ model, context_window }), answer(20)], {
+        attempt_id: 9,
+        job_id: 'job-z',
+      });
 
     it('is the one last reported for the same agent and model', () => {
       const turns = jobs(
@@ -113,7 +107,7 @@ describe('the window of the latest request', () => {
         window: 200_000,
         windowFromEarlierRun: true,
       });
-      const done = running('sonnet', ended({ sonnet: 300_000 }));
+      const done = running('sonnet', 300_000);
       expect(readLogs([...earlier, done], turns)).toMatchObject({
         window: 300_000,
         windowFromEarlierRun: false,
@@ -121,7 +115,7 @@ describe('the window of the latest request', () => {
     });
 
     it('is none across a change of model or agent, or from a run of an unknown model', () => {
-      const windowOf = (earlier: AttemptLog, model: string | null, turns: RunRow[]) =>
+      const windowOf = (earlier: AttemptLog, model: string | undefined, turns: RunRow[]) =>
         readLogs([earlier, running(model)], turns)?.window;
       const opus = run(1, 'job-a', 'opus', 100_000);
       const same = jobs(['job-a', 'claude', 'sonnet'], ['job-z', 'claude', 'sonnet']);
@@ -129,16 +123,16 @@ describe('the window of the latest request', () => {
       const sonnet = run(1, 'job-a', 'sonnet', 100_000);
       const other = jobs(['job-a', 'pi', 'sonnet'], ['job-z', 'claude', 'sonnet']);
       expect(windowOf(sonnet, 'sonnet', other)).toBeNull();
-      const unknown = run(1, 'job-a', null, 100_000);
+      const unknown = run(1, 'job-a', undefined, 100_000);
       const unnamed = jobs(['job-a', 'claude', ''], ['job-z', 'claude', '']);
       expect(windowOf(unknown, 'sonnet', unnamed)).toBeNull();
-      expect(windowOf(unknown, null, unnamed)).toBeNull();
+      expect(windowOf(unknown, undefined, unnamed)).toBeNull();
       expect(windowOf(sonnet, 'sonnet', [])).toBeNull();
     });
 
     it('goes by the turn’s model for an agent that reports none', () => {
       const turns = jobs(['job-a', 'pi', 'kimi'], ['job-z', 'pi', 'kimi']);
-      expect(readLogs([run(1, 'job-a', null, 128_000), running(null)], turns)?.window).toBe(
+      expect(readLogs([run(1, 'job-a', undefined, 128_000), running()], turns)?.window).toBe(
         128_000,
       );
     });
@@ -152,15 +146,13 @@ describe('a compaction after the latest request', () => {
   it('is one that was done after it', () => {
     expect(read(answer(90_000), compaction())?.compactedAfter).toBe(true);
     expect(read(answer(90_000), happened('compact_boundary'))?.compactedAfter).toBe(true);
-    expect(read(answer(90_000), happened('thread/compacted'))?.compactedAfter).toBe(true);
     expect(read(answer(90_000), compaction(), answer(9_000))?.compactedAfter).toBe(false);
   });
 
-  it('is not one that goes on, was given up, came to nothing or was a subagent’s', () => {
+  it('is not one that goes on, was given up or was a subagent’s', () => {
     for (const none of [
       compaction({ state: 'open' }),
       compaction({ state: 'stopped' }),
-      compaction({ data: { completed: false } }),
       compaction({ agent: 1 }),
     ]) {
       expect(read(answer(90_000), none)?.compactedAfter).toBe(false);

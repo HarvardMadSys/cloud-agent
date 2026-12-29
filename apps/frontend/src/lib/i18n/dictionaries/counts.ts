@@ -51,7 +51,7 @@ export const countsEn = {
   'dashboard.timing.executions': '{count} executions',
   'dashboard.timing.toolCallsOne': '1 tool call',
   'dashboard.timing.toolCalls': '{count} tool calls',
-  'dashboard.timing.unpairedOne': '1 call had no result and no time.',
+  'dashboard.timing.untimedTipOne': '1 call has no recorded length.',
   'adminAccounts.waitedOne': '1 day',
   'adminAccounts.sameNameOne': 'Another account already has the name “{name}”:',
   'adminAccounts.erase.archivesOne':

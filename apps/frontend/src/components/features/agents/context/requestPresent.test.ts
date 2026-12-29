@@ -1,63 +1,38 @@
 import { describe, expect, it } from 'vitest';
 
-import type { CompositionEntryApi } from '@/lib/api/agents';
+import type { CarriedContentApi } from '@/lib/api/agents';
+import { compositionEntry, promptEntry } from '@/test/threadContext';
 import { filterEntries, withPage } from './requestPresent';
-
-function entry(
-  event_id: number | null,
-  turn_no: number,
-  category: string,
-  label: string,
-  preview = '',
-): CompositionEntryApi {
-  return {
-    category,
-    label,
-    event_id,
-    job_id: `j${turn_no}`,
-    turn_no,
-    chars: 12,
-    tokens: 3,
-    truncated: false,
-    preview,
-  };
-}
 
 // As the server sends them: largest first.
 const ENTRIES = [
-  entry(30, 2, 'tool_results', 'bash', 'npm test: 3 failed'),
-  entry(12, 1, 'assistant', 'answer', 'I will run the tests'),
-  entry(null, 2, 'user_messages', 'prompt', 'Fix the LOGIN redirect'),
-  entry(11, 1, 'tool_calls', 'read_file', 'src/login.ts'),
+  compositionEntry({ name: 'bash', turn_no: 2, position: 3, preview: 'npm test: 3 failed' }),
+  compositionEntry({ category: 'assistant', name: null, position: 1, preview: 'I will run them' }),
+  promptEntry({ turn_no: 2, position: 2, preview: 'Fix the LOGIN redirect' }),
+  compositionEntry({
+    category: 'tool_calls',
+    name: 'read_file',
+    position: 0,
+    preview: 'src/login.ts',
+  }),
 ];
+const [bash, answer, prompt, read] = ENTRIES;
 
 describe('filterEntries', () => {
   it('searches names and previews without case, within a category', () => {
-    expect(filterEntries(ENTRIES, null, 'login', 'largest').map((e) => e.label)).toEqual([
-      'prompt',
-      'read_file',
-    ]);
-    expect(filterEntries(ENTRIES, 'tool_calls', 'login', 'largest').map((e) => e.label)).toEqual([
-      'read_file',
-    ]);
+    expect(filterEntries(ENTRIES, null, 'login', 'largest')).toEqual([prompt, read]);
+    expect(filterEntries(ENTRIES, 'tool_calls', 'login', 'largest')).toEqual([read]);
+    expect(filterEntries(ENTRIES, null, 'BASH', 'largest')).toEqual([bash]);
     expect(filterEntries(ENTRIES, null, '  ', 'largest')).toEqual(ENTRIES);
   });
 
-  it('lists in transcript order on request, a turn’s prompt first', () => {
-    expect(filterEntries(ENTRIES, null, '', 'transcript').map((e) => e.label)).toEqual([
-      'read_file',
-      'answer',
-      'prompt',
-      'bash',
-    ]);
+  it('lists in transcript order on request', () => {
+    expect(filterEntries(ENTRIES, null, '', 'transcript')).toEqual([read, answer, prompt, bash]);
   });
 });
 
 describe('withPage', () => {
-  const page = (offset: number, text: string, next: number | null) => ({
-    event_id: 41,
-    event_type: 'user_message',
-    phase: null,
+  const page = (offset: number, text: string, next: number | null): CarriedContentApi => ({
     offset,
     text,
     total_chars: 6,

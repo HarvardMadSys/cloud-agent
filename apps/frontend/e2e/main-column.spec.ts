@@ -1,4 +1,6 @@
 import { type Page } from '@playwright/test';
+import type { TimingKind } from '../src/lib/api/agents/context';
+import { contextPoint, threadContext, threadTiming } from '../src/test/threadContext';
 import { ago, box, configure, emitRecords, messageBox, noUnknownCalls } from './fixture';
 import { settled } from './motion';
 import { expect, test } from './network-change';
@@ -6,75 +8,34 @@ import { at, attempt, call, happened, opens, text } from './turns';
 
 const T0 = Date.parse('2026-10-17T00:00:05.000Z');
 
-function contextView() {
-  const requests = [42_000, 88_000, 121_000, 150_000].map((prompt_tokens, index) => ({
-    index,
-    job_id: 'source',
-    turn_no: 1,
-    attempt_id: 1,
-    seq: index + 1,
-    event_id: 100 + index,
-    at: null,
-    prompt_tokens,
-    cache_read_tokens: 0,
-    cache_write_tokens: 0,
-    uncached_input_tokens: prompt_tokens,
-    output_tokens: 900,
-    context_window: 200_000,
-    model: 'fixture-model',
-    delta_tokens: null,
-    after_compaction: false,
-    categories: [4000 * (index + 1), 30_000 * (index + 1)],
-    step_ms: 4000,
-    usage_id: `r${index}`,
-  }));
-  return {
-    thread_id: 'thread-source',
-    generated_at: '2026-10-17T00:00:00Z',
-    latest: { point: requests[3], compacted_after: false, turn_active: false },
-    peak: requests[3],
-    turns: [],
-    requests,
-    compactions: [],
-    coverage: {
-      attempts_observed: 1,
-      main_requests: 4,
-      subagent_requests: 0,
-    },
-    events: [],
-    event_counts: { injection: 0, compaction: 0, prune: 0, model_switch: 0, mode: 0 },
-    events_omitted: 0,
-    event_capabilities: [],
-    category_keys: ['user', 'tool_results'],
-    tokens: {
-      recorded: [],
-      recorded_total: 0,
-      not_recorded: ['system_prompt', 'tool_schemas'],
-      turns_read: 1,
-      turns: 1,
-      truncated: false,
-    },
-  };
-}
+const CONTEXT = threadContext({
+  requests: [42_000, 88_000, 121_000, 150_000].map((prompt_tokens, index) =>
+    contextPoint(index, {
+      job_id: 'source',
+      prompt_tokens,
+      uncached_input_tokens: prompt_tokens,
+      context_window: 200_000,
+      categories: [4000 * (index + 1), 30_000 * (index + 1)],
+      step_ms: 4000,
+    }),
+  ),
+  category_keys: ['user', 'tool_results'],
+});
 
 function timing() {
-  const kinds = ['reasoning', 'text', 'toolarg', 'tools'];
+  const kinds: TimingKind[] = ['reasoning', 'text', 'toolarg', 'tools'];
   let at = T0;
   const segments = Array.from({ length: 40 }, (_, index) => {
     const ms = 1000 + (index % 5) * 700;
     at += ms;
     return { kind: kinds[index % 4], start_ms: at - ms, end_ms: at };
   });
-  return {
+  return threadTiming({
     active_ms: 151_000,
     totals: { reasoning: 41_000, text: 20_000, toolarg: 9_000, tools: 61_000, unsplit: 20_000 },
-    executions: 1,
     tool_calls: 46,
-    tool_calls_unpaired: 0,
-    blocks: {},
     segments,
-    segments_merged: false,
-  };
+  });
 }
 
 const STATS = {
@@ -91,7 +52,7 @@ const STATS = {
 async function routeContext(page: Page) {
   await page.route('**/api/v1/agent/jobs/source/thread/context**', (route) => {
     const path = new URL(route.request().url()).pathname;
-    if (path.endsWith('/thread/context')) return route.fulfill({ json: contextView() });
+    if (path.endsWith('/thread/context')) return route.fulfill({ json: CONTEXT });
     if (path.endsWith('/thread/context/timing')) return route.fulfill({ json: timing() });
     return route.fulfill({ status: 404, json: { detail: 'Not in this fixture' } });
   });

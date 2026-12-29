@@ -270,13 +270,14 @@ function stepOfSpan(
   span: ToldSpan,
   answers: ReturnType<typeof partsOfAnswers>,
 ): TrajectoryStep | null {
-  const { kind, parent, no } = span;
+  const { kind, name, parent, no } = span;
   if (kind === 'answer') return assistantStep(read, span, answers.get(no)!);
   if (isBlock(span)) return answers.has(parent) ? null : assistantStep(read, span, [span]);
   if (kind === 'tool') return toolStep(read, span);
   if (kind === 'message') return steerStep(read, span);
-  if (kind === 'event') return eventStep(read, span);
-  // The stages, the processes and the requests of an attempt have views of their own.
+  if (kind === 'event' && !name?.startsWith('platform_')) return eventStep(read, span);
+  // The stages, the processes and the requests of an attempt, and what the platform added to its
+  // prompt, have views of their own.
   return null;
 }
 

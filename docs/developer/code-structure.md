@@ -178,7 +178,7 @@ call:
 |---|---|
 | `accounts/` | Sign-up, sign-in, sessions, the waiting list, admission and account mail |
 | `attachments/` | A task's uploaded files: their bounds, paths and prompt |
-| `context/` | A conversation's context: its profile, timing, events, insights and views |
+| `context/` | A conversation's context: its requests, timing, events, insights and views |
 | `crypto/` | Domain-separated encryption for stored credentials |
 | `deployment/` | Deployment commands and setup: keys, readiness, the host drain fence, pgAdmin, alerts and site content |
 | `environments/` | Owner environments: their domain failures and repository facts |

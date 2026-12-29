@@ -4,21 +4,12 @@ import { cleanup, fireEvent, render, screen, within } from '@testing-library/rea
 import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 
 import { LocaleProvider } from '@/components/providers/LocaleProvider';
-import type {
-  ContextCompactionApi,
-  ContextEventApi,
-  ContextPointApi,
-  ThreadContextApi,
-} from '@/lib/api/agents';
+import type { ThreadContextApi } from '@/lib/api/agents';
 import { LOCALE_STORAGE_KEY } from '@/lib/i18n/locales';
 import { loadDictionary } from '@/lib/i18n/translate';
+import { contextEvent, contextPoint, threadContext } from '@/test/threadContext';
 import { ContextEvents } from './ContextEvents';
-import {
-  compactionRequest,
-  eventSourceKey,
-  mergeCompactions,
-  supportReasonKey,
-} from './contextEventsPresent';
+import { compactionRequest, eventSourceKey, supportReasonKey } from './contextEventsPresent';
 
 // Chinese loads on demand, and these tests read it synchronously.
 beforeAll(async () => {
@@ -34,75 +25,40 @@ function rowsOf(): HTMLElement[] {
   return within(screen.getByRole('list', { name: 'Context events' })).getAllByRole('listitem');
 }
 
-function event(overrides: Partial<ContextEventApi>): ContextEventApi {
-  return {
-    kind: 'injection',
-    source: 'platform_memory',
-    label: null,
-    names: [],
-    items: null,
-    job_id: 'j1',
-    turn_no: 1,
-    attempt_id: 1,
-    seq: 1,
-    event_id: 11,
-    at: '2026-10-29T10:00:00Z',
-    chars: null,
-    tokens: null,
-    tokens_basis: null,
-    before_tokens: null,
-    after_tokens: null,
-    from_value: null,
-    to_value: null,
-    superseded: false,
-    copied: false,
-    ...overrides,
-  };
-}
-
-const EVENTS: ContextEventApi[] = [
-  event({ items: 2, chars: 120, tokens: 30, tokens_basis: 'estimate' }),
-  event({ source: 'platform_memory', superseded: true, attempt_id: 0, seq: 1 }),
-  event({
+/** The first attempt of run 1 failed; the second went on. */
+const EVENTS = [
+  contextEvent({ span_id: '1:1', superseded: true }),
+  contextEvent({ span_id: '2:1', items: 2, chars: 120, tokens: 30 }),
+  contextEvent({
     kind: 'compaction',
     source: 'cli_compact_boundary',
     label: 'auto',
-    seq: 5,
-    event_id: 15,
+    span_id: '2:5',
     before_tokens: 90_000,
     after_tokens: 9_000,
     tokens: -81_000,
-    tokens_basis: 'cli',
   }),
-  event({ kind: 'compaction', source: 'codex_context_compaction', seq: 6, event_id: 16 }),
-  event({
+  contextEvent({ kind: 'compaction', source: 'codex_context_compaction', span_id: '2:6' }),
+  contextEvent({
     kind: 'model_switch',
     source: 'turn_settings',
-    job_id: 'j2',
     turn_no: 2,
-    attempt_id: null,
-    seq: null,
-    event_id: null,
+    span_id: null,
     from_value: 'm1',
     to_value: 'm2',
   }),
-  event({
+  contextEvent({
     kind: 'mode',
     source: 'claude_plan_tool',
-    job_id: 'j2',
     turn_no: 2,
-    seq: 3,
-    event_id: 23,
+    span_id: '3:3',
     to_value: 'plan_entered',
   }),
 ];
 
 function view(): ThreadContextApi {
-  return {
-    requests: [],
-    compactions: [],
+  return threadContext({
     events: EVENTS,
-    event_counts: { injection: 1, compaction: 2, prune: 0, model_switch: 1, mode: 1 },
     events_omitted: 3,
     event_capabilities: [
       {
@@ -113,7 +69,7 @@ function view(): ThreadContextApi {
       },
       { runtime: 'claude-code', kind: 'compaction', support: 'reported', reason: null },
     ],
-  } as unknown as ThreadContextApi;
+  });
 }
 
 it('lists every kind with its count and filters to one kind', () => {
@@ -157,7 +113,7 @@ it('marks estimates, retried attempts, and changes, and opens the step or turn',
       onSelect={vi.fn()}
     />,
   );
-  const [injection, retried, , , modelSwitch, mode] = rowsOf();
+  const [retried, injection, , , modelSwitch, mode] = rowsOf();
   expect(injection).toHaveTextContent('Platform: memory');
   expect(injection).toHaveTextContent('30 tokens, estimated from 120 characters');
   expect(retried).toHaveTextContent('From an attempt that was retried; not counted.');
@@ -167,11 +123,11 @@ it('marks estimates, retried attempts, and changes, and opens the step or turn',
   expect(mode).toHaveTextContent('Entered plan mode');
   expect(mode).not.toHaveTextContent('Now');
 
-  // What the platform added at claim is no trajectory step: it opens the turn.
+  // The Trajectory has no step for what the platform added: it opens the turn.
   fireEvent.click(within(injection).getByRole('button', { name: 'Open run' }));
   expect(onOpenPoint).toHaveBeenLastCalledWith({ jobId: 'j1', turnNo: 1, spanId: null });
   fireEvent.click(within(mode).getByRole('button', { name: 'Open step' }));
-  expect(onOpenPoint).toHaveBeenLastCalledWith({ jobId: 'j2', turnNo: 2, spanId: null });
+  expect(onOpenPoint).toHaveBeenLastCalledWith({ jobId: 'j2', turnNo: 2, spanId: '3:3' });
   fireEvent.click(within(modelSwitch).getByRole('button', { name: 'Open run' }));
   expect(onOpenPoint).toHaveBeenLastCalledWith({ jobId: 'j2', turnNo: 2, spanId: null });
 });
@@ -194,139 +150,49 @@ it('names known producers and reasons, and falls back for unknown ones', () => {
   expect(supportReasonKey('nonsense')).toBe('context.events.reason.unknown_runtime');
 });
 
-function compaction(overrides: Partial<ContextCompactionApi> = {}): ContextCompactionApi {
-  return {
-    job_id: 'j1',
-    turn_no: 1,
-    attempt_id: 1,
-    seq: 5,
-    event_id: 15,
-    at: '2026-10-29T10:05:00Z',
-    source: 'cli_compact_boundary',
-    trigger: 'auto',
-    pre_tokens: 90_000,
-    post_tokens: 9_000,
-    completed: true,
-    observed_before: 91_000,
-    observed_after: 12_000,
-    ...overrides,
-  };
-}
+// The last of run 1's requests follows a compaction.
+const REQUESTS = [0, 1, 2, 3].map((index) =>
+  contextPoint(index, { after_compaction: index === 3 }),
+);
 
-function request(index: number, overrides: Partial<ContextPointApi> = {}): ContextPointApi {
-  return {
-    index,
-    job_id: 'j1',
-    turn_no: 1,
-    attempt_id: 1,
-    seq: index * 2 + 1,
-    event_id: 200 + index,
-    at: null,
-    prompt_tokens: 1000,
-    cache_read_tokens: null,
-    cache_write_tokens: null,
-    uncached_input_tokens: null,
-    output_tokens: null,
-    context_window: null,
-    model: null,
-    delta_tokens: null,
-    after_compaction: false,
-    categories: null,
-    step_ms: null,
-    usage_id: null,
-    ...overrides,
-  };
-}
-
-// Requests at seq 1, 3, 5 and 7; the last follows a compaction.
-const REQUESTS = [0, 1, 2, 3].map((i) => request(i, { after_compaction: i === 3 }));
+const COMPACTION = contextEvent({
+  kind: 'compaction',
+  source: 'cli_compact_boundary',
+  label: 'manual',
+  span_id: '1:6',
+  before_tokens: 90_000,
+  observed_before: 91_000,
+  observed_after: 12_000,
+  next_request: 3,
+});
 
 describe('compactions in the events', () => {
-  it('joins a compaction event to the view’s record of it, never listing it twice', () => {
-    const merged = mergeCompactions(EVENTS, [compaction()]);
-    expect(merged.items).toHaveLength(EVENTS.length);
-    const joined = merged.items.find((item) => item.event.event_id === 15)!;
-    expect(joined.compaction?.observed_before).toBe(91_000);
-    expect(merged.items.find((item) => item.event.event_id === 16)!.compaction).toBeNull();
-    expect(merged.compactions).toBe(2);
+  it('are shown on the trend at the request after them, or at the last one so far', () => {
+    expect(compactionRequest(REQUESTS, { next_request: 3, turn_no: 1 })).toBe(REQUESTS[3]);
+    const later = [...REQUESTS, contextPoint(4, { turn_no: 2 })];
+    expect(compactionRequest(later, { next_request: null, turn_no: 1 })).toBe(REQUESTS[3]);
+    expect(compactionRequest([], { next_request: null, turn_no: 1 })).toBeNull();
   });
 
-  it('lists a recorded compaction no event carries, once, in conversation order', () => {
-    const extra = compaction({ job_id: 'j2', turn_no: 2, attempt_id: 1, seq: 2, event_id: 40 });
-    const merged = mergeCompactions(EVENTS, [compaction(), extra]);
-    expect(merged.items).toHaveLength(EVENTS.length + 1);
-    expect(merged.compactions).toBe(3);
-    const at = merged.items.findIndex((item) => item.event.event_id === 40);
-    // After turn 2's turn-level model switch, before its plan-mode step at seq 3.
-    expect(merged.items[at - 1].event.kind).toBe('model_switch');
-    expect(merged.items[at + 1].event.kind).toBe('mode');
-    expect(merged.items[at].event).toMatchObject({
-      kind: 'compaction',
-      label: 'auto',
-      before_tokens: 90_000,
-      after_tokens: 9_000,
-      tokens_basis: 'cli',
-    });
-    // The same evidence recorded twice is listed once.
-    const twice = mergeCompactions(EVENTS, [compaction(), compaction(), extra, { ...extra }]);
-    expect(twice.items).toHaveLength(EVENTS.length + 1);
-    expect(twice.compactions).toBe(3);
-  });
-
-  it('does not make a compaction out of a request’s drop', () => {
-    expect(mergeCompactions([], []).items).toHaveLength(0);
-    expect(mergeCompactions([], []).compactions).toBe(0);
-  });
-
-  it('finds the request a compaction is shown at on the trend', () => {
-    expect(compactionRequest(REQUESTS, { job_id: 'j1', turn_no: 1, attempt_id: 1, seq: 6 })).toBe(
-      REQUESTS[3],
-    );
-    // After the attempt's last request: the next one, else that last one.
-    expect(
-      compactionRequest(REQUESTS.slice(0, 3), {
-        job_id: 'j1',
-        turn_no: 1,
-        attempt_id: 1,
-        seq: 9,
-      }),
-    ).toBe(REQUESTS[2]);
-    const later = [...REQUESTS, request(4, { job_id: 'j2', turn_no: 2, attempt_id: 2 })];
-    expect(compactionRequest(later, { job_id: 'j1', turn_no: 1, attempt_id: 9, seq: 1 })).toBe(
-      later[4],
-    );
-    expect(compactionRequest([], { job_id: 'j1', turn_no: 1, attempt_id: 1, seq: 1 })).toBeNull();
-  });
-
-  it('lists compactions the events do not carry with both sizes, and selects their request', () => {
+  it('say both the CLI’s sizes and the requests’ own, and select their request', () => {
     const onSelect = vi.fn();
     const onOpenPoint = vi.fn();
-    const unlisted = {
-      ...view(),
-      events: [],
-      event_counts: { injection: 0, compaction: 0, prune: 0, model_switch: 0, mode: 0 },
-      events_omitted: 0,
-      requests: REQUESTS,
-      compactions: [
-        compaction({ seq: 6, event_id: 16, trigger: 'manual', post_tokens: null }),
-        // The same record again: one row.
-        compaction({ seq: 6, event_id: 16, trigger: 'manual', post_tokens: null }),
-        compaction({
-          seq: 8,
-          event_id: null,
-          trigger: null,
-          pre_tokens: null,
-          completed: null,
-          observed_after: null,
-        }),
-      ],
-    } as unknown as ThreadContextApi;
+    const unsized = contextEvent({
+      ...COMPACTION,
+      span_id: '1:9',
+      label: null,
+      before_tokens: null,
+      observed_after: null,
+      next_request: null,
+    });
     render(
-      <ContextEvents view={unlisted} nowMs={0} onOpenPoint={onOpenPoint} onSelect={onSelect} />,
+      <ContextEvents
+        view={threadContext({ requests: REQUESTS, events: [COMPACTION, unsized] })}
+        nowMs={0}
+        onOpenPoint={onOpenPoint}
+        onSelect={onSelect}
+      />,
     );
-    const filters = screen.getByRole('group', { name: 'Show events of one kind' });
-    expect(within(filters).getByRole('button', { name: /Compactions 2/ })).toBeInTheDocument();
-    expect(within(filters).getByRole('button', { name: /All 2/ })).toBeInTheDocument();
     const [manual, unknown] = rowsOf();
     expect(manual).toHaveTextContent('Trigger: Manual');
     expect(manual).toHaveTextContent('The CLI reported 90K tokens before');
@@ -334,22 +200,19 @@ describe('compactions in the events', () => {
     expect(unknown).toHaveTextContent('Trigger not reported');
     expect(unknown).toHaveTextContent('The CLI reported no sizes.');
     expect(unknown).toHaveTextContent('Requests observed around it: 91K → —');
-    expect(unknown).toHaveTextContent('whether it finished is not known');
 
     fireEvent.click(within(manual).getByRole('button', { name: 'Show in trend' }));
     expect(onSelect).toHaveBeenLastCalledWith(3);
     fireEvent.click(within(manual).getByRole('button', { name: 'Open step' }));
-    expect(onOpenPoint).toHaveBeenLastCalledWith({ jobId: 'j1', turnNo: 1, spanId: null });
-    fireEvent.click(within(unknown).getByRole('button', { name: 'Open run' }));
-    expect(onOpenPoint).toHaveBeenLastCalledWith({ jobId: 'j1', turnNo: 1, spanId: null });
+    expect(onOpenPoint).toHaveBeenLastCalledWith({ jobId: 'j1', turnNo: 1, spanId: '1:6' });
   });
 
-  it('names compactions in Chinese', () => {
+  it('are named in Chinese', () => {
     window.localStorage.setItem(LOCALE_STORAGE_KEY, 'zh-CN');
     render(
       <LocaleProvider>
         <ContextEvents
-          view={{ ...view(), requests: REQUESTS, compactions: [compaction()] } as ThreadContextApi}
+          view={threadContext({ requests: REQUESTS, events: [COMPACTION] })}
           nowMs={0}
           onOpenPoint={vi.fn()}
           onSelect={vi.fn()}
@@ -358,10 +221,9 @@ describe('compactions in the events', () => {
     );
     expect(screen.getByRole('heading', { name: '上下文事件' })).toBeInTheDocument();
     const list = screen.getByRole('list', { name: '上下文事件' });
-    const row = within(list)
-      .getAllByRole('listitem')
-      .find((item) => item.textContent?.includes('91K → 12K'))!;
-    expect(row).toHaveTextContent('触发方式：自动');
+    const row = within(list).getByRole('listitem');
+    expect(row).toHaveTextContent('91K → 12K');
+    expect(row).toHaveTextContent('触发方式：手动');
     expect(within(row).getByRole('button', { name: '在趋势中查看' })).toBeInTheDocument();
   });
 });

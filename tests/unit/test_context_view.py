@@ -9,10 +9,15 @@ from __future__ import annotations
 from typing import TYPE_CHECKING, Any
 
 import pytest
-from tests.support.context_values import NOON, answer, mark, overview, turn
+from tests.support.context_values import NOON, answer, mark, overview, requests_of, turn
 
 from cloud_agent.context import context_events
-from cloud_agent.context.context_events import EVENT_KINDS, ContextEvent, event_capabilities
+from cloud_agent.context.context_events import (
+    EVENT_KINDS,
+    ContextEvent,
+    assemble_context_events,
+    event_capabilities,
+)
 from cloud_agent.context.context_view import ThreadContextView, assemble_thread_context
 from cloud_agent.domain.carried_context import Share
 from cloud_agent_shared.runtime_catalog import RUNTIME_CATALOG
@@ -250,6 +255,19 @@ def test_a_change_of_the_model_is_of_the_turns_settings_or_of_one_request() -> N
     assert [(e.source, e.turn_no, e.from_value, e.to_value, e.next_request) for e in events] == [
         ("request_usage", 2, "x", "y", 2),
         ("turn_settings", 4, "a", "b", 5),
+    ]
+
+
+def test_a_change_before_the_listed_requests_names_no_request_after_it() -> None:
+    turns = [turn(1, 1, model="a"), turn(2, 2, model="b"), turn(3, 3, model="b")]
+    answers = [answer(1, 1, 900), answer(1, 3, 80), answer(2, 1, 70), answer(3, 2, 60)]
+    marks = [mark(1, 2, "compact_boundary"), mark(3, 1, "platform_memory", tokens=9)]
+    requests = requests_of(turns, answers, marks, listed={3})
+    events, _, _ = assemble_context_events(requests, marks)
+    assert [(e.kind, e.observed_before, e.observed_after, e.next_request) for e in events] == [
+        ("compaction", None, None, None),
+        ("model_switch", None, None, None),
+        ("injection", None, None, 3),
     ]
 
 

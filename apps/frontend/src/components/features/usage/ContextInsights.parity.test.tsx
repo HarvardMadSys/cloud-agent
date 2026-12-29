@@ -38,7 +38,6 @@ function row(id: string, repo: string | null): ConversationContext {
     runtimes: ['claude-code'],
     models: ['m'],
     attempts: 2,
-    attempts_profiled: 2,
     main_requests: 4,
     subagent_requests: 0,
     peak_prompt_tokens: 9_000,
@@ -51,7 +50,6 @@ function row(id: string, repo: string | null): ConversationContext {
         categories: [{ key: 'tool_results', tokens: 1_200 }],
         total_tokens: 1_200,
         turns: 2,
-        turns_profiled: 2,
         turns_truncated: 0,
       },
     },
@@ -72,7 +70,6 @@ function page(overrides: Partial<ContextInsightsPage> = {}): ContextInsightsPage
       deleted_conversation_runs: 0,
       turns: 4,
     },
-    profiling: { pending_attempts: 0, pending_capped: false, complete: true },
     conversations: [row('a', 'acme/web'), row('b', null)],
     next_cursor: 'next-1',
     activity: [
@@ -128,7 +125,6 @@ function page(overrides: Partial<ContextInsightsPage> = {}): ContextInsightsPage
         ],
         total_tokens: 3_005,
         turns: 4,
-        turns_profiled: 3,
         turns_truncated: 1,
       },
     },
@@ -330,9 +326,7 @@ it('analyses recorded content only, not the reported input the history already s
   expect(within(chart).getByText('2,400 · 80%')).toBeInTheDocument();
   expect(within(chart).getByText('5 · <1%')).toBeInTheDocument();
   expect(
-    within(chart).getByText(
-      'Runs read: 3 of 4 · Runs with clipped records, which are undercounted: 1',
-    ),
+    within(chart).getByText('Runs: 4 · Runs with clipped records, which are undercounted: 1'),
   ).toBeInTheDocument();
   fireEvent.click(within(chart).getByRole('button', { name: 'About Composition' }));
   expect(screen.getByRole('dialog', { name: 'About Composition' })).toHaveTextContent(

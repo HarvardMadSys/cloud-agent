@@ -55,8 +55,7 @@ export function TrendLegend({
   overlay: Overlay;
 }) {
   const { t } = useLocale();
-  const drawn = keys.filter((_, k) => columns.some((column) => Boolean(column.cats?.[k])));
-  const missing = visible.filter((column) => !column.cats).length;
+  const drawn = keys.filter((_, k) => columns.some((column) => column.cats[k] !== 0));
   // In Delta a gap is also the change to or from such a request.
   const unsized = delta ? 0 : visible.filter((column) => column.observed === null).length;
   const folded = dna !== null && [...dna.bands.values()].some((v) => v[0]?.[0] === FOLDED_KEY);
@@ -94,7 +93,6 @@ export function TrendLegend({
           {t('dashboard.trend.durationLegend')}
         </Entry>
       ) : null}
-      {missing > 0 ? <span>{t('dashboard.trend.missing', { count: missing })}</span> : null}
       {unsized > 0 ? <span>{t('dashboard.trend.unsized', { count: unsized })}</span> : null}
       {dna?.loading ? <span>{t('dashboard.trend.dnaLoading')}</span> : null}
     </div>

@@ -1,6 +1,6 @@
 'use client';
 
-// Every conversation with turns in the selected range, compared by its context profile. Filters
+// Every conversation with turns in the selected range, compared by its context. Filters
 // narrow the whole range on the server; the heatmap, project groups and composition come with the
 // first page and cover every matching conversation.
 
@@ -19,7 +19,6 @@ import {
   type UsageRangePreset,
 } from '@/lib/api/ownerUsage';
 import type { TranslationKey } from '@/lib/i18n/translate';
-import { pollWhileVisible } from '@/lib/visiblePolling';
 import { contextHref, contextBar } from '../agents/context/contextPresent';
 import { ContextActivityHeatmap, HeatmapFrame } from './ContextActivityHeatmap';
 import { Bar, ContextCompositionChart } from './ContextCompositionChart';
@@ -37,9 +36,6 @@ import { cachedShare, formatShare, relativeTime } from './usagePresent';
 import '@/lib/i18n/dictionaries/contextParity';
 import '@/lib/i18n/dictionaries/contextRequest';
 import '@/lib/i18n/dictionaries/contextDashboard';
-
-/** How soon to ask again while runs are still being read. */
-export const PROFILING_RETRY_MS = 2_500;
 
 const SORT_LABEL: Record<ContextSort, TranslationKey> = {
   recent: 'contextInsights.sort.recent',
@@ -60,7 +56,7 @@ function useInsights(range: UsageRangePreset, sort: ContextSort, filters: Contex
   const [loading, setLoading] = useState(page === null);
   const [loadingMore, setLoadingMore] = useState(false);
   const [attempt, setAttempt] = useState(0);
-  /** Whether Show more added rows, which a timed read then leaves as they are. */
+  /** Whether Show more added rows, which a retry then leaves as they are. */
   const extended = useRef(false);
   const latest = useRef(0);
   /** Whether what is on screen is the last visit's, which this one reads again behind it. */
@@ -107,18 +103,6 @@ function useInsights(range: UsageRangePreset, sort: ContextSort, filters: Contex
     extended.current = false;
   }, [range, sort, filters]);
 
-  // Ask again while the ranking is incomplete; a later read profiles more runs. Not while Show more
-  // is reading, whose rows a newer read would drop.
-  const incomplete = page !== null && !page.profiling.complete && !error;
-  useEffect(() => {
-    if (!incomplete || loadingMore) return undefined;
-    // Once per answer: a hidden tab asks when it is shown.
-    return pollWhileVisible(async () => {
-      setAttempt((value) => value + 1);
-      return null;
-    }, PROFILING_RETRY_MS);
-  }, [incomplete, loadingMore, page]);
-
   const showMore = async () => {
     if (!cursor || loadingMore) return;
     setLoadingMore(true);
@@ -127,7 +111,7 @@ function useInsights(range: UsageRangePreset, sort: ContextSort, filters: Contex
     if (behind.current) latest.current += 1;
     behind.current = 0;
     const request = latest.current;
-    // From here on: a timed read already under way must not replace the rows the page follows.
+    // From here on: a retry already under way must not replace the rows the page follows.
     const before = extended.current;
     extended.current = true;
     try {
@@ -260,7 +244,7 @@ export function ContextInsights({ range }: { range: UsageRangePreset }) {
         )}
       </SettingsGroup>
       {/* Under a list whose length is not known until then. */}
-      <InsightsNotes page={page} />
+      <InsightsNote page={page} />
     </SettingsSection>
   );
 }
@@ -349,30 +333,15 @@ function InsightsTiles({ page, loading }: { page: ContextInsightsPage | null; lo
   );
 }
 
-/** Under the group: whether the ranking is complete, and what is left out. */
-function InsightsNotes({ page }: { page: ContextInsightsPage | null }) {
+/** Under the group: what is left out of its list. */
+function InsightsNote({ page }: { page: ContextInsightsPage | null }) {
   const { t, locale } = useLocale();
-  if (!page) return null;
-  const { profiling, summary } = page;
-  if (profiling.complete && summary.deleted_conversation_runs === 0) return null;
-  const pendingKey = profiling.pending_capped
-    ? 'contextInsights.pendingCapped'
-    : 'contextInsights.pending';
+  const deleted = page?.summary.deleted_conversation_runs ?? 0;
+  if (deleted === 0) return null;
   return (
-    <div className="mt-3 space-y-1">
-      {profiling.complete ? null : (
-        <p role="status" className={FOOTNOTE}>
-          {t(pendingKey, { count: profiling.pending_attempts.toLocaleString(locale) })}
-        </p>
-      )}
-      {summary.deleted_conversation_runs > 0 ? (
-        <p className={FOOTNOTE}>
-          {t('contextInsights.deleted', {
-            count: summary.deleted_conversation_runs.toLocaleString(locale),
-          })}
-        </p>
-      ) : null}
-    </div>
+    <p className={`mt-3 ${FOOTNOTE}`}>
+      {t('contextInsights.deleted', { count: deleted.toLocaleString(locale) })}
+    </p>
   );
 }
 
@@ -465,14 +434,6 @@ function ConversationRow({
       </div>
       <div className="min-w-0">
         <RequestSizes row={row} widest={widest} />
-        {row.attempts_profiled < row.attempts ? (
-          <p className="text-[13px] text-secondary">
-            {t('contextInsights.partlyProfiled', {
-              profiled: row.attempts_profiled.toLocaleString(locale),
-              attempts: row.attempts.toLocaleString(locale),
-            })}
-          </p>
-        ) : null}
       </div>
       <RowFigure
         label={t('contextInsights.col.compactions')}

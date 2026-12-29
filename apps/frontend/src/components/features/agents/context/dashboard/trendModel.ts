@@ -1,9 +1,8 @@
 // The Context Trend's data model. Adapted from bowenliang123/dsh-context `trendChart.tsx`,
 // `trendWindow.ts` and `dna.ts` (Apache-2.0, commit 32982aa6aa2c70fbda6b81281de98a72ea625001).
-// Recorded categories are an estimate, the observed input is exact, and step times come from
-// events.
+// Recorded categories are an estimate, and the observed input is exact.
 
-import type { ContextPointApi, DnaBandsApi } from '@/lib/api/agents';
+import type { ContextPointApi } from '@/lib/api/agents';
 
 export type Granularity = 'step' | 'turn';
 export type Mode = 'total' | 'delta';
@@ -12,8 +11,8 @@ export interface TrendColumn {
   /** The view index of the request this column stands for (a turn: its last). */
   index: number;
   turnNo: number;
-  /** Recorded categories (estimate); null when unknown. */
-  cats: number[] | null;
+  /** Recorded categories (estimate). */
+  cats: number[];
   /** Observed input (exact) or its change; null when the size was not reported. */
   observed: number | null;
   window: number | null;
@@ -28,11 +27,11 @@ export function trendColumns(points: ContextPointApi[], granularity: Granularity
   const step = points.map((point) => ({
     index: point.index,
     turnNo: point.turn_no,
-    cats: point.categories ?? null,
+    cats: point.categories,
     observed: point.prompt_tokens,
     window: point.context_window && point.context_window > 0 ? point.context_window : null,
     afterCompaction: point.after_compaction,
-    stepMs: point.step_ms ?? null,
+    stepMs: point.step_ms,
     requests: 1,
   }));
   if (granularity === 'step') return step;
@@ -61,17 +60,14 @@ function difference(value: number | null, before: number | null): number | null 
   return value === null || before === null ? null : value - before;
 }
 
-/** Each column's change from the column before; unknown when either side is. */
+/** Each column's change from the column before; that of a size is unknown when either side is. */
 export function deltaColumns(columns: TrendColumn[]): TrendColumn[] {
   return columns.map((column, i) => {
     const previous = i > 0 ? columns[i - 1] : null;
     return {
       ...column,
       observed: previous ? difference(column.observed, previous.observed) : 0,
-      cats:
-        previous && column.cats && previous.cats
-          ? column.cats.map((value, k) => value - (previous.cats as number[])[k])
-          : null,
+      cats: column.cats.map((value, k) => (previous ? value - previous.cats[k] : 0)),
     };
   });
 }
@@ -89,23 +85,15 @@ export function maxima(columns: TrendColumn[], from = 0, to = columns.length - 1
   for (let i = Math.max(0, from); i <= Math.min(to, columns.length - 1); i += 1) {
     const column = columns[i];
     const observed = column.observed ?? 0;
-    let up = Math.max(0, observed);
-    let down = Math.max(0, -observed);
-    let stacked = 0;
-    if (column.cats) {
-      let cu = 0;
-      let cd = 0;
-      for (const value of column.cats) {
-        if (value > 0) cu += value;
-        else cd -= value;
-      }
-      up = Math.max(up, cu);
-      down = Math.max(down, cd);
-      stacked = cu;
+    let up = 0;
+    let down = 0;
+    for (const value of column.cats) {
+      if (value > 0) up += value;
+      else down -= value;
     }
-    m.total = Math.max(m.total, observed, stacked);
-    m.up = Math.max(m.up, up);
-    m.down = Math.max(m.down, down);
+    m.total = Math.max(m.total, observed, up);
+    m.up = Math.max(m.up, observed, up);
+    m.down = Math.max(m.down, -observed, down);
     m.durationMs = Math.max(m.durationMs, column.stepMs ?? 0);
   }
   return m;
@@ -308,39 +296,23 @@ function outline(top: [number, number][], bottom: [number, number][]): string {
     .join(' ');
 }
 
-/** Stacked areas: per category, the polygon points of each unbroken run. */
-export function stackedRuns(
+/** Stacked areas: each category's polygon. A fall is stacked below 0, apart from the rises. */
+export function stackedAreas(
   columns: TrendColumn[],
   keys: string[],
   x: (i: number) => number,
   y: (value: number) => number,
-): { key: string; polygons: string[] }[] {
+): { key: string; points: string }[] {
   return keys.map((key, k) => {
-    const polygons: string[] = [];
-    let top: [number, number][] = [];
-    let bottom: [number, number][] = [];
-    const flush = () => {
-      if (top.length > 0) polygons.push(outline(top, bottom));
-      top = [];
-      bottom = [];
-    };
-    columns.forEach((column, i) => {
-      if (!column.cats) {
-        flush();
-        return;
-      }
-      const sign = (column.cats[k] ?? 0) >= 0 ? 1 : -1;
-      let base = 0;
-      for (let j = 0; j < k; j += 1) {
-        const v = column.cats[j] ?? 0;
-        if ((v >= 0 ? 1 : -1) === sign) base += v;
-      }
-      const value = column.cats[k] ?? 0;
-      top.push([x(i), y(base + value)]);
+    const top: [number, number][] = [];
+    const bottom: [number, number][] = [];
+    columns.forEach(({ cats }, i) => {
+      const rises = cats[k] >= 0;
+      const base = cats.slice(0, k).reduce((sum, v) => (v >= 0 === rises ? sum + v : sum), 0);
+      top.push([x(i), y(base + cats[k])]);
       bottom.push([x(i), y(base)]);
     });
-    flush();
-    return { key, polygons };
+    return { key, points: outline(top, bottom) };
   });
 }
 
@@ -364,7 +336,7 @@ export function gapRuns(
   };
   let previous: { cx: number; stacked: number; gap: number } | null = null;
   columns.forEach((column, i) => {
-    if (!column.cats || column.observed === null) {
+    if (column.observed === null) {
       flush();
       previous = null;
       return;
@@ -413,7 +385,8 @@ export function lineRuns(
   return runs;
 }
 
-export type DnaItems = DnaBandsApi['requests'][number]['items'];
+/** A request's items in order: the key of each, its category and its tokens. */
+export type DnaItems = [key: string, category: string, tokens: number][];
 
 /** Items that grew (up) or shrank/left (down) since the previous request, by identity. */
 export function dnaDelta(

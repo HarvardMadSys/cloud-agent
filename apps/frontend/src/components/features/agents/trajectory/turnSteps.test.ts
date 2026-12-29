@@ -531,7 +531,8 @@ describe('the prompt and the numbers of a turn', () => {
   });
 
   it('leave out the spans that have views of their own', () => {
-    expect(stepsOf([told('attempt'), told('stage'), told('process'), told('request')])).toEqual([]);
+    const elsewhere = [told('attempt'), told('stage'), told('process'), told('request')];
+    expect(stepsOf([...elsewhere, happened('platform_memory', { items: 2 })])).toEqual([]);
   });
 });
 

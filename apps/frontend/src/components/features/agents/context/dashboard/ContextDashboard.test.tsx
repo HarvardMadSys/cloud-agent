@@ -12,6 +12,7 @@ import {
   type AgentJobApi,
   type AgentThreadStatsApi,
   type ContextPointApi,
+  type DnaBandsApi,
   type MeasuredPrefixApi,
   type RequestCompositionApi,
   type ThreadContextApi,
@@ -22,6 +23,15 @@ import { loadDictionary } from '@/lib/i18n/translate';
 import { NO_TRAJECTORY } from '@/lib/trajectory/trajectory';
 import { jobRow } from '@/test/agentJobs';
 import { threadStats } from '@/test/responses';
+import {
+  compositionCategory,
+  compositionEntry,
+  contextPoint,
+  promptEntry,
+  requestComposition,
+  threadContext,
+  threadTiming,
+} from '@/test/threadContext';
 import { ConversationMetricsProvider } from '../../job-detail/conversationMetrics';
 import { ContextDashboard } from './ContextDashboard';
 import { advancedInUse, type TrendState } from './TrendControls';
@@ -35,66 +45,46 @@ vi.mock('@/lib/api/agents', async (importOriginal) => ({
   getThreadContextDna: vi.fn(),
 }));
 
-const KEYS = ['user', 'tool_results'];
-
+/** One of four requests, two in each run, or of a longer conversation whose test names its run. */
 function point(index: number, overrides: Partial<ContextPointApi> = {}): ContextPointApi {
-  return {
-    index,
-    job_id: 'j',
+  return contextPoint(index, {
     turn_no: index < 2 ? 1 : 2,
-    attempt_id: index < 2 ? 1 : 2,
-    seq: index + 1,
-    event_id: 100 + index,
-    at: null,
     prompt_tokens: 1000 * (index + 1),
     cache_read_tokens: 0,
     cache_write_tokens: 0,
     uncached_input_tokens: 0,
     output_tokens: 10,
     context_window: index === 3 ? 200_000 : null,
-    model: null,
-    delta_tokens: null,
-    after_compaction: false,
-    usage_id: null,
     categories: [100 * (index + 1), 200 * (index + 1)],
     step_ms: 1000,
     ...overrides,
-  };
+  });
 }
 
-function view(): ThreadContextApi {
-  const requests = [0, 1, 2, 3].map((i) => point(i));
-  return {
-    thread_id: 't1',
-    generated_at: '2026-10-29T12:00:00Z',
-    latest: { point: requests[3], compacted_after: false, turn_active: false },
-    peak: requests[3],
-    turns: [],
+function view(requests = [0, 1, 2, 3].map((index) => point(index))): ThreadContextApi {
+  return threadContext({
     requests,
-    compactions: [],
-    coverage: {
-      attempts_observed: 2,
-      main_requests: 4,
-      subagent_requests: 0,
-    },
-    events: [],
-    event_counts: { injection: 0, compaction: 0, prune: 0, model_switch: 0, mode: 0 },
-    events_omitted: 0,
-    event_capabilities: [],
-    category_keys: KEYS,
-    tokens: {
-      recorded: [
+    category_keys: ['user', 'tool_results'],
+    recorded: {
+      shares: [
         { key: 'user', tokens: 400, items: 2 },
         { key: 'tool_results', tokens: 800, items: 3 },
       ],
-      recorded_total: 1200,
+      total_tokens: 1200,
       not_recorded: ['system_prompt', 'tool_schemas'],
-      turns_read: 2,
       turns: 2,
       truncated: false,
     },
-  };
+  });
 }
+
+/** The conversation with `latest` as its fourth request. */
+const endingWith = (latest: Partial<ContextPointApi>) =>
+  view([point(0), point(1), point(2), point(3, latest)]);
+
+/** `count` requests, ten in each run. */
+const longView = (count: number) =>
+  view(Array.from({ length: count }, (_, i) => point(i, { turn_no: 1 + Math.floor(i / 10) })));
 
 /** The conversation's reported totals, as `useThreadStats` reads them. */
 const STATS = threadStats({
@@ -109,79 +99,39 @@ const STATS = threadStats({
   output_tokens_per_second: 20,
 });
 
-const TIMING: ThreadTimingApi = {
+const TIMING = threadTiming({
   active_ms: 10_000,
-  totals: {
-    reasoning: 0,
-    text: 0,
-    toolarg: 0,
-    tools: 4000,
-    unsplit: 6000,
-  },
+  totals: { reasoning: 0, text: 0, toolarg: 0, tools: 4000, unsplit: 6000 },
   executions: 2,
   tool_calls: 3,
-  tool_calls_unpaired: 1,
-  blocks: {},
+  untimed_tool_calls: 1,
   segments: [
     { kind: 'unsplit', start_ms: 0, end_ms: 4000 },
     { kind: 'tools', start_ms: 4000, end_ms: 8000 },
     { kind: 'unsplit', start_ms: 8000, end_ms: 10_000 },
   ],
-  segments_merged: false,
-};
+});
 
-function composition(eventId: number): RequestCompositionApi {
-  const request = view().requests.find((p) => p.event_id === eventId)!;
-  const n = request.index + 1;
-  return {
+/** The prompt, and what a tool printed for each request so far. */
+function composition(
+  spanId: string,
+  fields: Parameters<typeof requestComposition>[2] = {},
+): RequestCompositionApi {
+  const request = view().requests.find((one) => one.span_id === spanId)!;
+  const results = Array.from({ length: request.index + 1 }, (_, i) =>
+    compositionEntry({
+      name: `Read ${i}`,
+      span_id: `1:${20 + i}`,
+      position: i + 1,
+      tokens: 100,
+      preview: `result ${i}`,
+    }),
+  );
+  return requestComposition(
     request,
-    runtime: 'codex',
-    native: null,
-    native_relation: null,
-    native_status: 'not_offered',
-    prefix: null,
-    platform: [],
-    reconstructed: {
-      categories: [
-        { key: 'user_messages', entries: 1, chars: 8, tokens: 6, truncated_entries: 0 },
-        { key: 'tool_results', entries: n, chars: 400 * n, tokens: 100 * n, truncated_entries: 0 },
-      ],
-      entries: [
-        {
-          category: 'user_messages',
-          label: 'prompt',
-          event_id: null,
-          job_id: 'j',
-          turn_no: 1,
-          chars: 8,
-          tokens: 6,
-          preview: 'hello',
-          truncated: false,
-        },
-        ...Array.from({ length: n }, (_, i) => ({
-          category: 'tool_results',
-          label: `Read ${i}`,
-          event_id: 900 + i,
-          job_id: 'j',
-          turn_no: 1,
-          chars: 400,
-          tokens: 100,
-          preview: `result ${i}`,
-          truncated: false,
-        })),
-      ],
-      entries_omitted: 0,
-      boundary: null,
-      excluded: {
-        compacted: 0,
-        superseded_attempts: 0,
-        subagent: 0,
-        this_request_output: 0,
-      },
-      copied_turns: 0,
-      events_capped: false,
-    },
-  };
+    [promptEntry({ tokens: 6, preview: 'hello' }), ...results],
+    fields,
+  );
 }
 
 /** The request meter's measurement: a 1K system prompt and 2K of tool schemas. */
@@ -275,21 +225,23 @@ beforeEach(() => {
   vi.mocked(getThreadContextDna).mockImplementation(async (_job, from, to) => ({
     requests: Array.from({ length: to - from + 1 }, (_, i) => ({
       index: from + i,
-      event_id: 100 + from + i,
+      span_id: `1:${from + i}`,
       items: [
-        ['p1', 'user', 100],
+        ['j1', 'user', 100],
         ...Array.from(
           { length: from + i + 1 },
-          (_, k) => [`e${k}`, 'tool_results', 200] as [string, string, number],
+          (_, k): DnaBandsApi['requests'][number]['items'][number] => [
+            `1:${20 + k}:output`,
+            'tool_results',
+            200,
+          ],
         ),
       ],
       folded_tokens: 0,
     })),
-    events_capped: false,
+    texts_capped: false,
   }));
-  vi.mocked(getRequestComposition).mockImplementation(async (_job, eventId) =>
-    composition(eventId),
-  );
+  vi.mocked(getRequestComposition).mockImplementation(async (_job, spanId) => composition(spanId));
 });
 
 afterEach(() => {
@@ -303,13 +255,13 @@ describe('ContextDashboard', () => {
     show();
     const timing = card('Timing stats');
     expect(await within(timing).findByText('Tool runs')).toBeInTheDocument();
-    expect(notesOf(timing)).toHaveTextContent('1 call had no result and no time.');
+    expect(notesOf(timing)).toHaveTextContent('1 call has no recorded length.');
     expect(
       within(timing).getByText('2 executions · 3 tool calls · 1 without a time'),
     ).toBeInTheDocument();
     expect(getThreadContextTiming).toHaveBeenCalledTimes(1);
     expect(within(timing).getByText('Tool runs').closest('li')!.title).toMatch(
-      /The Trajectory’s Using tools has the sandbox’s own times of the same calls/,
+      /^Time tool calls ran, as the sandbox measured them, or else from each call to its result/,
     );
   });
 
@@ -327,7 +279,9 @@ describe('ContextDashboard', () => {
     const overhead = within(timing).getByText('Start-up and wrap-up').closest('li')!;
     expect(overhead).toHaveTextContent('2s');
     expect(overhead).toHaveTextContent('17%');
-    expect(overhead.title).toMatch(/^Each run’s time before its first recorded event/);
+    expect(overhead.title).toMatch(
+      /^Each run’s time before the first thing it recorded and after the last/,
+    );
     expect(within(timing).getByText('Tool runs').closest('li')).toHaveTextContent('33%');
     expect(within(timing).queryByText('10s')).not.toBeInTheDocument();
     expect(within(timing).queryByText(/active/i)).not.toBeInTheDocument();
@@ -376,7 +330,7 @@ describe('ContextDashboard', () => {
     expect(within(tokens).queryByText('6K')).not.toBeInTheDocument();
   });
 
-  it('offers duration once a request joins a measured latency', async () => {
+  it('offers duration once a request has a time', async () => {
     show();
     const trend = card('Context trend');
     openAdvanced(trend);
@@ -399,37 +353,35 @@ describe('ContextDashboard', () => {
   });
 
   it('drops a composition reply for a request no longer selected', async () => {
-    const pending = new Map<number, (value: RequestCompositionApi) => void>();
+    const pending = new Map<string, (value: RequestCompositionApi) => void>();
     vi.mocked(getRequestComposition).mockImplementation(
-      (_job, eventId) => new Promise((resolve) => pending.set(eventId, resolve)),
+      (_job, spanId) => new Promise((resolve) => pending.set(spanId, resolve)),
     );
     show();
     const browser = card('Context browser');
     fireEvent.keyDown(screen.getByRole('group', { name: /Context chart\. Columns: 4\./ }), {
       key: 'ArrowLeft',
     });
-    await vi.waitFor(() => expect(pending.has(102)).toBe(true));
-    await act(async () => pending.get(103)?.(composition(103)));
+    await vi.waitFor(() => expect(pending.has('2:3')).toBe(true));
+    await act(async () => pending.get('2:4')?.(composition('2:4')));
     expect(within(browser).queryByText('406')).not.toBeInTheDocument();
-    await act(async () => pending.get(102)?.(composition(102)));
+    await act(async () => pending.get('2:3')?.(composition('2:3')));
     expect(within(browser).queryByText('306')).toBeInTheDocument();
   });
 
   it('draws the window card and the browser from one read and one ledger of the request', async () => {
-    vi.mocked(getRequestComposition).mockImplementation(async (_job, eventId) => ({
-      ...composition(eventId),
-      prefix: PREFIX,
-      platform: [{ key: 'skill', tokens: 50 }],
-    }));
+    vi.mocked(getRequestComposition).mockImplementation(async (_job, spanId) =>
+      composition(spanId, { prefix: PREFIX, platform: [{ key: 'skill', tokens: 50 }] }),
+    );
     show();
     const latest = card('What the agent sees now');
     const browser = card('Context browser');
     const sentence = '3.5K';
     expect(await within(latest).findByText(sentence)).toBeInTheDocument();
     expect(within(browser).getByText(sentence)).toBeInTheDocument();
-    expect(vi.mocked(getRequestComposition).mock.calls.filter(([, id]) => id === 103)).toHaveLength(
-      1,
-    );
+    expect(
+      vi.mocked(getRequestComposition).mock.calls.filter(([, id]) => id === '2:4'),
+    ).toHaveLength(1);
     // The bar's key names the largest parts; the browser lists every one.
     for (const label of ['System prompt', 'Tool schemas', 'Tool results']) {
       expect(within(latest).getByText(label)).toBeInTheDocument();
@@ -446,10 +398,9 @@ describe('ContextDashboard', () => {
   it('reads the newest turn’s request again with each read of the view', async () => {
     // The request meter's measurement reaches the attempt after its requests are listed.
     let measured = false;
-    vi.mocked(getRequestComposition).mockImplementation(async (_job, eventId) => ({
-      ...composition(eventId),
-      prefix: measured ? PREFIX : null,
-    }));
+    vi.mocked(getRequestComposition).mockImplementation(async (_job, spanId) =>
+      composition(spanId, { prefix: measured ? PREFIX : null }),
+    );
     const { rerender } = show();
     expect(await within(card('What the agent sees now')).findByText('406')).toBeInTheDocument();
     expect(within(card('Context browser')).getAllByText('not recorded')).toHaveLength(2);
@@ -467,16 +418,16 @@ describe('ContextDashboard', () => {
 
   it('keeps an earlier turn’s request through a new read of the view, but never a missing one', async () => {
     let stored = false;
-    vi.mocked(getRequestComposition).mockImplementation(async (_job, eventId) =>
-      eventId === 101 && !stored ? null : composition(eventId),
+    vi.mocked(getRequestComposition).mockImplementation(async (_job, spanId) =>
+      spanId === '1:2' && !stored ? null : composition(spanId),
     );
-    const reads = (eventId: number) =>
-      vi.mocked(getRequestComposition).mock.calls.filter(([, id]) => id === eventId).length;
+    const reads = (spanId: string) =>
+      vi.mocked(getRequestComposition).mock.calls.filter(([, id]) => id === spanId).length;
     const { rerender } = show();
     const chart = () => screen.getByRole('group', { name: /Context chart\. Columns: 4\./ });
     fireEvent.keyDown(chart(), { key: 'ArrowLeft' });
     fireEvent.keyDown(chart(), { key: 'ArrowLeft' });
-    // Request 2, of run 1, before its events could be read.
+    // Request 2, of run 1, before its records could be read.
     expect(
       await within(card('Selected request')).findByText(
         'No recorded composition for this request.',
@@ -488,7 +439,7 @@ describe('ContextDashboard', () => {
     fireEvent.keyDown(chart(), { key: 'ArrowLeft' });
     expect(await within(card('Selected request')).findByText('206')).toBeInTheDocument();
 
-    const before = [reads(100), reads(101)];
+    const before = [reads('1:1'), reads('1:2')];
     await act(async () => {
       rerender(
         <LocaleProvider>
@@ -496,7 +447,7 @@ describe('ContextDashboard', () => {
         </LocaleProvider>,
       );
     });
-    expect([reads(100), reads(101)]).toEqual(before);
+    expect([reads('1:1'), reads('1:2')]).toEqual(before);
     expect(within(card('Selected request')).getByText('206')).toBeVisible();
   });
 
@@ -510,22 +461,11 @@ describe('ContextDashboard', () => {
   });
 
   it('gives a read with nothing recorded the browser’s sentence, not a missing read’s', async () => {
-    vi.mocked(getRequestComposition).mockImplementation(async (_job, eventId) => {
-      const read = composition(eventId);
-      return {
-        ...read,
-        reconstructed: {
-          ...read.reconstructed,
-          categories: read.reconstructed.categories.map((category) => ({
-            ...category,
-            entries: 0,
-            chars: 0,
-            tokens: 0,
-          })),
-          entries: [],
-        },
-      };
-    });
+    vi.mocked(getRequestComposition).mockImplementation(async () =>
+      requestComposition(point(3), [], {
+        reconstructed: { categories: [compositionCategory('user', 0, 0)] },
+      }),
+    );
     show();
     const latest = card('What the agent sees now');
     const sentence = '0';
@@ -553,13 +493,10 @@ describe('ContextDashboard', () => {
   });
 
   it('says when the size was not reported, and still shows the window and the parts', async () => {
-    const data = view();
-    const unsized = { prompt_tokens: null, cache_read_tokens: null, delta_tokens: null };
-    const latest = { ...data.requests[3], ...unsized, context_window: 200_000 };
-    data.requests[3] = latest;
-    data.latest = { ...data.latest!, point: latest };
-    data.peak = data.requests[2];
-    vi.mocked(getRequestComposition).mockResolvedValue({ ...composition(103), request: latest });
+    const data = endingWith({ prompt_tokens: null, cache_read_tokens: null });
+    vi.mocked(getRequestComposition).mockResolvedValue(
+      composition('2:4', { request: data.requests[3] }),
+    );
     show({ data });
     const now = card('What the agent sees now');
     expect(within(now).getByText('Size not reported')).toBeInTheDocument();
@@ -639,18 +576,11 @@ describe('ContextDashboard', () => {
   });
 
   it('keeps the exact request while the chart highlights its turn column', async () => {
-    const data = view();
     // 130 turns of two requests each, so the default window (last 120) hides
     // the early turns.
-    data.requests = Array.from({ length: 260 }, (_, i) =>
-      point(i, {
-        turn_no: 1 + Math.floor(i / 2),
-        job_id: `t${1 + Math.floor(i / 2)}`,
-        attempt_id: 1 + Math.floor(i / 2),
-        event_id: 100 + i,
-      }),
+    const data = view(
+      Array.from({ length: 260 }, (_, i) => point(i, { turn_no: 1 + Math.floor(i / 2) })),
     );
-    data.latest = { ...data.latest!, point: data.requests[259] };
     function Jump() {
       const [selected, setSelected] = useState<number | null>(null);
       return (
@@ -738,15 +668,7 @@ describe('ContextDashboard', () => {
   });
 
   it('replaces the browsing window with the whole conversation, and puts the window back', () => {
-    const data = view();
-    data.requests = Array.from({ length: 130 }, (_, i) =>
-      point(i, {
-        turn_no: 1 + Math.floor(i / 10),
-        event_id: 100 + i,
-      }),
-    );
-    data.latest = { ...data.latest!, point: data.requests[129] };
-    show({ data });
+    show({ data: longView(130) });
     const trend = card('Context trend');
     expect(within(trend).queryByRole('button', { name: 'Earlier' })).not.toBeInTheDocument();
     expect(within(trend).queryByRole('button', { name: 'Later' })).not.toBeInTheDocument();
@@ -799,36 +721,19 @@ describe('ContextDashboard', () => {
   });
 
   it('keeps the saved range through repeated refreshes and mode changes after an append', () => {
-    const points = (count: number) =>
-      Array.from({ length: count }, (_, i) =>
-        point(i, { turn_no: 1 + Math.floor(i / 10), event_id: 100 + i }),
-      );
-    const first = view();
-    first.requests = points(130);
-    first.latest = { ...first.latest!, point: first.requests[129] };
-    // A refresh rebuilds equal data as fresh objects without changing which request is selected.
-    const refreshed = view();
-    refreshed.requests = points(135);
-    refreshed.latest = { ...refreshed.latest!, point: refreshed.requests[134] };
-    const refreshedAgain = view();
-    refreshedAgain.requests = points(135);
-    refreshedAgain.latest = { ...refreshedAgain.latest!, point: refreshedAgain.requests[134] };
-    const { rerender } = render(
-      <LocaleProvider>
-        <Harness data={first} />
-      </LocaleProvider>,
-    );
+    const { rerender } = show({ data: longView(130) });
     const trend = card('Context trend');
     fireEvent.click(within(trend).getByRole('button', { name: 'Overview' }));
     rerender(
       <LocaleProvider>
-        <Harness data={refreshed} />
+        <Harness data={longView(135)} />
       </LocaleProvider>,
     );
     expect(within(trend).getByText('Showing 1–135 of 135')).toBeInTheDocument();
+    // A refresh rebuilds equal data as fresh objects without changing which request is selected.
     rerender(
       <LocaleProvider>
-        <Harness data={refreshedAgain} />
+        <Harness data={longView(135)} />
       </LocaleProvider>,
     );
     openAdvanced(trend);
@@ -838,27 +743,13 @@ describe('ContextDashboard', () => {
   });
 
   it('translates, but does not move, the saved range on a granularity change after append', () => {
-    const points = (count: number) =>
-      Array.from({ length: count }, (_, i) =>
-        point(i, { turn_no: 1 + Math.floor(i / 10), event_id: 100 + i }),
-      );
-    const first = view();
-    first.requests = points(130);
-    first.latest = { ...first.latest!, point: first.requests[129] };
-    const grown = view();
-    grown.requests = points(135);
-    grown.latest = { ...grown.latest!, point: grown.requests[134] };
-    const { rerender } = render(
-      <LocaleProvider>
-        <Harness data={first} />
-      </LocaleProvider>,
-    );
+    const { rerender } = show({ data: longView(130) });
     const trend = card('Context trend');
     expect(within(trend).getByText('Showing 11–130 of 130')).toBeInTheDocument();
     fireEvent.click(within(trend).getByRole('button', { name: 'Overview' }));
     rerender(
       <LocaleProvider>
-        <Harness data={grown} />
+        <Harness data={longView(135)} />
       </LocaleProvider>,
     );
     // No request was picked: the append only advanced the default latest one.
@@ -889,11 +780,7 @@ describe('ContextDashboard', () => {
   });
 
   it('restores the range around a request selected outside the trend while Overview is on', async () => {
-    const data = view();
-    data.requests = Array.from({ length: 130 }, (_, i) =>
-      point(i, { turn_no: 1 + Math.floor(i / 10), event_id: 100 + i }),
-    );
-    data.latest = { ...data.latest!, point: data.requests[129] };
+    const data = longView(130);
     function Jump() {
       const [selected, setSelected] = useState<number | null>(null);
       return (
@@ -1014,11 +901,7 @@ describe('ContextDashboard', () => {
   });
 
   it('says what the next request sends under the latest request, and warns from 70% of the window', async () => {
-    const data = view();
-    const nearlyFull = point(3, { prompt_tokens: 150_000 });
-    data.requests = [...data.requests.slice(0, 3), nearlyFull];
-    data.latest = { ...data.latest!, point: nearlyFull };
-    show({ data });
+    show({ data: endingWith({ prompt_tokens: 150_000 }) });
     const latest = card('What the agent sees now');
     // The conversation may not continue, so both notes say what follows if it does.
     expect(within(latest).getByText(NEAR_FULL)).toHaveTextContent(/^75%/);
@@ -1040,19 +923,12 @@ describe('ContextDashboard', () => {
   });
 
   it('warns from exactly 70% of the window, and not just under it', () => {
-    const at = (prompt_tokens: number) => {
-      const data = view();
-      const latest = point(3, { prompt_tokens });
-      data.requests = [...data.requests.slice(0, 3), latest];
-      data.latest = { ...data.latest!, point: latest };
-      return data;
-    };
     // 140K of 200K is the threshold itself.
-    show({ data: at(140_000) });
+    show({ data: endingWith({ prompt_tokens: 140_000 }) });
     expect(screen.getByText(NEAR_FULL)).toHaveTextContent(/^70%/);
     cleanup();
     // One token under it rounds to 70% but is below the share: no warning.
-    show({ data: at(139_999) });
+    show({ data: endingWith({ prompt_tokens: 139_999 }) });
     expect(screen.queryByText(NEAR_FULL)).not.toBeInTheDocument();
     expect(notesOf(card('What the agent sees now'))).toHaveTextContent('Next request.');
   });
@@ -1062,18 +938,11 @@ describe('ContextDashboard', () => {
     expect(notesOf(card('What the agent sees now'))).toHaveTextContent('Next request.');
     expect(screen.queryByText(NEAR_FULL)).not.toBeInTheDocument();
     cleanup();
-    const unknown = view();
-    const noWindow = point(3, { prompt_tokens: 150_000, context_window: null });
-    unknown.requests = [...unknown.requests.slice(0, 3), noWindow];
-    unknown.latest = { ...unknown.latest!, point: noWindow };
-    show({ data: unknown });
+    show({ data: endingWith({ prompt_tokens: 150_000, context_window: null }) });
     expect(screen.queryByText(NEAR_FULL)).not.toBeInTheDocument();
     cleanup();
-    const compacted = view();
-    const full = point(3, { prompt_tokens: 190_000 });
-    compacted.requests = [...compacted.requests.slice(0, 3), full];
-    compacted.latest = { ...compacted.latest!, point: full, compacted_after: true };
-    show({ data: compacted });
+    const compacted = endingWith({ prompt_tokens: 190_000 });
+    show({ data: { ...compacted, latest: { ...compacted.latest!, compacted_after: true } } });
     const latest = card('Last request before the compaction');
     expect(notesOf(latest)).toHaveTextContent(/compacted the context after this request/);
     expect(notesOf(latest)).not.toHaveTextContent('Next request.');
@@ -1090,20 +959,10 @@ describe('ContextDashboard', () => {
     expect(within(browser).getByText('The text is not stored.')).toBeInTheDocument();
     expect(notesOf(browser)).toHaveTextContent(/nothing measured it for these runs/);
     cleanup();
-    const prefix: MeasuredPrefixApi = {
-      system_chars: 6800,
-      system_tokens: 1700,
-      system_parts: 1,
-      tool_count: 3,
-      tool_tokens: 2000,
-      tools: [],
-      tools_omitted: 0,
-      other_prefixes: 0,
-    };
-    vi.mocked(getRequestComposition).mockImplementation(async (_job, eventId) => ({
-      ...composition(eventId),
-      prefix,
-    }));
+    const prefix = { ...PREFIX, system_chars: 6800, system_tokens: 1700 };
+    vi.mocked(getRequestComposition).mockImplementation(async (_job, spanId) =>
+      composition(spanId, { prefix }),
+    );
     show();
     browser = card('Context browser');
     row = await within(browser).findByRole('button', { name: /System prompt/ });

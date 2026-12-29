@@ -45,10 +45,6 @@ export const contextEn = english({
   'contextInsights.notObserved': 'No request sizes recorded',
   'contextInsights.turns': 'Runs in range: {count}',
   'contextInsights.lastTurn': 'last {when}',
-  'contextInsights.partlyProfiled': 'Attempts read so far: {profiled} of {attempts}',
-  'contextInsights.pending': 'Attempts still to read: {count}. Numbers and order can change.',
-  'contextInsights.pendingCapped':
-    'Attempts still to read: more than {count}. Numbers and order can change.',
   'contextInsights.empty': 'No task has runs in this range.',
   'contextInsights.deleted':
     'Runs in deleted tasks, counted in the usage above but not listed: {count}.',
@@ -97,8 +93,6 @@ export const contextEn = english({
   'context.trigger.overflow': 'On overflow',
   'context.trigger.unknown': 'Trigger not reported',
   'context.compactionObserved': 'Requests observed around it: {before} → {after}',
-  'context.compactionUnknownOutcome':
-    'Stored before outcomes were recorded: whether it finished is not known.',
   'context.change.afterCompaction': 'after a compaction',
   'context.empty': 'No model request sizes are recorded for this task.',
 } as const);

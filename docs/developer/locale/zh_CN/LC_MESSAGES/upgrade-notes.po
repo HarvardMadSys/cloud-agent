@@ -2137,6 +2137,22 @@ msgid "`0196_record_notes_index` indexes the notes in `agent_records`, which a p
 msgstr "`0196_record_notes_index` 为 `agent_records` 中的 note 建立索引，对话页面按 span 查找它们。它不修改任何行。索引以 `CONCURRENTLY` 方式建立：记录可以继续写入，建立过程会等待已在运行的事务结束。如果中途被打断，请重新应用该修订：它会删除无效的索引并重新建立。被替换的控制平面可以在此修订上运行，降级会删除该索引。"
 
 #: ../developer/upgrade-notes.md
+msgid "The Context view reads the trajectories"
+msgstr "Context 视图读取轨迹"
+
+#: ../developer/upgrade-notes.md
+msgid "`0197_context_totals` adds the sizes of texts to `agent_spans` and what each attempt's requests carried to `agent_attempt_totals`. It waits at most five seconds for each table, and it marks the newest record of every attempt, so that the worker converts the attempts again, the newest first. The control plane being replaced serves on it. The downgrade drops the columns."
+msgstr "`0197_context_totals` 在 `agent_spans` 中加入文本的长度，在 `agent_attempt_totals` 中加入每个 attempt 的请求携带了什么。它等待每张表的锁最多五秒，并标记每个 attempt 最新的记录，让 worker 重新转换这些 attempt，从最新的开始。被替换的控制平面可以在该修订上继续提供服务。降级会删除这些列。"
+
+#: ../developer/upgrade-notes.md
+msgid "Until the worker has come to an attempt, its texts count for nothing in Context and in Context insights. The sizes that its model reported are there at once. `agent_attempt_context_profiles` is no longer read or written, and a later revision drops it. The addresses of a request and of a carried text have changed, so pages that are open during the update have to be loaded again before they show either."
+msgstr "在 worker 处理到某个 attempt 之前，它的文本在 Context 和“上下文洞察”中不计入任何数字；它的模型报告的大小则立即可见。`agent_attempt_context_profiles` 不再读取，也不再写入，之后的一个修订会删除它。请求和所携带文本的地址已经改变，所以更新期间打开着的页面要重新加载后才能显示它们。"
+
+#: ../developer/upgrade-notes.md
+msgid "Some figures of earlier turns change. A model request is one answer of the agent, so a report that was repeated no longer counts as a second request, and an answer that was cut before its size was told is not counted. A request's own answer is no longer among what it carried. The time of a request goes up to the start of the next one."
+msgstr "较早轮次的一些数字会改变。一次模型请求对应智能体的一次回答，所以重复的报告不再算作第二次请求，在报告大小之前就中断的回答也不计入。请求自己的回答不再算在它所携带的内容中。一次请求的时间算到下一次请求开始为止。"
+
+#: ../developer/upgrade-notes.md
 msgid "Token counts and times come from the trajectories"
 msgstr "token 计数和时间来自轨迹"
 

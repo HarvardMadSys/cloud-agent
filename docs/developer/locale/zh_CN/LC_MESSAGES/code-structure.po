@@ -559,8 +559,8 @@ msgid "`context/`"
 msgstr ""
 
 #: ../developer/code-structure.md
-msgid "A conversation's context: its profile, timing, events, insights and views"
-msgstr "对话的上下文：概况、耗时、事件、洞察和视图"
+msgid "A conversation's context: its requests, timing, events, insights and views"
+msgstr "对话的上下文：请求、耗时、事件、洞察和视图"
 
 #: ../developer/code-structure.md
 msgid "`crypto/`"

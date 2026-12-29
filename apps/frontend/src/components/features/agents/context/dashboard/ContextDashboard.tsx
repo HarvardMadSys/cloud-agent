@@ -111,7 +111,7 @@ export function ContextDashboard({
   const highlight = useCrossHighlight(linked);
   const totals = (
     <div className={layout === 'narrow' ? 'grid gap-8' : `${PAIR} gap-y-8`}>
-      <TokenStats tokens={view.tokens} stats={stats} status={statsStatus} footer={runUsage} />
+      <TokenStats recorded={view.recorded} stats={stats} status={statsStatus} footer={runUsage} />
       <TimingStats timing={timing} loading={loading} />
     </div>
   );

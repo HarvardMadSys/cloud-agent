@@ -2299,8 +2299,8 @@ msgid "Each count stands on the answer that it was reported for, or on the whole
 msgstr "每个计数记在它所对应的回答上；如果智能体只统计整个 attempt，则记在整个 attempt 上。它们都在该 attempt 的 [span](database-schema.md) 中。一个 attempt 的 span 的合计在结束该 attempt 的同一个事务中存入 `agent_attempt_totals`。正在运行或缺少这一行的 attempt 在读取时求和。重复的报告只计一次，重试的 attempt 算作它自己的报告，Fork 复制过来的历史不会重复计算。没有报告任何数据的轮次显示为待定，之后显示为不可用，永远不会显示为零。"
 
 #: ../developer/operations.md
-msgid "The control plane builds the context profile behind Context insights within about 15 seconds of an attempt's end, so that opening the page does not wait for it. After a release that changes how it is made, it builds the profiles again, the newest attempts first and up to 10,000 events in 15 seconds. Context insights opened before that is done fills in as it asks again."
-msgstr "控制平面会在一个 attempt 结束后约 15 秒内生成“上下文洞察”所用的上下文概况，因此打开页面时无需等待它。如果某个版本改变了它的生成方式，部署后控制平面会重新生成这些概况，从最新的 attempt 开始，每 15 秒最多读取 10,000 个事件。在此完成之前打开的“上下文洞察”会在页面再次请求时逐步补全。"
+msgid "Context insights reads the same tables. What an attempt's requests carried is among its totals, so no step is needed before the page can be opened."
+msgstr "“上下文洞察”读取同样的表。attempt 的各次请求携带了什么也在它的合计中，所以打开页面之前不需要任何其他步骤。"
 
 #: ../developer/operations.md
 msgid "Agent"

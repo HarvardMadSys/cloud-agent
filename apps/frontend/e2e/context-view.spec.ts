@@ -241,7 +241,7 @@ test.describe('on a phone', () => {
     await section.getByRole('button', { name: 'Previous request' }).tap();
     await expect(section).toContainText(`Request ${LATEST - 1} · run`);
     await section.getByRole('button', { name: /smaller parts/ }).tap();
-    await expect(section.getByRole('button', { name: /^Compaction summary/ })).toBeVisible();
+    await expect(section.getByRole('button', { name: /^Compaction summary\s*\d/ })).toBeVisible();
     expect(await sideways()).toBeLessThanOrEqual(0);
   });
 

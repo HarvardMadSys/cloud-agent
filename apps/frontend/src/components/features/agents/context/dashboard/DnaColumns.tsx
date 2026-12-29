@@ -1,6 +1,6 @@
 'use client';
 
-// Each request drawn as the stored items it carried, one band per item. Adapted from bowenliang123/
+// Each request drawn as the items it carried, one band per item. Adapted from bowenliang123/
 // dsh-context `trendDnaBars.tsx` (Apache-2.0, commit 32982aa6aa2c70fbda6b81281de98a72ea625001).
 
 import { memo } from 'react';

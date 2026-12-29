@@ -88,8 +88,7 @@ function readingOf(
   const own = latest?.point.index === point.index ? latest : null;
   const window = windowOf(point);
   const share = window && own && !own.compacted_after ? (point.prompt_tokens ?? 0) / window : 0;
-  // Null when the request has no stored event to read it at.
-  const read = point.event_id === null ? null : composition.value;
+  const read = composition.value;
   const ledger = read ? requestLedger(read) : null;
   const partsOf = read && composition.loading ? read.request : point;
   return {
@@ -203,11 +202,7 @@ export function WindowCard({
       }
     >
       <Observed observed={point.prompt_tokens} window={reading.window} />
-      <Parts
-        reading={reading}
-        state={trackState(point.event_id === null ? null : composition)}
-        onPart={onPart}
-      />
+      <Parts reading={reading} state={trackState(composition)} onPart={onPart} />
       <Caption reading={reading} />
     </DashCard>
   );
@@ -273,9 +268,9 @@ function Caption({ reading }: { reading: Reading }) {
 }
 
 /** What stands for the parts when there is no ledger: reading, failed, or nothing to read. */
-function trackState(composition: LoadedComposition | null): TranslationKey {
-  if (composition?.loading) return 'contextRequest.loading';
-  if (composition?.error) return 'contextRequest.error';
+function trackState({ loading, error }: LoadedComposition): TranslationKey {
+  if (loading) return 'contextRequest.loading';
+  if (error) return 'contextRequest.error';
   return 'dashboard.window.noRecorded';
 }
 
@@ -372,7 +367,7 @@ function Parts({
   }
   const estimate = formatTokens(coverage?.estimate ?? 0);
   let name = t('dashboard.window.parts');
-  if (partsOf.event_id !== point.event_id) {
+  if (partsOf.span_id !== point.span_id) {
     const index = (partsOf.index + 1).toLocaleString(locale);
     name = t('dashboard.window.partsOf', { index, turn: partsOf.turn_no });
   }

@@ -1405,21 +1405,9 @@ msgstr ""
 "**High**，用实心八边形代替 **Nearly full**，其余内容在它的名称里。宽度不到 22rem 时（例如 320px "
 "的手机），页头不显示读数，使标题保持可读。"
 
-#: ../developer/web-app.md:764
-msgid ""
-"Some endpoints report no input size, or count it as 0. No request has an "
-"empty input, so the size is then unknown: the meter says **Not "
-"reported**, beside the window where one is known, and the Context tab and"
-" the insights in Settings say the same. An endpoint translated from chat "
-"completions counts the input only as an answer ends. Until then the meter"
-" keeps the size of the request before it. It also keeps that size after a"
-" record that is no request: Codex's own estimate of the context after "
-"compacting, or an error message that Claude Code wrote itself."
-msgstr ""
-"有些端点不报告输入的大小，或者把它计为 0。任何请求的输入都不会是空的，所以这时大小是未知的：读数显示 **Not "
-"reported**，已知窗口时在旁边显示窗口，Context 标签页和设置中的上下文统计也同样说明。由 chat completions "
-"转换而来的端点要到回答结束时才给出输入的计数，在此之前读数保留上一次请求的大小。遇到不是请求的记录时，读数也保留这个大小：Codex "
-"在压缩之后自己给出的上下文估计，或 Claude Code 自己写出的错误消息。"
+#: ../developer/web-app.md
+msgid "Some endpoints report no input size, or count it as 0. No request has an empty input, so the size is then unknown. The Context tab and Context insights say **Not reported** for such a request, and the meter keeps the size of the one before it. The meter itself says **Not reported**, beside the window where one is known, only while no request of the conversation has a size. An endpoint translated from chat completions counts the input only as an answer ends, so until then the size of the request before it stays too."
+msgstr "有些端点不报告输入的大小，或者把它计为 0。任何请求的输入都不会是空的，所以这时大小是未知的。Context 标签页和上下文洞察把这样的请求写作 **Not reported**，读数则保留它之前那次请求的大小。只有当对话中没有任何一次请求有大小时，读数本身才显示 **Not reported**，已知窗口时在旁边显示窗口。由 chat completions 转换而来的端点要到回答结束时才给出输入的计数，所以在此之前读数也保留上一次请求的大小。"
 
 #: ../developer/web-app.md:772
 msgid ""
@@ -1438,8 +1426,8 @@ msgstr ""
 "时没有读数，例如页头保持一行并收窄到 72rem 时。"
 
 #: ../developer/web-app.md
-msgid "The meter reads the usage in the trajectory the page already holds and streams (`latestRequest.ts`), so it follows the run with no request of its own. It stays empty until the whole trajectory has been read once, also when a read of it failed part-way. It does not read the Context tab's endpoint, which derives a running attempt's profile again on every read. The two follow the same rules for each agent, so a change to `context_profile.py`'s reading of usage also belongs in `latestRequest.ts`."
-msgstr "读数取自页面已经持有并持续接收的轨迹中的用量（`latestRequest.ts`），所以它随运行更新，不另外发请求。在完整读取过一次轨迹之前它保持为空，读取中途失败时也一样。它不读取 Context 标签页的端点，因为那个端点每次读取都会重新推导正在运行的 attempt 的 profile。两者对每种 agent 遵循相同的规则，所以修改 `context_profile.py` 读取用量的方式时，也要修改 `latestRequest.ts`。"
+msgid "The meter reads the usage in the trajectory the page already holds and streams (`latestRequest.ts`), so it follows the run with no request of its own. It stays empty until the whole trajectory has been read once, also when a read of it failed part-way. It does not read the Context tab's endpoint. The two find the latest request, its window and the compactions after it by the same rule, so a change to `storage/_sql/context_steps.py` can also belong in `latestRequest.ts`."
+msgstr "读数取自页面已经持有并持续接收的轨迹中的用量（`latestRequest.ts`），所以它随运行更新，不另外发请求。在完整读取过一次轨迹之前它保持为空，读取中途失败时也一样。它不读取 Context 标签页的端点。两者按相同的规则找出最近一次请求、它的窗口和它之后的压缩，所以修改 `storage/_sql/context_steps.py` 时，可能也要修改 `latestRequest.ts`。"
 
 #: ../developer/web-app.md:788
 msgid "The width of Chat"
@@ -3178,33 +3166,9 @@ msgstr ""
 msgid "Conversation numbers"
 msgstr "对话中的数字"
 
-#: ../developer/web-app.md:1710
-msgid ""
-"The composer's status line shows two numbers for the whole task after the"
-" to-dos, such as `Elapsed 3m 44s · 12 tool calls`, and they open the "
-"Context tab, which has the rest. No turn's own line repeats them. The "
-"status line stays on one line: with the workspace open beside the chat it"
-" is cut short, not wrapped. It keeps that line's height while it has "
-"nothing to show. A screen narrower than 640 px, such as a phone, does not"
-" show the numbers, because the composer's controls already take more rows"
-" there. The Trajectory tab shows the elapsed time on every screen as "
-"**Elapsed**, and lists each tool call; Context's Timing stats shows it "
-"over its share bar. A run's length has this one number wherever these "
-"tabs show it. A number shown in more than one place comes from one "
-"function, and two numbers that measure different things have different "
-"names. Each number's hover text, from "
-"[`metrics.ts`](../../apps/frontend/src/lib/i18n/dictionaries/metrics.ts),"
-" says what it counts and names the other view's number where the two "
-"differ:"
-msgstr ""
-"输入框的状态行在待办之后显示整个任务的两个数字，例如 `Elapsed 3m 44s · 12 tool calls`，点击会打开 Context"
-" "
-"标签页，其余数字都在那里。各轮自己的那一行不再重复它们。状态行始终只占一行：聊天旁边打开工作区时，它会被截短，不会换行。没有内容可显示时，它也保留这一行的高度。在宽度小于"
-" 640 px 的屏幕上（例如手机），这两个数字不显示，因为输入框的控件在那里已经占了更多行。Trajectory "
-"标签页在任何屏幕上都把耗时显示为 **Elapsed**，并列出每一次工具调用；Context 的 Timing stats "
-"把它显示在占比条上方。在这些标签页中，一次运行的时长只有这一个数字。同一个数字出现在多处时都出自同一个函数；含义不同的两个数字名称也不同。每个数字的悬停提示来自"
-" "
-"[`metrics.ts`](../../apps/frontend/src/lib/i18n/dictionaries/metrics.ts)，说明它计算的是什么；两个视图的数字不同时，还会说出另一个视图的那个数字："
+#: ../developer/web-app.md
+msgid "The composer's status line shows two numbers for the whole task after the to-dos, such as `Elapsed 3m 44s · 12 tool calls`, and they open the Context tab, which has the rest. No turn's own line repeats them. The status line stays on one line: with the workspace open beside the chat it is cut short, not wrapped. It keeps that line's height while it has nothing to show. A screen narrower than 640 px, such as a phone, does not show the numbers, because the composer's controls already take more rows there. The Trajectory tab shows the elapsed time on every screen as **Elapsed**, and lists each tool call; Context's Timing stats shows it over its share bar. A run's length has this one number wherever these tabs show it. A number shown in more than one place comes from one function, and two numbers that measure different things have different names. Each number's hover text, from [`metrics.ts`](../../apps/frontend/src/lib/i18n/dictionaries/metrics.ts), says what it counts:"
+msgstr "输入框的状态行在待办之后显示整个任务的两个数字，例如 `Elapsed 3m 44s · 12 tool calls`，点击会打开 Context 标签页，其余数字都在那里。各轮自己的那一行不再重复它们。状态行始终只占一行：聊天旁边打开工作区时，它会被截短，不会换行。没有内容可显示时，它也保留这一行的高度。在宽度小于 640 px 的屏幕上（例如手机），这两个数字不显示，因为输入框的控件在那里已经占了更多行。Trajectory 标签页在任何屏幕上都把耗时显示为 **Elapsed**，并列出每一次工具调用；Context 的 Timing stats 把它显示在占比条上方。在这些标签页中，一次运行的时长只有这一个数字。同一个数字出现在多处时都出自同一个函数；含义不同的两个数字名称也不同。每个数字的悬停提示来自 [`metrics.ts`](../../apps/frontend/src/lib/i18n/dictionaries/metrics.ts)，说明它计算的是什么："
 
 #: ../developer/web-app.md
 msgid "Number"
@@ -3277,22 +3241,8 @@ msgid "The share bar and the strip of Timing stats in Context"
 msgstr "Context 中 Timing stats 的占比条和时间条"
 
 #: ../developer/web-app.md
-msgid ""
-"Each execution's first recorded event to its last, divided by `GET "
-"…/thread/context/timing` into tool runs, thinking, answers, tool "
-"arguments and model + harness. **Start-up and wrap-up** is the rest of "
-"the elapsed time. It is drawn only when every turn is loaded, every "
-"attempt has ended and has its length, and the elapsed time is longer than"
-" the spans; only then does the bar add up to the total over it. Otherwise"
-" the bar is the spans alone, and on a partly loaded page the total's "
-"tooltip says that runs are left out. The strip draws the recorded spans "
-"in order; its axis marks no end, since its length is not the elapsed "
-"time."
-msgstr ""
-"每次执行从第一个记录的事件到最后一个事件的时间，由 `GET …/thread/context/timing` "
-"分为工具运行、思考、回答、工具参数以及模型与运行框架。**Start-up and wrap-up** "
-"是耗时中余下的部分。只有在每一轮都已加载、每个 attempt "
-"都已结束且有时长，并且耗时长于这些时段时才画出它；只有这时占比条加起来才等于它上方的总数。否则占比条只包含这些时段，在只加载了部分内容的页面上，总数的悬停提示会说明有运行没有计入。时间条按顺序画出记录的时段；它的坐标轴不标终点，因为时间条的长度不是耗时。"
+msgid "Each attempt's first recorded span to the end of its last, divided by `GET …/thread/context/timing` into tool runs, thinking, answers, tool arguments and model + harness. **Start-up and wrap-up** is the rest of the elapsed time. It is drawn only when every turn is loaded, every attempt has ended and has its length, and the elapsed time is longer than the spans; only then does the bar add up to the total over it. Otherwise the bar is the spans alone, and on a partly loaded page the total's tooltip says that runs are left out. The strip draws the recorded spans in order; its axis marks no end, since its length is not the elapsed time."
+msgstr "每个 attempt 从第一个记录的 span 开始到最后一个 span 结束的时间，由 `GET …/thread/context/timing` 分为工具运行、思考、回答、工具参数以及模型与运行框架。**Start-up and wrap-up** 是耗时中余下的部分。只有在每一轮都已加载、每个 attempt 都已结束且有时长，并且耗时长于这些时段时才画出它；只有这时占比条加起来才等于它上方的总数。否则占比条只包含这些时段，在只加载了部分内容的页面上，总数的悬停提示会说明有运行没有计入。时间条按顺序画出记录的时段；它的坐标轴不标终点，因为时间条的长度不是耗时。"
 
 #: ../developer/web-app.md
 msgid "Tool runs"
@@ -3303,14 +3253,8 @@ msgid "Timing stats in Context"
 msgstr "Context 中的 Timing stats"
 
 #: ../developer/web-app.md
-msgid ""
-"Each call to its result as the platform received them, outside model "
-"requests, overlapping calls once. It times the same calls as **Using "
-"tools** from the stored events, so the two can differ by a few seconds of"
-" delivery."
-msgstr ""
-"从每次调用到其结果，以平台收到的时间为准，扣除与模型请求重叠的部分，重叠的调用只算一次。它根据存储的事件为 **Using tools** "
-"计量的同一批调用计时，所以两者可能因传递延迟相差几秒。"
+msgid "The times of the tool calls, overlapping calls once, from the same spans as **Using tools**."
+msgstr "工具调用的时间，重叠的调用只算一次，与 **Using tools** 出自相同的 span。"
 
 #: ../developer/web-app.md ../developer/web-app.md:2485
 msgid "Tool calls"
@@ -3411,21 +3355,8 @@ msgid "The parts under **What the agent sees now** and the Context browser"
 msgstr "**What the agent sees now** 下的各部分和 Context browser"
 
 #: ../developer/web-app.md
-#, python-brace-format
-msgid ""
-"One read of `GET …/thread/context/requests/{event_id}` and one ledger of "
-"it, `requestLedger`: the system prompt and tool schemas the request meter"
-" measured, the text the platform added around the runs' prompts "
-"(`platform`), and the stored items by category. Both cards show the same "
-"total, and each category has the size the trend's hover gives it for that"
-" request. A part nothing measured is named as not recorded. A request of "
-"the newest turn is read again with each read of the view, because its "
-"measured prefix can arrive after it is listed; one with nothing to read "
-"yet is read again when it is shown again."
-msgstr ""
-"对 `GET …/thread/context/requests/{event_id}` 的一次读取，以及据此得出的一份账目 "
-"`requestLedger`：请求计量器测得的系统提示词和工具 "
-"schema、平台在运行的提示词外加上的文字（`platform`），以及按类别列出的存储条目。两张卡片显示同一个总数，每个类别的大小与趋势图悬停提示中这次请求的数字相同。没有测量过的部分标为未记录。最新一轮中的请求会随视图的每次读取重新读取，因为它测得的前缀可能在请求列出之后才到；还没有可读内容的请求会在再次显示时重新读取。"
+msgid "One read of `GET …/thread/context/requests/{span_id}` and one ledger of it, `requestLedger`: the system prompt and tool schemas the request meter measured, the text the platform added around the runs' prompts (`platform`), and the recorded texts by category. Both cards show the same total, and each category has the size the trend's hover gives it for that request. A part nothing measured is named as not recorded. A request of the newest turn is read again with each read of the view, because its measured prefix can arrive after it is listed; one with nothing to read yet is read again when it is shown again."
+msgstr "对 `GET …/thread/context/requests/{span_id}` 的一次读取，以及据此得出的一份账目 `requestLedger`：请求计量器测得的系统提示词和工具 schema、平台在运行的提示词外加上的文字（`platform`），以及按类别列出的已记录文字。两张卡片显示同一个总数，每个类别的大小与趋势图悬停提示中这次请求的数字相同。没有测量过的部分标为未记录。最新一轮中的请求会随视图的每次读取重新读取，因为它测得的前缀可能在请求列出之后才到；还没有可读内容的请求会在再次显示时重新读取。"
 
 #: ../developer/web-app.md
 msgid "Token counts are written by `formatTokens` in [`metricFormat.ts`](../../apps/frontend/src/lib/metricFormat.ts): uppercase K, M and B, and at most one decimal (`523.3K`, `5.8M`). An estimate is written the same way: no number carries an approximation or lower-bound sign. Durations are written by `formatDuration` in the same file, the size of a file by `formatFileSize`, memory and disk in Admin by `formatBinaryBytes`, and other counts by `compactCount`. The tool-call count is taken from the trajectory the page holds, and follows a running turn."
@@ -3670,15 +3601,13 @@ msgstr ""
 "order** 按发送顺序画出每个存储的条目，**Largest items** 列出占用空间最多的五个条目，不分类别。工具定义那一行的 "
 "**Tool permissions** 打开任务的逐工具 Allow 和 Deny 设置；已归档的任务和会话丢失的任务不提供它。"
 
-#: ../developer/web-app.md:1872
-msgid ""
-"The **System prompt** row opens to say what is known about the prompt: "
-"its size and number of parts where the request meter measured it, or why "
-"nothing did. The platform records only the size, never the text, so the "
-"row cannot show the text."
-msgstr ""
-"**System prompt** "
-"行展开后说明对这个提示所知道的内容：请求计量测到它时给出大小和分段数，没有测到时说明原因。平台只记录大小，从不记录文本，所以这一行无法显示文本。"
+#: ../developer/web-app.md
+msgid "The **System prompt** row opens to say what is known about the prompt: its size and number of parts where the request meter measured it, or why nothing did. The platform records only the size, never the text, so the row cannot show the text."
+msgstr "**System prompt** 行展开后说明对这个提示所知道的内容：请求计量测到它时给出大小和分段数，没有测到时说明原因。平台只记录大小，从不记录文本，所以这一行无法显示文本。"
+
+#: ../developer/web-app.md
+msgid "A request, an item of a request and a context event each open their own step in the Trajectory, which they name by its span (`openContextPoint`). A run's prompt opens its run, and so does what the platform added to a prompt, which the Trajectory does not list (`turnSteps.ts`)."
+msgstr "请求、请求中的条目和上下文事件各自通过 span 打开 Trajectory 中自己的步骤（`openContextPoint`）。运行的提示词打开它所在的运行；平台加到提示词中的内容也是如此，因为 Trajectory 不列出它们（`turnSteps.ts`）。"
 
 #: ../developer/web-app.md:1876
 msgid ""
@@ -6356,4 +6285,3 @@ msgstr ""
 "Watch PR and merge 以所有者的身份通过 GitHub 中继工作，使用 git 和 `gh api` REST "
 "调用，所以所有者需要一个有权推送到该仓库的 GitHub 账号。中继拒绝 GraphQL，因此 agent "
 "会请所有者把草稿标记为就绪，并且从不合并草稿。"
-

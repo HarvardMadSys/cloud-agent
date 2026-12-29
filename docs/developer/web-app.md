@@ -775,12 +775,12 @@ full**, and the rest is in its name. Below 22rem, as on a 320px phone, the
 header has no meter, so the title stays readable.
 
 Some endpoints report no input size, or count it as 0. No request has an empty
-input, so the size is then unknown: the meter says **Not reported**, beside the
-window where one is known, and the Context tab and the insights in Settings say
-the same. An endpoint translated from chat completions counts the input only as
-an answer ends. Until then the meter keeps the size of the request before it. It
-also keeps that size after a record that is no request: Codex's own estimate of
-the context after compacting, or an error message that Claude Code wrote itself.
+input, so the size is then unknown. The Context tab and Context insights say
+**Not reported** for such a request, and the meter keeps the size of the one
+before it. The meter itself says **Not reported**, beside the window where one is
+known, only while no request of the conversation has a size. An endpoint
+translated from chat completions counts the input only as an answer ends, so
+until then the size of the request before it stays too.
 
 Where the header is one row, the meter shows what fits in the room the controls
 leave beside a title of 10rem, so it never sends the header to two rows. With
@@ -793,10 +793,10 @@ there is no meter.
 The meter reads the usage in the trajectory the page already holds and streams
 (`latestRequest.ts`), so it follows the run with no request of its own. It
 stays empty until the whole trajectory has been read once, also when a read of
-it failed part-way. It does not read the Context tab's endpoint, which derives
-a running attempt's profile again on every read. The two follow the same rules
-for each agent, so a change to `context_profile.py`'s reading of usage also
-belongs in `latestRequest.ts`.
+it failed part-way. It does not read the Context tab's endpoint. The two find
+the latest request, its window and the compactions after it by the same rule, so
+a change to `storage/_sql/context_steps.py` can also belong in
+`latestRequest.ts`.
 
 ### The width of Chat
 
@@ -1731,15 +1731,15 @@ number wherever these tabs show it. A number shown in more than one place
 comes from one function, and two numbers that measure different things have
 different names. Each number's hover text,
 from [`metrics.ts`](../../apps/frontend/src/lib/i18n/dictionaries/metrics.ts),
-says what it counts and names the other view's number where the two differ:
+says what it counts:
 
 | Number | Shown in | Source |
 |---|---|---|
 | Elapsed time | The composer's status line, **Elapsed** in the Trajectory, and the total of Timing stats in Context | Each attempt's start to its end, summed by `attemptTotal` over the attempts of the trajectory (`attemptTimings.ts`), or over the turn's row while its attempts are not read. It covers the turns the page has loaded. A running attempt counts from the start its turn's row records to now, once a second, in both places from one value (`liveAttempts.ts`), and the Trajectory marks it with a pulsing dot. Its tooltip says that runs are left out while an attempt whose row records no start has not ended, or while the steps include a turn the page has not loaded. **Measurements** in a run's details splits each attempt's own time. |
 | Using tools, other work | The parts of **Elapsed** in the Trajectory, and each attempt's time split under **Measurements** in a run's details | The times of the tool calls (`tool_time_ms`), overlapping calls once: as the sandbox measured them, or for a call it did not measure, as the host read them from the agent's output. Other work is the elapsed time minus it. The Trajectory's card draws the two as shares of one bar under **Elapsed**; its folded strip names them in the tooltip of **Elapsed**. What a total leaves out, what `—` means, and that some tool calls are timed from messages, is in each number's tooltip. |
 | Call to result, Duration | A tool call's row in the Trajectory, and its details | **Duration** is the tool's own run as the sandbox hooks measured it, and is the one a row shows. **Call to result** is the time from the call to its result as the host read them from the agent's output, and stands beside **Duration** in the details. For a call without that measurement, **Duration** in the details is the call to its result, and the row's tooltip names it so. |
-| Timing stats slices | The share bar and the strip of Timing stats in Context | Each execution's first recorded event to its last, divided by `GET …/thread/context/timing` into tool runs, thinking, answers, tool arguments and model + harness. **Start-up and wrap-up** is the rest of the elapsed time. It is drawn only when every turn is loaded, every attempt has ended and has its length, and the elapsed time is longer than the spans; only then does the bar add up to the total over it. Otherwise the bar is the spans alone, and on a partly loaded page the total's tooltip says that runs are left out. The strip draws the recorded spans in order; its axis marks no end, since its length is not the elapsed time. |
-| Tool runs | Timing stats in Context | Each call to its result as the platform received them, outside model requests, overlapping calls once. It times the same calls as **Using tools** from the stored events, so the two can differ by a few seconds of delivery. |
+| Timing stats slices | The share bar and the strip of Timing stats in Context | Each attempt's first recorded span to the end of its last, divided by `GET …/thread/context/timing` into tool runs, thinking, answers, tool arguments and model + harness. **Start-up and wrap-up** is the rest of the elapsed time. It is drawn only when every turn is loaded, every attempt has ended and has its length, and the elapsed time is longer than the spans; only then does the bar add up to the total over it. Otherwise the bar is the spans alone, and on a partly loaded page the total's tooltip says that runs are left out. The strip draws the recorded spans in order; its axis marks no end, since its length is not the elapsed time. |
+| Tool runs | Timing stats in Context | The times of the tool calls, overlapping calls once, from the same spans as **Using tools**. |
 | Tool calls | The composer's status line | The tool calls of the trajectory, from every turn, loaded or not. A call is one span on every runtime, so the count means the same for each. |
 | Steps | The step count in the Trajectory | One for each prompt, answer and tool call, and for each event that `eventStep.ts` counts. A runtime that does not tell its answers apart makes one step for each text and each thought, so the same work can give different counts on different runtimes. Each step is on one of the overview's lanes, **User**, **Assistant**, **Tools** or **Other**. The rows listed without a number, such as **Sandbox setup**, are not steps and are not in this count (see [The platform's records in the Trajectory](#the-platforms-records-in-the-trajectory)). They are not model requests. The tool-call count is lower than **Tools** when the Tools lane holds diffs or results whose call is not known. |
 | Model requests | The figures under **What the agent sees now** | The main agent's requests, with the subagents' given apart. |
@@ -1747,7 +1747,7 @@ says what it counts and names the other view's number where the two differ:
 | Reported tokens, cache hit, output speed | Token stats in Context, **Reported** (the default) | `GET …/thread/stats`, which adds up what the latest run's **Run N usage** line in Context shows of one run (see [Usage](operations.md#usage)). Token stats splits the input into uncached input, cache reads and cache writes. |
 | Input tokens | **Run N usage** in Context, the Usage tab of a run's details, and the **Usage** page | Cache reads and cache writes included: `prompt_tokens`, read by `reportedInput`. An agent whose counters do not say whether its input includes the cache has no input tokens; the Usage tab shows its own count as **Input, as the agent counted it**. |
 | Estimated tokens | Token stats in Context, **Estimated**, and the Context browser | Stored text priced from its characters. A turn a Fork copied counts in neither the totals nor a request's composition: its text belongs to the conversation it was copied from. |
-| A request's composition | The parts under **What the agent sees now** and the Context browser | One read of `GET …/thread/context/requests/{event_id}` and one ledger of it, `requestLedger`: the system prompt and tool schemas the request meter measured, the text the platform added around the runs' prompts (`platform`), and the stored items by category. Both cards show the same total, and each category has the size the trend's hover gives it for that request. A part nothing measured is named as not recorded. A request of the newest turn is read again with each read of the view, because its measured prefix can arrive after it is listed; one with nothing to read yet is read again when it is shown again. |
+| A request's composition | The parts under **What the agent sees now** and the Context browser | One read of `GET …/thread/context/requests/{span_id}` and one ledger of it, `requestLedger`: the system prompt and tool schemas the request meter measured, the text the platform added around the runs' prompts (`platform`), and the recorded texts by category. Both cards show the same total, and each category has the size the trend's hover gives it for that request. A part nothing measured is named as not recorded. A request of the newest turn is read again with each read of the view, because its measured prefix can arrive after it is listed; one with nothing to read yet is read again when it is shown again. |
 
 Token counts are written by `formatTokens` in
 [`metricFormat.ts`](../../apps/frontend/src/lib/metricFormat.ts): uppercase K,
@@ -1880,6 +1880,11 @@ whose session is lost do not offer it.
 The **System prompt** row opens to say what is known about the prompt: its size and number of parts where the request meter
 measured it, or why nothing did. The platform records only the size, never the
 text, so the row cannot show the text.
+
+A request, an item of a request and a context event each open their own step in
+the Trajectory, which they name by its span (`openContextPoint`). A run's prompt
+opens its run, and so does what the platform added to a prompt, which the
+Trajectory does not list (`turnSteps.ts`).
 
 Sources: [`TrendControls.tsx`](../../apps/frontend/src/components/features/agents/context/dashboard/TrendControls.tsx),
 [`WindowCard.tsx`](../../apps/frontend/src/components/features/agents/context/dashboard/WindowCard.tsx),

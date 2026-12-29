@@ -1,8 +1,10 @@
 // @vitest-environment jsdom
-import { answerQueue } from '@/test/jobDetailPage';
+import { answerQueue, did } from '@/test/jobDetailPage';
 import { commandsPage } from '@/test/contextCalls';
 import { displayJob } from '@/test/displayJob';
 import { jobUsage } from '@/test/responses';
+import { contextPoint, threadContext } from '@/test/threadContext';
+import { answer, text } from '@/test/trajectories';
 import '@testing-library/jest-dom/vitest';
 
 import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
@@ -13,7 +15,6 @@ import {
   getAgentJobUsage,
   getAgentThreadContext,
   getThreadContextCommands,
-  type ThreadContextApi,
 } from '@/lib/api/agents';
 import { submitThreadMessage } from '@/lib/api/pendingMessages';
 import { JobDetail } from './JobDetail';
@@ -30,54 +31,13 @@ function job(id: string, threadId: string): AgentJob {
   });
 }
 
-/** A conversation's view whose largest request names the conversation. */
-function contextOf(threadId: string, peak: number): ThreadContextApi {
-  const point = {
-    index: 0,
-    job_id: `job-${threadId}`,
-    turn_no: 1,
-    attempt_id: 1,
-    seq: 1,
-    event_id: 9,
-    at: '2026-10-29T10:00:00Z',
-    prompt_tokens: peak,
-    cache_read_tokens: null,
-    cache_write_tokens: null,
-    uncached_input_tokens: null,
-    output_tokens: 5,
-    context_window: null,
-    model: null,
-    delta_tokens: null,
-    after_compaction: false,
-    categories: null,
-    step_ms: null,
-    usage_id: null,
-  };
-  return {
-    thread_id: 't1',
-    generated_at: '2026-10-29T12:00:00Z',
-    latest: { point, compacted_after: false, turn_active: false },
-    peak: point,
-    turns: [],
-    requests: [point],
-    compactions: [],
-    coverage: {
-      attempts_observed: 1,
-      main_requests: 1,
-      subagent_requests: 0,
-    },
-    category_keys: [],
-    tokens: null,
-    events: [],
-    event_counts: { injection: 0, compaction: 0, prune: 0, model_switch: 0, mode: 0 },
-    events_omitted: 0,
-    event_capabilities: [],
-  };
-}
+/** A conversation whose only request took `size` tokens. */
+const contextOf = (size: number) =>
+  threadContext({ requests: [contextPoint(0, { prompt_tokens: size })] });
 
 beforeEach(() => {
   vi.mocked(getAgentThreadContext).mockImplementation(async (jobId: string) =>
-    jobId === 'job-b' ? contextOf('thread-b', 8_765) : contextOf('thread-a', 4_321),
+    jobId === 'job-b' ? contextOf(8_765) : contextOf(4_321),
   );
 });
 
@@ -178,6 +138,21 @@ it.each([
   fireEvent.click(contextView());
   expect(await screen.findAllByText('4.3K')).not.toHaveLength(0);
   expect(getAgentThreadContext).toHaveBeenCalledTimes(1);
+});
+
+it('opens the step of the request on the trend, by the span that answered it', async () => {
+  const answers = [...answer(1, [text('First answer.')]), ...answer(3, [text('Second answer.')])];
+  vi.mocked(getAgentThreadContext).mockResolvedValue(
+    threadContext({ requests: [contextPoint(0, { job_id: 'job-a', span_id: '1:3' })] }),
+  );
+  render(<JobDetail {...did(job('job-a', 'thread-a'), answers)} />);
+  fireEvent.click(contextView());
+  const request = await screen.findByRole('group', { name: 'Request details' });
+  fireEvent.click(within(request).getByRole('button', { name: 'Open step' }));
+  const details = await screen.findByRole('region', { name: 'Step details' });
+  expect(await within(details).findAllByText('Second answer.')).not.toHaveLength(0);
+  expect(details).not.toHaveTextContent('First answer.');
+  expect(contextView()).not.toHaveAttribute('aria-current');
 });
 
 it('reads nothing for the other tabs', async () => {

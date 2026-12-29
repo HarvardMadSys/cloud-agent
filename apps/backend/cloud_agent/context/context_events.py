@@ -281,7 +281,7 @@ def _first_index(turn: ConversationTurn, requests: Requests) -> int:
     """The index of the first request that is not of an earlier turn, or one past the last."""
     if not turn.attempts:
         return requests.indices.stop
-    return max(requests.conversation.first_request(turn.attempts[0].id), requests.indices.start)
+    return requests.conversation.first_request(turn.attempts[0].id)
 
 
 def _size(requests: Requests, index: int) -> int | None:

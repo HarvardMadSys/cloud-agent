@@ -1232,8 +1232,8 @@ msgid "`agent_spans`"
 msgstr ""
 
 #: ../developer/database-schema.md
-msgid "What the records of one span add up to: one answer, text, tool call, request or process of an attempt, with its kind, name, times, state and facts. `opened` and `ended` name its records in the log, which has its text."
-msgstr "一个 span 的各条记录合成的结果：attempt 中的一次回答、一段文本、一次工具调用、一次请求或一个进程，包括它的类型、名称、时间、状态和各项事实（fact）。`opened` 和 `ended` 指出它在日志中的记录，其文本保存在日志中。"
+msgid "What the records of one span add up to: one answer, text, tool call, request or process of an attempt, with its kind, name, times, state and facts. `opened` and `ended` name its records in the log, which has its text. How long its input and output are stands beside them, in characters and in estimated tokens."
+msgstr "一个 span 的各条记录合成的结果：attempt 中的一次回答、一段文本、一次工具调用、一次请求或一个进程，包括它的类型、名称、时间、状态和各项事实（fact）。`opened` 和 `ended` 指出它在日志中的记录，其文本保存在日志中。旁边还记着它的输入和输出有多长，以字符数和估算的 token 数表示。"
 
 #: ../developer/database-schema.md
 msgid "`agent_attempt_resources`"
@@ -1274,10 +1274,8 @@ msgid "`agent_attempt_context_profiles`"
 msgstr ""
 
 #: ../developer/database-schema.md
-msgid ""
-"An attempt's context use for the conversation's Context view: requests, "
-"peak and latest prompt tokens, the context window and compactions."
-msgstr "attempt 的上下文使用情况，供对话的 Context 视图使用：请求数、峰值和最新的提示词 token 数、上下文窗口以及压缩次数。"
+msgid "An attempt's context use as earlier releases added it up. No longer read or written."
+msgstr "较早版本对一次 attempt 的上下文使用情况所做的汇总。不再读取，也不再写入。"
 
 #: ../developer/database-schema.md
 msgid "`agent_attempt_thread_stats`"
@@ -1292,8 +1290,8 @@ msgid "`agent_attempt_totals`"
 msgstr ""
 
 #: ../developer/database-schema.md
-msgid "What the spans of an attempt that is over add up to: its tool calls, times and reported tokens. An attempt without a row is added up as it is read, with the same result."
-msgstr "一次已经结束的 attempt 的各个 span 的合计：工具调用、时间和报告的 token。没有对应行的 attempt 在读取时求和，结果相同。"
+msgid "What the spans of an attempt that is over add up to: its tool calls, times and reported tokens, how many model requests its agents made and how large they were, and the estimated tokens of its texts by category. An attempt without a row is added up as it is read, with the same result."
+msgstr "一次已经结束的 attempt 的各个 span 的合计：工具调用、时间和报告的 token，它的智能体发出了多少次模型请求、这些请求有多大，以及它的文本按类别估算的 token 数。没有对应行的 attempt 在读取时求和，结果相同。"
 
 #: ../developer/database-schema.md
 msgid "`0195_attempt_totals.py`"

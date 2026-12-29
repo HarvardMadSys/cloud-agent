@@ -8,8 +8,8 @@ import { box, configure, emitRecords, messageBox, pill, streaming, taskHeader } 
 import { expect, test } from './network-change';
 import { answer, at, attempt, call, happened, tells, type Part } from './turns';
 
-/** The answer to a request of `tokens`. An endpoint that does not say its size reports 0. */
-const requestOf = (tokens: number) =>
+/** The answer to a request of `tokens`, or to one whose size the endpoint did not report. */
+const requestOf = (tokens?: number) =>
   answer({ prompt_tokens: tokens, context_window: 200_000, output_tokens: 1 });
 
 const PREFIX = happened('request_prefix', {
@@ -90,8 +90,26 @@ for (const { width, rows, shows } of [
     await streaming(request);
     await expect(header).toHaveAttribute('data-rows', rows);
     const before = [await box(header), await box(title), await box(pill(page))];
+    const staysInPlace = async () => {
+      await expect(header).toHaveAttribute('data-rows', rows);
+      expect([await box(header), await box(title), await box(pill(page))]).toEqual(before);
+      const place = await box(meter(page));
+      expect(place.x).toBeGreaterThanOrEqual(before[1].x + before[1].width);
+      expect(place.x + place.width).toBeLessThanOrEqual(before[2].x);
+    };
 
-    let no = 1;
+    // No request has a size yet: a dash where the words do not fit.
+    await emitRecords(request, [tells(2, requestOf())]);
+    await expect(meter(page)).toHaveAccessibleName(
+      'Latest request: size not reported, in a 200K token window',
+    );
+    const words = meter(page).getByText('Not reported');
+    await expect(words).toBeVisible({ visible: shows !== 'share' });
+    await expect(meter(page).getByText('—')).toBeVisible({ visible: shows === 'share' });
+    await expect(meter(page).getByText('/ 200K')).toBeVisible({ visible: shows === 'all' });
+    await staysInPlace();
+
+    let no = 2;
     for (const [tokens, share, word] of [
       [38_800, '19%', null],
       [148_000, '74%', 'High'],
@@ -110,26 +128,8 @@ for (const { width, rows, shows } of [
         await expect(meter(page).getByText(word)).toBeVisible({ visible: shows === 'all' });
         await expect(meter(page).locator('svg')).toBeVisible({ visible: shows !== 'all' });
       }
-      await expect(header).toHaveAttribute('data-rows', rows);
-      expect([await box(header), await box(title), await box(pill(page))]).toEqual(before);
-      const place = await box(meter(page));
-      expect(place.x).toBeGreaterThanOrEqual(before[1].x + before[1].width);
-      expect(place.x + place.width).toBeLessThanOrEqual(before[2].x);
+      await staysInPlace();
     }
-
-    // A request whose size was not reported: a dash where the words do not fit.
-    await emitRecords(request, [tells(no + 1, requestOf(0))]);
-    await expect(meter(page)).toHaveAccessibleName(
-      'Latest request: size not reported, in a 200K token window',
-    );
-    const words = meter(page).getByText('Not reported');
-    await expect(words).toBeVisible({ visible: shows !== 'share' });
-    await expect(meter(page).getByText('—')).toBeVisible({ visible: shows === 'share' });
-    await expect(meter(page).getByText('/ 200K')).toBeVisible({ visible: shows === 'all' });
-    expect([await box(header), await box(title), await box(pill(page))]).toEqual(before);
-    const place = await box(meter(page));
-    expect(place.x).toBeGreaterThanOrEqual(before[1].x + before[1].width);
-    expect(place.x + place.width).toBeLessThanOrEqual(before[2].x);
     expect(contextReads).toEqual([]);
   });
 }
