@@ -7,11 +7,48 @@ import 'server-only';
 import type { Dictionary } from './translate';
 import type { Locale } from './locales';
 import { NOT_FOUND_STRINGS } from './notFoundStrings.server';
+import { accountParityZhCN } from './dictionaries/accountParity.zh-CN';
+import { accountsZhCN } from './dictionaries/accounts.zh-CN';
+import { commonZhCN } from './dictionaries/common.zh-CN';
 import { landingZhCN } from './dictionaries/landing.zh-CN';
+import { providerSignInZhCN } from './dictionaries/providerSignIn.zh-CN';
+import { settingsNavigationZhCN } from './dictionaries/settingsNavigation.zh-CN';
 import { siteFooterZhCN } from './dictionaries/siteFooter.zh-CN';
+import { teamsZhCN } from './dictionaries/teams.zh-CN';
+
+/** What signing in, signing up and an invitation say, of dictionaries that hold much more. */
+const OPENING = [
+  'login.',
+  'phone.',
+  'providerSignIn.continue',
+  'providerSignIn.existingHint',
+  'providerSignIn.finishing',
+  'providerSignIn.leaving',
+  'providerSignIn.terms',
+  'security.back',
+  'security.title',
+  'signup.',
+  'teams.join.',
+  'teams.loading',
+];
+const opening = Object.fromEntries(
+  Object.entries({
+    ...accountParityZhCN,
+    ...providerSignInZhCN,
+    ...settingsNavigationZhCN,
+    ...teamsZhCN,
+  }).filter(([key]) => OPENING.some((start) => key.startsWith(start))),
+);
 
 const SIGNED_OUT_STRINGS: Record<Exclude<Locale, 'en'>, Partial<Dictionary>> = {
-  'zh-CN': { ...landingZhCN, ...siteFooterZhCN, ...NOT_FOUND_STRINGS['zh-CN'] },
+  'zh-CN': {
+    ...landingZhCN,
+    ...siteFooterZhCN,
+    ...commonZhCN,
+    ...accountsZhCN,
+    ...opening,
+    ...NOT_FOUND_STRINGS['zh-CN'],
+  },
 };
 
 /** Nothing for English, which comes with the code that says it. */
