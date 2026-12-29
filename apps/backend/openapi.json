@@ -78,6 +78,11 @@
       "AccountEntry": {
         "description": "One account as the administration page lists it.",
         "properties": {
+          "admin_by_setting": {
+            "default": false,
+            "title": "Admin By Setting",
+            "type": "boolean"
+          },
           "admin_note": {
             "anyOf": [
               {

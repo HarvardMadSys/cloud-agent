@@ -21,6 +21,7 @@ from cloud_agent.accounts.mail import AccountMail
 from cloud_agent.accounts.mail_retries import MailRetries
 from cloud_agent.accounts.passwords import HasherBusy
 from cloud_agent.accounts.policy import (
+    admin_emails,
     admin_notify_enabled,
     notify_recipients,
     require_email_verification,
@@ -69,6 +70,7 @@ from cloud_agent.domain.accounts import (
     IdentifierTaken,
     SelfDeleteRefused,
     WaitlistNotResubmittable,
+    kept_admin_by_list,
 )
 from cloud_agent.logging_utils import get_logger
 from cloud_agent.ports.accounts import BrowserFull
@@ -511,6 +513,7 @@ def account_entry(record: AccountRecord) -> AccountEntry:
         email_verified=record.email_verified,
         status=record.status,
         is_admin=record.is_admin,
+        admin_by_setting=record.is_admin and kept_admin_by_list(record, admin_emails()),
         waitlist=waitlist_entry(record),
         created_at=record.created_at,
         identity=account_identity(record),

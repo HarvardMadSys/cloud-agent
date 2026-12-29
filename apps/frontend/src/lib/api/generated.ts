@@ -21,6 +21,7 @@ export interface ApiSchemas {
   };
   /** One account as the administration page lists it. */
   AccountEntry: {
+    admin_by_setting?: boolean;
     admin_note?: string | null;
     created_at: string;
     deleted_at?: string | null;

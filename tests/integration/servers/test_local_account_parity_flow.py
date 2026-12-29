@@ -806,6 +806,13 @@ async def test_with_verification_off_a_listed_address_signed_up_by_anyone_stays_
         assert signed_in.json()["agent_access"]["permissions"] == []
 
 
+async def _administrators(http: AsyncClient) -> dict[str, bool]:
+    """Each administrator, and whether the setting makes it one."""
+    listed = await http.get("/v1/admin/accounts", params={"admin": True}, headers=_ADMIN)
+    assert listed.status_code == 200, listed.text
+    return {entry["id"]: entry["admin_by_setting"] for entry in listed.json()["accounts"]}
+
+
 async def test_a_listed_administrator_keeps_administration_until_its_address_leaves_the_list(
     env, monkeypatch
 ):
@@ -817,6 +824,7 @@ async def test_a_listed_administrator_keeps_administration_until_its_address_lea
         signed_in = await _login(http, "lead@example.edu")
         assert signed_in.status_code == 200, signed_in.text
         assert signed_in.json()["agent_access"]["permissions"] == ["agent.use", "agent.admin"]
+        assert await _administrators(http) == {lead: True}
         for action in ("revoke_admin", "revoke"):
             refused = await _admin(http, env, lead, action)
             assert refused.status_code == 409, refused.text
@@ -824,7 +832,9 @@ async def test_a_listed_administrator_keeps_administration_until_its_address_lea
             assert error["type"] == "listed_admin_address"
             assert "Remove the address from that list first" in error["message"]
         monkeypatch.setenv("AGENT_LOCAL_ADMIN_EMAILS", "")
+        assert await _administrators(http) == {lead: False}
         assert (await _admin(http, env, lead, "revoke_admin")).status_code == 200
+        assert await _administrators(http) == {}
         again = await _login(http, "lead@example.edu")
         assert again.json()["agent_access"]["permissions"] == ["agent.use"]
 

@@ -389,6 +389,8 @@ class AccountEntry(BaseModel):
     email_verified: bool
     status: Literal["active", "suspended", "deleted"]
     is_admin: bool
+    #: Its proven email is in ``accounts.admin_emails``, so it cannot be withdrawn here.
+    admin_by_setting: bool = False
     waitlist: WaitlistEntry
     created_at: datetime
     identity: AccountIdentity | None = None
