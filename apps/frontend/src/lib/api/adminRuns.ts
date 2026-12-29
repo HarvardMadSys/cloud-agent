@@ -44,6 +44,14 @@ export interface AdminRunFilters {
 
 export type AdminRunsPage = Omit<Sent<ApiSchemas['AdminRunList']>, 'runs'> & { runs: AdminRun[] };
 
+/** What the counts are held to: they tell every result. */
+export type AdminRunCountFilters = Omit<AdminRunFilters, 'state' | 'cursor' | 'limit'> & {
+  step_hours: number;
+};
+
+/** The turns of a window by when they were created; a step without any is left out. */
+export type AdminRunCounts = Sent<ApiSchemas['AdminRunCounts']>;
+
 export type AdminAttempt = Sent<ApiSchemas['AdminAttempt']>;
 
 /** Turn start to first recorded output, startup included; not TTFT. */
@@ -76,6 +84,13 @@ export function getAdminRuns(
   signal?: AbortSignal,
 ): Promise<AdminRunsPage> {
   return getJson(withQuery(RUNS, { ...filters }), signal);
+}
+
+export function getAdminRunCounts(
+  filters: AdminRunCountFilters,
+  signal?: AbortSignal,
+): Promise<AdminRunCounts> {
+  return getJson(withQuery(`${RUNS}/counts`, { ...filters }), signal);
 }
 
 export function getAdminRun(jobId: string, signal?: AbortSignal): Promise<AdminRunDetail> {

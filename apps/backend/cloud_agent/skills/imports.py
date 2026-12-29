@@ -17,6 +17,7 @@ import yaml
 from pydantic import ValidationError
 
 from cloud_agent.domain.source_control import REPO_PATTERN
+from cloud_agent.outbound.clients import AddressPolicy, outbound_client
 from cloud_agent.skills.models import SkillContent, SkillError, skill_max_bytes, skill_size_label
 from cloud_agent.source_control.github_app import GitHubAppError, read_repository_contents
 
@@ -151,8 +152,8 @@ async def fetch_github_skill(
                 max_response_bytes=max_bytes * 2 + 16384,
             )
         else:
-            async with httpx.AsyncClient(
-                timeout=15, follow_redirects=False, transport=transport, trust_env=False
+            async with outbound_client(
+                AddressPolicy.CODE_NAMED, timeout=15, transport=transport, trust_env=False
             ) as client:
                 body = await read_repository_contents(
                     client,

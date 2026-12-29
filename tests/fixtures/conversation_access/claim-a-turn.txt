@@ -1,0 +1,127 @@
+== all granted
+answer 200 with the environment
+turn human running
+github GET /repos/owner/name
+github GET /repos/owner/name/installation
+github POST /app/installations/11/access_tokens
+== account withdrawn
+answer 403 agent_access_denied: Agent access has not been granted for this account.
+turn human failed: Agent access has not been granted for this account.
+log agent_job_owner_access_withdrawn
+== account unknown
+answer 403 agent_access_denied: Agent access has not been granted for this account.
+turn human failed: Agent access has not been granted for this account.
+log agent_job_owner_access_withdrawn
+== account store silent
+answer 503 agent_access_unavailable: Could not confirm the owner's Agent access; the job has been returned to the queue and no attempt was spent.
+turn human queued, again in about 30 s
+log agent_local_directory_unavailable
+log agent_job_owner_access_unavailable
+== repository lost
+answer 403 repo_not_allowed: You have not connected 'owner/name' with access to push to it. Give the GitHub App access to that repository, or ask an operator to add it to this deployment's allowlist. If it was renamed or moved on GitHub, use its present name.
+turn human failed: You have not connected 'owner/name' with access to push to it. Give the GitHub App access to that repository, or ask an operator to add it to this deployment's allowlist. If it was renamed or moved on GitHub, use its present name.
+github GET /repos/owner/name/installation
+log agent_job_repo_not_allowed
+== repository renamed
+answer 403 repo_not_allowed: 'owner/name' is now 'owner/new-name' on GitHub. Start a new chat with 'owner/new-name'. A chat that started under the old name cannot continue, but its files, changes and terminals stay open.
+turn human failed: 'owner/name' is now 'owner/new-name' on GitHub. Start a new chat with 'owner/new-name'. A chat that started under the old name cannot continue, but its files, changes and terminals stay open.
+github GET /repos/owner/name/installation
+github GET /repositories/7
+github GET /repositories/7/installation
+log agent_job_repo_not_allowed
+== repository withheld
+answer 403 repo_not_allowed: 'owner' opens 'owner/name' only after its single sign-on. Sign in on GitHub and then connect GitHub again in Settings, under Integrations.
+turn human failed: 'owner' opens 'owner/name' only after its single sign-on. Sign in on GitHub and then connect GitHub again in Settings, under Integrations.
+github GET /repos/owner/name
+github GET /repos/owner/name/installation
+log agent_job_repo_not_allowed
+== GitHub to reconnect
+answer 403 repo_not_allowed: Reconnect GitHub to work on 'owner/name': repositories are now checked against your own GitHub access, which this connection cannot show.
+turn human failed: Reconnect GitHub to work on 'owner/name': repositories are now checked against your own GitHub access, which this connection cannot show.
+log agent_job_repo_not_allowed
+== GitHub silent
+answer 503 source_control_unavailable: Repository access is temporarily unavailable.
+turn human queued, again in about 30 s
+github GET /repos/owner/name/installation
+== connection store silent
+answer 503 source_control_unavailable: Repository access is temporarily unavailable.
+turn human queued, again in about 30 s
+== on the allowlist
+answer 200 with the environment
+turn human running
+github GET /repos/owner/name/installation
+github POST /app/installations/99/access_tokens
+== no App
+answer 403 repo_not_allowed: You have not connected 'owner/name' with access to push to it. Give the GitHub App access to that repository, or ask an operator to add it to this deployment's allowlist. If it was renamed or moved on GitHub, use its present name.
+turn human failed: You have not connected 'owner/name' with access to push to it. Give the GitHub App access to that repository, or ask an operator to add it to this deployment's allowlist. If it was renamed or moved on GitHub, use its present name.
+log agent_job_repo_not_allowed
+== team left
+answer 403 team_environment_revoked: This chat uses an environment of a team you are no longer a member of
+turn human failed: This chat uses an environment of a team you are no longer a member of
+github GET /repos/owner/name
+github GET /repos/owner/name/installation
+log agent_job_team_environment_revoked
+== environment store silent
+answer 503 claim_failed: This job's claim could not be prepared; it has been returned to the queue and no attempt was spent. (after 5 s)
+turn human queued, again in about 30 s
+github GET /repos/owner/name
+github GET /repos/owner/name/installation
+log agent_job_claim_failed
+== environment unreadable
+answer 503 Waiting for environment-capable host or available encryption
+turn human queued, again in about 30 s
+github GET /repos/owner/name
+github GET /repos/owner/name/installation
+== everything lost
+answer 403 agent_access_denied: Agent access has not been granted for this account.
+turn human failed: Agent access has not been granted for this account.
+log agent_job_owner_access_withdrawn
+== repository lost, account store silent
+answer 503 agent_access_unavailable: Could not confirm the owner's Agent access; the job has been returned to the queue and no attempt was spent.
+turn human queued, again in about 30 s
+log agent_local_directory_unavailable
+log agent_job_owner_access_unavailable
+== team left, GitHub silent
+answer 503 source_control_unavailable: Repository access is temporarily unavailable.
+turn human queued, again in about 30 s
+github GET /repos/owner/name/installation
+== no repository
+answer 200
+turn human running
+== project: all granted
+answer 200
+turn human running
+github GET /repos/owner/name
+github GET /repos/owner/name/installation
+github GET /repos/owner/second
+github GET /repos/owner/second/installation
+github POST /app/installations/11/access_tokens
+github POST /app/installations/11/access_tokens
+== project: one repository lost
+answer 403 repo_not_allowed: You have not connected 'owner/name' with access to push to it. Give the GitHub App access to that repository, or ask an operator to add it to this deployment's allowlist. If it was renamed or moved on GitHub, use its present name. To go on without it, remove it from the project 'Shop' and start a new chat there.
+turn human failed: You have not connected 'owner/name' with access to push to it. Give the GitHub App access to that repository, or ask an operator to add it to this deployment's allowlist. If it was renamed or moved on GitHub, use its present name. To go on without it, remove it from the project 'Shop' and start a new chat there.
+github GET /repos/owner/name/installation
+github GET /repos/owner/second
+github GET /repos/owner/second/installation
+log agent_job_repo_not_allowed
+== project: one repository renamed
+answer 403 repo_not_allowed: 'owner/name' is now 'owner/new-name' on GitHub. Edit the project 'Shop': replace 'owner/name' with 'owner/new-name', then start a new chat in it. A chat that started under the old name cannot continue, but its files, changes and terminals stay open.
+turn human failed: 'owner/name' is now 'owner/new-name' on GitHub. Edit the project 'Shop': replace 'owner/name' with 'owner/new-name', then start a new chat in it. A chat that started under the old name cannot continue, but its files, changes and terminals stay open.
+github GET /repos/owner/name/installation
+github GET /repos/owner/second
+github GET /repos/owner/second/installation
+github GET /repositories/7
+github GET /repositories/7/installation
+log agent_job_repo_not_allowed
+== project: one repository silent
+answer 503 source_control_unavailable: Repository access is temporarily unavailable.
+turn human queued, again in about 30 s
+github GET /repos/owner/name
+github GET /repos/owner/name/installation
+github GET /repos/owner/second/installation
+== project: one lost and one silent
+answer 403 repo_not_allowed: You have not connected 'owner/second' with access to push to it. Give the GitHub App access to that repository, or ask an operator to add it to this deployment's allowlist. If it was renamed or moved on GitHub, use its present name. To go on without it, remove it from the project 'Shop' and start a new chat there.
+turn human failed: You have not connected 'owner/second' with access to push to it. Give the GitHub App access to that repository, or ask an operator to add it to this deployment's allowlist. If it was renamed or moved on GitHub, use its present name. To go on without it, remove it from the project 'Shop' and start a new chat there.
+github GET /repos/owner/name/installation
+github GET /repos/owner/second/installation
+log agent_job_repo_not_allowed

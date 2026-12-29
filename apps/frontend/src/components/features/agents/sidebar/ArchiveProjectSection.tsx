@@ -4,6 +4,7 @@ import { DisclosureChevron } from '@/components/ui/DisclosureChevron';
 import Link from 'next/link';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { useLocale } from '@/components/providers';
+import { Button } from '@/components/ui/Button';
 import { cachedDateTimeFormat } from '@/lib/intlCache';
 import { Disclosing } from '@/components/ui/Disclosing';
 import { FolderIcon, TrashIcon } from '@/components/ui/icons';
@@ -121,18 +122,16 @@ function ArchivedRow({
         >
           <TrashIcon />
         </IconButton>
-        <button
-          type="button"
+        <Button
+          size="sm"
           aria-label={t('archive.unarchiveSession', { title: session.title })}
           data-focus={`unarchive:${session.thread_id}`}
-          aria-disabled={held}
-          onClick={() => {
-            if (!held) onUnarchive();
-          }}
-          className="ui-button ui-button-secondary ui-button-held shrink-0 text-[13px]"
+          held={held}
+          onClick={() => onUnarchive()}
+          className="shrink-0"
         >
           {unarchiving ? t('archive.unarchiving') : t('archive.unarchive')}
-        </button>
+        </Button>
       </div>
     </div>
   );

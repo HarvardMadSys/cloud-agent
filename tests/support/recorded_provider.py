@@ -61,7 +61,8 @@ class RecordedProvider:
 
         monkeypatch.setattr(check, "_system_resolve", public_address)
         monkeypatch.setattr(
-            check, "pinned_transport", lambda **_: httpx.MockTransport(self._list_models)
+            "cloud_agent.outbound.clients.pinned_transport",
+            lambda **_: httpx.MockTransport(self._list_models),
         )
         monkeypatch.setattr(check, "verify_model", self._check_model)
         return self

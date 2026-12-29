@@ -40,6 +40,7 @@ from cloud_agent.storage._sql.sandbox_transitions import (
     SETTLE_THREAD_SANDBOX_GROUP_SQL,
     SETTLE_THREAD_SANDBOX_MEMBERS_SQL,
 )
+from cloud_agent.storage._sql.turn_ledger import store_outcome
 from cloud_agent.storage.repositories.sandbox._common import SandboxRepositoryBase
 from cloud_agent_shared.host_settings import (
     DEFAULT_RESIDENT_SLOTS,
@@ -55,6 +56,7 @@ from cloud_agent_shared.interrupted_runs import RUN_INTERRUPTED_GUIDANCE
 
 if TYPE_CHECKING:
     from cloud_agent.domain.sandbox_group import ThreadSandboxRow
+    from cloud_agent.domain.turn_endings import SettledOutcome
 
 logger = logging.getLogger(__name__)
 
@@ -553,6 +555,7 @@ class MemberLifecycleMixin(SandboxRepositoryBase, SandboxRepository):
         idle_timeout_seconds: float,
         base_sha: str | None = None,
         prompt_lost: bool = False,
+        outcome: SettledOutcome | None = None,
     ) -> ThreadSandboxRow | None:
         native_session_id = (native_session_id or "").strip() or None
         async with self._pool.acquire() as conn, conn.transaction():
@@ -666,6 +669,8 @@ class MemberLifecycleMixin(SandboxRepositoryBase, SandboxRepository):
                 return None
             if not prompt_lost and not await _number_turn(conn, thread_id, job_id):
                 raise ValueError("shared workspace settlement has no native turn ordinal")
+            if outcome is not None:
+                await store_outcome(conn, job_id, outcome)
             if base_sha is None:
                 base_sha = await conn.fetchval(
                     "SELECT base_sha FROM agent_jobs WHERE id = $1",

@@ -27,6 +27,8 @@ class MemberSupervisor(SharedSupervisor):
         super().__init__(**stand_ins)
         self.failure: Exception | None = None
         self.login: KeptLoginCopy | None = LOGIN
+        #: Whether this host has no container of a sandbox that it is asked about.
+        self.unmade = True
         self.history = SimpleNamespace(point_for_run=self._point_for_run)
 
     def _step(self, name: str, thread_id: str, *asked: Any) -> None:
@@ -75,3 +77,7 @@ class MemberSupervisor(SharedSupervisor):
     def stop_in_turn(self, thread_id: str, **fence: Any):
         self._step("stop_in_turn", thread_id, fence)
         return session_descriptor(thread_id)
+
+    def admin_deletion_target_absent(self, thread_id: str, **identity: Any) -> bool:
+        self._step("admin_deletion_target_absent", thread_id, identity)
+        return self.unmade

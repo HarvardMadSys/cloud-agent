@@ -56,10 +56,10 @@ The code behind §6 and §7 (paths under `apps/backend/`):
 | Module | What it owns |
 |---|---|
 | `cloud_agent/accounts/` (`agent_access.py`), `application/owner_termination.py` | The account system: sign-in, sessions, the waiting list, admission (`agent.use`, `agent.admin`), and stopping a revoked account's work ([guide](docs/developer/local-accounts.md)) |
-| `cloud_agent/mcp/`, `api/mcp_connections.py`, `api/mcp_relay.py` | Per-user MCP connections, hosting, authorization and the MCP relay |
-| `cloud_agent/source_control/`, `api/github_relay.py` | The GitHub relay, its policy, and the GitHub and GitLab credentials behind it |
+| `cloud_agent/mcp/`, `api/mcp_connections.py`, `relays/mcp/` | Per-user MCP connections, hosting, authorization and the MCP relay |
+| `cloud_agent/source_control/`, `relays/github/` | The GitHub relay, its policy, and the GitHub and GitLab credentials behind it |
 | `cloud_agent/application/model_connection_service.py`, `owner_model_connections.py`, `operator_model_connections.py` | Checking, saving and ending the use of a model connection: the shared steps, and the saves of an owner's own and of the provided ones |
-| `cloud_agent/api/model_relay.py`, `api/admin_operator_models.py`, `domain/operator_models.py` | The model relay and the models a deployment provides |
+| `cloud_agent/relays/model/`, `api/admin_operator_models.py`, `domain/operator_models.py` | The model relay and the models a deployment provides |
 | `cloud_agent/usage/` | What agents reported about their model calls, for the Usage pages; no quota, and cost only as the model relay recorded it for provided models ([usage](docs/developer/operations.md#usage)) |
 | `cloud_agent_shared/egress.py`, `cloud_agent_host/network/network_guard.py` | The sandbox network's host rules, and the helper that installs and verifies them |
 
@@ -111,6 +111,9 @@ Complexity and size limits only ratchet down (#771):
   `apps/backend/architecture.toml` lists. Delete an exception with its import
   and lower `max_exceptions`; add none. A new top-level package or module needs
   a layer in that file.
+- `tests/unit/test_outbound_connections.py` refuses an HTTP client or a socket
+  outside `cloud_agent/outbound/`, except in the modules that the same file
+  lists. Take a client from `outbound_client`, which asks who names the address.
 - `tests/unit/test_distribution_neutrality.py` keeps mentions of one
   particular deployment of this code from growing, per file, against
   `tests/unit/distribution_neutrality_allowlist.json`. After removing mentions,

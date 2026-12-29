@@ -16,6 +16,7 @@ import { basename, FittedImage, LargeFilePreview } from './WorkspaceImage';
 import { WorkspacePdf } from './WorkspacePdf';
 import { lazyPanel } from '../job-detail/lazyPanel';
 import { CHANGE_INK } from '@/components/features/agents/changeInks';
+import { buttonClass } from '@/components/ui/Button';
 import { formatFileSize } from '@/lib/metricFormat';
 
 const WorkspaceMarkdown = lazyPanel(
@@ -201,7 +202,7 @@ function FileMeta({
           <a
             href={assets.download}
             download={basename(file.path)}
-            className="ui-button ui-button-ghost ui-button-compact"
+            className={buttonClass('ghost', 'compact')}
           >
             {t('workspaceFiles.download')}
           </a>

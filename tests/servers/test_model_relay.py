@@ -16,9 +16,7 @@ from httpx import ASGITransport, AsyncClient
 from tests.support.model_connections import ALL_SUPPORTED
 from tests.support.services import use_services
 
-from cloud_agent.api import model_relay
 from cloud_agent.api.deps import get_storage
-from cloud_agent.api.services import ModelRelayServices
 from cloud_agent.application import model_sign_in_secret
 from cloud_agent.application.model_connection_stream import CheckStop
 from cloud_agent.application.model_connections import (
@@ -31,8 +29,10 @@ from cloud_agent.domain.model_usage import (
     TokenUsage,
     estimated_prompt_tokens,
 )
-from cloud_agent.domain.operator_models import ModelPrices, relay_route
-from cloud_agent.ports.operator_models import ChargeOutcomeUnknown
+from cloud_agent.domain.operator_models import ChargeOutcomeUnknown, ModelPrices, relay_route
+from cloud_agent.relays.model import relay as model_relay
+from cloud_agent.relays.model.admitted import Admitted
+from cloud_agent.relays.model.services import ModelRelayServices
 from cloud_agent.tokens import (
     mint_residency_mcp_token,
     mint_residency_model_token,
@@ -1060,7 +1060,7 @@ async def test_a_charge_cancelled_while_it_is_written_is_reported(caplog) -> Non
 
 def _admitted(store: _Store, pending: model_relay.PendingCharges) -> Any:
     """An inference request the relay admitted, as it stands when its answer has ended."""
-    return model_relay._Admitted(
+    return Admitted(
         store=store,  # type: ignore[arg-type]
         pending=pending,
         caller={"connection": store.connection, "user_id": "user_1", "job_id": "ajob_1"},

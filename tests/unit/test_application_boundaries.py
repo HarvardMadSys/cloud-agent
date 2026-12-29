@@ -38,15 +38,21 @@ def test_backend_imports_use_installed_package_names() -> None:
 
 
 def test_only_api_and_app_assembly_import_http_adapters() -> None:
-    """Background tasks and service startup must not depend on route modules."""
+    """Background tasks and service startup must not depend on route modules.
+
+    The relays are routes too, and may use what the API answers with.
+    """
     offenders = []
     for path in CONTROL.rglob("*.py"):
         relative = path.relative_to(CONTROL)
-        if relative.parts[0] == "api" or relative == Path("app.py"):
+        if relative.parts[0] in {"api", "relays"} or relative == Path("app.py"):
             continue
         targets = file_imports(path, root=CONTROL, package_name="cloud_agent")
         forbidden = sorted(
-            target for target in targets if matches_package(target, "cloud_agent.api")
+            target
+            for target in targets
+            if matches_package(target, "cloud_agent.api")
+            or matches_package(target, "cloud_agent.relays")
         )
         if forbidden:
             offenders.append(f"{relative}: {forbidden}")

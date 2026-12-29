@@ -1,0 +1,110 @@
+== all granted
+answer 409 native_fork_failed: Environment preparation waits for active workspace operations
+turn human succeeded
+fork failed: Environment preparation waits for active workspace operations
+host prepare
+== account withdrawn
+answer 403 Agent access has not been granted for this account.
+turn human succeeded
+== account unknown
+answer 403 Agent access has not been granted for this account.
+turn human succeeded
+== account store silent
+answer 503 Cannot confirm Agent access; try again shortly. (after 5 s)
+turn human succeeded
+log agent_local_directory_unavailable
+log agent_access_unavailable
+== repository lost
+answer 409 native_fork_failed: Environment preparation waits for active workspace operations
+turn human succeeded
+fork failed: Environment preparation waits for active workspace operations
+host prepare
+== repository renamed
+answer 409 native_fork_failed: Environment preparation waits for active workspace operations
+turn human succeeded
+fork failed: Environment preparation waits for active workspace operations
+host prepare
+== repository withheld
+answer 409 native_fork_failed: Environment preparation waits for active workspace operations
+turn human succeeded
+fork failed: Environment preparation waits for active workspace operations
+host prepare
+== GitHub to reconnect
+answer 409 native_fork_failed: Environment preparation waits for active workspace operations
+turn human succeeded
+fork failed: Environment preparation waits for active workspace operations
+host prepare
+== GitHub silent
+answer 409 native_fork_failed: Environment preparation waits for active workspace operations
+turn human succeeded
+fork failed: Environment preparation waits for active workspace operations
+host prepare
+== connection store silent
+answer 409 native_fork_failed: Environment preparation waits for active workspace operations
+turn human succeeded
+fork failed: Environment preparation waits for active workspace operations
+host prepare
+== on the allowlist
+answer 409 native_fork_failed: Environment preparation waits for active workspace operations
+turn human succeeded
+fork failed: Environment preparation waits for active workspace operations
+host prepare
+== no App
+answer 409 native_fork_failed: Environment preparation waits for active workspace operations
+turn human succeeded
+fork failed: Environment preparation waits for active workspace operations
+host prepare
+== team left
+answer 409 native_fork_failed: This chat uses an environment of a team you are no longer a member of
+turn human succeeded
+fork failed: This chat uses an environment of a team you are no longer a member of
+== environment store silent
+answer 500 Internal Server Error
+turn human succeeded
+fork preparing: None
+== environment unreadable
+answer 409 native_fork_failed: This chat's environment could not be read.
+turn human succeeded
+fork failed: This chat's environment could not be read.
+== everything lost
+answer 403 Agent access has not been granted for this account.
+turn human succeeded
+== repository lost, account store silent
+answer 503 Cannot confirm Agent access; try again shortly. (after 5 s)
+turn human succeeded
+log agent_local_directory_unavailable
+log agent_access_unavailable
+== team left, GitHub silent
+answer 409 native_fork_failed: This chat uses an environment of a team you are no longer a member of
+turn human succeeded
+fork failed: This chat uses an environment of a team you are no longer a member of
+== no repository
+answer 503 workspace_unavailable: the CLI could not fork this session
+turn human succeeded
+fork preparing: None
+host fork
+== project: all granted
+answer 503 workspace_unavailable: the CLI could not fork this session
+turn human succeeded
+fork preparing: None
+host fork
+== project: one repository lost
+answer 503 workspace_unavailable: the CLI could not fork this session
+turn human succeeded
+fork preparing: None
+host fork
+== project: one repository renamed
+answer 503 workspace_unavailable: the CLI could not fork this session
+turn human succeeded
+fork preparing: None
+host fork
+== project: one repository silent
+answer 503 workspace_unavailable: the CLI could not fork this session
+turn human succeeded
+fork preparing: None
+host fork
+== project: one lost and one silent
+answer 503 workspace_unavailable: the CLI could not fork this session
+turn human succeeded
+fork preparing: None
+host fork

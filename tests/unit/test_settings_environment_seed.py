@@ -27,7 +27,7 @@ def isolated_settings(monkeypatch: pytest.MonkeyPatch):
 
 def test_a_new_database_refuses_an_invalid_value(monkeypatch) -> None:
     monkeypatch.setenv("WEB_SEARCH_PROVIDER", "not-a-provider")
-    with pytest.raises(ValueError, match="Web search provider"):
+    with pytest.raises(ValueError, match="Search with"):
         settings.initial_settings()
 
 
@@ -42,7 +42,7 @@ def test_the_stream_ceiling_imports_its_environment_value(monkeypatch):
 @pytest.mark.parametrize("raw", ["0", "-3", "many"])
 def test_a_new_database_refuses_an_unusable_stream_ceiling(monkeypatch, raw) -> None:
     monkeypatch.setenv("AGENT_MAX_STREAMS_PER_USER", raw)
-    with pytest.raises(ValueError, match="Live streams per account"):
+    with pytest.raises(ValueError, match="Open live views"):
         settings.initial_settings()
 
 

@@ -273,7 +273,7 @@ describe('what a server runs and how full it is', () => {
     );
   });
 
-  it('keeps a number typed for one node while another is shown', async () => {
+  const twoNodes = () =>
     answerPool(pool([host(), host({ host: 'runner-b' })]), [
       managed({
         nodes: ['runner-a', 'runner-b'].map((id) => ({
@@ -284,6 +284,18 @@ describe('what a server runs and how full it is', () => {
         })),
       }),
     ]);
+
+  it('opens on the node whose host the address names', async () => {
+    twoNodes();
+    openServer('runner-b', 'settings');
+    await serverShown('CloudLab experiment');
+    expect(
+      screen.getByRole('spinbutton', { name: 'Turns at once for runner-b' }),
+    ).toBeInTheDocument();
+  });
+
+  it('keeps a number typed for one node while another is shown', async () => {
+    twoNodes();
     openServer('resource-a', 'settings');
     await serverShown('CloudLab experiment');
     const node = () =>
@@ -385,7 +397,7 @@ describe('what a server runs and how full it is', () => {
       return;
     }
     expect(warning).toHaveAttribute('role', 'status');
-    expect(warning?.getAttribute('title')).toContain('Set Container disk above 0');
+    expect(warning?.getAttribute('title')).toContain('Set Disk above 0');
   });
 
   it('draws a host whose optional pool fields are all null or empty', async () => {

@@ -15,9 +15,9 @@ from tests.servers.test_mcp_relay_host import (
     store as store,
 )
 
-from cloud_agent.api import _mcp_relay_callers
 from cloud_agent.mcp.refresh import RefreshRefused
 from cloud_agent.mcp.registry import mcp_cipher
+from cloud_agent.relays.mcp import callers as _mcp_relay_callers
 
 pytestmark = pytest.mark.asyncio
 

@@ -8,11 +8,10 @@ the group's sandbox manager.
 
 from __future__ import annotations
 
-from typing import TYPE_CHECKING, Any, override
+from typing import TYPE_CHECKING, Any
 
 from cloud_agent.domain.pending_messages import QUEUE_PAUSED_STOPPED
 from cloud_agent.domain.sandbox_group import GroupState, sql_list
-from cloud_agent.ports.accounts import OwnerWorkTermination
 from cloud_agent.storage._sql.goals import PAUSE_GOALS_SQL
 from cloud_agent.storage._sql.pending_messages import PAUSE_QUEUE_SQL
 from cloud_agent.storage._sql.residency_ends import ACCESS_ENDED, end_residencies
@@ -47,15 +46,19 @@ ORDER BY g.id
 """
 
 
-class PostgresOwnerWorkRepository(OwnerWorkTermination):
+class PostgresOwnerWorkRepository:
     """Ends one owner's queued, running and resident work."""
 
     def __init__(self, pool: asyncpg.Pool) -> None:
         """Wrap the pool the control plane already owns."""
         self._pool = pool
 
-    @override
     async def end_owner_work(self, user_id: str) -> dict[str, Any]:
+        """Cancel queued turns, ask running ones to stop and release residencies.
+
+        Returns ``cancelled`` and ``stopping`` job counts and the
+        ``released_residencies`` whose processes the caller closes.
+        """
         # Lock order is conversation deletion's: the owner's conversations in id
         # order, then their turns, then their memberships in thread order.
         async with self._pool.acquire() as conn, conn.transaction():

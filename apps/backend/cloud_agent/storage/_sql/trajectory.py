@@ -99,12 +99,14 @@ _SPANS_SQL = f"""
 """
 
 
-async def append_records(conn: Any, attempt_id: int, records: Sequence[Record]) -> None:
+async def append_records(
+    conn: Any, attempt_id: int, records: Sequence[Record], *, sum_up: bool = True
+) -> None:
     """Add ``records`` to the attempt's log, in order, and to its spans.
 
     The caller holds the attempt's row lock, as every writer of its log must. Records that only
     grow texts, which most are, cost one statement and touch no span. What an attempt that is over
-    adds up to is kept with them.
+    adds up to is kept with them, unless the caller has more records and does so after the last.
     """
     if not records:
         return
@@ -126,7 +128,7 @@ async def append_records(conn: Any, attempt_id: int, records: Sequence[Record]) 
             attempt_id,
             *([_stored(span, name) for span in changed] for name in _SPAN_COLUMNS),
         )
-        if rows[0]["over"]:
+        if sum_up and rows[0]["over"]:
             await keep_totals(conn, attempt_id)
 
 

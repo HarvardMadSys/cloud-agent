@@ -159,6 +159,14 @@ const ANSWERS: Record<string, unknown> = {
   '/admin/agent/overview/security-checks': answerTo('security', 'many'),
   '/admin/agent/servers': answerTo('servers', 'many'),
   '/admin/agent/runner-hosts': answerTo('hosts', 'many'),
+  '/admin/agent/runtime-upgrades': answerTo('upgrades', 'many'),
+  ...Object.fromEntries(
+    ['claude-code', 'codex'].map((runtime) => [
+      `/admin/agent/runtime-upgrades/${runtime}/versions`,
+      { runtime, versions: [], deprecated: null, error: null },
+    ]),
+  ),
+  '/admin/agent/runner-hosts/compute-000/capacity-history': answerTo('capacityHistory', 'many'),
   '/admin/agent/compute-providers': answerTo('providers', 'many'),
   '/admin/agent/compute-connections': answerTo('connections', 'many'),
   '/admin/agent/compute-operations': answerTo('operations', 'many'),
@@ -232,6 +240,14 @@ const ANSWERS: Record<string, unknown> = {
     sandbox_id: sandbox.id,
     failure: { reason: 'agent_exited', exit_code: 137 },
   },
+  '/admin/agent/sandboxes/sandbox-1': {
+    sandbox,
+    members: [],
+    deletion_attempts: [],
+    latest_checkpoint: null,
+    terminal_activity_error: null,
+    observed_at: iso(0),
+  },
   '/admin/agent/sandboxes/sandbox-1/history': {
     sandbox,
     members: [],
@@ -265,6 +281,7 @@ export const ADMIN_TABS = [
     heading: 'Sandboxes',
     answered: 'Fix the flaky scheduler test 1',
   },
+  { name: 'Agents', path: '/admin/agents', heading: 'Agents', answered: 'Default (2.1.0)' },
   {
     name: 'Models',
     path: '/admin/models',

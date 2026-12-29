@@ -30,22 +30,18 @@ END = "<!-- host-settings:end -->"
 SAVED_BEGIN = "<!-- saved-settings:begin: generated, edit the registry instead -->"
 SAVED_END = "<!-- saved-settings:end -->"
 
-#: How each unit reads after a number.
-_UNITS = {
-    "seconds": " seconds",
-    "MiB": " MiB",
-    "KiB": " KiB",
-    "count": "",
-    "millicores": " millicores",
-}
-
 
 def _table_row(cells: tuple[str, ...]) -> str:
     return "| " + " | ".join(cell.replace("|", r"\|") for cell in cells) + " |"
 
 
-def _amount(setting: HostSetting, value: int) -> str:
-    return f"{value:,}{_UNITS[setting.unit]}"
+def _number(value: float) -> str:
+    return f"{value:,.0f}" if float(value).is_integer() else f"{value:,}"
+
+
+def _amount(setting: Setting | HostSetting, value: float) -> str:
+    counted = setting.unit in {None, "count"}
+    return _number(value) if counted else f"{_number(value)} {setting.unit}"
 
 
 def _row(setting: HostSetting) -> str:
@@ -60,17 +56,13 @@ def _row(setting: HostSetting) -> str:
     )
 
 
-def _number(value: float) -> str:
-    return f"{value:,.0f}" if float(value).is_integer() else f"{value:,}"
-
-
 def _saved_default(setting: Setting) -> str:
     if setting.key in GENERATED_ON_FIRST_START:
         return "Generated on first start"
     if isinstance(setting.default, bool):
         return "`true`" if setting.default else "`false`"
     if isinstance(setting.default, (int, float)):
-        return _number(setting.default)
+        return _amount(setting, setting.default)
     return f"`{setting.default}`" if setting.default else "Empty"
 
 
@@ -79,8 +71,8 @@ def _saved_accepts(setting: Setting) -> str:
         return ", ".join(f"`{choice}`" for choice in setting.choices)
     if setting.kind in {"integer", "number"} and setting.minimum is not None:
         if setting.maximum is None:
-            return f"At least {_number(setting.minimum)}"
-        return f"{_number(setting.minimum)} to {_number(setting.maximum)}"
+            return f"At least {_amount(setting, setting.minimum)}"
+        return f"{_number(setting.minimum)} to {_amount(setting, setting.maximum)}"
     if setting.secret:
         return "Secret, encrypted"
     if setting.https_only:

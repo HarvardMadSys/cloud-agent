@@ -12,6 +12,7 @@ from cloud_agent.storage.repositories.audit import PostgresAuditRepository
 from cloud_agent.storage.repositories.audit_log import PostgresAuditLogRepository
 from cloud_agent.storage.repositories.change_wakes import PostgresChangeWakes
 from cloud_agent.storage.repositories.compute import PostgresComputeResourceRepository
+from cloud_agent.storage.repositories.configuration import PostgresConfigurationRepository
 from cloud_agent.storage.repositories.context_queries import PostgresContextQueries
 from cloud_agent.storage.repositories.conversation_commands import PostgresConversationCommands
 from cloud_agent.storage.repositories.conversation_queries import PostgresConversationQueries
@@ -79,6 +80,7 @@ __all__ = [
     "PostgresAuditRepository",
     "PostgresChangeWakes",
     "PostgresComputeResourceRepository",
+    "PostgresConfigurationRepository",
     "PostgresContextQueries",
     "PostgresConversationCommands",
     "PostgresConversationQueries",

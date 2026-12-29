@@ -38,6 +38,7 @@ import { ReviewButton, WatchPullRequestButton } from './RunOutcome';
 import { CommitByline } from './CommitByline';
 import { LeftOutChanges } from './LeftOutChanges';
 import { DIFF_LINE } from '@/components/features/agents/changeInks';
+import { buttonClass } from '@/components/ui/Button';
 
 /** Rows drawn at once: a lockfile's diff runs to tens of thousands. */
 const MAX_DIFF_LINES = 4000;
@@ -232,7 +233,7 @@ function GitReviewPullRequests({
             href={pr.url}
             target="_blank"
             rel="noopener noreferrer"
-            className="ui-button ui-button-secondary text-[13px]"
+            className={buttonClass('secondary', 'sm')}
           >
             {t('outcome.openPrFor', { repo: pr.repo, number: pr.number })}
           </a>
@@ -252,7 +253,7 @@ function GitReviewPullRequests({
         href={primary}
         target="_blank"
         rel="noopener noreferrer"
-        className="ui-button ui-button-secondary text-[13px]"
+        className={buttonClass('secondary', 'sm')}
       >
         {t('turnResults.pullRequest')}
       </a>

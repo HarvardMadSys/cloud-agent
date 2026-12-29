@@ -53,15 +53,15 @@ _TERMS: dict[str, str] = {
         "Meta's terms keep Muse Code's sign-in for Muse Code itself and forbid redistributing "
         "it; a platform hosting it for its users, and keeping their sign-ins, may need Meta's "
         "written permission. No image "
-        "carries it: install it from Agent versions first, which downloads Meta's release to "
+        "carries it: install it from Admin → Agents first, which downloads Meta's release to "
         "every server. Chats on Muse Code cannot be forked."
     ),
     "antigravity": (
         "Google's terms allow running the unmodified Antigravity through its supported "
         "interfaces, headless mode included, and forbid using its sign-in directly in other "
         "software or sharing it among users; Google has suspended the Antigravity access of "
-        "accounts whose sign-in other tools used. No image carries it: install it from Agent "
-        "versions first, which downloads Google's release to every server. Chats on "
+        "accounts whose sign-in other tools used. No image carries it: install it from Admin "
+        "→ Agents first, which downloads Google's release to every server. Chats on "
         "Antigravity cannot be forked."
     ),
 }
@@ -70,7 +70,8 @@ _TERMS: dict[str, str] = {
 def _switch(vendor: SubscriptionVendor) -> Setting:
     return Setting(
         enabled_key(vendor.runtime),
-        f"{vendor.agent} on owners' own {vendor.account} plans",
+        f"{vendor.agent} with a {vendor.account} plan",
+        former_label=f"{vendor.agent} on owners' own {vendor.account} plans",
         default=False,
         description=(
             f"Lets owners run {vendor.agent} on their own {vendor.account} plans instead of "

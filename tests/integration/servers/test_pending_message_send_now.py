@@ -855,14 +855,22 @@ async def test_attempt_expiry_during_sandbox_manager_io_leaves_recovery_the_rece
     assert sent.json()["pending"]["state"] == "sending"
     assert len(sandbox_manager.calls) == 1
     # Neither an accepted nor refused response from an expired attempt is a
-    # durable receipt. Once the handoff lease is reclaimable, recovery treats
-    # that attempt as ended without replaying to it.
+    # durable receipt. Once the handoff lease is reclaimable, recovery does not
+    # replay to that attempt, and leaves the message until its turn has ended.
     async with api.pool.acquire() as conn:
         await conn.execute(
             "UPDATE agent_pending_messages "
             "SET updated_at = NOW() - INTERVAL '2 minutes' WHERE id = $1",
             waiting["id"],
         )
+    recovered = await send_now_delivery.recover_handoffs(api.store)
+
+    assert recovered == {"claimed": 0, "accepted": 0, "requeued": 0}
+    (message,) = (await api.queue(thread_id))["messages"]
+    assert message["state"] == "sending"
+
+    (reaped,) = await api.store.attempt_commands.reap_expired()
+    assert reaped["action"] == "failed"
     recovered = await send_now_delivery.recover_handoffs(api.store)
 
     assert recovered == {"claimed": 0, "accepted": 0, "requeued": 1}

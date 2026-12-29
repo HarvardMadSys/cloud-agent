@@ -115,7 +115,7 @@ _DISCARD_REFUSALS = {
     **dict.fromkeys(
         (401, 403),
         "The owning host rejected the sandbox manager credential. "
-        "Check in Admin > Servers that its update has finished. If the host and worker signing key "
+        "Check in Admin > Servers that its update has finished. If the server signing key "
         "was replaced, set the server up again.",
     ),
     404: "The owning host could not find the sandbox or deletion endpoint. "

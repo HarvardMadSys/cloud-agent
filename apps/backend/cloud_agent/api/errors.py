@@ -8,6 +8,7 @@ from typing import TYPE_CHECKING, Any, cast
 from fastapi import HTTPException
 from fastapi.exception_handlers import http_exception_handler
 from fastapi.responses import JSONResponse
+from pydantic_core import to_jsonable_python
 from starlette.exceptions import HTTPException as StarletteHTTPException
 
 from cloud_agent.domain.conversation_refusals import ConversationNotFound
@@ -73,6 +74,7 @@ _STATUS_BY_TYPE = {
     # The request had the right form, and what it says cannot be used.
     "invalid_project": 422,
     "memory_invalid": 422,
+    "settings_refused": 422,
     "ssh_server_unavailable": 422,
     # A host or a model provider answered, and not with what was asked for.
     "invalid_native_fork_receipt": 502,
@@ -95,7 +97,7 @@ def as_http_exception(exc: Refused | Unavailable) -> HTTPException:
         detail = exc.message
     else:
         details = exc.details if isinstance(exc, Refused) else {}
-        detail = error_detail(exc.type, exc.message, **details)
+        detail = error_detail(exc.type, exc.message, **to_jsonable_python(details))
     headers = {}
     if exc.type in _UNCACHED_TYPES:
         headers["Cache-Control"] = "no-store"

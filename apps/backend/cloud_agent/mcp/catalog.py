@@ -14,24 +14,25 @@ from array import array
 from collections.abc import Iterable, Iterator, Mapping, Sequence
 from dataclasses import dataclass, field, replace
 from datetime import UTC, datetime
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any, Protocol
 from urllib.parse import urlsplit
 
 from cloud_agent.domain.backoff import doubling_backoff
 from cloud_agent.domain.loop_passes import pass_recorder
 from cloud_agent.logging_utils import get_logger
-from cloud_agent.mcp.http_body import IDENTITY_ENCODING_HEADERS, iter_response_bytes
+from cloud_agent.outbound.http_body import (
+    IDENTITY_ENCODING_HEADERS,
+    iter_response_bytes,
+)
 from cloud_agent.settings import SETTINGS_BY_KEY, number_setting
 from cloud_agent_shared.storable_text import is_storable_json, storable_text
 
 if TYPE_CHECKING:
+    from contextlib import AbstractAsyncContextManager
+
     import httpx
 
-    from cloud_agent.ports.mcp_catalog import (
-        McpCatalogRepository,
-        McpCatalogSync,
-        StoredMcpCatalog,
-    )
+    from cloud_agent.domain.mcp_catalog import McpCatalogSave, McpCatalogSync, StoredMcpCatalog
 
 logger = get_logger(__name__)
 REGISTRY_URL = str(SETTINGS_BY_KEY["mcp_registry_url"].default)
@@ -830,10 +831,22 @@ async def load_catalog(
     )
 
 
+class _SavedDirectory(Protocol):
+    """What the directory asks of ``Storage.mcp_catalog``."""
+
+    def read_mcp_catalog(self) -> AbstractAsyncContextManager[StoredMcpCatalog | None]: ...
+
+    async def begin_mcp_catalog_sync(self) -> McpCatalogSync: ...
+
+    async def save_mcp_catalog(
+        self, batches: Iterable[Sequence[str]], sync: McpCatalogSync
+    ) -> McpCatalogSave: ...
+
+
 class McpCatalog:
     """Process-local read view of a durable, periodically refreshed public directory."""
 
-    def __init__(self, repository: McpCatalogRepository, client: httpx.AsyncClient) -> None:
+    def __init__(self, repository: _SavedDirectory, client: httpx.AsyncClient) -> None:
         self.repository = repository
         self.client = client
         self.snapshot: CatalogSnapshot | None = None

@@ -21,7 +21,7 @@ from __future__ import annotations
 
 import contextlib
 import secrets
-from typing import TYPE_CHECKING, Any, Protocol
+from typing import TYPE_CHECKING, Any
 
 from cloud_agent.application.model_sign_in_secret import keeps_key_from_sandbox
 from cloud_agent.application.residency import end_stale_residencies
@@ -58,11 +58,9 @@ if TYPE_CHECKING:
     from collections.abc import Mapping, Sequence
 
     from cloud_agent.ports import (
-        AttemptCommands,
-        HostPoolRepository,
         ModelConnectionRepository,
-        ResidencyRepository,
     )
+    from cloud_agent.storage.assembly import Storage
 
 logger = get_logger(__name__)
 
@@ -70,14 +68,6 @@ MODEL_CONNECTION_KEY_DOMAIN = b"hybridinference/model-connection-key/v1"
 #: Prefix of a translated member's loopback token's MAC input. The MAC key is the
 #: platform's, not the provider key, which every member on a connection holds.
 TRANSLATOR_TOKEN_DOMAIN = b"cloud-agent/model-protocol-translation/token/v1"
-
-
-class ModelConnectionStorage(Protocol):
-    """What resolving and invalidating a connection reaches for."""
-
-    model_connections: ModelConnectionRepository
-    residency: ResidencyRepository
-    host_pool: HostPoolRepository
 
 
 def model_connection_cipher(secret: str | None = None) -> CredentialCipher:
@@ -298,7 +288,7 @@ async def bind_residency_access(
 
 
 async def invalidate_connection(
-    store: ModelConnectionStorage,
+    store: Storage,
     *,
     user_id: str,
     connection_id: str,
@@ -320,20 +310,6 @@ async def invalidate_connection(
                 "stopping": len(ended.stopping),
             },
         )
-
-
-class _ClaimStorage(Protocol):
-    attempt_commands: AttemptCommands
-    model_connections: ModelConnectionRepository
-
-
-class _ResidencyStorage(Protocol):
-    model_connections: ModelConnectionRepository
-    residency: ResidencyRepository
-
-
-class _TurnResidencyStorage(_ResidencyStorage, Protocol):
-    attempt_commands: AttemptCommands
 
 
 def unusable_error(exc: ModelConnectionUnusable, *, kind: RefusalKind) -> Refused:
@@ -361,7 +337,7 @@ async def _context_length(
 
 
 async def claim_model_connection(
-    store: _ClaimStorage, claim: Mapping[str, Any], capabilities: Sequence[str]
+    store: Storage, claim: Mapping[str, Any], capabilities: Sequence[str]
 ) -> ModelConnectionAccess:
     """The connection a claimed turn runs on, settled before the host gets the turn.
 
@@ -400,7 +376,7 @@ async def claim_model_connection(
 
 
 async def connection_residency_credential(
-    store: _ResidencyStorage, job: Mapping[str, Any], *, row: Mapping[str, Any]
+    store: Storage, job: Mapping[str, Any], *, row: Mapping[str, Any]
 ) -> ModelConnectionAccess:
     """The credential a residency runs on, bound to that residency.
 
@@ -438,7 +414,7 @@ class ResidencyGone(LeaseLost):
 
 
 async def residency_credential(
-    store: _TurnResidencyStorage,
+    store: Storage,
     *,
     job: Mapping[str, Any],
     row: dict[str, Any],

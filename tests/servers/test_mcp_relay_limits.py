@@ -22,10 +22,10 @@ from tests.servers.test_mcp_relay_host import (
 )
 from tests.support.services import use_services
 
-from cloud_agent.api import mcp_relay
-from cloud_agent.api._model_relay_limits import RelayBusy, RelayLimits
 from cloud_agent.api.deps import get_storage
 from cloud_agent.mcp import host as host_module
+from cloud_agent.relays.limits import RelayBusy, RelayLimits
+from cloud_agent.relays.mcp import relay as mcp_relay
 from cloud_agent.workers.process_services import ListenerServices
 
 if TYPE_CHECKING:

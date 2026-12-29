@@ -21,8 +21,6 @@ from cloud_agent_host.container.sandbox import ContainerBackend, SandboxError
 from cloud_agent_host.sandbox_manager_client import SandboxManagerClient, SandboxManagerError
 from cloud_agent_host.service import host_service
 from cloud_agent_host.session_lifecycle import (
-    CONFLICT_ACTIVATION_UNKNOWN,
-    CONFLICT_TRANSITION,
     MANAGER_NOT_READY,
     MANAGER_STOPPING,
     ActivationUnknown,
@@ -35,6 +33,7 @@ from cloud_agent_host.turn.startup_requests import (
     HandBack,
     fails_instead,
 )
+from cloud_agent_shared.contract.manager_members import ACTIVATION_UNKNOWN, TRANSITION
 
 __all__ = ["service"]
 
@@ -50,7 +49,7 @@ _REFUSED = _lost(httpx.ConnectError("connection refused"))
 _FORGOTTEN = SandboxManagerError(
     409,
     "shared member activation lease is stale",
-    conflict=CONFLICT_ACTIVATION_UNKNOWN,
+    conflict=ACTIVATION_UNKNOWN.code,
     owner_readable=True,
 )
 _SLOW = _lost(httpx.ReadTimeout("no answer"), timed_out=True)
@@ -119,7 +118,7 @@ def test_a_reason_written_for_the_owner_is_kept(monkeypatch):
         pytest.param([_SLOW], False, id="silent"),
         pytest.param([SandboxManagerError(503, MANAGER_NOT_READY)], False, id="just-started"),
         pytest.param(
-            [SandboxManagerError(409, "busy", conflict=CONFLICT_TRANSITION), _REFUSED],
+            [SandboxManagerError(409, "busy", refusal=TRANSITION), _REFUSED],
             False,
             id="heard-once",
         ),

@@ -15,7 +15,7 @@ from cloud_agent.storage._sql.sandbox import lock_memberships
 if TYPE_CHECKING:
     import asyncpg
 
-    from cloud_agent.ports.residency import EndedResidencies
+    from cloud_agent.domain.residency import EndedResidencies
 
 
 async def lock_with_side_chats(

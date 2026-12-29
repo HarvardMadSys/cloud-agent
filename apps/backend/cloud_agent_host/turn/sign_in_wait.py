@@ -18,6 +18,7 @@ from cloud_agent_host.logging_utils import get_logger
 from cloud_agent_host.sandbox_manager_client import SandboxManagerError
 from cloud_agent_host.turn.run_failure import owner_text, with_reason
 from cloud_agent_host.turn.startup_requests import HandBack
+from cloud_agent_shared.contract.manager_start import SignInNeeded
 from cloud_agent_shared.subscriptions import SIGN_IN_WAITING, SIGNED_IN
 
 if TYPE_CHECKING:
@@ -46,9 +47,9 @@ def open_resident_signed_in(attempt: _SharedLiveAttempt, launch: ResidentLaunch)
     try:
         return attempt._open_resident(launch)
     except SandboxManagerError as exc:
-        if exc.sign_ins is None or not attempt.job.waits_for_sign_in:
+        if not isinstance(exc.facts, SignInNeeded) or not attempt.job.waits_for_sign_in:
             raise
-        first, finished = exc, exc.sign_ins
+        first, finished = exc, exc.facts.sign_ins
     ends_at = time.monotonic() + SIGN_IN_WAIT_S
     expires_at = (datetime.now(UTC) + timedelta(seconds=SIGN_IN_WAIT_S)).isoformat()
     runtime = attempt.job.runtime
@@ -76,9 +77,9 @@ def open_resident_signed_in(attempt: _SharedLiveAttempt, launch: ResidentLaunch)
             # would replace or remove.
             return attempt._open_resident(launch, signed_in_here=True)
         except SandboxManagerError as exc:
-            if exc.sign_ins is None:
+            if not isinstance(exc.facts, SignInNeeded):
                 raise
-            finished = exc.sign_ins
+            finished = exc.facts.sign_ins
 
 
 def _wait(
