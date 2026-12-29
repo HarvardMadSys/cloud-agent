@@ -562,7 +562,7 @@ class SandboxArchiveService:
                     # The background upload counts it.
                     operation.outcome = None
                     return pending
-                self._manager.write_initial_archive_marker(
+                self._manager.markers.write_initial_archive_marker(
                     backend.spec,
                     marker.encode(),
                     expected_container_id=inspection.container_id,
@@ -596,7 +596,7 @@ class SandboxArchiveService:
         existing = SandboxInitialArchiveMarker.decode(payload)
         if carried_by_checkpoint(existing, spec):
             # A marker is never overwritten, so the earlier generation's goes first.
-            self._manager.delete_initial_archive_marker(
+            self._manager.markers.delete_initial_archive_marker(
                 spec, payload, expected_container_id=inspection.container_id
             )
             return
@@ -657,7 +657,7 @@ class SandboxArchiveService:
             reservation, marker=encoded, size=marker.bundle_size_bytes
         )
         try:
-            self._manager.write_initial_archive_marker(
+            self._manager.markers.write_initial_archive_marker(
                 spec, encoded, expected_container_id=inspection.container_id
             )
             self._initial_uploads.commit(entry)
@@ -1235,7 +1235,7 @@ class SandboxArchiveService:
         def fetch_archive(path: str, destination: BinaryIO, *, max_bytes: int) -> int:
             self._check_deadline(deadline)
             try:
-                return self._manager.export_archive(
+                return self._manager.files.export_archive(
                     spec,
                     path,
                     destination,

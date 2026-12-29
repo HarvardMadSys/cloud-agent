@@ -20,7 +20,7 @@ from typing import TYPE_CHECKING
 
 import pytest
 
-from cloud_agent_host.container import chat_sandbox_markers as markers
+from cloud_agent_host.container import sandbox_markers as markers
 from cloud_agent_host.container.chat_sandbox import ChatSandboxManager
 from cloud_agent_host.container.chat_sandbox_models import ChatSandboxSpec
 from cloud_agent_host.container.sandbox import ContainerBackend, SandboxError
@@ -218,7 +218,7 @@ def test_the_manager_runs_each_program_as_guest_root_trusting_only_root(
     monkeypatch.setattr(manager.commands, "exec_capture", exec_capture)
     payload = (PAYLOAD,) if sends_payload else ()
 
-    getattr(manager, method)(spec, *payload, expected_container_id=CONTAINER)
+    getattr(manager.markers, method)(spec, *payload, expected_container_id=CONTAINER)
 
     ((argv, options),) = calls
     # Root, name and bound, then the only owner a program trusts: guest root.
@@ -259,7 +259,7 @@ class _FullContainer:
         monkeypatch.setattr(manager.exact, "require", lambda _spec: current)
         monkeypatch.setattr(manager.commands, "exec_capture", lambda *_args, **_options: refused)
         monkeypatch.setattr(manager.exact, "run_bytes", self._copy_in)
-        monkeypatch.setattr(manager, "export_archive", self._copy_out)
+        monkeypatch.setattr(manager.files, "export_archive", self._copy_out)
 
     def _copy_in(self, argv: list[str], *, stdin: BinaryIO, **_options: object) -> object:
         parent, _, name = markers.INITIAL_ARCHIVE_MARKER_ROOT.rpartition("/")
@@ -290,10 +290,12 @@ def test_a_stop_marks_its_final_archive_in_a_container_that_can_start_no_program
     _FullContainer(manager, monkeypatch)
 
     def read() -> bytes | None:
-        return manager.read_running_final_archive_marker(spec, expected_container_id=CONTAINER)
+        return manager.markers.read_running_final_archive_marker(
+            spec, expected_container_id=CONTAINER
+        )
 
     assert read() is None
-    manager.write_final_archive_marker(spec, PAYLOAD, expected_container_id=CONTAINER)
+    manager.markers.write_final_archive_marker(spec, PAYLOAD, expected_container_id=CONTAINER)
     assert read() == PAYLOAD
 
 
@@ -309,7 +311,7 @@ def test_a_marker_the_program_does_not_trust_is_not_copied_instead(
     monkeypatch.setattr(manager.commands, "exec_capture", lambda *_args, **_options: refused)
 
     with pytest.raises(SandboxError, match="cannot be trusted"):
-        manager.read_running_final_archive_marker(spec, expected_container_id=CONTAINER)
+        manager.markers.read_running_final_archive_marker(spec, expected_container_id=CONTAINER)
     with pytest.raises(SandboxError, match="could not be persisted"):
-        manager.write_final_archive_marker(spec, PAYLOAD, expected_container_id=CONTAINER)
+        manager.markers.write_final_archive_marker(spec, PAYLOAD, expected_container_id=CONTAINER)
     assert container.tar is None

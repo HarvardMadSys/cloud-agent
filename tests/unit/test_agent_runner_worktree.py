@@ -529,7 +529,7 @@ def test_a_missing_follow_up_base_ships_only_what_it_adds_to_a_held_parent(
         probed.append(commit)
         return parent_held
 
-    class Manager:
+    class Files:
         def import_base_bundle(self, spec, bundle, *, commit, base_ref, env):
             payload = bundle.read()
             bundle.seek(0)
@@ -540,7 +540,7 @@ def test_a_missing_follow_up_base_ships_only_what_it_adds_to_a_held_parent(
     request = SourceRequest(repo=repo, base_sha=head, thread_id="thread", base_ref="release")
     spec = SimpleNamespace(thread_id="athr_origin")
 
-    resolved = import_retained_base(request=request, manager=Manager(), spec=spec, backend=None)
+    resolved = import_retained_base(request=request, files=Files(), spec=spec, backend=None)
 
     assert resolved == imported["commit"] == head
     assert imported["base_ref"] == "release"
@@ -568,7 +568,7 @@ def test_a_follow_ups_fetch_ends_at_the_import_limit_and_with_its_turn(
         thread_id="thread",
         repositories=(entry,) if several else (),
     )
-    manager, stop = Mock(), threading.Event()
+    files, stop = Mock(), threading.Event()
     bounds: dict[str, Any] = {"max_bytes": 1, "stop": stop}
     if limit == "stop":
         stop.set()
@@ -577,13 +577,13 @@ def test_a_follow_ups_fetch_ends_at_the_import_limit_and_with_its_turn(
     with pytest.raises(CheckoutTooLarge if limit == "size" else SourcePreparationCancelled):
         import_retained_base(
             request=request,
-            manager=manager,
+            files=files,
             spec=SimpleNamespace(thread_id="athr_origin"),
             backend=None,
             **bounds,
         )
 
-    manager.import_base_bundle.assert_not_called()
+    files.import_base_bundle.assert_not_called()
 
 
 class _SandboxHere(ProcessBackend):

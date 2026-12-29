@@ -658,13 +658,13 @@ class _SharedLiveAttempt:
             # a turn lost in between then repeats the script and never skips it.
             supervisor, token = self._acquired()
             supervisor.forget_installation(job.thread_id, token=token)
-        self.manager.reset_unsettled_state(spec, keep_workspace=self.from_snapshot)
+        self.manager.files.reset_unsettled_state(spec, keep_workspace=self.from_snapshot)
         self.stage = _stage(self.measurement, "checkout")
         if self.source is None:
             raise SandboxError("a new chat's source was never prepared")
         observer = operation_profiling.stage_observer(self.measurement)
         self.base_sha = self.source.import_into(
-            self.manager, spec, observer=observer, stopped=self._cancelled
+            self.manager.files, spec, observer=observer, stopped=self._cancelled
         )
         self.repository_bases = getattr(self.source, "repository_bases", {})
         if self.snapshot_outcome is not None:
@@ -680,13 +680,13 @@ class _SharedLiveAttempt:
         self.reused_workspace = False
         self.stage = _stage(self.measurement, "workspace_permissions")
         if not self._needs_binary():
-            self.manager.prepare_shared_workspace(spec)
+            self.manager.files.prepare_shared_workspace(spec)
             return
         # The preflight's question about PATH, which nothing from here to there changes: asked now,
         # its exec costs the turn no time of its own.
         self.binary_found, _ = run_beside(
             self._has_binary,
-            lambda: self.manager.prepare_shared_workspace(spec),
+            lambda: self.manager.files.prepare_shared_workspace(spec),
             name="turn-binary-check",
         )
 
@@ -713,7 +713,7 @@ class _SharedLiveAttempt:
         if not _resident_base_ready(CHAT_WORKDIR, job, self.retained):
             self.imported_base = import_retained_base(
                 request=SourceRequest.for_job(job),
-                manager=self.manager,
+                files=self.manager.files,
                 spec=self.spec,
                 backend=self.retained,
                 max_bytes=source_import_max_bytes(self.settings),
@@ -740,7 +740,7 @@ class _SharedLiveAttempt:
             lambda: _import_uploads(
                 job=self.job,
                 control=self.control,
-                manager=self.manager,
+                files=self.manager.files,
                 spec=self.spec,
                 # A recovered baseline already holds the earlier thread uploads; a
                 # replacement first turn can still add files of its own.
