@@ -407,8 +407,10 @@ async def test_a_deleted_account_keeps_its_cap_and_an_erased_one_loses_it(job_st
     )
     assert erased.account.max_running_turns is None
     assert await job_store.local_accounts.running_turn_exceptions_exist() is False
-    with pytest.raises(AccountTransitionRefused):
-        await _set_cap(job_store, owner, 2)
+    for values in ({"max_running_turns": 2}, {"admin_note": "Kept", "max_running_turns": 2}):
+        with pytest.raises(AccountTransitionRefused):
+            await _set_cap(job_store, owner, 2, values=values)
+    assert await job_store.local_accounts.get_account(owner) == erased.account
 
 
 async def test_a_change_needs_the_current_version_and_a_current_administrator(job_pool, job_store):
