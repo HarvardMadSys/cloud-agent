@@ -269,7 +269,7 @@ export function JobComposer({
         ref={composerRef}
         data-composer-dock=""
         hidden={view === 'subagent'}
-        className="sticky bottom-0 z-10 -mx-1 -mb-4 mt-3 bg-surface px-1 pb-6 pt-2"
+        className="sticky bottom-0 z-10 -mx-1 -mb-4 mt-3 bg-surface px-1 pb-[max(0.5rem,calc(1.5rem-var(--ui-safe-bottom)))] pt-2"
       >
         {backToBottom}
         <LiveAgentStatus job={job} run={run} hidden={!saysStatus(view, oneAgent)} />

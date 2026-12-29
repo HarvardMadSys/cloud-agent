@@ -2,6 +2,7 @@
 
 import { useT } from '@/components/providers';
 import { ErrorText } from '@/components/ui/ErrorText';
+import { useTouchScreen } from '@/lib/touchScreen';
 
 /**
  * Under New task's box: why the plugins chosen stop Run, that a trip to connect GitHub is leaving,
@@ -22,6 +23,7 @@ export function NewTaskStatus({
   keyboardHintId: string;
 }) {
   const t = useT();
+  const touch = useTouchScreen();
   return (
     <>
       {pluginsBlocked ? (
@@ -39,10 +41,13 @@ export function NewTaskStatus({
         </p>
       ) : null}
 
-      {/* Not drawn: Run's mark and title say the key. It still describes the box. */}
-      <p id={keyboardHintId} hidden>
-        {t('composer.keyboardHint')}
-      </p>
+      {/* Not drawn: Run's mark and title say the key. It still describes the box. On a touch
+          screen the key only breaks the line. */}
+      {touch ? null : (
+        <p id={keyboardHintId} hidden>
+          {t('composer.keyboardHint')}
+        </p>
+      )}
     </>
   );
 }

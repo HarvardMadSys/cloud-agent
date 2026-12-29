@@ -1,6 +1,7 @@
 'use client';
 
 import { useLayoutEffect, useRef, useState, type RefObject } from 'react';
+import { safeInset } from '@/lib/windowEdges';
 
 /** Between two toasts, and between the first and what it stands under, in px. */
 export const TOAST_GAP_PX = 8;
@@ -18,7 +19,7 @@ function topOfToasts(): number {
   // On a phone the app's header is above the workspace, and the task list can take the workspace's
   // place: the row they share is measured, which is there either way.
   const page = document.querySelector(WORKSPACE)?.parentElement?.getBoundingClientRect();
-  return MARGIN_PX + Math.max(0, page?.top ?? 0);
+  return MARGIN_PX + Math.max(0, page?.top ?? safeInset('top'));
 }
 
 /**
