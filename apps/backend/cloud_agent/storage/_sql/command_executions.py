@@ -9,6 +9,7 @@ from __future__ import annotations
 from cloud_agent.context.command_executions import (
     MAX_COMMAND_CHARS,
     MAX_OUTPUT_PREVIEW,
+    SUPPORTED_RUNTIMES,
     runtime_command_tools,
 )
 
@@ -16,7 +17,7 @@ from cloud_agent.context.command_executions import (
 #: pairs, so one runtime's name cannot admit another runtime's call.
 _RUNTIME_TOOLS = "VALUES " + ", ".join(
     f"('{runtime}', '{tool}')"
-    for runtime in ("claude-code", "codex", "pi", "opencode", "kilo")
+    for runtime in SUPPORTED_RUNTIMES
     for tool in sorted(runtime_command_tools(runtime) or ())
 )
 

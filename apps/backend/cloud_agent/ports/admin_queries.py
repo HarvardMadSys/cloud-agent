@@ -36,11 +36,11 @@ if TYPE_CHECKING:
     )
     from cloud_agent.schemas.admin_sandboxes import (
         AdminSandboxDetail,
+        AdminSandboxHistoryPage,
         AdminSandboxList,
-        AdminSandboxTrajectoryPage,
         SandboxCursor,
+        SandboxHistoryCursor,
         SandboxStateFilter,
-        SandboxTrajectoryCursor,
     )
 
 
@@ -314,7 +314,7 @@ class AdminSandboxInventory(Protocol):
 
 
 class AdminSandboxQueries(Protocol):
-    """Sandbox groups, one group's detail, and its trajectory."""
+    """Sandbox groups, one group's detail, and its history."""
 
     @property
     def inventory(self) -> AdminSandboxInventory:
@@ -336,13 +336,13 @@ class AdminSandboxQueries(Protocol):
         """One group with its members, checkpoints and deletion attempts."""
         ...
 
-    async def trajectory(
+    async def history(
         self,
         sandbox_id: str,
         *,
-        cursor: SandboxTrajectoryCursor | None,
+        cursor: SandboxHistoryCursor | None,
         limit: int,
-    ) -> AdminSandboxTrajectoryPage | None:
+    ) -> AdminSandboxHistoryPage | None:
         """A page of one group's lifecycle events, or None when it does not exist."""
         ...
 

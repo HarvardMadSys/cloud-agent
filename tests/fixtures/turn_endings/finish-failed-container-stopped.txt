@@ -25,19 +25,7 @@ agent_notification_changes turn-2 job: updated
   renewed change_xid, changed_at
 agent_runner_hosts runner-a: updated
   slots_used: 1 -> 0
-agent_sandbox_events new: inserted
-  sandbox_id: "asbx_restore"
-  generation: 1
-  event_type: "state_changed"
-  from_state: "stopped"
-  to_state: "running"
-  source: "system"
-  details: {}
-  now: created_at
-agent_sandboxes asbx_restore: updated
-  state: "stopped" -> "running"
-  idle_deadline: null -> in 1800 s
-  renewed last_activity_at, updated_at
+agent_sandboxes asbx_restore: renewed last_activity_at, updated_at
 agent_thread_sandbox_memberships chat-1: updated
   admitted_job_id: "turn-2" -> null
   admitted_at: earlier -> null

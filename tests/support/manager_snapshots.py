@@ -82,7 +82,12 @@ class SnapshotController(ArchiveController):
             raise SandboxError("the bucket refused")
 
 
-def snapshot_manager(controller: SnapshotController, monkeypatch: pytest.MonkeyPatch) -> FastAPI:
+def snapshot_manager(
+    controller: SnapshotController,
+    monkeypatch: pytest.MonkeyPatch,
+    *,
+    supervisor: type[SharedSupervisor] = SharedSupervisor,
+) -> FastAPI:
     """The app of a manager with ``controller``, which holds the stopped container of ``run-1``."""
     spec = environment_run_spec("run-1", 3, None)
 
@@ -102,7 +107,7 @@ def snapshot_manager(controller: SnapshotController, monkeypatch: pytest.MonkeyP
     return create_app(
         backend=ContainerBackend(image="img"),
         token=TOKEN,
-        shared_session_supervisor=SharedSupervisor(  # type: ignore[arg-type]
+        shared_session_supervisor=supervisor(  # type: ignore[arg-type]
             archive_policy=ControllerArchivePolicy(controller)  # type: ignore[arg-type]
         ),
         sandbox_archive_controller=controller,  # type: ignore[arg-type]

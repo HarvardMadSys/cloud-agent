@@ -1601,7 +1601,7 @@ def test_a_stopping_group_is_included_in_the_exact_host_rule_check():
     manager, supervisor = _running_group()
     set_flags(supervisor.state.members["athr_source"], stopping=True)
 
-    assert supervisor.guard_network() == []
+    assert supervisor.guard_network().stopped == []
 
     assert manager.host_rule_checks == 1
     assert manager.host_rule_running == [[_spec()]]

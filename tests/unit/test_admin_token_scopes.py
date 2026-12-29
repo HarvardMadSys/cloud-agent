@@ -105,6 +105,8 @@ def test_no_scope_reaches_account_administration_or_the_tokens(admin_routes) -> 
         "/admin/agent/admin-tokens",
         "/admin/agent/admin-tokens/{token_id}/revoke",
         "/admin/agent/conversations/{thread_id}",
+        "/admin/agent/sandboxes/{sandbox_id}/history",
+        "/admin/agent/sandboxes/{sandbox_id}/trajectory",
     ):
         assert never_reached(path), path
 

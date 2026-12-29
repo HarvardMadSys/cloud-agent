@@ -18,12 +18,13 @@ import pytest_asyncio
 from httpx import ASGITransport, AsyncClient
 from tests.integration.servers.test_pending_message_queue import _claim_body as _shared_claim
 from tests.support.owners import on_connection
+from tests.support.services import use_services
 
 from cloud_agent.api import worker
 from cloud_agent.api.deps import get_agent_app_credentials
 from cloud_agent.api.hosts import authenticate_host
 from cloud_agent.application import model_connection_check
-from cloud_agent.bootstrap.identity import attach_owner_directory, bind_identity_source
+from cloud_agent.bootstrap.identity import bind_identity_source
 from cloud_agent.settings import reset_settings
 from cloud_agent.storage.assembly import Storage
 from cloud_agent_shared.shared_protocol import SHARED_SANDBOX_CAPABILITY
@@ -118,10 +119,10 @@ async def env(monkeypatch, db):
 
     app = create_app()
     storage = Storage(db)
-    app.state.storage = storage
-    app.state.account_mailer = SimpleNamespace(configured=True, send=record_mail)
+    use_services(
+        app, storage=storage, account_mailer=SimpleNamespace(configured=True, send=record_mail)
+    )
     await bind_identity_source(db)
-    attach_owner_directory(app, storage)
     await storage.host_pool.register_host(
         host=_HOST, credential_hash="h", capabilities=[SHARED_SANDBOX_CAPABILITY], slots_total=2
     )

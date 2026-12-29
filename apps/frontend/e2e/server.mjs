@@ -11,6 +11,7 @@ import {
   waitForResponse,
 } from '../scripts/standalone-harness.mjs';
 import { parseBrowserTestPorts } from '../scripts/browser-test-ports.mjs';
+import { freePorts } from '../scripts/free-ports.mjs';
 import { startControlPlane, STUB_SESSION } from './controlPlane.mjs';
 import { createFixture } from './service.mjs';
 
@@ -35,12 +36,14 @@ verifyStandaloneVariant(variant);
 if (process.argv.includes('--build-only')) process.exit(0);
 // One port per Playwright worker, each with an API fixture of its own.
 const ports = parseBrowserTestPorts(process.env.CLOUD_AGENT_E2E_PORTS);
-const app = await startStandalone({ env });
+const [appPort, readingAppPort] = await freePorts(2, { besides: ports });
+const app = await startStandalone({ env, port: appPort });
 // The same build with a control plane to ask, so that it reads the session before it renders. It
 // serves the browsers that hold one of that control plane's sessions (`e2e/session.ts`).
 const controlPlane = await startControlPlane();
 const readingApp = await startStandalone({
   env: { ...env, AGENT_CONTROL_PLANE_URL: controlPlane.url },
+  port: readingAppPort,
 });
 // The proxies and fixtures end with this process, so only the apps have to be stopped first.
 async function quit(error) {

@@ -51,7 +51,7 @@ async def test_every_loop_takes_the_recorder_of_its_successes(
     monkeypatch.setattr(PassRecord, "belongs_to_current_task", belongs)
     app = FastAPI()
     async with lifespan(app):
-        loops = app.state.background_loops._loops
+        loops = app.state.services.background_loops._loops
         assert set(loops) == {loop.name for loop in MAIN_LOOPS}
 
         def without() -> list[str]:

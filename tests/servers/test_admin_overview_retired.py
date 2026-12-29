@@ -13,6 +13,7 @@ import pytest
 from fastapi import FastAPI
 from httpx import ASGITransport, AsyncClient
 from tests.support.run_sums import aggregate_prepared, run_parts
+from tests.support.services import use_services
 from tests.support.usage import attempt_row
 
 from cloud_agent.api import admin_overview
@@ -138,8 +139,9 @@ async def overview_api(monkeypatch):
     overview = FakeOverview()
     trail = FakeTrail()
     app = FastAPI()
-    app.state.storage = SimpleNamespace(
-        admin_overview=overview, audit_log=trail, admin_usage=FakeUsage()
+    use_services(
+        app,
+        storage=SimpleNamespace(admin_overview=overview, audit_log=trail, admin_usage=FakeUsage()),
     )
     app.include_router(admin_overview.router)
     async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
@@ -208,7 +210,7 @@ async def test_only_an_admin_reads_the_top_users(overview_api) -> None:
     client, _, _, app = overview_api
     response = await client.get("/admin/agent/overview/top-users")
     assert response.status_code in {401, 403}
-    assert app.state.storage.admin_usage.calls == []
+    assert app.state.services.storage.admin_usage.calls == []
 
 
 @pytest.mark.asyncio
@@ -218,7 +220,7 @@ async def test_top_users_sum_a_week_too_large_for_one_batch(overview_api) -> Non
     Those the database could not sum are read in batches and added to its sums.
     """
     client, _, _, app = overview_api
-    usage = app.state.storage.admin_usage
+    usage = app.state.services.storage.admin_usage
     # Seven accounts, so five are ranked and two go to the remainder.
     usage.jobs = [
         _turn(index, f"acct-{index % 7}", 10 + index % 7) for index in range(MAX_USAGE_RUNS + 1)
@@ -256,7 +258,7 @@ async def test_top_users_sum_a_week_too_large_for_one_batch(overview_api) -> Non
 async def test_top_users_count_the_last_seven_days_up_to_each_read(overview_api) -> None:
     """Every owner's turns; the window ends at the read and comes back with the answer."""
     client, _, _, app = overview_api
-    usage = app.state.storage.admin_usage
+    usage = app.state.services.storage.admin_usage
 
     first = (await client.get("/admin/agent/overview/top-users", headers=ADMIN)).json()
     second = (await client.get("/admin/agent/overview/top-users", headers=ADMIN)).json()
@@ -284,7 +286,7 @@ async def test_top_users_that_cannot_be_summed_return_no_partial_sum(
     overview_api, error: Exception, status: int, error_type: str
 ) -> None:
     client, _, _, app = overview_api
-    app.state.storage.admin_usage.error = error
+    app.state.services.storage.admin_usage.error = error
 
     response = await client.get("/admin/agent/overview/top-users", headers=ADMIN)
 

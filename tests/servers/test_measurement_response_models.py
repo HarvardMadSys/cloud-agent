@@ -19,6 +19,7 @@ from tests.servers.test_profiling_control_api import (
     _FakeStorage,
 )
 from tests.support.process_state import forget_profiling
+from tests.support.services import use_services
 
 from cloud_agent.api import admin_measurements, admin_profiling_control
 from cloud_agent.measurement import measurement_writer
@@ -33,6 +34,7 @@ RUNS = "/admin/agent/profiling-runs"
 @pytest.mark.parametrize("router", [admin_measurements.router, admin_profiling_control.router])
 def test_every_route_publishes_its_answer_without_filtering_it(router) -> None:
     app = FastAPI()
+    use_services(app)
     app.include_router(router)
     paths = app.openapi()["paths"]
     for route in router.routes:
@@ -112,6 +114,7 @@ def test_the_writer_status_is_described() -> None:
     measurement_writer.reset_writer(local)
     try:
         app = FastAPI()
+        use_services(app)
         app.include_router(admin_measurements.router)
         with TestClient(app, headers={"Authorization": "Bearer test-admin-token"}) as client:
             response = client.get("/admin/agent/measurement-writer")

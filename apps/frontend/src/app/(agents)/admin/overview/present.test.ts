@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 
 import type { AdminAuditLogEntry } from '@/lib/api/admin';
 
-import { selectionFromQuery } from '../conversations/filters';
+import { selectionFromQuery } from '../activity/filters';
 import type { ServerSummary } from '../hosts/serverStatus';
 import {
   auditEventHref,

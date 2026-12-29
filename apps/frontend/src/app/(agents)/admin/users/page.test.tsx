@@ -601,18 +601,16 @@ describe('rows', () => {
       '/admin/users/named?from=q%3Dnamed',
     );
   });
-  it('offers the account tools by what they do', async () => {
+  it('leads to the sign-up rules, and to the announcements beside the people', async () => {
     render(<AccountsPage />);
-    const tools = await screen.findByRole('button', { name: 'Account tools' });
-    fireEvent.click(tools);
-    const menu = screen.getByRole('menu', { name: 'Account tools' });
-    expect(within(menu).getByRole('menuitem', { name: /Sign-up rules/ })).toHaveAttribute(
+    expect(await screen.findByRole('link', { name: 'Sign-up rules' })).toHaveAttribute(
       'href',
       '/admin/users/policy',
     );
-    expect(within(menu).getByRole('menuitem', { name: /Email announcements/ })).toHaveAttribute(
+    const tabs = screen.getByRole('navigation', { name: 'Users views' });
+    expect(within(tabs).getByRole('link', { name: 'Announcements' })).toHaveAttribute(
       'href',
-      '/admin/users/mail',
+      '/admin/users/announcements',
     );
   });
 });

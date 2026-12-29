@@ -71,7 +71,7 @@ test('the rule under a page’s views slides to the one chosen, and a narrow str
   page,
 }) => {
   await openAdmin(page, '/admin/activity');
-  const strip = page.getByRole('group', { name: 'Level' });
+  const strip = page.getByRole('group', { name: 'Lists' });
   const rule = strip.locator('[data-placed]');
   const under = async (name: string) => {
     const [line, tab] = await Promise.all([
@@ -81,16 +81,16 @@ test('the rule under a page’s views slides to the one chosen, and a narrow str
     return Math.abs(line!.x - tab!.x) + Math.abs(line!.width - tab!.width);
   };
   // Too narrow for the last one, which is cut off until it is chosen.
-  await strip.evaluate((element) => (element.style.width = '9rem'));
-  const sandboxes = strip.getByRole('button', { name: 'Sandboxes' });
-  await expect(sandboxes).not.toBeInViewport({ ratio: 1 });
+  await strip.evaluate((element) => (element.style.width = '4rem'));
+  const turns = strip.getByRole('button', { name: 'Turns' });
+  await expect(turns).not.toBeInViewport({ ratio: 1 });
   await expect(rule).not.toHaveAttribute('data-animate');
-  expect(await under('Sessions')).toBeLessThan(1);
-  await sandboxes.evaluate((button) => (button as HTMLElement).click());
+  expect(await under('Tasks')).toBeLessThan(1);
+  await turns.evaluate((button) => (button as HTMLElement).click());
   await expect(rule).toHaveAttribute('data-animate');
   await settled(strip);
-  expect(await under('Sandboxes')).toBeLessThan(1);
-  await expect(sandboxes).toBeInViewport({ ratio: 1 });
+  expect(await under('Turns')).toBeLessThan(1);
+  await expect(turns).toBeInViewport({ ratio: 1 });
 });
 
 test('with reduced motion the section’s ground is on the one chosen at once', async ({ page }) => {

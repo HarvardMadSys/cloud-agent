@@ -8,6 +8,7 @@ from types import SimpleNamespace
 import pytest
 from fastapi import FastAPI
 from httpx import ASGITransport, AsyncClient
+from tests.support.services import use_services
 
 from cloud_agent.api import admin_overview
 from cloud_agent.api.deps import verify_admin_access
@@ -63,7 +64,7 @@ async def overview_api(monkeypatch):
     monkeypatch.setenv("ADMIN_TOKEN", "test-overview-admin")
     overview = FakeOverview()
     app = FastAPI()
-    app.state.storage = SimpleNamespace(admin_overview=overview, audit_log=NoTrail())
+    use_services(app, storage=SimpleNamespace(admin_overview=overview, audit_log=NoTrail()))
     app.include_router(admin_overview.router)
     async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
         yield client, overview, app
@@ -136,6 +137,6 @@ async def test_failures_that_no_server_had_name_none(overview_api) -> None:
 @pytest.mark.asyncio
 async def test_without_a_database_the_route_says_so(overview_api) -> None:
     client, _, app = overview_api
-    app.state.storage = None
+    use_services(app, storage=None)
     response = await client.get("/admin/agent/overview", headers=ADMIN)
     assert response.status_code == 503

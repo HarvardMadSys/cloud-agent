@@ -5,7 +5,7 @@ import type { FocusEvent } from 'react';
  * soon as the reader presses any key.
  *
  * Spread these handlers on a container. A control that takes focus without matching
- * `:focus-visible` is marked `data-pointer-focus` until it loses focus, and `globals.css` draws no
+ * `:focus-visible` is marked `data-pointer-focus` until it loses focus, and `controls.css` draws no
  * ring on it.
  */
 export const quietPointerFocus = {

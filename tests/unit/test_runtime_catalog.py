@@ -5,12 +5,17 @@ from __future__ import annotations
 import copy
 import subprocess
 import sys
-from typing import get_type_hints
+from typing import TYPE_CHECKING, get_type_hints
 
 import pytest
 
 from cloud_agent_host import runtimes
+from cloud_agent_host.driver_errors import session_gone
+from cloud_agent_host.runtimes.registry import agent_clis
 from cloud_agent_shared import runtime_catalog
+
+if TYPE_CHECKING:
+    from pathlib import Path
 
 
 def test_public_runtime_factory_annotations_remain_resolvable() -> None:
@@ -37,6 +42,37 @@ def test_shared_catalog_matches_the_host_registry() -> None:
         assert adapter.definition is definition
 
 
+def test_the_host_knows_where_each_cli_keeps_its_notes() -> None:
+    """Without the directory the host would import no notes, and say nothing."""
+    keeps = {entry.name for entry in runtime_catalog.RUNTIME_CATALOG if entry.keeps_notes}
+    assert keeps == {name for name, cli in agent_clis().items() if cli.notes_dir}
+
+
+def _add_package(monkeypatch: pytest.MonkeyPatch, parent: Path, name: str) -> Path:
+    """An empty package beside the CLIs' own, for this test."""
+    package = parent / name
+    package.mkdir()
+    (package / "__init__.py").touch()
+    monkeypatch.setattr(runtimes, "__path__", [*runtimes.__path__, str(parent)])
+    return package
+
+
+def test_a_package_without_a_cli_module_stops_the_host(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    _add_package(monkeypatch, tmp_path, "shared_code")
+    with pytest.raises(ImportError, match=r"runtimes\.shared_code has no cli module"):
+        agent_clis.__wrapped__()
+
+
+def test_two_packages_cannot_list_one_cli(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
+    package = _add_package(monkeypatch, tmp_path, "zz_copy")
+    source = "from cloud_agent_host.runtimes.pi.cli import CLIS as CLIS\n"
+    (package / "cli.py").write_text(source, encoding="utf-8")
+    with pytest.raises(ValueError, match=r"runtimes\.pi and .*runtimes\.zz_copy both list .*'pi'"):
+        agent_clis.__wrapped__()
+
+
 def test_discovery_returns_independent_mutable_projections() -> None:
     """A caller editing its response cannot change another job's admission."""
     expected = copy.deepcopy(
@@ -59,6 +95,41 @@ def test_discovery_returns_independent_mutable_projections() -> None:
         runtime_catalog.runtimes_supporting_mcp(),
         runtime_catalog.runtime_reasoning_efforts(),
     ) == expected
+
+
+def test_a_reader_cannot_change_an_entry() -> None:
+    """Every request reads the same entries."""
+    for definition in runtime_catalog.RUNTIME_CATALOG:
+        with pytest.raises(TypeError):
+            definition.context_events["mode"] = ("reported", None)  # type: ignore[index]
+
+
+@pytest.mark.parametrize(
+    ("runtime", "shown", "in_the_message"),
+    [
+        ("claude-code", "Claude Code", "Claude Code"),
+        ("codex", "Codex", "Codex"),
+        ("pi", "pi", "Pi"),
+        ("opencode", "OpenCode", "OpenCode"),
+        ("kilo", "Kilo Code", "Kilo"),
+        ("grok", "Grok Build", "grok"),
+        ("muse", "Muse Code", "muse"),
+        ("antigravity", "Antigravity", "antigravity"),
+    ],
+)
+def test_the_names_that_people_are_shown(runtime: str, shown: str, in_the_message: str) -> None:
+    definition = runtime_catalog.runtime_definition(runtime)
+    assert definition is not None
+    assert definition.display_name == shown
+    assert str(session_gone(runtime)).startswith(f"{in_the_message} no longer has this chat's")
+
+
+def test_a_session_may_give_the_name_of_its_agent_itself() -> None:
+    assert str(session_gone("Grok Build")).startswith("Grok Build no longer has this chat's")
+
+
+def test_every_entry_has_a_display_name() -> None:
+    assert all(definition.display_name for definition in runtime_catalog.RUNTIME_CATALOG)
 
 
 def test_only_acp_chats_cannot_be_forked() -> None:
