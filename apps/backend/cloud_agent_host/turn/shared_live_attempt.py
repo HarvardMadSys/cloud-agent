@@ -341,8 +341,7 @@ class _SharedLiveAttempt:
         self.terminals_suspended = False
         self.context_invalid = False
         self.failure_detail: str | None = None
-        #: What a failed restore found out about the stored checkpoint.
-        self.checkpoint_valid: bool | None = None
+        self.checkpoint_valid: bool | None = None  # what a failed restore found out about it
         self.unasked = False  # The acquire never reached the sandbox manager.
         self.base_sha: str | None = None  # until the workspace is prepared or resumed
         self.repository_bases: dict[str, str] = {}
