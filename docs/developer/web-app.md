@@ -293,8 +293,12 @@ A side chat is not listed. It is the Fork a workspace's **Side chat** or
 opened beside. The project counts, `/jobs` and `/sessions` leave it out too,
 and archiving, restoring or deleting that conversation does the same to its
 side chats. Restoring it restores every one of them, including one archived on
-its own, which no list showed. The tab, and the side chat's own page, still
-open it.
+its own, which no list showed. `GET /v1/agent/threads/{thread_id}/side-chats`
+lists the side chats of one conversation, and the **Side chats** button in the
+workspace's tab bar shows that list once there is one. It opens a side chat
+again in any browser, stops a running one and deletes one. Closing a tab
+deletes nothing, and each side chat takes a place in the sandbox until it is
+deleted.
 
 | Parameter | Meaning |
 | --- | --- |

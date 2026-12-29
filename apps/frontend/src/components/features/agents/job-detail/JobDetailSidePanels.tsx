@@ -185,7 +185,7 @@ function WorkspacePanelsView({
   onSignedIn: () => void;
   onSelect: (tab: WorkspaceTab) => void;
   onOpenFile: (path: string) => void;
-  onAddChat: () => WorkspaceTab;
+  onAddChat: (kept?: Omit<SideChatTab, 'number'>) => WorkspaceTab;
   onCloseChat: (id: SideChatTab['id']) => WorkspaceTab;
   onBack: () => void;
   onToggleFullScreen: () => void;
@@ -207,6 +207,8 @@ function WorkspacePanelsView({
       <WorkspaceTabBar
         selected={tab}
         chats={chats}
+        threadId={threadId}
+        userId={userId}
         diffCount={changedFileCount(job)}
         onSelect={onSelect}
         onAdd={onAddChat}

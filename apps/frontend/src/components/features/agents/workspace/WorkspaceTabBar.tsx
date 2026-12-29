@@ -9,6 +9,7 @@ import {
 } from '@/components/ui/useSlidingIndicator';
 import { CloseIcon, FolderIcon, PlusIcon, TerminalIcon } from '@/components/ui/icons';
 import { useChangeCount } from './changeCount';
+import { SideChatsMenu } from './LazySideChatsMenu';
 import type { SideChatTab, WorkspaceTab } from './useWorkspaceTabs';
 import { IconButton } from '@/components/ui/IconButton';
 import { moveBetweenTabs } from '@/components/ui/choiceItems';
@@ -78,6 +79,8 @@ function TabIcon({ tab }: { tab: FixedTab }) {
 export function WorkspaceTabBar({
   selected,
   chats,
+  threadId,
+  userId,
   diffCount,
   onSelect,
   onAdd,
@@ -88,9 +91,11 @@ export function WorkspaceTabBar({
 }: {
   selected: WorkspaceTab;
   chats: SideChatTab[];
+  threadId: string;
+  userId?: string;
   diffCount: number;
   onSelect: (tab: WorkspaceTab) => void;
-  onAdd: () => WorkspaceTab;
+  onAdd: (kept?: Omit<SideChatTab, 'number'>) => WorkspaceTab;
   onClose: (id: SideChatTab['id']) => WorkspaceTab;
   onBack?: () => void;
   fullScreen?: boolean;
@@ -190,6 +195,13 @@ export function WorkspaceTabBar({
           />
         </nav>
         <div className="flex shrink-0 items-center pl-1">
+          <SideChatsMenu
+            threadId={threadId}
+            userId={userId}
+            chats={chats}
+            onOpen={(chat) => setFocusTab(onAdd(chat))}
+            onClose={onClose}
+          />
           <IconButton
             label={t('sideChat.new')}
             title={t('sideChat.new')}

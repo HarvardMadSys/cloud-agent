@@ -14,7 +14,7 @@ export const forkRefusedEn = english({
   'fork.refused.notWritable':
     'The files could not be put back to that message, because one of them cannot be replaced. Fork the latest message instead, or start a new chat in the same workspace.',
   'fork.refused.slots':
-    "This task's workspace already has as many chats as it can hold, side chats included. Delete a chat that shares the workspace, or start a new task.",
+    "This task's workspace already has as many chats as it can hold, side chats included. Delete one under Side chats in the workspace panel, or another chat that shares the workspace, or start a new task.",
   'fork.refused.workspaceBusy':
     'Another chat is working in this sandbox, so its files cannot be copied now. Try again when it has finished.',
   'fork.refused.copyUnavailable':
