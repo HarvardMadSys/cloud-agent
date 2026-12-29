@@ -34,6 +34,7 @@ from cloud_agent.sandbox_manager.sandbox_manager_client import (
 )
 from cloud_agent.sandbox_manager.sandbox_manager_routing import sandbox_manager_for_job
 from cloud_agent_shared.environment import environment_payload
+from cloud_agent_shared.interrupted_runs import NumberedTurns
 from cloud_agent_shared.runtime_catalog import runtime_forks
 from cloud_agent_shared.sandbox_manager_wire import member_manifest
 from cloud_agent_shared.storable_text import storable_text
@@ -385,13 +386,14 @@ async def _end_given_up_fork(
 _COUNTED_RUNTIMES = frozenset({"opencode", "kilo"})
 
 
-def _prompts_to_count(operation: dict[str, Any]) -> int | None:
-    """How many prompts the source's history has to hold, or ``None`` to take it as it is.
+def _numbers_to_count(operation: dict[str, Any]) -> NumberedTurns | None:
+    """What the host compares the source's history with, or ``None`` to take it as it is.
 
     A run that was cut short has a number, though its prompt may not have reached the history.
     """
+    interrupted = (operation.get("interrupted_to", 0), operation.get("interrupted_after", 0))
     if operation.get("interrupted_run") or operation["runtime_id"] in _COUNTED_RUNTIMES:
-        return int(operation["latest_native_turn_no"])
+        return NumberedTurns(int(operation["latest_native_turn_no"]), *interrupted)
     return None
 
 
@@ -509,7 +511,7 @@ async def materialize_session_fork(
             operation_id=operation_id,
             source_native_session_id=str(operation["source_native_session_id"]),
             source_native_turn_no=int(operation["source_native_turn_no"]),
-            latest_native_turn_no=_prompts_to_count(operation),
+            numbered=_numbers_to_count(operation),
             target_thread_id=str(operation["target_thread_id"]),
             target_slot_id=int(operation["target_resident_slot_id"]),
             source_launch={
