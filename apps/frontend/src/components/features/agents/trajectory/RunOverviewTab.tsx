@@ -3,6 +3,7 @@
 import { useT } from '@/components/providers';
 import { Term } from '@/components/ui/Term';
 import type { AgentJobApi, AgentJobApiState } from '@/lib/api/agents';
+import type { AttemptLog } from '@/lib/trajectory/spans';
 import type { TranslationKey } from '@/lib/i18n/dictionaries/en';
 import { say, type Message } from '@/lib/i18n/translate';
 import { formatDuration } from '@/lib/metricFormat';
@@ -97,6 +98,7 @@ function RunSummary({
 export function RunOverviewTab({
   turnNo,
   job,
+  attempts,
   facts,
   restarting,
   restartError,
@@ -107,13 +109,13 @@ export function RunOverviewTab({
   turnNo: number;
   /** The turn's row, when the page has it. */
   job?: AgentJobApi | null;
+  attempts: readonly AttemptLog[];
   facts: RunFacts;
   onOpenMeasurements: () => void;
   onOpenGitDiff: () => void;
 } & RestartProps) {
   const t = useT();
   const { turnFallback, startedAt, finishedAt, openUrl } = facts;
-  const attemptRows = job?.attempt_telemetry ?? [];
   return (
     <>
       <RunSummary
@@ -137,10 +139,10 @@ export function RunOverviewTab({
         </Fact>
       </Facts>
 
-      {attemptRows.length ? (
+      {attempts.length ? (
         <DetailSection title={t('runDetails.attempts')}>
           <ul className="space-y-1">
-            {attemptRows.map((attempt) => (
+            {attempts.map((attempt) => (
               <li
                 key={attempt.attempt_id}
                 className="flex flex-wrap items-baseline gap-x-3 gap-y-0.5 rounded border border-gray-200 px-2.5 py-1.5 text-[12px] dark:border-white/10"

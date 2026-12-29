@@ -86,8 +86,9 @@ export interface TrajectoryStep {
   kind: StepKind;
   jobId: string;
   turnNo: number;
-  /** 0 for a turn's prompt. */
+  /** 0 for a turn's prompt, as is its number within the turn. */
   attemptId: number;
+  attemptNo: number;
   /** Its number within its turn, for display: it changes as steps are added before it. */
   stepNo: number;
   /** What it is made of, its own span first. Empty for a turn's prompt. */
@@ -201,10 +202,7 @@ function keepUnchanged(before: TrajectoryStep[], steps: TrajectoryStep[]): Traje
   });
 }
 
-export type StepsReader = (
-  trajectory: Trajectory,
-  rows: readonly StepTurn[],
-) => TrajectoryStep[];
+export type StepsReader = (trajectory: Trajectory, rows: readonly StepTurn[]) => TrajectoryStep[];
 
 /** Reads a conversation's steps again and again, each time only of the turns that changed. */
 export function createStepsReader(): StepsReader {

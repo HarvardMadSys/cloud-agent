@@ -7,10 +7,10 @@ import { useMemo } from 'react';
 
 import { useT } from '@/components/providers';
 import { RetryNotice } from '@/components/ui/RetryNotice';
-import type { AgentJobApi, AgentThreadEventApi } from '@/lib/api/agents';
-import { processObservation } from '@/lib/trajectory/spans';
+import type { AgentJobApi } from '@/lib/api/agents';
+import { processObservation, type AttemptLog } from '@/lib/trajectory/spans';
 
-import { displayEvents } from '../adapt/transcriptFold';
+import { turnRows } from '../adapt/turnRows';
 import { AttemptMeasurements } from '../measurements/AttemptMeasurements';
 import { toolTimings } from '../measurements/toolTimings';
 import {
@@ -19,12 +19,10 @@ import {
 } from '../measurements/useAttemptTrajectory';
 import { DetailSection, EmptyNote } from './StepDetailParts';
 
-const NO_EVENTS: AgentThreadEventApi[] = [];
-
-/** How far the page has read the turn's events, which say the calls that were made. */
-interface EventsReading {
-  eventsLoading: boolean;
-  eventsFailed: boolean;
+/** How far the page has read what the turn did, which says the calls that were made. */
+interface Reading {
+  loading: boolean;
+  failed: boolean;
 }
 
 function Loading() {
@@ -36,11 +34,11 @@ function Loading() {
   );
 }
 
-/** Says that something is missing from the turn's events only once they have been read. */
-function NoneRecorded({ eventsLoading, eventsFailed, note }: EventsReading & { note: string }) {
+/** Says that something is missing only once all of the turn has been read. */
+function NoneRecorded({ loading, failed, note }: Reading & { note: string }) {
   const t = useT();
-  if (eventsLoading) return <Loading />;
-  return <EmptyNote>{eventsFailed ? t('runDetails.eventsUnread') : note}</EmptyNote>;
+  if (loading) return <Loading />;
+  return <EmptyNote>{failed ? t('runDetails.recordsUnread') : note}</EmptyNote>;
 }
 
 /** Why the calls and programs below have no CPU and memory, unless they were measured. */
@@ -69,29 +67,29 @@ function MissingFigures({
 }
 
 /**
- * One attempt's calls and programs. The calls come from the events, so they are listed while the
- * figures are read, and stay when those are read again at the attempt's end.
+ * One attempt's calls and programs. The page has the calls, so they are listed while the figures are
+ * read, and stay when those are read again at the attempt's end.
  */
 function AttemptFigures({
   jobId,
   job,
   running,
   attemptId,
-  events,
+  attempt,
   ...reading
-}: EventsReading & {
+}: Reading & {
   jobId: string;
   job?: AgentJobApi | null;
   running: boolean;
   attemptId: number;
-  events: AgentThreadEventApi[];
+  attempt?: AttemptLog;
 }) {
   const t = useT();
   // The host reports the figures as the attempt ends; those of one that has ended do not change.
   const read = useAttemptTrajectory(jobId, attemptId, running ? 'running' : 'ended');
   const timings = useMemo(
-    () => toolTimings(displayEvents(events, job ?? undefined)),
-    [events, job],
+    () => toolTimings(attempt ? turnRows([attempt], job ?? undefined) : []),
+    [attempt, job],
   );
   const noCalls = timings.length === 0 && !read.data?.spans.some(({ kind }) => kind === 'tool');
   return (
@@ -111,29 +109,23 @@ export function RunMeasurementsTab({
   job,
   runningAttemptId,
   attempts,
-  attemptNumbers,
   ...reading
-}: EventsReading & {
+}: Reading & {
   turnNo: number;
   jobId: string;
   /** The turn's row, when the page has it. */
   job?: AgentJobApi | null;
   /** The attempt a host is running now: its figures are read again when it ends. */
   runningAttemptId: number | null;
-  /** The turn's events by attempt id. */
-  attempts: Array<[number, AgentThreadEventApi[]]>;
-  /** Each attempt's number within the turn, by its id, where the page knows it. */
-  attemptNumbers: Map<number, number>;
+  attempts: readonly AttemptLog[];
 }) {
   const t = useT();
-  const events = new Map(attempts);
-  // An attempt that stored no event can still have been measured.
-  const known = [...attemptNumbers.keys(), ...events.keys()];
-  // The row names its latest attempt even when neither the timings nor the events came.
-  if (job?.current_attempt_id) known.push(job.current_attempt_id);
-  const ids = [...new Set(known)].sort((a, b) => a - b);
+  const read = new Map(attempts.map((attempt) => [attempt.attempt_id, attempt]));
+  // The row names its latest attempt even when what it did could not be read.
+  const latest = job?.current_attempt_id;
+  const ids = [...new Set([...read.keys(), ...(latest ? [latest] : [])])];
   const title = (id: number) => {
-    const attempt = attemptNumbers.get(id);
+    const attempt = read.get(id)?.attempt_no;
     return attempt === undefined
       ? `${t('stepDetails.attemptId')} ${id}`
       : t('turnNavigation.attempt', { attempt });
@@ -150,7 +142,7 @@ export function RunMeasurementsTab({
           <AttemptFigures
             attemptId={id}
             running={id === runningAttemptId}
-            events={events.get(id) ?? NO_EVENTS}
+            attempt={read.get(id)}
             {...{ jobId, job, ...reading }}
           />
         </DetailSection>

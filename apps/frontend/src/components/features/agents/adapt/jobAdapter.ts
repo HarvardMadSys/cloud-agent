@@ -2,7 +2,7 @@ import type { AgentJobApi, AgentThreadApi, AgentThreadMessageApi } from '@/lib/a
 import { promptTitle } from '@/lib/cutText';
 import type { AttemptLog } from '@/lib/trajectory/spans';
 import { attemptsOf, NO_TRAJECTORY, type Trajectory } from '@/lib/trajectory/trajectory';
-import type { AgentAttempt, AgentHistoryTurn, AgentJob } from '../types';
+import type { AgentAttempt, AgentEvent, AgentHistoryTurn, AgentJob } from '../types';
 import { liveStatusOf } from '../trajectory/liveStatus';
 import {
   workspaceGitProjection,
@@ -76,6 +76,7 @@ export function createDisplayJobAdapter(): (job: AgentJobApi, options?: AdaptOpt
     if (!sameItems(history, shown)) history = shown;
     return history;
   };
+  let events: AgentEvent[] = [];
   let held: { jobId: string; thread: AgentThreadApi; facts: ThreadFacts } | undefined;
   const factsOf = (job: AgentJobApi, thread: AgentThreadApi) => {
     if (held?.jobId !== job.id || held.thread !== thread) {
@@ -89,12 +90,15 @@ export function createDisplayJobAdapter(): (job: AgentJobApi, options?: AdaptOpt
     const attempts = attemptsOf(trajectory, job.id);
     const loading = isLoading?.(job) === true;
     const rows = turnRows(attempts, job);
+    const shown = transcriptRows(rows, facts?.messagesByJob.get(job.id) ?? [], loading);
+    // Most of what a turn records, such as a command's output while it runs, is in no row.
+    if (!sameItems(events, shown)) events = shown;
     const source = thread?.forked_from;
     return {
       ...recordedJob(job),
       title: job.title ?? thread?.title ?? promptTitle(job.task_prompt),
       ...displayAttempts(job, attempts),
-      events: transcriptRows(rows, facts?.messagesByJob.get(job.id) ?? [], loading),
+      events,
       ...liveFields(job, attempts, rows),
       ...workspaceGitProjection(options),
       ...(source ? { forkedFrom: { jobId: source.job_id, title: source.title } } : {}),

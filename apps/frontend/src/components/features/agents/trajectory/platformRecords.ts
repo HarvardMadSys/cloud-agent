@@ -90,6 +90,7 @@ function setupStep(setup: Setup, read: AttemptToRead, steps: TrajectoryStep[]): 
   const state = stateOf(setup, read, error);
   const shown: SandboxSetup = {
     stages,
+    claimedAt: read.attempt.started_at,
     state,
     ...(state === 'failed' && error !== undefined ? { reason: error } : {}),
     ...(asText(superseded?.spans[0].data.reason) === 'lease_expired' ? { leaseExpired: true } : {}),

@@ -137,9 +137,7 @@ export function eventFields(span: ToldSpan, outcome: RunOutcome | null): EventFi
     kind: 'event',
     lane: span.name === 'diff' ? 'tools' : 'other',
     actor: actorOf(span),
-    ...(span.name === 'runtime_log'
-      ? stepName('runtimeRecords')
-      : { label: span.name ?? 'event' }),
+    ...(span.name === 'runtime_log' ? stepName('runtimeRecords') : { label: span.name ?? 'event' }),
     detail: detailOf(span),
     status: span.state === 'failed' || span.name === 'error' ? 'failed' : 'recorded',
     ...(harness ? { harness } : {}),

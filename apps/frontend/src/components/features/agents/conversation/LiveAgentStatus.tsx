@@ -8,7 +8,7 @@ import { useNow } from '@/lib/useNow';
 import { connectionAgentName } from '@/components/features/settings/modelConnectionDisplay';
 import type { AgentJob } from '../types';
 import type { RunState } from '../runState';
-import { REPORTS_OUTPUT, type LiveNote, type LiveTool } from '../trajectory/agentLiveStatus';
+import { REPORTS_OUTPUT, type LiveNote, type LiveTool } from '../trajectory/liveStatus';
 import { LatestOutputLine } from './LatestOutputLine';
 import { latestOutputLines } from './latestOutputLines';
 import { LiveMark } from './LiveMark';
@@ -155,7 +155,7 @@ export function liveStatusOf(job: AgentJob, run: RunState | undefined): LiveStat
   if (job.liveNote && (run === undefined || NOTED.has(run))) {
     const tool = job.liveNote === 'Running tool call' ? job.liveTool : undefined;
     const startedAt = tool?.call.at ?? job.liveNoteStartedAt;
-    const activity = [job.liveNote, tool?.call.id, startedAt];
+    const activity = [job.liveNote, tool?.call.spanId, startedAt];
     return { said: NOTES[job.liveNote], agent, tool, startedAt, activity };
   }
   const said = run === undefined ? undefined : STATE_WORDS[run];
@@ -259,7 +259,7 @@ function StatusLine({
           ) : null}
         </div>
       </div>
-      {shown && reportsOutput ? <LatestOutputLine key={tool?.call.id} tool={tool} /> : null}
+      {shown && reportsOutput ? <LatestOutputLine key={tool?.call.spanId} tool={tool} /> : null}
     </div>
   );
 }

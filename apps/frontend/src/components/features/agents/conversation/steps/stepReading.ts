@@ -426,16 +426,12 @@ function resultOf(
 }
 
 function isRunning(event: ToolUseEvent): boolean {
-  return event.resultState === 'waiting' && !event.stoppedByOwner && !callFailed(event);
+  return event.resultState === 'waiting' && !event.stoppedByOwner;
 }
 
 /** The cases `toolResultLabel` calls received: any other has words of its own. */
 function wasReceived(event: ToolUseEvent): boolean {
-  if (event.stoppedByOwner) return false;
-  return (
-    event.resultState === 'received' ||
-    (event.resultState === undefined && event.output !== undefined)
-  );
+  return event.resultState === 'received' && !event.stoppedByOwner;
 }
 
 function readCall(event: ToolUseEvent, t: Translator): StepReading {

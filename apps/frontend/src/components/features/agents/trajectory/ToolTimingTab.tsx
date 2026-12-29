@@ -2,100 +2,62 @@
 
 import { useT } from '@/components/providers';
 import { About } from '@/components/ui/About';
-import { formatDuration } from '@/lib/metricFormat';
 import { Fact, Facts } from '@/components/ui/Facts';
+import type { TranslationKey } from '@/lib/i18n/translate';
+import { formatDuration } from '@/lib/metricFormat';
 
 import { recordedAt } from './StepDetailParts';
-import type { TrajectoryStep } from './trajectorySteps';
+import type { StepTiming, TrajectoryStep } from './trajectorySteps';
 
-/**
- * The interval between the call's stored records, which the step list shows,
- * beside the sandbox's own measurement of the same call.
- */
-function CallToResult({ step }: { step: TrajectoryStep }) {
-  const t = useT();
-  if (step.timing.durationMs === null) return null;
-  return (
-    <Fact
-      label={
-        <>
-          {t('stepDetails.callToResult')}{' '}
-          <About name={t('stepDetails.callToResult')}>{t('stepDetails.callToResultNote')}</About>
-        </>
-      }
-    >
-      {formatDuration(step.timing.durationMs)}
-    </Fact>
-  );
-}
+/** What the clock that timed a call is, with a word on one that needs it. */
+const SOURCE: Record<
+  NonNullable<StepTiming['clock']>,
+  { name: TranslationKey; note?: TranslationKey }
+> = {
+  exact: { name: 'stepDetails.hooks', note: 'stepDetails.hookNote' },
+  read: { name: 'stepDetails.sessionTimestamps' },
+  stored: { name: 'stepDetails.storedTimes' },
+};
 
-/** Where the call's time comes from, with an (i) for the sources that need a word. */
-function TimingSource({ step, exactTiming }: { step: TrajectoryStep; exactTiming: boolean }) {
+/** A fact's name with an (i) beside it, where there is something to say. */
+function Named({ name, note }: { name: TranslationKey; note?: TranslationKey }) {
   const t = useT();
-  const label = t('stepDetails.timingSource');
-  const note = exactTiming
-    ? t('stepDetails.hookNote')
-    : step.ambiguity
-      ? t('stepDetails.ambiguousNote')
-      : null;
-  return (
-    <Fact
-      label={
-        note ? (
-          <>
-            {label} <About name={label}>{note}</About>
-          </>
-        ) : (
-          label
-        )
-      }
-      tone={exactTiming || step.timing.source ? 'default' : 'muted'}
-    >
-      {t(
-        exactTiming
-          ? 'stepDetails.hooks'
-          : step.timing.source === 'session_timestamps'
-            ? 'stepDetails.sessionTimestamps'
-            : 'stepDetails.notRecorded',
-      )}
-    </Fact>
+  return note === undefined ? (
+    t(name)
+  ) : (
+    <>
+      {t(name)} <About name={t(name)}>{t(note)}</About>
+    </>
   );
 }
 
 /** The call's start, duration, finish and timing source. */
-export function ToolTimingRows({
-  step,
-  measuredMs,
-}: {
-  step: TrajectoryStep;
-  /** The sandbox's own measurement of the call, which replaces its records' interval. */
-  measuredMs: number | null;
-}) {
+export function ToolTimingRows({ step }: { step: TrajectoryStep }) {
   const t = useT();
-  const exactTiming = measuredMs !== null;
+  const { clock, startedAt, finishedAt, durationMs, readMs } = step.timing;
+  const source = clock === null ? undefined : SOURCE[clock];
   return (
     <Facts look="small">
-      <Fact
-        label={t('stepDetails.started')}
-        tone={exactTiming || !step.timing.startedAt ? 'muted' : 'default'}
-      >
-        {exactTiming ? t('stepDetails.notRecorded') : recordedAt(step.timing.startedAt, t)}
+      <Fact label={t('stepDetails.started')} tone={startedAt ? 'default' : 'muted'}>
+        {recordedAt(startedAt, t)}
       </Fact>
-      <Fact
-        label={t('stepDetails.duration')}
-        tone={step.timing.durationMs === null && !exactTiming ? 'muted' : 'default'}
-      >
-        {exactTiming
-          ? formatDuration(measuredMs)
-          : step.timing.durationMs === null
-            ? t('stepDetails.notRecorded')
-            : formatDuration(step.timing.durationMs)}
+      <Fact label={t('stepDetails.duration')} tone={durationMs === null ? 'muted' : 'default'}>
+        {formatDuration(durationMs) ?? t('stepDetails.notRecorded')}
       </Fact>
-      {exactTiming ? <CallToResult step={step} /> : null}
-      {!exactTiming && step.timing.finishedAt ? (
-        <Fact label={t('stepDetails.finished')}>{recordedAt(step.timing.finishedAt, t)}</Fact>
+      {readMs === null ? null : (
+        <Fact label={<Named name="stepDetails.callToResult" note="stepDetails.callToResultNote" />}>
+          {formatDuration(readMs)}
+        </Fact>
+      )}
+      {finishedAt ? (
+        <Fact label={t('stepDetails.finished')}>{recordedAt(finishedAt, t)}</Fact>
       ) : null}
-      <TimingSource step={step} exactTiming={exactTiming} />
+      <Fact
+        label={<Named name="stepDetails.timingSource" note={source?.note} />}
+        tone={source ? 'default' : 'muted'}
+      >
+        {t(source?.name ?? 'stepDetails.notRecorded')}
+      </Fact>
     </Facts>
   );
 }

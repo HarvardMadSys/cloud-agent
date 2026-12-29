@@ -36,7 +36,16 @@ export interface AttemptToRead {
 
 type StepBase = Pick<
   TrajectoryStep,
-  'key' | 'jobId' | 'turnNo' | 'attemptId' | 'stepNo' | 'spans' | 'at' | 'truncated' | 'timing'
+  | 'key'
+  | 'jobId'
+  | 'turnNo'
+  | 'attemptId'
+  | 'attemptNo'
+  | 'stepNo'
+  | 'spans'
+  | 'at'
+  | 'truncated'
+  | 'timing'
 >;
 
 function baseOf({ attempt }: AttemptToRead, span: ToldSpan): StepBase {
@@ -45,6 +54,7 @@ function baseOf({ attempt }: AttemptToRead, span: ToldSpan): StepBase {
     jobId: attempt.job_id,
     turnNo: attempt.turn_no,
     attemptId: attempt.attempt_id,
+    attemptNo: attempt.attempt_no,
     stepNo: 0,
     spans: [span],
     at: span.started_at,
@@ -60,6 +70,7 @@ function promptStep(jobId: string, turnNo: number, text: string, at: string | nu
     jobId,
     turnNo,
     attemptId: 0,
+    attemptNo: 0,
     stepNo: 0,
     spans: [],
     lane: 'input',
@@ -116,7 +127,8 @@ function assistantStep(
   const isEmpty = !streaming && !calls && !blocks.some((block) => block.text.trim());
   const isSaid = written.some(({ kind, state }) => kind === 'text' && state === 'done');
   const words = texts.length > 0 ? texts : blocks;
-  const messageId = facts.response_id ?? written.find((block) => block.facts.block_id)?.facts.block_id;
+  const messageId =
+    facts.response_id ?? written.find((block) => block.facts.block_id)?.facts.block_id;
   return {
     ...baseOf(read, first),
     kind: 'assistant',
@@ -251,7 +263,8 @@ function stepsOfAttempt(read: AttemptToRead): TrajectoryStep[] {
       step.parentKey = answer?.key;
       answer?.toolKeys?.push(step.key);
     }
-    const call = agent === null || step.diagnostic ? undefined : byKey.get(spanIdOf(attempt, agent));
+    const call =
+      agent === null || step.diagnostic ? undefined : byKey.get(spanIdOf(attempt, agent));
     if (call?.kind !== 'tool') continue;
     step.delegationParentKey = call.key;
     (call.delegatedKeys ??= []).push(step.key);

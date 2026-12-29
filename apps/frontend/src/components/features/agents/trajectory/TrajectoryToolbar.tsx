@@ -30,6 +30,7 @@ export function TrajectoryToolbar({
   subagentFilter,
   onSubagentFilterChange,
   onDownload,
+  downloading,
   onShowKeys,
 }: {
   /** The search field, which `/` focuses. */
@@ -51,6 +52,7 @@ export function TrajectoryToolbar({
   subagentFilter: string;
   onSubagentFilterChange?: (value: string) => void;
   onDownload: () => void;
+  downloading: boolean;
   onShowKeys: () => void;
 }) {
   const t = useT();
@@ -90,11 +92,14 @@ export function TrajectoryToolbar({
         <button
           type="button"
           onClick={onDownload}
+          disabled={downloading}
           title={t('trajectory.downloadLogTitle')}
           className={BUTTON}
         >
           <DownloadIcon size={14} />
-          <span className="trajectory-toolbar-word">{t('taskActions.downloadLog')}</span>
+          <span className="trajectory-toolbar-word">
+            {t(downloading ? 'taskActions.downloadingLog' : 'taskActions.downloadLog')}
+          </span>
         </button>
         <ShowKeysButton singleKeys={singleKeys} onShowKeys={onShowKeys} />
       </div>

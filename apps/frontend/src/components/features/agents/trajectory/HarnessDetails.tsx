@@ -44,7 +44,6 @@ export function HarnessDetails({ step, tab }: { step: TrajectoryStep; tab: Harne
   const t = useT();
   const idPrefix = `step-${step.key}`;
   const harness = step.harness;
-  const payload = step.sourceEvents[0]?.payload ?? {};
   if (!harness) {
     return (
       <TabPanel idPrefix={idPrefix} tab={tab}>
@@ -56,7 +55,7 @@ export function HarnessDetails({ step, tab }: { step: TrajectoryStep; tab: Harne
   if (tab === 'tools') {
     return (
       <TabPanel idPrefix={idPrefix} tab="tools">
-        <TruncationNote payload={payload} />
+        <TruncationNote cut={step.truncated} />
         <DetailSection
           title={t('stepDetails.toolsReported', { count: harness.tools.length })}
           about={t('stepDetails.toolsNote')}
@@ -90,7 +89,7 @@ export function HarnessDetails({ step, tab }: { step: TrajectoryStep; tab: Harne
 
   return (
     <TabPanel idPrefix={idPrefix} tab="systemPrompt">
-      <TruncationNote payload={payload} />
+      <TruncationNote cut={step.truncated} />
       <EmptyNote>{t('stepDetails.noSystemPrompt')}</EmptyNote>
       <Facts look="small">
         <Fact label={t('stepDetails.runtimeVersion')}>

@@ -1,79 +1,58 @@
 'use client';
 
 import { useT } from '@/components/providers';
-import type { AgentThreadEventApi } from '@/lib/api/agents';
-import type { Translator } from '@/lib/i18n/translate';
+import { failure, say } from '@/lib/i18n/translate';
+import type { AttemptLog } from '@/lib/trajectory/spans';
+import { useAction } from '@/lib/useAction';
 
-import { DetailSection, DownloadButton, EmptyNote, StoredRecord } from './StepDetailParts';
-
-/** Numbered within its turn, or, when the page has no number for the attempt, called by its id. */
-function attemptEventsTitle(
-  t: Translator,
-  attemptId: number,
-  count: number,
-  attemptNo: number | undefined,
-): string {
-  const one = count === 1;
-  if (attemptNo === undefined) {
-    return t(one ? 'runDetails.attemptIdEvents.one' : 'runDetails.attemptIdEvents.other', {
-      id: attemptId,
-      count,
-    });
-  }
-  return t(one ? 'runDetails.attemptEvents.one' : 'runDetails.attemptEvents.other', {
-    attempt: attemptNo,
-    count,
-  });
-}
+import { DetailSection, EmptyNote, StoredRecords } from './StepDetailParts';
+import { saveLog } from './taskLog';
 
 export function RunRawTab({
   turnNo,
-  runEvents,
   attempts,
-  attemptNumbers,
 }: {
   turnNo: number;
-  runEvents: AgentThreadEventApi[];
-  /** The same events by attempt id, in the order of the ids. */
-  attempts: Array<[number, AgentThreadEventApi[]]>;
-  /** Each attempt's number within the turn, by its id, where the page knows it. */
-  attemptNumbers: Map<number, number>;
+  attempts: readonly AttemptLog[];
 }) {
   const t = useT();
+  const { busy, error, run } = useAction((cause) =>
+    say(t, failure(cause, 'taskActions.downloadLogFailed')),
+  );
+  const count = attempts.reduce((sum, { spans }) => sum + spans.length, 0);
   return (
     <>
       <div className="flex items-center justify-between gap-2">
         <p className="text-secondary">
-          {t(runEvents.length === 1 ? 'runDetails.events.one' : 'runDetails.events.other', {
-            count: runEvents.length,
+          {t(count === 1 ? 'runDetails.records.one' : 'runDetails.records.other', {
+            count,
             number: turnNo,
           })}
         </p>
-        <DownloadButton
-          text={() => runEvents.map((event) => JSON.stringify(event)).join('\n')}
-          filename={`run-turn-${turnNo}-events.ndjson`}
-        />
+        <button
+          type="button"
+          disabled={busy || attempts.length === 0}
+          onClick={() => void run(() => saveLog(attempts, `run-${turnNo}-log.ndjson`, t))}
+          className="ui-button ui-button-secondary ui-button-compact"
+        >
+          {t('stepDetails.download')}
+        </button>
       </div>
-      {attempts.length === 0 ? (
-        <EmptyNote>{t('runDetails.noEvents')}</EmptyNote>
-      ) : (
-        attempts.map(([attemptId, list]) => (
-          <DetailSection
-            key={attemptId}
-            title={attemptEventsTitle(t, attemptId, list.length, attemptNumbers.get(attemptId))}
-          >
-            <div className="space-y-1.5">
-              {list.map((event) => (
-                <StoredRecord
-                  key={event.id}
-                  title={`#${event.id} · ${event.event_type} · seq ${event.seq}`}
-                  event={event}
-                />
-              ))}
-            </div>
-          </DetailSection>
-        ))
-      )}
+      {error ? <EmptyNote>{error}</EmptyNote> : null}
+      {count === 0 ? <EmptyNote>{t('runDetails.noRecords')}</EmptyNote> : null}
+      {attempts.map(({ attempt_id, attempt_no, spans }) => (
+        <DetailSection
+          key={attempt_id}
+          title={t(
+            spans.length === 1
+              ? 'runDetails.attemptRecords.one'
+              : 'runDetails.attemptRecords.other',
+            { attempt: attempt_no, count: spans.length },
+          )}
+        >
+          <StoredRecords spans={spans} />
+        </DetailSection>
+      ))}
     </>
   );
 }

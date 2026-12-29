@@ -496,7 +496,7 @@ export function JobTranscript({
               shownKeys.at(-1),
               job.state,
               // The running call's row takes over the line at the end.
-              job.liveTool?.call.id,
+              job.liveTool?.call.spanId,
               presentation,
             ].join('|')}
             enabled={read && live}

@@ -7,8 +7,8 @@ import { useT } from '@/components/providers';
 import { FilterChip } from '@/components/ui/FilterChip';
 import { Tooltip } from '@/components/ui/Tooltip';
 import { LANE_TONE } from './OverviewStrip';
-import type { TrajectoryLane } from './trajectory';
 import { STEP_FILTERS, filterName, type StepFilter } from './trajectoryNavigation';
+import type { TrajectoryLane } from './trajectorySteps';
 
 /** One line of chips, which scrolls sideways where the column is too narrow for them. */
 export function StepFilterChips({

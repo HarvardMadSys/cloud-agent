@@ -1,13 +1,10 @@
-import type { LiveTool } from '../../trajectory/agentLiveStatus';
+import type { LiveTool } from '../../trajectory/liveStatus';
 import type { ToolUseEvent } from '../../types';
 import type { ChatBlock, ChatRow, StepGroupBlock, SubagentChatRow } from './types';
 
 /** Whether `event` is the running call, and its row still says so. */
 export function isLiveCall(event: ToolUseEvent, tool: LiveTool | undefined): boolean {
-  if (!tool || event.resultState !== 'waiting') return false;
-  return event.id === undefined
-    ? event.sourceEventId !== undefined && event.sourceEventId === tool.call.sourceEventId
-    : event.id === tool.call.id;
+  return event.resultState === 'waiting' && event.spanId === tool?.call.spanId;
 }
 
 /** Whether the running call is this row's, or that of a subagent whose calls it holds. */

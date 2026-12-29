@@ -8,7 +8,7 @@ import { Fragment, memo, useId, type ReactNode } from 'react';
 import { useT } from '@/components/providers';
 import type { Translator } from '@/lib/i18n/translate';
 import { useNow } from '@/lib/useNow';
-import type { LiveTool } from '../../trajectory/agentLiveStatus';
+import type { LiveTool } from '../../trajectory/liveStatus';
 import { runClock } from '../../runState';
 import type { ToolUseEvent } from '../../types';
 import { ToolIcon } from '../activityIcons';
@@ -154,7 +154,7 @@ function RunningCall({ event }: { event: ToolUseEvent }) {
         {title}
       </span>{' '}
       <span aria-hidden="true" className="shrink-0 tabular-nums">
-        · <ActivityTimer key={event.id ?? event.sourceEventId} startedAt={event.at ?? undefined} />
+        · <ActivityTimer key={event.spanId} startedAt={event.at ?? undefined} />
       </span>
     </>
   );

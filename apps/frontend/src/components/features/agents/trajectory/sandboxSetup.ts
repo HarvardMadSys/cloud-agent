@@ -1,13 +1,11 @@
 // A sandbox's setup as the Trajectory reads it: every stage the platform recorded, how far it got,
 // and how long it took.
 
-import type { AgentJobApi } from '@/lib/api/agents';
 import type { TranslationKey, Translator } from '@/lib/i18n/translate';
 import { asRecord } from '@/lib/record';
 import { endOf, type ToldSpan } from '@/lib/trajectory/spans';
 
 import { setupSpans, type SetupSpans } from '../conversation/transcriptStatus';
-import type { AgentJob } from '../types';
 import { asText } from './payload';
 
 const STAGE_LABEL = {
@@ -52,6 +50,8 @@ export type SetupState = 'running' | 'ready' | 'failed' | 'stopped' | 'unfinishe
 
 export interface SandboxSetup {
   stages: SetupStage[];
+  /** When a host claimed the turn for the attempt, where the time of its setup begins. */
+  claimedAt: string | null;
   state: SetupState;
   /** Why it failed, as the attempt's own error record says. No stage records its own failure. */
   reason?: string;
@@ -129,41 +129,30 @@ export function setupWords(t: Translator, { stages }: SandboxSetup): string {
 }
 
 /**
- * Each stage's time after the host claimed the run, or after the first stage while no claim is
+ * Each stage's time after the host claimed the run, or after the first stage where no claim is
  * known, and the time since the stage before it. Null where the records do not say.
  */
-export function stageTimes(
-  { stages }: SandboxSetup,
-  claimedAt: number | null | undefined,
-): { offsetMs: number | null; tookMs: number | null }[] {
+export function stageTimes({
+  stages,
+  claimedAt,
+}: SandboxSetup): { offsetMs: number | null; tookMs: number | null }[] {
   const since = (from: number, at: number) => (at >= from ? at - from : null);
   const recorded = stages.map((stage) => Date.parse(stage.at ?? ''));
-  const start = claimedAt ?? recorded[0];
+  const claimed = Date.parse(claimedAt ?? '');
+  const start = Number.isFinite(claimed) ? claimed : recorded[0];
   return recorded.map((at, index) => ({
     offsetMs: since(start, at),
-    tookMs: since(index === 0 ? (claimedAt ?? NaN) : recorded[index - 1], at),
+    tookMs: since(index === 0 ? claimed : recorded[index - 1], at),
   }));
 }
 
 /** How long the setup took, by the clock Chat's setup row uses. */
-export function stageSpans(
-  { stages }: SandboxSetup,
-  claimedAt: number | null | undefined,
-): SetupSpans {
+export function stageSpans({ stages, claimedAt }: SandboxSetup): SetupSpans {
   const phases = stages.map(({ phase, at }) => ({
     kind: 'lifecycle' as const,
     text: phase as string,
     ...(at ? { at } : {}),
   }));
-  return setupSpans(phases, claimedAt);
-}
-
-/** When the newest run of turn `jobId` started, as its row says. */
-export function runStart(
-  jobId: string,
-  jobs: readonly AgentJobApi[],
-  loaded: AgentJob | undefined,
-): string | null | undefined {
-  if (loaded?.id === jobId && loaded.startedAt) return loaded.startedAt;
-  return jobs.find((job) => job.id === jobId)?.started_at;
+  const claimed = Date.parse(claimedAt ?? '');
+  return setupSpans(phases, Number.isFinite(claimed) ? claimed : null);
 }

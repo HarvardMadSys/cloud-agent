@@ -3,8 +3,7 @@
 // since display numbers move when history backfills.
 
 import type { Translator } from '@/lib/i18n/translate';
-import type { TrajectoryLane } from './trajectory';
-import type { TrajectoryStep } from './trajectorySteps';
+import type { TrajectoryLane, TrajectoryStep } from './trajectorySteps';
 
 /** What a filter chip keeps: failed steps, or the steps of one of the overview's lanes. */
 export type StepFilter = 'errors' | TrajectoryLane;
@@ -170,11 +169,8 @@ export function stepLink(step: Pick<TrajectoryStep, 'key' | 'jobId' | 'turnNo'>)
   return `${origin}${pathname}${search}#${stepAnchor(step)}`;
 }
 
-/**
- * The step's stored records, one JSON object per line. A prompt recorded on the run has no record,
- * so its text is copied.
- */
+/** What the step is made of, one JSON object per line. A turn's prompt is its text. */
 export function stepCopyText(step: TrajectoryStep): string {
-  if (step.sourceEvents.length === 0) return step.inputText ?? step.detail;
-  return step.sourceEvents.map((event) => JSON.stringify(event)).join('\n');
+  if (step.spans.length === 0) return step.inputText ?? step.detail;
+  return step.spans.map((span) => JSON.stringify(span)).join('\n');
 }

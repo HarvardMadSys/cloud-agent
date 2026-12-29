@@ -4,12 +4,12 @@ import { DISCLOSURE_SUMMARY, DisclosureChevron } from '@/components/ui/Disclosur
 import { memo, useLayoutEffect, useMemo, useRef, type ReactNode } from 'react';
 
 import { useT } from '@/components/providers';
+import type { TranslationKey } from '@/lib/i18n/translate';
 import { ThreadTurn } from './ThreadTurn';
-import { EMPTY_TOOL_OUTPUT } from '../adapt/events';
 import { messageBlockKey, type ConversationTurnDescription } from './conversationTurnNavigation';
 import { isActiveJobState, isSuccessfulState } from '../conversationJob';
 import type { RunState } from '../runState';
-import type { AgentEvent, AgentJob } from '../types';
+import type { AgentEvent, AgentJob, CallResult } from '../types';
 import { LiveAgentStatus, liveStatusOf, type LiveStatus } from './LiveAgentStatus';
 import { AssistantMessage, UserMessage } from './MessageBubbles';
 import { ForkIcon } from './messageIcons';
@@ -241,7 +241,7 @@ function SteerMessage({
   event: Extract<AgentEvent, { kind: 'user_message' }>;
   blockKey?: string;
 }) {
-  const duringStep = useSteerStep(event.sourceEventId);
+  const duringStep = useSteerStep(event.spanId);
   return (
     <UserMessage
       text={event.text}
@@ -257,15 +257,12 @@ function SteerMessage({
   );
 }
 
-/** The word after a result no call could take; only a failed one says so in red. */
-function unmatchedOutcome(
-  event: Extract<AgentEvent, { kind: 'tool_result' }>,
-  t: ReturnType<typeof useT>,
-): string {
-  if (event.cancelled) return ` · ${t('transcript.callCancelled')}`;
-  if (event.skipped) return ` · ${t('transcript.callSkipped')}`;
-  return event.isError ? ` · ${t('transcript.callFailed')}` : '';
-}
+/** The word after a result no call could take, unless it was only received. */
+const UNMATCHED_OUTCOMES: Partial<Record<CallResult, TranslationKey>> = {
+  cancelled: 'transcript.callCancelled',
+  skipped: 'transcript.callSkipped',
+  failed: 'transcript.callFailed',
+};
 
 function EventRowView({
   event,
@@ -320,20 +317,21 @@ function EventRowView({
   }
   if (event.kind === 'user_message') return <SteerMessage event={event} blockKey={blockKey} />;
   if (event.kind === 'tool_result') {
+    const outcome = UNMATCHED_OUTCOMES[event.resultState];
     return (
       <details
         data-block-key={blockKey}
         className="my-1 rounded-lg border border-gray-200 dark:border-white/10 bg-white dark:bg-gray-900"
       >
         <summary
-          className={`${DISCLOSURE_SUMMARY} px-3 py-2 text-[13px] ${event.isError && !event.cancelled ? 'text-rose-600 dark:text-rose-400' : 'text-secondary'}`}
+          className={`${DISCLOSURE_SUMMARY} px-3 py-2 text-[13px] ${event.resultState === 'failed' ? 'text-rose-600 dark:text-rose-400' : 'text-secondary'}`}
         >
           <DisclosureChevron />
           {t('transcript.unmatchedResult')}
-          {unmatchedOutcome(event, t)}
+          {outcome ? ` · ${t(outcome)}` : null}
         </summary>
         <pre className="m-3 max-h-72 overflow-auto whitespace-pre-wrap rounded-md bg-gray-950 px-3 py-2.5 font-mono text-xs text-gray-200">
-          {event.text || EMPTY_TOOL_OUTPUT}
+          {event.text || t('transcript.noOutputText')}
         </pre>
       </details>
     );

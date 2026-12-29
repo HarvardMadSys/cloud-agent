@@ -46,6 +46,8 @@ export type AgentEvent = RowPlace &
         at?: string | null;
         /** When what `text` names was over. Absent where it goes on, or took no time. */
         endedAt?: string | null;
+        /** When a host claimed the attempt, which is where its sandbox's setup begins. */
+        claimedAt?: string | null;
       }
     /**
      * The model provider refused a request and the CLI is trying again. Back-to-back notices of one
@@ -91,7 +93,9 @@ export type AgentEvent = RowPlace &
         input?: unknown;
         /** The `spanId` of the call that started the subagent which made this one. */
         starter?: string;
-        resultState?: CallResult;
+        /** The Codex thread of that subagent: `starter` can be a record that has no row. */
+        thread?: string;
+        resultState: CallResult;
         /** The owner's Stop ended the attempt while this call had no result. */
         stoppedByOwner?: boolean;
         at?: string | null;

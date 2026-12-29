@@ -34,6 +34,6 @@ export function subagentNow(
     agent: connectionAgentName(job.runtime),
     tool,
     startedAt,
-    activity: [agent.key, tool?.call.id ?? tool?.call.sourceEventId, startedAt],
+    activity: [agent.key, tool?.call.spanId, startedAt],
   };
 }

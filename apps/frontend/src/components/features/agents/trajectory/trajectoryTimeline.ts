@@ -3,9 +3,8 @@
 // `trajectoryClock`). Nothing here invents a time, and a span is never dropped for lack of a
 // timestamp.
 
-import type { TrajectoryLane } from './trajectory';
-import { recordsByAttempt, stepClock, type StepClock } from './trajectoryClock';
-import type { StepKind, TrajectoryStep } from './trajectorySteps';
+import { momentsByAttempt, stepClock, type StepClock } from './trajectoryClock';
+import type { StepKind, TrajectoryLane, TrajectoryStep } from './trajectorySteps';
 
 export type TimelineMode = 'steps' | 'time';
 
@@ -28,9 +27,9 @@ interface TimelineSpan extends DomainRange {
   isError: boolean;
   /** The recorded duration behind the span's width, when there is one. */
   durationMs: number | null;
-  /** `time` only: the ends are receipt times of the records around the work. */
+  /** `time` only: the ends are the times at which the output around the work was read. */
   approximate?: boolean;
-  /** `time` only: the start or the end is not recorded, so the width is a floor. */
+  /** `time` only: the start or the end is not known, so the width is a floor. */
   floor?: boolean;
 }
 
@@ -71,11 +70,6 @@ const MINIMUM_SEQUENCE_OPERATIONS = 10;
 /** Idle time shorter than this stays drawn when gaps are compressed. */
 const COMPRESSIBLE_GAP_MS = 1_000;
 
-/** A cancelled call's error result only says that it was stopped. */
-function isError(step: TrajectoryStep): boolean {
-  return step.status !== 'cancelled' && (step.isError || step.status === 'failed');
-}
-
 function spanOf(step: TrajectoryStep, range: DomainRange, clock?: StepClock): TimelineSpan {
   return {
     key: step.key,
@@ -85,7 +79,7 @@ function spanOf(step: TrajectoryStep, range: DomainRange, clock?: StepClock): Ti
     label: step.label,
     labelKey: step.labelKey,
     kind: step.kind,
-    isError: isError(step),
+    isError: step.status === 'failed',
     durationMs: clock ? clock.durationMs : step.timing.durationMs,
     ...(clock?.approximate ? { approximate: true } : {}),
     ...(clock?.floor ? { floor: true } : {}),
@@ -134,17 +128,17 @@ function compressGaps(raw: TimelineSpan[]): { spans: TimelineSpan[]; breaks: Tim
 }
 
 /**
- * Project the run by recorded time: a call from its call record to its result, a model request
- * from the record it answered to its last output. `null` when no step carries any timing.
+ * Project the run by recorded time: a call from its start to its result, an answer from what came
+ * before it to its last output. `null` when no step carries any timing.
  */
 function timedModel(steps: TrajectoryStep[], compress: boolean): TimelineModel | null {
-  const records = recordsByAttempt(steps);
+  const moments = momentsByAttempt(steps);
   let cursor: number | null = null;
   let timed = false;
   const raw: TimelineSpan[] = [];
 
   for (const step of steps) {
-    const clock = stepClock(step, records);
+    const clock = stepClock(step, moments);
     if (clock.start === null && clock.width === 0 && cursor === null) continue;
     const start = clock.start ?? cursor ?? 0;
     // A recorded start before the previous finish is kept: work that overlapped overlapped.

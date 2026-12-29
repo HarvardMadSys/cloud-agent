@@ -2,7 +2,7 @@
 // that nothing was said of since is the same object, and is not drawn again.
 
 import type { AgentJobApi } from '@/lib/api/agents';
-import { asRecord } from '@/lib/record';
+import { asRecord, sameValue } from '@/lib/record';
 import { isOver } from '@/lib/trajectory/trajectory';
 import { callDuration, type AttemptLog, type ToldSpan } from '@/lib/trajectory/spans';
 import type { AgentEvent, CallResult, ToolUseEvent } from '../types';
@@ -16,6 +16,8 @@ export type TurnState = Pick<AgentJobApi, 'state' | 'cancel_requested' | 'curren
 interface Standing {
   attemptId: number;
   attemptNo: number;
+  /** When a host claimed the attempt. */
+  claimedAt: string | null;
   /** The attempt goes on, and so does a span that is open. */
   live: boolean;
   /** The owner asked it to stop. */
@@ -40,6 +42,7 @@ function standingOf(attempt: AttemptLog, turn?: TurnState): Standing {
   return {
     attemptId: attempt.attempt_id,
     attemptNo: attempt.attempt_no,
+    claimedAt: attempt.started_at,
     live: !isOver(attempt) && (turn === undefined || turn.state === 'running'),
     asked,
     stopped: asked && turn.state !== 'succeeded',
@@ -52,13 +55,21 @@ export function spanIdOf(attempt: Pick<AttemptLog, 'attempt_id'>, no: number): s
   return `${attempt.attempt_id}:${no}`;
 }
 
-function textRow({ output, state }: ToldSpan, { live, underGoal }: Standing): AgentEvent | null {
-  const text = readableValue(output);
+/**
+ * Whether the model may still be writing a text. OpenCode and Kilo say at once that one was cut, and
+ * end it only with the turn.
+ */
+export function isBeingWritten({ state, facts }: ToldSpan): boolean {
+  return state === 'open' && facts.status === undefined;
+}
+
+function textRow(span: ToldSpan, { live, underGoal }: Standing): AgentEvent | null {
+  const text = readableValue(span.output);
   if (!text.trim()) return null;
   return {
     kind: 'message',
     text,
-    streaming: (live && state === 'open') || undefined,
+    streaming: (live && isBeingWritten(span)) || undefined,
     underGoal: underGoal || undefined,
   };
 }
@@ -97,11 +108,10 @@ function commandText(input: unknown): string {
   return readableValue(input);
 }
 
-/** Work that goes on in the background after its call returned leaves the span open. */
 function callResult(span: ToldSpan, live: boolean): CallResult {
-  if (span.facts.returned_ms !== undefined) return 'received';
+  if (startsTask(span.data.structured_output)) return 'received';
   if (span.state === 'open') return live ? 'waiting' : 'not_recorded';
-  return startsTask(span.data.structured_output) ? 'received' : resultOf(span);
+  return resultOf(span);
 }
 
 /** What is known of a call that returned. */
@@ -126,6 +136,11 @@ function returned(span: ToldSpan, resultState: CallResult): Partial<ToolUseEvent
   };
 }
 
+/** The Codex thread of the subagent that did it. */
+function threadOf({ data: { agent_thread_id: thread } }: ToldSpan): string | undefined {
+  return typeof thread === 'string' ? thread : undefined;
+}
+
 function toolRow(span: ToldSpan, { attemptId, live, asked }: Standing): ToolUseEvent {
   const { agent, data, facts, input } = span;
   const name = span.name || 'Bash';
@@ -140,6 +155,7 @@ function toolRow(span: ToldSpan, { attemptId, live, asked }: Standing): ToolUseE
     input: input ?? undefined,
     detail: commandText(input) || 'Running tool',
     starter: agent === null ? undefined : spanIdOf({ attempt_id: attemptId }, agent),
+    thread: threadOf(span),
     resultState,
     stoppedByOwner: (asked && cut) || undefined,
     at: span.started_at,
@@ -164,11 +180,14 @@ function rowOf(span: ToldSpan, standing: Standing, key: string): AgentEvent | nu
   const source = span.kind === 'tool' && span.state === 'open' ? span.facts : span;
   const known = made.get(source);
   if (known?.standing === key) return known.row;
-  const row = ROWS[span.kind]?.(span, standing) ?? null;
-  if (row) {
-    row.attemptNo = standing.attemptNo;
-    row.spanId = spanIdOf({ attempt_id: standing.attemptId }, span.no);
+  const next = ROWS[span.kind]?.(span, standing) ?? null;
+  if (next) {
+    next.attemptNo = standing.attemptNo;
+    next.spanId = spanIdOf({ attempt_id: standing.attemptId }, span.no);
+    if (next.kind === 'lifecycle') next.claimedAt = standing.claimedAt;
   }
+  // How the turn stands changes few of its rows, and only those are drawn again.
+  const row = known && sameValue(known.row, next) ? known.row : next;
   made.set(source, { standing: key, row });
   return row;
 }
@@ -197,10 +216,12 @@ function add(rows: AgentEvent[], row: AgentEvent): void {
     rows[rows.length - 1] = joinRetries(before, row);
     return;
   }
-  // The platform and the CLI can say the same thing back to back.
+  // The platform and the CLI can say the same thing back to back. Each attempt prepares a workspace
+  // of its own.
   const repeats =
     row.kind === 'lifecycle' &&
     before?.kind === 'lifecycle' &&
+    (before.attemptNo === row.attemptNo || row.text !== 'workspace_preparing') &&
     lifecyclePhaseLabel(before.text).text === lifecyclePhaseLabel(row.text).text;
   if (!repeats) rows.push(row);
 }
@@ -238,7 +259,7 @@ const ownCalls = new WeakMap<ToolUseEvent, ToolUseEvent>();
 
 /** A subagent's call in the list of its own rows, where no other call started it. */
 function asOwnCall(row: ToolUseEvent): ToolUseEvent {
-  const own = ownCalls.get(row) ?? { ...row, starter: undefined };
+  const own = ownCalls.get(row) ?? { ...row, starter: undefined, thread: undefined };
   ownCalls.set(row, own);
   return own;
 }
@@ -252,12 +273,10 @@ export function subagentRows(
   { call, threads }: { call: number; threads: readonly string[] },
   turn?: TurnState,
 ): AgentEvent[] {
-  const isOf = ({ agent, data }: ToldSpan) => {
-    const { agent_thread_id: thread } = data;
-    return (
-      agent === call &&
-      (typeof thread !== 'string' || threads.length === 0 || threads.includes(thread))
-    );
+  const isOf = (span: ToldSpan) => {
+    // Codex can name a thread before the call that started it, or in a later turn than that call's.
+    const thread = threadOf(span);
+    return thread && threads.length > 0 ? threads.includes(thread) : span.agent === call;
   };
   return rowsWhere([attempt], turn, isOf).flatMap((row) => {
     if (row.kind === 'lifecycle') return [];

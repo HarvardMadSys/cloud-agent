@@ -7,7 +7,7 @@ import { memo, useId, useMemo, type ReactNode } from 'react';
 
 import { useT } from '@/components/providers';
 import { formatDuration } from '@/lib/metricFormat';
-import type { LiveTool } from '../../trajectory/agentLiveStatus';
+import type { LiveTool } from '../../trajectory/liveStatus';
 import { FailedMark, ToolIcon } from '../activityIcons';
 import { drawsSame } from '../drawsSame';
 import { usePaced } from '../LatestOutputLine';
@@ -81,7 +81,7 @@ function RunningResult({ tool }: { tool?: LiveTool }) {
 }
 
 function StepOutcome({ reading, tool }: { reading: StepReading; tool?: LiveTool }) {
-  if (reading.running) return <RunningResult key={tool?.call.id} tool={tool} />;
+  if (reading.running) return <RunningResult key={tool?.call.spanId} tool={tool} />;
   return (
     <span
       data-step-result=""
@@ -121,7 +121,7 @@ function StepRowView({
   const reading = readStep(events, t);
   const running = events.findLast((event) => event.resultState === 'waiting');
   const startedAt = liveTool?.call.at ?? running?.at ?? undefined;
-  const starter = nested ? undefined : events[0].parentToolUseId;
+  const starter = nested ? undefined : events[0].starter;
   return (
     <div data-block-key={row.anchors[0]} className="relative min-w-0">
       <OverlaidAnchors anchors={row.anchors.slice(1)} />

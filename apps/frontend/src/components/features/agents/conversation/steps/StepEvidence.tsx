@@ -196,15 +196,8 @@ function StepResult({
   const t = useT();
   const { text, whole, exitCode } = useMemo(() => shownOutput(event), [event]);
   if (stoppedWithoutOutput(event)) return <Note>{t('transcript.noOutputBeforeStop')}</Note>;
-  if (event.output === undefined) {
-    return (
-      <Note>
-        {event.resultState === 'waiting'
-          ? t('transcript.waitingResult')
-          : toolResultLabel(event, t)}
-      </Note>
-    );
-  }
+  if (event.resultState === 'waiting') return <Note>{t('transcript.waitingResult')}</Note>;
+  if (event.resultState === 'not_recorded') return <Note>{toolResultLabel(event, t)}</Note>;
   const about = (
     <>
       {whole ? null : (
@@ -270,9 +263,7 @@ function ChangeEvidence({ event, foldKey, reading }: CallProps & { reading: Read
   const { lines } = changeDiff(reading);
   const foldable = folds(lines.length, DIFF_LINES);
   // The result of an edit that went through only says that it did.
-  const plain =
-    !callFailed(event) &&
-    (event.resultState ? event.resultState === 'received' : event.output !== undefined);
+  const plain = event.resultState === 'received';
   return (
     <>
       {lines.length ? (
@@ -323,7 +314,7 @@ function DelegationEvidence({ event, foldKey, activity }: CallProps & { activity
     outputTruncated: callOutput(event)?.whole === false,
   });
   // A result that went through is read into the agents' states.
-  const unread = !reply && (output === undefined || callFailed(event));
+  const unread = !reply && event.resultState !== 'received';
   return (
     <>
       <div className="space-y-2 px-3.5 py-2.5">

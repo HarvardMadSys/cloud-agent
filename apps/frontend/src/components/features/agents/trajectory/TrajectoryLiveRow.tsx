@@ -34,7 +34,7 @@ function runningStepKey(
 ): string | null {
   if (!status || !last || last.jobId !== jobId || last.status !== 'waiting') return null;
   const same = status.tool
-    ? last.callId !== undefined && last.callId === status.tool.call.id
+    ? last.key === status.tool.call.spanId
     : status.said === 'liveStatus.receiving' && last.kind === 'assistant';
   return same ? last.key : null;
 }

@@ -26,7 +26,8 @@ interface Moment {
 
 /** When a span began, and when it ended or returned. */
 function momentsOf(span: ToldSpan): number[] {
-  const end = span.kind === 'tool' ? endOf({ ...span, duration_ms: callDuration(span) }) : endOf(span);
+  const end =
+    span.kind === 'tool' ? endOf({ ...span, duration_ms: callDuration(span) }) : endOf(span);
   return [span.started_at, end].flatMap((at) => (at === null ? [] : [Date.parse(at)]));
 }
 

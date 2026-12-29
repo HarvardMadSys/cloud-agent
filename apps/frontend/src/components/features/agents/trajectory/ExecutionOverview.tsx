@@ -14,7 +14,7 @@ import type { Translator } from '@/lib/i18n/translate';
 import { stepKind, stepLabel } from './trajectoryStepText';
 import { LaneLabel } from './TrajectoryFilters';
 import type { StepFilter } from './trajectoryNavigation';
-import type { TrajectoryLane } from './trajectory';
+import type { TrajectoryLane } from './trajectorySteps';
 import { formatDuration } from '@/lib/metricFormat';
 import { BreakMarkers, OverviewAxis, OverviewControls, OverviewGrid } from './OverviewParts';
 import { LANE_TONE } from './OverviewStrip';

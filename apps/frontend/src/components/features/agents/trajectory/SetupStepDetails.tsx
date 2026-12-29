@@ -12,7 +12,6 @@ import type { TranslationKey, Translator } from '@/lib/i18n/translate';
 import { formatDuration } from '@/lib/metricFormat';
 
 import { scriptFailureMessage } from '../adapt/jobState';
-import { useClaimedAt } from '../job-detail/claimedAt';
 import {
   stageSpans,
   stageTimes,
@@ -57,21 +56,9 @@ const FAILED = 'text-status-error';
 const FIGURE = 'py-1 pl-3 text-right align-top tabular-nums text-gray-700 dark:text-gray-300';
 
 /** The setup row's duration in the step list, as Chat's setup row counts it. */
-export function SetupDuration({
-  step,
-  startedAt,
-  className,
-}: {
-  step: TrajectoryStep;
-  /** When the turn's newest run started, as its row says. */
-  startedAt?: string | null;
-  className: string;
-}) {
+export function SetupDuration({ setup, className }: { setup: SandboxSetup; className: string }) {
   const t = useT();
-  const claimedAt = useClaimedAt(step.jobId, startedAt, step.setup?.stages[0].at);
-  // Not a figure that its own read is about to replace.
-  if (!step.setup || claimedAt === null) return null;
-  const { whole, workspace } = stageSpans(step.setup, claimedAt);
+  const { whole, workspace } = stageSpans(setup);
   const duration = formatDuration(whole ?? workspace);
   if (duration === null) return null;
   return (
@@ -133,17 +120,9 @@ function endReason(t: Translator, setup: SandboxSetup, failureNote?: string): st
 }
 
 /** Every stage in the order it was recorded, and where a setup that never became ready ended. */
-function SetupStages({
-  setup,
-  claimedAt,
-  failureNote,
-}: {
-  setup: SandboxSetup;
-  claimedAt: number | null | undefined;
-  failureNote?: string;
-}) {
+function SetupStages({ setup, failureNote }: { setup: SandboxSetup; failureNote?: string }) {
   const t = useT();
-  const times = stageTimes(setup, claimedAt);
+  const times = stageTimes(setup);
   const scripts = setup.stages.some((stage) => stage.scripts.length > 0);
   const ended = ENDED[setup.state];
   const reason = endReason(t, setup, failureNote);
@@ -156,7 +135,9 @@ function SetupStages({
             <About name={t('stepDetails.setup.stages')}>
               <p>
                 {t(
-                  claimedAt == null ? 'stepDetails.setup.fromFirst' : 'stepDetails.setup.fromClaim',
+                  setup.claimedAt === null
+                    ? 'stepDetails.setup.fromFirst'
+                    : 'stepDetails.setup.fromClaim',
                 )}
               </p>
               {scripts ? <p>{t('stepDetails.setup.scriptsNote')}</p> : null}
@@ -170,7 +151,7 @@ function SetupStages({
         {setup.stages.map((stage, index) => {
           const { offsetMs, tookMs } = times[index];
           return (
-            <Fragment key={stage.key}>
+            <Fragment key={index}>
               <tr className="border-t border-gray-100 dark:border-white/5">
                 <td className="py-1 align-top text-gray-800 dark:text-gray-200">
                   {t(stage.label)}
@@ -210,22 +191,16 @@ function SetupStages({
 export function SetupStepDetails({
   step,
   idPrefix,
-  attemptNo,
-  startedAt,
   failureNote,
 }: {
   step: SetupStep;
   idPrefix: string;
-  /** Without one, the attempt is called by its id. */
-  attemptNo?: number;
-  startedAt?: string | null;
   /** Why the turn's run failed, for an attempt that recorded no reason of its own. */
   failureNote?: string;
 }) {
   const t = useT();
   const { setup } = step;
-  const claimedAt = useClaimedAt(step.jobId, startedAt, setup.stages[0].at);
-  const { container, workspace } = stageSpans(setup, claimedAt);
+  const { container, workspace } = stageSpans(setup);
   return (
     <TabPanel idPrefix={idPrefix} tab="summary">
       <Facts look="small">
@@ -239,11 +214,9 @@ export function SetupStepDetails({
           <Fact label={t('stepDetails.setup.workspace')}>{formatDuration(workspace)}</Fact>
         ) : null}
         <Fact label={t('stepDetails.recordedAt')}>{recordedAt(step.at, t)}</Fact>
-        <Fact label={t(attemptNo === undefined ? 'stepDetails.attemptId' : 'stepDetails.attempt')}>
-          {attemptNo ?? step.attemptId}
-        </Fact>
+        <Fact label={t('stepDetails.attempt')}>{step.attemptNo}</Fact>
       </Facts>
-      <SetupStages {...{ setup, claimedAt, failureNote }} />
+      <SetupStages {...{ setup, failureNote }} />
     </TabPanel>
   );
 }

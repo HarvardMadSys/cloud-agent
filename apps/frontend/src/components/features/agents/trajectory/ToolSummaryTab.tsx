@@ -16,7 +16,6 @@ import {
   type ToolCallReading,
 } from '../conversation/toolCallReading';
 import { OutputTail, ToolCallReadingDetails } from '../conversation/ToolCallReadingView';
-import { isTruncatedPayload } from './payload';
 import { isRecord } from '@/lib/record';
 import {
   DetailSection,
@@ -31,7 +30,7 @@ import { ToolTimingRows } from './ToolTimingTab';
 import { stripAnsi } from './ansi';
 import { delegationResultState, resultEmptyText } from './toolStepResult';
 import type { ToolTab } from './trajectoryInspectorTabs';
-import type { StoredEvent, TrajectoryStep } from './trajectorySteps';
+import type { TrajectoryStep } from './trajectorySteps';
 import { stepLabel } from './trajectoryStepText';
 import { stepReading } from './toolStepReading';
 
@@ -39,10 +38,6 @@ type PreviewProps = {
   step: TrajectoryStep;
   /** The summary already reads the call above, so its arguments as JSON would only repeat it. */
   described?: boolean;
-  /** The step's stored `tool_result` events. */
-  resultEvents: StoredEvent[];
-  /** How long the sandbox measured the call to take. */
-  measuredMs: number | null;
   onSelectTab: (tab: ToolTab) => void;
 };
 
@@ -85,7 +80,7 @@ function readsEveryArgument(
 }
 
 /** The Payload, Result and Timing tabs in short, each under a heading that opens it. */
-function TabPreviews({ step, described, resultEvents, measuredMs, onSelectTab }: PreviewProps) {
+function TabPreviews({ step, described, onSelectTab }: PreviewProps) {
   const t = useT();
   const resultText = step.result ? stripAnsi(resultEmptyText(step, t)) : '';
   // A command's result is read from its end, where it says how the command went.
@@ -111,14 +106,14 @@ function TabPreviews({ step, described, resultEvents, measuredMs, onSelectTab }:
                 output={tail}
                 stderr={
                   step.result.isError
-                    ? recordedStderr(resultEvents[0]?.payload?.structured_output)
+                    ? recordedStderr(step.spans[0].data.structured_output)
                     : undefined
                 }
               />
             ) : (
               <TextBlock text={resultText} what={t('stepDetails.result')} height="sm" />
             )}
-            <TruncationNote payload={resultEvents[0]?.payload ?? {}} />
+            <TruncationNote cut={step.spans[0].facts.output_truncated} />
           </>
         ) : (
           <ResultState step={step} />
@@ -126,7 +121,7 @@ function TabPreviews({ step, described, resultEvents, measuredMs, onSelectTab }:
       </DetailSection>
 
       <DetailSection title={t('stepDetails.timing')} onOpen={() => onSelectTab('timing')}>
-        <ToolTimingRows step={step} measuredMs={measuredMs} />
+        <ToolTimingRows step={step} />
       </DetailSection>
     </>
   );
@@ -136,8 +131,6 @@ export function ToolSummaryTab({
   step,
   parent,
   delegatedSteps,
-  resultEvents,
-  measuredMs,
   onSelectStep,
   onSelectTab,
 }: PreviewProps & {
@@ -149,7 +142,7 @@ export function ToolSummaryTab({
   // The parsers read the name the call recorded, never a word shown on the page.
   const recordedName = step.toolName ?? 'tool';
   const activity = parseToolActivity(recordedName, step.payloadValue, step.mcpServer);
-  const resultPayload = resultEvents[0]?.payload ?? {};
+  const [{ data, facts }] = step.spans;
   const reading = stepReading(step);
   const reply = recordedDelegationReply({
     tool: recordedName,
@@ -158,8 +151,8 @@ export function ToolSummaryTab({
     resultState: delegationResultState(step),
     output: step.result?.text,
     isError: step.result?.isError,
-    structuredOutput: resultPayload.structured_output,
-    outputTruncated: isTruncatedPayload(resultPayload),
+    structuredOutput: data.structured_output,
+    outputTruncated: facts.output_truncated,
   });
 
   return (
@@ -228,22 +221,10 @@ export function ToolSummaryTab({
           </ul>
         </DetailSection>
       ) : null}
-      {step.ambiguity === 'duplicate_call' ? (
-        <p role="note" className="text-[12px] text-amber-700 dark:text-amber-300">
-          {t('stepDetails.duplicateCall')}
-        </p>
-      ) : null}
-      {step.ambiguity === 'duplicate_result' ? (
-        <p role="note" className="text-[12px] text-amber-700 dark:text-amber-300">
-          {t('stepDetails.duplicateResult')}
-        </p>
-      ) : null}
 
       <TabPreviews
         step={step}
         described={readsEveryArgument(step.payloadValue, reading, activity)}
-        resultEvents={resultEvents}
-        measuredMs={measuredMs}
         onSelectTab={onSelectTab}
       />
     </>

@@ -78,8 +78,6 @@ const EVENT_ROWS = new Map<string, (span: ToldSpan) => AgentEvent | null>([
   ['rate_limit', rateLimitRow],
   ['sandbox_incident', incidentRow],
   ['attempt_superseded', () => ({ kind: 'lifecycle', text: 'attempt_superseded' })],
-  // The run's own status says that the agent is done.
-  ['result', () => null],
   [
     'tool_result',
     (span) => ({
@@ -102,7 +100,10 @@ const EVENT_ROWS = new Map<string, (span: ToldSpan) => AgentEvent | null>([
   ],
   [
     'workspace_preparing',
-    (span) => ({ ...milestone('workspace_preparing', span), endedAt: endOf(span) }),
+    (span) => ({
+      ...milestone('workspace_preparing', span),
+      endedAt: span.state === 'open' ? undefined : (endOf(span) ?? span.started_at),
+    }),
   ],
   // What it did is told once it has: until then the live status says that it goes on.
   [
@@ -126,7 +127,6 @@ const MILESTONES: Record<string, string> = {
   compact_boundary: 'Context compacted to keep going',
   summary_replaced:
     'This connection cannot read the chat\u2019s summary. The agent got shortened messages instead.',
-  result: 'Agent finished',
   cancelled_by_owner: 'Stopped by you',
 };
 
