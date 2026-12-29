@@ -96,7 +96,6 @@ if TYPE_CHECKING:
         ConversationQueries,
         ExecutionQueries,
         FileActivityQueries,
-        FileRestoreRepository,
         GoalWakeupRepository,
         HostPoolRepository,
         LocalAccountRepository,
@@ -143,7 +142,7 @@ class Storage:
         self.credential_queries = PostgresCredentialQueries(pool)
         self.execution_queries: ExecutionQueries = PostgresExecutionQueries(pool)
         self.file_activity_queries: FileActivityQueries = PostgresFileActivityQueries(pool)
-        self.file_restores: FileRestoreRepository = PostgresFileRestoreRepository(pool)
+        self.file_restores = PostgresFileRestoreRepository(pool)
         self.github_relay = PostgresGitHubRelayRepository(pool)
         self.goals = PostgresGoalRepository(pool)
         self.goal_wakeups: GoalWakeupRepository = PostgresGoalWakeupRepository(pool)

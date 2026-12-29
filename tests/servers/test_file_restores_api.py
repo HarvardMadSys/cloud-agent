@@ -19,7 +19,7 @@ from tests.support.jobs import (  # noqa: F401 - shared pytest fixtures
 )
 from tests.support.start_fences import fenced
 
-from cloud_agent.ports.file_restores import NOT_DONE, UNKNOWN, BegunRestore, asked_at
+from cloud_agent.domain.file_restores import NOT_DONE, UNKNOWN, BegunRestore, asked_at
 from cloud_agent.sandbox_manager import sandbox_manager_routing
 from cloud_agent.sandbox_manager.sandbox_manager_client import (
     SandboxManagerClient,

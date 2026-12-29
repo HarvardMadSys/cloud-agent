@@ -59,7 +59,6 @@ PORTS_TO_FOLD = {
     "environments",
     "execution_queries",
     "file_activity_queries",
-    "file_restores",
     "goal_wakeups",
     "host_pool",
     "local_accounts",
