@@ -1,17 +1,17 @@
 // How fast tasks may be read ahead (`tasksAhead.ts`). A proxy in front of the service may allow a
 // browser only so many requests in a few seconds, and reading ahead must not use up what the page
 // itself needs. Most services have no such limit, and there a click soon after the page has loaded
-// should find its task read. So the budget has room for one page and all its tasks, and several
-// reloads or tabs share it. Once an answer said that there were too many requests, reading ahead
-// stops for a while and keeps to a small budget for a day. The browser's own record of requests is
-// what is counted, which costs the first page no code.
+// should find its task read. So the budget has room for one page, all its tasks and some clicks,
+// and several reloads or tabs share it. Once an answer said that there were too many requests,
+// reading ahead stops for a while and keeps to a small budget for a day. The browser's own record
+// of requests is what is counted, which costs the first page no code.
 
 import { agentApiBase } from '@/config/env';
 
 /** The time a budget is for. */
 export const PACE_SPAN_MS = 10_000;
 /** The requests in that time, the page's own among them, that leave no room to read ahead. */
-export const PACE_REQUESTS = 72;
+export const PACE_REQUESTS = 100;
 /** The same once a request was refused in the last `LIMITED_FOR_MS`. */
 export const LIMITED_REQUESTS = 24;
 export const LIMITED_FOR_MS = 24 * 60 * 60_000;
