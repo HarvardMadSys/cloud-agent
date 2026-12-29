@@ -405,6 +405,7 @@ def create_github_relay_app() -> FastAPI:
 
     from cloud_agent.relays.github import relay as github_relay
     from cloud_agent.relays.github.certificate import certificate_end, certificate_watched
+    from cloud_agent.relays.github.refusals import database_unavailable_response
 
     served_until = certificate_end()
 
@@ -436,7 +437,7 @@ def create_github_relay_app() -> FastAPI:
         **_NO_DOCS,
     )
     app.include_router(github_relay.router)
-    app.add_middleware(DatabaseUnavailableGuard, answer=github_relay.database_unavailable_response)
+    app.add_middleware(DatabaseUnavailableGuard, answer=database_unavailable_response)
     app.add_middleware(RequestLogContext)
     return app
 

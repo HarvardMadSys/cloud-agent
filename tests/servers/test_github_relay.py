@@ -21,7 +21,11 @@ from fastapi import FastAPI
 from httpx import ASGITransport, AsyncClient
 
 from cloud_agent.api.deps import get_agent_app_credentials, get_storage
-from cloud_agent.relays.github import records as _github_relay_records, relay as github_relay
+from cloud_agent.relays.github import (
+    pushes,
+    records as _github_relay_records,
+    relay as github_relay,
+)
 from cloud_agent.relays.github.limits import RelayLimits
 from cloud_agent.relays.github.records import PullRequestRecords
 from cloud_agent.source_control import github_user_token
@@ -1179,7 +1183,7 @@ async def test_the_rest_of_a_refused_push_is_read_without_a_place_at_github(
     monkeypatch, bound, read
 ):
     """git shows the refusal only if its connection lasts until it has sent the pack."""
-    monkeypatch.setattr(github_relay, "_MAX_REFUSED_PUSH_BYTES", bound)
+    monkeypatch.setattr(pushes, "_MAX_REFUSED_PUSH_BYTES", bound)
     github, limits = _GitHub(), RelayLimits()
     sent: list[int] = []
     response = await _send(
@@ -1222,13 +1226,13 @@ async def _send_refused(content: Any, store: _Store | None = None) -> None:
 
 @pytest.mark.parametrize("bound", ["_REFUSED_PUSH_DEADLINE_S", "_REFUSED_PUSH_IDLE_S"])
 async def test_a_refused_push_that_stops_arriving_is_answered(monkeypatch, bound):
-    monkeypatch.setattr(github_relay, bound, 0.05)
+    monkeypatch.setattr(pushes, bound, 0.05)
     await _send_refused(_stalled_push(asyncio.Event()))
-    assert github_relay._REFUSED_PUSHES.in_flight == 0
+    assert pushes._REFUSED_PUSHES.in_flight == 0
 
 
 async def test_a_refused_push_may_take_longer_than_it_may_send_nothing(monkeypatch):
-    monkeypatch.setattr(github_relay, "_REFUSED_PUSH_IDLE_S", 0.5)
+    monkeypatch.setattr(pushes, "_REFUSED_PUSH_IDLE_S", 0.5)
     read: list[int] = []
 
     async def slow():
@@ -1245,7 +1249,7 @@ async def test_a_refused_push_may_take_longer_than_it_may_send_nothing(monkeypat
 @pytest.mark.parametrize("bounds", [{"per_caller": 1}, {"total": 1}], ids=["one-chat", "in-all"])
 async def test_a_refused_push_past_the_bound_is_answered_at_once(monkeypatch, bounds):
     held = RelayLimits(**bounds)
-    monkeypatch.setattr(github_relay, "_REFUSED_PUSHES", held)
+    monkeypatch.setattr(pushes, "_REFUSED_PUSHES", held)
     more = asyncio.Event()
     async with asyncio.TaskGroup() as tasks:
         first = tasks.create_task(_send_refused(_stalled_push(more)))
@@ -1261,7 +1265,7 @@ async def test_a_refused_push_past_the_bound_is_answered_at_once(monkeypatch, bo
 async def test_a_refused_push_is_answered_when_the_process_is_told_to_stop():
     async with asyncio.TaskGroup() as tasks:
         push = tasks.create_task(_send_refused(_stalled_push(asyncio.Event())))
-        while github_relay._REFUSED_PUSHES.in_flight == 0:
+        while pushes._REFUSED_PUSHES.in_flight == 0:
             assert not push.done()
             await asyncio.sleep(0)
         STOP_NOTICE.give()
@@ -1323,13 +1327,13 @@ async def _pieces(body: bytes, size: int):
 
 async def test_a_push_arriving_in_small_pieces_is_not_read_again_for_each(monkeypatch):
     reads: list[int] = []
-    split = github_relay.split_push_commands
+    split = pushes.split_push_commands
 
     def counted(data: bytes):
         reads.append(len(data))
         return split(data)
 
-    monkeypatch.setattr(github_relay, "split_push_commands", counted)
+    monkeypatch.setattr(pushes, "split_push_commands", counted)
     github = _GitHub()
     updates = b"".join(_pkt(f"{_ZERO} {_OID} refs/heads/b{n}\n") for n in range(400))
     body = updates + b"0000PACK-bytes"
@@ -1349,18 +1353,18 @@ async def test_a_push_arriving_in_small_pieces_is_not_read_again_for_each(monkey
 
 async def test_a_small_gzip_push_is_not_inflated_past_what_ref_updates_may_take(monkeypatch):
     reads: list[int] = []
-    split = github_relay.split_push_commands
+    split = pushes.split_push_commands
 
     def counted(data: bytes):
         reads.append(len(data))
         return split(data)
 
-    monkeypatch.setattr(github_relay, "split_push_commands", counted)
+    monkeypatch.setattr(pushes, "split_push_commands", counted)
     github = _GitHub()
     line = _pkt(f"{_ZERO} {_OID} refs/heads/branch\n")
-    plain = line * (8 * github_relay.MAX_PUSH_COMMAND_BYTES // len(line))  # never flushed
+    plain = line * (8 * pushes.MAX_PUSH_COMMAND_BYTES // len(line))  # never flushed
     body = gzip.compress(plain)
-    assert len(body) < github_relay.MAX_PUSH_COMMAND_BYTES // 8
+    assert len(body) < pushes.MAX_PUSH_COMMAND_BYTES // 8
     response = await _send(
         _Store(),
         github,
@@ -1375,7 +1379,7 @@ async def test_a_small_gzip_push_is_not_inflated_past_what_ref_updates_may_take(
     )
     assert response.status_code == 200 and b"ERR " in response.content
     assert github.requests == []
-    assert max(reads) <= github_relay.MAX_PUSH_COMMAND_BYTES + 1
+    assert max(reads) <= pushes.MAX_PUSH_COMMAND_BYTES + 1
 
 
 _PIECE = 1 << 16
@@ -1416,7 +1420,7 @@ async def test_gzip_that_inflates_to_nothing_is_refused_before_it_piles_up(head,
         "POST",
         "https://github.com/owner/repo.git/git-receive-pack",
         auth=_basic(_placeholder()),
-        content=_counted(head, repeated, 4 * github_relay._MAX_PUSH_HEAD_BYTES, sent),
+        content=_counted(head, repeated, 4 * pushes._MAX_PUSH_HEAD_BYTES, sent),
         headers={
             "Content-Type": "application/x-git-receive-pack-request",
             "Content-Encoding": "gzip",
@@ -1428,7 +1432,7 @@ async def test_gzip_that_inflates_to_nothing_is_refused_before_it_piles_up(head,
     )
     assert github.requests == []
     # Refused at the bound, not at the end of the body.
-    assert sum(sent) <= len(head) + github_relay._MAX_PUSH_HEAD_BYTES + _PIECE
+    assert sum(sent) <= len(head) + pushes._MAX_PUSH_HEAD_BYTES + _PIECE
 
 
 async def test_a_gzip_push_with_ref_updates_near_their_bound_is_forwarded_whole():
@@ -1437,10 +1441,10 @@ async def test_a_gzip_push_with_ref_updates_near_their_bound_is_forwarded_whole(
     line = len(_pkt(f"{_ZERO} {_OID} refs/heads/b000000\n"))
     updates = b"".join(
         _pkt(f"{_ZERO} {os.urandom(20).hex()} refs/heads/b{n:06d}\n")
-        for n in range(github_relay.MAX_PUSH_COMMAND_BYTES // line - 1)
+        for n in range(pushes.MAX_PUSH_COMMAND_BYTES // line - 1)
     )
-    body = gzip.compress(updates + b"0000" + os.urandom(github_relay._MAX_PUSH_HEAD_BYTES))
-    assert len(body) > github_relay._MAX_PUSH_HEAD_BYTES
+    body = gzip.compress(updates + b"0000" + os.urandom(pushes._MAX_PUSH_HEAD_BYTES))
+    assert len(body) > pushes._MAX_PUSH_HEAD_BYTES
     response = await _send(
         _Store(),
         github,
@@ -1459,7 +1463,7 @@ async def test_a_gzip_push_with_ref_updates_near_their_bound_is_forwarded_whole(
 
 async def test_a_push_whose_ref_updates_stop_arriving_is_refused_at_its_deadline(monkeypatch):
     """Until the ref updates are whole, what came is held; a body that stops is ended."""
-    monkeypatch.setattr(github_relay, "_PUSH_HEAD_DEADLINE_S", 0.05)
+    monkeypatch.setattr(pushes, "_PUSH_HEAD_DEADLINE_S", 0.05)
     github = _GitHub()
     never = asyncio.Event()
 

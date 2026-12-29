@@ -20,60 +20,53 @@ from __future__ import annotations
 import asyncio
 import base64
 import binascii
-import contextlib
 import hashlib
 import json
 import re
 import time
-import zlib
 from functools import partial
 from typing import TYPE_CHECKING, Any
 
 import httpx
 from fastapi import APIRouter, Depends, Request
-from fastapi.responses import JSONResponse, Response
-from starlette.datastructures import Headers
-from starlette.requests import ClientDisconnect
+from fastapi.responses import Response
 
-from cloud_agent.api._database_unavailable import RETRY_AFTER_SECONDS
 from cloud_agent.api._held_answers import RelayedAnswer
 from cloud_agent.api.deps import get_agent_app_credentials, get_storage
 from cloud_agent.logging_utils import get_logger
 from cloud_agent.outbound.clients import AddressPolicy, no_cookies, outbound_client
-from cloud_agent.relays.github.limits import (
-    CALLER_MAX_REFUSED_PUSHES,
-    MAX_IN_FLIGHT,
-    MAX_REFUSED_PUSHES,
-    RETRY_AFTER_S,
-    RelayBusy,
-    RelayLimits,
-    RelaySlot,
-)
+from cloud_agent.relays.github.limits import MAX_IN_FLIGHT, RelayBusy, RelayLimits, RelaySlot
+from cloud_agent.relays.github.pushes import checked_push_body
 from cloud_agent.relays.github.records import CreatedPullRequest, PullRequestRecords
+from cloud_agent.relays.github.refusals import (
+    briefly_unavailable,
+    busy,
+    lfs_moved,
+    lfs_refusal,
+    lfs_without_401,
+    refusal,
+    refused_by_policy,
+    try_again,
+)
 from cloud_agent.relays.idle_connections import limit_idle_connections
 from cloud_agent.settings import application_name
 from cloud_agent.source_control.github_app import GitHubAppError
 from cloud_agent.source_control.github_relay_policy import (
     API_HOST,
     LFS_MEDIA_TYPE,
-    MAX_PUSH_COMMAND_BYTES,
     RELAY_HOSTS,
     WEB_HOST,
     AnswerWithheld,
     Decision,
     Outcome,
     PushRefused,
-    RefsRefused,
     check_lfs_request,
     check_pull_request_head,
-    check_push_commands,
     check_ref_creation,
     decide,
     is_lfs_request,
     lfs_download_answer,
     links_by_name,
-    push_refusal_answer,
-    split_push_commands,
 )
 from cloud_agent.source_control.github_user_token import (
     UserTokenUnavailable,
@@ -83,15 +76,12 @@ from cloud_agent.source_control.github_user_token import (
 from cloud_agent.source_control.source_control import SourceControlError
 from cloud_agent.tokens import InvalidAgentToken, SigningKeyMissing, parse_residency_github_token
 from cloud_agent.workers.process_services import GitHubRelayServices, services_of
-from cloud_agent.workers.stop_notice import STOP_NOTICE, ProcessStopping
 from cloud_agent_shared import log_context
 from cloud_agent_shared.json_values import count_values
 from cloud_agent_shared.shared_protocol import is_residency_github_credential
 
 if TYPE_CHECKING:
-    from collections.abc import AsyncGenerator, AsyncIterator, Awaitable, Callable, Hashable
-
-    from starlette.types import Receive, Scope, Send
+    from collections.abc import AsyncIterator, Awaitable, Callable, Hashable
 
     from cloud_agent.ports import SourceControlRepository
     from cloud_agent.source_control.github_user_token import LiveUserToken
@@ -148,21 +138,8 @@ _MAX_LFS_ANSWER = 2 << 20
 _PULL_REQUEST_URL = re.compile(
     r"https://github\.com/([A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+)/pull/([0-9]+)"
 )
-#: The most of a push, as it arrives, held before its ref updates are whole; it also stops gzip
-#: that inflates to nothing from growing what is held without end.
-_MAX_PUSH_HEAD_BYTES = 2 * MAX_PUSH_COMMAND_BYTES
-#: How long a push's ref updates may take to arrive; git writes them first, before the pack.
-_PUSH_HEAD_DEADLINE_S = 60.0
-#: The most of a refused push read and discarded: what GitHub takes in one push, and as long as
-#: one may take to be sent there.
-_MAX_REFUSED_PUSH_BYTES = 2 << 30
-_REFUSED_PUSH_DEADLINE_S = 600.0
-#: How long it may send nothing meanwhile, as while git packs.
-_REFUSED_PUSH_IDLE_S = 60.0
 #: A checked body that took longer than this to arrive goes on only if its turn is still running.
 _TURN_FRESH_S = 1.0
-#: The refused pushes being read, which no longer count toward the requests at GitHub.
-_REFUSED_PUSHES = RelayLimits(per_caller=CALLER_MAX_REFUSED_PUSHES, total=MAX_REFUSED_PUSHES)
 #: How long GitHub's acceptance of a token stands, so an endpoint that answers 401 does not
 #: spend the owner's rate limit twice per request.
 _TOKEN_ACCEPTED_S = 60.0
@@ -217,125 +194,6 @@ def relay_client(transport: httpx.AsyncBaseTransport | None = None) -> httpx.Asy
     return client if transport is not None else limit_idle_connections(client)
 
 
-def _refusal(host: str, status: int, message: str) -> Response:
-    """A refusal git or ``gh`` will show the agent as it is."""
-    if host == API_HOST:
-        return JSONResponse({"message": message}, status_code=status)
-    return Response(message + "\n", status_code=status, media_type="text/plain")
-
-
-def database_unavailable_response(scope: Scope) -> Response:
-    """The relay's answer while its database is out of reach: a refusal to retry."""
-    return _briefly_unavailable((Headers(scope=scope).get("host") or "").split(":", 1)[0].lower())
-
-
-def _briefly_unavailable(host: str) -> Response:
-    """A refusal that is this deployment's doing and not the credential's: try again."""
-    return _try_again(host, "GitHub is briefly unavailable here. Try again shortly.")
-
-
-def _try_again(host: str, message: str) -> Response:
-    """A refusal that passes by itself, with when to try again."""
-    response = _refusal(host, 503, message)
-    response.headers["Retry-After"] = str(RETRY_AFTER_SECONDS)
-    return response
-
-
-class _PushRefusal(Response):
-    """Refuse a push in the form its client asked for in ``head``, what arrived of the push.
-
-    git may still be packing what it pushes. Answered at once, its connection would be idle and
-    closed before the pack came, and git would report that instead of the refusal. So ``rest``,
-    the body still to come, is read and discarded first. It is answered at once when too many
-    pushes of ``chat`` or in all are being read, and when the process is told to stop. The
-    request's place at GitHub has been given back by then.
-    """
-
-    def __init__(
-        self,
-        head: bytes,
-        reason: str,
-        *,
-        chat: Hashable = None,
-        rest: AsyncGenerator[bytes] | None = None,
-    ) -> None:
-        super().__init__(
-            push_refusal_answer(head, reason),
-            status_code=200,
-            media_type="application/x-git-receive-pack-result",
-        )
-        self._chat = chat
-        self._rest = rest
-
-    async def __call__(self, scope: Scope, receive: Receive, send: Send) -> None:
-        """Read what is left of the push, then send the refusal."""
-        if self._rest is not None:
-            with contextlib.suppress(RelayBusy):
-                place = _REFUSED_PUSHES.admit(self._chat)
-                try:
-                    await _discard(self._rest)
-                finally:
-                    place.release()
-        await super().__call__(scope, receive, send)
-
-
-async def _discard(rest: AsyncGenerator[bytes]) -> None:
-    """Read what is left of a refused push, until it ends or a bound is reached."""
-    size = 0
-    with contextlib.suppress(TimeoutError, ClientDisconnect, ProcessStopping):
-        async with STOP_NOTICE.ends_wait(), asyncio.timeout(_REFUSED_PUSH_DEADLINE_S):
-            while size <= _MAX_REFUSED_PUSH_BYTES:
-                async with asyncio.timeout(_REFUSED_PUSH_IDLE_S):
-                    chunk = await anext(rest, b"")
-                if not chunk:
-                    break
-                size += len(chunk)
-
-
-def _lfs_refusal(status: int, message: str) -> Response:
-    """Refuse a Git LFS request the way ``git lfs`` shows: it prints only a JSON ``message``."""
-    return JSONResponse({"message": message}, status_code=status, media_type=LFS_MEDIA_TYPE)
-
-
-def _refused(host: str, decision: Decision) -> Response:
-    """The policy's refusal, as the client that sent the request shows one."""
-    if decision.lfs:
-        return _lfs_refusal(403, decision.reason)
-    return _refusal(host, 403, decision.reason)
-
-
-async def _lfs_moved(response: Response, repo: str) -> Response:
-    """GitHub's redirect of the conversation's repository, as a 403 that says what it means.
-
-    ``git lfs`` would follow it to the new name, where the session has no credential.
-    """
-    if isinstance(response, RelayedAnswer):
-        await response.close()
-    return _lfs_refusal(
-        403,
-        f"{repo!r} was renamed or moved on GitHub, and this session has access under the old name "
-        "only. Start a new chat with the repository's present name.",
-    )
-
-
-async def _lfs_without_401(response: Response) -> Response:
-    """The 401 that a credential met, as a 403.
-
-    ``git lfs`` answers a 401 with the credential it holds, again and without end.
-    """
-    said = (
-        "GitHub asks for a credential it accepts for this Git LFS request. A session has one only "
-        "for its own repository, at the address that ends in .git/info/lfs. If this is that "
-        f"address, the chat's owner must reconnect GitHub in {application_name()}. If the "
-        "repository was renamed or moved, start a new chat with its present name."
-    )
-    if isinstance(response, RelayedAnswer):
-        await response.close()
-    elif response.media_type == "text/plain":
-        said = bytes(response.body).decode().strip()  # the relay's own refusal
-    return _lfs_refusal(403, said)
-
-
 def _presented_credential(header: str | None) -> str | None:
     """The credential a request carries, from ``gh`` (token) or git (Basic)."""
     if not header:
@@ -386,13 +244,6 @@ def _upstream_url(request: Request, host: str) -> httpx.URL:
     query = request.scope.get("query_string") or b""
     target = raw_path + (b"?" + query if query else b"")
     return httpx.URL(scheme="https", host=host).copy_with(raw_path=target)
-
-
-def _busy(host: str, busy: RelayBusy) -> Response:
-    """A request past the relay's bounds: refused at once, with when to try again."""
-    response = _refusal(host, 429, str(busy))
-    response.headers["Retry-After"] = str(RETRY_AFTER_S)
-    return response
 
 
 def _upstream_headers(
@@ -449,82 +300,6 @@ def _authorization_for(host: str, token: str) -> str:
         basic = base64.b64encode(f"x-access-token:{token}".encode()).decode()
         return f"Basic {basic}"
     return f"Bearer {token}"
-
-
-async def _checked_push_body(request: Request, chat: Hashable) -> AsyncIterator[bytes] | Response:
-    """Read a push's ref updates, check them, then forward the body as it came.
-
-    Only a decompressed copy of its head is read. Returns the body to forward, or the refusal of
-    the push.
-    """
-    stream = request.stream()
-    gzip = request.headers.get("content-encoding", "").lower() == "gzip"
-    head = bytearray()
-    try:
-        async with asyncio.timeout(_PUSH_HEAD_DEADLINE_S):
-            received = await _push_head(stream, head, gzip=gzip)
-    except TimeoutError:
-        return _PushRefusal(bytes(head), "the push's ref updates took too long to arrive")
-    except RefsRefused as exc:
-        return _PushRefusal(bytes(head), str(exc), chat=chat, rest=stream)
-    except PushRefused as exc:
-        return _PushRefusal(bytes(head), str(exc))
-
-    async def body() -> AsyncIterator[bytes]:
-        for chunk in received:
-            yield chunk
-        async for chunk in stream:
-            yield chunk
-
-    return body()
-
-
-async def _push_head(stream: AsyncIterator[bytes], plain: bytearray, *, gzip: bool) -> list[bytes]:
-    """The chunks of a push as received, through the end of its ref updates.
-
-    ``plain`` gets what arrived, decompressed, also of a push that is refused.
-    """
-    inflater = zlib.decompressobj(16 + zlib.MAX_WBITS) if gzip else None
-    received: list[bytes] = []
-    size = 0
-    # The size at which the head is next worth reading again. It doubles, because each read
-    # starts from the first byte, on the loop every chat shares.
-    read_at = 0
-    read_size = -1
-
-    def ref_updates_checked() -> bool:
-        """Whether the whole command section has arrived, and is allowed."""
-        nonlocal read_at, read_size
-        read_size = len(plain)
-        read_at = 2 * read_size
-        split = split_push_commands(bytes(plain))
-        if split is None:
-            return False
-        check_push_commands(split[0])
-        return True
-
-    async for chunk in stream:
-        received.append(chunk)
-        size += len(chunk)
-        try:
-            if inflater is not None:
-                # A small body must not inflate to whatever it claims to hold.
-                plain += inflater.decompress(chunk, MAX_PUSH_COMMAND_BYTES + 1 - len(plain))
-            else:
-                plain += chunk
-        except zlib.error as exc:
-            raise PushRefused("the push body is not valid gzip") from exc
-        # Past either bound the ref updates are whole now, or they never will be.
-        over = len(plain) > MAX_PUSH_COMMAND_BYTES or size > _MAX_PUSH_HEAD_BYTES
-        if len(plain) < read_at and not over:
-            continue
-        if ref_updates_checked():
-            return received
-        if over:
-            raise PushRefused("the push names more ref updates than this session may send")
-    if read_size == len(plain) or not ref_updates_checked():
-        raise PushRefused("the push ended before its ref updates did")
-    return received
 
 
 def _names_json(content_type: str) -> bool:
@@ -638,7 +413,7 @@ async def relay(
             path=request.scope.get("path") or "", accept=request.headers.get("accept", "")
         )
     ):
-        return await _lfs_without_401(response)
+        return await lfs_without_401(response)
     return response
 
 
@@ -653,9 +428,9 @@ async def _relayed(
     """GitHub's answer to the request, or the relay's refusal of it."""
     host = (request.headers.get("host") or "").split(":", 1)[0].lower()
     if host not in RELAY_HOSTS:
-        return _refusal(host, 421, "This relay serves github.com and api.github.com only.")
+        return refusal(host, 421, "This relay serves github.com and api.github.com only.")
     if _unsafe_path(request, host):
-        return _refusal(host, 400, "Encoded or dot path segments, and fragments, are not relayed.")
+        return refusal(host, 400, "Encoded or dot path segments, and fragments, are not relayed.")
 
     presented = _presented_credential(request.headers.get("authorization"))
     if presented is not None and not is_residency_github_credential(presented):
@@ -675,19 +450,19 @@ async def _relayed(
     try:
         residency = parse_residency_github_token(presented)
     except InvalidAgentToken:
-        return _refusal(host, 401, "This GitHub credential is not one this relay issued.")
+        return refusal(host, 401, "This GitHub credential is not one this relay issued.")
     except SigningKeyMissing:
         # Not a 401, for which git drops the credential and asks for another.
-        return _briefly_unavailable(host)
+        return briefly_unavailable(host)
     key = (residency["thread_id"], residency["residency_generation"])
     if store is None:
-        return _refusal(host, 503, "GitHub is unavailable without a configured database.")
+        return refusal(host, 503, "GitHub is unavailable without a configured database.")
     caller = await store.github_relay.resolve_github_caller(
         thread_id=residency["thread_id"],
         residency_generation=residency["residency_generation"],
     )
     if caller is None:
-        return _refusal(
+        return refusal(
             host, 401, "This chat has no running turn, so it cannot reach GitHub as its owner."
         )
     log_context.add(
@@ -707,7 +482,7 @@ async def _relayed(
     )
     if decision.outcome is Outcome.REFUSE:
         _log_refusal(caller, request.method, host)
-        return _refused(host, decision)
+        return refused_by_policy(host, decision)
     if decision.outcome is Outcome.ANONYMOUS:
         return await _forward_as_sent(request, http, limits, key, host=host, authorization=None)
 
@@ -724,13 +499,13 @@ async def _owner_token(
 ) -> LiveUserToken | Response:
     """The owner's GitHub token, or the refusal of a request that cannot have it."""
     if app_credentials is None:
-        return _refusal(host, 503, "GitHub is not configured on this deployment.")
+        return refusal(host, 503, "GitHub is not configured on this deployment.")
     try:
         token = await _token_or_the_stored_one(
             str(caller["user_id"]), store=store.source_control, app_credentials=app_credentials
         )
     except (UserTokenUnavailable, *_RENEWAL_FAILURES):
-        return _try_again(host, "The owner's GitHub token is being renewed. Try again.")
+        return try_again(host, "The owner's GitHub token is being renewed. Try again.")
     except SourceControlError:
         # It does not pass by itself. Connecting again stores a token under the present key.
         logger.error(
@@ -742,7 +517,7 @@ async def _owner_token(
             },
             exc_info=True,
         )
-        return _refusal(
+        return refusal(
             host,
             403,
             "This deployment cannot read the stored GitHub connection of this chat's owner. The "
@@ -750,7 +525,7 @@ async def _owner_token(
             "does not help, an administrator must check the deployment's encryption key.",
         )
     if token is None:
-        return _refusal(
+        return refusal(
             host,
             403,
             "The owner of this chat has not connected GitHub, or must reconnect it, "
@@ -810,19 +585,19 @@ async def _forward_as_owner(
     # caller's share.
     try:
         slot = limits.admit(key)
-    except RelayBusy as busy:
-        return _busy(host, busy)
+    except RelayBusy as past:
+        return busy(host, past)
     started = time.monotonic()
     try:
-        content, refusal = await _checked_body(request, caller, decision, host)
-        if refusal is None and time.monotonic() - started > _TURN_FRESH_S:
-            refusal = await _turn_ended(store, caller, key, host)
+        content, refused = await _checked_body(request, caller, decision, host)
+        if refused is None and time.monotonic() - started > _TURN_FRESH_S:
+            refused = await _turn_ended(store, caller, key, host)
     except BaseException:
         slot.release()
         raise
-    if refusal is not None:
+    if refused is not None:
         slot.release()
-        return refusal
+        return refused
 
     response = await _forward(
         request,
@@ -850,7 +625,7 @@ async def _forward_as_owner(
         raise
     target_repo = str(decision.repo or caller.get("repo") or "")
     if decision.lfs and 300 <= response.status_code < 400:
-        return await _lfs_moved(response, target_repo)
+        return await lfs_moved(response, target_repo)
     if decision.records_pull_request and response.status_code == 201:
         created = _created_pull_request(caller, response, repo=target_repo)
         if created is not None:
@@ -868,7 +643,7 @@ async def _turn_ended(
     )
     if now == caller:
         return None
-    return _refusal(
+    return refusal(
         host,
         401,
         "This chat's turn ended or changed while the request arrived, so it was not sent to GitHub.",
@@ -900,9 +675,7 @@ async def _lfs_answer(caller: dict[str, Any], token: str, answer: httpx.Response
                 media_type=LFS_MEDIA_TYPE,
             )
     except httpx.HTTPError:
-        return _lfs_refusal(
-            502, "GitHub's answer about these Git LFS objects broke off. Try again."
-        )
+        return lfs_refusal(502, "GitHub's answer about these Git LFS objects broke off. Try again.")
     except AnswerWithheld as exc:
         logger.warning(
             "agent_github_relay_lfs_answer_withheld",
@@ -912,7 +685,7 @@ async def _lfs_answer(caller: dict[str, Any], token: str, answer: httpx.Response
                 "job_id": caller["job_id"],
             },
         )
-        return _lfs_refusal(502, str(exc))
+        return lfs_refusal(502, str(exc))
     # ``git lfs`` reads a body below 400 as an answer.
     return Response(
         bytes(body) if answer.is_error else b"",
@@ -926,7 +699,7 @@ async def _checked_body(
 ) -> tuple[AsyncIterator[bytes] | bytes | None, Response | None]:
     """The checked body GitHub is sent, ``None`` for the request's own; or the refusal."""
     if decision.inspect_push:
-        checked = await _checked_push_body(request, caller["thread_id"])
+        checked = await checked_push_body(request, caller["thread_id"])
         if not isinstance(checked, Response):
             return checked, None
         logger.info(
@@ -951,12 +724,12 @@ async def _checked_body(
         if decision.inspect_lfs:
             check_lfs_request(document)
     except _BodyLate:
-        return None, _refusal(host, 408, "The request body did not arrive in time.")
+        return None, refusal(host, 408, "The request body did not arrive in time.")
     except PushRefused as exc:
         _log_refusal(caller, request.method, host)
         if decision.lfs:
-            return None, _lfs_refusal(status, str(exc))
-        return None, _refusal(host, status, str(exc))
+            return None, lfs_refusal(status, str(exc))
+        return None, refusal(host, status, str(exc))
     return written, None
 
 
@@ -1007,8 +780,8 @@ async def _forward_as_sent(
     """Take one of ``caller``'s places at GitHub, then forward the request, body as it comes."""
     try:
         slot = limits.admit(caller)
-    except RelayBusy as busy:
-        return _busy(host, busy)
+    except RelayBusy as past:
+        return busy(host, past)
     return await _forward(request, http, slot, host=host, authorization=authorization)
 
 
@@ -1034,7 +807,7 @@ async def _forward(
         url = _upstream_url(request, host)
     except (httpx.InvalidURL, UnicodeDecodeError):
         slot.release()
-        return _refusal(host, 400, "This request's path is not one the relay forwards.")
+        return refusal(host, 400, "This request's path is not one the relay forwards.")
     client = http if http is not None else relay_client()
     owned = http is None
     if content is None and request.method not in {"GET", "HEAD"}:
@@ -1058,7 +831,7 @@ async def _forward(
         if owned:
             await client.aclose()
         if isinstance(exc, httpx.HTTPError):
-            return _refusal(host, 502, "GitHub could not be reached from the relay.")
+            return refusal(host, 502, "GitHub could not be reached from the relay.")
         raise
 
     async def close() -> None:
@@ -1079,7 +852,7 @@ async def _forward(
             body = await answer.aread()
         except httpx.HTTPError:
             # The request arrived, so what it asked for may have been done.
-            return _refusal(
+            return refusal(
                 host,
                 502,
                 "GitHub's answer broke off, so the request may have been carried out. Before "
