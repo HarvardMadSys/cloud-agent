@@ -238,6 +238,19 @@ STEPS = {
         ),
         MEMBER,
     ),
+    "unmade sandbox": Step(
+        lambda client: client.require_unmade_sandbox("athr_source", sandbox_id="asbx_new"),
+        "unused",
+        b'{"sandbox_id":"asbx_new"}',
+        60.0,
+        (
+            "admin_deletion_target_absent",
+            "athr_source",
+            {"sandbox_id": "asbx_new", "container_id": None},
+        ),
+        OK,
+        returned=False,
+    ),
 }
 
 every_step = pytest.mark.parametrize("step", STEPS.values(), ids=STEPS.keys())
@@ -308,6 +321,13 @@ def test_a_login_that_did_not_change(supervisor):
 def test_a_step_that_is_refused(supervisor, step, failure, status, headers):
     supervisor.failure = failure
     wire = ManagerWire(manager_app(supervisor))
+    code: str | None = headers["x-refusal"]
+    if step.route == "unused":
+        # It is no shared Call yet, and only a conflict has a code.
+        headers = {name: value for name, value in headers.items() if name != "x-refusal"}
+        if status == 409:
+            headers["x-sandbox-conflict"] = code
+        code = None
 
     refusal = _refused(lambda: step.send(wire.client))
 
@@ -315,8 +335,7 @@ def test_a_step_that_is_refused(supervisor, step, failure, status, headers):
     assert refusal.owner_readable is ("x-sandbox-owner-readable" in headers)
     assert refusal.activation_unknown is isinstance(failure, ActivationUnknown)
     assert not refusal.not_served
-    assert refusal.refusal is not None
-    assert refusal.refusal.code == headers["x-refusal"]
+    assert (refusal.refusal and refusal.refusal.code) == code
     assert wire.last().status == status
     assert (
         wire.last().answer == json.dumps({"detail": str(failure)}, separators=(",", ":")).encode()
@@ -394,3 +413,32 @@ def test_the_residency_of_a_chat_that_is_not_here(supervisor):
         404,
         "shared chat workspace is not materialized",
     )
+
+
+def test_a_sandbox_that_was_made_or_still_may_be(supervisor):
+    supervisor.unmade = False
+    wire = ManagerWire(manager_app(supervisor))
+
+    refusal = _refused(lambda: STEPS["unmade sandbox"].send(wire.client))
+
+    assert (refusal.status_code, refusal.message) == (
+        409,
+        "the sandbox was made, or still may be",
+    )
+    assert (refusal.refusal, refusal.conflict) == (None, None)
+    assert not refusal.owner_readable
+    assert wire.last().answered_as == {"content-type": "application/json"}
+
+
+def test_a_manager_that_cannot_say_if_a_sandbox_was_made(supervisor):
+    """One of an older build has no such route. It says nothing of the sandbox."""
+    app = manager_app(supervisor)
+    app.router.routes[:] = [
+        route for route in app.router.routes if not getattr(route, "path", "").endswith("/unused")
+    ]
+
+    refusal = _refused(lambda: STEPS["unmade sandbox"].send(ManagerWire(app).client))
+
+    assert (refusal.status_code, refusal.message) == (404, "Not Found")
+    assert (refusal.refusal, refusal.not_begun) == (None, False)
+    assert supervisor.calls == []

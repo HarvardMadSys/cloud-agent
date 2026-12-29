@@ -529,11 +529,12 @@ def test_a_start_the_manager_cannot_carry_out(wire, supervisor, start):
     assert (failed.status_code, wire.last().status) == (500, 500)
     assert failed.message.startswith("sandbox manager failed unexpectedly (RuntimeError in POST ")
     assert "x-sandbox-stages" not in wire.last().answered_as
+    assert not failed.not_begun
 
     asyncio.run(wire.app.state.context.endpoint_calls.seal_and_wait())
     stopping = _refused(lambda: start(wire.client))
     assert "x-sandbox-stages" not in wire.last().answered_as
-    assert (stopping.status_code, stopping.not_served) == (503, True)
+    assert (stopping.status_code, stopping.not_served, stopping.not_begun) == (503, True, True)
 
     client = client_over(lambda _: httpx.Response(200, content=b"[]"))
     other = _refused(lambda: start(client))
