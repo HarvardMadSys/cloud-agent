@@ -33,8 +33,13 @@ REQUEST_MARKER = "\x1emodel-request-end "
 #: Marker and newline included.
 MAX_REQUEST_LINE_BYTES = 4096
 
-#: ``completed``: the provider's whole answer arrived. ``failed``: it gave none, an error, or one
-#: that broke off. ``cancelled``: the CLI closed the request first.
+#: ``completed``: the provider's whole answer arrived; a stream says so with its last event, however
+#: its body ends after that. ``failed``: it gave none, an error (in a stream, an error event too), or
+#: one that broke off before it was whole. ``cancelled``: the CLI closed the request before any of
+#: that.
+#:
+#: A stream is recorded at its last event or its error event. ``duration_ms`` and ``response_bytes``
+#: stop there: a ``[DONE]`` that follows, and the end of the body, are in neither.
 Outcome = Literal["completed", "failed", "cancelled"]
 OUTCOMES = ("completed", "failed", "cancelled")
 

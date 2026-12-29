@@ -33,7 +33,7 @@ class _Guest:
 
     def __init__(self) -> None:
         self.manager = ChatSandboxManager(ContainerBackend(image="img"))
-        self.manager.exec_capture = self.capture
+        self.manager.commands.exec_capture = self.capture
         self.events: list[tuple[str, int]] = []
         self.owners = f"0\n{self.manager.backend.uid}\n"
         self.frozen: dict[int, int] = {}
@@ -182,7 +182,7 @@ def test_a_list_cut_short_is_refused_and_an_ended_process_is_not(tmp_path, endin
     stat.write_text(f"#!/bin/sh\necho 10001\n{ending}\n")
     stat.chmod(0o755)
     guest = _Guest()
-    guest.manager.exec_capture = lambda _spec, argv, **_kwargs: subprocess.run(
+    guest.manager.commands.exec_capture = lambda _spec, argv, **_kwargs: subprocess.run(
         argv,
         env={"PATH": f"{tmp_path}:{os.environ['PATH']}"},
         capture_output=True,

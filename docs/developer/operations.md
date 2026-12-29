@@ -1226,7 +1226,14 @@ its target (`target_type`, `target_id`) and the user it affected
   `before` pages the same filtered list. The page keeps its filters in the
   address bar and asks for whole days in the viewer's time zone.
 - **Changes.** An opened row shows a change field by field, before and after,
-  with the raw `details` one click away.
+  with the raw `details` one click away. A change to the configuration
+  (application, server and archive settings, compute defaults, the SSH key and
+  autoscaling) is saved in one transaction with its row, which holds the fields
+  that changed as `changes: {field: {previous, value}}`. Of a secret it says
+  only whether it was set, replaced or cleared, and a text over 4,096
+  characters is cut there, with its length and a hash. A save that changes no
+  value adds no row, except for autoscaling, whose every save starts a new
+  revision.
 - **Export.** The page's export reads the same route a page of 100 at a time
   and writes the rows the filters match, newest first, as CSV or JSON, each
   with the sentence the page shows. It stops at 5,000 rows and says whether
@@ -2003,7 +2010,8 @@ exchanges it at `POST /app-manifests/{code}/conversions` and saves the App ID,
 client ID and secret, private key and installation URL in **one** settings
 write, with the App's bot as **Agent commit co-author** when GitHub names it.
 The state is single-use and bound to the administrator, and the audit trail
-records `agent.source_control.github_app_created` without a secret. Replacing
+records `agent.source_control.github_app_created` and, for the settings write,
+`agent.settings.update`, both without a secret. Replacing
 a configured App needs confirmation, because every user connects and installs
 the new one again. GitHub answers the secrets only once: if the save fails
 after the exchange, the error names the App to delete on GitHub. The page is
@@ -5313,10 +5321,9 @@ agent state.
 ## Provided models
 
 A deployment can offer models of its own. An administrator saves a provider's
-Base URL and the deployment's key under **Admin → Settings → Models**; the
-connection offers every model the provider lists for that key, and every
-admitted owner finds them in the composer with nothing to set up. The
-provided models entry in
+Base URL and the deployment's key under **Admin → Models**; the connection
+offers every model the provider lists for that key, and every admitted owner
+finds them in the composer with nothing to set up. The provided models entry in
 [AGENTS.md](../../AGENTS.md) §7 describes the
 boundaries.
 
@@ -5389,10 +5396,10 @@ own enabled connection offering the same model takes precedence for that owner.
 
 **What owners read about a model.** The composer's Model menu lists a
 connection's models under **Included · *name***, by their IDs. Under
-**Describe models for accounts** on the connection's card, give a model a
-description of at most 60 characters, such as *Fast* or *Strongest*, and tick
-**Recommended** for the ones to suggest: owners see the description under the
-model and a **Recommended** tag beside it. **Save descriptions**
+**Notes for users** in the connection's menu, give a model a
+description of at most 60 characters, such as *Fast* or *Strongest*, and switch
+**Recommended** on in the table for the ones to suggest: owners see the
+description under the model and a **Recommended** tag beside it. Each save
 (`PUT /admin/agent/operator-model-connections/{id}/model-notes`) replaces every
 note of the connection at once, calls no provider, and is audited as a change
 to the connection. A model the listing stops offering loses its note.
@@ -5468,8 +5475,8 @@ page warns while there are none.
    command="",restrict,port-forwarding,permitopen="127.0.0.1:8002" ssh-ed25519 AAAA... models
    ```
 
-2. In **Admin → Settings → Models**, add the connection (a name, the Base URL and
-   the key), let the save verify it, then enable it.
+2. In **Admin → Models**, add the connection (a name, the Base URL and
+   the key), let the save verify it, then turn it on from its menu.
 
 **Operating it:**
 

@@ -1172,7 +1172,8 @@ msgstr "沙箱异常事件，以及存储空间不足时拒绝新沙箱"
 #: ../developer/code-structure.md
 msgid ""
 "`stream_deltas`, `stream_redaction`, `bounded_output`, "
-"`shortened_record`, `guest_json`, `atomic_file`, `logging_utils`"
+"`shortened_record`, `error_pages`, `guest_json`, `atomic_file`, "
+"`logging_utils`"
 msgstr ""
 
 #: ../developer/code-structure.md
@@ -1198,6 +1199,21 @@ msgstr ""
 "`ManagerContext`。应用在任何路由自己的依赖之前先检查共享令牌，因此之后新增的路由在没有令牌时也会被拒绝。路由通过 "
 "`ManagerContext.endpoint_calls` 运行阻塞操作；关闭时会先封住并排空它，再停止其他任何东西。对共享 supervisor "
 "的调用经由 `ManagerContext.supervisor_call`：在归档策略到达之前它回答 503，并把路由指定的失败转换为 HTTP 应答。"
+
+#: ../developer/code-structure.md:217
+msgid ""
+"A route that the runner calls is declared once, as a `Call` in "
+"`cloud_agent_shared/contract/`: its method and path, its request and "
+"answer types, its refusals, how long the caller waits, and whether the "
+"request may be sent again. The route's handler names that `Call` with "
+"`serves`, and `SandboxManagerClient` sends it, so the two sides cannot "
+"differ in any of them. The routes for installation snapshots are declared"
+" this way. The others still name their path on each side, with `route`."
+msgstr ""
+"runner 调用的路由只声明一次，即 `cloud_agent_shared/contract/` 中的一个 "
+"`Call`：它的方法和路径、请求和应答的类型、可能的拒绝、调用方等待多久，以及该请求能否重发。路由的处理函数用 "
+"`serves` 指明这个 `Call`，`SandboxManagerClient` "
+"则发送它，因此两侧在这些内容上不会不一致。安装快照的路由已经这样声明；其他路由仍在每一侧各自写明路径，用的是 `route`。"
 
 #: ../developer/code-structure.md:165
 msgid ""
@@ -1288,25 +1304,35 @@ msgstr "`container/chat_sandbox_models.py` 存放保留容器的规格、检查�
 
 #: ../developer/code-structure.md:190
 msgid ""
+"`container/sandbox_commands.py` composes the `docker exec` commands of a "
+"sandbox and runs the ones that end by themselves. Its `SandboxCommands` is what"
+" an installer or a launch step takes, as the manager's `commands`, and it "
+"shares the manager's one `ExactContainer`."
+msgstr ""
+"`container/sandbox_commands.py` 组成沙箱的 `docker exec` 命令，并运行其中会自行结束的命令。它的 "
+"`SandboxCommands` 就是安装程序或启动步骤所接收的对象，即管理器的 `commands`，并与管理器共用同一个 "
+"`ExactContainer`。"
+
+#: ../developer/code-structure.md:194
+msgid ""
 "`container/chat_sandbox.py` manages retained groups and their members. "
-"Its `ChatSandboxManager` is assembled from one mixin per concern: "
-"container creation (`chat_sandbox_create.py`), member execs and processes"
-" (`chat_sandbox_members.py`), workspace and home files "
+"Its `ChatSandboxManager` holds those commands, and is otherwise assembled "
+"from one mixin per concern: container creation (`chat_sandbox_create.py`), "
+"member processes (`chat_sandbox_members.py`), workspace and home files "
 "(`chat_sandbox_workspace.py`), the guest observer "
 "(`chat_sandbox_observation.py`) and archive markers "
 "(`chat_sandbox_markers.py`). `chat_sandbox_listing.py` lists the host's "
 "containers, and names the ones Docker cannot read instead of leaving them"
 " out or failing. Terminals and the retained backend are in "
-"`chat_sandbox_terminal.py` and `retained_backend.py`. A test pins the "
-"manager's method set."
+"`chat_sandbox_terminal.py` and `retained_backend.py`."
 msgstr ""
-"`container/chat_sandbox.py` 管理保留沙箱组及其成员。它的 `ChatSandboxManager` 由每个关注点一个的"
-" mixin 组装而成：创建容器（`chat_sandbox_create.py`）、成员的 exec "
-"和进程（`chat_sandbox_members.py`）、工作区和 home "
+"`container/chat_sandbox.py` 管理保留沙箱组及其成员。它的 `ChatSandboxManager` 持有这些命令，"
+"其余部分由每个关注点一个的 mixin 组装而成：创建容器（`chat_sandbox_create.py`）、成员的"
+"进程（`chat_sandbox_members.py`）、工作区和 home "
 "文件（`chat_sandbox_workspace.py`）、guest "
 "观察器（`chat_sandbox_observation.py`）以及归档标记（`chat_sandbox_markers.py`）。`chat_sandbox_listing.py` "
 "列出主机上的容器，并指出 Docker 无法读取的容器，而不是漏掉它们或整体失败。终端和保留后端在"
-" `chat_sandbox_terminal.py` 和 `retained_backend.py` 中。有测试固定了这个管理器的方法集合。"
+" `chat_sandbox_terminal.py` 和 `retained_backend.py` 中。"
 
 #: ../developer/code-structure.md:199
 msgid ""
@@ -1536,6 +1562,14 @@ msgid ""
 "Protocol versions and pins, the runtimes and what each supports, and CLIs"
 " downloaded on demand"
 msgstr "协议版本和固定版本、各运行时及其支持的功能，以及按需下载的 CLI"
+
+#: ../developer/code-structure.md
+msgid "`contract/`"
+msgstr ""
+
+#: ../developer/code-structure.md
+msgid "The calls one program makes to another, each declared once for both sides"
+msgstr "一个程序对另一个程序的调用，每个调用只声明一次，供两侧共用"
 
 #: ../developer/code-structure.md
 msgid "`egress`, `ssh_access`"

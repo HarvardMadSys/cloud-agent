@@ -96,7 +96,7 @@ export function SkillSelectionDialog({
             <div key={skill.id} className="flex items-center justify-between gap-4 py-1.5">
               <div className="min-w-0">
                 <span
-                  className="block truncate text-sm font-medium text-gray-900 dark:text-gray-100"
+                  className="block truncate text-sm font-medium text-foreground"
                   title={skill.name}
                 >
                   {skill.name}
