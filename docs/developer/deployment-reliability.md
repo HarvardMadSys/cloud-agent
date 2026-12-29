@@ -179,6 +179,7 @@ minutes old:
 | `queue_health_unavailable` | Repeated database observations failed. |
 | `queue_recovered` | A reported problem cleared. |
 | `sandbox_restore_not_waited_for` | `sandbox_restore_failing` ended: no turn waits for such a sandbox any more. A restore worked, its checkpoint was found invalid, or the waiting messages were cancelled. In the last case the sandbox is still `cold`, and its page still shows the failed restores. |
+| `removed_host_not_waited_for` | `queued_for_removed_host` ended: no turn waits for a removed host any more. The host was enrolled again, or the waiting messages were cancelled. |
 
 Follow-ups waiting behind an earlier turn are excluded, and occupied slots with
 running work are normal backpressure. So is a turn held back by its user's limit

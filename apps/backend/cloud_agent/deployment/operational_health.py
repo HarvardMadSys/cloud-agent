@@ -106,9 +106,12 @@ def queue_alarm(snapshot: dict[str, int]) -> str:
     return ""
 
 
-#: What an alarm's end is reported as when it says nothing of the queue. This one ends too when the
-#: waiting messages are cancelled, with the sandbox still in its checkpoint.
-_RECOVERY_EVENTS = {"sandbox_restore_failing": "sandbox_restore_not_waited_for"}
+#: What an alarm's end is reported as when it says nothing of the queue. These end too when the
+#: waiting messages are cancelled, with the sandbox still in its checkpoint or on the removed host.
+_RECOVERY_EVENTS = {
+    "sandbox_restore_failing": "sandbox_restore_not_waited_for",
+    "queued_for_removed_host": "removed_host_not_waited_for",
+}
 
 #: How long one look at the queue answers every reader: it takes the runner policy's lock.
 QUEUE_STATUS_TTL_S = 15.0

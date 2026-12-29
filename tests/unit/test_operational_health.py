@@ -82,6 +82,7 @@ def test_queue_alarm(snapshot, expected):
         ({"queued": 1, "unavailable": 1}, "queued_without_host", "queue_recovered"),
         # Its end may be a cancelled message, so it does not say that anything recovered.
         ({"restore_failing": 1}, "sandbox_restore_failing", "sandbox_restore_not_waited_for"),
+        ({"host_removed": 1}, "queued_for_removed_host", "removed_host_not_waited_for"),
     ],
 )
 async def test_monitor_deduplicates_recovers_and_survives_delivery_failure(
