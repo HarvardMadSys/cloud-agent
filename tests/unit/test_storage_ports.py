@@ -65,7 +65,6 @@ PORTS_TO_FOLD = {
     "ledger",
     "local_accounts",
     "mcp",
-    "mcp_catalog",
     "metrics",
     "model_connections",
     "operation_measurements",
