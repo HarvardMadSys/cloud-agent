@@ -273,8 +273,11 @@ def test_an_admission_that_may_have_landed_ends_the_turn(monkeypatch, start):
 # ── a Stop or a lost lease while the turn waits ────────────────────────────
 
 
+@pytest.mark.parametrize("attempt_no", [1, LAST_UNANSWERED_ATTEMPT])
 @pytest.mark.parametrize("path", list(_BEFORE_ADMISSION))
-def test_a_stop_while_a_request_is_repeated_ends_the_turn_at_once(monkeypatch, start, path):
+def test_a_stop_while_a_request_is_repeated_ends_the_turn_at_once(
+    monkeypatch, start, path, attempt_no
+):
     """The Stop is heard 9 s in, during the pause that began at 7 s and would end at 15 s."""
     clock = _virtual_clock(monkeypatch)
     ended: list[float] = []
@@ -292,7 +295,7 @@ def test_a_stop_while_a_request_is_repeated_ends_the_turn_at_once(monkeypatch, s
             ended.append(clock.now)
         return httpx.Response(503) if asked == path else None
 
-    turn = start(path, _Plane(away), heart=_Stopped())
+    turn = start(path, _Plane(away), heart=_Stopped(), attempt_no=attempt_no)
 
     assert turn.result == 0
     assert ended[0] < 9.2
