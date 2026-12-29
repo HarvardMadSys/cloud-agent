@@ -1379,7 +1379,6 @@ async def test_a_double_terminal_transition_releases_one_slot_not_two(
             job_id=first["id"],
             attempt_id=first["attempt_id"],
             lease_generation=first["lease_generation"],
-            from_states=("running",),
             to_state="succeeded",
         )
 
@@ -1402,7 +1401,6 @@ async def test_reaping_and_finishing_the_same_attempt_releases_one_slot(
         job_id=first["id"],
         attempt_id=first["attempt_id"],
         lease_generation=first["lease_generation"],
-        from_states=("running",),
         to_state="succeeded",
     )
     await host_pool_store.attempt_commands.release_claim(
@@ -1436,7 +1434,6 @@ async def test_slots_never_go_negative_under_concurrent_release(
                 job_id=claim["id"],
                 attempt_id=claim["attempt_id"],
                 lease_generation=claim["lease_generation"],
-                from_states=("running",),
                 to_state="succeeded",
             )
             for claim in claims
@@ -1576,7 +1573,6 @@ async def test_removing_a_busy_host_drains_it_and_the_reaper_finishes_the_job(
         job_id=claim["id"],
         attempt_id=claim["attempt_id"],
         lease_generation=claim["lease_generation"],
-        from_states=("running",),
         to_state="succeeded",
     )
 
@@ -1705,7 +1701,6 @@ async def test_forgetting_a_host_does_not_break_its_attempts(
         job_id=claim["id"],
         attempt_id=claim["attempt_id"],
         lease_generation=claim["lease_generation"],
-        from_states=("running",),
         to_state="succeeded",
     )
 
@@ -1815,7 +1810,6 @@ async def test_residency_is_earned_by_the_running_attempt_only(
         job_id=job["id"],
         attempt_id=claim["attempt_id"],
         lease_generation=claim["lease_generation"],
-        from_states=("running",),
         to_state="succeeded",
     )
     assert (

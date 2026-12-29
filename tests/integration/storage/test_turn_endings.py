@@ -280,7 +280,6 @@ class _Scene:
             job_id=self.turn["id"],
             attempt_id=self.claim["attempt_id"],
             lease_generation=self.claim["lease_generation"],
-            from_states=("running",),
             to_state=state,
             detail=detail,
             **said,
@@ -941,6 +940,16 @@ async def reap_reserved(scene: _Scene) -> None:
     await scene.expire()
     async with scene.ending():
         await scene.reap("failed")
+
+
+@_ending
+async def reap_reserved_access_ended(scene: _Scene) -> None:
+    """The lease of a turn with a reserved sandbox expires after its owner's access ended."""
+    await scene.later_turn("reserved")
+    await scene.access_ends()
+    await scene.expire()
+    async with scene.ending():
+        await scene.reap("cancelled")
 
 
 @_ending

@@ -12,17 +12,21 @@ from tests.support.row_records import recorder
 
 from cloud_agent.storage._sql.jobs import lock_conversation_by_job
 from cloud_agent.storage._sql.turn_ledger import (
+    RUNNING_TURN_SQL,
     Ended,
     Finished,
     HandedBack,
     LeaseExpired,
     end_attempt,
     end_turns,
+    running_turn,
 )
 from cloud_agent_shared.sandbox_restore import CHECKPOINT_INVALID_RELEASE_REASON
 
 if TYPE_CHECKING:
     from collections.abc import Awaitable, Callable
+
+_TURN = ("cancel_requested", "stop_reason", "detail")
 
 pytestmark = [pytest.mark.dbtest, pytest.mark.asyncio]
 
@@ -68,7 +72,6 @@ def _finish(scene: _Scene, state: str, **other: Any) -> Callable[[Any], Awaitabl
         "job_id": scene.turn["id"],
         "attempt_id": scene.claim["attempt_id"],
         "lease_generation": scene.claim["lease_generation"],
-        "from_states": ("running",),
         "state": state,
     }
 
@@ -82,9 +85,9 @@ def _finish(scene: _Scene, state: str, **other: Any) -> Callable[[Any], Awaitabl
 def _expire(scene: _Scene, **other: Any) -> Callable[[Any], Awaitable[Ended | None]]:
     async def end(conn: Any) -> Ended | None:
         row = await conn.fetchrow(
-            """
+            f"""
             SELECT j.id AS job_id, a.id AS attempt_id, j.thread_id, a.host_id, j.state,
-                   j.cancel_requested, j.current_attempt_id, m.sandbox_id,
+                   {RUNNING_TURN_SQL}, j.current_attempt_id, m.sandbox_id,
                    m.active_attempt_id AS member_attempt_id, m.admitted_job_id,
                    m.last_settled_job_id
             FROM agent_attempts a JOIN agent_jobs j ON j.id = a.job_id
@@ -93,7 +96,10 @@ def _expire(scene: _Scene, **other: Any) -> Callable[[Any], Awaitable[Ended | No
             """,
             scene.claim["attempt_id"],
         )
-        return await end_attempt(conn, LeaseExpired(**({"max_attempts": 3} | dict(row) | other)))
+        read = dict(row)
+        turn = running_turn({name: read.pop(name) for name in _TURN})
+        known = {"turn": turn, "attempts": 1, "max_attempts": 3}
+        return await end_attempt(conn, LeaseExpired(**(known | read | other)))
 
     return end
 
@@ -162,6 +168,34 @@ async def test_an_admitted_turn_is_not_handed_back(scene: _Scene) -> None:
     )
 
 
+async def _forget_the_admission(scene: _Scene) -> None:
+    """A state that no call leaves: the membership says settled, and no longer admitted."""
+    async with scene.pool.acquire() as conn:
+        await conn.execute(
+            "UPDATE agent_thread_sandbox_memberships SET admitted_job_id = NULL, admitted_at = NULL "
+            "WHERE thread_id = $1 AND last_settled_job_id = $2",
+            scene.turn["thread_id"],
+            scene.turn["id"],
+        )
+
+
+async def test_a_settled_turn_is_not_handed_back(scene: _Scene) -> None:
+    await scene.later_turn("settled")
+    await _forget_the_admission(scene)
+    attempt = scene.claim["attempt_id"]
+    assert (
+        await _ends(scene, lambda conn: end_attempt(conn, HandedBack(attempt, "sandbox_busy")))
+        is None
+    )
+
+
+async def test_a_settled_turn_does_not_run_again_when_its_lease_expires(scene: _Scene) -> None:
+    await scene.later_turn("settled")
+    await _forget_the_admission(scene)
+    ended = await _ends(scene, _expire(scene))
+    assert ended is not None and ended.state == "failed"
+
+
 async def test_an_expired_lease_names_the_turns_that_fail_with_the_chat(scene: _Scene) -> None:
     await scene.later_turn("admitted")
     behind = await _two_behind(scene)
@@ -177,3 +211,33 @@ async def test_a_stale_attempt_changes_no_turn_but_those_of_a_lost_chat(scene: _
     ended = await _ends(scene, _expire(scene, current_attempt_id=None))
     assert ended is not None and ended.state is None
     assert {turn.job_id for turn in ended.turns} == set(behind)
+
+
+async def test_a_message_sent_into_a_turn_without_a_checkpoint_goes_back_in_line(
+    scene: _Scene,
+) -> None:
+    """The turn does not run again, so the message is not handed over again. The queue takes it."""
+    await scene.in_checkpoint()
+    scene.turn = await scene.message_behind()
+    await scene.last_restore()
+    await scene.send_into_the_turn()
+    assert await scene.release(CHECKPOINT_INVALID_RELEASE_REASON)
+    queue = scene.store.pending_messages
+    assert scene.chat in await queue.threads_to_settle()
+    await queue.settle_queue(thread_id=scene.chat)
+    async with scene.pool.acquire() as conn:
+        rows = await conn.fetch("SELECT state, send_now_handed_off FROM agent_pending_messages")
+    assert [tuple(row) for row in rows] == [("queued", False)]
+
+
+async def test_a_wakeup_that_waited_for_an_expired_turn_can_be_claimed_at_once(
+    scene: _Scene,
+) -> None:
+    await scene.later_turn("settled")
+    await scene.set_goal()
+    wakeup_id, wakeups = await scene.owner_wakeup(), scene.store.goal_wakeups
+    await wakeups.release_wakeup(wakeup_id=wakeup_id, waiting_job_id=scene.turn["id"])
+    assert await wakeups.claim_wakeups(thread_id=scene.chat) == []
+    await scene.expire()
+    await scene.reap("failed")
+    assert [free["id"] for free in await wakeups.claim_wakeups(thread_id=scene.chat)] == [wakeup_id]
