@@ -6,6 +6,7 @@
 // row, so it waits for the press to end.
 
 import { useCallback, useEffect, useRef, useState, type FocusEvent } from 'react';
+import { usePhone } from '@/lib/phoneScreen';
 
 const RESTING_VIEWS = new Set(['trajectory', 'context']);
 
@@ -38,7 +39,9 @@ export function useComposerRest({
   attachments: number;
   optionsOpen: boolean;
 }): ComposerRest {
-  const canRest = restingView(view) && draft === '' && attachments === 0 && !optionsOpen;
+  // A phone's message box is one row everywhere, so it has nothing to fold.
+  const phone = usePhone();
+  const canRest = !phone && restingView(view) && draft === '' && attachments === 0 && !optionsOpen;
   const [inUse, setInUse] = useState(false);
   const inside = useRef(false);
   const pressed = useRef(false);

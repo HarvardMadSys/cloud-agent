@@ -292,6 +292,7 @@ export function readRecord(event: StoredEvent, payload: Record<string, unknown>)
     runtimeNotification ||
     event.event_type === 'usage' ||
     event.event_type === 'model_request' ||
+    event.event_type === 'stage' ||
     (event.event_type === 'lifecycle' && !lifecycleFailure);
   return { row, harness, notification, lifecycleFailure, runtimeNotification, diagnostic };
 }

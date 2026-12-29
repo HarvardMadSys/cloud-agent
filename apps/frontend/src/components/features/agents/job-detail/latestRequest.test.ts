@@ -433,6 +433,7 @@ describe('readLatestRequest', () => {
         unsized,
         ['raw', { preview_id: 'msg_2:1', delta: 'I am' }],
         ['model_request', { outcome: 'completed', model: 'claude-haiku' }],
+        ['stage', { ended: 'startup' }],
         ['thinking', { ...claude('msg_9', 5, 5, 5), parent_tool_use_id: 'toolu_1' }],
         ['message', claude('msg_2', 0, 0, 0)],
       ];

@@ -82,6 +82,7 @@ from .profiling.stages import (
     attributed_stage as attributed_stage,
     stage_observer as stage_observer,
     substage as substage,
+    timed_by as timed_by,
 )
 
 logger = logging.getLogger(__name__)

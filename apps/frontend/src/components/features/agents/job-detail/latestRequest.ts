@@ -180,7 +180,7 @@ function isResent(events: readonly StoredEvent[], index: number): boolean {
 }
 
 /** What can arrive while an answer streams without ending it. */
-const BESIDE_AN_ANSWER = new Set(['raw', 'model_request']);
+const BESIDE_AN_ANSWER = new Set(['raw', 'model_request', 'stage']);
 
 /**
  * Whether the Claude Code answer whose block is at `index` still streams: only its own blocks, and

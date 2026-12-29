@@ -1218,6 +1218,30 @@ can override who controls it. The page uses
   unavailable** means profiling is disabled on the control plane
   (`AGENT_OPERATION_PROFILING_MODE=disabled`, or an invalid value).
 
+### The stages of every startup
+
+Every turn records the stages of its startup, whether or not measurement is on.
+The page above does not read them. A runner reports them as events of the type
+`stage`, if the claim says that the control plane reads them:
+
+| Field | Meaning |
+|---|---|
+| `ended`, `began` | The stage that ended and the one that began, at the event's `occurred_at` |
+| `state` | `failed` or `stopped` for a stage that did not end well |
+| `facts` | On the end of `startup`: the path of the start (`startup_path`), and what it did to the container, the agent's process and the workspace (`container_action`, `resident_action`, `workspace_action`) |
+| `within`, `stages` | The stages that ran inside the one named, each with its `name`, `started_at` and `duration_ms`. Its own `within` is the place in the list of the one it ran inside |
+
+`startup` lasts from the claim until the prompt has reached the agent. The
+runner's stages follow one another inside it, and a new chat's `clone` runs
+beside them. The stages inside `supervisor_acquire` and `resident_start` are the
+sandbox manager's, also those of a call that failed. A stage holds no output, no
+error text and no container id. One that began and never ended is where the
+turn's process died.
+
+These events bring no upload before the prompt, and nothing waits for them: they
+go with the turn's next event, or by themselves after five seconds. The names
+are in `cloud_agent_shared/trajectory/stages.py`.
+
 ## Reading a task's recorded events
 
 The admin console shows tool-call measurements and reported token usage, but has
