@@ -442,12 +442,16 @@ def _left_in_a_compaction(**compaction: Any) -> list[dict[str, Any]]:
     ]
 
 
-def _next_turn(server: Server, *history: dict[str, Any]) -> None:
-    """Send ``again`` after a turn that saw a compaction and ended in ``history``."""
+def _next_turn(server: Server, *history: dict[str, Any], running: bool = False) -> None:
+    """Send ``again`` after a turn that saw a compaction and ended in ``history``.
+
+    ``running`` says that the server has begun a run since.
+    """
     server.begin_compaction()
     server.aborted()
     server.history = list(history)
     server.requested.clear()
+    server.running = running
     server.bridge.command({"id": "turn-b", "type": "turn", "prompt": "again"})
 
 
@@ -854,6 +858,33 @@ def test_other_answers_are_kept_after_a_kill(runtime, answer):
     _next_turn(server, *history)
 
     assert server.history == history
+
+
+def test_an_answer_that_a_run_still_writes_is_kept(monkeypatch):
+    monkeypatch.setitem(BRIDGE["Bridge"].command.__globals__, "REST_TIMEOUT_S", 0)
+    history = [_user("m-1", "first"), _reply("m-2", "m-1", "stop"), _user("m-3", "second")]
+    server = Server()
+    _next_turn(server, *history, _cut(_STEP, _THOUGHT), running=True)
+
+    assert server.history == [*history, _cut(_STEP, _THOUGHT)]
+
+
+def test_an_empty_answer_that_cannot_be_removed_does_not_hold_up_the_repair():
+    server = Server()
+    request = server.bridge.request
+
+    def refuse(method: str, path: str, *args: Any, **kwargs: Any) -> Any:
+        if method == "DELETE" and path.endswith("/m-4"):
+            raise BRIDGE["BridgeError"](f"{method} {path} returned 500")
+        return request(method, path, *args, **kwargs)
+
+    server.bridge.request = refuse
+    history = _left_in_a_compaction()
+    history[3]["parts"] = [_STEP, _EMPTY]
+    _next_turn(server, *history)
+
+    assert _texts(server.history)[1] == ["the long one", "again"]
+    assert server.asked["messageID"] == "m-5"
 
 
 def test_a_message_with_only_kilos_snapshot_notice_is_removed():

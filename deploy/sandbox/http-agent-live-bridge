@@ -222,8 +222,11 @@ def _is_cut_empty(message: dict[str, Any]) -> bool:
         return False
     parts = message.get("parts") or []
     return bool(parts) and all(
-        part.get("type") in {"step-start", "reasoning"}
-        or (part.get("type") == "text" and not str(part.get("text") or "").strip())
+        isinstance(part, dict)
+        and (
+            part.get("type") in {"step-start", "reasoning"}
+            or (part.get("type") == "text" and not str(part.get("text") or "").strip())
+        )
         for part in parts
     )
 
@@ -2277,19 +2280,25 @@ class Bridge:
         What a kill left of an answer is removed too, if it holds nothing to read.
         """
         deadline = time.monotonic() + REST_TIMEOUT_S
-        while self._is_running() and time.monotonic() < deadline:
+        while (running := self._is_running()) and time.monotonic() < deadline:
             time.sleep(0.1)
         self._end_piece()
         history = _history(self.request("GET", self._session_path("message")))
         kilo = self.runtime == "kilo"
         for message in list(history):
-            if _is_cut_empty(message) or (kilo and _is_transient(message)):
-                self._delete(message)
-                history.remove(message)
+            # A run that goes on may still be writing its answer.
+            cut_empty = not running and _is_cut_empty(message)
+            if cut_empty or (kilo and _is_transient(message)):
+                try:
+                    self._delete(message)
+                except BridgeError as exc:
+                    self._log(f"cut answer: {exc}")
+                else:
+                    history.remove(message)
         left = unfinished_compaction(history)
         if left is None:
-            if self.runtime != "kilo" and compacted_in_vain(_history(history)):
-                self._shorten(visible_prompts(_history(history)), history)
+            if self.runtime != "kilo" and compacted_in_vain(history):
+                self._shorten(visible_prompts(history), history)
             self._compaction_open = False
             return body
         if self._will_join(left):
