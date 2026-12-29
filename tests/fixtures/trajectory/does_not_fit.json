@@ -1,0 +1,16 @@
+{
+  "why": "Records that do not fit: a second opening, a second end, an end without an opening, an end before its start, and facts no span of that kind has. None is an error, and the first opening and end count.",
+  "records": [
+    {"record": "open", "no": 1, "kind": "tool", "name": "Bash", "at": "2026-12-29T10:00:01.000000+00:00", "input": 1, "facts": {"exit_code": "zero", "colour": "red"}},
+    {"record": "open", "no": 1, "kind": "text", "name": "other"},
+    {"record": "end", "no": 1, "at": "2026-12-29T10:00:00.000000+00:00", "output": "first"},
+    {"record": "end", "no": 1, "at": "2026-12-29T10:00:09.000000+00:00", "state": "failed", "output": "second"},
+    {"record": "end", "no": 7, "at": "2026-12-29T10:00:02.000000+00:00", "output": "whose?"}
+  ],
+  "spans": [
+    {"no": 0, "kind": "attempt", "name": null, "parent": 0, "agent": null, "state": "open", "started_at": null, "duration_ms": null, "clock": "read", "facts": {}, "opened": 0, "ended": null},
+    {"no": 1, "kind": "tool", "name": "Bash", "parent": 0, "agent": null, "state": "done", "started_at": "2026-12-29T10:00:01.000000+00:00", "duration_ms": null, "clock": "read", "facts": {}, "opened": 1, "ended": 3},
+    {"no": 7, "kind": "event", "name": "unopened", "parent": 0, "agent": null, "state": "done", "started_at": null, "duration_ms": null, "clock": "read", "facts": {}, "opened": 5, "ended": 5}
+  ],
+  "outputs": {"1": "first", "7": "whose?"}
+}

@@ -336,6 +336,7 @@ advertises them without loading host adapters. Version pins are in
 | `sandbox_archive_keys`, `sandbox_archive_settings`, `s3_bucket_name`, `sandbox_restore` | Archive object keys and policy, bucket names, and moving a stopped group to another host |
 | `sandbox_incidents`, `sandbox_resources`, `turn_resources`, `operation_profiling`, `profiling/` | Incidents, resource readings and operation profiling |
 | `event_payloads`, `secret_redaction`, `storable_text`, `storable_fields`, `json_values`, `text_tokens`, `native_memories`, `workspace_browser` | Bounded event previews, masking, storable text, counting a JSON text's values, token estimates, a CLI's own notes, and safe workspace paths |
+| `trajectory/` | The records a turn's log is made of, the spans they add up to, and the rules between the two |
 | `git/` | Branch names, the source-archive builders, and a temporary workspace's first commit |
 | `errors`, `logging_utils` | The error both sides raise, and the log formats |
 

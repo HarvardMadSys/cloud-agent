@@ -1435,6 +1435,12 @@ msgstr ""
 
 #: ../developer/code-structure.md
 msgid ""
+"The records a turn's log is made of, the spans they add up to, and the "
+"rules between the two"
+msgstr "构成一轮日志的记录、由这些记录汇成的 span，以及两者之间的规则"
+
+#: ../developer/code-structure.md
+msgid ""
 "Branch names, the source-archive builders, and a temporary workspace's "
 "first commit"
 msgstr "分支名、源码归档的构建器，以及临时工作区的首次提交"
