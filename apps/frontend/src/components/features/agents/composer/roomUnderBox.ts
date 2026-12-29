@@ -123,6 +123,8 @@ export function createRoom() {
       if (!pane) return 0;
       const top = Math.max(pane.getBoundingClientRect().top, window.visualViewport?.offsetTop ?? 0);
       const rect = box.getBoundingClientRect();
+      // The project's popovers open under the row below the task box, which stays in view too.
+      const task = column?.querySelector('.ui-composer') ?? box;
       const over = (edge: number) => edge + at - top - GAP_OVER;
       const area = [top, bottom, pane.clientWidth].join();
       const before = open.get(popup);
@@ -130,7 +132,7 @@ export function createRoom() {
         free: bottom - rect.bottom - at,
         wanted,
         least,
-        boxOver: over(rect.top),
+        boxOver: over(task.getBoundingClientRect().top),
         rowOver: over(trigger.getBoundingClientRect().top),
         risen: before?.area === area ? before.rise : 0,
       });

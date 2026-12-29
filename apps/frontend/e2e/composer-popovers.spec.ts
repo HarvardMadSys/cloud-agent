@@ -369,6 +369,28 @@ for (const size of [
   });
 }
 
+test('a long project list leaves the task box in view in a short window', async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 520 });
+  // Registered last, so it answers before the one every test shares.
+  await page.route('**/api/v1/agent/config', async (route) => {
+    const config = await (await route.fetch()).json();
+    const more = Array.from({ length: 30 }, (_, index) => `fixture/project-${index}`);
+    await route.fulfill({ json: { ...config, repos: [...config.repos, ...more] } });
+  });
+  await newTask(page);
+  const composer = messageBox(page);
+  const before = await box(composer);
+  await page.getByRole('button', { name: 'Project: fixture/repository' }).click();
+  const projects = page.getByRole('dialog', { name: 'Project', exact: true });
+  await expectUnderComposer(page, projects, taskRow(page));
+  await expect(
+    projects.getByRole('button', { name: 'fixture/project-1', exact: true }),
+  ).toHaveCount(1);
+  const risen = await box(composer);
+  expect(risen.y).toBeLessThan(before.y);
+  expect(risen.y).toBeGreaterThanOrEqual(await paneTop(page));
+});
+
 test('in a short window the command list opens under New task’s box, with the box in view', async ({
   page,
 }) => {
