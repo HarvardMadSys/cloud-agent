@@ -196,8 +196,6 @@ sessions = [
     "workspace_git -> manager_api.workspace_commands",
     # Step 2, `Call`, as above.
     "subscription_sign_in -> manager_api.models (types)",
-    # Inside the layer, sessions use launch facets, these use the adapters, and the adapters use what
-    # is installed into a member. What each launch is described by moves down.
     # Step 4, the facts of a CLI in the catalog.
     "drivers -> runtimes",
     # Helpers that two modules share move to one of their own.

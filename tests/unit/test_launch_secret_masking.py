@@ -28,11 +28,11 @@ from cloud_agent_host.drivers import (
     stderr_diagnostic,
 )
 from cloud_agent_host.launch.facet import LaunchFacet
-from cloud_agent_host.launch.facets import launch_secrets
+from cloud_agent_host.launch.facets import ResidentLaunch, launch_secrets
 from cloud_agent_host.launch.github_relay import GitHubRelayFacet
 from cloud_agent_host.launch.inference import InferenceFacet
 from cloud_agent_host.launch.mcp_relay import McpRelayFacet
-from cloud_agent_host.resident_transport import ResidentLaunch, ResidentTransport
+from cloud_agent_host.resident_transport import ResidentTransport
 from cloud_agent_host.runtimes import CodexRuntime, NormalizedEvent
 from cloud_agent_host.runtimes.live import driver_for
 from cloud_agent_host.turn import shared_live_attempt

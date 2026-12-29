@@ -89,13 +89,10 @@ if TYPE_CHECKING:
 
     from cloud_agent_host.archive.sandbox_checkpoints import CheckpointRestore
     from cloud_agent_host.container.chat_sandbox import ChatSandboxInspection
+    from cloud_agent_host.launch.facets import ResidentLaunch
     from cloud_agent_host.observe.member_window_census import MemberWindow
     from cloud_agent_host.observe.tool_windows import ToolMark
-    from cloud_agent_host.resident_transport import (
-        ResidentLaunch,
-        ResidentTransport,
-        ResidentTransportFactory,
-    )
+    from cloud_agent_host.resident_transport import ResidentTransport, ResidentTransportFactory
     from cloud_agent_host.supervisor.group_lifecycle_controller import GroupLifecycleController
     from cloud_agent_host.supervisor.group_registration import GroupRegistration
     from cloud_agent_shared.native_memories import NativeMemoryNote

@@ -34,7 +34,7 @@ from cloud_agent_host.resident_transport import ResidentTransport
 from cloud_agent_shared import operation_profiling
 
 if TYPE_CHECKING:
-    from cloud_agent_host.resident_transport import ResidentLaunch
+    from cloud_agent_host.launch.facets import ResidentLaunch
 
 
 class StandInManager:

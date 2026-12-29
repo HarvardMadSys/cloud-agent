@@ -21,11 +21,11 @@ from cloud_agent_host.cli_connection import (
 from cloud_agent_host.container.chat_sandbox_models import SIGN_IN_ENV
 from cloud_agent_host.container.sandbox import SandboxError, runtime_bin_dir
 from cloud_agent_host.drivers import DriverError
-from cloud_agent_host.launch.facets import launch_facets
+from cloud_agent_host.launch.facets import ResidentLaunch, launch_facets
 from cloud_agent_host.launch.inference import InferenceFacet
 from cloud_agent_host.manager_api.models import TerminalCreateRequest, TerminalSignIn
 from cloud_agent_host.resident_launch_config import resident_launch
-from cloud_agent_host.resident_transport import ResidentLaunch, _login_entries
+from cloud_agent_host.resident_transport import _login_entries
 from cloud_agent_host.runtimes import ClaudeCodeRuntime, CodexRuntime, GrokRuntime
 from cloud_agent_host.runtimes.base import MCP_TOKEN_ENV, RuntimeMCPUnavailableError
 from cloud_agent_host.subscription_sign_in import (

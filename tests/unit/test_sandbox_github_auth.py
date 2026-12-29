@@ -17,7 +17,8 @@ from tests.support.owners import launch_connection
 from cloud_agent_host.cli_connection import COMPAT_LAUNCHER as LAUNCHER
 from cloud_agent_host.container.chat_sandbox import ChatSandboxSpec
 from cloud_agent_host.container.chat_sandbox_models import MEMBER_UID_BASE
-from cloud_agent_host.resident_transport import ResidentLaunch, ResidentTransportFactory
+from cloud_agent_host.launch.facets import ResidentLaunch
+from cloud_agent_host.resident_transport import ResidentTransportFactory
 
 _PLACEHOLDER = "agh.payload.signature"
 

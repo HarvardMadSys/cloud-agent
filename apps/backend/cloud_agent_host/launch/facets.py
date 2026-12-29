@@ -1,23 +1,24 @@
-"""A launch's facets, and the two orders they are used in: comparison and preparation."""
+"""A launch with its facets, and the two orders they are used in: comparison and preparation."""
 
 from __future__ import annotations
 
-from typing import TYPE_CHECKING
+from functools import cached_property
+from typing import TypeVar
 
 from cloud_agent_host.launch.browser import BrowserFacet
 from cloud_agent_host.launch.environment import EnvironmentFacet
+from cloud_agent_host.launch.facet import LaunchFacet
 from cloud_agent_host.launch.github_relay import GitHubRelayFacet
 from cloud_agent_host.launch.inference import InferenceFacet
 from cloud_agent_host.launch.mcp_relay import McpRelayFacet
 from cloud_agent_host.launch.plugins import PluginsFacet
 from cloud_agent_host.launch.runtime import RuntimeFacet
 from cloud_agent_host.launch.sandbox_mcp import SandboxMcpFacet
+from cloud_agent_host.launch_record import LaunchRecord
 from cloud_agent_host.runtimes import meters_direct_plan
 from cloud_agent_shared.secret_redaction import MIN_SECRET_CHARS, merged_secrets
 
-if TYPE_CHECKING:
-    from cloud_agent_host.launch.facet import LaunchFacet
-    from cloud_agent_host.launch_record import LaunchRecord
+_FacetT = TypeVar("_FacetT", bound=LaunchFacet)
 
 #: The trusted steps begun before a member's CLI is configured. Admitting sandbox MCP
 #: servers decides what the CLI is told, so its configuration waits for that; the
@@ -77,7 +78,20 @@ def launch_facets(launch: LaunchRecord) -> tuple[LaunchFacet, ...]:
     )
 
 
-def launch_secrets(launch: LaunchRecord) -> dict[str, str]:
+class ResidentLaunch(LaunchRecord):
+    """One launch: its values, and what each platform capability makes of them (its facet)."""
+
+    @cached_property
+    def facets(self) -> tuple[LaunchFacet, ...]:
+        """Every capability this launch carries, one facet each, in comparison order."""
+        return launch_facets(self)
+
+    def facet(self, kind: type[_FacetT]) -> _FacetT:
+        """This launch's facet of ``kind``."""
+        return next(facet for facet in self.facets if isinstance(facet, kind))
+
+
+def launch_secrets(launch: ResidentLaunch) -> dict[str, str]:
     """Every value ``launch``'s facets bring into the sandbox, by name, in comparison order.
 
     A value shorter than ``MIN_SECRET_CHARS`` is left out: masking it would blank
@@ -90,7 +104,7 @@ def launch_secrets(launch: LaunchRecord) -> dict[str, str]:
                 for name, value in facet.secrets().items()
                 if len(value.strip()) >= MIN_SECRET_CHARS
             }
-            for facet in launch_facets(launch)
+            for facet in launch.facets
         )
     )
 

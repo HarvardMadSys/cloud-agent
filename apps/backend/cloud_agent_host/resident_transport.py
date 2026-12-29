@@ -16,7 +16,6 @@ import secrets
 import shlex
 import threading
 from dataclasses import replace
-from functools import cached_property
 from typing import TYPE_CHECKING, Generic, TypeVar
 
 from cloud_agent_host.cli_connection import (
@@ -55,15 +54,14 @@ from cloud_agent_host.launch.facet import PrepareContext
 from cloud_agent_host.launch.facets import (
     PREPARE_AT_SPAWN,
     PREPARE_BEFORE_LAUNCH,
+    ResidentLaunch,
     facet_differences,
-    launch_facets,
     launch_secrets,
 )
 from cloud_agent_host.launch.github_relay import GitHubRelayFacet
 from cloud_agent_host.launch.inference import InferenceFacet
 from cloud_agent_host.launch.sandbox_mcp import SandboxMcpFacet
 from cloud_agent_host.launch.side_steps import SideSteps
-from cloud_agent_host.launch_record import LaunchRecord
 from cloud_agent_host.member_setup.member_homes import (
     NEW_PRIVATE_MEMBER_HOME_PROLOGUE,
     PRIVATE_MEMBER_STATE_ROOTS,
@@ -95,13 +93,11 @@ from cloud_agent_shared.subscriptions import subscription_vendor
 if TYPE_CHECKING:
     from collections.abc import Callable
 
-    from cloud_agent_host.launch.facet import LaunchFacet
     from cloud_agent_shared.fork_prompt import ForkPrompt
     from cloud_agent_shared.interrupted_runs import NumberedTurns
     from cloud_agent_shared.kept_logins import KeptLogin
 
 _RuntimeT = TypeVar("_RuntimeT", bound=DialectRuntime)
-_FacetT = TypeVar("_FacetT", bound="LaunchFacet")
 logger = logging.getLogger("cloud_agent_host.resident_transport")
 
 #: The launch's own process-fixed identity, compared before its facets and the slot after
@@ -134,19 +130,6 @@ def _login_entries(runtime_id: str) -> str:
     vendor = subscription_vendor(runtime_id)
     names = vendor.credential_files if vendor is not None else ()
     return "".join(f"|{shlex.quote(name)}" for name in names)
-
-
-class ResidentLaunch(LaunchRecord):
-    """One launch: its values, and what each platform capability makes of them (its facet)."""
-
-    @cached_property
-    def facets(self) -> tuple[LaunchFacet, ...]:
-        """Every capability this launch carries, one facet each, in comparison order."""
-        return launch_facets(self)
-
-    def facet(self, kind: type[_FacetT]) -> _FacetT:
-        """This launch's facet of ``kind``."""
-        return next(facet for facet in self.facets if isinstance(facet, kind))
 
 
 class ResidentTransport(Generic[_RuntimeT]):

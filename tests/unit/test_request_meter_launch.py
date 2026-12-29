@@ -15,9 +15,9 @@ from cloud_agent_host.cli_connection import (
     meter_launch,
     metered_cli_url,
 )
+from cloud_agent_host.launch.facets import ResidentLaunch
 from cloud_agent_host.launch.inference import InferenceFacet
 from cloud_agent_host.model_passthrough import PassthroughBinding
-from cloud_agent_host.resident_transport import ResidentLaunch
 from cloud_agent_host.runtimes import (
     ClaudeCodeRuntime,
     CodexRuntime,

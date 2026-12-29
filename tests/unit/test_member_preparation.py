@@ -37,6 +37,7 @@ from cloud_agent_host.container.chat_sandbox_models import (
 from cloud_agent_host.container.sandbox import KATA_RUNTIME, ContainerBackend, SandboxError
 from cloud_agent_host.drivers import DriverError
 from cloud_agent_host.launch import inference as inference_facet
+from cloud_agent_host.launch.facets import ResidentLaunch
 from cloud_agent_host.member_setup import mcp_helpers
 from cloud_agent_host.member_setup.compat_helper import helper_key
 from cloud_agent_host.member_setup.member_homes import PRIVATE_MEMBER_HOME_PROLOGUE
@@ -49,7 +50,7 @@ from cloud_agent_host.member_setup.member_preparation import (
     MemberStep,
     _request,
 )
-from cloud_agent_host.resident_transport import ResidentLaunch, ResidentTransportFactory
+from cloud_agent_host.resident_transport import ResidentTransportFactory
 from cloud_agent_host.runtimes.base import MERGED_MCP_SERVER_NAME, AgentRuntime
 from cloud_agent_host.runtimes.claude import member as claude_member
 from cloud_agent_host.runtimes.codex import member as codex_member
