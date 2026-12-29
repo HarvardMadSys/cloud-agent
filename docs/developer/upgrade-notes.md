@@ -501,7 +501,8 @@ stop its runners, which cannot be cancelled.
 The revision changes only those rows, which no worker holds, and waits at most
 five seconds for each lock. The control plane being replaced serves on it. If
 that control plane leaves another operation `unknown` before its replacement
-starts, retry it under **Activity**. The downgrade changes nothing.
+starts, retry it under **Operations** on the Servers page. The downgrade changes
+nothing.
 
 ### The table of held MCP calls is dropped
 

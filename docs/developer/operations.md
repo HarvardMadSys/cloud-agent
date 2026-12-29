@@ -2738,13 +2738,13 @@ the chat is terminal.
 
 Open the server's page under **Admin → Servers** and choose **Remove server** in the menu beside its
 name. The dialog lists what is on the server and asks for its name. While a host of it is at work,
-this [takes the server out of use](operations-compute.md#recovery-and-release-boundaries) and keeps its records:
-those of a server added by hand are then under **Unavailable servers and removed Host records** on
-the Servers page, with **Forget**. Once no host is at work, the same dialog removes the records,
-which cannot be recovered: the server's allocation, nodes, hosts, host settings, capacity history,
-registration tokens, admission holds and compute activity; shared connections, deployment profiles,
-conversations, runs and deleted-sandbox audit records stay. A refusal says in the dialog what holds
-the records and leads to it. First:
+this [takes the server out of use](operations-compute.md#recovery-and-release-boundaries) and keeps
+its records: those of a server added by hand are then under **Removed** on the Servers page, with
+**Forget**. Once no host is at work, the same dialog removes the records, which cannot be recovered:
+the server's allocation, nodes, hosts, host settings, capacity history, registration tokens,
+admission holds and compute activity; shared connections, deployment profiles, conversations, runs
+and deleted-sandbox audit records stay. A refusal says in the dialog what holds the records and
+leads to it. First:
 
 1. Release its cloud resources (an attached server without release support can
    be removed once its hosts are disabled).

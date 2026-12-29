@@ -915,11 +915,12 @@ verified inventory.
 
 ## Recovery and release boundaries
 
-An operation persists its request ID, parameters, step and resource ID, so
-retry the same operation after a browser disconnect or worker restart; a new
-request ID creates a new command. **Activity**, and each server's **History**,
-list the 200 most recent operations plus every one still pending, running,
-waiting or `unknown`, and any failed or blocked acquisition not confirmed gone.
+An operation persists its request ID, parameters, step and resource ID, so retry
+the same operation after a browser disconnect or worker restart; a new request
+ID creates a new command. **Operations**, on the Servers page, and each server's
+**History**, list the 200 most recent operations plus every one still pending,
+running, waiting or `unknown`, and any failed or blocked acquisition not
+confirmed gone.
 
 An unexpected internal error, such as a lost database connection, does not stop
 an operation at once. It runs again from its saved step after 30 seconds, then
@@ -1053,7 +1054,7 @@ credential.
 | `Remove server` | Revokes the Host credential and leaves the machine intact. Its running turns, environment tests and prebuilds finish first; waiting for a test or a prebuild takes at most 30 minutes. If another Host can take its sandboxes, the Host first moves them out as [before a lease ends](#moving-sandboxes-out-before-a-lease-ends): it shows `removing`, takes no new work, stops each idle sandbox into a checkpoint for handover, and is revoked once none is left and its work has finished. Stopped sandboxes covered by a checkpoint move when it is revoked. The dialog asks first and names the reason if no other Host can take a sandbox now, if checkpoints are off, if the Host has not applied the latest archive settings, or if a sandbox can never move. Removed anyway, a stopped sandbox covered by a checkpoint waits until another Host joins, because its old Host does not take it back, and any other sandbox stays on the Host until the Host is set up again, since a removed Host cannot come back by itself. A Host that has neither registered nor reported for 10 minutes is revoked at once. |
 | `Keep server` | Returns a `removing` Host to work; moved sandboxes stay where they are. |
 | `Remove server`, while `removing` | Revokes a `removing` Host at once. Its running turns are requeued once, or marked lost if they may already have run; its environment tests and prebuilds fail, and unmoved sandboxes stay on it. |
-| `Forget` | Under **Unavailable servers and removed Host records**, below the list: removes an eligible history record. A `cold` sandbox, waiting in its checkpoint for any Host, does not block it, and neither does one that never had a container. |
+| `Forget` | Under **Removed**, over the list of servers, which says why, when and by whom each was taken out of use: deletes the record. A Host's record goes only when nothing depends on it. A `cold` sandbox, waiting in its checkpoint for any Host, does not block it, and neither does one that never had a container. |
 | `Release server` | Releases the whole allocation (for CloudLab, the experiment) and cancels any acquisition or queued upgrade still waiting on it. An autoscaled server's profile returns to the pool once the release is confirmed. Existing SSH has no cloud-destruction capability. |
 | `Remove server`, once no Host is at work | Deletes the server's records once its resource is released, was never created, or (attached without release) its Hosts are disabled; it calls no provider. An operation still running, confirming a provider call or `unknown` keeps them ([Removing a server](operations.md#removing-a-server)). Ticking **The machine is gone** in the dialog, [where it is offered](operations.md#removing-a-server), ends the server on the administrator's word, releasing nothing, then removes its records. A server whose lease has run out is removed on its own once its provider confirms it gone; one released before its lease end, an hour after that. |
 
