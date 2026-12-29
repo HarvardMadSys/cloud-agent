@@ -120,22 +120,34 @@ URL that GitHub credentials are sent to. Saved credentials stay write-only.
 
 ### Editing settings
 
-A group is read-only until you choose **Edit**. Change the fields, select
-**Review changes**, check the current and proposed values, then choose
-**Apply changes**; **Cancel** discards the group's drafts, and unsaved edits
-survive switching categories. A credential field shows only whether a value is
-set: **Replace secret** (or **Set secret**) enters a new one, and an empty
-replacement keeps the saved value. Each field's **More actions** menu offers
-**Restore default…** or **Clear secret…**. The **Administrator setup required**
-prompt links to required or partly configured fields.
+Change an application setting where it stands. A bar at the foot of the page
+counts what is not saved, across all the tabs of Settings. **Discard** takes all
+of it back and offers **Undo**. **Review** (Ctrl+S, or ⌘S on a Mac) lists each
+change with the saved and the new value; the cross beside a change leaves it
+out. **Save** saves all of them or none, and the message after it offers
+**Undo**, except for a secret, whose old value nobody can read. Leaving Settings
+with unsaved changes asks first.
 
-The other settings cards work the same way: each section of **Sandbox
-defaults**, **Sandbox archives**, **CloudLab defaults**, **Chameleon defaults**
-and **Auto-scaling**. A row that holds one choice has no **Edit**: choose an
-agent's version under **Agent versions**, or the **SSH key** every server signs
-in with, then **Review change**. **Update**, **Install**, **Retry** and
-**Roll back** open the same review. When the server refuses a save, the review
-stays open and says why; **Back to editing** keeps the drafts. Accounts and SSH
+A credential field shows only whether a value is set: **Replace** (or **Add**)
+enters a new one, and an empty replacement keeps the saved value. The (i) beside
+a setting's name has **Use default**, or **Remove** for a credential. Both wait
+for the review like any other change. The **Administrator setup required** prompt
+links to required or partly configured fields.
+
+When the server refuses a change, the review stays open and says why at that
+change. When somebody else has saved the same setting since you opened it, the
+review shows their value and asks which one to keep. Changes to other settings
+do not hold up a save.
+
+Each section of **Sandbox defaults**, **Sandbox archives**, **CloudLab
+defaults**, **Chameleon defaults** and **Auto-scaling** is read-only until you
+choose **Edit**. Change its fields, select **Review changes**, check the current
+and proposed values, then choose **Apply changes**. A row that holds one choice
+has no **Edit**: choose an agent's version under **Agent versions**, or the
+**SSH key** every server signs in with, then **Review change**. **Update**,
+**Install**, **Retry** and **Roll back** open the same review. When the server
+refuses a save, the review stays open and says why; **Back to editing** keeps
+the drafts. Accounts and SSH
 keys, **Server setup**, provided models and the GitHub App are saved when you
 add or change them, without a review.
 
@@ -154,7 +166,7 @@ exists, so renaming a heading means updating the settings that link to it.
 A saved credential is sent only where it was entered for. The SMTP password
 goes with the SMTP host, port and security, and the provider sign-in
 **Application secret** with the **Inference Base URL**: while one is saved, a
-change to where it goes must replace it, or clear it, in the same save. The
+change to where it goes must replace it, or remove it, in the same save. The
 editor asks for it at the credential's field before the review, and the API
 refuses such an update with `422 invalid_setting` naming the credential.
 Entering the same value again is enough.
@@ -162,7 +174,9 @@ Entering the same value again is enough.
 The API is `GET /admin/agent/settings` and `PUT /admin/agent/settings` with a
 partial body such as `{"settings": {"max_attempts": 3}}`. Add
 `"expected_revision"` with the `revision` you read to have the write refused with
-409 if someone saved in the meantime; the editor always sends it. Writes appear
+409 if someone saved in the meantime. The editor always sends it. After a 409 it
+reads the settings again and, unless one of your own changes was made elsewhere
+too, saves at the new revision. Writes appear
 in the Audit log.
 
 Listeners pick up saved changes every five seconds; a setting's summary says so
@@ -195,8 +209,9 @@ default. A signing key, encryption key or service token below a new minimum
 length stays in use until you replace it. A GitHub API URL that is not HTTPS,
 or carries a user name, password, query or fragment, is kept instead of the
 default, which would send GitHub credentials somewhere you never chose: GitHub
-stays unavailable until you replace it. Save a valid value or confirm
-**Restore default** to clear the warning. Stored credentials that cannot be
+stays unavailable until you replace it. Save another
+valid value to clear the warning, or send `null` for the setting to
+`PUT /admin/agent/settings` to store the default. Stored credentials that cannot be
 decrypted, or are not encrypted, still stop the listener.
 
 ### A new installation

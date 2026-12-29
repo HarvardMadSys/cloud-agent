@@ -2,6 +2,7 @@
 import '@testing-library/jest-dom/vitest';
 
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import toast from 'react-hot-toast';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import {
@@ -14,6 +15,8 @@ import { APIError } from '@/lib/utils/errors';
 
 import { openAbout } from '../aboutTestFixtures';
 import ApplicationSettings from './ApplicationSettings';
+import { ToastProvider } from '@/components/providers/ToastProvider';
+import { openReview, saveBar, saveIn } from '@/components/features/admin/values/editingTestHelpers';
 import { chooseOption } from '@/components/ui/__tests__/select';
 import { deferred } from '@/test/deferred';
 
@@ -107,43 +110,18 @@ function selectCategory(category: string) {
   fireEvent.click(within(navigation).getByRole('button', { name: category }));
 }
 
-function editField(label: string): HTMLElement {
-  let field = screen.getByLabelText(label);
-  if (!field.matches('input,select,textarea,[role="combobox"]')) {
-    const group = field.closest('form')!.parentElement!;
-    const edit = within(group).queryByRole('button', { name: /^Edit .* settings$/ });
-    if (edit) fireEvent.click(edit);
-    const replace = within(group).queryByRole('button', {
-      name: new RegExp(`^(Replace|Set) ${label}$`),
-    });
-    if (replace) fireEvent.click(replace);
-    field = screen.getByLabelText(label);
-  }
-  return field;
-}
-async function loadedField(label: string) {
-  await screen.findByLabelText(label);
-  return editField(label);
-}
-function reviewButton(label: string) {
-  return within(editField(label).closest('form')!).getByRole('button', {
-    name: /^Review .* changes$/,
-  });
-}
-function saveField(label: string) {
-  fireEvent.click(reviewButton(label));
-  const dialog = screen.queryByRole('dialog', { name: 'Review changes' });
-  if (dialog) fireEvent.click(within(dialog).getByRole('button', { name: 'Apply changes' }));
-}
-function resetField(label: string) {
-  const group = editField(label).closest('form')!;
-  fireEvent.click(within(group).getByLabelText(`More actions for ${label}`));
-  fireEvent.click(within(group).getByRole('menuitem', { name: `Restore default for ${label}` }));
-  expect(write).not.toHaveBeenCalled();
-  fireEvent.click(
-    within(screen.getByRole('dialog')).getByRole('button', { name: 'Restore default' }),
+const shownCategories = () =>
+  [...document.querySelectorAll<HTMLElement>('[id^="application-settings-category-"]')].filter(
+    ({ tagName, hidden }) => tagName === 'SECTION' && !hidden,
   );
+const loadedField = (label: string) => screen.findByLabelText(label);
+const type = (label: string, value: string) =>
+  fireEvent.change(screen.getByLabelText(label), { target: { value } });
+
+async function save() {
+  saveIn(await openReview());
 }
+const sent = () => write.mock.calls.map(([values, revision]) => [values, revision]);
 
 function organizedSnapshot(): AgentAdminSettings {
   const fields: [
@@ -191,6 +169,7 @@ beforeEach(() => {
 });
 
 afterEach(() => {
+  act(() => toast.remove());
   cleanup();
   window.history.replaceState(null, '', window.location.pathname);
   vi.useRealTimers();
@@ -198,22 +177,19 @@ afterEach(() => {
 });
 
 describe('application settings', () => {
-  it('starts read-only and discards an entire group without writing', async () => {
+  it('has every control ready, and takes all changes back with one Discard', async () => {
     render(<ApplicationSettings />);
-    expect(await screen.findByLabelText('Product name')).toHaveTextContent('Cloud Agent');
-    expect(screen.queryByRole('textbox')).not.toBeInTheDocument();
-    expect(screen.queryByRole('button', { name: /Restore default/ })).not.toBeInTheDocument();
-    fireEvent.change(editField('Product name'), { target: { value: 'Accidental edit' } });
-    chooseOption(editField('Default runtime'), 'claude-code');
-    fireEvent.click(screen.getByRole('button', { name: 'Cancel editing Site' }));
-    expect(screen.getByLabelText('Product name')).toHaveTextContent('Cloud Agent');
-    expect(screen.getByLabelText('Default runtime')).toHaveTextContent('codex');
-    expect(screen.queryByRole('textbox')).not.toBeInTheDocument();
-    await waitFor(() =>
-      expect(screen.getByRole('button', { name: 'Edit Site settings' })).toHaveFocus(),
-    );
-    expect(editField('Product name')).toHaveValue('Cloud Agent');
-    expect(reviewButton('Product name')).toBeDisabled();
+    expect(await loadedField('Product name')).toHaveValue('Cloud Agent');
+    expect(screen.queryByRole('button', { name: /^Edit / })).not.toBeInTheDocument();
+    expect(saveBar()).toHaveAttribute('inert');
+    type('Product name', 'Accidental edit');
+    selectCategory('Limits');
+    type('Files per request', '70');
+    expect(saveBar()).toHaveTextContent('2 unsaved changesSite, Limits');
+    fireEvent.click(within(saveBar()).getByRole('button', { name: 'Discard' }));
+    expect(screen.getByLabelText('Product name')).toHaveValue('Cloud Agent');
+    expect(screen.getByLabelText('Files per request')).toHaveValue('50');
+    expect(saveBar()).toHaveAttribute('inert');
     expect(write).not.toHaveBeenCalled();
   });
 
@@ -246,175 +222,173 @@ describe('application settings', () => {
     ).not.toBeInTheDocument();
   });
 
-  it('reviews both old and new values and writes a group only after confirmation', async () => {
+  it('saves the changes of all categories in one review, and takes them back with Undo', async () => {
     const current = snapshot();
-    write.mockResolvedValue(
-      snapshot({ values: { ...current.values, title: 'New app', runtime: 'claude-code' } }),
+    write.mockImplementation(async (values, revision) => ({
+      ...current,
+      revision: revision! + 1,
+      values: { ...current.values, ...(values as AgentAdminSettings['values']) },
+    }));
+    render(
+      <>
+        <ToastProvider />
+        <ApplicationSettings />
+      </>,
     );
-    render(<ApplicationSettings />);
-    fireEvent.change(await loadedField('Product name'), { target: { value: 'New app' } });
-    chooseOption(editField('Default runtime'), 'claude-code');
-    fireEvent.submit(editField('Product name').closest('form')!);
-    const dialog = screen.getByRole('dialog', { name: 'Review changes' });
+    await loadedField('Product name');
+    type('Product name', 'New app');
+    chooseOption(screen.getByLabelText('Default runtime'), 'claude-code');
+    selectCategory('Access');
+    fireEvent.click(screen.getByRole('switch', { name: 'Registration' }));
+    const dialog = await openReview();
     // Shown outside the English page, it says it is English itself.
     expect(dialog.closest('[lang]')).toHaveAttribute('lang', 'en');
-    expect(within(dialog).getByText('Cloud Agent')).toBeVisible();
-    expect(within(dialog).getByText('New app')).toBeVisible();
-    expect(within(dialog).getByText('codex')).toBeVisible();
-    expect(within(dialog).getByText('claude-code')).toBeVisible();
-    expect(within(dialog).getByRole('button', { name: 'Back to editing' })).toHaveFocus();
+    expect(dialog).toHaveAccessibleName('Review 3 changes');
+    expect(
+      within(dialog)
+        .getAllByRole('listitem')
+        .map((row) => row.textContent),
+    ).toEqual([
+      expect.stringMatching(/^Site.*Product name.*Cloud Agent.*New app/),
+      expect.stringMatching(/^Site.*Default runtime.*codex.*claude-code/),
+      expect.stringMatching(/^Access.*Registration.*On.*Off/),
+    ]);
+    // Today's save takes no note.
+    expect(within(dialog).queryByRole('textbox')).not.toBeInTheDocument();
     expect(write).not.toHaveBeenCalled();
-    fireEvent.keyDown(window, { key: 'Escape' });
-    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
-    expect(editField('Product name')).toHaveValue('New app');
-    saveField('Product name');
-    await screen.findByText('Site settings saved.');
-    expect(write).toHaveBeenCalledExactlyOnceWith(
-      { title: 'New app', runtime: 'claude-code' },
-      1,
-      expect.any(AbortSignal),
-      undefined,
-    );
-    expect(screen.queryByRole('textbox')).not.toBeInTheDocument();
+    saveIn(dialog);
+    await screen.findByText('3 settings saved');
+    expect(sent()).toEqual([[{ title: 'New app', runtime: 'claude-code', enabled: false }, 1]]);
+    expect(screen.getByLabelText('Product name')).toHaveValue('New app');
+    expect(saveBar()).toHaveAttribute('inert');
+
+    fireEvent.click(screen.getByRole('button', { name: 'Undo' }));
+    await screen.findByText('Changed back');
+    // These were the defaults, which is what they are again.
+    expect(sent()[1]).toEqual([{ title: null, runtime: null, enabled: null }, 2]);
   });
 
-  it('applies a review only while the settings it showed are still current', async () => {
-    write.mockRejectedValue(
-      new APIError(
-        'UNKNOWN_ERROR',
-        'Settings changed after this review. Refresh the settings, check the current values, and review the changes again.',
-        409,
-      ),
+  it('asks before saving over a setting that somebody else changed since', async () => {
+    const now = snapshot({ revision: 5, values: { ...snapshot().values, title: 'Another admin' } });
+    write.mockRejectedValueOnce(
+      new APIError('UNKNOWN_ERROR', 'Settings changed after this review.', 409),
     );
+    write.mockResolvedValue({ ...now, revision: 6 });
     render(<ApplicationSettings />);
-    fireEvent.change(await loadedField('Product name'), { target: { value: 'New app' } });
-    saveField('Product name');
-    const dialog = screen.getByRole('dialog', { name: 'Review changes' });
-    expect(await within(dialog).findByRole('alert')).toHaveTextContent(
-      'Settings changed after this review.',
-    );
-    expect(write).toHaveBeenCalledExactlyOnceWith(
-      { title: 'New app' },
-      1,
-      expect.any(AbortSignal),
-      undefined,
-    );
-    expect(screen.queryByText('Site settings saved.')).not.toBeInTheDocument();
-    expect(editField('Product name')).toHaveValue('New app');
+    await loadedField('Product name');
+    type('Product name', 'New app');
+    read.mockResolvedValue(now);
+    const dialog = await openReview();
+    saveIn(dialog);
+    expect(
+      await within(dialog).findByText('This was changed to Another admin meanwhile.'),
+    ).toBeVisible();
+    expect(sent()).toEqual([[{ title: 'New app' }, 1]]);
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Keep mine' }));
+    saveIn(dialog);
+    await waitFor(() => expect(dialog).not.toBeInTheDocument());
+    expect(sent()[1]).toEqual([{ title: 'New app' }, 5]);
   });
 
-  it('keeps showing what was reviewed and does not apply it once another admin saved', async () => {
+  it('saves without a question when somebody else changed another setting', async () => {
+    const now = snapshot({ revision: 5, values: { ...snapshot().values, limit: 80 } });
+    write.mockRejectedValueOnce(
+      new APIError('UNKNOWN_ERROR', 'Settings changed after this review.', 409),
+    );
+    write.mockResolvedValue({ ...now, revision: 6 });
+    render(<ApplicationSettings />);
+    await loadedField('Product name');
+    type('Product name', 'New app');
+    read.mockResolvedValue(now);
+    const dialog = await openReview();
+    saveIn(dialog);
+    await waitFor(() => expect(dialog).not.toBeInTheDocument());
+    expect(sent().map(([, revision]) => revision)).toEqual([1, 5]);
+  });
+
+  it('asks in the open review once the page has read what somebody else saved', async () => {
     vi.useFakeTimers();
     render(<ApplicationSettings />);
     await act(async () => {});
-    fireEvent.change(editField('Product name'), { target: { value: 'New app' } });
-    fireEvent.click(reviewButton('Product name'));
-    const dialog = screen.getByRole('dialog', { name: 'Review changes' });
+    type('Product name', 'New app');
+    fireEvent.click(within(saveBar()).getByRole('button', { name: 'Review' }));
+    await act(() => vi.advanceTimersByTimeAsync(1_000));
+    const dialog = screen.getByRole('dialog', { name: 'Review 1 change' });
+    expect(within(dialog).queryByText(/meanwhile/)).not.toBeInTheDocument();
     read.mockResolvedValue(
       snapshot({ revision: 2, values: { ...snapshot().values, title: 'Another admin' } }),
     );
-    // The page keeps reading every 30 seconds while the review is open, and shows an answer one
-    // timer later.
+    // The page keeps reading every 30 seconds while the review is open.
     await act(() => vi.advanceTimersByTimeAsync(30_001));
-    expect(read).toHaveBeenCalledTimes(2);
-    expect(within(dialog).getByRole('alert')).toHaveTextContent(
-      'Settings changed after this review.',
+    expect(within(dialog).getByText('This was changed to Another admin meanwhile.')).toBeVisible();
+    expect(within(dialog).getByRole('button', { name: 'Save' })).toHaveAttribute(
+      'aria-disabled',
+      'true',
     );
-    expect(within(dialog).getByText('Cloud Agent')).toBeVisible();
-    expect(within(dialog).queryByText('Another admin')).not.toBeInTheDocument();
-    expect(within(dialog).getByRole('button', { name: 'Apply changes' })).toBeDisabled();
-    fireEvent.click(within(dialog).getByRole('button', { name: 'Apply changes' }));
-    expect(write).not.toHaveBeenCalled();
-
-    fireEvent.click(within(dialog).getByRole('button', { name: 'Back to editing' }));
-    write.mockResolvedValue(
-      snapshot({ revision: 3, values: { ...snapshot().values, title: 'New app' } }),
-    );
-    fireEvent.click(reviewButton('Product name'));
-    const review = screen.getByRole('dialog', { name: 'Review changes' });
-    expect(within(review).getByText('Another admin')).toBeVisible();
-    await act(async () => {
-      fireEvent.click(within(review).getByRole('button', { name: 'Apply changes' }));
-    });
-    expect(screen.getByText('Site settings saved.')).toBeInTheDocument();
-    expect(write).toHaveBeenCalledExactlyOnceWith(
-      { title: 'New app' },
-      2,
-      expect.any(AbortSignal),
-      undefined,
-    );
-  });
-
-  it('shows the default and lets an admin cancel a reset without losing a draft', async () => {
-    render(<ApplicationSettings />);
-    fireEvent.change(await loadedField('Product name'), { target: { value: 'Keep this draft' } });
-    fireEvent.click(screen.getByLabelText('More actions for Product name'));
-    fireEvent.click(screen.getByRole('menuitem', { name: 'Restore default for Product name' }));
-    const dialog = screen.getByRole('dialog', { name: 'Restore default value?' });
-    expect(within(dialog).getByText('Default value')).toBeVisible();
-    expect(within(dialog).getAllByText('Cloud Agent')).toHaveLength(2);
-    expect(within(dialog).getByRole('button', { name: 'Cancel' })).toHaveFocus();
-    fireEvent.click(within(dialog).getByRole('button', { name: 'Cancel' }));
-    expect(screen.getByLabelText('Product name')).toHaveValue('Keep this draft');
-    expect(screen.getByLabelText('More actions for Product name')).toHaveFocus();
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Save' }));
     expect(write).not.toHaveBeenCalled();
   });
 
-  it('requires explicit secret replacement and keeps the new secret out of its review', async () => {
-    write.mockResolvedValue(snapshot());
+  it('goes back to a default through the review, from the info icon', async () => {
+    read.mockResolvedValue(snapshot({ values: { ...snapshot().values, limit: 70 } }));
+    write.mockResolvedValue(snapshot({ revision: 2 }));
     render(<ApplicationSettings />);
-    await screen.findByLabelText('Product name');
+    await loadedField('Product name');
+    selectCategory('Limits');
+    const about = openAbout('Files per request');
+    expect(about).toHaveTextContent('Default50');
+    expect(about).toHaveTextContent('Allowed1 to 100');
+    fireEvent.click(within(about).getByRole('button', { name: 'Use default' }));
+    expect(screen.getByLabelText('Files per request')).toHaveValue('50');
+    expect(write).not.toHaveBeenCalled();
+    await save();
+    await waitFor(() => expect(sent()).toEqual([[{ limit: null }, 1]]));
+    await waitFor(() => expect(saveBar()).toHaveAttribute('inert'));
+  });
+
+  it('replaces a secret, which no review shows, and forgets what was typed', async () => {
+    write.mockResolvedValue(snapshot({ revision: 2 }));
+    render(<ApplicationSettings />);
+    await loadedField('Product name');
     selectCategory('Connections');
-    fireEvent.click(screen.getByRole('button', { name: 'Edit Connections settings' }));
-    expect(screen.getByLabelText('Service token')).toHaveTextContent('Configured');
-    expect(screen.queryByPlaceholderText('Enter new secret')).not.toBeInTheDocument();
+    expect(screen.getByText('Set')).toBeVisible();
     fireEvent.click(screen.getByRole('button', { name: 'Replace Service token' }));
-    expect(screen.getByRole('button', { name: 'Review Connections changes' })).toBeDisabled();
-    fireEvent.change(screen.getByLabelText('Service token'), {
-      target: { value: 'new-private-token' },
+    expect(saveBar()).toHaveAttribute('inert');
+    const secret = 'private-key-line-1\nprivate-key-line-2';
+    // A key of several lines is pasted.
+    fireEvent.paste(screen.getByLabelText('Service token'), {
+      clipboardData: { getData: () => secret },
     });
-    fireEvent.click(reviewButton('Service token'));
-    const dialog = screen.getByRole('dialog');
-    expect(dialog).not.toHaveTextContent('new-private-token');
-    expect(within(dialog).getByText('New secret · hidden')).toBeVisible();
-    expect(write).not.toHaveBeenCalled();
-    fireEvent.click(within(dialog).getByRole('button', { name: 'Apply changes' }));
-    await screen.findByText('Connections settings saved.');
-    expect(write).toHaveBeenCalledExactlyOnceWith(
-      { token: 'new-private-token' },
-      1,
-      expect.any(AbortSignal),
-      undefined,
-    );
-    expect(screen.queryByPlaceholderText('Enter new secret')).not.toBeInTheDocument();
+    const dialog = await openReview();
+    expect(within(dialog).getByText('New value')).toBeVisible();
+    expect(dialog).not.toHaveTextContent('private-key');
+    saveIn(dialog);
+    await waitFor(() => expect(sent()).toEqual([[{ token: secret }, 1]]));
+    expect(await screen.findByRole('button', { name: 'Replace Service token' })).toBeVisible();
+    expect(document.body).not.toHaveTextContent('private-key');
   });
 
-  it('confirms clearing a configured secret and sends null only after approval', async () => {
-    write.mockResolvedValue(snapshot({ secret_configured: { token: false } }));
+  it('removes a secret only after a review that says what may stop', async () => {
+    write.mockResolvedValue(snapshot({ revision: 2, secret_configured: { token: false } }));
     render(<ApplicationSettings />);
-    await screen.findByLabelText('Product name');
+    await loadedField('Product name');
     selectCategory('Connections');
-    fireEvent.click(screen.getByRole('button', { name: 'Edit Connections settings' }));
-    fireEvent.click(screen.getByLabelText('More actions for Service token'));
-    fireEvent.click(screen.getByRole('menuitem', { name: 'Clear Service token' }));
-    const dialog = screen.getByRole('dialog', { name: 'Clear saved secret?' });
-    expect(dialog).toHaveTextContent('secret will be cleared');
-    expect(dialog).toHaveTextContent('may stop working');
+    const about = openAbout('Service token');
+    expect(about).toHaveTextContent('Credential for the upstream service.');
+    fireEvent.click(within(about).getByRole('button', { name: 'Remove' }));
+    const dialog = await openReview();
+    expect(within(dialog).getByText('Removed')).toBeVisible();
+    expect(dialog).toHaveTextContent('Features that use it may stop working');
     expect(write).not.toHaveBeenCalled();
-    fireEvent.click(within(dialog).getByRole('button', { name: 'Clear secret' }));
-    await screen.findByText('Service token cleared.');
-    expect(write).toHaveBeenCalledExactlyOnceWith(
-      { token: null },
-      1,
-      expect.any(AbortSignal),
-      undefined,
-    );
-    expect(screen.getByLabelText('Service token')).toHaveTextContent('Not configured');
+    saveIn(dialog);
+    await waitFor(() => expect(sent()).toEqual([[{ token: null }, 1]]));
+    expect(await screen.findByRole('button', { name: 'Add Service token' })).toBeVisible();
   });
 
   it('warns before leaving with drafts in an inactive category', async () => {
     render(<ApplicationSettings />);
-    fireEvent.change(await loadedField('Product name'), { target: { value: 'Draft app' } });
+    await loadedField('Product name');
+    type('Product name', 'Draft app');
     selectCategory('Access');
     const event = new Event('beforeunload', { cancelable: true });
     window.dispatchEvent(event);
@@ -486,35 +460,38 @@ describe('application settings', () => {
       for (const label of advanced) {
         expect(within(region).getByLabelText(label)).not.toBeVisible();
       }
-      if (advanced.length) fireEvent.click(within(region).getByText('Advanced'));
+      for (const folded of within(region).queryAllByText('All at default')) {
+        fireEvent.click(folded);
+      }
       for (const label of advanced) {
         expect(within(region).getByLabelText(label)).toBeVisible();
       }
     }
     selectCategory('Operations');
-    expect(screen.getByRole('heading', { name: 'Session security', level: 4 })).toBeVisible();
+    expect(screen.getByText('Session security')).toBeVisible();
   });
 
-  it('shows related fields together and preserves drafts across category changes', async () => {
+  it('shows related fields together and keeps drafts across category changes', async () => {
     read.mockResolvedValue(organizedSnapshot());
     render(<ApplicationSettings />);
     await loadedField('Application name');
     selectCategory('Integrations');
-    const appId = editField('GitHub App ID');
+    const appId = screen.getByLabelText('GitHub App ID');
     expect(appId).toBeVisible();
-    expect(editField('Agent commit co-author')).toBeVisible();
+    expect(screen.getByLabelText('Agent commit co-author')).toBeVisible();
     // The request timeout is tuning, in the same category under Advanced.
     const region = screen.getByRole('region', { name: 'Integrations' });
-    fireEvent.click(within(region).getByText('Advanced'));
-    const timeout = editField('GitHub request timeout');
+    const timeout = screen.getByLabelText('GitHub request timeout');
+    expect(timeout).not.toBeVisible();
+    fireEvent.click(within(region).getByText('All at default'));
     expect(timeout).toBeVisible();
-    fireEvent.change(appId, { target: { value: '456' } });
-    fireEvent.change(timeout, { target: { value: '180' } });
+    type('GitHub App ID', '456');
+    type('GitHub request timeout', '180');
     selectCategory('General');
     selectCategory('Integrations');
-    expect(editField('GitHub request timeout')).toBe(timeout);
+    expect(screen.getByLabelText('GitHub request timeout')).toBe(timeout);
     expect(timeout).toBeVisible();
-    expect(timeout).toHaveValue(180);
+    expect(timeout).toHaveValue('180');
     expect(appId).toHaveValue('456');
     expect(write).not.toHaveBeenCalled();
   });
@@ -539,22 +516,17 @@ describe('application settings', () => {
       expect(button).toHaveAttribute('aria-pressed', index === 0 ? 'true' : 'false');
       expect(section?.hidden).toBe(index !== 0);
     }
-    expect(
-      within(screen.getByRole('region', { name: 'Application settings' })).getAllByRole('region'),
-    ).toHaveLength(1);
+    expect(shownCategories()).toHaveLength(1);
     expect(screen.getByRole('region', { name: 'Site' })).toBeVisible();
-    expect(screen.getByLabelText('Product name')).toHaveTextContent('Cloud Agent');
-    expect(screen.queryByRole('combobox', { name: 'Registration' })).not.toBeInTheDocument();
+    expect(screen.getByLabelText('Product name')).toHaveValue('Cloud Agent');
     expect(screen.getByLabelText('Registration')).not.toBeVisible();
 
     selectCategory('Access');
-    expect(
-      within(screen.getByRole('region', { name: 'Application settings' })).getAllByRole('region'),
-    ).toHaveLength(1);
+    expect(shownCategories()).toHaveLength(1);
     expect(screen.getByRole('region', { name: 'Access' })).toBeVisible();
     expect(screen.getByRole('button', { name: 'Site' })).toHaveAttribute('aria-pressed', 'false');
     expect(screen.getByRole('button', { name: 'Access' })).toHaveAttribute('aria-pressed', 'true');
-    expect(screen.getByLabelText('Registration')).toHaveTextContent('Enabled');
+    expect(screen.getByRole('switch', { name: 'Registration' })).toBeChecked();
     expect(screen.queryByRole('textbox', { name: 'Product name' })).not.toBeInTheDocument();
     expect(screen.getByLabelText('Product name')).not.toBeVisible();
     expect(screen.queryByText('Deployment setup')).not.toBeInTheDocument();
@@ -586,9 +558,8 @@ describe('application settings', () => {
 
   it('falls back to the first remaining category when a refresh removes the selected one', async () => {
     render(<ApplicationSettings />);
-    fireEvent.change(await loadedField('Product name'), {
-      target: { value: 'Unsaved name' },
-    });
+    await loadedField('Product name');
+    type('Product name', 'Unsaved name');
     selectCategory('Limits');
     const current = snapshot();
     read.mockResolvedValue({
@@ -599,12 +570,10 @@ describe('application settings', () => {
     await waitFor(() =>
       expect(screen.queryByRole('button', { name: 'Limits' })).not.toBeInTheDocument(),
     );
-    expect(
-      within(screen.getByRole('region', { name: 'Application settings' })).getAllByRole('region'),
-    ).toHaveLength(1);
+    expect(shownCategories()).toHaveLength(1);
     expect(screen.getByRole('region', { name: 'Site' })).toBeVisible();
     expect(screen.getByRole('button', { name: 'Site' })).toHaveAttribute('aria-pressed', 'true');
-    expect(editField('Product name')).toHaveValue('Unsaved name');
+    expect(screen.getByLabelText('Product name')).toHaveValue('Unsaved name');
   });
 
   it('shows the empty state without category navigation when no definitions are available', async () => {
@@ -645,7 +614,7 @@ describe('application settings', () => {
       snapshot({ revision: 2, values: { ...snapshot().values, title: 'Another admin' } }),
     );
     fireEvent.click(screen.getByRole('button', { name: 'Refresh settings' }));
-    await waitFor(() => expect(name).toHaveTextContent('Another admin'));
+    await waitFor(() => expect(name).toHaveValue('Another admin'));
     expect(name).toHaveFocus();
     expect(screen.getByRole('region', { name: 'Site' })).toBeVisible();
     expect(scroll).toHaveBeenCalledOnce();
@@ -724,45 +693,53 @@ describe('application settings', () => {
     expect(screen.getByText(/Ask the deployment administrator/)).toHaveTextContent(
       'Settings encryption root key',
     );
-    fireEvent.change(editField('Product name'), { target: { value: 'Configured' } });
-    saveField('Product name');
-    await screen.findByText('Site settings saved.');
-    expect(screen.queryByText('Administrator setup required')).not.toBeInTheDocument();
+    expect(screen.getByLabelText('Product name')).toHaveAccessibleDescription('Not set up');
+    type('Product name', 'Configured');
+    await save();
+    await waitFor(() =>
+      expect(screen.queryByText('Administrator setup required')).not.toBeInTheDocument(),
+    );
   });
 
   it('passes the in-memory recovery credential only to authenticated API calls', async () => {
-    write.mockResolvedValue(snapshot());
+    write.mockImplementation(async (_values, revision) => snapshot({ revision: revision! + 1 }));
     render(<ApplicationSettings recoveryToken="test-recovery-token" />);
-    fireEvent.change(await loadedField('Product name'), {
-      target: { value: 'Configured' },
-    });
+    await loadedField('Product name');
     expect(read).toHaveBeenCalledWith(expect.any(AbortSignal), 'test-recovery-token');
-    saveField('Product name');
-    await waitFor(() =>
-      expect(write).toHaveBeenCalledWith(
-        { title: 'Configured' },
-        1,
-        expect.any(AbortSignal),
-        'test-recovery-token',
-      ),
-    );
-    await screen.findByText('Site settings saved.');
+    type('Product name', 'Configured');
     selectCategory('Connections');
-    editField('Service token');
-    fireEvent.change(editField('Service token'), {
-      target: { value: 'replacement-service-token' },
-    });
-    saveField('Service token');
+    fireEvent.click(screen.getByRole('button', { name: 'Replace Service token' }));
+    type('Service token', 'replacement-service-token');
+    await save();
     await waitFor(() =>
-      expect(write).toHaveBeenLastCalledWith(
-        { token: 'replacement-service-token' },
+      expect(write).toHaveBeenCalledExactlyOnceWith(
+        { title: 'Configured', token: 'replacement-service-token' },
         1,
         expect.any(AbortSignal),
         'test-recovery-token',
       ),
     );
-    await screen.findByText('Connections settings saved.');
+    await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
     expect(document.body).not.toHaveTextContent('test-recovery-token');
+  });
+
+  it('sends nothing more with a recovery credential once setup is locked', async () => {
+    write.mockResolvedValue(snapshot({ revision: 2 }));
+    const page = (open: boolean) => (
+      <>
+        <ToastProvider />
+        {open && <ApplicationSettings recoveryToken="test-recovery-token" />}
+      </>
+    );
+    const view = render(page(true));
+    await loadedField('Product name');
+    type('Product name', 'Configured');
+    await save();
+    await screen.findByText('1 setting saved');
+    view.rerender(page(false));
+    fireEvent.click(screen.getByRole('button', { name: 'Undo' }));
+    expect(await screen.findByText('Not changed back. Setup is locked.')).toBeVisible();
+    expect(write).toHaveBeenCalledOnce();
   });
 
   it('reveals and focuses a missing setup field in another category', async () => {
@@ -798,219 +775,84 @@ describe('application settings', () => {
       'aria-pressed',
       'true',
     );
-    expect(
-      within(screen.getByRole('region', { name: 'Application settings' })).getAllByRole('region'),
-    ).toHaveLength(1);
+    expect(shownCategories()).toHaveLength(1);
     expect(scroll).toHaveBeenCalledWith({ block: 'center' });
   });
 
-  it('prevents editing or resetting a pinned identity or existing credential key', async () => {
+  it('gives a setting that is fixed here its value, its reason and no control', async () => {
     const current = snapshot();
     read.mockResolvedValue({
       ...current,
       definitions: current.definitions.map((field) => ({ ...field, read_only: true })),
     });
     render(<ApplicationSettings />);
-    expect(await screen.findByLabelText('Product name')).toHaveTextContent('Read only');
-    expect(screen.getByRole('button', { name: 'Edit Site settings' })).toBeDisabled();
+    const name = await loadedField('Product name');
+    expect(name).toHaveTextContent('Cloud Agent');
+    expect(name).toHaveAccessibleDescription('Set by the deployment');
+    expect(
+      within(openAbout('Product name')).queryByRole('button', { name: 'Use default' }),
+    ).not.toBeInTheDocument();
     selectCategory('Connections');
-    expect(screen.getByLabelText('Service token')).toHaveTextContent('Read only');
-    expect(screen.getByRole('button', { name: 'Edit Connections settings' })).toBeDisabled();
-    expect(write).not.toHaveBeenCalled();
+    const token = screen.getByLabelText('Service token');
+    expect(token).toHaveTextContent('Set');
+    expect(token).toHaveAccessibleDescription('Cannot be replaced');
+    expect(screen.queryByRole('button', { name: 'Replace Service token' })).not.toBeInTheDocument();
+    expect(
+      within(openAbout('Service token')).queryByRole('button', { name: 'Remove' }),
+    ).not.toBeInTheDocument();
   });
 
-  it('renders typed fields, category descriptions, hidden secret status, and read-only setup', async () => {
-    render(<ApplicationSettings />);
-    expect(await loadedField('Product name')).toHaveValue('Cloud Agent');
-    expect(editField('Default runtime')).toHaveTextContent('codex');
-    selectCategory('Access');
-    expect(editField('Registration')).toHaveTextContent('Enabled');
-    selectCategory('Limits');
-    expect(editField('Retry factor')).toHaveValue(1.5);
-    expect(screen.getByRole('heading', { name: 'Limits', level: 3 })).toBeInTheDocument();
-    selectCategory('Connections');
-    editField('Service token');
-    expect(editField('Service token')).toHaveValue('');
-    expect(screen.getByRole('button', { name: 'Review Connections changes' })).toBeDisabled();
-  });
-
-  it('writes false, fractional numbers, and strings without changing unrelated settings', async () => {
-    write.mockResolvedValue(snapshot({ values: { ...snapshot().values, enabled: false } }));
+  it('sends only what changed: off, a fraction, an empty text', async () => {
+    write.mockResolvedValue(snapshot({ revision: 2 }));
     render(<ApplicationSettings />);
     await loadedField('Product name');
+    type('Product name', '');
     selectCategory('Access');
-    chooseOption(editField('Registration'), 'Disabled');
-    saveField('Registration');
-    await waitFor(() =>
-      expect(write).toHaveBeenCalledWith({ enabled: false }, 1, expect.any(AbortSignal), undefined),
-    );
-    expect(await screen.findByText('Access settings saved.')).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('switch', { name: 'Registration' }));
     selectCategory('Limits');
-    fireEvent.change(editField('Retry factor'), { target: { value: '2.75' } });
-    write.mockResolvedValue(snapshot({ values: { ...snapshot().values, ratio: 2.75 } }));
-    saveField('Retry factor');
-    await waitFor(() =>
-      expect(write).toHaveBeenLastCalledWith(
-        { ratio: 2.75 },
-        1,
-        expect.any(AbortSignal),
-        undefined,
-      ),
-    );
-    await screen.findByText('Limits settings saved.');
-    selectCategory('Site');
-    fireEvent.change(editField('Product name'), { target: { value: '' } });
-    write.mockResolvedValue(snapshot({ values: { ...snapshot().values, title: '' } }));
-    saveField('Product name');
-    await waitFor(() =>
-      expect(write).toHaveBeenLastCalledWith({ title: '' }, 1, expect.any(AbortSignal), undefined),
-    );
+    type('Retry factor', '2.75');
+    await save();
+    await waitFor(() => expect(sent()).toEqual([[{ title: '', enabled: false, ratio: 2.75 }, 1]]));
   });
 
-  it('validates integer bounds before saving', async () => {
+  it('opens no review while a number is not allowed', async () => {
     render(<ApplicationSettings />);
     await loadedField('Product name');
     selectCategory('Limits');
-    const input = editField('Files per request');
+    const input = screen.getByLabelText('Files per request');
     for (const [raw, error] of [
       ['1.5', 'Enter a whole number.'],
-      ['0', 'Enter a value of at least 1.'],
-      ['101', 'Enter a value no greater than 100.'],
+      ['0', 'Between 1 and 100.'],
+      ['101', 'Between 1 and 100.'],
       ['', 'Enter a number.'],
     ]) {
       fireEvent.change(input, { target: { value: raw } });
-      saveField('Files per request');
       expect(screen.getByRole('alert')).toHaveTextContent(error);
+      fireEvent.click(within(saveBar()).getByRole('button', { name: 'Review' }));
+      expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
     }
+    expect(input).toHaveFocus();
     expect(write).not.toHaveBeenCalled();
   });
 
-  it('starts a text that may be long with several lines, and leaves a secret on one', async () => {
+  it('gives a text that may be long several lines', async () => {
     const saved = snapshot();
     const limits: Record<string, number> = { token: 131072, title: 50_000 };
-    read.mockResolvedValue({
-      ...saved,
-      definitions: saved.definitions.map((definition) =>
-        definition.kind === 'string'
-          ? { ...definition, maximum_length: limits[definition.key] ?? 4096 }
-          : definition,
-      ),
-    });
-    render(<ApplicationSettings />);
-    expect((await loadedField('Product name')).tagName).toBe('TEXTAREA');
-    const toggle = screen.getByLabelText('Use multiple lines for Product name');
-    expect(toggle).toBeChecked();
-    fireEvent.click(toggle);
-    expect(editField('Product name').tagName).toBe('INPUT');
-    fireEvent.click(toggle);
-    fireEvent.change(editField('Product name'), { target: { value: 'One\nTwo' } });
-    // One line would drop the break.
-    expect(toggle).toBeDisabled();
-    expect(toggle).toBeChecked();
-    selectCategory('Connections');
-    editField('Service token');
-    expect(editField('Service token').tagName).toBe('INPUT');
-  });
-
-  it.each([4096, undefined])('starts a text on one line with a limit of %s', async (limit) => {
-    const saved = snapshot();
-    const definitions = saved.definitions.map((field) => ({ ...field, maximum_length: limit }));
+    const definitions = saved.definitions.map((field) =>
+      field.kind === 'string' ? { ...field, maximum_length: limits[field.key] ?? 4096 } : field,
+    );
     read.mockResolvedValue({ ...saved, definitions });
     render(<ApplicationSettings />);
-    expect((await loadedField('Product name')).tagName).toBe('INPUT');
+    expect((await loadedField('Product name')).tagName).toBe('TEXTAREA');
+    selectCategory('Connections');
+    fireEvent.click(screen.getByRole('button', { name: 'Replace Service token' }));
+    expect(screen.getByLabelText('Service token').tagName).toBe('INPUT');
   });
 
-  it('writes multiline secrets once and clears their draft after saving', async () => {
-    write.mockResolvedValue(snapshot());
+  it('keeps edits during a refresh and updates the other settings', async () => {
     render(<ApplicationSettings />);
     await loadedField('Product name');
-    selectCategory('Connections');
-    editField('Service token');
-    fireEvent.click(editField('Use multiple lines for Service token'));
-    const input = editField('Service token');
-    const secret = 'private-key-line-1\nprivate-key-line-2';
-    fireEvent.change(input, { target: { value: secret } });
-    saveField('Service token');
-    await waitFor(() =>
-      expect(write).toHaveBeenCalledWith({ token: secret }, 1, expect.any(AbortSignal), undefined),
-    );
-    await screen.findByText('Connections settings saved.');
-    expect(screen.getByLabelText('Service token')).toHaveTextContent('Configured');
-    expect(screen.queryByText(secret)).not.toBeInTheDocument();
-  });
-
-  it('preserves drafts, multiline controls, and field errors while saving another category', async () => {
-    write.mockResolvedValue(snapshot({ values: { ...snapshot().values, enabled: false } }));
-    render(<ApplicationSettings />);
-    fireEvent.change(await loadedField('Product name'), {
-      target: { value: 'Unsaved name' },
-    });
-    selectCategory('Connections');
-    editField('Service token');
-    fireEvent.click(screen.getByRole('checkbox', { name: 'Use multiple lines for Service token' }));
-    const secretInput = editField('Service token');
-    const secret = 'private-key-line-1\nprivate-key-line-2';
-    fireEvent.change(secretInput, { target: { value: secret } });
-    expect(secretInput.tagName).toBe('TEXTAREA');
-
-    selectCategory('Limits');
-    fireEvent.change(editField('Files per request'), {
-      target: { value: '101' },
-    });
-    saveField('Files per request');
-    expect(screen.getByRole('alert')).toHaveTextContent('Enter a value no greater than 100.');
-
-    selectCategory('Access');
-    expect(screen.queryByRole('alert')).not.toBeInTheDocument();
-    chooseOption(editField('Registration'), 'Disabled');
-    saveField('Registration');
-    await screen.findByText('Access settings saved.');
-    expect(write).toHaveBeenCalledExactlyOnceWith(
-      { enabled: false },
-      1,
-      expect.any(AbortSignal),
-      undefined,
-    );
-
-    selectCategory('Limits');
-    expect(editField('Files per request')).toHaveValue(101);
-    expect(editField('Files per request')).toHaveAttribute('aria-invalid', 'true');
-    expect(screen.getByRole('alert')).toHaveTextContent('Enter a value no greater than 100.');
-    selectCategory('Site');
-    expect(editField('Product name')).toHaveValue('Unsaved name');
-    selectCategory('Connections');
-    editField('Service token');
-    expect(editField('Service token')).toBe(secretInput);
-    expect(secretInput).toHaveValue(secret);
-    expect(
-      screen.getByRole('checkbox', { name: 'Use multiple lines for Service token' }),
-    ).toBeChecked();
-    expect(reviewButton('Service token')).toBeEnabled();
-  });
-
-  it('resets to the built-in default using null and preserves drafts in other rows', async () => {
-    write.mockResolvedValue(snapshot());
-    render(<ApplicationSettings />);
-    fireEvent.change(await loadedField('Product name'), {
-      target: { value: 'Unsaved name' },
-    });
-    selectCategory('Limits');
-    fireEvent.change(editField('Files per request'), { target: { value: '70' } });
-    resetField('Files per request');
-    await waitFor(() =>
-      expect(write).toHaveBeenCalledWith({ limit: null }, 1, expect.any(AbortSignal), undefined),
-    );
-    await screen.findByText('Files per request restored to its default.');
-    expect(editField('Files per request')).toHaveValue(50);
-    selectCategory('Site');
-    expect(editField('Product name')).toHaveValue('Unsaved name');
-  });
-
-  it('keeps edits during refresh while updating pristine fields', async () => {
-    render(<ApplicationSettings />);
-    fireEvent.change(await loadedField('Product name'), {
-      target: { value: 'My draft' },
-    });
+    type('Product name', 'My draft');
     selectCategory('Limits');
     read.mockResolvedValue(
       snapshot({
@@ -1019,10 +861,10 @@ describe('application settings', () => {
       }),
     );
     fireEvent.click(screen.getByRole('button', { name: 'Refresh settings' }));
-    await waitFor(() => expect(editField('Files per request')).toHaveValue(80));
+    await waitFor(() => expect(screen.getByLabelText('Files per request')).toHaveValue('80'));
     expect(screen.getByRole('button', { name: 'Limits' })).toHaveAttribute('aria-pressed', 'true');
     selectCategory('Site');
-    expect(editField('Product name')).toHaveValue('My draft');
+    expect(screen.getByLabelText('Product name')).toHaveValue('My draft');
   });
 
   it('ignores a read started before a save completes', async () => {
@@ -1035,123 +877,94 @@ describe('application settings', () => {
     write.mockResolvedValue(
       snapshot({ revision: 2, values: { ...snapshot().values, title: 'Saved name' } }),
     );
-    fireEvent.change(editField('Product name'), { target: { value: 'Saved name' } });
-    saveField('Product name');
-    await screen.findByText('Site settings saved.');
+    type('Product name', 'Saved name');
+    await save();
+    await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
     expect(readSignal.aborted).toBe(true);
     await act(async () => pending.resolve(snapshot()));
-    expect(editField('Product name')).toHaveValue('Saved name');
+    expect(screen.getByLabelText('Product name')).toHaveValue('Saved name');
+    expect(saveBar()).toHaveAttribute('inert');
   });
 
-  it('retries an initial failure and preserves edits after a failed write', async () => {
+  it('retries an initial failure, and keeps the edits of a save that was not sent', async () => {
     read.mockRejectedValueOnce(new Error('Settings temporarily unavailable'));
     render(<ApplicationSettings />);
     expect(await screen.findByRole('alert')).toHaveTextContent('Settings temporarily unavailable');
     fireEvent.click(screen.getByRole('button', { name: 'Retry application settings' }));
-    fireEvent.change(await loadedField('Product name'), {
-      target: { value: 'My draft' },
-    });
+    await loadedField('Product name');
+    type('Product name', 'My draft');
     write.mockRejectedValue(new Error('Write failed'));
-    saveField('Product name');
-    expect(await within(screen.getByRole('dialog')).findByRole('alert')).toHaveTextContent(
-      'Write failed',
-    );
-    fireEvent.click(screen.getByRole('button', { name: 'Back to editing' }));
-    expect(editField('Product name')).toHaveValue('My draft');
+    await save();
+    const dialog = screen.getByRole('dialog');
+    expect(await within(dialog).findByRole('alert')).toHaveTextContent('Write failed');
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Cancel' }));
+    expect(screen.getByLabelText('Product name')).toHaveValue('My draft');
   });
 
-  it('keeps a refused save in its review, then at the field it names, through refreshes', async () => {
-    vi.useFakeTimers();
+  it('shows a refused value in its review, then at its field until it is changed', async () => {
     const refusal = 'Invalid value for Product name (title). Use at most 20 characters.';
     write.mockRejectedValue(new APIError('invalid_setting', refusal, 422, { setting: 'title' }));
     render(<ApplicationSettings />);
-    await act(async () => {});
-    fireEvent.change(editField('Product name'), { target: { value: 'status page please' } });
-    fireEvent.click(reviewButton('Product name'));
-    const dialog = screen.getByRole('dialog', { name: 'Review changes' });
-    await act(async () => {
-      fireEvent.click(within(dialog).getByRole('button', { name: 'Apply changes' }));
-    });
-    expect(screen.getAllByRole('alert')).toEqual([within(dialog).getByRole('alert')]);
-    expect(within(dialog).getByRole('alert')).toHaveTextContent(refusal);
-    expect(
-      screen.queryByRole('button', { name: 'Retry application settings' }),
-    ).not.toBeInTheDocument();
+    await loadedField('Product name');
+    type('Product name', 'status page please');
+    selectCategory('Limits');
+    type('Files per request', '70');
+    await save();
+    const dialog = screen.getByRole('dialog', { name: 'Review 2 changes' });
+    const said = await within(dialog).findByRole('alert');
+    expect(said).toHaveTextContent(refusal);
+    expect(said.closest('li')).toHaveTextContent('Product name');
 
-    fireEvent.click(within(dialog).getByRole('button', { name: 'Back to editing' }));
-    const field = editField('Product name');
-    expect(field).toHaveFocus();
-    expect(field).toHaveAttribute('aria-invalid', 'true');
+    // Closing the review goes to the field, in its own category.
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Cancel' }));
+    const field = screen.getByLabelText('Product name');
+    await waitFor(() => expect(field).toHaveFocus());
+    expect(field).toBeVisible();
+    expect(field).toBeInvalid();
     expect(field).toHaveAccessibleDescription(expect.stringContaining(refusal));
-    // The page reads the settings every 30 seconds, and a successful read keeps it.
-    await act(async () => {
-      vi.advanceTimersByTime(30_000);
-    });
-    expect(read).toHaveBeenCalledTimes(2);
+    // The page goes on reading the settings, which answers nothing.
+    fireEvent.click(screen.getByRole('button', { name: 'Refresh settings' }));
+    await waitFor(() => expect(read).toHaveBeenCalledTimes(2));
     expect(screen.getByRole('alert')).toHaveTextContent(refusal);
-    expect(field).toHaveAttribute('aria-invalid', 'true');
-    expect(
-      screen.queryByRole('button', { name: 'Retry application settings' }),
-    ).not.toBeInTheDocument();
-    // A review opened and left does not answer it.
-    fireEvent.click(reviewButton('Product name'));
-    const again = screen.getByRole('dialog', { name: 'Review changes' });
-    expect(within(again).queryByRole('alert')).not.toBeInTheDocument();
-    fireEvent.click(within(again).getByRole('button', { name: 'Back to editing' }));
-    expect(field).toHaveAttribute('aria-invalid', 'true');
-    fireEvent.change(field, { target: { value: 'Status' } });
-    expect(field).toHaveAttribute('aria-invalid', 'false');
+    type('Product name', 'Status');
+    expect(field).toBeValid();
     expect(screen.queryByRole('alert')).not.toBeInTheDocument();
   });
 
-  it('says a refusal that names no field above its group, and offers Retry only for a failed read', async () => {
+  it('says a refusal that names no setting over the review, and Retry only for a failed read', async () => {
     const refusal = 'Files per request cannot exceed Files per upload';
     write.mockRejectedValue(new APIError('UNKNOWN_ERROR', refusal, 422));
     render(<ApplicationSettings />);
     await loadedField('Product name');
     selectCategory('Limits');
-    fireEvent.change(editField('Files per request'), { target: { value: '70' } });
-    saveField('Files per request');
-    const dialog = screen.getByRole('dialog', { name: 'Review changes' });
+    type('Files per request', '70');
+    await save();
+    const dialog = screen.getByRole('dialog', { name: 'Review 1 change' });
     expect(await within(dialog).findByRole('alert')).toHaveTextContent(refusal);
-    fireEvent.click(within(dialog).getByRole('button', { name: 'Back to editing' }));
-    const group = screen.getByRole('form', { name: 'Limits' });
-    expect(within(group).getByRole('alert')).toHaveTextContent(refusal);
-    expect(editField('Files per request')).toHaveAttribute('aria-invalid', 'false');
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Cancel' }));
+    expect(screen.getByLabelText('Files per request')).toBeValid();
     expect(
       screen.queryByRole('button', { name: 'Retry application settings' }),
     ).not.toBeInTheDocument();
-
-    read.mockRejectedValueOnce(new Error('Settings temporarily unavailable'));
-    fireEvent.click(screen.getByRole('button', { name: 'Refresh settings' }));
-    const retry = await screen.findByRole('button', { name: 'Retry application settings' });
-    expect(retry.closest('[role="alert"]')).toHaveTextContent('Settings temporarily unavailable');
-    fireEvent.click(retry);
-    await waitFor(() => expect(retry).not.toBeInTheDocument());
-    expect(within(group).getByRole('alert')).toHaveTextContent(refusal);
-    expect(write).toHaveBeenCalledOnce();
+    // It still answers the same changes when they are looked at again.
+    expect(within(await openReview()).getByRole('alert')).toHaveTextContent(refusal);
+    fireEvent.click(screen.getByRole('button', { name: 'Close review' }));
+    type('Files per request', '60');
+    expect(within(await openReview()).queryByRole('alert')).not.toBeInTheDocument();
   });
 
-  it('lands a refused secret clear on the secret, which says why', async () => {
-    const refusal = 'Service token is required while the upstream service is on.';
-    write.mockRejectedValue(new APIError('invalid_setting', refusal, 422, { setting: 'token' }));
+  it('says that a refresh failed under the settings it leaves', async () => {
     render(<ApplicationSettings />);
-    await screen.findByLabelText('Product name');
-    selectCategory('Connections');
-    fireEvent.click(screen.getByRole('button', { name: 'Edit Connections settings' }));
-    fireEvent.click(screen.getByLabelText('More actions for Service token'));
-    fireEvent.click(screen.getByRole('menuitem', { name: 'Clear Service token' }));
-    const dialog = screen.getByRole('dialog', { name: 'Clear saved secret?' });
-    await act(async () => {
-      fireEvent.click(within(dialog).getByRole('button', { name: 'Clear secret' }));
-    });
-    expect(within(dialog).getByRole('alert')).toHaveTextContent(refusal);
-    // The secret shows no input until it is replaced: Cancel lands on its value.
-    fireEvent.click(within(dialog).getByRole('button', { name: 'Cancel' }));
-    const secret = screen.getByLabelText('Service token');
-    expect(secret).toHaveTextContent('Configured');
-    expect(secret).toHaveFocus();
-    expect(secret).toHaveAccessibleDescription(expect.stringContaining(refusal));
+    await loadedField('Product name');
+    read.mockRejectedValueOnce(new Error('Settings temporarily unavailable'));
+    fireEvent.click(screen.getByRole('button', { name: 'Refresh settings' }));
+    const again = await screen.findByRole('button', { name: 'Try again' });
+    expect(again.closest('[role="status"]')).toHaveTextContent(
+      /^Could not refresh\. Showing \d\d:\d\d\.Settings temporarily unavailable/,
+    );
+    expect(screen.getByLabelText('Product name')).toHaveValue('Cloud Agent');
+    fireEvent.click(again);
+    await waitFor(() => expect(again).not.toBeInTheDocument());
   });
 
   it('hides fields and stops reading after admin access is revoked', async () => {
@@ -1179,19 +992,5 @@ describe('application settings', () => {
     });
     expect(read).toHaveBeenCalledTimes(2);
     expect(write).not.toHaveBeenCalled();
-  });
-
-  it('aborts an outstanding save on unmount', async () => {
-    const pending = deferred<AgentAdminSettings>();
-    write.mockReturnValue(pending.promise);
-    const view = render(<ApplicationSettings />);
-    fireEvent.change(await loadedField('Product name'), {
-      target: { value: 'My draft' },
-    });
-    saveField('Product name');
-    const signal = write.mock.calls[0][2]!;
-    view.unmount();
-    expect(signal.aborted).toBe(true);
-    await act(async () => pending.resolve(snapshot()));
   });
 });

@@ -1,33 +1,42 @@
 'use client';
 
-import { Badge } from '@/components/ui/Badge';
 import { CancelledError, QueryClient, useQuery } from '@tanstack/react-query';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 
+import type { Change, Saved, SettingField } from '@/components/features/admin/values/types';
+import {
+  useValueEditor,
+  type ValueReader,
+} from '@/components/features/admin/values/useValueEditor';
+import { SettingRowsOutline } from '@/components/features/admin/values/SettingRowsOutline';
+import { ValueEditing } from '@/components/features/admin/values/ValueEditing';
+import { idOf } from '@/components/features/admin/values/words';
 import { useSignedInAccount } from '@/components/providers/AuthProvider';
 import { SectionList } from '@/components/ui/SectionList';
-import {
-  setAgentAdminSettings,
-  type AdminSettingDefinition,
-  type AdminSettingValue,
-} from '@/lib/api/adminSettings';
+import { setAgentAdminSettings, type AgentAdminSettings } from '@/lib/api/adminSettings';
 import { appQueryClient } from '@/lib/query/appQueryClient';
-import { APIError, getErrorMessage } from '@/lib/utils/errors';
+import { getErrorMessage } from '@/lib/utils/errors';
+import { useMountedRef } from '@/lib/useMountedRef';
 import { usePoll } from '@/lib/usePoll';
 import { ErrorText } from '@/components/ui/ErrorText';
 import { RetryNotice } from '@/components/ui/RetryNotice';
 import { LoadingLine } from '@/components/ui/LoadingLine';
 import { EmptyState } from '@/components/ui/EmptyState';
+import { SECTION_HEADING } from '@/components/ui/Section';
+import { Bone } from '@/components/ui/Bone';
 import { Callout } from '@/components/ui/Callout';
 
+import { AtFoot } from '../AdminNoticePlace';
 import { adminSettingsQuery, readAdminSettings, saveAdminSettings } from '../adminReads';
-import { AdvancedSettings, usePendingEditors } from '../AdvancedSettings';
-import { accessDenied } from '../shared';
-import { ApplicationSettingGroup } from './ApplicationSettingGroup';
-import { NOTICE } from './settingRows';
-import { SettingsIcon } from './SettingsIcon';
-import { applicationCategory, compareCategories, organizeCategory } from './settingsOrganization';
-import { GOVERNING_SETTINGS, inactiveSettingGovernor, settingReader } from './settingsVisibility';
+import { accessDenied, dateTime } from '../shared';
+import { ApplicationSettingGroup, controlId, FoldedSettingGroup } from './ApplicationSettingGroup';
+import { APPLICATION, applicationCategories, savedIn } from './applicationFields';
+import { applicationSave } from './applicationSave';
+import { IssuerConsequence } from './IssuerChangeImpact';
+import { NOTICE, SETTING_GROUP, SETTING_GROUP_HEAD } from './settingRows';
+import { applicationCategoryTab } from './settingsOrganization';
+import { secretsToEnterAgain } from './settingSecrets';
+import { inactiveSettingGovernor } from './settingsVisibility';
 
 interface ApplicationSettingsOptions {
   onAccessDenied?: (cause: unknown) => void;
@@ -35,15 +44,65 @@ interface ApplicationSettingsOptions {
   onRevealCategory?: (category: string) => void;
 }
 
-export interface SaveRefusal {
-  message: string;
-  /** The setting the server named as not valid, when it named one. */
-  setting: string | null;
-}
+const COUNTS = { provider_links: IssuerConsequence };
 
-function refusedSetting(cause: unknown): string | null {
-  const setting = cause instanceof APIError ? cause.details?.setting : undefined;
-  return typeof setting === 'string' ? setting : null;
+/** Whether a setting applies while others have the values `valueOf` reads. */
+const governorOf = (key: string, valueOf: ValueReader) =>
+  inactiveSettingGovernor(key, (governing) =>
+    String(valueOf({ document: APPLICATION, key: governing }) ?? ''),
+  );
+const applies = ({ key }: SettingField, valueOf: ValueReader) => governorOf(key, valueOf) === null;
+
+/**
+ * Saves the settings and reads them, from wherever the administrator is by then: Undo stays in
+ * reach for a while after they left the page.
+ */
+function useSettingsStore(
+  client: QueryClient,
+  recoveryToken: string | undefined,
+  revokedBy: (cause: unknown) => boolean,
+) {
+  const account = useSignedInAccount();
+  const [busy, setBusy] = useState(false);
+  const writing = useRef(false);
+  const mounted = useMountedRef();
+  /** The page's own read, which a save makes out of date. */
+  const request = useRef<AbortController | null>(null);
+
+  const save = useMemo(() => {
+    const { queryKey } = adminSettingsQuery(account, recoveryToken);
+    const { signal } = new AbortController();
+    const readAgain = () => readAdminSettings(client, account, signal, recoveryToken);
+    const send = applicationSave({
+      current: async () => client.getQueryData<AgentAdminSettings>(queryKey) ?? readAgain(),
+      readAgain,
+      send: async (values, revision) => {
+        try {
+          const answer = setAgentAdminSettings(values, revision, signal, recoveryToken);
+          await saveAdminSettings(client, account, signal, () => answer);
+          return await answer;
+        } catch (cause) {
+          revokedBy(cause);
+          throw cause;
+        }
+      },
+    });
+    return async (changes: Change[], note: string) => {
+      if (writing.current) return { failed: 'Another change is being saved. Try again.' };
+      // Undo is still on screen after setup is locked, and the token goes with setup.
+      if (recoveryToken && !mounted.current) return { failed: 'Setup is locked.' };
+      writing.current = true;
+      setBusy(true);
+      request.current?.abort();
+      try {
+        return await send(changes, note);
+      } finally {
+        writing.current = false;
+        setBusy(false);
+      }
+    };
+  }, [client, account, recoveryToken, revokedBy, mounted]);
+  return { save, busy, writing, request };
 }
 
 export function useApplicationSettings({
@@ -59,24 +118,17 @@ export function useApplicationSettings({
     [account, recoveryToken],
   );
   // `load` does every read: the shared answer shows at once, and opening the editor reads again.
-  const { data: snapshot = null } = useQuery({ ...settingsQuery, enabled: false }, client);
+  const { data: snapshot = null, dataUpdatedAt: readAt } = useQuery(
+    { ...settingsQuery, enabled: false },
+    client,
+  );
   const [loading, setLoading] = useState(true);
-  // Whether a read made for this editor has answered. Until then the values shown may be old ones
-  // that another page read, and no review of them is applied.
-  const [confirmed, setConfirmed] = useState(false);
-  const [busy, setBusy] = useState(false);
   const [denied, setDenied] = useState(false);
-  // Only a failed read is the page's to show, with Retry. A refused save is its group's, beside the
-  // fields it is about.
-  const [loadError, setLoadError] = useState<string | null>(null);
-  const [notice, setNotice] = useState<string | null>(null);
-  const [saved, setSaved] = useState<Record<string, number>>({});
+  // Only a failed read is the page's to show, with Retry. A refused save is said in the review.
+  const [failedRead, setFailedRead] = useState<{ why: string; at: number } | null>(null);
   const [selectedCategory, setSelectedCategory] = useState<string | null>(null);
   const [focusField, setFocusField] = useState<string | null>(null);
-  const [governingDrafts, setGoverningDrafts] = useState<Record<string, string>>({});
   const previousHash = useRef<string | null>(null);
-  const writing = useRef(false);
-  const request = useRef<AbortController | null>(null);
 
   /** Whether `cause` says admin access is gone; then nothing is read or shown any more. */
   const revokedBy = useCallback(
@@ -88,6 +140,7 @@ export function useApplicationSettings({
     },
     [onAccessDenied],
   );
+  const { save, busy, writing, request } = useSettingsStore(client, recoveryToken, revokedBy);
 
   const load = useCallback(async () => {
     if (writing.current) return;
@@ -101,48 +154,67 @@ export function useApplicationSettings({
     try {
       await readAdminSettings(client, account, controller.signal, recoveryToken);
       if (controller.signal.aborted) return;
-      setConfirmed(true);
-      setLoadError(null);
+      setFailedRead(null);
     } catch (cause) {
       // The session ended, and the page goes with it.
       if (controller.signal.aborted || cause instanceof CancelledError) return;
-      if (!revokedBy(cause)) setLoadError(getErrorMessage(cause));
+      if (!revokedBy(cause)) setFailedRead({ why: getErrorMessage(cause), at: Date.now() });
     } finally {
       if (!controller.signal.aborted) {
         request.current = null;
         setLoading(false);
       }
     }
-  }, [revokedBy, client, account, recoveryToken, settingsQuery]);
+  }, [revokedBy, client, account, recoveryToken, settingsQuery, writing, request]);
 
   useEffect(() => {
     if (denied) return;
     void load();
     return () => request.current?.abort();
-  }, [denied, load]);
+  }, [denied, load, request]);
   usePoll(load, denied ? null : 30_000);
 
-  const read = useMemo(() => settingReader(snapshot, governingDrafts), [snapshot, governingDrafts]);
-  const isSettingVisible = useCallback(
-    (key: string) => inactiveSettingGovernor(key, read) === null,
-    [read],
+  const categories = useMemo(() => applicationCategories(snapshot), [snapshot]);
+  const groups = useMemo(
+    () => new Map(categories.map((category) => [category.name, category])),
+    [categories],
   );
-  const revealSetting = useCallback(
-    (key: string) => {
-      const definitions = snapshot?.definitions ?? [];
-      // A link to a field that does not apply opens the provider or switch that governs it.
-      const governor = inactiveSettingGovernor(key, read);
-      const definition =
-        (governor && definitions.find((field) => field.key === governor)) ||
-        definitions.find((field) => field.key === key);
-      if (!definition) return;
-      const category = applicationCategory(definition);
-      setSelectedCategory(category);
-      onRevealCategory?.(category);
-      setFocusField(definition.key);
-    },
-    [snapshot, read, onRevealCategory],
+  const fields = useMemo(
+    () =>
+      categories.flatMap(({ groups, advanced }) =>
+        [...groups, ...advanced].flatMap((group) => group.fields),
+      ),
+    [categories],
   );
+  const savedOf = useCallback((field: SettingField): Saved => savedIn(snapshot, field), [snapshot]);
+  /** Asks for a secret again where its server changes, as the save would. */
+  const check = (changes: Change[]) => {
+    const changed = new Set(changes.map(({ key }) => key));
+    const again = snapshot ? secretsToEnterAgain(changed, snapshot) : {};
+    return Object.fromEntries(
+      Object.entries(again).map(([key, said]) => [idOf({ document: APPLICATION, key }), said]),
+    );
+  };
+  const show = ({ key }: SettingField) => {
+    const category = categories.find(({ groups, advanced }) =>
+      [...groups, ...advanced].some((group) => group.fields.some((field) => field.key === key)),
+    );
+    if (!category) return;
+    setSelectedCategory(category.name);
+    onRevealCategory?.(category.name);
+    setFocusField(key);
+  };
+  const editor = useValueEditor({ fields, savedOf, save, applies, check, onShow: show });
+
+  const revealSetting = (key: string) => {
+    // A link to a field that does not apply opens the provider or switch that governs it.
+    const governor = governorOf(key, editor.valueOf);
+    const find = (wanted: string | null) => fields.find((field) => field.key === wanted);
+    const field = find(governor) ?? find(key);
+    if (field) show(field);
+  };
+  const reveal = useRef(revealSetting);
+  reveal.current = revealSetting;
 
   useEffect(() => {
     const revealHash = () => {
@@ -161,67 +233,13 @@ export function useApplicationSettings({
       } catch {
         return;
       }
-      revealSetting(key);
+      reveal.current(key);
     };
     revealHash();
     window.addEventListener('hashchange', revealHash);
     return () => window.removeEventListener('hashchange', revealHash);
-  }, [snapshot, revealSetting]);
+  }, [snapshot]);
 
-  /**
-   * Applies `changes` as reviewed at `revision`. `saved` is false without a refusal when nothing
-   * was sent, admin access is gone, or the answer came too late to matter.
-   */
-  const save = async (
-    changes: Record<string, AdminSettingValue | null>,
-    notice: string,
-    revision: number,
-  ): Promise<{ saved: boolean; refusal?: SaveRefusal }> => {
-    if (writing.current) return { saved: false };
-    writing.current = true;
-    setBusy(true);
-    setNotice(null);
-    request.current?.abort();
-    const controller = new AbortController();
-    request.current = controller;
-    try {
-      await saveAdminSettings(client, account, controller.signal, () =>
-        setAgentAdminSettings(changes, revision, controller.signal, recoveryToken),
-      );
-      if (controller.signal.aborted) return { saved: false };
-      // The answer is the current settings, so a read that failed before no longer matters.
-      setLoadError(null);
-      setGoverningDrafts((previous) => withoutKeys(previous, Object.keys(changes)));
-      // Resets every saved row to its canonical value; unrelated edits stay intact.
-      setSaved((previous) => {
-        const updated = { ...previous };
-        for (const changedKey of Object.keys(changes)) {
-          updated[changedKey] = (previous[changedKey] ?? 0) + 1;
-        }
-        return updated;
-      });
-      setNotice(notice);
-      return { saved: true };
-    } catch (cause) {
-      if (controller.signal.aborted || revokedBy(cause)) return { saved: false };
-      return {
-        saved: false,
-        refusal: { message: getErrorMessage(cause), setting: refusedSetting(cause) },
-      };
-    } finally {
-      writing.current = false;
-      setBusy(false);
-    }
-  };
-
-  const byCategory = new Map<string, AdminSettingDefinition[]>();
-  for (const definition of snapshot?.definitions ?? []) {
-    const category = applicationCategory(definition);
-    byCategory.set(category, [...(byCategory.get(category) ?? []), definition]);
-  }
-  const groups = new Map(
-    [...byCategory].sort(([first], [second]) => compareCategories(first, second)),
-  );
   const currentCategory =
     selectedCategory && groups.has(selectedCategory)
       ? selectedCategory
@@ -229,45 +247,36 @@ export function useApplicationSettings({
 
   const clearFocusField = useCallback(() => setFocusField(null), []);
 
-  /** Shares (or with `undefined`, withdraws) an editor's unsaved governing value. */
-  const setGoverningDraft = useCallback((key: string, value: string | undefined) => {
-    if (!GOVERNING_SETTINGS.has(key)) return;
-    setGoverningDrafts((previous) =>
-      value === undefined ? withoutKeys(previous, [key]) : { ...previous, [key]: value },
-    );
-  }, []);
-
-  const clearGoverningDrafts = useCallback((keys: string[]) => {
-    setGoverningDrafts((previous) => withoutKeys(previous, keys));
-  }, []);
-
   return {
     snapshot,
-    confirmed,
-    loading,
+    /** When the settings on screen were read. */
+    readAt,
+    /** Nothing is read yet. */
+    loading: loading && !snapshot,
     busy,
     denied,
-    loadError,
-    notice,
-    saved,
+    // A save, or another view's read, may have answered since.
+    loadError: failedRead && failedRead.at >= readAt ? failedRead.why : null,
     groups,
     currentCategory,
     selectCategory: setSelectedCategory,
     focusField,
     clearFocusField,
     load,
-    save,
     revealSetting,
     recoveryToken,
-    isSettingVisible,
-    setGoverningDraft,
-    clearGoverningDrafts,
+    editor,
   };
 }
 
-function withoutKeys(values: Record<string, string>, keys: string[]): Record<string, string> {
-  if (!keys.some((key) => key in values)) return values;
-  return Object.fromEntries(Object.entries(values).filter(([key]) => !keys.includes(key)));
+/** How many settings of `category` apply now, and how many of those are not saved. */
+export function countIn({ groups, editor }: ApplicationSettingsState, category: string) {
+  const { groups: open = [], advanced = [] } = groups.get(category) ?? {};
+  const ids = new Set([...open, ...advanced].flatMap(({ fields }) => fields.map(idOf)));
+  return {
+    shown: editor.fields.filter((field) => ids.has(idOf(field))).length,
+    unsaved: editor.unsaved.filter(({ id }) => ids.has(id)).length,
+  };
 }
 
 export type ApplicationSettingsState = ReturnType<typeof useApplicationSettings>;
@@ -289,25 +298,30 @@ export function RefreshSettingsButton({ settings }: { settings: ApplicationSetti
 function ApplicationSettingsHeader({ settings }: { settings: ApplicationSettingsState }) {
   return (
     <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-      <div className="flex flex-wrap items-center gap-3">
-        <h2 className="text-lg font-semibold tracking-tight text-foreground">
-          Application settings
-        </h2>
-        <Badge>
-          <SettingsIcon kind="lock" className="h-3 w-3" />
-          Changes require review
-        </Badge>
-      </div>
+      <h2 className="text-lg font-semibold tracking-tight text-foreground">Application settings</h2>
       <RefreshSettingsButton settings={settings} />
     </div>
   );
 }
 
+/** What stands in for the settings while they are read for the first time. */
+export function ApplicationSettingsOutline() {
+  return (
+    <div>
+      <div className={SETTING_GROUP_HEAD}>
+        <Bone className="my-[7px] h-2.5 w-32" />
+      </div>
+      <SettingRowsOutline rows={4} />
+    </div>
+  );
+}
+
 export function ApplicationSettingsFeedback({ settings }: { settings: ApplicationSettingsState }) {
-  const { loadError, busy, load, notice, snapshot, recoveryToken, revealSetting } = settings;
+  const { loadError, busy, load, snapshot, recoveryToken, revealSetting } = settings;
   return (
     <>
-      {loadError && (
+      {/* Once the console shows settings, a read that fails is said at its foot. */}
+      {loadError && (!snapshot || recoveryToken) && (
         <RetryNotice
           className={NOTICE}
           message={loadError}
@@ -315,11 +329,6 @@ export function ApplicationSettingsFeedback({ settings }: { settings: Applicatio
           busy={busy}
           onRetry={() => void load()}
         />
-      )}
-      {notice && (
-        <p role="status" className={`${NOTICE} text-status-success`}>
-          {notice}
-        </p>
       )}
       {snapshot?.setup?.required && (
         <Callout role="status" className={NOTICE}>
@@ -372,83 +381,104 @@ export function ApplicationSettingsCategory({
   active: boolean;
   showHeading?: boolean;
 }) {
-  const { groups, focusField, clearFocusField, isSettingVisible } = settings;
-  const definitions = groups.get(category);
+  const { groups, focusField, clearFocusField, recoveryToken } = settings;
+  const content = groups.get(category);
   const id = `application-settings-category-${encodeURIComponent(category)}`;
-  const [advancedOpen, setAdvancedOpen] = useState(false);
-  const [advancedPending, reportPending] = usePendingEditors();
-
-  // A group whose fields do not apply, or whose section is collapsed, stays mounted, so its unsaved
-  // edits survive.
-  const organized = organizeCategory(definitions ?? []);
-  const advancedFields = organized.advanced.flatMap(({ fields }) => fields);
-  const shownAdvanced = advancedFields.filter((field) => isSettingVisible(field.key)).length;
-  const focusAdvanced = advancedFields.some((field) => field.key === focusField);
+  const [unfolded, setUnfolded] = useState<ReadonlySet<string>>(new Set());
+  const unfold = useCallback((title: string, open: boolean) => {
+    setUnfolded((titles) => {
+      const next = new Set(titles);
+      if (open) next.add(title);
+      else next.delete(title);
+      return next;
+    });
+  }, []);
 
   useEffect(() => {
-    if (!active || !focusField || !definitions?.some((field) => field.key === focusField)) return;
-    // A link or search result inside Advanced opens it, and focuses once that has rendered.
-    if (focusAdvanced && !advancedOpen) {
-      setAdvancedOpen(true);
+    if (!active || !focusField || !content) return;
+    const holding = (group: { fields: SettingField[] }) =>
+      group.fields.some((field) => field.key === focusField);
+    const folded = content.advanced.find(holding);
+    if (!folded && !content.groups.some(holding)) return;
+    // A link or search result inside a folded group opens it, and focuses once that has rendered.
+    if (folded && !unfolded.has(folded.title)) {
+      unfold(folded.title, true);
       return;
     }
-    const input = document.getElementById(`application-setting-${focusField}`);
-    input?.focus();
-    input?.scrollIntoView?.({ block: 'center' });
+    const control = document.getElementById(controlId(focusField));
+    control?.focus();
+    control?.scrollIntoView?.({ block: 'center' });
     clearFocusField();
-  }, [active, focusField, definitions, clearFocusField, focusAdvanced, advancedOpen]);
+  }, [active, focusField, content, clearFocusField, unfolded, unfold]);
 
+  const { shown } = countIn(settings, category);
+  const address = recoveryToken
+    ? undefined
+    : `${window.location.origin}/admin/settings?tab=${applicationCategoryTab(category)}`;
+  const advanced = content?.advanced ?? [];
+  const applying = new Set(settings.editor.fields.map(idOf));
+  const anyAdvanced = advanced.some(({ fields }) => fields.some((one) => applying.has(idOf(one))));
   return (
-    <section
-      id={id}
-      aria-labelledby={showHeading ? `${id}-heading` : undefined}
-      className={showHeading ? 'overflow-hidden rounded-xl border border-border' : undefined}
-      hidden={!active}
-    >
+    <section id={id} aria-labelledby={showHeading ? `${id}-heading` : undefined} hidden={!active}>
       {showHeading && (
-        <h3
-          id={`${id}-heading`}
-          className="border-b border-border bg-surface-muted px-4 py-3 text-sm font-semibold text-foreground sm:px-5"
-        >
+        <h3 id={`${id}-heading`} className="mb-5 text-lg font-semibold tracking-tight">
           {category}
         </h3>
       )}
-      <div className={showHeading ? 'px-4 sm:px-5' : undefined}>
-        <div className={showHeading ? 'mt-5' : undefined}>
-          {!definitions?.some((field) => isSettingVisible(field.key)) && (
-            <EmptyState className="py-4 text-sm">No settings on this page.</EmptyState>
-          )}
-          {organized.groups.map(({ title, fields }) => (
-            <ApplicationSettingGroup
+      {!shown && <EmptyState className="py-4 text-sm">No settings on this page.</EmptyState>}
+      {content?.groups.map(({ title, fields }) => (
+        <ApplicationSettingGroup
+          key={title}
+          title={title}
+          fields={fields}
+          settings={settings}
+          address={address}
+        />
+      ))}
+      {anyAdvanced && (
+        <div role="group" aria-labelledby={`${id}-advanced`} className={SETTING_GROUP}>
+          <div className={SETTING_GROUP_HEAD}>
+            <h4 id={`${id}-advanced`} className={SECTION_HEADING}>
+              Advanced
+            </h4>
+          </div>
+          {advanced.map(({ title, fields }) => (
+            <FoldedSettingGroup
               key={title}
               title={title}
               fields={fields}
               settings={settings}
+              address={address}
+              open={unfolded.has(title)}
+              onOpenChange={(open) => unfold(title, open)}
             />
           ))}
-          {organized.advanced.length > 0 && (
-            <div hidden={shownAdvanced === 0}>
-              <AdvancedSettings
-                count={shownAdvanced}
-                open={advancedOpen}
-                onOpenChange={setAdvancedOpen}
-                pending={advancedPending}
-              >
-                {organized.advanced.map(({ title, fields }) => (
-                  <ApplicationSettingGroup
-                    key={title}
-                    title={title}
-                    fields={fields}
-                    settings={settings}
-                    onPendingChange={reportPending}
-                  />
-                ))}
-              </AdvancedSettings>
-            </div>
-          )}
         </div>
-      </div>
+      )}
     </section>
+  );
+}
+
+/** The bar, the review and the question before leaving, once for all application settings. */
+export function ApplicationSettingsEditing({ settings }: { settings: ApplicationSettingsState }) {
+  const { loadError, snapshot, readAt, recoveryToken, busy, load, editor } = settings;
+  return (
+    <>
+      {loadError && snapshot && !recoveryToken && (
+        <AtFoot>
+          <RetryNotice
+            tone="warning"
+            className="pointer-events-auto mt-2 rounded-[10px] border border-border bg-surface-raised px-4 py-2 text-sm shadow-card"
+            message={`Could not refresh. Showing ${dateTime(new Date(readAt).toISOString(), { form: 'time' })}.`}
+            detail={loadError}
+            label="Try again"
+            busy={busy}
+            onRetry={() => void load()}
+          />
+        </AtFoot>
+      )}
+      <ValueEditing editor={editor} counts={COUNTS} />
+    </>
   );
 }
 
@@ -466,7 +496,7 @@ export default function ApplicationSettings(options: ApplicationSettingsOptions)
   return (
     <section className="ui-card mt-6 p-4 sm:p-6" aria-label="Application settings">
       <ApplicationSettingsHeader settings={settings} />
-      {settings.loading && !snapshot && (
+      {settings.loading && (
         <LoadingLine className={NOTICE}>Loading application settings…</LoadingLine>
       )}
       <ApplicationSettingsFeedback settings={settings} />
@@ -475,18 +505,21 @@ export default function ApplicationSettings(options: ApplicationSettingsOptions)
           <nav aria-label="Application setting categories" className="lg:self-start">
             <SectionList
               kind="pressed"
-              items={[...groups].map(([category, definitions]) => ({
-                value: category,
-                label: category,
-                count: definitions.filter((field) => settings.isSettingVisible(field.key)).length,
-                controls: `application-settings-category-${encodeURIComponent(category)}`,
-              }))}
+              items={[...groups.keys()].map((category) => {
+                const { shown, unsaved } = countIn(settings, category);
+                return {
+                  value: category,
+                  label: category,
+                  count: unsaved ? undefined : shown,
+                  unsaved,
+                  controls: `application-settings-category-${encodeURIComponent(category)}`,
+                };
+              })}
               current={currentCategory}
               onChange={settings.selectCategory}
             />
           </nav>
           <div className="min-w-0">
-            {/* Keep fields mounted so switching categories preserves unsaved edits. */}
             {[...groups.keys()].map((category) => (
               <ApplicationSettingsCategory
                 key={category}
@@ -495,6 +528,7 @@ export default function ApplicationSettings(options: ApplicationSettingsOptions)
                 active={currentCategory === category}
               />
             ))}
+            <ApplicationSettingsEditing settings={settings} />
           </div>
         </div>
       )}

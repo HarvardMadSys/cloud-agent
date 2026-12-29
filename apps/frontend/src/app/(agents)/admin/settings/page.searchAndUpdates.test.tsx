@@ -57,6 +57,7 @@ import {
   upgrades,
 } from './settingsTestFixtures';
 import { chooseOption, openSelect, optionNames } from '@/components/ui/__tests__/select';
+import { saveBar } from '@/components/features/admin/values/editingTestHelpers';
 import { applyChanges } from '@/test/reviewedSettings';
 import { deferred } from '@/test/deferred';
 import { followAddressBar } from '../searchParamsTestFixtures';
@@ -270,7 +271,7 @@ describe('settings search', () => {
     );
     await waitFor(() => expect(applicationName).toHaveFocus());
     expect(screen.getByRole('textbox', { name: 'Application name' })).toBe(applicationName);
-    expect(screen.getByRole('button', { name: 'Review Branding changes' })).toBeEnabled();
+    expect(saveBar()).toHaveTextContent('1 unsaved change');
     expect(getAgentAdminSettings).toHaveBeenCalledTimes(1);
   });
 
@@ -371,11 +372,9 @@ describe('settings search', () => {
     );
 
     const input = screen.getByLabelText('Future limit');
-    expect(input).toHaveTextContent('Read only');
+    expect(input).toHaveTextContent('10');
+    expect(input).toHaveAccessibleDescription('Set by the deployment');
     await waitFor(() => expect(input).toHaveFocus());
-    expect(
-      screen.getByRole('button', { name: 'Edit Future / category ✓ settings' }),
-    ).toBeDisabled();
     expect(screen.getByRole('tabpanel', { name: 'Future / category ✓' })).toBeVisible();
   });
 

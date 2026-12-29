@@ -9,6 +9,9 @@ import { getAgentAdminSettings, type AgentAdminSettings } from '@/lib/api/adminS
 
 import ApplicationSettings from './ApplicationSettings';
 import { unlinkSentence } from './IssuerChangeImpact';
+import { openReview } from '@/components/features/admin/values/editingTestHelpers';
+import { appQueryClient } from '@/lib/query/appQueryClient';
+import { deferred } from '@/test/deferred';
 import { expectReady } from '@/test/heldRequest';
 
 vi.mock('@/lib/api/adminSettings', () => ({
@@ -63,12 +66,10 @@ function counted(over: Partial<ProviderLinks>): ProviderLinks {
 }
 
 async function review(label: string, value: string): Promise<HTMLElement> {
-  await screen.findByRole('heading', { name: 'Sign-in provider' });
-  fireEvent.click(screen.getByRole('button', { name: 'Edit Sign-in provider settings' }));
-  fireEvent.change(screen.getByLabelText(label), { target: { value } });
-  fireEvent.click(screen.getByRole('button', { name: 'Review Sign-in provider changes' }));
-  return screen.getByRole('dialog', { name: 'Review changes' });
+  fireEvent.change(await screen.findByLabelText(label), { target: { value } });
+  return openReview();
 }
+const saveButton = (dialog: HTMLElement) => within(dialog).getByRole('button', { name: 'Save' });
 
 beforeEach(() => {
   window.history.replaceState(null, '', window.location.pathname);
@@ -104,68 +105,60 @@ describe('how many accounts an Issuer change unlinks', () => {
       'Unlinks 2 accounts. They all sign in only with the provider, so cannot sign in to link again.',
     );
   });
-  it('is counted at the saved issuer in the review of the change, with Apply held until it is', async () => {
-    let answer!: (value: ProviderLinks) => void;
-    links.mockReturnValue(new Promise((resolve) => (answer = resolve)));
+  it('is counted at the saved issuer in the review of the change, and Save waits for it', async () => {
+    const answer = deferred<ProviderLinks>();
+    links.mockReturnValue(answer.promise);
     render(<ApplicationSettings />);
     const dialog = await review('Issuer', 'https://login.example.edu');
-    expect(within(dialog).getByRole('status')).toHaveTextContent(
-      'Counting the accounts linked at the current issuer…',
-    );
-    const apply = within(dialog).getByRole('button', { name: 'Apply changes' });
-    expect(apply).toBeDisabled();
-    answer(counted({ accounts: 12, administrators: 3, includes_you: true }));
+    expect(within(dialog).getByRole('status')).toHaveTextContent('Counting accounts');
+    expect(saveButton(dialog)).toHaveAttribute('aria-disabled', 'true');
+    answer.resolve(counted({ accounts: 12, administrators: 3, includes_you: true }));
     expect(
       await within(dialog).findByText(
         'Unlinks 12 accounts, including 3 administrators (you are one).',
       ),
     ).toBeVisible();
-    expectReady(apply);
+    expectReady(saveButton(dialog));
     expect(links).toHaveBeenCalledExactlyOnceWith(ISSUER, expect.any(AbortSignal));
   });
-  it('says when the count failed, and leaves Apply to the administrator', async () => {
+  it('says when the count failed, and leaves Save to the administrator', async () => {
     links.mockRejectedValue(new Error('Service unavailable'));
     render(<ApplicationSettings />);
     const dialog = await review('Issuer', 'https://login.example.edu');
-    expect(within(dialog).getByRole('button', { name: 'Apply changes' })).toBeDisabled();
     expect(
       await within(dialog).findByText(
         'Could not count the accounts linked at the current issuer: Service unavailable',
       ),
     ).toBeVisible();
     // The administrator has been told the count is missing.
-    expectReady(within(dialog).getByRole('button', { name: 'Apply changes' }));
+    expectReady(saveButton(dialog));
   });
   it('counts again when the review is opened again', async () => {
     links.mockResolvedValue(counted({ accounts: 2 }));
     render(<ApplicationSettings />);
     let dialog = await review('Issuer', 'https://login.example.edu');
     expect(await within(dialog).findByText('Unlinks 2 accounts.')).toBeVisible();
-    fireEvent.click(within(dialog).getByRole('button', { name: 'Back to editing' }));
-    let answer!: (value: ProviderLinks) => void;
-    links.mockReturnValue(new Promise((resolve) => (answer = resolve)));
-    fireEvent.click(screen.getByRole('button', { name: 'Review Sign-in provider changes' }));
-    dialog = screen.getByRole('dialog', { name: 'Review changes' });
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Cancel' }));
+    const answer = deferred<ProviderLinks>();
+    links.mockReturnValue(answer.promise);
+    dialog = await openReview();
     expect(links).toHaveBeenCalledTimes(2);
-    expect(within(dialog).getByRole('button', { name: 'Apply changes' })).toBeDisabled();
-    answer(counted({ accounts: 3 }));
+    expect(saveButton(dialog)).toHaveAttribute('aria-disabled', 'true');
+    answer.resolve(counted({ accounts: 3 }));
     expect(await within(dialog).findByText('Unlinks 3 accounts.')).toBeVisible();
-    expectReady(within(dialog).getByRole('button', { name: 'Apply changes' }));
+    expectReady(saveButton(dialog));
   });
-  it('is not counted for another setting, a cleared Issuer, or one set for the first time', async () => {
+  it('is not counted for another setting, or an issuer set for the first time', async () => {
     render(<ApplicationSettings />);
     let dialog = await review('Client ID', 'another-client');
     expect(within(dialog).queryByRole('status')).not.toBeInTheDocument();
     cleanup();
-    render(<ApplicationSettings />);
-    dialog = await review('Issuer', '');
-    expect(within(dialog).queryByRole('status')).not.toBeInTheDocument();
-    cleanup();
+    appQueryClient.clear();
     read.mockResolvedValue(provider(''));
     render(<ApplicationSettings />);
     dialog = await review('Issuer', ISSUER);
     expect(within(dialog).queryByRole('status')).not.toBeInTheDocument();
-    expectReady(within(dialog).getByRole('button', { name: 'Apply changes' }));
+    expectReady(saveButton(dialog));
     expect(links).not.toHaveBeenCalled();
   });
 });

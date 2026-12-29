@@ -1,10 +1,10 @@
 'use client';
 // A sign-in provider link is stored as the issuer and the subject together, so changing the Issuer
 // setting leaves every link made at the old one matching nothing. The review of that change counts
-// those accounts, and Apply waits for the count.
-import { useEffect, useState } from 'react';
+// those accounts, and Save waits for the count.
+import { useEffect, useRef, useState, type ComponentProps } from 'react';
 
-import type { AdminSettingValue } from '@/lib/api/adminSettings';
+import type { ConsequenceCount } from '@/components/features/admin/values/ValueReview';
 import { getProviderLinks, type ProviderLinks } from '@/lib/api/accountAdmin';
 import { getErrorMessage } from '@/lib/utils/errors';
 import { countOf } from '../shared';
@@ -32,34 +32,16 @@ export function unlinkSentence(links: ProviderLinks): string {
   return sentence;
 }
 
-/**
- * The saved issuer whose links this change unlinks, or null. Clearing the Issuer only turns
- * provider sign-in off: its links match again once it is set back.
- */
-export function unlinkedIssuer(
-  key: string,
-  current: AdminSettingValue,
-  next: AdminSettingValue,
-): string | null {
-  if (key !== ISSUER_KEY) return null;
-  const issuer = typeof current === 'string' ? current.trim() : '';
-  const replacement = typeof next === 'string' ? next.trim() : '';
-  return issuer !== '' && replacement !== '' && issuer !== replacement ? issuer : null;
-}
-
-export interface IssuerLinks {
-  links: ProviderLinks | null;
-  error: string | null;
-  /** The review holds Apply until the count is in. */
-  counting: boolean;
-}
-
-/** Counts the accounts linked at `issuer`; nothing when it is null. */
-export function useProviderLinks(issuer: string | null): IssuerLinks {
+/** Counts the accounts linked at the issuer that `change` leaves, and says what becomes of them. */
+export function IssuerConsequence({ change, after, onCounted }: ComponentProps<ConsequenceCount>) {
+  const issuer = String(change.from).trim();
+  const unlinks = issuer !== String(after).trim();
   const [links, setLinks] = useState<ProviderLinks | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const counted = useRef(onCounted);
+  counted.current = onCounted;
   useEffect(() => {
-    if (issuer === null) return;
+    if (!unlinks) return undefined;
     const controller = new AbortController();
     setLinks(null);
     setError(null);
@@ -69,16 +51,18 @@ export function useProviderLinks(issuer: string | null): IssuerLinks {
         if (!controller.signal.aborted) setError(getErrorMessage(cause));
       });
     return () => controller.abort();
-  }, [issuer]);
-  return { links, error, counting: issuer !== null && !links && !error };
-}
-
-export function IssuerChangeImpact({ links, error }: IssuerLinks) {
+  }, [issuer, unlinks]);
+  const counting = unlinks && !links && !error;
+  useEffect(() => {
+    if (!counting) counted.current();
+  }, [counting]);
   const text = error
     ? `Could not count the accounts linked at the current issuer: ${error}`
     : links
       ? unlinkSentence(links)
-      : 'Counting the accounts linked at the current issuer…';
+      : counting
+        ? 'Counting accounts'
+        : 'The issuer stays the same, so no account is unlinked.';
   // The note is a warning; only a count of accounts it unlinks keeps that colour.
   return (
     <span role="status" className={links && links.accounts > 0 ? undefined : 'text-secondary'}>
