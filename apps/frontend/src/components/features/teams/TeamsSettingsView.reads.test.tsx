@@ -1,0 +1,229 @@
+// @vitest-environment jsdom
+import '@testing-library/jest-dom/vitest';
+import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { afterEach, beforeEach, expect, it, vi } from 'vitest';
+import { clearAccountResources } from '@/components/features/profile/accountResource';
+import {
+  createTeam,
+  decideJoinRequest,
+  listInvitations,
+  listJoinRequests,
+  listMembers,
+  listOwnJoinRequests,
+  listTeams,
+  transferOwnership,
+  type Team,
+  type TeamJoinRequest,
+  type TeamMember,
+} from '@/lib/api/teams';
+import { APIError } from '@/lib/utils/errors';
+import { expectReady, expectWaiting, held, press } from '@/test/heldRequest';
+import { TeamsSettingsView } from './TeamsSettingsView';
+
+const session = vi.hoisted(() => ({ account: 'alice' }));
+vi.mock('@/components/providers/AuthProvider', () => ({
+  useAuth: () => ({ state: { user: { id: session.account } } }),
+  useSignedInAccount: () => session.account,
+}));
+vi.mock('@/lib/api/teams', async (original) => ({
+  ...(await original<object>()),
+  listTeams: vi.fn(),
+  listOwnJoinRequests: vi.fn(),
+  listMembers: vi.fn(),
+  listInvitations: vi.fn(),
+  listJoinRequests: vi.fn(),
+  createTeam: vi.fn(),
+  decideJoinRequest: vi.fn(),
+  transferOwnership: vi.fn(),
+}));
+
+const TIME = '2026-10-15T00:00:00Z';
+const team = (name: string, changes: Partial<Team> = {}): Team => ({
+  id: name,
+  name,
+  role: 'owner',
+  revision: 1,
+  member_count: 1,
+  owner_user_id: 'alice',
+  created_at: TIME,
+  ...changes,
+});
+const member = (name: string, changes: Partial<TeamMember> = {}): TeamMember => ({
+  user_id: name,
+  display_name: name,
+  email: '',
+  avatar_data_url: 'data:image/svg+xml,<svg/>',
+  role: 'member',
+  joined_at: TIME,
+  you: false,
+  ...changes,
+});
+const alice = member('Alice', { role: 'owner', you: true });
+const asks: TeamJoinRequest = {
+  ...member('Bob'),
+  id: 'request-1',
+  state: 'pending',
+  created_at: TIME,
+  expires_at: TIME,
+};
+const offline = new Error('offline');
+
+/** The next read of the teams, or of a team's members, to be answered when the test chooses. */
+function nextTeams() {
+  const read = held<Team[]>();
+  vi.mocked(listTeams).mockReturnValueOnce(read.promise);
+  return read;
+}
+function nextMembers() {
+  const read = held<TeamMember[]>();
+  vi.mocked(listMembers).mockReturnValueOnce(read.promise);
+  return read;
+}
+
+const row = (name: string) => screen.queryByRole('button', { name: new RegExp(`^${name}`) });
+const members = () => screen.queryByRole('region', { name: 'Members' });
+const retry = () => screen.getByRole('button', { name: 'Retry' });
+async function opened() {
+  const view = render(<TeamsSettingsView />);
+  await screen.findByRole('region', { name: 'Members' });
+  return view;
+}
+
+beforeEach(() => {
+  clearAccountResources();
+  session.account = 'alice';
+  vi.mocked(listTeams).mockResolvedValue([team('Platform')]);
+  vi.mocked(listOwnJoinRequests).mockResolvedValue([]);
+  vi.mocked(listMembers).mockResolvedValue([alice]);
+  vi.mocked(listInvitations).mockResolvedValue([]);
+  vi.mocked(listJoinRequests).mockResolvedValue([]);
+});
+afterEach(() => {
+  cleanup();
+  vi.resetAllMocks();
+});
+
+it('says that the first read failed, and Retry holds focus until the heading takes it', async () => {
+  const first = nextTeams();
+  render(<TeamsSettingsView />);
+  expect(screen.getByText('Loading…')).toBeInTheDocument();
+  await first.refuse(offline);
+  expect(screen.getByRole('alert')).toHaveTextContent('Teams could not be loaded.');
+  expect(screen.queryByText('Loading…')).toBeNull();
+
+  const second = nextTeams();
+  const button = retry();
+  press(button);
+  expectWaiting(button, listTeams, 2);
+  await second.refuse(offline);
+  expectReady(button);
+  expect(button).toHaveFocus();
+
+  const third = nextTeams();
+  press(button);
+  await third.answer([team('Platform'), team('Data')]);
+  expect(screen.queryByRole('alert')).toBeNull();
+  expect(screen.getByRole('heading', { name: 'Teams' })).toHaveFocus();
+  expect(row('Data')).toBeInTheDocument();
+});
+
+it('gives focus to the team once Retry has read its details', async () => {
+  vi.mocked(listMembers).mockRejectedValueOnce(offline);
+  render(<TeamsSettingsView />);
+  await screen.findByRole('alert');
+  const read = nextMembers();
+  press(retry());
+  await read.answer([alice]);
+  expect(members()).toHaveTextContent('Alice');
+  expect(row('Platform')).toHaveFocus();
+});
+
+it('drops the teams from before one was created when they cannot be read again', async () => {
+  const view = await opened();
+  vi.mocked(createTeam).mockResolvedValue(team('Data'));
+  const read = nextTeams();
+  press(screen.getByRole('button', { name: 'New team' }));
+  // The new team's name comes first on the page, above that of the open one.
+  const [name] = screen.getAllByRole('textbox', { name: 'Team name' });
+  fireEvent.change(name, { target: { value: 'Data' } });
+  fireEvent.submit(name.closest('form')!);
+  await waitFor(() => expect(listTeams).toHaveBeenCalledTimes(2));
+  expect(row('Platform')).toBeInTheDocument();
+  await read.refuse(offline);
+  expect(row('Platform')).toBeNull();
+
+  // Nor do they come back while Retry reads, or on the next visit.
+  nextTeams();
+  press(retry());
+  expect(row('Platform')).toBeNull();
+  view.unmount();
+  nextTeams();
+  render(<TeamsSettingsView />);
+  expect(row('Platform')).toBeNull();
+  expect(screen.getByText('Loading…')).toBeInTheDocument();
+});
+
+it('shows the details read after a change, not the read that was out before it', async () => {
+  vi.mocked(listJoinRequests).mockResolvedValue([asks]);
+  (await opened()).unmount();
+  const before = nextMembers();
+  const after = held<TeamMember[]>();
+  vi.mocked(listMembers).mockReturnValue(after.promise);
+  vi.mocked(decideJoinRequest).mockResolvedValue(undefined as never);
+  render(<TeamsSettingsView />);
+  fireEvent.click(screen.getByRole('button', { name: 'Approve' }));
+  await waitFor(() => expect(vi.mocked(listMembers).mock.calls.length).toBeGreaterThan(2));
+  await before.answer([alice]);
+  vi.mocked(listJoinRequests).mockResolvedValue([]);
+  expect(members()).not.toHaveTextContent('Bob');
+  await after.answer([alice, member('Bob')]);
+  expect(members()).toHaveTextContent('Bob');
+});
+
+it('shows the members as they were until a team handed over is read as a member', async () => {
+  vi.mocked(listMembers).mockResolvedValue([alice, member('Bob')]);
+  await opened();
+  vi.mocked(transferOwnership).mockResolvedValue({} as never);
+  vi.mocked(listTeams).mockResolvedValue([team('Platform', { role: 'member' })]);
+  const read = nextMembers();
+  fireEvent.click(screen.getByRole('button', { name: 'More actions for Bob' }));
+  fireEvent.click(screen.getByRole('menuitem', { name: 'Make owner' }));
+  const confirm = await screen.findByRole('alertdialog');
+  fireEvent.click(within(confirm).getByRole('button', { name: 'Make owner' }));
+  await screen.findByRole('button', { name: 'Leave team' });
+  expect(members()).toHaveTextContent('Bob');
+  await read.refuse(offline);
+  expect(members()).toBeNull();
+  expect(screen.getByRole('alert')).toHaveTextContent('Teams could not be loaded.');
+});
+
+it('reads the list again once for each refusal to read a team', async () => {
+  vi.mocked(listMembers).mockRejectedValue(new APIError('forbidden', 'Not a member.', 403));
+  const [first, second] = [nextTeams(), nextTeams()];
+  render(<TeamsSettingsView />);
+  await first.answer([team('Platform')]);
+  await waitFor(() => expect(listTeams).toHaveBeenCalledTimes(2));
+  await second.answer([]);
+  expect(row('Platform')).toBeNull();
+  expect(listTeams).toHaveBeenCalledTimes(2);
+});
+
+it('shows no team of an account once another has signed in', async () => {
+  const view = await opened();
+  session.account = 'bob';
+  nextTeams();
+  view.rerender(<TeamsSettingsView />);
+  expect(row('Platform')).toBeNull();
+  expect(screen.getByText('Loading…')).toBeInTheDocument();
+});
+
+it('keeps the sole team closed when the read behind it answers, and opens it after a Retry', async () => {
+  (await opened()).unmount();
+  const behind = nextTeams();
+  render(<TeamsSettingsView />);
+  fireEvent.click(row('Platform')!);
+  await behind.refuse(offline);
+  expect(row('Platform')).toHaveAttribute('aria-expanded', 'false');
+  press(retry());
+  await waitFor(() => expect(row('Platform')).toHaveAttribute('aria-expanded', 'true'));
+});
