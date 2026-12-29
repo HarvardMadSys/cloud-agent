@@ -309,7 +309,7 @@ test.describe('beside the task list at 1,100px', () => {
           drawn: text.top < box.bottom && text.width > 0,
         };
       });
-    expect(await email()).toEqual({ sizes: ['12px', '12px'], drawn: false });
+    expect(await email()).toEqual({ sizes: ['14px', '12px'], drawn: false });
     await link.focus();
     await expect(page.getByRole('group', { name: 'About Ada Lovelace' })).toContainText(
       'ada@example.com',

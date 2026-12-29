@@ -162,7 +162,7 @@ export const TURN_COLUMNS: ListColumn<AdminRun>[] = [
     key: 'agent',
     label: 'Agent',
     folds: 'phone',
-    width: 'w-[14%] list-narrow:w-[15%]',
+    width: 'w-[14%] list-narrow:w-[17%]',
     bones: ['w-20', 'w-16'],
     cell: (run) => <Agent runtime={run.runtime} model={run.model} />,
   },
