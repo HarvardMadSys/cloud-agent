@@ -251,7 +251,7 @@ async def test_an_attempts_spans_have_what_was_measured_and_leave_out_what_was_n
                 "name": "tiny",
                 "parent": 1,
                 "agent": None,
-                "state": "left",
+                "state": "open",
                 "started_at": None,
                 "duration_ms": None,
                 "clock": "exact",
