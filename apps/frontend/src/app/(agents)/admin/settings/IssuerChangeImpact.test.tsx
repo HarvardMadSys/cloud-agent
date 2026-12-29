@@ -23,7 +23,10 @@ vi.mock('@/lib/api/adminConfiguration', async (original) => ({
 vi.mock('@/lib/api/adminSettings', () => ({
   getAgentAdminSettings: () => Promise.reject(new Error('not part of this test')),
 }));
-vi.mock('@/lib/api/accountAdmin', () => ({ getProviderLinks: vi.fn() }));
+vi.mock('@/lib/api/accountAdmin', async (original) => ({
+  ...(await original<typeof import('@/lib/api/accountAdmin')>()),
+  getProviderLinks: vi.fn(),
+}));
 
 const links = vi.mocked(getProviderLinks);
 

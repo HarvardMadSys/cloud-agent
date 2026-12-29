@@ -26,7 +26,7 @@ type NodeType = CloudLabPreferredNodesSnapshot['nodes'][number];
 /** The settings' own read says so. */
 const ignoreDenied = () => {};
 const keyOf = ({ site, node_type }: NodeType) => `${site}:${node_type}`;
-const EMPTY = <p>No node type is worth asking for now.</p>;
+const EMPTY = <p>No node type fits these limits.</p>;
 
 function useColumns(chosen: readonly string[], onChange: (chosen: string[]) => void) {
   return useMemo<ListColumn<NodeType>[]>(() => {

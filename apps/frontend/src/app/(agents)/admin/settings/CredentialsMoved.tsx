@@ -5,12 +5,15 @@
 import { useEffect, useRef, useState } from 'react';
 
 import type { ConsequenceCount } from '@/components/features/admin/values/ValueReview';
-import { countGitHubTokens } from '@/lib/api/accountAdmin';
-import { getComputeConnections } from '@/lib/api/compute';
+import { useSignedInAccount } from '@/components/providers/AuthProvider';
 import { getErrorMessage } from '@/lib/utils/errors';
 
+import { computeConnections } from '../reads/servers';
+import { gitHubTokenUsers } from '../reads/settings';
+
 interface Credentials {
-  count: (signal: AbortSignal) => Promise<number>;
+  /** Reads it now: one that was kept may be from before the last account. */
+  count: (account: string | undefined) => Promise<number>;
   /** Whose they are, for the time before the count and for one that fails. */
   what: string;
   says: (count: number) => string;
@@ -18,25 +21,28 @@ interface Credentials {
 
 function credentialsMoved({ count, what, says }: Credentials): ConsequenceCount {
   return function CredentialsMoved({ onCounted }) {
+    const account = useSignedInAccount();
     const [answer, setAnswer] = useState<{ count: number } | { error: string }>();
     const counted = useRef(onCounted);
     useEffect(() => {
       counted.current = onCounted;
     });
     useEffect(() => {
-      const controller = new AbortController();
-      count(controller.signal)
+      let gone = false;
+      count(account)
         .then(
           (count) => ({ count }),
           (cause: unknown) => ({ error: getErrorMessage(cause) }),
         )
         .then((next) => {
-          if (controller.signal.aborted) return;
+          if (gone) return;
           setAnswer(next);
           counted.current();
         });
-      return () => controller.abort();
-    }, []);
+      return () => {
+        gone = true;
+      };
+    }, [account]);
     const found = answer && 'count' in answer ? answer.count : null;
     let text = `Counting ${what}`;
     if (answer && 'error' in answer) text = `Could not count ${what}: ${answer.error}`;
@@ -51,8 +57,8 @@ function credentialsMoved({ count, what, says }: Credentials): ConsequenceCount 
 }
 
 export const CloudLabAccountsMoved = credentialsMoved({
-  count: async (signal) => {
-    const { connections } = await getComputeConnections(signal);
+  count: async (account) => {
+    const { connections } = await computeConnections.reread(account);
     return connections.filter(({ provider_id }) => provider_id === 'cloudlab').length;
   },
   what: 'the CloudLab accounts whose credentials go to this address',
@@ -65,7 +71,7 @@ export const CloudLabAccountsMoved = credentialsMoved({
 });
 
 export const GitHubTokensMoved = credentialsMoved({
-  count: countGitHubTokens,
+  count: gitHubTokenUsers.reread,
   what: 'the users whose GitHub tokens go to this address',
   says: (count) => {
     if (!count) return 'No user has a GitHub token saved, so none goes to this address.';

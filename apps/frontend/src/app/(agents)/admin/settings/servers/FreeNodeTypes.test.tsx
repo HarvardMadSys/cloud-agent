@@ -118,7 +118,7 @@ describe('FreeNodeTypes', () => {
     expect(screen.getByText('CloudLab did not answer')).toBeInTheDocument();
     read.mockResolvedValue(answer([]));
     fireEvent.click(screen.getByRole('button', { name: 'Try again' }));
-    await screen.findByText('No node type is worth asking for now.');
+    await screen.findByText('No node type fits these limits.');
   });
 
   it('closes with Done', async () => {

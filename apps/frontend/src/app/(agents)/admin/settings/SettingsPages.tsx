@@ -40,8 +40,8 @@ import { AdminRequired, dateTime } from '../shared';
 import { AllSettings } from './AllSettings';
 import { rollout, rolloutOf, type ServerChoices, type Subject } from './catalogue';
 import ComputeSettings from './ComputeSettings';
+import { COUNTS } from './counts';
 import { GitHubAppRow } from './GitHubAppRow';
-import { IssuerConsequence } from './IssuerChangeImpact';
 import { ListChips } from './ListChips';
 import { LastSaved } from './RecentChanges';
 import { found, foundInWords, SettingResults } from './SettingResults';
@@ -60,8 +60,6 @@ import { useTests } from './TestButtons';
 import { useConfiguration, type ConfigurationState } from './useConfiguration';
 import { useFindShortcut, useSearch } from './useSearch';
 import { useServerChoices } from './useServerChoices';
-
-const COUNTS = { provider_links: IssuerConsequence };
 
 type Listed = (typeof EXPECTED_SUBJECTS)[number];
 

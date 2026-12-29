@@ -4,20 +4,22 @@ import '@testing-library/jest-dom/vitest';
 import { cleanup, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
-import { countGitHubTokens } from '@/lib/api/accountAdmin';
+import { getGitHubTokenUsers } from '@/lib/api/accountAdmin';
 import { getComputeConnections } from '@/lib/api/compute';
 import { deferred } from '@/test/deferred';
 
+import { emptyAdminAnswers } from '../adminKept';
 import { connections } from '../hosts/computeTestFixtures';
 import { CloudLabAccountsMoved, GitHubTokensMoved } from './CredentialsMoved';
 
-vi.mock('@/lib/api/accountAdmin', () => ({ countGitHubTokens: vi.fn() }));
+vi.mock('@/lib/api/accountAdmin', () => ({ getGitHubTokenUsers: vi.fn() }));
 vi.mock('@/lib/api/compute', async (original) => ({
   ...(await original<typeof import('@/lib/api/compute')>()),
   getComputeConnections: vi.fn(),
 }));
 afterEach(() => {
   cleanup();
+  emptyAdminAnswers();
   vi.resetAllMocks();
 });
 
@@ -71,7 +73,7 @@ describe('CredentialsMoved', () => {
   it('holds Save until the users with a GitHub token are counted', async () => {
     const onCounted = vi.fn();
     const answer = deferred<number>();
-    vi.mocked(countGitHubTokens).mockReturnValue(answer.promise);
+    vi.mocked(getGitHubTokenUsers).mockReturnValue(answer.promise);
     render(<GitHubTokensMoved {...props} onCounted={onCounted} />);
     expect(said()).toHaveTextContent('Counting the users whose GitHub tokens go to this address');
     expect(onCounted).not.toHaveBeenCalled();
@@ -84,7 +86,7 @@ describe('CredentialsMoved', () => {
 
   it('says that it could not count, and lets the change be saved', async () => {
     const onCounted = vi.fn();
-    vi.mocked(countGitHubTokens).mockRejectedValue(new Error('no answer'));
+    vi.mocked(getGitHubTokenUsers).mockRejectedValue(new Error('no answer'));
     render(<GitHubTokensMoved {...props} onCounted={onCounted} />);
     await waitFor(() =>
       expect(said()).toHaveTextContent(
