@@ -127,6 +127,7 @@ function Details({
           </Fact>
         ) : null}
         <Fact label="On">
+          {entry.target_label ? <span className="block">{entry.target_label}</span> : null}
           <span className={CODE}>
             {type} {id}
           </span>
