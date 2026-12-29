@@ -401,9 +401,8 @@ gh attestation verify oci://ghcr.io/harvardmadsys/cloud-agent-sandbox@sha256:<di
 ```
 
 Automatic setup needs a control-plane image built with its full release revision, plus the compute
-encryption key and the host and worker signing key, which a new deployment generates. The page shows
-what is missing, with the way to it; deploy an image built with its release revision, or use manual
-setup.
+encryption key and the server signing key, which a new deployment generates. The page shows what is
+missing, with the way to it; deploy an image built with its release revision, or use manual setup.
 
 ### Manual setup
 
@@ -615,8 +614,8 @@ plane creates from the Cloud Agent profile:
    as a **project-private** CloudLab profile and set its project and name as
    the server template. Its node, image and data-disk parameters replace
    `small-lan`'s `phystype`, `osImage`, `dataMount` and `dataSize`.
-2. Provide a public HTTPS control-plane address as **Public API URL**
-   (**Admin → Settings → General**) or **Compute node registration URL**
+2. Provide a public HTTPS control-plane address as **API address**
+   (**Admin → Settings → General**) or **Registration address**
    (**Admin → Settings → Compute**, under Advanced in **Managed servers**),
    initially
    `AGENT_PUBLIC_API_URL` or `AGENT_COMPUTE_REGISTRATION_URL`.
@@ -649,8 +648,8 @@ configured.
 The image includes `openssh-client`; the control plane gets no Docker socket or
 root. Existing-SSH deployments need no endpoint.
 
-CloudLab has no default endpoint. Set the **CloudLab API URL** setting (or `AGENT_CLOUDLAB_API_URL`)
-to the production HTTPS Portal API, `https://boss.emulab.net:43794`, as CloudLab's [portal-api
+CloudLab has no default endpoint. Set the **API address** setting of CloudLab (or
+`AGENT_CLOUDLAB_API_URL`) to the production HTTPS Portal API, `https://boss.emulab.net:43794`, as CloudLab's [portal-api
 README](https://gitlab.flux.utah.edu/emulab/portal-api) gives it, then choose **Check** in the
 CloudLab account's menu on the **Cloud accounts** page. The portal's web address, `www.cloudlab.us`,
 does not serve the API: its port 43794 is filtered, so a URL naming it waits out the 60-second
@@ -914,11 +913,11 @@ other operations go on meanwhile, unless this one still has an unanswered
 request at the provider. At the sixth such error, each less than an hour after
 the one before, it ends as `blocked` for you to retry; a read goes on instead,
 because it holds nothing back. A failed read of a server is also repeated sooner:
-no wait is longer than **Compute observation interval**, so that the server takes
-new sandboxes again within that time once its provider answers. A renewal that was
-sent and waits to see its effect is repeated as often, because no other read of the
-server runs meanwhile. Only when the provider limits requests do these waits grow to
-10 minutes as well. An acquisition whose create request is not settled
+no wait is longer than the time in **Read cloud leases every**, so that the server
+takes new sandboxes again within that time once its provider answers. A renewal that
+was sent and waits to see its effect is repeated as often, because no other read of
+the server runs meanwhile. Only when the provider limits requests do these waits
+grow to 10 minutes as well. An acquisition whose create request is not settled
 ends as `unknown` at the first such error, because its resource may exist. An
 `unknown` operation holds back every other operation of its server, reads and
 renewals included, until you retry or resolve it.
@@ -963,7 +962,7 @@ log has the type of an internal error under `compute_operation_failed`.
 
 | Result | Recovery |
 | --- | --- |
-| CloudLab could not be reached | The message names the endpoint and the reason. An unresolved name, a refused connection or a 60-second connect timeout points at the **CloudLab API URL** (`https://boss.emulab.net:43794`) or a firewall in between; a reset connection usually means a proxy; a failed TLS handshake means the URL names a port that is not HTTPS. An expired certificate is CloudLab's to replace; report it. The operation retries after 30 seconds, then waits twice as long after each further failure, up to 10 minutes, or up to **Compute observation interval** for a read of a server; **Check** on the account (`POST /admin/agent/compute-connections/{connection_id}/validate`) checks at once. |
+| CloudLab could not be reached | The message names the endpoint and the reason. An unresolved name, a refused connection or a 60-second connect timeout points at the CloudLab **API address** (`https://boss.emulab.net:43794`) or a firewall in between; a reset connection usually means a proxy; a failed TLS handshake means the URL names a port that is not HTTPS. An expired certificate is CloudLab's to replace; report it. The operation retries after 30 seconds, then waits twice as long after each further failure, up to 10 minutes, or up to the time in **Read cloud leases every** for a read of a server; **Check** on the account (`POST /admin/agent/compute-connections/{connection_id}/validate`) checks at once. |
 | CloudLab rejected the API token | CloudLab answers `401` for a revoked token and for one whose CloudLab user was removed or deactivated; the second says that CloudLab no longer has the token's user, although the token has not expired. The operation is `blocked` and the account is marked `rejected`, which renaming it does not clear. Until the account works again it is refused for new and imported servers, its servers say so, their renewals and node replacements wait, and they are read only hourly, near the end of their lease after at most half the time left, but no more often than every 5 minutes. A refusal that has passed is cleared by a read that CloudLab answers or, for an account without servers, by pressing **Check**. Otherwise, sign in to CloudLab as an active user, create a Portal API token, and save it with **Edit** on the **Cloud accounts** page, which checks the account and its servers again. |
 | SSH key or identity refused | Fix the machine or key, update the connection and retry the same operation. Host-key checks stay on. |
 | Cloud create unanswered, no UUID saved | On CloudLab the operation waits (`create_unconfirmed`) and reads the project's experiments. The one with the server's name, profile and SSH key, created after the server was added, is adopted. If none has appeared 15 minutes after the create was sent, it is sent again under the same name, which CloudLab refuses while an experiment holds it, so a late create can never make a second one. Two such experiments, one that appears only after the create was sent again (its node holds an older registration token), a missing create sent within an hour of a node type being skipped (its name carries the type, so one sent again could carry another), or a create under an experiment name set in the server's configuration (only a name made from the server's ID proves ownership) stop the operation as `unknown`; other providers stop as `unknown` at once. For an `unknown` one, find the experiment in the account and project and resolve it explicitly. If the portal has none, **Nothing was created** cancels the operation for good, and the server can be removed once a queued `discard` has freed what the acquisition had set aside, normally within seconds. That is your statement, not checked with the provider, so check the portal first. It is refused once anything names an experiment: a registered node, a saved UUID, node or Host, or a provider diagnostic. Autoscaled acquisitions cancel on their own. |
@@ -1152,7 +1151,7 @@ credential. It does not rebuild context from transcripts. Before enabling it:
    renewal reason and hardware types in order. The defaults are a **180-minute
    replacement lead time** and a **7-day maximum node age**. Saving the policy
    does not start a move.
-4. Set **Alert webhook URL** under **Admin → Settings → Operations** (initially
+4. Set **Webhook** under **Admin → Settings → Operations** (initially
    `AGENT_ALERT_WEBHOOK_URL`) for external alerts; without it, events stay in
    the logs and operation status.
 

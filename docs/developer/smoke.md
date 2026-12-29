@@ -42,7 +42,7 @@ plane generates its other keys into its settings
 from the database, or saved connections and settings cannot be decrypted.
 
 - [ ] Confirm the site address in first-run setup (`/setup/administrator`), or
-      set **Web app URL** and **Public API URL** under Admin → Settings →
+      set **Web address** and **API address** under Admin → Settings →
       General. The
       app is served at the root of its hostname, with the API at `/api`.
 - [ ] Add the host with Admin → Servers → **Add server**, which writes its

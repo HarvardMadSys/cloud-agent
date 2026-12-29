@@ -123,7 +123,7 @@ def _github_ready() -> str:
         raise Refused(
             "invalid",
             "github_app_manifest_unavailable",
-            "Set the Web app URL first: GitHub sends you and every user back to it.",
+            "Set the web address first: GitHub sends you and every user back to it.",
         )
     if settings.text_setting("github_api_url").strip().rstrip("/") != GITHUB_API:
         raise Refused(

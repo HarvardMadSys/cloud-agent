@@ -11,7 +11,7 @@ export function NoSecretStore() {
     <Callout as="p" role="alert" className="text-sm leading-6">
       Nothing can be added before the{' '}
       <Link href={ENCRYPTION_KEY} className={TEXT_LINK}>
-        compute credential encryption key
+        server credential key
       </Link>{' '}
       is set.
     </Callout>

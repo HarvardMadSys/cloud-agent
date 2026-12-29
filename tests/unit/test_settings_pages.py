@@ -15,8 +15,9 @@ from tests.support.services import use_services
 from cloud_agent import settings
 from cloud_agent.app import create_app
 from cloud_agent.setting_definition import Setting, SettingGroup
+from cloud_agent.settings import SettingsEncryptionError
 from cloud_agent.settings_pages import SETTINGS_PAGES
-from cloud_agent_shared.host_settings import HOST_SETTINGS
+from cloud_agent_shared.host_settings import HOST_SETTINGS, validate_admin_change
 
 REPO = Path(__file__).resolve().parents[2]
 BACKEND = REPO / "apps/backend"
@@ -176,6 +177,62 @@ def test_the_words_of_a_setting_fit_its_kind() -> None:
                 assert setting.validate(consequence.to) == consequence.to
         if isinstance(setting, Setting) and (setting.comma_separated or setting.multiline):
             assert setting.kind == "string" and not setting.choices and not setting.secret
+
+
+def test_a_name_says_no_unit_and_an_old_one_finds_its_setting() -> None:
+    placed = [
+        setting for page in SETTINGS_PAGES for group in page.groups for setting in group.settings
+    ]
+    names = {setting.label.lower() for setting in placed}
+    for setting in placed:
+        assert not setting.label.endswith(")"), f"{setting.key}: give it a unit instead"
+        # A search for the old name must open this setting, not one that is called so now.
+        assert setting.former_label.lower() not in names, setting.key
+
+
+def _refusals_at_first_start(monkeypatch: pytest.MonkeyPatch) -> list[tuple[str, str]]:
+    """What stops a first start for each environment variable, with that variable."""
+    texts = []
+    for setting in settings.SETTINGS:
+        if not setting.env or setting.key == "log_format":  # Any other format is read as text.
+            continue
+        # Too long for every text, and no number, switch or choice; then too short for a key.
+        for value in ("x" * 200_000, "x") if setting.minimum_bytes else ("x" * 200_000,):
+            with monkeypatch.context() as patched:
+                patched.setenv(setting.env, value)
+                with pytest.raises(ValueError) as refused:
+                    settings.initial_settings()
+            texts.append((setting.env, str(refused.value)))
+    return texts
+
+
+def _refusals_of_saved_values() -> list[tuple[str, str]]:
+    """What is said of each setting's value that cannot be used or saved, with its key."""
+    texts = []
+    for setting in settings.SETTINGS:
+        problems: list[str] = []
+        settings._decode({setting.key: []}, problems)
+        texts += [(setting.key, problem) for problem in problems]
+        for unreadable in ("as entered", {"ciphertext": "not one"}) if setting.secret else ():
+            with pytest.raises((ValueError, SettingsEncryptionError)) as refused:
+                settings._decode({setting.key: unreadable}, [])
+            texts.append((setting.key, str(refused.value)))
+    for host_setting in HOST_SETTINGS:
+        with pytest.raises(ValueError) as refused:
+            validate_admin_change({host_setting.key: -1})
+        texts.append((host_setting.key, str(refused.value)))
+    return texts
+
+
+def test_a_refusal_says_which_setting_it_is_about(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Names repeat: GitHub's, GitLab's and an own provider's each have an OAuth client secret."""
+    monkeypatch.setenv("AGENT_SETTINGS_ENCRYPTION_KEY", "k" * 40)
+    texts = [*_refusals_at_first_start(monkeypatch), *_refusals_of_saved_values()]
+    assert {name for name, _ in texts} >= {setting.key for setting in PLACED} | {
+        setting.env for setting in settings.SETTINGS if setting.env
+    } - {"AGENT_LOG_FORMAT"}
+    assert [text for name, text in texts if f"({name})" not in text] == []
+    assert [text for text, times in Counter(text for _, text in texts).items() if times > 1] == []
 
 
 def test_a_text_takes_anything_only_after_a_review() -> None:

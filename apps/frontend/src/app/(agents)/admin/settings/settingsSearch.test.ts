@@ -25,7 +25,7 @@ const snapshot: AgentAdminSettings = {
     },
     {
       key: 'web_base_url',
-      label: 'Web app URL',
+      label: 'Web address',
       description: 'The address people open the app at.',
       category: 'Sign-in',
       kind: 'string',
@@ -34,7 +34,7 @@ const snapshot: AgentAdminSettings = {
     },
     {
       key: 'trust_proxy_headers',
-      label: 'Trust forwarded client addresses',
+      label: 'Trust client addresses from the proxy',
       description: 'Record the address a reverse proxy forwards.',
       category: 'Security',
       kind: 'boolean',
@@ -43,7 +43,7 @@ const snapshot: AgentAdminSettings = {
     },
     {
       key: 'runtime_registry_url',
-      label: 'Agent package registry',
+      label: 'Package registry',
       description: 'The npm registry agent versions come from.',
       category: 'Agent versions',
       kind: 'string',
@@ -97,11 +97,14 @@ describe('settings search', () => {
     expect(token).toMatchObject({
       tab: 'operations',
       targetId: 'application-setting-control_signing_secret',
-      section: 'Operations · Advanced',
+      section: 'Operations · Signing and encryption keys · Advanced',
     });
     const address = catalog.find((item) => item.applicationKey === 'web_base_url');
     expect(searchSettingsItems(catalog, 'general sign in public addresses')).toEqual([address]);
-    expect(address).toMatchObject({ tab: 'general', section: 'General' });
+    expect(address).toMatchObject({
+      tab: 'general',
+      section: 'General · Public addresses',
+    });
     expect(searchSettingsItems(catalog, 'newly introduced')).toEqual([
       expect.objectContaining({
         applicationKey: 'future.setting',
@@ -114,8 +117,8 @@ describe('settings search', () => {
     const catalog = items();
     const advanced = searchSettingsItems(catalog, 'advanced');
     expect(advanced.map((item) => [item.id, item.section])).toEqual([
-      ['application:control_signing_secret', 'Operations · Advanced'],
-      ['application:trust_proxy_headers', 'Operations · Advanced'],
+      ['application:control_signing_secret', 'Operations · Signing and encryption keys · Advanced'],
+      ['application:trust_proxy_headers', 'Operations · Session security · Advanced'],
       ['host:terminal_max_sessions', 'Sandbox · Advanced'],
       ['archive:max_archive_bytes', 'Sandbox archives · Advanced'],
       ['archive:multipart_threshold_bytes', 'Sandbox archives · Advanced'],
@@ -168,6 +171,22 @@ describe('settings search', () => {
     expect(searchSettingsItems(catalog, 'idle timeout')).toEqual([sandboxIdle, terminalIdle]);
   });
 
+  it('finds a setting by the name it had before, first of all', () => {
+    const [app, host] = [snapshot.definitions[1], hostDefinition];
+    const mentions = { ...app, key: 'other', description: `See Web app URL and ${host.label}.` };
+    const catalog = items({
+      snapshot: {
+        ...snapshot,
+        definitions: [mentions, { ...app, former_label: 'Web app URL' }],
+      },
+      hostDefinitions: [{ ...host, former_label: 'Open shells' }],
+    });
+    const found = (query: string) => searchSettingsItems(catalog, query).map((item) => item.id);
+    expect(found('web app url')).toEqual(['application:web_base_url', 'application:other']);
+    expect(found('app url')).toEqual(['application:web_base_url', 'application:other']);
+    expect(found('Open shells')).toEqual(['host:terminal_max_sessions']);
+  });
+
   it('routes host, agent version, archive, and Compute metadata to their controls', () => {
     const catalog = items();
     expect(searchSettingsItems(catalog, 'terminal_max_sessions')).toEqual([
@@ -183,7 +202,7 @@ describe('settings search', () => {
       expect.objectContaining({
         applicationKey: 'runtime_registry_url',
         tab: 'versions',
-        section: 'Agent versions',
+        section: 'Agent versions · Agent packages',
       }),
     ]);
     expect(searchSettingsItems(catalog, 'multipart_part_bytes uploaded')).toEqual([
@@ -215,31 +234,31 @@ describe('settings search', () => {
           ...snapshot.definitions,
           definition(
             'pgadmin_url',
-            'Private pgAdmin URL',
+            'pgAdmin, private address',
             'Database tools',
             'Where the control plane reaches pgAdmin, http://pgadmin:5050 for the bundled service. Empty turns pgAdmin off.',
           ),
           definition(
             'database_backup_download',
-            'Allow database backup download',
+            'Backup download',
             'Database tools',
             'Lets administrators download a full database backup from Admin → Database. Each download is audited.',
           ),
           definition(
             'alert_webhook_url',
-            'Alert webhook URL',
+            'Webhook',
             'Operations',
             'Where queue and server alerts are posted as JSON. Its host must resolve to public addresses only.',
           ),
           definition(
             'accounts.admin_emails',
-            'Administrator email addresses',
+            'Always administrators',
             'Accounts',
             'Comma-separated. An account whose proven email is listed becomes an administrator when it signs in.',
           ),
           definition(
             'sign_in_provider.token_url',
-            'Token URL',
+            'Token address',
             'Sign-in provider',
             "Where the control plane trades the provider's one-time code for an identity token. Called from the control plane only.",
           ),
@@ -330,8 +349,6 @@ describe('provider-aware search items', () => {
   it('uses the caller’s visibility, which includes unsaved drafts', () => {
     const items = build((key) => !key.startsWith('accounts.smtp_'));
     expect(keys(searchSettingsItems(items, 'smtp'))).toEqual(['accounts.email_provider']);
-    expect(keys(searchSettingsItems(items, 'Tencent SES region'))).toEqual([
-      'accounts.tencent_ses_region',
-    ]);
+    expect(keys(searchSettingsItems(items, 'Region'))).toEqual(['accounts.tencent_ses_region']);
   });
 });

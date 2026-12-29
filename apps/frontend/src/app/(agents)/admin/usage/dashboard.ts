@@ -3,6 +3,7 @@
 
 import type { AdminUsageAggregate, AdminUsageDay, AdminUsageFilters } from '@/lib/api/adminUsage';
 import { compactCount } from '@/lib/metricFormat';
+import { formatUsd } from '@/lib/money';
 
 const DAY_MS = 86_400_000;
 
@@ -32,6 +33,15 @@ export function metricDisplay(
   const whole = value === null ? null : value.toLocaleString('en-US');
   return { display, exact: whole !== display ? whole : null };
 }
+
+/** The least that `formatUsd` writes as `$100.00`. */
+const HUNDRED_DOLLARS = 99_995_000;
+
+/** `$1,235` or `$12.3K`, for a hundred dollars and more where the cents have no room. */
+export const shortUsd = (microusd: number): string =>
+  microusd < HUNDRED_DOLLARS
+    ? formatUsd(microusd)
+    : `$${compactCount(Math.round(microusd / 1_000_000))}`;
 
 /** Null while neither was reported. */
 export function reportedTokens(aggregate: AdminUsageAggregate): number | null {
