@@ -270,6 +270,20 @@ services:
       # Files of containers that Docker could not take back after a move of this
       # host. Only the deletion of their sandbox removes them.
       - /var/lib/containerd/cloud-agent-kept:/var/lib/hybridinference/aside-containers
+      # How much memory is left for sandboxes, as for the runner below. The
+      # sandbox manager stops idle ones early when it runs short.
+      - type: bind
+        source: /proc/meminfo
+        target: /run/host-metrics/meminfo
+        read_only: true
+        bind:
+          create_host_path: false
+      - type: bind
+        source: /dev/shm
+        target: /run/host-metrics/shm
+        read_only: true
+        bind:
+          create_host_path: false
     networks:
       - internal
     depends_on:
@@ -415,7 +429,7 @@ services:
         read_only: true
         bind:
           create_host_path: false
-      # The machine's load, as three read-only files. Not `/proc`, whose `stat`
+      # The machine's load, as read-only files. Not `/proc`, whose `stat`
       # would describe the container, and not `pid: host`, which would show this
       # process every process on the host.
       # `create_host_path: false`, so a host without them fails loudly.
@@ -428,6 +442,15 @@ services:
       - type: bind
         source: /proc/meminfo
         target: /run/host-metrics/meminfo
+        read_only: true
+        bind:
+          create_host_path: false
+      # Kata keeps the guests' memory in the host's /dev/shm, a tmpfs with a size
+      # of its own. Only its free space is read. The container's own /dev/shm is
+      # another file system.
+      - type: bind
+        source: /dev/shm
+        target: /run/host-metrics/shm
         read_only: true
         bind:
           create_host_path: false
