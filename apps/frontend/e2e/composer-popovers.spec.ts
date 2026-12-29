@@ -871,6 +871,8 @@ test.describe('a picker opened from the keyboard before its list is downloaded',
     const parts = await holdParts(page, ['PickerList']);
     parts.refuse(true);
     await taskPage(page);
+    // The page's own download: one that came later would bring the list with no Retry pressed.
+    await parts.refusal;
     await control(page).press('Enter');
     await expect(popup(page).getByRole('alert')).toContainText('could not be loaded');
     await expect(popup(page)).toBeFocused();
