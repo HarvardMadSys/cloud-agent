@@ -1,0 +1,16 @@
+== all granted
+answer 200
+the team: Alice is owner, the account is member
+== account withdrawn
+answer 409 applicant_not_admitted: This account cannot use Agent right now, so it cannot join.
+the team: Alice is owner
+== account unknown
+answer 409 applicant_not_admitted: This account cannot use Agent right now, so it cannot join.
+the team: Alice is owner
+== account store silent
+answer 503 unavailable: Account access cannot be confirmed right now. Try again shortly.
+the team: Alice is owner
+log agent_local_directory_unavailable
+== everything lost
+answer 409 applicant_not_admitted: This account cannot use Agent right now, so it cannot join.
+the team: Alice is owner

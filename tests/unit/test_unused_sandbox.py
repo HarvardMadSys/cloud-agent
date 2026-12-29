@@ -121,12 +121,22 @@ def test_a_chat_leaves_a_server_whose_manager_is_away_only_if_that_never_began(
     assert ("forget" in asked) is free
 
 
-def test_a_chat_stays_while_its_server_may_still_make_the_sandbox(
-    monkeypatch: pytest.MonkeyPatch,
+@pytest.mark.parametrize(
+    "error",
+    [
+        SandboxManagerError(409, "the sandbox was made, or still may be"),
+        # A manager of an older build does not know the question.
+        SandboxManagerError(404, "Not Found"),
+        SandboxManagerError(
+            503, "shared Session Supervisor did not answer in time", timed_out=True
+        ),
+    ],
+    ids=["may be made", "older manager", "no answer"],
+)
+def test_a_chat_stays_unless_its_server_says_that_it_made_no_sandbox(
+    monkeypatch: pytest.MonkeyPatch, error: Exception
 ) -> None:
-    busy = SandboxManagerError(409, "busy")
-
-    assert _turn(monkeypatch, unused_error=busy) == ["release", "unused"]
+    assert _turn(monkeypatch, unused_error=error) == ["release", "unused"]
 
 
 @pytest.mark.parametrize(

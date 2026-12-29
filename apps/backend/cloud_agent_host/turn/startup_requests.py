@@ -14,7 +14,11 @@ import httpx
 
 from cloud_agent_host.control_plane_client import _log_control_failure
 from cloud_agent_host.sandbox_manager_client import SandboxManagerError
-from cloud_agent_host.service.attempt_lease import _RECEIPT_RETRY_STATUSES, _retry_control_receipt
+from cloud_agent_host.service.attempt_lease import (
+    _RECEIPT_RETRY_STATUSES,
+    _retry_control_receipt,
+    send_failure,
+)
 from cloud_agent_host.turn.run_failure import (
     SANDBOX_NOT_PREPARED,
     SERVER_AWAY,
@@ -124,6 +128,23 @@ def release_to_queue(
         _log_control_failure("release", job.job_id, exc)
         return False
     return True
+
+
+def end_unreserved(
+    control: ControlPlane,
+    job: ClaimedJob,
+    back: HandBack,
+    finish: Callable[[str, str], None],
+    *,
+    heart: Heartbeater,
+) -> int:
+    """End an attempt that did not get a sandbox; its exit status."""
+    if fails_instead(job, back) and not heart.cancel_requested:
+        send_failure(job.job_id, finish, str(back), heart=heart)
+        return 2
+    # The release takes back a reservation whose answer was lost, and ends a stopped turn as
+    # cancelled.
+    return 0 if release_to_queue(control, job, back.reason, heart=heart) else 2
 
 
 @contextlib.contextmanager

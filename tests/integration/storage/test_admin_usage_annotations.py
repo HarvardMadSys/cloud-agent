@@ -12,6 +12,7 @@ from tests.support.local_accounts import (
 )
 
 from cloud_agent.accounts import config
+from cloud_agent.domain.operator_models import ModelPrices
 
 pytestmark = [pytest.mark.dbtest, pytest.mark.asyncio]
 
@@ -70,6 +71,7 @@ async def _cost(storage, **changes):
         "model": None,
         "user_ids": [],
         "models": [],
+        "by_day": False,
         **changes,
     }
     rows = await storage.admin_usage.provided_cost(**arguments)
@@ -113,3 +115,96 @@ async def test_provided_cost_with_nothing_recorded_is_one_zero_total(storage) ->
     assert list(rows) == [("total", None, None)]
     total = rows[("total", None, None)]
     assert (total["cost_microusd"], total["requests"], total["estimated_requests"]) == (0, 0, 0)
+
+
+async def test_provided_cost_counts_the_requests_no_price_is_known_for(storage) -> None:
+    models = storage.operator_models
+    listed = ["priced", "free", "unpriced", "removed"]
+    for connection, name in ((_A, "Primary"), (_B, "Second")):
+        await models.create_operator_connection(
+            values={
+                "id": connection,
+                "name": name,
+                "base_url": "https://models.example.edu/v1",
+                # Each model is offered by one connection at a time.
+                "models": listed if connection == _A else ["elsewhere"],
+                "api_key_ciphertext": "ciphertext",
+                "model_checks": {},
+            }
+        )
+    paid = ModelPrices(input=3_000_000, output=15_000_000)
+    # A price of nothing is a price. A context size alone is none.
+    await models.set_operator_prices(
+        connection_id=_A,
+        prices={"priced": paid, "free": ModelPrices(input=0, output=0), "unpriced": None},
+        context_lengths={"unpriced": 200_000},
+    )
+    await models.update_operator_connection(
+        connection_id=_A, changes={"models": ["priced", "free", "unpriced"]}
+    )
+    first, second, third = (date(2026, 9, day) for day in (8, 9, 10))
+    for model, day, cost in (
+        ("priced", first, 1_000),
+        ("unpriced", first, 0),
+        ("unpriced", first, 0),
+        ("unpriced", second, 0),
+        ("priced", third, 0),
+        ("free", third, 0),
+        # Recorded at a price that the provider lists no more.
+        ("unpriced", third, 700),
+        # Its price went with it, so nobody can say whether it had one.
+        ("removed", third, 0),
+    ):
+        await _record(storage, _A, "u1", model, day, cost)
+    await _record(storage, _B, "u1", "elsewhere", third, 0)
+
+    rows = await storage.admin_usage.provided_cost(
+        first_day=first,
+        last_day=third,
+        user_id=None,
+        model=None,
+        user_ids=["u1"],
+        models=["priced", "unpriced"],
+        by_day=True,
+    )
+    counted = {
+        (row["level"], row["model"] or row["day"]): (row["requests"], row["unpriced_requests"])
+        for row in rows
+    }
+    assert counted == {
+        ("total", None): (9, 4),
+        ("user", None): (9, 4),
+        ("model", "priced"): (2, 0),
+        ("model", "unpriced"): (4, 3),
+        ("day", first): (3, 2),
+        ("day", second): (1, 1),
+        ("day", third): (5, 1),
+    }
+
+
+async def test_provided_cost_by_day_adds_up_to_the_total(storage) -> None:
+    await _record(storage, _A, "u1", "m1", date(2026, 9, 7), 7_000)
+    await _record(storage, _A, "u1", "m1", date(2026, 9, 8), 1_000)
+    await _record(storage, _B, "u2", "m2", date(2026, 9, 8), 500)
+    # A model without a price: its requests are recorded and cost nothing.
+    await _record(storage, _A, "u2", "m3", date(2026, 9, 10), 0)
+    await _record(storage, _A, "u2", "m3", date(2026, 9, 10), 0)
+    window = {"first_day": date(2026, 9, 8), "last_day": date(2026, 9, 10)}
+
+    async def days(**changes) -> list[tuple]:
+        rows = await storage.admin_usage.provided_cost(
+            **window,
+            **{"user_id": None, "model": None, "by_day": True, **changes},
+            user_ids=["u1"],
+            models=["m2"],
+        )
+        total = next(row for row in rows if row["level"] == "total")
+        found = [row for row in rows if row["level"] == "day"]
+        assert sum(row["cost_microusd"] for row in found) == total["cost_microusd"]
+        assert sum(row["requests"] for row in found) == total["requests"]
+        return sorted((row["day"], row["cost_microusd"], row["requests"]) for row in found)
+
+    # The day without a request has no row, and the one before the window is not in it.
+    assert await days() == [(date(2026, 9, 8), 1_500, 2), (date(2026, 9, 10), 0, 2)]
+    assert await days(user_id="u2") == [(date(2026, 9, 8), 500, 1), (date(2026, 9, 10), 0, 2)]
+    assert await days(model="m1") == [(date(2026, 9, 8), 1_000, 1)]

@@ -4641,6 +4641,39 @@
         "title": "AdminUsageDay",
         "type": "object"
       },
+      "AdminUsageDayCost": {
+        "additionalProperties": false,
+        "description": "The provided models' cost of one whole UTC day, up to now for today.",
+        "properties": {
+          "cost_microusd": {
+            "minimum": 0.0,
+            "title": "Cost Microusd",
+            "type": "integer"
+          },
+          "date": {
+            "title": "Date",
+            "type": "string"
+          },
+          "requests": {
+            "minimum": 0.0,
+            "title": "Requests",
+            "type": "integer"
+          },
+          "unpriced_requests": {
+            "minimum": 0.0,
+            "title": "Unpriced Requests",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "date",
+          "cost_microusd",
+          "requests",
+          "unpriced_requests"
+        ],
+        "title": "AdminUsageDayCost",
+        "type": "object"
+      },
       "AdminUsageGroup": {
         "additionalProperties": false,
         "description": "One breakdown row; its key is the complete stored identity.",
@@ -4689,13 +4722,19 @@
             "minimum": 0.0,
             "title": "Requests",
             "type": "integer"
+          },
+          "unpriced_requests": {
+            "minimum": 0.0,
+            "title": "Unpriced Requests",
+            "type": "integer"
           }
         },
         "required": [
           "first_day",
           "last_day",
           "cost_microusd",
-          "requests"
+          "requests",
+          "unpriced_requests"
         ],
         "title": "AdminUsagePreviousCost",
         "type": "object"
@@ -4704,6 +4743,13 @@
         "additionalProperties": false,
         "description": "What the deployment's provided models cost, as the model relay recorded it.\n\nWhole UTC days, narrowed only by the account and model filters: each request's tokens at\n\nthe model's listed prices then, not the provider's bill. A turn on an owner's own\n\nconnection is billed by that owner's provider and is not in it.",
         "properties": {
+          "by_day": {
+            "items": {
+              "$ref": "#/components/schemas/AdminUsageDayCost"
+            },
+            "title": "By Day",
+            "type": "array"
+          },
           "by_model": {
             "additionalProperties": {
               "type": "integer"
@@ -4745,6 +4791,11 @@
             "minimum": 0.0,
             "title": "Requests",
             "type": "integer"
+          },
+          "unpriced_requests": {
+            "minimum": 0.0,
+            "title": "Unpriced Requests",
+            "type": "integer"
           }
         },
         "required": [
@@ -4753,6 +4804,7 @@
           "cost_microusd",
           "requests",
           "estimated_requests",
+          "unpriced_requests",
           "previous"
         ],
         "title": "AdminUsageProvidedCost",
@@ -37787,6 +37839,17 @@
             ],
             "title": "Native Session Id"
           },
+          "outcome": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/WorkerSettledOutcome"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "How the turn ends if the lease expires before the finish. One that cannot be read is left out; without it, an expired lease fails the turn."
+          },
           "prompt_lost": {
             "default": false,
             "title": "Prompt Lost",
@@ -37830,6 +37893,36 @@
           "context_status"
         ],
         "title": "WorkerSandboxSettleRequest",
+        "type": "object"
+      },
+      "WorkerSettledOutcome": {
+        "description": "How the worker has decided that a turn ends, before its finish says the same.",
+        "properties": {
+          "detail": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Detail"
+          },
+          "state": {
+            "enum": [
+              "succeeded",
+              "failed",
+              "cancelled"
+            ],
+            "title": "State",
+            "type": "string"
+          }
+        },
+        "required": [
+          "state"
+        ],
+        "title": "WorkerSettledOutcome",
         "type": "object"
       },
       "WorkerTerminalSuspendRequest": {

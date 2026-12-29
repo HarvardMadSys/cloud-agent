@@ -201,24 +201,38 @@ _ACCOUNT_STATES_SQL = """
 """
 
 #: The relay's record of provided-model requests over whole UTC days ``[$1, $2]``, narrowed by
-#: account ``$3`` and model ``$4``: their sum, and the part for each account of ``$5`` and each
-#: model of ``$6``.
+#: account ``$3`` and model ``$4``: their sum, and the part for each account of ``$5``, each model
+#: of ``$6`` and, where ``$7`` asks, each day.
+#:
+#: The relay records a request of a model without a price at no cost, not that it had none. So
+#: ``unpriced_requests`` are those recorded at no cost whose connection still lists the model and
+#: has no price for it. Left out, because their record cannot tell: a model whose price came
+#: later, and one taken off its connection, whose prices went with it.
 _PROVIDED_COST_SQL = """
-    SELECT CASE GROUPING(user_id, model) WHEN 3 THEN 'total' WHEN 1 THEN 'user' ELSE 'model' END
-               AS level,
-           user_id,
-           model,
-           COALESCE(SUM(cost_microusd), 0)::bigint AS cost_microusd,
-           COALESCE(SUM(requests), 0)::bigint AS requests,
-           COALESCE(SUM(estimated_requests), 0)::bigint AS estimated_requests
-    FROM agent_operator_model_usage
-    WHERE day BETWEEN $1 AND $2 AND requests > 0
-      AND ($3::text IS NULL OR user_id = $3)
-      AND ($4::text IS NULL OR model = $4)
-    GROUP BY GROUPING SETS ((), (user_id), (model))
-    HAVING GROUPING(user_id, model) = 3
-        OR (GROUPING(user_id) = 0 AND user_id = ANY($5::text[]))
-        OR (GROUPING(model) = 0 AND model = ANY($6::text[]))
+    SELECT CASE GROUPING(u.user_id, u.model, u.day)
+               WHEN 7 THEN 'total' WHEN 3 THEN 'user' WHEN 5 THEN 'model' ELSE 'day' END AS level,
+           u.user_id,
+           u.model,
+           u.day,
+           COALESCE(SUM(u.cost_microusd), 0)::bigint AS cost_microusd,
+           COALESCE(SUM(u.requests), 0)::bigint AS requests,
+           COALESCE(SUM(u.estimated_requests), 0)::bigint AS estimated_requests,
+           COALESCE(SUM(u.requests) FILTER (
+               WHERE u.cost_microusd = 0 AND u.model = ANY(c.models)
+                 AND (l.input_price IS NULL OR l.output_price IS NULL)
+           ), 0)::bigint AS unpriced_requests
+    FROM agent_operator_model_usage u
+    LEFT JOIN agent_operator_model_connections c ON c.id = u.operator_connection_id
+    LEFT JOIN agent_operator_model_limits l
+           ON l.operator_connection_id = u.operator_connection_id AND l.model = u.model
+    WHERE u.day BETWEEN $1 AND $2 AND u.requests > 0
+      AND ($3::text IS NULL OR u.user_id = $3)
+      AND ($4::text IS NULL OR u.model = $4)
+    GROUP BY GROUPING SETS ((), (u.user_id), (u.model), (u.day))
+    HAVING GROUPING(u.user_id, u.model, u.day) = 7
+        OR (GROUPING(u.user_id) = 0 AND u.user_id = ANY($5::text[]))
+        OR (GROUPING(u.model) = 0 AND u.model = ANY($6::text[]))
+        OR (GROUPING(u.day) = 0 AND $7::boolean)
 """
 
 
@@ -450,11 +464,19 @@ class PostgresAdminUsageQueries(AdminUsageQueries):
         model: str | None,
         user_ids: list[str],
         models: list[str],
+        by_day: bool,
     ) -> list[dict[str, Any]]:
         try:
             async with read_view(self._pool) as conn:
                 rows = await conn.fetch(
-                    _PROVIDED_COST_SQL, first_day, last_day, user_id, model, user_ids, models
+                    _PROVIDED_COST_SQL,
+                    first_day,
+                    last_day,
+                    user_id,
+                    model,
+                    user_ids,
+                    models,
+                    by_day,
                 )
         except Exception as error:
             raise UsageQueryUnavailable from error

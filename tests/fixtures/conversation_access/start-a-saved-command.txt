@@ -1,0 +1,66 @@
+== all granted
+answer 200
+turn human succeeded
+saved command running: 
+github GET /repos/owner/name
+github GET /repos/owner/name/installation
+host terminals
+== account withdrawn
+answer 403 Agent access has not been granted for this account.
+turn human succeeded
+== account unknown
+answer 403 Agent access has not been granted for this account.
+turn human succeeded
+== account store silent
+answer 503 Cannot confirm Agent access; try again shortly. (after 5 s)
+turn human succeeded
+log agent_local_directory_unavailable
+log agent_access_unavailable
+== repository renamed
+answer 200
+turn human succeeded
+saved command running: 
+github GET /repos/owner/name/installation
+github GET /repositories/7
+github GET /repositories/7/installation
+host terminals
+== repository withheld
+answer 200
+turn human succeeded
+saved command failed: 'owner' opens 'owner/name' only after its single sign-on. Sign in on GitHub and then connect GitHub again in Settings, under Integrations.
+github GET /repos/owner/name
+github GET /repos/owner/name/installation
+== GitHub to reconnect
+answer 200
+turn human succeeded
+saved command failed: Reconnect GitHub to work on 'owner/name': repositories are now checked against your own GitHub access, which this connection cannot show.
+== connection store silent
+answer 503 repo_access_unavailable: Repository access is temporarily unavailable. Please try again. (after 30 s)
+turn human succeeded
+saved command starting: 
+== on the allowlist
+answer 200
+turn human succeeded
+saved command running: 
+host terminals
+== no App
+answer 200
+turn human succeeded
+saved command failed: You have not connected 'owner/name' with access to push to it. Give the GitHub App access to that repository, or ask an operator to add it to this deployment's allowlist. If it was renamed or moved on GitHub, use its present name.
+== environment store silent
+answer 500 Internal Server Error
+turn human succeeded
+== environment unreadable
+answer 503 Environment encryption is unavailable. Contact the deployment administrator.
+turn human succeeded
+== everything lost
+answer 403 Agent access has not been granted for this account.
+turn human succeeded
+== repository lost, account store silent
+answer 503 Cannot confirm Agent access; try again shortly. (after 5 s)
+turn human succeeded
+log agent_local_directory_unavailable
+log agent_access_unavailable
+== team left, GitHub silent
+answer 409 This chat uses an environment of a team you are no longer a member of
+turn human succeeded

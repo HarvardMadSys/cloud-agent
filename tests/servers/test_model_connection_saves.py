@@ -27,7 +27,7 @@ from cloud_agent.api.deps import get_storage
 from cloud_agent.api.model_connections import ModelStatusView
 from cloud_agent.application.model_connection_check import CHECK_MESSAGES, CHECKS_PER_HOUR
 from cloud_agent.domain.model_connections import FAILED, ModelConnectionConflict
-from cloud_agent.ports.residency import EndedResidencies
+from cloud_agent.domain.residency import EndedResidencies
 from cloud_agent_shared.model_connections import MAX_MODELS, PROTOCOLS
 
 if TYPE_CHECKING:

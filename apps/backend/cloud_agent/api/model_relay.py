@@ -26,7 +26,7 @@ import asyncio
 import time
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
-from typing import TYPE_CHECKING, Any, Protocol
+from typing import TYPE_CHECKING, Any
 
 import httpx
 from fastapi import APIRouter, Depends, Request
@@ -66,6 +66,7 @@ from cloud_agent.crypto.credential_cipher import CredentialCipherError
 from cloud_agent.domain.model_connections import model_paths
 from cloud_agent.domain.model_usage import TokenUsage, UsageReader
 from cloud_agent.domain.operator_models import (
+    ChargeOutcomeUnknown,
     RelayQueryRefused,
     is_messages_path,
     relay_query,
@@ -74,7 +75,6 @@ from cloud_agent.domain.operator_models import (
 )
 from cloud_agent.logging_utils import get_logger
 from cloud_agent.outbound.clients import AddressPolicy, no_cookies, outbound_client
-from cloud_agent.ports.operator_models import ChargeOutcomeUnknown
 from cloud_agent.tokens import InvalidAgentToken, SigningKeyMissing, parse_residency_model_token
 from cloud_agent.workers.process_services import services_of
 from cloud_agent_shared import log_context
@@ -88,7 +88,7 @@ if TYPE_CHECKING:
     from cloud_agent.api._model_relay_limits import RelaySlot
     from cloud_agent.domain.model_request import ModelRequest
     from cloud_agent.domain.operator_models import ModelPrices, RelayRoute
-    from cloud_agent.ports import OperatorModelRepository
+    from cloud_agent.storage.assembly import Storage
 
 logger = get_logger("cloud_agent.model_relay")
 
@@ -152,10 +152,6 @@ _ANTHROPIC_TYPES = {
     429: "rate_limit_error",
     400: "invalid_request_error",
 }
-
-
-class _RelayStorage(Protocol):
-    operator_models: OperatorModelRepository
 
 
 class _Refused(Exception):
@@ -262,7 +258,7 @@ _settling: dict[asyncio.Task[None], Charge] = {}
 class _Admitted:
     """One request this relay will forward, and whose use it is recorded as."""
 
-    store: _RelayStorage
+    store: Storage
     pending: PendingCharges
     caller: dict[str, Any]
     #: The residency its placeholder names, and when ``caller`` was asked for it.
@@ -537,7 +533,7 @@ def _downstream_headers(response: httpx.Response) -> dict[str, str]:
 async def relay(
     path: str,
     request: Request,
-    store: _RelayStorage | None = Depends(get_storage),
+    store: Storage | None = Depends(get_storage),
     http: httpx.AsyncClient | None = Depends(get_relay_client),
     pending: PendingCharges = Depends(get_pending),
     guard: Callable[[str], Awaitable[None]] = Depends(get_endpoint_guard),
@@ -575,7 +571,7 @@ async def relay(
 
 async def _admit(
     request: Request,
-    store: _RelayStorage | None,
+    store: Storage | None,
     pending: PendingCharges,
     limits: RelayLimits,
     raw_path: str,
@@ -637,7 +633,7 @@ async def _admit(
     )
 
 
-async def _running_turn(store: _RelayStorage, residency: dict[str, Any]) -> dict[str, Any]:
+async def _running_turn(store: Storage, residency: dict[str, Any]) -> dict[str, Any]:
     """The running turn ``residency`` speaks for, or refuse."""
     caller = await store.operator_models.resolve_model_relay_caller(
         thread_id=residency["thread_id"],
