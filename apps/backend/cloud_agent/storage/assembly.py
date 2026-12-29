@@ -104,7 +104,6 @@ if TYPE_CHECKING:
         McpConnectionRepository,
         ModelConnectionRepository,
         OperationMeasurements,
-        OperatorModelRepository,
         OwnerWorkTermination,
         PendingMessageRepository,
         ResidencyRepository,
@@ -178,7 +177,7 @@ class Storage:
         self.ssh_servers = PostgresSshServerRepository(pool)
         self.model_connections: ModelConnectionRepository = PostgresModelConnectionRepository(pool)
         self._subscriptions(pool)
-        self.operator_models: OperatorModelRepository = PostgresOperatorModelRepository(pool)
+        self.operator_models = PostgresOperatorModelRepository(pool)
         self.work_insights = PostgresWorkInsightsRepository(pool)
         self.agent_memory = PostgresAgentMemoryRepository(pool)
         self.user_profile = PostgresUserProfileRepository(pool)

@@ -69,7 +69,6 @@ PORTS_TO_FOLD = {
     "metrics",
     "model_connections",
     "operation_measurements",
-    "operator_models",
     "owner_work",
     "pending_messages",
     "residency",
