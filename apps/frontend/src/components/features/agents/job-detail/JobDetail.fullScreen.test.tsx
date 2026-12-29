@@ -2,6 +2,7 @@
 import { stopAnswer } from '@/test/stopAnswer';
 import { answerQueue } from '@/test/jobDetailPage';
 import { displayJob } from '@/test/displayJob';
+import '@/test/panelsLoaded';
 import '@testing-library/jest-dom/vitest';
 
 import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';

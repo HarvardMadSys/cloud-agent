@@ -21224,6 +21224,30 @@
             "description": "Non-numeric configuration in use, by name; unknown names are dropped.",
             "title": "Config Reports"
           },
+          "host_loops": {
+            "anyOf": [
+              {
+                "additionalProperties": {
+                  "anyOf": [
+                    {
+                      "maximum": 2147483647.0,
+                      "minimum": 0.0,
+                      "type": "integer"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Whole seconds since the last success of each loop of the host's processes, or null for none since the process started. Unknown names and other values are dropped.",
+            "title": "Host Loops"
+          },
           "launch_error": {
             "anyOf": [
               {

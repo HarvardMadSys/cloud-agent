@@ -24,12 +24,13 @@ from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Any, Final, Self
 
 from cloud_agent_host.logging_utils import get_logger
+from cloud_agent_shared.host_loops import MAX_LOOP_AGE_S
 
 if TYPE_CHECKING:
-    from collections.abc import Callable
+    from collections.abc import Callable, Iterable
     from types import TracebackType
 
-    from cloud_agent_shared.host_loops import HostLoop
+    from cloud_agent_shared.host_loops import HostLoop, HostLoopReport
 
 logger = get_logger("cloud_agent_host.loops")
 
@@ -77,6 +78,7 @@ class HostLoops:
         #: Never held while a record is logged: a slow log must not hold up :meth:`since_success`.
         self._lock = threading.Lock()
         self._records: defaultdict[HostLoop, _Record] = defaultdict(_Record)
+        self._stopping = False
 
     def run(self, name: HostLoop) -> LoopPass:
         """One pass of the loop, as a context manager around its work."""
@@ -85,8 +87,26 @@ class HostLoops:
     def since_success(self, name: HostLoop) -> float | None:
         """Seconds since the loop's last success; ``None`` without one in this process."""
         with self._lock:
+            if self._stopping:
+                return 0.0
             at = self._records[name].succeeded_at
             return None if at is None else self._clock() - at
+
+    def report(self, names: Iterable[HostLoop]) -> HostLoopReport:
+        """What the heartbeat says of ``names``: every loop of the process, started or not."""
+        ages = {name: self.since_success(name) for name in names}
+        return {
+            name: None if age is None else min(max(0, int(age)), MAX_LOOP_AGE_S)
+            for name, age in ages.items()
+        }
+
+    def stopping(self) -> None:
+        """From now on every loop counts as passing: the process ends them on purpose.
+
+        It can go on for as long as its last turn, and reports until it is gone.
+        """
+        with self._lock:
+            self._stopping = True
 
     def _succeeded(self, name: HostLoop) -> None:
         with self._lock:

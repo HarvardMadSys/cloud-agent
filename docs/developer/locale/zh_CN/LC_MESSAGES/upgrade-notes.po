@@ -2172,6 +2172,43 @@ msgstr "控制平面会在轮次运行时写入这两张表，同时照常存储
 msgid "The measurements in a run's details, the time its tools took, and the resources of a run in Admin read the new tables. For a turn from before the update they stay empty until the worker has come to it, and so they do for one that runs during the update until it has ended."
 msgstr "运行详情中的测量数据、工具用时以及 Admin 中一次运行的资源都读取新表。对于更新之前的轮次，在后台任务处理到它之前这些数据是空的；更新期间正在运行的轮次，则要等它结束之后才有。"
 
+#: ../developer/upgrade-notes.md:1118
+msgid "Hosts report whether their loops work"
+msgstr "主机上报各循环是否正常"
+
+#: ../developer/upgrade-notes.md:1120
+msgid ""
+"`0197_host_loops` adds the column `agent_runner_hosts.host_loops`, empty "
+"at first. It rewrites no row and waits at most five seconds for the "
+"table's lock. The control plane being replaced serves on it. The "
+"downgrade drops the column, and the next heartbeats fill it again after "
+"another upgrade."
+msgstr ""
+"`0197_host_loops` 新增列 "
+"`agent_runner_hosts.host_loops`，最初为空。它不改写任何行，等待表锁最多五秒。被替换的控制平面可以在该修订上继续提供服务。降级会删除这一列；再次升级后，随后的心跳会重新填入数据。"
+
+#: ../developer/upgrade-notes.md:1125
+msgid ""
+"Update the control plane and the hosts in either order. An older control "
+"plane ignores the report, and an older host sends none, so its loops are "
+"missing from the [metrics](deployment-reliability.md#the-loops-of-a-host)"
+" until it is updated."
+msgstr ""
+"控制平面和主机的更新顺序不限。旧版控制平面会忽略上报的内容；旧版主机不上报，所以在更新之前，[指标](deployment-"
+"reliability.md#the-loops-of-a-host)中没有它的循环。"
+
+#: ../developer/upgrade-notes.md:1129
+msgid ""
+"Copy the two new sample alerts, `CloudAgentHostSilent` and "
+"`CloudAgentHostLoopFailing`, from `deploy/monitoring/prometheus-"
+"alerts.yml`. If a host goes back to a release without the report, its "
+"stored times stay and grow old, and the second alert fires. Clear them on"
+" the control plane's database:"
+msgstr ""
+"请从 `deploy/monitoring/prometheus-alerts.yml` 复制两条新的示例告警 "
+"`CloudAgentHostSilent` 和 "
+"`CloudAgentHostLoopFailing`。如果主机退回到不上报循环的版本，已保存的时间会留下并逐渐变旧，第二条告警随之触发。请在控制平面的数据库上清除它们："
+
 #: ../developer/upgrade-notes.md:1051
 msgid "Records stored by earlier builds"
 msgstr "早期构建存储的记录"

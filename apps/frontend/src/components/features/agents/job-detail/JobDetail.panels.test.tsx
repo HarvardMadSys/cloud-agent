@@ -5,6 +5,7 @@ import { trajectoryLink } from '@/test/chatSteps';
 
 import { storedOnClock } from '@/test/storedEvents';
 
+import '@/test/panelsLoaded';
 import '@testing-library/jest-dom/vitest';
 
 import {

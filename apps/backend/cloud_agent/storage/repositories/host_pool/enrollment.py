@@ -163,6 +163,7 @@ class EnrollmentMixin(HostPoolBase, HostPoolRepository):
                     settings_applied = NULL,
                     settings_local = NULL,
                     sandbox_archive_settings_applied_revision = NULL,
+                    host_loops = '{{}}'::jsonb,
                     -- The lifecycle archive namespace is the replaced
                     -- runner's deployment; the new one's first lifecycle
                     -- request records its own.
