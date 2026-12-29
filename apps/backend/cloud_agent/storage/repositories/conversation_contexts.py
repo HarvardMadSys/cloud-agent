@@ -145,7 +145,7 @@ _PREFIXES_SQL: Final = f"""
     WHERE s.kind = 'event' AND s.name = 'request_prefix' AND s.attempt_id = (
         SELECT MAX(attempt_id) FROM agent_spans
         WHERE attempt_id = ANY($1::bigint[]) AND kind = 'event' AND name = 'request_prefix'
-    )
+    ) AND JSONB_TYPEOF(opening.value->'data'->'prefix') = 'object'
     ORDER BY s.no
 """
 

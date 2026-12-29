@@ -188,6 +188,22 @@ async def test_what_a_request_carried_by_what_it_is_to_the_model(
     assert [category for _, category, _ in request.items] == ["user", *expected]
 
 
+async def test_a_text_that_is_told_whole_after_the_turn_was_carried_from_when_it_began(
+    ledger_db, ledger_store
+) -> None:
+    turn = [
+        asked(1, 100),
+        Open(no=2, kind="text", parent=1),
+        asked(3, 200),
+        End(no=2, output="I look"),
+        asked(4, 300),
+    ]
+    [job], _ = await conversation(ledger_db, ledger_store, [turn])
+    read = await ledger_store.conversation_contexts.carried(job, user_id=OWNER, first=0, last=2)
+    carried = [[kind for _, kind, _ in asks.items] for asks in window_bands(read).requests]
+    assert carried == [["user"], ["user", "assistant"], ["user", "assistant"]]
+
+
 @pytest.mark.parametrize(
     ("records", "empties"),
     [
@@ -352,6 +368,21 @@ async def test_the_measured_prefix_is_of_the_newest_turn_that_has_one(
     [job, *_], _ = await conversation(ledger_db, ledger_store, *turns)
     shares = {share.key: share for share in (await view_of(ledger_store, job)).recorded.shares}
     assert (shares["system_prompt"].tokens, shares["tool_schemas"].items) == (200, 1)
+
+
+async def test_what_a_sandbox_made_up_costs_a_conversation_nothing(ledger_db, ledger_store) -> None:
+    """Its sizes can be beyond any text, and its report anything at all."""
+    made_up = {"output_chars": 2**52, "output_estimate": 2**52}
+    records = [
+        _measured(1, 400),
+        done(2, "event", name="request_prefix", data={"prefix": "anything"}),
+        done(3, "event", name="platform_memory", facts=made_up),
+        asked(4, 100),
+    ]
+    [job], _ = await conversation(ledger_db, ledger_store, [records])
+    view = await view_of(ledger_store, job)
+    assert [point.prompt_tokens for point in view.requests] == [100]
+    assert {share.key: share.tokens for share in view.recorded.shares}["system_prompt"] == 100
 
 
 async def test_an_opened_request_names_what_it_left_out(ledger_db, ledger_store) -> None:

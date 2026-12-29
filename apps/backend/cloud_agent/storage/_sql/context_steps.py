@@ -26,7 +26,8 @@ _TEXT: Final = """
 
 #: The texts and the requests of the main agent in the attempts that ``{{spans}}`` selects spans
 #: ``s`` of, each at its place in the log. The ``tokens`` of a request are its reported size. The
-#: output of a call that returned while its work went on was there from about its start.
+#: output of a call that returned while its work went on was there from about its start. So was a
+#: text: OpenCode and Kilo tell it whole at the end of the turn, long after the model had it.
 _STEPS: Final = f"""
     SELECT {
     _TEXT.format(
@@ -43,7 +44,8 @@ _STEPS: Final = f"""
     SELECT {
     _TEXT.format(
         side="output",
-        place="CASE WHEN s.facts ? 'returned_ms' THEN s.opened ELSE s.ended END",
+        place='''CASE WHEN s.kind = 'tool' AND NOT s.facts ? 'returned_ms' THEN s.ended
+                      ELSE s.opened END''',
         category='''CASE s.kind WHEN 'tool' THEN 'tool_results' WHEN 'text' THEN 'assistant'
                                 ELSE 'reasoning' END''',
         platform="FALSE",
