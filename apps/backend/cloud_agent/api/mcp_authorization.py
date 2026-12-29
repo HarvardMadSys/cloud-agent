@@ -15,7 +15,6 @@ from cloud_agent.api.deps import get_current_user, get_storage, require_local_ad
 from cloud_agent.api.errors import as_http_exception
 from cloud_agent.api.mcp_connections_shared import (
     _github_browser_client,
-    _McpConnectionsStorage,
     _policy,
     _public_base_url,
     _require_store,
@@ -33,6 +32,7 @@ if TYPE_CHECKING:
     from collections.abc import Mapping
 
     from cloud_agent.outbound.addresses import EgressPolicy
+    from cloud_agent.storage.assembly import Storage
 
 #: One logger for every MCP owner route.
 logger = get_logger("cloud_agent.api.mcp_connections")
@@ -63,7 +63,7 @@ async def authorize_connection(
     connection_id: int,
     body: AuthorizeRequest | None = None,
     user: dict[str, Any] = Depends(require_agent_owner),
-    store: _McpConnectionsStorage | None = Depends(get_storage),
+    store: Storage | None = Depends(get_storage),
 ) -> AuthorizeResponse:
     """Start a browser authorization for an OAuth connection.
 
@@ -127,7 +127,7 @@ class _StartedFlow(NamedTuple):
 
 
 async def _started_flow(
-    job_store: _McpConnectionsStorage, provider: str, *, state: str, session_user: str
+    job_store: Storage, provider: str, *, state: str, session_user: str
 ) -> _StartedFlow | Response:
     """Consume the flow that ``state`` names for this account, or the redirect that refuses it."""
     flow = await job_store.mcp.consume_mcp_oauth_flow(
@@ -189,7 +189,7 @@ def _parties(
 
 
 async def _asked_again(
-    job_store: _McpConnectionsStorage, provider: str, *, error: str, state: str, session_user: str
+    job_store: Storage, provider: str, *, error: str, state: str, session_user: str
 ) -> Response | None:
     """The browser sent back to the issuer to ask for less, or ``None`` to show its error."""
     started = await _started_flow(job_store, provider, state=state, session_user=session_user)
@@ -229,7 +229,7 @@ async def oauth_callback(
     state: str = Query(""),
     code: str = Query(""),
     error: str = Query(""),
-    store: _McpConnectionsStorage | None = Depends(get_storage),
+    store: Storage | None = Depends(get_storage),
     session_user: str | None = Depends(_callback_session_user),
 ) -> Response:
     """Complete a browser authorization, fenced to the flow that started it.

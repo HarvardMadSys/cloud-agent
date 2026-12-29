@@ -100,7 +100,6 @@ if TYPE_CHECKING:
         HostPoolRepository,
         LedgerRepository,
         LocalAccountRepository,
-        McpConnectionRepository,
         ModelConnectionRepository,
         OperationMeasurements,
         OwnerWorkTermination,
@@ -154,7 +153,7 @@ class Storage:
         self.host_capacity = PostgresHostCapacityRepository(pool)
         self.host_pool: HostPoolRepository = PostgresHostPoolRepository(pool)
         self.ledger: LedgerRepository = PostgresLedgerRepository(pool)
-        self.mcp: McpConnectionRepository = PostgresMcpConnectionRepository(pool)
+        self.mcp = PostgresMcpConnectionRepository(pool)
         self.operation_measurements: OperationMeasurements = PostgresOperationMeasurementRepository(
             pool
         )

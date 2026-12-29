@@ -64,7 +64,6 @@ PORTS_TO_FOLD = {
     "host_pool",
     "ledger",
     "local_accounts",
-    "mcp",
     "metrics",
     "model_connections",
     "operation_measurements",

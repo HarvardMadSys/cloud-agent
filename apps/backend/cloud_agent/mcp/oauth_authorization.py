@@ -6,7 +6,7 @@ from collections.abc import Mapping
 from contextlib import suppress
 from dataclasses import dataclass, replace
 from datetime import UTC, datetime
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any, Protocol
 
 import httpx
 
@@ -30,7 +30,6 @@ from cloud_agent.settings import application_name
 if TYPE_CHECKING:
     from cloud_agent.mcp.models import McpConnection
     from cloud_agent.outbound.addresses import EgressPolicy
-    from cloud_agent.ports import McpConnectionRepository
 
 logger = get_logger(__name__)
 
@@ -87,8 +86,50 @@ def callback_url(base_url: str, connection_id: int) -> str:
     return oauth.redirect_uri(base_url, str(connection_id))
 
 
+class _SignInStore(Protocol):
+    """What a sign-in asks of ``Storage.mcp``."""
+
+    async def get_mcp_connection(
+        self, *, connection_id: int, user_id: str
+    ) -> dict[str, Any] | None: ...
+
+    async def set_mcp_client_registration(
+        self,
+        *,
+        connection_id: int,
+        user_id: str,
+        issuer: str | None,
+        client_id: str,
+        client_secret_ciphertext: str | None,
+    ) -> bool: ...
+
+    async def create_mcp_oauth_flow(
+        self,
+        *,
+        state_hash: str,
+        user_id: str,
+        connection_id: int,
+        config_revision: int,
+        authorization_epoch: int,
+        expected_oauth_generation: int,
+        code_verifier_ciphertext: str,
+        client_id: str,
+        client_secret_ciphertext: str | None,
+        client_auth_method: str,
+        registration: str,
+        issuer: str,
+        resource: str,
+        redirect_uri: str,
+        scopes: list[str],
+        authorization_endpoint: str,
+        token_endpoint: str,
+        registration_endpoint: str | None,
+        expires_at: datetime,
+    ) -> int | None: ...
+
+
 async def _with_supplied_client(
-    store: McpConnectionRepository,
+    store: _SignInStore,
     row: Mapping[str, Any],
     *,
     issuer: str | None,
@@ -485,7 +526,7 @@ def _flow(
 
 
 async def _persist_flow(
-    store: McpConnectionRepository,
+    store: _SignInStore,
     flow: oauth.OAuthFlow,
     connection: McpConnection,
     *,
@@ -526,7 +567,7 @@ async def _persist_flow(
 
 
 async def start_authorization(
-    store: McpConnectionRepository,
+    store: _SignInStore,
     *,
     connection_id: int,
     user_id: str,
@@ -617,7 +658,7 @@ async def start_authorization(
 
 
 async def ask_again_for_less(
-    store: McpConnectionRepository,
+    store: _SignInStore,
     flow: Mapping[str, Any],
     row: Mapping[str, Any],
     *,

@@ -44,7 +44,6 @@ if TYPE_CHECKING:
 
     from cloud_agent.domain.execution import JobRow
     from cloud_agent.ports import (
-        McpConnectionRepository,
         ModelConnectionRepository,
         SourceControlRepository as SourceControlPort,
     )
@@ -127,7 +126,7 @@ async def _resolve_mcp_bindings(
     requested: list[McpBindingInput] | None,
     *,
     runtime: str,
-    store: McpConnectionRepository,
+    store: Storage,
     user_id: str,
 ) -> list[dict[str, Any]]:
     """Settle which MCP connections a new session may use, or refuse to create it.
@@ -362,7 +361,7 @@ async def _admit_and_create_job(
     if body.base_ref:
         metadata[BASE_REF_METADATA_KEY] = body.base_ref
     mcp_bindings = await _resolve_mcp_bindings(
-        body.mcp_bindings, runtime=body.runtime, store=job_store.mcp, user_id=user["user_id"]
+        body.mcp_bindings, runtime=body.runtime, store=job_store, user_id=user["user_id"]
     )
     try:
         execution_profile = default_execution_profile().value
