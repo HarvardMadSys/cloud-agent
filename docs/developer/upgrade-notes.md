@@ -1194,7 +1194,7 @@ UPDATE agent_runner_hosts SET host_loops = '{}' WHERE host = '<host>';
 
 ### Settlements say how the turn ends
 
-`0199_settled_outcome` adds `agent_jobs.settled_outcome`, by which a turn whose
+`0200_settled_outcome` adds `agent_jobs.settled_outcome`, by which a turn whose
 host is lost between the settlement and the `finish` ends as its host had decided.
 Before, it failed. The column is empty for every row the database already holds.
 Hosts and the control plane can be updated in either order. A host of the release

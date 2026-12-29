@@ -12,16 +12,16 @@ for which the revision waits at most ``lock_timeout`` (five seconds) and otherwi
 nothing changed. The control plane this release replaces neither writes nor reads it. The downgrade
 drops it.
 
-Revision ID: 0199_settled_outcome
-Revises: 0198_drop_unused_tables
+Revision ID: 0200_settled_outcome
+Revises: 0199_announcement_request_key
 """
 
 from __future__ import annotations
 
 from alembic import op
 
-revision = "0199_settled_outcome"
-down_revision = "0198_drop_unused_tables"
+revision = "0200_settled_outcome"
+down_revision = "0199_announcement_request_key"
 branch_labels = None
 depends_on = None
 
