@@ -6,7 +6,7 @@
 import Link from 'next/link';
 import { useT } from '@/components/providers/LocaleProvider';
 import type { AccountEntry } from '@/lib/api/accounts';
-import { accountPage } from './UserTable';
+import { accountPage } from './accountStates';
 import { accountName } from './naming';
 
 export function SameNameNotice({ account }: { account: AccountEntry }) {

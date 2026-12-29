@@ -13,16 +13,25 @@ import { adminKept } from '../adminKept';
 import { filtersFromQuery } from '../users/filters';
 import { orNone } from './orNone';
 
-export type PeoplePage = Awaited<ReturnType<typeof listAccounts>>;
-/** `view` is People's query (`queryFromFilters`). */
-export const people = adminKept('people', async (signal, view: string, offset: number) => {
+/** Accounts from `offset` on. `view` is People's query (`queryFromFilters`). */
+export async function readPeople(view: string, offset: number, signal: AbortSignal) {
   const { status, state, q, sort, team } = filtersFromQuery(view);
   const filters = { accountStatus: state, q, sort, team };
   const page = await listAccounts(status, offset, signal, filters);
   // The names on every page compare against these, and need no lookup.
   rememberAccounts(page.accounts);
-  return page;
-});
+  const read = offset + page.accounts.length;
+  return {
+    ...page,
+    /** Where the rows after these start. */
+    next_cursor: page.accounts.length > 0 && read < page.total ? read : null,
+    read_at: Date.now(),
+  };
+}
+export type PeoplePage = Awaited<ReturnType<typeof readPeople>>;
+
+/** The first of them. */
+export const people = adminKept('people', (signal, view: string) => readPeople(view, 0, signal));
 
 /** Null inside where there is no such account. */
 export const account = adminKept(

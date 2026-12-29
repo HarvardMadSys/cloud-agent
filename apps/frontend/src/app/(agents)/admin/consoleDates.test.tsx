@@ -23,7 +23,7 @@ import { providedConnection } from './models/modelsTestFixtures';
 import SandboxArchiveSettingsCard from './settings/SandboxArchiveSettings';
 import { sandboxArchiveSettings } from './settings/settingsTestFixtures';
 import { ago, dateTime, Time, timeTitle, TimeWithUtc } from './shared';
-import { AccountFacts, UserTable } from './users/UserTable';
+import { AccountFacts, AccountSummary } from './users/AccountFacts';
 import { defaultRunningTurns } from '@/test/accounts';
 
 const NOON = '2026-12-10T12:00:00Z';
@@ -172,13 +172,7 @@ describe("a page in the administrator's language", () => {
     render(
       <LocaleProvider>
         <LanguageMenu />
-        <UserTable
-          accounts={[account]}
-          openId={null}
-          density="comfortable"
-          onToggle={vi.fn()}
-          detail={() => null}
-        />
+        <AccountSummary account={account} />
         <AccountFacts account={account} />
       </LocaleProvider>,
     );

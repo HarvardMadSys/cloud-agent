@@ -8,6 +8,7 @@ import type { AccountEntry } from '@/lib/api/accounts';
 import { LocaleProvider } from '@/components/providers/LocaleProvider';
 import { LOCALE_STORAGE_KEY } from '@/lib/i18n/locales';
 import { loadDictionary } from '@/lib/i18n/translate';
+import { APIError } from '@/lib/utils/errors';
 import { setBrowserLocale } from '@/test/browserLocale';
 import { expectReady, expectWaiting, held, press } from '@/test/heldRequest';
 import { LanguageMenu } from '@/test/locale';
@@ -294,6 +295,43 @@ describe('account decisions', () => {
     await waitFor(() =>
       expect(accounts.updateAccount).toHaveBeenCalledWith(pending, 'approve', ''),
     );
+  });
+  it('sends the version that was read, and a conflict locks the action until it is read again', async () => {
+    const pending = { ...base, waitlist: { ...base.waitlist, status: 'pending' as const } };
+    vi.mocked(accounts.updateAccount).mockRejectedValue(
+      new APIError('version_conflict', 'Changed', 409),
+    );
+    render(<ActionEditor account={pending} onDone={vi.fn()} onCancel={vi.fn()} />);
+    const action = screen.getByRole('combobox', { name: 'Action' });
+    // It opens on no action, with nothing ready to apply.
+    expect(action).toHaveTextContent('Choose an action…');
+    expect(screen.getByRole('button', { name: 'Choose an action first' })).toBeDisabled();
+    chooseOption(action, 'Approve access');
+    fireEvent.click(screen.getByRole('button', { name: 'Approve access' }));
+    expect(await screen.findByRole('alert')).toHaveTextContent('changed while you were reviewing');
+    expect(screen.getByRole('button', { name: 'Approve access' })).toBeDisabled();
+    fireEvent.click(screen.getByRole('button', { name: 'Approve access' }));
+    expect(accounts.updateAccount).toHaveBeenCalledTimes(1);
+    expect(accounts.updateAccount).toHaveBeenCalledWith(pending, 'approve', '');
+  });
+  it('says that the applicant sees the reason of a refusal', async () => {
+    const pending = { ...base, waitlist: { ...base.waitlist, status: 'pending' as const } };
+    vi.mocked(accounts.updateAccount).mockResolvedValue(base);
+    render(<ActionEditor account={pending} onDone={vi.fn()} onCancel={vi.fn()} />);
+    chooseOption(screen.getByRole('combobox', { name: 'Action' }), 'Decline application');
+    fireEvent.change(screen.getByLabelText('Reason shown to the applicant (optional)'), {
+      target: { value: 'Please add context' },
+    });
+    fireEvent.click(screen.getByRole('button', { name: 'Decline application' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Decline application' }));
+    await waitFor(() =>
+      expect(accounts.updateAccount).toHaveBeenCalledWith(pending, 'reject', 'Please add context'),
+    );
+  });
+  it('never offers approving an unverified account', () => {
+    const pending = { ...base, waitlist: { ...base.waitlist, status: 'pending' as const } };
+    expect(actionsFor(pending)).toContain('approve');
+    expect(actionsFor({ ...pending, email_verified: false })).not.toContain('approve');
   });
   it('gives a step that takes something away the red button, named by its verb', () => {
     render(<ActionEditor account={base} onDone={vi.fn()} onCancel={vi.fn()} />);
