@@ -21,7 +21,8 @@ from cloud_agent_shared.errors import SandboxError
 from cloud_agent_shared.runtime_catalog import downloadable_runtimes
 
 if TYPE_CHECKING:
-    from cloud_agent_host.container.chat_sandbox import ChatSandboxManager, ChatSandboxSpec
+    from cloud_agent_host.container.chat_sandbox_models import ChatSandboxSpec
+    from cloud_agent_host.container.sandbox_commands import SandboxCommands
 
 #: Written last, so a copy interrupted half-way is never mistaken for a whole.
 MARKER = ".freeinference-runtime"
@@ -59,12 +60,12 @@ os.replace(path + ".tmp", path)
 """
 
 
-def _source_image(manager: ChatSandboxManager, runtime_id: str, version: str) -> str:
+def _source_image(commands: SandboxCommands, runtime_id: str, version: str) -> str:
     """An image of this host that holds the version: a build of it, or today's sandbox image.
 
     Of several builds, the one on today's sandbox image.
     """
-    backend = manager.backend
+    backend = commands.backend
     builds = [
         image
         for image in discover(backend.docker_binary, backend.sandbox_namespace)
@@ -85,7 +86,7 @@ def _source_image(manager: ChatSandboxManager, runtime_id: str, version: str) ->
 
 
 def _marker(
-    manager: ChatSandboxManager, spec: ChatSandboxSpec, runtime_id: str, version: str
+    commands: SandboxCommands, spec: ChatSandboxSpec, runtime_id: str, version: str
 ) -> str | None:
     """Where a chat's copy of ``version`` is marked whole; ``None`` for one it needs no copy of.
 
@@ -95,57 +96,57 @@ def _marker(
     """
     if runtime_id not in downloadable_runtimes():
         return None
-    container = manager.exact.proven.get(spec) or manager.exact.require(spec)
+    container = commands.exact.proven.get(spec) or commands.exact.require(spec)
     if version in runtime_menus(container.labels).get(runtime_id, []):
         return None
     return f"{runtime_bin_dir(runtime_id, version).removesuffix('/bin')}/{MARKER}"
 
 
 def ensure_downloaded_runtime_once(
-    manager: ChatSandboxManager, spec: ChatSandboxSpec, runtime_id: str, version: str
+    commands: SandboxCommands, spec: ChatSandboxSpec, runtime_id: str, version: str
 ) -> None:
     """Do :func:`ensure_downloaded_runtime` under the chat's install lock, once per container.
 
     No member can change or remove a copy or its marker, so one found holds for
     the container's life.
     """
-    marker = _marker(manager, spec, runtime_id, version)
+    marker = _marker(commands, spec, runtime_id, version)
     if marker is not None:
         install_once(
-            manager,
+            commands,
             spec,
             marker,
-            lambda: _install(manager, spec, runtime_id, version, marker),
+            lambda: _install(commands, spec, runtime_id, version, marker),
         )
 
 
 def ensure_downloaded_runtime(
-    manager: ChatSandboxManager, spec: ChatSandboxSpec, runtime_id: str, version: str
+    commands: SandboxCommands, spec: ChatSandboxSpec, runtime_id: str, version: str
 ) -> None:
     """Make ``version`` runnable in this chat; a no-op when it already is."""
-    marker = _marker(manager, spec, runtime_id, version)
+    marker = _marker(commands, spec, runtime_id, version)
     if marker is not None:
-        _install(manager, spec, runtime_id, version, marker)
+        _install(commands, spec, runtime_id, version, marker)
 
 
 def _install(
-    manager: ChatSandboxManager, spec: ChatSandboxSpec, runtime_id: str, version: str, marker: str
+    commands: SandboxCommands, spec: ChatSandboxSpec, runtime_id: str, version: str, marker: str
 ) -> None:
     """Copy ``version`` into this chat unless ``marker`` says that a whole copy is there."""
-    if has_root_marker(manager, spec, marker, version):
+    if has_root_marker(commands, spec, marker, version):
         return
     prefix = marker.removesuffix(f"/{MARKER}")
     stage = f"/opt/runtimes/{runtime_id}/.install-{secrets.token_hex(8)}"
     with staged_tree(
-        manager,
+        commands,
         spec,
-        image=lambda: _source_image(manager, runtime_id, version),
+        image=lambda: _source_image(commands, runtime_id, version),
         source=prefix,
         stage=stage,
         what=f"{runtime_id} {version}",
         copy_timeout_s=_COPY_TIMEOUT_S,
     ):
-        activated = manager.exec_capture(
+        activated = commands.exec_capture(
             spec,
             ["/usr/bin/python3", "-I", "-c", _ACTIVATE, stage, prefix, version, MARKER],
             workdir="/",

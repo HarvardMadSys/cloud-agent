@@ -8,6 +8,14 @@ locks, in order
   - agent_runner_hosts runner-a: no key update
 
 rows
+agent_attempt_totals turn-1-attempt-2: inserted
+  attempt_id: turn-1-attempt-2
+  tool_calls: 0
+  failed_tool_calls: 0
+  untimed_tool_calls: 0
+  tools_ms: 0
+  tools_exact: false
+  recorded_ms: 0
 agent_attempts turn-1-attempt-2: updated
   status: "running" -> "superseded"
   finished_at: null -> now
@@ -17,12 +25,30 @@ agent_job_events new: inserted
   seq: 1
   event_type: "attempt_superseded"
   payload: {"reason": "lease_expired", "attempt_no": 2}
-  usage_summary: {"has_text": false, "_usage_projection": "random-1"}
   now: created_at, occurred_at
 agent_jobs turn-1: updated
   state: "running" -> "queued"
   renewed updated_at, revision
 agent_notification_changes turn-1 job: renewed change_xid, changed_at
+agent_records turn-1-attempt-2 1: inserted
+  attempt_id: turn-1-attempt-2
+  seq: 1
+  no: 1
+  record: "open"
+  value: {"data": {"reason": "lease_expired", "attempt_no": 2}, "kind": "event", "name": "attempt_superseded", "state": "done"}
+  now: at, stored_at
 agent_runner_hosts runner-a: updated
   slots_used: 1 -> 0
+agent_spans turn-1-attempt-2 1: inserted
+  attempt_id: turn-1-attempt-2
+  no: 1
+  kind: "event"
+  name: "attempt_superseded"
+  parent: 0
+  state: "done"
+  clock: "read"
+  facts: {}
+  opened: 1
+  ended: 1
+  now: started_at
 agent_threads chat-1: renewed last_activity_at

@@ -565,7 +565,7 @@ def test_a_kata_turn_execs_into_the_guest_twice(local_observer, monkeypatch):
     """One exec before the prompt is written, one after the turn, no others."""
     manager = ChatSandboxManager(ContainerBackend(image="registry/agent:1", runtime=KATA_RUNTIME))
     monkeypatch.setattr(
-        manager,
+        manager.commands,
         "exec_capture",
         lambda _spec, argv, **kwargs: local_observer.capture(argv, kwargs["timeout_s"]),
     )

@@ -5,7 +5,7 @@ import { offering, waitingBody } from '@/test/connectionConfig';
 import '@testing-library/jest-dom/vitest';
 
 import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
-import { afterEach, beforeEach, expect, it, vi } from 'vitest';
+import { afterEach, beforeAll, beforeEach, expect, it, vi } from 'vitest';
 
 import { getAgentConfig } from '@/lib/api/agents';
 import {
@@ -17,6 +17,7 @@ import { listSkills } from '@/lib/api/skills';
 import { APIError } from '@/lib/utils/errors';
 import { JobDetail } from './JobDetail';
 import type { AgentJob } from './types';
+import { loadPopupParts } from '@/test/popupParts';
 
 // The server fills what a message leaves out from the turn that ran just before it, which may be
 // another waiting message's.
@@ -55,6 +56,8 @@ async function send(prompt: string, times = 1) {
   await waitFor(() => expect(submitThreadMessage).toHaveBeenCalledTimes(times));
   return vi.mocked(submitThreadMessage).mock.lastCall![1];
 }
+
+beforeAll(loadPopupParts);
 
 beforeEach(() => {
   localStorage.clear();

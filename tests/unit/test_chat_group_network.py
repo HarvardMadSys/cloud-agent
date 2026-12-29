@@ -838,7 +838,7 @@ def test_start_proves_the_network_from_inside_and_stops_a_sandbox_that_fails(mon
     docker.add_sandbox(spec)
     problems = json.dumps(["relay agent-mcp:8000 unreachable: timed out"]).encode()
     monkeypatch.setattr(
-        manager,
+        manager.commands,
         "exec_capture",
         lambda *_args, **_kwargs: subprocess.CompletedProcess([], 0, problems, b""),
     )
@@ -928,7 +928,7 @@ def _check_that_times_out_once(monkeypatch, manager) -> list[str]:
             raise SandboxError("chat sandbox exec failed: timed out after 45 seconds")
         return subprocess.CompletedProcess(argv, 0, b"[]", b"")
 
-    monkeypatch.setattr(manager, "exec_capture", capture)
+    monkeypatch.setattr(manager.commands, "exec_capture", capture)
     return checks
 
 
@@ -1001,7 +1001,7 @@ def test_the_guest_check_expects_the_resolver_each_runtime_really_uses(monkeypat
         manager, docker, _ = _world(monkeypatch, runtime=runtime)
         docker.add_sandbox(_spec(), running=True)
         seen.clear()
-        monkeypatch.setattr(manager, "exec_capture", capture)
+        monkeypatch.setattr(manager.commands, "exec_capture", capture)
         manager._network_lifecycle._verify_guest_network(_spec())
         argv, kwargs = seen[0]
         assert argv[4] == resolver

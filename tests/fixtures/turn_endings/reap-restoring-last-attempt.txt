@@ -12,6 +12,14 @@ locks, in order
 
 rows
 agent_admin_sandbox_changes asbx_restore sandbox: renewed change_xid, changed_at
+agent_attempt_totals turn-2-attempt-1: inserted
+  attempt_id: turn-2-attempt-1
+  tool_calls: 0
+  failed_tool_calls: 0
+  untimed_tool_calls: 0
+  tools_ms: 0
+  tools_exact: false
+  recorded_ms: 0
 agent_attempts turn-2-attempt-1: updated
   status: "running" -> "superseded"
   finished_at: null -> now
@@ -21,7 +29,6 @@ agent_job_events new: inserted
   seq: 1
   event_type: "attempt_superseded"
   payload: {"reason": "lease_expired", "attempt_no": 1}
-  usage_summary: {"has_text": false, "_usage_projection": "random-1"}
   now: created_at, occurred_at
 agent_jobs turn-2: updated
   state: "running" -> "failed"
@@ -31,6 +38,13 @@ agent_jobs turn-2: updated
 agent_notification_changes turn-2 job: updated
   terminal: false -> true
   renewed change_xid, changed_at
+agent_records turn-2-attempt-1 1: inserted
+  attempt_id: turn-2-attempt-1
+  seq: 1
+  no: 1
+  record: "open"
+  value: {"data": {"reason": "lease_expired", "attempt_no": 1}, "kind": "event", "name": "attempt_superseded", "state": "done"}
+  now: at, stored_at
 agent_runner_hosts runner-c: updated
   slots_used: 1 -> 0
 agent_sandbox_events new: inserted
@@ -47,6 +61,18 @@ agent_sandboxes asbx_restore: updated
   last_error: null -> "sandbox restore lease expired"
   restore_attempt_id: turn-2-attempt-1 -> null
   renewed last_activity_at, updated_at
+agent_spans turn-2-attempt-1 1: inserted
+  attempt_id: turn-2-attempt-1
+  no: 1
+  kind: "event"
+  name: "attempt_superseded"
+  parent: 0
+  state: "done"
+  clock: "read"
+  facts: {}
+  opened: 1
+  ended: 1
+  now: started_at
 agent_thread_sandbox_memberships chat-1: updated
   active_attempt_id: turn-2-attempt-1 -> null
   renewed updated_at
