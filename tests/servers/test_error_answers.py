@@ -33,8 +33,7 @@ from cloud_agent.api._owner_auth import authenticate_agent_owner
 from cloud_agent.api.deps import get_agent_app_credentials, get_owner_directory, get_storage
 from cloud_agent.app import create_app
 from cloud_agent.application import (
-    follow_ups,
-    job_admission,
+    conversation_access,
     model_connection_service,
     pending_messages,
     prompt_rewrite,
@@ -1002,7 +1001,7 @@ _RENAMED = (
 
 def _refuse_repository(monkeypatch: pytest.MonkeyPatch, error: Exception) -> None:
     check = AsyncMock(side_effect=error)
-    for module in (environments, follow_ups, job_admission, projects, source_control):
+    for module in (conversation_access, projects, source_control):
         monkeypatch.setattr(module, "require_entitled_repo", check)
 
 
@@ -1106,7 +1105,9 @@ async def test_a_waiting_message_is_logged_as_before_when_access_cannot_be_check
     monkeypatch, caplog
 ) -> None:
     """Its reason is no typed outage in the log, as for any other failure of the check."""
-    monkeypatch.setattr(pending_messages, "owner_may_use_agent", AsyncMock(return_value=True))
+    monkeypatch.setattr(
+        pending_messages, "account_access", AsyncMock(return_value=conversation_access.Allowed())
+    )
     monkeypatch.setattr(
         pending_messages, "prepare_follow_up", AsyncMock(side_effect=RepoAccessUnavailable("down"))
     )
@@ -1186,7 +1187,7 @@ def _github(monkeypatch: pytest.MonkeyPatch, answers: list[httpx.Response | Exce
 async def test_repository_metadata_that_cannot_be_read_keeps_its_answer(
     app: FastAPI, monkeypatch, ref, answers, status, detail
 ) -> None:
-    monkeypatch.setattr(environments, "require_entitled_repo", AsyncMock())
+    monkeypatch.setattr(conversation_access, "require_entitled_repo", AsyncMock())
     real = httpx.AsyncClient
     app.dependency_overrides[get_storage] = lambda: _store()
     transport = httpx.ASGITransport(app=app, raise_app_exceptions=False)
@@ -1201,7 +1202,7 @@ async def test_repository_metadata_that_cannot_be_read_keeps_its_answer(
 async def test_a_repository_token_that_cannot_be_had_keeps_its_answer(
     app: FastAPI, monkeypatch
 ) -> None:
-    monkeypatch.setattr(environments, "require_entitled_repo", AsyncMock())
+    monkeypatch.setattr(conversation_access, "require_entitled_repo", AsyncMock())
     path, body = "/v1/agent/environment-script-suggestions", {"repo": _REPO, "ref": "dev"}
     credentials = SimpleNamespace(token_for=AsyncMock(side_effect=GitHubAppError("private")))
     app.dependency_overrides[get_agent_app_credentials] = lambda: credentials
@@ -1239,7 +1240,9 @@ async def test_an_environment_test_that_cannot_be_prepared_keeps_its_answer_and_
     app: FastAPI, monkeypatch, caplog, token_for, entitled, recorded, logged
 ) -> None:
     """The host reads one answer, the run's owner the reason, and the run is tried again first."""
-    monkeypatch.setattr(environments, "require_entitled_repo", AsyncMock(side_effect=entitled))
+    monkeypatch.setattr(
+        conversation_access, "require_entitled_repo", AsyncMock(side_effect=entitled)
+    )
     monkeypatch.setattr(environments, "require_agent_access", AsyncMock())
     app.dependency_overrides[get_agent_app_credentials] = lambda: SimpleNamespace(
         token_for=token_for

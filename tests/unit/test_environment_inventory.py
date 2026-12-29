@@ -97,14 +97,6 @@ _ENV_READ = re.compile(
     r'["\'](AGENT_[A-Z0-9_]+|GATEWAY_[A-Z0-9_]+|IDENTITY_[A-Z0-9_]+)["\']'
 )
 
-#: Quoted like a variable, and not one: Python names with a prefix this project
-#: owns that the code mentions as strings. Each entry needs a reason, for the
-#: same reason the exemptions below do.
-_NOT_VARIABLES = {
-    # A message constant that `owner_access.py` exports by name in `__all__`.
-    "AGENT_ACCESS_WITHDRAWN",
-}
-
 #: A row whose first cell is `AGENT_TUNNEL_*` documents a family: the code
 #: builds the names from the prefix, and the row lists the suffixes. Only a
 #: table row's first cell counts, so prose saying a family does *not* exist
@@ -194,10 +186,9 @@ def test_control_plane_variables_are_wired_into_compose() -> None:
     writers = [REPO_ROOT / path for path in _HOST_ENV_WRITERS]
     moved = [str(path) for path in writers if path not in sources]
     assert not moved, f"{moved} no longer exist; update _HOST_ENV_WRITERS"
-    read = (
-        _vars_read([path for path in sources if path not in writers])
-        | _vars_read(writers, _ENV_READ)
-    ) - _NOT_VARIABLES
+    read = _vars_read([path for path in sources if path not in writers]) | _vars_read(
+        writers, _ENV_READ
+    )
     assert read, "no variable reads found under apps/backend/cloud_agent/ — regex drift?"
     read -= _COMPOSE_EXEMPT
     unreachable = sorted(read - _compose_environment_keys())
@@ -316,9 +307,7 @@ def test_web_runtime_variables_are_wired() -> None:
 
 def test_every_variable_read_has_an_inventory_row() -> None:
     """A variable an operator might need to set is written down."""
-    read = (
-        _vars_read(_sources(*_PYTHON_SOURCES)) | _vars_read(_sources(*_WEB_SOURCES), _PUBLIC_VAR)
-    ) - _NOT_VARIABLES
+    read = _vars_read(_sources(*_PYTHON_SOURCES)) | _vars_read(_sources(*_WEB_SOURCES), _PUBLIC_VAR)
     assert read, "no variable reads found — regex drift?"
     inventory = _hand_written(INVENTORY.read_text())
     families = set(_FAMILY_ROW.findall(inventory))

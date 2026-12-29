@@ -5,6 +5,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any, Protocol
 
+from cloud_agent.application.conversation_access import chat_repository_access, require_allowed
 from cloud_agent.application.job_admission import (
     model_connection_required,
     require_connection_source,
@@ -16,12 +17,7 @@ from cloud_agent.domain.conversation_refusals import (
     SessionArchived,
     SessionResetRefused,
 )
-from cloud_agent.domain.projects import conversation_repositories
 from cloud_agent.schemas.jobs import RESET_REASONING_EFFORT
-from cloud_agent.source_control.entitlement import (
-    require_entitled_repo,
-    require_repositories,
-)
 from cloud_agent_shared.runtime_catalog import RUNTIME_CATALOG
 
 if TYPE_CHECKING:
@@ -131,15 +127,13 @@ async def prepare_follow_up(
         reasoning_effort=reasoning_effort,
         store=store,
     )
-    await require_repositories(
-        conversation_repositories(parent),
-        lambda repo: require_entitled_repo(
-            repo,
+    require_allowed(
+        await chat_repository_access(
+            parent,
             user["user_id"],
-            store=store.source_control,
+            source_control=store.source_control,
             app_credentials=app_credentials,
-        ),
-        project=parent.get("project_name"),
+        )
     )
     skills = (
         await resolve_skill_selection(store.skills, user_id=user["user_id"], skill_ids=skill_ids)
