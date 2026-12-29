@@ -25,14 +25,14 @@ from cloud_agent_host.container.chat_sandbox import (
 )
 from cloud_agent_host.container.chat_sandbox_models import CHAT_SHARED_LABEL
 from cloud_agent_host.container.sandbox import SandboxError
-from cloud_agent_host.network.guarded_workloads import (
-    sandbox_spec_from_inspection,
-)
 from cloud_agent_host.session_lifecycle import (
     SessionLeaseLost,
 )
 from cloud_agent_host.supervisor.group_lifecycle import Operation
 from cloud_agent_host.supervisor.group_lifecycle_state import StopHolder
+from cloud_agent_host.supervisor.guarded_workloads import (
+    sandbox_spec_from_inspection,
+)
 from cloud_agent_host.supervisor.shared_session_recovery import SharedSessionRecovery
 from cloud_agent_host.supervisor.shared_session_state import (
     Fence,

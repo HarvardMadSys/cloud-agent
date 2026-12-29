@@ -50,7 +50,7 @@ from cloud_agent_host.container.chat_sandbox_models import (
     checkpoint_image_reference,
 )
 from cloud_agent_host.container.chat_sandbox_observation import GuestObserverMixin
-from cloud_agent_host.container.exact_container import ExactContainer
+from cloud_agent_host.container.exact_container import ExactContainer, exact_stop_unidentified
 from cloud_agent_host.container.guest_root_exec import GuestRootExec
 from cloud_agent_host.container.process_headroom import SANDBOX_PIDS_LIMIT
 from cloud_agent_host.container.sandbox import ContainerBackend, SandboxError
@@ -702,9 +702,7 @@ class ChatSandboxManager(
                     release_networks=not defer_network_release,
                 )
             except Exception as stop_exc:
-                from cloud_agent_host.network.guarded_workloads import exact_stop_unidentified
-
-                exact_stop_unidentified(self, container_id)
+                exact_stop_unidentified(self.exact, container_id)
                 logger.warning(
                     "chat_unproven_guest_structured_stop_failed",
                     extra={
