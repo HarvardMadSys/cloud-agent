@@ -64,13 +64,17 @@ def run_turn(
     host_settings: Mapping[str, float] | None = None,
 ) -> int:
     """Deliver one already-claimed turn, report its outcome, then what it measured."""
-    print(f"claimed {job.job_id} attempt {job.attempt_no} runtime={job.runtime}")
     logger.info(
-        "agent_attempt_claimed job_id=%s attempt_id=%s worker_id=%s host=%s",
-        job.job_id,
-        job.attempt_id,
-        worker_id,
-        host,
+        "agent_attempt_claimed",
+        extra={
+            "event": "agent_attempt_claimed",
+            "job_id": job.job_id,
+            "attempt_id": job.attempt_id,
+            "attempt_no": job.attempt_no,
+            "runtime": job.runtime,
+            "worker_id": worker_id,
+            "host": host,
+        },
     )
     control = ControlPlane(base_url, job.worker_token, secrets=_claim_secret_values(job))
     control.job_id = job.job_id

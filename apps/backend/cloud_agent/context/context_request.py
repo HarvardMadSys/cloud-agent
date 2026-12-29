@@ -28,6 +28,7 @@ from pydantic import BaseModel, ConfigDict, Field
 from cloud_agent.context.context_dashboard import platform_key, platform_tokens
 from cloud_agent.context.context_profile import main_prefix
 from cloud_agent.context.context_view import ContextPoint  # noqa: TC001 — Pydantic resolves it.
+from cloud_agent_shared.runtime_catalog import runtimes_with
 from cloud_agent_shared.text_tokens import estimate_from_counts
 
 if TYPE_CHECKING:
@@ -384,7 +385,7 @@ def report_after_response(sources: Sequence[str]) -> bool:
 
 
 #: Runtimes with a read that leaves the conversation alone.
-SNAPSHOT_RUNTIMES = frozenset({"claude-code", "opencode", "kilo"})
+SNAPSHOT_RUNTIMES = runtimes_with(lambda entry: entry.context_snapshot)
 
 
 @dataclass(frozen=True)

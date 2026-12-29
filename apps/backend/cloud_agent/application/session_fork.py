@@ -38,7 +38,7 @@ from cloud_agent_shared.environment import environment_payload
 from cloud_agent_shared.fork_prompt import ForkPrompt, fork_prompt
 from cloud_agent_shared.interrupted_runs import NumberedTurns
 from cloud_agent_shared.log_context import bind
-from cloud_agent_shared.runtime_catalog import runtime_forks
+from cloud_agent_shared.runtime_catalog import runtime_forks, runtimes_with
 from cloud_agent_shared.sandbox_manager_wire import member_manifest
 from cloud_agent_shared.storable_text import storable_text
 from cloud_agent_shared.subscriptions import is_subscription_source
@@ -387,7 +387,7 @@ async def _end_given_up_fork(
 
 
 #: The agents whose own histories the host always counts before it forks one.
-_COUNTED_RUNTIMES = frozenset({"opencode", "kilo"})
+_COUNTED_RUNTIMES = runtimes_with(lambda entry: entry.fork_counts_history)
 
 
 def _numbers_to_count(operation: dict[str, Any]) -> NumberedTurns | None:
