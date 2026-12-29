@@ -2,8 +2,10 @@
 
 from __future__ import annotations
 
+import inspect
 import re
-from typing import Any
+from types import UnionType
+from typing import Any, Union, get_args, get_origin
 
 import pytest
 from fastapi import APIRouter, Depends, FastAPI, Response
@@ -58,9 +60,16 @@ def _has_admin_gate(route: Any) -> bool:
     return _depends_on(route, verify_admin_access)
 
 
-def _returns_own_response(route: Any) -> bool:
-    returned = get_typed_return_annotation(route.endpoint)
-    return isinstance(returned, type) and issubclass(returned, Response)
+def _may_return_own_response(endpoint: Any) -> bool:
+    """Whether a handler's annotation allows a ``Response``; one that says nothing allows it."""
+    if inspect.signature(endpoint).return_annotation is inspect.Signature.empty:
+        return True
+    returned = get_typed_return_annotation(endpoint)
+    members = get_args(returned) if get_origin(returned) in (Union, UnionType) else (returned,)
+    return any(
+        member is Any or (isinstance(member, type) and issubclass(member, Response))
+        for member in members
+    )
 
 
 def _is_under(path: str, *prefixes: str) -> bool:
@@ -122,11 +131,28 @@ def test_every_admin_route_answers_no_store(served_app):
     ]
     cacheable = {route.path for route in routes if not _depends_on(route, never_cached)}
     assert not cacheable, f"put these on an admin_router(): {sorted(cacheable)}"
-    own = {route.path for route in routes if _returns_own_response(route)}
+    own = {route.path for route in routes if _may_return_own_response(route.endpoint)}
     assert own == OWN_RESPONSES, (
         "a handler that returns its own Response must set no-store on it, have a test for "
-        "that, and be listed in OWN_RESPONSES"
+        "that, and be listed in OWN_RESPONSES; any other must say what it returns"
     )
+
+
+def test_a_handler_that_may_return_its_own_response_is_found():
+    def plain() -> dict[str, bool]: ...
+    def nothing() -> None: ...
+    def alone() -> Response: ...
+    def one_of_two() -> dict[str, bool] | Response: ...
+    def optional() -> Response | None: ...
+    def anything() -> Any: ...
+    def silent(): ...
+
+    found = [
+        handler.__name__
+        for handler in (plain, nothing, alone, one_of_two, optional, anything, silent)
+        if _may_return_own_response(handler)
+    ]
+    assert found == ["alone", "one_of_two", "optional", "anything", "silent"]
 
 
 async def test_an_admin_router_guards_and_marks_a_new_route():
@@ -185,7 +211,10 @@ def test_admin_routers_guard_future_routes(served_app):
 
 
 async def test_every_admin_refusal_is_kept_out_of_caches(served_app, monkeypatch):
-    """A refusal from any admin route carries ``no-store``, not only a success."""
+    """A refusal from any admin route carries ``no-store``, not only a success.
+
+    Without a JSON body, the account routes may refuse the body before they ask who sent it.
+    """
     monkeypatch.delenv("ADMIN_TOKEN", raising=False)
     routes = _admin_routes(served_app)
     assert routes
@@ -196,9 +225,12 @@ async def test_every_admin_refusal_is_kept_out_of_caches(served_app, monkeypatch
         for route in routes:
             method = sorted(route.methods)[0]
             path = re.sub(r"\{[^}]+\}", "x", route.path)
-            response = await client.request(method, path, json={})
-            if response.status_code != 401 or response.headers.get("cache-control") != "no-store":
-                cacheable.append(f"{method} {route.path} -> {response.status_code}")
+            early = {415} if _is_under(route.path, *GUARDED_PER_ROUTE) else set()
+            for sent, refusals in (({"json": {}}, {401}), ({}, {401} | early)):
+                answer = await client.request(method, path, **sent)
+                kept_out = answer.headers.get("cache-control") == "no-store"
+                if answer.status_code not in refusals or not kept_out:
+                    cacheable.append(f"{method} {route.path} {sent} -> {answer.status_code}")
     assert not cacheable, f"these admin refusals can be stored by an intermediary: {cacheable}"
 
 

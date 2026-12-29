@@ -86,7 +86,7 @@ def no_store(response: Response) -> Response:
 
 
 async def never_cached(response: Response) -> None:
-    """Router dependency: keep every answer out of caches. FastAPI runs a plain ``def`` in a thread."""
+    """Router dependency: keep every answer out of caches. Async, so it takes no pool thread."""
     no_store(response)
 
 
