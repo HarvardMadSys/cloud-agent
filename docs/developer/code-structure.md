@@ -339,20 +339,25 @@ drains before it stops anything else. A call to the shared supervisor goes
 through `ManagerContext.supervisor_call`, which answers 503 until the archive
 policy arrives and turns the failures its route names into HTTP answers.
 
-A route that the runner calls is declared once, as a `Call` in
+A route of the Sandbox Manager is declared once, as a `Call` in
 `cloud_agent_shared/contract/`: its method and path, its request and answer
 types, its refusals and what each tells the caller, how long the caller waits,
-and whether the request may be sent again. The route's handler names that `Call`
-with `serves`, and `SandboxManagerClient` sends it, so the two sides cannot
-differ in any of them. A turn is answered with a stream: its `Call` answers with
-`Lines`, and its handler names it with `streams`. The routes for installation
-snapshots, for a member's start, its steps and its turn, and for the host's
-settings, policies and inventory are declared this way. The others still name
-their path on each side, with `route`. The runner calls six of those: the initial
+whether the request may be sent again, whether it may start the container of
+the chat's sandbox, and which places it waits for. The route's handler names
+that `Call` with `serves`, and the client of the runner or of the control plane
+sends it, so the two sides cannot differ in any of them. A turn is answered
+with a stream: its `Call` answers with `Lines`, and its handler names it with
+`streams`. So does the download of a workspace, with `Bytes`. The runner's
+routes for installation snapshots, for a member's start, its steps and its
+turn, and for the host's settings, policies and inventory are declared this
+way, and the control plane's for files and Git. The others still name their
+path on each side, with `route`. The runner calls six of those: the initial
 archive and its status, the preparation of an environment and its cancellation,
 SSH access, and the health check. The routes about a chat's workspace already
 have their refusals there. The control plane asks an error which one it is with
-`refused_with`, which also knows what a host says that is not updated yet.
+`refused_with`, which also knows what a host says that is not updated yet. It
+sends a chat's requests through `ChatWorkspace.ask`, which counts a start of
+the container for exactly the calls that may start it.
 
 The programs in a sandbox decide how long a call into it takes. An owner's file
 and terminal requests therefore go through `ManagerContext.owner_request`: they

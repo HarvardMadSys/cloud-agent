@@ -18,16 +18,11 @@ from cloud_agent_shared.contract.manager_start import (
 from cloud_agent_shared.environment import (  # noqa: TC001 — Pydantic resolves the types.
     BoundEnvironment,
 )
-from cloud_agent_shared.host_settings import SANDBOX_MANAGER_SETTING_KEYS, default_values
 from cloud_agent_shared.sandbox_archive_settings import (
     MAX_DELETION_ARCHIVE_BYTES,
     MAX_MULTIPART_PARTS,
 )
 from cloud_agent_shared.ssh_access import SshAccess  # noqa: TC001 — as above.
-
-MAX_FILE_WRITE_BYTES = (
-    default_values(SANDBOX_MANAGER_SETTING_KEYS)["workspace_file_write_max_mib"] * 1024 * 1024
-)
 
 
 class SshAccessRequest(BaseModel):
@@ -46,20 +41,6 @@ class EnvironmentPrepareRequest(BaseModel):
     model_config = ConfigDict(extra="forbid")
     environment: BoundEnvironment = Field(repr=False)
     activation_owner: str | None = Field(None, max_length=128)
-
-
-class FileWriteRequest(BaseModel):
-    """One bounded UTF-8 file replacement."""
-
-    content: str = Field(..., max_length=MAX_FILE_WRITE_BYTES)
-
-
-class RestoreRequest(BaseModel):
-    """One restore of the files, which a repeat of the request must not do again."""
-
-    request_id: str = Field(..., pattern=r"^[A-Za-z0-9_-]{1,64}$")
-    #: When the control plane first recorded it, in microseconds.
-    asked_at: int = Field(..., ge=1)
 
 
 class TerminalSignIn(BaseModel):

@@ -84,7 +84,7 @@ CONFLICT_WAIT_S = 30.0
 
 #: How long the runner waits for a member's CLI to start, and for one whose plugin packages are
 #: installed first.
-RESIDENT_START_TIMEOUT_S = manager_start.OPEN_RESIDENT.timeout_s
+RESIDENT_START_TIMEOUT_S = manager_start.RESIDENT_START_S
 RESIDENT_PLUGIN_START_TIMEOUT_S = 960.0
 #: How much earlier the sandbox manager gives a start up, so the runner still reads why.
 _RESIDENT_START_ANSWER_S = 10.0

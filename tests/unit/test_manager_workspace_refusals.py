@@ -13,7 +13,7 @@ from dataclasses import dataclass, field, replace
 from typing import TYPE_CHECKING, Any, NamedTuple
 
 import pytest
-from tests.support.workspace_manager import BASE, CHAT, SHELL, WorkspaceManager, signs_in_as
+from tests.support.workspace_manager import BASE, CHAT, SHELL, WorkspaceManager, asks, signs_in_as
 
 from cloud_agent.sandbox_manager.sandbox_manager_client import SandboxManagerError
 from cloud_agent_host import retained_workspace
@@ -26,6 +26,24 @@ from cloud_agent_host.container.sandbox import SandboxError, TerminalNotSupporte
 from cloud_agent_host.environment_preparation import EnvironmentScriptFailed
 from cloud_agent_host.session_lifecycle import RunsNotEnded, SessionBusy, SessionInTransition
 from cloud_agent_host.setup import SetupResult
+from cloud_agent_shared.contract.manager_files import (
+    COMPARE_FILES,
+    DOWNLOAD_WORKSPACE,
+    LIST_IMAGES,
+    OPEN_IMAGE,
+    OPEN_PATH,
+    READ_BASE_FILE,
+    READ_GIT,
+    RESTORE_FILES,
+    SAVE_FILE,
+    ArtifactImagesRequest,
+    FileWriteRequest,
+    GitFileRequest,
+    GitRequest,
+    RestoreRequest,
+    WorkspaceFileRequest,
+    WorkspacePathRequest,
+)
 from cloud_agent_shared.contract.manager_members import (
     BUSY,
     CONFLICTS,
@@ -54,11 +72,13 @@ POINT = "0123456789abcdef"
 RUNS = "this waits for the workspace's runs to end"
 RUN = "01234567-89ab-4cde-8f01-23456789abcd"
 W = f"/workspaces/{CHAT}"
-CLOSED = ["api=org/api"]
-MOUNTS = [
-    {"repo": "org/api", "mount_path": "api", "base_sha": BASE, "closed": "no_access"},
-    {"repo": "org/web", "mount_path": "web", "base_sha": BASE},
-]
+CLOSED = '["api=org/api"]'
+MOUNTS = json.dumps(
+    [
+        {"repo": "org/api", "mount_path": "api", "base_sha": BASE, "closed": "no_access"},
+        {"repo": "org/web", "mount_path": "web", "base_sha": BASE},
+    ]
+)
 ENVIRONMENT = BoundEnvironment(
     binding_id="bind",
     actions=[
@@ -91,7 +111,7 @@ class Declined:
 
 
 def _files(path: str, **options: Any) -> Send:
-    return lambda host: host.files(CHAT, path, **options)
+    return asks(OPEN_PATH, WorkspacePathRequest(path=path, **options))
 
 
 def _failing(failure: Exception) -> Arranged:
@@ -217,11 +237,11 @@ def _action(action_id: str) -> Send:
 
 
 def _save(content: str = "x") -> Send:
-    return lambda host: host.write_file(CHAT, "README.md", content)
+    query = WorkspaceFileRequest(path="README.md")
+    return asks(SAVE_FILE, FileWriteRequest(content=content), in_query=query)
 
 
-def _restore(host: SandboxManagerClient) -> Awaitable[Any]:
-    return host.restore_files(CHAT, POINT, request_id="restore-1", asked_at=5)
+_restore = asks(RESTORE_FILES, RestoreRequest(request_id="restore-1", asked_at=5), point=POINT)
 
 
 def _prepare(host: SandboxManagerClient) -> Awaitable[Any]:
@@ -241,6 +261,7 @@ READABLE = {"x-sandbox-owner-readable": "1"}
 
 
 def _busy(code: str) -> dict[str, str]:
+    """What a route adds to it that answers no declared call. Only a turn's runner reads that."""
     return {"x-sandbox-conflict": code, **READABLE}
 
 
@@ -307,13 +328,13 @@ DECLINED = {
         _program_ends(0, b"["),
     ),
     "a picture that is a folder": Declined(
-        lambda host: host.file_image(CHAT, "api"),
+        asks(OPEN_IMAGE, WorkspaceFileRequest(path="api")),
         409,
         "conflict",
         "workspace path is not an image",
     ),
     "screenshots without an answer": Declined(
-        lambda host: host.artifact_images(CHAT, 0),
+        asks(LIST_IMAGES, ArtifactImagesRequest(since=0)),
         502,
         "failed",
         "retained workspace returned invalid data",
@@ -371,70 +392,70 @@ DECLINED = {
     ),
     # Git.
     "no such commit": Declined(
-        lambda host: host.git(CHAT, "0" * 40),
+        asks(READ_GIT, GitRequest(base_sha="0" * 40)),
         502,
         "failed",
         "git workspace inspection failed",
     ),
     "no such file in the commit": Declined(
-        lambda host: host.git_file(CHAT, "missing.txt", BASE),
+        asks(READ_BASE_FILE, GitFileRequest(path="missing.txt", base_sha=BASE)),
         404,
         "path_missing",
         "the base commit has no such file",
     ),
     "a file as it was, at no commit": Declined(
-        lambda host: host.git_file(CHAT, "README.md", "0" * 40),
+        asks(READ_BASE_FILE, GitFileRequest(path="README.md", base_sha="0" * 40)),
         404,
         "path_missing",
         "the base commit has no such file",
     ),
     "a file as it was, in no repository": Declined(
-        lambda host: host.git_file(CHAT, "README.md", mounts=MOUNTS),
+        asks(READ_BASE_FILE, GitFileRequest(path="README.md", mounts=MOUNTS)),
         404,
         "path_missing",
         "the base commit has no such file",
     ),
     "a file as it was, in a closed repository": Declined(
-        lambda host: host.git_file(CHAT, "api/README.md", mounts=MOUNTS),
+        asks(READ_BASE_FILE, GitFileRequest(path="api/README.md", mounts=MOUNTS)),
         423,
         "repository_closed",
         "workspace path is in a repository that is closed",
     ),
     "a commit that is no hash": Declined(
-        lambda host: host.git(CHAT, "main"),
+        asks(READ_GIT, GitRequest(base_sha="main")),
         400,
         "malformed",
         "base SHA is not a commit hash",
     ),
     "a file as it was, at no hash": Declined(
-        lambda host: host.git_file(CHAT, "README.md", "main"),
+        asks(READ_BASE_FILE, GitFileRequest(path="README.md", base_sha="main")),
         400,
         "malformed",
         "base SHA is not a commit hash",
     ),
     "too much of a change": Declined(
-        lambda host: host.git(CHAT, BASE),
+        asks(READ_GIT, GitRequest(base_sha=BASE)),
         413,
         "too_large",
         "workspace command output is too large",
         _limited(command_output_bytes=10),
     ),
     "too slow": Declined(
-        lambda host: host.git(CHAT, BASE),
+        asks(READ_GIT, GitRequest(base_sha=BASE)),
         408,
         "timed_out",
         "workspace command timed out",
         _limited(command_timeout_s=-1.0),
     ),
     "too many commands": Declined(
-        lambda host: host.git(CHAT, BASE),
+        asks(READ_GIT, GitRequest(base_sha=BASE)),
         429,
         "too_many",
         "too many workspace commands are running; retry when one finishes",
         _commands_run,
     ),
     "a download that is too large": Declined(
-        lambda host: host.workspace_archive(CHAT),
+        asks(DOWNLOAD_WORKSPACE),
         413,
         "too_large",
         "The workspace, including its Git data, is larger than this server's 1024 MiB download "
@@ -519,28 +540,28 @@ DECLINED = {
         _failing(SandboxError("docker said no")),
     ),
     "a workspace that is busy": Declined(
-        lambda host: host.git(CHAT, BASE),
+        asks(READ_GIT, GitRequest(base_sha=BASE)),
         409,
         "busy",
         "it is busy",
         _failing(SessionBusy("it is busy")),
-        _busy("busy"),
+        READABLE,
     ),
     "a workspace that changes": Declined(
-        lambda host: host.workspace_archive(CHAT),
+        asks(DOWNLOAD_WORKSPACE),
         409,
         "transition",
         "it is stopping",
         _failing(SessionInTransition("it is stopping")),
-        _busy("transition"),
+        READABLE,
     ),
     "a comparison in a workspace that is busy": Declined(
-        lambda host: host.compare_files(CHAT, POINT),
+        asks(COMPARE_FILES, point=POINT),
         409,
         "busy",
         "it is busy",
         _failing(SessionBusy("it is busy")),
-        _busy("busy"),
+        READABLE,
     ),
     # A restore of the files.
     "runs that have not ended": Declined(
@@ -549,7 +570,7 @@ DECLINED = {
         "runs_not_ended",
         RUNS,
         _failing(RunsNotEnded(RUNS)),
-        _busy("busy"),
+        READABLE,
     ),
     "a restore in a workspace that changes": Declined(
         _restore,
@@ -557,7 +578,7 @@ DECLINED = {
         "transition",
         "it is stopping",
         _failing(SessionInTransition("it is stopping")),
-        _busy("transition"),
+        READABLE,
     ),
     "a restore in a workspace that is gone": Declined(
         _restore,

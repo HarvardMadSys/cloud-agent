@@ -27,6 +27,8 @@ from fastapi import APIRouter, FastAPI, Query
 from fastapi.responses import StreamingResponse
 from fastapi.routing import APIRoute
 from pydantic import BaseModel, Field
+from tests.support.control_plane_calls import SENT as SENT_BY_THE_CONTROL_PLANE
+from tests.support.host_calls import app_of
 from tests.support.manager_pushes import ARCHIVE_POLICY, PROFILING_POLICY, list_everything
 from tests.support.manager_snapshots import CAPTURE, DELETIONS, SnapshotController, snapshot_manager
 from tests.support.manager_starts import LAUNCH, MEMBER, SPEC
@@ -58,11 +60,20 @@ from cloud_agent_shared.contract.call import (
     NOT_FOUND,
     REFUSAL_HEADER,
     UNAVAILABLE,
+    Bytes,
     Call,
     Done,
     Lines,
     NoFields,
     Refusal,
+)
+from cloud_agent_shared.contract.manager_files import (
+    DOWNLOAD_WORKSPACE,
+    OPEN_PATH,
+    SAVE_FILE,
+    FileView,
+    FileWriteRequest,
+    WorkspacePathRequest,
 )
 from cloud_agent_shared.contract.manager_host import (
     APPLY_ARCHIVE_SETTINGS,
@@ -215,6 +226,10 @@ REPEATED = {
 }
 
 every_call = pytest.mark.parametrize("call", CALLS.values(), ids=CALLS.keys())
+#: ``tests/unit/test_control_plane_calls.py`` has the same tests for those of the control plane.
+every_call_of_a_runner = pytest.mark.parametrize(
+    "call", SENT, ids=[name for sent in SENT for name, call in CALLS.items() if call is sent]
+)
 
 
 class _EndedTurns(TurnSupervisor):
@@ -254,11 +269,12 @@ def test_no_two_calls_share_an_address():
 
 
 def test_every_call_has_a_sender():
-    assert set(SENT) == set(CALLS.values())
+    assert {*SENT, *SENT_BY_THE_CONTROL_PLANE} == set(CALLS.values())
+    assert SENT.keys().isdisjoint(SENT_BY_THE_CONTROL_PLANE)
 
 
 def test_only_what_the_runner_repeats_is_declared_repeatable():
-    assert {call for call in CALLS.values() if call.repeatable} == REPEATED
+    assert {call for call in SENT if call.repeatable} == REPEATED
 
 
 @every_call
@@ -271,18 +287,21 @@ def test_every_call_has_the_one_route_it_declares(call, wire):
 
     (route,) = here
     assert served_call(route.endpoint) is call
-    if call.answer is Lines:
+    if call.answer in (Bytes, Lines):
         assert inspect.signature(route.endpoint, eval_str=True).return_annotation is (
             StreamingResponse
         )
     else:
         assert route.response_model is call.answer
-    asked = [route.body_field] if route.body_field else route.dependant.query_params
-    taken = [field.field_info.annotation for field in asked]
-    assert taken == ([] if call.request is NoFields else [call.request])
+    in_body = [route.body_field] if route.body_field else []
+    in_query = call.request if call.method == "GET" else call.in_query
+    asked = NoFields if call.method == "GET" else call.request
+    for fields, declared in ((in_body, asked), (route.dependant.query_params, in_query)):
+        taken = [field.field_info.annotation for field in fields]
+        assert taken == ([] if declared is NoFields else [declared])
 
 
-@every_call
+@every_call_of_a_runner
 def test_a_request_is_sent_and_answered_as_its_call_says(call, wire):
     SENT[call](wire.client)
 
@@ -302,7 +321,7 @@ def test_a_request_is_sent_and_answered_as_its_call_says(call, wire):
         call.answer.model_validate_json(answer)
 
 
-@pytest.mark.parametrize("name", [name for name, call in CALLS.items() if call.repeatable])
+@pytest.mark.parametrize("name", [name for name, call in CALLS.items() if call in REPEATED])
 def test_a_repeat_is_answered_as_the_first_request_was(name, wire):
     call = CALLS[name]
     SENT[call](wire.client)
@@ -317,7 +336,7 @@ def test_a_repeat_is_answered_as_the_first_request_was(name, wire):
     assert repeat._replace(answer=b"") == first._replace(answer=b"")
 
 
-@every_call
+@every_call_of_a_runner
 def test_a_caller_takes_an_answer_with_a_field_it_does_not_know(call, wire):
     SENT[call](wire.client)
     known = [json.loads(answer) for answer in _objects(call, wire.last().answer)]
@@ -331,7 +350,7 @@ def test_a_caller_takes_an_answer_with_a_field_it_does_not_know(call, wire):
     assert '"additionalProperties": false' not in json.dumps(call.answer.model_json_schema())
 
 
-@every_call
+@every_call_of_a_runner
 def test_an_answer_of_another_shape_is_refused_without_quoting_it(call):
     client = client_over(lambda _: httpx.Response(200, json={"kept": "a-value-to-keep"}))
 
@@ -346,7 +365,7 @@ def test_an_answer_of_another_shape_is_refused_without_quoting_it(call):
     assert raised.value.__suppress_context__ or raised.value.__context__ is None
 
 
-@every_call
+@every_call_of_a_runner
 def test_a_value_of_another_type_is_quoted_nowhere(call, wire, capfd, caplog):
     """Neither side checks what it sends, and the receiver names the field and not the value."""
     secret = "a-value-to-keep"
@@ -564,34 +583,20 @@ def test_a_caller_with_less_time_waits_that_long(given, waited):
     assert sent[0].extensions["timeout"] == waited
 
 
-def _app_of(call: Call[Any, Any], answer: Callable[[], Any]) -> FastAPI:
-    """An app whose route of ``call`` takes any body and answers with what ``answer`` returns."""
-
-    async def endpoint() -> Any:
-        return answer()
-
-    declared = streams if call.answer is Lines else serves
-    app = FastAPI()
-    app.add_api_route(
-        call.path, declared(call)(endpoint), methods=[call.method], response_model=None
-    )
-    return app
-
-
 def _app_that_answers(call: Call[Any, Any], built: BaseModel, *, line: dict[str, Any]) -> FastAPI:
     """An app that answers ``call`` with ``built``, or with ``line`` where it is a stream."""
     if call.answer is Lines:
-        return _app_of(call, lambda: StreamingResponse(iter([json.dumps(line)])))
-    return _app_of(call, lambda: built)
+        return app_of(call, lambda: StreamingResponse(iter([json.dumps(line)])))
+    return app_of(call, lambda: built)
 
 
-@every_call
+@every_call_of_a_runner
 def test_every_refusal_that_a_call_declares_is_named_to_its_caller(call):
     def refuse(refusal: Refusal) -> Any:
         raise Refused(refusal, "not now", headers={CONFLICT_HEADER: "busy"})
 
     for refusal in call.refusals:
-        wire = ManagerWire(_app_of(call, functools.partial(refuse, refusal)))
+        wire = ManagerWire(app_of(call, functools.partial(refuse, refusal)))
         with pytest.raises(SandboxManagerError) as raised:
             SENT[call](wire.client)
 
@@ -643,6 +648,24 @@ class _StreamsNothing:
         raise NotImplementedError
 
 
+class _LeavesOutItsQuery:
+    @serves(SAVE_FILE)
+    async def save(self, body: FileWriteRequest) -> FileView:
+        raise NotImplementedError
+
+
+class _TakesItsQueryAsBody:
+    @serves(OPEN_PATH)
+    async def files(self, body: WorkspacePathRequest) -> FileView:
+        raise NotImplementedError
+
+
+class _AnswersAFileAtOnce:
+    @streams(DOWNLOAD_WORKSPACE)  # type: ignore[arg-type]
+    async def archive(self) -> Bytes:
+        raise NotImplementedError
+
+
 class _AnswersAStreamAtOnce:
     @serves(RUN_TURN)
     async def turn(self, body: SharedTurnRequest) -> Lines:
@@ -650,19 +673,22 @@ class _AnswersAStreamAtOnce:
 
 
 @pytest.mark.parametrize(
-    ("routes", "path"),
+    ("routes", "address"),
     [
-        (_TakesAnother, "/environment-snapshots/"),
-        (_TakesNothing, "/environment-snapshots/"),
-        (_AnswersAnother, "/environment-snapshots/"),
-        (_StreamsAnObject, "/environment-snapshots/"),
-        (_TakesAnotherAndStreams, "/shared-sandboxes/"),
-        (_StreamsNothing, "/shared-sandboxes/"),
-        (_AnswersAStreamAtOnce, "/shared-sandboxes/"),
+        (_TakesAnother, "POST /environment-snapshots/"),
+        (_TakesNothing, "POST /environment-snapshots/"),
+        (_AnswersAnother, "POST /environment-snapshots/"),
+        (_StreamsAnObject, "POST /environment-snapshots/"),
+        (_TakesAnotherAndStreams, "POST /shared-sandboxes/"),
+        (_StreamsNothing, "POST /shared-sandboxes/"),
+        (_AnswersAStreamAtOnce, "POST /shared-sandboxes/"),
+        (_LeavesOutItsQuery, "PUT /workspaces/"),
+        (_TakesItsQueryAsBody, "GET /workspaces/"),
+        (_AnswersAFileAtOnce, "GET /workspaces/"),
     ],
 )
-def test_a_route_of_another_type_than_its_call_stops_the_manager(routes, path):
-    with pytest.raises(TypeError, match=f"another type than POST {path}"):
+def test_a_route_of_another_type_than_its_call_stops_the_manager(routes, address):
+    with pytest.raises(TypeError, match=f"another type than {address}"):
         bind(APIRouter(), routes())
 
 
