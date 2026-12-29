@@ -39,6 +39,9 @@ class SettingDefinition(BaseModel):
     )
     key: str = Field(..., description="Unique in its document.")
     label: str
+    former_label: str | None = Field(
+        None, description="The name the admin pages showed before, a search word."
+    )
     description: str | None = None
     guide: str | None = Field(
         None, description="The guide section that explains the setting, as page.md#section."
@@ -128,6 +131,7 @@ def _definition(setting: Setting | HostSetting) -> SettingDefinition:
         document=setting.document,
         key=setting.key,
         label=setting.label,
+        former_label=setting.former_label or None,
         description=setting.description or None,
         guide=setting.guide or None,
         kind="integer" if isinstance(setting, HostSetting) else setting.kind,

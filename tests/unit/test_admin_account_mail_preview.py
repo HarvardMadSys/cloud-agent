@@ -47,3 +47,38 @@ async def test_a_preview_with_a_transport_reports_only_what_it_would_refuse(monk
     monkeypatch.setattr("cloud_agent.accounts.delivery.text_setting", lambda key: provider)
     shown = await preview(_MESSAGE, _request(configured=True), "admin")
     assert shown.delivery_problem is None
+
+
+@pytest.mark.parametrize(
+    ("settings", "sender"),
+    [
+        ({"accounts.email_provider": "smtp"}, "Example Lab <agent@example.edu>"),
+        (
+            {
+                "accounts.email_provider": "tencent_ses",
+                "accounts.tencent_ses_from_email": "news@example.edu",
+                "accounts.tencent_ses_from_name": "Example Lab",
+            },
+            "Example Lab <news@example.edu>",
+        ),
+        (
+            {
+                "accounts.email_provider": "tencent_ses",
+                "accounts.tencent_ses_from_email": "news@example.edu",
+            },
+            "news@example.edu",
+        ),
+        ({"accounts.email_provider": "tencent_ses"}, None),
+        ({"accounts.email_provider": "unknown"}, None),
+    ],
+)
+async def test_a_preview_names_the_address_the_selected_transport_sends_from(
+    monkeypatch, settings, sender
+):
+    monkeypatch.setenv("AGENT_SMTP_FROM", "Example Lab <agent@example.edu>")
+    for module in ("delivery", "ses_tencent"):
+        monkeypatch.setattr(
+            f"cloud_agent.accounts.{module}.text_setting", lambda key: settings.get(key, "")
+        )
+    shown = await preview(_MESSAGE, _request(configured=False), "admin")
+    assert shown.sender == sender

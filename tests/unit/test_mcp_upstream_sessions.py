@@ -23,8 +23,8 @@ from cloud_agent.mcp.models import (
     OAuthProfile,
     Transport,
 )
-from cloud_agent.mcp.net_policy import EgressPolicy
 from cloud_agent.mcp.transports import TransportError, connect_streamable
+from cloud_agent.outbound.addresses import EgressPolicy
 
 if TYPE_CHECKING:
     from collections.abc import Callable

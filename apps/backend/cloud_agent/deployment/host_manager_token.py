@@ -35,7 +35,7 @@ def derive(host: str) -> str:
     if not re.fullmatch(HOST_NAME_PATTERN, host):
         raise TokenRefused("the host name may hold letters, digits, '.', '_' and '-' only")
     if not signing_key_configured():
-        raise TokenRefused("save the host and worker signing key in Admin Settings first")
+        raise TokenRefused("save the server signing key in Admin Settings first")
     return sandbox_manager_token(host=host)
 
 

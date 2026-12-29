@@ -14,7 +14,8 @@ PAGE = SettingsPage(
             (
                 Setting(
                     "site.app_name",
-                    "Application name",
+                    "Service name",
+                    former_label="Application name",
                     default="Cloud Agent",
                     env="AGENT_WEB_APP_NAME",
                 ),
@@ -26,7 +27,8 @@ PAGE = SettingsPage(
                 ),
                 Setting(
                     "site.org_url",
-                    "Organization URL",
+                    "Organization address",
+                    former_label="Organization URL",
                     default="",
                     url=True,
                     env="AGENT_WEB_ORG_URL",
@@ -38,14 +40,16 @@ PAGE = SettingsPage(
             (
                 Setting(
                     "web_base_url",
-                    "Web app URL",
+                    "Web address",
+                    former_label="Web app URL",
                     default="",
                     url=True,
                     env="AGENT_WEB_BASE_URL",
                 ),
                 Setting(
                     "public_api_url",
-                    "Public API URL",
+                    "API address",
+                    former_label="Public API URL",
                     default="",
                     url=True,
                     env="AGENT_PUBLIC_API_URL",
@@ -62,7 +66,8 @@ PAGE = SettingsPage(
             (
                 Setting(
                     "site.docs_url",
-                    "Documentation URL",
+                    "Documentation",
+                    former_label="Documentation URL",
                     default="",
                     url=True,
                     env="AGENT_WEB_DOCS_URL",
@@ -73,14 +78,16 @@ PAGE = SettingsPage(
                 ),
                 Setting(
                     "site.status_url",
-                    "Status page URL",
+                    "Status page",
+                    former_label="Status page URL",
                     default="",
                     url=True,
                     env="AGENT_WEB_STATUS_URL",
                 ),
                 Setting(
                     "site.contact_url",
-                    "Contact URL",
+                    "Contact",
+                    former_label="Contact URL",
                     default="",
                     url=True,
                     mailto=True,
@@ -97,7 +104,8 @@ PAGE = SettingsPage(
             (
                 Setting(
                     "weather_enabled",
-                    "Local weather for the mascot",
+                    "Local weather",
+                    former_label="Local weather for the mascot",
                     default=True,
                     description=(
                         "Sends the rounded place Cloudflare estimates for a user to Open-Meteo, "

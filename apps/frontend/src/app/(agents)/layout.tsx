@@ -2,12 +2,12 @@
 
 import Link from 'next/link';
 import dynamic from 'next/dynamic';
-import NotFound from '@/app/not-found';
 import { DeferredAdminSidebar } from '@/components/features/admin/DeferredAdminSidebar';
 import { DeferredWaitlistPanel } from '@/components/features/auth/DeferredWaitlistPanel';
 
 import { usePathname, useSearchParams } from 'next/navigation';
 import { useCallback, useEffect, useRef, useState, type ReactNode, type RefObject } from 'react';
+import { PageNotFound } from '@/components/PageNotFound';
 import { ProtectedRoute } from '@/components/features/auth/ProtectedRoute';
 import { SessionSwitchWatcher } from '@/components/features/auth/SessionSwitchWatcher';
 import { AgentsSidebar } from '@/components/features/agents/sidebar/AgentsSidebar';
@@ -34,6 +34,7 @@ import { isChatPath, isSettingsPath } from '@/lib/appPaths';
 import { matchesShortcut } from '@/lib/keyboardShortcuts';
 import { useLoadWhen } from '@/lib/onDemand';
 import { quietPointerFocus } from '@/lib/pointerFocus';
+import { useBackCloses } from '@/lib/backCloses';
 import { useEscape } from '@/components/ui/escapeLayers';
 import { Tooltip } from '@/components/ui/Tooltip';
 import { PencilIcon } from '@/components/ui/icons';
@@ -66,7 +67,7 @@ const LandingPage = dynamic(() =>
  */
 function signedOutView(pathname: string): ReactNode {
   if (pathname === '/') return <LandingPage />;
-  return isUnknownTaskAddress(pathname) ? <NotFound /> : undefined;
+  return isUnknownTaskAddress(pathname) ? <PageNotFound as="main" /> : undefined;
 }
 
 type Area = 'tasks' | 'admin' | 'settings';
@@ -405,10 +406,12 @@ export default function AgentsLayout({ children }: { children: React.ReactNode }
       ?.querySelector<HTMLElement>('a[href], button:not([disabled]), input:not([disabled])')
       ?.focus();
   }, [mobileSidebarOpen]);
-  useEscape(mobileSidebarOpen, 'pane', () => {
+  const leaveMobileSidebar = () => {
     setMobileSidebarOpen(false);
     document.getElementById('agents-sidebar-toggle')?.focus();
-  });
+  };
+  useEscape(mobileSidebarOpen, 'pane', leaveMobileSidebar);
+  useBackCloses(mobileSidebarOpen, leaveMobileSidebar);
 
   // Read after mount so the server-rendered shell and the first client render agree.
   useEffect(() => {

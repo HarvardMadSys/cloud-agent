@@ -7,102 +7,14 @@ relayed one at the same path on this host's model relay, which is where the key 
 from __future__ import annotations
 
 import os
-from typing import Literal
-
-from pydantic import BaseModel, ConfigDict, Field
+from typing import TYPE_CHECKING
 
 from cloud_agent_host.container.sandbox import SandboxError
 from cloud_agent_host.resident_transport import ResidentLaunch
-from cloud_agent_shared.environment import (  # noqa: TC001 — Pydantic resolves annotations at runtime.
-    BoundEnvironment,
-)
-from cloud_agent_shared.kept_logins import (  # noqa: TC001 — Pydantic resolves annotations at runtime.
-    KeptLogin,
-)
-from cloud_agent_shared.model_connections import (
-    MAX_BASE_URL_CHARS,
-    MODEL_RELAY_URL_ENV,
-    relayed_base_url,
-)
-from cloud_agent_shared.plugins import MAX_SANDBOX_PLUGINS, SandboxPlugin
-from cloud_agent_shared.sandbox_mcp import MAX_SANDBOX_MCP_SERVERS, SandboxMcpServer
-from cloud_agent_shared.secret_redaction import merged_secrets
+from cloud_agent_shared.model_connections import MODEL_RELAY_URL_ENV, relayed_base_url
 
-
-class SharedResidentLaunchConfig(BaseModel):
-    """Process-fixed configuration and renewable residency credential."""
-
-    model_config = ConfigDict(extra="forbid")
-    environment: BoundEnvironment | None = Field(None, repr=False)
-    thread_id: str | None = Field(None, max_length=128)
-
-    runtime_id: str = Field(..., min_length=1, max_length=128)
-    runtime_version: str | None = Field(None, max_length=128)
-    native_session_id: str | None = Field(None, max_length=512)
-    model: str = Field(..., min_length=1, max_length=256)
-    reasoning_effort: str | None = Field(None, max_length=64)
-    # Never in a repr: the owner connection's own key.
-    credential: str | None = Field(None, max_length=16384, repr=False)
-    mcp_server_ids: list[str] = Field(default_factory=list, max_length=64)
-    plugins: list[SandboxPlugin] = Field(default_factory=list, max_length=MAX_SANDBOX_PLUGINS)
-    # Replaced by this host's own MCP relay address.
-    mcp_base_url: str = Field("", max_length=2048)
-    mcp_credential: str = Field("", max_length=16384, repr=False)
-    sandbox_mcp_servers: list[SandboxMcpServer] = Field(
-        default_factory=list, max_length=MAX_SANDBOX_MCP_SERVERS
-    )
-    github_credential: str = Field("", max_length=16384, repr=False)
-    github_repo: str = Field("", max_length=512)
-    github_repositories: list[tuple[str, str]] = Field(default_factory=list, max_length=10)
-    git_author_name: str = Field("", max_length=256)
-    git_author_email: str = Field("", max_length=512)
-    git_coauthor: str = Field("", max_length=1024)
-    slot_id: int = Field(..., ge=0, le=127)
-    residency_generation: int = Field(0, ge=0)
-    # The model connection's own Base URL; a relayed launch replaces it below.
-    inference_base_url: str = Field(
-        "", max_length=MAX_BASE_URL_CHARS, pattern=r"^(https://[!-~]+)?$"
-    )
-    inference_protocol: Literal["", "chat_completions", "responses", "anthropic_messages"] = ""
-    inference_source: str = Field(
-        "",
-        max_length=128,
-        pattern=r"^(([mo]conn_[0-9a-f]{32}|sub_[a-z][a-z0-9-]{0,31})@[0-9]+)?$",
-    )
-    # ``"1"`` on a relayed connection: the member is launched at this host's
-    # model relay, at the connection's own path.
-    inference_relayed: Literal["", "1"] = ""
-    # The CLI's own protocol on a translated plan; empty is direct.
-    inference_client_protocol: Literal["", "responses", "anthropic_messages"] = ""
-    # That member's own loopback token, issued by the control plane; a secret.
-    inference_local_token: str = Field("", pattern=r"^([0-9a-f]{64})?$", repr=False)
-    # ``"1"`` on its owner's own vendor sign-in: the CLI runs on the login in
-    # its member's home, with no key, relay or translation.
-    inference_subscription: Literal["", "1"] = ""
-    # The model's context size in tokens, for a CLI that has to be told it.
-    inference_context_length: int | None = Field(None, ge=1)
-    # What the deployment keeps of a subscription's sign-in, taken into the member's login dir
-    # before its CLI starts.
-    kept_login: KeptLogin | None = Field(None, repr=False)
-    # Whether the deployment keeps it, also where this launch brings none.
-    keeps_sign_in: bool = False
-    # Decided on this host (ResidentLaunch.only_forks): a request may name it, never set it.
-    only_forks: Literal[False] = False
-
-    def secrets(self) -> dict[str, str]:
-        """Every secret value the launch carries, to mask in what its failure says."""
-        own = {
-            "credential": self.credential or "",
-            "mcp_credential": self.mcp_credential,
-            "github_credential": self.github_credential,
-            "inference_local_token": self.inference_local_token,
-        }
-        return merged_secrets(
-            {} if self.environment is None else self.environment.secrets(),
-            *(server.secret_env for server in self.sandbox_mcp_servers),
-            {} if self.kept_login is None else self.kept_login.secrets(),
-            own,
-        )
+if TYPE_CHECKING:
+    from cloud_agent_shared.contract.manager_start import SharedResidentLaunchConfig
 
 
 def model_relay_url() -> str:

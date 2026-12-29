@@ -11,18 +11,14 @@ docstrings are its contract, and callers reach them through
 
 from __future__ import annotations
 
-from cloud_agent.ports.accounts import LocalAccountRepository, OwnerWorkTermination
-from cloud_agent.ports.agent_memory import AgentMemoryRepository
-from cloud_agent.ports.attachments import AttachmentRepository
+from cloud_agent.ports.accounts import LocalAccountRepository
 from cloud_agent.ports.attempt_commands import AttemptCommands
 from cloud_agent.ports.attempt_summaries import AttemptSummaries
-from cloud_agent.ports.audit import AuditRepository
 from cloud_agent.ports.command_executions import CommandExecutionQueries
 from cloud_agent.ports.compute_resources import ComputeResourceRepository
 from cloud_agent.ports.context_queries import ContextQueries
 from cloud_agent.ports.conversation_commands import ConversationCommands
 from cloud_agent.ports.conversation_queries import ConversationQueries
-from cloud_agent.ports.credential_queries import CredentialQueries
 from cloud_agent.ports.environments import (
     EnvironmentBindingRepository,
     EnvironmentConfigurationRepository,
@@ -36,36 +32,26 @@ from cloud_agent.ports.file_activity import FileActivityQueries
 from cloud_agent.ports.file_restores import FileRestoreRepository
 from cloud_agent.ports.goal_wakeups import GoalWakeupRepository
 from cloud_agent.ports.host_pool import HostPoolRepository
-from cloud_agent.ports.mcp import McpConnectionRepository
-from cloud_agent.ports.mcp_catalog import McpCatalogRepository
 from cloud_agent.ports.model_connections import ModelConnectionRepository
 from cloud_agent.ports.operation_measurements import (
     MeasurementWriteResult,
     OperationMeasurements,
 )
-from cloud_agent.ports.operator_models import OperatorModelRepository
 from cloud_agent.ports.pending_messages import PendingMessageRepository
-from cloud_agent.ports.projects import ProjectRepository
-from cloud_agent.ports.residency import ResidencyRepository
 from cloud_agent.ports.sandbox import SandboxRepository
 from cloud_agent.ports.session_fork import SessionForkRepository
 from cloud_agent.ports.settings import SettingsRepository
-from cloud_agent.ports.skills import SkillRepository
 from cloud_agent.ports.source_control import SourceControlRepository
 from cloud_agent.ports.subscription_logins import SubscriptionLoginRepository
 
 __all__ = [
-    "AgentMemoryRepository",
-    "AttachmentRepository",
     "AttemptCommands",
     "AttemptSummaries",
-    "AuditRepository",
     "CommandExecutionQueries",
     "ComputeResourceRepository",
     "ContextQueries",
     "ConversationCommands",
     "ConversationQueries",
-    "CredentialQueries",
     "EnvironmentBindingRepository",
     "EnvironmentConfigurationRepository",
     "EnvironmentExecutionRepository",
@@ -78,20 +64,13 @@ __all__ = [
     "GoalWakeupRepository",
     "HostPoolRepository",
     "LocalAccountRepository",
-    "McpCatalogRepository",
-    "McpConnectionRepository",
     "MeasurementWriteResult",
     "ModelConnectionRepository",
     "OperationMeasurements",
-    "OperatorModelRepository",
-    "OwnerWorkTermination",
     "PendingMessageRepository",
-    "ProjectRepository",
-    "ResidencyRepository",
     "SandboxRepository",
     "SessionForkRepository",
     "SettingsRepository",
-    "SkillRepository",
     "SourceControlRepository",
     "SubscriptionLoginRepository",
 ]

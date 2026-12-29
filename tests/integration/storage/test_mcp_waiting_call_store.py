@@ -7,8 +7,8 @@ from typing import TYPE_CHECKING, Any
 import pytest
 from tests.support.credential_queries import OWNER as _OWNER, live as _live
 
-from cloud_agent.api._mcp_relay_callers import recheck_authorized, recheck_fence, resolve_binding
 from cloud_agent.mcp.host import ConnectionChanged
+from cloud_agent.relays.mcp.callers import recheck_authorized, recheck_fence, resolve_binding
 
 if TYPE_CHECKING:
     from cloud_agent.storage.assembly import Storage

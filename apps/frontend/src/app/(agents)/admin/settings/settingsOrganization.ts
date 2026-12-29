@@ -90,6 +90,11 @@ const SETTING_GROUPS: SettingGroup[] = [
       'accounts.tencent_ses_region',
       'accounts.tencent_ses_from_email',
       'accounts.tencent_ses_from_name',
+    ],
+  },
+  {
+    title: 'Email templates',
+    keys: [
       'accounts.tencent_ses_template_verification',
       'accounts.tencent_ses_template_verification_code',
       'accounts.tencent_ses_template_password_reset',
@@ -313,11 +318,11 @@ const SETTING_GROUPS: SettingGroup[] = [
     keys: ['api_docs', 'streams.max_per_user'],
   },
   {
-    title: 'Package registry',
+    title: 'Agent packages',
     keys: ['runtime_registry_url'],
   },
   {
-    title: 'Isolation',
+    title: 'New sandboxes',
     keys: ['default_execution_profile'],
   },
   {
@@ -384,17 +389,18 @@ function placement(definition: AdminSettingDefinition): SettingPlacement {
  * tab in search results.
  */
 export const HOSTED_CATEGORIES: ReadonlyMap<string, { tab: string; section: string }> = new Map([
-  ['Agent versions', { tab: 'versions', section: 'Agent versions' }],
   ['Sandbox', { tab: 'sandbox', section: 'Sandbox' }],
+  ['Agent versions', { tab: 'compute', section: 'Compute' }],
   ['CloudLab', { tab: 'compute', section: 'Compute' }],
 ]);
 
 /**
  * The keys of the tabs the page adds itself, and of the one that stands in for the categories while
- * they load. `models` was one, and now leads to the Models page (`next.config.js`).
+ * they load. `versions` and `models` were two, and now lead to pages (`next.config.js`).
  */
 const PAGE_TABS = new Set([
   'application',
+  'versions',
   'models',
   ...[...HOSTED_CATEGORIES.values()].map(({ tab }) => tab),
 ]);

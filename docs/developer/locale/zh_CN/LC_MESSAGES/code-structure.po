@@ -181,6 +181,15 @@ msgid ""
 msgstr "模块只能导入自己所在的层和更低的层，同一层的包之间不能循环导入。函数内的导入和只为类型的导入也算在内。[`apps/backend/architecture.toml`](../../apps/backend/architecture.toml) 列出各层，以及目前仍违反这些规则的导入。`tests/unit/test_layers.py` 会拒绝新的违规导入，也会拒绝已经不再需要的例外，所以这份清单只会变短。改动分层之后，运行 `uv run python scripts/render_layers.py`，它会重新写出下面的图和表。图中的 `container` 指 `container/` 里没有被其他层列出的模块。"
 
 #: ../developer/code-structure.md
+msgid ""
+"Only `outbound/` builds an HTTP client or opens a connection to an "
+"outside address. The same file lists the modules that still open their "
+"own, and `tests/unit/test_outbound_connections.py` refuses a new one."
+msgstr ""
+"只有 `outbound/` 构建 HTTP 客户端或打开到外部地址的连接。同一个文件列出目前仍自行打开连接的模块，"
+"`tests/unit/test_outbound_connections.py` 会拒绝新增的模块。"
+
+#: ../developer/code-structure.md
 msgid "Program"
 msgstr "程序"
 
@@ -265,8 +274,8 @@ msgid "`foundation`"
 msgstr ""
 
 #: ../developer/code-structure.md
-msgid "Settings, encryption, tokens and logging"
-msgstr "设置、加密、令牌和日志"
+msgid "Requests to outside addresses, settings, encryption, tokens and logging"
+msgstr "对外部地址的请求、设置、加密、令牌和日志"
 
 #: ../developer/code-structure.md
 msgid "Host"
@@ -344,8 +353,8 @@ msgid ""
 "`bootstrap/lifespan.py` builds the resources, and starts and stops the "
 "background loops that `bootstrap/loops.py` lists; route modules own no "
 "startup or shutdown. What routes share in memory is a field of their "
-"listener's class in `workers/process_services.py` or `api/services.py`, "
-"and a route reads it with `services_of`. A field that nobody fills stops "
+"listener's class in `workers/process_services.py`, `api/services.py` or "
+"`relays/model/services.py`, and a route reads it with `services_of`. A field that nobody fills stops "
 "the listener from starting."
 msgstr ""
 "`app.py` 挂载四个监听器（所有者和管理员 API、仅 MCP 监听器、GitHub 中继和模型中继），并安装共享的响应和异常策略。在 "
@@ -356,7 +365,8 @@ msgstr ""
 "FastAPI 校验之前，拒绝由人发送、合计含有超过 10,000 个键和列表项的 JSON "
 "请求体。`bootstrap/lifespan.py` 构建资源，并启动和停止 `bootstrap/loops.py` "
 "列出的后台循环；路由模块不负责启动或关闭。各路由在内存中共享的内容，是其监听器在 "
-"`workers/process_services.py` 或 `api/services.py` 中对应类的字段，路由用 "
+"`workers/process_services.py`、`api/services.py` 或 "
+"`relays/model/services.py` 中对应类的字段，路由用 "
 "`services_of` 读取。有字段未填写时，监听器无法启动。"
 
 #: ../developer/code-structure.md
@@ -382,6 +392,20 @@ msgstr "HTTP 解析、依赖注入、授权入口、响应映射"
 #: ../developer/code-structure.md
 msgid "The request or response behavior changes"
 msgstr "请求或响应的行为要变"
+
+#: ../developer/code-structure.md
+msgid "`relays/`"
+msgstr ""
+
+#: ../developer/code-structure.md
+msgid ""
+"The three relays that a sandbox reaches, one package each, and the parts "
+"they share"
+msgstr "沙箱访问的三个中继，每个一个包，以及它们共用的部分"
+
+#: ../developer/code-structure.md
+msgid "What a sandbox may reach, or how, changes"
+msgstr "沙箱可以访问的内容或访问方式要变"
 
 #: ../developer/code-structure.md
 msgid "`schemas/`"
@@ -629,6 +653,16 @@ msgid ""
 msgstr "持久记忆、记忆工具，以及由 agent 自己的笔记生成的记忆"
 
 #: ../developer/code-structure.md
+msgid "`outbound/`"
+msgstr ""
+
+#: ../developer/code-structure.md
+msgid ""
+"The HTTP clients for addresses outside the deployment, and the check and "
+"the pinned dial of an address that a person names"
+msgstr "访问部署之外地址的 HTTP 客户端，以及对由人填写的地址的检查和固定连接"
+
+#: ../developer/code-structure.md
 msgid "`profile/`"
 msgstr ""
 
@@ -802,6 +836,22 @@ msgstr ""
 "fence）。文件、Git、下载和恢复的路由都使用它；`application/chat_terminals.py` "
 "补上终端所需的部分。新增关于对话工作区的路由时，从这两个模块之一开始。"
 
+#: ../developer/code-structure.md
+msgid ""
+"`application/conversation_access.py` answers whether a chat may go on for "
+"its owner: `Allowed`, `Denied` with a reason, or `Unknown` when GitHub or "
+"the database did not say. It is asked for the account, the repositories "
+"and the environment's team. The claim, a goal's round, a waiting message, "
+"a new message and an open terminal each act on the answer in their own "
+"way. New code that goes on with a chat asks there, handles `Unknown` apart"
+" from `Denied`, and holds no transaction while it asks. What reads an "
+"environment's values has the team checked in the same transaction instead."
+msgstr ""
+"`application/conversation_access.py` 回答对话能否为其所有者继续：`Allowed`（允许）、带原因的 "
+"`Denied`（拒绝），或者 GitHub 或数据库没有给出答案时的 "
+"`Unknown`（未知）。它分别针对账号、代码仓库和环境所属的团队回答。认领、目标的轮次、等待中的消息、新消息和打开的终端，各自按自己的方式处理这个答案。新增会让对话继续的代码时，在这里询问，把"
+" `Unknown` 与 `Denied` 分开处理，并且询问期间不持有事务。读取环境变量值的代码则在同一个事务里检查团队成员身份。"
+
 #: ../developer/code-structure.md:114
 msgid "API schemas are organized by domain"
 msgstr "API schema 按领域划分"
@@ -925,8 +975,8 @@ msgid "`runtime_upgrades`"
 msgstr ""
 
 #: ../developer/code-structure.md
-msgid "Agent CLI updates started from the admin Settings page"
-msgstr "从管理员设置页面发起的 Agent CLI 升级"
+msgid "Agent CLI updates started from Admin → Agents"
+msgstr "从 Admin → Agents 发起的 Agent CLI 升级"
 
 #: ../developer/code-structure.md
 msgid "`integrations`, `mcp`, `session`"
@@ -1257,18 +1307,24 @@ msgstr ""
 msgid ""
 "A route that the runner calls is declared once, as a `Call` in "
 "`cloud_agent_shared/contract/`: its method and path, its request and "
-"answer types, its refusals, how long the caller waits, and whether the "
-"request may be sent again. The route's handler names that `Call` with "
-"`serves`, and `SandboxManagerClient` sends it, so the two sides cannot "
-"differ in any of them. The routes for installation snapshots, for a "
-"member's steps in a turn, and for the host's settings, policies and "
-"inventory are declared this way. The others still name their path on each "
-"side, with `route`."
+"answer types, its refusals and what each tells the caller, how long the "
+"caller waits, and whether the request may be sent again. The route's "
+"handler names that `Call` with `serves`, and `SandboxManagerClient` sends "
+"it, so the two sides cannot differ in any of them. A turn is answered with "
+"a stream: its `Call` answers with `Lines`, and its handler names it with "
+"`streams`. The routes for installation snapshots, for a member's start, its "
+"steps and its turn, and for the host's settings, policies and inventory are "
+"declared this way. The others still name their path on each side, with "
+"`route`. The runner calls six of those: the initial archive and its status, "
+"the preparation of an environment and its cancellation, SSH access, and the "
+"health check."
 msgstr ""
 "runner 调用的路由只声明一次，即 `cloud_agent_shared/contract/` 中的一个 "
-"`Call`：它的方法和路径、请求和应答的类型、可能的拒绝、调用方等待多久，以及该请求能否重发。路由的处理函数用 "
+"`Call`：它的方法和路径、请求和应答的类型、可能的拒绝及每种拒绝告知调用方的内容、调用方等待多久，以及该请求能否重发。路由的处理函数用 "
 "`serves` 指明这个 `Call`，`SandboxManagerClient` "
-"则发送它，因此两侧在这些内容上不会不一致。安装快照的路由、成员在一轮中各步骤的路由，以及主机设置、策略和清单的路由已经这样声明；其他路由仍在每一侧各自写明路径，用的是 `route`。"
+"则发送它，因此两侧在这些内容上不会不一致。一轮的应答是流：它的 `Call` 以 `Lines` 应答，处理函数用 `streams` "
+"指明它。安装快照的路由、成员的启动、各步骤和轮次的路由，以及主机设置、策略和清单的路由已经这样声明；其他路由仍在每一侧各自写明路径，用的是 `route`。其中 "
+"runner 会调用六个：初始归档及其状态、环境的准备及其取消、SSH 访问，以及健康检查。"
 
 #: ../developer/code-structure.md:165
 msgid ""

@@ -26,9 +26,11 @@ from tests.servers.test_model_relay import (
     _upstream,
 )
 
-from cloud_agent.api import model_relay
-from cloud_agent.api._model_relay_limits import ReadFailed, ReadLane, RelayBusy, RelayLimits
 from cloud_agent.domain.model_request import ModelRequest, read_model_request
+from cloud_agent.relays import live_turn
+from cloud_agent.relays.limits import RelayBusy, RelayLimits
+from cloud_agent.relays.model import relay as model_relay
+from cloud_agent.relays.model.limits import ModelLimits, ReadFailed, ReadLane
 from cloud_agent.tokens import mint_residency_model_token
 
 if TYPE_CHECKING:
@@ -188,7 +190,7 @@ async def test_a_request_its_turn_or_its_path_refuses_is_refused_before_its_body
     change, path, query, status
 ) -> None:
     """A placeholder never expires: one from a turn that is over costs a lookup, and no more."""
-    store, provider, limits = _Store(running=change.get("running", True)), _Answers(), RelayLimits()
+    store, provider, limits = _Store(running=change.get("running", True)), _Answers(), ModelLimits()
     assert store.connection is not None
     store.connection["enabled"] = change.get("enabled", True)
     async with _upstream(provider.handle) as upstream:
@@ -218,7 +220,7 @@ async def test_a_request_its_turn_or_its_path_refuses_is_refused_before_its_body
 async def test_a_body_slow_to_arrive_goes_on_by_what_its_turn_is_by_then(
     meanwhile, status, monkeypatch
 ) -> None:
-    monkeypatch.setattr(model_relay, "_TURN_FRESH_S", 0.01)
+    monkeypatch.setattr(live_turn, "TURN_FRESH_S", 0.01)
 
     class _Reads(_Store):
         reads, attempt_id = 0, 1
@@ -232,7 +234,7 @@ async def test_a_body_slow_to_arrive_goes_on_by_what_its_turn_is_by_then(
             connection = dict(caller["connection"])
             return {**caller, "attempt_id": self.attempt_id, "connection": connection}
 
-    store, provider, limits = _Reads(), _Provider(), RelayLimits()
+    store, provider, limits = _Reads(), _Provider(), ModelLimits()
     async with _upstream(provider.handle) as upstream:
         request = _Request(_relay(store, upstream, limits), rest=False)
         await asyncio.wait_for(request.waiting.wait(), 5)
@@ -250,7 +252,7 @@ async def test_a_body_slow_to_arrive_goes_on_by_what_its_turn_is_by_then(
 
 
 async def test_a_body_that_comes_at_once_costs_one_read_of_its_turn(monkeypatch) -> None:
-    monkeypatch.setattr(model_relay, "_TURN_FRESH_S", 60.0)
+    monkeypatch.setattr(live_turn, "TURN_FRESH_S", 60.0)
     store, provider = _Store(), _Provider()
     reads: list[str] = []
     resolve = store.resolve_model_relay_caller
@@ -261,7 +263,7 @@ async def test_a_body_that_comes_at_once_costs_one_read_of_its_turn(monkeypatch)
 
     monkeypatch.setattr(store, "resolve_model_relay_caller", counted)
     async with _upstream(provider.handle) as upstream:
-        assert (await _post(_relay(store, upstream, RelayLimits()), _BODY)).status_code == 200
+        assert (await _post(_relay(store, upstream, ModelLimits()), _BODY)).status_code == 200
     assert reads == ["athr_1"]
 
 
@@ -269,7 +271,7 @@ async def test_a_body_that_comes_at_once_costs_one_read_of_its_turn(monkeypatch)
 
 
 async def test_a_residency_past_its_requests_in_flight_is_answered_429_before_its_body_is_read():
-    store, provider, limits = _Store(), _Answers(), RelayLimits(per_residency=2)
+    store, provider, limits = _Store(), _Answers(), ModelLimits(per_residency=2)
     async with _upstream(provider.handle) as upstream:
         app = _relay(store, upstream, limits)
         held = [_Request(app), _Request(app)]
@@ -305,7 +307,7 @@ async def test_a_residency_past_its_requests_in_flight_is_answered_429_before_it
 
 async def test_the_relay_past_its_requests_in_flight_refuses_another_residency_at_once():
     store, provider = _Threads(), _Answers()
-    limits = RelayLimits(per_residency=2, total=2)
+    limits = ModelLimits(per_residency=2, total=2)
     async with _upstream(provider.handle) as upstream:
         app = _relay(store, upstream, limits)
         held = [_Request(app), _Request(app)]
@@ -332,7 +334,7 @@ async def test_the_relay_past_its_requests_in_flight_refuses_another_residency_a
 
 
 def test_requests_in_flight_are_counted_per_residency_and_in_all() -> None:
-    limits = RelayLimits(per_residency=2, total=3)
+    limits = ModelLimits(per_residency=2, total=3)
     first, second = limits.admit("a"), limits.admit("a")
     with pytest.raises(RelayBusy, match="already has 2"):
         limits.admit("a")
@@ -362,7 +364,7 @@ def test_requests_in_flight_are_counted_per_residency_and_in_all() -> None:
 
 
 def test_a_body_is_counted_as_it_arrives_per_residency_and_in_all_until_it_is_sent() -> None:
-    limits = RelayLimits(residency_body_bytes=100, body_bytes=150)
+    limits = ModelLimits(residency_body_bytes=100, body_bytes=150)
     first = limits.admit("a")
     first.hold(60)
     first.hold(80)
@@ -387,7 +389,7 @@ def test_a_body_is_counted_as_it_arrives_per_residency_and_in_all_until_it_is_se
 
 async def test_a_body_past_what_its_residency_may_hold_is_answered_429() -> None:
     store, provider = _Store(), _Answers()
-    limits = RelayLimits(residency_body_bytes=len(_BODY) + 10)
+    limits = ModelLimits(residency_body_bytes=len(_BODY) + 10)
     async with _upstream(provider.handle) as upstream:
         app = _relay(store, upstream, limits)
         first = _Request(app, rest=False)
@@ -408,7 +410,7 @@ async def test_a_body_past_what_its_residency_may_hold_is_answered_429() -> None
 
 async def test_a_body_that_does_not_arrive_in_time_is_answered_408(monkeypatch) -> None:
     monkeypatch.setattr(model_relay, "BODY_DEADLINE_S", 0.05)
-    store, provider, limits = _Store(), _Answers(), RelayLimits()
+    store, provider, limits = _Store(), _Answers(), ModelLimits()
     async with _upstream(provider.handle) as upstream:
         request = _Request(_relay(store, upstream, limits), path="/v1/messages", rest=False)
         status, _, body = await request.response()
@@ -451,7 +453,7 @@ async def test_a_large_body_is_decoded_in_the_lane_and_a_small_one_on_the_event_
     small = _BODY
     large = json.dumps({"model": "model-1", "messages": [{"content": "word " * 8_000}]}).encode()
     async with _upstream(provider.handle) as upstream:
-        app = _relay(store, upstream, RelayLimits(lane=lane))
+        app = _relay(store, upstream, ModelLimits(lane=lane))
         for body in (small, large):
             assert (await _post(app, body)).status_code == 200
     assert lane.sizes == [len(large)]
@@ -543,7 +545,7 @@ async def test_a_usual_body_never_waits_for_another_residencys_large_one(lane) -
     busy = _Gated()
     store, provider = _Threads(), _Provider()
     other = mint_residency_model_token(thread_id="athr_2", residency_generation=2)
-    limits = RelayLimits(
+    limits = ModelLimits(
         inline_read_bytes=0, large_read_bytes=len(_BODY), lane=lane, large_lane=busy
     )
     async with _upstream(provider.handle) as upstream:
@@ -568,7 +570,7 @@ async def test_a_residency_has_one_body_in_the_lane_at_a_time() -> None:
     store, provider = _Threads(), _Provider()
     other = mint_residency_model_token(thread_id="athr_2", residency_generation=2)
     async with _upstream(provider.handle) as upstream:
-        app = _relay(store, upstream, RelayLimits(inline_read_bytes=0, lane=gated))
+        app = _relay(store, upstream, ModelLimits(inline_read_bytes=0, lane=gated))
         sending = [
             asyncio.ensure_future(_post(app, _BODY)),
             asyncio.ensure_future(_post(app, _BODY)),
@@ -592,7 +594,7 @@ async def test_a_body_the_lane_could_not_decode_is_answered_503_and_never_sent(c
             raise ReadFailed
 
     store, provider = _Store(), _Provider()
-    limits = RelayLimits(inline_read_bytes=0, lane=_Failing())
+    limits = ModelLimits(inline_read_bytes=0, lane=_Failing())
     with caplog.at_level(logging.WARNING, logger="cloud_agent.model_relay"):
         async with _upstream(provider.handle) as upstream:
             response = await _post(_relay(store, upstream, limits), _BODY)
@@ -617,7 +619,7 @@ async def test_a_body_the_lane_could_not_decode_is_answered_503_and_never_sent(c
 )
 async def test_every_request_gives_its_place_back(answer, body, status, monkeypatch) -> None:
     monkeypatch.setattr(model_relay, "MAX_BODY_BYTES", 100)
-    store, provider, limits = _Store(), _Provider(**answer), RelayLimits()
+    store, provider, limits = _Store(), _Provider(**answer), ModelLimits()
     async with _upstream(provider.handle) as upstream:
         response = await _post(_relay(store, upstream, limits), body)
     assert response.status_code == status
@@ -625,7 +627,7 @@ async def test_every_request_gives_its_place_back(answer, body, status, monkeypa
 
 
 async def test_a_caller_that_leaves_gives_its_place_back() -> None:
-    store, limits = _Store(), RelayLimits()
+    store, limits = _Store(), ModelLimits()
     reached = asyncio.Event()
 
     async def silent(request: httpx.Request) -> httpx.Response:

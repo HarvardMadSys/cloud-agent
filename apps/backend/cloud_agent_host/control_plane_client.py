@@ -682,10 +682,16 @@ class ControlPlane:
         native_session_id: str | None,
         idle_timeout_seconds: float,
         base_sha: str | None,
+        final_state: str,
+        final_detail: str,
         repository_bases: dict[str, str] | None = None,
         prompt_lost: bool = False,
     ) -> dict[str, Any]:
-        """Persist a native context boundary before the host starts its idle timer."""
+        """Persist a native context boundary before the host starts its idle timer.
+
+        The turn ends with ``final_state`` and ``final_detail`` if this attempt never gets to its
+        finish. An older control plane does not read them, and fails the turn then.
+        """
         return self._post(
             "sandbox/settle",
             {
@@ -698,6 +704,7 @@ class ControlPlane:
                 **({"repository_bases": repository_bases} if repository_bases else {}),
                 "idle_timeout_seconds": idle_timeout_seconds,
                 "prompt_lost": prompt_lost,
+                "outcome": {"state": final_state, "detail": final_detail},
             },
             timeout=10.0,
         )

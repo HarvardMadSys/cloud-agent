@@ -13,7 +13,7 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING, Any
 
-from cloud_agent.ports.residency import EndedResidencies
+from cloud_agent.domain.residency import EndedResidencies
 from cloud_agent.storage._sql.sandbox_transitions import (
     MARK_MEMBERS_SQL,
     MARK_STALE_MEMBERS_SQL,

@@ -93,7 +93,7 @@ class HostCommands:
         ):
             if runtime in downloadable_runtimes():
                 how = (
-                    "Update to it from Settings → Agent versions: every host downloads "
+                    "Update to it from Admin → Agents: every host downloads "
                     "and checks it, then new chats switch to it."
                 )
             else:

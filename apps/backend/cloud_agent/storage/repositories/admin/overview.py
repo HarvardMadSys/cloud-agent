@@ -5,12 +5,9 @@ Each count of a list selects rows exactly as the list its number links to does.
 
 from __future__ import annotations
 
-from typing import TYPE_CHECKING, override
+from typing import TYPE_CHECKING
 
-from cloud_agent.domain.admin_tokens import SHARED_ADMIN_TOKEN_ACTOR
-from cloud_agent.domain.sandbox_group import DeletionState, sql_list
-from cloud_agent.ports.admin_queries import (
-    AdminOverviewQueries,
+from cloud_agent.domain.admin_overview import (
     FailedTurns,
     HostTurns,
     PendingApplications,
@@ -18,6 +15,8 @@ from cloud_agent.ports.admin_queries import (
     UnfinishedDeletions,
     UnfinishedTurns,
 )
+from cloud_agent.domain.admin_tokens import SHARED_ADMIN_TOKEN_ACTOR
+from cloud_agent.domain.sandbox_group import DeletionState, sql_list
 from cloud_agent.storage._sql.jobs import first_unfinished_turn
 from cloud_agent.storage._sql.local_accounts import ACCOUNT_COLUMNS, ACCOUNT_FROM, record
 from cloud_agent.storage._sql.server_names import server_name_sql
@@ -28,15 +27,15 @@ if TYPE_CHECKING:
     import asyncpg
 
 
-class PostgresAdminOverviewQueries(AdminOverviewQueries):
-    """Read-only counts for the admin Overview."""
+class PostgresAdminOverviewQueries:
+    """The counts the admin Overview shows that no other admin read gives."""
 
     def __init__(self, pool: asyncpg.Pool) -> None:
         """Use the Agent database's existing connection pool."""
         self._pool = pool
 
-    @override
     async def pending_applications(self, *, named: int) -> PendingApplications:
+        """How many applications wait for review, and who the ``named`` longest waiting are."""
         # One snapshot, so that the names are of the people counted.
         async with (
             self._pool.acquire() as conn,
@@ -58,8 +57,8 @@ class PostgresAdminOverviewQueries(AdminOverviewQueries):
             names=[account.user_name or account.label for account in accounts],
         )
 
-    @override
     async def unfinished_turns(self) -> UnfinishedTurns:
+        """How many turns run now, and how many wait to be started."""
         async with self._pool.acquire() as conn:
             row = await conn.fetchrow(
                 f"""
@@ -73,8 +72,12 @@ class PostgresAdminOverviewQueries(AdminOverviewQueries):
             )
         return UnfinishedTurns(running=int(row["running"]), waiting=int(row["waiting"]))
 
-    @override
     async def unfinished_deletions(self, *, before: datetime, named: int) -> UnfinishedDeletions:
+        """The sandbox deletions requested before ``before`` that have not finished.
+
+        However old, and also those whose automatic retries stopped, which wait for an
+        administrator to resume them. The ``named`` longest waiting are named.
+        """
         async with self._pool.acquire() as conn:
             rows = await conn.fetch(
                 f"""
@@ -92,8 +95,12 @@ class PostgresAdminOverviewQueries(AdminOverviewQueries):
             oldest=[SandboxDeletion(row["id"], row["deletion_requested_at"]) for row in rows],
         )
 
-    @override
     async def failed_turns(self, *, since: datetime, until: datetime) -> FailedTurns:
+        """The turns created in ``[since, until)`` that ended failed.
+
+        The same turns the admin runs list shows for ``state=failed`` and that
+        window, so a Fork's copies of its source's turns are left out.
+        """
         async with self._pool.acquire() as conn:
             rows = await conn.fetch(
                 f"""
@@ -120,8 +127,12 @@ class PostgresAdminOverviewQueries(AdminOverviewQueries):
             else None,
         )
 
-    @override
     async def shared_token_actions(self, *, since: datetime) -> tuple[int, datetime | None]:
+        """How many audit entries the shared ``ADMIN_TOKEN`` wrote from ``since``, and the newest.
+
+        The entries the Audit log lists for that actor: what the token changed
+        or read there, not every request it made.
+        """
         async with self._pool.acquire() as conn:
             row = await conn.fetchrow(
                 "SELECT count(*) AS actions, max(created_at) AS latest "

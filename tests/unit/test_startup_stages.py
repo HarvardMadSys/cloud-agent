@@ -22,9 +22,9 @@ from cloud_agent.domain.trajectory_events import EventReader
 from cloud_agent_host.container.sandbox import SandboxError
 from cloud_agent_host.runtimes.registry import agent_clis
 from cloud_agent_host.sandbox_manager_client import SandboxManagerError
-from cloud_agent_host.session_lifecycle import MAX_STAGES_HEADER_CHARS
 from cloud_agent_host.turn import turn_stream
 from cloud_agent_shared import operation_profiling
+from cloud_agent_shared.contract.manager_start import MAX_STAGES_HEADER_CHARS, StagesHad
 from cloud_agent_shared.trajectory.stages import MAX_STAGES, STAGE, STAGE_NAMES, StageLog
 
 HOST = Path(__file__).parents[2] / "apps" / "backend" / "cloud_agent_host"
@@ -156,6 +156,11 @@ def _acquire(client: Any) -> dict[str, Any]:
     )
 
 
+def _told(refused: SandboxManagerError) -> list[dict[str, Any]]:
+    assert isinstance(refused.call_facts, StagesHad)
+    return refused.call_facts.startup_stages
+
+
 def test_the_sandbox_manager_tells_its_stages_though_nothing_is_measured() -> None:
     supervisor = hooked_supervisor(_Manager(), transport_factory=_TransportFactory())
     client = _runner_client(manager_app(supervisor))
@@ -189,8 +194,8 @@ def test_a_call_that_failed_tells_its_stages_too() -> None:
     finally:
         client.close()
 
-    assert [stage["name"] for stage in raised.value.startup_stages] == ["container_create"]
-    assert "docker refused" not in json.dumps(raised.value.startup_stages)
+    assert [stage["name"] for stage in _told(raised.value)] == ["container_create"]
+    assert "docker refused" not in json.dumps(_told(raised.value))
 
 
 def test_a_failed_call_tells_no_more_stages_than_its_header_holds() -> None:
@@ -208,7 +213,7 @@ def test_a_failed_call_tells_no_more_stages_than_its_header_holds() -> None:
     finally:
         client.close()
 
-    told = raised.value.startup_stages
+    told = _told(raised.value)
     assert 0 < len(told) < MAX_STAGES
     assert [stage["name"][0] for stage in told[:3]] == ["0", "1", "2"], "the first of them"
     assert len(json.dumps(told, separators=(",", ":"))) <= MAX_STAGES_HEADER_CHARS

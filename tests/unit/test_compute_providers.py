@@ -1232,7 +1232,7 @@ async def _close_after_request(reader, writer, released):
     await reader.readuntil(b"\r\n\r\n")
 
 
-_CHECK_URL = "Check the CloudLab API URL setting."
+_CHECK_URL = "Check the CloudLab API address in Admin Settings."
 
 
 @pytest.mark.asyncio
@@ -1254,7 +1254,7 @@ _CHECK_URL = "Check the CloudLab API URL setting."
             True,
             "127.0.0.1",
             "CloudLab could not be reached: {endpoint} did not accept a connection within 0.5 "
-            "seconds. Check the CloudLab API URL setting and any firewall between this server "
+            "seconds. Check the CloudLab API address in Admin Settings and any firewall between this server "
             "and CloudLab.",
             "connect_failed",
             id="connect-timeout-is-no-certificate-failure",
@@ -1275,7 +1275,7 @@ _CHECK_URL = "Check the CloudLab API URL setting."
             True,
             "127.0.0.1",
             "CloudLab could not be reached: the TLS handshake with {endpoint} failed. Check that "
-            "the CloudLab API URL setting names CloudLab's HTTPS port.",
+            "the CloudLab API address in Admin Settings names CloudLab's HTTPS port.",
             "tls_verification_failed",
             id="plain-http-port",
         ),

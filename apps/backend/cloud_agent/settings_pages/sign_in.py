@@ -13,6 +13,7 @@ _PROVIDER_SIGNUPS = (
     "Lower it if anyone can get an account at the provider: the default assumes not."
 )
 _TERMS_TEXT_LENGTH = 50_000
+_ONE_LIMIT = "One limit for all sign-ups whose client address is not known."
 _DIGITS = re.compile(r"(?:[1-9][0-9]{0,2})?")
 _PREFIXES = re.compile(r"(?:\s*\+[1-9][0-9]{0,6}\s*)(?:,\s*\+[1-9][0-9]{0,6}\s*)*|")
 
@@ -43,7 +44,8 @@ PAGE = SettingsPage(
                 ),
                 Setting(
                     "accounts.approval_policy",
-                    "Agent approval",
+                    "Approval",
+                    former_label="Agent approval",
                     default="manual",
                     choices={
                         "manual": "An administrator approves",
@@ -62,7 +64,8 @@ PAGE = SettingsPage(
                 ),
                 Setting(
                     "accounts.require_email_verification",
-                    "Require email verification",
+                    "Verify email addresses",
+                    former_label="Require email verification",
                     default=True,
                     applies_to="New sign-ups",
                     env="AGENT_LOCAL_SIGNUP_REQUIRE_EMAIL_VERIFICATION",
@@ -74,7 +77,8 @@ PAGE = SettingsPage(
                 ),
                 Setting(
                     "accounts.signup_admin_notify",
-                    "Email administrators about new applications",
+                    "Email administrators about applications",
+                    former_label="Email administrators about new applications",
                     default=True,
                     env="AGENT_LOCAL_SIGNUP_ADMIN_NOTIFY",
                     description=(
@@ -89,7 +93,8 @@ PAGE = SettingsPage(
             (
                 Setting(
                     "accounts.signup_notify_emails",
-                    "New application recipients",
+                    "Send applications to",
+                    former_label="New application recipients",
                     default="",
                     comma_separated=True,
                     check=_emails,
@@ -108,7 +113,8 @@ PAGE = SettingsPage(
             (
                 Setting(
                     "accounts.terms_url",
-                    "Terms of Service URL",
+                    "Terms address",
+                    former_label="Terms of Service URL",
                     default="",
                     url=True,
                     env="AGENT_LOCAL_TERMS_URL",
@@ -119,14 +125,15 @@ PAGE = SettingsPage(
                 ),
                 Setting(
                     "accounts.terms_text",
-                    "Terms of Service text",
+                    "Terms text",
+                    former_label="Terms of Service text",
                     default="",
                     multiline=True,
                     maximum_length=_TERMS_TEXT_LENGTH,
                     env="AGENT_LOCAL_TERMS_TEXT",
                     description=(
-                        "Shown on /terms and at sign-up when no Terms URL is set. Plain text, at "
-                        f"most {_TERMS_TEXT_LENGTH:,} characters; blank lines separate paragraphs."
+                        "Shown on /terms and at sign-up when no Terms address is set. Plain text, "
+                        f"at most {_TERMS_TEXT_LENGTH:,} characters; blank lines separate paragraphs."
                     ),
                 ),
             ),
@@ -136,7 +143,8 @@ PAGE = SettingsPage(
             (
                 Setting(
                     "accounts.admin_emails",
-                    "Administrator email addresses",
+                    "Always administrators",
+                    former_label="Administrator email addresses",
                     default="",
                     comma_separated=True,
                     check=_emails,
@@ -155,7 +163,8 @@ PAGE = SettingsPage(
             (
                 Setting(
                     "accounts.session_ttl_days",
-                    "Session lifetime (days)",
+                    "Sign in again after",
+                    former_label="Session lifetime (days)",
                     default=30,
                     minimum=1,
                     maximum=365,
@@ -166,7 +175,8 @@ PAGE = SettingsPage(
                 ),
                 Setting(
                     "session_cookie_secure",
-                    "Require HTTPS session cookies",
+                    "HTTPS only",
+                    former_label="Require HTTPS session cookies",
                     default=True,
                     consequence=Consequence("Sign-in cookies are sent over plain HTTP.", to=False),
                     env="AGENT_SESSION_COOKIE_SECURE",
@@ -206,7 +216,8 @@ PAGE = SettingsPage(
                 ),
                 Setting(
                     "accounts.sms_allowed_prefixes",
-                    "Allowed number prefixes",
+                    "Allowed country codes",
+                    former_label="Allowed number prefixes",
                     default="",
                     comma_separated=True,
                     check=lambda value: bool(_PREFIXES.fullmatch(value)),
@@ -243,7 +254,8 @@ PAGE = SettingsPage(
             (
                 Setting(
                     "accounts.login_per_15min",
-                    "Sign-in attempts per account per address (15 min)",
+                    "Sign-ins per account and address",
+                    former_label="Sign-in attempts per account per address (15 min)",
                     default=5,
                     minimum=1,
                     maximum=1000,
@@ -253,7 +265,8 @@ PAGE = SettingsPage(
                 ),
                 Setting(
                     "accounts.login_account_per_15min",
-                    "Sign-in attempts per account from every address (15 min)",
+                    "Sign-ins per account",
+                    former_label="Sign-in attempts per account from every address (15 min)",
                     default=50,
                     minimum=1,
                     maximum=10_000,
@@ -265,7 +278,8 @@ PAGE = SettingsPage(
                 ),
                 Setting(
                     "accounts.login_ip_per_hour",
-                    "Sign-in attempts per address (hour)",
+                    "Sign-ins per address",
+                    former_label="Sign-in attempts per address (hour)",
                     default=20,
                     minimum=1,
                     maximum=10_000,
@@ -274,7 +288,8 @@ PAGE = SettingsPage(
                 ),
                 Setting(
                     "accounts.signup_per_hour",
-                    "Sign-ups per address (hour)",
+                    "Sign-ups per address",
+                    former_label="Sign-ups per address (hour)",
                     default=5,
                     minimum=1,
                     maximum=1000,
@@ -283,7 +298,8 @@ PAGE = SettingsPage(
                 ),
                 Setting(
                     "accounts.signup_per_day",
-                    "Sign-ups per address (day)",
+                    "Sign-ups per address, daily",
+                    former_label="Sign-ups per address (day)",
                     default=10,
                     minimum=1,
                     maximum=10_000,
@@ -292,7 +308,8 @@ PAGE = SettingsPage(
                 ),
                 Setting(
                     "accounts.provider_signup_per_hour",
-                    "Sign-ups through the sign-in provider per address (hour)",
+                    "Provider sign-ups per address",
+                    former_label="Sign-ups through the sign-in provider per address (hour)",
                     default=50,
                     minimum=1,
                     maximum=10_000,
@@ -302,7 +319,8 @@ PAGE = SettingsPage(
                 ),
                 Setting(
                     "accounts.provider_signup_per_day",
-                    "Sign-ups through the sign-in provider per address (day)",
+                    "Provider sign-ups per address, daily",
+                    former_label="Sign-ups through the sign-in provider per address (day)",
                     default=100,
                     minimum=1,
                     maximum=10_000,
@@ -323,21 +341,25 @@ PAGE = SettingsPage(
                 ),
                 Setting(
                     "accounts.unresolved_signup_per_hour",
-                    "Sign-ups without a client address (hour, all together)",
+                    "Sign-ups without an address",
+                    former_label="Sign-ups without a client address (hour, all together)",
                     default=5,
                     minimum=1,
                     maximum=1000,
                     unit="per hour",
                     env="AGENT_LOCAL_UNRESOLVED_SIGNUP_RATE_LIMIT_PER_HOUR",
+                    description=_ONE_LIMIT,
                 ),
                 Setting(
                     "accounts.unresolved_signup_per_day",
-                    "Sign-ups without a client address (day, all together)",
+                    "Sign-ups without an address, daily",
+                    former_label="Sign-ups without a client address (day, all together)",
                     default=10,
                     minimum=1,
                     maximum=10_000,
                     unit="per day",
                     env="AGENT_LOCAL_UNRESOLVED_SIGNUP_RATE_LIMIT_PER_DAY",
+                    description=_ONE_LIMIT,
                 ),
             ),
             advanced=True,
@@ -347,7 +369,8 @@ PAGE = SettingsPage(
             (
                 Setting(
                     "accounts.sms_code_ttl_s",
-                    "Code lifetime (seconds)",
+                    "Code lifetime",
+                    former_label="Code lifetime (seconds)",
                     default=300,
                     minimum=60,
                     maximum=600,
@@ -355,22 +378,26 @@ PAGE = SettingsPage(
                 ),
                 Setting(
                     "accounts.sms_send_cooldown_s",
-                    "Seconds between codes to one number",
+                    "Wait between codes",
+                    former_label="Seconds between codes to one number",
                     default=60,
                     minimum=60,
                     maximum=3600,
                     unit="seconds",
+                    description="Between two codes to the same number.",
                 ),
                 Setting(
                     "accounts.sms_max_attempts",
-                    "Checks per code",
+                    "Tries per code",
+                    former_label="Checks per code",
                     default=5,
                     minimum=1,
                     maximum=10,
                 ),
                 Setting(
                     "accounts.sms_send_per_phone_hour",
-                    "Codes per number per hour",
+                    "Codes per number",
+                    former_label="Codes per number per hour",
                     default=5,
                     minimum=1,
                     maximum=100,
@@ -378,7 +405,8 @@ PAGE = SettingsPage(
                 ),
                 Setting(
                     "accounts.sms_send_per_phone_day",
-                    "Codes per number per day",
+                    "Codes per number, daily",
+                    former_label="Codes per number per day",
                     default=10,
                     minimum=1,
                     maximum=1000,
@@ -386,7 +414,8 @@ PAGE = SettingsPage(
                 ),
                 Setting(
                     "accounts.sms_send_per_ip_hour",
-                    "Codes per address per hour",
+                    "Codes per address",
+                    former_label="Codes per address per hour",
                     default=20,
                     minimum=1,
                     maximum=1000,
@@ -394,7 +423,8 @@ PAGE = SettingsPage(
                 ),
                 Setting(
                     "accounts.sms_send_per_ip_day",
-                    "Codes per address per day",
+                    "Codes per address, daily",
+                    former_label="Codes per address per day",
                     default=100,
                     minimum=1,
                     maximum=10_000,
@@ -402,7 +432,8 @@ PAGE = SettingsPage(
                 ),
                 Setting(
                     "accounts.sms_verify_per_phone_15min",
-                    "Checks per number per 15 minutes",
+                    "Tries per number",
+                    former_label="Checks per number per 15 minutes",
                     default=10,
                     minimum=1,
                     maximum=1000,
@@ -410,7 +441,8 @@ PAGE = SettingsPage(
                 ),
                 Setting(
                     "accounts.sms_verify_per_ip_hour",
-                    "Checks per address per hour",
+                    "Tries per address",
+                    former_label="Checks per address per hour",
                     default=30,
                     minimum=1,
                     maximum=10_000,

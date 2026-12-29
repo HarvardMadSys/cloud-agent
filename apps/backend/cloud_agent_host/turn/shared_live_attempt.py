@@ -53,7 +53,6 @@ from cloud_agent_host.service.attempt_lease import (
 )
 from cloud_agent_host.service.local_settings import host_setting, source_import_max_bytes
 from cloud_agent_host.service.measurement_sender import enqueue_delivery
-from cloud_agent_host.session_lifecycle import CONFLICT_DISK_FULL
 from cloud_agent_host.turn import prepared_workspace
 from cloud_agent_host.turn.acquire_retry import (
     AcquireStopped,
@@ -106,6 +105,7 @@ from cloud_agent_host.turn.startup_requests import (
     SNAPSHOT_LOAD_UNANSWERED,
     HandBack,
     ask_control_plane,
+    end_unreserved,
     fails_instead,
     release_to_queue,
     unanswered_goes_back,
@@ -120,7 +120,8 @@ from cloud_agent_host.turn.turn_stream import (
 )
 from cloud_agent_host.upload_import import import_uploads as _import_uploads
 from cloud_agent_shared import operation_profiling
-from cloud_agent_shared.contract.manager_members import SETTLE, SharedSettleRequest
+from cloud_agent_shared.contract.manager_members import DISK_FULL, SETTLE, SharedSettleRequest
+from cloud_agent_shared.contract.manager_start import CheckpointRead
 from cloud_agent_shared.git.source_cancellation import SourcePreparationCancelled
 from cloud_agent_shared.operation_profiling import SANDBOX_MANAGER_PRODUCER
 from cloud_agent_shared.runtime_catalog import release_runtimes
@@ -163,8 +164,7 @@ def runtime_version_unavailable(job: ClaimedJob, backend: SandboxBackend) -> str
             agent = vendor.agent if vendor is not None else job.runtime
             return (
                 f"{agent} is not installed on this server. An admin installs it from "
-                f"Settings → Agent versions, which downloads {release.publisher}'s release "
-                "to every server."
+                f"Admin → Agents, which downloads {release.publisher}'s release to every server."
             )
         return None
     available = (
@@ -180,7 +180,7 @@ def runtime_version_unavailable(job: ClaimedJob, backend: SandboxBackend) -> str
     return (
         f"this attempt is stamped {job.runtime} {version}, which this host does not "
         f"hold (it offers: {', '.join(available) or 'nothing'}). Update the agent to "
-        "that version again from the admin Settings page so this host downloads it, "
+        "that version again from Admin → Agents so this host downloads it, "
         "or choose another version there."
     )
 
@@ -225,12 +225,7 @@ def _run_shared_live_attempt(
         return 2
     except HandBack as unanswered:
         startup.fail(stopped=heart.cancel_requested)
-        if fails_instead(job, unanswered) and not heart.cancel_requested:
-            send_failure(job.job_id, finish_attempt, str(unanswered), heart=heart)
-            return 2
-        # The release takes back a reservation whose answer was lost, and ends a stopped
-        # turn as cancelled.
-        return 0 if release_to_queue(control, job, unanswered.reason, heart=heart) else 2
+        return end_unreserved(control, job, unanswered, finish_attempt, heart=heart)
     except LeaseLost:
         return 3
     return attempt.run()
@@ -491,10 +486,11 @@ class _SharedLiveAttempt:
         except SandboxManagerError as exc:
             self.lease_not_begun = exc.not_begun and not refusals
             if self.restore is not None and (exc.status_code == 424 or exc.timed_out):
-                self.checkpoint_valid = exc.checkpoint_valid
+                if isinstance(exc.facts, CheckpointRead):
+                    self.checkpoint_valid = exc.facts.checkpoint_valid
                 raise HandBack(
                     CHECKPOINT_INVALID_RELEASE_REASON
-                    if exc.checkpoint_valid is False
+                    if self.checkpoint_valid is False
                     else RESTORE_FAILED_RELEASE_REASON,
                     with_reason("sandbox restore failed", owner_text(exc)),
                 ) from exc
@@ -503,7 +499,7 @@ class _SharedLiveAttempt:
                 raise HandBack(SNAPSHOT_LOAD_UNANSWERED, SANDBOX_NOT_PREPARED) from exc
             if exc.status_code == 409:
                 # A conflict that lasts, a stale lease, or one that outlasted the retries.
-                full = exc.conflict == CONFLICT_DISK_FULL
+                full = exc.refusal == DISK_FULL
                 raise HandBack(
                     DISK_FULL_RELEASE_REASON if full else "sandbox_busy",
                     with_reason("sandbox busy", owner_text(exc)),
@@ -516,9 +512,7 @@ class _SharedLiveAttempt:
             # The host made the container from it, whatever fails from here on.
             self.checkpoint_valid = True
         self._accept_lease(lease, acquire_calls[-1])
-        self.startup_container_action = acquire_container_action(
-            [refusal.container_action for refusal in refusals], self.container_action
-        )
+        self.startup_container_action = acquire_container_action(refusals, self.container_action)
         self.startup.learn(container_action=self.startup_container_action)
         return None
 
@@ -1214,6 +1208,7 @@ class _SharedLiveAttempt:
             self.context_invalid = isinstance(exc, AnotherSession) or exc.status_code == 410
             raise
         self.locally_settled = True
+        state, detail = self._decide(outcome)
         _retry_control_receipt(
             "control_settlement_retry",
             job.job_id,
@@ -1227,41 +1222,41 @@ class _SharedLiveAttempt:
                 **({"repository_bases": self.repository_bases} if self.repository_bases else {}),
                 idle_timeout_seconds=self.idle_timeout_s,
                 prompt_lost=outcome.prompt_lost,
+                final_state=state,
+                final_detail=detail,
             ),
             heart=self.heart,
         )
         self.settled = True
+        if state == "succeeded":
+            try:
+                self._lifecycle("shared_workspace_settled", workspace_shared=True)
+            except LeaseLost:
+                raise
+            except Exception as exc:
+                # Both settlements succeeded; a missing UI notice must not undo that.
+                _log_control_failure("completion_event", job.job_id, exc)
+        # After the settlements, whatever the state, so later retries and historical forks keep
+        # matching the CLI transcript.
+        self._finish_decided(state, detail, self.base_sha)
+        return 1 if state == "failed" else 0
+
+    def _decide(self, outcome: _TurnOutcome) -> tuple[str, str]:
+        """The state a settled turn ends in, and its detail."""
         if outcome.settled_stop:
-            self._finish_decided("cancelled", "cancelled by owner", self.base_sha)
-            return 0
+            return "cancelled", "cancelled by owner"
         if outcome.settled_timeout:
             limit = host_setting("agent_timeout_s", self.settings)
-            self._finish_decided(
-                "failed",
+            return "failed", (
                 f"shared Agent CLI turn exceeded its execution timeout of {limit:.0f} seconds; "
-                "send a message to continue",
-                self.base_sha,
+                "send a message to continue"
             )
-            return 1
         if outcome.settled_failure:
-            # After the settlements, so later retries and historical forks keep
-            # matching the CLI transcript.
-            self._finish_decided(
-                "failed",
+            return "failed", (
                 outcome.reported_failure
-                or f"agent failed at native turn boundary: {outcome.tail[-500:]}",
-                self.base_sha,
+                or f"agent failed at native turn boundary: {outcome.tail[-500:]}"
             )
-            return 1
-        try:
-            self._lifecycle("shared_workspace_settled", workspace_shared=True)
-        except LeaseLost:
-            raise
-        except Exception as exc:
-            # Both settlements succeeded; a missing UI notice must not undo that.
-            _log_control_failure("completion_event", job.job_id, exc)
-        self._finish_decided("succeeded", "agent completed (shared workspace)", self.base_sha)
-        return 0
+        return "succeeded", "agent completed (shared workspace)"
 
     # ── ending the attempt ─────────────────────────────────────────────
     def _fail(self, detail: str, *, lost: bool, code: int = 1) -> int:

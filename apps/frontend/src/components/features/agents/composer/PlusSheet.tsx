@@ -6,6 +6,7 @@ import { DialogFrame } from '@/components/ui/DialogFrame';
 import { IconButton } from '@/components/ui/IconButton';
 import { BackIcon } from '@/components/ui/icons';
 import { SHEET_CARD, SheetGroup, SheetRow } from '@/components/ui/SheetList';
+import { useBackCloses } from '@/lib/backCloses';
 import type { TranslationKey } from '@/lib/i18n/translate';
 import { GoalIcon } from '../goal/GoalIcon';
 import { SkillIcon } from '../skills/SkillDialog';
@@ -53,12 +54,14 @@ function useSheetPages(first: Page | null) {
     left.current = page;
     (page ? back.current : row)?.focus({ preventScroll: true });
   }, [page]);
+  const leave = () => setPage(null);
+  useBackCloses(page !== null && page !== first, leave);
   return {
     page,
     height,
     list,
     back,
-    leave: () => setPage(null),
+    leave,
     /** For the row that opens `to`; `before` reads what that page shows. */
     row: (to: Page, before?: () => void) => ({
       opens: true,

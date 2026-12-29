@@ -26,9 +26,9 @@ from tests.servers.test_model_relay import (
 )
 from tests.support.model_connections import CHAT_COMPLETIONS_ONLY
 
-from cloud_agent.api import _model_relay_key
-from cloud_agent.api._model_relay_key import key_refused
 from cloud_agent.application.model_connection_stream import CheckStop
+from cloud_agent.relays.model import key_checks as _model_relay_key
+from cloud_agent.relays.model.key_checks import key_refused
 
 pytestmark = pytest.mark.asyncio
 

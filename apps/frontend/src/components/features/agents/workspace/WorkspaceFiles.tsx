@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useId, useRef, useState } from 'react';
 
 import { useLocale } from '@/components/providers';
+import { Button } from '@/components/ui/Button';
 import type { TranslationKey } from '@/lib/i18n/translate';
 import { useSettledValue } from '@/lib/useSettledValue';
 
@@ -230,15 +231,15 @@ export function WorkspaceFiles({
     >
       <div className="flex min-h-12 shrink-0 items-center gap-2 border-b border-border px-2.5 py-1.5">
         {narrow && selected ? (
-          <button
-            type="button"
+          <Button
+            look="ghost"
             onClick={returnToList}
             aria-label={t('workspaceFiles.backToList')}
-            className="ui-button ui-button-ghost shrink-0 px-2 text-xs"
+            className="shrink-0 px-2 text-xs"
           >
             <BackIcon />
             {t('workspaceFiles.back')}
-          </button>
+          </Button>
         ) : empty ? null : (
           <FileTreeToggle shown={showTree} onToggle={() => setSidebarOpen((open) => !open)} />
         )}

@@ -15,7 +15,6 @@ from cloud_agent.api.deps import get_current_user, get_storage, require_local_ad
 from cloud_agent.api.errors import as_http_exception
 from cloud_agent.api.mcp_connections_shared import (
     _github_browser_client,
-    _McpConnectionsStorage,
     _policy,
     _public_base_url,
     _require_store,
@@ -25,14 +24,15 @@ from cloud_agent.crypto.credential_cipher import CredentialCipherError
 from cloud_agent.domain.errors import Refused, Unavailable
 from cloud_agent.logging_utils import get_logger
 from cloud_agent.mcp import github_oauth, oauth, oauth_authorization
-from cloud_agent.mcp.http_body import IDENTITY_ENCODING_HEADERS
 from cloud_agent.mcp.registry import mcp_cipher, oauth_cipher
+from cloud_agent.outbound.http_body import IDENTITY_ENCODING_HEADERS
 from cloud_agent.settings import setting_env
 
 if TYPE_CHECKING:
     from collections.abc import Mapping
 
-    from cloud_agent.mcp.net_policy import EgressPolicy
+    from cloud_agent.outbound.addresses import EgressPolicy
+    from cloud_agent.storage.assembly import Storage
 
 #: One logger for every MCP owner route.
 logger = get_logger("cloud_agent.api.mcp_connections")
@@ -63,7 +63,7 @@ async def authorize_connection(
     connection_id: int,
     body: AuthorizeRequest | None = None,
     user: dict[str, Any] = Depends(require_agent_owner),
-    store: _McpConnectionsStorage | None = Depends(get_storage),
+    store: Storage | None = Depends(get_storage),
 ) -> AuthorizeResponse:
     """Start a browser authorization for an OAuth connection.
 
@@ -127,7 +127,7 @@ class _StartedFlow(NamedTuple):
 
 
 async def _started_flow(
-    job_store: _McpConnectionsStorage, provider: str, *, state: str, session_user: str
+    job_store: Storage, provider: str, *, state: str, session_user: str
 ) -> _StartedFlow | Response:
     """Consume the flow that ``state`` names for this account, or the redirect that refuses it."""
     flow = await job_store.mcp.consume_mcp_oauth_flow(
@@ -189,7 +189,7 @@ def _parties(
 
 
 async def _asked_again(
-    job_store: _McpConnectionsStorage, provider: str, *, error: str, state: str, session_user: str
+    job_store: Storage, provider: str, *, error: str, state: str, session_user: str
 ) -> Response | None:
     """The browser sent back to the issuer to ask for less, or ``None`` to show its error."""
     started = await _started_flow(job_store, provider, state=state, session_user=session_user)
@@ -229,7 +229,7 @@ async def oauth_callback(
     state: str = Query(""),
     code: str = Query(""),
     error: str = Query(""),
-    store: _McpConnectionsStorage | None = Depends(get_storage),
+    store: Storage | None = Depends(get_storage),
     session_user: str | None = Depends(_callback_session_user),
 ) -> Response:
     """Complete a browser authorization, fenced to the flow that started it.
@@ -346,9 +346,13 @@ async def _post_form(request: oauth.TokenRequest, *, policy: EgressPolicy) -> Ma
     """
     import httpx
 
-    from cloud_agent.mcp.net_policy import EndpointRejected, resolve_checked, validate_endpoint
-    from cloud_agent.mcp.network_failure import network_failure
     from cloud_agent.mcp.transports import TransportError, exchange
+    from cloud_agent.outbound.addresses import (
+        EndpointRejected,
+        resolve_checked,
+        validate_endpoint,
+    )
+    from cloud_agent.outbound.network_failure import network_failure
 
     try:
         endpoint = validate_endpoint(request.url, policy)

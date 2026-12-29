@@ -200,7 +200,7 @@ def _refused_acquire(
 @pytest.mark.parametrize(
     ("loads", "waited"),
     [
-        ({}, 5.0),
+        ({}, 180.0),
         ({"restore": {"checkpoint_id": "c" * 32}}, LOADING_ACQUIRE_TIMEOUT_S),
         ({"environment_snapshot": {"snapshot_id": "s" * 32}}, LOADING_ACQUIRE_TIMEOUT_S),
     ],
@@ -213,19 +213,22 @@ def test_an_acquire_that_loads_an_archive_outwaits_the_hosts_own_deadline(loads,
 
 
 @pytest.mark.parametrize(
-    ("failure", "carried_out"),
+    ("failure", "carried_out", "not_begun"),
     [
-        (httpx.ReadTimeout("timed out"), True),
-        (httpx.WriteTimeout("timed out"), True),
-        (httpx.ConnectTimeout("timed out"), False),
-        (httpx.PoolTimeout("timed out"), False),
-        (httpx.ConnectError("refused"), False),
+        (httpx.ReadTimeout("timed out"), True, False),
+        (httpx.WriteTimeout("timed out"), True, False),
+        (httpx.RemoteProtocolError("disconnected"), False, False),
+        (httpx.ConnectTimeout("timed out"), False, True),
+        (httpx.PoolTimeout("timed out"), False, False),
+        (httpx.ConnectError("refused"), False, True),
     ],
 )
-def test_only_a_request_that_was_sent_may_have_been_carried_out(failure, carried_out):
+def test_only_a_request_that_was_sent_may_have_been_carried_out(failure, carried_out, not_begun):
     timeouts, raised = _refused_acquire(failure, restore={"checkpoint_id": "c" * 32})
 
     assert (raised.status_code, raised.timed_out) == (503, carried_out)
+    # Only where the manager was not reached is it certain that it did nothing.
+    assert raised.not_begun is not_begun
     # A sandbox manager that is not there is not waited for as long as its answer.
     assert timeouts["connect"] == timeouts["pool"] == 10.0
 

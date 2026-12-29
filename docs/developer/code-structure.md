@@ -57,12 +57,16 @@ longer needed, so the list only gets shorter. After a change to a layer, run
 In the picture, `container` stands for the modules of `container/` that no other
 layer names.
 
+Only `outbound/` builds an HTTP client or opens a connection to an outside
+address. The same file lists the modules that still open their own, and
+`tests/unit/test_outbound_connections.py` refuses a new one.
+
 <!-- layers:begin: generated, edit apps/backend/architecture.toml instead -->
 
 ```text
 CONTROL PLANE  cloud_agent/
   programs      app  bootstrap
-  routes        api  metrics  workers
+  routes        api  metrics  relays  workers
   application   application  deployment  goals
   adapters      providers  sandbox_manager  storage
   capabilities  accounts  attachments  context  environments  file_activity  insights  mcp
@@ -71,7 +75,7 @@ CONTROL PLANE  cloud_agent/
   ports         ports
   schemas       schemas
   domain        domain  settings_pages  task_titles
-  foundation    crypto  logging_utils  setting_definition  settings  tokens
+  foundation    crypto  logging_utils  outbound  setting_definition  settings  tokens
 
 HOST  cloud_agent_host/
   programs      archive_relay  candidate_check  claimed_job  control_plane_answers
@@ -114,7 +118,7 @@ HOST  cloud_agent_host/
 | Control plane | `ports` | Interfaces that a layer above implements |
 | Control plane | `schemas` | The wire models of the API, the hosts and the workers |
 | Control plane | `domain` | Rules and vocabulary, without I/O |
-| Control plane | `foundation` | Settings, encryption, tokens and logging |
+| Control plane | `foundation` | Requests to outside addresses, settings, encryption, tokens and logging |
 | Host | `programs` | The runner and the Sandbox Manager: their commands, routes, claims and turns |
 | Host | `supervisor` | The life of a sandbox group, with its archives and checkpoints |
 | Host | `sessions` | Live CLI sessions, the adapter of each CLI, and what a member gets before and beside its CLI |
@@ -155,13 +159,14 @@ check also refuses a person's JSON body holding more than 10,000 keys and list
 items in all, before FastAPI validates it. `bootstrap/lifespan.py` builds the
 resources, and starts and stops the background loops that `bootstrap/loops.py`
 lists; route modules own no startup or shutdown. What routes share in memory is
-a field of their listener's class in `workers/process_services.py` or
-`api/services.py`, and a route reads it with `services_of`. A field that nobody
-fills stops the listener from starting.
+a field of their listener's class in `workers/process_services.py`,
+`api/services.py` or `relays/model/services.py`, and a route reads it with
+`services_of`. A field that nobody fills stops the listener from starting.
 
 | Directory or module | Owns | Put a change here when |
 |---|---|---|
 | `api/` | HTTP parsing, dependencies, authorization entry points, response mapping | The request or response behavior changes |
+| `relays/` | The three relays that a sandbox reaches, one package each, and the parts they share | What a sandbox may reach, or how, changes |
 | `schemas/` | Pydantic request, response, and host/worker wire models | A transport field or validation rule changes |
 | `application/` | Admission, follow-ups, Fork, delivery, reconciliation, and other flows | A use case coordinates several capabilities |
 | `domain/` | Execution state, request identity, and business vocabulary | A rule is independent of persistence and HTTP |
@@ -190,6 +195,7 @@ call:
 | `insights/` | Work insights for the home page, from the owner's own requests |
 | `measurement/` | The operation measurements: taking in hosts' reports, finding each one's root operation, and storing them with the control plane's own |
 | `memory/` | Durable memories, the memory tools, and memories made from an agent's own notes |
+| `outbound/` | The HTTP clients for addresses outside the deployment, and the check and the pinned dial of an address that a person names |
 | `profile/` | An owner's display name, picture, avatar and model preference |
 | `profiling/` | Which deployment's operation-profiling settings this process controls |
 | `sandbox_archive/` | Sandbox deletion archives in S3, the encrypted access key, and signing hosts' archive requests |
@@ -248,6 +254,15 @@ routes for files, Git, downloads and restores use it;
 `application/chat_terminals.py` adds what a terminal needs. A new route about a
 chat's workspace starts from one of the two.
 
+`application/conversation_access.py` answers whether a chat may go on for its
+owner: `Allowed`, `Denied` with a reason, or `Unknown` when GitHub or the
+database did not say. It is asked for the account, the repositories and the
+environment's team. The claim, a goal's round, a waiting message, a new
+message and an open terminal each act on the answer in their own way. New code
+that goes on with a chat asks there, handles `Unknown` apart from `Denied`, and
+holds no transaction while it asks. What reads an environment's values has the
+team checked in the same transaction instead.
+
 ## API schemas are organized by domain
 
 Import each model from the module that owns it, such as
@@ -266,7 +281,7 @@ Import each model from the module that owns it, such as
 | `weather` | The weather the mascot shows |
 | `configuration` | The admin Settings pages: every setting's place, rules and words |
 | `archive_settings`, `archive_requests`, `audit`, `config` | Archive settings, the archive requests the control plane signs for hosts, admin audit, and advertised configuration |
-| `runtime_upgrades` | Agent CLI updates started from the admin Settings page |
+| `runtime_upgrades` | Agent CLI updates started from Admin → Agents |
 | `integrations`, `mcp`, `session` | Source control, MCP selection, identity, and user preferences |
 | `teams` | Teams, members, invitations, and join requests |
 | `_host_reports`, `_prompts`, `_datetimes` | Private helpers: bounds for host and worker reports, the prompt text rule, and `UtcDatetime`, the type for a time in a request body |
@@ -326,12 +341,16 @@ policy arrives and turns the failures its route names into HTTP answers.
 
 A route that the runner calls is declared once, as a `Call` in
 `cloud_agent_shared/contract/`: its method and path, its request and answer
-types, its refusals, how long the caller waits, and whether the request may be
-sent again. The route's handler names that `Call` with `serves`, and
-`SandboxManagerClient` sends it, so the two sides cannot differ in any of them.
-The routes for installation snapshots, for a member's steps in a turn, and for
-the host's settings, policies and inventory are declared this way. The others
-still name their path on each side, with `route`.
+types, its refusals and what each tells the caller, how long the caller waits,
+and whether the request may be sent again. The route's handler names that `Call`
+with `serves`, and `SandboxManagerClient` sends it, so the two sides cannot
+differ in any of them. A turn is answered with a stream: its `Call` answers with
+`Lines`, and its handler names it with `streams`. The routes for installation
+snapshots, for a member's start, its steps and its turn, and for the host's
+settings, policies and inventory are declared this way. The others still name
+their path on each side, with `route`. The runner calls six of those: the initial
+archive and its status, the preparation of an environment and its cancellation,
+SSH access, and the health check.
 
 The programs in a sandbox decide how long a call into it takes. An owner's file
 and terminal requests therefore go through `ManagerContext.owner_request`: they

@@ -29,13 +29,10 @@ from cloud_agent_host.manager_api.models import (  # noqa: TC001 — FastAPI res
     SharedInputRequest,
     SharedNewSignInRequest,
     SharedQuestionAnswerRequest,
-    SharedResidentLaunchRequest,
-    SharedSandboxAcquireRequest,
-    SharedSandboxIdentityRequest,
     SharedStopTurnRequest,
-    SharedUnusedRequest,
 )
 from cloud_agent_host.manager_api.routing import route, serves
+from cloud_agent_host.refused_call import Refused
 from cloud_agent_host.resident_launch_config import resident_launch
 from cloud_agent_host.session_lifecycle import (
     CONFLICT_WAIT_S,
@@ -61,7 +58,9 @@ from cloud_agent_shared.contract.manager_members import (
     KEPT_LOGIN,
     NATIVE_MEMORIES,
     POINT_BEFORE_RUN,
+    REQUIRE_UNMADE,
     RESIDENCY_LOST,
+    SANDBOX_MADE,
     SETTLE,
     SIGN_IN_WAIT,
     STOP_IDLE,
@@ -78,7 +77,17 @@ from cloud_agent_shared.contract.manager_members import (
     SharedResidencyLostRequest,
     SharedRestorePointRequest,
     SharedSettleRequest,
+    SharedUnusedRequest,
     SignInWait,
+)
+from cloud_agent_shared.contract.manager_start import (
+    ACQUIRE,
+    OPEN_RESIDENT,
+    MemberLease,
+    OpenResident,
+    SharedResidentLaunchRequest,
+    SharedSandboxAcquireRequest,
+    SharedSandboxIdentityRequest,
 )
 from cloud_agent_shared.fork_prompt import ForkPrompt
 from cloud_agent_shared.host_loops import SANDBOX_MANAGER_LOOPS
@@ -109,10 +118,10 @@ class SharedSessionRoutes:
         self._context = context
         self._acquiring = _Underway()
 
-    @route("POST", "/shared-sandboxes/{thread_id}/acquire")
+    @serves(ACQUIRE)
     async def acquire_shared_chat_sandbox(
         self, thread_id: str, body: SharedSandboxAcquireRequest, request: Request
-    ) -> dict[str, Any]:
+    ) -> MemberLease:
         """Lease one member while preserving sibling concurrency.
 
         The answer also says which ``startup_stages`` this had, and so does a refusal.
@@ -127,7 +136,7 @@ class SharedSessionRoutes:
             await self._context.endpoint_calls.run_on(
                 None, self._context.supervisor.release_unanswered, thread_id, lease.token
             )
-        return {**asdict(lease), "startup_stages": stages.told()}
+        return MemberLease.model_construct(**asdict(lease), startup_stages=stages.told())
 
     async def _acquire(
         self, thread_id: str, body: SharedSandboxAcquireRequest, stages: StageLog
@@ -213,10 +222,10 @@ class SharedSessionRoutes:
         )
         return Done.model_construct(ok=True)
 
-    @route("POST", "/shared-sandboxes/{thread_id}/resident")
+    @serves(OPEN_RESIDENT)
     async def ensure_shared_resident(
         self, thread_id: str, body: SharedResidentLaunchRequest
-    ) -> dict[str, Any]:
+    ) -> OpenResident:
         """Open or reuse one member's resident process.
 
         A probe's answer also carries ``launch_secrets``, what its turn masks for that process.
@@ -225,7 +234,7 @@ class SharedSessionRoutes:
         """
         stages = StageLog()
 
-        def ensure(owner: SharedChatSessionSupervisor) -> dict[str, Any]:
+        def ensure(owner: SharedChatSessionSupervisor) -> OpenResident:
             descriptor = owner.ensure_resident(
                 thread_id,
                 body.token,
@@ -234,9 +243,11 @@ class SharedSessionRoutes:
                 borrow_only=body.borrow_only,
                 stages=stages,
             )
-            answer = {**asdict(descriptor), "startup_stages": stages.told()}
+            answer = OpenResident.model_construct(
+                **asdict(descriptor), startup_stages=stages.told()
+            )
             if body.borrow_only:
-                answer["launch_secrets"] = owner.borrowed_secrets(thread_id, body.token)
+                answer.launch_secrets = owner.borrowed_secrets(thread_id, body.token)
             return answer
 
         with with_stages(stages):
@@ -487,10 +498,8 @@ class SharedSessionRoutes:
         )
         return MemberState.model_construct(**asdict(descriptor))
 
-    @route("POST", "/shared-sandboxes/{thread_id}/unused")
-    async def require_unmade_sandbox(
-        self, thread_id: str, body: SharedUnusedRequest
-    ) -> dict[str, Any]:
+    @serves(REQUIRE_UNMADE)
+    async def require_unmade_sandbox(self, thread_id: str, body: SharedUnusedRequest) -> Done:
         """Say that this host has no container of a sandbox and makes none; busy otherwise."""
         # A request whose caller gave up may still wait for its thread here.
         if thread_id in self._acquiring or not await self._context.supervisor_call(
@@ -500,8 +509,8 @@ class SharedSessionRoutes:
             SandboxError,
             executor=self._context.container_pool,
         ):
-            raise HTTPException(status_code=409, detail="the sandbox was made, or still may be")
-        return {"ok": True}
+            raise Refused(SANDBOX_MADE, "the sandbox was made, or still may be")
+        return Done.model_construct(ok=True)
 
     @route("POST", "/shared-sandboxes/{thread_id}/fork")
     async def fork_shared_chat_session(

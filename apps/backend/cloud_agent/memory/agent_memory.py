@@ -6,7 +6,7 @@ import asyncio
 import json
 import re
 from datetime import datetime  # noqa: TC003 - Pydantic resolves the view schema.
-from typing import TYPE_CHECKING, Any, Literal
+from typing import Any, Literal, Protocol
 
 from pydantic import BaseModel, Field
 
@@ -14,9 +14,6 @@ from cloud_agent.domain.errors import Refused
 from cloud_agent.domain.user_text import CREDENTIAL, holds_typed_credential, normalize_text
 from cloud_agent.logging_utils import get_logger
 from cloud_agent_shared.native_memories import keeps_native_memory
-
-if TYPE_CHECKING:
-    from cloud_agent.ports import AgentMemoryRepository
 
 #: The deployment's log selection is on ``cloud_agent.api.routes``.
 _claim_logger = get_logger("cloud_agent.api.routes")
@@ -224,8 +221,22 @@ def fit_task_memories(memories: dict[str, Any]) -> dict[str, Any]:
     return {"repo": memories.get("repo"), **extra, **kept}
 
 
+class _TaskMemories(Protocol):
+    """What a claim asks of ``Storage.agent_memory``."""
+
+    async def task_memories(
+        self, user_id: str, repo: str | None, *, project_id: str | None = None
+    ) -> dict[str, Any]: ...
+
+    async def mark_memories_used(self, user_id: str, memory_ids: list[str]) -> None: ...
+
+    async def native_import_enabled(
+        self, user_id: str, repo: str | None, *, project_id: str | None = None
+    ) -> bool: ...
+
+
 async def claim_agent_memories(
-    repository: AgentMemoryRepository,
+    repository: _TaskMemories,
     user_id: str,
     repo: str | None,
     *,
@@ -254,7 +265,7 @@ async def claim_agent_memories(
 
 
 async def claim_native_import(
-    repository: AgentMemoryRepository,
+    repository: _TaskMemories,
     user_id: str,
     repo: str | None,
     runtime: str,

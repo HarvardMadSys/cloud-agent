@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from dataclasses import replace
 from itertools import product
 
 import pytest
@@ -22,6 +23,7 @@ from cloud_agent.domain.turn_endings import (
     Goal,
     Reached,
     RunningTurn,
+    SettledOutcome,
     finished,
     handed_back,
     how_far,
@@ -216,6 +218,33 @@ def test_an_expired_turn_says_why_it_was_stopped(
     turn: RunningTurn, got: Reached, detail: str
 ) -> None:
     assert lease_expired(turn, got, attempts=1, max_attempts=3).detail == detail
+
+
+@pytest.mark.parametrize("attempts", [1, 3])
+@pytest.mark.parametrize("state", TERMINAL_STATES)
+def test_an_expired_turn_that_settled_ends_as_its_host_decided(state: str, attempts: int) -> None:
+    for turn, detail in ((_RUNS, "said"), (_INTERRUPTED, _CUT_SHORT)):
+        decided = replace(turn, outcome=SettledOutcome(state, "said"))
+        ending = lease_expired(decided, Reached.SETTLED, attempts=attempts, max_attempts=3)
+        assert ending == Ending(
+            state, detail, Goal.JUDGES, terminals_left=True, events_missing=True
+        )
+
+
+def test_an_outcome_counts_only_for_a_settled_turn_that_nobody_stops() -> None:
+    for turn, got in product(_TURNS, Reached):
+        if got is Reached.SETTLED and not turn.cancel_requested:
+            continue
+        decided = replace(turn, outcome=SettledOutcome(SUCCEEDED, "said"))
+        assert lease_expired(decided, got, attempts=1, max_attempts=3) == lease_expired(
+            turn, got, attempts=1, max_attempts=3
+        ), (turn, got)
+
+
+def test_an_outcome_does_not_change_what_a_host_reports() -> None:
+    decided = replace(_RUNS, outcome=SettledOutcome(SUCCEEDED, "said"))
+    ending = finished(decided, FAILED, "said later", terminals_left=False, chat_lost=False)
+    assert ending == Ending(FAILED, "said later", Goal.JUDGES)
 
 
 @pytest.mark.parametrize("attempts", [1, 2, 3, 4])

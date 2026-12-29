@@ -8,12 +8,7 @@ const tab = (label: string, id = categoryTabKey(label)): SettingsTab => ({
   label,
 });
 
-const FIXED = [
-  tab('Sandbox', 'sandbox'),
-  tab('Agent versions', 'versions'),
-  tab('Compute', 'compute'),
-  tab('Models'),
-];
+const FIXED = [tab('Sandbox', 'sandbox'), tab('Compute', 'compute'), tab('Models')];
 
 const labels = (tabs: SettingsTab[]) => orderSettingsTabs(tabs).map(({ label }) => label);
 
@@ -30,7 +25,6 @@ describe('orderSettingsTabs', () => {
       'Integrations',
       'Compute',
       'Sandbox',
-      'Agent versions',
       'Operations',
     ]);
   });
@@ -41,7 +35,6 @@ describe('orderSettingsTabs', () => {
       'Models',
       'Compute',
       'Sandbox',
-      'Agent versions',
       'Future',
       'Another',
     ]);
@@ -53,7 +46,6 @@ describe('orderSettingsTabs', () => {
       'Models',
       'Compute',
       'Sandbox',
-      'Agent versions',
     ]);
   });
 

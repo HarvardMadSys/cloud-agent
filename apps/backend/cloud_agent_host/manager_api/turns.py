@@ -20,12 +20,10 @@ from cloud_agent_host.drivers import DriverError
 from cloud_agent_host.harness_event import LINE
 from cloud_agent_host.manager_api.calls import _EndingStreamingResponse
 from cloud_agent_host.manager_api.context import owner_readable
-from cloud_agent_host.manager_api.models import (
-    SharedTurnRequest,  # noqa: TC001 — FastAPI resolves it.
-)
-from cloud_agent_host.manager_api.routing import route
+from cloud_agent_host.manager_api.routing import streams
 from cloud_agent_host.observe.turn_recorder import TurnRecorder
 from cloud_agent_host.supervisor.member_sessions import SharedTurnBoundaryError
+from cloud_agent_shared.contract.manager_start import RUN_TURN, SharedTurnRequest
 from cloud_agent_shared.log_context import carry
 
 if TYPE_CHECKING:
@@ -302,7 +300,7 @@ class TurnRoutes:
     def __init__(self, context: ManagerContext) -> None:
         self._context = context
 
-    @route("POST", "/shared-sandboxes/{thread_id}/turn")
+    @streams(RUN_TURN)
     async def run_shared_turn(self, thread_id: str, body: SharedTurnRequest) -> StreamingResponse:
         """Start one turn and stream its frames as NDJSON until its result or error."""
         endpoint_calls = self._context.endpoint_calls

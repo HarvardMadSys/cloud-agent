@@ -8,7 +8,7 @@ const settings = (revision: number, name: string, missing: string[]) => ({
     {
       key: 'site.app_name',
       category: 'Appearance',
-      label: 'Application name',
+      label: 'Service name',
       kind: 'string',
       default: '',
       secret: false,
@@ -115,7 +115,7 @@ test('Settings opens on the shared answer, and a read that lands keeps the edit'
     await route.fulfill({ json: settings(1, 'Cloud Agent', ['Sign-in']) });
   };
   await open(page, 'Settings');
-  const name = page.getByRole('textbox', { name: 'Application name' });
+  const name = page.getByRole('textbox', { name: 'Service name' });
   await name.fill('Team Agent');
   release();
   await expect(page.getByRole('button', { name: 'Refresh settings' })).toBeEnabled();
@@ -134,7 +134,7 @@ test('a save the page was left during shows once the server has made it', async 
   await page.goto('/admin');
   await expect(setupLine(page)).toBeVisible();
   await open(page, 'Settings');
-  await page.getByRole('textbox', { name: 'Application name' }).fill('Team Agent');
+  await page.getByRole('textbox', { name: 'Service name' }).fill('Team Agent');
   await review(page).click();
   let answer = () => {};
   saving = new Promise((resolve) => (answer = resolve));

@@ -1,0 +1,156 @@
+== all granted
+first the output goes on
+then the output goes on
+turn human succeeded
+github GET /repos/owner/name
+github GET /repos/owner/name/installation
+== account withdrawn
+first the output ends
+then the output ends
+turn human succeeded
+== account unknown
+first the output ends
+then the output ends
+turn human succeeded
+== account store silent
+first the output ends
+then the output ends
+turn human succeeded
+log agent_local_directory_unavailable
+log agent_access_unavailable
+== repository lost
+first the output goes on
+then the output ends
+turn human succeeded
+github GET /repos/owner/name/installation
+github GET /repos/owner/name/installation
+host terminals
+host term_1
+host terminals
+host term_1
+== repository renamed
+first the output goes on
+then the output goes on
+turn human succeeded
+github GET /repos/owner/name/installation
+github GET /repositories/7
+github GET /repositories/7/installation
+== repository withheld
+first the output goes on
+then the output ends
+turn human succeeded
+github GET /repos/owner/name
+github GET /repos/owner/name
+github GET /repos/owner/name/installation
+github GET /repos/owner/name/installation
+host terminals
+host term_1
+host terminals
+host term_1
+== GitHub to reconnect
+first the output goes on
+then the output ends
+turn human succeeded
+== GitHub silent
+first the output goes on
+then the output goes on
+turn human succeeded
+github GET /repos/owner/name/installation
+github GET /repos/owner/name/installation
+== connection store silent
+first the output goes on
+then the output goes on
+turn human succeeded
+== on the allowlist
+first the output goes on
+then the output goes on
+turn human succeeded
+== no App
+first the output goes on
+then the output ends
+turn human succeeded
+host terminals
+host term_1
+host terminals
+host term_1
+== team left
+first the output ends
+then the output ends
+turn human succeeded
+== environment store silent
+first raised ConnectionError
+then raised ConnectionError
+turn human succeeded
+== environment unreadable
+first the output goes on
+then the output goes on
+turn human succeeded
+github GET /repos/owner/name
+github GET /repos/owner/name/installation
+== everything lost
+first the output ends
+then the output ends
+turn human succeeded
+== repository lost, account store silent
+first the output ends
+then the output ends
+turn human succeeded
+log agent_local_directory_unavailable
+log agent_access_unavailable
+== team left, GitHub silent
+first the output ends
+then the output ends
+turn human succeeded
+== no repository
+first the output goes on
+then the output goes on
+turn human succeeded
+== project: all granted
+first the output goes on
+then the output goes on
+turn human succeeded
+github GET /repos/owner/name
+github GET /repos/owner/name/installation
+github GET /repos/owner/second
+github GET /repos/owner/second/installation
+== project: one repository lost
+first the output goes on
+then the output ends
+turn human succeeded
+github GET /repos/owner/name/installation
+github GET /repos/owner/name/installation
+github GET /repos/owner/second
+github GET /repos/owner/second/installation
+host terminals
+host term_1
+host terminals
+host term_1
+== project: one repository renamed
+first the output goes on
+then the output goes on
+turn human succeeded
+github GET /repos/owner/name/installation
+github GET /repos/owner/second
+github GET /repos/owner/second/installation
+github GET /repositories/7
+github GET /repositories/7/installation
+== project: one repository silent
+first the output goes on
+then the output goes on
+turn human succeeded
+github GET /repos/owner/name
+github GET /repos/owner/name/installation
+github GET /repos/owner/second/installation
+github GET /repos/owner/second/installation
+== project: one lost and one silent
+first the output goes on
+then the output ends
+turn human succeeded
+github GET /repos/owner/name/installation
+github GET /repos/owner/name/installation
+github GET /repos/owner/second/installation
+github GET /repos/owner/second/installation
+host terminals
+host term_1
+host terminals
+host term_1

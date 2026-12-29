@@ -72,6 +72,8 @@ class Setting:
     key: str
     label: str
     _: KW_ONLY
+    #: The name the admin pages showed before, which their search still finds.
+    former_label: str = ""
     default: SettingValue
     minimum: float | None = None
     maximum: float | None = None
@@ -115,6 +117,11 @@ class Setting:
     #: For a secret: the settings that say where it is sent. An update that changes one must replace
     #: or clear the secret as well, so it never goes where it was not entered for.
     sent_to: tuple[str, ...] = ()
+
+    @property
+    def full_name(self) -> str:
+        """The name with the key, for messages read away from the page: labels repeat."""
+        return f"{self.label} ({self.key})"
 
     @property
     def kind(self) -> SettingKind:
@@ -166,14 +173,13 @@ class Setting:
             refusal = (
                 RefusedSettingKept if saved and self.keep_refused_saved_value else InvalidSetting
             )
-            raise refusal(self.key, f"Invalid value for {self.label} ({self.key}){hint}")
+            raise refusal(self.key, f"Invalid value for {self.full_name}{hint}")
         # Its own error: a saved key shorter than its minimum is still the key everything was signed
         # or encrypted with.
         if isinstance(value, str) and value and len(value.encode()) < self.minimum_bytes:
             raise SettingTooShort(
                 self.key,
-                f"Invalid value for {self.label} ({self.key}): "
-                f"use at least {self.minimum_bytes} bytes",
+                f"Invalid value for {self.full_name}: use at least {self.minimum_bytes} bytes",
             )
         return value
 
@@ -224,8 +230,12 @@ class Setting:
             "default": self.default,
             "secret": self.secret,
         }
+        if self.former_label:
+            result["former_label"] = self.former_label
         if self.guide:
             result["guide"] = self.guide
+        if self.unit:
+            result["unit"] = self.unit
         if self.minimum is not None:
             result["minimum"] = self.minimum
         if self.maximum is not None:
