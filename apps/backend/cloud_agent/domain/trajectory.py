@@ -29,6 +29,9 @@ class Attempt:
     #: When a host claimed the turn, before its container was started.
     started_at: datetime
     finished_at: datetime | None
+    #: Whether its log has all that was stored of it. One without a whole log is told of as if it
+    #: had none, and gets one once it is over. This goes when the events do.
+    whole: bool
     #: None if it has no spans.
     totals: AttemptTotals | None
 
@@ -167,5 +170,5 @@ class TurnNews:
     #: Whether more records may follow.
     more: bool
     turn: TurnState
-    #: Changes whenever the times or the state of an attempt do.
+    #: Changes whenever the state of an attempt does, or whether its log is whole.
     attempts: str
