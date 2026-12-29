@@ -5636,6 +5636,7 @@ export interface ApiSchemas {
     cache_write_tokens?: number;
     call_id?: string;
     calls?: number[];
+    container_action?: string;
     context_window?: number;
     counted_through?: number;
     cpu_usec?: number;
@@ -5664,16 +5665,19 @@ export interface ApiSchemas {
     read_ms?: number;
     reasoning_tokens?: number;
     request_bytes?: number;
+    resident_action?: string;
     response_bytes?: number;
     response_id?: string;
     returned_exact?: boolean;
     returned_ms?: number;
     server?: string;
+    startup_path?: string;
     status?: string;
     status_code?: number;
     stop_reason?: string;
     summary?: boolean;
     uid?: number;
+    workspace_action?: string;
   };
   /** One thing that happened in an attempt, without its texts. */
   SpanView: {
@@ -6329,6 +6333,7 @@ export interface ApiSchemas {
     native_memory_import?: boolean;
     parent_job_id?: string | null;
     plugins?: ApiSchemas['SandboxPlugin'][];
+    reads_stages?: boolean;
     reasoning_effort?: string | null;
     repo: string | null;
     repositories?: ApiSchemas['WorkerClaimRepository'][];

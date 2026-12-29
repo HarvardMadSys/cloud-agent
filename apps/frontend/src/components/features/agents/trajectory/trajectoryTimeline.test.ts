@@ -3,6 +3,7 @@ import { describe, expect, it } from 'vitest';
 import type { AgentThreadEventApi } from '@/lib/api/agents';
 import { event } from '@/test/storedEvents';
 import { buildTrajectorySteps } from './trajectorySteps';
+import { executionSteps } from './trajectoryStepText';
 import { deriveTimeline, focusKeys, hasRecordedTiming, nearestSpan } from './trajectoryTimeline';
 
 /** Distinct assistant messages: one step each, because each carries its own id. */
@@ -125,6 +126,24 @@ describe('a model request on the recorded clock', () => {
     const seqs = [call, result, ended, answer].map((one, index) => ({ ...one, seq: index + 1 }));
     expect(drawn(seqs).numbers).toEqual([1, 2]);
     expect(drawn(seqs).spans).toEqual(drawn([call, result, answer]).spans);
+  });
+
+  it('is as little moved by a stage of the startup, which no step waited for', () => {
+    const stage = event({
+      id: 4,
+      event_type: 'stage',
+      payload: { ended: 'startup' },
+      created_at: '2026-08-19T10:00:00.000Z',
+    });
+    const spansOf = (events: AgentThreadEventApi[]) =>
+      deriveTimeline(executionSteps(buildTrajectorySteps(events)), 'time').spans;
+    const [, , answer] = TIMED;
+    expect(
+      spansOf([
+        { ...stage, seq: 1 },
+        { ...answer, seq: 2 },
+      ]),
+    ).toEqual(spansOf([{ ...answer, seq: 2 }]));
   });
 
   const at = (seconds: number) => new Date(Date.UTC(2026, 7, 19, 10, 0, seconds)).toISOString();

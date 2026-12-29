@@ -12,7 +12,7 @@ from the module that defines it. This package holds the implementation:
 | `runs.py` | JSON run validation and immutable catalogue manifests |
 | `policy.py` | Runtime control snapshots, environment caches and per-run admission budgets |
 | `measurement.py` | Root selection, attribution, timing, fragment accounting and record freezing |
-| `stages.py` | Local stage observers and duration-only recorders |
+| `stages.py` | Local stage observers, and duration-only recorders over the `StageLog` of `cloud_agent_shared/trajectory/stages.py` |
 | `context.py` | Selection handoffs, continuations and response headers |
 | `export.py` | Bounded background queue, structured logs and optional JSONL delivery |
 | `clock.py` | Clock access through the facade's replaceable `time` object |
