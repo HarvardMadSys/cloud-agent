@@ -35,7 +35,7 @@ class PostgresMcpCatalogRepository(McpCatalogRepository):
             conn.transaction(isolation="repeatable_read", readonly=True),
         ):
             row = await conn.fetchrow(
-                """SELECT synced_at, registry_url, settings_revision, generation
+                """SELECT synced_at, registry_url, generation
                    FROM agent_mcp_catalog_snapshots WHERE singleton = TRUE"""
             )
             if row is None:
@@ -45,7 +45,6 @@ class PostgresMcpCatalogRepository(McpCatalogRepository):
                 yield StoredMcpCatalog(
                     synced_at=row["synced_at"],
                     registry_url=row["registry_url"],
-                    settings_revision=row["settings_revision"],
                     generation=int(row["generation"]),
                     batches=batches,
                 )
@@ -54,7 +53,7 @@ class PostgresMcpCatalogRepository(McpCatalogRepository):
     async def begin_mcp_catalog_sync(self) -> McpCatalogSync:
         async with self._pool.acquire() as conn:
             row = await conn.fetchrow(
-                """SELECT revision, "values" ->> 'mcp_registry_url' AS registry_url,
+                """SELECT "values" ->> 'mcp_registry_url' AS registry_url,
                           nextval('agent_mcp_catalog_generation_seq') AS generation
                    FROM agent_settings WHERE id = TRUE"""
             )
@@ -62,7 +61,6 @@ class PostgresMcpCatalogRepository(McpCatalogRepository):
             raise RuntimeError("MCP Registry setting is not initialized")
         return McpCatalogSync(
             registry_url=row["registry_url"].rstrip("/"),
-            settings_revision=int(row["revision"]),
             generation=int(row["generation"]),
         )
 
@@ -70,13 +68,14 @@ class PostgresMcpCatalogRepository(McpCatalogRepository):
     async def save_mcp_catalog(
         self, batches: Iterable[Sequence[str]], sync: McpCatalogSync
     ) -> McpCatalogSave:
-        # The shared lock makes the settings check and cache write one ordered
-        # operation with an administrator's settings update. The database-issued
-        # generation, rather than a process clock, fences concurrent scanners:
-        # the snapshot row is written first, so a fenced-out scan writes no
-        # entry, and its lock keeps a newer scan's entries out until this one
-        # commits. Each entry is a row, so no single value grows with the
-        # directory.
+        # The shared lock makes the address check and cache write one ordered
+        # operation with an administrator's settings update. The address alone
+        # decides what a scan reads, so a save of another setting leaves the
+        # scan valid. The database-issued generation, rather than a process
+        # clock, fences concurrent scanners: the snapshot row is written first,
+        # so a fenced-out scan writes no entry, and its lock keeps a newer
+        # scan's entries out until this one commits. Each entry is a row, so no
+        # single value grows with the directory.
         async with self._pool.acquire() as conn, conn.transaction():
             current = await conn.fetchrow(
                 """SELECT revision, "values" ->> 'mcp_registry_url' AS registry_url
@@ -85,16 +84,8 @@ class PostgresMcpCatalogRepository(McpCatalogRepository):
             if current is None or not isinstance(current["registry_url"], str):
                 raise RuntimeError("MCP Registry setting is not initialized")
             current_registry_url = current["registry_url"].rstrip("/")
-            current_settings_revision = int(current["revision"])
-            if (
-                current_settings_revision != sync.settings_revision
-                or current_registry_url != sync.registry_url
-            ):
-                return McpCatalogSave(
-                    None,
-                    registry_url=current_registry_url,
-                    settings_revision=current_settings_revision,
-                )
+            if current_registry_url != sync.registry_url:
+                return McpCatalogSave(None, registry_url=current_registry_url)
             saved_at = await conn.fetchval(
                 """INSERT INTO agent_mcp_catalog_snapshots
                           (singleton, synced_at, registry_url, settings_revision, generation)
@@ -107,7 +98,7 @@ class PostgresMcpCatalogRepository(McpCatalogRepository):
                    WHERE agent_mcp_catalog_snapshots.generation < EXCLUDED.generation
                    RETURNING synced_at""",
                 sync.registry_url,
-                sync.settings_revision,
+                int(current["revision"]),
                 sync.generation,
             )
             if saved_at is not None:
@@ -122,11 +113,7 @@ class PostgresMcpCatalogRepository(McpCatalogRepository):
                         batch,
                     )
                     position += len(batch)
-        return McpCatalogSave(
-            saved_at,
-            registry_url=current_registry_url,
-            settings_revision=current_settings_revision,
-        )
+        return McpCatalogSave(saved_at, registry_url=current_registry_url)
 
 
 async def _entry_batches(

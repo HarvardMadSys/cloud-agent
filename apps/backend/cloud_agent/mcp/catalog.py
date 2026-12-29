@@ -871,12 +871,7 @@ class McpCatalog:
         # Validated only here, so a bad setting does not hide the durable snapshot loaded above.
         registry_url = _registry_url(registry_url)
         checkpoint = self._fetch_checkpoint
-        if (
-            checkpoint is None
-            or checkpoint.registry_url != registry_url
-            or checkpoint.sync is None
-            or checkpoint.sync.settings_revision != current_sync.settings_revision
-        ):
+        if checkpoint is None or checkpoint.registry_url != registry_url or checkpoint.sync is None:
             saved = self.snapshot
             checkpoint = _CatalogFetchCheckpoint(
                 registry_url,
@@ -899,7 +894,6 @@ class McpCatalog:
                         stored is not None
                         and stored.generation > checkpoint.sync.generation
                         and stored.registry_url == save.registry_url
-                        and stored.settings_revision == save.settings_revision
                     ):
                         winner = await load_catalog(stored, deadline)
         if save.saved_at is not None:
