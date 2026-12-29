@@ -2,12 +2,12 @@
 
 import Link from 'next/link';
 import dynamic from 'next/dynamic';
-import NotFound from '@/app/not-found';
 import { DeferredAdminSidebar } from '@/components/features/admin/DeferredAdminSidebar';
 import { DeferredWaitlistPanel } from '@/components/features/auth/DeferredWaitlistPanel';
 
 import { usePathname, useSearchParams } from 'next/navigation';
 import { useCallback, useEffect, useRef, useState, type ReactNode, type RefObject } from 'react';
+import { PageNotFound } from '@/components/PageNotFound';
 import { ProtectedRoute } from '@/components/features/auth/ProtectedRoute';
 import { SessionSwitchWatcher } from '@/components/features/auth/SessionSwitchWatcher';
 import { AgentsSidebar } from '@/components/features/agents/sidebar/AgentsSidebar';
@@ -66,7 +66,7 @@ const LandingPage = dynamic(() =>
  */
 function signedOutView(pathname: string): ReactNode {
   if (pathname === '/') return <LandingPage />;
-  return isUnknownTaskAddress(pathname) ? <NotFound /> : undefined;
+  return isUnknownTaskAddress(pathname) ? <PageNotFound as="main" /> : undefined;
 }
 
 type Area = 'tasks' | 'admin' | 'settings';
