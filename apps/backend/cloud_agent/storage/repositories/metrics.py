@@ -4,12 +4,20 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING, override
 
-from cloud_agent.domain.host_pool import HOST_DRAINING, HOST_ONLINE
-from cloud_agent.domain.metrics import DeploymentReading, HostSlots, PoolUsage, TurnProgress
+from cloud_agent.domain.host_pool import HOST_DISABLED, HOST_DRAINING, HOST_ONLINE
+from cloud_agent.domain.metrics import (
+    DeploymentReading,
+    HostSlots,
+    HostSuccesses,
+    PoolUsage,
+    TurnProgress,
+)
 from cloud_agent.ports.metrics import MetricsQueries
 from cloud_agent.storage._sql.host_slots import slots_beside_turns
 from cloud_agent.storage._sql.jobs import runnable_queued_turn
+from cloud_agent.storage._sql.rows import load_json
 from cloud_agent.storage._sql.turn_caps import effective_running_cap, last_at_running_cap
+from cloud_agent_shared.host_loops import HOST_LOOPS
 
 if TYPE_CHECKING:
     from collections.abc import Collection
@@ -128,6 +136,24 @@ _HOSTS_SQL = f"""
     ORDER BY h.host
 """
 
+#: A Host that is offline or died while it drained is what the times are for.
+_HOST_SUCCESSES_SQL = f"""
+    SELECT host, host_loops, EXTRACT(EPOCH FROM last_heartbeat_at)::float8 AS heartbeat_at
+    FROM agent_runner_hosts
+    WHERE last_heartbeat_at IS NOT NULL AND status <> '{HOST_DISABLED}'
+    ORDER BY host
+"""
+
+
+def _successes(row: asyncpg.Record) -> HostSuccesses:
+    # A loop that a later release dropped may still have its last time in the row.
+    kept = load_json(row["host_loops"]) or {}
+    return HostSuccesses(
+        host=row["host"],
+        heartbeat_at=row["heartbeat_at"],
+        loops={name: kept[name] for name in HOST_LOOPS if name in kept},
+    )
+
 
 class PostgresMetricsQueries(MetricsQueries):
     """Read what the metrics endpoint exposes, without taking any lock."""
@@ -165,6 +191,7 @@ class PostgresMetricsQueries(MetricsQueries):
             queue = await conn.fetchrow(queue_sql, *cap)
             turns = await conn.fetch(turns_sql, since, list(followed), *cap)
             hosts = await conn.fetch(_HOSTS_SQL)
+            successes = await conn.fetch(_HOST_SUCCESSES_SQL)
         return DeploymentReading(
             read_at=read_at,
             queued=queue["queued"],
@@ -181,4 +208,5 @@ class PostgresMetricsQueries(MetricsQueries):
                 )
                 for row in turns
             ),
+            successes=tuple(_successes(row) for row in successes),
         )

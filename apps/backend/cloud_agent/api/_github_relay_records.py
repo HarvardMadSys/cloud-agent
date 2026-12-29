@@ -11,14 +11,14 @@ from __future__ import annotations
 import asyncio
 from contextlib import suppress
 from dataclasses import asdict, dataclass
-from typing import TYPE_CHECKING, Any, Protocol
+from typing import TYPE_CHECKING, Any
 
 from cloud_agent.logging_utils import get_logger
 
 if TYPE_CHECKING:
     from collections.abc import Sequence
 
-    from cloud_agent.ports import GitHubRelayRepository
+    from cloud_agent.storage.assembly import Storage
 
 logger = get_logger("cloud_agent.github_relay")
 
@@ -36,10 +36,6 @@ CANCEL_WAIT_S = 1.0
 _RECORDED = "agent_github_relay_pull_request_recorded"
 _RETRY = "agent_github_relay_pull_request_retry"
 _LOST = "agent_github_relay_pull_request_lost"
-
-
-class _RecordStorage(Protocol):
-    github_relay: GitHubRelayRepository
 
 
 @dataclass(frozen=True)
@@ -74,7 +70,7 @@ class PullRequestRecords:
         """How many records are waiting to be written."""
         return len(self._tasks)
 
-    async def record(self, store: _RecordStorage, created: CreatedPullRequest) -> None:
+    async def record(self, store: Storage, created: CreatedPullRequest) -> None:
         """Write ``created``, and return once it is written or has taken a moment too long.
 
         Raises nothing for a failed write, which is tried again after this returns.
@@ -99,7 +95,7 @@ class PullRequestRecords:
         finally:
             self._stopping.clear()
 
-    async def _write(self, store: _RecordStorage, created: CreatedPullRequest) -> None:
+    async def _write(self, store: Storage, created: CreatedPullRequest) -> None:
         try:
             for delay in (*self._delays, None):
                 if await self._try(store, created):
@@ -114,7 +110,7 @@ class PullRequestRecords:
             raise
         logger.error(_LOST, extra=_facts(_LOST, created))
 
-    async def _try(self, store: _RecordStorage, created: CreatedPullRequest) -> bool:
+    async def _try(self, store: Storage, created: CreatedPullRequest) -> bool:
         """Write ``created`` once; whether it was written."""
         try:
             async with asyncio.timeout(_TRY_S):

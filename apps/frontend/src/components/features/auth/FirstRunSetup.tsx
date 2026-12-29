@@ -5,6 +5,7 @@ import { useState, type FormEvent } from 'react';
 import { FormField } from '@/components/ui/FormField';
 import { useAuth } from '@/components/providers/AuthProvider';
 import { useT } from '@/components/providers/LocaleProvider';
+import { Button } from '@/components/ui/Button';
 import { createSetupAdmin, type AuthOptions } from '@/lib/api/accounts';
 import { announceSession } from '@/lib/auth/sessionSync';
 import { leaving, useAction } from '@/lib/useAction';
@@ -15,7 +16,7 @@ import { SiteAddressStep } from './SiteAddressStep';
 import { useAuthOptions } from './useAuthOptions';
 import '@/lib/i18n/dictionaries/accountParity';
 
-const FINISH = '/admin/hosts';
+const FINISH = '/admin/servers';
 
 function SetupSteps({ current }: { current: number }) {
   const t = useT();
@@ -129,13 +130,9 @@ function AdministratorStep({
           onPassword={setPassword}
           onConfirm={setConfirm}
         />
-        <button
-          className="ui-button ui-button-primary ui-button-held w-full"
-          aria-disabled={busy}
-          aria-busy={busy}
-        >
+        <Button type="submit" look="primary" className="w-full" busy={busy}>
           {busy ? t('account.saving') : t('setup.create')}
-        </button>
+        </Button>
       </form>
     </AccountFrame>
   );

@@ -93,8 +93,9 @@ class _TerminalSession:
         log_ids: LogIds | None = None,
     ) -> None:
         self.id = terminal_id
-        #: What its thread's log lines name: the thread outlives the request that opened it.
-        self._log_ids = log_ids or LogIds()
+        #: What the log lines of its thread and of the reaper name: both outlive the request that
+        #: opened it.
+        self.log_ids = log_ids or LogIds()
         self.shell = process.shell
         self.cwd = "/workspace"
         self.rows = rows
@@ -443,7 +444,7 @@ class _TerminalSession:
             self._events.appendleft(_TerminalEvent(reset_seq, "reset", reason="output_truncated"))
 
     def _run(self) -> None:
-        with bind(**self._log_ids):
+        with bind(**self.log_ids):
             self._pump()
 
     def _pump(self) -> None:

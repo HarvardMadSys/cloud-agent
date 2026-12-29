@@ -145,7 +145,7 @@ describe('the list of sandboxes', () => {
     const line = row('Fix login');
     expect(await within(line).findByRole('link', { name: 'maple' })).toHaveAttribute(
       'href',
-      expect.stringContaining('alloc'),
+      '/admin/servers/alloc',
     );
     expect(line).toHaveTextContent('org/repo · Codex');
     expect(line).toHaveTextContent('owner-one');

@@ -16,6 +16,7 @@ if TYPE_CHECKING:
     from datetime import datetime
     from uuid import UUID
 
+    from cloud_agent.domain.host_pool import ForceReason
     from cloud_agent_shared.sandbox_archive_settings import SandboxArchivePolicy
 
 
@@ -251,6 +252,7 @@ class HostPoolRepository(Protocol):
         sandbox_archive_settings_applied_revision: int | None = None,
         runtime_downloads: Sequence[Mapping[str, Any]] | None = None,
         config_reports: Mapping[str, str] | None = None,
+        host_loops: Mapping[str, int | None] | None = None,
     ) -> dict[str, Any] | None:
         """Record a heartbeat, promoting the host to ``online`` when it may.
 
@@ -317,6 +319,11 @@ class HostPoolRepository(Protocol):
                 was asked to hold, already validated. ``None`` leaves it.
             config_reports: Non-numeric configuration the host says it uses
                 now, such as its npm registry. ``None`` leaves the report.
+            host_loops: Whole seconds since the last success of each loop of the
+                host, ``None`` for a loop without one since its process started.
+                Stored as this clock's time less the age. A loop left out keeps
+                its time, and so does one with ``None``; without a time, that one
+                gets the time of this heartbeat.
 
         Returns:
             The updated host row, or ``None`` when the host no longer exists
@@ -413,12 +420,18 @@ class HostPoolRepository(Protocol):
         ...
 
     async def remove_host(
-        self, *, host: str, force: bool = False, allow_unmoved: bool = False
+        self,
+        *,
+        host: str,
+        force: bool = False,
+        reason: ForceReason | None = None,
+        allow_unmoved: bool = False,
     ) -> str:
         """Take a host out of the pool, moving its groups out first when they can.
 
         Returns ``"ok"``, ``"unknown"``, ``"fenced"``, ``"moving_out"``,
-        ``"draining"``, ``"no_move_target"``, ``"cannot_move"`` or ``"busy"``.
+        ``"draining"``, ``"no_move_target"``, ``"cannot_move"``, ``"busy"``, or for a refused
+        ``force`` ``"still_reporting"``, ``"not_removing"`` or ``"not_held"``.
 
         A stopped group its checkpoint covers moves on revocation. When other
         groups can move -- checkpoints work, another host would restore them,
@@ -453,6 +466,11 @@ class HostPoolRepository(Protocol):
         already-queued descendants instead. An environment run fails once its
         lease lapses, which only its host's credential renews. Covered stopped
         groups still move.
+
+        ``reason`` says why, and is checked under the host's lock, since the host may
+        have changed after the administrator looked: ``"gone"`` needs a host that has
+        not reported for ``RECLAIMED_QUIET_SECONDS``, ``"now"`` a removal under way and
+        ``"deployment"`` an active drain fence. Without one, either of the first two.
 
         A removal deletes the enrollment tokens issued for the host's name
         (``cancel_enroll_tokens``), when it is requested and again when the
@@ -684,9 +702,13 @@ class HostPoolRepository(Protocol):
         """
         ...
 
-    async def host_settings(self) -> dict[str, Any]:
-        """The runtime settings set for every server, as stored.
+    async def host_settings(self) -> tuple[int, dict[str, Any]]:
+        """The runtime settings set for every server, as stored, and their revision.
 
+        The revision counts every change of a value here or of the server for
+        new sandboxes, whoever makes it. The record of each change holds it. A
+        change whose record could not be written stands and is counted too, so
+        its number is then missing among the records.
         A server's own values win over these, and a setting set nowhere falls
         back to the built-in default. Read through
         ``cloud_agent_shared.host_settings.admin_values``, which drops anything

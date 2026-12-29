@@ -21,6 +21,7 @@
       "files": [
         "src/app/(agents)/admin/hosts/CapacityChart.tsx",
         "src/components/features/agents/composer/PendingMessageQueue.tsx",
+        "src/components/features/agents/environment/WorkspaceEnvironment.tsx",
         "src/components/features/settings/ProfileSettings.tsx",
         "src/components/features/teams/JoinTeamView.tsx"
       ],
@@ -61,7 +62,6 @@
     {
       "files": [
         "src/components/features/agents/composer/TaskComposer.tsx",
-        "src/components/features/agents/environment/WorkspaceEnvironment.tsx",
         "src/components/features/agents/mcp/McpAddDialog.tsx"
       ],
       "rules": { "complexity": ["error", 22] }
@@ -80,13 +80,9 @@
     },
     {
       "files": [
-        "src/app/(agents)/admin/hosts/ComputeResources.tsx",
-        "src/app/(agents)/admin/hosts/page.tsx"
+        "src/app/(agents)/admin/hosts/ComputeResourcePanel.tsx",
+        "src/components/features/agents/sidebar/ArchivedTasksView.tsx"
       ],
-      "rules": { "complexity": ["error", 26] }
-    },
-    {
-      "files": ["src/components/features/agents/sidebar/ArchivedTasksView.tsx"],
       "rules": { "complexity": ["error", 27] }
     },
     {
@@ -125,10 +121,6 @@
     {
       "files": ["src/components/features/agents/goal/GoalBar.tsx"],
       "rules": { "complexity": ["error", 36] }
-    },
-    {
-      "files": ["src/app/(agents)/admin/hosts/ComputeResourcePanel.tsx"],
-      "rules": { "complexity": ["error", 37] }
     },
     {
       "files": ["src/components/features/agents/workspace/WorkspaceFiles.tsx"],

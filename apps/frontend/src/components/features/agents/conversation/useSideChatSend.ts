@@ -1,17 +1,10 @@
 'use client';
 
-import {
-  useCallback,
-  useEffect,
-  useRef,
-  type Dispatch,
-  type FormEvent,
-  type MutableRefObject,
-  type SetStateAction,
-} from 'react';
+import { useCallback, useEffect, useRef, type FormEvent, type MutableRefObject } from 'react';
 
 import { useT } from '@/components/providers';
 import { cancelAgentJob, type AgentJobApi } from '@/lib/api/agents';
+import { announceAgentSessionsChanged } from '@/lib/api/agentSessionEvents';
 import {
   submitThreadMessage,
   type ThreadMessageRequest,
@@ -19,6 +12,7 @@ import {
 } from '@/lib/api/pendingMessages';
 import type { useAttachments } from '../attachments/useAttachments';
 import { alreadyArrivedText, messageModel } from '../composer/messageChoices';
+import type { ComposerDraftSnapshot, ComposerDraftStore } from '../composer/useComposerDraft';
 import type { ModelChoice } from '../composer/modelSource';
 import type { PendingQueue } from '../composer/usePendingMessages';
 import type { AgentJob } from '../types';
@@ -35,8 +29,9 @@ interface SideChatSendOptions {
   modelUnavailable: boolean;
   running: boolean;
   canFixReview: boolean;
-  draft: string;
-  setDraft: Dispatch<SetStateAction<string>>;
+  draft: ComposerDraftStore;
+  /** What the draft says now. */
+  text: string;
   model: ModelChoice;
   effort: string;
   attachments: Pick<
@@ -70,7 +65,7 @@ export function useSideChatSend({
   running,
   canFixReview,
   draft,
-  setDraft,
+  text,
   model,
   effort,
   attachments,
@@ -94,7 +89,7 @@ export function useSideChatSend({
     event.preventDefault();
     if (!ready) {
       // Held, not refused: the effect below sends what the box holds once the side chat is ready.
-      if (draft.trim() && !unavailable) {
+      if (text.trim() && !unavailable) {
         setActionError(null);
         setSendWhenReady(true);
       }
@@ -105,13 +100,14 @@ export function useSideChatSend({
 
   async function sendDraft() {
     if (!current || attachments.uploading) return;
+    const sent = draft.capture();
     await sendMessage(
       {
-        prompt: draft.trim(),
+        prompt: sent.value.trim(),
         ...(attachments.ids.length ? { attachment_ids: attachments.ids } : {}),
         ...messageModel(model, effort),
       },
-      true,
+      { sent },
     );
   }
 
@@ -119,7 +115,7 @@ export function useSideChatSend({
   // then.
   const latestSendDraft = useRef(sendDraft);
   latestSendDraft.current = sendDraft;
-  const emptied = !draft.trim();
+  const emptied = !text.trim();
   // What disables Send also holds the message, rather than dropping it unsent.
   const sendBlocked = attachments.uploading || modelUnavailable;
   useEffect(() => {
@@ -138,12 +134,15 @@ export function useSideChatSend({
     if (!canFixReview || !current) return;
     await sendMessage(
       { prompt: codeReviewFixPrompt, skill_ids: [] },
-      false,
-      `review-fix-${current.id}`,
+      { requestId: `review-fix-${current.id}` },
     );
   }
 
-  async function sendMessage(body: ThreadMessageRequest, clearDraft: boolean, requestId?: string) {
+  /** `sent` is the draft that goes with it, if it is not the page's own message. */
+  async function sendMessage(
+    body: ThreadMessageRequest,
+    { sent, requestId }: { sent?: ComposerDraftSnapshot; requestId?: string },
+  ) {
     if (!ready) {
       setActionError('sideChat.preparing');
       return;
@@ -161,13 +160,15 @@ export function useSideChatSend({
     submission.current = true;
     setSubmitting(true);
     setActionError(null);
-    const sentDraft = draft;
     try {
       const result = await sendingAttachments(
         submitThreadMessage(threadId, body, ...(requestId ? [{ requestId }] : [])),
       );
-      if (!mounted.current) return;
-      showSent(result, clearDraft, sentDraft);
+      // Also once the pane has gone: storage would bring the sent text back to the next one.
+      if (sent) draft.acknowledge(sent);
+      if (mounted.current) showSent(result, sent !== undefined);
+      // A pane opened since may have read the side chat before the message was in it.
+      else announceAgentSessionsChanged({ threadIds: [threadId] });
     } catch (cause) {
       if (mounted.current) {
         showUnsent(cause);
@@ -185,12 +186,8 @@ export function useSideChatSend({
     setActionError(arrived ?? sideChatFailure(cause, 'sideChat.sendFailed'));
   }
 
-  function showSent(result: ThreadMessageResultApi, clearDraft: boolean, sentDraft: string) {
-    if (clearDraft) {
-      // Typed while this message was on its way, the box holds the next one.
-      setDraft((value) => (value === sentDraft ? '' : value));
-      resetAttachments();
-    }
+  function showSent(result: ThreadMessageResultApi, drafted: boolean) {
+    if (drafted) resetAttachments();
     queue.apply(result);
     // Idle, the message is the side chat's next turn and the pane moves to it; busy, it waits
     // above the composer.

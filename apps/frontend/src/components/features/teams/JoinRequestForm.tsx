@@ -11,6 +11,7 @@ import {
   splitName,
 } from '@/components/features/profile/accountName';
 import { useUserProfile } from '@/components/features/profile/useUserProfile';
+import { Button } from '@/components/ui/Button';
 import { getUserProfile, saveUserProfile } from '@/lib/api/userProfile';
 import { useAction } from '@/lib/useAction';
 import { useMountedRef } from '@/lib/useMountedRef';
@@ -89,14 +90,9 @@ export function JoinRequestForm({ busy, onRequest }: { busy: boolean; onRequest:
           {error}
         </ErrorText>
       ) : null}
-      <button
-        type="submit"
-        className="ui-button ui-button-primary ui-button-held min-h-11 flex-1 px-5"
-        aria-disabled={held}
-        aria-busy={held}
-      >
+      <Button type="submit" look="primary" className="min-h-11 flex-1 px-5" busy={held}>
         {held ? t('teams.join.requesting') : t('teams.join.request')}
-      </button>
+      </Button>
     </form>
   );
 }

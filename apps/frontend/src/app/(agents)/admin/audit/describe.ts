@@ -50,6 +50,7 @@ const FIXED: Record<string, string> = {
   'agent.database.pgadmin.open': 'Opened pgAdmin',
   'agent.database.pgadmin.setup': 'Set up pgAdmin',
   'agent.settings.update': 'Changed application settings',
+  'agent.settings.test_alert': 'Sent a test alert',
   'agent.source_control.github_app_created': 'Created the GitHub App',
   'agent.compute.connection.create': 'Added a server connection',
   'agent.compute.connection.update': 'Updated a server connection',
@@ -67,6 +68,7 @@ const FIXED: Record<string, string> = {
   'agent.compute.profile.automatic_create': 'Prepared server setups automatically',
   'agent.compute.cloudlab_defaults.set': 'Changed CloudLab defaults',
   'agent.compute.ssh_key.set': 'Changed the SSH key new servers sign in with',
+  'agent.compute.server_setup.set': 'Changed the Server setup values',
   'agent.compute.chameleon_defaults.set': 'Changed Chameleon defaults',
   'agent.compute.allocation.policy': 'Changed a server’s lease policy',
   'agent.compute.server.add': 'Requested a new server',
@@ -390,8 +392,10 @@ const SENTENCES: Record<string, Sentence> = {
     return next ? `Sent new sandboxes to ${next}` : 'Let new sandboxes go to any available server';
   },
   'agent.runner_host.set_slots': ({ details, host }) => {
-    const next = count(details.new_slots);
-    const previous = count(details.old_slots);
+    // Earlier rows name the two numbers instead.
+    const change = settingChanges(details).find(({ field }) => field === 'slots');
+    const next = count(change ? change.after : details.new_slots);
+    const previous = count(change ? change.before : details.old_slots);
     return next === null
       ? `Put ${host} back on its own number of turns at once`
       : `Set ${host} to ${countOf(next, 'turn', 'turns')} at once (was ${previous ?? 'its own'})`;
@@ -399,9 +403,11 @@ const SENTENCES: Record<string, Sentence> = {
   'agent.runner_host.drain': ({ host }) => `Paused new work on ${host}`,
   'agent.runner_host.undrain': ({ host }) => `Resumed new work on ${host}`,
   'agent.runner_host.remove': ({ details, host }) =>
-    details.force === true
-      ? `Removed ${host} from the pool while it was running work`
-      : `Removed ${host} from the pool`,
+    details.force === true && details.reason === 'gone'
+      ? `Removed ${host} from the pool after it went silent`
+      : details.force === true
+        ? `Removed ${host} from the pool while it was running work`
+        : `Removed ${host} from the pool`,
   'agent.runner_host.forget': ({ host }) => `Forgot ${host}`,
   'agent.runner_host.enroll_token_issued': ({ host }) => `Issued an enrollment token for ${host}`,
   'agent.sandbox.stop': ({ details, host, entry }) =>

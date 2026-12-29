@@ -15,6 +15,10 @@ AdminTokenScope = Literal["read", "deploy", "servers"]
 #: ``key_rotated``: made before ``AGENT_LOCAL_SESSION_SECRET`` was rotated.
 AdminTokenState = Literal["active", "expired", "revoked", "key_rotated", "owner_not_admin"]
 
+#: What recording a use of the shared ``ADMIN_TOKEN`` came to: a new row, or a
+#: recent row that already covers the use. ``None`` means no row was written.
+SharedUseRecord = Literal["recorded", "covered"]
+
 DEFAULT_EXPIRY_DAYS = 90
 MAX_EXPIRY_DAYS = 365
 
@@ -30,6 +34,19 @@ SHARED_ADMIN_TOKEN_ACTOR = "admin-token"
 SHARED_USE_WINDOW_S = 3600
 
 READS = frozenset({"GET", "HEAD"})
+
+
+class AdminTokenNameTaken(Exception):
+    """Another unrevoked token has this name, ignoring case."""
+
+
+class AdminTokenAuditFailed(Exception):
+    """A token's creation or revocation could not be recorded, so it was not made.
+
+    The change and its audit row are one transaction: when the row cannot be
+    written, the change rolls back with it.
+    """
+
 
 # The one place that says which admin routes a named token reaches, by method and the path template
 # the app matches: every scope reads any admin route outside NEVER, and writes only what WRITES

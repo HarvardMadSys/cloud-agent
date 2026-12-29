@@ -222,6 +222,19 @@ async def arm_stopped_turn_wakeup(conn: Any, *, thread_id: str, job_id: str) -> 
     await arm_goal_wakeup(conn, thread_id=thread_id, trigger="finish", trigger_ref=f"job:{job_id}")
 
 
+async def free_parked_wakeups(conn: Any, *, job_id: str) -> None:
+    """Free every wakeup that waits for this turn, in the transaction that ends it."""
+    await conn.execute(
+        """
+        UPDATE agent_goal_wakeups
+        SET waiting_job_id = NULL, lease_owner = NULL, lease_expires_at = NULL,
+            updated_at = NOW()
+        WHERE waiting_job_id = $1 AND state = 'pending'
+        """,
+        job_id,
+    )
+
+
 async def arm_finish_wakeup(conn: Any, turn: Any, *, job_id: str) -> None:
     """Record the scheduling obligation a finished turn implies, in its transaction.
 
@@ -233,15 +246,7 @@ async def arm_finish_wakeup(conn: Any, turn: Any, *, job_id: str) -> None:
     thread_id = turn["thread_id"]
     if thread_id is None:
         return
-    await conn.execute(
-        """
-        UPDATE agent_goal_wakeups
-        SET waiting_job_id = NULL, lease_owner = NULL, lease_expires_at = NULL,
-            updated_at = NOW()
-        WHERE waiting_job_id = $1 AND state = 'pending'
-        """,
-        job_id,
-    )
+    await free_parked_wakeups(conn, job_id=job_id)
     if turn["turn_source"] != "goal" or turn["goal_id"] is None:
         return
     if await _reported_to_a_newer_revision(conn, thread_id=thread_id, job_id=job_id):
