@@ -5,7 +5,7 @@
  * without them, so that a press on a user or a model moves nothing under the pointer.
  */
 export const UNDER_FIGURES =
-  'flex min-h-12 flex-wrap items-center gap-x-4 gap-y-1 py-2 [@media(pointer:coarse)]:min-h-[3.75rem]';
+  'flex min-h-14 flex-wrap items-center gap-x-4 gap-y-1 py-3 [@media(pointer:coarse)]:min-h-[4.25rem]';
 
 /** On a phone, what the page is held to stays in sight over the figures. */
 export const KEPT_IN_SIGHT =
