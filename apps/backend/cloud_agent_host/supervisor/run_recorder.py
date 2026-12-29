@@ -105,6 +105,11 @@ class RunRecorder:
             for sandbox_id in kept.keys() - runs.keys():
                 del kept[sandbox_id]
 
+    @property
+    def records_nothing(self) -> bool:
+        """Whether sandboxes run and none stands as recorded: then the whole host fails, not one."""
+        return bool(self._failures) and not self._recorded
+
     def _record(self, sandbox_id: str, run: _Run) -> None:
         """Record one run unless its record says the same, or could not be written just now."""
         said = run.said()
@@ -136,8 +141,10 @@ class RunRecorder:
 
     def _run(self) -> None:
         while not self._closed.wait(RUN_RECORD_POLL_S):
-            with self._loops.run("run_recorder"):
+            with self._loops.run("run_recorder") as this_pass:
                 self.record_changed()
+                if self.records_nothing:
+                    this_pass.failed("runs_unrecorded")
 
 
 def _runs_on_locked(group: _Group) -> bool:

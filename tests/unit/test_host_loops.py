@@ -190,6 +190,27 @@ def test_a_pass_whose_work_says_so_failed(loops, caplog):
     assert loops.since_success("network_guard") is None
 
 
+def test_a_failure_that_still_stands_is_logged_as_what_it_was(loops, clock, caplog):
+    """Its work is tried again only every ten minutes, and each pass between shows nothing."""
+    for second in range(0, int(REPEAT_S) + 1, 15):
+        with loops.run("sign_in_reaper") as this_pass:
+            if second % int(REPEAT_S) == 0:
+                raise SandboxError
+            this_pass.still_failed()
+        clock.now += 15
+    assert _said(caplog) == [
+        ("failed", "sign_in_reaper", 1, "SandboxError"),
+        ("failed", "sign_in_reaper", 41, "SandboxError"),
+    ]
+    assert loops.since_success("sign_in_reaper") is None
+    # The work is late this time, and a pass that did not try it is the one to say so.
+    clock.now += REPEAT_S
+    with loops.run("sign_in_reaper") as this_pass:
+        this_pass.still_failed()
+    assert _said(caplog)[2:] == [("failed", "sign_in_reaper", 42, "SandboxError")]
+    assert caplog.records[-1].errors == caplog.records[0].errors
+
+
 def test_the_time_since_the_last_success_is_kept_for_each_loop(loops, clock):
     assert loops.since_success("idle_sweep") is None, "a start is no success"
     _fail(loops, SandboxError())

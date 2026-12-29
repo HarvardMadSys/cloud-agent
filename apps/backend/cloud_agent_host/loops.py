@@ -45,6 +45,14 @@ MAX_LINES: Final = 12
 _Kind = tuple[str, ...]
 
 
+@dataclass(frozen=True)
+class _Failure:
+    """What the log says of one failed pass. It holds no error, which would keep its frames."""
+
+    kind: _Kind = ()
+    fields: dict[str, Any] = field(default_factory=dict)
+
+
 @dataclass
 class _Record:
     """What is known of one loop. Every time is on the monotonic clock."""
@@ -53,6 +61,7 @@ class _Record:
     succeeded_at: float | None = None
     #: Since the last success that was logged.
     failed_passes: int = 0
+    last_failure: _Failure = _Failure()
     #: Whether the log last said that the loop fails.
     said_failing: bool = False
     #: When each kind of failure was last logged, and when a recovery was.
@@ -90,9 +99,12 @@ class HostLoops:
         event = "host_loop_recovered"
         logger.info(event, extra={"event": event, "loop": name, "failed_passes": failed_passes})
 
-    def _failed(self, name: HostLoop, kind: _Kind, details: Callable[[], dict[str, Any]]) -> None:
+    def _failed(self, name: HostLoop, failure: _Failure | None) -> None:
+        """Count a failed pass; ``None`` for one in which the last failure still stands."""
         with self._lock:
             record, now = self._records[name], self._clock()
+            failure = record.last_failure = failure or record.last_failure
+            kind = failure.kind
             record.failed_passes += 1
             failed_passes = record.failed_passes
             wait_s = REPEAT_S if record.said_failing else QUIET_S
@@ -102,7 +114,7 @@ class HostLoops:
         event = "host_loop_failed"
         logger.warning(
             event,
-            extra={"event": event, "loop": name, "failed_passes": failed_passes, **details()},
+            extra={"event": event, "loop": name, "failed_passes": failed_passes, **failure.fields},
         )
 
 
@@ -112,11 +124,16 @@ class LoopPass:
     def __init__(self, loops: HostLoops, name: HostLoop) -> None:
         self._loops = loops
         self._name = name
-        self._reason: str | None = None
+        self._failed = False
+        self._failure: _Failure | None = None
 
     def failed(self, reason: str) -> None:
         """Have the pass count as failed although it raises nothing; ``reason`` is logged."""
-        self._reason = reason
+        self._failed, self._failure = True, _Failure((reason,), {"reason": reason})
+
+    def still_failed(self) -> None:
+        """Have the pass count as failed because what failed last was not tried again yet."""
+        self._failed = True
 
     def succeeded(self) -> None:
         """Count what the pass finished so far as a success, as the rest can take minutes more."""
@@ -134,16 +151,13 @@ class LoopPass:
         if isinstance(error, Exception):
             chain = _chain(error)
             types = tuple(type(link).__name__ for link in chain)
-            self._loops._failed(
-                self._name,
-                types,
-                lambda: {"error_type": types[0], "errors": [_where(link) for link in chain]},
-            )
+            fields = {"error_type": types[0], "errors": [_where(link) for link in chain]}
+            self._loops._failed(self._name, _Failure(types, fields))
             return True
         if error is not None:
             return False
-        if (reason := self._reason) is not None:
-            self._loops._failed(self._name, (reason,), lambda: {"reason": reason})
+        if self._failed:
+            self._loops._failed(self._name, self._failure)
         else:
             self._loops._succeeded(self._name)
         return False

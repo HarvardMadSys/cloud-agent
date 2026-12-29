@@ -237,7 +237,47 @@ def test_a_failed_listing_of_leftovers_fails_each_pass_until_one_works(monkeypat
     sign_ins._reap_loop()
     assert _said(caplog) == [
         ("failed", "sign_in_reaper", "SandboxError"),
-        ("failed", "sign_in_reaper", "leftovers_unlisted"),
         ("recovered", "sign_in_reaper", None),
     ]
-    assert [r.failed_passes for r in caplog.records if hasattr(r, "failed_passes")] == [1, 2, 4]
+    assert [r.failed_passes for r in caplog.records if hasattr(r, "failed_passes")] == [1, 4]
+
+
+@pytest.mark.parametrize(
+    ("answers", "succeeds"),
+    [
+        ((False, False), False),
+        # A fault of one sandbox is logged for it, and is none of the host's.
+        ((False, True), True),
+        # Checkpoints are off: nothing is to be recorded.
+        ((None, None), True),
+    ],
+)
+def test_recording_runs_fails_only_when_none_can_be_recorded(
+    monkeypatch, caplog, answers, succeeds
+):
+    manager, loops, supervisor = _supervisor()
+    specs = _groups(2)
+    _idle_groups(manager, supervisor, specs)
+    by_sandbox = dict(zip((spec.sandbox_id for spec in specs), answers, strict=True))
+    asked: list[str] = []
+
+    def record_run(spec: Any, *_args: Any, **_kwargs: Any) -> bool | None:
+        asked.append(spec.sandbox_id)
+        return by_sandbox[spec.sandbox_id]
+
+    monkeypatch.setattr(supervisor._runs, "_archive", SimpleNamespace(record_run=record_run))
+    # The second pass comes while a record that could not be written still waits to be tried.
+    supervisor._runs._clock = lambda: 1000.0
+    for _ in range(2):
+        _passes(monkeypatch, supervisor._runs._closed, 1)
+        supervisor._runs._run()
+        assert (loops.since_success("run_recorder") is not None) is succeeds
+    assert asked.count("asbx_g0") == (2 if answers[0] is None else 1)
+    assert _said(caplog) == ([] if succeeds else [("failed", "run_recorder", "runs_unrecorded")])
+
+    # The host recovers with the first sandbox that can be recorded again.
+    by_sandbox["asbx_g0"] = True
+    supervisor._runs._clock = lambda: 2000.0
+    _passes(monkeypatch, supervisor._runs._closed, 1)
+    supervisor._runs._run()
+    assert loops.since_success("run_recorder") is not None

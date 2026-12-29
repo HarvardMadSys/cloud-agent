@@ -507,7 +507,7 @@ class EphemeralSignInManager:
                 finally:
                     self.remove_leftovers()
                 if self._leftovers_unlisted:
-                    this_pass.failed("leftovers_unlisted")
+                    this_pass.still_failed()
             if self._stop.wait(_REAP_INTERVAL_S):
                 return
 
