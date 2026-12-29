@@ -3,14 +3,19 @@
 from __future__ import annotations
 
 import json
+from datetime import UTC, datetime
 from typing import TYPE_CHECKING
 
 import pytest
 from tests.support.agent_jobs import (
+    SHARED_HOST_CAPABILITIES,
     claim_job as _claim,
     create_job as _create_job,
     expire_attempt as _expire_attempt,
+    shared_claim_attestation,
 )
+
+from cloud_agent_shared.shared_protocol import SHARED_DEPLOYMENT_CAPABILITY_PREFIX
 
 if TYPE_CHECKING:
     from cloud_agent.storage.assembly import Storage
@@ -89,6 +94,53 @@ async def test_a_resource_rollup_upserts_rather_than_accumulating(job_store: Sto
     assert telemetry["cpu_usec"] == 1_000, "a retried post accumulated instead of replacing"
     assert telemetry["net_rx_bytes"] == 4_096
     assert len(telemetry["tool_calls"]) == 1, "a retried post left a row from the first"
+
+
+async def test_calls_and_processes_say_when_they_began(job_store: Storage):
+    """The same field, in the same clock, for both; empty where a host sent none."""
+    job = await _create_job(job_store)
+    claim = await _claim(job_store, worker_id="w1", lease_ttl_seconds=60)
+    assert claim is not None
+    began = datetime(2026, 1, 1, 12, 0, 0, 1, tzinfo=UTC)
+    assert await job_store.attempt_commands.record_attempt_resources(
+        attempt_id=claim["attempt_id"],
+        lease_generation=claim["lease_generation"],
+        rollup={
+            "sampler_version": "2",
+            "tool_calls": [{**_tool_call(1, "Bash"), "started_at": began}, _tool_call(2, "Read")],
+            "processes": [{**_retry_process("first"), "started_at": began}],
+        },
+    )
+
+    owners = await job_store.execution_queries.job_turn_telemetry(job_id=job["id"])
+    admins = await job_store.admin_runs.resources(job["id"], claim["attempt_id"])
+
+    for telemetry in (owners, admins):
+        assert telemetry is not None
+        assert [call["started_at"] for call in telemetry["tool_calls"]] == [began, None]
+        assert [process["started_at"] for process in telemetry["processes"]] == [began]
+
+
+async def test_an_attempt_names_the_release_that_claimed_it(job_pool, job_store: Storage):
+    await _create_job(job_store)
+    release = "0" * 40
+    attestation = shared_claim_attestation()
+    attestation["runner_capabilities"] = [
+        *SHARED_HOST_CAPABILITIES,
+        f"{SHARED_DEPLOYMENT_CAPABILITY_PREFIX}{release}",
+    ]
+    claim = await _claim(
+        job_store,
+        worker_id="w1",
+        lease_ttl_seconds=60,
+        claim_attestation=attestation,
+        expected_deployment_sha=release,
+    )
+    assert claim is not None
+    stored = await job_pool.fetchval(
+        "SELECT deployment_sha FROM agent_attempts WHERE id = $1", claim["attempt_id"]
+    )
+    assert stored == release
 
 
 async def test_retry_telemetry_is_read_back_per_attempt(job_pool, job_store: Storage):

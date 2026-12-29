@@ -14,6 +14,7 @@ from cloud_agent.domain.execution import (
     FAILED,
     QUEUED,
     TERMINAL_STATES,
+    ReportedEvent,
 )
 from cloud_agent.ports.attempt_commands import AttemptCommands
 from cloud_agent.storage._sql.events import insert_events
@@ -284,7 +285,7 @@ class ReaperMixin(AttemptCommandsBase, AttemptCommands):
             conn,
             job_id=job_id,
             attempt_id=attempt_id,
-            events=[(EVENT_ATTEMPT_SUPERSEDED, superseded, None)],
+            events=[ReportedEvent.now(EVENT_ATTEMPT_SUPERSEDED, superseded)],
         )
         lapsed = await _end_lapsed_restore(conn, row, _lapsed_turn(row))
         lapsed, cleanup_residency = await _end_member_turn(conn, row, lapsed)

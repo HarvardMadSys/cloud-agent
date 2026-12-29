@@ -18,10 +18,10 @@ import json
 from typing import Any
 
 import pytest
+from tests.support.event_uploads import event_json
 from tests.unit.test_event_sender import _control, _Plane
 
 from cloud_agent.schemas.events import WorkerEventRequest
-from cloud_agent_host import control_plane_client
 from cloud_agent_host.runtimes import NormalizedEvent
 from cloud_agent_shared.event_payloads import (
     FLATTENING_NOTICE,
@@ -102,7 +102,7 @@ def test_a_value_past_the_depth_becomes_its_json_text_and_nothing_else_changes()
 
 def test_an_upload_carries_a_deep_payload_flattened():
     """``_event_json`` failed the append, and with it the turn."""
-    body = json.loads(control_plane_client._event_json("tool_use", {"input": _nested(_DEEP)}, 7))
+    body = json.loads(event_json("tool_use", {"input": _nested(_DEEP)}, 7))
 
     assert (body["event_type"], body["event_seq"]) == ("tool_use", 7)
     assert _depth(body["payload"]) == MAX_EVENT_PAYLOAD_DEPTH
@@ -119,7 +119,7 @@ def test_what_is_stored_nests_no_deeper_and_stays_within_the_size_bound(boundary
     assert len(json.dumps(payload).encode()) < MAX_EVENT_PAYLOAD_BYTES
 
     if boundary == "upload":
-        sent = json.loads(control_plane_client._event_json("tool_use", payload, 1))["payload"]
+        sent = json.loads(event_json("tool_use", payload, 1))["payload"]
         stored = WorkerEventRequest(event_type="tool_use", payload=sent).payload
     else:
         stored = WorkerEventRequest(event_type="tool_use", payload=payload).payload
@@ -209,19 +209,24 @@ def test_an_upload_is_encoded_exactly_as_when_every_event_was_copied(name):
     payload = _ENCODED_ONCE[name]
     before = json.dumps(
         storable_json(
-            {"event_type": "tool_use", "payload": flattened_event_payload(payload), "event_seq": 3}
+            {
+                "event_type": "tool_use",
+                "payload": flattened_event_payload(payload),
+                "event_seq": 3,
+                "occurred_at": "2026-01-01T00:00:00.000000+00:00",
+            }
         ),
         ensure_ascii=False,
         separators=(",", ":"),
         allow_nan=False,
     ).encode("utf-8")
 
-    assert control_plane_client._event_json("tool_use", payload, 3) == before
+    assert event_json("tool_use", payload, 3) == before
 
 
 def test_a_value_that_is_not_json_still_fails_its_append():
     with pytest.raises(TypeError):
-        control_plane_client._event_json("tool_use", {"value": object()}, 3)
+        event_json("tool_use", {"value": object()}, 3)
 
 
 def test_a_number_json_cannot_write_is_uploaded_as_a_notice():
@@ -229,7 +234,7 @@ def test_a_number_json_cannot_write_is_uploaded_as_a_notice():
     line = '{"a": NaN, "b": [Infinity, -Infinity, 1e999], "c": "NaN\\u0000", "d": 1.5}'
     payload = {"input": json.loads(line), "deep": _nested(MAX_EVENT_PAYLOAD_DEPTH, float("nan"))}
 
-    body = json.loads(control_plane_client._event_json("tool_use", payload, 3))
+    body = json.loads(event_json("tool_use", payload, 3))
 
     assert body["event_seq"] == 3
     sent = body["payload"]

@@ -5,6 +5,7 @@ from __future__ import annotations
 import contextlib
 import queue
 import time
+from datetime import datetime
 from typing import TYPE_CHECKING, Any, NamedTuple
 
 import httpx
@@ -162,6 +163,21 @@ _TURN_RESOURCES_KEYS = (
     "memory",
     "storage_io",
 )
+
+
+def _event_as_read(
+    event_type: str, payload: dict[str, Any], frame: dict[str, Any]
+) -> NormalizedEvent:
+    """The event of ``frame``, at the time the sandbox manager read it from the CLI.
+
+    A time that cannot be read is not known, and never costs the event: the control plane refuses
+    a whole upload for one time without a zone.
+    """
+    try:
+        occurred_at = datetime.fromisoformat(frame["occurred_at"])
+    except (LookupError, TypeError, ValueError):
+        return NormalizedEvent(event_type, payload, None)
+    return NormalizedEvent(event_type, payload, occurred_at if occurred_at.tzinfo else None)
 
 
 def _reportable_turn_resources(payload: Any) -> dict[str, Any] | None:
@@ -323,7 +339,7 @@ class _TurnRelay:
             if text:
                 self._agent_error = text
         if event_type:
-            self._control.append_event(NormalizedEvent(event_type, payload))
+            self._control.append_event(_event_as_read(event_type, payload, frame))
 
     def _outcome_of_result(self) -> _TurnOutcome:
         """The outcome of a stream that is over, by its result frame."""

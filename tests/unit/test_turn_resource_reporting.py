@@ -298,8 +298,8 @@ def test_a_refused_rollup_is_logged_with_the_field_it_names(caplog):
 )
 def test_a_calls_name_is_masked_before_its_timing_row_cuts_it(name, value, reported):
     """The sandbox manager leaves the cut to the runner, which knows the values."""
-    from cloud_agent_host.manager_api.turns import build_turn_resources
-    from cloud_agent_host.observe.tool_windows import ToolWindowTracker
+    from cloud_agent_host.harness_event import HarnessEvent
+    from cloud_agent_host.observe.turn_recorder import TurnRecorder
 
     bodies: list[dict[str, Any]] = []
 
@@ -307,9 +307,9 @@ def test_a_calls_name_is_masked_before_its_timing_row_cuts_it(name, value, repor
         bodies.append(json.loads(request.content))
         return httpx.Response(200, json={})
 
-    tracker = ToolWindowTracker()
-    tracker.observe("tool_use", {"id": "t-1", "name": name}, mono=1.0)
-    framed = json.loads(json.dumps(build_turn_resources(None, tracker, thread_id="athr_1")))
+    recorder = TurnRecorder("athr_1")
+    recorder.observe(HarnessEvent("tool_use", {"id": "t-1", "name": name}))
+    framed = json.loads(json.dumps(recorder.report(None)))
     control = _control()
     control._client = httpx.Client(timeout=30, transport=httpx.MockTransport(endpoint))
     control.add_secrets({"API_KEY": value})
@@ -450,6 +450,8 @@ def test_a_running_checkpoint_is_posted_as_collecting_during_the_stream(monkeypa
         control.close()
 
     assert exit_code == 0
+    for event in events:
+        event.pop("occurred_at")
     assert events == [
         {"event_type": "lifecycle", "payload": {"phase": "turn_started"}, "event_seq": 1}
     ]
@@ -461,9 +463,8 @@ def test_a_running_checkpoint_is_posted_as_collecting_during_the_stream(monkeypa
 
 def test_the_sandbox_manager_and_the_runner_agree_about_where_the_summary_lives(monkeypatch):
     """The frame contract between the two host modules, pinned by both sides."""
-    from cloud_agent_host.manager_api.turns import build_turn_resources
     from cloud_agent_host.observe.guest_observer import GuestObservation
-    from cloud_agent_host.observe.tool_windows import ToolWindowTracker
+    from cloud_agent_host.observe.turn_recorder import TurnRecorder
     from cloud_agent_host.supervisor.member_sessions import SharedTurnTelemetry
 
     payload = _snapshot()
@@ -479,7 +480,7 @@ def test_the_sandbox_manager_and_the_runner_agree_about_where_the_summary_lives(
 
     # The real producer, not a frame written by hand: a source-text assertion
     # passed while the summary was still emitted from the wrong place.
-    produced = build_turn_resources(telemetry, ToolWindowTracker(), thread_id="athr_test")
+    produced = TurnRecorder("athr_test").report(telemetry)
 
     assert produced["turn_resources"] == payload
     run = _run_terminal_turn(

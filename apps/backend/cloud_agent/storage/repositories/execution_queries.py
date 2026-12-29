@@ -338,7 +338,7 @@ class PostgresExecutionQueries(ExecutionQueries):
             calls = await conn.fetch(
                 """
                 SELECT call_seq, tool_use_id, tool_name,
-                       timing_source, duration_ms,
+                       timing_source, started_at, duration_ms,
                        sample_count, overlap_n, measured_span_ms,
                        cpu_usec_exclusive, cpu_usec_shared,
                        mem_peak_exclusive_bytes, mem_peak_shared_bytes, process_count,
@@ -355,7 +355,7 @@ class PostgresExecutionQueries(ExecutionQueries):
             processes = await conn.fetch(
                 """
                 SELECT process_seq, uid, pid, tgid, ppid, comm, executable,
-                       started_offset_ms, duration_ms, exit_code,
+                       started_at, started_offset_ms, duration_ms, exit_code,
                        observed_fork, observed_exec, observed_exit, tool_call_seqs,
                        cpu_usec, mem_peak_bytes, io_read_bytes, io_write_bytes,
                        io_rchar_bytes, io_wchar_bytes

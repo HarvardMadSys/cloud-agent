@@ -9,6 +9,7 @@ import pytest
 from tests.integration.storage.test_event_batches import _claimed, _listen
 from tests.support.agent_jobs import claim_job, create_job, expire_attempt
 
+from cloud_agent.domain.execution import ReportedEvent
 from cloud_agent.ports.change_wakes import OWNER_CHANGES_CHANNEL
 
 pytestmark = [pytest.mark.dbtest, pytest.mark.asyncio]
@@ -18,7 +19,9 @@ _SIGNED_IN = {"phase": "subscription_signed_in", "runtime": "codex"}
 
 
 async def _append(store, fence: dict, *payloads: dict, first_seq: int = 1) -> None:
-    events = [("lifecycle", payload, seq) for seq, payload in enumerate(payloads, first_seq)]
+    events = [
+        ReportedEvent("lifecycle", payload, seq) for seq, payload in enumerate(payloads, first_seq)
+    ]
     assert await store.attempt_commands.append_events(**fence, events=events) is not None
 
 
@@ -52,7 +55,7 @@ async def test_the_wait_is_read_everywhere_and_ends_with_the_sign_in(job_store):
 
     # Another event during the wait, such as a message sent into the turn, does not end it.
     await job_store.attempt_commands.append_events(
-        **fence, events=[("lifecycle", {"phase": "sandbox_incident"}, 2)]
+        **fence, events=[ReportedEvent("lifecycle", {"phase": "sandbox_incident"}, 2)]
     )
     assert (await _read(job_store, job))[:3] == (True, True, True)
 

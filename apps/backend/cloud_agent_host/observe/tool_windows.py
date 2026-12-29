@@ -21,6 +21,8 @@ from cloud_agent_shared.event_payloads import TRUNCATION_NOTICE
 if TYPE_CHECKING:
     from collections.abc import Callable, Iterable
 
+    from cloud_agent_host.observe.turn_clock import TurnClock
+
 #: Windows kept per attempt; an overflow is reported through ``truncated``.
 MAX_TOOL_CALLS = 500
 
@@ -375,14 +377,18 @@ def _adopt(
     return outcome("applied", **evidence), adopted
 
 
-def tool_call_rows(windows: list[ToolWindow]) -> list[dict[str, Any]]:
-    """One row per tool call, in the order issued, with its timing."""
+def tool_call_rows(windows: list[ToolWindow], *, clock: TurnClock) -> list[dict[str, Any]]:
+    """One row per tool call, in the order issued, with its timing.
+
+    ``started_at`` and ``duration_ms`` have the one ``timing_source``.
+    """
     return [
         {
             "call_seq": call_seq,
             "tool_use_id": window.tool_use_id,
             "tool_name": window.tool,
             "timing_source": window.source,
+            "started_at": clock.utc(window.opened_mono),
             "duration_ms": window.duration_ms,
         }
         for call_seq, window in enumerate(windows, start=1)

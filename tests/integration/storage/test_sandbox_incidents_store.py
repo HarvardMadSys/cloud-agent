@@ -22,6 +22,7 @@ from tests.support.agent_jobs import create_job as _create_job
 from tests.support.attempt_ledger import seed_attempt as _seed_attempt
 from tests.support.change_wakes import RecordedWakes
 
+from cloud_agent.domain.execution import ReportedEvent
 from cloud_agent.storage._sql.event_batches import append_attempt_events
 from cloud_agent.storage.repositories import sandbox_incidents as repository
 from cloud_agent.storage.repositories.sandbox_incidents import PostgresSandboxIncidentRepository
@@ -70,7 +71,7 @@ async def _lifecycle(db, attempt_id: int, phase: str, lease_generation: int = 1)
             conn,
             attempt_id=attempt_id,
             lease_generation=lease_generation,
-            events=(("lifecycle", {"phase": phase}, None),),
+            events=(ReportedEvent("lifecycle", {"phase": phase}, None),),
         )
     assert stored is not None
 

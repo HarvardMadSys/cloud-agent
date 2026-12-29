@@ -4602,6 +4602,7 @@ export interface ApiSchemas {
     pid: number;
     ppid?: number | null;
     process_seq: number;
+    started_at?: string | null;
     started_offset_ms: number;
     tgid: number;
     tool_call_seqs?: number[];
@@ -5819,6 +5820,7 @@ export interface ApiSchemas {
     process_mem_peak_bytes?: number | null;
     process_resources_partial?: boolean;
     sample_count?: number;
+    started_at?: string | null;
     timing_source?: string;
     tool_name: string;
     tool_use_id: string;
@@ -6104,6 +6106,8 @@ export interface ApiSchemas {
     event_seq: number;
     /** thinking|message|tool_use|...|lifecycle */
     event_type: string;
+    /** When it happened, by the worker's clock. */
+    occurred_at?: string | null;
     payload?: Record<string, unknown> | null;
   };
   /** Runtime evidence collected by this exact claiming runner replica. */
@@ -6283,6 +6287,7 @@ export interface ApiSchemas {
     pid: number;
     ppid?: number | null;
     process_seq: number;
+    started_at?: string | null;
     started_offset_ms: number;
     tgid: number;
     tool_call_seqs?: number[];
@@ -6458,6 +6463,7 @@ export interface ApiSchemas {
     process_io_write_bytes?: number | null;
     process_mem_peak_bytes?: number | null;
     process_resources_partial?: boolean;
+    started_at?: string | null;
     timing_source?: 'message' | 'exact';
     tool_name: string;
     tool_use_id: string;

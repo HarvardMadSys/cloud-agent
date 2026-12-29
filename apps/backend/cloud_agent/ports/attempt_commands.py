@@ -15,7 +15,7 @@ from typing import TYPE_CHECKING, Any, Literal, Protocol
 if TYPE_CHECKING:
     from collections.abc import Sequence
 
-    from cloud_agent.domain.execution import ClaimRow
+    from cloud_agent.domain.execution import ClaimRow, ReportedEvent
     from cloud_agent.domain.goals import GoalReportEnvelope
 
 #: Every outcome of :meth:`AttemptCommands.record_attempt_turn_summary`.
@@ -255,7 +255,7 @@ class AttemptCommands(Protocol):
         payload: dict[str, Any] | None = None,
         event_seq: int | None = None,
     ) -> int | None:
-        """Append one event, fenced by the live lease.
+        """Append one event that happens now, fenced by the live lease.
 
         Returns the global event id (the SSE ``Last-Event-ID`` cursor), or
         ``None`` when the caller lost the lease. The row lock on the attempt
@@ -272,7 +272,7 @@ class AttemptCommands(Protocol):
         *,
         attempt_id: int,
         lease_generation: int,
-        events: Sequence[tuple[str, dict[str, Any] | None, int | None]],
+        events: Sequence[ReportedEvent],
     ) -> AppendedEvents | None:
         """Append a runner's batch of events in order, in one transaction.
 

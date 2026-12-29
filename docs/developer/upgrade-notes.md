@@ -1048,6 +1048,20 @@ with `503` until the control plane is replaced.
 - The API takes at most 16 MiB for a server setup, so a release bundle of up to
   about 11 MiB.
 
+### Turns record when their steps began
+
+`0192_trajectory_times` adds `agent_job_events.occurred_at`, `started_at` on
+`agent_tool_call_resources` and `agent_process_observations`, and
+`agent_attempts.deployment_sha`. They are empty for every row the database already
+holds, since those times were never kept. The revision changes only the catalog and
+waits at most five seconds for each table's lock. The control plane being replaced
+serves on it. The downgrade drops the columns, and the recorded times with them.
+
+Update the control plane first, then the hosts. The older control plane refuses the
+resource report of an updated host, so the turns that end in between keep no
+tool calls' times or resources and no processes. The turns themselves are not
+affected.
+
 ### Records stored by earlier builds
 
 The web app reads only the forms of records that current builds store. Older

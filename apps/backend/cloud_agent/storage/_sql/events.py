@@ -15,22 +15,25 @@ if TYPE_CHECKING:
     from collections.abc import Sequence
     from typing import Any
 
+    from cloud_agent.domain.execution import ReportedEvent
+
 #: Stores the usage projection beside the payload, so usage reads never open the
 #: payload again. The parameters are cast because an ``INSERT … SELECT`` does not
 #: type them from the target columns. A ``client_seq`` the attempt already
 #: stored inserts nothing and returns no id.
 _INSERT_EVENT_SQL = f"""
     INSERT INTO agent_job_events
-        (job_id, attempt_id, seq, event_type, payload, client_seq, usage_summary)
+        (job_id, attempt_id, seq, event_type, payload, client_seq, occurred_at, usage_summary)
     SELECT $1::text, $2::bigint,
            (SELECT COALESCE(MAX(seq), 0) + 1 FROM agent_job_events WHERE attempt_id = $2::bigint),
-           $3::text, event.payload, $5::bigint, {usage_summary_sql("event.payload")}
+           $3::text, event.payload, $5::bigint, $6::timestamptz,
+           {usage_summary_sql("event.payload")}
     FROM (SELECT $4::jsonb AS payload) AS event
     ON CONFLICT (attempt_id, client_seq) WHERE client_seq IS NOT NULL DO NOTHING
     RETURNING id
 """
 
-#: Two or more events ``$3``/``$4``/``$5`` (types, payloads, numbers, in order,
+#: Two or more events ``$3`` to ``$6`` (types, payloads, numbers, times, in order,
 #: each number at most once) in one statement. ``stored`` are the numbers the
 #: attempt already holds, which insert nothing and come back without a ``seq``;
 #: the rest take the next ``seq`` past the attempt's newest, and are matched
@@ -45,12 +48,12 @@ _INSERT_EVENTS_SQL = f"""
     ),
     inserted AS (
         INSERT INTO agent_job_events
-            (job_id, attempt_id, seq, event_type, payload, client_seq, usage_summary)
+            (job_id, attempt_id, seq, event_type, payload, client_seq, occurred_at, usage_summary)
         SELECT $1::text, $2::bigint, newest.seq + row_number() OVER (ORDER BY event.ord),
                event.event_type, event.payload, event.client_seq,
-               {usage_summary_sql("event.payload")}
-        FROM unnest($3::text[], $4::jsonb[], $5::bigint[])
-                 WITH ORDINALITY AS event(event_type, payload, client_seq, ord),
+               event.occurred_at, {usage_summary_sql("event.payload")}
+        FROM unnest($3::text[], $4::jsonb[], $5::bigint[], $6::timestamptz[])
+                 WITH ORDINALITY AS event(event_type, payload, client_seq, occurred_at, ord),
              (SELECT COALESCE(MAX(seq), 0) AS seq FROM agent_job_events
               WHERE attempt_id = $2::bigint) AS newest
         WHERE NOT EXISTS (SELECT FROM stored WHERE stored.client_seq = event.client_seq)
@@ -82,12 +85,12 @@ async def insert_events(
     *,
     job_id: str,
     attempt_id: int,
-    events: Sequence[tuple[str, dict[str, Any] | None, int | None]],
+    events: Sequence[ReportedEvent],
 ) -> list[tuple[int, bool]]:
-    """Insert ``(event_type, payload, client_seq)`` rows in one statement, in order.
+    """Insert events in one statement, in order.
 
-    Returns each event's id and whether it landed now, in the order given: a
-    ``client_seq`` the attempt already holds answers with its row, and one the
+    Returns each event's id and whether it landed now, in the order given: an
+    ``event_seq`` the attempt already holds answers with its row, and one the
     batch repeats lands with its first event, the others answering with that
     row. The caller holds the attempt's row lock, as every writer of its events
     must, and runs :func:`mirror_landed_event` for each event that landed.
@@ -102,7 +105,8 @@ async def insert_events(
         ]
     firsts: dict[int, int] = {}
     sent = []
-    for index, (_, _, client_seq) in enumerate(events):
+    for index, event in enumerate(events):
+        client_seq = event.event_seq
         if client_seq is None or client_seq not in firsts:
             sent.append(index)
         if client_seq is not None:
@@ -111,9 +115,10 @@ async def insert_events(
         _INSERT_EVENTS_SQL,
         job_id,
         attempt_id,
-        [events[index][0] for index in sent],
-        [payload_json(events[index][1]) for index in sent],
-        [events[index][2] for index in sent],
+        [events[index].event_type for index in sent],
+        [payload_json(events[index].payload) for index in sent],
+        [events[index].event_seq for index in sent],
+        [events[index].occurred_at for index in sent],
     )
     held = {row["client_seq"]: int(row["id"]) for row in rows if row["seq"] is None}
     inserted = sorted((row for row in rows if row["seq"] is not None), key=itemgetter("seq"))
@@ -125,7 +130,8 @@ async def insert_events(
         )
     fresh = iter(inserted)
     answers: list[tuple[int, bool]] = []
-    for index, (_, _, client_seq) in enumerate(events):
+    for index, event in enumerate(events):
+        client_seq = event.event_seq
         if client_seq in held:
             answers.append((held[client_seq], False))
         elif client_seq is not None and firsts[client_seq] != index:
@@ -136,28 +142,24 @@ async def insert_events(
 
 
 async def _insert_row(
-    conn: Any,
-    *,
-    job_id: str,
-    attempt_id: int,
-    event: tuple[str, dict[str, Any] | None, int | None],
+    conn: Any, *, job_id: str, attempt_id: int, event: ReportedEvent
 ) -> tuple[int, bool]:
     """Insert one row; its id, and whether it landed now rather than before."""
-    event_type, payload, client_seq = event
     event_id = await conn.fetchval(
         _INSERT_EVENT_SQL,
         job_id,
         attempt_id,
-        event_type,
-        payload_json(payload),
-        client_seq,
+        event.event_type,
+        payload_json(event.payload),
+        event.event_seq,
+        event.occurred_at,
     )
     if event_id is not None:
         return int(event_id), True
     existing = await conn.fetchval(
         "SELECT id FROM agent_job_events WHERE attempt_id = $1 AND client_seq = $2",
         attempt_id,
-        client_seq,
+        event.event_seq,
     )
     return int(existing), False
 

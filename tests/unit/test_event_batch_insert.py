@@ -7,6 +7,7 @@ from unittest.mock import AsyncMock
 
 import pytest
 
+from cloud_agent.domain.execution import ReportedEvent
 from cloud_agent.storage._sql.events import insert_events
 
 
@@ -21,9 +22,9 @@ async def test_a_batch_short_of_rows_fails_with_what_it_got():
         )
     )
     events = [
-        ("message", {"text": "stored"}, 7),
-        ("message", {"text": "new"}, 8),
-        ("message", {"text": "unnumbered"}, None),
+        ReportedEvent("message", {"text": "stored"}, 7),
+        ReportedEvent("message", {"text": "new"}, 8),
+        ReportedEvent("message", {"text": "unnumbered"}, None),
     ]
 
     with pytest.raises(

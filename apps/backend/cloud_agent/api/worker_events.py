@@ -9,6 +9,7 @@ from fastapi import APIRouter, Depends, Header, Response
 from cloud_agent.api._body_limits import HostBodyLimitRoute
 from cloud_agent.api.deps import get_storage, require_store
 from cloud_agent.api.worker import _lease_lost, _worker_claims
+from cloud_agent.domain.execution import ReportedEvent
 from cloud_agent.schemas.events import (
     WorkerEventBatchRequest,
     WorkerEventBatchResponse,
@@ -80,7 +81,10 @@ async def worker_append_events(
     claims = _worker_claims(authorization, job_id)
     appended = await job_store.attempt_commands.append_events(
         **claims,
-        events=[(event.event_type, event.payload, event.event_seq) for event in body.events],
+        events=[
+            ReportedEvent(event.event_type, event.payload, event.event_seq, event.occurred_at)
+            for event in body.events
+        ],
     )
     if appended is None:
         raise _lease_lost()

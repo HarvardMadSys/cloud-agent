@@ -7,7 +7,6 @@ import contextlib
 import json
 import queue
 import threading
-import time
 from typing import TYPE_CHECKING, Any
 
 from fastapi import HTTPException
@@ -18,26 +17,14 @@ from cloud_agent_host.container.sandbox import SandboxError
 from cloud_agent_host.driver_errors import NativeSessionGone
 from cloud_agent_host.drivers import DriverError
 from cloud_agent_host.harness_event import LINE
-from cloud_agent_host.logging_utils import get_logger
 from cloud_agent_host.manager_api.calls import _EndingStreamingResponse
 from cloud_agent_host.manager_api.context import owner_readable
 from cloud_agent_host.manager_api.models import (
     SharedTurnRequest,  # noqa: TC001 — FastAPI resolves it.
 )
 from cloud_agent_host.manager_api.routing import route
-from cloud_agent_host.observe.guest_observer import (
-    GuestObservation,
-    add_process_counts,
-    add_process_resources,
-    attribute_processes,
-)
-from cloud_agent_host.observe.resources import shared_member_resource_rollup
-from cloud_agent_host.observe.tool_windows import (
-    ToolWindowTracker,
-    tool_call_rows,
-    tool_time_ms,
-)
-from cloud_agent_host.supervisor.member_sessions import SharedTurnBoundaryError, SharedTurnTelemetry
+from cloud_agent_host.observe.turn_recorder import TurnRecorder
+from cloud_agent_host.supervisor.member_sessions import SharedTurnBoundaryError
 
 if TYPE_CHECKING:
     from collections.abc import AsyncIterator, Generator, Iterator
@@ -45,50 +32,8 @@ if TYPE_CHECKING:
     from cloud_agent_host.drivers import HarnessTurn
     from cloud_agent_host.harness_event import HarnessEvent
     from cloud_agent_host.manager_api.context import ManagerContext
+    from cloud_agent_host.supervisor.member_sessions import SharedTurnTelemetry
     from cloud_agent_host.supervisor.shared_session_supervisor import SharedChatSessionSupervisor
-
-logger = get_logger("cloud_agent_host.sandbox_manager")
-
-
-def build_turn_resources(
-    telemetry: SharedTurnTelemetry | None, tool_windows: ToolWindowTracker, *, thread_id: str
-) -> dict[str, Any]:
-    """The resource object one finished shared turn reports."""
-    if telemetry is None:
-        telemetry = SharedTurnTelemetry(
-            observation=GuestObservation.unavailable("shared turn returned no process telemetry")
-        )
-    marks = tool_windows.apply_marks(
-        telemetry.tool_marks, clock_error_s=telemetry.observation.clock_error_ns / 1_000_000_000
-    )
-    logger.info("tool marks thread=%s %s", thread_id, marks.describe())
-    windows = tool_windows.windows()
-    resources: dict[str, Any] = shared_member_resource_rollup()
-    tool_calls = tool_call_rows(windows)
-    processes, process_counts = attribute_processes(
-        telemetry.observation,
-        windows,
-        windows_complete=not tool_windows.truncated,
-    )
-    resources.update(
-        {
-            "tool_calls": add_process_resources(
-                add_process_counts(tool_calls, process_counts),
-                processes,
-                observation_complete=telemetry.observation.complete,
-            ),
-            "tool_calls_truncated": tool_windows.truncated,
-            "tool_time_ms": (None if tool_windows.truncated else tool_time_ms(windows)),
-            "process_observer": telemetry.observation.source,
-            "process_observation_complete": telemetry.observation.complete,
-            "process_events_lost": telemetry.observation.lost_events,
-            "processes_truncated": telemetry.observation.truncated,
-            "processes": processes,
-        }
-    )
-    if telemetry.turn_resources is not None:
-        resources["turn_resources"] = telemetry.turn_resources
-    return resources
 
 
 def _take_reported_checkpoint(
@@ -110,10 +55,16 @@ def _frame(value: dict[str, Any]) -> str:
     return json.dumps(value, separators=(",", ":")) + "\n"
 
 
-def _event_frame(event: HarnessEvent, saved_session_id: str | None) -> str:
+def _event_frame(event: HarnessEvent, occurred_at: str | None, saved_session_id: str | None) -> str:
     saved = {} if saved_session_id is None else {"saved_session_id": saved_session_id}
     return _frame(
-        {"kind": "event", "event_type": event.event_type, "payload": event.payload, **saved}
+        {
+            "kind": "event",
+            "event_type": event.event_type,
+            "payload": event.payload,
+            "occurred_at": occurred_at,
+            **saved,
+        }
     )
 
 
@@ -167,18 +118,15 @@ class _TurnStream:
     def frames(self) -> Generator[str, None, None]:
         """The turn's frames: its checkpoints and events, then one result or error."""
         owner, thread_id, turn = self._owner, self._thread_id, self._turn
-        tool_windows = ToolWindowTracker()
+        recorder = TurnRecorder(thread_id)
         resources: dict[str, Any] | None = None
         # What the CLI printed last. Sent once, with the result: the runner quotes only its end,
         # and only when a turn failed and nothing else says why.
         raw_tail = TextTail()
 
-        def observed_events() -> Iterator[Any]:
+        def observed_events() -> Iterator[tuple[HarnessEvent, str | None]]:
             for event in turn.lines():
-                # At the native read boundary: backpressure must not move a tool's message
-                # window past the trusted guest hook marks collected within it.
-                tool_windows.observe(event.event_type, event.payload, mono=time.monotonic())
-                yield event
+                yield event, recorder.observe(event)
 
         events = OutputPump(observed_events(), name="shared-turn-events")
         try:
@@ -190,17 +138,18 @@ class _TurnStream:
                 if turn.take_question_change():
                     yield _frame({"kind": "question_changed"})
                 try:
-                    event = events.get(timeout=0.25)
+                    observed = events.get(timeout=0.25)
                 except queue.Empty:
                     # Their lines are in the tail already.
                     for late in turn.overdue_events(events.queue.empty):
-                        yield _event_frame(late, turn.saved_session_id)
+                        yield _event_frame(late, recorder.now(), turn.saved_session_id)
                     # Not a frame: here the thread pulling the frames learns that its stream
                     # ended.
                     yield ""
                     continue
-                if event is None:
+                if observed is None:
                     break
+                event, occurred_at = observed
                 raw_tail.append(event.raw_line or "")
                 if event.event_type == LINE:
                     # No event for the runner, so no frame. It still wakes this loop: it may be
@@ -208,13 +157,13 @@ class _TurnStream:
                     yield ""
                     continue
                 # A manager that is killed later can no longer say it.
-                yield _event_frame(event, turn.saved_session_id)
+                yield _event_frame(event, occurred_at, turn.saved_session_id)
             result = turn.wait()
             # The activation boundary is part of success: it reaps escaped background processes
             # and normalizes shared writes, and if either fails the runner must see an error
             # frame.
             telemetry = self.close_boundary(completed=True)
-            resources = build_turn_resources(telemetry, tool_windows, thread_id=thread_id)
+            resources = recorder.report(telemetry)
             yield _frame(
                 {
                     "kind": "result",
@@ -238,8 +187,7 @@ class _TurnStream:
                     "detail": str(exc),  # Whole, for the same reason.
                     "owner_readable": owner_readable(exc),
                     "session_gone": isinstance(exc, NativeSessionGone),
-                    "resources": resources
-                    or build_turn_resources(telemetry, tool_windows, thread_id=thread_id),
+                    "resources": resources or recorder.report(telemetry),
                 }
             )
         finally:

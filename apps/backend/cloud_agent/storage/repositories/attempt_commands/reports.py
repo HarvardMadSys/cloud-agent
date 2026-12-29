@@ -5,6 +5,7 @@ from __future__ import annotations
 import json
 from typing import TYPE_CHECKING, Any, Literal, override
 
+from cloud_agent.domain.execution import ReportedEvent
 from cloud_agent.ports.attempt_commands import AppendedEvents, AttemptCommands
 from cloud_agent.ports.change_wakes import OwnerChange
 from cloud_agent.storage._sql.event_batches import append_attempt_events
@@ -38,12 +39,13 @@ class ReportsMixin(AttemptCommandsBase, AttemptCommands):
         payload: dict[str, Any] | None = None,
         event_seq: int | None = None,
     ) -> int | None:
+        event = ReportedEvent.now(event_type, payload)._replace(event_seq=event_seq)
         stored = await retry_deadlock_victim(
             "append_event",
             lambda: self._append_events(
                 attempt_id=attempt_id,
                 lease_generation=lease_generation,
-                events=((event_type, payload, event_seq),),
+                events=(event,),
             ),
         )
         return None if stored is None else stored.event_ids[0]
@@ -54,7 +56,7 @@ class ReportsMixin(AttemptCommandsBase, AttemptCommands):
         *,
         attempt_id: int,
         lease_generation: int,
-        events: Sequence[tuple[str, dict[str, Any] | None, int | None]],
+        events: Sequence[ReportedEvent],
     ) -> AppendedEvents | None:
         return await retry_deadlock_victim(
             "append_events",
@@ -68,7 +70,7 @@ class ReportsMixin(AttemptCommandsBase, AttemptCommands):
         *,
         attempt_id: int,
         lease_generation: int,
-        events: Sequence[tuple[str, dict[str, Any] | None, int | None]],
+        events: Sequence[ReportedEvent],
     ) -> AppendedEvents | None:
         """Append events in one transaction of their own, and read whether to stop.
 
@@ -94,9 +96,9 @@ class ReportsMixin(AttemptCommandsBase, AttemptCommands):
                 raise RuntimeError(f"attempt {attempt_id} has no job after its fenced append")
         # Told after the commit, so the upload never holds Postgres's notify lock.
         owner_changes = []
-        if any(carries_model_usage(event_type, payload) for event_type, payload, _ in events):
+        if any(carries_model_usage(event.event_type, event.payload) for event in events):
             owner_changes.append(OwnerChange(job["user_id"], "usage", job["id"]))
-        if any(mirrors_answer(event_type, payload) for event_type, payload, _ in events):
+        if any(mirrors_answer(event.event_type, event.payload) for event in events):
             owner_changes.append(OwnerChange(job["user_id"], "thread", job["thread_id"]))
         await self._wakes.committed(job_events=(job["id"],), owner_changes=owner_changes)
         return AppendedEvents(event_ids=event_ids, cancel_requested=bool(job["cancel_requested"]))
@@ -210,7 +212,7 @@ class ReportsMixin(AttemptCommandsBase, AttemptCommands):
                     """
                     INSERT INTO agent_tool_call_resources (
                         attempt_id, call_seq, tool_use_id, tool_name, timing_source,
-                        duration_ms, sample_count, overlap_n, measured_span_ms,
+                        started_at, duration_ms, sample_count, overlap_n, measured_span_ms,
                         cpu_usec_exclusive, cpu_usec_shared,
                         mem_peak_exclusive_bytes, mem_peak_shared_bytes, process_count,
                         process_cpu_usec, process_mem_peak_bytes,
@@ -218,7 +220,7 @@ class ReportsMixin(AttemptCommandsBase, AttemptCommands):
                         process_resources_partial
                     )
                     VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14,
-                            $15, $16, $17, $18, $19)
+                            $15, $16, $17, $18, $19, $20)
                     """,
                     [
                         (
@@ -227,6 +229,7 @@ class ReportsMixin(AttemptCommandsBase, AttemptCommands):
                             str(call["tool_use_id"]),
                             str(call["tool_name"]),
                             str(call.get("timing_source") or "message"),
+                            call.get("started_at"),
                             call.get("duration_ms"),
                             int(call.get("sample_count") or 0),
                             int(call.get("overlap_n") or 1),
@@ -254,13 +257,13 @@ class ReportsMixin(AttemptCommandsBase, AttemptCommands):
                     """
                     INSERT INTO agent_process_observations (
                         attempt_id, process_seq, uid, pid, tgid, ppid, comm, executable,
-                        started_offset_ms, duration_ms, exit_code,
+                        started_at, started_offset_ms, duration_ms, exit_code,
                         observed_fork, observed_exec, observed_exit, tool_call_seqs,
                         cpu_usec, mem_peak_bytes, io_read_bytes, io_write_bytes,
                         io_rchar_bytes, io_wchar_bytes
                     )
                     VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13,
-                            $14, $15, $16, $17, $18, $19, $20, $21)
+                            $14, $15, $16, $17, $18, $19, $20, $21, $22)
                     """,
                     [
                         (
@@ -272,6 +275,7 @@ class ReportsMixin(AttemptCommandsBase, AttemptCommands):
                             process.get("ppid"),
                             str(process["comm"]),
                             process.get("executable"),
+                            process.get("started_at"),
                             int(process.get("started_offset_ms") or 0),
                             process.get("duration_ms"),
                             process.get("exit_code"),

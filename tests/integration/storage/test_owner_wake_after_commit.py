@@ -18,6 +18,7 @@ from tests.support.db import db_config
 from tests.support.pg_listen import Heard, listen as _listen
 
 from cloud_agent.bootstrap.lifespan import _release_as_is
+from cloud_agent.domain.execution import ReportedEvent
 from cloud_agent.ports.change_wakes import OWNER_CHANGES_CHANNEL
 from cloud_agent.storage._sql.events import OWNER_WAKE_AFTER_COMMIT
 from cloud_agent.storage.assembly import Storage
@@ -92,7 +93,9 @@ async def test_the_upload_names_its_conversation_for_its_own_transaction_only(jo
     try:
         held = Storage(single, wakes=ProcessWakes(NotifyOutbox()))
         await _heard_until_quiet(owners, job_pool)
-        assert await held.attempt_commands.append_events(**fence, events=[(*_ANSWER, 1)])
+        assert await held.attempt_commands.append_events(
+            **fence, events=[ReportedEvent(*_ANSWER, 1)]
+        )
         assert await _heard_until_quiet(owners, job_pool) == [], (
             "left to the upload, after its commit"
         )

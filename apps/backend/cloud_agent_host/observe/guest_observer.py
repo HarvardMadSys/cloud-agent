@@ -30,6 +30,7 @@ if TYPE_CHECKING:
     from collections.abc import Callable
 
     from cloud_agent_host.observe.tool_windows import ToolWindow
+    from cloud_agent_host.observe.turn_clock import TurnClock
 
 #: Must equal ``FI_OBSERVER_VERSION`` in ``deploy/sandbox/guest-observer.h``: the guest stamps it
 #: into its status and every journal record, and both readers here refuse anything else.
@@ -1166,6 +1167,7 @@ def attribute_processes(
     observation: GuestObservation,
     windows: list[ToolWindow],
     *,
+    clock: TurnClock,
     windows_complete: bool = True,
 ) -> tuple[list[dict[str, Any]], dict[int, int]]:
     """Map observed process starts to every plausible tool window.
@@ -1196,6 +1198,7 @@ def attribute_processes(
                 "ppid": process.ppid,
                 "comm": process.comm,
                 "executable": process.executable,
+                "started_at": clock.utc(process.started_host_mono),
                 "started_offset_ms": max(
                     0,
                     round(
