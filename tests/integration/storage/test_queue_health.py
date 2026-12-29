@@ -225,7 +225,8 @@ async def test_retained_owner_is_used_even_when_new_chats_are_pinned_elsewhere(j
     assert snapshot["queued"] == 1
     assert snapshot["unavailable"] == 0
     await job_pool.execute(
-        "UPDATE agent_runner_hosts SET status = 'offline' WHERE host = 'shared-runner'"
+        "UPDATE agent_runner_hosts SET status = 'offline', "
+        "last_heartbeat_at = NOW() - INTERVAL '11 minutes' WHERE host = 'shared-runner'"
     )
     assert (
         await job_store.host_pool.queue_health(
@@ -262,7 +263,8 @@ async def test_a_turn_of_a_removed_host_is_no_fault_of_the_pool(job_pool, job_st
 
     # A silent host may come back, so the turn waits for it as before.
     await job_pool.execute(
-        "UPDATE agent_runner_hosts SET status = 'offline' WHERE host = 'shared-runner'"
+        "UPDATE agent_runner_hosts SET status = 'offline', "
+        "last_heartbeat_at = NOW() - INTERVAL '11 minutes' WHERE host = 'shared-runner'"
     )
     assert (await counts(), await told("user-1")) == ((1, 1, 0), False)
     assert await named() == []
@@ -292,6 +294,10 @@ async def test_a_removed_host_leaves_the_turn_of_a_saved_sandbox_to_the_pool(job
     )
     assert turn is not None
     await _age(job_pool)
+    await job_pool.execute(
+        "UPDATE agent_runner_hosts SET last_heartbeat_at = NOW() - INTERVAL '11 minutes' "
+        "WHERE host = 'runner-a'"
+    )
     assert await job_store.host_pool.remove_host(host="runner-a", force=True) == "ok"
 
     health = await job_store.host_pool.queue_health(
