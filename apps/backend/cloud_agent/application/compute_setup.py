@@ -228,14 +228,14 @@ class AutomaticComputeSetup:
             blocked.append(
                 {
                     "code": "credential_unavailable",
-                    "message": "Configure the compute credential encryption key in this deployment.",
+                    "message": "Save the server credential key in Admin Settings.",
                 }
             )
         if not signing_key_configured():
             blocked.append(
                 {
                     "code": "host_signing_key_missing",
-                    "message": "Save the host and worker signing key in Admin Settings.",
+                    "message": "Save the server signing key in Admin Settings.",
                 }
             )
         return blocked
@@ -575,7 +575,7 @@ class AutomaticComputeSetup:
         if allowed and endpoint.gateway_ip not in {host.strip() for host in allowed.split(",")}:
             raise ComputeRefusal(
                 "sandbox_manager_route_not_allowed",
-                "The detected control-plane bridge address must be included in the sandbox manager host allowlist.",
+                "The detected control-plane bridge address must be one of the allowed sandbox manager addresses.",
                 status=422,
             )
         await self._save_request(request, release.sha, actor_id=actor_id, admin_ip=admin_ip)

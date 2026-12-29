@@ -8,12 +8,11 @@ from contextlib import asynccontextmanager
 from datetime import UTC, date, datetime
 from decimal import Decimal, InvalidOperation
 from time import perf_counter
-from typing import TYPE_CHECKING, Any, override
+from typing import TYPE_CHECKING, Any
 from uuid import UUID
 
 import asyncpg
 
-from cloud_agent.ports.admin_queries import AdminDatabaseQueries
 from cloud_agent.schemas.admin_database import (
     INTEGER_TYPES,
     MAX_RESULT_BYTES,
@@ -120,8 +119,8 @@ def _cell(value: Any) -> Any:
     return value
 
 
-class PostgresAdminDatabaseQueries(AdminDatabaseQueries):
-    """One reviewed browser capability over the existing connection pool."""
+class PostgresAdminDatabaseQueries:
+    """Read-only, parameterized access to explicitly reviewed Agent columns."""
 
     def __init__(self, pool: asyncpg.Pool) -> None:
         """Use the shared pool without exposing a general SQL executor."""
@@ -165,14 +164,20 @@ class PostgresAdminDatabaseQueries(AdminDatabaseQueries):
                 visible.append(table)
         return DatabaseTables(tables=visible)
 
-    @override
     async def list_tables(self) -> DatabaseTables:
+        """The reviewed tables and the columns of each that may be read."""
         # Intersect current public base-table metadata with the reviewed policy.
         async with self._read() as conn:
             return await self._schema(conn, list(REVIEWED_TABLES))
 
-    @override
     async def query(self, request: DatabaseQuery) -> DatabaseQueryResult:
+        """One bounded, filtered page of a reviewed table.
+
+        Raises:
+            DatabaseQueryInvalid: If the request names an unreviewed column or value.
+            DatabaseQueryTimeout: If the statement exceeds its timeout.
+            DatabaseQueryUnavailable: If the database cannot answer.
+        """
         # Build one SELECT from reviewed identifiers and typed bound values.
         started = perf_counter()
         if request.table not in REVIEWED_TABLES:

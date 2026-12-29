@@ -1,6 +1,7 @@
 'use client';
 
 import { useT } from '@/components/providers';
+import { Button } from '@/components/ui/Button';
 import { ErrorText } from '@/components/ui/ErrorText';
 import { downloadAgentJobFile } from '@/lib/api/agents';
 import { saveFile } from '@/lib/saveFile';
@@ -22,14 +23,9 @@ export function LargeFileDownload({ jobId, path }: { jobId: string; path: string
           {t('workspaceFiles.fileDownloadFailed', { message: error })}
         </ErrorText>
       )}
-      <button
-        type="button"
-        onClick={() => void run(download)}
-        aria-disabled={busy !== false}
-        className="ui-button ui-button-ghost ui-button-compact ui-button-held"
-      >
+      <Button look="ghost" size="compact" onClick={() => void run(download)} held={busy !== false}>
         {t(busy ? 'workspaceFiles.downloadingFile' : 'workspaceFiles.download')}
-      </button>
+      </Button>
     </>
   );
 }

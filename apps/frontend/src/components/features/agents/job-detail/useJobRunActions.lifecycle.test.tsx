@@ -8,6 +8,9 @@ import { APIError } from '@/lib/utils/errors';
 import { composerDraftStorageKey } from '../composer/useComposerDraft';
 import type { AgentJob } from '../types';
 import { useJobRunActions } from './useJobRunActions';
+// Loaded on first use: here before the first test, so that no wait includes it.
+import '../fork/forkRefused';
+import '../fork/lostFork';
 
 const navigation = vi.hoisted(() => ({ push: vi.fn() }));
 vi.mock('next/navigation', () => ({ useRouter: () => navigation }));

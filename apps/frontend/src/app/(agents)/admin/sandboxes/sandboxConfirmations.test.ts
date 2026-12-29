@@ -3,7 +3,7 @@ import { describe, expect, it } from 'vitest';
 
 import type { AdminSandbox } from '@/lib/api/adminSandboxes';
 
-import { actionConfirmation, deletedRemains, sessionCount } from './sandboxConfirmations';
+import { actionConfirmation, deletedRemains, taskCount } from './sandboxConfirmations';
 import type { SandboxAction } from './sandboxActions';
 
 const observedAt = '2026-10-10T10:00:00Z';
@@ -45,37 +45,36 @@ const NO_FLAGS = {
 };
 
 const RESUME =
-  'Resume the existing deletion request for sandbox sandbox-one, shared by 2 sessions? It keeps its first choice to archive or not, and any archive already verified.';
+  'Resume the existing deletion request for sandbox sandbox-one, shared by 2 tasks? It keeps its first choice to archive or not, and any archive already verified.';
 const FORCE_DISCARD =
-  'Permanently delete the sandbox shared by 2 sessions without uploading it to S3? The server first verifies that its container is stopped or dead, and idle; it does not stop a running one. Workspace files and native session history on the host are destroyed and cannot be restored. Chat history remains.';
+  'Permanently delete the sandbox shared by 2 tasks without uploading it to S3? The server first verifies that its container is stopped or dead, and idle; it does not stop a running one. Workspace files and agent session history on the server are destroyed and cannot be restored. Chat history remains.';
 const STOPPED_DISCARD =
-  'Permanently delete the stopped sandbox shared by 2 sessions without uploading it to S3? Workspace files and native session history on the host are destroyed and cannot be restored. Chat history remains.';
+  'Permanently delete the stopped sandbox shared by 2 tasks without uploading it to S3? Workspace files and agent session history on the server are destroyed and cannot be restored. Chat history remains.';
 const COLD_DISCARD =
-  'Permanently delete sandbox sandbox-one, shared by 2 sessions? Only its checkpoint in S3 holds this sandbox, so it is deleted at once. The files saved in its checkpoint are lost to its chats, and the chats cannot continue. Their queued messages fail. Chat history remains, and the checkpoint stays in S3 under the bucket’s lifecycle rules.';
+  'Permanently delete sandbox sandbox-one, shared by 2 tasks? Only its checkpoint in S3 holds this sandbox, so it is deleted at once. The files saved in its checkpoint are lost to its tasks, and the tasks cannot continue. Their queued messages fail. Chat history remains, and the checkpoint stays in S3 under the bucket’s lifecycle rules.';
 const FORCE_DELETE =
-  'Archive to S3 and permanently delete the sandbox shared by 2 sessions? The server first verifies that its container is stopped or dead, and idle; it does not stop a running one. Workspace files and native session history are uploaded to S3 and verified first. Live native resume ends. Chat history remains.';
+  'Archive to S3 and permanently delete the sandbox shared by 2 tasks? The server first verifies that its container is stopped or dead, and idle; it does not stop a running one. Workspace files and agent session history are uploaded to S3 and verified first. The agent’s sessions cannot be resumed. Chat history remains.';
 const ARCHIVE_DELETE =
-  'Archive to S3 and permanently delete the stopped sandbox shared by 2 sessions? Workspace files and native session history are uploaded to S3 and verified first. Live native resume ends. Chat history remains.';
+  'Archive to S3 and permanently delete the stopped sandbox shared by 2 tasks? Workspace files and agent session history are uploaded to S3 and verified first. The agent’s sessions cannot be resumed. Chat history remains.';
 const REMOVE_DELETED =
-  'Remove this deleted sandbox from the admin inventory? Its S3 archive and chat history stay.';
-const REMOVE_DISCARDED =
-  'Remove this deleted sandbox from the admin inventory? Its chat history stays.';
+  'Remove this deleted sandbox from the list? Its S3 archive and chat history stay.';
+const REMOVE_DISCARDED = 'Remove this deleted sandbox from the list? Its chat history stays.';
 const CONTAINERLESS_DISCARD =
-  'Permanently delete sandbox sandbox-one, shared by 2 sessions? It has no container. If its host is still in the pool, the host confirms that first. Its chats cannot continue. Chat history remains.';
+  'Permanently delete sandbox sandbox-one, shared by 2 tasks? It has no container. If its server is still in the pool, it confirms that first. Its tasks cannot continue. Chat history remains.';
 const RESTORABLE_DISCARD =
-  'Permanently delete sandbox sandbox-one, shared by 2 sessions? It has no container. If its host is still in the pool, the host confirms that first. The files saved in its checkpoint are lost to its chats, and the chats cannot continue. Chat history remains, and the checkpoint stays in S3 under the bucket’s lifecycle rules.';
+  'Permanently delete sandbox sandbox-one, shared by 2 tasks? It has no container. If its server is still in the pool, it confirms that first. The files saved in its checkpoint are lost to its tasks, and the tasks cannot continue. Chat history remains, and the checkpoint stays in S3 under the bucket’s lifecycle rules.';
 const REMOVE_STALE =
-  'Remove the stale sandbox entry shared by 2 sessions from the admin inventory? No container or file is deleted, and nothing is archived to S3. The entry returns when the host reports the sandbox running or new work resumes.';
+  'Remove the entry of the sandbox shared by 2 tasks from the list? No container or file is deleted, and nothing is archived to S3. It returns when the server reports the sandbox running or new work resumes.';
 const REMOVE_STOPPED =
-  'Remove the stopped sandbox shared by 2 sessions from the admin inventory? Workspace files, native sessions and chat history are kept. The entry returns when one of its sessions resumes.';
+  'Remove the stopped sandbox shared by 2 tasks from the list? Workspace files, agent sessions and chat history are kept. It returns when one of its tasks resumes.';
 
-describe('sessionCount', () => {
+describe('taskCount', () => {
   it.each([
-    [0, '0 sessions'],
-    [1, '1 session'],
-    [2, '2 sessions'],
+    [0, '0 tasks'],
+    [1, '1 task'],
+    [2, '2 tasks'],
   ])('%i', (count, text) => {
-    expect(sessionCount(count)).toBe(text);
+    expect(taskCount(count)).toBe(text);
   });
 });
 
@@ -91,11 +90,11 @@ describe('deletedRemains', () => {
 
 describe('actionConfirmation', () => {
   it.each([
-    [2, 'Stop the idle sandbox shared by 2 sessions? '],
-    [1, 'Stop the idle sandbox shared by 1 session? '],
-  ])('stop, %i sessions', (members, scope) => {
+    [2, 'Stop the idle sandbox shared by 2 tasks? '],
+    [1, 'Stop the idle sandbox shared by 1 task? '],
+  ])('stop, %i tasks', (members, scope) => {
     expect(actionConfirmation('stop', sandbox({ member_count: members }), NO_FLAGS)).toBe(
-      `${scope}Its workspace files are kept. New work is blocked until the host confirms the stop.`,
+      `${scope}Its workspace files are kept. New work is blocked until the server confirms the stop.`,
     );
   });
 
@@ -148,9 +147,9 @@ describe('actionConfirmation', () => {
     expect(actionConfirmation(kind, sandbox(overrides), flags)).toBe(text);
   });
 
-  it('counts one session in a deletion', () => {
+  it('counts one task in a deletion', () => {
     expect(actionConfirmation('delete', sandbox({ member_count: 1 }), NO_FLAGS)).toContain(
-      'delete the sandbox shared by 1 session?',
+      'delete the sandbox shared by 1 task?',
     );
   });
 
@@ -165,13 +164,13 @@ describe('actionConfirmation', () => {
     expect(actionConfirmation('archive', sandbox(overrides), flags)).toBe(text);
   });
 
-  it('counts one session in a removal', () => {
+  it('counts one task in a removal', () => {
     const stale = { ...NO_FLAGS, staleInventoryEntry: true };
     expect(actionConfirmation('archive', sandbox({ member_count: 1 }), stale)).toContain(
-      'stale sandbox entry shared by 1 session from',
+      'Remove the entry of the sandbox shared by 1 task from',
     );
     expect(actionConfirmation('archive', sandbox({ member_count: 1 }), NO_FLAGS)).toContain(
-      'stopped sandbox shared by 1 session from',
+      'stopped sandbox shared by 1 task from',
     );
   });
 });

@@ -10,8 +10,9 @@ from unittest.mock import AsyncMock
 import httpx
 import pytest
 from fastapi import HTTPException
+from tests.support.storage import partial_storage
 
-from cloud_agent.api import mcp_authorization, mcp_relay
+from cloud_agent.api import mcp_authorization
 from cloud_agent.application import mcp_connection_inputs
 from cloud_agent.domain.errors import Refused
 from cloud_agent.mcp import (
@@ -33,6 +34,7 @@ from cloud_agent.outbound.addresses import (
     EndpointRejected,
     normalize_url,
 )
+from cloud_agent.relays.mcp import relay as mcp_relay
 
 
 def _config(**overrides: Any) -> RemoteTransportConfig:
@@ -195,10 +197,10 @@ async def test_resolving_an_existing_forbidden_profile_holds_its_credential():
 
 @pytest.mark.asyncio
 async def test_static_secret_with_line_break_is_rejected_before_storage():
-    store = AsyncMock()
+    mcp = AsyncMock()
     with pytest.raises(Refused) as raised:
         await mcp_connection_inputs.store_static_secret(
-            store,
+            partial_storage(mcp=mcp),
             row={"id": 1, "authorization_epoch": 1},
             secret="synthetic\r\nHost: internal.example",
             header_name="Authorization",
@@ -206,7 +208,7 @@ async def test_static_secret_with_line_break_is_rejected_before_storage():
             replaces_identity=True,
         )
     assert raised.value.kind == "invalid"
-    store.set_mcp_credential.assert_not_awaited()
+    mcp.set_mcp_credential.assert_not_awaited()
 
 
 @pytest.mark.asyncio

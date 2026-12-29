@@ -982,11 +982,15 @@ msgstr ""
 msgid ""
 "One turn: its prompt, runtime, model and `turn_no`, its state (`queued`, "
 "`running`, then `succeeded`, `failed` or `cancelled`) and its current "
-"attempt. A goal's rounds are turns too, and a Fork copies its source's "
-"turns as finished ones."
+"attempt. `settled_outcome` (added in `0200_settled_outcome.py`) is how "
+"its host said that it ends, for a turn whose lease expires before the "
+"host's `finish`. A goal's rounds are turns too, and a Fork copies its "
+"source's turns as finished ones."
 msgstr ""
 "一轮：提示词、运行时、模型和 `turn_no`，状态（`queued`、`running`，然后是 `succeeded`、`failed` 或"
-" `cancelled`），以及当前的 attempt。目标的每一回合也是一轮；Fork 会把源对话的轮次复制为已结束的轮次。"
+" `cancelled`），以及当前的 attempt。`settled_outcome`（在 `0200_settled_outcome.py`"
+" 中新增）是主机所说的这一轮的结束方式，用于租约在主机的 `finish` 之前到期的轮次。目标的每一回合也是一轮；Fork "
+"会把源对话的轮次复制为已结束的轮次。"
 
 #: ../developer/database-schema.md
 msgid "`agent_attempts`"
@@ -1206,8 +1210,8 @@ msgstr ""
 "之前运行的所有轮次都是如此。来自两台机器的时间能对得多准，取决于这两台机器的时钟。"
 
 #: ../developer/database-schema.md
-msgid "An attempt's trajectory is a log of records and the spans they add up to. The log is the source: a span is written in the transaction that stores its records, by the rules in `cloud_agent_shared/trajectory/spans.py`, and can be made again from them. Both are written in the transaction that stores the attempt's events in `agent_job_events`, or its resource report in the three tables below. An attempt whose log would lack something has none while it runs. Once it is over, a worker makes the log that it lacks from those tables. No page reads the trajectory's two tables yet."
-msgstr "一次 attempt 的轨迹由记录（record）组成的日志和这些记录合成的 span 构成。日志是数据来源：span 按 `cloud_agent_shared/trajectory/spans.py` 中的规则，在保存其记录的同一个事务中写入，也可以由这些记录重新生成。两张表都在把 attempt 的事件存入 `agent_job_events`（或把它的资源报告存入下面三张表）的同一个事务中写入。如果日志会缺少内容，该 attempt 在运行期间就没有日志；它结束之后，后台任务会根据那些表补上所缺的日志。目前还没有页面读取轨迹的这两张表。"
+msgid "An attempt's trajectory is a log of records and the spans they add up to. The log is the source: a span is written in the transaction that stores its records, by the rules in `cloud_agent_shared/trajectory/spans.py`, and can be made again from them. Both are written in the transaction that stores the attempt's events in `agent_job_events`, or its resource report in the three tables below. An attempt whose log would lack something has none while it runs. Once it is over, a worker makes the log that it lacks from those tables."
+msgstr "一次 attempt 的轨迹由记录（record）组成的日志和这些记录合成的 span 构成。日志是数据来源：span 按 `cloud_agent_shared/trajectory/spans.py` 中的规则，在保存其记录的同一个事务中写入，也可以由这些记录重新生成。两张表都在把 attempt 的事件存入 `agent_job_events`（或把它的资源报告存入下面三张表）的同一个事务中写入。如果日志会缺少内容，该 attempt 在运行期间就没有日志；它结束之后，后台任务会根据那些表补上所缺的日志。"
 
 #: ../developer/database-schema.md
 msgid "`agent_records`"

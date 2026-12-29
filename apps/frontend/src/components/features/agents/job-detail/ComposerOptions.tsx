@@ -17,6 +17,7 @@ import { SCROLL_AREA } from '@/components/ui/ScrollArea';
 import { useDismissOutside } from '@/components/ui/useDismissOutside';
 import { AroundChange } from '@/lib/aroundChange';
 import { leaveGhost } from '@/lib/exitGhost';
+import { useBackCloses } from '@/lib/backCloses';
 import { useEscape } from '@/components/ui/escapeLayers';
 import { useComposerPlacement } from '../composer/composerFrame';
 import { iconButtonSize, iconButtonTone } from '../composer/composerMenuStyles';
@@ -131,6 +132,10 @@ export function ComposerOptionsPanel({
 
   // Beside the box rather than over it: the draft can have focus, and keeps it, while this is open.
   useDismissOutside(open && !forced, [panel, trigger], dismiss, { focus: false });
+  useBackCloses(open && !forced, () => {
+    dismiss();
+    focusBack();
+  });
   // An Escape is the panel's from its own parts, and where it would otherwise stop the run: with
   // nothing focused, as after a click in Safari, or in the empty message box. While work holds the
   // panel open, one pressed in it is taken and closes nothing.

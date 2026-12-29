@@ -1741,7 +1741,7 @@ says what it counts and names the other view's number where the two differ:
 | Number | Shown in | Source |
 |---|---|---|
 | Elapsed time | The composer's status line, **Elapsed** in the Trajectory, and the total of Timing stats in Context | Each attempt's start to its end, summed by `attemptTotal` over `POST /v1/agent/jobs/trajectory-telemetry`. It covers the turns the page has loaded. A running attempt counts from the start its turn's row records to now, once a second, in both places from one value (`liveAttempts.ts`), and the Trajectory marks it with a pulsing dot. Its tooltip says that runs are left out while an attempt whose row records no start has not ended, or while the steps include a turn the page has not loaded. **Measurements** in a run's details splits each attempt's own time. |
-| Using tools, other work | The parts of **Elapsed** in the Trajectory, and each attempt's time split under **Measurements** in a run's details | The tool windows the sandbox measured (`tool_time_ms`), overlapping calls once. Other work is the elapsed time minus it. The Trajectory's card draws the two as shares of one bar under **Elapsed**; its folded strip names them in the tooltip of **Elapsed**. What a total leaves out, what `—` means, and that some tool calls are timed from messages, is in each number's tooltip. |
+| Using tools, other work | The parts of **Elapsed** in the Trajectory, and each attempt's time split under **Measurements** in a run's details | The times of the tool calls (`tool_time_ms`), overlapping calls once: as the sandbox measured them, or for a call it did not measure, as the host read them from the agent's output. Other work is the elapsed time minus it. The Trajectory's card draws the two as shares of one bar under **Elapsed**; its folded strip names them in the tooltip of **Elapsed**. What a total leaves out, what `—` means, and that some tool calls are timed from messages, is in each number's tooltip. |
 | Call to result, Duration | A tool call's row in the Trajectory, and its details | **Call to result** is the time from the call's stored record to its result's, and is the one a row shows. **Duration** in the details is the tool's own run as the sandbox hooks measured it, with **Call to result** beside it. For a call without that measurement, **Duration** is the time between the two records. |
 | Timing stats slices | The share bar and the strip of Timing stats in Context | Each execution's first recorded event to its last, divided by `GET …/thread/context/timing` into tool runs, thinking, answers, tool arguments and model + harness. **Start-up and wrap-up** is the rest of the elapsed time. It is drawn only when every turn is loaded, every attempt has ended and has its length, and the elapsed time is longer than the spans; only then does the bar add up to the total over it. Otherwise the bar is the spans alone, and on a partly loaded page the total's tooltip says that runs are left out. The strip draws the recorded spans in order; its axis marks no end, since its length is not the elapsed time. |
 | Tool runs | Timing stats in Context | Each call to its result as the platform received them, outside model requests, overlapping calls once. It times the same calls as **Using tools** from the stored events, so the two can differ by a few seconds of delivery. |
@@ -2213,7 +2213,7 @@ The Git tab says there are no changes only after a read of the workspace found
 none. While its first read is on the way it says it is loading. When the turn's
 workspace cannot be read yet, as before a host takes the turn, it says
 **Workspace not ready** and that the changes show once it is ready. The host
-returns at most 2 MiB of a Git read (the **Command output size limit** host
+returns at most 2 MiB of a Git read (the **Largest command output** host
 setting). A larger diff, such as thousands of generated files or one very large
 file, is answered with 413, and the tab says the changes are too large to
 preview there. It offers **Open Files**, whose **Changes** list names every
@@ -2699,6 +2699,17 @@ Return on a touch screen breaks the line in a message box, and **Send** or
 **Run** sends it: a message starts a run and cannot be taken back. Command or
 Control with Return still sends from a keyboard attached to it (`enterSends` in
 `composerKeys.ts`).
+
+Back closes what is open over the page before it leaves the page, one thing for
+one press: a dialog, a list inside a sheet, the task list, the workspace, the
+to-dos and subagents, a step's details, a subagent's conversation, and the
+Trajectory or Context tab, from which it goes to Chat. Whatever opens over a
+page says so with `useBackCloses(open, close)`
+([`backCloses.ts`](../../apps/frontend/src/lib/backCloses.ts)), as every modal
+dialog does already. Each open thing has an entry in the browser's history. One
+closed in another way leaves its entry behind, since taking it out would drop a
+page that is on its way. The next thing to open takes that entry over, and Back
+goes past it.
 
 A phone is a window up to 639px wide, or one as low as a phone held on its side
 ([`phoneQuery.ts`](../../apps/frontend/src/lib/phoneQuery.ts)). Styles take it

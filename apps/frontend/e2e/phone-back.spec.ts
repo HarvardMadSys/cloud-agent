@@ -1,0 +1,133 @@
+import type { Page } from '@playwright/test';
+import { EVENTS } from './contextFixture';
+import { configure, messageBox, noUnknownCalls } from './fixture';
+import { expect, test } from './network-change';
+
+// Back on a phone: it closes what is open over the page, one thing for one press, and then leaves
+// the page as it does anywhere.
+
+test.use({ viewport: { width: 393, height: 720 }, isMobile: true, hasTouch: true });
+test.beforeEach(async ({ page, request }) => {
+  await page.addInitScript(() => localStorage.setItem('agents.locale', 'en'));
+  await configure(request, { threadEvents: { source: EVENTS } });
+});
+test.afterEach(noUnknownCalls);
+
+const button = (page: Page, name: string) => page.getByRole('button', { name, exact: true });
+const openList = (page: Page) => button(page, 'Expand task list').tap();
+const list = (page: Page) => page.locator('#agents-sidebar');
+const path = (page: Page) => new URL(page.url()).pathname;
+
+/** The task page, come to from New task, so that there is a page to go back to. */
+async function openTask(page: Page) {
+  await page.goto('/');
+  await openList(page);
+  await list(page)
+    .getByRole('link', { name: /^Source conversation/ })
+    .tap();
+  await expect(messageBox(page)).toBeVisible();
+  await expect.poll(() => path(page)).toBe('/source');
+}
+
+test('closes the workspace, a dialog over it first, and then goes back to New task', async ({
+  page,
+}) => {
+  await openTask(page);
+  const workspace = page.locator('#job-workspace-pane');
+  await page.locator('button[aria-controls="job-workspace-pane"]').first().tap();
+  await expect(workspace).toBeVisible();
+  await page.goBack();
+  await expect(workspace).toBeHidden();
+  expect(path(page)).toBe('/source');
+
+  await button(page, 'Add to message').tap();
+  const sheet = page.getByRole('dialog');
+  await sheet.getByRole('button', { name: /^Model/ }).tap();
+  await page.goBack();
+  await expect(page.getByRole('dialog', { name: 'Add to message' })).toBeVisible();
+  await page.goBack();
+  await expect(sheet).toBeHidden();
+  expect(path(page)).toBe('/source');
+
+  await page.goBack();
+  await expect.poll(() => path(page)).toBe('/');
+  await expect(page.locator('#new-task-prompt')).toBeVisible();
+});
+
+test('leaves the task with one press after things were closed by their own buttons', async ({
+  page,
+}) => {
+  await openTask(page);
+  for (const _ of [1, 2]) {
+    await button(page, 'Add to message').tap();
+    await button(page, 'Close').tap();
+    await expect(page.getByRole('dialog')).toBeHidden();
+  }
+  await page.goBack();
+  await expect.poll(() => path(page)).toBe('/');
+});
+
+test('closes the task list, and a task opened from it goes back to the page before', async ({
+  page,
+}) => {
+  await openTask(page);
+  await openList(page);
+  await expect(list(page)).toBeVisible();
+  await page.goBack();
+  await expect(list(page)).toBeHidden();
+  await expect(messageBox(page)).toBeVisible();
+
+  await openList(page);
+  await list(page)
+    .getByRole('link', { name: /^Other conversation/ })
+    .tap();
+  await expect.poll(() => path(page)).toBe('/other');
+  await page.goBack();
+  await expect.poll(() => path(page)).toBe('/source');
+  await expect(page.getByRole('heading', { name: 'Source conversation' })).toBeVisible();
+  await page.goBack();
+  await expect.poll(() => path(page)).toBe('/');
+});
+
+test('goes from a step to the trajectory, and from there to the chat', async ({ page }) => {
+  await openTask(page);
+  const views = page.getByRole('navigation', { name: 'Run views' });
+  await views.getByRole('button', { name: 'trajectory' }).tap();
+  await page
+    .getByRole('button', { name: /pytest/ })
+    .first()
+    .tap();
+  const inspector = page.locator('#job-inspector-pane');
+  await expect(inspector).toBeVisible();
+  await page.goBack();
+  await expect(inspector).toBeHidden();
+  await expect(views.getByRole('button', { name: 'trajectory' })).toHaveAttribute(
+    'aria-current',
+    'page',
+  );
+  await page.goBack();
+  await expect(messageBox(page)).toBeVisible();
+  await expect(views.getByRole('button', { name: 'chat' })).toHaveAttribute('aria-current', 'page');
+  expect(path(page)).toBe('/source');
+});
+
+test('does not go back to a task archived from the task list', async ({ page }) => {
+  await page.route('**/api/v1/agent/jobs/source/archive', (route) =>
+    route.fulfill({
+      json: { thread_id: 'thread-source', archived: true, archived_at: new Date().toISOString() },
+    }),
+  );
+  await page.goto('/other');
+  await openList(page);
+  await list(page)
+    .getByRole('link', { name: /^Source conversation/ })
+    .tap();
+  await expect.poll(() => path(page)).toBe('/source');
+  await openList(page);
+  await list(page).getByRole('button', { name: 'More actions for Source conversation' }).tap();
+  await page.getByRole('menuitem', { name: 'Archive task' }).tap();
+  await expect.poll(() => path(page)).toBe('/');
+  await page.goBack();
+  await expect.poll(() => path(page)).toBe('/other');
+  await expect(page.getByRole('heading', { name: 'Other conversation' })).toBeVisible();
+});

@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import json
-from typing import TYPE_CHECKING, Any
+from typing import Any, Protocol
 
 from cloud_agent.skills.models import (
     SkillError,
@@ -12,9 +12,6 @@ from cloud_agent.skills.models import (
     skill_max_selection_bytes,
     skill_size_label,
 )
-
-if TYPE_CHECKING:
-    from cloud_agent.ports.skills import SkillRepository
 
 _TURN_SOME_OFF = "Turn some off in Settings."
 
@@ -43,8 +40,16 @@ def check_selection(skills: list[dict[str, Any]], *, defaults: bool = False) -> 
         )
 
 
+class _SkillLibrary(Protocol):
+    """What resolving a selection asks of ``Storage.skills``."""
+
+    async def select_skills(
+        self, *, user_id: str, skill_ids: list[int] | None
+    ) -> list[dict[str, Any]]: ...
+
+
 async def resolve_skills(
-    store: SkillRepository, *, user_id: str, skill_ids: list[int] | None
+    store: _SkillLibrary, *, user_id: str, skill_ids: list[int] | None
 ) -> list[dict[str, Any]] | None:
     """Snapshot owned skills; None selects library defaults for a new chat."""
     if skill_ids == []:

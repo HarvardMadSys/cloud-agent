@@ -20,8 +20,19 @@ PAGE = SettingsPage(
             "New sandboxes",
             (
                 Setting(
+                    "active_host",
+                    "Start on",
+                    document="servers",
+                    default="",
+                    refers_to="server",
+                    description=(
+                        "Every new sandbox goes there. Existing sandboxes stay on their server."
+                    ),
+                ),
+                Setting(
                     "default_execution_profile",
-                    "New session isolation policy",
+                    "Isolation",
+                    former_label="New session isolation policy",
                     default="trusted-v1",
                     choices={
                         "trusted-v1": "Container",

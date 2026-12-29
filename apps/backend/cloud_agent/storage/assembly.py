@@ -21,6 +21,7 @@ from cloud_agent.storage.repositories import (
     PostgresChangeWakes,
     PostgresCommandExecutionQueries,
     PostgresComputeResourceRepository,
+    PostgresConfigurationRepository,
     PostgresContextQueries,
     PostgresConversationCommands,
     PostgresConversationQueries,
@@ -61,6 +62,7 @@ from cloud_agent.storage.repositories import (
     PostgresTeamAdminQueries,
     PostgresTeamRepository,
     PostgresTrajectoryConversion,
+    PostgresTrajectoryRepository,
     PostgresUserProfileRepository,
     PostgresWebSearchRepository,
     PostgresWorkInsightsRepository,
@@ -86,17 +88,13 @@ if TYPE_CHECKING:
     import asyncpg
 
     from cloud_agent.ports import (
-        AgentMemoryRepository,
-        AttachmentRepository,
         AttemptCommands,
         AttemptSummaries,
-        AuditRepository,
         CommandExecutionQueries,
         ComputeResourceRepository,
         ContextQueries,
         ConversationCommands,
         ConversationQueries,
-        CredentialQueries,
         ExecutionQueries,
         FileActivityQueries,
         FileRestoreRepository,
@@ -104,28 +102,17 @@ if TYPE_CHECKING:
         HostPoolRepository,
         LedgerRepository,
         LocalAccountRepository,
-        McpCatalogRepository,
-        McpConnectionRepository,
         ModelConnectionRepository,
         OperationMeasurements,
-        OperatorModelRepository,
-        OwnerWorkTermination,
         PendingMessageRepository,
-        ProjectRepository,
-        ResidencyRepository,
         SandboxRepository,
         SessionForkRepository,
         SettingsRepository,
-        SkillRepository,
         SourceControlRepository,
         SubscriptionLoginRepository,
     )
     from cloud_agent.ports.admin_queries import (
-        AdminConversationQueries,
-        AdminDatabaseQueries,
-        AdminOverviewQueries,
         AdminRunQueries,
-        AdminSandboxQueries,
         AdminUsageQueries,
     )
     from cloud_agent.ports.change_wakes import ChangeWakes
@@ -152,11 +139,11 @@ class Storage:
         )
         self.attempt_commands: AttemptCommands = PostgresAttemptCommands(pool, wakes)
         self.attempt_summaries: AttemptSummaries = PostgresAttemptSummaryRepository(pool)
-        self.trajectory_conversion = PostgresTrajectoryConversion(pool)
+        self._trajectories(pool)
         self._admin_access(pool)
         self.compute_resources: ComputeResourceRepository = PostgresComputeResourceRepository(pool)
         self._conversations(pool)
-        self.credential_queries: CredentialQueries = PostgresCredentialQueries(pool)
+        self.credential_queries = PostgresCredentialQueries(pool)
         self.execution_queries: ExecutionQueries = PostgresExecutionQueries(pool)
         self.file_activity_queries: FileActivityQueries = PostgresFileActivityQueries(pool)
         self.file_restores: FileRestoreRepository = PostgresFileRestoreRepository(pool)
@@ -166,50 +153,60 @@ class Storage:
         self.host_capacity = PostgresHostCapacityRepository(pool)
         self.host_pool: HostPoolRepository = PostgresHostPoolRepository(pool)
         self.ledger: LedgerRepository = PostgresLedgerRepository(pool)
-        self.mcp: McpConnectionRepository = PostgresMcpConnectionRepository(pool)
+        self.mcp = PostgresMcpConnectionRepository(pool)
         self.operation_measurements: OperationMeasurements = PostgresOperationMeasurementRepository(
             pool
         )
-        self.mcp_catalog: McpCatalogRepository = PostgresMcpCatalogRepository(pool)
+        self.mcp_catalog = PostgresMcpCatalogRepository(pool)
         self.model_preferences = PostgresModelPreferenceRepository(pool)
         self.notification_maintenance = PostgresNotificationMaintenanceRepository(pool)
         self.owner_usage = PostgresOwnerUsageRepository(pool)
         self.context_queries: ContextQueries = PostgresContextQueries(pool)
         self.command_executions: CommandExecutionQueries = PostgresCommandExecutionQueries(pool)
         self.profiling_control = PostgresProfilingControlRepository(pool)
-        self.residency: ResidencyRepository = PostgresResidencyRepository(pool)
+        self.residency = PostgresResidencyRepository(pool)
         self.sandbox: SandboxRepository = PostgresSandboxRepository(pool, wakes)
         self.sandbox_incidents = PostgresSandboxIncidentRepository(pool, wakes)
         self.session_fork: SessionForkRepository = PostgresSessionForkRepository(pool)
-        self.settings: SettingsRepository = PostgresSettingsRepository(pool)
-        self.skills: SkillRepository = PostgresSkillRepository(pool)
-        self.attachments: AttachmentRepository = PostgresAttachmentRepository(pool)
+        self._configuration(pool)
+        self.skills = PostgresSkillRepository(pool)
+        self.attachments = PostgresAttachmentRepository(pool)
         self.source_control: SourceControlRepository = PostgresSourceControlRepository(pool)
         self.ssh_servers = PostgresSshServerRepository(pool)
         self.model_connections: ModelConnectionRepository = PostgresModelConnectionRepository(pool)
         self._subscriptions(pool)
-        self.operator_models: OperatorModelRepository = PostgresOperatorModelRepository(pool)
+        self.operator_models = PostgresOperatorModelRepository(pool)
         self.work_insights = PostgresWorkInsightsRepository(pool)
-        self.agent_memory: AgentMemoryRepository = PostgresAgentMemoryRepository(pool)
+        self.agent_memory = PostgresAgentMemoryRepository(pool)
         self.user_profile = PostgresUserProfileRepository(pool)
         self.teams = PostgresTeamRepository(pool)
         self.team_admin = PostgresTeamAdminQueries(pool)
         self.web_search = PostgresWebSearchRepository(pool)
         self.local_accounts: LocalAccountRepository = PostgresLocalAccountRepository(pool)
-        self.owner_work: OwnerWorkTermination = PostgresOwnerWorkRepository(pool)
+        self.owner_work = PostgresOwnerWorkRepository(pool)
+
+    def _trajectories(self, pool: asyncpg.Pool) -> None:
+        """What the runs of a turn did, and what makes it from the events of their hosts."""
+        self.trajectories = PostgresTrajectoryRepository(pool)
+        self.trajectory_conversion = PostgresTrajectoryConversion(pool)
 
     def _conversations(self, pool: asyncpg.Pool) -> None:
         """Conversations, their waiting messages, and the named projects that group them."""
         self.conversation_commands: ConversationCommands = PostgresConversationCommands(pool)
         self.conversation_queries: ConversationQueries = PostgresConversationQueries(pool)
         self.pending_messages: PendingMessageRepository = PostgresPendingMessageRepository(pool)
-        self.projects: ProjectRepository = PostgresProjectRepository(pool)
+        self.projects = PostgresProjectRepository(pool)
 
     def _admin_access(self, pool: asyncpg.Pool) -> None:
         """The admin audit trail, and the named admin tokens whose actions it records."""
-        self.audit: AuditRepository = PostgresAuditRepository(pool)
+        self.audit = PostgresAuditRepository(pool)
         self.audit_log = PostgresAuditLogRepository(pool)
         self.admin_tokens = PostgresAdminTokenRepository(pool)
+
+    def _configuration(self, pool: asyncpg.Pool) -> None:
+        """What administrators configure: the application settings, and the save of everything."""
+        self.settings: SettingsRepository = PostgresSettingsRepository(pool)
+        self.configuration = PostgresConfigurationRepository(pool)
 
     def _subscriptions(self, pool: asyncpg.Pool) -> None:
         """What owners' own vendor sign-ins keep: their logins, and the models they offer."""
@@ -221,11 +218,11 @@ class Storage:
     def _admin_read_models(self, pool: asyncpg.Pool) -> None:
         """The admin read models, and the read behind the private metrics endpoint."""
         self.admin_account_impact = PostgresAdminAccountImpactQueries(pool)
-        self.admin_conversations: AdminConversationQueries = PostgresAdminConversationQueries(pool)
+        self.admin_conversations = PostgresAdminConversationQueries(pool)
         self.admin_credentials = PostgresAdminCredentialQueries(pool)
-        self.admin_database: AdminDatabaseQueries = PostgresAdminDatabaseQueries(pool)
-        self.admin_overview: AdminOverviewQueries = PostgresAdminOverviewQueries(pool)
+        self.admin_database = PostgresAdminDatabaseQueries(pool)
+        self.admin_overview = PostgresAdminOverviewQueries(pool)
         self.admin_runs: AdminRunQueries = PostgresAdminRunQueries(pool)
-        self.admin_sandboxes: AdminSandboxQueries = PostgresAdminSandboxQueries(pool)
+        self.admin_sandboxes = PostgresAdminSandboxQueries(pool)
         self.admin_usage: AdminUsageQueries = PostgresAdminUsageQueries(pool)
         self.metrics: MetricsQueries = PostgresMetricsQueries(pool)

@@ -23,7 +23,7 @@ from starlette.responses import JSONResponse, RedirectResponse
 
 from cloud_agent import settings
 from cloud_agent.api._admin_router import admin_router
-from cloud_agent.api._relay_response import RelayedAnswer
+from cloud_agent.api._held_answers import RelayedAnswer
 from cloud_agent.api.deps import (
     get_client_ip,
     get_storage,
@@ -31,6 +31,7 @@ from cloud_agent.api.deps import (
     require_store,
     verify_admin_access,
 )
+from cloud_agent.application.configuration import use_saved_settings
 from cloud_agent.deployment.pgadmin_setup import initialize_pgadmin
 from cloud_agent.outbound.clients import AddressPolicy, outbound_client
 from cloud_agent.settings import setting_env
@@ -111,7 +112,7 @@ class DatabaseTools(BaseModel):
     available: bool
     url: str | None = None
     setup_required: bool = False
-    #: The Private pgAdmin URL to save again: setup was done, and its setting cleared since.
+    #: The private pgAdmin address to save again: setup was done, and its setting cleared since.
     restore_url: str | None = None
 
 
@@ -157,7 +158,7 @@ def _service(url: httpx.URL) -> tuple[str, str, int | None]:
 def deployment_pgadmin_services() -> set[tuple[str, str, int | None]]:
     """Return the pgAdmin services the deployment itself names.
 
-    The Private pgAdmin URL is an admin-editable setting; unbounded, the proxy would forward
+    The private pgAdmin address is an admin-editable setting; unbounded, the proxy would forward
     from the control plane's network to any private service it can reach. The environment is
     read directly, never through saved settings, because only the operator sets it.
     """
@@ -227,7 +228,7 @@ def pgadmin_config(*, bootstrap: bool = False) -> PgAdminConfig | None:
         raise HTTPException(
             status_code=503,
             detail=(
-                f"Set Private pgAdmin URL to {BUNDLED_PGADMIN_URL}, or to a pgAdmin address "
+                f'Set "pgAdmin, private address" to {BUNDLED_PGADMIN_URL}, or to a pgAdmin address '
                 "set in AGENT_PGADMIN_URL or AGENT_PGADMIN_BOOTSTRAP_URL for this deployment."
             ),
         )
@@ -494,7 +495,7 @@ async def setup_pgadmin(
         revision, encoded = await storage.settings.update_settings(
             changes, actor_id=admin, admin_ip=get_client_ip(request)
         )
-        settings.apply_settings(revision, encoded)
+        use_saved_settings(revision, encoded)
     try:
         await run_in_threadpool(
             initialize_pgadmin, root, str(body.email), body.password.get_secret_value()

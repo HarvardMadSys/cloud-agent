@@ -17,7 +17,7 @@ if TYPE_CHECKING:
 _AUDITED_CHARS = 4096
 
 
-def _shortened(value: Any) -> Any:
+def recorded_value(value: Any) -> Any:
     """``value`` as recorded; the hash tells apart two texts that differ only in what is cut."""
     if not isinstance(value, str) or len(value) <= _AUDITED_CHARS:
         return value
@@ -59,7 +59,7 @@ def audited_changes(
         if old == new:
             continue
         if path not in secrets:
-            changes[path] = {"previous": _shortened(old), "value": _shortened(new)}
+            changes[path] = {"previous": recorded_value(old), "value": recorded_value(new)}
         elif old or new:
             changes[path] = {"secret": True, "previous": bool(old), "value": bool(new)}
     return changes

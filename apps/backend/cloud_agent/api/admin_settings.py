@@ -19,6 +19,7 @@ from cloud_agent.api.deps import (
     verify_admin_access,
 )
 from cloud_agent.api.errors import typed_error
+from cloud_agent.application.configuration import use_saved_settings
 from cloud_agent.deployment import site_content
 from cloud_agent.deployment.operational_health import (
     WebhookRefused,
@@ -28,6 +29,8 @@ from cloud_agent.deployment.operational_health import (
 from cloud_agent_shared.storable_fields import DbBigint
 
 if TYPE_CHECKING:
+    from collections.abc import Mapping
+
     from cloud_agent.ports import LocalAccountRepository, SettingsRepository
     from cloud_agent.storage.assembly import Storage
 
@@ -82,16 +85,21 @@ def _settings_view(revision: int, encoded: Any) -> dict[str, Any]:
     return view
 
 
+def managed_settings() -> frozenset[str]:
+    """The settings this deployment's Terms files replace: a saved value would silently not apply."""
+    return frozenset(site_content.TERMS_SETTINGS if site_content.site_content().terms else ())
+
+
 def _refuse_managed(changes: dict[str, Any]) -> None:
     """Refuse an edit the deployment's Terms files would silently override."""
-    if site_content.site_content().terms and set(changes) & set(site_content.TERMS_SETTINGS):
+    if managed_settings() & set(changes):
         raise HTTPException(
             status_code=409,
             detail="The Terms of Service are set by this deployment's site files. Change them there.",
         )
 
 
-async def _refuse_unreachable_webhook(changes: dict[str, Any]) -> None:
+async def refuse_unreachable_webhook(changes: Mapping[str, Any]) -> None:
     """Refuse an alert webhook whose host does not resolve to public addresses only."""
     setting = settings.SETTINGS_BY_KEY[settings.ALERT_WEBHOOK_SETTING]
     url = changes.get(setting.key)
@@ -101,7 +109,7 @@ async def _refuse_unreachable_webhook(changes: dict[str, Any]) -> None:
         await guard_webhook(url.strip())
     except WebhookRefused as exc:
         raise settings.InvalidSetting(
-            setting.key, f"Invalid value for {setting.label} ({setting.key}). {exc}"
+            setting.key, f"Invalid value for {setting.full_name}. {exc}"
         ) from None
 
 
@@ -135,7 +143,7 @@ async def update_settings(
     _refuse_managed(payload.settings)
     try:
         changes = settings.encode_changes(payload.settings)
-        await _refuse_unreachable_webhook(payload.settings)
+        await refuse_unreachable_webhook(payload.settings)
         revision, encoded = await storage.settings.update_settings(
             changes,
             expected_revision=payload.expected_revision,
@@ -163,20 +171,14 @@ async def update_settings(
             detail="Settings secrets cannot be stored. Check the server encryption key.",
         ) from None
 
-    try:
-        settings.apply_settings(revision, encoded)
-    except settings.SettingsEncryptionError:
-        raise HTTPException(
-            status_code=503,
-            detail="Settings secrets cannot be loaded. Check the server encryption key.",
-        ) from None
+    use_saved_settings(revision, encoded)
     return _settings_view(revision, encoded)
 
 
 @router.post(
     "/test-alert",
     responses={
-        409: {"description": "No alert webhook URL is saved."},
+        409: {"description": "No alert webhook is saved."},
         429: {"description": "Too many test alerts were sent in this ten-minute period or day."},
     },
 )
@@ -197,7 +199,7 @@ async def post_test_alert(
             detail="Settings secrets cannot be loaded. Check the server encryption key.",
         ) from None
     if not settings.text_setting(settings.ALERT_WEBHOOK_SETTING).strip():
-        raise typed_error(409, "alert_webhook_missing", "Save an alert webhook URL first.")
+        raise typed_error(409, "alert_webhook_missing", "Save an alert webhook first.")
     await _count_test_alert(storage.local_accounts)
     answer = await send_test_alert()
     await log_admin_action(

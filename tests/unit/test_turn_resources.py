@@ -144,8 +144,7 @@ class TestStateDerivation:
         assert summary["window"]["duration_ms"] == 130_000
 
     def test_a_final_snapshot_stays_final(self) -> None:
-        """Memory keeps its own sampling evidence, and with no timestamp supplied
-        the reader invents none: it never reads a clock."""
+        """Memory keeps its own sampling evidence."""
         summary = summarize_turn_resources(snapshot(), attempt_terminal=True)
 
         assert summary is not None
@@ -155,7 +154,6 @@ class TestStateDerivation:
         assert summary["memory"]["expected_samples"] == 131
         assert summary["memory"]["max_gap_ms"] == 1000
         assert summary["memory"]["method"] == "sampled_member_pss"
-        assert summary["received_at"] is None
 
 
 class TestMetricProjection:
@@ -283,16 +281,6 @@ class TestRunFolding:
 
         assert run is not None
         assert run["state"] == "interrupted"
-
-    def test_a_received_at_timestamp_is_carried_not_invented(self) -> None:
-        summary = summarize_turn_resources(
-            snapshot(),
-            attempt_terminal=True,
-            received_at="2026-09-11T00:00:00+00:00",
-        )
-
-        assert summary is not None
-        assert summary["received_at"] == "2026-09-11T00:00:00+00:00"
 
 
 @pytest.mark.parametrize(

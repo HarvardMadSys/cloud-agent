@@ -1,12 +1,13 @@
 import { listTime } from '@/components/features/admin/list/listTime';
 import { PHONE_LINE } from '@/components/features/admin/list/listFolds';
 import { RowLine, RowName, type ListColumn } from '@/components/features/admin/list/ListTable';
-import type { AdminAuditLogEntry, HostSettingDefinition } from '@/lib/api/admin';
+import type { AdminAuditLogEntry } from '@/lib/api/admin';
 import type { ServerName } from '@/lib/api/serverNames';
 
 import { Time } from '../shared';
 import { AuditActor } from './AuditActor';
 import { AuditResult, plainlyDone } from './AuditResult';
+import type { NamedSetting } from './changes';
 import { describeRow } from './describe';
 
 /**
@@ -28,7 +29,7 @@ export function auditColumns({
   userId,
   onOpen,
 }: {
-  definitions: HostSettingDefinition[];
+  definitions: NamedSetting[];
   servers: Map<string, ServerName>;
   userId: string | null;
   onOpen: (entry: AdminAuditLogEntry) => void;

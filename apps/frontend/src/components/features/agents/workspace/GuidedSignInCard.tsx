@@ -2,6 +2,7 @@
 
 import { useEffect, useMemo, useState } from 'react';
 import { useT } from '@/components/providers';
+import { Button, buttonClass } from '@/components/ui/Button';
 import { CodeBox } from '@/components/ui/CodeBox';
 import { CopyButton } from '@/components/ui/CopyButton';
 import { useCopy } from '@/components/ui/CopyFeedback';
@@ -78,15 +79,11 @@ function DeviceCodePanel({
 
       {url ? (
         <div className="flex flex-wrap items-center gap-2">
-          <button
-            type="button"
-            onClick={() => void copyAndOpen()}
-            className="ui-button ui-button-primary text-[13px]"
-          >
+          <Button look="primary" size="sm" onClick={() => void copyAndOpen()}>
             {code
               ? t('subscription.guidedCopyAndOpen', { account })
               : t('subscription.guidedOpen', { account })}
-          </button>
+          </Button>
           {copyState === 'copied' ? (
             <span role="status" className="text-xs text-secondary">
               {t('subscription.guidedCodeCopied')}
@@ -145,7 +142,7 @@ function PasteCodePanel({
             href={url}
             target="_blank"
             rel="noopener noreferrer"
-            className="ui-button ui-button-primary inline-flex text-[13px]"
+            className={`${buttonClass('primary', 'sm')} inline-flex`}
           >
             {t('subscription.guidedOpen', { account })}
           </a>
@@ -172,14 +169,14 @@ function PasteCodePanel({
                   spellCheck={false}
                   className="ui-input ui-input-code h-9 min-w-0 flex-1"
                 />
-                <button
+                <Button
                   type="submit"
                   disabled={!pastedCode.trim()}
-                  aria-disabled={busy}
-                  className="ui-button ui-button-secondary ui-button-held h-9 shrink-0 px-3 text-xs"
+                  held={busy}
+                  className="h-9 shrink-0 px-3 text-xs"
                 >
                   {t(busy ? 'subscription.guidedSubmitting' : 'subscription.guidedSubmit')}
-                </button>
+                </Button>
               </div>
             )}
           </FormField>
@@ -326,13 +323,9 @@ export function GuidedSignInCard({
             {error}
           </ErrorText>
           {onRetry ? (
-            <button
-              type="button"
-              onClick={onRetry}
-              className="ui-button ui-button-secondary h-8 px-2.5 text-xs"
-            >
+            <Button onClick={onRetry} className="h-8 px-2.5 text-xs">
               {t('common.retry')}
-            </button>
+            </Button>
           ) : null}
         </div>
       ) : null}

@@ -5,7 +5,7 @@ from __future__ import annotations
 import httpx
 import pytest
 
-from cloud_agent.api._relay_pool import limit_idle_connections
+from cloud_agent.relays.idle_connections import limit_idle_connections
 
 
 @pytest.mark.parametrize(

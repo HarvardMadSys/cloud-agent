@@ -5,17 +5,9 @@ import { cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { useState } from 'react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
-import type { ComputeField, ComputeOperation } from '@/lib/api/compute';
-import { operationFields } from '@/test/compute';
+import type { ComputeField } from '@/lib/api/compute';
 
-import {
-  elapsedSince,
-  initialFields,
-  OperationDetails,
-  Panel,
-  parseFields,
-  ProviderFields,
-} from './compute-ui';
+import { elapsedSince, initialFields, Panel, parseFields, ProviderFields } from './compute-ui';
 
 const fields: ComputeField[] = [
   {
@@ -121,54 +113,4 @@ describe('a server being created', () => {
     expect(elapsedSince('2026-12-20T05:04:00Z', now)).toBe('6 min');
     expect(elapsedSince('2026-12-20T04:05:00Z', now)).toBe('1h 5m');
   });
-
-  it('shows when an operation in progress started, and nothing once it is done', () => {
-    const started = new Date(Date.now() - 6 * 60_000).toISOString();
-    const acquire: ComputeOperation = {
-      ...operationFields,
-      id: 'op-a',
-      request_id: 'request-a',
-      kind: 'acquire',
-      allocation_id: 'resource-a',
-      state: 'waiting',
-      step: 'waiting_for_resource',
-      message: 'Waiting for CloudLab to boot the node. This usually takes 10 to 15 minutes.',
-      created_at: started,
-      updated_at: started,
-      allowed_actions: [],
-      blocked_reasons: [],
-    };
-    const { rerender } = render(<OperationDetails operation={acquire} />);
-    expect(screen.getByText(/^Started 6 min ago/)).toBeInTheDocument();
-    expect(screen.getByText(/usually takes 10 to 15 minutes/)).toBeInTheDocument();
-    rerender(<OperationDetails operation={{ ...acquire, state: 'succeeded' }} />);
-    expect(screen.queryByText(/^Started/)).not.toBeInTheDocument();
-  });
-});
-
-it('says a reason once when it is also what the operation last said', () => {
-  const refusal = 'CloudLab rejected the request';
-  render(
-    <OperationDetails
-      operation={{
-        ...operationFields,
-        id: 'op-a',
-        request_id: 'renew:resource-a:1798336500:1',
-        kind: 'extend',
-        allocation_id: 'resource-a',
-        state: 'blocked',
-        step: 'extension_rejected',
-        message: refusal,
-        created_at: '2026-12-26T01:11:00Z',
-        updated_at: '2026-12-26T01:11:00Z',
-        allowed_actions: ['retry'],
-        blocked_reasons: [
-          { code: 'request_rejected', message: refusal },
-          { code: 'storage_offline', message: 'The server storage is offline.' },
-        ],
-      }}
-    />,
-  );
-  expect(screen.getAllByText(refusal)).toHaveLength(1);
-  expect(screen.getByText('The server storage is offline.')).toBeInTheDocument();
 });

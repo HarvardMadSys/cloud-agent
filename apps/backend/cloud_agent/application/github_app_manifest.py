@@ -22,6 +22,7 @@ import httpx
 from cryptography.hazmat.primitives.serialization import load_pem_private_key
 
 from cloud_agent import settings
+from cloud_agent.application.configuration import use_saved_settings
 from cloud_agent.domain.errors import Refused, Unavailable
 from cloud_agent.logging_utils import get_logger
 from cloud_agent.outbound.clients import AddressPolicy, outbound_client
@@ -123,7 +124,7 @@ def _github_ready() -> str:
         raise Refused(
             "invalid",
             "github_app_manifest_unavailable",
-            "Set the Web app URL first: GitHub sends you and every user back to it.",
+            "Set the web address first: GitHub sends you and every user back to it.",
         )
     if settings.text_setting("github_api_url").strip().rstrip("/") != GITHUB_API:
         raise Refused(
@@ -417,7 +418,6 @@ async def finish_manifest(
         revision, encoded = await store.settings.update_settings(
             settings.encode_changes(values), actor_id=admin_id, admin_ip=admin_ip
         )
-        settings.apply_settings(revision, encoded)
     except (ValueError, settings.SettingsEncryptionError):
         logger.exception(
             "github_app_manifest_save_failed",
@@ -432,6 +432,7 @@ async def finish_manifest(
             "slug": created.slug,
         },
     )
+    use_saved_settings(revision, encoded)
     return CreatedApp(
         app_id=created.app_id,
         slug=created.slug,

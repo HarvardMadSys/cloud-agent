@@ -344,7 +344,6 @@ function telemetry() {
     context_status: null,
     duration_ms: Math.round(timing().active_ms * 1.06),
     tool_time_ms: timing().totals.tools,
-    tool_calls_truncated: false,
     tool_timing_exact: true,
   };
   return { jobs: [{ job_id: 'source', attempts: [attempt] }] };

@@ -1,5 +1,6 @@
 'use client';
 
+import { Button } from '@/components/ui/Button';
 import { useEscape } from '@/components/ui/escapeLayers';
 import { KEYBOARD_INPUT_SELECTOR, isFreshEscape } from '@/lib/keyboardShortcuts';
 import { memo, useEffect, useMemo, useRef, useState } from 'react';
@@ -295,17 +296,17 @@ function SideChatContent({
           <PendingMessageQueue queue={queue} disabled={unavailable} />
           {completedReview ? (
             <div className="mb-2 flex justify-end">
-              <button
-                type="button"
+              <Button
+                look="primary"
+                size="sm"
                 title={t('review.fixHint')}
                 disabled={!canFixReview && !submitting}
-                aria-disabled={submitting}
-                aria-busy={action.busy === 'fix'}
+                busy={action.busy === 'fix'}
+                held={submitting}
                 onClick={() => void fixReview()}
-                className="ui-button ui-button-primary ui-button-held text-[13px]"
               >
                 {t(action.busy === 'fix' ? 'review.fixing' : 'review.fix')}
-              </button>
+              </Button>
             </div>
           ) : null}
           <SideChatComposer

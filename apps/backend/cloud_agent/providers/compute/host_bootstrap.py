@@ -747,7 +747,7 @@ def _sandbox_manager_token(host: str) -> str:
     except SigningKeyMissing:
         raise ProviderError(
             "invalid_configuration",
-            "The control plane has no host and worker signing key. Save it in Admin Settings.",
+            "The control plane has no server signing key. Save it in Admin Settings.",
         ) from None
 
 

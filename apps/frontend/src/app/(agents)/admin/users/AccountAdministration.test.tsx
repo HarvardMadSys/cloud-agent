@@ -325,7 +325,7 @@ describe('account decisions', () => {
     fireEvent.click(screen.getByRole('combobox', { name: 'Action' }));
     fireEvent.click(screen.getByRole('option', { name: 'Remove administrator' }));
     expect(
-      screen.getByText(/Refused while its email is in Administrator email addresses/),
+      screen.getByText(/Refused while its email is under Always administrators/),
     ).toBeVisible();
   });
   it('follows the administrator’s language (review F11)', async () => {

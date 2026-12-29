@@ -20,6 +20,7 @@ from tests.support.services import use_services
 
 from cloud_agent.api._owner_auth import require_agent_owner
 from cloud_agent.api.mcp_connections import router
+from cloud_agent.domain.mcp_catalog import McpCatalogSave, McpCatalogSync, StoredMcpCatalog
 from cloud_agent.mcp.catalog import (
     _RECOMMENDED_RANK,
     CatalogSnapshot,
@@ -28,7 +29,6 @@ from cloud_agent.mcp.catalog import (
     fetch_catalog,
 )
 from cloud_agent.mcp.config_import import parse_import
-from cloud_agent.ports.mcp_catalog import McpCatalogSave, McpCatalogSync, StoredMcpCatalog
 from cloud_agent.settings import number_setting
 
 _REGISTRY = "https://registry.modelcontextprotocol.io"

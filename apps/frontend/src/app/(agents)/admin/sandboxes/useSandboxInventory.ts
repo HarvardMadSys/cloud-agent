@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useRef, useState, type RefObject } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 
 import { useSignedInAccount } from '@/components/providers/AuthProvider';
 import type { AdminSandboxState } from '@/lib/api/adminSandboxes';
@@ -12,109 +12,97 @@ import { inventoryFilters, sandboxInventory } from '../reads/sandboxes';
 import { accessDenied } from '../shared';
 import { readInventory, type SandboxInventorySnapshot } from './inventorySync';
 
-const REFRESH_MS = 30_000;
+export const REFRESH_MS = 30_000;
 
-interface Options {
-  revision: number;
-  stateFilter: AdminSandboxState | 'all';
-  includeArchived: boolean;
-  denied: boolean;
-  denyAccess: () => void;
-  autoRefreshRef: RefObject<boolean>;
-  batchBusyRef: RefObject<boolean>;
-  setLoading: (value: boolean) => void;
-  setError: (value: string | null) => void;
-  setSnapshot: (value: SandboxInventorySnapshot | null) => void;
+interface Inventory {
+  /** Which list it is of: its state, and whether the removed ones are in it. */
+  scope: string;
+  snapshot: SandboxInventorySnapshot | null;
+  error: string | null;
+  loading: boolean;
 }
 
 /**
- * Reads the list when it opens and every 30 seconds. It starts from the list kept from the last
- * visit, if there is one, and asks only for what has changed since.
+ * Reads the list when it opens and every 30 seconds while the page is shown. It starts from the
+ * list kept from the last visit, if there is one, and asks only for what has changed since. After
+ * a failed read the rows from before stay, with the reason.
+ *
+ * While it is `off` it reads nothing. Turned on, it goes on from `from`, the same list as another
+ * read last brought it.
  */
-export function useSandboxInventory(options: Options) {
+export function useSandboxInventory(
+  state: AdminSandboxState | 'all',
+  archived: boolean,
+  onDenied: () => void,
+  { off = false, from = null }: { off?: boolean; from?: SandboxInventorySnapshot | null } = {},
+) {
   const account = useSignedInAccount();
-  const {
-    revision,
-    stateFilter,
-    includeArchived,
-    denied,
-    denyAccess,
-    autoRefreshRef,
-    batchBusyRef,
-    setLoading,
-    setError,
-    setSnapshot,
-  } = options;
-  const cached = useRef<{ scope: string; snapshot: SandboxInventorySnapshot | null }>({
-    scope: '',
-    snapshot: null,
+  const scope = off ? 'off' : `${state}:${archived}`;
+  const opening = (): Inventory => ({
+    scope,
+    snapshot: from ?? sandboxInventory.last(account, state, archived),
+    error: null,
+    loading: !off,
   });
-  const [changes, setChanges] = useState(0);
-  useAgainAfterChange(() => setChanges((value) => value + 1));
+  const [held, setHeld] = useState(opening);
+  // From the render that brings another list, so that no row stands under the wrong view.
+  if (held.scope !== scope) setHeld(opening());
+  const known = useRef<{ scope: string; snapshot: SandboxInventorySnapshot | null } | null>(null);
+  const start = useRef(from);
   useEffect(() => {
-    if (denied) return;
-    const scope = `${stateFilter}:${includeArchived}`;
-    if (cached.current.scope !== scope) {
-      const snapshot = sandboxInventory.last(account, stateFilter, includeArchived);
-      cached.current = { scope, snapshot };
-      // Without one the rows on screen stay until this list is read: after a stop, the row that was
-      // open says what came of it.
-      if (snapshot) setSnapshot(snapshot);
-    }
-    let opened = false;
-    let disposed = false;
+    start.current = from;
+  });
+  const [revision, setRevision] = useState(0);
+  const refresh = useCallback(() => setRevision((value) => value + 1), []);
+  useAgainAfterChange(refresh);
+
+  useEffect(() => {
+    if (known.current?.scope !== scope)
+      known.current = {
+        scope,
+        snapshot: start.current ?? sandboxInventory.last(account, state, archived),
+      };
+    if (off) return undefined;
+    const update = (next: Partial<Inventory>) =>
+      setHeld((current) => (current.scope === scope ? { ...current, ...next } : current));
+    let left = false;
     const stop = pollWhileVisible(
       async (signal) => {
-        // The list that opens is read also with auto refresh off.
-        if (batchBusyRef.current || (opened && !autoRefreshRef.current)) return REFRESH_MS;
-        setLoading(true);
-        setError(null);
+        update({ loading: true, error: null });
         try {
-          const known = cached.current.snapshot;
+          const last = known.current?.snapshot ?? null;
           const seen = adminChangesSeen();
-          const filters = inventoryFilters(stateFilter, includeArchived);
-          const snapshot = await (known
-            ? readInventory(filters, known, signal)
-            : sandboxInventory.read(account, stateFilter, includeArchived));
-          if (!signal.aborted && !batchBusyRef.current) {
-            cached.current = { scope, snapshot };
-            setSnapshot(snapshot);
-            if (known && seen === adminChangesSeen())
-              sandboxInventory.keep(account, snapshot, stateFilter, includeArchived);
-          }
+          const snapshot = await (last
+            ? readInventory(inventoryFilters(state, archived), last, signal)
+            : sandboxInventory.read(account, state, archived));
+          if (signal.aborted) return REFRESH_MS;
+          known.current = { scope, snapshot };
+          update({ snapshot });
+          if (last && seen === adminChangesSeen())
+            sandboxInventory.keep(account, snapshot, state, archived);
         } catch (error) {
           if (signal.aborted) return REFRESH_MS;
           if (accessDenied(error)) {
-            cached.current.snapshot = null;
-            denyAccess();
+            known.current = null;
+            update({ snapshot: null });
+            onDenied();
             return null;
           }
-          setError(getErrorMessage(error));
+          update({ error: getErrorMessage(error) });
         } finally {
-          if (!disposed) setLoading(false);
+          if (!left) update({ loading: false });
         }
-        opened ||= !signal.aborted;
         return REFRESH_MS;
       },
       0,
       { everyReturn: true },
     );
     return () => {
-      disposed = true;
+      left = true;
       stop();
     };
-  }, [
-    account,
-    revision,
-    changes,
-    stateFilter,
-    includeArchived,
-    denied,
-    denyAccess,
-    autoRefreshRef,
-    batchBusyRef,
-    setLoading,
-    setError,
-    setSnapshot,
-  ]);
+  }, [account, revision, scope, state, archived, off, onDenied]);
+
+  const { snapshot, error, loading } = held;
+  return { snapshot, error, loading, refresh };
 }
