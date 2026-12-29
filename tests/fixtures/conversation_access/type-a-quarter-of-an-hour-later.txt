@@ -1,0 +1,174 @@
+== all granted
+first answer 200
+then answer 200
+turn human succeeded
+github GET /repos/owner/name
+github GET /repos/owner/name/installation
+host input
+host input
+== account withdrawn
+first answer 403 Agent access has not been granted for this account.
+then answer 403 Agent access has not been granted for this account.
+turn human succeeded
+== account unknown
+first answer 403 Agent access has not been granted for this account.
+then answer 403 Agent access has not been granted for this account.
+turn human succeeded
+== account store silent
+first answer 503 Cannot confirm Agent access; try again shortly. (after 5 s)
+then answer 503 Cannot confirm Agent access; try again shortly. (after 5 s)
+turn human succeeded
+log agent_local_directory_unavailable
+log agent_access_unavailable
+== repository lost
+first answer 403 repo_not_allowed: You have not connected 'owner/name' with access to push to it. Give the GitHub App access to that repository, or ask an operator to add it to this deployment's allowlist. If it was renamed or moved on GitHub, use its present name.
+then answer 403 repo_not_allowed: You have not connected 'owner/name' with access to push to it. Give the GitHub App access to that repository, or ask an operator to add it to this deployment's allowlist. If it was renamed or moved on GitHub, use its present name.
+turn human succeeded
+github GET /repos/owner/name/installation
+github GET /repos/owner/name/installation
+host terminals
+host term_1
+host terminals
+host term_1
+== repository renamed
+first answer 200
+then answer 200
+turn human succeeded
+github GET /repos/owner/name/installation
+github GET /repositories/7
+github GET /repositories/7/installation
+host input
+host input
+== repository withheld
+first answer 403 repo_not_allowed: 'owner' opens 'owner/name' only after its single sign-on. Sign in on GitHub and then connect GitHub again in Settings, under Integrations.
+then answer 403 repo_not_allowed: 'owner' opens 'owner/name' only after its single sign-on. Sign in on GitHub and then connect GitHub again in Settings, under Integrations.
+turn human succeeded
+github GET /repos/owner/name
+github GET /repos/owner/name
+github GET /repos/owner/name/installation
+github GET /repos/owner/name/installation
+host terminals
+host term_1
+host terminals
+host term_1
+== GitHub to reconnect
+first answer 403 repo_not_allowed: Reconnect GitHub to work on 'owner/name': repositories are now checked against your own GitHub access, which this connection cannot show.
+then answer 403 repo_not_allowed: Reconnect GitHub to work on 'owner/name': repositories are now checked against your own GitHub access, which this connection cannot show.
+turn human succeeded
+== GitHub silent
+first answer 503 repo_access_unavailable: Repository access is temporarily unavailable. Please try again. (after 30 s)
+then answer 503 repo_access_unavailable: Repository access is temporarily unavailable. Please try again. (after 30 s)
+turn human succeeded
+github GET /repos/owner/name/installation
+github GET /repos/owner/name/installation
+== connection store silent
+first answer 503 repo_access_unavailable: Repository access is temporarily unavailable. Please try again. (after 30 s)
+then answer 503 repo_access_unavailable: Repository access is temporarily unavailable. Please try again. (after 30 s)
+turn human succeeded
+== on the allowlist
+first answer 200
+then answer 200
+turn human succeeded
+host input
+host input
+== no App
+first answer 403 repo_not_allowed: You have not connected 'owner/name' with access to push to it. Give the GitHub App access to that repository, or ask an operator to add it to this deployment's allowlist. If it was renamed or moved on GitHub, use its present name.
+then answer 403 repo_not_allowed: You have not connected 'owner/name' with access to push to it. Give the GitHub App access to that repository, or ask an operator to add it to this deployment's allowlist. If it was renamed or moved on GitHub, use its present name.
+turn human succeeded
+host terminals
+host term_1
+host terminals
+host term_1
+== team left
+first answer 409 This chat uses an environment of a team you are no longer a member of
+then answer 409 This chat uses an environment of a team you are no longer a member of
+turn human succeeded
+== environment store silent
+first answer 200
+then answer 200
+turn human succeeded
+github GET /repos/owner/name
+github GET /repos/owner/name/installation
+host input
+host input
+== environment unreadable
+first answer 200
+then answer 200
+turn human succeeded
+github GET /repos/owner/name
+github GET /repos/owner/name/installation
+host input
+host input
+== everything lost
+first answer 403 Agent access has not been granted for this account.
+then answer 403 Agent access has not been granted for this account.
+turn human succeeded
+== repository lost, account store silent
+first answer 503 Cannot confirm Agent access; try again shortly. (after 5 s)
+then answer 503 Cannot confirm Agent access; try again shortly. (after 5 s)
+turn human succeeded
+log agent_local_directory_unavailable
+log agent_access_unavailable
+== team left, GitHub silent
+first answer 409 This chat uses an environment of a team you are no longer a member of
+then answer 409 This chat uses an environment of a team you are no longer a member of
+turn human succeeded
+== no repository
+first answer 200
+then answer 200
+turn human succeeded
+host input
+host input
+== project: all granted
+first answer 200
+then answer 200
+turn human succeeded
+github GET /repos/owner/name
+github GET /repos/owner/name/installation
+github GET /repos/owner/second
+github GET /repos/owner/second/installation
+host input
+host input
+== project: one repository lost
+first answer 403 repo_not_allowed: Terminals, the workspace download and restoring files reach every repository of this chat's project, and one of them is closed to you. You have not connected 'owner/name' with access to push to it. Give the GitHub App access to that repository, or ask an operator to add it to this deployment's allowlist. If it was renamed or moved on GitHub, use its present name. To go on without it, remove it from the project 'Shop' and start a new chat there.
+then answer 403 repo_not_allowed: Terminals, the workspace download and restoring files reach every repository of this chat's project, and one of them is closed to you. You have not connected 'owner/name' with access to push to it. Give the GitHub App access to that repository, or ask an operator to add it to this deployment's allowlist. If it was renamed or moved on GitHub, use its present name. To go on without it, remove it from the project 'Shop' and start a new chat there.
+turn human succeeded
+github GET /repos/owner/name/installation
+github GET /repos/owner/name/installation
+github GET /repos/owner/second
+github GET /repos/owner/second/installation
+host terminals
+host term_1
+host terminals
+host term_1
+== project: one repository renamed
+first answer 200
+then answer 200
+turn human succeeded
+github GET /repos/owner/name/installation
+github GET /repos/owner/second
+github GET /repos/owner/second/installation
+github GET /repositories/7
+github GET /repositories/7/installation
+host input
+host input
+== project: one repository silent
+first answer 503 repo_access_unavailable: Repository access is temporarily unavailable. Please try again. (after 30 s)
+then answer 503 repo_access_unavailable: Repository access is temporarily unavailable. Please try again. (after 30 s)
+turn human succeeded
+github GET /repos/owner/name
+github GET /repos/owner/name/installation
+github GET /repos/owner/second/installation
+github GET /repos/owner/second/installation
+== project: one lost and one silent
+first answer 403 repo_not_allowed: Terminals, the workspace download and restoring files reach every repository of this chat's project, and one of them is closed to you. You have not connected 'owner/second' with access to push to it. Give the GitHub App access to that repository, or ask an operator to add it to this deployment's allowlist. If it was renamed or moved on GitHub, use its present name. To go on without it, remove it from the project 'Shop' and start a new chat there.
+then answer 403 repo_not_allowed: Terminals, the workspace download and restoring files reach every repository of this chat's project, and one of them is closed to you. You have not connected 'owner/second' with access to push to it. Give the GitHub App access to that repository, or ask an operator to add it to this deployment's allowlist. If it was renamed or moved on GitHub, use its present name. To go on without it, remove it from the project 'Shop' and start a new chat there.
+turn human succeeded
+github GET /repos/owner/name/installation
+github GET /repos/owner/name/installation
+github GET /repos/owner/second/installation
+github GET /repos/owner/second/installation
+host terminals
+host term_1
+host terminals
+host term_1
