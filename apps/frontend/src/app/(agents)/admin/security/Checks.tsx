@@ -85,7 +85,7 @@ function Check({ row }: { row: CheckRow }) {
       </p>
       {/* One link for each reason that the row names. */}
       <div
-        className={`flex flex-wrap gap-x-4 gap-y-1 [@media(pointer:coarse)]:gap-y-6 sm:flex-col sm:items-end ${alone ? '' : 'max-sm:col-span-2 max-sm:col-start-2'}`}
+        className={`flex flex-wrap gap-x-4 gap-y-1 [@media(pointer:coarse)]:gap-y-7 sm:flex-col sm:items-end ${alone ? '' : 'max-sm:col-span-2 max-sm:col-start-2'}`}
       >
         {row.fixes.map((fix) => (
           <FixLink key={fix.href} fix={fix} alone={alone} />
