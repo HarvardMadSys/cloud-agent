@@ -175,3 +175,32 @@ it('says that the chosen environment is gone, and runs only once another choice 
   const [sent] = vi.mocked(createAgentJob).mock.calls[1];
   expect(sent).toMatchObject({ environment_id: null, attachment_ids: [41] });
 });
+
+it('keeps the chosen environment when it cannot be read again after a refusal', async () => {
+  const standard = environments[0];
+  const other = { ...standard, id: 'env-other', name: 'Staging', is_default: false };
+  environments = [standard, other];
+  await open(['owner/repository']);
+  fireEvent.click(screen.getByRole('button', { name: 'Add to message' }));
+  fireEvent.click(await screen.findByRole('menuitem', { name: /Environment/ }));
+  const dialog = screen.getByRole('dialog', { name: 'Environment' });
+  fireEvent.click(within(dialog).getByRole('radio', { name: /^Staging/ }));
+  fireEvent.click(within(dialog).getByRole('button', { name: 'Done' }));
+
+  environments = [standard];
+  vi.mocked(listEnvironments).mockRejectedValueOnce(new APIError('HTTP_ERROR', 'Bad gateway', 502));
+  fireEvent.click(run());
+  expect(await screen.findByText(/Bad gateway/)).toBeInTheDocument();
+  expect(screen.getByRole('button', { name: 'Retry' })).toBeInTheDocument();
+  expectMessageKept();
+  await waitFor(() => expect(run()).toBeEnabled());
+
+  // Never the repository's default in its place.
+  fireEvent.click(run());
+  expect(await screen.findByText('Staging is no longer available to you.')).toBeInTheDocument();
+  expect(vi.mocked(createAgentJob).mock.calls.map(([sent]) => sent.environment_id)).toEqual([
+    'env-other',
+    'env-other',
+  ]);
+  expect(run()).toBeDisabled();
+});

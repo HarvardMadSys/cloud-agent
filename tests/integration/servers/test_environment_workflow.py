@@ -306,14 +306,15 @@ async def test_a_version_that_is_not_current_is_refused_with_a_code_of_its_own(a
         "base_sha": "a" * 40,
     }
 
-    async def refusal(path: str, request: dict[str, Any]) -> tuple[int, str]:
+    async def refusal(path: str, request: dict[str, Any]) -> tuple[int, str, int]:
         response = await http.post(path, json=request, headers={"Idempotency-Key": "one-click"})
-        return response.status_code, response.json()["detail"]["error"]["type"]
+        answer = response.json()
+        return response.status_code, answer["detail"]["error"]["type"], answer["current_revision"]
 
     changed = {"variables": [{"name": "REGION", "value": "east", "secret": False}], "revision": 0}
     assert (await http.patch("/v1/agent/environment-globals", json=changed)).status_code == 200
-    assert await refusal("/v1/agent/jobs", task | current) == (409, "environment_changed")
-    assert await refusal("/v1/agent/environment-runs", current) == (409, "environment_changed")
+    assert await refusal("/v1/agent/jobs", task | current) == (409, "environment_changed", 1)
+    assert await refusal("/v1/agent/environment-runs", current) == (409, "environment_changed", 1)
 
     # The same click goes through once it names what is current.
     current["global_revision"] = 1

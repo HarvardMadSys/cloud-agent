@@ -68,6 +68,7 @@ export function useEnvironmentChoice({
     // A later read, such as the one after the editor closes, refreshes the list in place: the
     // buttons that opened the editor stay enabled, so it can give focus back to them.
     if (initializedRepo.current !== scope) {
+      initializedRepo.current = null;
       onChange(null);
       setGlobals(null);
     }
@@ -92,11 +93,16 @@ export function useEnvironmentChoice({
         );
       })
       .catch((e) => {
-        if (active) {
-          onChange(null);
-          onStatusChange?.('error');
-          setError(getErrorMessage(e));
+        if (!active) return;
+        setError(getErrorMessage(e));
+        // What was read before stays chosen. Without a selection the server would pick the
+        // repository's default environment.
+        if (initializedRepo.current === scope) {
+          onStatusChange?.('ready');
+          return;
         }
+        onChange(null);
+        onStatusChange?.('error');
       });
     return () => {
       active = false;

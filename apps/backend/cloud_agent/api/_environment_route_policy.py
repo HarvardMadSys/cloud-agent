@@ -89,14 +89,14 @@ class EnvironmentSensitiveRoute(SensitiveRoute):
                 status_code=409,
                 content={"detail": "Configuration conflicts with an existing object."},
             )
-        if isinstance(exc, EnvironmentChanged):
-            detail = error_detail("environment_changed", str(exc))
-            return JSONResponse(status_code=409, content={"detail": detail})
         if isinstance(exc, (EnvironmentConflict, EnvironmentBusy)):
+            changed = isinstance(exc, EnvironmentChanged)
             return JSONResponse(
                 status_code=409,
                 content={
-                    "detail": str(exc),
+                    "detail": error_detail("environment_changed", str(exc))
+                    if changed
+                    else str(exc),
                     **(
                         {"current_revision": exc.current_revision}
                         if isinstance(exc, EnvironmentConflict) and exc.current_revision is not None

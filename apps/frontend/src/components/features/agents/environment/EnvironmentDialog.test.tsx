@@ -245,6 +245,17 @@ describe('a test refused because something was saved elsewhere', () => {
     expect(await screen.findByRole('alert')).toHaveTextContent('environment.changedElsewhere');
     expect(testEnvironment).toHaveBeenCalledOnce();
   });
+
+  it('says the same when the second attempt is refused too', async () => {
+    vi.mocked(testEnvironment).mockImplementation(async () => {
+      throw new APIError('environment_changed', 'Environment version changed', 409);
+    });
+    vi.mocked(getGlobalEnvironment).mockResolvedValue({ ...globals, revision: 1 });
+    open();
+    fireEvent.click(screen.getByRole('button', { name: 'environment.runTest' }));
+    expect(await screen.findByRole('alert')).toHaveTextContent('environment.changedElsewhere');
+    expect(testEnvironment).toHaveBeenCalledTimes(2);
+  });
 });
 
 const running = environmentRun({ state: 'running', base_sha: 'abc' });
