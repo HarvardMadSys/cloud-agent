@@ -35,9 +35,10 @@ follow the administrator's language (English or Simplified Chinese); most
 other admin pages are English only.
 
 In **People**, an account without a name of its own is **Unnamed user**,
-shown with its email, login name or phone, or with its account ID when it has
-none of them. The audit log names an account it recorded without a name the
-same way, beside its short ID.
+shown with its email, login name or phone; without any of them, with the email
+its sign-in provider names, marked as such, or else with its account ID. The
+audit log names an account it recorded without a name by the first three, beside
+its short ID.
 
 Every other admin page, **Teams** included, names an account one way: its
 initial, its name, then its email (or login name or phone), linking to the
@@ -405,7 +406,8 @@ flow with PKCE ([design](../agents/specs/2026-12-06-provider-sign-in.md)).
   (a first password, an email, a phone number, deletion) by having signed in
   within the last ten minutes. Otherwise its owner signs out, continues with the provider
   again, and retries. Until it has an email or phone, the account is known by
-  its id, in Admin and where deleting it asks for its identifier.
+  its id where deleting it asks for its identifier, and in Admin unless the
+  provider names an email.
 
 Configure it under **Admin → Settings → Accounts → Sign-in provider**: the name
 the button shows, the authorization page URL, the token URL, the keys URL, the
@@ -428,14 +430,16 @@ The provider implements the contract in the design:
   JSON and answers `{access_token}`;
 - an RS256 token carrying `iss` (the issuer), `aud` (the client id), `sub`,
   `iat` and `exp`, signed with a key of at least 2048 bits that the keys URL
-  publishes as a JWKS. It may also carry `email`, the person's verified email.
+  publishes as a JWKS. It may also carry `email` with `email_verified` set to
+  `true`.
 
 An `email` in the token is kept beside the link and replaced, or removed, at
 each sign-in through it. **Admin → Users** shows it, finds accounts by it, and
-names an account by it when the account has no email, login name or phone of its
-own. It is there to read and nothing more: no mail goes to it, and no account
-is matched, verified, approved or made an administrator by it. An email that is
-malformed, or that comes with `email_verified` other than `true`, is left out.
+names an account by it, marked "via sign-in provider", when the account has no
+email, login name or phone of its own. It is there to read and nothing more: no
+mail goes to it, and no account is matched, verified, approved or made an
+administrator by it. An email that is
+malformed, or that comes without `email_verified` set to `true`, is left out.
 Unlinking or erasing the account removes it.
 
 The keys are kept for five minutes and fetched again for an unknown key id at

@@ -218,3 +218,11 @@ _PROVIDER = "https://gateway.example gateway-a"
 )
 def test_a_way_in_goes_only_while_another_remains(changes, without, kept):
     assert keeps_a_way_in(_account(**changes), without=without) is kept
+
+
+def test_a_provider_email_stands_in_marked_where_only_the_id_would_name_an_account():
+    linked = _account(email=None, provider_email="ada@example.org")
+    assert linked.label == linked.id
+    assert linked.admin_label == "ada@example.org (via sign-in provider)"
+    own = _account(email="own@example.org", provider_email="ada@example.org")
+    assert own.admin_label == own.label == "own@example.org"

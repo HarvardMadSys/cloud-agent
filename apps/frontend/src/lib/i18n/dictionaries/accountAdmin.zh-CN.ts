@@ -83,6 +83,7 @@ export const accountAdminZhCN: Record<keyof typeof accountAdminEn, string> = {
   'adminAccounts.fact.email': '邮箱',
   'adminAccounts.fact.username': '用户名',
   'adminAccounts.fact.phone': '手机号',
+  'adminAccounts.viaProvider': '{email}（来自登录提供方）',
   'adminAccounts.fact.providerEmail': '登录提供方给出的邮箱',
   'adminAccounts.fact.verification': '验证',
   'adminAccounts.fact.accountId': '账号 ID',

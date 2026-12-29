@@ -211,7 +211,7 @@ function Identity({
 }) {
   const t = useT();
   const page = accountPage(account, from);
-  const label = signInLabel(account);
+  const label = signInLabel(account, t);
   const name = accountName(account);
   const compact = density === 'compact';
   const flagged = !verified(account);

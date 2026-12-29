@@ -58,7 +58,7 @@ another provider can implement it:
    `kid`: an RSA signing key of at least 2048 bits. It must carry `iss` equal to the configured
    issuer, `aud` equal to the client id, `sub`, `iat` and `exp`. The keys are cached for five
    minutes and fetched again for a `kid` the cache does not have, at most every 30 seconds.
-   It may carry `email`, the person's verified email (added 2026-12-29); see
+   It may carry `email` with `email_verified: true` (added 2026-12-29); see
    [The email](#the-email).
 
 Nothing secret is shared: the client is public and PKCE binds the code to the control plane's
@@ -92,7 +92,7 @@ verifier; the token's signature is checked with the provider's published key.
 A provider-only account was known to administrators by its id alone, so whoever approved it
 could not tell whose it was. A provider may therefore name the person's verified email in the
 token. It is kept in `provider_email` beside the link, as the last sign-in gave it, and only
-administrators see it. It is not an identity here: it sends no mail, signs nobody in, and
+administrators see it, marked as the provider's wherever it names an account. It is not an identity here: it sends no mail, signs nobody in, and
 matches no account, domain list or administrator list, so condition 2 below holds. A malformed
 one is left out and refuses nobody.
 

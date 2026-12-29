@@ -32,7 +32,7 @@ import { useAdminRead } from '../../useAdminRead';
 /** The account as the page heads it: its name, and how it signs in with its id. */
 function heading(account: AccountEntry | null, id: string, t: Translator) {
   if (!account) return { title: t('adminAccounts.section'), detail: id };
-  const label = signInLabel(account);
+  const label = signInLabel(account, t);
   return {
     title: accountName(account) ?? t('adminAccounts.unnamed'),
     detail: label === account.id ? account.id : `${label} · ${account.id}`,

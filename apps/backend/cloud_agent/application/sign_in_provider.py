@@ -442,7 +442,7 @@ class ProviderIdentity:
 
 
 def _named_email(claims: dict[str, Any]) -> str | None:
-    """The email the token names, unless it is unusable or said to be unverified.
+    """The email the token names, if it is usable and the token says it is verified.
 
     It is only shown, so an unusable one is left out rather than refusing the sign-in.
     """
@@ -453,7 +453,7 @@ def _named_email(claims: dict[str, Any]) -> str | None:
         or "@" not in email
         or not email.isprintable()
         or any(char.isspace() for char in email)
-        or claims.get("email_verified", True) is not True
+        or claims.get("email_verified") is not True
     ):
         return None
     return email
@@ -544,6 +544,21 @@ async def sign_in_linked(
     )
 
 
+async def keep_email(
+    flows: LocalAccountFlows, provider: IdentityProvider, identity: ProviderIdentity
+) -> None:
+    """Keep the email the provider named; a failure is logged, since it is only shown."""
+    try:
+        await flows.accounts.record_provider_email(
+            provider.identity_key(identity.subject), identity.email
+        )
+    except Exception as exc:
+        logger.warning(
+            "agent_provider_email_unrecorded",
+            extra={"event": "agent_provider_email_unrecorded", "reason": type(exc).__name__},
+        )
+
+
 async def create_linked_account(
     flows: LocalAccountFlows, provider: IdentityProvider, subject: str
 ) -> AccountRecord | None:
@@ -579,10 +594,11 @@ async def link(
             linked to it; ``provider_already_linked`` when this account is
             linked to another; ``account_changed`` when it is not active.
     """
-    identity_key = provider.identity_key(identity.subject)
     try:
         linked = await flows.accounts.link_provider(
-            account_id=account_id, subject=identity.subject, identity_key=identity_key
+            account_id=account_id,
+            subject=identity.subject,
+            identity_key=provider.identity_key(identity.subject),
         )
     except IdentifierTaken:
         raise Refused(
@@ -592,7 +608,7 @@ async def link(
             "Sign in with it, or unlink it from that account first.",
         ) from None
     if linked:
-        await flows.accounts.record_provider_email(identity_key, identity.email)
+        await keep_email(flows, provider, identity)
         return
     current = await flows.accounts.get_account(account_id)
     if current is not None and current.status == "active" and current.provider_key is not None:

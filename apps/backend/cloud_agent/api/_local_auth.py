@@ -320,7 +320,7 @@ def _admin_notifier(
                 to=recipient,
                 link=f"{base}/admin/users?status=pending",
                 details={
-                    "account": record.label,
+                    "account": record.admin_label,
                     "user_name": record.user_name or "",
                     "purpose": record.purpose,
                 },

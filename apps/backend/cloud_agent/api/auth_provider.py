@@ -222,7 +222,7 @@ async def _sign_in(
         if account is None:
             account, outcome = await _create(request, flows, provider, identity.subject)
         signed_in = await provider_flow.sign_in_linked(flows, account, identity_key)
-        await flows.accounts.record_provider_email(identity_key, identity.email)
+        await provider_flow.keep_email(flows, provider, identity)
         browser = await joinable_browser(request, signed_in)
         await complete_sign_in(request, response, browser, signed_in)
     except tuple(FAILURE_REASONS) as exc:

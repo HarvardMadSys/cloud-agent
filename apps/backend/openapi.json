@@ -29239,6 +29239,17 @@
             "description": "How it signs in: its email, else login name or phone, else id.",
             "title": "Label",
             "type": "string"
+          },
+          "provider_email": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Provider Email"
           }
         },
         "required": [

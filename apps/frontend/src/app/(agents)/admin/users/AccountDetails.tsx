@@ -22,7 +22,7 @@ import { FORM_ACTIONS, Notice } from '../console';
 import { dateTime, timeTitle } from '../shared';
 import { TypedConfirmation } from '../TypedConfirmation';
 import { FLAT_CONFIRMATION } from './detail';
-import { accountLabel, signInLabel } from './naming';
+import { accountLabel, ownLabel } from './naming';
 
 // What the control plane records of a sign-in attempt, as codes.
 const SIGN_IN_METHODS: Record<string, TranslationKey> = {
@@ -183,7 +183,7 @@ export function SignInHistory({ account }: { account: AccountEntry }) {
               consequence={t('adminAccounts.history.confirm')}
               warning={t('adminAccounts.history.unrecoverable')}
               prompt={t('adminAccounts.typed.prompt')}
-              phrase={signInLabel(account)}
+              phrase={ownLabel(account)}
               confirm={t('adminAccounts.history.deleteOf', { label: accountLabel(account, t) })}
               cancel={t('adminAccounts.confirm.keep')}
               autoFocus

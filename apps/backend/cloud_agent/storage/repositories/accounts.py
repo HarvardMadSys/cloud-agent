@@ -131,7 +131,8 @@ WHERE a.id = ANY($1::text[])
 #: The other accounts with each listed account's name; ``LIMIT`` names a few, ``total``
 #: counts them all.
 _SAME_NAME_SQL = f"""
-SELECT asked.id AS account_id, other.id, other.is_admin, other.label, other.total
+SELECT asked.id AS account_id, other.id, other.is_admin, other.label,
+       other.provider_email, other.total
 FROM (
     SELECT a.id, {_same_name("a.user_name")} AS name
     FROM agent_local_accounts a
@@ -139,11 +140,13 @@ FROM (
 ) asked
 CROSS JOIN LATERAL (
     SELECT o.id, o.is_admin, o.created_at, coalesce(e.value, n.value, p.value, o.id) AS label,
+           v.provider_email,
            count(*) OVER () AS total
     FROM agent_local_accounts o
     LEFT JOIN agent_local_login_identities e ON e.account_id = o.id AND e.kind = 'email'
     LEFT JOIN agent_local_login_identities n ON n.account_id = o.id AND n.kind = 'login_name'
     LEFT JOIN agent_local_login_identities p ON p.account_id = o.id AND p.kind = 'phone'
+    LEFT JOIN agent_local_login_identities v ON v.account_id = o.id AND v.kind = 'provider'
     WHERE o.id <> asked.id AND {_same_name("o.user_name")} = asked.name
     ORDER BY o.is_admin DESC, o.created_at, o.id
     LIMIT $2
@@ -582,7 +585,12 @@ class PostgresLocalAccountRepository(
         for row in rows:
             entry = found.setdefault(row["account_id"], {"total": row["total"], "accounts": []})
             entry["accounts"].append(
-                {"id": row["id"], "label": row["label"], "is_admin": row["is_admin"]}
+                {
+                    "id": row["id"],
+                    "label": row["label"],
+                    "provider_email": row["provider_email"],
+                    "is_admin": row["is_admin"],
+                }
             )
         return found
 

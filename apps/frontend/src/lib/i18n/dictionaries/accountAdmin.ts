@@ -83,6 +83,7 @@ export const accountAdminEn = english({
   'adminAccounts.fact.email': 'Email',
   'adminAccounts.fact.username': 'Username',
   'adminAccounts.fact.phone': 'Phone',
+  'adminAccounts.viaProvider': '{email} (via sign-in provider)',
   'adminAccounts.fact.providerEmail': 'Email from sign-in provider',
   'adminAccounts.fact.verification': 'Verification',
   'adminAccounts.fact.accountId': 'Account ID',

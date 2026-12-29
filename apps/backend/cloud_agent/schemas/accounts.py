@@ -356,6 +356,8 @@ class SameNameAccount(BaseModel):
 
     id: str
     label: str = Field(description="How it signs in: its email, else login name or phone, else id.")
+    #: The verified email its sign-in provider named; not proven here.
+    provider_email: str | None = None
     is_admin: bool
 
 

@@ -145,7 +145,7 @@ class AccountRecord:
     email_proven: bool = False
     #: ``<issuer> <subject>`` of the linked identity provider account.
     provider_key: str | None = None
-    #: The verified email the provider named at the last sign-in through the link. Shown to
+    #: The verified email the provider named at the last successful sign-in. Shown to
     #: administrators; it proves nothing here, and nothing is matched by it.
     provider_email: str | None = None
     #: ``None`` applies the deployment's cap; ``0`` is no limit.
@@ -155,6 +155,13 @@ class AccountRecord:
     def label(self) -> str:
         """The name the account signs in with: its email, else login name, else phone."""
         return self.email or self.login_name or self.phone or self.id
+
+    @property
+    def admin_label(self) -> str:
+        """:attr:`label` for administrators, who read the provider's email, marked, not an id."""
+        if self.label == self.id and self.provider_email:
+            return f"{self.provider_email} (via sign-in provider)"
+        return self.label
 
 
 @dataclass(frozen=True)

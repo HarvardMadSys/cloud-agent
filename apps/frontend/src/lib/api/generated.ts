@@ -5101,6 +5101,7 @@ export interface ApiSchemas {
     is_admin: boolean;
     /** How it signs in: its email, else login name or phone, else id. */
     label: string;
+    provider_email?: string | null;
   };
   /** The other accounts that have an application's name, compared without case. */
   SameNameAccounts: {
