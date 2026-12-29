@@ -21,6 +21,7 @@ export function pool(over: Partial<AgentRunnerHostPool> = {}): AgentRunnerHostPo
     execution_profile: 'untrusted-kata-v1',
     observed_at: '2026-10-08T00:00:00Z',
     host_settings: {},
+    host_settings_revision: 0,
     host_setting_definitions: [],
     ...over,
   };

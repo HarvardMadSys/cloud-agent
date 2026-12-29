@@ -82,6 +82,7 @@ function emptyProvider(provider: AgentIntegrationProvider): AgentIntegrationProv
     error: null,
     error_code: null,
     repositories_reading: false,
+    withheld: [],
     load_status: 'unconfigured',
   };
 }
@@ -148,6 +149,47 @@ function connectedDescription(
   ]
     .filter(Boolean)
     .join(' · ');
+}
+
+const WITHHELD: Record<AgentIntegrationProviderApi['withheld'][number]['reason'], TranslationKey> =
+  {
+    single_sign_on: 'integrations.withheld.singleSignOn',
+    ip_allow_list: 'integrations.withheld.ipAllowList',
+    app_suspended: 'integrations.withheld.appSuspended',
+  };
+
+/** Why repositories are missing although GitHub answered, and what the user can do. */
+function withheldDetails(
+  integration: AgentIntegrationProviderApi,
+  linksOld: boolean,
+  t: Translator,
+) {
+  const { withheld } = integration;
+  if (!withheld?.length) return undefined;
+  const signsOn = withheld.some(({ reason }) => reason === 'single_sign_on');
+  return (
+    <div className="space-y-3 border-t border-border/60 pt-3 text-[13px] leading-5">
+      {withheld.map(({ organization, reason, sign_on_url: signOnUrl }) => (
+        <div key={organization ?? ''} className="flex flex-wrap items-center gap-x-3 gap-y-2">
+          <p className="min-w-0 flex-1 basis-64 break-words text-secondary">
+            {organization
+              ? t(WITHHELD[reason], { organization })
+              : t('integrations.withheld.unnamed')}
+          </p>
+          {organization && signOnUrl ? (
+            <a href={signOnUrl} target="_blank" rel="noreferrer" className={ACTION}>
+              {t('integrations.withheld.signIn', { organization })}
+            </a>
+          ) : null}
+        </div>
+      ))}
+      {signsOn && integration.connect_url && !linksOld ? (
+        <a href={integration.connect_url} className={ACTION}>
+          {t('integrations.reauthorize', { name: PROVIDER_COPY[integration.provider].name })}
+        </a>
+      ) : null}
+    </div>
+  );
 }
 
 function disconnectedAction(integration: AgentIntegrationProviderApi, t: Translator) {
@@ -495,7 +537,9 @@ export function IntegrationsView({
                       }
                       onCancel={() => setConfirming(null)}
                     />
-                  ) : undefined
+                  ) : (
+                    withheldDetails(integration, linksOld, t)
+                  )
                 }
               >
                 {linksOld && error ? null : loading || linksOld ? (

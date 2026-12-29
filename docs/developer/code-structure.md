@@ -252,7 +252,7 @@ Import each model from the module that owns it, such as
 | `accounts`, `user_profile`, `model_preferences`, `notification_state` | Accounts, the waiting list and their administration; an owner's display profile, last-used model, and notification cursors |
 | `admin_overview`, `admin_security_checks`, `admin_observability`, `admin_conversations`, `admin_database`, `admin_tokens` | The admin Overview, the security checks, stored observations, conversation metadata, the database browser, and named admin tokens |
 | `admin_sandboxes`, `admin_sandbox_inventory` | Admin sandbox inventory and controls, and the inventory's synchronization |
-| `compute`, `operator_models` | Servers and provider accounts, and the models a deployment provides |
+| `compute`, `operator_models`, `model_connections` | Servers and provider accounts, the models a deployment provides, and what a check found of a connection's model |
 | `prompt_rewrite` | Draft rewriting |
 | `weather` | The weather the mascot shows |
 | `archive_settings`, `archive_requests`, `audit`, `config` | Archive settings, the archive requests the control plane signs for hosts, admin audit, and advertised configuration |

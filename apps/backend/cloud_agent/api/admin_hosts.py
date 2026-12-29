@@ -7,7 +7,7 @@ claimable only on its owning host.
 
 from __future__ import annotations
 
-from typing import TYPE_CHECKING, Any, Protocol, TypeVar
+from typing import TYPE_CHECKING, Any, TypeVar
 
 from fastapi import Depends, HTTPException, Query, Request
 
@@ -43,6 +43,7 @@ from cloud_agent.schemas.capacity_protocol import (
     history_point_grid,
 )
 from cloud_agent.schemas.hosts import IssueHostEnrollTokenRequest, IssueHostEnrollTokenResponse
+from cloud_agent.storage.assembly import Storage  # noqa: TC001 — FastAPI resolves _PoolChange's.
 from cloud_agent_shared.sandbox_archive_settings import (
     SandboxArchivePolicy,
     SandboxArchivePolicyError,
@@ -52,19 +53,7 @@ from cloud_agent_shared.sandbox_archive_settings import (
 if TYPE_CHECKING:
     from collections.abc import Awaitable
 
-    from cloud_agent.ports import (
-        AuditRepository,
-        HostCapacityRepository,
-        HostPoolRepository,
-    )
-
-
-class _AdminHostsStorage(Protocol):
-    """The capabilities this module's handlers reach the store for."""
-
-    audit: AuditRepository
-    host_capacity: HostCapacityRepository
-    host_pool: HostPoolRepository
+    from cloud_agent.ports import HostPoolRepository
 
 
 router = admin_router("/admin")
@@ -89,7 +78,7 @@ class _PoolChange:
         self,
         request: Request,
         actor: str = Depends(verify_admin_access),
-        store: _AdminHostsStorage | None = Depends(get_storage),
+        store: Storage | None = Depends(get_storage),
     ) -> None:
         self._request = request
         self._store = store
@@ -114,7 +103,7 @@ class _PoolChange:
 
 @router.get("/agent/runner-hosts", response_model=ListAgentRunnerHostsResponse)
 async def list_agent_runner_hosts(
-    store: _AdminHostsStorage | None = Depends(get_storage),
+    store: Storage | None = Depends(get_storage),
 ) -> ListAgentRunnerHostsResponse:
     """List every machine in the agent runner pool, and the pinned one."""
     return await pool_snapshot(require_store(store).host_pool)
@@ -168,7 +157,7 @@ async def set_agent_host_settings(
 
 @router.get("/agent/sandbox-archive-settings", response_model=SandboxArchiveSettingsResponse)
 async def get_sandbox_archive_settings(
-    store: _AdminHostsStorage | None = Depends(get_storage),
+    store: Storage | None = Depends(get_storage),
 ) -> SandboxArchiveSettingsResponse:
     """Read the one database-backed archive policy shared by every host."""
     values = await require_store(store).host_pool.sandbox_archive_settings()
@@ -377,7 +366,7 @@ async def get_agent_runner_host_capacity_history(
         alias="range",
         description="How far back to read: 1h, 6h or 24h.",
     ),
-    store: _AdminHostsStorage | None = Depends(get_storage),
+    store: Storage | None = Depends(get_storage),
 ) -> AgentHostCapacityHistoryResponse:
     """Read one host's stored CPU and memory history, of its current epoch only.
 

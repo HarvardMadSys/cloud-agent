@@ -50,6 +50,7 @@ test.beforeEach(async ({ page }) => {
             capabilities: [],
             accounts: [],
             repositories: [],
+            withheld: [],
             load_status: 'ready',
           },
         ],

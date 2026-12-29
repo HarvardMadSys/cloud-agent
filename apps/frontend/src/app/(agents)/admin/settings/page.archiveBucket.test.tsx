@@ -83,6 +83,7 @@ async function editArchives(advanced = false) {
 }
 
 const POOL: AgentRunnerHostPool = {
+  host_settings_revision: 0,
   hosts: [],
   active_host: null,
   runtime_versions: {},

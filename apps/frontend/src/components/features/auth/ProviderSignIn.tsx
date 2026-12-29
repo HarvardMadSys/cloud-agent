@@ -4,6 +4,7 @@
 // agreement the server records.
 import Link from 'next/link';
 import { useT } from '@/components/providers/LocaleProvider';
+import { Button } from '@/components/ui/Button';
 import { startProviderSignIn, type SignInProvider } from '@/lib/api/accounts';
 import { failure, say, type TranslationKey } from '@/lib/i18n/translate';
 import { leaving, useAction } from '@/lib/useAction';
@@ -111,14 +112,9 @@ export function ProviderSignInAgain({ name }: { name: string }) {
   const { busy, error, start } = useProviderSignInStart(name, 'again');
   return (
     <div className="space-y-2">
-      <button
-        type="button"
-        className="ui-button ui-button-secondary ui-button-held"
-        aria-disabled={busy}
-        onClick={() => void start(window.location.pathname)}
-      >
+      <Button held={busy} onClick={() => void start(window.location.pathname)}>
         {t(busy ? 'providerSignIn.leaving' : 'providerSignIn.signInAgain', { name })}
-      </button>
+      </Button>
       {error && <AccountNotice error>{error}</AccountNotice>}
     </div>
   );

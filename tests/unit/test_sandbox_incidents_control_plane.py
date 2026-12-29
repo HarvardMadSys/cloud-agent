@@ -41,6 +41,7 @@ class Store:
     def __init__(
         self, *, fail: bool = False, untold: dict | None = None, unsaved: str | None = None
     ) -> None:
+        self.sandbox_incidents = self
         self.fail = fail
         self.untold = untold
         #: The kind that says the sandbox's last stop left no copy of it.

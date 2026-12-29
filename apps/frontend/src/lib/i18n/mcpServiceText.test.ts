@@ -13,7 +13,7 @@ const presets = python('api/mcp_connections.py') + python('mcp/sandbox_servers.p
 const service = [
   presets,
   ...['api/mcp_authorization.py', 'api/mcp_oauth_callback_checks.py'].map(python),
-  ...['mcp/oauth_authorization.py', 'mcp/config_import.py'].map(python),
+  ...['mcp/oauth_authorization.py', 'mcp/config_import.py', 'mcp/server_words.py'].map(python),
   ...['client id', 'client id and secret'].map((credentials) =>
     python('mcp/oauth.py').replace('{credentials}', credentials),
   ),

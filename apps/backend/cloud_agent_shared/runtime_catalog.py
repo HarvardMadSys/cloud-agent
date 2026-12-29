@@ -21,6 +21,8 @@ ModelProtocol = Literal["chat_completions", "responses", "anthropic_messages"]
 #: What can enter, leave or change a conversation's context, and how much of it a CLI records.
 ContextEventKind = Literal["injection", "compaction", "prune", "model_switch", "mode"]
 ContextEventSupport = Literal["reported", "partly_reported", "not_reported"]
+#: How a command that ran in the background ended.
+CommandEnd = Literal["completed", "failed", "stopped"]
 
 
 @dataclass(frozen=True)
@@ -56,6 +58,35 @@ class PluginSupport:
 
     name_pattern: str
     marketplace: bool = False
+
+
+@dataclass(frozen=True)
+class ExitCodeLine:
+    """Where the text of a failed command's result states its exit code: at its start or its end.
+
+    ``pattern`` holds the code in its first group and fits the text as it is stored.
+    """
+
+    pattern: str
+    at_end: bool = False
+
+
+@dataclass(frozen=True)
+class BackgroundCommands:
+    """How a CLI tells the end of a command that goes on after the result of its call.
+
+    ``read_tools`` and ``stop_tools`` are the lower-cased names of the tools that read such a
+    command and stop it; an error of theirs is not the command's. ``ends`` says what each
+    status means that the CLI gives a command that is over.
+    """
+
+    read_tools: tuple[str, ...]
+    stop_tools: tuple[str, ...]
+    ends: Mapping[str, CommandEnd] = field(hash=False)
+
+    def __post_init__(self) -> None:
+        """Make the mapping read-only, since every request shares it."""
+        object.__setattr__(self, "ends", MappingProxyType(dict(self.ends)))
 
 
 @dataclass(frozen=True)
@@ -102,6 +133,10 @@ class RuntimeDefinition:
     #: The lower-cased names under which it records a command. With none, the platform
     #: recognizes no command of it.
     command_tools: tuple[str, ...] = ()
+    #: Where it states a failed command's exit code, if only the text of the result does.
+    exit_code_line: ExitCodeLine | None = None
+    #: How it tells the end of a command in the background, if it records that.
+    background_commands: BackgroundCommands | None = None
     #: How much of each kind of context event its records show, and why no more. A kind that is
     #: left out gives no row on the Context page, so name all of them; with none at all, every
     #: kind is shown as unknown. The web app words the reasons (``contextEventsPresent.ts``) and
@@ -159,6 +194,17 @@ CLAUDE_CODE = RuntimeDefinition(
     reports_goals=True,
     keeps_notes=True,
     command_tools=("bash",),
+    exit_code_line=ExitCodeLine(r"Exit code (\d{1,9})(?:\n|$)"),
+    background_commands=BackgroundCommands(
+        read_tools=("bashoutput", "taskoutput"),
+        stop_tools=("taskstop", "killshell", "killbash"),
+        ends={
+            "completed": "completed",
+            "failed": "failed",
+            "stopped": "stopped",
+            "killed": "stopped",
+        },
+    ),
     context_events={
         "injection": ("partly_reported", "since_this_release"),
         "compaction": ("reported", None),
@@ -209,6 +255,12 @@ PI = RuntimeDefinition(
     plugins=_NPM_PLUGINS,
     reports_goals=True,
     command_tools=("bash",),
+    # The text is stored in a JSON list. Only a short result still has its last line there, so the
+    # host records the code of a long one.
+    exit_code_line=ExitCodeLine(
+        r'Command exited with code (\d{1,9})(?:"\}\])?$',
+        at_end=True,
+    ),
     context_events={
         "injection": ("partly_reported", "since_this_release"),
         "compaction": ("reported", None),

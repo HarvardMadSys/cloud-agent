@@ -18,10 +18,11 @@ import { accountMail } from '../../reads/users';
 import { AdminRequired } from '../../shared';
 import { useAdminRead } from '../../useAdminRead';
 import { useQueryFilters } from '../../useQueryFilters';
+import { ListedTime } from '../ListedTime';
 import { useUsersListWords } from '../listWords';
 import { OffsetPager } from '../OffsetPager';
 import { useUsersTabs } from '../UsersTabs';
-import { audience, ListedTime, MailState, timeOf } from './describe';
+import { audience, MailState, timeOf } from './describe';
 
 /** Where the page of the list starts, which the address keeps. */
 function offsetFromQuery(query: string): number {
@@ -39,7 +40,7 @@ function columnsOf(t: Translator, locale: Locale): ListColumn<MailEntry>[] {
       label: t('adminAccounts.mail.subject'),
       cell: (entry) => (
         <>
-          <RowName href={`/admin/users/announcements/${encodeURIComponent(entry.id)}`}>
+          <RowName reach href={`/admin/users/announcements/${encodeURIComponent(entry.id)}`}>
             {entry.subject}
           </RowName>
           <span className={`mt-1 ${PHONE_LINE}`}>

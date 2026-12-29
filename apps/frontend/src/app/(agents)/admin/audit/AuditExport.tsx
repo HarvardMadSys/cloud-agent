@@ -54,11 +54,14 @@ function ExportStatus({ state }: { state: ExportState }) {
  */
 export function AuditHead({
   query,
+  since,
   definitions,
   servers,
 }: {
   /** The filters, as the address has them. Another query ends what an export has to say. */
   query: string;
+  /** Where the period of the rows on screen begins, once there are any. */
+  since: string | null | undefined;
   definitions: HostSettingDefinition[];
   servers: Map<string, ServerName>;
 }) {
@@ -76,7 +79,8 @@ export function AuditHead({
     request.current = controller;
     setState({ kind: 'reading', read: 0 });
     try {
-      const rowsAsked = auditQuery(auditFiltersFromQuery(query));
+      const filters = auditQuery(auditFiltersFromQuery(query));
+      const rowsAsked = since === undefined ? filters : { ...filters, since };
       const collected = await collectAuditRows(rowsAsked, controller.signal, (read) => {
         if (!controller.signal.aborted) setState({ kind: 'reading', read });
       });

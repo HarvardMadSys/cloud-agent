@@ -1072,6 +1072,18 @@ resource report of an updated host, so the turns that end in between keep no
 tool calls' times or resources and no processes. The turns themselves are not
 affected.
 
+### Server settings and compute defaults get a revision
+
+`0196_configuration_revisions` adds `host_settings_revision` and
+`compute_defaults_revision` on `agent_runner_policy` and `settings_revision` on
+`agent_runner_hosts`, 0 for every row. The revision changes only the catalog and
+waits at most five seconds for each table's lock. The control plane being replaced
+serves on it, and what it saves meanwhile raises none of the three. On each of its
+database connections, the first claim of an environment test or prebuild after the
+migration can fail once with `InvalidCachedStatementError`, and so can the step that
+binds a new compute server to its node. The server asks again, and the step is
+tried again from there. The downgrade drops the columns.
+
 ### Sign-ups through the sign-in provider have their own limits
 
 New accounts made through the sign-in provider no longer count against the limits

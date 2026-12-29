@@ -5,6 +5,7 @@
 import { useCallback, useEffect, useState } from 'react';
 import { FormField } from '@/components/ui/FormField';
 import { useT } from '@/components/providers/LocaleProvider';
+import { Button } from '@/components/ui/Button';
 import { sendPhoneCode, type PhonePurpose } from '@/lib/api/accounts';
 import { useAction } from '@/lib/useAction';
 import { TurnstileWidget } from './TurnstileWidget';
@@ -109,21 +110,18 @@ export function PhoneCodeFields({
             />
           </FormField>
         </div>
-        <button
-          type="button"
-          className="ui-button ui-button-secondary ui-button-held shrink-0"
+        <Button
+          className="shrink-0"
           disabled={!waiting && (!(fixedPhone ?? phone).trim() || (needsToken && !token))}
-          aria-disabled={waiting}
-          onClick={() => {
-            if (!waiting) void run(send);
-          }}
+          held={waiting}
+          onClick={() => void run(send)}
         >
           {wait > 0
             ? t('phone.resendIn', { seconds: wait })
             : sent
               ? t('phone.resend')
               : t('phone.send')}
-        </button>
+        </Button>
       </div>
       {sent && <p className="text-xs text-secondary">{t('phone.sentHint')}</p>}
     </>

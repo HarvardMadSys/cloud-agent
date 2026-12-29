@@ -40,7 +40,12 @@ import {
   type AuditFilters,
 } from './filters';
 
-type AuditPage = AdminAuditLogResponse & { next_cursor: number | null; read_at: number };
+type AuditPage = AdminAuditLogResponse & {
+  /** Where the period begins, for every page of the list. */
+  since: string | null | undefined;
+  next_cursor: number | null;
+  read_at: number;
+};
 
 const merge = (previous: AuditPage, next: AuditPage): AuditPage => ({
   ...next,
@@ -58,6 +63,7 @@ function useSettingDefinitions(onDenied: () => void): HostSettingDefinition[] {
 }
 
 const openEntry = ({ entry }: AuditFilters) => (entry === null ? null : String(entry));
+const about = ({ user, object }: AuditFilters) => user ?? object?.id ?? null;
 const entryKey = (entry: AdminAuditLogEntry) => String(entry.id);
 const views = VIEWS.map(({ key, label }) => ({ value: key ?? 'all', label }));
 
@@ -67,6 +73,7 @@ export default function AdminAuditLogPage() {
     auditFiltersFromQuery,
     queryFromAuditFilters,
     openEntry,
+    about,
   );
   const change = useCallback(
     (next: Partial<AuditFilters>) => setFilters((current) => ({ ...current, ...next })),
@@ -82,9 +89,9 @@ export default function AdminAuditLogPage() {
   const query = useMemo(() => auditQuery(auditFiltersFromQuery(queryKey)), [queryKey]);
   const list = useCursorPages<AuditPage>({
     first: useAdminView(auditLog, queryKey),
-    next: async (before, _last, signal) => {
-      const next = await listAdminAuditLog({ ...query, before }, signal);
-      return { ...next, next_cursor: next.next_before, read_at: Date.now() };
+    next: async (before, { since }, signal) => {
+      const next = await listAdminAuditLog({ ...query, since, before }, signal);
+      return { ...next, since, next_cursor: next.next_before, read_at: Date.now() };
     },
     merge,
     onDenied,
@@ -112,7 +119,7 @@ export default function AdminAuditLogPage() {
   const clear = () => setFilters(NO_FILTERS);
   return (
     <AdminPage section="audit">
-      <AuditHead query={queryKey} definitions={definitions} servers={servers} />
+      <AuditHead query={queryKey} since={page?.since} definitions={definitions} servers={servers} />
       {failures && failures.count > 0 && <WriteFailures failures={failures} />}
       {page && list.error !== null && (
         <ListStale

@@ -41,7 +41,6 @@ const ALLOWED: Record<string, string[]> = {
   'the outcome goes back to the part that asked, which shows it': [
     'app/(agents)/admin/settings/ReviewedEditing.tsx',
     'app/(agents)/admin/settings/page.tsx',
-    'components/features/agents/composer/usePendingMessages.ts',
   ],
   'several rows may be out at once': ['components/features/agents/sidebar/conversationActions.ts'],
   'its failure takes the place of the one the page read with': [

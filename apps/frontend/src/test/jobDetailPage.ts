@@ -40,6 +40,7 @@ vi.mock('@/lib/api/agents', async (importOriginal) => ({
   getAgentJobThread: vi.fn(),
   listAllAgentThreadEvents: vi.fn(),
   listAgentConversations: vi.fn(),
+  listSideChats: vi.fn(async () => []),
   streamAgentJob: vi.fn(async () => undefined),
   getAgentConfig: vi.fn(async () => pageConfig()),
   getAgentJob: vi.fn(offline),

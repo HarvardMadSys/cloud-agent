@@ -69,6 +69,7 @@ class FakeHostStore(AllCapabilities):
     def seed(self, host: str, *, active: bool = False, seen_minutes_ago: float = 0.0) -> None:
         seen = datetime.now(UTC) - timedelta(minutes=seen_minutes_ago)
         self.rows[host] = {
+            "settings_revision": 0,
             "host": host,
             "first_seen_at": seen,
             "last_seen_at": seen,
@@ -144,8 +145,8 @@ class FakeHostStore(AllCapabilities):
         self.recorded.append(("slots", actor_id, admin_ip))
         return "ok"
 
-    async def host_settings(self) -> dict[str, Any]:
-        return dict(self.global_settings)
+    async def host_settings(self) -> tuple[int, dict[str, Any]]:
+        return 7, dict(self.global_settings)
 
     async def set_host_settings(
         self, *, changes: dict[str, int | None], actor_id: str, admin_ip: str
@@ -848,7 +849,7 @@ async def test_a_value_no_host_could_apply_is_not_shown_as_set(admin_client):
 
     body = (await client.get("/admin/agent/runner-hosts", headers=ADMIN)).json()
 
-    assert body["host_settings"] == {"agent_timeout_s": 900}
+    assert (body["host_settings_revision"], body["host_settings"]) == (7, {"agent_timeout_s": 900})
     assert body["hosts"][0]["settings_desired"] == {}
 
 

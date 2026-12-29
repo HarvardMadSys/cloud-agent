@@ -19,7 +19,7 @@ from cloud_agent.domain.execution import (
 
 CLAIMS = "repositories/attempt_commands/claims.py"
 LIFECYCLE = "repositories/attempt_commands/lifecycle.py"
-REAPER = "repositories/attempt_commands/reaper.py"
+LEDGER = "_sql/turn_ledger.py"
 TERMINAL = frozenset(TERMINAL_STATES)
 #: The reaper's job writes test no state; it skips a terminal job first.
 UNFINISHED = frozenset({QUEUED, RUNNING})
@@ -38,15 +38,15 @@ SITES = (
     # The claim selects a claimable, that is queued, turn.
     (CLAIMS, "_start_attempt", {QUEUED}, {RUNNING}),
     # ``WHERE ... state = 'running'``: back to the queue, or cancelled.
-    (CLAIMS, "release_claim", {RUNNING}, {QUEUED, CANCELLED}),
-    # Every caller passes ``from_states=(RUNNING,)``; the worker's finish
-    # refuses a state that is not terminal, and the others fail the turn.
-    (LIFECYCLE, "_transition_job", {RUNNING}, TERMINAL),
+    (LEDGER, "_hand_back", {RUNNING}, {QUEUED, CANCELLED}),
+    # Every caller of ``transition`` passes ``from_states=(RUNNING,)``, and it
+    # refuses a state that is not terminal.
+    (LEDGER, "_write_finished_turn", {RUNNING}, TERMINAL),
     # The reaper: one statement for every end -- an indeterminate or
     # settled-but-unfinished turn, a restore out of attempts, a cancel, a
     # spent budget -- and one for a retry.
-    (REAPER, "_write_outcome", UNFINISHED, {CANCELLED, FAILED}),
-    (REAPER, "_write_outcome", UNFINISHED, {QUEUED}),
+    (LEDGER, "_write_outcome", UNFINISHED, {CANCELLED, FAILED}),
+    (LEDGER, "_write_outcome", UNFINISHED, {QUEUED}),
 )
 
 #: The statements that create a turn: ``(module, anchor, the states it may
