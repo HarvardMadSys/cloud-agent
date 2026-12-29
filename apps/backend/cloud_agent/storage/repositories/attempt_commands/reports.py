@@ -9,9 +9,8 @@ from cloud_agent.domain.execution import ReportedEvent
 from cloud_agent.ports.attempt_commands import AppendedEvents, AttemptCommands
 from cloud_agent.ports.change_wakes import OwnerChange
 from cloud_agent.storage._sql.event_batches import append_attempt_events
-from cloud_agent.storage._sql.events import mirrors_answer
+from cloud_agent.storage._sql.events import carries_model_usage, mirrors_answer
 from cloud_agent.storage._sql.fences import leased_attempt_sql, lock_live_attempt
-from cloud_agent.storage._sql.ledger import carries_model_usage
 from cloud_agent.storage._sql.rows import load_json
 from cloud_agent.storage._sql.trajectory_events import record_member_window, record_resources
 from cloud_agent.storage.deadlocks import retry_deadlock_victim

@@ -13,6 +13,7 @@ import AdminSandboxesPage from './page';
 vi.mock('next/navigation', async (importOriginal) => ({
   ...(await importOriginal<typeof import('next/navigation')>()),
   useSearchParams: () => new URLSearchParams(window.location.search),
+  useRouter: () => ({ push: vi.fn() }),
 }));
 vi.mock('@/lib/api/adminSettings', () => ({
   getAgentAdminSettings: async () => ({

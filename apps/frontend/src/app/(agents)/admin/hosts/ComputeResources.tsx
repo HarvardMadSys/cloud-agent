@@ -1,18 +1,18 @@
 'use client';
 
-import { useState, type ReactNode } from 'react';
+import Link from 'next/link';
+import { useRef, useState, type ReactNode } from 'react';
 
 import type { AgentRunnerHost, AgentRunnerHostPool } from '@/lib/api/admin';
-import type { ComputeCatalog, ComputeServerSnapshot } from '@/lib/api/compute';
+import type { ComputeServerSnapshot } from '@/lib/api/compute';
 import { useDrawn } from '@/components/ui/BelowRead';
 import { Button } from '@/components/ui/Button';
 import { ErrorText } from '@/components/ui/ErrorText';
 
-import { PAGE_STACK } from '../console';
-import AddComputeServer from './AddComputeServer';
-import { Panel } from './compute-ui';
+import { LINK_REACH, Notice, PAGE_STACK } from '../console';
+import { ADD_SERVER_HREF } from '../serverName';
+import { TEXT_LINK } from './compute-ui';
 import ComputeServerList, { type ComputeServerGroup } from './ComputeServerList';
-import { addServerBlocked, NO_SECRET_STORE } from './InventoryActions';
 import InventoryUnread from './InventoryUnread';
 import { OperationsDrawer } from './OperationsDrawer';
 import { removedServers } from './removedServers';
@@ -23,12 +23,7 @@ import { isActive, useServerInventory } from './useServerInventory';
 
 const NO_HOSTS: AgentRunnerHost[] = [];
 
-function SecretStoreNotice({ catalog, drawn }: { catalog: ComputeCatalog | null; drawn: boolean }) {
-  if (!drawn || !catalog || catalog.secret_store_configured) return null;
-  return <p className="text-sm text-status-warning">{NO_SECRET_STORE}</p>;
-}
-
-/** The list of servers, with Add server and the operations. Each server has a page of its own. */
+/** The list of servers, with the operations and those removed. Each server has its own page. */
 export default function ComputeResources({
   onHostsChanged,
   onInventory,
@@ -41,6 +36,8 @@ export default function ComputeResources({
   onPool,
   hostsPending = false,
   loadOf,
+  showOperations = false,
+  onOperationsClosed,
 }: {
   onHostsChanged: () => void;
   onInventory?: (inventory: ComputeServerSnapshot) => void;
@@ -58,11 +55,17 @@ export default function ComputeResources({
   /** The page has yet to read the hosts that `serverGroups` and `loadOf` tell of. */
   hostsPending?: boolean;
   loadOf?: (hosts: string[]) => ServerLoad | null;
+  /** Opens with the operations over the list, as after a server was added. */
+  showOperations?: boolean;
+  onOperationsClosed?: () => void;
 }) {
   const inventory = useServerInventory({ onHostsChanged, onInventory });
   const { catalog, providersFailed, serversFailed } = inventory;
-  const [open, setOpen] = useState<'add' | 'operations' | 'removed' | null>(null);
+  const [open, setOpen] = useState<'operations' | 'removed' | null>(
+    showOperations ? 'operations' : null,
+  );
   const close = () => setOpen(null);
+  const operationsButton = useRef<HTMLButtonElement>(null);
   const removed = removedServers(inventory.allocations, hosts, catalog);
 
   // The list is drawn once, when its rows, their figures and the controls over it are all known.
@@ -84,12 +87,18 @@ export default function ComputeResources({
       <ServersHead
         header={header}
         active={inventory.visibleOperations.filter(isActive).length}
-        blocked={addServerBlocked(catalog, providersFailed)}
+        operationsButton={operationsButton}
         onActivity={() => setOpen('operations')}
-        onAdd={() => setOpen('add')}
       />
       {banners}
-      <SecretStoreNotice catalog={catalog} drawn={drawn} />
+      {catalog?.secret_store_configured === false && (
+        <Notice warning>
+          No server can be added before the server credential key is set.{' '}
+          <Link href={ADD_SERVER_HREF} className={`${TEXT_LINK} ${LINK_REACH}`}>
+            Create the server credential key
+          </Link>
+        </Notice>
+      )}
       <InventoryUnread inventory={inventory} />
       <ComputeServerList
         loading={!drawn}
@@ -110,7 +119,16 @@ export default function ComputeResources({
         placement={placementControl}
         loadOf={loadOf}
       />
-      {open === 'operations' && <OperationsDrawer inventory={inventory} onClose={close} />}
+      {open === 'operations' && (
+        <OperationsDrawer
+          inventory={inventory}
+          returnFocus={operationsButton}
+          onClose={() => {
+            close();
+            onOperationsClosed?.();
+          }}
+        />
+      )}
       {open === 'removed' && (
         <RemovedServersDrawer
           servers={removed}
@@ -118,19 +136,6 @@ export default function ComputeResources({
           onForgotten={() => void inventory.refresh()}
           onClose={close}
         />
-      )}
-      {open === 'add' && catalog && (
-        <Panel title="Add server" onClose={close}>
-          <AddComputeServer
-            catalog={catalog}
-            connections={inventory.connections}
-            onOperation={(operation, submitted) => {
-              inventory.keepOperation(operation);
-              // The new server is the first entry.
-              if (submitted) setOpen('operations');
-            }}
-          />
-        </Panel>
       )}
     </section>
   );

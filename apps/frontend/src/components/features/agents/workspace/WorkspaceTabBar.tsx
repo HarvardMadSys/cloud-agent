@@ -41,7 +41,7 @@ function FullScreenButton({ fullScreen, onToggle }: { fullScreen: boolean; onTog
 
 type FixedTab = 'git' | 'terminal' | 'files' | 'environment';
 
-const TAB_GLYPHS: Record<'git' | 'environment', string[]> = {
+export const TAB_GLYPHS: Record<'git' | 'environment', string[]> = {
   git: [
     'M6 3.5v11',
     'M6 20.5a2.5 2.5 0 1 0 0-5 2.5 2.5 0 0 0 0 5Z',

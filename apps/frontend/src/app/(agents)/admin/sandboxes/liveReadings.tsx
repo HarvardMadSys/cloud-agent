@@ -20,7 +20,7 @@ export function serverNow(observation: SandboxObservation, nowMs: number): numbe
 }
 
 /** `42m`, `3h`, `12d`: an age in one unit, for a narrow column. */
-const shortAge = (seconds: number) => formatAge(seconds).replace(' ago', '');
+export const shortAge = (seconds: number) => formatAge(seconds).replace(' ago', '');
 
 /** How long the server of a sandbox has said nothing; null while it answers. */
 export function silentFor(observation: SandboxObservation, nowMs: number): number | null {
@@ -33,18 +33,17 @@ export function silentFor(observation: SandboxObservation, nowMs: number): numbe
 
 /** Once the server has stopped answering: under its name, or `apart` from it on a phone. */
 export function SilentServer({
-  observation,
+  observation: { sandbox },
+  silent,
   apart = false,
 }: {
   observation: SandboxObservation;
+  /** What `useSilentHosts` says of each host. */
+  silent: ReadonlyMap<string, string>;
   apart?: boolean;
 }) {
-  const line = useLiveClock((nowMs) => {
-    const silent = silentFor(observation, nowMs);
-    if (silent === null) return null;
-    const word = apart ? 'Server silent' : 'Silent';
-    return Number.isFinite(silent) ? `${word} ${shortAge(silent / 1000)}` : word;
-  });
+  const said = sandbox.deletion_state === 'deleted' ? undefined : silent.get(sandbox.host);
+  const line = said && (apart ? `Server ${said.toLowerCase()}` : said);
   return line ? <RowLine className="!text-status-warning">{line}</RowLine> : null;
 }
 

@@ -19,7 +19,6 @@
     },
     {
       "files": [
-        "src/app/(agents)/admin/hosts/CapacityChart.tsx",
         "src/components/features/agents/composer/PendingMessageQueue.tsx",
         "src/components/features/agents/environment/WorkspaceEnvironment.tsx",
         "src/components/features/settings/ProfileSettings.tsx",
@@ -106,10 +105,6 @@
         "src/components/features/agents/mcp/McpConnectionsSection.tsx"
       ],
       "rules": { "complexity": ["error", 32] }
-    },
-    {
-      "files": ["src/app/(agents)/admin/hosts/AddComputeServer.tsx"],
-      "rules": { "complexity": ["error", 33] }
     },
     {
       "files": ["src/components/features/agents/conversation/useSideChatSession.ts"],

@@ -1,0 +1,171 @@
+/*
+ * The map of the running sandboxes: a cell for each, in a block for each server. Crimson is a turn
+ * that runs now and nothing else. The columns are those of the cards on the Servers page.
+ */
+/*
+ * As tall as two rows of servers with a line of cells each, and the key under them, whatever the
+ * servers turn out to be, so that the list under the map does not move when they are read.
+ */
+.map {
+  container-type: inline-size;
+  min-height: 10rem;
+}
+
+@media (pointer: coarse) {
+  .map {
+    min-height: 11rem;
+  }
+}
+
+/* Two rows in one column as well. */
+.outlined > :nth-child(n + 3) {
+  display: none;
+}
+
+.blocks {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 1.25rem 1rem;
+}
+
+@container (width >= 42rem) {
+  .blocks {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .outlined > :nth-child(n + 3) {
+    display: block;
+  }
+}
+
+@container (width >= 63.5rem) {
+  .blocks {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+}
+
+@container (width >= 85rem) {
+  .blocks {
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+  }
+}
+
+/* An incident goes with any of the kinds before it in the key. */
+@container (width >= 42rem) {
+  .apart {
+    margin-left: 0.75rem;
+  }
+}
+
+/* A cell is 24px to press and 20px to see. */
+.cells {
+  display: flex;
+  flex-wrap: wrap;
+  margin: -2px;
+}
+
+.cell {
+  display: block;
+  width: 24px;
+  height: 24px;
+  padding: 2px;
+}
+
+.mark {
+  display: grid;
+  width: 20px;
+  height: 20px;
+  place-items: center;
+  border-radius: 4px;
+  background-color: rgb(var(--ui-border-strong));
+  transition: background-color var(--ui-duration-fast) var(--ui-ease);
+}
+
+.mark[data-kind='executing'] {
+  background-color: rgb(var(--ui-accent));
+}
+
+.mark[data-kind='busy'] {
+  background-color: rgb(var(--ui-foreground));
+}
+
+.mark[data-kind='silent'] {
+  background-color: transparent;
+  box-shadow: inset 0 0 0 1.5px rgb(var(--ui-border-strong));
+}
+
+.incident {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background-color: #d97706;
+  box-shadow: 0 0 0 2px rgb(var(--ui-surface));
+}
+
+:global(.dark) .incident,
+:global(.dark) .swatch[data-kind='incident'] {
+  background-color: rgb(var(--ui-status-warning));
+}
+
+/* One that the filters leave out stays where it is, in the grey of a line. */
+.cell[data-off] .mark {
+  background-color: rgb(var(--ui-border));
+}
+
+.cell[data-off] .mark[data-kind='silent'] {
+  background-color: transparent;
+  box-shadow: inset 0 0 0 1.5px rgb(var(--ui-border));
+}
+
+.cell[data-off] .incident {
+  visibility: hidden;
+}
+
+.cell:hover .mark,
+.cell[data-ringed] .mark {
+  outline: 2px solid rgb(var(--ui-foreground));
+  outline-offset: 1px;
+}
+
+/* While rows are ticked, one that is not among them cannot be. */
+.blocks[data-ticking] .cell[data-off] {
+  cursor: default;
+}
+
+.blocks[data-ticking] .cell[data-off] .mark {
+  outline: none;
+}
+
+.swatch {
+  width: 8px;
+  height: 8px;
+  flex: none;
+  border-radius: 2px;
+  background-color: rgb(var(--ui-border-strong));
+}
+
+.swatch[data-kind='executing'] {
+  background-color: rgb(var(--ui-accent));
+}
+
+.swatch[data-kind='busy'] {
+  background-color: rgb(var(--ui-foreground));
+}
+
+.swatch[data-kind='silent'] {
+  background-color: transparent;
+  box-shadow: inset 0 0 0 1.5px rgb(var(--ui-border-strong));
+}
+
+.swatch[data-kind='incident'] {
+  border-radius: 50%;
+  background-color: #d97706;
+}
+
+@media (forced-colors: active) {
+  .mark,
+  .swatch,
+  .incident {
+    forced-color-adjust: none;
+  }
+}

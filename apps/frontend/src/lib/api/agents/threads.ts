@@ -1,6 +1,7 @@
 import { fetchWithAuth, jsonOrThrow } from '../client';
 import type { ApiSchemas } from '../generated';
 import { getJsonOrNull, requestJson, withQuery } from '../request';
+import type { Sent } from '../sent';
 import { isNamedProject, isTemporaryWorkspace, namedProjectId } from '@/lib/temporaryWorkspace';
 import type { AgentJobApi } from './jobs';
 
@@ -14,8 +15,8 @@ export type AgentThreadApi = Omit<ApiSchemas['AgentThreadResponse'], 'jobs' | 'm
   messages: AgentThreadMessageApi[];
 };
 
-/** Every field is sent; one the runtime does not report is null, shown as a dash, never as zero. */
-export type AgentThreadStatsApi = Required<ApiSchemas['AgentThreadStatsResponse']>;
+/** A count that an agent did not report is null, shown as a dash, never as zero. */
+export type AgentThreadStatsApi = Sent<ApiSchemas['ThreadStats']>;
 
 export type AgentConversationApi = Omit<ApiSchemas['AgentConversation'], 'job'> & {
   job: AgentJobApi;

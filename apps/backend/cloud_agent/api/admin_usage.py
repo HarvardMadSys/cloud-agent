@@ -14,8 +14,8 @@ from cloud_agent.api.owner_usage import usage_error
 from cloud_agent.logging_utils import get_logger
 from cloud_agent.ports.admin_queries import (
     AdminUsageQueries,
-    UsageQueryTooLarge,
     UsageQueryUnavailable,
+    UsageSelection,
 )
 from cloud_agent.usage.admin_usage import (
     MAX_USAGE_RESPONSE_BYTES,
@@ -25,14 +25,13 @@ from cloud_agent.usage.admin_usage import (
     AdminUsagePreviousCost,
     AdminUsageProvidedCost,
     AdminUsageResponse,
-    day_buckets,
+    bucket_days,
     days_before,
-    days_breakdown,
     ranked_breakdown,
     resolve_usage_window,
     window_days,
 )
-from cloud_agent.usage.usage_batches import window_usage
+from cloud_agent.usage.usage_range import buckets
 
 if TYPE_CHECKING:
     from datetime import date
@@ -72,7 +71,7 @@ async def get_admin_usage(
     repo: str | None = Query(None, max_length=256),
     queries: AdminUsageQueries = Depends(get_admin_usage_queries),
 ) -> AdminUsageResponse:
-    """Aggregate cached usage for runs created in ``[since, until)``."""
+    """Sum the usage of runs created in ``[since, until)``."""
     # Dropping an unsupported filter would answer for a wider cohort than the one asked for.
     unknown = sorted(set(request.query_params) - _SUPPORTED_QUERY_KEYS)
     if unknown:
@@ -87,19 +86,17 @@ async def get_admin_usage(
     since, until = window
 
     try:
-        usage = await window_usage(
-            queries,
-            since=since,
-            until=until,
-            user_id=user_id,
-            model=model,
-            runtime=runtime,
-            repo=repo,
+        usage = await queries.sums(
+            UsageSelection(
+                since=since,
+                until=until,
+                user_id=user_id,
+                model=model,
+                runtime=runtime,
+                repo=repo,
+            ),
+            by=("bucket", "user_id", "model"),
         )
-    except UsageQueryTooLarge:
-        raise usage_error(
-            422, _TOO_LARGE, "Narrow the time range or add a user or model filter."
-        ) from None
     except UsageQueryUnavailable:
         logger.warning("agent_admin_usage_read_failed")
         raise usage_error(
@@ -107,10 +104,10 @@ async def get_admin_usage(
         ) from None
 
     response = AdminUsageResponse(
-        summary=usage.summary,
-        days=days_breakdown(usage.by_day, buckets=day_buckets(since=since, until=until)),
-        by_user=ranked_breakdown(usage.by_user),
-        by_model=ranked_breakdown(usage.by_model),
+        summary=usage.total,
+        days=bucket_days(usage.by["bucket"], buckets(since, until, "day")),
+        by_user=ranked_breakdown(usage.by["user_id"]),
+        by_model=ranked_breakdown(usage.by["model"]),
     )
     try:
         await _add_accounts(response, queries)

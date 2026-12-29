@@ -16,8 +16,12 @@ from cloud_agent.api.deps import get_storage, require_store
 from cloud_agent.api.errors import error_detail
 from cloud_agent.domain.cursors import decode_cursor
 from cloud_agent.logging_utils import get_logger
-from cloud_agent.ports.admin_queries import UsageQueryTooLarge, UsageQueryUnavailable
-from cloud_agent.usage.admin_usage import MAX_USAGE_RESPONSE_BYTES
+from cloud_agent.ports.admin_queries import UsageQueryUnavailable, UsageSelection
+from cloud_agent.usage.admin_usage import (
+    MAX_USAGE_RESPONSE_BYTES,
+    bucket_days,
+    ranked_breakdown,
+)
 from cloud_agent.usage.owner_usage import (
     CONTAINER_CURSOR_SCOPE,
     DEFAULT_CONTAINER_PAGE,
@@ -27,7 +31,6 @@ from cloud_agent.usage.owner_usage import (
     OwnerResourceHistory,
     OwnerTokenUsage,
 )
-from cloud_agent.usage.usage_batches import owner_usage
 from cloud_agent.usage.usage_range import (
     RangePreset,
     UsageRange,
@@ -58,7 +61,6 @@ RANGE_QUERY = Query(
 )
 DEFAULT_RANGE: RangePreset = "7d"
 
-_TOO_LARGE = "usage_query_too_large"
 _RESPONSE_TOO_LARGE = "usage_response_too_large"
 _UNAVAILABLE = "usage_temporarily_unavailable"
 
@@ -132,24 +134,24 @@ async def read_owner_tokens(
     resolved = await resolve_period(usage_store, user["user_id"], period)
     generated_at = datetime.now(UTC)
     try:
-        usage = await owner_usage(
-            usage_store.admin_usage,
-            user_id=user["user_id"],
-            since=resolved.since,
-            until=resolved.until,
-            size=resolved.bucket,
+        usage = await usage_store.admin_usage.sums(
+            UsageSelection(user_id=user["user_id"], since=resolved.since, until=resolved.until),
+            by=("bucket", "model"),
+            bucket=resolved.bucket,
         )
-    except UsageQueryTooLarge:
-        raise usage_error(422, _TOO_LARGE, "This usage is too large to sum.") from None
     except UsageQueryUnavailable:
         raise usage_unavailable() from None
     result = OwnerTokenUsage(
         since=resolved.since,
         until=resolved.until,
         generated_at=generated_at,
-        summary=usage.summary,
-        days=usage.buckets,
-        by_model=usage.by_model,
+        summary=usage.total,
+        days=bucket_days(
+            usage.by["bucket"],
+            buckets(resolved.since, resolved.until, resolved.bucket),
+            resolved.bucket,
+        ),
+        by_model=ranked_breakdown(usage.by["model"]),
         period=resolved,
     )
     if len(result.model_dump_json().encode()) > MAX_USAGE_RESPONSE_BYTES:
