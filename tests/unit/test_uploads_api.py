@@ -12,6 +12,7 @@ from unittest.mock import AsyncMock
 import pytest
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
+from tests.support.services import use_services
 
 from cloud_agent.api import uploads
 from cloud_agent.api._owner_auth import require_agent_owner
@@ -36,6 +37,7 @@ def api():
         delete_attachment=AsyncMock(return_value=True),
     )
     app = FastAPI()
+    use_services(app)
     app.include_router(uploads.router)
     app.dependency_overrides[require_agent_owner] = lambda: {"user_id": "owner"}
     app.dependency_overrides[get_storage] = lambda: SimpleNamespace(attachments=repository)

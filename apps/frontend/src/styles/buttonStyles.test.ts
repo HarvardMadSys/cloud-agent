@@ -4,7 +4,7 @@ import { join, relative } from 'node:path';
 import { describe, expect, it } from 'vitest';
 
 /**
- * A filled button takes its look from `ui-button-primary` or `ui-button-danger` (globals.css), so
+ * A filled button takes its look from `ui-button-primary` or `ui-button-danger` (controls.css), so
  * every page's main action looks the same.
  */
 
@@ -19,9 +19,7 @@ const NOT_BUTTONS: Record<string, string[]> = {
   'components/features/agents/conversation/transcriptPresentation.tsx': [
     "'border-accent bg-accent text-accent-foreground'",
   ],
-  'components/features/agents/job-detail/JobTranscript.tsx': [
-    "'bg-gray-900 dark:bg-gray-100 text-white dark:text-gray-900'",
-  ],
+  'components/features/agents/job-detail/JobTranscript.tsx': ["'bg-foreground text-surface'"],
   'components/features/agents/mcp/McpSessionPanel.tsx': [
     "'bg-gray-900 dark:bg-gray-100 font-medium text-white dark:text-gray-900'",
   ],

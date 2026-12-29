@@ -5,6 +5,7 @@ from __future__ import annotations
 from types import SimpleNamespace
 
 import pytest
+from tests.support.services import application
 
 from cloud_agent.api.admin_account_mail import NO_TRANSPORT, preview
 from cloud_agent.schemas.accounts import BroadcastPreviewRequest
@@ -16,11 +17,11 @@ class _Accounts:
 
 
 def _request(*, configured: bool) -> SimpleNamespace:
-    state = SimpleNamespace(
+    app = application(
         account_mailer=SimpleNamespace(configured=configured),
         storage=SimpleNamespace(local_accounts=_Accounts()),
     )
-    return SimpleNamespace(app=SimpleNamespace(state=state))
+    return SimpleNamespace(app=app)
 
 
 _MESSAGE = BroadcastPreviewRequest(

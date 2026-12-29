@@ -10,6 +10,7 @@ import pytest
 from fastapi import BackgroundTasks, HTTPException
 from starlette.requests import Request
 from starlette.responses import Response
+from tests.support.services import application
 
 from cloud_agent.accounts import config, device_cookie
 from cloud_agent.accounts.tokens import rate_limit_key
@@ -50,7 +51,7 @@ def counters(monkeypatch):
 
 
 def _request(counters: _Counters, address: str, cookie: str = "") -> Request:
-    app = SimpleNamespace(state=SimpleNamespace(storage=SimpleNamespace(local_accounts=counters)))
+    app = application(storage=SimpleNamespace(local_accounts=counters))
     headers = [(b"cookie", cookie.encode())] if cookie else []
     return Request({"type": "http", "headers": headers, "client": (address, 40000), "app": app})
 
@@ -131,7 +132,7 @@ async def test_an_accounts_recognized_browsers_share_one_window(counters, monkey
 
 
 def _unresolved_request(counters: _Counters) -> Request:
-    app = SimpleNamespace(state=SimpleNamespace(storage=SimpleNamespace(local_accounts=counters)))
+    app = application(storage=SimpleNamespace(local_accounts=counters))
     return Request({"type": "http", "headers": [], "client": None, "app": app})
 
 

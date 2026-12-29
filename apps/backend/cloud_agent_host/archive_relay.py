@@ -30,8 +30,10 @@ from cloud_agent_host.archive.sandbox_archive_presigned import (
     MANAGER_TOKEN_HEADER,
     MAX_SIGNED_OPERATIONS,
 )
+from cloud_agent_host.control_plane_answers import is_passing_refusal
 from cloud_agent_host.logging_utils import configure_process_logging, get_logger
 from cloud_agent_host.service import enrollment
+from cloud_agent_shared.log_context import RequestLogContext
 
 if TYPE_CHECKING:
     from collections.abc import AsyncIterator, Callable
@@ -122,6 +124,7 @@ def create_app(
             return _error(503, "host_not_enrolled", "this host has no credential yet")
         return await _forward(request.app.state.upstream, upstream_url, credential, batch)
 
+    app.add_middleware(RequestLogContext)
     return app
 
 
@@ -180,6 +183,12 @@ async def _forward(client: httpx.AsyncClient, url: str, credential: str, batch: 
             extra={"event": "archive_relay_unreachable", "error_type": type(exc).__name__},
         )
         return _error(502, "control_plane_unreachable", "the control plane did not answer")
+    if is_passing_refusal(status, bytes(answer)):
+        logger.warning(
+            "something in front of the control plane refused a relayed archive request",
+            extra={"event": "archive_relay_unreachable", "status": status},
+        )
+        return _error(502, "control_plane_unreachable", "the control plane did not answer")
     if status >= 500 or status in (401, 403):
         logger.warning(
             "control plane refused a relayed archive request",
@@ -208,7 +217,14 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--host", default="0.0.0.0")
     parser.add_argument("--port", type=int, default=ARCHIVE_RELAY_PORT)
     args = parser.parse_args(argv)
-    uvicorn.run(create_app(), host=args.host, port=args.port, log_level="info", proxy_headers=False)
+    uvicorn.run(
+        create_app(),
+        host=args.host,
+        port=args.port,
+        log_config=None,  # Its lines keep this process's handler.
+        log_level="info",
+        proxy_headers=False,
+    )
     return 0
 
 

@@ -140,7 +140,7 @@ export function McpCatalogBrowser({
         >
           {t('mcpAdd.directory.back')}
         </button>
-        <h3 className="mt-4 flex items-center gap-3 text-base font-semibold text-gray-900 dark:text-gray-100">
+        <h3 className="mt-4 flex items-center gap-3 text-base font-semibold text-foreground">
           <McpServerIcon name={selected.name} label={selected.label} iconUrl={selected.icon_url} />
           <span>{selected.label}</span>
         </h3>
@@ -150,7 +150,7 @@ export function McpCatalogBrowser({
           href={`https://registry.modelcontextprotocol.io/?q=${encodeURIComponent(selected.name)}`}
           target="_blank"
           rel="noreferrer"
-          className="mt-2 mr-4 inline-block text-xs text-blue-600 dark:text-blue-400"
+          className="mt-2 mr-4 inline-block text-xs text-focus"
         >
           {t('mcpAdd.directory.registry')} ↗
         </a>
@@ -159,7 +159,7 @@ export function McpCatalogBrowser({
             href={selected.website_url}
             target="_blank"
             rel="noreferrer"
-            className="mt-2 inline-block text-xs text-blue-600 dark:text-blue-400"
+            className="mt-2 inline-block text-xs text-focus"
           >
             {t('mcpAdd.directory.documentation')} ↗
           </a>
@@ -296,7 +296,7 @@ export function McpCatalogBrowser({
                 }}
                 className="flex min-w-0 flex-col items-start rounded-xl border border-gray-200 p-4 text-left hover:bg-gray-50 dark:border-white/10 dark:hover:bg-white/5"
               >
-                <span className="flex items-center gap-3 text-sm font-semibold text-gray-900 dark:text-gray-100">
+                <span className="flex items-center gap-3 text-sm font-semibold text-foreground">
                   <McpServerIcon name={entry.name} label={entry.label} iconUrl={entry.icon_url} />
                   <span>{entry.label}</span>
                 </span>

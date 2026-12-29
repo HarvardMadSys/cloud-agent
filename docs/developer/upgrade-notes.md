@@ -305,6 +305,14 @@ The Sandbox Manager's allowed hosts, which earlier releases saved as
 allowlist** in Admin → Settings: until then, the control plane accepts any
 hostname.
 
+### Mail settings take only the values they list
+
+**Email provider** and **SMTP security** in **Admin → Settings → Accounts** no
+longer take any text. A wrong value saved earlier stays, and keeps account mail
+off as before, until a listed one replaces it. A value that differs from a
+listed one only in case or surrounding space now stands for it: a provider saved
+as `SMTP`, which kept account mail off, sends mail after the upgrade.
+
 ### Each host has its own sandbox manager credential
 
 One `AGENT_SANDBOX_MANAGER_TOKEN` used to be saved in Admin → Settings and held
@@ -1091,6 +1099,13 @@ their events, so turns that wait during the upgrade, or after a rollback, are tr
 again as before. The revision changes only the catalog and waits at most five
 seconds for the table's lock. The control plane being replaced serves on it. The
 downgrade drops the column, and the events keep the reasons.
+
+### Tables for the trajectories of turns
+
+`0194_trajectory` adds `agent_records` and `agent_spans`, both empty. Nothing
+writes them in this release. The revision waits at most five seconds for the lock
+of `agent_attempts`, and the control plane being replaced serves on it. The
+downgrade drops both tables.
 
 ### Records stored by earlier builds
 

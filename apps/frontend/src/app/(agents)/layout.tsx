@@ -15,10 +15,10 @@ import { SidebarFold } from '@/components/features/agents/sidebar/sidebarFold';
 import { SidebarMotionSignal } from '@/components/features/agents/sidebar/sidebarMotionSignal';
 import { useSidebarFoldPreference } from '@/components/features/agents/sidebar/sidebarFoldPreference';
 import { useAgentChangeStream } from '@/components/features/agents/agentPush';
-import { AgentNotifications } from '@/components/features/agents/AgentNotifications';
+import { DeferredAgentNotifications } from '@/components/features/agents/DeferredAgentNotifications';
 import { DeferredNewVersionNotice } from '@/components/features/agents/DeferredNewVersionNotice';
 import { ReconnectingNotice } from '@/components/features/agents/ReconnectingNotice';
-import { FirstRunProvider } from '@/components/features/agents/firstRun';
+import { FirstRunProvider } from '@/components/features/agents/composer/firstRun';
 import { OpeningContext, useOpening, type Opening } from '@/components/features/agents/opening';
 import { AgentReadProvider } from '@/components/features/agents/AgentReadProvider';
 import { returnToPage, useSectionPath } from '@/components/features/agents/sectionOpening';
@@ -34,6 +34,7 @@ import { isChatPath, isSettingsPath } from '@/components/features/settings/navig
 import { matchesShortcut } from '@/lib/keyboardShortcuts';
 import { useLoadWhen } from '@/lib/onDemand';
 import { quietPointerFocus } from '@/lib/pointerFocus';
+import { useEscape } from '@/components/ui/escapeLayers';
 import { Tooltip } from '@/components/ui/Tooltip';
 import { PencilIcon } from '@/components/ui/icons';
 
@@ -228,7 +229,7 @@ function AgentsShell({
     <FirstRunProvider key={state.user?.id} userId={state.user?.id} pageHidden={mobileSidebarOpen}>
       <AgentReadProvider userId={state.user?.id}>
         <AgentChangeStream userId={state.user?.id} />
-        <AgentNotifications />
+        <DeferredAgentNotifications />
         <div className="flex min-h-0 flex-1">
           {/* A row clicked in the list shows no focus ring when a key is pressed later;
               keyboard focus still does. */}
@@ -402,14 +403,11 @@ export default function AgentsLayout({ children }: { children: React.ReactNode }
       .getElementById('agents-sidebar')
       ?.querySelector<HTMLElement>('a[href], button:not([disabled]), input:not([disabled])')
       ?.focus();
-    const closeOnEscape = (event: KeyboardEvent) => {
-      if (event.key !== 'Escape' || event.defaultPrevented) return;
-      setMobileSidebarOpen(false);
-      document.getElementById('agents-sidebar-toggle')?.focus();
-    };
-    window.addEventListener('keydown', closeOnEscape);
-    return () => window.removeEventListener('keydown', closeOnEscape);
   }, [mobileSidebarOpen]);
+  useEscape(mobileSidebarOpen, 'pane', () => {
+    setMobileSidebarOpen(false);
+    document.getElementById('agents-sidebar-toggle')?.focus();
+  });
 
   // Read after mount so the server-rendered shell and the first client render agree.
   useEffect(() => {

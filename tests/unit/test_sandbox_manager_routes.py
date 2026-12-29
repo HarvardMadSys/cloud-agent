@@ -14,6 +14,12 @@ from cloud_agent_host.sandbox_manager import create_app
 
 _ANY = "dict[str, typing.Any]"
 
+
+def _answer(name: str) -> str:
+    """How the table names an answer type of the shared contract."""
+    return f"<class 'cloud_agent_shared.contract.{name}'>"
+
+
 #: (method, path, handler, response model, body model, query parameters), in
 #: the order the closure registered them.
 ROUTES: tuple[tuple[str, str, str, str, str | None, tuple[str, ...]], ...] = (
@@ -48,16 +54,23 @@ ROUTES: tuple[tuple[str, str, str, str, str | None, tuple[str, ...]], ...] = (
         "POST",
         "/environment-snapshots/capture",
         "capture_installation_snapshot",
-        _ANY,
+        _answer("manager_snapshots.EnvironmentSnapshotReceipt"),
         "EnvironmentSnapshotCaptureRequest",
         (),
     ),
-    ("POST", "/environment-snapshots/images", "environment_snapshot_images", _ANY, None, ()),
+    (
+        "POST",
+        "/environment-snapshots/images",
+        "environment_snapshot_images",
+        _answer("manager_snapshots.EnvironmentSnapshotImages"),
+        None,
+        (),
+    ),
     (
         "POST",
         "/environment-snapshots/delete",
         "delete_environment_snapshots",
-        _ANY,
+        _answer("manager_snapshots.EnvironmentSnapshotsDeleted"),
         "EnvironmentSnapshotDeleteRequest",
         (),
     ),
@@ -90,7 +103,7 @@ ROUTES: tuple[tuple[str, str, str, str, str | None, tuple[str, ...]], ...] = (
         "POST",
         "/shared-sandboxes/{thread_id}/forget-installation",
         "forget_shared_installation",
-        _ANY,
+        _answer("call.Done"),
         "SharedLeaseRequest",
         (),
     ),
@@ -114,7 +127,7 @@ ROUTES: tuple[tuple[str, str, str, str, str | None, tuple[str, ...]], ...] = (
         "POST",
         "/shared-sandboxes/{thread_id}/interrupt",
         "interrupt_shared_turn",
-        _ANY,
+        _answer("call.Done"),
         "SharedLeaseRequest",
         (),
     ),
@@ -123,7 +136,7 @@ ROUTES: tuple[tuple[str, str, str, str, str | None, tuple[str, ...]], ...] = (
         "POST",
         "/shared-sandboxes/{thread_id}/restore-point",
         "shared_restore_point",
-        _ANY,
+        _answer("manager_members.PointBeforeRun"),
         "SharedRestorePointRequest",
         (),
     ),
@@ -141,7 +154,7 @@ ROUTES: tuple[tuple[str, str, str, str, str | None, tuple[str, ...]], ...] = (
         "POST",
         "/shared-sandboxes/{thread_id}/sign-in-wait",
         "shared_sign_in_wait",
-        _ANY,
+        _answer("manager_members.SignInWait"),
         "SharedLeaseRequest",
         (),
     ),
@@ -173,7 +186,7 @@ ROUTES: tuple[tuple[str, str, str, str, str | None, tuple[str, ...]], ...] = (
         "POST",
         "/shared-sandboxes/{thread_id}/residency-lost",
         "shared_residency_lost",
-        _ANY,
+        _answer("manager_members.MemberState"),
         "SharedResidencyLostRequest",
         (),
     ),
@@ -181,7 +194,7 @@ ROUTES: tuple[tuple[str, str, str, str, str | None, tuple[str, ...]], ...] = (
         "POST",
         "/shared-sandboxes/{thread_id}/settle",
         "settle_shared_chat_sandbox",
-        _ANY,
+        _answer("manager_members.MemberState"),
         "SharedSettleRequest",
         (),
     ),
@@ -189,7 +202,7 @@ ROUTES: tuple[tuple[str, str, str, str, str | None, tuple[str, ...]], ...] = (
         "POST",
         "/shared-sandboxes/{thread_id}/kept-login",
         "shared_kept_login",
-        _ANY,
+        _answer("manager_members.ChangedLogin"),
         "SharedKeptLoginRequest",
         (),
     ),
@@ -205,7 +218,7 @@ ROUTES: tuple[tuple[str, str, str, str, str | None, tuple[str, ...]], ...] = (
         "POST",
         "/shared-sandboxes/{thread_id}/native-memories",
         "shared_native_memories",
-        _ANY,
+        _answer("manager_members.NativeNotes"),
         "SharedNativeMemoriesRequest",
         (),
     ),
@@ -213,7 +226,7 @@ ROUTES: tuple[tuple[str, str, str, str, str | None, tuple[str, ...]], ...] = (
         "POST",
         "/shared-sandboxes/{thread_id}/abandon",
         "abandon_shared_chat_sandbox",
-        _ANY,
+        _answer("manager_members.MemberState"),
         "SharedAbandonRequest",
         (),
     ),
@@ -222,7 +235,7 @@ ROUTES: tuple[tuple[str, str, str, str, str | None, tuple[str, ...]], ...] = (
         "POST",
         "/shared-sandboxes/{thread_id}/stop-idle",
         "stop_idle_shared_chat_sandbox",
-        _ANY,
+        _answer("manager_members.MemberState"),
         "SharedIdleStopRequest",
         (),
     ),

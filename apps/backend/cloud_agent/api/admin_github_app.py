@@ -122,10 +122,13 @@ async def finish_github_app_manifest(
 ) -> GitHubAppCreated:
     """Exchange GitHub's code for the App's credentials and save them all at once."""
     storage = require_store(store)
-    created = await finish_manifest(storage, admin_id=admin_id, code=body.code, state=body.state)
+    admin_ip = get_client_ip(request)
+    created = await finish_manifest(
+        storage, admin_id=admin_id, admin_ip=admin_ip, code=body.code, state=body.state
+    )
     await log_admin_action(
         storage,
-        get_client_ip(request),
+        admin_ip,
         "agent.source_control.github_app_created",
         details={
             "revision": created.revision,

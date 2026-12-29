@@ -376,6 +376,7 @@ def _beside_jobs(tmp_path, *, cut: bool):
 def test_a_close_leaves_the_jobs_that_outlive_a_terminal(tmp_path, cut):
     with _beside_jobs(tmp_path, cut=cut) as (session, jobs):
         session.close()
+        session._process.wait()
         assert _settled_states(jobs) == "SSS"
 
 
@@ -386,6 +387,7 @@ def test_a_close_of_a_paused_terminal_leaves_nothing_paused(tmp_path, cut):
         session.suspend()
         assert _settled_states(jobs)[0] == "T"
         session.close()
+        session._process.wait()
         assert _settled_states(jobs) == "-SS"
 
 

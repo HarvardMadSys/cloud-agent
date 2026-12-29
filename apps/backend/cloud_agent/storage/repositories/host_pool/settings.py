@@ -5,6 +5,7 @@ from __future__ import annotations
 import json
 from typing import TYPE_CHECKING, override
 
+from cloud_agent.domain.audited_changes import audited_changes
 from cloud_agent.domain.errors import Refused
 from cloud_agent.domain.sandbox_group import DeletionState, GroupState
 from cloud_agent.ports.host_pool import HostPoolRepository
@@ -13,6 +14,7 @@ from cloud_agent.sandbox_archive.sandbox_archive_credentials import (
     seal_archive_storage,
     stored_archive_policy,
 )
+from cloud_agent.storage._sql.admin_audit import insert_audit_row
 from cloud_agent.storage._sql.hosts import CONTINUABLE_GROUP_SQL
 from cloud_agent.storage._sql.rows import load_json
 from cloud_agent.storage._sql.runner_policy import archive_settings, lock_runner_policy
@@ -47,6 +49,22 @@ SELECT
     (SELECT count(*) FROM agent_environment_snapshots
      WHERE state IN ('building', 'ready', 'superseded', 'deleting')) AS snapshots
 """
+
+
+#: The archive settings as an administrator sees them, which the audit record compares.
+_ARCHIVE_FIELDS = (
+    "enabled",
+    "s3_uri",
+    "region",
+    "kms_key_arn",
+    "expected_bucket_owner",
+    "max_archive_bytes",
+    "multipart_threshold_bytes",
+    "multipart_part_bytes",
+    "checkpoints_enabled",
+    "aws_access_key_id",
+    "aws_secret_access_key",
+)
 
 
 def _counted(count: int, one: str, many: str) -> str:
@@ -107,13 +125,16 @@ class SettingsMixin(HostPoolBase, HostPoolRepository):
         return dict(load_json(stored) or {})
 
     @override
-    async def set_host_settings(self, *, changes: Mapping[str, int | None]) -> dict[str, Any]:
+    async def set_host_settings(
+        self, *, changes: Mapping[str, int | None], actor_id: str, admin_ip: str
+    ) -> None:
         async with self._pool.acquire() as conn, conn.transaction():
             await lock_runner_policy(conn, exclusive=True)
             stored = await conn.fetchval(
                 "SELECT host_settings FROM agent_runner_policy WHERE id FOR UPDATE"
             )
             previous = dict(load_json(stored) or {})
+            values = _changed_settings(previous, changes)
             # Upsert for the same reason the pin and the version selection are
             # one: against a database whose singleton row is missing, a bare
             # UPDATE touches nothing and still reports success.
@@ -131,10 +152,17 @@ class SettingsMixin(HostPoolBase, HostPoolRepository):
                     ),
                     updated_at = NOW()
                 """,
-                json.dumps(_changed_settings(previous, changes)),
+                json.dumps(values),
                 list(changes),
             )
-        return previous
+            if values != previous:
+                await insert_audit_row(
+                    conn,
+                    action="agent.host_settings.set",
+                    actor_id=actor_id,
+                    admin_ip=admin_ip,
+                    details={"changes": audited_changes(previous, values)},
+                )
 
     @override
     async def sandbox_archive_settings(self) -> dict[str, Any]:
@@ -165,6 +193,8 @@ class SettingsMixin(HostPoolBase, HostPoolRepository):
         *,
         expected_revision: int,
         settings: Mapping[str, Any],
+        actor_id: str,
+        admin_ip: str,
     ) -> dict[str, Any] | None:
         async with self._pool.acquire() as conn, conn.transaction():
             await lock_runner_policy(conn, exclusive=True)
@@ -184,9 +214,7 @@ class SettingsMixin(HostPoolBase, HostPoolRepository):
                 {**dict(settings), "revision": current_policy.revision}
             )
             current_response = archive_settings_payload(
-                current_policy,
-                current["sandbox_archive_updated_at"],
-                _changed=False,
+                current_policy, current["sandbox_archive_updated_at"]
             )
             if expected_revision > current_policy.revision:
                 return None
@@ -214,4 +242,18 @@ class SettingsMixin(HostPoolBase, HostPoolRepository):
                 json.dumps(seal_archive_storage(policy.as_storage_dict())),
                 policy.revision,
             )
-        return archive_settings_payload(policy, updated_at, _changed=True)
+            await insert_audit_row(
+                conn,
+                action="agent.sandbox_archive_settings.set",
+                actor_id=actor_id,
+                admin_ip=admin_ip,
+                details={
+                    "revision": policy.revision,
+                    "changes": audited_changes(
+                        {field: getattr(current_policy, field) for field in _ARCHIVE_FIELDS},
+                        {field: getattr(policy, field) for field in _ARCHIVE_FIELDS},
+                        secrets={"aws_secret_access_key"},
+                    ),
+                },
+            )
+        return archive_settings_payload(policy, updated_at)

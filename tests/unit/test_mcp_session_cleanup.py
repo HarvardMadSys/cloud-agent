@@ -11,6 +11,7 @@ from unittest.mock import AsyncMock
 import httpx
 import pytest
 from fastapi import FastAPI
+from tests.support.background_loops import loop_names
 from tests.support.owners import use_session_secret
 from tests.unit.test_mcp_host_sessions_and_results import Transport, session
 from tests.unit.test_mcp_protocol_and_authorization import _connection
@@ -350,7 +351,7 @@ async def test_maintenance_keeps_reaping_this_listeners_sessions(monkeypatch):
             reaped.set()
 
     store = SimpleNamespace()
-    monkeypatch.setattr(mcp_runtime, "_HOST_MAINTENANCE_INTERVAL_S", 0.001)
+    monkeypatch.setattr(mcp_runtime, "HOST_MAINTENANCE_INTERVAL_S", 0.001)
     monkeypatch.setattr(mcp_runtime, "reap_host_sessions", reap)
     task = asyncio.create_task(mcp_runtime.maintain_host_sessions(store))
     try:
@@ -376,14 +377,16 @@ async def test_relay_lifespan_runs_maintenance_and_releases_upstream_sessions(mo
         started.set()
         await asyncio.Event().wait()
 
-    monkeypatch.setattr(mcp_runtime, "maintain_host_sessions", maintain)
+    monkeypatch.setattr("cloud_agent.bootstrap.loops.maintain_host_sessions", maintain)
     app = FastAPI()
     async with lifespan(app, background=False):
         await asyncio.wait_for(started.wait(), timeout=0.5)
-        assert app.state.reaper_task is None
-        assert app.state.sandbox_deletion_task is None
+        assert loop_names(app.state.services.background_loops) == [
+            "settings_task",
+            "mcp_maintenance_task",
+        ]
         assert not current.transport.closed
-    assert app.state.mcp_maintenance_task.cancelled()
+    assert app.state.services.background_loops.task("mcp_maintenance_task").cancelled()
     assert current.transport.closed
 
 

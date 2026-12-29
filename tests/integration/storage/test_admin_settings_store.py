@@ -8,6 +8,7 @@ from urllib.parse import quote
 
 import httpx
 import pytest
+from tests.support.audit import BY_ADMIN
 
 pytestmark = [pytest.mark.dbtest, pytest.mark.asyncio]
 
@@ -24,7 +25,7 @@ async def test_first_import_is_persisted_once_and_polls_return_only_new_committe
     )
     assert await store.read_settings(after_revision=0) == (1, {"limit": 20, "secret": "ciphertext"})
     assert await store.read_settings(after_revision=1) == (-1, {})
-    await store.update_settings({"limit": 7})
+    await store.update_settings({"limit": 7}, **BY_ADMIN)
     assert await store.read_settings(after_revision=1) == (2, {"limit": 7, "secret": "ciphertext"})
     assert await store.read_settings(after_revision=3) == (-1, {})
     # A later import keeps the administrator's values.
@@ -37,8 +38,8 @@ async def test_first_import_is_persisted_once_and_polls_return_only_new_committe
 async def test_concurrent_patches_preserve_both_changes_and_advance_revision(host_pool_store):
     await host_pool_store.settings.seed_settings({"first": 1, "second": 2, "unchanged": 3})
     results = await asyncio.gather(
-        host_pool_store.settings.update_settings({"first": 10}),
-        host_pool_store.settings.update_settings({"second": 20}),
+        host_pool_store.settings.update_settings({"first": 10}, **BY_ADMIN),
+        host_pool_store.settings.update_settings({"second": 20}, **BY_ADMIN),
     )
     assert {result[0] for result in results} == {2, 3}
     assert await host_pool_store.settings.read_settings() == (
@@ -46,8 +47,11 @@ async def test_concurrent_patches_preserve_both_changes_and_advance_revision(hos
         {"first": 10, "second": 20, "unchanged": 3},
     )
     first, second = sorted(results, key=lambda result: result[0])
-    assert first[2] == {"first": 1, "second": 2, "unchanged": 3}
-    assert second[2] == first[1]
+    assert first[1] in (
+        {"first": 10, "second": 2, "unchanged": 3},
+        {"first": 1, "second": 20, "unchanged": 3},
+    )
+    assert second[1] == {"first": 10, "second": 20, "unchanged": 3}
 
 
 async def test_two_patches_reviewed_against_one_revision_cannot_both_apply(host_pool_store):
@@ -57,8 +61,12 @@ async def test_two_patches_reviewed_against_one_revision_cannot_both_apply(host_
     reviewed, _ = await host_pool_store.settings.read_settings()
 
     results = await asyncio.gather(
-        host_pool_store.settings.update_settings({"first": 10}, expected_revision=reviewed),
-        host_pool_store.settings.update_settings({"first": 20}, expected_revision=reviewed),
+        host_pool_store.settings.update_settings(
+            {"first": 10}, expected_revision=reviewed, **BY_ADMIN
+        ),
+        host_pool_store.settings.update_settings(
+            {"first": 20}, expected_revision=reviewed, **BY_ADMIN
+        ),
         return_exceptions=True,
     )
 
@@ -67,20 +75,18 @@ async def test_two_patches_reviewed_against_one_revision_cannot_both_apply(host_
     assert [type(result) for result in results if not isinstance(result, tuple)] == [
         SettingsRevisionConflict
     ]
-    assert await host_pool_store.settings.read_settings() == applied[0][:2]
+    assert await host_pool_store.settings.read_settings() == applied[0]
 
 
 async def test_an_unchanged_patch_keeps_revision_and_null_is_persisted_for_reset(host_pool_store):
     await host_pool_store.settings.seed_settings({"limit": 20, "secret": "ciphertext"})
-    assert await host_pool_store.settings.update_settings({"limit": 20}) == (
+    assert await host_pool_store.settings.update_settings({"limit": 20}, **BY_ADMIN) == (
         1,
         {"limit": 20, "secret": "ciphertext"},
-        {"limit": 20, "secret": "ciphertext"},
     )
-    revision, current, previous = await host_pool_store.settings.update_settings({"secret": None})
+    revision, current = await host_pool_store.settings.update_settings({"secret": None}, **BY_ADMIN)
     assert revision == 2
     assert current == {"limit": 20, "secret": None}
-    assert previous == {"limit": 20, "secret": "ciphertext"}
 
 
 async def test_concurrent_cross_field_updates_cannot_commit_an_invalid_combination(host_pool_store):
@@ -88,8 +94,8 @@ async def test_concurrent_cross_field_updates_cannot_commit_an_invalid_combinati
         {"attachments.max_file_bytes": 2, "attachments.max_total_bytes": 4}
     )
     results = await asyncio.gather(
-        host_pool_store.settings.update_settings({"attachments.max_file_bytes": 4}),
-        host_pool_store.settings.update_settings({"attachments.max_total_bytes": 2}),
+        host_pool_store.settings.update_settings({"attachments.max_file_bytes": 4}, **BY_ADMIN),
+        host_pool_store.settings.update_settings({"attachments.max_total_bytes": 2}, **BY_ADMIN),
         return_exceptions=True,
     )
     assert sum(isinstance(result, ValueError) for result in results) == 1
@@ -106,7 +112,7 @@ async def test_new_fields_are_imported_atomically_without_replacing_a_concurrent
         host_pool_store.settings.seed_settings(
             {"publish_base_branch": "stale", "gateway_issuer": "https://identity.example"}
         ),
-        host_pool_store.settings.update_settings({"publish_base_branch": "admin-edit"}),
+        host_pool_store.settings.update_settings({"publish_base_branch": "admin-edit"}, **BY_ADMIN),
     )
     revision, values = await host_pool_store.settings.read_settings()
     assert revision == 3

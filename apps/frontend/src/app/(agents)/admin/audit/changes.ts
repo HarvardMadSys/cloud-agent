@@ -1,6 +1,6 @@
-// Reads the four shapes in which a change is recorded: `changes: {key: {previous, value}}`;
-// `changes` beside `old_values`; `from` and `to`; and `old_<name>` beside `new_<name>`, each a
-// single value or a whole snapshot.
+// Reads the shapes in which a change is recorded: `changes: {field: {previous, value}}`; `from` and
+// `to`; and `old_<name>` beside `new_<name>`, each a single value or a whole snapshot. Earlier rows
+// stay in the log, with `changes` beside `old_values` and a secret as `[redacted]`.
 
 import type { HostSettingDefinition } from '@/lib/api/admin';
 import { isRecord } from '@/lib/record';
@@ -24,14 +24,28 @@ function isPair(value: unknown): value is { previous: unknown; value: unknown } 
   return isRecord(value) && 'previous' in value && 'value' in value;
 }
 
-function settingChanges(details: Details): AuditChange[] {
+const REDACTED = '[redacted]';
+
+/** A secret's value is never recorded, only whether there was one before and after. */
+function secretChange(field: string, before: boolean, after: boolean): AuditChange {
+  return {
+    field,
+    before: before ? 'Set' : null,
+    after: after ? (before ? 'Replaced' : 'Set') : 'Cleared',
+  };
+}
+
+/** The fields under `changes`; `before` is `undefined` where the row did not record it. */
+export function settingChanges(details: Details): AuditChange[] {
   if (!isRecord(details.changes)) return [];
   const old = isRecord(details.old_values) ? details.old_values : null;
-  return Object.entries(details.changes).map(([field, value]) =>
-    isPair(value)
-      ? { field, before: value.previous, after: value.value }
-      : { field, before: old ? old[field] : undefined, after: value },
-  );
+  return Object.entries(details.changes).map(([field, value]) => {
+    if (!isPair(value)) return { field, before: old ? old[field] : undefined, after: value };
+    if ('secret' in value || value.previous === REDACTED || value.value === REDACTED) {
+      return secretChange(field, Boolean(value.previous), Boolean(value.value));
+    }
+    return { field, before: value.previous, after: value.value };
+  });
 }
 
 function compare(field: string, before: unknown, after: unknown): AuditChange[] {
@@ -79,6 +93,7 @@ export function changeValue(
   const definition = definitions.find((item) => item.key === field);
   if (definition && typeof value === 'number') return formatSettingValue(definition, value);
   if (typeof value === 'string') return value === '' ? 'Empty' : value;
-  if (typeof value === 'number' || typeof value === 'boolean') return String(value);
+  if (typeof value === 'boolean') return value ? 'On' : 'Off';
+  if (typeof value === 'number') return String(value);
   return JSON.stringify(value);
 }
