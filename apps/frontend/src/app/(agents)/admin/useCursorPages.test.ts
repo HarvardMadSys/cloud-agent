@@ -433,14 +433,13 @@ describe('useCursorPages', () => {
       const onDenied = () => {};
       let kept: LeftPages<Page> | null = null;
       let later = 0;
-      let last: Page | null = page(['a'], 'c1');
       const first = vi.fn<First>().mockResolvedValue(page(['a'], 'c1'));
       const next = vi.fn(async (cursor: string) =>
         cursor === 'c1' ? page(['b'], 'c2') : page(['c']),
       );
       const visit = () => {
         const view: AdminView<Page> = {
-          ...viewOf(first, last),
+          ...viewOf(first, page(['a'], 'c1')),
           left: {
             last: () => kept,
             keep: (pages) => void (kept = pages),
@@ -465,7 +464,6 @@ describe('useCursorPages', () => {
         await act(() => one.result.current.loadMore());
         one.unmount();
         kept = null;
-        last = null;
       };
       return { visit, first, next, kept: () => kept, later: () => later, leaveAndChange };
     }
