@@ -55,6 +55,7 @@ from tests.support.session_forks import (
     forked as _forked,
     hosts_can_copy_workspaces as _hosts_can_copy_workspaces,
     materialized as _materialized,
+    record_receipt as _record_receipt,
     run_turn as _run_turn,
 )
 
@@ -79,7 +80,7 @@ from cloud_agent.storage.repositories.sandbox import (
 )
 
 if TYPE_CHECKING:
-    from collections.abc import Awaitable, Callable
+    from collections.abc import Awaitable, Callable, Iterator
     from types import ModuleType
 
     from cloud_agent.storage.assembly import Storage
@@ -710,21 +711,31 @@ async def _turn_on_a_group(job_pool, job_store: Storage, group: str) -> tuple[di
 
 #: Each function that gives a host's slot back, and the call that reaches it.
 _SLOT_GIVERS = {
-    "release_claim": "release_claim",
-    "transition": "transition",
-    "_reap_attempt": "reap_expired",
+    "repositories/attempt_commands/claims.py:release_claim": "release_claim",
+    "repositories/attempt_commands/lifecycle.py:transition": "transition",
+    "repositories/attempt_commands/reaper.py:_reap_attempt": "reap_expired",
 }
+
+
+def _users(node: ast.AST, name: str, inside: str = "") -> Iterator[str]:
+    """The functions of ``node`` that mention the function ``name``, called there or not."""
+    for child in ast.iter_child_nodes(node):
+        if isinstance(child, ast.alias):
+            assert child.name != name or child.asname is None, "an alias hides who uses it"
+        is_function = isinstance(child, ast.FunctionDef | ast.AsyncFunctionDef)
+        within = child.name if is_function else inside
+        if name in {getattr(child, "id", None), getattr(child, "attr", None)}:
+            yield within
+        yield from _users(child, name, within)
 
 
 async def test_every_function_that_gives_a_slot_back_is_run_below():
     """A new one is not in the documented order just because these are."""
+    package = Path(storage.__file__).parent
     found = {
-        function.name
-        for module in Path(storage.__file__).parent.rglob("*.py")
-        for function in ast.walk(ast.parse(module.read_text(encoding="utf-8")))
-        if isinstance(function, ast.AsyncFunctionDef)
-        for call in ast.walk(function)
-        if isinstance(call, ast.Call) and getattr(call.func, "id", None) == "release_host_slot"
+        f"{module.relative_to(package).as_posix()}:{user}"
+        for module in package.rglob("*.py")
+        for user in _users(ast.parse(module.read_text(encoding="utf-8")), "release_host_slot")
     }
     assert found == set(_SLOT_GIVERS)
 
@@ -1107,21 +1118,60 @@ async def test_recording_a_forks_own_sandbox_takes_its_rows_in_order(
     assert [group["state"] for group in groups] == ["running", "running"]
 
 
-@pytest.mark.parametrize("in_fork_order", [False, True], ids=["reversed", "in-order"])
-async def test_the_fork_reaper_takes_the_targets_it_fails_in_id_order(
-    job_pool, job_store: Storage, monkeypatch, in_fork_order: bool
+async def test_a_fork_is_not_recorded_with_a_sandbox_its_child_lost(
+    job_pool, job_store: Storage, monkeypatch
 ):
-    """A reaper pass that fails several Forks takes their targets in id order."""
+    """The child's member says what sandbox it has, and may change before the record locks it."""
+    _hosts_can_copy_workspaces(monkeypatch)
+    job, claim, sandbox = await _reserve_shared_chat(job_store)
+    await _run_turn(job_store, job, claim, sandbox)
+    operation = await _fork_of(
+        job_store, monkeypatch, job, target="athr_fork", idempotency_key="own", own_workspace=True
+    )
+    record = None
+    async with job_pool.acquire() as rival:
+        try:
+            async with rival.transaction():
+                await rival.execute(
+                    "DELETE FROM agent_thread_sandbox_memberships WHERE thread_id = $1",
+                    operation["target_thread_id"],
+                )
+                record = asyncio.create_task(_record_receipt(job_store, operation, files="now"))
+                await _blocked_by(job_pool, await rival.fetchval("SELECT pg_backend_pid()"))
+            assert await asyncio.wait_for(record, timeout=10) is None
+        finally:
+            await _settle(record)
+        assert await rival.fetchval("SELECT state FROM agent_session_forks") == "preparing"
+        states = await rival.fetch("SELECT id, state FROM agent_sandboxes")
+    assert {row["state"] for row in states if row["id"] != sandbox["sandbox_id"]} == {
+        "provisioning"
+    }
+
+
+async def _two_stalled_forks(
+    job_store: Storage, monkeypatch, *, targets: list[str], own_sandbox: str | None
+) -> list[dict]:
+    """Forks of a chat and of its Fork, with these ``targets``, in the order the reaper meets them.
+
+    The two chats share a sandbox, unless the second has ``own_sandbox``.
+    """
+    _hosts_can_copy_workspaces(monkeypatch)
+    job, claim, sandbox = await _reserve_shared_chat(job_store)
+    await _run_turn(job_store, job, claim, sandbox)
+    monkeypatch.setattr(session_fork_module, "new_sandbox_id", lambda: own_sandbox)
+    operation = await _fork_of(
+        job_store,
+        monkeypatch,
+        job,
+        target="athr_" + "f" * 16,
+        idempotency_key="first",
+        own_workspace=own_sandbox is not None,
+    )
+    await _materialized(job_store, operation, files="now" if own_sandbox else None)
     # A finalized Fork is a chat of its own, which can be forked in turn.
-    operation, job = await _forked(job_store, monkeypatch, target_sorts_first=False)
-    await _materialized(job_store, operation)
     child = await job_store.session_fork.finalize_session_fork(operation_id=operation["id"])
     assert child is not None
-    # The reaper meets the Fork of the origin first. Its target sorts first,
-    # as the Forks do, or last.
-    targets = ["athr_" + "1" * 16, "athr_" + "2" * 16]
-    fork_ids = iter(["asfork_" + "1" * 32, "asfork_" + "2" * 32])
-    target_ids = iter(targets if in_fork_order else reversed(targets))
+    fork_ids, target_ids = iter(["asfork_" + "1" * 32, "asfork_" + "2" * 32]), iter(targets)
     monkeypatch.setattr(session_fork_module, "new_session_fork_id", lambda: next(fork_ids))
     monkeypatch.setattr(session_fork_module, "new_thread_id", lambda: next(target_ids))
     stalled = []
@@ -1131,17 +1181,37 @@ async def test_the_fork_reaper_takes_the_targets_it_fails_in_id_order(
         )
         assert fork is not None
         stalled.append(fork)
-    first, second = sorted(fork["target_thread_id"] for fork in stalled)
+    return stalled
+
+
+@pytest.mark.parametrize("in_fork_order", [False, True], ids=["reversed", "in-order"])
+@pytest.mark.parametrize("rows", ["target_thread_id", "sandbox_id"])
+async def test_the_fork_reaper_takes_the_rows_of_several_forks_in_id_order(
+    job_pool, job_store: Storage, monkeypatch, rows: str, in_fork_order: bool
+):
+    """A reaper pass that fails several Forks takes their targets, then their groups, so."""
+    targets = ["athr_" + "1" * 16, "athr_" + "2" * 16]
+    own_sandbox = None
+    if rows == "sandbox_id":
+        # The chat's own is ``asbx_shared_test``.
+        own_sandbox = "asbx_" + ("z" if in_fork_order else "0") * 16
+    elif not in_fork_order:
+        targets.reverse()
+    stalled = await _two_stalled_forks(
+        job_store, monkeypatch, targets=targets, own_sandbox=own_sandbox
+    )
+    lock = _LOCK_CONVERSATION if own_sandbox is None else _LOCK_GROUP
+    first, second = sorted(fork[rows] for fork in stalled)
     reap = None
     async with job_pool.acquire() as owner:
         try:
             async with owner.transaction():
-                await owner.execute(_LOCK_CONVERSATION, first)
+                await owner.execute(lock, first)
                 reap = asyncio.create_task(
                     job_store.session_fork.reap_stalled_session_forks(stall_seconds=0)
                 )
                 await _blocked_by(job_pool, await owner.fetchval("SELECT pg_backend_pid()"))
-                await _close_a_cycle(owner, _LOCK_CONVERSATION, second)
+                await _close_a_cycle(owner, lock, second)
             reaped = await asyncio.wait_for(reap, timeout=10)
         finally:
             await _settle(reap)

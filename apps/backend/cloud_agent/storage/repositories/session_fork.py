@@ -47,7 +47,7 @@ from cloud_agent_shared.interrupted_runs import RUN_INTERRUPTED
 from cloud_agent_shared.shared_protocol import WORKSPACE_COPY_CAPABILITY, chat_container_name
 
 if TYPE_CHECKING:
-    from collections.abc import AsyncIterator, Iterator
+    from collections.abc import AsyncIterator, Iterator, Sequence
     from datetime import datetime
 
     import asyncpg
@@ -281,6 +281,26 @@ async def _own_sandbox(conn: Any, operation: Any) -> str | None:
         operation["target_thread_id"],
     )
     return None if sandbox_id in {None, operation["sandbox_id"]} else str(sandbox_id)
+
+
+async def _lock_groups(conn: Any, operations: Sequence[Any]) -> None:
+    """Lock the sandboxes of these Forks in id order, as the removal of their host takes them.
+
+    The caller holds the memberships, which say what sandbox a child has.
+    """
+    await conn.execute(
+        """
+        SELECT id FROM agent_sandboxes WHERE id IN (
+            SELECT unnest($1::text[])
+            UNION
+            SELECT sandbox_id FROM agent_thread_sandbox_memberships
+            WHERE thread_id = ANY($2::text[])
+        )
+        ORDER BY id FOR NO KEY UPDATE
+        """,
+        [operation["sandbox_id"] for operation in operations],
+        [operation["target_thread_id"] for operation in operations],
+    )
 
 
 async def _release_groups(conn: Any, operation: Any) -> None:
@@ -863,16 +883,14 @@ class PostgresSessionForkRepository(SessionForkRepository):
             if own_sandbox_id is not None:
                 if not copy.get("container_id"):
                     return None
-                # Both members, then both groups in id order, before any is written: the removal
-                # of their host takes them so.
+                # Both members, then both groups, before any is written.
                 await lock_memberships(
                     conn, [operation["source_thread_id"], operation["target_thread_id"]]
                 )
-                await conn.execute(
-                    "SELECT id FROM agent_sandboxes WHERE id = ANY($1::text[]) "
-                    "ORDER BY id FOR NO KEY UPDATE",
-                    [operation["sandbox_id"], own_sandbox_id],
-                )
+                # Read without a lock above, and no earlier lock keeps the member as it was.
+                if await _own_sandbox(conn, operation) != own_sandbox_id:
+                    return None
+                await _lock_groups(conn, [operation])
                 if not await conn.fetchval(
                     RECORD_SESSION_FORK_OWN_GROUP_SQL, own_sandbox_id, copy["container_id"]
                 ):
@@ -1258,29 +1276,26 @@ class PostgresSessionForkRepository(SessionForkRepository):
                 )
                 if operation is not None:
                     operations.append(operation)
-            # The conversations a pass tombstones below come before any member, in id order, as
-            # archiving or deleting several takes them.
-            targets = [
-                operation["target_thread_id"]
-                for operation in operations
-                if operation["state"] == "preparing"
-            ]
-            if targets:
+            stalled = [operation for operation in operations if operation["state"] == "preparing"]
+            if stalled:
+                # The conversations a pass tombstones below come before any member, in id order,
+                # as archiving or deleting several takes them.
                 await conn.execute(
                     "SELECT id FROM agent_threads WHERE id = ANY($1::text[]) "
                     "ORDER BY id FOR NO KEY UPDATE",
-                    targets,
+                    [operation["target_thread_id"] for operation in stalled],
                 )
-            # Then every member it writes, in thread order, as a heartbeat takes them.
-            await lock_memberships(
-                conn,
-                [
-                    operation[column]
-                    for operation in operations
-                    if operation["state"] == "preparing"
-                    for column in ("source_thread_id", "target_thread_id")
-                ],
-            )
+                # Then every member it writes, in thread order, as a heartbeat takes them.
+                await lock_memberships(
+                    conn,
+                    [
+                        operation[column]
+                        for operation in stalled
+                        for column in ("source_thread_id", "target_thread_id")
+                    ],
+                )
+                # Then every group: the Forks are undone one after another below.
+                await _lock_groups(conn, stalled)
             for operation in operations:
                 if operation["state"] == "materialized":
                     item = dict(operation)

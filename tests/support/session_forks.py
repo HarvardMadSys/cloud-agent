@@ -176,7 +176,15 @@ def _copied(operation: dict, files: str) -> dict[str, str]:
 
 
 async def materialized(store: Storage, operation: dict, *, files: str | None = None) -> None:
-    """Record the host's receipt for the Fork, as its coordinator does.
+    """Record the host's receipt for the Fork, as its coordinator does."""
+    recorded = await record_receipt(store, operation, files=files)
+    assert recorded is not None and recorded["state"] == "materialized"
+
+
+async def record_receipt(
+    store: Storage, operation: dict, *, files: str | None = None
+) -> dict | None:
+    """The store's answer to the host's receipt for the Fork.
 
     ``files`` says which files a child with a sandbox of its own got: ``point`` or ``now``.
     """
@@ -195,7 +203,7 @@ async def materialized(store: Storage, operation: dict, *, files: str | None = N
             "target_resident_slot_id",
         )
     }
-    recorded = await store.session_fork.record_session_fork_materialized(
+    return await store.session_fork.record_session_fork_materialized(
         operation_id=operation["id"],
         coordinator_token="coordinator",
         receipt={
@@ -209,4 +217,3 @@ async def materialized(store: Storage, operation: dict, *, files: str | None = N
             **({} if files is None else {"copy": _copied(operation, files)}),
         },
     )
-    assert recorded is not None and recorded["state"] == "materialized"
