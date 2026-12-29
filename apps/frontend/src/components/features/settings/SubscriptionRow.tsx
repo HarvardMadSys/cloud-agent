@@ -8,7 +8,7 @@ import { PopupChevron } from '@/components/ui/PopupChevron';
 import type { KeptSignIn, SubscriptionSnapshot } from '@/lib/api/subscriptionLogins';
 import { accountPlanName, quotaSummaryWindow } from '@/lib/subscriptionQuotaFormat';
 import { SubscriptionMark } from '../agents/SubscriptionMark';
-import { SettingsRow } from './layout';
+import { SettingsRow } from '@/components/ui/SettingsRows';
 import { QuotaSummary, SubscriptionQuotaBars } from './SubscriptionQuotaBars';
 
 export interface SubscriptionEntry extends KeptSignIn {

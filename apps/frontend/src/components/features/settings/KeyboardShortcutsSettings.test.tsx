@@ -20,8 +20,8 @@ import {
 } from '@/lib/keyboardShortcuts';
 import { onPlatform } from '@/lib/platformTestSupport';
 import { KeyboardShortcutsSettings } from './KeyboardShortcutsSettings';
-import { keyboardShortcutsStorageKey, useKeyboardShortcuts } from './keyboardShortcutPreferences';
-import { singleKeysStorageKey } from './singleKeysPreference';
+import { keyboardShortcutsStorageKey, useKeyboardShortcuts } from '@/lib/keyboardShortcutPreferences';
+import { singleKeysStorageKey } from '@/lib/singleKeysPreference';
 
 // Chinese loads on demand, and these tests read it synchronously.
 beforeAll(async () => {

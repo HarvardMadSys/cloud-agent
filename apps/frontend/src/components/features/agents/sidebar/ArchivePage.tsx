@@ -1,7 +1,7 @@
 'use client';
 
 import { forwardRef, type ForwardedRef, type ReactNode } from 'react';
-import { useDocumentTitle } from '@/components/DocumentTitle';
+import { useDocumentTitle } from '@/components/ui/DocumentTitle';
 import { useT } from '@/components/providers';
 import { Select } from '@/components/ui/Select';
 import { FolderIcon } from '@/components/ui/icons';

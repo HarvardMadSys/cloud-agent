@@ -3,7 +3,7 @@
 import { useT } from '@/components/providers';
 import { TRICKS, useTricksFound } from '@/components/features/agents/composer/nimbo/found';
 import { TrickPicture, TrickUnfound } from '@/components/features/agents/composer/nimbo/trickArt';
-import { SettingsRow } from './layout';
+import { SettingsRow } from '@/components/ui/SettingsRows';
 
 /**
  * Nimbo's tricks: which of its reactions on New task this account has found, each as a picture

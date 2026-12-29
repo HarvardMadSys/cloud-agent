@@ -2,7 +2,7 @@
 
 import { useT } from '@/components/providers';
 import { useTouchScreen } from '@/lib/touchScreen';
-import { useApplePlatform } from '@/components/features/settings/keyboardShortcutPreferences';
+import { useApplePlatform } from '@/lib/keyboardShortcutPreferences';
 import { connectionAgentName } from '@/components/features/settings/modelConnectionDisplay';
 import type { SelectedSkillApi } from '@/lib/api/skills';
 import { chordLabel } from '@/lib/keyboardShortcuts';
