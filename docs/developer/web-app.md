@@ -2648,24 +2648,34 @@ files** in place of the tree and preview.
 
 ## Buttons
 
-Every filled or outlined button takes its look from `ui-button` and one style
-class in [`globals.css`](../../apps/frontend/src/styles/globals.css), never
-from fills, borders and corners written by hand:
+A button of words is a
+[`Button`](../../apps/frontend/src/components/ui/Button.tsx), and a link that
+looks like one takes `buttonClass(look, size)` from the same file. Each look is
+a set of classes in
+[`globals.css`](../../apps/frontend/src/styles/globals.css), never fills,
+borders and corners written by hand:
 
-| Class | Use |
-| --- | --- |
-| `ui-button-primary` | The one action that sends, saves or confirms: Run, Send, Save, Connect, Approve, Sign in |
-| `ui-button-secondary` | Any other action, and a link that opens another page, such as **Open PR** or **Continue in a new task** |
-| `ui-button-ghost` | Cancel, and quiet actions in a row or a toolbar |
-| `ui-button-danger` | Confirming something that can't be undone |
+| `look` | Classes | Use |
+| --- | --- | --- |
+| `primary` | `ui-button ui-button-primary` | The one action that sends, saves or confirms: Run, Send, Save, Connect, Approve, Sign in |
+| `secondary`, unless told otherwise | `ui-button ui-button-secondary` | Any other action, and a link that opens another page, such as **Open PR** or **Continue in a new task** |
+| `ghost` | `ui-button ui-button-ghost` | Cancel, and quiet actions in a row or a toolbar |
+| `danger` | `ui-button ui-button-danger` | Confirming something that can't be undone |
+| `quiet` | `ui-button ui-button-ghost ui-button-quiet` | In the row a turn ends with. An icon alone adds `ui-button-quiet-icon` |
+| `link`, which has no `size` | `ui-link` | An action among words, which looks like a link |
 
 A button that only starts something destructive, such as one that opens a
-confirmation, is secondary or ghost with `text-status-error`. Inside a list row
-or a panel's toolbar, add `ui-button-compact`. In the row a turn ends with, add
-`ui-button-quiet` to `ui-button-ghost` (`TURN_ACTION` in
-[`TurnActionRow.tsx`](../../apps/frontend/src/components/features/agents/conversation/TurnActionRow.tsx)),
-and `ui-button-quiet-icon` for an icon alone. `buttonStyles.test.ts` fails on a
-solid fill with light text written by hand.
+confirmation, is secondary or ghost with `text-status-error`. `size="compact"`
+is for a list row or a panel's toolbar, and `size="sm"` for 13px text.
+
+`busy` says that what the button sent is on its way: `primary` and `danger`
+keep their colour, and the other looks grey. `held` says that something else
+has to end first: every look greys. Either way the button keeps the focus and
+a press does nothing. `disabled` is for a button that may not be pressed, such
+as Save on an empty form.
+
+Many older buttons still write these classes out. `buttonStyles.test.ts` fails
+on a solid fill with light text written by hand.
 
 ## Shared components
 
@@ -2722,7 +2732,7 @@ What parts and pages do is shared too:
 | For | Use | Note |
 | --- | --- | --- |
 | A button that sends a request | [`useAction`](../../apps/frontend/src/lib/useAction.ts) | One request at a time, whether it is out, and why it failed. In a list, `busy === row.id` marks the row. `leaving()` keeps the button busy while the browser goes to another page |
-| A button whose request is out | `ui-button-held` with `aria-disabled` | It keeps the focus and can still be pressed: `run` then does nothing, and a handler that does more checks `busy` first. `SegmentedControl` takes `held` for the same. `disabled` is for a button that may not be pressed, such as Save on an empty form |
+| A button whose request is out | [`Button`](../../apps/frontend/src/components/ui/Button.tsx) with `busy`, and with `held` while another is out | In a list, `busy={busy === row.id} held={busy !== false}`. `SegmentedControl` takes `held` for the same. A button that still writes its classes out has `ui-button-held` with `aria-disabled`, and its handler checks `busy` first |
 | Focus after a row or a button has gone | [`useRefocus`](../../apps/frontend/src/lib/useRefocus.ts) | It takes the `data-focus` of the controls to try, in order |
 | Reading again every few seconds | [`usePoll`](../../apps/frontend/src/lib/usePoll.ts) | Stops while the page is hidden, and has one read out at a time. `pollWhileVisible` is for a pace that each answer sets |
 | A time that runs | [`useLiveClock`, `LiveText`](../../apps/frontend/src/lib/liveClock.ts), [`useNow`](../../apps/frontend/src/lib/useNow.ts) | One timer for the page, so times side by side change together. `useNow` is for a time to compare with a date |
