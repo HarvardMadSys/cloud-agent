@@ -609,6 +609,44 @@
     border-color: rgb(var(--ui-status-error));
   }
 
+  /* A field drawn around its input and what stands beside it, such as the entries of a list. */
+  .ui-input.ui-input-around:focus-within {
+    border-color: rgb(var(--ui-focus));
+    box-shadow:
+      0 0 0 1px rgb(var(--ui-focus)),
+      var(--ui-shadow-xs);
+  }
+
+  .ui-input.ui-input-around:has(input[aria-invalid='true']) {
+    border-color: rgb(var(--ui-status-error));
+  }
+
+  /* The fields of a page of settings, which all can be edited at any time: a quiet ground, and a
+     frame only under the pointer, with the focus and around an error. */
+  .ui-quiet-fields .ui-input {
+    @apply border-transparent bg-surface-muted shadow-none;
+  }
+
+  .dark .ui-quiet-fields .ui-input {
+    background-color: rgb(var(--ui-surface-hover) / 0.55);
+  }
+
+  .ui-quiet-fields .ui-input:hover:not(:disabled, :focus-visible, [aria-invalid='true']) {
+    border-color: rgb(var(--ui-border-control));
+  }
+
+  .ui-quiet-fields .ui-input:focus-visible,
+  .ui-quiet-fields .ui-input.ui-input-around:focus-within {
+    border-color: rgb(var(--ui-focus));
+    background-color: rgb(var(--ui-surface));
+    box-shadow: 0 0 0 1px rgb(var(--ui-focus));
+  }
+
+  .ui-quiet-fields .ui-input[aria-invalid='true'],
+  .ui-quiet-fields .ui-input.ui-input-around:has(input[aria-invalid='true']) {
+    border-color: rgb(var(--ui-status-error));
+  }
+
   .account-form .ui-input {
     min-height: 44px;
     border-radius: 10px;

@@ -171,7 +171,8 @@ describe('useFlipRows', () => {
       'c translateY(60px)',
     ]);
     for (const { frames, timing } of started) {
-      expect(frames[1]).toEqual({ transform: 'translateY(0)' });
+      // At rest: `0` and `0px` are the same place.
+      expect(frames[1]).toEqual({ transform: expect.stringMatching(/^translateY\(0(px)?\)$/) });
       // Nothing is left on the row: its menu is placed against the window.
       expect(timing).toEqual({
         duration: UI_DURATION_SMOOTH_MS,

@@ -664,14 +664,10 @@ def test_root_installs_only_an_image_that_is_a_file_of_the_builds_own(tmp_path: 
 
 
 def test_the_image_holds_the_service_containers_ci_uses() -> None:
-    # A job that has to pull one is at the mercy of Docker Hub's anonymous limit.
+    # A job that has to pull one is at the mercy of Docker Hub's anonymous limit. Those of a
+    # hosted job count too, so that it can move to these VMs.
     jobs = yaml.safe_load((REPO_ROOT / ".github/workflows/ci.yml").read_text())["jobs"].values()
-    used = {
-        service["image"]
-        for job in jobs
-        if "outputs.general" in str(job.get("runs-on"))
-        for service in (job.get("services") or {}).values()
-    }
+    used = {service["image"] for job in jobs for service in (job.get("services") or {}).values()}
     held = re.search(r"^IMAGES=\((.*)\)$", (VM / "guest/setup.sh").read_text(), re.MULTILINE)
     assert held is not None
     assert used == set(held[1].split())
