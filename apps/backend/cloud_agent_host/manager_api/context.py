@@ -4,7 +4,6 @@ from __future__ import annotations
 
 import asyncio
 import contextlib
-import json
 import secrets
 import threading
 import time
@@ -33,15 +32,9 @@ from cloud_agent_host.operation_call import SandboxManagerCall
 from cloud_agent_host.refused_call import Refused
 from cloud_agent_host.retained_workspace import NOT_BEGUN, SAVE_S, RetainedWorkspaceError
 from cloud_agent_host.session_lifecycle import (
-    CHECKPOINT_VALID_HEADER,
     CONFLICT_HEADER,
-    CONTAINER_ACTION_HEADER,
-    LISTED_MODELS_HEADER,
     MANAGER_NOT_READY,
-    MAX_STAGES_HEADER_CHARS,
     OWNER_READABLE_HEADER,
-    SIGN_IN_REQUIRED_HEADER,
-    STAGES_HEADER,
     SessionBusy,
     SessionLeaseLost,
     conflict_refusal,
@@ -51,7 +44,16 @@ from cloud_agent_host.supervisor.shared_session_state import SharedMemberManifes
 from cloud_agent_host.supervisor.workspace_copy import FilesNotCopied
 from cloud_agent_shared import log_context
 from cloud_agent_shared.contract.call import INVALID, NOT_FOUND, UNAVAILABLE
-from cloud_agent_shared.contract.manager_members import GONE, RESTORE_FAILED
+from cloud_agent_shared.contract.manager_members import GONE, ContainerChange
+from cloud_agent_shared.contract.manager_start import (
+    AGENT_NOT_STARTED,
+    RESTORE_FAILED,
+    SIGN_IN_REQUIRED,
+    CheckpointRead,
+    ModelsListed,
+    SignInNeeded,
+    StagesHad,
+)
 from cloud_agent_shared.operation_profiling import PROFILING_CONTEXT_HEADER
 from cloud_agent_shared.sandbox_restore import START_FENCE_HEADER, parse_start_fence
 from cloud_agent_shared.secret_redaction import SecretRedactor
@@ -174,26 +176,26 @@ def _translated(exc: Exception, safe_detail: str | None) -> Refused:
     brief = str(exc)[:300] if safe_detail is None else safe_detail
     if isinstance(exc, SandboxRestoreFailed):
         # The chat is intact in its checkpoint; the caller hands the turn back.
-        valid = exc.checkpoint_valid
-        read = None if valid is None else {CHECKPOINT_VALID_HEADER: str(int(valid))}
+        read = CheckpointRead.model_construct(checkpoint_valid=exc.checkpoint_valid)
         return Refused(RESTORE_FAILED, brief, read)
     if isinstance(exc, (RetainedChatLost, NativeSessionGone)):
         return Refused(GONE, detail)
     if isinstance(exc, (SessionBusy, SessionLeaseLost)):
         # Its code tells a caller which conflict it is, and so whether to ask again.
         conflict = conflict_refusal(exc)
-        headers = {CONFLICT_HEADER: conflict.code}
-        if exc.container_action is not None:
-            headers[CONTAINER_ACTION_HEADER] = exc.container_action
-        return Refused(conflict, detail, headers)
+        done = ContainerChange.model_construct(container_action=exc.container_action)
+        return Refused(conflict, detail, done, headers={CONFLICT_HEADER: conflict.code})
     if isinstance(exc, (ValueError, EnvironmentScriptFailed)):
         return Refused(INVALID, detail)
-    headers = {}
-    if isinstance(exc, DriverError) and exc.listed_models:
-        headers[LISTED_MODELS_HEADER] = ",".join(exc.listed_models)
     if isinstance(exc, SubscriptionSignInRequired):
-        headers[SIGN_IN_REQUIRED_HEADER] = str(exc.sign_ins)
-    return Refused(UNAVAILABLE, brief, headers)
+        needed = SignInNeeded.model_construct(
+            listed_models=exc.listed_models, sign_ins=exc.sign_ins
+        )
+        return Refused(SIGN_IN_REQUIRED, brief, needed)
+    if isinstance(exc, DriverError) and exc.listed_models:
+        listed = ModelsListed.model_construct(listed_models=exc.listed_models)
+        return Refused(AGENT_NOT_STARTED, brief, listed)
+    return Refused(UNAVAILABLE, brief)
 
 
 @contextlib.contextmanager
@@ -220,12 +222,8 @@ def with_stages(stages: StageLog) -> Iterator[None]:
     try:
         yield
     except HTTPException as refused:
-        told = stages.told()
-        # What does not fit goes from the end: a stage comes after the one it was inside.
-        while len(encoded := json.dumps(told, separators=(",", ":"))) > MAX_STAGES_HEADER_CHARS:
-            told.pop()
-        if told:
-            refused.headers = {**(refused.headers or {}), STAGES_HEADER: encoded}
+        had = StagesHad.that_fit(stages.told())
+        refused.headers = {**(refused.headers or {}), **had.headers()} or None
         raise
 
 
