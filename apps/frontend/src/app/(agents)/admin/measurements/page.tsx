@@ -72,7 +72,7 @@ export default function AdminMeasurementsPage() {
   const [timed, setTimed] = useState(false);
   const onTimed = useCallback(() => setTimed(true), []);
 
-  const samples = useRef<HTMLDivElement>(null);
+  const samples = useRef<HTMLHeadingElement>(null);
   const openSamples = useCallback(
     ({ narrows }: TimingRow) => {
       setLink(({ selection: { run } }) => ({
@@ -132,15 +132,14 @@ export default function AdminMeasurementsPage() {
       {known && (
         // The timings above them can have any number of rows, and names of several lines.
         <Below ready={timed || runId === null}>
-          <div ref={samples} tabIndex={-1} className="scroll-mt-4 outline-none">
-            <Samples
-              selection={selection}
-              runId={runId}
-              everyRun={selection.run === null && namesRecords(selection)}
-              update={update}
-              {...list}
-            />
-          </div>
+          <Samples
+            selection={selection}
+            runId={runId}
+            titleRef={samples}
+            everyRun={selection.run === null && namesRecords(selection)}
+            update={update}
+            {...list}
+          />
         </Below>
       )}
     </AdminPage>

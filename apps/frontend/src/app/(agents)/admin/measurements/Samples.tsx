@@ -1,6 +1,6 @@
 'use client';
 
-import { useCallback, useMemo } from 'react';
+import { useCallback, useMemo, type Ref } from 'react';
 
 import { PHONE_LINE } from '@/components/features/admin/list/listFolds';
 import { linkFilter } from '@/components/features/admin/list/listFilters';
@@ -22,7 +22,7 @@ import { samples } from '../reads/measurements';
 import { dateTime, timeTitle } from '../shared';
 import { useCursorPages } from '../useCursorPages';
 import { LISTED_OPERATIONS, operationLabel, operationName } from './present';
-import { SampleDrawer } from './SampleDrawer';
+import { SampleDrawer, SAMPLES } from './SampleDrawer';
 import { SampleDuration, SampleResult } from './sampleParts';
 import {
   EMPTY_SELECTION,
@@ -105,6 +105,7 @@ function viewOf({ operation }: MeasurementSelection): string | null {
 export function Samples({
   selection,
   runId,
+  titleRef,
   everyRun,
   update,
   onDenied,
@@ -113,6 +114,7 @@ export function Samples({
 }: {
   selection: MeasurementSelection;
   runId: string | null;
+  titleRef: Ref<HTMLHeadingElement>;
   /** The link names records, wherever they are. */
   everyRun: boolean;
   update: (patch: Partial<MeasurementSelection>) => void;
@@ -143,13 +145,22 @@ export function Samples({
   const columns = useMemo(() => columnsOf(onOpen), [onOpen]);
   const linked = linkedFilters(selection);
   const clear = () => update({ ...EMPTY_SELECTION, run: selection.run });
+  const from = everyRun ? ['From every run'] : [];
+  // A row of the timings is of one path, agent and profile, for which there is no filter.
+  if (viewOf(selection) === 'attempt.startup')
+    from.push('From every startup path, agent and profile');
 
   return (
     <Section
-      id="samples-heading"
+      id={SAMPLES.heading}
       title="Samples"
+      titleRef={titleRef}
       ruled={false}
-      actions={everyRun ? <span className="text-[13px] text-muted">From every run</span> : null}
+      actions={
+        from.length ? (
+          <span className="text-[13px] leading-5 text-muted">{from.join(' · ')}</span>
+        ) : null
+      }
     >
       <ListArea>
         <ListToolbar
@@ -182,7 +193,7 @@ export function Samples({
           <ListTable
             // The rows of another run are gone at once, where those of another view are dimmed.
             key={runId}
-            name="admin:measurements:samples"
+            name={SAMPLES.list}
             label="Samples"
             what="samples"
             columns={columns}

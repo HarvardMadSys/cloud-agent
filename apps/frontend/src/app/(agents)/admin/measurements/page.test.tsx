@@ -158,7 +158,7 @@ describe('admin measurements page', () => {
     expect(getMeasurement).not.toHaveBeenCalled();
 
     expect(openAbout('Measurements')).toHaveTextContent(/none of these is the wait a user saw/);
-    expect(within(await timings()).getByText('Sep 17, 6:00 AM EDT · host-a')).toHaveAttribute(
+    expect(within(await timings()).getByText('Run Sep 17, 6:00 AM EDT · host-a')).toHaveAttribute(
       'title',
       'run-1',
     );
@@ -353,13 +353,39 @@ describe('admin measurements page', () => {
       request_kind: ['files.read'],
     });
     expect(asked.outcome).toBeUndefined();
-    expect(samples().parentElement).toHaveFocus();
+    expect(within(samples()).getByRole('heading', { name: 'Samples' })).toHaveFocus();
     await waitFor(() =>
       expect(String(replace.mock.calls.at(-1)?.[2])).toBe(
         '?operation=files.open&request_kind=files.read',
       ),
     );
     replace.mockRestore();
+  });
+
+  it('names what tells two rows of the timings apart, and says that their samples are of both', async () => {
+    const startup = {
+      ...group().group,
+      operation: 'attempt.startup',
+      request_kind: 'attempt.startup',
+      coverage_scope: 'host_startup',
+      startup_path: 'new_group',
+      runtime_id: 'claude-code',
+    };
+    vi.mocked(summarizeProfilingRun).mockResolvedValue(
+      summary(
+        ['2.1.0', '2.2.0'].map((runtime_version) =>
+          group({ operation: 'attempt.startup', group: { ...startup, runtime_version } }),
+        ),
+      ),
+    );
+    render(<AdminMeasurementsPage />);
+    const rows = within(await timings());
+    const name = 'Sandbox startup · new sandbox, claude-code';
+    await rows.findByRole('button', { name: `${name} 2.1.0` });
+    const words = 'From every startup path, agent and profile';
+    expect(within(await drawnSamples()).queryByText(words)).not.toBeInTheDocument();
+    fireEvent.click(rows.getByRole('button', { name: `${name} 2.2.0` }));
+    expect(await within(samples()).findByText(words)).toBeInTheDocument();
   });
 
   it('opens a sample in a drawer, with where its time went, without re-reading the list', async () => {
@@ -520,6 +546,19 @@ describe('admin measurements page', () => {
 
     fireEvent.click(within(drawer).getByRole('button', { name: 'Close' }));
     await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
+    // The timings have a row of that name too.
+    expect(await sampleButton('File listing')).toHaveFocus();
+  });
+
+  it('gives the focus to the heading of the samples where a linked one has none beside it', async () => {
+    vi.mocked(listMeasurements).mockResolvedValue(page({ measurements: [] }));
+    search.value = 'measurement=msm_9';
+    render(<AdminMeasurementsPage />);
+    const drawer = await screen.findByRole('dialog');
+    await screen.findByText(/^No samples yet\./);
+    fireEvent.click(within(drawer).getByRole('button', { name: 'Close' }));
+    await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
+    expect(within(samples()).getByRole('heading', { name: 'Samples' })).toHaveFocus();
   });
 
   it('follows the address bar when a link changes it', async () => {
@@ -996,6 +1035,40 @@ describe('measurement collection control', () => {
     expectReady(within(card()).getByRole('button', { name: 'Turn on' }));
   });
 
+  it('says that the state could not be read until it can be, and keeps the button that has the focus', async () => {
+    vi.useFakeTimers();
+    try {
+      vi.mocked(getProfilingControl).mockRejectedValueOnce(
+        new APIError('SERVER_ERROR', 'boom', 500),
+      );
+      render(<AdminMeasurementsPage />);
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(50);
+      });
+      const again = within(card()).getByRole('button', { name: 'Try again' });
+      again.focus();
+      for (const press of [false, true]) {
+        const answer = deferred<ProfilingControlSnapshot>();
+        vi.mocked(getProfilingControl).mockClear().mockReturnValueOnce(answer.promise);
+        if (press) fireEvent.click(again);
+        await act(async () => {
+          await vi.advanceTimersByTimeAsync(press ? 50 : 30_000);
+        });
+        expect(getProfilingControl).toHaveBeenCalledTimes(1);
+        expect(within(card()).getByRole('alert')).toHaveTextContent(/^Could not read whether/);
+        expect(again).toHaveFocus();
+        await act(async () =>
+          press ? answer.resolve(live) : answer.reject(new APIError('SERVER_ERROR', 'boom', 500)),
+        );
+      }
+      expect(within(card()).queryByRole('alert')).not.toBeInTheDocument();
+      expect(within(card()).getByText('Off')).toBeInTheDocument();
+      expect(screen.getByRole('heading', { level: 1 })).toHaveFocus();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it('re-reads a live run within five seconds and an idle one only at thirty', async () => {
     vi.useFakeTimers();
     try {
@@ -1082,28 +1155,33 @@ describe('measurement collection control', () => {
   });
 
   it('reads nothing while the tab is hidden, and reads at once when it returns', async () => {
-    live = control({ status: 'on', run_active: true, run: controlRun() });
-    render(<AdminMeasurementsPage />);
-    await screen.findByRole('button', { name: 'Turn off' });
-    const before = vi.mocked(getProfilingControl).mock.calls.length;
-
-    Object.defineProperty(document, 'hidden', { configurable: true, value: true });
+    const show = (hidden: boolean) => {
+      Object.defineProperty(document, 'hidden', { configurable: true, value: hidden });
+      document.dispatchEvent(new Event('visibilitychange'));
+    };
+    vi.useFakeTimers();
     try {
+      live = control({ status: 'on', run_active: true, run: controlRun() });
+      render(<AdminMeasurementsPage />);
       await act(async () => {
-        document.dispatchEvent(new Event('visibilitychange'));
+        await vi.advanceTimersByTimeAsync(50);
       });
-      expect(vi.mocked(getProfilingControl).mock.calls.length).toBe(before);
+      await act(async () => show(true));
+      vi.mocked(getProfilingControl).mockClear();
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(60_000);
+      });
+      expect(getProfilingControl).not.toHaveBeenCalled();
 
-      Object.defineProperty(document, 'hidden', { configurable: true, value: false });
-      await act(async () => {
-        document.dispatchEvent(new Event('visibilitychange'));
-      });
       // Whatever is on screen was read before the tab was left.
-      await waitFor(() =>
-        expect(vi.mocked(getProfilingControl).mock.calls.length).toBeGreaterThan(before),
-      );
+      await act(async () => {
+        show(false);
+        await vi.advanceTimersByTimeAsync(0);
+      });
+      expect(getProfilingControl).toHaveBeenCalledTimes(1);
     } finally {
       Object.defineProperty(document, 'hidden', { configurable: true, value: false });
+      vi.useRealTimers();
     }
   });
 });

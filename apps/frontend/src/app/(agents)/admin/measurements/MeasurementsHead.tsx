@@ -1,6 +1,6 @@
 'use client';
 
-import { Fragment, useState, type ReactNode } from 'react';
+import { Fragment, useLayoutEffect, useRef, useState, type ReactNode, type RefObject } from 'react';
 
 import { ListHead } from '@/components/features/admin/list/ListHead';
 import { Bone } from '@/components/ui/Bone';
@@ -100,6 +100,7 @@ export function MeasurementsHead({
   const measurement = useMeasurementControl(onDenied, refreshKey);
   const { snapshot, clear } = measurement;
   const control = snapshot?.control ?? null;
+  const title = useRef<HTMLHeadingElement>(null);
   const [asking, setAsking] = useState(false);
   const ask = (open: boolean) => {
     clear();
@@ -109,6 +110,7 @@ export function MeasurementsHead({
     <div className="flex min-w-0 flex-col gap-3">
       <ListHead
         title={TITLE}
+        titleRef={title}
         about={SERVER_SIDE_NOTE}
         actions={
           <>
@@ -119,10 +121,10 @@ export function MeasurementsHead({
         }
       />
       {/* Room is kept for the last or current run, which is read after the page is drawn. */}
-      <p className="-mt-1.5 min-h-5 text-[13px] leading-5 text-secondary first-letter:uppercase max-sm:min-h-10">
+      <p className="-mt-1.5 min-h-5 text-[13px] leading-5 text-secondary first-letter:uppercase max-sm:min-h-10 max-[359px]:min-h-[3.75rem]">
         {snapshot ? <Run read={snapshot} /> : null}
       </p>
-      <Notices measurement={measurement} asking={asking} />
+      <Notices measurement={measurement} asking={asking} title={title} />
       <WriterLoss onDenied={onDenied} refreshKey={refreshKey} />
       {asking && control !== null && (
         <TurnOnDialog
@@ -161,21 +163,54 @@ function Switch({
   );
 }
 
+/** Why the state could not be read. The read that ends it moves its button’s focus to `title`. */
+function Unread({
+  detail,
+  busy,
+  onRetry,
+  title,
+}: {
+  detail: string;
+  busy: boolean;
+  onRetry: () => void;
+  title: RefObject<HTMLElement>;
+}) {
+  const notice = useRef<HTMLDivElement>(null);
+  useLayoutEffect(() => {
+    const [own, heading] = [notice.current, title.current];
+    return () => {
+      if (own?.contains(document.activeElement)) heading?.focus();
+    };
+  }, [title]);
+  return (
+    <div ref={notice}>
+      <RetryNotice
+        className="text-sm"
+        message="Could not read whether measurement is on."
+        detail={detail}
+        label="Try again"
+        busy={busy}
+        onRetry={onRetry}
+      />
+    </div>
+  );
+}
+
 /** What went wrong with the switch, and what a change of it still waits for. */
-function Notices({ measurement, asking }: { measurement: Measurement; asking: boolean }) {
-  const { snapshot, error, stale, changed, refused, retry } = measurement;
+function Notices({
+  measurement,
+  asking,
+  title,
+}: {
+  measurement: Measurement;
+  asking: boolean;
+  title: RefObject<HTMLElement>;
+}) {
+  const { snapshot, loading, error, stale, changed, refused, retry } = measurement;
   const control = snapshot?.control;
   return (
     <>
-      {error !== null && (
-        <RetryNotice
-          className="text-sm"
-          message="Could not read whether measurement is on."
-          detail={error}
-          label="Try again"
-          onRetry={retry}
-        />
-      )}
+      {error !== null && <Unread detail={error} busy={loading} onRetry={retry} title={title} />}
       {stale && <Notice warning>Couldn’t refresh; showing the last successful read.</Notice>}
       {control?.status === 'unavailable' && (
         <p className={FINE_PRINT}>This deployment is not set up to switch it on here.</p>

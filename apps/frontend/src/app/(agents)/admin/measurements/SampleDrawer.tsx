@@ -25,6 +25,9 @@ import { coverageLine, measuredBetween, operationLabel, partialReasons } from '.
 import { SampleDuration, SampleResult } from './sampleParts';
 import { Timeline } from './Timeline';
 
+/** The list that it opens over, and the heading of its section. */
+export const SAMPLES = { list: 'admin:measurements:samples', heading: 'samples-heading' };
+
 /** One sample: what it timed, where the time went, and all that was recorded. */
 export function SampleDrawer({
   id,
@@ -46,7 +49,7 @@ export function SampleDrawer({
   const view = useAdminView(sampleDetail, id);
   const { data, error, loading, stale, retry } = useAdminRead(view, refreshKey, onDenied);
   // `j` and `k` show another sample in the same drawer.
-  const opener = useMemo(() => rowOpener(id), [id]);
+  const opener = useMemo(() => rowOpener(id, SAMPLES.list, `#${SAMPLES.heading}`), [id]);
   const sample = data ?? listed;
   return (
     <Drawer

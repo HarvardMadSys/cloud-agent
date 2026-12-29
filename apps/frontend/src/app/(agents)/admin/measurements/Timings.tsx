@@ -10,6 +10,7 @@ import {
   RowName,
   type ListColumn,
 } from '@/components/features/admin/list/ListTable';
+import { FormField } from '@/components/ui/FormField';
 import { Section } from '@/components/ui/Section';
 import { Select } from '@/components/ui/Select';
 import type { ProfilingRun } from '@/lib/api/adminMeasurements';
@@ -51,7 +52,11 @@ const columnsOf = (onOpen: (row: TimingRow) => void): ListColumn<TimingRow>[] =>
       <>
         <span title={row.title}>
           {row.narrows ? (
-            <RowName reach onOpen={() => onOpen(row)}>
+            <RowName
+              reach
+              name={row.detail ? `${row.label}, ${row.detail}` : undefined}
+              onOpen={() => onOpen(row)}
+            >
               {row.label}
             </RowName>
           ) : (
@@ -115,7 +120,7 @@ const columnsOf = (onOpen: (row: TimingRow) => void): ListColumn<TimingRow>[] =>
 ];
 
 /** At the end of the heading, as wide and as tall whether it names the run or offers others. */
-const RUN = 'flex min-h-8 w-64 items-center [@media(pointer:coarse)]:min-h-11';
+const RUN = 'flex min-h-8 w-72 items-center [@media(pointer:coarse)]:min-h-11';
 
 const TABLE = {
   name: 'admin:measurements:timings',
@@ -221,20 +226,21 @@ function RunPicker({
   if (runs.length === (run ? 1 : 0))
     return (
       <span className="truncate text-[13px] text-muted sm:ml-auto" title={runId}>
-        {run ? runLabel(run) : runId}
+        Run {run ? runLabel(run) : runId}
       </span>
     );
   return (
-    <Select
-      aria-label="Run"
-      className="ui-input w-full px-2.5 text-[13px]"
-      value={runId}
-      onValueChange={onPick}
-      options={[
-        // One that the address names may not be among the newest.
-        ...(run ? [] : [{ value: runId, label: runId }]),
-        ...runs.map((entry) => ({ value: entry.run_id, label: runLabel(entry) })),
-      ]}
-    />
+    <FormField layout="inline" label="Run" className="w-full">
+      <Select
+        className="ui-input min-w-0 flex-1 px-2.5 text-[13px]"
+        value={runId}
+        onValueChange={onPick}
+        options={[
+          // One that the address names may not be among the newest.
+          ...(run ? [] : [{ value: runId, label: runId }]),
+          ...runs.map((entry) => ({ value: entry.run_id, label: runLabel(entry) })),
+        ]}
+      />
+    </FormField>
   );
 }

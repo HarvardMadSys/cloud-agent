@@ -44,6 +44,7 @@ function useControlRead(onDenied: () => void, refreshKey: number) {
   const apply = useCallback((next: ProfilingControlRead) => {
     hasData.current = true;
     setSnapshot(next);
+    setError(null);
     setStale(false);
   }, []);
 
@@ -53,7 +54,7 @@ function useControlRead(onDenied: () => void, refreshKey: number) {
       const controller = startRead();
       request.current = controller;
       if (!background) setLoading(true);
-      setError(null);
+      // An error stands until the next answer, not until the next read.
       try {
         const next = await profilingControl.read(account);
         if (!controller.signal.aborted) apply(next);

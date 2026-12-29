@@ -129,7 +129,10 @@ test('the timings and the samples are read by keyboard alone', async ({ page }) 
   expect(reads.at(-1)!.getAll('operation')).toEqual(['files.open']);
   await expect(names(page)).toHaveText(['File opening · read file']);
 
-  // The focus is at the samples now, and their first control comes next.
+  // The focus is at the samples now, for all to see, and their first control comes next.
+  const heading = page.getByRole('heading', { name: 'Samples' });
+  await expect(heading).toBeFocused();
+  await expect(heading).toHaveCSS('outline-style', 'solid');
   await page.keyboard.press('Tab');
   await expect(section(page).getByRole('button', { name: 'All', exact: true })).toBeFocused();
   await page.keyboard.press('Enter');
@@ -210,6 +213,7 @@ for (const { width, touch } of [
   { width: 1440, touch: false },
   { width: 1024, touch: false },
   { width: 390, touch: true },
+  { width: 320, touch: true },
 ])
   test.describe(`at ${width}px${touch ? ' with touch' : ''}`, () => {
     test.use({ viewport: { width, height: 900 }, hasTouch: touch, isMobile: touch });

@@ -88,13 +88,17 @@ export function RowName({
   href,
   onOpen,
   reach = false,
+  name,
   children,
-}: { reach?: boolean; children: ReactNode } & (
-  | { href: string; onOpen?: undefined }
-  | { onOpen: () => void; href?: undefined }
-)) {
+}: {
+  reach?: boolean;
+  /** Said in place of the words, where other rows have the same ones. It starts with them. */
+  name?: string;
+  children: ReactNode;
+} & ({ href: string; onOpen?: undefined } | { onOpen: () => void; href?: undefined })) {
   const look = {
     [ROW_OPENER]: '',
+    'aria-label': name,
     className: `ui-focus-ring rounded text-left font-medium text-foreground transition-colors duration-fast group-hover/row:text-accent ${reach ? 'relative [@media(pointer:coarse)]:-my-3 [@media(pointer:coarse)]:py-3' : ''}`,
   };
   return href === undefined ? (
@@ -225,6 +229,8 @@ function CellsOf<Row>({ row, columns }: { row: Row; columns: ListColumn<Row>[] }
 const Cells = memo(CellsOf) as typeof CellsOf;
 
 interface TableProps<Row> {
+  /** The page and list, for `useSkeleton` and `rowOpener`. */
+  name: string;
   /** What the table is of, for a screen reader. */
   label: string;
   /**
@@ -287,6 +293,7 @@ function useRowSet<Row>(rows: Row[], rowKey: (row: Row) => string): number {
 }
 
 function Rows<Row>({
+  name,
   label,
   columns,
   rows,
@@ -312,6 +319,7 @@ function Rows<Row>({
   return (
     <table
       ref={table}
+      data-list={name}
       aria-label={label}
       aria-busy={waiting || undefined}
       className={`${DATA_TABLE} table-fixed transition-opacity duration-fast ${waiting ? 'pointer-events-none opacity-50' : ''}`}
@@ -354,8 +362,6 @@ function Rows<Row>({
 }
 
 interface ListTableProps<Row> extends TableProps<Row> {
-  /** The page and list, for `useSkeleton`. */
-  name: string;
   /** What the rows are, such as `entries`. */
   what: string;
   /** Null until they are read, for each search and filter anew. */
@@ -425,7 +431,7 @@ export function ListTable<Row>({
             {words.loading(what)}
           </p>
         ) : null}
-        <Rows {...table} rows={shown} waiting={waiting} />
+        <Rows {...table} name={name} rows={shown} waiting={waiting} />
       </>
     );
   else if (shown) body = <NoRows {...{ what, filtered, onClearFilters, empty }} />;
