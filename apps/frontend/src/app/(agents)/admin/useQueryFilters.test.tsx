@@ -111,6 +111,7 @@ describe('with a drawer', () => {
     const page = renderHook(() => useQueryFilters(readList, writeList, drawerOf));
     return {
       list: () => page.result.current[0],
+      rerender: () => page.rerender(),
       set: (next: Partial<List>) =>
         act(() => page.result.current[1]((current) => ({ ...current, ...next }))),
     };
@@ -153,6 +154,25 @@ describe('with a drawer', () => {
     expect(window.location.search).toBe('?q=two');
     await travel(() => window.history.back());
     expect(window.location.search).toBe('?q=before');
+  });
+
+  it('leaves none behind where the router has written its entry anew', async () => {
+    const { set, rerender } = openList('q=one');
+    const entries = window.history.length;
+    const drop = () => act(() => window.history.replaceState({ router: 'its own' }, ''));
+    set({ entry: '7' });
+    drop();
+    // It is put back once the page is drawn again, beside what the router keeps there.
+    const kept = { router: 'its own', listUnderDrawer: 'q=one' };
+    rerender();
+    expect(window.history.state).toEqual(kept);
+    drop();
+    set({ entry: null });
+    await popped();
+    expect(window.location.search).toBe('?q=one');
+    expect(window.history.state ?? {}).not.toHaveProperty('listUnderDrawer');
+    set({ entry: '6' });
+    expect(window.history.length).toBe(entries + 1);
   });
 
   it('closes in place where a link opened it', () => {

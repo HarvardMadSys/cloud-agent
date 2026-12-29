@@ -9,6 +9,7 @@ import asyncpg
 from cloud_agent.ports.attempt_commands import AttemptCommands
 from cloud_agent.storage._sql.turn_ledger import LeaseExpired, end_attempt
 from cloud_agent.storage.repositories.attempt_commands._common import AttemptCommandsBase, logger
+from cloud_agent_shared.log_context import bind
 
 #: The action of an attempt whose turn had already moved on.
 _CLOSED_STALE = "closed_stale"
@@ -53,23 +54,24 @@ class ReaperMixin(AttemptCommandsBase, AttemptCommands):
                     "WHERE status = 'running' AND lease_expires_at < clock_timestamp() ORDER BY id"
                 )
                 for candidate in expired:
-                    try:
-                        async with conn.transaction():
-                            action = await self._reap_attempt(
-                                conn, attempt_id=candidate["id"], max_attempts=max_attempts
+                    with bind(attempt_id=candidate["id"]):
+                        try:
+                            async with conn.transaction():
+                                action = await self._reap_attempt(
+                                    conn, attempt_id=candidate["id"], max_attempts=max_attempts
+                                )
+                        except asyncpg.PostgresError:
+                            logger.warning(
+                                "agent_attempt_reap_failed",
+                                exc_info=True,
+                                extra={
+                                    "event": "agent_attempt_reap_failed",
+                                    "attempt_id": candidate["id"],
+                                },
                             )
-                    except asyncpg.PostgresError:
-                        logger.warning(
-                            "agent_attempt_reap_failed",
-                            exc_info=True,
-                            extra={
-                                "event": "agent_attempt_reap_failed",
-                                "attempt_id": candidate["id"],
-                            },
-                        )
-                        continue
-                    if action is not None:
-                        actions.append(action)
+                            continue
+                        if action is not None:
+                            actions.append(action)
         finally:
             if actions:
                 await self._wakes.committed(job_events=[action["job_id"] for action in actions])

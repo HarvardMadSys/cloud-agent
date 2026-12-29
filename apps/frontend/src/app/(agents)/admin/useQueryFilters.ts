@@ -5,6 +5,12 @@ import { useEffect, useRef, useState, type Dispatch, type SetStateAction } from 
 
 const LIST_UNDER = 'listUnderDrawer';
 
+/** The query of the list under the drawer, on the entry of the history that the drawer added. */
+function listUnder(): string | null {
+  const list: unknown = window.history.state?.[LIST_UNDER];
+  return typeof list === 'string' ? list : null;
+}
+
 /**
  * A page's filters, read from the address bar and written back to it in place, so that Back, a
  * reload or a shared link opens the same rows. A query this page did not write (Back and Forward,
@@ -30,10 +36,16 @@ export function useQueryFilters<F>(
   /** The browser is on its way back past the drawer's entry; nothing is written until it is. */
   const [leaving, setLeaving] = useState(false);
   const opened = useRef(drawer?.(filters) ?? null);
+  /** `listUnder` of the entry shown. The router may write that entry anew without it. */
+  const under = useRef<string | null>(null);
+  useEffect(() => {
+    under.current = listUnder();
+  }, []);
   useEffect(() => {
     setLeaving(false);
     if (query === seen.current) return;
     seen.current = query;
+    under.current = listUnder();
     setFilters(read(query));
   }, [query, read]);
   useEffect(() => {
@@ -42,22 +54,31 @@ export function useQueryFilters<F>(
     opened.current = drawer?.(filters) ?? null;
     const next = write(filters);
     if (next === null || next === seen.current) return;
-    /** The query of the list under the drawer, on the entry that the drawer added. */
-    const list: unknown = window.history.state?.[LIST_UNDER];
+    const list = under.current;
     const address = next ? `?${next}` : window.location.pathname;
     if (opened.current !== null && before === null) {
-      window.history.pushState({ [LIST_UNDER]: seen.current }, '', address);
+      under.current = seen.current;
+      window.history.pushState({ [LIST_UNDER]: under.current }, '', address);
     } else if (opened.current === null && list === next) {
+      under.current = null;
       setLeaving(true);
       window.history.back();
     } else {
+      under.current = opened.current === null ? null : list;
       window.history.replaceState(
-        opened.current !== null && typeof list === 'string' ? { [LIST_UNDER]: list } : null,
+        under.current === null ? null : { [LIST_UNDER]: under.current },
         '',
         address,
       );
     }
     seen.current = next;
   }, [filters, write, drawer, leaving]);
+  // The router drops it as what it fetched for the page arrives, which draws the page again. It is
+  // put back for a reload, and for a return to this entry.
+  useEffect(() => {
+    if (under.current === null || listUnder() === under.current) return;
+    if (window.location.search !== `?${seen.current}`) return;
+    window.history.replaceState({ ...window.history.state, [LIST_UNDER]: under.current }, '');
+  });
   return [filters, setFilters];
 }

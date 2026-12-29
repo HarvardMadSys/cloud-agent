@@ -40,14 +40,14 @@ from cloud_agent.api.errors import as_http_exception, error_response, typed_erro
 from cloud_agent.api.hosts import authenticate_host
 from cloud_agent.api.workspace_errors import _sandbox_manager_http_error
 from cloud_agent.application.file_restores import record_ended_restore
-from cloud_agent.application.model_connections import ResidencyGone, residency_credential
+from cloud_agent.application.model_connections import residency_credential
 from cloud_agent.application.pending_messages import settle_queue_when_possible
 from cloud_agent.application.residency import close_due_residencies, residency_ttl_s
 from cloud_agent.application.ssh_servers import push_ssh_access
 from cloud_agent.application.turn_claim import ClaimStorage, hand_over_claim
-from cloud_agent.attachments.models import AttachmentLeaseLost, AttachmentView
+from cloud_agent.attachments.models import AttachmentView
 from cloud_agent.domain.errors import Refused, Unavailable
-from cloud_agent.domain.execution import FAILED, QUEUED, RUNNING, TERMINAL_STATES
+from cloud_agent.domain.execution import FAILED, QUEUED, RUNNING, TERMINAL_STATES, LeaseLost
 from cloud_agent.domain.goals import GoalReportEnvelope
 from cloud_agent.domain.reservation_refusals import ReservationDeferred
 from cloud_agent.goals.controller import continue_after_finish
@@ -82,6 +82,8 @@ from cloud_agent.schemas.workers import (
     WorkerReleaseRequest,
     WorkerSandboxAbandonRequest,
     WorkerSandboxAdmissionRequest,
+    WorkerSandboxForgetRequest,
+    WorkerSandboxForgetResponse,
     WorkerSandboxProcessRequest,
     WorkerSandboxReserveRequest,
     WorkerSandboxResidencyRequest,
@@ -104,6 +106,7 @@ from cloud_agent.tokens import (
 )
 from cloud_agent.workers.stop_notice import STOP_NOTICE, ProcessStopping
 from cloud_agent.workers.work_signal import WorkSignal  # noqa: TC001 — FastAPI resolves it.
+from cloud_agent_shared import log_context
 from cloud_agent_shared.shared_protocol import CLAIM_REQUEST_TIMEOUT_S
 from cloud_agent_shared.subscriptions import is_subscription_source
 
@@ -221,14 +224,13 @@ def _worker_claims(authorization: str | None, job_id: str) -> dict[str, Any]:
         raise credentials_unverifiable("worker") from exc
     if claims["job_id"] != job_id:
         raise _lease_lost()
+    log_context.add(job_id=job_id, attempt_id=claims["attempt_id"])
     return {key: claims[key] for key in ("attempt_id", "lease_generation")}
 
 
 def _lease_lost() -> HTTPException:
     """The 409 every fenced worker write raises when its lease is gone."""
-    return typed_error(
-        409, "lease_lost", "This attempt no longer holds the job lease; stop all work immediately."
-    )
+    return as_http_exception(LeaseLost())
 
 
 def _turn_summary_conflict() -> HTTPException:
@@ -430,6 +432,9 @@ async def worker_claim(
         )
     if claim is None:
         return None
+    log_context.add(
+        job_id=claim["id"], attempt_id=claim.get("attempt_id"), thread_id=claim.get("thread_id")
+    )
     try:
         async with asyncio.timeout_at(deadline):
             answer = await hand_over_claim(
@@ -613,13 +618,10 @@ async def worker_list_attachments(
     """List the conversation's uploads, so a fresh container can restore all of them."""
     job_store = require_store(store)
     claims = _worker_claims(authorization, job_id)
-    try:
-        rows = await job_store.attachments.list_worker_attachments(
-            job_id=job_id,
-            **claims,
-        )
-    except AttachmentLeaseLost as exc:
-        raise _lease_lost() from exc
+    rows = await job_store.attachments.list_worker_attachments(
+        job_id=job_id,
+        **claims,
+    )
     return WorkerAttachmentListResponse(
         attachments=[AttachmentView.model_validate(row) for row in rows]
     )
@@ -638,14 +640,11 @@ async def worker_read_attachment(
     """Read one upload's bytes, from the token's own conversation only."""
     job_store = require_store(store)
     claims = _worker_claims(authorization, job_id)
-    try:
-        found = await job_store.attachments.read_worker_attachment(
-            job_id=job_id,
-            **claims,
-            attachment_id=attachment_id,
-        )
-    except AttachmentLeaseLost as exc:
-        raise _lease_lost() from exc
+    found = await job_store.attachments.read_worker_attachment(
+        job_id=job_id,
+        **claims,
+        attachment_id=attachment_id,
+    )
     if found is None:
         raise typed_error(404, "upload_not_found", "Upload not found.")
     path, content, content_type = found
@@ -826,16 +825,13 @@ async def worker_establish_shared_sandbox_residency(
     )
     if row is None:
         raise _lease_lost()
-    try:
-        credential, revision, plan = await residency_credential(
-            job_store,
-            job=row,
-            row=row,
-            host=str(host["host"]),
-            fence={"job_id": job_id, **claims},
-        )
-    except ResidencyGone as exc:
-        raise _lease_lost() from exc
+    credential, revision, plan = await residency_credential(
+        job_store,
+        job=row,
+        row=row,
+        host=str(host["host"]),
+        fence={"job_id": job_id, **claims},
+    )
     if not credential and not is_subscription_source(row.get("model_connection_id")):
         # A resident process outlives an attempt-scoped token. Only an owner's own
         # subscription has no credential to hand over.
@@ -1017,6 +1013,7 @@ async def worker_abandon_thread_sandbox(
         detail=body.detail,
         idle_timeout_seconds=body.idle_timeout_seconds,
         checkpoint_valid=body.checkpoint_valid,
+        unused_start_seq=body.unused_start_seq,
     )
     if row is None:
         raise _lease_lost()
@@ -1029,6 +1026,28 @@ async def worker_abandon_thread_sandbox(
             host=str(row["host"]),
         )
     return WorkerThreadSandbox.model_validate(row)
+
+
+@router.post("/worker/jobs/{job_id}/sandbox/forget", response_model=WorkerSandboxForgetResponse)
+async def worker_forget_unused_sandbox(
+    job_id: str,
+    body: WorkerSandboxForgetRequest,
+    authorization: str | None = Header(None),
+    store: _WorkerStorage | None = Depends(get_storage),
+) -> WorkerSandboxForgetResponse:
+    """Forget a new chat's sandbox that was never made, so that another host may take the chat."""
+    job_store = require_store(store)
+    claims = _worker_claims(authorization, job_id)
+    forgotten = await job_store.sandbox.forget_unused_sandbox(
+        thread_id=await _worker_thread_id(job_store.conversation_queries, job_id),
+        **claims,
+        sandbox_id=body.sandbox_id,
+        sandbox_generation=body.sandbox_generation,
+        activation_generation=body.activation_generation,
+    )
+    if forgotten is None:
+        raise _lease_lost()
+    return WorkerSandboxForgetResponse(forgotten=forgotten)
 
 
 @router.post("/worker/jobs/{job_id}/resources", response_model=WorkerAckResponse)
