@@ -108,7 +108,6 @@ if TYPE_CHECKING:
         OperatorModelRepository,
         OwnerWorkTermination,
         PendingMessageRepository,
-        ProjectRepository,
         ResidencyRepository,
         SandboxRepository,
         SessionForkRepository,
@@ -195,7 +194,7 @@ class Storage:
         self.conversation_commands: ConversationCommands = PostgresConversationCommands(pool)
         self.conversation_queries: ConversationQueries = PostgresConversationQueries(pool)
         self.pending_messages: PendingMessageRepository = PostgresPendingMessageRepository(pool)
-        self.projects: ProjectRepository = PostgresProjectRepository(pool)
+        self.projects = PostgresProjectRepository(pool)
 
     def _admin_access(self, pool: asyncpg.Pool) -> None:
         """The admin audit trail, and the named admin tokens whose actions it records."""

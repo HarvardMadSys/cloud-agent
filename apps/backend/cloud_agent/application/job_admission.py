@@ -46,7 +46,6 @@ if TYPE_CHECKING:
     from cloud_agent.ports import (
         McpConnectionRepository,
         ModelConnectionRepository,
-        ProjectRepository,
         SourceControlRepository as SourceControlPort,
     )
     from cloud_agent.schemas.jobs import AgentJobCreate
@@ -238,12 +237,14 @@ async def _admit_project(
     project_id: str,
     user: dict[str, Any],
     *,
-    projects: ProjectRepository,
+    job_store: Storage,
     source_control: SourceControlPort,
     app_credentials: Any | None,
 ) -> list[dict[str, Any]]:
     """Verify the owner's named project and current access to every bound repository."""
-    project = await projects.get_named_project(user_id=user["user_id"], project_id=project_id)
+    project = await job_store.projects.get_named_project(
+        user_id=user["user_id"], project_id=project_id
+    )
     if project is None:
         raise ProjectNotFound
     repos = list(project.get("repositories") or [])
@@ -335,7 +336,7 @@ async def _admit_and_create_job(
         thread_repositories = await _admit_project(
             body.project_id,
             user,
-            projects=job_store.projects,
+            job_store=job_store,
             source_control=job_store.source_control,
             app_credentials=app_credentials,
         )

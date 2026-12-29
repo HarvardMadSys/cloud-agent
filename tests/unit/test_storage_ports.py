@@ -73,7 +73,6 @@ PORTS_TO_FOLD = {
     "operator_models",
     "owner_work",
     "pending_messages",
-    "projects",
     "residency",
     "sandbox",
     "session_fork",
