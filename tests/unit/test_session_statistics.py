@@ -44,6 +44,18 @@ def test_retries_sum_active_windows_and_average_each_attempts_first_output():
     assert stats.output_tokens_per_second == 6  # 120 tokens / 20 measured seconds
 
 
+def test_the_stages_of_a_startup_change_no_figure_of_a_run():
+    """Their events are stored before the attempt's first milestone, where its time begins."""
+    attempts = [{**_attempt(), "attempt_id": 1}]
+    stage = {"event_type": "stage", "offset": -8}
+    stages = [
+        _event(seq=-2, payload={"began": "startup"}, **stage),
+        _event(seq=-1, payload={"ended": "startup", "tool_use_id": "t", "usage": {}}, **stage),
+    ]
+    assert _stats([*stages, *_execution()], attempts) == _stats(_execution(), attempts)
+    assert _stats(stages, attempts) == _stats([], attempts)
+
+
 def test_overlapping_tool_windows_count_once_with_reused_ids_in_a_retry():
     events = []
     for attempt_id, offset in [(1, 0), (2, 100)]:

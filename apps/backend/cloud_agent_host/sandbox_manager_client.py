@@ -28,6 +28,7 @@ from cloud_agent_host.session_lifecycle import (
     MANAGER_STOPPING,
     OWNER_READABLE_HEADER,
     SIGN_IN_REQUIRED_HEADER,
+    STAGES_HEADER,
     resident_start_timeout_s,
 )
 from cloud_agent_host.shared_client import SharedClient
@@ -150,6 +151,8 @@ class SandboxManagerError(RuntimeError):
     sign_ins: int | None = None
     #: Which of its call's own refusals the answer named; ``None`` for any other failure.
     refusal: Refusal | None = None
+    #: The stages that a failed acquire or resident start had, as its result tells them.
+    startup_stages: tuple[dict[str, Any], ...] = ()
 
     def __str__(self) -> str:
         return self.message
@@ -248,6 +251,15 @@ def _sign_ins(response: httpx.Response) -> int | None:
     """The sign-ins finished before a resident start that needs one; ``None`` for any other."""
     value = response.headers.get(SIGN_IN_REQUIRED_HEADER, "")
     return int(value) if value.isdecimal() else None
+
+
+def _startup_stages(response: httpx.Response) -> tuple[dict[str, Any], ...]:
+    """The stages a call that failed says it had; none if they do not read."""
+    try:
+        told = json.loads(response.headers.get(STAGES_HEADER, "[]"))
+    except ValueError:
+        return ()
+    return tuple(told) if isinstance(told, list) else ()
 
 
 def _body(model: BaseModel) -> dict[str, Any]:
@@ -465,6 +477,7 @@ class SandboxManagerClient:
                 refusal=None
                 if call is None
                 else call.refusal(response.status_code, response.headers.get(REFUSAL_HEADER)),
+                startup_stages=_startup_stages(response),
             )
         try:
             body = response.json()

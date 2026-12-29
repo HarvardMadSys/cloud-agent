@@ -25,20 +25,20 @@ from cloud_agent.crypto.credential_cipher import CredentialCipher, CredentialCip
 from cloud_agent.logging_utils import get_logger
 from cloud_agent.mcp import github_oauth, oauth
 from cloud_agent.mcp.models import ConnectionErrorKind, ConnectionStatus
-from cloud_agent.mcp.net_policy import (
+from cloud_agent.mcp.registry import can_refresh, expiry_is_near, mcp_cipher, oauth_cipher
+from cloud_agent.mcp.transports import TransportError, exchange
+from cloud_agent.outbound.addresses import (
     EndpointRejected,
     protected_policy,
     resolve_checked,
     validate_endpoint,
 )
-from cloud_agent.mcp.network_failure import network_failure
-from cloud_agent.mcp.registry import can_refresh, expiry_is_near, mcp_cipher, oauth_cipher
-from cloud_agent.mcp.transports import TransportError, exchange
+from cloud_agent.outbound.network_failure import network_failure
 from cloud_agent.source_control.token_renewal import SharedRotations
 
 if TYPE_CHECKING:
-    from cloud_agent.mcp.net_policy import EgressPolicy
     from cloud_agent.mcp.transports import Reply
+    from cloud_agent.outbound.addresses import EgressPolicy
     from cloud_agent.ports.mcp import McpConnectionRepository
 
 logger = get_logger(__name__)
