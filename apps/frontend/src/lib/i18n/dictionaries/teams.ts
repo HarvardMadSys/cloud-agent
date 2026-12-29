@@ -34,7 +34,7 @@ export const teamsEn = english({
     'You stay in the team as a member. Open invitation links and pending requests are closed; the new owner sends new ones.',
   'teams.members.confirmRemove': 'Remove {name} from the team?',
   'teams.members.confirmRemoveHelp':
-    'They lose access right away. To come back they need a new invitation and your approval.',
+    'They lose access right away, and their chats on its environments stop for good. To come back they need a new invitation and your approval.',
   'teams.requests.title': 'Join requests',
   'teams.requests.empty': 'No one is waiting to join.',
   'teams.requests.approve': 'Approve',

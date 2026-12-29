@@ -33,7 +33,8 @@ export const teamsZhCN: Record<keyof typeof teamsEn, string> = {
   'teams.members.confirmTransferHelp':
     '你会以成员身份留在团队里。未使用的邀请链接和待处理的申请会被关闭，由新 Owner 重新发起。',
   'teams.members.confirmRemove': '把 {name} 移出团队？',
-  'teams.members.confirmRemoveHelp': '对方会立即失去访问权。之后要回来，需要新的邀请并经你批准。',
+  'teams.members.confirmRemoveHelp':
+    '对方会立即失去访问权，其使用团队环境的对话也会永久停止。之后要回来，需要新的邀请并经你批准。',
   'teams.requests.title': '加入申请',
   'teams.requests.empty': '目前没有人申请加入。',
   'teams.requests.approve': '批准',
