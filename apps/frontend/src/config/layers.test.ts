@@ -2,6 +2,9 @@
 // `a/b` is all of a folder, `a/b/*` only the files directly in it. An import goes to a lower layer,
 // or to a folder of the same layer from which no import leads back. `exceptions` are the imports
 // that were against this when the rule was made, so the list only gets shorter.
+//
+// CI runs this for every change to the web app because the reader it imports reads files, which
+// `scripts/affected-unit-tests.mjs` takes as depending on anything.
 
 import { dirname, relative, resolve } from 'node:path';
 import { describe, expect, it } from 'vitest';
@@ -34,9 +37,8 @@ const modules: string[] = listFiles(SOURCE)
   .filter((path: string) => CODE_MODULE_PATTERN.test(path) && !isUnitTest(path))
   .map(named)
   .filter((module: string) => !TEST_SUPPORT.test(module));
-const placeOf = new Map(
-  modules.map((module) => [module, places.find(({ folder }) => holds(folder, module))]),
-);
+const placesOf = (module: string) => places.filter(({ folder }) => holds(folder, module));
+const placeOf = new Map(modules.map((module) => [module, placesOf(module)[0]]));
 
 /** The imports from one folder to another, each with the line `exceptions` would have for it. */
 const imports = modules.flatMap((module) =>
@@ -66,10 +68,15 @@ const againstOrder = imports.filter(
 );
 
 describe('the order of imports', () => {
-  it('has a place for every module', () => {
+  it('has one place for every module, and no empty one', () => {
     expect(
-      modules.filter((module) => !placeOf.get(module)),
-      'Add the folder of these to its layer in layers.json.',
+      modules.filter((module) => placesOf(module).length !== 1),
+      'Each of these needs one folder in layers.json that holds it.',
+    ).toEqual([]);
+    const used = new Set(placeOf.values());
+    expect(
+      places.filter((place) => !used.has(place)).map(({ folder }) => folder),
+      'No module is in these folders of layers.json.',
     ).toEqual([]);
   });
 
@@ -77,7 +84,7 @@ describe('the order of imports', () => {
     expect(
       againstOrder.map(({ line }) => line).filter((line) => !excepted.has(line)),
       'These go to a higher layer, or lead back to a folder of their own layer. Move what both ' +
-        'sides need to a lower layer, or pass it in.',
+        'sides need to a lower layer, or pass it in. An import written in a comment counts too.',
     ).toEqual([]);
   });
 
