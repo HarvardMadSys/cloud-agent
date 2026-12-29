@@ -11,10 +11,10 @@ from tests.support.model_urls import connection_url
 from tests.support.usage import reported_tokens
 
 from cloud_agent.context.context_profile import ContextProfileAccumulator
+from cloud_agent_host.reply_preview import REPLY_PREVIEW, ReplyPreview
 from cloud_agent_host.runtimes import (
     MAX_INIT_TOOLS,
     MERGED_MCP_SERVER_NAME,
-    REPLY_PREVIEW,
     AgentRuntime,
     ClaudeCodeRuntime,
     CodexRuntime,
@@ -24,7 +24,6 @@ from cloud_agent_host.runtimes import (
     NormalizedEvent,
     OpencodeRuntime,
     PiRuntime,
-    ReplyPreview,
     RuntimeEffortUnsupportedError,
     RuntimeMCPConfig,
     RuntimeMCPUnavailableError,

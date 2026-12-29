@@ -120,7 +120,7 @@ modules = [
 [host]
 title = "Host"
 package = "cloud_agent_host"
-max_exceptions = 62
+max_exceptions = 59
 layers = [
     { name = "programs", holds = "The runner and the Sandbox Manager: their commands, routes, claims and turns", modules = [
         "archive_relay", "candidate_check", "claimed_job", "control_plane_answers", "control_plane_client",
@@ -131,12 +131,12 @@ layers = [
     ] },
     { name = "supervisor", holds = "The life of a sandbox group, with its archives and checkpoints", modules = ["archive", "supervisor"] },
     { name = "sessions", holds = "Live CLI sessions, the adapter of each CLI, and what a member gets before and beside its CLI", modules = [
-        "drivers", "environment_preparation", "environment_process", "github_relay_trust", "kept_logins", "launch", "launch_record",
-        "member_setup", "model_passthrough", "model_request_log", "native_memories", "native_process_input",
-        "platform_instructions", "protocol_translator", "resident_launch_config", "resident_probe",
-        "resident_transport", "retained_workspace", "runtimes", "sandbox_browser", "sandbox_incidents",
-        "sandbox_mcp", "setup", "ssh_access", "subscription_sign_in", "upload_import", "workspace_download",
-        "workspace_git", "workspace_history",
+        "drivers", "environment_preparation", "environment_process", "github_relay_trust", "kept_logins",
+        "launch", "launch_record", "member_setup", "model_passthrough", "model_request_log",
+        "native_memories", "native_process_input", "platform_instructions", "protocol_translator",
+        "resident_launch_config", "resident_probe", "resident_transport", "retained_workspace", "runtimes",
+        "sandbox_browser", "sandbox_incidents", "sandbox_mcp", "setup", "ssh_access",
+        "subscription_sign_in", "upload_import", "workspace_download", "workspace_git", "workspace_history",
     ] },
     { name = "sandbox", holds = "The container of one group: its members, files, terminals and markers", modules = [
         "container.chat_sandbox", "container.chat_sandbox_create", "container.chat_sandbox_exec",
@@ -153,8 +153,9 @@ layers = [
     { name = "foundation", holds = "Helpers that need nothing else of the host", modules = [
         "__init__", "atomic_file", "bounded_output", "driver_errors", "error_pages", "github_relay_env",
         "guest_json", "harness_event", "line_guard", "logging_utils", "loops", "measurement_delivery",
-        "operation_call", "project_repositories", "refused_call", "request_meter", "session_lifecycle",
-        "shared_client", "shortened_record", "stream_deltas", "stream_redaction",
+        "operation_call", "project_repositories", "refused_call", "reply_preview", "request_meter",
+        "session_lifecycle", "shared_client", "shortened_record", "stream_deltas", "stream_redaction",
+        "unreadable_fields",
     ] },
 ]
 
@@ -199,7 +200,6 @@ sessions = [
     # is installed into a member. What each launch is described by moves down.
     # Step 4, the facts of a CLI in the catalog.
     "drivers -> runtimes",
-    "drivers -> runtimes.unreadable",
     "member_setup.compat_helper -> runtimes.base",
     "member_setup.first_launch_warmup -> runtimes",
     "subscription_sign_in -> runtimes",
@@ -246,7 +246,5 @@ foundation = [
     "bounded_output -> container.sandbox (types)",
     "line_guard -> runtimes",
     "session_lifecycle -> container.sandbox",
-    "stream_deltas -> drivers (types)",
-    "stream_deltas -> runtimes",
     "stream_redaction -> runtimes (types)",
 ]

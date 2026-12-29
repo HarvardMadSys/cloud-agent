@@ -7,6 +7,13 @@ import re
 from typing import TYPE_CHECKING, Any, override
 
 from cloud_agent_host.bounded_output import HeldOutput
+from cloud_agent_host.reply_preview import ReplyPreview
+from cloud_agent_host.unreadable_fields import (
+    OPTIONAL_LIST,
+    OPTIONAL_TEXT,
+    unreadable,
+    unreadable_text,
+)
 from cloud_agent_shared.event_payloads import parsed_cli_line
 from cloud_agent_shared.runtime_catalog import PI
 
@@ -35,8 +42,6 @@ from ..events import (
     one_of,
     reported_compaction,
 )
-from ..preview import ReplyPreview
-from ..unreadable import OPTIONAL_LIST, OPTIONAL_TEXT, unreadable, unreadable_text
 
 if TYPE_CHECKING:
     from collections.abc import Callable
