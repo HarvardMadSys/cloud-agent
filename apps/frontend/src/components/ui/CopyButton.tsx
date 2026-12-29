@@ -4,6 +4,7 @@ import { useRef, type ComponentPropsWithoutRef } from 'react';
 
 import { announce } from '@/lib/announce';
 import { useMountedRef } from '@/lib/useMountedRef';
+import { buttonClass } from './Button';
 import { useCopy } from './CopyFeedback';
 import { CrossfadeLabel } from './CrossfadeLabel';
 
@@ -31,7 +32,7 @@ export function CopyButton({
   copiedLabel,
   said = copiedLabel,
   onCopy,
-  className = 'ui-button ui-button-secondary',
+  className = buttonClass('secondary'),
   ...button
 }: CopyButtonProps) {
   const { state, copy } = useCopy();

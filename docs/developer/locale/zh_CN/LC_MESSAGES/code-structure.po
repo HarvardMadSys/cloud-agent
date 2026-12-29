@@ -1433,7 +1433,7 @@ msgid ""
 msgstr "有界的事件预览、脱敏、可存储的文本、统计 JSON 文本中的值、token 估算、CLI 自己的笔记，以及安全的工作区路径"
 
 #: ../developer/code-structure.md
-msgid "`git/`"
+msgid "`trajectory/`"
 msgstr ""
 
 #: ../developer/code-structure.md
@@ -1441,6 +1441,10 @@ msgid ""
 "The records a turn's log is made of, the spans they add up to, and the "
 "rules between the two"
 msgstr "构成一轮日志的记录、由这些记录汇成的 span，以及两者之间的规则"
+
+#: ../developer/code-structure.md
+msgid "`git/`"
+msgstr ""
 
 #: ../developer/code-structure.md
 msgid ""
@@ -1559,10 +1563,6 @@ msgid "Workspace files and tabs, terminals, recorded diffs, temporary workspaces
 msgstr "工作区文件和标签页、终端、记录下来的 diff、临时工作区"
 
 #: ../developer/code-structure.md
-msgid "`trajectory/`"
-msgstr ""
-
-#: ../developer/code-structure.md
 msgid "Trajectory view, step inspector, and the protocol and step projections"
 msgstr "轨迹视图、步骤检查器，以及协议和步骤的投影"
 
@@ -1577,6 +1577,26 @@ msgstr ""
 "`context/`、`environment/`、`fork/`、`goal/`、`mcp/` 和 `skills/` "
 "这些功能区也照此组织。顶层只放几个目录共用的东西：`types.ts`、任务和对话记录、读取和推送 "
 "provider，以及任务页面。测试和被测模块放在一起。"
+
+#: ../developer/code-structure.md:384
+msgid ""
+"An import goes down this order, or to a folder of the same layer from "
+"which no import leads back:"
+msgstr "import 只能沿下面的顺序往下，或者指向同一层里不会再绕回来的文件夹："
+
+#: ../developer/code-structure.md:396
+msgid ""
+"`src/config/layers.json` in the web app lists the folders of each layer "
+"and the imports that were against the order when it was introduced. The "
+"test beside it fails on a new one and on a line that is no longer needed."
+" Do not add to the list: move what both sides need to a lower layer, or "
+"pass it in. A feature has no index file, so that a page loads only the "
+"modules it names."
+msgstr ""
+"Web 应用里的 `src/config/layers.json` 列出每一层的文件夹，以及定下这个顺序时已有的反向 "
+"import。旁边的测试遇到新的反向 import "
+"会失败，某一行不再需要时也会失败。不要往列表里加：把两边都要用的代码移到更低的一层，或者作为参数传进去。功能文件夹不设 index "
+"文件，这样页面只加载它点名的模块。"
 
 #: ../developer/code-structure.md:293
 msgid ""
