@@ -26,6 +26,7 @@ from cloud_agent.domain.codex_notifications import (
 )
 from cloud_agent_shared.storable_text import storable_text
 from cloud_agent_shared.subscriptions import SIGN_IN_WAITING, SIGNED_IN
+from cloud_agent_shared.text_tokens import estimate_from_counts
 from cloud_agent_shared.trajectory.facts import is_count, is_integer, is_name
 from cloud_agent_shared.trajectory.records import ATTEMPT, End, Grow, Note, Open, known_time
 from cloud_agent_shared.trajectory.spans import Span, apply
@@ -92,6 +93,8 @@ _FACTS_OF_A_REQUEST: Final = (
 )
 #: Where a payload says something in words, in the order they are looked for.
 _WORDS: Final = ("text", "content", "summary_text", "detail", "message")
+#: Claude Code's tool that has a skill's text put into the conversation.
+_SKILL: Final = "Skill"
 #: The phase of the owner's Stop: what is cut after it did not fail.
 OWNER_STOPPED: Final = "cancelled_by_owner"
 #: A phase that ends what another began.
@@ -134,8 +137,8 @@ class EventReader:
         """Go on after ``last_no``, the highest number of a span so far.
 
         ``spans`` are those that matter to what follows: the attempt's own, the open ones with the
-        spans they are part of, the parts of an open answer, the owner's Stop, and those that have
-        one of :func:`named_ids`.
+        spans they are part of, the parts of an open answer, the newest that the main agent said,
+        did or was told, the owner's Stop, and those that have one of :func:`named_ids`.
         """
         self.records: list[Record] = []
         self._tells_answers = runtime not in _WITHOUT_ANSWERS
@@ -154,6 +157,8 @@ class EventReader:
         self._parts: dict[int, list[int]] = {}
         #: The newest span with an id, by the fact that holds it.
         self._named: dict[tuple[str, str], int] = {}
+        #: The newest thing the main agent said, did or was told.
+        self._newest: Span | None = None
         self._stopped = False
         for span in sorted(spans, key=lambda span: span.no):
             self._keep(span)
@@ -407,7 +412,17 @@ class EventReader:
         agent = self._agent(payload)
         status = payload.get("native_tool_status")
         over = status is not None
-        said = _Said(payload, "name", "id", "input", "usage", "mcp_server", "truncated", "is_error")
+        said = _Said(
+            payload,
+            "name",
+            "id",
+            "input",
+            "usage",
+            "mcp_server",
+            "truncated",
+            "is_error",
+            "block_ms",
+        )
         begun = self._open_call(payload.get("id"), agent) if over else None
         if begun is not None:
             self._end_call(begun, payload, output=payload.get("output"), data=said.less("output"))
@@ -426,6 +441,7 @@ class EventReader:
                 "server": payload.get("mcp_server"),
                 "status": status,
                 "input_truncated": payload.get("truncated"),
+                "written_ms": payload.get("block_ms"),
             },
             data=said.less("output") | _error_of(state, payload) if over else said.else_,
         )
@@ -518,7 +534,28 @@ class EventReader:
             elif phase == "result":
                 self._end_turn(self._agent(payload), self._ending(payload))
             state = self._ending(payload) if phase == "result" else None
+            injected = payload.get("context_injections") if phase == "started" else None
             self._other(event_type, payload, state=state)
+            for each in injected if isinstance(injected, list) else ():
+                self._platform_text(each)
+
+    def _platform_text(self, told: Any) -> None:
+        """One of the texts that the platform wrapped the prompt in, of which only the size is told."""
+        if not isinstance(told, dict) or not is_name(told.get("producer")):
+            return
+        chars, *known = (told.get(name) for name in ("chars", "ascii", "cjk"))
+        size = {}
+        if is_count(chars):
+            ascii_chars, cjk = (count if is_count(count) else 0 for count in known)
+            estimate = estimate_from_counts(ascii_chars, cjk, chars - ascii_chars - cjk)
+            size = {"output_chars": chars, "output_estimate": estimate}
+        self._open(
+            "event",
+            name=f"platform_{told['producer']}",
+            state="done",
+            facts=size,
+            data=_held({"items": told.get("items"), "names": told.get("names")}),
+        )
 
     def _end_phase(self, event_type: str, payload: Mapping[str, Any]) -> None:
         phase = payload["phase"]
@@ -644,22 +681,50 @@ class EventReader:
             self._write(Note(no=ATTEMPT, at=self._at, facts=summed | covered))
             tokens = {}
         name = payload.get("phase") if event_type == "lifecycle" else event_type
-        said = _Said(payload, "truncated", *(("phase",) if event_type == "lifecycle" else ()))
+        placed = ("phase", "context_injections") if event_type == "lifecycle" else ()
+        said = _Said(payload, "truncated", *placed)
         output = None if state == "open" else said.words()
         notification = notification_of(payload)
         if notification is not None:
             # Its text is only its method.
             name, output = notification["method"], words_of(notification)
         failed = holds_error(payload) or payload.get("is_error") is True
+        if agent is None:
+            self._learn_of_the_model(payload)
         self._open(
             "event",
             name=name if is_name(name) else event_type,
+            parent=self._skill_that_said(payload) if agent is None else ATTEMPT,
             agent=agent,
             state=state or ("failed" if failed else "done"),
             output=output,
             facts={**tokens, "output_truncated": payload.get("truncated")},
             data=said.else_,
         )
+
+    def _learn_of_the_model(self, payload: Mapping[str, Any]) -> None:
+        """Keep on the attempt what a runtime tells only once of its model: its name and window."""
+        attempt = self._spans.get(ATTEMPT)
+        known = attempt.facts if attempt is not None else {}
+        facts: dict[str, Any] = {}
+        windows, snapshot = payload.get("context_windows"), payload.get("snapshot")
+        if payload.get("phase") == "init" and "model" not in known:
+            facts["model"] = payload.get("model")
+        if isinstance(windows, dict) and windows:
+            # Of several models, only the attempt's own counts.
+            [only, *others] = windows.values()
+            facts["context_window"] = windows.get(known.get("model"), None if others else only)
+        elif isinstance(snapshot, dict) and "context_window" not in known:
+            facts["context_window"] = snapshot.get("context_window")
+        if news := _held(facts):
+            self._write(Note(no=ATTEMPT, at=self._at, facts=news))
+
+    def _skill_that_said(self, payload: Mapping[str, Any]) -> int:
+        """The call of the skill whose text the runtime put into the conversation, if one did."""
+        newest = self._newest
+        if payload.get("phase") != "context_injection" or newest is None:
+            return ATTEMPT
+        return newest.no if newest.kind == "tool" and newest.name == _SKILL else ATTEMPT
 
     def _add(self, name: str, text: str, *, agent: int | None = None, reset: bool = False) -> None:
         """Add to a text that goes on through the attempt, or with ``reset`` replace it."""
@@ -780,8 +845,11 @@ class EventReader:
             if fact in span.facts and span.kind != "request":
                 key = fact, span.facts[fact]
                 self._named[key] = max(span.no, self._named.get(key, 0))
-        if new and span.parent != ATTEMPT and span.kind in ("text", "thinking", "tool"):
-            self._parts.setdefault(span.parent, []).append(span.no)
+        if new and span.kind in ("text", "thinking", "tool", "message"):
+            if span.parent != ATTEMPT:
+                self._parts.setdefault(span.parent, []).append(span.no)
+            if span.agent is None:
+                self._newest = span
         self._stopped = self._stopped or (span.kind == "event" and span.name == OWNER_STOPPED)
 
     def _since(self, span: Span) -> int | None:

@@ -52,30 +52,66 @@ _SUMS["output_tokens"] = f"""CASE
     WHEN {_SUMS["output_tokens"]} > 0 OR NOT BOOL_OR(s.kind = 'text')
         THEN {_SUMS["output_tokens"]} END"""
 
+#: The spans that ``{{spans}}`` selects with their times in milliseconds, as :data:`_SUMS` reads them:
+#: ``started``, and for a tool call the range in which it ``ran``.
+_TIMED_SPANS_SQL: Final = """
+    SELECT span.*, span.kind = 'tool' AS is_tool,
+           CASE WHEN span.started + span.returned_ms IS NOT NULL
+                THEN INT8RANGE(span.started, span.started + span.returned_ms) END AS ran
+    FROM (
+        SELECT attempt_id, no, kind, agent, state, clock, facts, started_at, duration_ms, opened,
+               ended, COALESCE((facts->'returned_ms')::bigint, duration_ms) AS returned_ms,
+               CASE WHEN kind NOT IN ('process', 'stage')
+                    THEN FLOOR(EXTRACT(EPOCH FROM started_at) * 1000)::bigint END AS started,
+               MAX((facts->'counted_through')::bigint) FILTER (WHERE no = 0) OVER () AS covered
+        FROM agent_spans WHERE {spans}
+    ) AS span
+"""
+
 #: The sums of the attempt whose spans ``{spans}`` selects, or no row if it has none. The tokens are
 #: those of the attempt's own span and of the answers past the ones it covers.
 _SUMS_SQL: Final = f"""
     SELECT {", ".join(f"{_SUMS[name]} AS {name}" for name in TOTALS)}
     FROM (
-        SELECT span.*, span.kind = 'tool' AS is_tool,
-               CASE WHEN span.started + span.returned_ms IS NOT NULL
-                    THEN INT8RANGE(span.started, span.started + span.returned_ms) END AS ran,
-               CASE WHEN span.facts ?| ARRAY[{", ".join(f"'{name}'" for name in TOKEN_COUNTS)}]
-                     AND (span.no = 0 OR span.kind = 'answer' AND span.no > COALESCE(span.covered, 0))
-                    THEN span.facts END AS counts
-        FROM (
-            SELECT no, kind, state, clock, facts, started_at, duration_ms, opened, ended,
-                   COALESCE((facts->'returned_ms')::bigint, duration_ms) AS returned_ms,
-                   CASE WHEN kind NOT IN ('process', 'stage')
-                        THEN FLOOR(EXTRACT(EPOCH FROM started_at) * 1000)::bigint END AS started,
-                   MAX((facts->'counted_through')::bigint) FILTER (WHERE no = 0) OVER () AS covered
-            FROM agent_spans WHERE {{spans}}
-        ) AS span
+        SELECT timed.*,
+               CASE WHEN timed.facts ?| ARRAY[{", ".join(f"'{name}'" for name in TOKEN_COUNTS)}]
+                     AND (timed.no = 0
+                          OR timed.kind = 'answer' AND timed.no > COALESCE(timed.covered, 0))
+                    THEN timed.facts END AS counts
+        FROM ({_TIMED_SPANS_SQL}) AS timed
     ) AS s
     HAVING COUNT(*) > 0
 """
 
 _COLUMNS: Final = ", ".join(TOTALS)
+
+#: Whose thinking, texts and calls the model took a known time to write, as rows of :data:`_WRITTEN`.
+_WRITTEN: Final = {
+    "reasoning": ("kind = 'thinking'", "s.duration_ms"),
+    "text": ("kind = 'text'", "s.duration_ms"),
+    "toolarg": ("is_tool", "(s.facts->'written_ms')::bigint"),
+}
+#: When each of the attempts ``$1`` ran and what it did then (``context.context_timing``).
+ATTEMPT_TIMES_SQL: Final = f"""
+    SELECT s.attempt_id, MIN(s.started) AS started,
+           MAX(s.started + COALESCE(s.duration_ms, 0)) AS ended,
+           (SELECT COALESCE(ARRAY_AGG(ARRAY[LOWER(busy), UPPER(busy)] ORDER BY busy), '{{}}')
+            FROM UNNEST(RANGE_AGG(s.ran) FILTER (WHERE s.is_tool)) AS busy
+            WHERE NOT ISEMPTY(busy)) AS tools,
+           {_SUMS["tool_calls"]} AS tool_calls,
+           {_SUMS["untimed_tool_calls"]} AS untimed_tool_calls,
+           {
+    ", ".join(
+        f"""COALESCE(SUM({length}) FILTER (WHERE s.{which} AND s.agent IS NULL), 0)::bigint
+                AS {name}_ms,
+            COUNT({length}) FILTER (WHERE s.{which} AND s.agent IS NULL) AS {name}"""
+        for name, (which, length) in _WRITTEN.items()
+    )
+}
+    FROM ({_TIMED_SPANS_SQL.format(spans="attempt_id = ANY($1::bigint[])")}) AS s
+    GROUP BY s.attempt_id
+    HAVING MIN(s.started) IS NOT NULL
+"""
 
 #: Joins the attempt ``a`` with what it adds up to, as ``totals``: nulls if it has no spans.
 JOIN_TOTALS_SQL: Final = f"""

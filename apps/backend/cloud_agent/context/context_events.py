@@ -1,22 +1,29 @@
 """A conversation's context events: what entered, left or changed its context.
 
-Read from the attempt profiles the Context view already reads: what the platform or the CLI
-injected, the CLI's compaction reports, Kilo's prunes, model switches and Claude Code's permission
-modes. Sizes appear only where they are recorded; a token rise or drop on its own is never an event.
+What the platform or the CLI injected, the CLI's compactions, Kilo's prunes, model switches and
+Claude Code's permission modes. Sizes appear only where they are recorded: a token rise or drop on
+its own is never an event.
 """
 
 from __future__ import annotations
 
-from collections.abc import Mapping, Sequence
 from datetime import datetime  # noqa: TC003 - Pydantic resolves the model fields.
-from typing import Any, Literal
+from typing import TYPE_CHECKING, Any, Literal
 
 from pydantic import BaseModel, ConfigDict, Field
 
-from cloud_agent.context.context_profile import profile_is_current
+from cloud_agent.domain.carried_context import PLATFORM
+from cloud_agent_shared.trajectory.facts import is_count, is_name
+
+if TYPE_CHECKING:
+    from collections.abc import Iterable, Sequence
+
+    from cloud_agent.context.context_points import RequestPoints
+    from cloud_agent.context.conversation import ContextMark, ContextRequest, ContextTurnRow
 
 EventKind = Literal["injection", "compaction", "prune", "model_switch", "mode"]
 EVENT_KINDS: tuple[EventKind, ...] = ("injection", "compaction", "prune", "model_switch", "mode")
+#: The newest are listed, and every compaction.
 MAX_VIEW_EVENTS = 500
 
 EventSupport = Literal["reported", "partly_reported", "not_reported"]
@@ -35,16 +42,20 @@ class ContextEvent(BaseModel):
     items: int | None = None
     job_id: str
     turn_no: int
-    attempt_id: int | None = None
-    seq: int | None = None
-    event_id: int | None = None
+    #: The step that tells of it. None for a change of the turn's own settings.
+    span_id: str | None = None
     at: datetime | None = None
     chars: int | None = None
+    #: The CLI's own count for a compaction, else an estimate from the characters.
     tokens: int | None = None
-    #: ``cli``: the CLI's own count (compactions); ``estimate``: from characters.
-    tokens_basis: Literal["cli", "estimate"] | None = None
     before_tokens: int | None = None
     after_tokens: int | None = None
+    #: The reported sizes of the requests just before and after a compaction. They show it, and do
+    #: not prove it.
+    observed_before: int | None = None
+    observed_after: int | None = None
+    #: The index of the first listed request after it.
+    next_request: int | None = None
     #: A model switch's or mode change's two sides.
     from_value: str | None = None
     to_value: str | None = None
@@ -114,183 +125,170 @@ def event_capabilities(runtimes: Sequence[str]) -> list[EventCapability]:
     ]
 
 
+#: What tells of a compaction, by runtime. The others report it as Claude Code does.
+_COMPACTED_BY = {
+    "codex": "codex_context_compaction",
+    "kilo": "opencode_session_compacted",
+    "opencode": "opencode_session_compacted",
+}
+_PLAN_TOOLS = {"EnterPlanMode": "plan_entered", "ExitPlanMode": "plan_exit_requested"}
+
+
+def _short(value: Any) -> str | None:
+    return value.strip()[:200] or None if is_name(value) else None
+
+
 def _count(value: Any) -> int | None:
-    return int(value) if isinstance(value, int) and not isinstance(value, bool) else None
+    return value if is_count(value) else None
 
 
-class _Turn:
-    """One job's place in the conversation, as the events need it."""
-
-    def __init__(self, job: Mapping[str, Any]) -> None:
-        self.job_id = str(job["job_id"])
-        self.turn_no = int(job.get("turn_no") or 1)
-        self.copied = bool(job.get("copied"))
-        self.at = job.get("created_at")
-
-
-def _profile_events(
-    turn: _Turn, attempt: Mapping[str, Any], *, superseded: bool
-) -> list[ContextEvent]:
-    profile = attempt.get("profile")
-    if not isinstance(profile, Mapping) or not profile_is_current(profile):
-        return []
-    attempt_id = int(attempt["attempt_id"])
-    common: dict[str, Any] = {
-        "job_id": turn.job_id,
-        "turn_no": turn.turn_no,
-        "attempt_id": attempt_id,
-        "superseded": superseded,
-        "copied": turn.copied,
-    }
-    events: list[ContextEvent] = []
-    for raw in profile.get("events") or []:
-        if not isinstance(raw, Mapping) or raw.get("kind") not in {"injection", "prune", "mode"}:
-            continue
-        where: dict[str, Any] = {
-            "seq": raw.get("seq"),
-            "event_id": raw.get("event_id"),
-            "at": raw.get("at"),
+def _told(mark: ContextMark, runtime: str | None) -> dict[str, Any] | None:
+    """The kind of event that ``mark`` tells of and what it says, or None if it tells of none."""
+    data = mark.data
+    if mark.name in _PLAN_TOOLS:
+        mode = _PLAN_TOOLS[mark.name]
+        return {"kind": "mode", "source": "claude_plan_tool", "to_value": mode}
+    if mark.name == "init":
+        mode = _short(data.get("permission_mode"))
+        return {"kind": "mode", "source": "claude_init", "to_value": mode} if mode else None
+    if mark.name.startswith(PLATFORM):
+        names = data.get("names")
+        return {
+            "kind": "injection",
+            "source": mark.name,
+            "items": _count(data.get("items")),
+            "names": [name[:120] for name in names if is_name(name)]
+            if isinstance(names, list)
+            else [],
+            "chars": mark.chars,
+            "tokens": mark.tokens,
         }
-        tokens = _count(raw.get("tokens"))
-        if raw["kind"] == "mode":
-            events.append(
-                ContextEvent(
-                    kind="mode",
-                    source=str(raw.get("source") or ""),
-                    to_value=str(raw.get("mode") or "") or None,
-                    **where,
-                    **common,
-                )
-            )
-            continue
-        events.append(
+    if mark.name in ("context_injection", "context_prune"):
+        injected = mark.name == "context_injection"
+        return {
+            "kind": "injection" if injected else "prune",
+            "source": _short(data.get("source")) or "cli",
+            "label": _short(data.get("label" if injected else "tool")),
+            "chars": _count(data.get("chars")),
+            "tokens": mark.tokens if injected else None,
+        }
+    if mark.compacts:
+        report = data.get("compaction")
+        report = report if isinstance(report, dict) else {}
+        before, after = _count(report.get("pre_tokens")), _count(report.get("post_tokens"))
+        return {
+            "kind": "compaction",
+            "source": _COMPACTED_BY.get(runtime or "", "cli_compact_boundary"),
+            "label": _short(report.get("trigger")),
+            "before_tokens": before,
+            "after_tokens": after,
+            "tokens": after - before if before is not None and after is not None else None,
+        }
+    return None
+
+
+class _Events:
+    """The events of a conversation, gathered in order."""
+
+    def __init__(self, points: RequestPoints) -> None:
+        self.points = points
+        self.found: list[ContextEvent] = []
+        self._mode: str | None = None
+
+    def add(
+        self, turn: ContextTurnRow, place: tuple[int, int], *, superseded: bool = False, **told: Any
+    ) -> None:
+        """An event of ``turn`` at ``place``: the attempt's among all, and that in its log."""
+        if told["source"] == "claude_init" and not self._is_change(told, superseded=superseded):
+            return
+        following = self.points.before(*place)
+        listed = following < self.points.first + len(self.points.requests)
+        if told["kind"] == "compaction":
+            told["observed_before"] = self.points.prompt(following - 1)
+            told["observed_after"] = self.points.prompt(following)
+        self.found.append(
             ContextEvent(
-                kind=raw["kind"],
-                source=str(raw.get("source") or ""),
-                label=raw.get("label"),
-                names=[str(n) for n in raw.get("names") or []],
-                items=_count(raw.get("items")),
-                chars=_count(raw.get("chars")),
-                tokens=tokens,
-                tokens_basis="estimate" if tokens is not None else None,
-                **where,
-                **common,
+                job_id=turn.job_id,
+                turn_no=turn.turn_no,
+                superseded=superseded,
+                copied=turn.copied,
+                next_request=following if listed else None,
+                **told,
             )
         )
-    for raw in profile.get("compactions") or []:
-        if not isinstance(raw, Mapping) or raw.get("completed") is False:
-            continue
-        before, after = _count(raw.get("pre_tokens")), _count(raw.get("post_tokens"))
-        events.append(
-            ContextEvent(
-                kind="compaction",
-                source=str(raw.get("source") or ""),
-                label=raw.get("trigger"),
-                seq=raw.get("seq"),
-                event_id=raw.get("event_id"),
-                at=raw.get("at"),
-                before_tokens=before,
-                after_tokens=after,
-                tokens=after - before if before is not None and after is not None else None,
-                tokens_basis="cli" if before is not None and after is not None else None,
-                **common,
-            )
-        )
-    return events
 
-
-def _request_models(
-    turn: _Turn, attempt: Mapping[str, Any], *, superseded: bool
-) -> list[ContextEvent]:
-    """A request reporting another model than the one before it in this attempt."""
-    profile = attempt.get("profile")
-    if not isinstance(profile, Mapping) or not profile_is_current(profile):
-        return []
-    events = []
-    previous: str | None = None
-    for raw in profile.get("requests") or []:
-        model = raw[9] if len(raw) > 9 and isinstance(raw[9], str) and raw[9] else None
-        if model and previous and model != previous:
-            events.append(
-                ContextEvent(
-                    kind="model_switch",
-                    source="request_usage",
-                    from_value=previous,
-                    to_value=model,
-                    job_id=turn.job_id,
-                    turn_no=turn.turn_no,
-                    attempt_id=int(attempt["attempt_id"]),
-                    seq=raw[0],
-                    event_id=raw[1],
-                    at=raw[2],
-                    superseded=superseded,
-                    copied=turn.copied,
-                )
-            )
-        previous = model or previous
-    return events
-
-
-def _changes_only(events: list[ContextEvent]) -> list[ContextEvent]:
-    """Permission modes kept only where they differ from the one before."""
-    kept: list[ContextEvent] = []
-    previous: str | None = None
-    for event in events:
-        if event.kind == "mode" and event.source == "claude_init":
-            if event.superseded:
-                continue
-            if previous is None or event.to_value == previous:
-                previous = event.to_value
-                continue
-            event.from_value, previous = previous, event.to_value
-        kept.append(event)
-    return kept
+    def _is_change(self, told: dict[str, Any], *, superseded: bool) -> bool:
+        """Whether the mode a CLI started in is another than before."""
+        before, now = self._mode, told["to_value"]
+        if superseded:
+            return False
+        self._mode = now
+        told["from_value"] = before
+        return before is not None and before != now
 
 
 def assemble_context_events(
-    *,
-    jobs: Sequence[Mapping[str, Any]],
-    by_job: Mapping[str, Sequence[Mapping[str, Any]]],
+    points: RequestPoints, marks: Iterable[ContextMark]
 ) -> tuple[list[ContextEvent], dict[str, int], int]:
     """The events in order (bounded), every kind's count, and how many were left out."""
-    events: list[ContextEvent] = []
-    previous_model: str | None = None
-    for job in jobs:
-        turn = _Turn(job)
-        model = job.get("model") if isinstance(job.get("model"), str) else None
-        if model and previous_model and model != previous_model:
-            events.append(
-                ContextEvent(
-                    kind="model_switch",
-                    source="turn_settings",
-                    from_value=previous_model,
-                    to_value=model,
-                    job_id=turn.job_id,
-                    turn_no=turn.turn_no,
-                    at=turn.at,
-                    copied=turn.copied,
-                )
+    conversation = points.conversation
+    told: dict[int, list[tuple[int, str, Any, dict[str, Any]]]] = {}
+    for mark in marks:
+        turn, _ = conversation.attempts[conversation.places[mark.attempt_id]]
+        if said := _told(mark, turn.runtime):
+            told.setdefault(mark.attempt_id, []).append((mark.place, mark.span_id, mark.at, said))
+    for request, model, before in _model_switches(points.requests):
+        said = {
+            "kind": "model_switch",
+            "source": "request_usage",
+            "from_value": before,
+            "to_value": model,
+        }
+        told.setdefault(request.attempt_id, []).append(
+            (request.place, request.span_id, request.at, said)
+        )
+    events = _Events(points)
+    place, previous = 0, None
+    for turn in conversation.turns:
+        if turn.model and previous and turn.model != previous:
+            events.add(
+                turn,
+                (place, -1),
+                kind="model_switch",
+                source="turn_settings",
+                from_value=previous,
+                to_value=turn.model,
+                at=turn.created_at,
             )
-        previous_model = model or previous_model
-        attempts = list(by_job.get(turn.job_id, []))
-        for rank, attempt in enumerate(attempts):
-            superseded = rank < len(attempts) - 1
-            found = [
-                *_profile_events(turn, attempt, superseded=superseded),
-                *_request_models(turn, attempt, superseded=superseded),
-            ]
-            events.extend(sorted(found, key=lambda event: event.seq or 0))
-    events = _changes_only(events)
+        previous = turn.model or previous
+        for attempt in turn.attempts:
+            superseded = conversation.is_superseded(place)
+            for where, span_id, at, said in sorted(
+                told.get(attempt.id, ()), key=lambda item: item[0]
+            ):
+                events.add(
+                    turn, (place, where), superseded=superseded, span_id=span_id, at=at, **said
+                )
+            place += 1
+    found = events.found
     counts: dict[str, int] = dict.fromkeys(EVENT_KINDS, 0)
-    for event in events:
+    for event in found:
         if not event.superseded:
             counts[event.kind] += 1
-    # An attempt's profile counts the events it could not keep.
-    kept_back = sum(
-        int((attempt.get("profile") or {}).get("events_omitted") or 0)
-        for attempts in by_job.values()
-        for attempt in attempts
-        if isinstance(attempt.get("profile"), Mapping)
-    )
-    omitted = max(0, len(events) - MAX_VIEW_EVENTS)
-    return events[omitted:], counts, omitted + kept_back
+    early = max(0, len(found) - MAX_VIEW_EVENTS)
+    listed = [event for event in found[:early] if event.kind == "compaction"] + found[early:]
+    return listed, counts, len(found) - len(listed)
+
+
+def _model_switches(
+    requests: Sequence[ContextRequest],
+) -> Iterable[tuple[ContextRequest, str, str]]:
+    """The requests that name another model than the one before in their attempt, and both names."""
+    attempt_id, previous = None, None
+    for request in requests:
+        if request.attempt_id != attempt_id:
+            attempt_id, previous = request.attempt_id, None
+        model = request.facts.get("model")
+        if model and previous and model != previous:
+            yield request, model, previous
+        previous = model or previous

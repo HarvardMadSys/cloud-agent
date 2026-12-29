@@ -93,7 +93,7 @@ FACTS: Final[Mapping[str, Check]] = {
     "process_observation_complete": _flag,
     "process_events_lost": is_count,
     "processes_truncated": _flag,
-    # An answer.
+    # An answer. The attempt has the first and the last too, where the runtime tells them only once.
     "model": is_name,
     "stop_reason": is_name,
     "context_window": is_count,
@@ -104,6 +104,9 @@ FACTS: Final[Mapping[str, Check]] = {
     # A text that was cut to size.
     "input_truncated": _flag,
     "output_truncated": _flag,
+    # How long an output is that no record holds, and the tokens it is estimated to take.
+    "output_chars": is_count,
+    "output_estimate": is_count,
     # A tool call. ``call_id`` is the runtime's own id of it, by which questions and platform tools
     # name it, ``server`` the MCP server that has the tool, and ``status`` the runtime's own word
     # for how it went.
@@ -117,6 +120,8 @@ FACTS: Final[Mapping[str, Check]] = {
     READ_MS: is_count,
     # It returned to the model after this long, and its work went on.
     "returned_ms": is_count,
+    # The model took this long to write the call, before it started.
+    "written_ms": is_count,
     # What its processes used is not all: one ran during other calls too, or did not end.
     "process_resources_partial": _flag,
     # A request to a provider. ``prefix`` is the fingerprint of the system prompt and tools it was

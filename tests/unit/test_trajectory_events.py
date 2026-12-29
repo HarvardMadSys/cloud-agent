@@ -559,3 +559,59 @@ def test_a_line_is_read_as_its_own_runtime_writes_it(runtime: str) -> None:
     assert bool(counted) == (runtime == "opencode")
     printed = [span["output"] for span in _of("tool", read) if "output" in span]
     assert printed == (["printed"] if runtime == "codex" else [])
+
+
+def test_a_runtime_names_its_model_once_and_its_window_at_the_end() -> None:
+    def attempt(*events: dict[str, Any]) -> dict[str, Any]:
+        turn = {
+            "runtime": "claude-code",
+            "events": [
+                {"event_type": "lifecycle", "payload": payload, "at": str(NOON)}
+                for payload in events
+            ],
+        }
+        facts: dict[str, Any] = spans_of(turn)[0].get("facts") or {}
+        return facts
+
+    init = {"phase": "init", "model": "opus"}
+    small = {"haiku": 200_000}
+    assert attempt(init, {"phase": "result", "context_windows": {**small, "opus": 1_000_000}}) == {
+        "model": "opus",
+        "context_window": 1_000_000,
+    }
+    assert attempt({"phase": "result", "context_windows": small}) == {"context_window": 200_000}
+    # Of two models it is not known which the attempt ran on.
+    assert attempt({"phase": "result", "context_windows": {**small, "opus": 1}}) == {}
+    measured = {"phase": "context_snapshot", "snapshot": {"context_window": 128_000}}
+    assert attempt(measured) == {"context_window": 128_000}
+    assert attempt(measured, {"phase": "result", "context_windows": small}) == {
+        "context_window": 200_000
+    }
+
+
+def test_a_skills_text_comes_from_its_call() -> None:
+    said = {"phase": "context_injection", "text": "Read the page first.", "source": "claude"}
+    skill = ("tool_use", {"name": "Skill", "id": "s", "input": {}, "block_ms": 40})
+    done = ("tool_result", {"tool_use_id": "s", "content": "Launched."})
+    spans = _read("claude-code", skill, done, ("lifecycle", said))
+    [call] = _of("tool", spans)
+    [text] = _of("event", spans)
+    assert text["parent"] == call["no"]
+    assert call["facts"]["written_ms"] == 40
+
+    later = ("message", {"text": "I read it."})
+    [text] = _of("event", _read("claude-code", skill, done, later, ("lifecycle", said)))
+    assert "parent" not in text
+
+
+def test_what_the_platform_added_to_the_prompt_is_told_by_its_size() -> None:
+    skills = {"producer": "skills", "items": 1, "names": ["pdf"]}
+    injected = [{**skills, "chars": 41, "ascii": 40, "cjk": 1}, {"producer": "plugins"}, "?", {}]
+    [started, *added] = _read(
+        "pi", ("lifecycle", {"phase": "started", "context_injections": injected})
+    )
+    assert started["name"] == "started"
+    assert [(event["name"], event.get("facts")) for event in added] == [
+        ("platform_skills", {"output_chars": 41, "output_estimate": 11}),
+        ("platform_plugins", None),
+    ]

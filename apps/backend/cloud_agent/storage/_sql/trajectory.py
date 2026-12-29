@@ -14,10 +14,12 @@ from __future__ import annotations
 import json
 from typing import TYPE_CHECKING, Any, Final
 
+from cloud_agent.domain.span_sizes import SpanSizes
 from cloud_agent.storage._sql.attempt_totals import keep_totals
 from cloud_agent.storage._sql.rows import load_json
+from cloud_agent_shared.text_tokens import TextSize, size_of
 from cloud_agent_shared.trajectory.records import Grow, read_record, write_record
-from cloud_agent_shared.trajectory.spans import Span, apply, fold
+from cloud_agent_shared.trajectory.spans import Span, apply, fold, grown
 
 if TYPE_CHECKING:
     from collections.abc import Sequence
@@ -41,6 +43,8 @@ _SPAN_COLUMNS: Final = {
     "ended": "integer",
 }
 SPAN_COLUMNS_SQL: Final = ", ".join(_SPAN_COLUMNS)
+#: The sizes of a span's texts (:mod:`cloud_agent.domain.span_sizes`), each told once.
+_SIZE_COLUMNS: Final = ("input_chars", "input_estimate", "output_chars", "output_estimate")
 
 #: Adds the records ``$2`` to ``$5`` (numbers, names, times, values, in order) after the newest one,
 #: and answers with that one's place, whether the attempt is over and the spans ``$6`` as they were:
@@ -59,13 +63,23 @@ _APPEND_SQL = """
     FROM newest LEFT JOIN agent_spans s ON s.attempt_id = $1 AND s.no = ANY($6::integer[])
 """
 
+_KEPT_TYPES: Final = (*_SPAN_COLUMNS.values(), *("integer" for _ in _SIZE_COLUMNS))
 _KEEP_SPANS_SQL = f"""
-    INSERT INTO agent_spans (attempt_id, {SPAN_COLUMNS_SQL})
+    INSERT INTO agent_spans (attempt_id, {SPAN_COLUMNS_SQL}, {", ".join(_SIZE_COLUMNS)})
     SELECT $1, span.*
-    FROM unnest({", ".join(f"${n}::{kind}[]" for n, kind in enumerate(_SPAN_COLUMNS.values(), 2))})
-         AS span
+    FROM unnest({", ".join(f"${n}::{kind}[]" for n, kind in enumerate(_KEPT_TYPES, 2))}) AS span
     ON CONFLICT (attempt_id, no) DO UPDATE
-    SET {", ".join(f"{name} = EXCLUDED.{name}" for name in _SPAN_COLUMNS if name != "no")}
+    SET {", ".join(f"{name} = EXCLUDED.{name}" for name in _SPAN_COLUMNS if name != "no")},
+        {
+    ", ".join(f"{name} = COALESCE(EXCLUDED.{name}, agent_spans.{name})" for name in _SIZE_COLUMNS)
+}
+"""
+
+#: The pieces of the texts that the spans ``$3`` grew, all after the record at ``$2``.
+_GROWN_SQL = """
+    SELECT no, value->>'text' AS text, value ? 'reset' AS reset FROM agent_records
+    WHERE attempt_id = $1 AND seq > $2 AND record = 'grow' AND no = ANY($3::integer[])
+    ORDER BY seq
 """
 
 _RECORDS_SQL = """
@@ -96,19 +110,37 @@ async def append_records(conn: Any, attempt_id: int, records: Sequence[Record]) 
     if not named:
         return
     held = {row["no"]: span_of_row(row) for row in rows if row["no"] is not None}
-    spans = dict(held)
+    spans, sizes = dict(held), SpanSizes()
     for position, record in enumerate(records, rows[0]["seq"] + 1):
         if not isinstance(record, Grow):
-            spans[record.no] = apply(spans.get(record.no), record, position)
+            before = spans.get(record.no)
+            spans[record.no] = after = apply(before, record, position)
+            sizes.add(before, record, after)
     changed = [span for no, span in spans.items() if span != held.get(no)]
     if changed:
+        if sizes.grown:
+            await _measure_grown(conn, attempt_id, sizes)
         await conn.execute(
             _KEEP_SPANS_SQL,
             attempt_id,
             *([_stored(span, name) for span in changed] for name in _SPAN_COLUMNS),
+            *(
+                [getattr(told.get(span.no), field, None) for span in changed]
+                for told in (sizes.inputs, sizes.outputs)
+                for field in TextSize._fields
+            ),
         )
         if rows[0]["over"]:
             await keep_totals(conn, attempt_id)
+
+
+async def _measure_grown(conn: Any, attempt_id: int, sizes: SpanSizes) -> None:
+    """Take the sizes of the texts that spans grew."""
+    first = min(span.opened for span in sizes.grown.values())
+    pieces: dict[int, list[tuple[str, bool]]] = {}
+    for row in await conn.fetch(_GROWN_SQL, attempt_id, first, list(sizes.grown)):
+        pieces.setdefault(row["no"], []).append((row["text"], row["reset"]))
+    sizes.outputs.update({no: size_of(grown(told)) for no, told in pieces.items()})
 
 
 async def read_records(

@@ -53,7 +53,11 @@ _KNOWN_SQL = f"""
               OR s.parent IN (SELECT no FROM running WHERE kind = 'answer')
               OR s.facts->>'call_id' = ANY($3::text[])
               OR s.facts->>'response_id' = ANY($3::text[])
-              OR s.name = $4)
+              OR s.name = $4
+              OR s.no = (SELECT no FROM agent_spans
+                         WHERE attempt_id = $1 AND agent IS NULL
+                               AND kind IN ('text', 'thinking', 'tool', 'message')
+                         ORDER BY no DESC LIMIT 1))
     WHERE a.id = $1
       AND {_WHOLE_SQL.format(older="id < $2")}
 """
