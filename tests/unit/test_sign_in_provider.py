@@ -117,7 +117,7 @@ def provider(signing_key) -> Provider:
 
 
 async def identify(provider: Provider, keys: flow.ProviderKeys | None = None) -> str:
-    return await flow.identify(
+    subject, _token = await flow.identify(
         PROVIDER,
         code="one-time-code",
         verifier="v" * 64,
@@ -126,6 +126,7 @@ async def identify(provider: Provider, keys: flow.ProviderKeys | None = None) ->
         resolve=public,
         transport=provider.transport,
     )
+    return subject
 
 
 # ── Settings ─────────────────────────────────────────────────────────────

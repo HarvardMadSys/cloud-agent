@@ -56,10 +56,10 @@ The code behind §6 and §7 (paths under `apps/backend/`):
 | Module | What it owns |
 |---|---|
 | `cloud_agent/accounts/` (`agent_access.py`), `application/owner_termination.py` | The account system: sign-in, sessions, the waiting list, admission (`agent.use`, `agent.admin`), and stopping a revoked account's work ([guide](docs/developer/local-accounts.md)) |
-| `cloud_agent/mcp/`, `api/mcp_connections.py`, `api/mcp_relay.py` | Per-user MCP connections, hosting, authorization and the MCP relay |
-| `cloud_agent/source_control/`, `api/github_relay.py` | The GitHub relay, its policy, and the GitHub and GitLab credentials behind it |
+| `cloud_agent/mcp/`, `api/mcp_connections.py`, `relays/mcp/` | Per-user MCP connections, hosting, authorization and the MCP relay |
+| `cloud_agent/source_control/`, `relays/github/` | The GitHub relay, its policy, and the GitHub and GitLab credentials behind it |
 | `cloud_agent/application/model_connection_service.py`, `owner_model_connections.py`, `operator_model_connections.py` | Checking, saving and ending the use of a model connection: the shared steps, and the saves of an owner's own and of the provided ones |
-| `cloud_agent/api/model_relay.py`, `api/admin_operator_models.py`, `domain/operator_models.py` | The model relay and the models a deployment provides |
+| `cloud_agent/relays/model/`, `api/admin_operator_models.py`, `domain/operator_models.py` | The model relay and the models a deployment provides |
 | `cloud_agent/usage/` | What agents reported about their model calls, for the Usage pages; no quota, and cost only as the model relay recorded it for provided models ([usage](docs/developer/operations.md#usage)) |
 | `cloud_agent_shared/egress.py`, `cloud_agent_host/network/network_guard.py` | The sandbox network's host rules, and the helper that installs and verifies them |
 
@@ -186,15 +186,18 @@ move out of HybridInference and are retired.
    A provider that makes the owner's account itself, in one click
    (`model_sign_in.account_url`), is also sent one random handle per owner,
    made for this alone and the same on every setup, so that it comes back to
-   the account it made. It is never matched to anything else there, and says
-   nothing about who the owner is here
+   the account it made. It says nothing about who the owner is here, and is
+   never matched to anything else there, except an account whose owner signed
+   in there and allowed it
    ([design](docs/agents/specs/2026-12-07-model-provider-accounts.md#agentsmd--5)).
    Signing in with the deployment's sign-in provider (`api/auth_provider.py`),
    which a Gateway's identity service may be, is allowed while it meets the
    three conditions in its
    [design](docs/agents/specs/2026-12-06-provider-sign-in.md#agentsmd--5): it
    only proves who is signing in, it links an account only through that
-   sign-in, and it is optional, configured by URL through a contract any
+   sign-in or to the account the same service made for the owner
+   ([design](docs/agents/specs/2026-12-29-separate-linked-accounts.md#agentsmd--5)),
+   and it is optional, configured by URL through a contract any
    service can implement. A change that breaks one of them changes this rule.
 
 ## 6. Key concepts
@@ -494,7 +497,7 @@ it was made: the claim carries no key, the member's CLI holds its residency's
 `amd.` placeholder, and the model relay forwards the request with the owner's
 key and the secret. Neither enters the sandbox, and the control plane's own
 calls to that origin carry the secret too, all but one listing of the read
-below, and so does the request that has the provider make an owner's account
+below, and so do the requests about an owner's account there
 (`model_sign_in.account_url`, which must be on that origin). It goes to that
 origin and nowhere else. Such a turn needs a host with the model relay (`model-relay-v1`).
 The relay records nothing for it and passes the provider's answer through.

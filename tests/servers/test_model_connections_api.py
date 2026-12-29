@@ -79,6 +79,7 @@ class FakeModelConnections:
         #: Per owner: the handle a provider that makes accounts knows them by,
         #: and when the claim a setup holds ends.
         self.handles: dict[str, str] = {}
+        self.accounts: dict[str, tuple[str | None, str | None]] = {}
         self.claimed: dict[str, datetime] = {}
 
     def _refuse_taken(self, user_id, models, *, other_than=""):
@@ -196,7 +197,15 @@ class FakeModelConnections:
             return None
         until = datetime.now(UTC) + timedelta(seconds=seconds)
         self.claimed[user_id] = until
-        return ModelAccountClaim(handle=self.handles.setdefault(user_id, handle), until=until)
+        known = self.accounts.get(user_id, (None, None))
+        return ModelAccountClaim(self.handles.setdefault(user_id, handle), until, *known)
+
+    async def record_model_account(self, *, user_id, until, identity_key, connection_id):
+        if self.claimed.get(user_id) == until:
+            self.accounts[user_id] = (identity_key, connection_id)
+
+    async def model_account_identity(self, *, user_id):
+        return self.accounts.get(user_id, (None, None))[0]
 
     async def release_model_account(self, *, user_id, until):
         if self.claimed.get(user_id) == until:

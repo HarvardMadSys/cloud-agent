@@ -238,6 +238,7 @@ class Walk:
             attempt_id=self.claim["attempt_id"],
             lease_generation=self.claim["lease_generation"],
             reason="sandbox_manager_unavailable",
+            retry_after_seconds=0,
         )
         self.log.append(f"hand back {ok}")
         if ok:

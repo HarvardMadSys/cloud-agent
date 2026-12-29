@@ -134,6 +134,7 @@ const SETTING_GROUPS: SettingGroup[] = [
       'sign_in_provider.jwks_url',
       'sign_in_provider.issuer',
       'sign_in_provider.client_id',
+      'sign_in_provider.create_accounts',
       'sign_in_provider.approve_new_accounts',
     ],
   },
@@ -389,17 +390,18 @@ function placement(definition: AdminSettingDefinition): SettingPlacement {
  * tab in search results.
  */
 export const HOSTED_CATEGORIES: ReadonlyMap<string, { tab: string; section: string }> = new Map([
-  ['Agent versions', { tab: 'versions', section: 'Agent versions' }],
   ['Sandbox', { tab: 'sandbox', section: 'Sandbox' }],
+  ['Agent versions', { tab: 'compute', section: 'Compute' }],
   ['CloudLab', { tab: 'compute', section: 'Compute' }],
 ]);
 
 /**
  * The keys of the tabs the page adds itself, and of the one that stands in for the categories while
- * they load. `models` was one, and now leads to the Models page (`next.config.js`).
+ * they load. `versions` and `models` were two, and now lead to pages (`next.config.js`).
  */
 const PAGE_TABS = new Set([
   'application',
+  'versions',
   'models',
   ...[...HOSTED_CATEGORIES.values()].map(({ tab }) => tab),
 ]);

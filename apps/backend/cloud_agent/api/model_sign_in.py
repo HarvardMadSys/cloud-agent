@@ -11,9 +11,10 @@ from typing import TYPE_CHECKING, Any
 from fastapi import APIRouter, Depends, Request, Response
 from pydantic import BaseModel, ConfigDict, Field
 
+from cloud_agent.api._local_auth import local_accounts
 from cloud_agent.api._owner_auth import require_agent_owner
 from cloud_agent.api._progress_answer import answer_with_progress
-from cloud_agent.api.deps import get_storage, require_store
+from cloud_agent.api.deps import get_client_ip, get_storage, require_store
 from cloud_agent.api.errors import typed_error
 from cloud_agent.api.model_connections import (
     _VERIFY_RESPONSES,
@@ -22,6 +23,7 @@ from cloud_agent.api.model_connections import (
     _view,
     verification_failed,
 )
+from cloud_agent.application.model_account_link import OwnerLink, shared_provider
 from cloud_agent.application.model_connection_save import (
     CheckLimitReached,
     VerificationRefused,
@@ -164,16 +166,39 @@ async def create_model_account(
 ) -> ModelSignInSaved | Response:
     """Have the provider make the owner's account there, and save the verified connection."""
     live = require_store(store)
+    link = _owner_link(request, user["user_id"])
     return await answer_with_progress(
-        request, lambda report: _account_made(live, user["user_id"], report), status_code=201
+        request, lambda report: _account_made(live, user["user_id"], report, link), status_code=201
     )
 
 
+def _owner_link(request: Request, account_id: str) -> OwnerLink | None:
+    """The owner's link to the provider, where it is also the one people sign in with."""
+    provider = shared_provider()
+    if provider is None:
+        return None
+    accounts = local_accounts(request)
+
+    async def linked() -> None:
+        await accounts.record_account_audit(
+            action="agent.local_account.link_provider",
+            actor_id=f"self:{account_id}",
+            admin_ip=get_client_ip(request),
+            account_id=account_id,
+            details={"provider": provider.identity.name, "by": "model_setup"},
+        )
+
+    return OwnerLink(accounts, provider.identity, account_id, linked)
+
+
 async def _account_made(
-    store: SignInStorage, user_id: str, report: ReportProgress | None
+    store: SignInStorage,
+    user_id: str,
+    report: ReportProgress | None,
+    link: OwnerLink | None,
 ) -> ModelSignInSaved:
     try:
-        saved = await create_account(store, user_id=user_id, report=report)
+        saved = await create_account(store, user_id=user_id, report=report, link=link)
     except CheckLimitReached:
         raise typed_error(
             429,

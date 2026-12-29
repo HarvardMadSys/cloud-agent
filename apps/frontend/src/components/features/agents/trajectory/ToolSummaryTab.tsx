@@ -27,7 +27,7 @@ import {
   ValueBlock,
 } from './StepDetailParts';
 import { ResultState } from './ToolResultTab';
-import { ToolTimingRows, type ToolCallTelemetry } from './ToolTimingTab';
+import { ToolTimingRows } from './ToolTimingTab';
 import { stripAnsi } from './ansi';
 import { delegationResultState, resultEmptyText } from './toolStepResult';
 import type { ToolTab } from './trajectoryInspectorTabs';
@@ -41,8 +41,8 @@ type PreviewProps = {
   described?: boolean;
   /** The step's stored `tool_result` events. */
   resultEvents: StoredEvent[];
-  telemetry?: ToolCallTelemetry | null;
-  exactTiming: boolean;
+  /** How long the sandbox measured the call to take. */
+  measuredMs: number | null;
   onSelectTab: (tab: ToolTab) => void;
 };
 
@@ -85,14 +85,7 @@ function readsEveryArgument(
 }
 
 /** The Payload, Result and Timing tabs in short, each under a heading that opens it. */
-function TabPreviews({
-  step,
-  described,
-  resultEvents,
-  telemetry,
-  exactTiming,
-  onSelectTab,
-}: PreviewProps) {
+function TabPreviews({ step, described, resultEvents, measuredMs, onSelectTab }: PreviewProps) {
   const t = useT();
   const resultText = step.result ? stripAnsi(resultEmptyText(step, t)) : '';
   // A command's result is read from its end, where it says how the command went.
@@ -133,7 +126,7 @@ function TabPreviews({
       </DetailSection>
 
       <DetailSection title={t('stepDetails.timing')} onOpen={() => onSelectTab('timing')}>
-        <ToolTimingRows step={step} telemetry={telemetry} exactTiming={exactTiming} />
+        <ToolTimingRows step={step} measuredMs={measuredMs} />
       </DetailSection>
     </>
   );
@@ -144,8 +137,7 @@ export function ToolSummaryTab({
   parent,
   delegatedSteps,
   resultEvents,
-  telemetry,
-  exactTiming,
+  measuredMs,
   onSelectStep,
   onSelectTab,
 }: PreviewProps & {
@@ -237,12 +229,12 @@ export function ToolSummaryTab({
         </DetailSection>
       ) : null}
       {step.ambiguity === 'duplicate_call' ? (
-        <p role="note" className="text-[12px] text-amber-700 dark:text-amber-300">
+        <p role="note" className="text-[12px] text-status-warning">
           {t('stepDetails.duplicateCall')}
         </p>
       ) : null}
       {step.ambiguity === 'duplicate_result' ? (
-        <p role="note" className="text-[12px] text-amber-700 dark:text-amber-300">
+        <p role="note" className="text-[12px] text-status-warning">
           {t('stepDetails.duplicateResult')}
         </p>
       ) : null}
@@ -251,8 +243,7 @@ export function ToolSummaryTab({
         step={step}
         described={readsEveryArgument(step.payloadValue, reading, activity)}
         resultEvents={resultEvents}
-        telemetry={telemetry}
-        exactTiming={exactTiming}
+        measuredMs={measuredMs}
         onSelectTab={onSelectTab}
       />
     </>

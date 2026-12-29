@@ -22,6 +22,9 @@ import {
 } from '../reads/servers';
 import { accessDenied } from '../shared';
 
+/** How often the servers are read again while their page is shown. */
+export const SERVERS_REFRESH_MS = 10_000;
+
 const IN_FLIGHT = new Set(['pending', 'running', 'waiting']);
 
 /** What a server's scheduled read or automatic renewal repeats: a newer one replaces it. */
@@ -177,7 +180,7 @@ export function useServerInventory({
       generation.current += 1;
     };
   }, [refresh]);
-  usePoll(() => (awaitsRead(reading.current) ? undefined : refresh()), 10_000);
+  usePoll(() => (awaitsRead(reading.current) ? undefined : refresh()), SERVERS_REFRESH_MS);
   useAgainAfterChange(() => void refresh());
 
   /** Shows what a change answered with, and reads everything again behind it. */

@@ -216,6 +216,52 @@ and activation, without moving the workspace epoch or the native turn ordinal. A
 sandbox manager restart loses its in-memory receipt, so an uncertain completion
 across a restart fails closed.
 
+The settlement also stores how the runner has decided that the turn ends
+(`agent_jobs.settled_outcome`), in the words of the `finish` that follows it. If
+the lease ends before that `finish` arrives, the reaper **ends the turn as the
+settlement said**, so a turn whose agent completed it is not shown as failed, and
+the chat keeps its context. The last events of the turn may be missing then:
+
+- The report of a goal's round counts as unavailable, which pauses the goal.
+- If a message was sent into the turn and no event says that the agent took it,
+  the queue pauses and the message goes back into it. Its owner decides whether to
+  send it again.
+
+A Stop that nobody has answered still cancels the turn. The reaper fails the turn,
+as before the outcome was stored, when a runner of an older release did not send
+one, and when the database refuses it: `agent_settled_outcome_not_stored` in the
+log says that the settlement was recorded without it, and
+`agent_settled_outcome_refused` that the reaper could not apply it.
+
+## Whether a turn that could not start is tried again
+
+The runner says why the turn did not start, and **the control plane decides**
+what becomes of it. `POST /v1/agent/worker/jobs/<job>/start-failed` names the
+reason and changes nothing. If the answer is `goes_back`, the runner releases
+the turn to the queue. Otherwise it finishes the turn as failed, with the
+sentence that it wrote for the owner. The control plane logs each decision as
+`agent_turn_start_failed`. The rules are in `domain/turn_endings.py`:
+
+| Reason | The turn fails | Otherwise no host claims it for |
+|---|---|---|
+| `control_plane_unavailable`, `sandbox_manager_timeout`, `sandbox_stopped` | On the third attempt | 30 seconds |
+| `sandbox_out_of_processes` | On the fifth attempt | 30 seconds |
+| `sandbox_manager_unavailable` | 15 minutes after the first hand-back | 30 seconds, doubling up to four minutes |
+| `sandbox_restore_failed`, `sandbox_checkpoint_invalid` | Once its checkpoint is given up | 30 seconds, and until the restore is due |
+| `sandbox_busy`, `sandbox_disk_full`, `source_stopped`, `launch_failed` | Never | 30 seconds |
+| `claim_failed`, `credential_unavailable` (the control plane gives its own claim back) | Never | 30 seconds |
+| `host_not_online`, `fork_in_progress` (the control plane refuses the reservation) | Never | No time: a claim refuses the turn until the reason has passed |
+
+Every attempt counts, whatever ended it, except those that were handed back for
+`sandbox_manager_unavailable`. A runner that gets no decision uses the same rules
+itself, as it did in the release before. The host service releases a turn that its
+child never accepted (`launch_failed`) without the question.
+
+A report of `failed` is refused with 503 when the turn's prompt was never sent and
+its sandbox manager gives the control plane no answer. The turn is then left to
+its lease, whose end returns it to the queue while it has attempts. So a turn can
+go back once more after its 15 minutes.
+
 ## When a retained conversation can continue
 
 A reported preparation failure **before admission** leaves the conversation

@@ -21,6 +21,8 @@ import { LOCALE_STORAGE_KEY } from '@/lib/i18n/locales';
 import { loadDictionary } from '@/lib/i18n/translate';
 import { DARK_CLASS, THEME_STORAGE_KEY } from '@/lib/theme';
 import { AccountMenu } from './AccountMenu';
+// Loaded on first use: here before the first test, so that no wait includes it.
+import '../../usage/usageReads';
 
 // Chinese loads on demand, and these tests read it synchronously.
 beforeAll(async () => {

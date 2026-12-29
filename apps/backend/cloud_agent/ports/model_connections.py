@@ -128,6 +128,26 @@ class ModelConnectionRepository(Protocol):
         """
         ...
 
+    async def record_model_account(
+        self, *, user_id: str, until: datetime, identity_key: str | None, connection_id: str | None
+    ) -> None:
+        """Keep the provider account and the connection of the claim that ends at ``until``."""
+        ...
+
+    async def model_account_identity(self, *, user_id: str) -> str | None:
+        """The provider account the owner's handle stands for, where that is known."""
+        ...
+
+    async def replace_model_account_key(
+        self, *, user_id: str, connection_id: str, base_url: str, api_key_ciphertext: str
+    ) -> bool:
+        """Give a live connection to ``base_url`` another key of the same provider.
+
+        For a key the provider just issued itself, so nothing is verified and no revision
+        rises: a turn that is running goes on, its next request with the new key.
+        """
+        ...
+
     async def release_model_account(self, *, user_id: str, until: datetime) -> None:
         """Give back the owner's claim that ends at ``until``, so that the next setup may start.
 

@@ -242,6 +242,14 @@ class ProviderRedirectResponse(BaseModel):
     authorization_url: str
 
 
+class ProviderAccountResponse(BaseModel):
+    """What the linked provider account is for, besides signing in."""
+
+    #: ``given``: it serves the owner's models. ``needed``: they have yet to allow that.
+    #: ``off``: linking says nothing about models here.
+    models: Literal["given", "needed", "off"]
+
+
 class BindEmailResponse(BaseModel):
     """Whether a link was sent, or the address is already the account's."""
 

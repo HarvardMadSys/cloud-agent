@@ -124,7 +124,7 @@ class AttemptCommands(Protocol):
         attempt_id: int,
         lease_generation: int | None = None,
         reason: str = "credential_unavailable",
-        retry_after_seconds: float = 0,
+        retry_after_seconds: float | None = None,
     ) -> bool:
         """Hand a just-claimed job back to the queue without spending a retry.
 
@@ -152,9 +152,11 @@ class AttemptCommands(Protocol):
         is exactly the kind of thing an operator later needs to see. It simply
         does not count — see the retry budget in :meth:`reap_expired`.
 
-        ``retry_after_seconds`` delays eligibility after transient failures,
-        allowing later queued jobs to run while this job's dependency recovers.
-        Raises ``ValueError`` when the delay is not finite and nonnegative.
+        No host claims the job for as long as
+        :func:`~cloud_agent.domain.turn_endings.wait_before_retry` says for ``reason``, so later
+        queued jobs run while this job's dependency recovers. ``retry_after_seconds`` is what a
+        host of an earlier release asks for instead. Raises ``ValueError`` when it is not finite
+        and nonnegative.
         """
         ...
 
@@ -234,8 +236,9 @@ class AttemptCommands(Protocol):
         For each expired ``running`` attempt: mark it ``superseded``, append an
         ``attempt_superseded`` control event, then decide the job's fate —
         requeue while attempts remain, ``cancelled`` if cancellation was
-        pending, ``failed`` once ``max_attempts`` is exhausted. Returns a
-        summary per reaped attempt.
+        pending, ``failed`` once ``max_attempts`` is exhausted. A job that
+        settled never runs again: it ends as its host had decided, or fails if
+        the host did not say. Returns a summary per reaped attempt.
 
         Each attempt is reaped in a transaction of its own. One the database
         refuses -- a deadlock against a live writer -- stays expired for the

@@ -134,7 +134,7 @@ Most are one type or one function in the wrong place.
 | Handed back before it began | Queued. Cancelled if a Stop waits. Failed once the checkpoint is given up as invalid, which takes more than one report | `aborted` | Released, and the restore with it | Pauses if the turn ended and was its round |
 | Lease expired, and at most a restore had begun | Queued, or failed after the last try. Cancelled if a Stop waits | `superseded` | A group that was being restored goes back to its checkpoint | As above |
 | Lease expired after the member was reserved or the prompt admitted | **Failed, and never run again.** Cancelled if a Stop waits | `superseded` | Its context is lost | As above |
-| Lease expired after the turn settled | **Failed, and never run again.** Cancelled if a Stop waits | `superseded` | Released, context kept | As above |
+| Lease expired after the turn settled | What the settlement said. Without that, failed. **Never run again.** Cancelled if a Stop waits | `superseded` | Released, context kept | As above |
 | Lease expired on an attempt that is no longer the turn's, or whose turn has ended | Unchanged | `superseded` | As its own rows say | Not touched |
 | Stopped in the queue | Cancelled | | | Is woken, and pauses if the turn was its round |
 | Chat deleted, access ended | Cancelled. A running turn is asked to stop | | Its residency ends | Pauses |
@@ -142,9 +142,9 @@ Most are one type or one function in the wrong place.
 | Context lost, sandbox lost | Failed, for every queued turn of the chat | | | Pauses |
 
 
-The host reports what happened, as a code with a sentence for the owner. The control plane decides whether to try again. Today the host decides that for some reasons.
+The host reports what happened, as a code with a sentence for the owner. The control plane decides whether to try again.
 
-**One change of behaviour.** A settlement also stores the outcome that the host has decided. The finish follows once the turn's events are uploaded, as today. If the lease lapses between the two, the reaper, the loop that ends attempts whose lease has expired, applies the stored outcome, with the goal report unavailable. Today it fails a turn whose agent had completed it. If a message that was sent into the turn has no stored event yet, the queue pauses as today, so the agent does not get it twice.
+**One change of behaviour.** A settlement also stores the outcome that the host has decided. The finish follows once the turn's events are uploaded, as today. If the lease lapses between the two, the reaper, the loop that ends attempts whose lease has expired, applies the stored outcome, with the goal report unavailable. Before, it failed a turn whose agent had completed it. If a message that was sent into the turn has no stored event yet, the queue pauses as today, so the agent does not get it twice.
 
 ### What a conversation does next
 
@@ -159,18 +159,40 @@ A failure of `advance` is logged and left to the sweep. It never becomes the ans
 ```python
 SETTLE = Call(
     "POST", "/v1/agent/worker/jobs/{job_id}/sandbox/settle",
-    request=SettleRequest, answer=ThreadSandbox, refusal=Refusal,
+    request=SettleRequest, answer=ThreadSandbox, refusals=(...),
     timeout_s=10, repeatable=True,
 )
 ```
 
-A call also says the largest answer to read and whether it may start the container. The rules:
+A call does not say the largest answer to read or whether it may start the container, since no caller acts on either yet. The rules:
 
 - The caller says how long to repeat it. A settlement is repeated while the lease holds. A repeatable route answers a repeat with what the first try stored. A test sends each one twice.
 - The host's client masks secrets in what it sends to the control plane. A call that must not be masked says so with the reason. Calls to the Sandbox Manager are never masked, since that would corrupt prompts and launch credentials.
 - A refusal has a code and an optional sentence, and never repeats a value of the request.
 - The receiver validates and the sender does not.
 - Between the control plane and hosts, a change is additive for one release in both directions, because hosts finish their turns and roll forward after the control plane. A receiver ignores unknown fields, and an unknown code is read as `unknown`. The runner and the Sandbox Manager are replaced together and need no such care.
+
+Of the runner's 28 requests to the Sandbox Manager, 22 are declared, in `cloud_agent_shared/contract/`:
+
+| Declared | Module |
+|---|---|
+| The turn, the acquire of a member, the start of its agent's CLI | `manager_start` |
+| A member's eleven other steps: settle, abandon, interrupt, wait for a sign-in, kept login, native memories, point before the run, forgotten installation, lost residency, idle stop, whether its sandbox was made | `manager_members` |
+| The host's settings, archive policy and profiling policy, stored incidents, inventory | `manager_host` |
+| Installation snapshots: capture, list, delete | `manager_snapshots` |
+
+The turn is answered with a stream. Its lines have no shared type: both sides are tested with the same recorded ones, and a check on reading would change what becomes of an incomplete line. It is never repeatable.
+
+Six are not declared:
+
+| Request | Why not |
+|---|---|
+| `archive-initial`, `archive-initial/status` | Whether the initial archive stays is one of the [open decisions](#open-decisions) |
+| `environment/prepare`, `ssh-access` | The control plane sends both too, so they become calls with its other workspace requests, in step 3 |
+| `environment/cancel` | It belongs to `environment/prepare`. It is also a POST whose value is in the query, where a call puts it in the body |
+| `/health` | The control plane and the host's update script read it too. The runner reads one field, and takes an answer that it cannot read for a manager that serves |
+
+The control plane's own requests become calls one group at a time. The refusals of those about a chat's workspace are declared first, in `manager_workspaces`. The control plane acts on three. It still understands two of them from a host that sends the sentence and no code, until every enrolled host is newer. The third has a status of its own.
 
 ### Opening a chat's workspace
 

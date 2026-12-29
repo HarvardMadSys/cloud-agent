@@ -24,7 +24,6 @@ const SETTINGS_TABS = [
   { tab: 'integrations', answered: 'Source control setting 0' },
   { tab: 'compute', answered: 'Compute setting 0' },
   { tab: 'sandbox', answered: 'Longest turn' },
-  { tab: 'versions', answered: 'Agent versions setting 0' },
   { tab: 'operations', answered: 'Operations setting 0' },
   { tab: 'admin-tokens', answered: WIDE },
 ];
@@ -33,7 +32,7 @@ const SETTINGS_TABS = [
 async function routeLongSettings(page: Page) {
   await routeAdmin(page);
   const saved = settings();
-  const pool = answerTo('hosts', 'many') as { hosts: object[] };
+  const pool = answerTo('hosts', 'many') as object;
   const answers = {
     settings: {
       ...saved,
@@ -41,10 +40,6 @@ async function routeLongSettings(page: Page) {
     },
     'runner-hosts': {
       ...pool,
-      hosts: pool.hosts.map((host) => ({
-        ...host,
-        runtime_versions_available: { 'claude-code': ['2.1.0', '2.1.0-beta.20261201'] },
-      })),
       host_setting_definitions: [
         {
           key: 'agent_timeout_s',
@@ -59,7 +54,6 @@ async function routeLongSettings(page: Page) {
         },
       ],
     },
-    'runtime-upgrades': { runtimes: [], registry_waiting_on: [] },
     'admin-tokens': {
       tokens: [
         {
@@ -112,7 +106,9 @@ for (const width of [390, 1280])
       test(`${name} scrolls with the main column alone, and not sideways`, async ({ page }) => {
         await routeAdmin(page);
         await page.goto(path);
-        await expect(page.getByRole('main').getByText(answered).first()).toBeVisible();
+        // A list has some of its values twice, for a wide and for a narrow window.
+        const shown = page.getByRole('main').getByText(answered).filter({ visible: true });
+        await expect(shown.first()).toBeVisible();
         await expectOneScroller(page);
       });
     for (const { tab, answered } of SETTINGS_TABS)

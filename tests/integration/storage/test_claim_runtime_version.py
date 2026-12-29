@@ -48,7 +48,7 @@ async def test_a_chat_without_a_sandbox_keeps_its_first_version(job_pool, job_st
         _EARLIER,
     )
     assert await job_store.attempt_commands.release_claim(
-        job_id=job["id"], attempt_id=first["attempt_id"]
+        job_id=job["id"], attempt_id=first["attempt_id"], retry_after_seconds=0
     )
 
     again = await _claim(job_store)

@@ -21,6 +21,9 @@ export type AdminUsageAccount = Sent<ApiSchemas['AdminUsageAccount']>;
  */
 export type AdminUsageProvidedCost = Sent<ApiSchemas['AdminUsageProvidedCost']>;
 
+/** Of one whole UTC day; today's so far. */
+export type AdminUsageDayCost = Sent<ApiSchemas['AdminUsageDayCost']>;
+
 export type AdminUsagePreviousCost = Sent<ApiSchemas['AdminUsagePreviousCost']>;
 
 export type AdminUsage = Sent<ApiSchemas['AdminUsageResponse']>;

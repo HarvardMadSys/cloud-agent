@@ -5,8 +5,12 @@ import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-li
 import { useState } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
-import { getAgentTrajectoryTimings, type AgentJobApi } from '@/lib/api/agents';
-import { APIError } from '@/lib/utils/errors';
+import {
+  getAgentTrajectoryTimings,
+  type AgentJobApi,
+  type AgentTrajectoryAttemptTimingApi,
+} from '@/lib/api/agents';
+import { attemptSummary } from '@/test/agentJobs';
 import { event as storedEvent } from '@/test/storedEvents';
 import { OVERVIEW_EXPANDED_STORAGE_KEY } from './overviewPreference';
 import type { StepFilter } from './trajectoryNavigation';
@@ -21,7 +25,9 @@ vi.mock('@/lib/api/agents', () => ({
 beforeEach(() => {
   vi.mocked(getAgentTrajectoryTimings)
     .mockReset()
-    .mockRejectedValue(new APIError('UNKNOWN_ERROR', 'Not found', 405));
+    .mockImplementation(async (ids) => ({
+      jobs: ids.map((job_id) => ({ job_id, attempts: job_id === JOB.id ? [TIMED] : [] })),
+    }));
 });
 
 afterEach(() => {
@@ -47,25 +53,19 @@ const EVENTS = [
   event({ id: 3, payload: { text: 'the build passes' }, created_at: '2026-08-19T10:01:00.000Z' }),
 ];
 
+const TIMED: AgentTrajectoryAttemptTimingApi = {
+  ...attemptSummary(1, { duration_ms: 106_000 }),
+  tool_time_ms: 16_000,
+  tool_timing_exact: true,
+};
+
 const JOB = {
   id: 'job-1',
   turn_no: 1,
   state: 'succeeded',
   telemetry_attempt_id: 1,
   duration_ms: 106_000,
-  attempt_telemetry: [
-    {
-      attempt_id: 1,
-      attempt_no: 1,
-      duration_ms: 106_000,
-      continuity_mode: null,
-      context_status: null,
-    },
-  ],
-  resources: {
-    tool_time_ms: 16_000,
-    tool_calls: [{ tool_use_id: 't1', timing_source: 'exact', duration_ms: 16_000 }],
-  },
+  attempt_telemetry: [attemptSummary(1, { duration_ms: 106_000 })],
 } as unknown as AgentJobApi;
 
 const STEPS = buildTrajectorySteps(EVENTS);
@@ -119,14 +119,16 @@ describe('the execution overview strip', () => {
     expect(within(strip()).getByText('2 steps')).toBeInTheDocument();
   });
 
-  it('names Elapsed’s parts and what it counts on hover', () => {
+  it('names Elapsed’s parts and what it counts on hover', async () => {
     renderView();
 
-    const tip = within(strip()).getByText('Elapsed').parentElement!.getAttribute('title');
-    expect(tip).toBe(
-      'Elapsed: 1m 46s\nUsing tools 16s · Other work 1m 30s\n' +
-        'From each run’s start to its end, summed over the runs. ' +
-        'The Trajectory, Context and the status line on the composer all show this number.',
+    const elapsed = within(strip()).getByText('Elapsed').parentElement!;
+    await waitFor(() =>
+      expect(elapsed.getAttribute('title')).toBe(
+        'Elapsed: 1m 46s\nUsing tools 16s · Other work 1m 30s\n' +
+          'From each run’s start to its end, summed over the runs. ' +
+          'The Trajectory, Context and the status line on the composer all show this number.',
+      ),
     );
   });
 
@@ -138,7 +140,6 @@ describe('the execution overview strip', () => {
       telemetry_attempt_id: null,
       duration_ms: null,
       attempt_telemetry: [],
-      resources: null,
     } as unknown as AgentJobApi;
     const { rerender } = render(<Harness jobs={[JOB, untimed]} />);
 

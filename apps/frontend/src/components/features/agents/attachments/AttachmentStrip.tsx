@@ -100,11 +100,11 @@ function FileChip({
       data-attachment-key={group.key}
       className={`inline-flex max-w-full items-center gap-1.5 rounded-md border px-2 py-1 ${
         rejected
-          ? 'border-amber-300 bg-amber-50 dark:border-amber-500/40 dark:bg-amber-500/10'
+          ? 'border-status-warning/30 bg-status-warning-tint'
           : 'border-gray-200 bg-gray-50 dark:border-white/10 dark:bg-white/5'
       }`}
     >
-      <span className={rejected ? 'text-amber-700 dark:text-amber-400' : 'text-muted'}>
+      <span className={rejected ? 'text-status-warning' : 'text-muted'}>
         {group.folder ? <FolderIcon size={14} /> : <FileIcon />}
       </span>
       <span
@@ -116,9 +116,7 @@ function FileChip({
         {group.label}
       </span>
       <span
-        className={`shrink-0 text-[12px] ${
-          rejected ? 'text-amber-700 dark:text-amber-400' : 'text-secondary'
-        }`}
+        className={`shrink-0 text-[12px] ${rejected ? 'text-status-warning' : 'text-secondary'}`}
       >
         {rejected
           ? `${group.folder ? `${fileCountText(t, count)} · ` : ''}${entry.error}`

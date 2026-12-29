@@ -19,7 +19,7 @@ import type { AgentJob } from '../types';
 // each is a listed step, whose details hold the text as recorded.
 
 vi.mock('@/lib/api/agents', () => ({
-  getAgentAttemptTelemetry: vi.fn(async () => ({ attempt_id: 1, resources: null })),
+  getAgentAttemptTrajectory: vi.fn(async () => ({ spans: [] })),
   getAgentJobUsage: vi.fn(),
 }));
 

@@ -5,6 +5,7 @@ import type {
   AdminUsageAccount,
   AdminUsageAggregate,
   AdminUsageBreakdown,
+  AdminUsageDayCost,
   AdminUsageFilters,
   AdminUsageProvidedCost,
 } from '@/lib/api/adminUsage';
@@ -62,7 +63,7 @@ export function accountStatus(
     return { label: accountAdminEn['adminAccounts.filter.revoked'], tone: 'error' };
   }
   if (account.admission === 'pending') {
-    return { label: accountAdminEn['adminAccounts.filter.pending'], tone: 'info' };
+    return { label: accountAdminEn['adminAccounts.filter.pending'], tone: 'warning' };
   }
   if (account.admission === 'rejected') {
     return { label: accountAdminEn['adminAccounts.filter.rejected'], tone: 'error' };
@@ -79,6 +80,12 @@ function statusText(account: AdminUsageAccount | undefined): string {
 function dollars(microusd: number): string {
   const whole = Math.trunc(microusd / 1_000_000);
   return `${whole}.${String(microusd - whole * 1_000_000).padStart(6, '0')}`;
+}
+
+/** Null from a server older than this page, which does not send them. */
+export function costsByDay(cost: AdminUsageProvidedCost): AdminUsageDayCost[] | null {
+  const days: AdminUsageDayCost[] | undefined = cost.by_day;
+  return days ?? null;
 }
 
 /** Each ranked key's cost, and the whole UTC days the relay recorded it over. */
@@ -104,15 +111,27 @@ function costHeader({ firstDay, lastDay }: RankedCosts): string {
 
 type Cell = string | number | null;
 
+/** What the page is held to, or all turns of its window. */
+export type ShareBase = 'selection' | 'all turns';
+
 interface RankingFile {
   noun: RankedNoun;
   rows: RankingRow[];
   whole: AdminUsageAggregate;
   accounts?: Record<string, AdminUsageAccount>;
   costs?: RankedCosts | null;
+  /** What a share is of. */
+  base?: ShareBase;
 }
 
-export function rankingCsv({ noun, rows, whole, accounts, costs }: RankingFile): string {
+export function rankingCsv({
+  noun,
+  rows,
+  whole,
+  accounts,
+  costs,
+  base = 'selection',
+}: RankingFile): string {
   const users = noun === 'user';
   const header: Cell[] = [
     users ? 'User' : 'Model',
@@ -121,7 +140,7 @@ export function rankingCsv({ noun, rows, whole, accounts, costs }: RankingFile):
     'Tokens',
     'Input tokens',
     'Output tokens',
-    'Share of selection (%)',
+    `Share of ${base} (%)`,
     ...(costs ? [costHeader(costs)] : []),
   ];
   const lines = rows.map((row): Cell[] => {

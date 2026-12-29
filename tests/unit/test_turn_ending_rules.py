@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from dataclasses import replace
 from itertools import product
 
 import pytest
@@ -14,6 +15,7 @@ from cloud_agent.domain.execution import (
     SUCCEEDED,
     TERMINAL_STATES,
 )
+from cloud_agent.domain.reservation_refusals import ReservationDeferred
 from cloud_agent.domain.turn_endings import (
     CHAT_LOST,
     CHECKPOINT_LOST,
@@ -22,10 +24,15 @@ from cloud_agent.domain.turn_endings import (
     Goal,
     Reached,
     RunningTurn,
+    SettledOutcome,
+    Tries,
+    fails_instead,
     finished,
     handed_back,
     how_far,
     lease_expired,
+    left_to_its_lease,
+    wait_before_retry,
 )
 from cloud_agent_shared.interrupted_runs import RUN_INTERRUPTED
 
@@ -218,6 +225,33 @@ def test_an_expired_turn_says_why_it_was_stopped(
     assert lease_expired(turn, got, attempts=1, max_attempts=3).detail == detail
 
 
+@pytest.mark.parametrize("attempts", [1, 3])
+@pytest.mark.parametrize("state", TERMINAL_STATES)
+def test_an_expired_turn_that_settled_ends_as_its_host_decided(state: str, attempts: int) -> None:
+    for turn, detail in ((_RUNS, "said"), (_INTERRUPTED, _CUT_SHORT)):
+        decided = replace(turn, outcome=SettledOutcome(state, "said"))
+        ending = lease_expired(decided, Reached.SETTLED, attempts=attempts, max_attempts=3)
+        assert ending == Ending(
+            state, detail, Goal.JUDGES, terminals_left=True, events_missing=True
+        )
+
+
+def test_an_outcome_counts_only_for_a_settled_turn_that_nobody_stops() -> None:
+    for turn, got in product(_TURNS, Reached):
+        if got is Reached.SETTLED and not turn.cancel_requested:
+            continue
+        decided = replace(turn, outcome=SettledOutcome(SUCCEEDED, "said"))
+        assert lease_expired(decided, got, attempts=1, max_attempts=3) == lease_expired(
+            turn, got, attempts=1, max_attempts=3
+        ), (turn, got)
+
+
+def test_an_outcome_does_not_change_what_a_host_reports() -> None:
+    decided = replace(_RUNS, outcome=SettledOutcome(SUCCEEDED, "said"))
+    ending = finished(decided, FAILED, "said later", terminals_left=False, chat_lost=False)
+    assert ending == Ending(FAILED, "said later", Goal.JUDGES)
+
+
 @pytest.mark.parametrize("attempts", [1, 2, 3, 4])
 def test_an_expired_turn_that_never_ran_has_three_tries(attempts: int) -> None:
     turn = RunningTurn(detail="earlier")
@@ -243,3 +277,68 @@ def test_only_a_turn_that_never_ran_and_that_nobody_stops_runs_again() -> None:
         assert (ending.goal is Goal.WAITS) is again
         assert ending.terminals_left is not again
         assert (ending.chat_ends is not None) is got.loses_chat
+
+
+# -- a turn that could not start -----------------------------------------------
+
+#: For each reason but an absent sandbox manager: the attempt that fails the turn instead, if any,
+#: and how long no host claims it otherwise.
+_RETRIES = {
+    # What a host says.
+    "control_plane_unavailable": (3, 30),
+    "sandbox_manager_timeout": (3, 30),
+    "sandbox_stopped": (3, 30),
+    "sandbox_out_of_processes": (5, 30),
+    "sandbox_busy": (None, 30),
+    "sandbox_disk_full": (None, 30),
+    "sandbox_restore_failed": (None, 30),
+    "sandbox_checkpoint_invalid": (None, 30),
+    "source_stopped": (None, 30),
+    "launch_failed": (None, 30),
+    "a_reason_of_a_later_release": (None, 30),
+    # What the control plane says itself.
+    "claim_failed": (None, 30),
+    "credential_unavailable": (None, 30),
+    "host_not_online": (None, 0),
+    "fork_in_progress": (None, 0),
+}
+
+
+@pytest.mark.parametrize(("reason", "last", "wait_s"), [(r, *v) for r, v in _RETRIES.items()])
+def test_how_often_a_turn_that_could_not_start_is_tried_again(
+    reason: str, last: int | None, wait_s: float
+) -> None:
+    for number, unserved in product(range(1, 9), range(4)):
+        tries = Tries(attempt_no=number + unserved, unserved=unserved, unserved_s=5000.0)
+        assert fails_instead(reason, tries) is (last is not None and number >= last)
+        assert wait_before_retry(reason, tries) == wait_s
+
+
+def test_a_refused_reservation_costs_no_wait() -> None:
+    """A claim refuses the turn itself until the reason has passed."""
+    refusals = ReservationDeferred.__subclasses__()
+    assert refusals
+    for refusal in refusals:
+        assert wait_before_retry(refusal().type, Tries(attempt_no=1)) == 0  # type: ignore[call-arg]
+
+
+def test_how_long_a_turn_goes_back_for_an_absent_sandbox_manager() -> None:
+    """By how long it has been away, whatever the number of the attempt."""
+    reason = "sandbox_manager_unavailable"
+    waits = [wait_before_retry(reason, Tries(attempt_no=9, unserved=n)) for n in (0, 1, 2, 3, 4)]
+    assert waits == [30, 60, 120, 240, 240]
+    assert wait_before_retry(reason, Tries(attempt_no=5000, unserved=4999)) == 240
+    for since_s, fails in ((0.0, False), (899.9, False), (900.0, True), (9000.0, True)):
+        tries = Tries(attempt_no=40, unserved=39, unserved_s=since_s)
+        assert fails_instead(reason, tries) is fails
+
+
+def test_only_a_failure_for_want_of_its_manager_is_left_to_the_lease() -> None:
+    refused = [
+        (state, reached, stopped, answers)
+        for state, reached, stopped, answers in product(
+            sorted(TERMINAL_STATES), Reached, (True, False), (True, False)
+        )
+        if left_to_its_lease(state, reached, cancel_requested=stopped, manager_answers=answers)
+    ]
+    assert refused == [(FAILED, Reached.NOTHING, False, False)]

@@ -4,8 +4,9 @@
 A sign-in's state is bound to the browser that asked, through an ``HttpOnly`` cookie,
 so nobody can sign a victim's browser in to an account of their own; a link's is bound
 to the account that asked. :func:`identify` exchanges the code for the provider's
-identity token, checks it with the keys the provider publishes and keeps the subject
-alone: the token is never stored or logged.
+identity token, checks it with the keys the provider publishes and answers the subject.
+The token is never stored or logged; a link hands it back to the provider once, to allow
+the owner's models there (:mod:`~cloud_agent.application.model_account_link`).
 
 A link is made only by signing in with the provider account it names, never by matching
 an email or any other attribute.
@@ -37,6 +38,7 @@ from cloud_agent.domain.errors import Refused, Unavailable
 from cloud_agent.domain.sign_in_provider import (
     CALLBACK_PATH,
     KEY_APPROVE,
+    KEY_CREATE,
     MAX_SUBJECT_CHARS,
     SIGN_IN_PROVIDER_GROUP,
     IdentityProvider,
@@ -98,7 +100,7 @@ def sign_in_provider() -> IdentityProvider | None:
         {
             setting.key: text_setting(setting.key)
             for setting in SIGN_IN_PROVIDER_GROUP.settings
-            if setting.key != KEY_APPROVE
+            if setting.key not in (KEY_APPROVE, KEY_CREATE)
         }
     )
 
@@ -134,6 +136,11 @@ def ready_provider() -> tuple[IdentityProvider, str]:
 def approves_new_accounts() -> bool:
     """Whether an account the provider's sign-in creates is approved at once."""
     return boolean_setting(KEY_APPROVE)
+
+
+def creates_accounts() -> bool:
+    """Whether the provider's sign-in may create accounts, while sign-up is open."""
+    return boolean_setting(KEY_CREATE)
 
 
 def browser_binding(value: str) -> str:
@@ -193,8 +200,12 @@ async def begin(
     callback: str,
     flow: Flow,
     binding: str,
+    scope: str | None = None,
 ) -> str:
-    """Issue the flow's state and verifier, bound to ``binding``; answer where to send the browser."""
+    """Issue the flow's state and verifier, bound to ``binding``; answer where to send the browser.
+
+    ``scope`` is what the provider's page asks the person to allow besides signing in.
+    """
     verifier, challenge = pkce_pair()
     state = await issue_oauth_state(
         store,
@@ -210,6 +221,7 @@ async def begin(
             "state": state,
             "code_challenge": challenge,
             "code_challenge_method": "S256",
+            **({"scope": scope} if scope else {}),
         }
     )
     logger.info(
@@ -513,6 +525,23 @@ def subject_of(provider: IdentityProvider, token: str, key: RSAPublicKey) -> str
     return str(subject)
 
 
+async def verified_subject(
+    provider: IdentityProvider,
+    token: str,
+    *,
+    keys: ProviderKeys | None = None,
+    resolve: Callable[[str, int], Awaitable[Iterable[str]]] | None = None,
+    transport: httpx.AsyncBaseTransport | None = None,
+) -> str:
+    """The subject of a token, checked with the keys the provider publishes, or the refusal."""
+    if len(token) > _MAX_TOKEN_CHARS:
+        raise _refused(provider)
+    key = await (keys or PROVIDER_KEYS).key(
+        provider, _key_id(provider, token), resolve=resolve, transport=transport
+    )
+    return subject_of(provider, token, key)
+
+
 async def identify(
     provider: IdentityProvider,
     *,
@@ -522,8 +551,8 @@ async def identify(
     keys: ProviderKeys | None = None,
     resolve: Callable[[str, int], Awaitable[Iterable[str]]] | None = None,
     transport: httpx.AsyncBaseTransport | None = None,
-) -> str:
-    """Who the provider says signed in: exchange the code, check the token, keep its subject."""
+) -> tuple[str, str]:
+    """Who the provider says signed in: the subject, and the checked token that names it."""
     token = await exchange_code(
         provider,
         code=code,
@@ -532,10 +561,10 @@ async def identify(
         resolve=resolve,
         transport=transport,
     )
-    key = await (keys or PROVIDER_KEYS).key(
-        provider, _key_id(provider, token), resolve=resolve, transport=transport
+    subject = await verified_subject(
+        provider, token, keys=keys, resolve=resolve, transport=transport
     )
-    return subject_of(provider, token, key)
+    return subject, token
 
 
 def _changed() -> Refused:

@@ -14,8 +14,6 @@ from typing import Any
 
 from tests.support.agent_jobs import create_job as _create_job
 
-from cloud_agent.domain.thread_stats import ATTEMPT_ROLLUP_VERSION
-
 OWNER = "context-owner"
 OTHER = "context-other"
 BASE = datetime(2026, 1, 5, 9, tzinfo=UTC)
@@ -138,7 +136,7 @@ def claude(usage_id: str, cached: int, **extra) -> tuple[str, dict]:
     )
 
 
-#: Tokens each bulk run's agent reported, as its attempt's cached rollup.
+#: Tokens each bulk run's agent reported, as its attempt's kept totals.
 BULK_OUTPUT_TOKENS = 7
 
 
@@ -147,30 +145,10 @@ async def bulk_history(
 ) -> int:
     """``runs`` one-turn conversations spread over ``span_days``; their output tokens.
 
-    With ``reported``, each attempt carries one event and the rollup the reducer
-    keeps for it at that event, so the usage read reuses the cache rather than
-    reducing ten thousand attempts. Without it the attempts have no events at
-    all: nothing to profile, and no usage reported.
+    With ``reported``, each attempt has one event and its totals. Without it the attempts have no
+    events at all: nothing to profile, and no usage reported.
     """
     template_thread, template_job = await _template(db, store)
-    rollup = {
-        "tool_calls": 0,
-        "failed_tool_calls": 0,
-        "wall_seconds": 1.0,
-        "tool_seconds": 0.0,
-        "first_output_at": None,
-        "input_tokens": 3,
-        "output_tokens": BULK_OUTPUT_TOKENS,
-        "cache_read_tokens": 0,
-        "cache_write_tokens": 0,
-        "reasoning_tokens": None,
-        "saw_usage": True,
-        "produced_text": True,
-        "rate_tokens": 0,
-        "rate_seconds": 0.0,
-        "disjoint_input_tokens": 3,
-        "inclusive_input_tokens": 3,
-    }
     async with db.acquire() as conn:
         await conn.execute(
             """
@@ -221,12 +199,13 @@ async def bulk_history(
         )
         await conn.execute(
             """
-            INSERT INTO agent_attempt_thread_stats (attempt_id, event_seq, reducer_version, rollup)
-            SELECT a.id, 1, $2, $3::jsonb
+            INSERT INTO agent_attempt_totals (
+                attempt_id, tool_calls, failed_tool_calls, untimed_tool_calls, tools_ms,
+                tools_exact, recorded_ms, prompt_tokens, input_tokens, output_tokens)
+            SELECT a.id, 0, 0, 0, 0, FALSE, 1000, 3, 3, $2
             FROM agent_attempts a JOIN agent_jobs j ON j.id = a.job_id WHERE j.user_id = $1
             """,
             user_id,
-            ATTEMPT_ROLLUP_VERSION,
-            json.dumps(rollup),
+            BULK_OUTPUT_TOKENS,
         )
     return BULK_OUTPUT_TOKENS * runs

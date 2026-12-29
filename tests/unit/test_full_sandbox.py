@@ -18,6 +18,7 @@ import httpx
 import pytest
 from tests.support.archive_policy import hooked_supervisor
 from tests.support.manager_wire import client_over
+from tests.support.runner_fakes import LAST_FULL_SANDBOX_ATTEMPT, LAST_UNANSWERED_ATTEMPT
 from tests.support.sandbox_manager_stand_ins import session_descriptor
 from tests.unit.test_agent_runner import _probe_then_replace, _run_shared_boundary_case
 from tests.unit.test_shared_session_supervisor import _Manager
@@ -32,10 +33,6 @@ from cloud_agent_host.session_lifecycle import SessionBusy
 from cloud_agent_host.turn import run_failure, sandbox_room, shared_live_attempt
 from cloud_agent_host.turn.sandbox_room import SandboxRoom
 from cloud_agent_host.turn.source_preparation import SandboxGitError, WorktreeError
-from cloud_agent_host.turn.startup_requests import (
-    LAST_FULL_SANDBOX_ATTEMPT,
-    LAST_UNANSWERED_ATTEMPT,
-)
 
 #: What Python's own ``fork`` raises, which names neither a process nor a thread.
 _NO_FORK = SandboxGitError(

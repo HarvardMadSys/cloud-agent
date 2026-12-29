@@ -115,9 +115,9 @@ const PACED_RULES: {
 /** Each run as written. */
 const PACED_CLASSES: { file: string; runs: string[]; why: string }[] = [
   {
-    file: 'app/(agents)/admin/settings/DinoProgress.tsx',
+    file: 'app/(agents)/admin/agents/DinoProgress.tsx',
     runs: [
-      'absolute bottom-0 left-0 h-1 rounded-full bg-accent transition-[width] duration-1000 ease-out',
+      'absolute bottom-0 left-0 h-1 rounded-full bg-status-info-mark transition-[width] duration-1000 ease-out',
       'absolute bottom-1 transition-[left] duration-1000 ease-out',
     ],
     why: 'the update bar glides for a second between the progress servers report every 3 seconds',

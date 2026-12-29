@@ -14,6 +14,7 @@ from tests.support.agent_jobs import (
     claim_job as _claim,
     create_job as _create_job,
     expire_attempt as _expire_attempt,
+    give_back,
     job_events,
     reserve_retained_chat as _reserve_retained_chat,
     reserve_shared_chat as _reserve_shared_chat,
@@ -3933,9 +3934,8 @@ async def test_expired_job_finalization_preserves_an_already_settled_context(
     assert durable["last_settled_job_id"] == job["id"]
     assert durable["admitted_job_id"] is None
     assert durable["idle_deadline"] is not None
-    assert (await job_store.execution_queries.job_turn_telemetry(job_id=job["id"]))[
-        "context_status"
-    ] == "new"
+    [attempt] = await job_store.execution_queries.job_attempts_telemetry(job_id=job["id"])
+    assert attempt["context_status"] == "new"
     failed = await job_store.conversation_queries.get_job(job["id"])
     assert failed["state"] == "failed"
     assert "prompt was not replayed" in failed["detail"]
@@ -3996,9 +3996,8 @@ async def test_expired_retained_admission_fails_closed_instead_of_replaying(
     assert durable["active_attempt_id"] is None
     assert durable["admitted_job_id"] is None
     assert durable["idle_deadline"] is None
-    assert (await job_store.execution_queries.job_turn_telemetry(job_id=job["id"]))[
-        "context_status"
-    ] == "lost"
+    [attempt] = await job_store.execution_queries.job_attempts_telemetry(job_id=job["id"])
+    assert attempt["context_status"] == "lost"
     failed_child = await job_store.conversation_queries.get_job(child["id"])
     assert failed_child["state"] == "failed"
     assert "lost the retained sandbox context" in failed_child["detail"]
@@ -4399,9 +4398,7 @@ async def test_a_released_claim_costs_no_retry(job_pool, job_store: Storage):
     for _ in range(3):
         claim = await _claim(job_store, worker_id="w1", lease_ttl_seconds=60)
         assert claim is not None, "a released job must be claimable again"
-        assert await job_store.attempt_commands.release_claim(
-            job_id=job["id"], attempt_id=claim["attempt_id"]
-        )
+        assert await give_back(job_store, claim)
         assert (await job_store.conversation_queries.get_job(job["id"]))["state"] == "queued"
 
     # The budget is untouched: a real attempt still gets to run and be reaped.
@@ -4490,14 +4487,7 @@ async def test_a_turn_handed_back_after_its_reservation_can_be_reserved_again(jo
     """The aborted attempt takes its activation of the chat's member with it."""
     job, claim, sandbox = await _reserve_shared_chat(job_store)
 
-    released = await job_store.attempt_commands.release_claim(
-        job_id=job["id"],
-        attempt_id=claim["attempt_id"],
-        lease_generation=claim["lease_generation"],
-        reason="launch_failed",
-    )
-
-    assert released is True
+    assert await give_back(job_store, claim)
     assert (await job_store.conversation_queries.get_job(job["id"]))["state"] == "queued"
     member = await job_store.sandbox.thread_sandbox(thread_id=job["thread_id"])
     assert member is not None
@@ -4545,7 +4535,7 @@ async def test_releasing_a_job_that_moved_on_is_a_no_op(job_store: Storage):
     """A late release must never drag a running job back to the queue."""
     job = await _create_job(job_store)
     first = await _claim(job_store, worker_id="w1", lease_ttl_seconds=60)
-    await job_store.attempt_commands.release_claim(job_id=job["id"], attempt_id=first["attempt_id"])
+    assert await give_back(job_store, first)
     second = await _claim(job_store, worker_id="w2", lease_ttl_seconds=60)
 
     # The first attempt is already finished, so releasing it again changes nothing.
@@ -4574,14 +4564,7 @@ async def test_releasing_with_the_wrong_generation_is_refused(job_store: Storage
     )
     assert (await job_store.conversation_queries.get_job(job["id"]))["state"] == "running"
 
-    assert (
-        await job_store.attempt_commands.release_claim(
-            job_id=job["id"],
-            attempt_id=claim["attempt_id"],
-            lease_generation=claim["lease_generation"],
-        )
-        is True
-    )
+    assert await give_back(job_store, claim)
     # The ordinary release returns the job to the queue.
     assert (await job_store.conversation_queries.get_job(job["id"]))["state"] == "queued"
     assert await _claim(job_store, worker_id="w2", lease_ttl_seconds=60) is not None

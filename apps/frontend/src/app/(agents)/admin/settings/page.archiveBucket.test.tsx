@@ -28,16 +28,11 @@ vi.mock('@/lib/api/adminSettings', () => ({
 vi.mock('@/lib/api/admin', () => ({
   getAgentRunnerHosts: vi.fn(),
   setAgentHostSettings: vi.fn(),
-  setAgentRuntimeVersion: vi.fn(),
 }));
 vi.mock('@/lib/api/adminArchiveSettings', async (original) => ({
   ...(await original<typeof import('@/lib/api/adminArchiveSettings')>()),
   getSandboxArchiveSettings: vi.fn(),
   updateSandboxArchiveSettings: vi.fn(),
-}));
-vi.mock('@/lib/api/adminRuntimeUpgrades', async (original) => ({
-  ...(await original<typeof import('@/lib/api/adminRuntimeUpgrades')>()),
-  getRuntimeUpgrades: vi.fn(async () => ({ runtimes: [], registry_waiting_on: [] })),
 }));
 
 const read = vi.mocked(getSandboxArchiveSettings);

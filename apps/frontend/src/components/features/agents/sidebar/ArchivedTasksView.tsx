@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useLocale } from '@/components/providers';
+import { Button } from '@/components/ui/Button';
 import {
   AGENT_SESSION_SELECTION_LIMIT as BULK_LIMIT,
   deleteAgentSessions,
@@ -351,18 +352,16 @@ export function ArchivedTasksView() {
         // A new filter keeps the last count until its own read answers, so the button waits
         // disabled rather than flickering out and back.
         total > 0 ? (
-          <button
-            type="button"
+          <Button
+            size="sm"
             disabled={error}
-            aria-disabled={held}
-            onClick={() => {
-              if (!held) prepareDelete();
-            }}
-            className="ui-button ui-button-secondary ml-auto text-[13px] text-status-error ui-button-held"
+            held={held}
+            onClick={() => prepareDelete()}
+            className="ml-auto text-status-error"
           >
             <TrashIcon />
             {t(filtered ? 'archive.deleteFiltered' : 'archive.deleteAll')}
-          </button>
+          </Button>
         ) : null
       }
     >

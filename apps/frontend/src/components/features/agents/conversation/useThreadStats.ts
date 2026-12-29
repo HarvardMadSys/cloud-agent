@@ -1,7 +1,6 @@
 'use client';
 
-// The conversation's totals as the server derives them from its stored events (`GET
-// …/thread/stats`), kept current while anything in it runs.
+// The conversation's token totals (`GET …/thread/stats`), kept current while anything in it runs.
 
 import { useEffect, useRef, useState } from 'react';
 
@@ -15,8 +14,8 @@ import { isActiveConversationState, isActiveJobState } from '../conversationJob'
 import type { AgentJob } from '../types';
 
 /**
- * The longest the totals wait to show new events. Each read reduces the running attempt's events
- * again on the server (220–270 ms for 50k events), so this window is what a running turn costs.
+ * The longest the totals wait to show new events. Each read sums the running attempt again on the
+ * server, which takes about 100 ms for one of 40,000 steps.
  */
 export const STATS_REFRESH_WINDOW_MS = 15_000;
 /** A read follows the event that asked for it by at least this, to see the rest of its burst. */

@@ -21,9 +21,9 @@ import type { TranslationKey, Translator } from '@/lib/i18n/translate';
 const TICK_MS = 60_000;
 
 const BAR_FILL: Record<SubscriptionQuotaStatus, string> = {
-  allowed: 'bg-emerald-500 dark:bg-emerald-400',
-  warning: 'bg-amber-500 dark:bg-amber-400',
-  rejected: 'bg-rose-500 dark:bg-rose-400',
+  allowed: 'bg-status-success-mark',
+  warning: 'bg-status-warning-mark',
+  rejected: 'bg-status-error-mark',
 };
 
 const VALUE_INK: Record<SubscriptionQuotaStatus, string> = {

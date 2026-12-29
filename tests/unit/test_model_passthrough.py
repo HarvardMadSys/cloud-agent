@@ -6,6 +6,7 @@ import contextlib
 import http.client
 import json
 import os
+import select
 import socket
 import subprocess
 import sys
@@ -749,12 +750,13 @@ def test_a_pipe_nobody_reads_costs_the_requests_one_limit_together():
     read = bytearray()
 
     def read_until(records: int) -> None:
-        os.set_blocking(read_end, False)
         deadline = time.monotonic() + 10
         while read.count(b'"seq"') < records:
-            assert time.monotonic() < deadline
-            with contextlib.suppress(BlockingIOError):
-                read.extend(os.read(read_end, 65536))
+            # Sleeps until there is something to read: a loop of short reads can keep the
+            # interpreter's lock from the writer's thread for seconds.
+            ready, _, _ = select.select([read_end], [], [], max(0, deadline - time.monotonic()))
+            assert ready, f"{read.count(b'"seq"')} of {records} records came"
+            read.extend(os.read(read_end, 65536))
 
     try:
         _fill(write_end)

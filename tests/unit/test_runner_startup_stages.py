@@ -34,9 +34,11 @@ from cloud_agent_host.service.host_runtime import LAUNCH_STARTED, LaunchResult
 from cloud_agent_host.service.turn_launch import CLAIM_KEY, child_turn_payload
 from cloud_agent_host.session_lifecycle import MANAGER_STOPPING
 from cloud_agent_host.turn import shared_live_attempt, turn_child, turn_stream
-from cloud_agent_host.turn.startup_requests import SANDBOX_STOPPED, HandBack
+from cloud_agent_host.turn.startup_requests import HandBack
 from cloud_agent_host.turn.startup_stages import StartupStages
 from cloud_agent_shared import operation_profiling
+from cloud_agent_shared.contract.manager_start import StagesHad
+from cloud_agent_shared.shared_protocol import SANDBOX_STOPPED
 from cloud_agent_shared.trajectory.spans import fold
 from cloud_agent_shared.trajectory.stages import CLAIM, STAGE, StageLog
 
@@ -392,7 +394,7 @@ def _failing(stages: list[dict[str, Any]], *, status: int = 500) -> Callable[...
     def configure(_control: Any, supervisor: Any, _finish: Any) -> None:
         supervisor.ready.return_value = True
         supervisor.acquire_shared.side_effect = SandboxManagerError(
-            status, "docker refused", startup_stages=tuple(stages)
+            status, "docker refused", call_facts=StagesHad(startup_stages=stages)
         )
 
     return configure
@@ -447,7 +449,9 @@ def test_a_refused_probe_of_the_agents_process_tells_its_stages_too(monkeypatch)
         def ensure(*args: Any, **kwargs: Any) -> dict[str, Any]:
             if kwargs.get("borrow_only"):
                 raise SandboxManagerError(
-                    409, "differs", startup_stages=tuple(_manager_stages("network_ensure"))
+                    409,
+                    "differs",
+                    call_facts=StagesHad(startup_stages=_manager_stages("network_ensure")),
                 )
             return {**opened(*args, **kwargs), "startup_stages": _manager_stages("cli_spawn")}
 

@@ -2,9 +2,19 @@
 
 from __future__ import annotations
 
-from typing import Any, Literal
+from typing import Annotated, Any, Literal
 
-from pydantic import BaseModel, ConfigDict, Field, StrictInt, field_validator
+from pydantic import (
+    AfterValidator,
+    BaseModel,
+    ConfigDict,
+    Field,
+    StrictInt,
+    ValidationError,
+    ValidatorFunctionWrapHandler,
+    WrapValidator,
+    field_validator,
+)
 
 from cloud_agent.attachments.models import (
     AttachmentView,  # noqa: TC001 — Pydantic resolves annotations at runtime.
@@ -264,6 +274,8 @@ class WorkerClaimResponse(BaseModel):
     turn_no: int = 1
     attempt_id: int
     attempt_no: int
+    #: This and the next only for a host of the release before, which decides by them whether the
+    #: turn is tried again.
     unserved_attempts: int = Field(
         0, description="Earlier attempts handed back because their sandbox manager was away."
     )
@@ -407,6 +419,31 @@ class WorkerSandboxAdmissionRequest(BaseModel):
     files_restores_heard: HeardFileRestores | None = None
 
 
+def _trim_detail(value: str) -> str:
+    if len(value) <= WORKER_FINISH_DETAIL_MAX_CHARS:
+        return value
+    return value[: WORKER_FINISH_DETAIL_MAX_CHARS - 1] + "\u2026"
+
+
+#: What a turn ended with, for its owner to read.
+_EndingDetail = Annotated[ReportedText, AfterValidator(_trim_detail)]
+
+
+class WorkerSettledOutcome(BaseModel):
+    """How the worker has decided that a turn ends, before its finish says the same."""
+
+    state: Literal["succeeded", "failed", "cancelled"]
+    detail: _EndingDetail | None = None
+
+
+def _none_if_invalid(value: Any, read: ValidatorFunctionWrapHandler) -> Any:
+    """Read an outcome, or leave it out: a refused settlement loses the chat its context."""
+    try:
+        return read(value)
+    except ValidationError:
+        return None
+
+
 class WorkerSandboxSettleRequest(BaseModel):
     """A native context boundary that may safely begin the idle timeout."""
 
@@ -420,6 +457,10 @@ class WorkerSandboxSettleRequest(BaseModel):
     idle_timeout_seconds: float = Field(1800.0, gt=0, le=7 * 24 * 60 * 60)
     #: The CLI kept no record of the turn's prompt, so the turn gets no native number.
     prompt_lost: bool = False
+    outcome: Annotated[WorkerSettledOutcome | None, WrapValidator(_none_if_invalid)] = Field(
+        None,
+        description="How the turn ends if the lease expires before the finish. One that cannot be read is left out; without it, an expired lease fails the turn.",
+    )
 
     @field_validator("repository_bases")
     @classmethod
@@ -484,6 +525,27 @@ class WorkerSandboxForgetResponse(BaseModel):
     forgotten: bool
 
 
+class WorkerStartFailedRequest(BaseModel):
+    """A claimed turn that its host could not start."""
+
+    reason: str = Field(
+        ...,
+        min_length=1,
+        max_length=64,
+        pattern=r"^[a-z][a-z0-9_]*$",
+        description="Why the turn never started, as its release would say.",
+    )
+
+
+class WorkerStartFailedResponse(BaseModel):
+    """What the host does with a turn that it could not start."""
+
+    goes_back: bool = Field(
+        ...,
+        description="Whether it releases the turn to the queue. Otherwise it finishes it as failed.",
+    )
+
+
 class WorkerReleaseRequest(BaseModel):
     """A claimed turn handed back because it provably never began."""
 
@@ -499,7 +561,7 @@ class WorkerReleaseRequest(BaseModel):
         ge=30,
         le=600,
         allow_inf_nan=False,
-        description="How long no host claims the turn again; null leaves it to the control plane.",
+        description="How long no host claims the turn again, from a host of the release before; null leaves it to the control plane.",
     )
 
 
@@ -507,7 +569,7 @@ class WorkerFinishRequest(BaseModel):
     """Terminal transition reported by a worker."""
 
     state: str = Field(..., description="succeeded|failed|cancelled")
-    detail: ReportedText | None = Field(None)
+    detail: _EndingDetail | None = Field(None)
     base_sha: str | None = Field(
         None,
         pattern=r"^[0-9a-fA-F]{7,64}$",
@@ -532,13 +594,6 @@ class WorkerFinishRequest(BaseModel):
             if not repo or len(repo) > 200 or not re.fullmatch(r"[0-9a-fA-F]{7,64}", sha):
                 raise ValueError("invalid repository base SHA entry")
         return value
-
-    @field_validator("detail")
-    @classmethod
-    def _trim_detail(cls, value: str | None) -> str | None:
-        if value is None or len(value) <= WORKER_FINISH_DETAIL_MAX_CHARS:
-            return value
-        return value[: WORKER_FINISH_DETAIL_MAX_CHARS - 1] + "\u2026"
 
 
 class WorkerAckResponse(BaseModel):

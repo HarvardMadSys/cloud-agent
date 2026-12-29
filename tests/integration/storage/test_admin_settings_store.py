@@ -78,7 +78,7 @@ async def test_two_patches_reviewed_against_one_revision_cannot_both_apply(host_
     assert await host_pool_store.settings.read_settings() == applied[0]
 
 
-async def test_an_unchanged_patch_keeps_revision_and_null_is_persisted_for_reset(host_pool_store):
+async def test_an_unchanged_patch_keeps_revision_and_null_removes_the_value(host_pool_store):
     await host_pool_store.settings.seed_settings({"limit": 20, "secret": "ciphertext"})
     assert await host_pool_store.settings.update_settings({"limit": 20}, **BY_ADMIN) == (
         1,
@@ -86,7 +86,8 @@ async def test_an_unchanged_patch_keeps_revision_and_null_is_persisted_for_reset
     )
     revision, current = await host_pool_store.settings.update_settings({"secret": None}, **BY_ADMIN)
     assert revision == 2
-    assert current == {"limit": 20, "secret": None}
+    assert current == {"limit": 20}
+    assert await host_pool_store.settings.read_settings() == (2, {"limit": 20})
 
 
 async def test_concurrent_cross_field_updates_cannot_commit_an_invalid_combination(host_pool_store):

@@ -13,6 +13,7 @@ from typing import TYPE_CHECKING, Any
 from cloud_agent.domain.execution import ReportedEvent
 from cloud_agent.domain.trajectory_events import EventReader
 from cloud_agent.domain.trajectory_resources import TURN_STARTED, resource_records
+from cloud_agent.storage._sql.attempt_totals import keep_totals
 from cloud_agent.storage._sql.rows import load_json
 from cloud_agent.storage._sql.trajectory import append_records, read_spans
 from cloud_agent.storage._sql.trajectory_events import forget_records, read_stored
@@ -43,11 +44,13 @@ _STORED_SQL = """
     LEFT JOIN agent_attempt_resources report ON report.attempt_id = a.id
     LEFT JOIN agent_spans own ON own.attempt_id = a.id AND own.no = 0
 """
-#: It has none, or one older than the newest of its events or of its windows, each of which leaves
-#: a record in its own transaction. Nothing dates a report, but it leaves facts of the attempt.
+#: It has none or no totals, or one older than the newest of its events or of its windows, each of
+#: which leaves a record in its own transaction. Nothing dates a report, but it leaves facts of the
+#: attempt.
 _LACKS_SQL = """
     a.status <> 'running'
     AND (record.stored_at IS NULL
+         OR NOT EXISTS (SELECT FROM agent_attempt_totals WHERE attempt_id = a.id)
          OR record.stored_at < GREATEST(event.created_at, report.turn_summary_received_at)
          OR report.process_observer IS NOT NULL
             AND (own.facts ? 'process_observation_complete') IS NOT TRUE)
@@ -126,12 +129,13 @@ async def _convert(conn: Any, row: Any) -> None:
         await forget_records(conn, attempt_id)
         await _convert_events(conn, attempt_id, runtime)
         await _convert_resources(conn, attempt_id)
+        await keep_totals(conn, attempt_id)
 
 
 async def _convert_events(conn: Any, attempt_id: int, runtime: str) -> None:
     reader, after = EventReader(runtime), 0
     while rows := await conn.fetch(_EVENTS_SQL, attempt_id, after, _PAGE):
-        await append_records(conn, attempt_id, await to_thread(_read, reader, rows))
+        await append_records(conn, attempt_id, await to_thread(_read, reader, rows), sum_up=False)
         after = rows[-1]["seq"]
 
 
@@ -149,7 +153,8 @@ async def _convert_resources(conn: Any, attempt_id: int) -> None:
         return
     window = load_json(report["turn_summary"])
     if window:
-        await append_records(conn, attempt_id, [Note(no=ATTEMPT, facts={"member_window": window})])
+        note = Note(no=ATTEMPT, facts={"member_window": window})
+        await append_records(conn, attempt_id, [note], sum_up=False)
     calls = [_said(row) for row in await conn.fetch(_CALLS_SQL, attempt_id)]
     processes = [_said(row) for row in await conn.fetch(_PROCESSES_SQL, attempt_id)]
     measured = report["sample_count"] or report["process_observer"]
@@ -164,7 +169,7 @@ async def _convert_resources(conn: Any, attempt_id: int) -> None:
         [span for span in spans.values() if span.kind == "tool" or _starts_the_turn(span)],
         last_no=max(spans),
     )
-    await append_records(conn, attempt_id, records)
+    await append_records(conn, attempt_id, records, sum_up=False)
 
 
 def _starts_the_turn(span: Span) -> bool:

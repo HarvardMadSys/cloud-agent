@@ -86,7 +86,7 @@ def test_storage_modules_are_imported_only_inside_storage() -> None:
 @pytest.mark.parametrize(
     "source",
     [
-        "from cloud_agent.storage.admin_usage_queries import UsageQueryTooLarge",
+        "from cloud_agent.storage.admin_usage_queries import UsageQueryUnavailable",
         "from cloud_agent.storage import deadlocks",
         "import cloud_agent.storage.notification_state",
     ],

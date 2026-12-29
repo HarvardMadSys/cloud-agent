@@ -922,14 +922,14 @@ class PostgresPendingMessageRepository(PendingMessageRepository):
                 LEFT JOIN agent_jobs j ON j.id = p.send_now_job_id
                 LEFT JOIN agent_attempts a ON a.id = j.current_attempt_id
                 WHERE {_HANDOFF_WAITING_SQL} AND {_unleased_sql("$2")}
+                  -- A running turn may have taken it, and only the turn's end knows whether the
+                  -- queue may go on with it.
+                  AND j.state IS DISTINCT FROM 'running'
                   AND (
                       {_TARGET_ENDED_SQL}
-                      OR (
-                          j.state <> 'running'
-                          AND ({_without_host_sql("$1")}
-                               OR p.send_now_requested_at < clock_timestamp()
-                                  - make_interval(secs => $4::double precision))
-                      )
+                      OR {_without_host_sql("$1")}
+                      OR p.send_now_requested_at < clock_timestamp()
+                         - make_interval(secs => $4::double precision)
                   )
                 ORDER BY p.send_now_requested_at, p.id
                 LIMIT $3

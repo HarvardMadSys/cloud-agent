@@ -5,22 +5,19 @@ from __future__ import annotations
 from typing import TYPE_CHECKING, override
 
 from cloud_agent.domain.execution import JobStreamState
-from cloud_agent.domain.thread_stats import summarize_thread_rollups
 from cloud_agent.ports.execution_queries import ExecutionQueries
-from cloud_agent.storage._sql.attempt_rollups import (
-    STALE_STATE_SQL,
-    partition_attempt_rollups,
-    refresh_attempt_rollups,
-    store_attempt_rollups,
-)
+from cloud_agent.storage._sql.fences import leased_attempt_sql
 from cloud_agent.storage._sql.rows import load_json
 from cloud_agent.storage._sql.sandbox import THREAD_SANDBOX_SOURCE
 from cloud_agent.storage._sql.thread_event_pages import THREAD_PAGE_SQL, ShownEvents
+from cloud_agent.storage._sql.turn_tries import read_tries
 
 if TYPE_CHECKING:
     from typing import Any
 
     import asyncpg
+
+    from cloud_agent.domain.turn_endings import Tries
 
 
 #: A page of events ends with the event that takes its payloads past this many bytes. A page is
@@ -106,79 +103,6 @@ class PostgresExecutionQueries(ExecutionQueries):
         return [], search.more, search.cursor
 
     @override
-    async def thread_stats(self, *, job_id: str, user_id: str) -> dict[str, Any] | None:
-        # The existing ``(attempt_id, seq)`` index gives each attempt's newest
-        # sequence without transferring an event row. A matching versioned
-        # rollup is reusable; a stale attempt resumes from its stored state and
-        # loads the compact projection of only the events after it, and a
-        # missing one loads all of its events. Late snapshot events invalidate
-        # the same way as streamed events, without adding work to either insert
-        # path.
-        async with self._pool.acquire() as conn:
-            rows = await conn.fetch(
-                f"""
-                /* thread_stats_rollups */
-                WITH owned AS MATERIALIZED (
-                    SELECT j.thread_id
-                    FROM agent_jobs j
-                    JOIN agent_threads t ON t.id = j.thread_id
-                    WHERE j.id = $1 AND j.user_id = $2 AND t.deleted_at IS NULL
-                )
-                SELECT owned.thread_id,
-                       j.id AS job_id,
-                       j.runtime,
-                       a.id AS attempt_id,
-                       a.started_at,
-                       latest.event_seq,
-                       rollup.event_seq AS rollup_event_seq,
-                       rollup.reducer_version,
-                       rollup.rollup,
-                       {STALE_STATE_SQL}
-                FROM owned
-                JOIN agent_jobs j ON j.thread_id = owned.thread_id
-                LEFT JOIN agent_attempts a ON a.job_id = j.id
-                LEFT JOIN LATERAL (
-                    SELECT e.seq AS event_seq
-                    FROM agent_job_events e
-                    WHERE e.attempt_id = a.id
-                    ORDER BY e.seq DESC
-                    LIMIT 1
-                ) latest ON TRUE
-                LEFT JOIN agent_attempt_thread_stats rollup ON rollup.attempt_id = a.id
-                ORDER BY j.turn_no, a.id
-                """,
-                job_id,
-                user_id,
-            )
-            if not rows:
-                return None
-            job_ids = list(dict.fromkeys(str(row["job_id"]) for row in rows))
-            runtimes = {str(row["job_id"]): row["runtime"] for row in rows}
-            attempts = [
-                {
-                    "attempt_id": int(row["attempt_id"]),
-                    "job_id": str(row["job_id"]),
-                    "started_at": row["started_at"],
-                }
-                for row in rows
-                if row["attempt_id"] is not None
-            ]
-            rollups, stale = partition_attempt_rollups(rows)
-            if stale:
-                refreshed = await refresh_attempt_rollups(conn, stale)
-                rollups.extend(refreshed)
-                await store_attempt_rollups(conn, stale, refreshed)
-        return {
-            "thread_id": str(rows[0]["thread_id"]),
-            "stats": summarize_thread_rollups(
-                job_ids=job_ids,
-                attempts=attempts,
-                rollups=rollups,
-                runtimes=runtimes,
-            ),
-        }
-
-    @override
     async def job_attempts_telemetry(self, *, job_id: str) -> list[dict[str, Any]]:
         async with self._pool.acquire() as conn:
             rows = await conn.fetch(
@@ -192,85 +116,6 @@ class PostgresExecutionQueries(ExecutionQueries):
                 job_id,
             )
             return [dict(row) for row in rows]
-
-    @override
-    async def trajectory_timings(
-        self, *, job_ids: list[str], user_id: str, max_attempts: int
-    ) -> dict[str, Any]:
-        async with self._pool.acquire() as conn:
-            rows = await conn.fetch(
-                """
-                WITH requested AS MATERIALIZED (
-                    SELECT job_id, position
-                    FROM unnest($1::text[]) WITH ORDINALITY AS request(job_id, position)
-                ),
-                owned AS MATERIALIZED (
-                    SELECT request.job_id, request.position
-                    FROM requested request
-                    JOIN agent_jobs job ON job.id = request.job_id
-                    JOIN agent_threads thread ON thread.id = job.thread_id
-                    WHERE job.user_id = $2 AND thread.deleted_at IS NULL
-                ),
-                attempts AS MATERIALIZED (
-                    SELECT owned.position, attempt.job_id,
-                           attempt.id AS attempt_id, attempt.attempt_no,
-                           attempt.continuity_mode, attempt.context_status,
-                           attempt.started_at, attempt.finished_at
-                    FROM owned
-                    JOIN agent_attempts attempt ON attempt.job_id = owned.job_id
-                ),
-                tools AS MATERIALIZED (
-                    SELECT call.attempt_id, COUNT(*) AS call_count,
-                           BOOL_AND(call.timing_source = 'exact') AS all_exact
-                    FROM attempts attempt
-                    JOIN agent_tool_call_resources call
-                        ON call.attempt_id = attempt.attempt_id
-                    GROUP BY call.attempt_id
-                ),
-                counts AS (
-                    SELECT (SELECT COUNT(*) FROM owned) AS owned_count,
-                           (SELECT COUNT(*) FROM attempts) AS attempt_count
-                )
-                SELECT counts.owned_count, counts.attempt_count,
-                       timing.position, timing.job_id,
-                       timing.attempt_id, timing.attempt_no,
-                       timing.continuity_mode, timing.context_status,
-                       timing.started_at, timing.finished_at,
-                       timing.tool_time_ms, timing.tool_calls_truncated,
-                       timing.tool_timing_exact
-                FROM counts
-                LEFT JOIN LATERAL (
-                    SELECT attempt.position, attempt.job_id,
-                           attempt.attempt_id, attempt.attempt_no,
-                           attempt.continuity_mode, attempt.context_status,
-                           attempt.started_at, attempt.finished_at,
-                           resources.tool_time_ms,
-                           COALESCE(resources.tool_calls_truncated, FALSE)
-                               AS tool_calls_truncated,
-                           COALESCE(tools.call_count > 0 AND tools.all_exact, FALSE)
-                               AS tool_timing_exact
-                    FROM attempts attempt
-                    LEFT JOIN agent_attempt_resources resources
-                        ON resources.attempt_id = attempt.attempt_id
-                    LEFT JOIN tools ON tools.attempt_id = attempt.attempt_id
-                    ORDER BY attempt.position, attempt.attempt_no, attempt.attempt_id
-                    LIMIT $3
-                ) timing ON counts.owned_count = cardinality($1)
-                    AND counts.attempt_count <= $3
-                ORDER BY timing.position NULLS LAST,
-                         timing.attempt_no NULLS LAST,
-                         timing.attempt_id NULLS LAST
-                """,
-                job_ids,
-                user_id,
-                max_attempts,
-            )
-        first = rows[0]
-        return {
-            "owned_count": int(first["owned_count"]),
-            "attempt_count": int(first["attempt_count"]),
-            "attempts": [dict(row) for row in rows if row["attempt_id"] is not None],
-        }
 
     @override
     async def get_attempt(self, *, job_id: str, attempt_id: int) -> dict[str, Any] | None:
@@ -294,79 +139,10 @@ class PostgresExecutionQueries(ExecutionQueries):
         return attempt
 
     @override
-    async def job_turn_telemetry(
-        self, *, job_id: str, attempt_id: int | None = None
-    ) -> dict[str, Any] | None:
-        async with (
-            self._pool.acquire() as conn,
-            conn.transaction(
-                isolation="repeatable_read",
-                readonly=True,
-            ),
-        ):
-            row = await conn.fetchrow(
-                """
-                SELECT a.id AS attempt_id, a.attempt_no,
-                       a.continuity_mode, a.context_status,
-                       a.started_at, a.finished_at,
-                       r.cpu_usec, r.mem_peak_bytes, r.mem_avg_bytes,
-                       r.io_read_bytes, r.io_write_bytes,
-                       r.net_rx_bytes, r.net_tx_bytes,
-                       r.sample_count, r.coverage, r.sampler_version, r.tool_time_ms,
-                       r.process_observer,
-                       COALESCE(r.process_observation_complete, FALSE)
-                           AS process_observation_complete,
-                       COALESCE(r.process_events_lost, 0) AS process_events_lost,
-                       COALESCE(r.processes_truncated, FALSE) AS processes_truncated,
-                       COALESCE(r.tool_calls_truncated, FALSE) AS tool_calls_truncated,
-                       r.turn_summary, r.turn_summary_received_at,
-                       (a.status <> 'running') AS attempt_terminal
-                FROM agent_attempts a
-                LEFT JOIN agent_attempt_resources r ON r.attempt_id = a.id
-                WHERE a.job_id = $1
-                  AND ($2::bigint IS NULL OR a.id = $2)
-                ORDER BY a.attempt_no DESC
-                LIMIT 1
-                """,
-                job_id,
-                attempt_id,
-            )
-            if row is None:
-                return None
-            telemetry = dict(row)
-            telemetry["turn_summary"] = load_json(telemetry.get("turn_summary"))
-            calls = await conn.fetch(
-                """
-                SELECT call_seq, tool_use_id, tool_name,
-                       timing_source, started_at, duration_ms,
-                       sample_count, overlap_n, measured_span_ms,
-                       cpu_usec_exclusive, cpu_usec_shared,
-                       mem_peak_exclusive_bytes, mem_peak_shared_bytes, process_count,
-                       process_cpu_usec, process_mem_peak_bytes,
-                       process_io_read_bytes, process_io_write_bytes,
-                       process_resources_partial
-                FROM agent_tool_call_resources
-                WHERE attempt_id = $1
-                ORDER BY call_seq
-                """,
-                telemetry["attempt_id"],
-            )
-            telemetry["tool_calls"] = [dict(call) for call in calls]
-            processes = await conn.fetch(
-                """
-                SELECT process_seq, uid, pid, tgid, ppid, comm, executable,
-                       started_at, started_offset_ms, duration_ms, exit_code,
-                       observed_fork, observed_exec, observed_exit, tool_call_seqs,
-                       cpu_usec, mem_peak_bytes, io_read_bytes, io_write_bytes,
-                       io_rchar_bytes, io_wchar_bytes
-                FROM agent_process_observations
-                WHERE attempt_id = $1
-                ORDER BY process_seq
-                """,
-                telemetry["attempt_id"],
-            )
-            telemetry["processes"] = [dict(process) for process in processes]
-            return telemetry
+    async def tries_so_far(self, *, attempt_id: int, lease_generation: int) -> Tries | None:
+        async with self._pool.acquire() as conn:
+            leased = leased_attempt_sql("$1", "$2")
+            return await read_tries(conn, leased, attempt_id, lease_generation)
 
     @override
     async def list_events_after(

@@ -353,8 +353,8 @@ msgid ""
 "`bootstrap/lifespan.py` builds the resources, and starts and stops the "
 "background loops that `bootstrap/loops.py` lists; route modules own no "
 "startup or shutdown. What routes share in memory is a field of their "
-"listener's class in `workers/process_services.py` or `api/services.py`, "
-"and a route reads it with `services_of`. A field that nobody fills stops "
+"listener's class in `workers/process_services.py`, `api/services.py` or "
+"`relays/model/services.py`, and a route reads it with `services_of`. A field that nobody fills stops "
 "the listener from starting."
 msgstr ""
 "`app.py` 挂载四个监听器（所有者和管理员 API、仅 MCP 监听器、GitHub 中继和模型中继），并安装共享的响应和异常策略。在 "
@@ -365,7 +365,8 @@ msgstr ""
 "FastAPI 校验之前，拒绝由人发送、合计含有超过 10,000 个键和列表项的 JSON "
 "请求体。`bootstrap/lifespan.py` 构建资源，并启动和停止 `bootstrap/loops.py` "
 "列出的后台循环；路由模块不负责启动或关闭。各路由在内存中共享的内容，是其监听器在 "
-"`workers/process_services.py` 或 `api/services.py` 中对应类的字段，路由用 "
+"`workers/process_services.py`、`api/services.py` 或 "
+"`relays/model/services.py` 中对应类的字段，路由用 "
 "`services_of` 读取。有字段未填写时，监听器无法启动。"
 
 #: ../developer/code-structure.md
@@ -391,6 +392,20 @@ msgstr "HTTP 解析、依赖注入、授权入口、响应映射"
 #: ../developer/code-structure.md
 msgid "The request or response behavior changes"
 msgstr "请求或响应的行为要变"
+
+#: ../developer/code-structure.md
+msgid "`relays/`"
+msgstr ""
+
+#: ../developer/code-structure.md
+msgid ""
+"The three relays that a sandbox reaches, one package each, and the parts "
+"they share"
+msgstr "沙箱访问的三个中继，每个一个包，以及它们共用的部分"
+
+#: ../developer/code-structure.md
+msgid "What a sandbox may reach, or how, changes"
+msgstr "沙箱可以访问的内容或访问方式要变"
 
 #: ../developer/code-structure.md
 msgid "`schemas/`"
@@ -960,8 +975,8 @@ msgid "`runtime_upgrades`"
 msgstr ""
 
 #: ../developer/code-structure.md
-msgid "Agent CLI updates started from the admin Settings page"
-msgstr "从管理员设置页面发起的 Agent CLI 升级"
+msgid "Agent CLI updates started from Admin → Agents"
+msgstr "从 Admin → Agents 发起的 Agent CLI 升级"
 
 #: ../developer/code-structure.md
 msgid "`integrations`, `mcp`, `session`"
@@ -1292,18 +1307,27 @@ msgstr ""
 msgid ""
 "A route that the runner calls is declared once, as a `Call` in "
 "`cloud_agent_shared/contract/`: its method and path, its request and "
-"answer types, its refusals, how long the caller waits, and whether the "
-"request may be sent again. The route's handler names that `Call` with "
-"`serves`, and `SandboxManagerClient` sends it, so the two sides cannot "
-"differ in any of them. The routes for installation snapshots, for a "
-"member's steps in a turn, and for the host's settings, policies and "
-"inventory are declared this way. The others still name their path on each "
-"side, with `route`."
+"answer types, its refusals and what each tells the caller, how long the "
+"caller waits, and whether the request may be sent again. The route's "
+"handler names that `Call` with `serves`, and `SandboxManagerClient` sends "
+"it, so the two sides cannot differ in any of them. A turn is answered with "
+"a stream: its `Call` answers with `Lines`, and its handler names it with "
+"`streams`. The routes for installation snapshots, for a member's start, its "
+"steps and its turn, and for the host's settings, policies and inventory are "
+"declared this way. The others still name their path on each side, with "
+"`route`. The runner calls six of those: the initial archive and its status, "
+"the preparation of an environment and its cancellation, SSH access, and the "
+"health check. The routes about a chat's workspace already have their "
+"refusals there. The control plane asks an error which one it is with "
+"`refused_with`, which also knows what a host says that is not updated yet."
 msgstr ""
 "runner 调用的路由只声明一次，即 `cloud_agent_shared/contract/` 中的一个 "
-"`Call`：它的方法和路径、请求和应答的类型、可能的拒绝、调用方等待多久，以及该请求能否重发。路由的处理函数用 "
+"`Call`：它的方法和路径、请求和应答的类型、可能的拒绝及每种拒绝告知调用方的内容、调用方等待多久，以及该请求能否重发。路由的处理函数用 "
 "`serves` 指明这个 `Call`，`SandboxManagerClient` "
-"则发送它，因此两侧在这些内容上不会不一致。安装快照的路由、成员在一轮中各步骤的路由，以及主机设置、策略和清单的路由已经这样声明；其他路由仍在每一侧各自写明路径，用的是 `route`。"
+"则发送它，因此两侧在这些内容上不会不一致。一轮的应答是流：它的 `Call` 以 `Lines` 应答，处理函数用 `streams` "
+"指明它。安装快照的路由、成员的启动、各步骤和轮次的路由，以及主机设置、策略和清单的路由已经这样声明；其他路由仍在每一侧各自写明路径，用的是 `route`。其中 "
+"runner 会调用六个：初始归档及其状态、环境的准备及其取消、SSH 访问，以及健康检查。"
+"关于聊天工作区的路由，其拒绝已经在那里声明。控制面用 `refused_with` 询问一个错误是哪一种拒绝，它也能识别尚未更新的主机所用的说法。"
 
 #: ../developer/code-structure.md:165
 msgid ""
@@ -1361,8 +1385,9 @@ msgstr "`turn/startup_stages.py` 在每一轮中上报其启动的各个阶段�
 #: ../developer/code-structure.md:173
 msgid ""
 "`turn/startup_requests.py` repeats the requests made before the prompt, "
-"and decides when a turn goes back to the queue;"
-msgstr "`turn/startup_requests.py` 重复提示词之前的请求，并决定轮次何时回到队列；"
+"and asks the control plane whether a turn that could not start is tried "
+"again;"
+msgstr "`turn/startup_requests.py` 重复提示词之前的请求，并询问控制平面无法启动的轮次是否要再试一次；"
 
 #: ../developer/code-structure.md:175
 msgid "`turn/turn_stream.py` relays the admitted turn;"

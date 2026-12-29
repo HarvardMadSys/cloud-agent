@@ -198,7 +198,7 @@ passwords as Argon2id hashes.
 | Table | What a row is | Created in |
 |---|---|---|
 | `agent_local_accounts` | One account: its status, administrator flag, locale, how many wrong verification codes it has entered in its life (`0155_email_code_failures`), its own cap on running turns (`max_running_turns`, `0165_account_running_turns`: `NULL` follows the deployment's setting, `0` is no limit), and the `version` its edits bump. Deletion marks it `deleted`, and erasure scrubs it to a tombstone. | `baseline/accounts.py` |
-| `agent_local_login_identities` | One way to sign in to an account: an email, a login name, a phone number or a link to the deployment's sign-in provider. An identifier belongs to one account, and an account has at most one of each kind. | `baseline/accounts.py` |
+| `agent_local_login_identities` | One way to sign in to an account: an email, a login name, a phone number or a link to the deployment's sign-in provider. An identifier belongs to one account, and an account has at most one of each kind. `owner_proven` is false for a provider link a model setup made, until the owner signs in with it (added in `0203_linked_model_accounts.py`). | `baseline/accounts.py` |
 | `agent_local_password_credentials` | An account's password hash, if it has a password. | `baseline/accounts.py` |
 | `agent_local_admissions` | An account's waiting-list application and the latest decision on it. An account without one has no access. | `baseline/accounts.py` |
 | `agent_local_auth_tokens` | One emailed single-use link: verify an email, reset a password or bind a new email. A verification link also keeps the keyed hash of the six-digit code its mail shows, which is spent with it, and how many times the code was checked. | `baseline/accounts.py` |
@@ -255,7 +255,7 @@ are deleted, and its turns, attempts, events and transcript stay.
 | `agent_project_repositories` | One repository bound to a named project: its `owner/name`, its safe subdirectory `mount_path` under `/workspace`, and its display `ordinal` (0–9). Deleted with its project. | `0185_multi_repo_projects.py` |
 | `agent_threads` | One conversation of one owner: its repository (`repo`) or named project (`project_id`, added in `0185_multi_repo_projects.py`, mutually exclusive with `repo`; both null for a temporary workspace), title, execution profile and environment binding, its archive, pin and delete stamps, the state of its goal and of its queue of pending messages, and the time of its latest activity, which two partial indexes keep in the conversation list's order. A side chat names the conversation it was opened beside (`side_chat_of`, added in `0160_side_chat_threads.py`); the owner's lists leave it out, and that conversation's archive and delete take it along. | `baseline/conversations.py` |
 | `agent_thread_repositories` | One repository frozen on a named-project conversation when it was created (and copied by Fork): its `repo`, `mount_path`, `ordinal` and the `base_sha` checked out on its first turn, so later edits to the project affect new conversations only. | `0185_multi_repo_projects.py` |
-| `agent_jobs` | One turn: its prompt, runtime, model and `turn_no`, its state (`queued`, `running`, then `succeeded`, `failed` or `cancelled`) and its current attempt. A goal's rounds are turns too, and a Fork copies its source's turns as finished ones. | `baseline/conversations.py` |
+| `agent_jobs` | One turn: its prompt, runtime, model and `turn_no`, its state (`queued`, `running`, then `succeeded`, `failed` or `cancelled`) and its current attempt. `settled_outcome` (added in `0200_settled_outcome.py`) is how its host said that it ends, for a turn whose lease expires before the host's `finish`. A goal's rounds are turns too, and a Fork copies its source's turns as finished ones. | `baseline/conversations.py` |
 | `agent_attempts` | One run of a turn on one host: the worker holding its lease, `lease_generation` and `lease_expires_at`, the context it ran with, the control plane's release when the attempt was claimed (`deployment_sha`), and how it ended: `finished`, `superseded` once its lease lapsed, or `aborted` before the agent started, with the reason in `release_reason`. An attempt aborted before `0193_release_reason.py`, or by an older control plane after it, has it only in its `attempt_aborted` event. | `baseline/conversations.py` |
 | `agent_job_events` | One event an attempt reported (thinking, a message, a tool call or its result, a diff, usage, an error), a request to its model provider (`model_request`), a stage of its startup (`stage`), or a control event the store added, numbered per attempt. `occurred_at` is when it happened, by the clock of whoever recorded it, and `created_at` when its row was stored. Append-only. | `baseline/conversations.py` |
 | `agent_thread_messages` | One message of the transcript: a turn's prompt, an assistant answer mirrored from its event, or a message sent into a running turn (`mid_turn`). Append-only. | `baseline/conversations.py` |
@@ -274,8 +274,8 @@ are deleted, and its turns, attempts, events and transcript stay.
 
 Rows that belong to one attempt record what it measured, what its agent was
 told and what it was admitted to do, and go with the attempt. The context
-profile and the thread stats are caches: a reader rebuilds a row that is
-missing or older than the attempt's events. A sandbox incident is an
+profile is a cache: a reader rebuilds a row that is missing or older than the
+attempt's events. A sandbox incident is an
 `incident.*` row of `agent_sandbox_events` that a host reported, and the
 prompt of a conversation's next turn tells its agent of those it has not been
 told yet. An `incident.files_restored` row is no incident: the control plane
@@ -295,18 +295,18 @@ the rules in `cloud_agent_shared/trajectory/spans.py`, and can be made again fro
 them. Both are written in the transaction that stores the attempt's events in
 `agent_job_events`, or its resource report in the three tables below. An attempt
 whose log would lack something has none while it runs. Once it is over, a worker
-makes the log that it lacks from those tables. No page reads the trajectory's two
-tables yet.
+makes the log that it lacks from those tables.
 
 | Table | What a row is | Created in |
 |---|---|---|
 | `agent_records` | One record of an attempt's log: that a span opened, grew, was noted on or ended (`record`), the span's number (`no`), when (`at`) and the rest of what the record says (`value`). `seq` counts an attempt's records from 1 without gaps. Append-only. | `0194_trajectory.py` |
 | `agent_spans` | What the records of one span add up to: one answer, text, tool call, request or process of an attempt, with its kind, name, times, state and facts. `opened` and `ended` name its records in the log, which has its text. | `0194_trajectory.py` |
+| `agent_attempt_totals` | What the spans of an attempt that is over add up to: its tool calls, times and reported tokens. An attempt without a row is added up as it is read, with the same result. | `0202_attempt_totals.py` |
 | `agent_attempt_resources` | What an attempt's container used, sampled: CPU, memory, disk and network totals with their coverage, and the cumulative summary of its turn. | `baseline/conversations.py` |
 | `agent_tool_call_resources` | One tool call of an attempt: when it began, how long it took and the resources attributed to it, alone or shared with the calls that overlapped it. Replaced on every report. | `baseline/conversations.py` |
 | `agent_process_observations` | One process seen in an attempt's container during its turn: its ids, command, timing, exit code and resources, and the tool calls it served. It holds no arguments or environment. Replaced on every report. | `baseline/conversations.py` |
 | `agent_attempt_context_profiles` | An attempt's context use for the conversation's Context view: requests, peak and latest prompt tokens, the context window and compactions. | `baseline/conversations.py` |
-| `agent_attempt_thread_stats` | An attempt's usage rollup behind the conversation's stats, with the reduction state it reached, so a later read reduces only newer events. | `baseline/conversations.py` |
+| `agent_attempt_thread_stats` | An attempt's token counts and times as earlier releases added them up. No longer read or written. | `baseline/conversations.py` |
 | `agent_attempt_incident_marks` | The newest sandbox incident an attempt's prompt tells its agent about. The conversation's cursor moves to it once the prompt went out. | `baseline/conversations.py` |
 | `agent_thread_incident_cursors` | The newest sandbox incident a conversation's agent has been told about. It starts at the group's newest incident when the conversation joins, so a Fork is not told its parent's past. | `baseline/conversations.py` |
 | `agent_web_search_admissions` | One call of the built-in web search tool that a live attempt was admitted to make. It holds no query; it counts against the deployment's fixed limits on searches at once and per minute, and is deleted a minute later. | `baseline/connections.py` |
@@ -475,7 +475,7 @@ current or the connection is disabled or deleted.
 | `agent_model_connections` | One owner model connection: a name, an `https` Base URL, the encrypted key, up to 16 models and what verification found for each. Deleting erases the key and marks it deleted. | `baseline/connections.py` |
 | `agent_model_connection_checks` | One model verification an owner spent. An owner gets 20 an hour, and a cancelled check still counts. | `baseline/connections.py` |
 | `agent_model_connection_residencies` | The owner connection, and its `credential_revision`, that one conversation's agent process started with. | `baseline/connections.py` |
-| `agent_model_account_handles` | The random handle that stands for one owner at a provider that makes accounts: made on the owner's first one-click setup and sent unchanged after, so the provider comes back to the account it made. `claimed_until` is the owner's setup claim, which keeps two setups at once from each being issued a key. | `0144_model_account_handles.py` |
+| `agent_model_account_handles` | The random handle that stands for one owner at a provider that makes accounts: made on the owner's first one-click setup and sent unchanged after, so the provider comes back to the account it made. `claimed_until` is the owner's setup claim, which keeps two setups at once from each being issued a key. Where the provider also signs people in, `identity_key` is the account there that the handle stands for, and `connection_id` the connection the last setup saved (both added in `0203_linked_model_accounts.py`). | `0144_model_account_handles.py` |
 | `agent_subscription_logins` | One owner's sign-in to one agent on their own subscription (Codex, Grok Build or Muse Code), kept across their chats: the agent's login file, encrypted, and its SHA-256, which a chat's copy replaces only from the version it names, and when the owner last signed in or forgot (`signed_in_at`, added in `0183_kept_login_signed_in_at.py`). Forgetting the sign-in, or a password reset that reclaims the account, clears both and keeps the row. | `0145_subscription_logins.py` |
 | `agent_subscription_models` | The models one owner's own subscription to one agent offers, as the agent's CLI listed them when a process of it last started on their sign-in, replaced by each later list. The composer offers them to that owner; an owner with no row is offered the vendor's defaults. | `0156_subscription_models.py` |
 | `agent_operator_model_connections` | One provided-model connection: the deployment's own endpoint and key, whose models every admitted owner can use through the model relay, and what the administrator says about each listed model in the composer (`model_notes`, added in `0159_provided_model_notes.py`). The key never reaches a sandbox. | `baseline/connections.py` |

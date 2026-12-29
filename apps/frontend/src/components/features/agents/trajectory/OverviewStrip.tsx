@@ -33,7 +33,7 @@ export function LiveDot() {
     <span
       aria-hidden="true"
       data-live-dot="true"
-      className="h-1.5 w-1.5 shrink-0 ui-pulse rounded-full bg-emerald-500 motion-reduce:animate-none"
+      className="h-1.5 w-1.5 shrink-0 ui-pulse rounded-full bg-status-info motion-reduce:animate-none"
     />
   );
 }
@@ -61,7 +61,7 @@ function MiniTimeline({ model, onOpen }: { model: TimelineModel; onOpen: () => v
             .map((span) => (
               <span
                 key={span.key}
-                className={`absolute inset-y-0 min-w-[2px] rounded-full ${span.isError ? 'bg-rose-400' : LANE_TONE[lane]}`}
+                className={`absolute inset-y-0 min-w-[2px] rounded-full ${span.isError ? 'bg-status-error-mark' : LANE_TONE[lane]}`}
                 style={{
                   left: `${((span.start - model.start) / fullSpan) * 100}%`,
                   width: `${((span.end - span.start) / fullSpan) * 100}%`,

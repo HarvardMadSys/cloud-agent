@@ -2,8 +2,9 @@ import type { HostSettingDefinition } from '@/lib/api/admin';
 import type { AgentAdminSettings } from '@/lib/api/adminSettings';
 import type { Translator } from '@/lib/i18n/translate';
 
+import { agentName } from '../agents/agentNames';
 import { isAdvancedHostSetting } from '../hosts/HostSettings';
-import { agentName } from './AgentVersions';
+import { CLOUD_ACCOUNTS, SERVER_SETUP, SSH_KEYS } from './servers/addresses';
 import {
   HOSTED_CATEGORIES,
   applicationCategory,
@@ -75,16 +76,21 @@ const COMPUTE_FIELDS: StaticSearchField[] = [
     keywords: ['ssh key', 'public key', 'sign-in key', 'authorized_keys'],
   },
   {
-    key: 'setup',
-    label: 'Server setup',
-    description:
-      'How servers connect to this node: its SSH account, the sandbox network and the tunnels.',
-    keywords: ['automatic setup', 'manual setup', 'tunnel', 'control plane', 'this node', 'ssh'],
+    key: 'autoscaling',
+    label: 'Auto-scaling',
+    description: 'Grow and shrink a pool of cloud servers with demand.',
+    keywords: ['autoscaling', 'pool', 'CloudLab', 'Chameleon'],
   },
+];
+
+/** The pages of their own that the Compute tab leads to. */
+const SERVER_PAGES: SettingsSearchItem[] = [
   {
-    key: 'accounts',
-    label: 'Accounts & SSH keys',
-    description: 'Add, check, edit or remove the cloud accounts and SSH keys servers use.',
+    id: 'servers:cloud-accounts',
+    label: 'Cloud accounts',
+    description: 'Add, check, edit or remove the accounts that servers are leased with.',
+    section: 'Compute',
+    href: CLOUD_ACCOUNTS,
     keywords: [
       'CloudLab',
       'Chameleon',
@@ -92,15 +98,33 @@ const COMPUTE_FIELDS: StaticSearchField[] = [
       'credential',
       'application credential',
       'API token',
-      'SSH key',
-      'host keys',
     ],
   },
   {
-    key: 'autoscaling',
-    label: 'Auto-scaling',
-    description: 'Grow and shrink a pool of cloud servers with demand.',
-    keywords: ['autoscaling', 'pool', 'CloudLab', 'Chameleon'],
+    id: 'servers:ssh-keys',
+    label: 'SSH keys',
+    description: 'Create, add, check, edit or remove the keys that servers accept.',
+    section: 'Compute',
+    href: SSH_KEYS,
+    keywords: ['SSH key', 'public key', 'host keys', 'authorized_keys', 'fingerprint'],
+  },
+  {
+    id: 'servers:setup',
+    label: 'Server setup',
+    description: 'Prepare the environment and the tunnel credentials that new servers get.',
+    section: 'Compute',
+    href: SERVER_SETUP,
+    keywords: [
+      'automatic setup',
+      'manual setup',
+      'tunnel',
+      'control plane',
+      'this node',
+      'ssh',
+      'sandbox networks',
+      'DNS server',
+      'blocked networks',
+    ],
   },
 ];
 
@@ -282,16 +306,16 @@ export function buildSettingsSearchItems({
     ...runtimes.map((runtime) => ({
       id: `runtime:${runtime}`,
       label: agentName(runtime),
-      description: 'Choose the default version for each agent.',
-      section: 'Agent versions',
-      tab: 'versions',
-      targetId: `agent-version-${runtime}`,
-      keywords: [runtime],
+      description: 'Choose the version for new tasks.',
+      section: 'Agents',
+      href: `/admin/agents#agent-version-${runtime}`,
+      keywords: [runtime, 'agent versions', 'update'],
     })),
     ...(archiveAvailable
       ? staticItems(ARCHIVE_FIELDS, 'archive', 'Sandbox archives', 'sandbox')
       : []),
     ...staticItems(COMPUTE_FIELDS, 'compute', 'Compute', 'compute'),
+    ...SERVER_PAGES,
     ...staticItems(CLOUDLAB_FIELDS, 'cloudlab', 'Compute', 'compute'),
     ...staticItems(ADMIN_TOKEN_FIELDS, 'admin-tokens', 'Admin tokens', 'admin-tokens'),
   ];

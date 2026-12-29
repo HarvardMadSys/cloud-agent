@@ -1,7 +1,7 @@
 import type { Config } from 'tailwindcss';
 import colors from 'tailwindcss/colors';
 import plugin from 'tailwindcss/plugin';
-import { PHONE_QUERY } from './src/lib/phoneQuery';
+import { COMPACT_QUERY, PHONE_QUERY } from './src/lib/phoneQuery';
 import { ERROR_SCALE } from './src/styles/errorPalette';
 
 export default {
@@ -52,13 +52,25 @@ export default {
           hover: 'rgb(var(--ui-accent-hover) / <alpha-value>)',
           subtle: 'rgb(var(--ui-accent-subtle) / <alpha-value>)',
           foreground: 'rgb(var(--ui-accent-foreground) / <alpha-value>)',
+          fill: 'rgb(var(--ui-accent-fill) / <alpha-value>)',
+          'fill-hover': 'rgb(var(--ui-accent-fill-hover) / <alpha-value>)',
+          'fill-foreground': 'rgb(var(--ui-accent-fill-foreground) / <alpha-value>)',
         },
         focus: 'rgb(var(--ui-focus) / <alpha-value>)',
         status: {
           success: 'rgb(var(--ui-status-success) / <alpha-value>)',
+          'success-mark': 'rgb(var(--ui-status-success-mark) / <alpha-value>)',
+          'success-tint': 'rgb(var(--ui-status-success-tint) / <alpha-value>)',
           error: 'rgb(var(--ui-status-error) / <alpha-value>)',
+          'error-mark': 'rgb(var(--ui-status-error-mark) / <alpha-value>)',
+          'error-tint': 'rgb(var(--ui-status-error-tint) / <alpha-value>)',
           warning: 'rgb(var(--ui-status-warning) / <alpha-value>)',
+          'warning-mark': 'rgb(var(--ui-status-warning-mark) / <alpha-value>)',
+          'warning-line': 'rgb(var(--ui-status-warning-line) / <alpha-value>)',
+          'warning-tint': 'rgb(var(--ui-status-warning-tint) / <alpha-value>)',
           info: 'rgb(var(--ui-status-info) / <alpha-value>)',
+          'info-mark': 'rgb(var(--ui-status-info-mark) / <alpha-value>)',
+          'info-tint': 'rgb(var(--ui-status-info-tint) / <alpha-value>)',
         },
       },
       fontFamily: {
@@ -141,7 +153,10 @@ export default {
   },
   plugins: [
     // After a control's own classes and before `sm:`, which a phone on its side has too.
-    plugin(({ addVariant }) => addVariant('phone', `@media ${PHONE_QUERY}`)),
+    plugin(({ addVariant }) => {
+      addVariant('compact', `@media ${COMPACT_QUERY}`);
+      addVariant('phone', `@media ${PHONE_QUERY}`);
+    }),
     // The width of a list's own column (components/features/admin/list/listFolds.ts): the sidebar
     // beside it can be open, closed or dragged. `list-narrow` is a window of some 1,180px with it.
     plugin(({ addVariant }) => {

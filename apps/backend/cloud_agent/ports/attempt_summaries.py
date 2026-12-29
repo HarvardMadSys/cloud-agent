@@ -1,4 +1,4 @@
-"""Port: the summaries the Usage page and the Context view read, built ahead of a read."""
+"""Port: the summaries the Context view reads, built ahead of a read."""
 
 from __future__ import annotations
 
@@ -21,7 +21,7 @@ class SummaryPass:
 
 
 class AttemptSummaries(Protocol):
-    """Keep ended attempts' usage rollups and context profiles current."""
+    """Keep ended attempts' context profiles current."""
 
     async def settle(self, *, before: int | None, window: int, max_events: int) -> SummaryPass:
         """Build what is missing or out of date among one window of attempts, newest first.

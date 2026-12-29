@@ -4,6 +4,7 @@ import type { PDFDocumentProxy, PDFPageProxy } from 'pdfjs-dist/legacy/build/pdf
 import { useEffect, useLayoutEffect, useRef, useState, type RefObject } from 'react';
 
 import { useT } from '@/components/providers';
+import { Button } from '@/components/ui/Button';
 import { LoadingLine } from '@/components/ui/LoadingLine';
 import { SCROLL_AREA_BOTH, SCROLL_FOCUS } from '@/components/ui/ScrollArea';
 
@@ -222,15 +223,16 @@ function Pages({ name, opened: { id, pdf, first } }: { name: string; opened: Ope
 
   const at = ZOOMS.indexOf(zoom);
   const step = (by: 1 | -1, label: string, sign: string) => (
-    <button
-      type="button"
+    <Button
+      look="ghost"
+      size="compact"
       aria-label={label}
       disabled={!ZOOMS[at + by]}
       onClick={() => setZoom(ZOOMS[at + by])}
-      className="ui-button ui-button-ghost ui-button-compact min-w-8"
+      className="min-w-8"
     >
       {sign}
-    </button>
+    </Button>
   );
   return (
     <>

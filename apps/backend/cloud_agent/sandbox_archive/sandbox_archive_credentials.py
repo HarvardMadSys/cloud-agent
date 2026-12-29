@@ -56,6 +56,11 @@ def _open_archive_secret(raw: Mapping[str, Any]) -> dict[str, Any]:
     raise SandboxArchivePolicyError("stored AWS secret access key is not encrypted")
 
 
+def open_archive_secret(raw: Mapping[str, Any]) -> str:
+    """The secret access key among stored values, opened; empty without one."""
+    return _open_archive_secret(raw).get(_SECRET, "")
+
+
 def seal_archive_storage(values: Mapping[str, Any]) -> dict[str, Any]:
     """Return a JSON-ready copy whose secret, if any, is ciphertext."""
     sealed = dict(values)

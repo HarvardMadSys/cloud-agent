@@ -15,13 +15,7 @@ import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testi
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import type { AccountEntry } from '@/lib/api/accounts';
-import type {
-  AdminUsage,
-  AdminUsageAggregate,
-  AdminUsageBreakdown,
-  AdminUsageFilters,
-  AdminUsageProvidedCost,
-} from '@/lib/api/adminUsage';
+import type { AdminUsage, AdminUsageFilters, AdminUsageProvidedCost } from '@/lib/api/adminUsage';
 import { APIError } from '@/lib/utils/errors';
 
 vi.mock('next/navigation', async () =>
@@ -41,118 +35,19 @@ import AdminUsagePageComponent from './page';
 import { chooseOption } from '@/components/ui/__tests__/select';
 import { deferred } from '@/test/deferred';
 import { search } from '../searchParamsTestFixtures';
+import {
+  aggregate,
+  answer,
+  headline,
+  loaded,
+  params,
+  ranked,
+  reads,
+  reporting,
+  usage,
+} from './usageTestFixtures';
 
 const DAY_MS = 86_400_000;
-
-function aggregate(overrides: Partial<AdminUsageAggregate> = {}): AdminUsageAggregate {
-  return {
-    run_count: 4,
-    totals: {
-      tokens_in: 40_086,
-      tokens_out: 413,
-      cache_read: 19_712,
-      cache_write: null,
-      reasoning: null,
-    },
-    unknown_rows: {
-      tokens_in: 0,
-      tokens_out: 0,
-      cache_read: 0,
-      cache_write: 2,
-      reasoning: 4,
-    },
-    status_counts: { available: 4, partial: 0, pending: 0, unavailable: 0 },
-    active_runs: 0,
-    ...overrides,
-  };
-}
-
-function reporting(input: number, overrides: Partial<AdminUsageAggregate> = {}) {
-  return aggregate({ totals: { ...aggregate().totals!, tokens_in: input }, ...overrides });
-}
-
-function breakdown(
-  groups: { key: string | null; usage?: AdminUsageAggregate }[],
-  other: AdminUsageAggregate | null = null,
-  groupCount?: number,
-): AdminUsageBreakdown {
-  return {
-    // How many groups exist before the first twenty are taken.
-    group_count: groupCount ?? groups.length,
-    groups: groups.map((group) => ({ key: group.key, usage: group.usage ?? aggregate() })),
-    other: other ? { key: null, usage: other } : null,
-  };
-}
-
-function usage(overrides: Partial<AdminUsage> = {}): AdminUsage {
-  return {
-    summary: aggregate(),
-    days: [
-      {
-        date: '2026-09-03',
-        since: '2026-09-03T00:00:00Z',
-        until: '2026-09-04T00:00:00Z',
-        usage: aggregate(),
-      },
-      {
-        date: '2026-09-04',
-        since: '2026-09-04T00:00:00Z',
-        until: '2026-09-04T09:00:00Z',
-        usage: aggregate({ run_count: 0, totals: null }),
-      },
-    ],
-    by_user: breakdown([
-      { key: 'owner-one', usage: reporting(30_000, { run_count: 3 }) },
-      { key: 'owner-two', usage: reporting(10_086, { run_count: 1 }) },
-    ]),
-    by_model: breakdown(
-      [
-        { key: 'model-a', usage: reporting(32_000, { run_count: 2 }) },
-        { key: null, usage: aggregate({ run_count: 1, totals: null }) },
-      ],
-      reporting(8_086, { run_count: 1 }),
-      22,
-    ),
-    accounts: {},
-    provided_cost: null,
-    ...overrides,
-  };
-}
-
-/** Without the comparison reads: a comparison ends where the selection it belongs to starts. */
-function reads(): AdminUsageFilters[] {
-  const calls = vi.mocked(getAdminUsage).mock.calls.map(([filters]) => filters);
-  return calls.filter((filters) => !calls.some((other) => other.since === filters.until));
-}
-
-function answer(current: AdminUsage, previous: AdminUsage | Error) {
-  vi.mocked(getAdminUsage).mockImplementation(async (filters) => {
-    const calls = vi.mocked(getAdminUsage).mock.calls.map(([f]) => f);
-    const comparison = calls.some((other) => other.since === filters.until);
-    if (!comparison) return current;
-    if (previous instanceof Error) throw previous;
-    return previous;
-  });
-}
-
-async function loaded() {
-  await screen.findByRole('group', { name: 'Chart' });
-}
-
-function headline(label: string): HTMLElement {
-  const term = screen.getAllByRole('term').find((element) => element.textContent === label);
-  const value = term?.nextElementSibling;
-  if (!value) throw new Error(`no headline ${label}`);
-  return value as HTMLElement;
-}
-
-function ranked(ranking: HTMLElement): HTMLElement[] {
-  return within(ranking).getAllByRole('row').slice(1);
-}
-
-function params(href: string | null): Record<string, string> {
-  return Object.fromEntries(new URLSearchParams(href!.slice(href!.indexOf('?') + 1)));
-}
 
 beforeEach(() => {
   vi.clearAllMocks();
@@ -244,52 +139,16 @@ describe('admin usage page', () => {
     await loaded();
     const [first] = reads();
     fireEvent.click(screen.getByRole('button', { name: 'Show only owner-one' }));
-    await waitFor(() => expect(reads()).toHaveLength(2));
+    await waitFor(() => expect(reads()).toHaveLength(3));
     expect(reads()[1]).toEqual({ since: first.since, until: first.until, user_id: 'owner-one' });
-    await waitFor(() => expect(getAdminUsage).toHaveBeenCalledTimes(4));
+    // All turns of the same window, which the user's are a part of.
+    expect(reads()[2]).toEqual({ since: first.since, until: first.until });
+    await waitFor(() => expect(getAdminUsage).toHaveBeenCalledTimes(5));
     expect(vi.mocked(getAdminUsage).mock.calls[3][0].user_id).toBe('owner-one');
 
-    const remove = await screen.findByRole('button', { name: 'Remove the filter User' });
-    remove.focus();
-    fireEvent.click(remove);
-    await waitFor(() => expect(reads()).toHaveLength(3));
-    expect(reads()[2]).toEqual({ since: first.since, until: first.until });
-    // The button went with its filter.
-    expect(screen.getByRole('combobox', { name: 'Turn created' })).toHaveFocus();
-  });
-
-  it('re-anchors the window when another one is chosen, keeping the identities', async () => {
-    search.value = 'since=2026-08-01T00:00:00.000Z&until=2026-08-08T00:00:00.000Z&model=model-a';
-    render(<AdminUsagePageComponent />);
-    await loaded();
-    chooseOption(screen.getByLabelText('Turn created'), 'Last 30 days');
-    await waitFor(() => expect(reads()).toHaveLength(2));
-    const second = reads()[1];
-    expect(Date.parse(second.until!) - Date.parse(second.since!)).toBe(30 * DAY_MS);
-    expect(Date.now() - Date.parse(second.until!)).toBeLessThan(60_000);
-    expect(second.model).toBe('model-a');
-    expect(screen.getByLabelText('Turn created')).toHaveTextContent('Last 30 days');
-  });
-
-  it('has one heading of its name, and one for each part of the page', async () => {
-    render(<AdminUsagePageComponent />);
-    await loaded();
-    const headings = screen.getAllByRole('heading').map((heading) => heading.textContent);
-    expect(headings).toEqual(['Usage', 'Per day', 'Users', 'Models']);
-  });
-
-  it('reads the last 24 hours, against the 24 before', async () => {
-    answer(usage(), usage({ summary: aggregate({ run_count: 2 }) }));
-    render(<AdminUsagePageComponent />);
-    await loaded();
-    chooseOption(screen.getByLabelText('Turn created'), 'Last 24 hours');
-    await waitFor(() => expect(reads()).toHaveLength(2));
-    const { since, until } = reads()[1];
-    expect(Date.parse(until!) - Date.parse(since!)).toBe(DAY_MS);
-    expect(screen.getByLabelText('Turn created')).toHaveTextContent('Last 24 hours');
-    await waitFor(() =>
-      expect(headline('Turns').nextElementSibling).toHaveTextContent('+100% from the previous day'),
-    );
+    fireEvent.click(await screen.findByRole('button', { name: 'Remove the filter User' }));
+    await waitFor(() => expect(reads()).toHaveLength(4));
+    expect(reads()[3]).toEqual({ since: first.since, until: first.until });
   });
 
   describe('of days chosen here', () => {
@@ -613,10 +472,13 @@ describe('admin usage page', () => {
     );
     fireEvent.click(screen.getByRole('button', { name: 'Show only owner-one' }));
     await screen.findByText('Loading usage…');
-    expect(screen.queryByRole('link', { name: 'Open owner-one in Activity' })).toBeNull();
     expect(screen.queryByRole('term')).not.toBeInTheDocument();
-    await waitFor(() => expect(pending).toHaveLength(2));
+    expect(screen.queryByRole('region', { name: 'Models' })).toBeNull();
+    // All turns are still theirs, and say so.
+    expect(ranked(screen.getByRole('region', { name: 'Users' }))).toHaveLength(2);
+    await waitFor(() => expect(pending).toHaveLength(3));
     pending[0](usage({ summary: aggregate({ run_count: 3 }) }));
+    pending[2](usage());
     await waitFor(() => expect(headline('Turns')).toHaveTextContent('3'));
   });
 
@@ -640,7 +502,7 @@ describe('admin usage page', () => {
     render(<AdminUsagePageComponent />);
     await loaded();
     search.set('since=2026-08-01T00:00:00.000Z&until=2026-08-08T00:00:00.000Z&user_id=owner-two');
-    await waitFor(() => expect(reads()).toHaveLength(2));
+    await waitFor(() => expect(reads()).toHaveLength(3));
     expect(reads()[1]).toEqual({
       since: '2026-08-01T00:00:00.000Z',
       until: '2026-08-08T00:00:00.000Z',
@@ -748,7 +610,7 @@ describe('admin usage page', () => {
     expect(name).toHaveAttribute('href', '/admin/users/owner-one');
     expect(within(users).getAllByText('Suspended')).toHaveLength(1);
     fireEvent.click(within(users).getByRole('button', { name: 'Show only one@example.edu' }));
-    await waitFor(() => expect(reads()).toHaveLength(2));
+    await waitFor(() => expect(reads()).toHaveLength(3));
     expect(reads()[1].user_id).toBe('owner-one');
   });
 
@@ -867,13 +729,16 @@ describe('admin usage page', () => {
       cost_microusd: microusd,
       requests: 12,
       estimated_requests: 0,
+      unpriced_requests: 0,
       by_user: { 'owner-one': 1_000_000 },
       by_model: { 'model-a': microusd },
+      by_day: [],
       previous: {
         first_day: '2026-08-26',
         last_day: '2026-09-02',
         cost_microusd: before,
         requests: 10,
+        unpriced_requests: 0,
       },
     });
     // The previous window's own record ends on Sep 3, a day this one counts too.
@@ -904,6 +769,132 @@ describe('admin usage page', () => {
     expect(second).toHaveTextContent('—');
   });
 
+  it('draws the estimated cost of each day, where the answer has it', async () => {
+    const provided: AdminUsageProvidedCost = {
+      first_day: '2026-09-03',
+      last_day: '2026-09-04',
+      cost_microusd: 5_004_200,
+      requests: 12,
+      estimated_requests: 0,
+      unpriced_requests: 0,
+      by_user: {},
+      by_model: {},
+      by_day: [
+        { date: '2026-09-03', cost_microusd: 5_000_000, requests: 9, unpriced_requests: 0 },
+        { date: '2026-09-04', cost_microusd: 4_200, requests: 3, unpriced_requests: 0 },
+      ],
+      previous: {
+        first_day: '2026-09-01',
+        last_day: '2026-09-02',
+        cost_microusd: 0,
+        requests: 0,
+        unpriced_requests: 0,
+      },
+    };
+    answer(usage({ provided_cost: provided }), usage());
+    render(<AdminUsagePageComponent />);
+    await loaded();
+    const chart = (name: string) => within(screen.getByRole('region', { name: `${name} per day` }));
+    fireEvent.click(chart('Turns').getByRole('button', { name: 'Cost' }));
+    const [first, second] = chart('Estimated cost').getAllByRole('link');
+    expect(first).toHaveTextContent('$5.00');
+    expect(first).toHaveAttribute('title', 'Sep 3: $5.00 estimated');
+    expect(second).toHaveTextContent('<$0.01');
+    expect(second).toHaveAttribute('title', 'Sep 4: $0.0042 estimated');
+    expect(
+      chart('Estimated cost').getByText('Sep 4 (whole UTC day) · <$0.01 estimated · 3 requests'),
+    ).toBeInTheDocument();
+
+    // A server older than this page sends the cost without its days.
+    const { by_day: _days, ...older } = provided;
+    answer(usage({ provided_cost: older as AdminUsageProvidedCost }), usage());
+    fireEvent.click(screen.getByRole('button', { name: 'Refresh' }));
+    await waitFor(() => chart('Turns'));
+    expect(chart('Turns').queryByRole('button', { name: 'Cost' })).toBeNull();
+    expect(chart('Turns').getByRole('button', { name: 'Turns' })).toHaveAttribute(
+      'aria-pressed',
+      'true',
+    );
+    expect(headline('Estimated cost')).toHaveTextContent('$5.00');
+  });
+
+  describe('with requests that no price is known for', () => {
+    /** So many of 12 requests, and of the 10 of the days before. */
+    async function open(unpriced: number, before = 0) {
+      const provided: AdminUsageProvidedCost = {
+        first_day: '2026-09-03',
+        last_day: '2026-09-10',
+        cost_microusd: unpriced === 12 ? 0 : 1_250_000,
+        requests: 12,
+        estimated_requests: 0,
+        unpriced_requests: unpriced,
+        by_user: {},
+        by_model: {},
+        by_day: [],
+        previous: {
+          first_day: '2026-08-26',
+          last_day: '2026-09-02',
+          cost_microusd: before === 10 ? 0 : 1_000_000,
+          requests: 10,
+          unpriced_requests: before,
+        },
+      };
+      answer(usage({ provided_cost: provided }), usage());
+      render(<AdminUsagePageComponent />);
+      await loaded();
+      const figure = headline('Estimated cost');
+      return { figure, note: figure.nextElementSibling as HTMLElement };
+    }
+
+    it('says that the cost is unknown where none has one, not that it is nothing', async () => {
+      const { figure, note } = await open(12);
+      expect(figure).toHaveTextContent(/^—$/);
+      expect(note).toHaveTextContent('12 requests, no price');
+      expect(note).toHaveTextContent('provided models');
+      expect(note).not.toHaveTextContent('previous');
+      expect(screen.queryByText(/^Not in the cost/)).toBeNull();
+    });
+
+    it('says how many the cost leaves out', async () => {
+      const { figure, note } = await open(3);
+      expect(figure).toHaveTextContent('$1.25');
+      expect(note).toHaveTextContent('+25% from the previous 8 UTC days');
+      expect(screen.getByText('Not in the cost: 3 requests without a price.')).toBeInTheDocument();
+      expect(screen.getByText('Estimated cost')).toHaveAttribute(
+        'title',
+        expect.stringMatching(
+          / 3 requests were for models without a listed price and add nothing\.$/,
+        ),
+      );
+    });
+
+    it('says in each ranking that its costs can be of a part, and only then', async () => {
+      await open(3);
+      for (const [title, noun] of [
+        ['Users', 'user'],
+        ['Models', 'model'],
+      ]) {
+        const ranking = within(screen.getByRole('region', { name: title }));
+        fireEvent.click(ranking.getByRole('button', { name: `About ${title}` }));
+        expect(await screen.findByRole('dialog')).toHaveTextContent(
+          `The estimated cost of a ${noun} leaves out requests without a price`,
+        );
+        fireEvent.keyDown(document.activeElement!, { key: 'Escape' });
+        await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+      }
+      cleanup();
+      await open(0);
+      expect(screen.queryByRole('button', { name: 'About Users' })).toBeNull();
+    });
+
+    it('compares it with no days before whose cost is unknown', async () => {
+      const { figure, note } = await open(0, 10);
+      expect(figure).toHaveTextContent('$1.25');
+      expect(note).not.toHaveTextContent('previous');
+      expect(note).toHaveTextContent('whole UTC days');
+    });
+  });
+
   it('shows no cost where the deployment recorded no provided-model request', async () => {
     vi.mocked(getAdminUsage).mockResolvedValue(
       usage({
@@ -913,13 +904,16 @@ describe('admin usage page', () => {
           cost_microusd: 0,
           requests: 0,
           estimated_requests: 0,
+          unpriced_requests: 0,
           by_user: {},
           by_model: {},
+          by_day: [],
           previous: {
             first_day: '2026-08-26',
             last_day: '2026-09-02',
             cost_microusd: 0,
             requests: 0,
+            unpriced_requests: 0,
           },
         },
       }),
@@ -928,6 +922,7 @@ describe('admin usage page', () => {
     await loaded();
     expect(screen.queryByText('Estimated cost')).not.toBeInTheDocument();
     expect(screen.queryByText('Est. cost')).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Cost' })).not.toBeInTheDocument();
   });
 
   it('downloads each ranking as CSV, and says when the file holds only the rows shown', async () => {

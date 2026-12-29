@@ -1,4 +1,4 @@
-"""An SSH key in Accounts & SSH keys says what it is, without anything secret."""
+"""An SSH key on the SSH keys page says what it is, without anything secret."""
 
 from __future__ import annotations
 

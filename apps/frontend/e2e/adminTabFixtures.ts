@@ -152,6 +152,18 @@ const sandbox = {
 };
 
 /** Each read's answer, by its path under `/api`. */
+/** A healthy writer of samples. */
+export const NOTHING_LOST = {
+  counts: {
+    rejected: 0,
+    conflict: 0,
+    dropped_full: 0,
+    dropped_timeout: 0,
+    dropped_shutdown: 0,
+    failed: 0,
+  },
+};
+
 const ANSWERS: Record<string, unknown> = {
   '/admin/agent/settings': settings(),
   '/admin/agent/queue-status': answerTo('queue', 'many'),
@@ -159,6 +171,13 @@ const ANSWERS: Record<string, unknown> = {
   '/admin/agent/overview/security-checks': answerTo('security', 'many'),
   '/admin/agent/servers': answerTo('servers', 'many'),
   '/admin/agent/runner-hosts': answerTo('hosts', 'many'),
+  '/admin/agent/runtime-upgrades': answerTo('upgrades', 'many'),
+  ...Object.fromEntries(
+    ['claude-code', 'codex'].map((runtime) => [
+      `/admin/agent/runtime-upgrades/${runtime}/versions`,
+      { runtime, versions: [], deprecated: null, error: null },
+    ]),
+  ),
   '/admin/agent/runner-hosts/compute-000/capacity-history': answerTo('capacityHistory', 'many'),
   '/admin/agent/compute-providers': answerTo('providers', 'many'),
   '/admin/agent/compute-connections': answerTo('connections', 'many'),
@@ -185,7 +204,7 @@ const ANSWERS: Record<string, unknown> = {
     limit: 50,
     next_cursor: null,
   },
-  '/admin/agent/measurement-writer': { counts: {} },
+  '/admin/agent/measurement-writer': NOTHING_LOST,
   '/admin/agent/profiling-control': {
     revision: 3,
     configured: true,
@@ -274,6 +293,7 @@ export const ADMIN_TABS = [
     heading: 'Sandboxes',
     answered: 'Fix the flaky scheduler test 1',
   },
+  { name: 'Agents', path: '/admin/agents', heading: 'Agents', answered: 'Default (2.1.0)' },
   {
     name: 'Models',
     path: '/admin/models',

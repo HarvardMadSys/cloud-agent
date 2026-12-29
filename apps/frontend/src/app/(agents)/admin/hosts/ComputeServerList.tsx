@@ -1,13 +1,13 @@
 'use client';
 
-import { StatusText, type StatusTone } from '@/components/ui/StatusText';
 import Link from 'next/link';
-import { useState, type ReactNode } from 'react';
+import { Fragment, useState, type ReactNode } from 'react';
 
 import { Select } from '@/components/ui/Select';
 import { SearchField } from '@/components/ui/SearchField';
 import type { ComputeAllocation, ComputeCatalog, ComputeServerSnapshot } from '@/lib/api/compute';
-import { useLiveClock } from '@/lib/liveClock';
+import { useSignedInAccount } from '@/components/providers/AuthProvider';
+import { SegmentedControl } from '@/components/ui/SegmentedControl';
 import { EmptyState } from '@/components/ui/EmptyState';
 import { Bone } from '@/components/ui/Bone';
 import { DATA_ROW, DATA_TABLE, DATA_TD, DATA_TH, NUMERIC } from '@/components/ui/dataTable';
@@ -15,45 +15,32 @@ import { TableScroll } from '@/components/ui/TableScroll';
 
 import { FILTER_ROW, Meter } from '../console';
 import { Outlined, TableOutline } from '../outlines';
-import { LEASE_SOON_MS, leaseLeft } from '../overview/present';
 import { serverHref } from '../serverName';
-import { timeTitle } from '../shared';
 import { inputClass } from './compute-ui';
+import { Lease, LiveState, State } from './serverCells';
+import { ServerDials, ServerDialsOutline } from './ServerDials';
+import type { ServerEntry, ServerNodeEntry } from './serverEntry';
 import type { LoadCell, ServerLoad } from './serverLoad';
+import { useServersAsTable } from './serversView';
 import {
   allocationHosts,
   existingServers as listExistingServers,
   existingServerStatus,
+  hostsStatus,
+  isBeingCreated,
   isTerminalAllocation,
   serverStatus,
+  takesNewSandboxes,
   type ComputeServerGroup,
+  type InventoryHost,
 } from './serverStatus';
 
 export type { ComputeServerGroup } from './serverStatus';
 
-const TONES: Record<string, StatusTone> = {
-  online: 'success',
-  offline: 'error',
-  failed: 'error',
-  disconnected: 'neutral',
-  'not created': 'neutral',
-  released: 'neutral',
-  disabled: 'neutral',
-};
-
-/** A server's status in words, with its dot: amber for anything between working, down and gone. */
-export function State({ label }: { label: string }) {
-  return (
-    <StatusText tone={TONES[label.toLowerCase()] ?? 'warning'}>
-      {label.charAt(0).toUpperCase() + label.slice(1)}
-    </StatusText>
-  );
-}
-
-/** A `State` whose words may say how long ago something started. */
-export function LiveState({ read }: { read: () => string }) {
-  return <State label={useLiveClock(read)} />;
-}
+const VIEWS = [
+  { value: 'dials', label: 'Dials' },
+  { value: 'table', label: 'Table' },
+] as const;
 
 const QUIET = 'text-muted';
 
@@ -77,49 +64,27 @@ function Load({ cell, stale }: { cell: LoadCell | undefined; stale: boolean }) {
   );
 }
 
-function LeaseEnd({ expiresAt }: { expiresAt: string }) {
-  const soon = useLiveClock(() => Date.parse(expiresAt) - Date.now() < LEASE_SOON_MS);
-  const text = useLiveClock(() => leaseLeft(expiresAt, Date.now()));
+function LoadCells({ load }: { load: ServerLoad | null }) {
   return (
-    <span className={soon ? 'text-status-warning' : ''} title={timeTitle(expiresAt)}>
-      {text}
-    </span>
+    <>
+      <td
+        className={`${DATA_TD} ${NUMERIC} whitespace-nowrap`}
+        title={load?.slots.title ?? undefined}
+      >
+        {load ? load.slots.text : <span className={QUIET}>None</span>}
+      </td>
+      <td className={DATA_TD}>
+        <Load cell={load?.cpu} stale={load?.stale ?? false} />
+      </td>
+      <td className={DATA_TD}>
+        <Load cell={load?.memory} stale={load?.stale ?? false} />
+      </td>
+    </>
   );
 }
 
-/** When a lease ends, in amber once that is soon; "None" for a server without one. */
-function Lease({ lease }: { lease?: { expiresAt: string; nodes: number } }) {
-  if (!lease) return <span className={QUIET}>None</span>;
-  return (
-    <span className="whitespace-nowrap">
-      <LeaseEnd expiresAt={lease.expiresAt} />
-      {lease.nodes > 1 && <span className={QUIET}> · {lease.nodes} nodes</span>}
-    </span>
-  );
-}
-
-function ServerRow({
-  id,
-  name,
-  source,
-  status,
-  selected,
-  sandboxes,
-  load,
-  lease,
-  warning,
-}: {
-  /** What the address of its page names it by. */
-  id: string;
-  name: string;
-  source: string;
-  status: () => string;
-  selected: boolean;
-  sandboxes: number | null;
-  load: ServerLoad | null;
-  lease?: { expiresAt: string; nodes: number };
-  warning?: string;
-}) {
+function ServerRow({ server }: { server: ServerEntry }) {
+  const { id, name, source, status, selected, sandboxes, load, lease, warning } = server;
   const href = serverHref(id);
   return (
     <tr aria-label={name} className={DATA_ROW}>
@@ -146,22 +111,34 @@ function ServerRow({
       <td className={DATA_TD}>
         <LiveState read={status} />
       </td>
-      <td
-        className={`${DATA_TD} ${NUMERIC} whitespace-nowrap`}
-        title={load?.slots.title ?? undefined}
-      >
-        {load ? load.slots.text : <span className={QUIET}>None</span>}
-      </td>
-      <td className={DATA_TD}>
-        <Load cell={load?.cpu} stale={load?.stale ?? false} />
-      </td>
-      <td className={DATA_TD}>
-        <Load cell={load?.memory} stale={load?.stale ?? false} />
-      </td>
+      <LoadCells load={load} />
       <td className={`${DATA_TD} ${NUMERIC}`}>{sandboxes}</td>
       <td className={`${DATA_TD} ${NUMERIC}`}>
         <Lease lease={lease} />
       </td>
+    </tr>
+  );
+}
+
+/** A machine of the group in the row above. */
+function NodeRow({ node, server }: { node: ServerNodeEntry; server: ServerEntry }) {
+  const { name, status, load, sandboxes } = node;
+  return (
+    <tr aria-label={`${name}, ${server.name}`} className={DATA_ROW}>
+      <th scope="row" className={`${DATA_TD} !pl-8 font-normal`}>
+        <Link
+          href={serverHref(node.host ?? server.id)}
+          className="ui-focus-ring break-words rounded-sm text-sm text-secondary underline-offset-2 hover:text-accent hover:underline"
+        >
+          {name}
+        </Link>
+      </th>
+      <td className={DATA_TD}>
+        <State label={status} />
+      </td>
+      <LoadCells load={load} />
+      <td className={`${DATA_TD} ${NUMERIC}`}>{sandboxes}</td>
+      <td className={DATA_TD} />
     </tr>
   );
 }
@@ -223,40 +200,41 @@ function ListControls({ placement, children }: { placement: ReactNode; children:
   );
 }
 
-/** Where new sandboxes go and a short table, while the servers are read. */
-function ServerListOutline() {
+/** Where new sandboxes go and a few servers, while the servers are read. */
+function ServerListOutline({ asTable }: { asTable: boolean }) {
   return (
     <div className="flex flex-col gap-4">
-      <Bone className="h-8 w-72 max-w-full !rounded-lg [@media(pointer:coarse)]:h-11" />
-      <TableOutline
-        className="min-w-[880px]"
-        rows={3}
-        row="h-[53px] last:h-[52px]"
-        columns={[
-          { label: 'Server', bone: 'w-44' },
-          { label: 'Status', bone: 'w-14' },
-          { label: 'Turns', bone: 'w-8', end: true },
-          { label: 'CPU', bone: 'w-20' },
-          { label: 'Memory', bone: 'w-20' },
-          { label: 'Sandboxes', bone: 'w-6', end: true },
-          { label: 'Lease', bone: 'w-16', end: true },
-        ]}
-      />
+      <div className={FILTER_ROW}>
+        <Bone className="h-8 w-72 max-w-full !rounded-lg [@media(pointer:coarse)]:h-11" />
+        <div className="ml-auto max-sm:w-full">
+          <Bone className="h-8 w-28 !rounded-lg [@media(pointer:coarse)]:h-11" />
+        </div>
+      </div>
+      {asTable ? <ServerTableOutline /> : <ServerDialsOutline />}
     </div>
   );
 }
 
-export default function ComputeServerList({
-  loading = false,
-  removed,
-  allocations,
-  inventory,
-  catalog,
-  activeHost,
-  serverGroups,
-  placement,
-  loadOf,
-}: {
+function ServerTableOutline() {
+  return (
+    <TableOutline
+      className="min-w-[880px]"
+      rows={3}
+      row="h-[53px] last:h-[52px]"
+      columns={[
+        { label: 'Server', bone: 'w-44' },
+        { label: 'Status', bone: 'w-14' },
+        { label: 'Turns', bone: 'w-8', end: true },
+        { label: 'CPU', bone: 'w-20' },
+        { label: 'Memory', bone: 'w-20' },
+        { label: 'Sandboxes', bone: 'w-6', end: true },
+        { label: 'Lease', bone: 'w-16', end: true },
+      ]}
+    />
+  );
+}
+
+interface ListProps {
   /** A read the list is drawn from is still on its way. */
   loading?: boolean;
   /** Opens the servers out of use, at the far end of the filters. */
@@ -270,42 +248,149 @@ export default function ComputeServerList({
   placement?: ReactNode;
   /** The load of the server these hosts run, or null when none of them reports. */
   loadOf?: (hosts: string[]) => ServerLoad | null;
-}) {
-  const [search, setSearch] = useState('');
-  const [providerFilter, setProviderFilter] = useState('');
-  const currentAllocations = allocations.filter((allocation) => !isTerminalAllocation(allocation));
-  const existingServers = listExistingServers(currentAllocations, inventory, serverGroups);
-  const matches = (text: string) => text.toLowerCase().includes(search.toLowerCase());
-  const shownAllocations = currentAllocations.filter(
-    (allocation) =>
-      (!providerFilter || allocation.provider_id === providerFilter) &&
-      matches(
-        [
+}
+
+interface ListedServer extends ServerEntry {
+  /** What the source filter knows it by. */
+  provider: string;
+  /** What the search looks in. */
+  words: string;
+}
+
+/** The machines of a server that has several. */
+function groupNodes(
+  { nodes }: ComputeAllocation,
+  hosts: InventoryHost[],
+  loadOf: ListProps['loadOf'],
+): ServerNodeEntry[] | undefined {
+  if (nodes.length < 2) return undefined;
+  const entry = (id: string, name: string, own: InventoryHost[], known: string[] = []) => {
+    const ids = [...new Set([...known, ...own.map((host) => host.host)])];
+    return {
+      id,
+      name,
+      host: ids[0] ?? null,
+      status: hostsStatus(own),
+      sandboxes: own.reduce((total, host) => total + host.retained_groups, 0),
+      load: loadOf?.(ids) ?? null,
+      open: own.some(takesNewSandboxes),
+    };
+  };
+  const placed = new Set<InventoryHost>();
+  const machines = nodes.map((node) => {
+    const own = hosts.filter(
+      (host) => host.compute_node_id === node.id || node.hosts.includes(host.host),
+    );
+    own.forEach((host) => placed.add(host));
+    return entry(node.id, node.name, own, node.hosts);
+  });
+  // A host of the server on none of its machines counts in the totals, so it has a line too.
+  const others = hosts.filter((host) => !placed.has(host));
+  return [
+    ...machines,
+    ...others.map((host) => ({ ...entry(host.host, host.host, [host]), apart: true })),
+  ];
+}
+
+/** Every current server, managed ones first. */
+function listedServers({
+  allocations,
+  inventory,
+  catalog,
+  activeHost,
+  serverGroups,
+  loadOf,
+}: Pick<
+  ListProps,
+  'allocations' | 'inventory' | 'catalog' | 'activeHost' | 'serverGroups' | 'loadOf'
+>): ListedServer[] {
+  const current = allocations.filter((allocation) => !isTerminalAllocation(allocation));
+  return [
+    ...current.map((allocation) => {
+      const hostIds = allocation.nodes.flatMap((node) => node.hosts);
+      const hosts = allocationHosts(allocation, inventory);
+      const provider = catalog?.providers.find(({ id }) => id === allocation.provider_id)?.label;
+      return {
+        provider: allocation.provider_id,
+        words: [
           allocation.name,
           allocation.external_id,
           ...allocation.nodes.flatMap((node) => [node.name, ...node.hosts]),
         ].join(' '),
-      ),
-  );
-  const shownExisting = existingServers.filter(
-    (host) =>
-      (!providerFilter || providerFilter === 'unmanaged') &&
-      matches([host.name, ...host.members.map((member) => member.host)].join(' ')),
-  );
+        id: allocation.id,
+        name: allocation.name,
+        source:
+          allocation.provider_id === 'existing_ssh' ? 'SSH' : (provider ?? allocation.provider_id),
+        status: () => serverStatus(allocation, hosts),
+        selected:
+          activeHost !== null &&
+          (hostIds.includes(activeHost) || hosts.some((host) => host.host === activeHost)),
+        sandboxes: hosts.reduce((total, host) => total + host.retained_groups, 0),
+        load: loadOf?.([...hostIds, ...hosts.map((host) => host.host)]) ?? null,
+        lease: allocation.expires_at
+          ? { expiresAt: allocation.expires_at, nodes: allocation.nodes.length }
+          : undefined,
+        warning: allocation.blocked_reasons[0]?.message,
+        open: hosts.some(takesNewSandboxes),
+        making: isBeingCreated(allocation),
+        nodes: groupNodes(allocation, hosts, loadOf),
+      };
+    }),
+    ...listExistingServers(current, inventory, serverGroups).map((server) => ({
+      provider: 'unmanaged',
+      words: [server.name, ...server.members.map((member) => member.host)].join(' '),
+      id: server.host,
+      name: server.name,
+      source: 'Existing server',
+      status: () => existingServerStatus(server),
+      selected: server.members.some((member) => member.host === activeHost),
+      sandboxes: inventory ? server.retained_groups : null,
+      load: loadOf?.(server.members.map((member) => member.host)) ?? null,
+      open: takesNewSandboxes(server),
+      making: false,
+    })),
+  ];
+}
 
-  const filtered =
-    currentAllocations.length + existingServers.length > 5 || Boolean(search || providerFilter);
+export default function ComputeServerList({
+  loading = false,
+  removed,
+  allocations,
+  inventory,
+  catalog,
+  activeHost,
+  serverGroups,
+  placement,
+  loadOf,
+}: ListProps) {
+  const [search, setSearch] = useState('');
+  const [providerFilter, setProviderFilter] = useState('');
+  const [asTable, setAsTable] = useServersAsTable(useSignedInAccount());
+  const servers = listedServers({
+    allocations,
+    inventory,
+    catalog,
+    activeHost,
+    serverGroups,
+    loadOf,
+  });
+  const shown = servers.filter(
+    ({ provider, words }) =>
+      (!providerFilter || provider === providerFilter) &&
+      words.toLowerCase().includes(search.toLowerCase()),
+  );
+  const filtered = servers.length > 5 || Boolean(search || providerFilter);
 
   return (
     <Outlined
       name="admin:servers"
       loading={loading || (!inventory && !serverGroups)}
       label="Loading servers…"
-      outline={<ServerListOutline />}
+      outline={<ServerListOutline asTable={asTable} />}
       className="flex flex-col gap-4"
     >
       <ListControls placement={placement}>
-        {(filtered || removed) && (
+        {(servers.length > 0 || removed) && (
           <>
             {filtered && (
               <>
@@ -326,10 +411,19 @@ export default function ComputeServerList({
               </>
             )}
             {removed}
+            {servers.length > 0 && (
+              <SegmentedControl
+                kind="pressed"
+                label="View"
+                items={VIEWS}
+                value={asTable ? 'table' : 'dials'}
+                onChange={(view) => setAsTable(view === 'table')}
+              />
+            )}
           </>
         )}
       </ListControls>
-      {shownAllocations.length + shownExisting.length === 0 ? (
+      {shown.length === 0 ? (
         <EmptyState className="border-y border-border/60 py-10 text-center text-sm">
           {search || providerFilter
             ? 'No matching servers.'
@@ -337,58 +431,24 @@ export default function ComputeServerList({
               ? 'No servers in use.'
               : 'Add your first server to run sandboxes.'}
         </EmptyState>
-      ) : (
+      ) : asTable ? (
         <TableScroll label="Servers table">
           <table aria-label="Server inventory" className={`${DATA_TABLE} min-w-[880px]`}>
             <ServerTableHead />
             <tbody>
-              {shownAllocations.map((allocation) => {
-                const hostIds = allocation.nodes.flatMap((node) => node.hosts);
-                const hosts = allocationHosts(allocation, inventory);
-                const providerName =
-                  catalog?.providers.find((provider) => provider.id === allocation.provider_id)
-                    ?.label ?? allocation.provider_id;
-                return (
-                  <ServerRow
-                    key={allocation.id}
-                    id={allocation.id}
-                    name={allocation.name}
-                    source={allocation.provider_id === 'existing_ssh' ? 'SSH' : providerName}
-                    status={() => serverStatus(allocation, hosts)}
-                    selected={
-                      activeHost !== null &&
-                      (hostIds.includes(activeHost) ||
-                        hosts.some((host) => host.host === activeHost))
-                    }
-                    sandboxes={hosts.reduce((total, host) => total + host.retained_groups, 0)}
-                    load={loadOf?.([...hostIds, ...hosts.map((host) => host.host)]) ?? null}
-                    lease={
-                      allocation.expires_at
-                        ? { expiresAt: allocation.expires_at, nodes: allocation.nodes.length }
-                        : undefined
-                    }
-                    warning={allocation.blocked_reasons[0]?.message}
-                  />
-                );
-              })}
-              {shownExisting.map((host) => {
-                const memberIds = host.members.map((member) => member.host);
-                return (
-                  <ServerRow
-                    key={host.host}
-                    id={host.host}
-                    name={host.name}
-                    source="Existing server"
-                    status={() => existingServerStatus(host)}
-                    selected={host.members.some((member) => member.host === activeHost)}
-                    sandboxes={inventory ? host.retained_groups : null}
-                    load={loadOf?.(memberIds) ?? null}
-                  />
-                );
-              })}
+              {shown.map((server) => (
+                <Fragment key={server.id}>
+                  <ServerRow server={server} />
+                  {server.nodes?.map((node) => (
+                    <NodeRow key={node.id} node={node} server={server} />
+                  ))}
+                </Fragment>
+              ))}
             </tbody>
           </table>
         </TableScroll>
+      ) : (
+        <ServerDials servers={shown} />
       )}
     </Outlined>
   );

@@ -28,6 +28,7 @@ KEY_TOKEN_URL = "sign_in_provider.token_url"
 KEY_JWKS_URL = "sign_in_provider.jwks_url"
 KEY_ISSUER = "sign_in_provider.issuer"
 KEY_CLIENT_ID = "sign_in_provider.client_id"
+KEY_CREATE = "sign_in_provider.create_accounts"
 KEY_APPROVE = "sign_in_provider.approve_new_accounts"
 
 MAX_ISSUER_CHARS = 512
@@ -66,7 +67,7 @@ SIGN_IN_PROVIDER_GROUP = SettingGroup(
             hint="1 to 64 characters.",
             description=(
                 "The identity provider people can sign in with. Off until every setting above "
-                "Approve new accounts is filled in."
+                "Create accounts is filled in."
             ),
             guide="local-accounts.md#signing-in-with-another-service",
         ),
@@ -134,6 +135,17 @@ SIGN_IN_PROVIDER_GROUP = SettingGroup(
             check=_url,
             hint=_URL_HINT,
             description="The provider's published keys (a JWKS) that identity tokens are checked with.",
+            guide="local-accounts.md#signing-in-with-another-service",
+        ),
+        Setting(
+            KEY_CREATE,
+            "Create accounts",
+            default=True,
+            applies_to="New sign-ups",
+            description=(
+                "Lets people sign up with the provider while public sign-up is on. When off, it signs "
+                "in only to accounts linked under Settings → Account."
+            ),
             guide="local-accounts.md#signing-in-with-another-service",
         ),
         Setting(

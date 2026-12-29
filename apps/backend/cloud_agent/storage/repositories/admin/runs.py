@@ -9,7 +9,6 @@ from __future__ import annotations
 from typing import TYPE_CHECKING, Any, override
 
 from cloud_agent.domain.cursors import cursor_scope, encode_cursor
-from cloud_agent.domain.thread_stats import TOKEN_KEY_GROUPS
 from cloud_agent.domain.turn_failures import EXIT_CODE_PATTERN, FAILURE_PATTERNS
 from cloud_agent.ports.admin_queries import AdminRunQueries
 from cloud_agent.schemas.admin_observability import (
@@ -20,11 +19,11 @@ from cloud_agent.schemas.admin_observability import (
     RunCursor,
     RunFilters,
 )
-from cloud_agent.schemas.resources import AttemptResources, ProcessObservation, ToolCallResources
 from cloud_agent.storage._sql.admin_workplace import ADMIN_WORKPLACE_SQL, works_in_sql
-from cloud_agent.storage._sql.attempt_rollups import stored_step_sql, usage_event
+from cloud_agent.storage._sql.attempt_totals import JOIN_TOTALS_SQL
 from cloud_agent.storage._sql.rows import load_json
 from cloud_agent.storage._sql.server_names import server_name_sql
+from cloud_agent.storage._sql.trajectory_events import whole_sql
 from cloud_agent.storage.repositories.admin._common import filter_values, read_view
 from cloud_agent_shared.turn_resources import summarize_run_resources
 
@@ -51,15 +50,15 @@ _RUN_COLUMNS = f"""
           FROM agent_attempts a LEFT JOIN agent_runner_hosts h ON h.host = a.host_id
           WHERE a.job_id = j.id AND a.host_id IS NOT NULL
           ORDER BY 1) AS physical_hosts,
-    (SELECT COUNT(*) FROM agent_job_events e
-     WHERE e.job_id = j.id AND e.event_type = 'tool_use') AS tool_calls,
+    (SELECT CASE WHEN COALESCE(BOOL_AND({whole_sql("a.id")}), TRUE)
+                 THEN COALESCE(SUM(totals.tool_calls), 0)::integer END
+     FROM agent_attempts a {JOIN_TOTALS_SQL} WHERE a.job_id = j.id) AS tool_calls,
     (SELECT jsonb_agg(jsonb_build_object(
-                'summary', r.turn_summary,
-                'received_at', r.turn_summary_received_at,
-                'terminal', a.status <> 'running')
+                'window', s.facts->'member_window',
+                'ended', a.status <> 'running')
             ORDER BY a.id)
      FROM agent_attempts a
-     LEFT JOIN agent_attempt_resources r ON r.attempt_id = a.id
+     LEFT JOIN agent_spans s ON s.attempt_id = a.id AND s.no = 0
      WHERE a.job_id = j.id) AS resource_summary_attempts
 """
 
@@ -79,39 +78,6 @@ _LISTED_RUNS_SQL = f"""
       ))
 """
 
-# ``AttemptResources`` keys no plain column supplies: child rows, and the reducer's
-# projection of ``turn_summary``.
-_RESOURCE_DERIVED_FIELDS = frozenset({"tool_calls", "processes", "turn_summary"})
-
-# Exactly the spellings the accounting understands, and numbers only, so an arbitrary object
-# under a familiar usage key cannot reach the application.
-_USAGE_KEYS_SQL = ", ".join(f"'{key}'" for group in TOKEN_KEY_GROUPS for key in group)
-_RESOURCE_FIELDS = tuple(
-    key for key in AttemptResources.model_fields if key not in _RESOURCE_DERIVED_FIELDS
-)
-_RESOURCE_COLUMNS = ", ".join(
-    [
-        *(
-            f"LEFT(r.{key}, 128) AS {key}"
-            if key in {"sampler_version", "process_observer"}
-            else f"r.{key}"
-            for key in _RESOURCE_FIELDS
-        ),
-        # The stored snapshot, which only the shared reducer may turn into a response.
-        "r.turn_summary AS turn_summary",
-    ]
-)
-_CALL_COLUMNS = ", ".join(
-    f"LEFT({key}, 256) AS {key}" if key in {"tool_use_id", "tool_name", "timing_source"} else key
-    for key in ToolCallResources.model_fields
-)
-_PROCESS_COLUMNS = ", ".join(
-    f"LEFT({key}, 256) AS {key}" if key in {"comm", "executable"} else key
-    for key in ProcessObservation.model_fields
-)
-_MAX_CALLS = 512
-_MAX_PROCESSES = 2048
-
 
 def _fold_run_resource_summary(row: dict[str, Any]) -> dict[str, Any]:
     """Fold one run row's per-attempt snapshots through the shared reducer.
@@ -120,9 +86,8 @@ def _fold_run_resource_summary(row: dict[str, Any]) -> dict[str, Any]:
     """
     attempts = load_json(row.pop("resource_summary_attempts", None)) or []
     row["resource_summary"] = summarize_run_resources(
-        [item["summary"] for item in attempts],
-        terminal_by_attempt=[bool(item["terminal"]) for item in attempts] or None,
-        received_at_by_attempt=[item["received_at"] for item in attempts] or None,
+        [item["window"] for item in attempts],
+        terminal_by_attempt=[item["ended"] for item in attempts],
     )
     return row
 
@@ -248,100 +213,3 @@ class PostgresAdminRunQueries(AdminRunQueries):
                 job_id,
             )
         return [dict(row) for row in rows]
-
-    @override
-    async def usage_inputs(self, job_id: str) -> dict[str, Any]:
-        async with read_view(self._pool) as conn:
-            attempts = await conn.fetch(
-                "SELECT id AS attempt_id, job_id, started_at FROM agent_attempts WHERE job_id = $1",
-                job_id,
-            )
-            rows = await conn.fetch(
-                f"""
-                SELECT e.job_id, e.attempt_id, e.seq, e.event_type, e.created_at,
-                       jsonb_build_object(
-                           'usage', COALESCE((
-                               SELECT jsonb_object_agg(key, value)
-                               FROM jsonb_each(CASE
-                                   WHEN jsonb_typeof(e.payload->'usage') = 'object'
-                                       THEN e.payload->'usage'
-                                   WHEN e.event_type = 'usage'
-                                       AND jsonb_typeof(e.payload) = 'object' THEN e.payload
-                                   ELSE '{{}}'::jsonb END)
-                               WHERE key IN ({_USAGE_KEYS_SQL})
-                                 AND jsonb_typeof(value) = 'number'
-                                 AND LENGTH(value::text) <= 32
-                           ), '{{}}'::jsonb),
-                           'usage_id', CASE
-                               WHEN jsonb_typeof(e.payload->'usage_id') = 'string'
-                                 AND e.payload->>'usage_id' <> ''
-                               THEN encode(sha256(convert_to(e.payload->>'usage_id', 'UTF8')), 'hex')
-                           END,
-                           'usage_scope', CASE WHEN e.payload->>'usage_scope' = 'attempt'
-                               THEN 'attempt' END,
-                           'id', CASE WHEN e.event_type = 'tool_use'
-                               AND jsonb_typeof(e.payload->'id') = 'string'
-                               AND e.payload->>'id' <> ''
-                               THEN encode(sha256(convert_to(e.payload->>'id', 'UTF8')), 'hex')
-                           END,
-                           'tool_use_id', CASE WHEN e.event_type = 'tool_result'
-                               AND jsonb_typeof(e.payload->'tool_use_id') = 'string'
-                               AND e.payload->>'tool_use_id' <> ''
-                               THEN encode(sha256(convert_to(e.payload->>'tool_use_id', 'UTF8')), 'hex')
-                           END,
-                           'has_text', COALESCE(e.payload->>'text', '') ~ '[^[:space:]]'
-                       ) AS payload,
-                       {stored_step_sql("$1")} AS step_line
-                FROM agent_job_events e
-                WHERE e.job_id = $1 ORDER BY e.attempt_id, e.seq
-                """,
-                job_id,
-            )
-        return {
-            "job_ids": [job_id],
-            "attempts": [dict(row) for row in attempts],
-            "events": [usage_event(row) for row in rows],
-        }
-
-    @override
-    async def resources(self, job_id: str, attempt_id: int) -> dict[str, Any] | None:
-        async with read_view(self._pool) as conn:
-            row = await conn.fetchrow(
-                f"""
-                SELECT a.id AS attempt_id, a.attempt_no, a.started_at, a.finished_at,
-                       a.continuity_mode, a.context_status,
-                       a.status <> 'running' AS attempt_terminal, {_RESOURCE_COLUMNS}
-                FROM agent_attempts a
-                LEFT JOIN agent_attempt_resources r ON r.attempt_id = a.id
-                WHERE a.job_id = $1 AND a.id = $2
-                """,
-                job_id,
-                attempt_id,
-            )
-            if row is None:
-                return None
-            telemetry = dict(row)
-            telemetry["turn_summary"] = load_json(telemetry.get("turn_summary"))
-            calls = await conn.fetch(
-                f"SELECT {_CALL_COLUMNS} FROM agent_tool_call_resources "
-                "WHERE attempt_id = $1 ORDER BY call_seq LIMIT $2",
-                attempt_id,
-                _MAX_CALLS + 1,
-            )
-            processes = await conn.fetch(
-                f"SELECT {_PROCESS_COLUMNS} FROM agent_process_observations "
-                "WHERE attempt_id = $1 ORDER BY process_seq LIMIT $2",
-                attempt_id,
-                _MAX_PROCESSES + 1,
-            )
-        telemetry["tool_calls"] = [dict(row) for row in calls[:_MAX_CALLS]]
-        telemetry["processes"] = [dict(row) for row in processes[:_MAX_PROCESSES]]
-        telemetry["tool_calls_truncated"] = bool(telemetry["tool_calls_truncated"]) or (
-            len(calls) > _MAX_CALLS
-        )
-        telemetry["processes_truncated"] = bool(telemetry["processes_truncated"]) or (
-            len(processes) > _MAX_PROCESSES
-        )
-        if telemetry["processes_truncated"]:
-            telemetry["process_observation_complete"] = False
-        return telemetry

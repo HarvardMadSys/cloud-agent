@@ -76,6 +76,11 @@ export function DetailLines({
 export const DETAIL_LINK = 'ui-focus-ring rounded-sm text-accent hover:underline';
 /** The same at the end of a section's heading, 44px under a finger without a higher heading. */
 export const SECTION_LINK = `text-sm ${DETAIL_LINK} [@media(pointer:coarse)]:-my-3 [@media(pointer:coarse)]:inline-flex [@media(pointer:coarse)]:min-h-11 [@media(pointer:coarse)]:min-w-11 [@media(pointer:coarse)]:items-center [@media(pointer:coarse)]:justify-end`;
+/** The same on a line of a list: 44px high under a finger. */
+export const LIST_LINK = `${DETAIL_LINK} [@media(pointer:coarse)]:inline-flex [@media(pointer:coarse)]:min-h-11 [@media(pointer:coarse)]:items-center`;
+/** With it, a link or a name on a line of its own is 44px high under a finger, in the same room. */
+export const LINK_REACH =
+  'inline-block [@media(pointer:coarse)]:-my-3.5 [@media(pointer:coarse)]:py-3.5';
 /** The same, for an ID. */
 export const ID_LINK = `font-mono text-xs ${DETAIL_LINK}`;
 

@@ -16,7 +16,7 @@ import { TrajectoryView } from './TrajectoryView';
 
 vi.mock('@/lib/api/agents', () => ({
   AGENT_TRAJECTORY_TIMING_BATCH_SIZE: 100,
-  getAgentAttemptTelemetry: vi.fn(),
+  getAgentAttemptTrajectory: vi.fn(),
   getAgentTrajectoryTimings: vi.fn().mockRejectedValue(new Error('not measured')),
 }));
 

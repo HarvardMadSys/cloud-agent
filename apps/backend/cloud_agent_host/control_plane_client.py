@@ -682,10 +682,16 @@ class ControlPlane:
         native_session_id: str | None,
         idle_timeout_seconds: float,
         base_sha: str | None,
+        final_state: str,
+        final_detail: str,
         repository_bases: dict[str, str] | None = None,
         prompt_lost: bool = False,
     ) -> dict[str, Any]:
-        """Persist a native context boundary before the host starts its idle timer."""
+        """Persist a native context boundary before the host starts its idle timer.
+
+        The turn ends with ``final_state`` and ``final_detail`` if this attempt never gets to its
+        finish. An older control plane does not read them, and fails the turn then.
+        """
         return self._post(
             "sandbox/settle",
             {
@@ -698,6 +704,7 @@ class ControlPlane:
                 **({"repository_bases": repository_bases} if repository_bases else {}),
                 "idle_timeout_seconds": idle_timeout_seconds,
                 "prompt_lost": prompt_lost,
+                "outcome": {"state": final_state, "detail": final_detail},
             },
             timeout=10.0,
         )
@@ -805,10 +812,19 @@ class ControlPlane:
         )
         return answer.get("forgotten") is True
 
+    def start_failed(self, reason: str) -> bool:
+        """Say why this turn did not start; whether it goes back to the queue or fails.
+
+        The control plane decides, and :meth:`release_turn` or :meth:`finish` carries it out.
+        """
+        answer = self._post("start-failed", {"reason": reason})
+        return bool(answer["goes_back"])
+
     def release_turn(self, reason: str, *, retry_after_s: float | None = None) -> None:
         """Hand this never-admitted turn back to the queue without spending an attempt.
 
-        No host claims it for ``retry_after_s``, or for the control plane's own delay.
+        No host claims it for as long as the control plane decides. One of the release before has
+        to be told ``retry_after_s`` for a sandbox manager that is away.
         """
         self._drain_events()
         wait = {} if retry_after_s is None else {"retry_after_seconds": retry_after_s}

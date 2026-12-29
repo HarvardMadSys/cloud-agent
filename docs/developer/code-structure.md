@@ -66,7 +66,7 @@ address. The same file lists the modules that still open their own, and
 ```text
 CONTROL PLANE  cloud_agent/
   programs      app  bootstrap
-  routes        api  metrics  workers
+  routes        api  metrics  relays  workers
   application   application  deployment  goals
   adapters      providers  sandbox_manager  storage
   capabilities  accounts  attachments  context  environments  file_activity  insights  mcp
@@ -159,13 +159,14 @@ check also refuses a person's JSON body holding more than 10,000 keys and list
 items in all, before FastAPI validates it. `bootstrap/lifespan.py` builds the
 resources, and starts and stops the background loops that `bootstrap/loops.py`
 lists; route modules own no startup or shutdown. What routes share in memory is
-a field of their listener's class in `workers/process_services.py` or
-`api/services.py`, and a route reads it with `services_of`. A field that nobody
-fills stops the listener from starting.
+a field of their listener's class in `workers/process_services.py`,
+`api/services.py` or `relays/model/services.py`, and a route reads it with
+`services_of`. A field that nobody fills stops the listener from starting.
 
 | Directory or module | Owns | Put a change here when |
 |---|---|---|
 | `api/` | HTTP parsing, dependencies, authorization entry points, response mapping | The request or response behavior changes |
+| `relays/` | The three relays that a sandbox reaches, one package each, and the parts they share | What a sandbox may reach, or how, changes |
 | `schemas/` | Pydantic request, response, and host/worker wire models | A transport field or validation rule changes |
 | `application/` | Admission, follow-ups, Fork, delivery, reconciliation, and other flows | A use case coordinates several capabilities |
 | `domain/` | Execution state, request identity, and business vocabulary | A rule is independent of persistence and HTTP |
@@ -280,7 +281,7 @@ Import each model from the module that owns it, such as
 | `weather` | The weather the mascot shows |
 | `configuration` | The admin Settings pages: every setting's place, rules and words |
 | `archive_settings`, `archive_requests`, `audit`, `config` | Archive settings, the archive requests the control plane signs for hosts, admin audit, and advertised configuration |
-| `runtime_upgrades` | Agent CLI updates started from the admin Settings page |
+| `runtime_upgrades` | Agent CLI updates started from Admin → Agents |
 | `integrations`, `mcp`, `session` | Source control, MCP selection, identity, and user preferences |
 | `teams` | Teams, members, invitations, and join requests |
 | `_host_reports`, `_prompts`, `_datetimes` | Private helpers: bounds for host and worker reports, the prompt text rule, and `UtcDatetime`, the type for a time in a request body |
@@ -340,12 +341,18 @@ policy arrives and turns the failures its route names into HTTP answers.
 
 A route that the runner calls is declared once, as a `Call` in
 `cloud_agent_shared/contract/`: its method and path, its request and answer
-types, its refusals, how long the caller waits, and whether the request may be
-sent again. The route's handler names that `Call` with `serves`, and
-`SandboxManagerClient` sends it, so the two sides cannot differ in any of them.
-The routes for installation snapshots, for a member's steps in a turn, and for
-the host's settings, policies and inventory are declared this way. The others
-still name their path on each side, with `route`.
+types, its refusals and what each tells the caller, how long the caller waits,
+and whether the request may be sent again. The route's handler names that `Call`
+with `serves`, and `SandboxManagerClient` sends it, so the two sides cannot
+differ in any of them. A turn is answered with a stream: its `Call` answers with
+`Lines`, and its handler names it with `streams`. The routes for installation
+snapshots, for a member's start, its steps and its turn, and for the host's
+settings, policies and inventory are declared this way. The others still name
+their path on each side, with `route`. The runner calls six of those: the initial
+archive and its status, the preparation of an environment and its cancellation,
+SSH access, and the health check. The routes about a chat's workspace already
+have their refusals there. The control plane asks an error which one it is with
+`refused_with`, which also knows what a host says that is not updated yet.
 
 The programs in a sandbox decide how long a call into it takes. An owner's file
 and terminal requests therefore go through `ManagerContext.owner_request`: they
@@ -371,7 +378,7 @@ each claim carries. Each claimed turn runs in a child process,
 - `turn/shared_live_attempt.py` runs the attempt as a sequence of stages;
 - `turn/startup_stages.py` tells of the stages of its startup, in every turn;
 - `turn/startup_requests.py` repeats the requests made before the prompt, and
-  decides when a turn goes back to the queue;
+  asks the control plane whether a turn that could not start is tried again;
 - `turn/turn_stream.py` relays the admitted turn;
 - `turn/source_preparation.py` does the trusted Git work on the chat's source,
   outside the sandbox.

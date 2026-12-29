@@ -1,4 +1,4 @@
-"""Admin views and requests for updating an agent CLI from the Settings page."""
+"""Admin views and requests for updating an agent CLI from the Agents page."""
 
 from __future__ import annotations
 
@@ -55,7 +55,7 @@ class RuntimeUpgradeItem(BaseModel):
 
 
 class RuntimeUpgradesResponse(BaseModel):
-    """Every agent the Settings page can update."""
+    """Every agent the Agents page can update."""
 
     runtimes: list[RuntimeUpgradeItem]
     registry_waiting_on: list[str] = Field(

@@ -1,0 +1,769 @@
+"""One save of several documents: all or nothing, and a conflict at each setting somebody changed."""
+
+from __future__ import annotations
+
+import json
+from dataclasses import replace
+from types import SimpleNamespace
+from typing import Any
+
+import pytest
+import pytest_asyncio
+from tests.support.audit import BY_ADMIN
+from tests.support.host_pool import enrol
+
+from cloud_agent import settings
+from cloud_agent.application.configuration import checked_edits
+from cloud_agent.domain.configuration import ConfigurationChanged, Edit, SettingsRefused
+from cloud_agent.storage._sql import configuration
+from cloud_agent.storage._sql.documents import ServerDocument
+from cloud_agent_shared.host_settings import HOST_SETTINGS_BY_KEY
+
+pytestmark = [pytest.mark.dbtest, pytest.mark.asyncio]
+
+_ADA = {"actor_id": "admin:ada", "admin_ip": "192.0.2.1"}
+_BEN = {"actor_id": "admin:ben", "admin_ip": "192.0.2.2"}
+
+
+@pytest_asyncio.fixture(name="saves")
+async def _saves(host_pool_db, host_pool_store, hosts, monkeypatch):
+    """The save as the route calls it, with two servers, and a view of what is stored."""
+    monkeypatch.setenv("AGENT_SETTINGS_ENCRYPTION_KEY", "settings-root-key-for-save-tests-00001")
+    for name in ("cedar", "birch"):
+        await enrol(host_pool_store, name, hosts, slots_total=4)
+    await host_pool_store.settings.seed_settings(settings.initial_settings())
+
+    async def save(*edits: Edit, by=_ADA, note=None) -> dict[Any, int]:
+        checked, refused = checked_edits(edits)
+        saved = await host_pool_store.configuration.save(checked, refused=refused, note=note, **by)
+        return {one.host or one.document: one.revision for one in saved}
+
+    async def refused(*edits: Edit) -> dict[tuple[str, str], str]:
+        before = await stored()
+        with pytest.raises(SettingsRefused) as raised:
+            await save(*edits)
+        assert await stored() == before
+        return {(one.host or one.document, one.key): one.message for one in raised.value.refusals}
+
+    async def conflicts(*edits: Edit) -> dict[str, tuple[Any, str | None]]:
+        before = await stored()
+        with pytest.raises(ConfigurationChanged) as raised:
+            await save(*edits)
+        assert await stored() == before
+        found = raised.value.conflicts
+        assert all((one.by is None) == (one.at is None) for one in found)
+        return {one.key: (one.value, one.by) for one in found}
+
+    async def stored() -> str:
+        return await host_pool_db.fetchval(
+            """SELECT jsonb_build_object(
+                   'settings', (SELECT to_jsonb(s) FROM agent_settings s),
+                   'policy', (SELECT to_jsonb(p) FROM agent_runner_policy p),
+                   'hosts', (SELECT jsonb_agg(to_jsonb(h) ORDER BY host) FROM agent_runner_hosts h),
+                   'records', (SELECT count(*) FROM agent_admin_audit_log))::text"""
+        )
+
+    async def revision(host: str) -> int:
+        return (await hosts.get_host(host=host))["settings_revision"]
+
+    return SimpleNamespace(
+        save=save,
+        refused=refused,
+        conflicts=conflicts,
+        revision=revision,
+        db=host_pool_db,
+        store=host_pool_store,
+        hosts=hosts,
+    )
+
+
+def _application(reviewed: int | None, **changes: Any) -> Edit:
+    named = {"apps": "accounts.signup_per_hour", "name": "site.app_name"}
+    return Edit(
+        "application",
+        {named.get(key, key): value for key, value in changes.items()},
+        reviewed_revision=reviewed,
+    )
+
+
+def _servers(reviewed: int | None, **changes: Any) -> Edit:
+    return Edit("servers", changes, reviewed_revision=reviewed)
+
+
+def _server(host: str, reviewed: int | None, **changes: Any) -> Edit:
+    return Edit("server", changes, host, reviewed)
+
+
+def _default(key: str) -> int:
+    return HOST_SETTINGS_BY_KEY[key].default
+
+
+async def _records(saves) -> list[tuple[Any, ...]]:
+    rows = await saves.db.fetch(
+        """SELECT action, target_type || '/' || target_id AS target, actor_id, reason, details::text
+           FROM agent_admin_audit_log ORDER BY id"""
+    )
+    return [(*tuple(row)[:4], json.loads(row["details"])) for row in rows]
+
+
+async def test_three_documents_are_saved_and_recorded_together(saves):
+    first = await saves.revision("cedar")
+    saved = await saves.save(
+        _server("cedar", first, slots=8, agent_timeout_s=600),
+        _servers(0, sandbox_memory_mib=8192, active_host="birch"),
+        _application(1, name="Example"),
+        note="Course week",
+    )
+
+    assert saved == {"cedar": first + 1, "servers": 1, "application": 2}
+    _, values = await saves.store.settings.read_settings()
+    assert values["site.app_name"] == "Example"
+    assert await saves.hosts.host_settings() == (1, {"sandbox_memory_mib": 8192})
+    cedar = await saves.hosts.get_host(host="cedar")
+    assert (cedar["slots_desired"], cedar["settings_desired"]) == (8, {"agent_timeout_s": 600})
+    assert await _records(saves) == [
+        (
+            "agent.settings.update",
+            "setting/application",
+            "admin:ada",
+            "Course week",
+            {
+                "revision": 2,
+                "changes": {"site.app_name": {"previous": "Cloud Agent", "value": "Example"}},
+            },
+        ),
+        (
+            "agent.host_settings.set",
+            "setting/host_defaults",
+            "admin:ada",
+            "Course week",
+            {
+                "revision": 1,
+                "changes": {
+                    "active_host": {"previous": None, "value": "birch"},
+                    "sandbox_memory_mib": {"previous": None, "value": 8192},
+                },
+            },
+        ),
+        (
+            "agent.runner_host.set_settings",
+            "host/cedar",
+            "admin:ada",
+            "Course week",
+            {
+                "host": "cedar",
+                "revision": first + 1,
+                "changes": {
+                    "agent_timeout_s": {"previous": None, "value": 600},
+                    "slots": {"previous": None, "value": 8},
+                },
+            },
+        ),
+    ]
+
+
+async def test_every_refusal_of_every_document_is_in_one_answer(saves):
+    first = await saves.revision("cedar")
+    assert set(
+        await saves.refused(
+            _application(
+                1,
+                name="Example",
+                max_attempts=-1,
+                unknown="x",
+                **{"goals.arm_after_seconds": 3600.0, "goals.stalled_after_seconds": 60.0},
+            ),
+            _servers(0, sandbox_memory_mib=-4, active_host="gone", agent_timeout_s=700),
+            _server("cedar", first, slots=1),
+        )
+    ) == {
+        ("application", "max_attempts"),
+        ("application", "unknown"),
+        ("application", "goals.arm_after_seconds"),
+        ("application", "goals.stalled_after_seconds"),
+        ("servers", "sandbox_memory_mib"),
+        ("servers", "active_host"),
+        ("cedar", "slots"),
+    }
+
+
+async def test_a_pair_is_not_refused_for_a_half_that_is_wrong_alone(saves):
+    refusals = await saves.refused(
+        _application(1, **{"goals.arm_after_seconds": "soon", "goals.stalled_after_seconds": 60.0})
+    )
+    assert set(refusals) == {("application", "goals.arm_after_seconds")}
+
+
+async def test_a_server_that_is_gone_is_said_at_each_setting(saves):
+    refusals = await saves.refused(_server("gone", 5, slots=4, agent_timeout_s=600))
+    assert refusals == {
+        ("gone", "slots"): "There is no server gone.",
+        ("gone", "agent_timeout_s"): "There is no server gone.",
+    }
+
+
+async def test_a_failure_in_the_last_document_saves_and_records_nothing(saves, monkeypatch):
+    before = await saves.store.settings.read_settings(), await saves.hosts.host_settings()
+
+    async def stops(_document, _conn):
+        raise RuntimeError("the process stopped here")
+
+    monkeypatch.setattr(ServerDocument, "write", stops)
+    first = await saves.revision("cedar")
+    with pytest.raises(RuntimeError, match="stopped here"):
+        await saves.save(
+            _application(1, name="Example"),
+            _servers(0, sandbox_memory_mib=8192),
+            _server("cedar", first, slots=8),
+        )
+
+    assert (await saves.store.settings.read_settings(), await saves.hosts.host_settings()) == before
+    assert await _records(saves) == []
+
+
+async def test_two_administrators_who_changed_different_settings_both_succeed(saves):
+    first = await saves.revision("cedar")
+    await saves.save(
+        _application(1, name="Example"),
+        _servers(0, sandbox_memory_mib=8192),
+        _server("cedar", first, slots=8),
+        by=_BEN,
+    )
+
+    assert await saves.save(
+        _application(1, apps=7),
+        _servers(0, active_host="birch"),
+        _server("cedar", first, lease_ttl_s=900),
+    ) == {"application": 3, "servers": 2, "cedar": first + 2}
+
+    _, values = await saves.store.settings.read_settings()
+    assert (values["site.app_name"], values["accounts.signup_per_hour"]) == ("Example", 7)
+    policy = await saves.hosts.host_settings()
+    assert policy == (2, {"sandbox_memory_mib": 8192})
+
+
+async def test_a_conflict_names_each_setting_with_its_value_and_who_changed_it(saves):
+    first = await saves.revision("cedar")
+    await saves.save(_application(1, name="Theirs"), _servers(0, sandbox_memory_mib=1024), by=_BEN)
+    await saves.save(_server("cedar", first, slots=6, agent_timeout_s=900), by=_BEN)
+    await saves.save(_server("cedar", first + 1, agent_timeout_s=None), by=BY_ADMIN)
+
+    assert await saves.conflicts(
+        _application(1, name="Mine", apps=7),
+        _servers(0, sandbox_memory_mib=2048),
+        _server("cedar", first, slots=8, agent_timeout_s=800),
+    ) == {
+        "site.app_name": ("Theirs", "admin:ben"),
+        "sandbox_memory_mib": (1024, "admin:ben"),
+        # Set and cleared again since: as it was reviewed.
+        "slots": (6, "admin:ben"),
+    }
+
+
+async def test_what_is_wanted_already_or_was_put_back_is_no_conflict(saves):
+    await saves.save(_servers(0, sandbox_memory_mib=1024, agent_timeout_s=900), by=_BEN)
+    await saves.save(_servers(1, sandbox_memory_mib=2048), by=_BEN)
+    await saves.save(_servers(2, sandbox_memory_mib=1024), by=_BEN)
+
+    # Seen at revision 1 and the same again at 3; and the value both want.
+    assert await saves.save(_servers(1, sandbox_memory_mib=4096, agent_timeout_s=900)) == {
+        "servers": 4
+    }
+
+
+async def test_a_chosen_server_for_new_sandboxes_conflicts_with_itself_alone(saves):
+    """The choice alone is recorded under the server, apart from the other settings."""
+    await saves.hosts.set_active_runner_host(host="birch", **_BEN)
+    await saves.save(_servers(1, agent_timeout_s=900), by=_BEN)
+
+    assert await saves.conflicts(_servers(0, active_host="cedar")) == {
+        "active_host": ("birch", "admin:ben")
+    }
+    await saves.hosts.set_active_runner_host(host=None, **_BEN)
+    # As the published default says it.
+    assert await saves.conflicts(_servers(2, active_host="cedar")) == {
+        "active_host": ("", "admin:ben")
+    }
+    assert await saves.save(_servers(0, sandbox_memory_mib=2048)) == {"servers": 4}
+
+
+async def test_a_revision_above_the_current_one_is_a_conflict(saves):
+    """The database was put back to an earlier state: these are not the reviewed values."""
+    await saves.save(_servers(0, sandbox_memory_mib=1024), by=_BEN)
+
+    assert await saves.conflicts(_servers(9, sandbox_memory_mib=1024, agent_timeout_s=900)) == {
+        "sandbox_memory_mib": (1024, None),
+        "agent_timeout_s": (_default("agent_timeout_s"), None),
+    }
+
+
+async def _without_a_record(saves, monkeypatch, edit: Edit) -> None:
+    """Save ``edit`` while the audit trail cannot be written, as ``insert_audit_row`` lets it."""
+
+    async def lost(_conn, **_record) -> None:
+        return None
+
+    with monkeypatch.context() as patched:
+        patched.setattr(configuration, "insert_audit_row", lost)
+        await saves.save(edit, by=_BEN)
+
+
+async def test_a_missing_record_makes_every_changed_setting_a_conflict(saves, monkeypatch):
+    await saves.save(_servers(0, agent_timeout_s=900), by=_BEN)
+    await _without_a_record(saves, monkeypatch, _servers(1, sandbox_memory_mib=1024))
+    await saves.save(_servers(2, lease_ttl_s=900), by=_BEN)
+
+    assert await saves.conflicts(_servers(0, sandbox_memory_mib=2048, terminal_max_sessions=9)) == {
+        "sandbox_memory_mib": (1024, None),
+        "terminal_max_sessions": (_default("terminal_max_sessions"), None),
+    }
+    # The records after the gap are enough for a review after it.
+    assert await saves.save(_servers(2, sandbox_memory_mib=2048)) == {"servers": 4}
+
+
+async def _remove_and_add(saves, name: str) -> None:
+    await saves.db.execute("DELETE FROM agent_runner_hosts WHERE host = $1", name)
+    await enrol(saves.store, name, saves.hosts, slots_total=4)
+
+
+async def test_a_review_of_a_removed_server_conflicts_with_the_one_added_under_its_name(saves):
+    first = await saves.revision("cedar")
+    await saves.save(_server("cedar", first, slots=8), by=_BEN)
+    await _remove_and_add(saves, "cedar")
+    again = await saves.revision("cedar")
+    await saves.save(_server("cedar", again, agent_timeout_s=900), by=_BEN)
+
+    assert await saves.conflicts(_server("cedar", first + 1, slots=6)) == {"slots": (None, None)}
+    assert again > first + 1
+
+
+async def test_a_removed_servers_record_does_not_stand_in_for_a_missing_one(saves, monkeypatch):
+    """Were the revisions to start again, the old server's second record would hide the loss."""
+    first = await saves.revision("cedar")
+    await saves.save(_server("cedar", first, slots=8), by=_BEN)
+    await saves.save(_server("cedar", first + 1, agent_timeout_s=900), by=_BEN)
+    await _remove_and_add(saves, "cedar")
+    again = await saves.revision("cedar")
+    await saves.save(_server("cedar", again, slots=8), by=_BEN)
+    await _without_a_record(saves, monkeypatch, _server("cedar", again + 1, slots=5))
+
+    assert await saves.conflicts(_server("cedar", again + 1, slots=6)) == {"slots": (5, None)}
+
+
+async def test_a_setting_this_release_does_not_know_makes_its_record_unreadable(saves):
+    await saves.save(_servers(0, sandbox_memory_mib=1024), by=_BEN)
+    await saves.db.execute(
+        """UPDATE agent_admin_audit_log SET details = jsonb_set(details, '{changes}',
+               '{"sandbox_memory_former_name": {"previous": null, "value": 1024}}')"""
+    )
+    assert await saves.conflicts(_servers(0, sandbox_memory_mib=2048)) == {
+        "sandbox_memory_mib": (1024, None)
+    }
+
+
+@pytest.mark.parametrize(
+    ("changes", "conflicts"),
+    [
+        # A secret was recorded by a word, and pgAdmin's setup recorded values alone.
+        (
+            {"serper_api_key": {"previous": "[redacted]", "value": "[redacted]"}},
+            {"serper_api_key": (True, "admin:ben")},
+        ),
+        (
+            {"serper_api_key": "x"},
+            {"serper_api_key": (True, None), "site.app_name": ("Cloud Agent", None)},
+        ),
+    ],
+)
+async def test_the_records_of_the_release_before_are_understood_or_missing(
+    saves, changes, conflicts
+):
+    """A page that was open during the update names a revision from before it."""
+    await saves.save(_application(1, serper_api_key="theirs"), by=_BEN)
+    await saves.db.execute(
+        "UPDATE agent_admin_audit_log SET details = jsonb_set(details, '{changes}', $1::jsonb)",
+        json.dumps(changes),
+    )
+    mine = _application(1, serper_api_key="mine", name="Mine")
+    assert await saves.conflicts(mine) == conflicts
+
+
+async def test_records_that_reach_too_far_back_are_not_read(saves, monkeypatch):
+    monkeypatch.setattr(configuration, "_MAX_REVISIONS_READ", 1)
+    await saves.save(_servers(0, agent_timeout_s=900), by=_BEN)
+    assert await saves.save(_servers(0, sandbox_memory_mib=1024)) == {"servers": 2}
+    assert await saves.conflicts(_servers(0, terminal_max_sessions=9)) == {
+        "terminal_max_sessions": (_default("terminal_max_sessions"), None)
+    }
+
+
+_SMTP = {
+    "accounts.smtp_host": "mail.example.org",
+    "accounts.smtp_password": "first-password",
+}
+
+
+async def test_a_secret_conflicts_without_its_value(saves):
+    await saves.save(_application(1, serper_api_key="theirs"), by=_BEN)
+    assert await saves.conflicts(_application(1, serper_api_key="mine")) == {
+        "serper_api_key": (True, "admin:ben")
+    }
+    await saves.save(_application(2, serper_api_key=None), by=_BEN)
+    assert await saves.conflicts(_application(2, serper_api_key="mine")) == {
+        "serper_api_key": (False, "admin:ben")
+    }
+    records = json.dumps(await _records(saves))
+    assert "theirs" not in records
+    assert "ciphertext" not in records
+
+
+async def test_a_secret_is_not_sent_where_somebody_else_moved_it(saves):
+    """It was entered for the server the administrator saw."""
+    await saves.save(_application(1, **_SMTP))
+    await saves.save(
+        _application(
+            2,
+            **{"accounts.smtp_host": "other.example.org", "accounts.smtp_password": None},
+        ),
+        by=_BEN,
+    )
+    await saves.save(_application(3, **{"accounts.smtp_port": 2525}), by=BY_ADMIN)
+
+    mine = {"accounts.smtp_password": "second-password"}
+    assert await saves.conflicts(_application(3, **mine)) == {
+        "accounts.smtp_password": (False, "admin:test")
+    }
+    # Reviewed with the new address, or with an address of its own.
+    assert await saves.save(_application(4, **mine)) == {"application": 5}
+
+
+@pytest.mark.parametrize("with_an_older_draft", [True, False])
+async def test_a_secret_is_not_sent_to_a_place_that_was_put_back(saves, with_an_older_draft):
+    """One document, two reviews: a draft from before the host was changed, a password after it."""
+    host = "accounts.smtp_host"
+    await saves.save(_application(1, **_SMTP))
+    await saves.save(
+        _application(2, **{host: "other.example.org", "accounts.smtp_password": None}), by=_BEN
+    )
+    await saves.save(_application(3, **{host: _SMTP[host]}), by=_BEN)
+
+    password = {"accounts.smtp_password": "for-the-other-host"}
+    mine = _application(3, **password)
+    if with_an_older_draft:
+        mine = replace(
+            _application(2, name="Mine", **password), reviewed={"accounts.smtp_password": 3}
+        )
+    assert await saves.conflicts(mine) == {"accounts.smtp_password": (False, "admin:ben")}
+    # The older draft conflicts with nothing, and the password was entered again for this host.
+    seen = dict.fromkeys(mine.reviewed, 4)
+    again = replace(mine, reviewed=seen) if seen else replace(mine, reviewed_revision=4)
+    assert await saves.save(again) == {"application": 5}
+
+
+async def test_each_setting_is_compared_with_what_its_own_review_saw(saves):
+    memory = "sandbox_memory_mib"
+    await saves.save(_servers(0, sandbox_memory_mib=1024), by=_BEN)
+    await saves.save(_servers(1, sandbox_memory_mib=2048), by=_BEN)
+    await saves.save(_servers(2, sandbox_memory_mib=1024), by=_BEN)
+
+    mine = _servers(1, sandbox_memory_mib=4096, agent_timeout_s=900)
+    # Written over 2048, which is gone again.
+    assert await saves.conflicts(replace(mine, reviewed={memory: 2})) == {
+        memory: (1024, "admin:ben")
+    }
+    # Written over 1024, which it is again.
+    assert await saves.save(replace(mine, reviewed={memory: 1})) == {"servers": 4}
+
+
+async def test_an_old_draft_does_not_make_a_new_one_conflict(saves, monkeypatch):
+    """The record that is missing is one that only the older draft needs."""
+    await _without_a_record(saves, monkeypatch, _servers(0, agent_timeout_s=900))
+    await saves.save(_servers(1, lease_ttl_s=900), by=_BEN)
+
+    mine = _servers(0, sandbox_memory_mib=2048, terminal_max_sessions=9)
+    needed = {"terminal_max_sessions": (_default("terminal_max_sessions"), None)}
+    assert await saves.conflicts(replace(mine, reviewed={"sandbox_memory_mib": 1})) == needed
+    with monkeypatch.context() as patched:
+        patched.setattr(configuration, "_MAX_REVISIONS_READ", 1)
+        assert await saves.conflicts(replace(mine, reviewed={"sandbox_memory_mib": 1})) == needed
+    both = {"sandbox_memory_mib": 1, "terminal_max_sessions": 2}
+    assert await saves.save(replace(mine, reviewed=both)) == {"servers": 3}
+
+
+async def test_one_revision_above_the_current_one_makes_every_change_a_conflict(saves):
+    """The database was put back, and the older reviews are of what is gone as well."""
+    await saves.save(_servers(0, sandbox_memory_mib=1024), by=_BEN)
+    mine = _servers(1, sandbox_memory_mib=2048, agent_timeout_s=900)
+    assert await saves.conflicts(replace(mine, reviewed={"agent_timeout_s": 9})) == {
+        "sandbox_memory_mib": (1024, None),
+        "agent_timeout_s": (_default("agent_timeout_s"), None),
+    }
+
+
+async def test_an_unchanged_secret_and_an_equal_value_are_no_change(saves):
+    await saves.save(_application(1, serper_api_key="same", apps=7))
+    assert await saves.save(_application(2, serper_api_key="same", apps=7)) == {"application": 2}
+    assert len(await _records(saves)) == 1
+
+
+async def test_null_returns_each_document_to_its_default(saves):
+    first = await saves.revision("cedar")
+    await saves.save(
+        _application(1, apps=7),
+        _servers(0, sandbox_memory_mib=1024, active_host="birch"),
+        _server("cedar", first, slots=8, agent_timeout_s=600),
+    )
+    await saves.save(
+        _application(2, apps=None),
+        _servers(1, sandbox_memory_mib=None, active_host=""),
+        _server("cedar", first + 1, slots=None, agent_timeout_s=None),
+    )
+
+    _, values = await saves.store.settings.read_settings()
+    assert "accounts.signup_per_hour" not in values
+    settings.apply_settings(3, values)
+    default = settings.SETTINGS_BY_KEY["accounts.signup_per_hour"].default
+    assert settings.integer_setting("accounts.signup_per_hour") == default
+    settings.reset_settings()
+    assert await saves.hosts.host_settings() == (2, {})
+    cedar = await saves.hosts.get_host(host="cedar")
+    assert (cedar["slots_desired"], cedar["settings_desired"]) == (None, {})
+    assert await saves.db.fetchval("SELECT active_host FROM agent_runner_policy") is None
+
+
+async def test_the_history_of_a_setting_is_read_from_the_records(saves):
+    await saves.save(_application(1, apps=7, name="Example"), note="Course week")
+    await saves.save(_servers(0, active_host="birch", sandbox_memory_mib=1024))
+    await saves.save(_application(2, name="Theirs", serper_api_key="hidden"), by=_BEN)
+    await saves.hosts.set_active_runner_host(host="cedar", **BY_ADMIN)
+    await saves.hosts.set_host_slots_desired(host="cedar", slots=8, **BY_ADMIN)
+    read = saves.store.configuration.history
+
+    names = await read(place=("application", None), key="site.app_name", limit=10)
+    assert [(one.revision, one.by, one.note) for one in names] == [
+        (3, "admin:ben", None),
+        (2, "admin:ada", "Course week"),
+    ]
+    assert [
+        (change.previous, change.value)
+        for save in names
+        for change in save.changes
+        if change.key == "site.app_name"
+    ] == [("Example", "Theirs"), (settings.SETTINGS_BY_KEY["site.app_name"].default, "Example")]
+    [hidden] = [one for one in names[0].changes if one.key == "serper_api_key"]
+    assert (hidden.secret, hidden.previous, hidden.value) == (True, False, True)
+
+    chosen = await read(place=("servers", None), key="active_host", limit=10)
+    assert [one.revision for one in chosen] == [2, 1]
+    every = await read(limit=10)
+    assert [(one.document, one.host) for one in every] == [
+        ("server", "cedar"),
+        ("servers", None),
+        ("application", None),
+        ("servers", None),
+        ("application", None),
+    ]
+    assert await read(before_id=every[1].id, limit=2) == every[2:4]
+
+
+async def test_the_history_of_a_server_added_again_starts_anew(saves):
+    await saves.hosts.set_host_slots_desired(host="cedar", slots=8, **BY_ADMIN)
+    await _remove_and_add(saves, "cedar")
+    await saves.hosts.set_host_slots_desired(host="cedar", slots=6, **BY_ADMIN)
+    [save] = await saves.store.configuration.history(place=("server", "cedar"), limit=10)
+    assert [change.value for change in save.changes] == [6]
+
+
+async def _live_record(saves, action: str, details: dict, target=("setting", "x")) -> None:
+    """As the release before the audited saves wrote it."""
+    await saves.db.execute(
+        """INSERT INTO agent_admin_audit_log
+               (action, actor_id, admin_ip, target_type, target_id, details, success, outcome)
+           VALUES ($1, 'admin:ada', '192.0.2.1', $2, $3, $4::jsonb, TRUE, 'applied')""",
+        action,
+        *target,
+        json.dumps(details),
+    )
+
+
+async def test_the_records_of_the_live_release_keep_their_values(saves):
+    policy = {
+        "enabled": True,
+        "s3_uri": "s3://first-archives/cloud-agent/sandbox",
+        "region": "us-east-1",
+        "aws_secret_access_key_configured": True,
+    }
+    moved = {**policy, "s3_uri": "s3://second-archives/cloud-agent/sandbox"}
+    archive = "agent.sandbox_archive_settings.set"
+    for number, (old, new) in enumerate([(policy, moved), (moved, moved)]):
+        await _live_record(
+            saves,
+            archive,
+            {
+                "old_revision": number,
+                "new_revision": number + 1,
+                "old_settings": old,
+                "new_settings": new,
+            },
+            ("setting", "sandbox_archive"),
+        )
+    limits, cedar = ("setting", "host_defaults"), ("host", "cedar")
+    values = {"agent_timeout_s": 7200, "lease_ttl_s": None}
+    old = {"agent_timeout_s": 1800, "lease_ttl_s": None}
+    await _live_record(
+        saves, "agent.host_settings.set", {"changes": values, "old_values": old}, limits
+    )
+    await _live_record(
+        saves, "agent.host_settings.set", {"changes": values, "old_values": values}, limits
+    )
+    await _live_record(
+        saves, "agent.runner_host.set_active", {"old_host": "birch", "new_host": "cedar"}, cedar
+    )
+    slots = {"host": "cedar", "old_slots": None, "new_slots": 8, "reported": 4}
+    await _live_record(saves, "agent.runner_host.set_slots", slots, cedar)
+
+    async def changed(document, key, host=None) -> list[tuple[Any, ...]]:
+        found = await saves.store.configuration.history(place=(document, host), key=key, limit=10)
+        return [
+            (one.revision, change.previous, change.value)
+            for one in found
+            for change in one.changes
+            if change.key == key and change.has_previous
+        ]
+
+    assert await changed("sandbox-archive", "bucket") == [(1, "first-archives", "second-archives")]
+    assert await changed("sandbox-archive", "region") == []
+    # Nothing else can have changed in a save that was recorded.
+    assert await changed("sandbox-archive", "aws_secret_access_key") == [(2, True, True)]
+    assert await changed("servers", "agent_timeout_s") == [(None, 1800, 7200)]
+    assert await changed("servers", "lease_ttl_s") == []
+    assert await changed("servers", "active_host") == [(None, "birch", "cedar")]
+    assert await changed("server", "slots", "cedar") == [(None, None, 8)]
+    every = await saves.store.configuration.history(limit=10)
+    assert [len(one.changes) for one in every] == [1, 1, 1, 1, 1]
+
+
+async def test_a_secret_that_no_longer_decrypts_is_replaced_but_not_an_encryption_key(saves):
+    await saves.save(_application(1, serper_api_key="first", compute_encryption_key="k" * 40))
+    broken = '"broken"'
+    await saves.db.execute(
+        f"""UPDATE agent_settings SET "values" =
+            jsonb_set("values", '{{serper_api_key,ciphertext}}', '{broken}')"""
+    )
+    # Another setting is not saved with it: no process would take the settings over.
+    assert await saves.refused(_application(2, apps=7)) == {
+        (
+            "application",
+            "serper_api_key",
+        ): "Stored secret for Serper API key (serper_api_key) could "
+        "not be decrypted. Enter it again, or clear it."
+    }
+    assert await saves.save(_application(2, apps=7, serper_api_key="second")) == {"application": 3}
+    await saves.db.execute(
+        f"""UPDATE agent_settings SET "values" =
+            jsonb_set("values", '{{compute_encryption_key,ciphertext}}', '{broken}')"""
+    )
+    refused = await saves.refused(_application(3, compute_encryption_key="n" * 40))
+    assert set(refused) == {("application", "compute_encryption_key")}
+    with pytest.raises(settings.SettingsEncryptionError):
+        await saves.save(_application(3, apps=8))
+
+
+async def test_a_saved_value_outside_the_limits_is_a_problem(saves):
+    await saves.db.execute(
+        """UPDATE agent_runner_policy SET host_settings = '{"sandbox_memory_mib": -5}'"""
+    )
+    documents, _ = await saves.store.configuration.read()
+    assert set(documents[1].problems) == {"sandbox_memory_mib"}
+
+
+async def test_a_draining_server_that_went_silent_is_not_connected(saves):
+    await saves.db.execute("UPDATE agent_runner_hosts SET status = 'draining'")
+    await saves.db.execute(
+        "UPDATE agent_runner_hosts SET last_heartbeat_at = NOW() - INTERVAL '2 minutes' "
+        "WHERE host = 'cedar'"
+    )
+    _, servers = await saves.store.configuration.read()
+    assert [one.host for one in servers] == ["birch"]
+
+
+async def test_what_is_saved_is_read_with_what_each_server_uses(saves):
+    await saves.hosts.record_host_heartbeat(
+        host="birch",
+        settings_applied={"sandbox_memory_mib": 1024},
+        sandbox_archive_settings_applied_revision=0,
+    )
+    await saves.save(
+        _application(1, apps=7),
+        _servers(0, sandbox_memory_mib=1024, active_host="birch"),
+        _server("cedar", await saves.revision("cedar"), sandbox_memory_mib=2048),
+    )
+    await saves.db.execute("UPDATE agent_runner_hosts SET status = 'offline' WHERE host = 'cedar'")
+
+    documents, servers = await saves.store.configuration.read()
+
+    assert [(one.document, one.revision) for one in documents] == [
+        ("application", 2),
+        ("servers", 1),
+        ("sandbox-archive", 0),
+    ]
+    assert documents[0].values["accounts.signup_per_hour"] == 7
+    assert documents[1].values == {"sandbox_memory_mib": 1024, "active_host": "birch"}
+    assert [(one.host, one.own, one.applied, one.archive_revision) for one in servers] == [
+        ("birch", {}, {"sandbox_memory_mib": 1024}, 0)
+    ]
+
+
+async def test_an_encryption_key_that_is_in_use_is_said_to_stay(saves):
+    documents, _ = await saves.store.configuration.read()
+    assert "compute_encryption_key" not in documents[0].fixed
+    await saves.save(_application(1, compute_encryption_key="k" * 40))
+    documents, _ = await saves.store.configuration.read()
+    assert "compute_encryption_key" in documents[0].fixed
+
+
+async def test_a_stored_default_is_forgotten_without_a_change(saves):
+    """A first start stores every setting, and the next release may have another default."""
+    apps, name = "accounts.signup_per_hour", "site.app_name"
+    memory = _default("sandbox_memory_mib")
+    _, values = await saves.store.settings.read_settings()
+    assert values[name] == settings.SETTINGS_BY_KEY[name].default
+    await saves.save(_servers(0, sandbox_memory_mib=memory + 1), _application(1, apps=9))
+    await saves.save(_servers(1, sandbox_memory_mib=memory))
+    recorded = await _records(saves)
+
+    saved = await saves.save(
+        _application(2, name=None), _servers(2, sandbox_memory_mib=None), by=_BEN
+    )
+
+    assert saved == {"application": 2, "servers": 2}
+    assert await _records(saves) == recorded
+    _, values = await saves.store.settings.read_settings()
+    assert (name in values, values[apps]) == (False, 9)
+    assert await saves.hosts.host_settings() == (2, {})
+    # Beside a change, and with somebody else at the values from before.
+    await saves.save(_application(2, apps=8, max_attempts=None))
+    _, values = await saves.store.settings.read_settings()
+    assert "max_attempts" not in values
+    [*_, (*_, details)] = await _records(saves)
+    assert set(details["changes"]) == {apps}
+    assert await saves.save(_application(2, name="Mine"), _servers(2, sandbox_memory_mib=1024)) == {
+        "application": 4,
+        "servers": 3,
+    }
+
+
+async def test_undo_is_a_save_of_the_earlier_values(saves):
+    """Over two documents, and what somebody else changed in between stays."""
+    await saves.save(_application(1, apps=7), _servers(0, sandbox_memory_mib=1024))
+    saved = await saves.save(_application(2, apps=9), _servers(1, sandbox_memory_mib=2048))
+    await saves.save(_application(3, name="Theirs"), by=_BEN)
+
+    await saves.save(
+        _application(saved["application"], apps=7),
+        _servers(saved["servers"], sandbox_memory_mib=1024),
+    )
+
+    _, values = await saves.store.settings.read_settings()
+    assert (values["accounts.signup_per_hour"], values["site.app_name"]) == (7, "Theirs")
+    assert await saves.hosts.host_settings() == (3, {"sandbox_memory_mib": 1024})

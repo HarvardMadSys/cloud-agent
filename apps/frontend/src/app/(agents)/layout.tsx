@@ -20,6 +20,7 @@ import { DeferredNewVersionNotice } from '@/components/features/agents/DeferredN
 import { ReconnectingNotice } from '@/components/features/agents/ReconnectingNotice';
 import { FirstRunProvider } from '@/components/features/agents/composer/firstRun';
 import { OpeningContext, useOpening, type Opening } from '@/components/features/agents/opening';
+import { PhoneBarPlace } from '@/components/features/agents/phoneBar';
 import { AgentReadProvider } from '@/components/features/agents/AgentReadProvider';
 import { returnToPage, useSectionPath } from '@/components/features/agents/sectionOpening';
 import { isUnknownTaskAddress } from '@/components/features/agents/taskAddress';
@@ -35,6 +36,7 @@ import { matchesShortcut } from '@/lib/keyboardShortcuts';
 import { useLoadWhen } from '@/lib/onDemand';
 import { quietPointerFocus } from '@/lib/pointerFocus';
 import { useBackCloses } from '@/lib/backCloses';
+import { COMPACT_QUERY } from '@/lib/phoneQuery';
 import { useEscape } from '@/components/ui/escapeLayers';
 import { Tooltip } from '@/components/ui/Tooltip';
 import { PencilIcon } from '@/components/ui/icons';
@@ -114,9 +116,18 @@ function shellChrome({
   };
 }
 
-function AgentsHeader({ chrome, toggle }: { chrome: ShellChrome; toggle: ToggleProps }) {
+function AgentsHeader({
+  chrome,
+  toggle,
+  pageRef,
+}: {
+  chrome: ShellChrome;
+  toggle: ToggleProps;
+  pageRef: (place: HTMLDivElement | null) => void;
+}) {
   return (
     <ShellHeader
+      pageRef={pageRef}
       toggle={
         chrome.hasList ? (
           <SidebarToggleButton {...toggle} sidebarCollapsed={chrome.listClosed} />
@@ -243,7 +254,7 @@ function AgentsShell({
             // here only while the list is open and leaves no transform once
             // the entrance is over, so the menus of its rows, which are fixed
             // and measured, are placed against the window.
-            className={`flex min-h-0 shrink-0 ${mobileSidebarOpen ? 'max-md:ui-drawer-enter max-md:w-full max-md:[&>aside]:!w-full max-md:[&>[role=separator]]:hidden' : ''}`}
+            className={`flex min-h-0 shrink-0 ${mobileSidebarOpen ? 'ui-drawer-enter w-full [&>aside]:!w-full [&>[role=separator]]:hidden' : ''}`}
             onClick={(event) => {
               if (mobileSidebarOpen && (event.target as HTMLElement).closest('a[href]'))
                 onSidebarNavigate();
@@ -382,7 +393,7 @@ export default function AgentsLayout({ children }: { children: React.ReactNode }
 
   useEffect(() => {
     if (typeof window.matchMedia !== 'function') return;
-    const query = window.matchMedia('(max-width: 767px)');
+    const query = window.matchMedia(COMPACT_QUERY);
     const sync = () => {
       const hadSidebarFocus = document
         .getElementById('agents-sidebar')
@@ -444,7 +455,10 @@ export default function AgentsLayout({ children }: { children: React.ReactNode }
     onToggleSidebar: toggleSidebar,
   };
   const opening = useRef<Opening>({ drawn: false, typed: null });
-  const header = chrome.header ? <AgentsHeader chrome={chrome} toggle={toggle} /> : null;
+  const [barPlace, setBarPlace] = useState<HTMLDivElement | null>(null);
+  const header = chrome.header ? (
+    <AgentsHeader chrome={chrome} toggle={toggle} pageRef={setBarPlace} />
+  ) : null;
 
   return (
     <SessionSwitchWatcher>
@@ -509,7 +523,12 @@ export default function AgentsLayout({ children }: { children: React.ReactNode }
                 onSidebarNavigate={closeMobileSidebar}
               >
                 <SidebarMotionSignal.Provider value={motion.signal}>
-                  <SidebarFold.Provider value={foldForSandbox}>{children}</SidebarFold.Provider>
+                  <SidebarFold.Provider value={foldForSandbox}>
+                    {/* The open list has the bar to itself. */}
+                    <PhoneBarPlace value={mobileSidebarOpen ? null : barPlace}>
+                      {children}
+                    </PhoneBarPlace>
+                  </SidebarFold.Provider>
                 </SidebarMotionSignal.Provider>
               </AgentsShell>
             </div>

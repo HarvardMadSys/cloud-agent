@@ -9,7 +9,7 @@ import { LiveText } from '@/lib/liveClock';
 import { AccountName } from '../../accountNames';
 import { DETAIL_LINK, EMPTY_VALUE } from '../../console';
 import { HostName, type useServerNames } from '../../serverNames';
-import { agentName } from '../../settings/AgentVersions';
+import { agentName } from '../../agents/agentNames';
 import { ago, Time, TimeWithUtc } from '../../shared';
 import { WorkplaceFact } from '../../workplace';
 import { serverNow } from '../liveReadings';

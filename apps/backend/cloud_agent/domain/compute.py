@@ -30,8 +30,8 @@ _REJECTED_RECHECK_LEAST_SECONDS = 300
 CREDENTIAL_REJECTED_REASON = {
     "code": "credential_rejected",
     "message": (
-        "The provider rejected this credential. Save a working one with Edit account, "
-        "then press Check."
+        "The provider rejected this credential. Edit the account to save a working one, "
+        "then check it."
     ),
 }
 

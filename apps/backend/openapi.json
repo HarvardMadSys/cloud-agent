@@ -1060,6 +1060,118 @@
         "title": "AdminAttempt",
         "type": "object"
       },
+      "AdminAttemptTrajectory": {
+        "description": "An attempt's tool calls and processes, and what the sandbox measured of them together.",
+        "properties": {
+          "attempt_id": {
+            "title": "Attempt Id",
+            "type": "integer"
+          },
+          "attempt_no": {
+            "title": "Attempt No",
+            "type": "integer"
+          },
+          "context_status": {
+            "anyOf": [
+              {
+                "enum": [
+                  "new",
+                  "live",
+                  "restored",
+                  "lost"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Context Status"
+          },
+          "continuity_mode": {
+            "anyOf": [
+              {
+                "enum": [
+                  "hot",
+                  "warm_native"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Continuity Mode"
+          },
+          "duration_ms": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Duration Ms"
+          },
+          "member_window": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/TurnResourceSummary"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "spans": {
+            "items": {
+              "$ref": "#/components/schemas/SpanView"
+            },
+            "title": "Spans",
+            "type": "array"
+          },
+          "spans_cut": {
+            "default": false,
+            "title": "Spans Cut",
+            "type": "boolean"
+          },
+          "started_at": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Started At"
+          },
+          "tool_time_ms": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Tool Time Ms"
+          },
+          "tool_timing_exact": {
+            "default": false,
+            "title": "Tool Timing Exact",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "attempt_id",
+          "attempt_no",
+          "spans"
+        ],
+        "title": "AdminAttemptTrajectory",
+        "type": "object"
+      },
       "AdminAuditLogEntry": {
         "description": "One recorded action, as the Audit log page shows it.",
         "properties": {
@@ -1860,9 +1972,16 @@
             "title": "Title"
           },
           "tool_calls": {
-            "default": 0,
-            "title": "Tool Calls",
-            "type": "integer"
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Null while an attempt is not converted from its events.",
+            "title": "Tool Calls"
           },
           "turn_no": {
             "title": "Turn No",
@@ -2102,9 +2221,16 @@
             "title": "Title"
           },
           "tool_calls": {
-            "default": 0,
-            "title": "Tool Calls",
-            "type": "integer"
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Null while an attempt is not converted from its events.",
+            "title": "Tool Calls"
           },
           "turn_no": {
             "title": "Turn No",
@@ -4641,6 +4767,39 @@
         "title": "AdminUsageDay",
         "type": "object"
       },
+      "AdminUsageDayCost": {
+        "additionalProperties": false,
+        "description": "The provided models' cost of one whole UTC day, up to now for today.",
+        "properties": {
+          "cost_microusd": {
+            "minimum": 0.0,
+            "title": "Cost Microusd",
+            "type": "integer"
+          },
+          "date": {
+            "title": "Date",
+            "type": "string"
+          },
+          "requests": {
+            "minimum": 0.0,
+            "title": "Requests",
+            "type": "integer"
+          },
+          "unpriced_requests": {
+            "minimum": 0.0,
+            "title": "Unpriced Requests",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "date",
+          "cost_microusd",
+          "requests",
+          "unpriced_requests"
+        ],
+        "title": "AdminUsageDayCost",
+        "type": "object"
+      },
       "AdminUsageGroup": {
         "additionalProperties": false,
         "description": "One breakdown row; its key is the complete stored identity.",
@@ -4689,13 +4848,19 @@
             "minimum": 0.0,
             "title": "Requests",
             "type": "integer"
+          },
+          "unpriced_requests": {
+            "minimum": 0.0,
+            "title": "Unpriced Requests",
+            "type": "integer"
           }
         },
         "required": [
           "first_day",
           "last_day",
           "cost_microusd",
-          "requests"
+          "requests",
+          "unpriced_requests"
         ],
         "title": "AdminUsagePreviousCost",
         "type": "object"
@@ -4704,6 +4869,13 @@
         "additionalProperties": false,
         "description": "What the deployment's provided models cost, as the model relay recorded it.\n\nWhole UTC days, narrowed only by the account and model filters: each request's tokens at\n\nthe model's listed prices then, not the provider's bill. A turn on an owner's own\n\nconnection is billed by that owner's provider and is not in it.",
         "properties": {
+          "by_day": {
+            "items": {
+              "$ref": "#/components/schemas/AdminUsageDayCost"
+            },
+            "title": "By Day",
+            "type": "array"
+          },
           "by_model": {
             "additionalProperties": {
               "type": "integer"
@@ -4745,6 +4917,11 @@
             "minimum": 0.0,
             "title": "Requests",
             "type": "integer"
+          },
+          "unpriced_requests": {
+            "minimum": 0.0,
+            "title": "Unpriced Requests",
+            "type": "integer"
           }
         },
         "required": [
@@ -4753,6 +4930,7 @@
           "cost_microusd",
           "requests",
           "estimated_requests",
+          "unpriced_requests",
           "previous"
         ],
         "title": "AdminUsageProvidedCost",
@@ -4924,8 +5102,8 @@
         "title": "AgentAttemptSummary",
         "type": "object"
       },
-      "AgentAttemptTelemetry": {
-        "description": "Measurements fetched for one selected execution attempt.",
+      "AgentAttemptTrajectory": {
+        "description": "An attempt and those of its spans that were asked for, in the order they were opened.",
         "properties": {
           "attempt_id": {
             "title": "Attempt Id",
@@ -4978,15 +5156,17 @@
             ],
             "title": "Duration Ms"
           },
-          "resources": {
-            "anyOf": [
-              {
-                "$ref": "#/components/schemas/AttemptResources"
-              },
-              {
-                "type": "null"
-              }
-            ]
+          "spans": {
+            "items": {
+              "$ref": "#/components/schemas/SpanView"
+            },
+            "title": "Spans",
+            "type": "array"
+          },
+          "spans_cut": {
+            "default": false,
+            "title": "Spans Cut",
+            "type": "boolean"
           },
           "started_at": {
             "anyOf": [
@@ -4998,13 +5178,30 @@
               }
             ],
             "title": "Started At"
+          },
+          "tool_time_ms": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Tool Time Ms"
+          },
+          "tool_timing_exact": {
+            "default": false,
+            "title": "Tool Timing Exact",
+            "type": "boolean"
           }
         },
         "required": [
           "attempt_id",
-          "attempt_no"
+          "attempt_no",
+          "spans"
         ],
-        "title": "AgentAttemptTelemetry",
+        "title": "AgentAttemptTrajectory",
         "type": "object"
       },
       "AgentConfigResponse": {
@@ -5861,16 +6058,6 @@
               }
             ],
             "title": "Resident State"
-          },
-          "resources": {
-            "anyOf": [
-              {
-                "$ref": "#/components/schemas/AttemptResources"
-              },
-              {
-                "type": "null"
-              }
-            ]
           },
           "revision": {
             "title": "Revision",
@@ -7818,16 +8005,6 @@
               }
             ],
             "title": "Resident State"
-          },
-          "resources": {
-            "anyOf": [
-              {
-                "$ref": "#/components/schemas/AttemptResources"
-              },
-              {
-                "type": "null"
-              }
-            ]
           },
           "revision": {
             "title": "Revision",
@@ -10865,145 +11042,8 @@
         "title": "AgentThreadResponse",
         "type": "object"
       },
-      "AgentThreadStatsResponse": {
-        "description": "Aggregate numbers for a thread, derived from its stored events.\n\nOptional fields are ``null``, never ``0``, where the runtime reports no measure.",
-        "properties": {
-          "cache_hit_ratio": {
-            "anyOf": [
-              {
-                "type": "number"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Cache Hit Ratio"
-          },
-          "cache_read_tokens": {
-            "anyOf": [
-              {
-                "type": "integer"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Cache Read Tokens"
-          },
-          "cache_write_tokens": {
-            "anyOf": [
-              {
-                "type": "integer"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Cache Write Tokens"
-          },
-          "failed_tool_calls": {
-            "title": "Failed Tool Calls",
-            "type": "integer"
-          },
-          "first_output_seconds": {
-            "anyOf": [
-              {
-                "type": "number"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "First Output Seconds"
-          },
-          "input_tokens": {
-            "anyOf": [
-              {
-                "type": "integer"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Input Tokens"
-          },
-          "model_seconds": {
-            "title": "Model Seconds",
-            "type": "number"
-          },
-          "output_tokens": {
-            "anyOf": [
-              {
-                "type": "integer"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Output Tokens"
-          },
-          "output_tokens_per_second": {
-            "anyOf": [
-              {
-                "type": "number"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Output Tokens Per Second"
-          },
-          "thread_id": {
-            "title": "Thread Id",
-            "type": "string"
-          },
-          "tokens_source": {
-            "title": "Tokens Source",
-            "type": "string"
-          },
-          "tool_calls": {
-            "title": "Tool Calls",
-            "type": "integer"
-          },
-          "tool_seconds": {
-            "title": "Tool Seconds",
-            "type": "number"
-          },
-          "turns": {
-            "title": "Turns",
-            "type": "integer"
-          },
-          "uncached_input_tokens": {
-            "anyOf": [
-              {
-                "type": "integer"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Uncached Input Tokens"
-          },
-          "wall_seconds": {
-            "title": "Wall Seconds",
-            "type": "number"
-          }
-        },
-        "required": [
-          "thread_id",
-          "turns",
-          "tool_calls",
-          "failed_tool_calls",
-          "wall_seconds",
-          "model_seconds",
-          "tool_seconds",
-          "tokens_source"
-        ],
-        "title": "AgentThreadStatsResponse",
-        "type": "object"
-      },
       "AgentTrajectoryAttemptTiming": {
-        "description": "Compact timing needed by the trajectory, without process/resource detail.",
+        "description": "When an attempt ran, and how long at least one of its tool calls did.",
         "properties": {
           "attempt_id": {
             "title": "Attempt Id",
@@ -11067,11 +11107,6 @@
             ],
             "title": "Started At"
           },
-          "tool_calls_truncated": {
-            "default": false,
-            "title": "Tool Calls Truncated",
-            "type": "boolean"
-          },
           "tool_time_ms": {
             "anyOf": [
               {
@@ -11097,7 +11132,7 @@
         "type": "object"
       },
       "AgentTrajectoryJobTiming": {
-        "description": "Attempt timing for one requested turn, including an empty queued turn.",
+        "description": "The attempts of one requested turn; a queued one has none yet.",
         "properties": {
           "attempts": {
             "items": {
@@ -11118,7 +11153,7 @@
         "type": "object"
       },
       "AgentTrajectoryTimingRequest": {
-        "description": "One bounded owner-scoped set of turns whose timing the trajectory needs.",
+        "description": "The caller's turns whose times are asked for.",
         "properties": {
           "job_ids": {
             "items": {
@@ -11140,7 +11175,7 @@
         "type": "object"
       },
       "AgentTrajectoryTimingResponse": {
-        "description": "Timing rows in the request's job order and each job's attempt order.",
+        "description": "The turns in the order of the request, each with its attempts oldest first.",
         "properties": {
           "jobs": {
             "items": {
@@ -11677,177 +11712,6 @@
           "content_type"
         ],
         "title": "AttachmentView",
-        "type": "object"
-      },
-      "AttemptResources": {
-        "description": "One attempt's telemetry.\n\n``coverage = 0`` with null counters means \"turn totals unavailable\", not zero use.\n``turn_summary`` is reported and populated independently of the rest.",
-        "properties": {
-          "coverage": {
-            "default": 0.0,
-            "title": "Coverage",
-            "type": "number"
-          },
-          "cpu_usec": {
-            "anyOf": [
-              {
-                "type": "integer"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Cpu Usec"
-          },
-          "io_read_bytes": {
-            "anyOf": [
-              {
-                "type": "integer"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Io Read Bytes"
-          },
-          "io_write_bytes": {
-            "anyOf": [
-              {
-                "type": "integer"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Io Write Bytes"
-          },
-          "mem_avg_bytes": {
-            "anyOf": [
-              {
-                "type": "integer"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Mem Avg Bytes"
-          },
-          "mem_peak_bytes": {
-            "anyOf": [
-              {
-                "type": "integer"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Mem Peak Bytes"
-          },
-          "net_rx_bytes": {
-            "anyOf": [
-              {
-                "type": "integer"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Net Rx Bytes"
-          },
-          "net_tx_bytes": {
-            "anyOf": [
-              {
-                "type": "integer"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Net Tx Bytes"
-          },
-          "process_events_lost": {
-            "default": 0,
-            "title": "Process Events Lost",
-            "type": "integer"
-          },
-          "process_observation_complete": {
-            "default": false,
-            "title": "Process Observation Complete",
-            "type": "boolean"
-          },
-          "process_observer": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Process Observer"
-          },
-          "processes": {
-            "items": {
-              "$ref": "#/components/schemas/ProcessObservation"
-            },
-            "title": "Processes",
-            "type": "array"
-          },
-          "processes_truncated": {
-            "default": false,
-            "title": "Processes Truncated",
-            "type": "boolean"
-          },
-          "sample_count": {
-            "default": 0,
-            "title": "Sample Count",
-            "type": "integer"
-          },
-          "sampler_version": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Sampler Version"
-          },
-          "tool_calls": {
-            "items": {
-              "$ref": "#/components/schemas/ToolCallResources"
-            },
-            "title": "Tool Calls",
-            "type": "array"
-          },
-          "tool_calls_truncated": {
-            "default": false,
-            "title": "Tool Calls Truncated",
-            "type": "boolean"
-          },
-          "tool_time_ms": {
-            "anyOf": [
-              {
-                "type": "integer"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Tool Time Ms"
-          },
-          "turn_summary": {
-            "anyOf": [
-              {
-                "$ref": "#/components/schemas/TurnResourceSummary"
-              },
-              {
-                "type": "null"
-              }
-            ]
-          }
-        },
-        "title": "AttemptResources",
         "type": "object"
       },
       "AudienceCount": {
@@ -13196,6 +13060,89 @@
           }
         },
         "title": "ChangedFiles",
+        "type": "object"
+      },
+      "ChangedSetting": {
+        "description": "A setting of the save that somebody else changed since the review.",
+        "properties": {
+          "at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "At"
+          },
+          "by": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Who changed it. Absent when no record says so.",
+            "title": "By"
+          },
+          "document": {
+            "enum": [
+              "application",
+              "servers",
+              "server",
+              "sandbox-archive"
+            ],
+            "title": "Document",
+            "type": "string"
+          },
+          "host": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The server, for the document server.",
+            "title": "Host"
+          },
+          "key": {
+            "title": "Key",
+            "type": "string"
+          },
+          "value": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "integer"
+              },
+              {
+                "type": "number"
+              },
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "What it is now, saved or default: of a secret whether it is set, and null on one server that has no value of its own.",
+            "title": "Value"
+          }
+        },
+        "required": [
+          "document",
+          "key",
+          "value"
+        ],
+        "title": "ChangedSetting",
         "type": "object"
       },
       "CheckServerRequest": {
@@ -15838,9 +15785,108 @@
         "title": "ComputeSignInKey",
         "type": "object"
       },
-      "ConfigurationResponse": {
-        "description": "What administrators can configure, in the order the admin pages show it.",
+      "ConfigurationChangedAnswer": {
+        "description": "The body of the 409 answer.",
         "properties": {
+          "detail": {
+            "$ref": "#/components/schemas/ConfigurationChangedDetail"
+          }
+        },
+        "required": [
+          "detail"
+        ],
+        "title": "ConfigurationChangedAnswer",
+        "type": "object"
+      },
+      "ConfigurationChangedDetail": {
+        "description": "The typed envelope of the conflict.",
+        "properties": {
+          "error": {
+            "$ref": "#/components/schemas/ConfigurationChangedError"
+          }
+        },
+        "required": [
+          "error"
+        ],
+        "title": "ConfigurationChangedDetail",
+        "type": "object"
+      },
+      "ConfigurationChangedError": {
+        "description": "Nothing was saved: what somebody else changed since the review.\n\nOf a secret it may be the setting that says where it is sent.",
+        "properties": {
+          "message": {
+            "title": "Message",
+            "type": "string"
+          },
+          "settings": {
+            "items": {
+              "$ref": "#/components/schemas/ChangedSetting"
+            },
+            "title": "Settings",
+            "type": "array"
+          },
+          "type": {
+            "const": "configuration_changed",
+            "title": "Type",
+            "type": "string"
+          }
+        },
+        "required": [
+          "type",
+          "message",
+          "settings"
+        ],
+        "title": "ConfigurationChangedError",
+        "type": "object"
+      },
+      "ConfigurationHistoryResponse": {
+        "description": "Saves of the configuration, newest first.",
+        "properties": {
+          "next_before": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Pass it as before for the saves that follow. Absent at the end.",
+            "title": "Next Before"
+          },
+          "saves": {
+            "items": {
+              "$ref": "#/components/schemas/ConfigurationSave"
+            },
+            "title": "Saves",
+            "type": "array"
+          }
+        },
+        "required": [
+          "saves"
+        ],
+        "title": "ConfigurationHistoryResponse",
+        "type": "object"
+      },
+      "ConfigurationResponse": {
+        "description": "What administrators can configure, in the order the admin pages show it, and its values.",
+        "properties": {
+          "documents": {
+            "additionalProperties": {
+              "$ref": "#/components/schemas/DocumentState"
+            },
+            "description": "All but server: one server's values are in the answer of the pool.",
+            "propertyNames": {
+              "enum": [
+                "application",
+                "servers",
+                "server",
+                "sandbox-archive"
+              ]
+            },
+            "title": "Documents",
+            "type": "object"
+          },
           "pages": {
             "items": {
               "$ref": "#/components/schemas/SettingsPageView"
@@ -15850,9 +15896,89 @@
           }
         },
         "required": [
-          "pages"
+          "pages",
+          "documents"
         ],
         "title": "ConfigurationResponse",
+        "type": "object"
+      },
+      "ConfigurationSave": {
+        "description": "One save of one document, from the audit trail.",
+        "properties": {
+          "at": {
+            "format": "date-time",
+            "title": "At",
+            "type": "string"
+          },
+          "by": {
+            "title": "By",
+            "type": "string"
+          },
+          "changes": {
+            "items": {
+              "$ref": "#/components/schemas/RecordedSetting"
+            },
+            "title": "Changes",
+            "type": "array"
+          },
+          "document": {
+            "enum": [
+              "application",
+              "servers",
+              "server",
+              "sandbox-archive"
+            ],
+            "title": "Document",
+            "type": "string"
+          },
+          "host": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The server, for the document server.",
+            "title": "Host"
+          },
+          "id": {
+            "title": "Id",
+            "type": "integer"
+          },
+          "note": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Note"
+          },
+          "revision": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "A number missing between two saves is one whose record was lost.",
+            "title": "Revision"
+          }
+        },
+        "required": [
+          "document",
+          "id",
+          "by",
+          "at",
+          "changes"
+        ],
+        "title": "ConfigurationSave",
         "type": "object"
       },
       "ConnectOutcomeRequest": {
@@ -18352,6 +18478,133 @@
           "items"
         ],
         "title": "DnaRequest",
+        "type": "object"
+      },
+      "DocumentChanges": {
+        "additionalProperties": false,
+        "description": "What a save changes in one document.",
+        "properties": {
+          "changes": {
+            "description": "The new value of each changed setting. null returns one to its default, or on one server to the value for every server.",
+            "maxProperties": 1000,
+            "minProperties": 1,
+            "patternProperties": {
+              "^[^\\x00]*$": {
+                "anyOf": [
+                  {
+                    "type": "string"
+                  },
+                  {
+                    "type": "integer"
+                  },
+                  {
+                    "type": "number"
+                  },
+                  {
+                    "type": "boolean"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              }
+            },
+            "propertyNames": {
+              "maxLength": 128,
+              "minLength": 1
+            },
+            "title": "Changes",
+            "type": "object"
+          },
+          "document": {
+            "enum": [
+              "application",
+              "servers",
+              "server",
+              "sandbox-archive"
+            ],
+            "title": "Document",
+            "type": "string"
+          },
+          "host": {
+            "anyOf": [
+              {
+                "maxLength": 253,
+                "pattern": "^[A-Za-z0-9][A-Za-z0-9._-]*$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The server, for the document server and no other.",
+            "title": "Host"
+          },
+          "reviewed": {
+            "description": "The same of single settings of changes, for each that was reviewed at another revision.",
+            "maxProperties": 1000,
+            "patternProperties": {
+              "^[^\\x00]*$": {
+                "maximum": 9.223372036854776e+18,
+                "minimum": 0.0,
+                "type": "integer"
+              }
+            },
+            "propertyNames": {
+              "maxLength": 128,
+              "minLength": 1
+            },
+            "title": "Reviewed",
+            "type": "object"
+          },
+          "reviewed_revision": {
+            "description": "The revision the changes were reviewed against.",
+            "maximum": 9.223372036854776e+18,
+            "minimum": 0.0,
+            "title": "Reviewed Revision",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "document",
+          "reviewed_revision",
+          "changes"
+        ],
+        "title": "DocumentChanges",
+        "type": "object"
+      },
+      "DocumentState": {
+        "description": "The settings that are saved together, and the revision to save changes against.",
+        "properties": {
+          "revision": {
+            "title": "Revision",
+            "type": "integer"
+          },
+          "servers": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ServersUsing"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "For the sandbox archive, which servers use this revision."
+          },
+          "settings": {
+            "additionalProperties": {
+              "$ref": "#/components/schemas/SettingState"
+            },
+            "description": "Every setting, by its key.",
+            "title": "Settings",
+            "type": "object"
+          }
+        },
+        "required": [
+          "revision",
+          "settings"
+        ],
+        "title": "DocumentState",
         "type": "object"
       },
       "EffortFactView": {
@@ -22812,7 +23065,7 @@
         "description": "What one owner's run reported about its model use.",
         "properties": {
           "runtime": {
-            "$ref": "#/components/schemas/RuntimeUsage"
+            "$ref": "#/components/schemas/TokenCounts"
           },
           "source": {
             "anyOf": [
@@ -23074,6 +23327,21 @@
         ],
         "title": "KeptSignInList",
         "type": "object"
+      },
+      "Kind": {
+        "enum": [
+          "attempt",
+          "stage",
+          "answer",
+          "thinking",
+          "text",
+          "tool",
+          "message",
+          "request",
+          "process",
+          "event"
+        ],
+        "type": "string"
       },
       "LatestContext": {
         "additionalProperties": false,
@@ -27034,189 +27302,6 @@
         "title": "PresignedArchiveRequest",
         "type": "object"
       },
-      "ProcessObservation": {
-        "description": "One process created during a turn, observed by the Kata guest kernel.",
-        "properties": {
-          "comm": {
-            "title": "Comm",
-            "type": "string"
-          },
-          "cpu_usec": {
-            "anyOf": [
-              {
-                "type": "integer"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Cpu Usec"
-          },
-          "duration_ms": {
-            "anyOf": [
-              {
-                "type": "integer"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Duration Ms"
-          },
-          "executable": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Executable"
-          },
-          "exit_code": {
-            "anyOf": [
-              {
-                "type": "integer"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Exit Code"
-          },
-          "io_rchar_bytes": {
-            "anyOf": [
-              {
-                "type": "integer"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Io Rchar Bytes"
-          },
-          "io_read_bytes": {
-            "anyOf": [
-              {
-                "type": "integer"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Io Read Bytes"
-          },
-          "io_wchar_bytes": {
-            "anyOf": [
-              {
-                "type": "integer"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Io Wchar Bytes"
-          },
-          "io_write_bytes": {
-            "anyOf": [
-              {
-                "type": "integer"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Io Write Bytes"
-          },
-          "mem_peak_bytes": {
-            "anyOf": [
-              {
-                "type": "integer"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Mem Peak Bytes"
-          },
-          "observed_exec": {
-            "default": false,
-            "title": "Observed Exec",
-            "type": "boolean"
-          },
-          "observed_exit": {
-            "default": false,
-            "title": "Observed Exit",
-            "type": "boolean"
-          },
-          "observed_fork": {
-            "default": false,
-            "title": "Observed Fork",
-            "type": "boolean"
-          },
-          "pid": {
-            "title": "Pid",
-            "type": "integer"
-          },
-          "ppid": {
-            "anyOf": [
-              {
-                "type": "integer"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Ppid"
-          },
-          "process_seq": {
-            "title": "Process Seq",
-            "type": "integer"
-          },
-          "started_at": {
-            "anyOf": [
-              {
-                "format": "date-time",
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Started At"
-          },
-          "started_offset_ms": {
-            "title": "Started Offset Ms",
-            "type": "integer"
-          },
-          "tgid": {
-            "title": "Tgid",
-            "type": "integer"
-          },
-          "tool_call_seqs": {
-            "items": {
-              "type": "integer"
-            },
-            "title": "Tool Call Seqs",
-            "type": "array"
-          },
-          "uid": {
-            "title": "Uid",
-            "type": "integer"
-          }
-        },
-        "required": [
-          "process_seq",
-          "uid",
-          "pid",
-          "tgid",
-          "comm",
-          "started_offset_ms"
-        ],
-        "title": "ProcessObservation",
-        "type": "object"
-      },
       "ProfileResponse": {
         "description": "The profile, the account email, and the account's fixed companion picture.",
         "properties": {
@@ -28095,6 +28180,25 @@
         "title": "ProvidedModelSource",
         "type": "object"
       },
+      "ProviderAccountResponse": {
+        "description": "What the linked provider account is for, besides signing in.",
+        "properties": {
+          "models": {
+            "enum": [
+              "given",
+              "needed",
+              "off"
+            ],
+            "title": "Models",
+            "type": "string"
+          }
+        },
+        "required": [
+          "models"
+        ],
+        "title": "ProviderAccountResponse",
+        "type": "object"
+      },
       "ProviderFinishRequest": {
         "additionalProperties": false,
         "description": "What the provider sent back to the web app's callback page.",
@@ -28479,6 +28583,81 @@
         "title": "RecordedComposition",
         "type": "object"
       },
+      "RecordedSetting": {
+        "description": "What one save made of one setting.",
+        "properties": {
+          "final": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Why previous cannot be saved again. Absent when it can.",
+            "title": "Final"
+          },
+          "key": {
+            "title": "Key",
+            "type": "string"
+          },
+          "previous": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "integer"
+              },
+              {
+                "type": "number"
+              },
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "null on one server without a value of its own, or where final says so.",
+            "title": "Previous"
+          },
+          "secret": {
+            "description": "Then the values say only whether it was set.",
+            "title": "Secret",
+            "type": "boolean"
+          },
+          "value": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "integer"
+              },
+              {
+                "type": "number"
+              },
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Value"
+          }
+        },
+        "required": [
+          "key",
+          "secret",
+          "previous",
+          "value"
+        ],
+        "title": "RecordedSetting",
+        "type": "object"
+      },
       "RecordedShare": {
         "additionalProperties": false,
         "description": "One category's recorded content, estimated in tokens.",
@@ -28588,6 +28767,48 @@
           "updated_at"
         ],
         "title": "RefreshedConnectionView",
+        "type": "object"
+      },
+      "RefusedSetting": {
+        "description": "A setting whose value cannot be saved, or the other half of a pair that does not fit.",
+        "properties": {
+          "document": {
+            "enum": [
+              "application",
+              "servers",
+              "server",
+              "sandbox-archive"
+            ],
+            "title": "Document",
+            "type": "string"
+          },
+          "host": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The server, for the document server.",
+            "title": "Host"
+          },
+          "key": {
+            "title": "Key",
+            "type": "string"
+          },
+          "message": {
+            "title": "Message",
+            "type": "string"
+          }
+        },
+        "required": [
+          "document",
+          "key",
+          "message"
+        ],
+        "title": "RefusedSetting",
         "type": "object"
       },
       "ReleaseHostDrainFenceRequest": {
@@ -29569,7 +29790,7 @@
         "type": "object"
       },
       "RuntimeUpgradesResponse": {
-        "description": "Every agent the Settings page can update.",
+        "description": "Every agent the Agents page can update.",
         "properties": {
           "registry_waiting_on": {
             "description": "Online servers not yet on the saved registry; no update starts until empty.",
@@ -29591,79 +29812,6 @@
           "runtimes"
         ],
         "title": "RuntimeUpgradesResponse",
-        "type": "object"
-      },
-      "RuntimeUsage": {
-        "description": "The agent's own token report for one job; ``None`` is unknown, never zero.",
-        "properties": {
-          "cache_read_tokens": {
-            "anyOf": [
-              {
-                "type": "integer"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Cache Read Tokens"
-          },
-          "cache_write_tokens": {
-            "anyOf": [
-              {
-                "type": "integer"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Cache Write Tokens"
-          },
-          "input_tokens": {
-            "anyOf": [
-              {
-                "type": "integer"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Input Tokens"
-          },
-          "normalized_input_tokens": {
-            "anyOf": [
-              {
-                "type": "integer"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Normalized Input Tokens"
-          },
-          "output_tokens": {
-            "anyOf": [
-              {
-                "type": "integer"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Output Tokens"
-          },
-          "reasoning_tokens": {
-            "anyOf": [
-              {
-                "type": "integer"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Reasoning Tokens"
-          }
-        },
-        "title": "RuntimeUsage",
         "type": "object"
       },
       "RuntimeVariableView": {
@@ -30464,6 +30612,57 @@
         "title": "SandboxResourceSample",
         "type": "object"
       },
+      "SaveConfigurationRequest": {
+        "additionalProperties": false,
+        "description": "Changes to one or more documents, saved together or not at all.",
+        "properties": {
+          "documents": {
+            "items": {
+              "$ref": "#/components/schemas/DocumentChanges"
+            },
+            "maxItems": 10,
+            "minItems": 1,
+            "title": "Documents",
+            "type": "array"
+          },
+          "note": {
+            "anyOf": [
+              {
+                "maxLength": 300,
+                "pattern": "^[^\\x00]*$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Why, for the audit record of each document.",
+            "title": "Note"
+          }
+        },
+        "required": [
+          "documents"
+        ],
+        "title": "SaveConfigurationRequest",
+        "type": "object"
+      },
+      "SaveConfigurationResponse": {
+        "description": "Every document of the save, with its revision now.",
+        "properties": {
+          "documents": {
+            "items": {
+              "$ref": "#/components/schemas/SavedDocumentView"
+            },
+            "title": "Documents",
+            "type": "array"
+          }
+        },
+        "required": [
+          "documents"
+        ],
+        "title": "SaveConfigurationResponse",
+        "type": "object"
+      },
       "SaveEnvironment": {
         "additionalProperties": false,
         "description": "Publish all scripts and explicit variable edits atomically.",
@@ -30607,6 +30806,43 @@
           }
         },
         "title": "SaveProjectEnvironmentRequest",
+        "type": "object"
+      },
+      "SavedDocumentView": {
+        "description": "A document after a save.",
+        "properties": {
+          "document": {
+            "enum": [
+              "application",
+              "servers",
+              "server",
+              "sandbox-archive"
+            ],
+            "title": "Document",
+            "type": "string"
+          },
+          "host": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The server, for the document server.",
+            "title": "Host"
+          },
+          "revision": {
+            "title": "Revision",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "document",
+          "revision"
+        ],
+        "title": "SavedDocumentView",
         "type": "object"
       },
       "SavedVariableView": {
@@ -30815,6 +31051,43 @@
         "title": "SelectedSkill",
         "type": "object"
       },
+      "ServersUsing": {
+        "description": "How far a saved value has reached the servers that are connected.",
+        "properties": {
+          "not_yet": {
+            "description": "Those that should use it and have not said so.",
+            "items": {
+              "type": "string"
+            },
+            "title": "Not Yet",
+            "type": "array"
+          },
+          "online": {
+            "description": "Servers that are connected.",
+            "title": "Online",
+            "type": "integer"
+          },
+          "own": {
+            "description": "Those with a value of their own, which wins.",
+            "items": {
+              "type": "string"
+            },
+            "title": "Own",
+            "type": "array"
+          },
+          "using": {
+            "description": "Servers that say they use the value for every server.",
+            "title": "Using",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "using",
+          "online"
+        ],
+        "title": "ServersUsing",
+        "type": "object"
+      },
       "ServiceLoadResponse": {
         "additionalProperties": false,
         "description": "Whether a task started now would start as usual.",
@@ -30864,7 +31137,7 @@
         "type": "object"
       },
       "SessionStatistics": {
-        "description": "Run performance estimates, with unavailable measurements left absent.",
+        "description": "Where the time of a turn's attempts went, as far as it was recorded.",
         "properties": {
           "first_output_seconds": {
             "anyOf": [
@@ -31419,7 +31692,8 @@
             "description": "The settings that are stored and saved together with it.",
             "enum": [
               "application",
-              "servers"
+              "servers",
+              "sandbox-archive"
             ],
             "title": "Document",
             "type": "string"
@@ -31525,6 +31799,19 @@
             "title": "Multiline",
             "type": "boolean"
           },
+          "refers_to": {
+            "anyOf": [
+              {
+                "const": "server",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "What a text names; empty is any of them.",
+            "title": "Refers To"
+          },
           "secret": {
             "default": false,
             "description": "Write-only: its value is never read back.",
@@ -31613,7 +31900,7 @@
             "type": "string"
           },
           "when": {
-            "description": "Alternatives, each naming application settings and their values: the group is shown while one holds, and always when there is none.",
+            "description": "Alternatives, each naming settings of the group's own document and their values: the group is shown while one holds, and always when there is none.",
             "items": {
               "additionalProperties": {
                 "anyOf": [
@@ -31685,6 +31972,81 @@
         "title": "SettingSecurityCheck",
         "type": "object"
       },
+      "SettingState": {
+        "description": "What a setting is now.",
+        "properties": {
+          "configured": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Of a secret, whether it is set.",
+            "title": "Configured"
+          },
+          "problem": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Why the stored value cannot be used; value is then the default.",
+            "title": "Problem"
+          },
+          "read_only": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Why it cannot be changed now.",
+            "title": "Read Only"
+          },
+          "servers": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ServersUsing"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "For a setting of every server."
+          },
+          "value": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "integer"
+              },
+              {
+                "type": "number"
+              },
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The saved value or the default. Absent for a secret.",
+            "title": "Value"
+          }
+        },
+        "title": "SettingState",
+        "type": "object"
+      },
       "SettingsPageView": {
         "description": "One page of Admin → Settings.",
         "properties": {
@@ -31722,6 +32084,60 @@
           "groups"
         ],
         "title": "SettingsPageView",
+        "type": "object"
+      },
+      "SettingsRefusedAnswer": {
+        "description": "The body of the 422 answer.",
+        "properties": {
+          "detail": {
+            "$ref": "#/components/schemas/SettingsRefusedDetail"
+          }
+        },
+        "required": [
+          "detail"
+        ],
+        "title": "SettingsRefusedAnswer",
+        "type": "object"
+      },
+      "SettingsRefusedDetail": {
+        "description": "The typed envelope of the refusal.",
+        "properties": {
+          "error": {
+            "$ref": "#/components/schemas/SettingsRefusedError"
+          }
+        },
+        "required": [
+          "error"
+        ],
+        "title": "SettingsRefusedDetail",
+        "type": "object"
+      },
+      "SettingsRefusedError": {
+        "description": "Nothing was saved: every setting that needs a change, of every document.",
+        "properties": {
+          "message": {
+            "title": "Message",
+            "type": "string"
+          },
+          "settings": {
+            "items": {
+              "$ref": "#/components/schemas/RefusedSetting"
+            },
+            "title": "Settings",
+            "type": "array"
+          },
+          "type": {
+            "const": "settings_refused",
+            "title": "Type",
+            "type": "string"
+          }
+        },
+        "required": [
+          "type",
+          "message",
+          "settings"
+        ],
+        "title": "SettingsRefusedError",
         "type": "object"
       },
       "SetupAdminRequest": {
@@ -32656,6 +33072,299 @@
           "name"
         ],
         "title": "SourceControlRepository",
+        "type": "object"
+      },
+      "SpanFacts": {
+        "description": "What a span holds beside its times, as ``cloud_agent_shared.trajectory.facts`` says it.\n\nA fact that is not known is absent. ``member_window`` is left out: only the admin pages show\nit, in a form of its own.",
+        "properties": {
+          "block_id": {
+            "title": "Block Id",
+            "type": "string"
+          },
+          "cache_read_tokens": {
+            "title": "Cache Read Tokens",
+            "type": "integer"
+          },
+          "cache_write_tokens": {
+            "title": "Cache Write Tokens",
+            "type": "integer"
+          },
+          "call_id": {
+            "title": "Call Id",
+            "type": "string"
+          },
+          "calls": {
+            "items": {
+              "type": "integer"
+            },
+            "title": "Calls",
+            "type": "array"
+          },
+          "container_action": {
+            "title": "Container Action",
+            "type": "string"
+          },
+          "context_window": {
+            "title": "Context Window",
+            "type": "integer"
+          },
+          "counted_through": {
+            "title": "Counted Through",
+            "type": "integer"
+          },
+          "cpu_usec": {
+            "title": "Cpu Usec",
+            "type": "integer"
+          },
+          "executable": {
+            "title": "Executable",
+            "type": "string"
+          },
+          "exit_code": {
+            "title": "Exit Code",
+            "type": "integer"
+          },
+          "first_byte_ms": {
+            "title": "First Byte Ms",
+            "type": "integer"
+          },
+          "input_tokens": {
+            "title": "Input Tokens",
+            "type": "integer"
+          },
+          "input_truncated": {
+            "title": "Input Truncated",
+            "type": "boolean"
+          },
+          "io_read_bytes": {
+            "title": "Io Read Bytes",
+            "type": "integer"
+          },
+          "io_write_bytes": {
+            "title": "Io Write Bytes",
+            "type": "integer"
+          },
+          "mem_peak_bytes": {
+            "title": "Mem Peak Bytes",
+            "type": "integer"
+          },
+          "model": {
+            "title": "Model",
+            "type": "string"
+          },
+          "output_tokens": {
+            "title": "Output Tokens",
+            "type": "integer"
+          },
+          "output_truncated": {
+            "title": "Output Truncated",
+            "type": "boolean"
+          },
+          "pid": {
+            "title": "Pid",
+            "type": "integer"
+          },
+          "ppid": {
+            "title": "Ppid",
+            "type": "integer"
+          },
+          "prefix": {
+            "title": "Prefix",
+            "type": "string"
+          },
+          "process_events_lost": {
+            "title": "Process Events Lost",
+            "type": "integer"
+          },
+          "process_observation_complete": {
+            "title": "Process Observation Complete",
+            "type": "boolean"
+          },
+          "process_observer": {
+            "title": "Process Observer",
+            "type": "string"
+          },
+          "process_resources_partial": {
+            "title": "Process Resources Partial",
+            "type": "boolean"
+          },
+          "processes_truncated": {
+            "title": "Processes Truncated",
+            "type": "boolean"
+          },
+          "prompt_tokens": {
+            "title": "Prompt Tokens",
+            "type": "integer"
+          },
+          "protocol": {
+            "title": "Protocol",
+            "type": "string"
+          },
+          "provider_request_id": {
+            "title": "Provider Request Id",
+            "type": "string"
+          },
+          "read_ms": {
+            "title": "Read Ms",
+            "type": "integer"
+          },
+          "reasoning_tokens": {
+            "title": "Reasoning Tokens",
+            "type": "integer"
+          },
+          "request_bytes": {
+            "title": "Request Bytes",
+            "type": "integer"
+          },
+          "resident_action": {
+            "title": "Resident Action",
+            "type": "string"
+          },
+          "response_bytes": {
+            "title": "Response Bytes",
+            "type": "integer"
+          },
+          "response_id": {
+            "title": "Response Id",
+            "type": "string"
+          },
+          "returned_exact": {
+            "title": "Returned Exact",
+            "type": "boolean"
+          },
+          "returned_ms": {
+            "title": "Returned Ms",
+            "type": "integer"
+          },
+          "server": {
+            "title": "Server",
+            "type": "string"
+          },
+          "startup_path": {
+            "title": "Startup Path",
+            "type": "string"
+          },
+          "status": {
+            "title": "Status",
+            "type": "string"
+          },
+          "status_code": {
+            "title": "Status Code",
+            "type": "integer"
+          },
+          "stop_reason": {
+            "title": "Stop Reason",
+            "type": "string"
+          },
+          "summary": {
+            "title": "Summary",
+            "type": "boolean"
+          },
+          "uid": {
+            "title": "Uid",
+            "type": "integer"
+          },
+          "workspace_action": {
+            "title": "Workspace Action",
+            "type": "string"
+          }
+        },
+        "title": "SpanFacts",
+        "type": "object"
+      },
+      "SpanView": {
+        "description": "One thing that happened in an attempt, without its texts.",
+        "properties": {
+          "agent": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Agent"
+          },
+          "clock": {
+            "enum": [
+              "exact",
+              "read",
+              "stored"
+            ],
+            "title": "Clock",
+            "type": "string"
+          },
+          "duration_ms": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Duration Ms"
+          },
+          "facts": {
+            "$ref": "#/components/schemas/SpanFacts"
+          },
+          "kind": {
+            "$ref": "#/components/schemas/Kind"
+          },
+          "name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Name"
+          },
+          "no": {
+            "title": "No",
+            "type": "integer"
+          },
+          "parent": {
+            "default": 0,
+            "title": "Parent",
+            "type": "integer"
+          },
+          "started_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Started At"
+          },
+          "state": {
+            "enum": [
+              "open",
+              "done",
+              "failed",
+              "stopped",
+              "left",
+              "lost"
+            ],
+            "title": "State",
+            "type": "string"
+          }
+        },
+        "required": [
+          "no",
+          "kind",
+          "state",
+          "clock",
+          "facts"
+        ],
+        "title": "SpanView",
         "type": "object"
       },
       "SshAccess": {
@@ -34002,6 +34711,130 @@
         "title": "ThreadRepositoryView",
         "type": "object"
       },
+      "ThreadStats": {
+        "description": "A conversation's tokens, how much of its input was cached, and how fast it was written.",
+        "properties": {
+          "cache_hit_ratio": {
+            "anyOf": [
+              {
+                "maximum": 1.0,
+                "minimum": 0.0,
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Cache Hit Ratio"
+          },
+          "cache_read_tokens": {
+            "anyOf": [
+              {
+                "minimum": 0.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Cache Read Tokens"
+          },
+          "cache_write_tokens": {
+            "anyOf": [
+              {
+                "minimum": 0.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Cache Write Tokens"
+          },
+          "input_tokens": {
+            "anyOf": [
+              {
+                "minimum": 0.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Input Tokens"
+          },
+          "output_tokens": {
+            "anyOf": [
+              {
+                "minimum": 0.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Output Tokens"
+          },
+          "output_tokens_per_second": {
+            "anyOf": [
+              {
+                "minimum": 0.0,
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Output Tokens Per Second"
+          },
+          "prompt_tokens": {
+            "anyOf": [
+              {
+                "minimum": 0.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Prompt Tokens"
+          },
+          "reasoning_tokens": {
+            "anyOf": [
+              {
+                "minimum": 0.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Reasoning Tokens"
+          },
+          "turns": {
+            "minimum": 0.0,
+            "title": "Turns",
+            "type": "integer"
+          },
+          "uncached_input_tokens": {
+            "anyOf": [
+              {
+                "minimum": 0.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Uncached Input Tokens"
+          }
+        },
+        "required": [
+          "turns"
+        ],
+        "title": "ThreadStats",
+        "type": "object"
+      },
       "ThreadTiming": {
         "additionalProperties": false,
         "description": "Where the executions' time went.",
@@ -34105,6 +34938,85 @@
         "title": "TimingSegment",
         "type": "object"
       },
+      "TokenCounts": {
+        "description": "The tokens that agents reported of their own model calls, each call counted once.",
+        "properties": {
+          "cache_read_tokens": {
+            "anyOf": [
+              {
+                "minimum": 0.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Cache Read Tokens"
+          },
+          "cache_write_tokens": {
+            "anyOf": [
+              {
+                "minimum": 0.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Cache Write Tokens"
+          },
+          "input_tokens": {
+            "anyOf": [
+              {
+                "minimum": 0.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Input Tokens"
+          },
+          "output_tokens": {
+            "anyOf": [
+              {
+                "minimum": 0.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Output Tokens"
+          },
+          "prompt_tokens": {
+            "anyOf": [
+              {
+                "minimum": 0.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Prompt Tokens"
+          },
+          "reasoning_tokens": {
+            "anyOf": [
+              {
+                "minimum": 0.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Reasoning Tokens"
+          }
+        },
+        "title": "TokenCounts",
+        "type": "object"
+      },
       "TokenRequest": {
         "additionalProperties": false,
         "description": "Follow a verification or address-binding link.\n\n``password`` is asked for when the browser neither signed the account up nor is\nsigned in to it: the link proves only the mailbox.",
@@ -34133,177 +35045,6 @@
           "token"
         ],
         "title": "TokenRequest",
-        "type": "object"
-      },
-      "ToolCallResources": {
-        "description": "Timing and attributable process resources for one tool call.\n\nA call that ran alongside others has its numbers in the ``shared`` fields, with\n``overlap_n`` above one: upper bounds, to be presented as such.",
-        "properties": {
-          "call_seq": {
-            "title": "Call Seq",
-            "type": "integer"
-          },
-          "cpu_usec_exclusive": {
-            "anyOf": [
-              {
-                "type": "integer"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Cpu Usec Exclusive"
-          },
-          "cpu_usec_shared": {
-            "anyOf": [
-              {
-                "type": "integer"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Cpu Usec Shared"
-          },
-          "duration_ms": {
-            "anyOf": [
-              {
-                "type": "integer"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Duration Ms"
-          },
-          "measured_span_ms": {
-            "anyOf": [
-              {
-                "type": "integer"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Measured Span Ms"
-          },
-          "mem_peak_exclusive_bytes": {
-            "anyOf": [
-              {
-                "type": "integer"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Mem Peak Exclusive Bytes"
-          },
-          "mem_peak_shared_bytes": {
-            "anyOf": [
-              {
-                "type": "integer"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Mem Peak Shared Bytes"
-          },
-          "overlap_n": {
-            "default": 1,
-            "title": "Overlap N",
-            "type": "integer"
-          },
-          "process_count": {
-            "default": 0,
-            "title": "Process Count",
-            "type": "integer"
-          },
-          "process_cpu_usec": {
-            "anyOf": [
-              {
-                "type": "integer"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Process Cpu Usec"
-          },
-          "process_io_read_bytes": {
-            "anyOf": [
-              {
-                "type": "integer"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Process Io Read Bytes"
-          },
-          "process_io_write_bytes": {
-            "anyOf": [
-              {
-                "type": "integer"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Process Io Write Bytes"
-          },
-          "process_mem_peak_bytes": {
-            "anyOf": [
-              {
-                "type": "integer"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Process Mem Peak Bytes"
-          },
-          "process_resources_partial": {
-            "default": false,
-            "title": "Process Resources Partial",
-            "type": "boolean"
-          },
-          "sample_count": {
-            "default": 0,
-            "title": "Sample Count",
-            "type": "integer"
-          },
-          "started_at": {
-            "anyOf": [
-              {
-                "format": "date-time",
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Started At"
-          },
-          "timing_source": {
-            "default": "message",
-            "title": "Timing Source",
-            "type": "string"
-          },
-          "tool_name": {
-            "title": "Tool Name",
-            "type": "string"
-          },
-          "tool_use_id": {
-            "title": "Tool Use Id",
-            "type": "string"
-          }
-        },
-        "required": [
-          "call_seq",
-          "tool_use_id",
-          "tool_name"
-        ],
-        "title": "ToolCallResources",
         "type": "object"
       },
       "ToolPolicy": {
@@ -34541,18 +35282,6 @@
           },
           "memory": {
             "$ref": "#/components/schemas/TurnMemoryResources"
-          },
-          "received_at": {
-            "anyOf": [
-              {
-                "format": "date-time",
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Received At"
           },
           "source": {
             "title": "Source",
@@ -37043,7 +37772,7 @@
                 "type": "null"
               }
             ],
-            "description": "How long no host claims the turn again; null leaves it to the control plane.",
+            "description": "How long no host claims the turn again, from a host of the release before; null leaves it to the control plane.",
             "title": "Retry After Seconds"
           }
         },
@@ -37787,6 +38516,17 @@
             ],
             "title": "Native Session Id"
           },
+          "outcome": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/WorkerSettledOutcome"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "How the turn ends if the lease expires before the finish. One that cannot be read is left out; without it, an expired lease fails the turn."
+          },
           "prompt_lost": {
             "default": false,
             "title": "Prompt Lost",
@@ -37830,6 +38570,69 @@
           "context_status"
         ],
         "title": "WorkerSandboxSettleRequest",
+        "type": "object"
+      },
+      "WorkerSettledOutcome": {
+        "description": "How the worker has decided that a turn ends, before its finish says the same.",
+        "properties": {
+          "detail": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Detail"
+          },
+          "state": {
+            "enum": [
+              "succeeded",
+              "failed",
+              "cancelled"
+            ],
+            "title": "State",
+            "type": "string"
+          }
+        },
+        "required": [
+          "state"
+        ],
+        "title": "WorkerSettledOutcome",
+        "type": "object"
+      },
+      "WorkerStartFailedRequest": {
+        "description": "A claimed turn that its host could not start.",
+        "properties": {
+          "reason": {
+            "description": "Why the turn never started, as its release would say.",
+            "maxLength": 64,
+            "minLength": 1,
+            "pattern": "^[a-z][a-z0-9_]*$",
+            "title": "Reason",
+            "type": "string"
+          }
+        },
+        "required": [
+          "reason"
+        ],
+        "title": "WorkerStartFailedRequest",
+        "type": "object"
+      },
+      "WorkerStartFailedResponse": {
+        "description": "What the host does with a turn that it could not start.",
+        "properties": {
+          "goes_back": {
+            "description": "Whether it releases the turn to the queue. Otherwise it finishes it as failed.",
+            "title": "Goes Back",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "goes_back"
+        ],
+        "title": "WorkerStartFailedResponse",
         "type": "object"
       },
       "WorkerTerminalSuspendRequest": {
@@ -40891,7 +41694,7 @@
     },
     "/admin/agent/configuration": {
       "get": {
-        "description": "Return the Settings pages with their groups and settings, without any saved value.",
+        "description": "Return the Settings pages, with what each setting is now and which servers use it.\n\nA secret says only whether it is set. A stored value that cannot be used says why. The values of\none server are in the answer of its pool.",
         "operationId": "read_configuration_admin_agent_configuration_get",
         "parameters": [
           {
@@ -40934,6 +41737,218 @@
           }
         },
         "summary": "Read Configuration"
+      },
+      "put": {
+        "description": "Save changes to several documents together, and record them, or save nothing.\n\nTwo administrators who changed different settings both succeed.",
+        "operationId": "save_configuration_admin_agent_configuration_put",
+        "parameters": [
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SaveConfigurationRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SaveConfigurationResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ConfigurationChangedAnswer"
+                }
+              }
+            },
+            "description": "Somebody else changed a setting of the save since it was reviewed."
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SettingsRefusedAnswer"
+                }
+              }
+            },
+            "description": "Settings that cannot be saved. For a request that is not a save, detail is a list of what is wrong with it."
+          },
+          "503": {
+            "description": "The settings, or the server encryption key, cannot be used now. The type settings_saved_not_loaded says that the changes were saved all the same."
+          }
+        },
+        "summary": "Save Configuration"
+      }
+    },
+    "/admin/agent/configuration/history": {
+      "get": {
+        "description": "Return who changed the configuration, newest first, from the audit trail.\n\nTo undo a change, save its previous values. A secret is not recorded and cannot come back.",
+        "operationId": "read_history_admin_agent_configuration_history_get",
+        "parameters": [
+          {
+            "description": "Of every document without it.",
+            "in": "query",
+            "name": "document",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "enum": [
+                    "application",
+                    "servers",
+                    "server",
+                    "sandbox-archive"
+                  ],
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Of every document without it.",
+              "title": "Document"
+            }
+          },
+          {
+            "description": "With the document server.",
+            "in": "query",
+            "name": "host",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maxLength": 253,
+                  "pattern": "^[A-Za-z0-9][A-Za-z0-9._-]*$",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "With the document server.",
+              "title": "Host"
+            }
+          },
+          {
+            "description": "One setting of the document.",
+            "in": "query",
+            "name": "key",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maxLength": 128,
+                  "minLength": 1,
+                  "pattern": "^[^\\x00]*$",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "One setting of the document.",
+              "title": "Key"
+            }
+          },
+          {
+            "description": "The next_before of an answer.",
+            "in": "query",
+            "name": "before",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maximum": 9223372036854775807,
+                  "minimum": 1,
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "The next_before of an answer.",
+              "title": "Before"
+            }
+          },
+          {
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "default": 20,
+              "maximum": 100,
+              "minimum": 1,
+              "title": "Limit",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ConfigurationHistoryResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Read History"
       }
     },
     "/admin/agent/conversations": {
@@ -44206,10 +45221,10 @@
         "summary": "Get Admin Run"
       }
     },
-    "/admin/agent/runs/{job_id}/attempts/{attempt_id}/resources": {
+    "/admin/agent/runs/{job_id}/attempts/{attempt_id}/trajectory": {
       "get": {
-        "description": "Read measured resources for this execution identity, retaining gaps and scope.",
-        "operationId": "get_admin_resources_admin_agent_runs__job_id__attempts__attempt_id__resources_get",
+        "description": "An attempt's tool calls and processes with what the sandbox measured, and no text.",
+        "operationId": "get_admin_attempt_trajectory_admin_agent_runs__job_id__attempts__attempt_id__trajectory_get",
         "parameters": [
           {
             "in": "path",
@@ -44254,7 +45269,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/AgentAttemptTelemetry"
+                  "$ref": "#/components/schemas/AdminAttemptTrajectory"
                 }
               }
             },
@@ -44271,7 +45286,7 @@
             "description": "Validation Error"
           }
         },
-        "summary": "Get Admin Resources"
+        "summary": "Get Admin Attempt Trajectory"
       }
     },
     "/admin/agent/runtime-upgrades": {
@@ -45996,7 +47011,7 @@
     },
     "/admin/agent/usage": {
       "get": {
-        "description": "Aggregate cached usage for runs created in ``[since, until)``.",
+        "description": "Sum the usage of runs created in ``[since, until)``.",
         "operationId": "get_admin_usage_admin_agent_usage_get",
         "parameters": [
           {
@@ -50625,8 +51640,8 @@
     },
     "/v1/agent/jobs/trajectory-telemetry": {
       "post": {
-        "description": "Read compact timing for a bounded set of the caller's turns.",
-        "operationId": "get_agent_trajectory_telemetry_v1_agent_jobs_trajectory_telemetry_post",
+        "description": "When each attempt of some of the caller's turns ran, and how long its tools did.",
+        "operationId": "read_attempt_times_v1_agent_jobs_trajectory_telemetry_post",
         "parameters": [
           {
             "in": "header",
@@ -50677,7 +51692,10 @@
             "description": "Validation Error"
           }
         },
-        "summary": "Get Agent Trajectory Telemetry"
+        "summary": "Read Attempt Times",
+        "tags": [
+          "trajectory"
+        ]
       }
     },
     "/v1/agent/jobs/{job_id}": {
@@ -50692,16 +51710,6 @@
             "schema": {
               "title": "Job Id",
               "type": "string"
-            }
-          },
-          {
-            "in": "query",
-            "name": "include_resources",
-            "required": false,
-            "schema": {
-              "default": true,
-              "title": "Include Resources",
-              "type": "boolean"
             }
           },
           {
@@ -50923,10 +51931,10 @@
         "summary": "List Agent Job Artifact Images"
       }
     },
-    "/v1/agent/jobs/{job_id}/attempts/{attempt_id}/telemetry": {
+    "/v1/agent/jobs/{job_id}/attempts/{attempt_id}/trajectory": {
       "get": {
-        "description": "Read measurements for one attempt belonging to the caller's job.",
-        "operationId": "get_agent_attempt_telemetry_v1_agent_jobs__job_id__attempts__attempt_id__telemetry_get",
+        "description": "One attempt of the caller's turn with its spans, which hold no text.",
+        "operationId": "read_attempt_trajectory_v1_agent_jobs__job_id__attempts__attempt_id__trajectory_get",
         "parameters": [
           {
             "in": "path",
@@ -50942,9 +51950,24 @@
             "name": "attempt_id",
             "required": true,
             "schema": {
+              "maximum": 9223372036854775807,
               "minimum": 1,
               "title": "Attempt Id",
               "type": "integer"
+            }
+          },
+          {
+            "description": "The kinds of span to read.",
+            "in": "query",
+            "name": "kind",
+            "required": true,
+            "schema": {
+              "description": "The kinds of span to read.",
+              "items": {
+                "$ref": "#/components/schemas/Kind"
+              },
+              "title": "Kind",
+              "type": "array"
             }
           },
           {
@@ -50969,7 +51992,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/AgentAttemptTelemetry"
+                  "$ref": "#/components/schemas/AgentAttemptTrajectory"
                 }
               }
             },
@@ -50986,7 +52009,10 @@
             "description": "Validation Error"
           }
         },
-        "summary": "Get Agent Attempt Telemetry"
+        "summary": "Read Attempt Trajectory",
+        "tags": [
+          "trajectory"
+        ]
       }
     },
     "/v1/agent/jobs/{job_id}/cancel": {
@@ -54008,7 +55034,7 @@
     },
     "/v1/agent/jobs/{job_id}/thread/stats": {
       "get": {
-        "description": "Summarize the thread containing a job: turns, timings, tokens.\n\nMeasures the thread's runtime does not report come back ``null`` rather than zero.",
+        "description": "The tokens of the conversation that a job is in, and how fast its answers were written.\n\nWhat the runtime does not report comes back ``null`` rather than zero.",
         "operationId": "get_agent_thread_stats_v1_agent_jobs__job_id__thread_stats_get",
         "parameters": [
           {
@@ -54042,7 +55068,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/AgentThreadStatsResponse"
+                  "$ref": "#/components/schemas/ThreadStats"
                 }
               }
             },
@@ -63711,6 +64737,72 @@
         "summary": "Worker Settle Thread Sandbox"
       }
     },
+    "/v1/agent/worker/jobs/{job_id}/start-failed": {
+      "post": {
+        "description": "Decide whether a turn that its host could not start is tried again.\n\nNothing is written: the host then releases the turn or finishes it.",
+        "operationId": "worker_start_failed_v1_agent_worker_jobs__job_id__start_failed_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "job_id",
+            "required": true,
+            "schema": {
+              "title": "Job Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/WorkerStartFailedRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WorkerStartFailedResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Worker Start Failed"
+      }
+    },
     "/v1/agent/worker/jobs/{job_id}/subscription-login": {
       "post": {
         "description": "Keep a chat's changed login for its owner, unless a newer one is kept.\n\nA copy that lost that race is ``kept: false``, not a 409, which a host takes for a lost lease.",
@@ -64677,6 +65769,28 @@
         ]
       }
     },
+    "/v1/auth/provider/account": {
+      "get": {
+        "description": "What the signed-in account's linked provider account is for.",
+        "operationId": "provider_account_v1_auth_provider_account_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProviderAccountResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Provider Account",
+        "tags": [
+          "auth"
+        ]
+      }
+    },
     "/v1/auth/provider/finish": {
       "post": {
         "description": "Finish what ``/start`` or ``/link`` began: sign in, create the account, or link it.",
@@ -64759,6 +65873,48 @@
           }
         },
         "summary": "Start Provider Link",
+        "tags": [
+          "auth"
+        ]
+      }
+    },
+    "/v1/auth/provider/open": {
+      "post": {
+        "description": "Answer where the owner opens their account at the provider, once they confirmed it.\n\nWhoever opens an account a setup made can sign in with it here, so the proof is the one\nlinking needs.",
+        "operationId": "open_provider_account_v1_auth_provider_open_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ProviderLinkRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProviderRedirectResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Open Provider Account",
         "tags": [
           "auth"
         ]

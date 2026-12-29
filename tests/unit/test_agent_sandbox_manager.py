@@ -58,7 +58,6 @@ from cloud_agent_host.drivers import TurnResult
 from cloud_agent_host.environment_tests import environment_run_spec
 from cloud_agent_host.harness_event import HarnessEvent
 from cloud_agent_host.manager_api import archives as archives_mod, workspaces as workspaces_mod
-from cloud_agent_host.manager_api.models import SharedTurnRequest
 from cloud_agent_host.manager_api.terminal_manager import (
     MAX_TERMINAL_SESSIONS_PER_WORKSPACE,
     _TerminalManager,
@@ -81,6 +80,7 @@ from cloud_agent_host.terminal_session import (
 )
 from cloud_agent_host.workspace_git import run_git
 from cloud_agent_shared.contract.manager_members import SharedIdleStopRequest
+from cloud_agent_shared.contract.manager_start import SharedTurnRequest
 from cloud_agent_shared.host_settings import SANDBOX_MANAGER_SETTING_KEYS, default_values
 
 pytestmark = pytest.mark.usefixtures("no_docker_daemon")

@@ -24,7 +24,7 @@ package = "cloud_agent"
 max_exceptions = 34
 layers = [
     { name = "programs", holds = "The listeners, and what starts and stops with a process", modules = ["__init__", "app", "bootstrap"] },
-    { name = "routes", holds = "HTTP routes, background loops and the metrics listener", modules = ["api", "metrics", "workers"] },
+    { name = "routes", holds = "HTTP routes, background loops and the metrics listener", modules = ["api", "metrics", "relays", "workers"] },
     { name = "application", holds = "Flows: use cases that need several of the layers below", modules = ["application", "deployment", "goals"] },
     { name = "adapters", holds = "Access to PostgreSQL, to hosts and to outside providers", modules = ["providers", "sandbox_manager", "storage"] },
     { name = "capabilities", holds = "The rules and services of one feature each", modules = [
@@ -90,8 +90,6 @@ foundation = [
     "settings -> settings_pages.tab_categories",
     # Step 1, definitions of loops: `settings` runs its own refresh loop, which records each pass.
     "settings -> domain.loop_passes",
-    # A save and its record are one transaction, so the registry tells storage what to record.
-    "settings -> domain.audited_changes",
     # Step 4, ports: the registry declares the small Protocol it needs from storage.
     "settings -> ports.settings (types)",
 ]
@@ -122,7 +120,7 @@ modules = [
 [host]
 title = "Host"
 package = "cloud_agent_host"
-max_exceptions = 79
+max_exceptions = 78
 layers = [
     { name = "programs", holds = "The runner and the Sandbox Manager: their commands, routes, claims and turns", modules = [
         "archive_relay", "candidate_check", "claimed_job", "control_plane_answers", "control_plane_client",
@@ -164,7 +162,6 @@ layers = [
 programs = [
     # Step 2, `Call`: what the runner and the Sandbox Manager send each other moves to the shared contract.
     "ephemeral_sign_in -> manager_api.models",
-    "sandbox_manager_client -> manager_api.models",
     # Step 4, folders for the loose modules, with the values that two of them share moved down.
     "control_plane_client -> turn.restore_point (types)",
     "runtime_downloads -> service.local_settings",

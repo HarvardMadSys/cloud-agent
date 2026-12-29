@@ -53,9 +53,14 @@ RETURNING {_WAKEUP_COLUMNS}
 # room for are candidates, or the others would fill every pass. Ordered by when each is due, so
 # one a failure put back does not keep its owner's only place. The conditions are asked again of
 # the locked row.
+#
+# Each list is read once, whatever plan PostgreSQL picks. In a join it can read one of them again
+# for each row of the other, also with fresh statistics. So ``beside`` puts an owner's queued turns
+# next to their wakeups in one list, and ``taken`` reads one candidate after the other by its key:
+# LIMIT 1 keeps the conditions, whose index holds every pending wakeup, out of that read.
 _CLAIM_WITHIN_LIMIT_SQL = f"""
 WITH due AS (
-    SELECT w.id, t.user_id,
+    SELECT w.id, w.not_before, w.created_at, t.user_id,
            row_number() OVER (PARTITION BY t.user_id ORDER BY w.not_before, w.created_at) AS nth
     FROM agent_goal_wakeups w
     LEFT JOIN agent_threads t ON t.id = w.thread_id
@@ -65,21 +70,31 @@ WITH due AS (
       AND (w.lease_expires_at IS NULL OR w.lease_expires_at < clock_timestamp())
       AND ($5::timestamptz IS NULL OR w.updated_at <= $5)
 ), queued AS (
-    SELECT user_id, count(*) AS turns FROM agent_jobs WHERE state = 'queued' GROUP BY user_id
+    SELECT user_id, count(*) AS turns FROM agent_jobs
+    WHERE state = 'queued' AND EXISTS (SELECT 1 FROM due) GROUP BY user_id
+), beside AS (
+    SELECT id, not_before, created_at, nth, SUM(turns) OVER (PARTITION BY user_id) AS turns
+    FROM (
+        SELECT id, not_before, created_at, nth, user_id, 0 AS turns FROM due
+        UNION ALL
+        SELECT NULL, NULL, NULL, NULL, user_id, turns FROM queued
+    ) of_one_owner
 ), taken AS MATERIALIZED (
     SELECT w.id
-    FROM due
-    JOIN agent_goal_wakeups w ON w.id = due.id
-    LEFT JOIN queued ON queued.user_id = due.user_id
-    WHERE due.nth <= $4::bigint - COALESCE(queued.turns, 0)
-      AND w.state = 'pending'
+    FROM (
+        SELECT id, not_before, created_at FROM beside
+        WHERE nth <= $4::bigint - turns ORDER BY not_before, created_at
+    ) candidate
+    CROSS JOIN LATERAL (
+        SELECT * FROM agent_goal_wakeups WHERE id = candidate.id LIMIT 1 FOR UPDATE SKIP LOCKED
+    ) w
+    WHERE w.state = 'pending'
       AND w.waiting_job_id IS NULL
       AND w.not_before <= NOW()
       AND (w.lease_expires_at IS NULL OR w.lease_expires_at < clock_timestamp())
       AND ($5::timestamptz IS NULL OR w.updated_at <= $5)
-    ORDER BY w.not_before, w.created_at
+    ORDER BY candidate.not_before, candidate.created_at
     LIMIT $3
-    FOR UPDATE OF w SKIP LOCKED
 )
 UPDATE agent_goal_wakeups
 SET lease_owner = $1, lease_expires_at = clock_timestamp() + make_interval(secs => $2),

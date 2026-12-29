@@ -11,8 +11,8 @@ from typing import TYPE_CHECKING, Any
 import pytest
 from tests.unit.test_cloud_agent_mcp import TOKEN, _admission, _server, gateway, paths as paths
 
-from cloud_agent.api.mcp_relay import MAX_RELAY_BODY_BYTES
 from cloud_agent.mcp import pictures, sandbox_pictures
+from cloud_agent.relays.mcp.relay import MAX_RELAY_BODY_BYTES
 
 if TYPE_CHECKING:
     from collections.abc import Iterator

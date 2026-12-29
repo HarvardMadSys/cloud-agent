@@ -49,11 +49,11 @@ from cloud_agent.sandbox_manager import (
 )
 from cloud_agent.source_control import entitlement
 from cloud_agent.source_control.entitlement import RepoAccessUnavailable
+from cloud_agent_shared.contract.manager_workspaces import REPOSITORY_CLOSED
 from cloud_agent_shared.environment import BoundEnvironment, EnvironmentScripts
 from cloud_agent_shared.kept_logins import encode_login
 from cloud_agent_shared.sandbox_restore import START_FENCE_HEADER
 from cloud_agent_shared.subscriptions import subscription_source_id
-from cloud_agent_shared.workspace_browser import CLOSED_REPOSITORY_STATUS
 
 if TYPE_CHECKING:
     from collections.abc import AsyncIterator, Callable
@@ -526,7 +526,7 @@ def _request_refused(chat: _Chat) -> None:
 def _path_leads_to_a_closed_repository(chat: _Chat) -> None:
     """The host finds that the file is in the repository that is closed to the owner."""
     chat.github["owner/web"] = "refused"
-    chat.host_says["request"] = _refusal(CLOSED_REPOSITORY_STATUS, "closed")
+    chat.host_says["request"] = _refusal(REPOSITORY_CLOSED.status, "closed")
 
 
 def _terminals_left_frozen(chat: _Chat) -> None:

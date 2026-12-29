@@ -2,20 +2,20 @@
 
 from __future__ import annotations
 
-from typing import TYPE_CHECKING, Any, Protocol
+from typing import TYPE_CHECKING, Any
 
 from fastapi import Depends, HTTPException, Path, Query
 from pydantic import AwareDatetime, ValidationError
 
 from cloud_agent.api._admin_router import admin_router
-from cloud_agent.api._job_views import _attempt_duration_ms, _attempt_resources
+from cloud_agent.api._trajectory_views import trajectory_fields
 from cloud_agent.api.deps import (
     get_storage,
     require_store,
     verify_admin_access,
 )
+from cloud_agent.domain.attempt_totals import session_statistics, sum_tokens
 from cloud_agent.domain.cursors import cursor_scope, decode_cursor
-from cloud_agent.domain.thread_stats import reduce_attempts, summarize_session_statistics
 from cloud_agent.logging_utils import get_logger
 from cloud_agent.schemas.admin_observability import (
     AdminAttempt,
@@ -29,31 +29,25 @@ from cloud_agent.schemas.admin_observability import (
     check_run_steps,
     resolve_run_window,
 )
-from cloud_agent.schemas.resources import (
-    AgentAttemptTelemetry,
-    AttemptResources,
-    TurnResourceSummary,
-)
-from cloud_agent.usage.turn_report import summarize_job_rollups, usage_source
+from cloud_agent.schemas.resources import TurnResourceSummary
+from cloud_agent.schemas.trajectory import MAX_SPANS, AdminAttemptTrajectory
+from cloud_agent.usage.turn_report import JobUsageResponse, usage_source
+from cloud_agent_shared.trajectory.records import ATTEMPT
 from cloud_agent_shared.turn_resources import summarize_turn_resources
 
 if TYPE_CHECKING:
+    from cloud_agent.domain.trajectory import AttemptTrajectory
     from cloud_agent.ports.admin_queries import AdminRunQueries
+    from cloud_agent.storage.assembly import Storage
 
 logger = get_logger(__name__)
-
-
-class _AdminRunsStorage(Protocol):
-    """The capabilities this module's handlers reach the storage layer for."""
-
-    admin_runs: AdminRunQueries
 
 
 router = admin_router("/admin/agent/runs")
 
 
 def get_admin_run_queries(
-    store: _AdminRunsStorage | None = Depends(get_storage),
+    store: Storage | None = Depends(get_storage),
 ) -> AdminRunQueries:
     """Expose only purpose-built projections to the default admin routes."""
     return require_store(store).admin_runs
@@ -64,29 +58,6 @@ async def _run(queries: AdminRunQueries, job_id: str) -> dict[str, Any]:
     if row is None:
         raise HTTPException(status_code=404, detail="Run not found.")
     return row
-
-
-def _resources_with_turn_summary(telemetry: dict[str, Any]) -> AttemptResources | None:
-    """Shape one attempt's resources, adding the derived whole-turn window.
-
-    A malformed snapshot yields no ``turn_summary`` instead of failing the page.
-    """
-    resources = _attempt_resources(telemetry)
-    if resources is None:
-        return None
-    summary = summarize_turn_resources(
-        telemetry.get("turn_summary"),
-        attempt_terminal=bool(telemetry.get("attempt_terminal")),
-        received_at=telemetry.get("turn_summary_received_at"),
-    )
-    if summary is None:
-        return resources
-    try:
-        turn_summary = TurnResourceSummary.model_validate(summary)
-    except ValidationError:
-        logger.warning("agent_admin_turn_summary_unreadable")
-        return resources
-    return resources.model_copy(update={"turn_summary": turn_summary})
 
 
 @router.get("", response_model=AdminRunList)
@@ -152,23 +123,24 @@ async def count_admin_runs(
 async def get_admin_run(
     job_id: str = Path(max_length=256),
     _admin: str = Depends(verify_admin_access),
-    queries: AdminRunQueries = Depends(get_admin_run_queries),
+    storage: Storage | None = Depends(get_storage),
 ) -> AdminRunDetail:
     """Read a turn's metadata and its agent's usage report; never its stored failure message."""
-    run = await _run(queries, job_id)
-    runtime_inputs = await queries.usage_inputs(job_id)
-    usage = summarize_job_rollups(
-        rollups=reduce_attempts(runtime_inputs["events"]),
-        runtime=run["runtime"],
-        # Which connection it was stays the owner's.
-        source=usage_source(run.get("model_connection_id")),
-    )
+    store = require_store(storage)
+    run = await _run(store.admin_runs, job_id)
+    attempts = await store.trajectories.turn(job_id)
     reason = run.get("failure_reason")
     return AdminRunDetail(
         run=AdminRun.model_validate(run),
-        attempts=[AdminAttempt.model_validate(row) for row in await queries.attempts(job_id)],
-        usage=usage,
-        session_statistics=summarize_session_statistics(**runtime_inputs),
+        attempts=[
+            AdminAttempt.model_validate(row) for row in await store.admin_runs.attempts(job_id)
+        ],
+        usage=JobUsageResponse(
+            runtime=sum_tokens(attempts),
+            # Which connection it was stays the owner's.
+            source=usage_source(run.get("model_connection_id")),
+        ),
+        session_statistics=session_statistics(attempts),
         sandbox_id=run.get("sandbox_id"),
         failure=(
             AdminRunFailure(reason=reason, exit_code=run.get("failure_exit_code"))
@@ -178,22 +150,37 @@ async def get_admin_run(
     )
 
 
-@router.get("/{job_id}/attempts/{attempt_id}/resources", response_model=AgentAttemptTelemetry)
-async def get_admin_resources(
+@router.get(
+    "/{job_id}/attempts/{attempt_id}/trajectory",
+    response_model=AdminAttemptTrajectory,
+)
+async def get_admin_attempt_trajectory(
     job_id: str = Path(max_length=256),
     attempt_id: int = Path(ge=1, le=2**63 - 1),
     _admin: str = Depends(verify_admin_access),
-    queries: AdminRunQueries = Depends(get_admin_run_queries),
-) -> AgentAttemptTelemetry:
-    """Read measured resources for this execution identity, retaining gaps and scope."""
-    telemetry = await queries.resources(job_id, attempt_id)
-    if telemetry is None:
-        raise HTTPException(status_code=404, detail="Run execution not found.")
-    return AgentAttemptTelemetry(
-        attempt_id=telemetry["attempt_id"],
-        attempt_no=telemetry["attempt_no"],
-        continuity_mode=telemetry.get("continuity_mode"),
-        context_status=telemetry.get("context_status"),
-        duration_ms=_attempt_duration_ms(telemetry),
-        resources=_resources_with_turn_summary(telemetry),
+    store: Storage | None = Depends(get_storage),
+) -> AdminAttemptTrajectory:
+    """An attempt's tool calls and processes with what the sandbox measured, and no text."""
+    trajectory = await require_store(store).trajectories.attempt(
+        job_id=job_id, attempt_id=attempt_id, kinds=("attempt", "tool", "process"), limit=MAX_SPANS
     )
+    if trajectory is None:
+        raise HTTPException(status_code=404, detail="Run execution not found.")
+    return AdminAttemptTrajectory(
+        **trajectory_fields(trajectory), member_window=_member_window(trajectory)
+    )
+
+
+def _member_window(trajectory: AttemptTrajectory) -> TurnResourceSummary | None:
+    """What the sandbox measured of the attempt. One that cannot be read is not shown."""
+    measured = next(
+        (span.facts.get("member_window") for span in trajectory.spans if span.no == ATTEMPT), None
+    )
+    summary = summarize_turn_resources(
+        measured, attempt_terminal=trajectory.attempt.status != "running"
+    )
+    try:
+        return None if summary is None else TurnResourceSummary.model_validate(summary)
+    except ValidationError:
+        logger.warning("agent_admin_turn_summary_unreadable")
+        return None

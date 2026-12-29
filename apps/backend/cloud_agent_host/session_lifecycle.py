@@ -6,7 +6,7 @@ import time
 from typing import TYPE_CHECKING
 
 from cloud_agent_host.container.sandbox import SandboxError
-from cloud_agent_shared.contract import manager_members
+from cloud_agent_shared.contract import manager_members, manager_start
 from cloud_agent_shared.host_settings import HOST_SETTINGS_BY_KEY
 
 if TYPE_CHECKING:
@@ -19,7 +19,7 @@ DEFAULT_SWEEP_INTERVAL_S = 5.0
 class SessionBusy(SandboxError):
     """Another fenced owner is already using this chat member."""
 
-    #: What the refused acquire had already done to the container (CONTAINER_ACTION_HEADER).
+    #: What the refused acquire had already done to the container (``ContainerChange``).
     container_action: str | None = None
     #: The group's final archive waits for the disk to have room.
     disk_full: bool = False
@@ -30,6 +30,10 @@ class SessionInTransition(SessionBusy):
 
     Any other :class:`SessionBusy` lasts until someone acts.
     """
+
+
+class RunsNotEnded(SessionBusy):
+    """The workspace's files may still change under a run, which a copy or a restore waits for."""
 
 
 class SessionLeaseLost(SandboxError):
@@ -68,41 +72,19 @@ MANAGER_STOPPING = "sandbox manager is shutting down"
 #: On the 409 of a sandbox manager's route that answers no :class:`.Call` yet: the code of the
 #: refusal it is. A route that answers one sends ``REFUSAL_HEADER`` instead.
 CONFLICT_HEADER = "X-Sandbox-Conflict"
-
-#: On the 424 of a failed restore that got as far as reading the stored checkpoint: ``1`` when it is
-#: what its record says, ``0`` when it is not.
-CHECKPOINT_VALID_HEADER = "X-Checkpoint-Valid"
-CONFLICT_TRANSITION = manager_members.TRANSITION.code
-CONFLICT_CHANGED = manager_members.CHANGED.code
-CONFLICT_ACTIVATION_UNKNOWN = manager_members.ACTIVATION_UNKNOWN.code
-CONFLICT_DISK_FULL = manager_members.DISK_FULL.code
 CONFLICTS = frozenset(refusal.code for refusal in manager_members.CONFLICTS)
 
-#: On a refused acquire's 409: what it had already done to the group's container
-#: (``SandboxActionFacts``' literals, or ``none``). A repeat of the request would
-#: report only ``reuse`` for a container the refused one created.
-CONTAINER_ACTION_HEADER = "X-Sandbox-Container-Action"
+#: What a refused acquire says that did nothing to the group's container.
 CONTAINER_ACTION_NONE = "none"
-CONTAINER_ACTIONS = frozenset({"create", "start", "reuse", CONTAINER_ACTION_NONE})
-#: On a failed resident start: the models its CLI listed on its owner's sign-in
-#: (``DriverError.listed_models``), joined by commas.
-LISTED_MODELS_HEADER = "X-Sandbox-Listed-Models"
-#: On a resident start refused because its owner has not signed in: how many sign-ins the member's
-#: terminals had finished before that start (``SubscriptionSignInRequired.sign_ins``).
-SIGN_IN_REQUIRED_HEADER = "X-Sandbox-Sign-In-Required"
 #: On a sandbox manager's error: ``1`` when its whole detail is written for the chat's owner. Any
 #: other detail may quote Docker, the host or the agent's CLI, and stays on this host.
 OWNER_READABLE_HEADER = "X-Sandbox-Owner-Readable"
-#: On an acquire or a resident start that failed: the stages it had by then
-#: (:meth:`.StageLog.told`), as JSON of at most this length.
-STAGES_HEADER = "X-Sandbox-Stages"
-MAX_STAGES_HEADER_CHARS = 8192
 #: Longest a request waits at any one conflict without its own ``conflict_wait_s``.
 CONFLICT_WAIT_S = 30.0
 
 #: How long the runner waits for a member's CLI to start, and for one whose plugin packages are
 #: installed first.
-RESIDENT_START_TIMEOUT_S = 180.0
+RESIDENT_START_TIMEOUT_S = manager_start.OPEN_RESIDENT.timeout_s
 RESIDENT_PLUGIN_START_TIMEOUT_S = 960.0
 #: How much earlier the sandbox manager gives a start up, so the runner still reads why.
 _RESIDENT_START_ANSWER_S = 10.0
