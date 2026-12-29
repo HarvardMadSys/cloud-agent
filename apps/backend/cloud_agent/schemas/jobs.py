@@ -33,7 +33,7 @@ from cloud_agent.schemas.projects import (  # noqa: TC001 — Pydantic resolves 
 from cloud_agent.schemas.resources import (  # noqa: TC001 — Pydantic resolves annotations at runtime.
     AgentAttemptSummary,
 )
-from cloud_agent.skills.models import (
+from cloud_agent.schemas.skills import (
     SelectedSkill,  # noqa: TC001 — Pydantic resolves annotations at runtime.
 )
 from cloud_agent_shared.event_payloads import nested_past
