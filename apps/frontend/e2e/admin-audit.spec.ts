@@ -335,13 +335,13 @@ test.describe('at the width an administrator reads it', () => {
       await route.fallback();
     });
     await page.goto('/admin/audit?category=settings&entry=3');
-    await expect(page.getByRole('dialog', { name: 'Changed Turn time limit' })).toBeVisible();
+    await expect(page.getByRole('dialog', { name: 'Changed Longest turn' })).toBeVisible();
     await expect(page.locator('[data-row]')).toHaveCount(0);
     await page.keyboard.press('Escape');
     const heading = page.getByRole('heading', { name: 'Audit log', level: 1 });
     await expect(heading).toBeFocused();
     release();
-    await expect(page.getByRole('button', { name: 'Changed Turn time limit' })).toBeVisible();
+    await expect(page.getByRole('button', { name: 'Changed Longest turn' })).toBeVisible();
     await expect(heading).toBeFocused();
   });
 
