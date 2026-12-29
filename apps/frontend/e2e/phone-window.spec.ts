@@ -159,8 +159,12 @@ test('a control answers a press, and shows nothing of it afterwards', async ({ p
   await page.mouse.move(0, PHONE.height / 2);
   await page.mouse.up();
   await expect.poll(() => drawn(actions)).toEqual(before);
+});
 
-  // The menu's first row has the focus and no mark.
+test('a menu that a tap opened marks no row until a key is pressed', async ({ page }) => {
+  await page.goto('/source');
+  const actions = page.getByRole('button', { name: 'Task actions' });
+  const before = await drawn(actions);
   await actions.tap();
   const rows = page.getByRole('menuitem');
   await expect(rows.first()).toBeFocused();
