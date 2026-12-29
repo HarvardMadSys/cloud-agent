@@ -4,6 +4,7 @@ import Link from 'next/link';
 import { useCallback, useEffect, useMemo, useRef, useState, type RefObject } from 'react';
 
 import { GearIcon } from '@/components/features/settings/icons';
+import { buttonClass } from '@/components/ui/Button';
 import { EmptyState } from '@/components/ui/EmptyState';
 import { PageHeader } from '@/components/ui/PageHeader';
 import { useAction } from '@/lib/useAction';
@@ -180,7 +181,7 @@ function AgentsView({ onDenied }: { onDenied: () => void }) {
         title="Agents"
         about="Which version of each agent a new task starts with. Tasks that already started, and their forks, keep theirs."
         actions={
-          <Link href={REGISTRY_SETTING} prefetch={false} className="ui-button ui-button-secondary">
+          <Link href={REGISTRY_SETTING} prefetch={false} className={buttonClass('secondary')}>
             <GearIcon />
             Package registry
           </Link>

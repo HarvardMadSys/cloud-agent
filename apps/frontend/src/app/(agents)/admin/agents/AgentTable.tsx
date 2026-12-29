@@ -2,6 +2,7 @@
 
 import { About } from '@/components/ui/About';
 import { Bone } from '@/components/ui/Bone';
+import { Button } from '@/components/ui/Button';
 import { DATA_ROW, DATA_TABLE, DATA_TD, DATA_TH } from '@/components/ui/dataTable';
 import { ErrorText } from '@/components/ui/ErrorText';
 import { Select } from '@/components/ui/Select';
@@ -29,7 +30,7 @@ const NARROW = '[@container(min-width:640px)]:hidden';
 const TIGHT = '[@container(max-width:639.98px)]:px-2';
 const CELL = `${DATA_TD} ${TIGHT}`;
 const ACTION =
-  'ui-button whitespace-nowrap px-2.5 text-[13px] [@media(pointer:fine)]:min-h-7 disabled:cursor-not-allowed';
+  'whitespace-nowrap px-2.5 [@media(pointer:fine)]:min-h-7 disabled:cursor-not-allowed';
 
 function Columns() {
   return (
@@ -181,11 +182,12 @@ function Actions({
   return (
     <div className="flex flex-wrap items-center justify-end gap-1.5">
       {back && (
-        <button
-          type="button"
+        <Button
+          look="ghost"
+          size="sm"
           aria-label={`Go back to ${before} for ${name}`}
           onClick={() => onAsk({ runtime, to: back.to ?? '', how: 'return' })}
-          className={`${ACTION} ui-button-ghost`}
+          className={ACTION}
         >
           <span className="min-w-0 truncate">
             Go back
@@ -194,18 +196,18 @@ function Actions({
               <span className="hidden [@container(min-width:900px)]:inline"> to {before}</span>
             )}
           </span>
-        </button>
+        </Button>
       )}
       {version && (
-        <button
-          type="button"
+        <Button
+          size="sm"
           aria-label={`${verb} ${name}${verb === 'Update' ? ' to' : ''} ${version}`}
           disabled={waiting}
           onClick={() => onAsk({ runtime, to: version, how: 'update' })}
-          className={`${ACTION} ui-button-secondary`}
+          className={ACTION}
         >
           {verb}
-        </button>
+        </Button>
       )}
     </div>
   );
