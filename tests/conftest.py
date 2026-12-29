@@ -2,11 +2,13 @@
 
 CI runs the tests with a umask of 022 and no sandbox CLI version in the
 environment. A developer's shell or an enclosing agent can differ in both: a
-restrictive umask changes the modes of the files tests create and check, and
-an inherited ``CODEX_VERSION`` reads to the deploy scripts as an operator's
-version pin. A test can differ too: one that runs a CLI's ``main()`` in-process
-takes on whatever umask that CLI sets for itself, and keeps it for every later
-test in the same worker.
+restrictive umask changes the modes of the files tests create and check, and an
+inherited ``CODEX_VERSION`` reads to the deploy scripts as an operator's
+version pin. A shell or a CI runner that was started with ``nohup`` ignores the
+hang-up signal, and so does every process below it: the terminal tests, whose
+programs end by that signal, then wait forever. A test can differ too: one that
+runs a CLI's ``main()`` in-process takes on whatever umask that CLI sets for
+itself, and keeps it for every later test in the same worker.
 
 CI's resolver also answers at once that a made-up host name does not exist.
 Many tests hand code a name such as ``sandbox_manager.test`` or ``control``
@@ -19,6 +21,7 @@ from __future__ import annotations
 
 import ipaddress
 import os
+import signal
 import socket
 import time
 from typing import TYPE_CHECKING, Any
@@ -45,6 +48,8 @@ def pytest_configure() -> None:
     """
     os.umask(0o022)
     os.environ.pop("CODEX_VERSION", None)
+    if signal.getsignal(signal.SIGHUP) == signal.SIG_IGN:
+        signal.signal(signal.SIGHUP, signal.SIG_DFL)
 
 
 @pytest.fixture(autouse=True)
