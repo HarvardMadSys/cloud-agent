@@ -16,7 +16,7 @@ import {
 } from '@/components/features/admin/list/ListTable';
 import { useSignedInAccount } from '@/components/providers/AuthProvider';
 import { Button } from '@/components/ui/Button';
-import { RowMenu } from '@/components/ui/RowMenu';
+import { RowMenu, type RowMenuItem } from '@/components/ui/RowMenu';
 import { Section } from '@/components/ui/Section';
 import {
   revokeAdminToken,
@@ -121,6 +121,16 @@ function columnsOf(
   onRevoke: (token: AdminToken) => void,
   onAudit: (token: AdminToken) => void,
 ): ListColumn<AdminToken>[] {
+  const audit = (token: AdminToken): RowMenuItem => ({
+    label: 'Show in audit log',
+    onSelect: () => onAudit(token),
+  });
+  const revoke = (token: AdminToken): RowMenuItem => ({
+    label: 'Revoke',
+    onSelect: () => onRevoke(token),
+    destructive: true,
+    separated: true,
+  });
   return [
     {
       key: 'name',
@@ -177,19 +187,7 @@ function columnsOf(
       cell: (token) => (
         <RowMenu
           label={`Actions for ${token.name}`}
-          items={[
-            { label: 'Show in audit log', onSelect: () => onAudit(token) },
-            ...(token.state === 'revoked'
-              ? []
-              : [
-                  {
-                    label: 'Revoke',
-                    onSelect: () => onRevoke(token),
-                    destructive: true,
-                    separated: true,
-                  },
-                ]),
-          ]}
+          items={token.state === 'revoked' ? [audit(token)] : [audit(token), revoke(token)]}
         />
       ),
     },

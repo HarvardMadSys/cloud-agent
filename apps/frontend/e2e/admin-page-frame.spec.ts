@@ -25,7 +25,6 @@ const SETTINGS_TABS = [
   { tab: 'compute', answered: 'Compute setting 0' },
   { tab: 'sandbox', answered: 'Turn time limit' },
   { tab: 'operations', answered: 'Operations setting 0' },
-  { tab: 'admin-tokens', answered: WIDE },
 ];
 
 /** The settings pages with values wider than a phone, where only their own boxes can hold them. */
@@ -119,6 +118,16 @@ for (const width of [390, 1280])
         await expect(panel.getByText(answered).first()).toBeVisible();
         await expectOneScroller(page);
       });
+    test('Security with a long token scrolls with the main column alone, and not sideways', async ({
+      page,
+    }) => {
+      await routeLongSettings(page);
+      await page.goto('/admin/security');
+      await expect(
+        page.getByRole('main').getByRole('button', { name: WIDE }).first(),
+      ).toBeVisible();
+      await expectOneScroller(page);
+    });
     test('the bar of unsaved settings fits the window', async ({ page }) => {
       await routeLongSettings(page);
       await page.goto('/admin/settings?tab=accounts');

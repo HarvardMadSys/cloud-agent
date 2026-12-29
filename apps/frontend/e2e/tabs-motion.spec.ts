@@ -53,7 +53,7 @@ for (const width of [1280, 390]) {
     const tab = (name: string) => list.getByRole('tab', { name, exact: true });
     await expect(tab('General')).toHaveAttribute('aria-selected', 'true');
     // The last one is in another row where the list wraps, and further down where it does not.
-    for (const name of ['Admin tokens', 'Accounts']) {
+    for (const name of ['Sandbox', 'Accounts']) {
       await settled(list);
       const { from, startsAt, endsAt, to } = await groundSlide(tab(name));
       for (const side of ['left', 'top', 'right'] as const) {
@@ -97,7 +97,7 @@ test('with reduced motion the section’s ground is on the one chosen at once', 
   await page.emulateMedia({ reducedMotion: 'reduce' });
   await openAdmin(page, '/admin/settings');
   const list = page.getByRole('navigation', { name: 'Settings sections' });
-  const tab = list.getByRole('tab', { name: 'Admin tokens' });
+  const tab = list.getByRole('tab', { name: 'Sandbox' });
   // Every change of the mark from the click until the tab is chosen and two frames are drawn.
   const travelled = await tab.evaluate(async (element) => {
     let marks = 0;
