@@ -686,6 +686,12 @@ FAMILIES: tuple[Family, ...] = (
     ),
     Family(
         "tooling",
+        "The folder that `npm run look` writes the web app's pages to, which its script passes "
+        "to Playwright, and npm's name for the folder it was started in.",
+        names=("LOOK_OUT", "INIT_CWD"),
+    ),
+    Family(
+        "tooling",
         "The local development stack (deploy/local).",
         names=("PGHOST", "PGUSER", "PGPASSWORD", "PGDATABASE"),
         prefixes=("LOCAL_",),

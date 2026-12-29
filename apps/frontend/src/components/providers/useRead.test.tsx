@@ -165,6 +165,38 @@ it('shows a change to rows it has not read, but does not keep it for all of them
   expect((await open()).shown()).toMatchObject({ data: null, loading: true });
 });
 
+it('does not keep a read sent before a change for the next visit, where nothing current was kept', async () => {
+  const view = await open();
+  await sent[0].answer(['one', 'two']);
+  rows.forget('alice', 'a', 1);
+  const ended = await view.refresh();
+  await view.replace(without('one'));
+  await sent[1].answer(['one', 'two']);
+  expect(view.shown().data).toEqual(['two']);
+  view.unmount();
+
+  // The read is sent again for whoever waits for it, and that answer is the one kept.
+  const next = await open();
+  expect(next.shown()).toMatchObject({ data: null, loading: true });
+  expect(load).toHaveBeenCalledTimes(3);
+  await sent[2].answer(['two', 'three']);
+  expect(ended.answer).toBeNull();
+  expect(next.shown().data).toEqual(['two', 'three']);
+});
+
+it('leaves no other view, nor the read ahead, waiting for the read that a change drops', async () => {
+  const ahead = rows.preload('alice', 'a', 1);
+  const [one, other] = [await open(), await open()];
+  await one.replace(and('new'));
+  await sent[0].answer(['one']);
+  expect(load).toHaveBeenCalledTimes(2);
+  expect(other.shown()).toMatchObject({ data: null, loading: true });
+  await sent[1].answer(['one', 'new']);
+  expect(one.shown().data).toEqual(['new']);
+  expect(other.shown()).toMatchObject({ data: ['one', 'new'], loading: false });
+  expect(await ahead).toEqual(['one', 'new']);
+});
+
 it('shows nothing of the arguments before, nor an answer to them that comes late', async () => {
   const view = await open('a');
   await sent[0].answer(['a']);
