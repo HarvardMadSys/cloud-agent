@@ -797,6 +797,55 @@ describe('the settings of one server', () => {
     expect(dialog).not.toHaveTextContent('as every server');
   });
 
+  describe('of which one is not known here while it has no value', () => {
+    const slots = {
+      ...FIELDS[0],
+      document: 'server',
+      host: 'elm',
+      default: '',
+      unset: 'The number from its installation',
+      consequence: { when: 'lowered', text: 'Turns above the new limit finish first.' } as const,
+    };
+    const where = { document: 'server', host: 'elm' };
+    const saved: SaveOutcome = { saved: [{ ...where, revision: 2 }] };
+
+    it.each([
+      ['a number', 12, '', 'From12toThe number from its installation', [12, null], ['', 12]],
+      ['none', undefined, '12', 'FromThe number from its installationto12', ['', 12], [12, null]],
+    ])('goes back to %s with Undo', async (_, own, typed, said, sent, back) => {
+      const saves = saver([saved, saved]);
+      editor({ fields: [slots], initial: { turns: own }, server: saves });
+      type('Running turns', typed);
+      const dialog = await openReview();
+      expect(dialog).toHaveTextContent(said);
+      expect(within(dialog).getByText('Turns above the new limit finish first.')).toBeVisible();
+      expect(await saveAndUndo(dialog, saves)).toEqual([sent, back]);
+    });
+
+    it('says so where somebody else took its value away', async () => {
+      const gone = { ...where, key: 'turns', value: null, revision: 4, by: 'Ben Holt' };
+      const saves = saver([{ conflicts: [gone] }]);
+      editor({ fields: [slots], initial: { turns: 12 }, server: saves });
+      type('Running turns', '9');
+      const dialog = await openReview();
+      saveIn(dialog);
+      const said = 'Ben Holt changed this to the number from its installation.';
+      expect(await within(dialog).findByText(said)).toBeVisible();
+      fireEvent.click(within(dialog).getByRole('button', { name: 'Keep mine' }));
+      expect(dialog).toHaveTextContent('FromThe number from its installationto9');
+    });
+  });
+
+  it('say where somebody else took their own value away', async () => {
+    const gone = { document: 'settings', key: 'turns', value: null, revision: 4, by: 'Ben Holt' };
+    editor({ ...server(9), server: saver([{ conflicts: [gone] }]) });
+    type('Running turns', '12');
+    const dialog = await openReview();
+    saveIn(dialog);
+    const said = 'Ben Holt changed this to the value for every server.';
+    expect(await within(dialog).findByText(said)).toBeVisible();
+  });
+
   it('keep what every server has, once that is asked for', async () => {
     const saves = editor(server());
     // Entering it is no change.

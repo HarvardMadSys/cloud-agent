@@ -102,6 +102,11 @@ export interface SettingField extends ValueRef {
   path: string[];
   kind: 'boolean' | 'choice' | 'number' | 'text' | 'longText' | 'list' | 'secret';
   default: SettingValue;
+  /**
+   * What it is without a value, where that is not known here: `The number from its installation`.
+   * Its default is `''` then, and so is its value while it has none.
+   */
+  unset?: string;
   description?: string;
   /** Its guide, as `page.md#section` under `docs/developer`. */
   guide?: string;

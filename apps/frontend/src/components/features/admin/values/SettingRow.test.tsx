@@ -93,6 +93,59 @@ describe('the control of a setting', () => {
   });
 });
 
+describe('a number that is not known here while there is none', () => {
+  const turns = field('turns', 'number', {
+    label: 'Turns at once',
+    default: '',
+    unset: 'The number from its installation',
+    minimum: 2,
+    maximum: 128,
+  });
+  const control = () => screen.getByRole('textbox', { name: 'Turns at once' });
+  const type = (value: string) => fireEvent.change(control(), { target: { value } });
+
+  it('leaves its field empty and says what it is', () => {
+    editor([turns]);
+    expect(control()).toHaveValue('');
+    expect(control()).toHaveAccessibleDescription('The number from its installation');
+    expect(control()).toBeValid();
+    type('12');
+    expect(screen.getByText('Was the number from its installation')).toBeVisible();
+    type('');
+    expect(screen.getByText('The number from its installation')).toBeVisible();
+  });
+
+  it('is given up by emptying the field, which says why it takes no other text', () => {
+    editor([turns], { turns: 12 });
+    expect(control()).not.toHaveAccessibleDescription();
+    type('');
+    expect(screen.getByText('Was 12')).toBeVisible();
+    expect(control()).toBeValid();
+    type('many');
+    expect(control()).toBeInvalid();
+    expect(screen.getByRole('alert')).toHaveTextContent('Enter a number.');
+    cleanup();
+    editor([turns]);
+    type('many');
+    expect(screen.getByRole('alert')).toHaveTextContent('Enter a number.');
+  });
+
+  it('is given up from its notes', async () => {
+    const said = row(turns, { value: 12 });
+    const notes = await about('Turns at once');
+    expect(within(notes).getByText('Default').nextElementSibling).toHaveTextContent(
+      'The number from its installation',
+    );
+    fireEvent.click(within(notes).getByRole('button', { name: 'Use default' }));
+    expect(said.onChange).toHaveBeenCalledWith(turns, null);
+    cleanup();
+    row(turns);
+    expect(
+      within(await about('Turns at once')).queryByRole('button', { name: 'Use default' }),
+    ).not.toBeInTheDocument();
+  });
+});
+
 describe('a secret', () => {
   const password = field('password', 'secret', { label: 'Mail password' });
 

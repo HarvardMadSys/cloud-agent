@@ -130,10 +130,13 @@ function destinationInWords({ by, at, value }: ChangedDestination, field: Settin
 const UNTOLD = 'Somebody changed settings meanwhile, and it is not known which.';
 
 /** `Ben Holt changed this to 7, 2 minutes ago.` */
-function changeInWords(field: SettingField, { by, at, value }: Question) {
+function changeInWords({ field, saved }: Unsaved, { by, at, value }: Question) {
   const secret = field.kind === 'secret';
   const did = secret ? (value ? 'set' : 'removed') : 'changed';
-  const now = value === null ? 'the value for every server' : valueInWords(field, value);
+  const now =
+    value === null && saved.everyServer !== undefined
+      ? 'the value for every server'
+      : valueInLine(field, value ?? valueWithout(field, saved));
   const to = secret ? '' : ` to ${now}`;
   if (!by) return `This was ${did}${to} meanwhile.`;
   return `${by} ${did} this${to}${at ? `, ${agoInWords(at)}` : ''}.`;
@@ -211,7 +214,7 @@ function ConflictQuestion({
       className="mt-2 flex flex-wrap items-center gap-x-3 gap-y-2 rounded-lg bg-status-info/[0.07] py-2 pl-3 pr-2 text-[13px] leading-5"
     >
       <div className="min-w-0 [overflow-wrap:anywhere]">
-        {onlyMoved ? null : <p>{untold ? UNTOLD : changeInWords(field, conflict)}</p>}
+        {onlyMoved ? null : <p>{untold ? UNTOLD : changeInWords(unsaved, conflict)}</p>}
         {destinations.map((one) => {
           const at = unsaved.destinations.find(({ field: { key } }) => key === one.key);
           return at ? <p key={one.key}>{destinationInWords(one, at.field)}</p> : null;

@@ -196,12 +196,12 @@ function NumberControl({ field, value, onChange, ...props }: ValueControlProps) 
     <AmountField
       {...props}
       label={field.label}
-      value={typeof value === 'number' ? value : Number.NaN}
+      value={typeof value === 'number' ? value : null}
       unit={field.unit}
       minimum={field.minimum}
       maximum={field.maximum}
-      // An emptied field has no number to save yet, and its row says so.
-      onChange={(next) => onChange(next ?? Number.NaN)}
+      // An emptied field has no number to save yet, and its row says so, unless it needs none.
+      onChange={(next) => onChange(next ?? (field.unset === undefined ? Number.NaN : null))}
     />
   );
 }

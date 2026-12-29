@@ -22,7 +22,7 @@ export function valueInWords(field: SettingField, value: SettingValue): string {
   if (typeof value === 'boolean') return value ? 'On' : 'Off';
   const choice = field.choices?.find((one) => one.value === value);
   if (choice) return choice.label;
-  if (isEmpty(value)) return 'Not set';
+  if (isEmpty(value)) return field.unset ?? 'Not set';
   if (typeof value === 'number') {
     return value === 0 && field.zero ? field.zero : amountInWords(value, field.unit);
   }
@@ -66,8 +66,12 @@ export function isChange(field: SettingField, saved: Saved, draft: SettingValue 
   return !sameValue(draft ?? valueWithout(field, saved), saved.value);
 }
 
-/** The line under a name: `Default 2 hours`, where the value differs and the default says much. */
+/**
+ * The line under a name: `Default 2 hours`, where the value differs and the default says much, or
+ * what the setting is without a value.
+ */
 export function defaultInLine(field: SettingField, value: SettingValue): string | null {
+  if (field.unset !== undefined && isEmpty(value)) return field.unset;
   if (field.kind === 'secret' || field.kind === 'list' || field.kind === 'longText') return null;
   if (isEmpty(field.default) || sameValue(value, field.default)) return null;
   return `Default ${valueInLine(field, field.default)}`;
@@ -127,7 +131,10 @@ export function hasConsequence(
 ) {
   const when = field.consequence?.when;
   if (!when || sameValue(from, after)) return false;
-  if (when === 'lowered') return typeof from === 'number' && Number(after) < from;
+  if (when === 'lowered') {
+    // The number that it has without a value is not known here, and may be the higher or the lower.
+    return isEmpty(from) || isEmpty(after) || Number(after) < Number(from);
+  }
   // Secrets say only whether they were set, and a new one is another one.
   if (when === 'changed') {
     return field.kind === 'secret'
