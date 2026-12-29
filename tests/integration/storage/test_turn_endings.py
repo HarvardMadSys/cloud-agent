@@ -56,6 +56,7 @@ from tests.support.sandbox_restores import (
 from cloud_agent.domain.conversation_refusals import TurnNotSettled
 from cloud_agent.domain.goals import GoalAction, GoalReportEnvelope
 from cloud_agent.domain.projects import ResolvedProjectRepository
+from cloud_agent.domain.turn_endings import SettledOutcome
 from cloud_agent.schemas.goals import GoalInput
 from cloud_agent.storage._sql.residency_ends import STOPPED_TURN_LIMIT_S
 from cloud_agent.storage.assembly import Storage
@@ -108,6 +109,7 @@ _REASONS = (
     CHECKPOINT_INVALID_RELEASE_REASON,
 )
 _REPORT = GoalReportEnvelope("valid", "complete", "It is shipped.")
+_SUCCESS = SettledOutcome("succeeded", "agent completed")
 
 #: How far a turn gets, in order.
 _STAGES = ("queued", "claimed", "reserved", "started", "admitted", "settled")
@@ -127,6 +129,8 @@ class _Scene:
         self.sandbox: dict[str, Any] = {}
         #: How often each turn's claim is handed back before it runs.
         self.handed_back = 0
+        #: What the host says with a settlement of how the turn ends, if it does.
+        self.decided: SettledOutcome | None = None
 
     @contextlib.asynccontextmanager
     async def ending(self) -> AsyncIterator[None]:
@@ -244,7 +248,7 @@ class _Scene:
             job_id=self.turn["id"],
         )
 
-    async def settle(self) -> None:
+    async def settle(self, *, prompt_lost: bool = False) -> None:
         assert await self.store.sandbox.settle_thread_sandbox(
             **self.fence,
             residency_generation=self.sandbox["residency_generation"],
@@ -253,6 +257,8 @@ class _Scene:
             native_session_id=_SESSION,
             idle_timeout_seconds=_IDLE_S,
             base_sha=self.turn["base_sha"],
+            prompt_lost=prompt_lost,
+            outcome=self.decided,
         )
 
     async def container_stops(self) -> None:
@@ -1021,6 +1027,84 @@ async def reap_settled_stopped(scene: _Scene) -> None:
     await scene.expire()
     async with scene.ending():
         await scene.reap("cancelled")
+
+
+@_ending
+async def reap_decided_success(scene: _Scene) -> None:
+    """The lease expires after the turn settled as a success, with a message sent into it."""
+    scene.decided = _SUCCESS
+    await scene.later_turn("settled")
+    await scene.others_wait()
+    await scene.expire()
+    async with scene.ending():
+        await scene.reap("succeeded")
+
+
+@_ending
+async def reap_decided_success_nothing_sent(scene: _Scene) -> None:
+    """The lease expires after the turn settled as a success, and a message waits behind it."""
+    scene.decided = _SUCCESS
+    await scene.later_turn("settled")
+    await scene.send("Update the docs.")
+    await scene.expire()
+    async with scene.ending():
+        await scene.reap("succeeded")
+    await scene.message_goes_on()
+
+
+@_ending
+async def reap_decided_success_round(scene: _Scene) -> None:
+    """The lease of an automatic round expires after it settled as a success."""
+    scene.decided = _SUCCESS
+    await scene.goal_round("settled")
+    await scene.expire()
+    async with scene.ending():
+        await scene.reap("succeeded")
+
+
+@_ending
+async def reap_decided_success_stopped(scene: _Scene) -> None:
+    """The lease of a turn that settled as a success expires after its owner stopped it."""
+    scene.decided = _SUCCESS
+    await scene.later_turn("settled")
+    await scene.others_wait()
+    await scene.stop()
+    await scene.expire()
+    async with scene.ending():
+        await scene.reap("cancelled")
+
+
+@_ending
+async def reap_decided_success_refused(scene: _Scene) -> None:
+    """The lease expires of a turn whose agent kept no prompt, which cannot be a success."""
+    await scene.later_turn("admitted")
+    scene.decided = _SUCCESS
+    await scene.settle(prompt_lost=True)
+    await scene.others_wait()
+    await scene.expire()
+    async with scene.ending():
+        await scene.reap("failed")
+
+
+@_ending
+async def reap_decided_failure(scene: _Scene) -> None:
+    """The lease expires after the turn settled as a failure, with a message sent into it."""
+    scene.decided = SettledOutcome("failed", _FAILED)
+    await scene.later_turn("settled")
+    await scene.others_wait()
+    await scene.expire()
+    async with scene.ending():
+        await scene.reap("failed")
+
+
+@_ending
+async def reap_decided_failure_round(scene: _Scene) -> None:
+    """The lease of an automatic round expires after it settled as a failure."""
+    scene.decided = SettledOutcome("failed", _FAILED)
+    await scene.goal_round("settled")
+    await scene.expire()
+    async with scene.ending():
+        await scene.reap("failed")
 
 
 @_ending

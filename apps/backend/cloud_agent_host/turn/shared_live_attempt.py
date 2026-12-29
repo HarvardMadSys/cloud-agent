@@ -1210,6 +1210,7 @@ class _SharedLiveAttempt:
             self.context_invalid = isinstance(exc, AnotherSession) or exc.status_code == 410
             raise
         self.locally_settled = True
+        state, detail = self._decide(outcome)
         _retry_control_receipt(
             "control_settlement_retry",
             job.job_id,
@@ -1223,41 +1224,41 @@ class _SharedLiveAttempt:
                 **({"repository_bases": self.repository_bases} if self.repository_bases else {}),
                 idle_timeout_seconds=self.idle_timeout_s,
                 prompt_lost=outcome.prompt_lost,
+                final_state=state,
+                final_detail=detail,
             ),
             heart=self.heart,
         )
         self.settled = True
+        if state == "succeeded":
+            try:
+                self._lifecycle("shared_workspace_settled", workspace_shared=True)
+            except LeaseLost:
+                raise
+            except Exception as exc:
+                # Both settlements succeeded; a missing UI notice must not undo that.
+                _log_control_failure("completion_event", job.job_id, exc)
+        # After the settlements, whatever the state, so later retries and historical forks keep
+        # matching the CLI transcript.
+        self._finish_decided(state, detail, self.base_sha)
+        return 1 if state == "failed" else 0
+
+    def _decide(self, outcome: _TurnOutcome) -> tuple[str, str]:
+        """The state a settled turn ends in, and its detail."""
         if outcome.settled_stop:
-            self._finish_decided("cancelled", "cancelled by owner", self.base_sha)
-            return 0
+            return "cancelled", "cancelled by owner"
         if outcome.settled_timeout:
             limit = host_setting("agent_timeout_s", self.settings)
-            self._finish_decided(
-                "failed",
+            return "failed", (
                 f"shared Agent CLI turn exceeded its execution timeout of {limit:.0f} seconds; "
-                "send a message to continue",
-                self.base_sha,
+                "send a message to continue"
             )
-            return 1
         if outcome.settled_failure:
-            # After the settlements, so later retries and historical forks keep
-            # matching the CLI transcript.
-            self._finish_decided(
-                "failed",
+            return "failed", (
                 outcome.reported_failure
-                or f"agent failed at native turn boundary: {outcome.tail[-500:]}",
-                self.base_sha,
+                or f"agent failed at native turn boundary: {outcome.tail[-500:]}"
             )
-            return 1
-        try:
-            self._lifecycle("shared_workspace_settled", workspace_shared=True)
-        except LeaseLost:
-            raise
-        except Exception as exc:
-            # Both settlements succeeded; a missing UI notice must not undo that.
-            _log_control_failure("completion_event", job.job_id, exc)
-        self._finish_decided("succeeded", "agent completed (shared workspace)", self.base_sha)
-        return 0
+        return "succeeded", "agent completed (shared workspace)"
 
     # ── ending the attempt ─────────────────────────────────────────────
     def _fail(self, detail: str, *, lost: bool, code: int = 1) -> int:
