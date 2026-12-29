@@ -21,7 +21,7 @@ import type { ComposerModes } from './useComposerMode';
 import type { useComposerModel } from './useComposerModel';
 import { useNewModels } from './useNewModels';
 
-// On narrow subscription toolbars an icon replaces the agent name. Reserve its space
+// In a narrow box an icon replaces the agent name. Reserve its space
 // until the shared account artwork is ready, keeping the button's full accessible name.
 const CompactAgentMark = onDemand<{ runtime: string; label: string }>(
   () => import('../SubscriptionMark').then((module) => module.SubscriptionMark),

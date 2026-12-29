@@ -723,15 +723,15 @@
   }
 
   /* Preserve space for both the project and the account in narrow task panes. */
-  .ui-task-accounts {
-    container: task-accounts / inline-size;
+  .ui-task-row {
+    container: task-row / inline-size;
   }
 
   .ui-task-project > button + button {
     max-width: 42%;
   }
 
-  @container task-accounts (width < 28rem) {
+  @container task-row (width < 28rem) {
     .ui-task-project [data-composer-optional] {
       display: none;
     }
@@ -742,7 +742,7 @@
     }
   }
 
-  @container task-accounts (width < 23.5rem) {
+  @container task-row (width < 23.5rem) {
     [data-task-login] > .truncate,
     [data-task-login] > svg:first-child {
       display: none;
@@ -755,7 +755,7 @@
     }
   }
 
-  @container task-accounts (width < 20rem) {
+  @container task-row (width < 20rem) {
     .ui-task-project [data-popup-chevron] {
       display: none;
     }

@@ -21,7 +21,7 @@ const ICON = 'w-9 [@media(pointer:coarse)]:w-11';
 
 /** The row under the box, for the project and the account. */
 export const TASK_ROW =
-  'ui-task-accounts mt-1 flex min-w-0 flex-wrap items-center justify-between gap-x-1';
+  'ui-task-row mt-1 flex min-w-0 flex-wrap items-center justify-between gap-x-1';
 
 /** The box's row of controls until the choices they offer have loaded. */
 export function TaskControlsOutline() {

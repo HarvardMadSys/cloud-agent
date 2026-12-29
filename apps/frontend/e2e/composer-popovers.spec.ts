@@ -410,24 +410,30 @@ test('in a short window the command list opens under New task’s box, with the 
   await expect.poll(() => box(composer)).toEqual(before);
 });
 
-test('the command list still fits the window after a popover opened over it has closed', async ({
-  page,
-}) => {
-  await page.setViewportSize({ width: 390, height: 520 });
-  const field = await newTask(page);
-  await field.fill('/');
-  const list = page.getByRole('listbox', { name: 'Commands' });
-  await expect(list).toBeVisible();
-  await page.getByRole('button', { name: 'Agent, model and reasoning' }).click();
-  const settings = page.getByRole('dialog', { name: 'Agent, model and reasoning' });
-  await expect(settings).toBeVisible();
-  await page.keyboard.press('Escape');
-  await expect(settings).toBeHidden();
-  // Longer than the box waits before it goes back.
-  await page.waitForTimeout(400);
-  await expect(list).toBeVisible();
-  await expectInWindow(page, list);
-});
+for (const [control, name] of [
+  ['Agent, model and reasoning', 'Agent, model and reasoning'],
+  ['Project: fixture/repository', 'Project'],
+]) {
+  test(`the command list still fits the window after a popover opened over it has closed (${name})`, async ({
+    page,
+  }) => {
+    await page.setViewportSize({ width: 390, height: 520 });
+    const field = await newTask(page);
+    await field.fill('/');
+    const list = page.getByRole('listbox', { name: 'Commands' });
+    await expect(list).toBeVisible();
+    // From the keyboard: the list lies over the project's row.
+    await page.getByRole('button', { name: control }).press('Enter');
+    const popover = page.getByRole('dialog', { name, exact: true });
+    await expect(popover).toBeVisible();
+    await page.keyboard.press('Escape');
+    await expect(popover).toBeHidden();
+    // Longer than the box waits before it goes back.
+    await page.waitForTimeout(400);
+    await expect(list).toBeVisible();
+    await expectInWindow(page, list);
+  });
+}
 
 test('a popover that is open while the window turns is placed as if it had opened there', async ({
   page,
@@ -451,6 +457,7 @@ test('a popover that is open while the window turns is placed as if it had opene
 
 test('the box and the popover under it rise as one', async ({ page }) => {
   await page.emulateMedia({ reducedMotion: 'no-preference' });
+  // Short enough that the run settings need the box to rise by more than the 20px asked below.
   await page.setViewportSize({ width: 404, height: 500 });
   await newTask(page);
   const composer = messageBox(page);
@@ -496,30 +503,46 @@ test('the box and the popover under it rise as one', async ({ page }) => {
   }
 });
 
-test('a press beside an open popover keeps the box still until the click has landed', async ({
-  page,
-}) => {
-  await page.setViewportSize({ width: 404, height: 560 });
-  await newTask(page);
-  const composer = messageBox(page);
-  const rest = await box(composer);
-  await page.getByRole('button', { name: 'Agent, model and reasoning' }).click();
-  const settings = page.getByRole('dialog', { name: 'Agent, model and reasoning' });
-  await expect(settings).toBeVisible();
-  const risen = await box(composer);
-  expect(risen.y).toBeLessThan(rest.y);
-  const plus = await box(page.getByRole('button', { name: 'Add to message' }));
-  await page.mouse.move(plus.x + plus.width / 2, plus.y + plus.height / 2);
-  await page.mouse.down();
-  await expect(settings).toBeHidden();
-  // Longer than the box waits before it goes back.
-  await page.waitForTimeout(400);
-  expect(await box(composer)).toEqual(risen);
-  await page.mouse.up();
-  const menu = page.getByRole('menu', { name: 'Add to message' });
-  await expect(menu).toBeVisible();
-  await expectUnderComposer(page, menu);
-});
+for (const { size, control, role, name } of [
+  {
+    size: { width: 404, height: 560 },
+    control: 'Add to message',
+    role: 'menu',
+    name: 'Add to message',
+  },
+  // Beside the run settings, which on a phone lie over the project's row.
+  {
+    size: { width: 1084, height: 440 },
+    control: 'Project: fixture/repository',
+    role: 'dialog',
+    name: 'Project',
+  },
+] as const) {
+  test(`a press beside an open popover keeps the box still until the click has landed (${name})`, async ({
+    page,
+  }) => {
+    await page.setViewportSize(size);
+    await newTask(page);
+    const composer = messageBox(page);
+    const rest = await box(composer);
+    await page.getByRole('button', { name: 'Agent, model and reasoning' }).click();
+    const settings = page.getByRole('dialog', { name: 'Agent, model and reasoning' });
+    await expect(settings).toBeVisible();
+    const risen = await box(composer);
+    expect(risen.y).toBeLessThan(rest.y);
+    const pressed = await box(page.getByRole('button', { name: control }));
+    await page.mouse.move(pressed.x + pressed.width / 2, pressed.y + pressed.height / 2);
+    await page.mouse.down();
+    await expect(settings).toBeHidden();
+    // Longer than the box waits before it goes back.
+    await page.waitForTimeout(400);
+    expect(await box(composer)).toEqual(risen);
+    await page.mouse.up();
+    const opened = page.getByRole(role, { name, exact: true });
+    await expect(opened).toBeVisible();
+    await expectUnderComposer(page, opened, name === 'Project' ? taskRow(page) : composer);
+  });
+}
 
 for (const where of ['new task', 'task page'] as const) {
   test(`Prompt options opens beside the composer and moves nothing (${where})`, async ({
@@ -551,6 +574,8 @@ for (const where of ['new task', 'task page'] as const) {
   });
 }
 
+// Below, they may cover the project's row while the pointer rests on the button. Above, they would
+// cover the text being written.
 test('on New task the + and Prompt options tooltips show below, clear of the text', async ({
   page,
 }) => {

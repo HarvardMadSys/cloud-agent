@@ -46,7 +46,7 @@ async function controls(page: Page) {
   return messageBox(page).evaluate((composer) => {
     const rows = [
       composer.lastElementChild as HTMLElement,
-      document.querySelector<HTMLElement>('.ui-task-accounts')!,
+      document.querySelector<HTMLElement>('.ui-task-row')!,
     ];
     const boxes = rows
       .flatMap((row) => [...row.querySelectorAll<HTMLButtonElement>('button')])
