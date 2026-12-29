@@ -29,7 +29,7 @@ export const memoryProjects = keptRead('memory-projects', (signal) => getMemoryP
 export const integrations = keptRead('integrations', () => getAgentIntegrations());
 export const sshServers = keptRead('ssh-servers', () => listSshServers());
 export const environments = keptRead('environments', () => listEnvironments());
-export { subscriptionState } from '../agents/subscriptionState';
+export { subscriptionState } from './subscriptionState';
 
 export const ownTeams = keptRead('own-teams', async (signal) => {
   const [teams, requests] = await Promise.all([listTeams(signal), listOwnJoinRequests(signal)]);

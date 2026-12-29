@@ -4,7 +4,7 @@ import { useRef, type ReactNode } from 'react';
 import { PartWaiting } from '@/components/ui/PartWaiting';
 import { onDemand } from '@/lib/onDemand';
 import { ComposerFrame } from './composerFrame';
-import { findSource, subscriptionSources } from './providedModels';
+import { findSource, subscriptionSources } from '@/components/features/agents/models/providedModels';
 import type { AccountProps } from './TaskAccount';
 import { TASK_ROW, TaskRowOutline } from './taskBox';
 

@@ -13,11 +13,11 @@ import {
   SettingsLoading,
   SettingsRow,
   SettingsSection,
-} from '@/components/features/settings/layout';
+} from '@/components/ui/SettingsRows';
 import { Badge } from '@/components/ui/Badge';
 import { StatusText } from '@/components/ui/StatusText';
-import { SettingsPage } from '@/components/features/settings/SettingsPage';
-import { environments as environmentsRead } from '@/components/features/settings/settingsReads';
+import { SettingsPage } from '@/components/ui/SettingsPage';
+import { environments as environmentsRead } from '@/components/features/agents/accountReads';
 import { Button } from '@/components/ui/Button';
 import { Select } from '@/components/ui/Select';
 import { RowMenu } from '@/components/ui/RowMenu';

@@ -18,7 +18,7 @@ import { loadDictionary } from '@/lib/i18n/translate';
 
 import { agentConfig, providedSource } from '@/test/connectionConfig';
 
-import { MODEL_CONNECTIONS_CHANGED } from './modelConnectionEvents';
+import { MODEL_CONNECTIONS_CHANGED } from '@/lib/api/modelConnectionEvents';
 import { FirstRunProvider, NEW_TASK_PROMPT_ID } from './firstRun';
 import { GettingStartedChecklist } from './GettingStartedChecklist';
 import { onGitHubAccessRequest } from '../githubReturn';

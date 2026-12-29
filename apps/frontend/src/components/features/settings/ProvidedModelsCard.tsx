@@ -3,9 +3,9 @@
 import { useEffect, useMemo, useState } from 'react';
 import { useT } from '@/components/providers';
 import type { ProvidedModelSourceApi } from '@/lib/api/agents';
-import { providedSources } from '../agents/composer/providedModels';
+import { providedSources } from '@/components/features/agents/models/providedModels';
 import { useAgentConfig } from '../agents/useAgentConfig';
-import { SettingsGroup, SettingsRow, SettingsSection } from './layout';
+import { SettingsGroup, SettingsRow, SettingsSection } from '@/components/ui/SettingsRows';
 import '@/lib/i18n/dictionaries/providedModels';
 
 /** How long the page waits for `/config` before going on without it. */

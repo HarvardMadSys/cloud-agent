@@ -8,7 +8,7 @@ import { submitThreadMessage } from '@/lib/api/pendingMessages';
 import { useMountedRef } from '@/lib/useMountedRef';
 import { APIError, failureText } from '@/lib/utils/errors';
 import { signInRefusal } from '../adapt/jobState';
-import { chatSignIn } from '../composer/providedModels';
+import { chatSignIn } from '@/components/features/agents/models/providedModels';
 import type { PendingQueue } from '../composer/usePendingMessages';
 import { hasLostContext, isActiveJobState } from '../conversationJob';
 import { runWaitsForSignIn } from '../runState';
