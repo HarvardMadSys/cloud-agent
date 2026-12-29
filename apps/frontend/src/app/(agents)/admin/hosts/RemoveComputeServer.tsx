@@ -15,7 +15,7 @@ import { buttonClass, CHECK_ROW } from './compute-ui';
 import { countOf } from '../shared';
 
 // Refusals whose way out is elsewhere on this server: an operation to settle
-// in its activity, or a resource to release first.
+// in its history, or a resource to release first.
 const SETTLE_OPERATION = new Set(['external_operation_unresolved']);
 const RELEASE_FIRST = new Set(['resource_release_required', 'autoscaling_member_active']);
 // Refusals a server whose machine is gone meets when its provider cannot
@@ -117,7 +117,6 @@ export default function RemoveComputeServer({
 
   return (
     <div className="space-y-4">
-      <h3 className={`border-b border-border pb-2 ${SECTION_HEADING}`}>Remove server</h3>
       {/* The records are gone for good: the box and the server's name, typed
           out, both stand before the red button. */}
       <TypedConfirmation
@@ -167,7 +166,7 @@ export default function RemoveComputeServer({
       </Notice>
       {refusal !== null && SETTLE_OPERATION.has(refusal) && onShowActivity && (
         <button type="button" className={buttonClass} onClick={onShowActivity}>
-          Open activity
+          Open history
         </button>
       )}
       {refusal !== null && RELEASE_FIRST.has(refusal) && release && (
@@ -232,7 +231,7 @@ function ForceRemoval({
   const [stated, setStated] = useState(false);
   return (
     <section aria-label="Force removal" className="space-y-3">
-      <h4 className={`border-b border-border pb-2 ${SECTION_HEADING}`}>Force removal</h4>
+      <h3 className={`border-b border-border pb-2 ${SECTION_HEADING}`}>Force removal</h3>
       {/* What is given up cannot be recovered here: the statement and the server's
           name, typed out, both stand before the red button. */}
       <TypedConfirmation

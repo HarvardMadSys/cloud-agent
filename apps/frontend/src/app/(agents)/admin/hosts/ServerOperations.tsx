@@ -37,7 +37,7 @@ interface SetupProps {
 
 // A server whose setup stopped says why, with the retry, on its Overview: that
 // is where an administrator looks when a new server does not come up. The
-// operation's own panel, under Activity, keeps the same retry.
+// operation's own dialog, under History, keeps the same retry.
 export function SetupNeedsAttention({
   operations,
   ...props
@@ -59,7 +59,7 @@ function StoppedSetup({
   const retry = async () => onOperation((await actOnComputeOperation(id, 'retry')).operation);
 
   return (
-    <Section level={3} title="Setup" label="Setup needs attention">
+    <Section title="Setup" label="Setup needs attention">
       <div className="space-y-3 pt-2 text-sm leading-6 text-foreground">
         <p className={`${WARNING_TEXT} font-medium`}>
           Setup stopped. Fix the server, then retry setup.
@@ -99,9 +99,8 @@ function StoppedSetup({
   );
 }
 
-// The server's Activity tab: each of its operations, opened for details.
 /** When an operation last changed, so an entry says whether it is today's. */
-export function OperationTime({ operation }: { operation: ComputeOperation }) {
+function OperationTime({ operation }: { operation: ComputeOperation }) {
   const at = operation.updated_at || operation.created_at;
   return <Time value={at} fallback="Not observed" className="mt-0.5 block text-xs text-muted" />;
 }
@@ -136,7 +135,7 @@ function OperationEntry({
   );
 }
 
-/** The Activity panel: the operations still going, or the recent ones. */
+/** The operations still going, or the recent ones. */
 export function OperationList({
   operations,
   active,
@@ -176,6 +175,7 @@ export function OperationList({
   );
 }
 
+/** One server's operations, each opened for details. */
 export function ServerActivity({
   allocationId,
   operations,

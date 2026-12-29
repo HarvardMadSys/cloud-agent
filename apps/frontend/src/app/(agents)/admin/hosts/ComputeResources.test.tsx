@@ -677,7 +677,12 @@ describe('resource management', () => {
       new Error('The policy was updated by another administrator.'),
     );
     render(
-      <ComputeResourcePanel allocation={allocation()} onSaved={vi.fn()} onOperation={vi.fn()} />,
+      <ComputeResourcePanel
+        section="lease"
+        allocation={allocation()}
+        onSaved={vi.fn()}
+        onOperation={vi.fn()}
+      />,
     );
     fireEvent.change(screen.getByLabelText('Renewal reason'), {
       target: { value: 'Preserve evaluation' },
@@ -709,16 +714,18 @@ describe('resource management', () => {
       ],
     });
     render(
-      <ComputeResourcePanel allocation={allocation()} onSaved={vi.fn()} onOperation={vi.fn()} />,
+      <ComputeResourcePanel
+        section="retire"
+        allocation={allocation()}
+        onSaved={vi.fn()}
+        onOperation={vi.fn()}
+      />,
     );
-    fireEvent.click(screen.getByText('Release cloud resource'));
-    fireEvent.click(screen.getByRole('button', { name: 'Preview retirement impact' }));
-    expect(
-      await screen.findByText('1 running attempt · 2 retained sandbox groups'),
-    ).toBeInTheDocument();
-    const start = screen.getByRole('button', { name: 'Start retirement for entire resource' });
-    expect(start).toBeDisabled();
-    expect(start).toHaveClass('ui-button-danger'); // Releasing ends the machines: red.
+    fireEvent.click(screen.getByRole('button', { name: 'Preview the release' }));
+    expect(await screen.findByText('1 node · 1 running turn · 2 sandboxes')).toBeInTheDocument();
+    const release = screen.getByRole('button', { name: 'Release server' });
+    expect(release).toBeDisabled();
+    expect(release).toHaveClass('ui-button-danger'); // Releasing ends the machines: red.
     expect(api.retireComputeAllocation).not.toHaveBeenCalled();
   });
 
@@ -727,7 +734,14 @@ describe('resource management', () => {
     vi.mocked(api.setComputePolicy).mockResolvedValue({
       allocation: { ...observed, management_mode: 'manage', revision: 3 },
     });
-    render(<ComputeResourcePanel allocation={observed} onSaved={vi.fn()} onOperation={vi.fn()} />);
+    render(
+      <ComputeResourcePanel
+        section="lease"
+        allocation={observed}
+        onSaved={vi.fn()}
+        onOperation={vi.fn()}
+      />,
+    );
     fireEvent.click(screen.getByRole('checkbox', { name: /I authorize lifecycle management/ }));
     fireEvent.click(screen.getByRole('button', { name: 'Save renewal policy' }));
     await waitFor(() =>
@@ -741,9 +755,16 @@ describe('resource management', () => {
     vi.mocked(api.setComputePolicy).mockImplementation(async (_id, policy) => ({
       allocation: { ...resource, policy, revision: 3 },
     }));
-    render(<ComputeResourcePanel allocation={resource} onSaved={vi.fn()} onOperation={vi.fn()} />);
+    render(
+      <ComputeResourcePanel
+        section="lease"
+        allocation={resource}
+        onSaved={vi.fn()}
+        onOperation={vi.fn()}
+      />,
+    );
     fireEvent.click(screen.getByLabelText('Request renewal automatically'));
-    fireEvent.click(screen.getByRole('checkbox', { name: /Move to a new node when renewal/ }));
+    fireEvent.click(screen.getByRole('checkbox', { name: /Replace the server when renewal/ }));
     fireEvent.change(screen.getByLabelText('Node types to use, newest first'), {
       target: { value: 'r6615, c6620  d6515' },
     });
@@ -780,13 +801,20 @@ describe('resource management', () => {
     vi.mocked(api.setComputePolicy).mockImplementation(async (_id, policy) => ({
       allocation: { ...resource, policy, revision: 3 },
     }));
-    render(<ComputeResourcePanel allocation={resource} onSaved={vi.fn()} onOperation={vi.fn()} />);
+    render(
+      <ComputeResourcePanel
+        section="lease"
+        allocation={resource}
+        onSaved={vi.fn()}
+        onOperation={vi.fn()}
+      />,
+    );
     fireEvent.click(screen.getByLabelText('Request renewal automatically'));
     expect(
-      screen.getByRole('checkbox', { name: /Move to a new node when renewal/ }),
+      screen.getByRole('checkbox', { name: /Replace the server when renewal/ }),
     ).not.toBeChecked();
     expect(
-      screen.getByRole('checkbox', { name: /Move to a new node when renewal/ }),
+      screen.getByRole('checkbox', { name: /Replace the server when renewal/ }),
     ).toBeDisabled();
     fireEvent.click(screen.getByRole('button', { name: 'Save renewal policy' }));
     await waitFor(() =>
@@ -808,12 +836,13 @@ describe('resource management', () => {
     const onOperation = vi.fn();
     render(
       <ComputeResourcePanel
+        section="lease"
         allocation={allocation({ allowed_actions: ['rotate'] })}
         onSaved={vi.fn()}
         onOperation={onOperation}
       />,
     );
-    fireEvent.click(screen.getByText('Replace node now'));
+    fireEvent.click(screen.getByText('Replace server'));
     fireEvent.click(screen.getByRole('button', { name: 'Start replacement' }));
     await waitFor(() => expect(onOperation).toHaveBeenCalled());
     const request = vi.mocked(api.rotateComputeAllocation).mock.calls[0][1];
@@ -827,6 +856,7 @@ describe('resource management', () => {
   it('shows the replacement status and suppresses unsupported actions', () => {
     render(
       <ComputeResourcePanel
+        section="lease"
         allocation={allocation({
           allowed_actions: [],
           rotation: {

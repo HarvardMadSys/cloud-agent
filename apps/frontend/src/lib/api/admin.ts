@@ -80,6 +80,11 @@ export async function forgetAgentRunnerHost(host: string): Promise<AgentRunnerHo
   return requestJson(hostPath(host), { method: 'DELETE' });
 }
 
+/** The host takes no new turns; the ones it runs finish. */
+export async function drainAgentRunnerHost(host: string): Promise<AgentRunnerHostPool> {
+  return requestJson(hostPath(host, '/drain'), { method: 'POST' });
+}
+
 /** Also cancels a pending removal. */
 export async function undrainAgentRunnerHost(host: string): Promise<AgentRunnerHostPool> {
   return requestJson(hostPath(host, '/undrain'), { method: 'POST' });

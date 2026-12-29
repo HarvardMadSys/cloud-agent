@@ -165,6 +165,22 @@ export function curveSource(
   );
 }
 
+/** The hosts new sandboxes can be sent to. */
+export function placementHosts(
+  hosts: AgentRunnerHost[],
+  inventory: ComputeServerSnapshot | null,
+  profile: string,
+): AgentRunnerHost[] {
+  return hosts.filter(
+    (host) =>
+      inventory?.hosts.find((resource) => resource.host === host.host)?.allows_new_groups !==
+        false &&
+      host.enrolled &&
+      host.status === 'online' &&
+      (profile === 'trusted-v1' || host.sandbox_runtime === 'io.containerd.kata.v2'),
+  );
+}
+
 /** The placement shown while the chosen server cannot take new sandboxes. */
 export const UNAVAILABLE_PLACEMENT = {
   value: '__unavailable__',

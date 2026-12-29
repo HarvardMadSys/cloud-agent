@@ -44,7 +44,14 @@ function renderPanel(resource: ComputeAllocation) {
   vi.mocked(setComputePolicy).mockImplementation(async (_id, policy) => ({
     allocation: { ...resource, policy, revision: 3 },
   }));
-  render(<ComputeResourcePanel allocation={resource} onSaved={vi.fn()} onOperation={vi.fn()} />);
+  render(
+    <ComputeResourcePanel
+      section="lease"
+      allocation={resource}
+      onSaved={vi.fn()}
+      onOperation={vi.fn()}
+    />,
+  );
   return screen.getByRole('group', { name: TIMING });
 }
 
@@ -116,7 +123,7 @@ describe('renewal timing fields', () => {
     );
     expect(moveOut).toHaveValue(120);
     fireEvent.click(screen.getByLabelText('Request renewal automatically'));
-    fireEvent.click(screen.getByRole('checkbox', { name: /Move to a new node when renewal/ }));
+    fireEvent.click(screen.getByRole('checkbox', { name: /Replace the server when renewal/ }));
     expect(
       within(group).queryByLabelText(
         'Move sandboxes to other servers before expiry (minutes, 0 = never)',
@@ -164,11 +171,21 @@ describe('renewal timing fields', () => {
 });
 
 describe('provider check interval', () => {
+  const renderDetails = (seconds: number) =>
+    render(
+      <ComputeResourcePanel
+        section="details"
+        allocation={{ ...allocation(), check_interval_seconds: seconds }}
+        onSaved={vi.fn()}
+        onOperation={vi.fn()}
+      />,
+    );
+
   it('names the interval in whole units, hourly while the account is rejected', () => {
-    renderPanel({ ...allocation(), check_interval_seconds: 3600 });
+    renderDetails(3600);
     expect(openAbout('Resource')).toHaveTextContent('Read from the provider about every hour.');
     cleanup();
-    renderPanel({ ...allocation(), check_interval_seconds: 120 });
+    renderDetails(120);
     expect(openAbout('Resource')).toHaveTextContent(
       'Read from the provider about every 2 minutes.',
     );

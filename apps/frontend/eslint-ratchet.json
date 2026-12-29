@@ -80,13 +80,6 @@
       "rules": { "complexity": ["error", 25] }
     },
     {
-      "files": [
-        "src/app/(agents)/admin/hosts/ComputeResources.tsx",
-        "src/app/(agents)/admin/servers/page.tsx"
-      ],
-      "rules": { "complexity": ["error", 26] }
-    },
-    {
       "files": ["src/components/features/agents/sidebar/ArchivedTasksView.tsx"],
       "rules": { "complexity": ["error", 27] }
     },
@@ -116,7 +109,10 @@
       "rules": { "complexity": ["error", 32] }
     },
     {
-      "files": ["src/app/(agents)/admin/hosts/AddComputeServer.tsx"],
+      "files": [
+        "src/app/(agents)/admin/hosts/AddComputeServer.tsx",
+        "src/app/(agents)/admin/hosts/ComputeResourcePanel.tsx"
+      ],
       "rules": { "complexity": ["error", 33] }
     },
     {
@@ -126,10 +122,6 @@
     {
       "files": ["src/components/features/agents/goal/GoalBar.tsx"],
       "rules": { "complexity": ["error", 36] }
-    },
-    {
-      "files": ["src/app/(agents)/admin/hosts/ComputeResourcePanel.tsx"],
-      "rules": { "complexity": ["error", 37] }
     },
     {
       "files": ["src/components/features/agents/workspace/WorkspaceFiles.tsx"],

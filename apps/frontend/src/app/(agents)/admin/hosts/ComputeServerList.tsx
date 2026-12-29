@@ -1,10 +1,10 @@
 'use client';
 
 import { StatusText } from '@/components/ui/StatusText';
+import Link from 'next/link';
 import { useState, type ReactNode } from 'react';
 
 import { Select } from '@/components/ui/Select';
-import { MoreIcon } from '@/components/ui/icons';
 import { SearchField } from '@/components/ui/SearchField';
 import type { ComputeAllocation, ComputeCatalog, ComputeServerSnapshot } from '@/lib/api/compute';
 import { useLiveClock } from '@/lib/liveClock';
@@ -15,6 +15,7 @@ import { TableScroll } from '@/components/ui/TableScroll';
 
 import { FILTER_ROW, Meter } from '../console';
 import { Outlined, TableOutline } from '../outlines';
+import { serverHref } from '../serverName';
 import { timeTitle } from '../shared';
 import { buttonClass, inputClass, remainingTime } from './compute-ui';
 import type { LoadCell, ServerLoad } from './serverLoad';
@@ -26,7 +27,6 @@ import {
   serverStatus,
   type ComputeServerGroup,
 } from './serverStatus';
-import { IconButton } from '@/components/ui/IconButton';
 
 export type { ComputeServerGroup } from './serverStatus';
 
@@ -90,6 +90,7 @@ function Lease({ lease }: { lease?: { expiresAt: string; nodes: number } }) {
 }
 
 function ServerRow({
+  id,
   name,
   source,
   status,
@@ -98,8 +99,9 @@ function ServerRow({
   load,
   lease,
   warning,
-  onManage,
 }: {
+  /** What the address of its page names it by. */
+  id: string;
   name: string;
   source: string;
   status: () => string;
@@ -108,29 +110,27 @@ function ServerRow({
   load: ServerLoad | null;
   lease?: { expiresAt: string; nodes: number };
   warning?: string;
-  onManage?: () => void;
 }) {
+  const href = serverHref(id);
   return (
     <tr aria-label={name} className={DATA_ROW}>
       <th scope="row" className={`${DATA_TD} font-normal`}>
         <div className="flex flex-wrap items-baseline gap-x-2 gap-y-0.5">
-          <button
-            type="button"
-            className="break-words text-left text-sm font-medium text-foreground underline-offset-2 hover:text-accent hover:underline disabled:cursor-default disabled:hover:no-underline disabled:hover:text-foreground"
-            disabled={!onManage}
-            onClick={onManage}
+          <Link
+            href={href}
+            className="ui-focus-ring break-words rounded-sm text-sm font-medium text-foreground underline-offset-2 hover:text-accent hover:underline"
           >
             {name}
-          </button>
+          </Link>
           <span className="text-xs text-secondary">{source}</span>
           {selected && <span className="text-xs font-medium text-accent">Current target</span>}
         </div>
         {warning && (
           <p className="mt-1 text-xs text-status-warning">
             {warning}{' '}
-            <button type="button" className="underline underline-offset-2" onClick={onManage}>
+            <Link href={href} className="ui-focus-ring rounded-sm underline underline-offset-2">
               Review
-            </button>
+            </Link>
           </p>
         )}
       </th>
@@ -153,13 +153,6 @@ function ServerRow({
       <td className={`${DATA_TD} ${NUMERIC}`}>
         <Lease lease={lease} />
       </td>
-      <td className={`${DATA_TD} w-px py-0 pr-0 text-right`}>
-        {onManage && (
-          <IconButton label={`Manage ${name}`} title="Server details" onClick={onManage}>
-            <MoreIcon size={20} />
-          </IconButton>
-        )}
-      </td>
     </tr>
   );
 }
@@ -175,7 +168,7 @@ function ServerTableHead() {
           Status
         </th>
         <th scope="col" className={`${DATA_TH} ${NUMERIC}`}>
-          Slots
+          Turns
         </th>
         <th scope="col" className={DATA_TH}>
           CPU
@@ -188,9 +181,6 @@ function ServerTableHead() {
         </th>
         <th scope="col" className={`${DATA_TH} ${NUMERIC}`}>
           Lease
-        </th>
-        <th scope="col" className={DATA_TH}>
-          <span className="sr-only">Details</span>
         </th>
       </tr>
     </thead>
@@ -258,12 +248,11 @@ function ServerListOutline() {
         columns={[
           { label: 'Server', bone: 'w-44' },
           { label: 'Status', bone: 'w-14' },
-          { label: 'Slots', bone: 'w-8', end: true },
+          { label: 'Turns', bone: 'w-8', end: true },
           { label: 'CPU', bone: 'w-20' },
           { label: 'Memory', bone: 'w-20' },
           { label: 'Sandboxes', bone: 'w-6', end: true },
           { label: 'Lease', bone: 'w-16', end: true },
-          { bone: 'w-5' },
         ]}
       />
     </div>
@@ -277,8 +266,6 @@ export default function ComputeServerList({
   inventory,
   catalog,
   activeHost,
-  onManage,
-  onManageHosts,
   serverGroups,
   placement,
   loadOf,
@@ -291,8 +278,6 @@ export default function ComputeServerList({
   inventory: ComputeServerSnapshot | null;
   catalog: ComputeCatalog | null;
   activeHost: string | null;
-  onManage: (id: string) => void;
-  onManageHosts?: (hosts: string[], name: string) => void;
   serverGroups?: ComputeServerGroup[];
   /** Where new sandboxes go, shown at the start of the row the filters end. */
   placement?: ReactNode;
@@ -380,6 +365,7 @@ export default function ComputeServerList({
                 return (
                   <ServerRow
                     key={allocation.id}
+                    id={allocation.id}
                     name={allocation.name}
                     source={allocation.provider_id === 'existing_ssh' ? 'SSH' : providerName}
                     status={() => serverStatus(allocation, hosts)}
@@ -396,25 +382,21 @@ export default function ComputeServerList({
                         : undefined
                     }
                     warning={terminal ? undefined : allocation.blocked_reasons[0]?.message}
-                    onManage={() => onManage(allocation.id)}
                   />
                 );
               })}
               {shownExisting.map((host) => {
                 const memberIds = host.members.map((member) => member.host);
-                const manage = onManageHosts
-                  ? () => onManageHosts(memberIds, host.name)
-                  : undefined;
                 return (
                   <ServerRow
                     key={host.host}
+                    id={host.host}
                     name={host.name}
                     source="Existing server"
                     status={() => existingServerStatus(host)}
                     selected={host.members.some((member) => member.host === activeHost)}
                     sandboxes={inventory ? host.retained_groups : null}
                     load={loadOf?.(memberIds) ?? null}
-                    onManage={manage}
                   />
                 );
               })}

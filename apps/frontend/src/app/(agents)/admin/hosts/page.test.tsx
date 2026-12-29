@@ -14,9 +14,12 @@ afterEach(() => {
 
 it.each([
   ['', '/admin/servers'],
-  ['?server=alloc%201&from=mail', '/admin/servers?server=alloc%201&from=mail'],
   ['?from=mail#capacity', '/admin/servers?from=mail#capacity'],
-])('sends the old address with %j to the Servers page', (rest, address) => {
+  ['?server=alloc%201', '/admin/servers/alloc%201'],
+  ['?server=alloc%201&from=mail#capacity', '/admin/servers/alloc%201?from=mail#capacity'],
+  ['?from=mail#server=alloc%201', '/admin/servers/alloc%201?from=mail'],
+  ['?server=', '/admin/servers?server='],
+])('sends the old address with %j to its new address', (rest, address) => {
   window.history.replaceState(null, '', `/admin/hosts${rest}`);
   render(<AdminHostsPage />);
   expect(replace).toHaveBeenCalledExactlyOnceWith(address);

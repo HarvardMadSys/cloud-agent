@@ -58,7 +58,6 @@ function status(allocation: ComputeAllocation) {
       }}
       catalog={null}
       activeHost={null}
-      onManage={vi.fn()}
     />,
   );
   return within(screen.getByRole('table', { name: 'Server inventory' }));
@@ -111,7 +110,6 @@ describe("a server's row", () => {
         }}
         catalog={null}
         activeHost="host-b"
-        onManage={vi.fn()}
         loadOf={loadOf}
       />,
     );
@@ -133,16 +131,7 @@ describe("a server's row", () => {
         stale: false,
       };
     });
-    expect(columns).toEqual([
-      'Server',
-      'Status',
-      'Slots',
-      'CPU',
-      'Memory',
-      'Sandboxes',
-      'Lease',
-      'Details',
-    ]);
+    expect(columns).toEqual(['Server', 'Status', 'Turns', 'CPU', 'Memory', 'Sandboxes', 'Lease']);
     expect(cells.getByRole('rowheader')).toHaveTextContent('node-b');
     expect(cells.getByRole('rowheader')).toHaveTextContent('cloudlab');
     expect(cells.getByRole('rowheader')).toHaveTextContent('Current target');
@@ -152,7 +141,10 @@ describe("a server's row", () => {
     expect(cells.getByRole('cell', { name: '18%' })).toBeInTheDocument();
     expect(cells.getByRole('cell', { name: '2' })).toBeInTheDocument();
     expect(cells.getByRole('cell', { name: '40m left' })).toBeInTheDocument();
-    expect(cells.getByRole('button', { name: 'Manage node-b' })).toBeInTheDocument();
+    expect(cells.getByRole('link', { name: 'node-b' })).toHaveAttribute(
+      'href',
+      `/admin/servers/${ready.id}`,
+    );
     expect(asked[0]).toContain('host-b');
   });
 

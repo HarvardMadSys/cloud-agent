@@ -113,7 +113,7 @@ export function Fact({
     );
   }
   return (
-    <div className={figure ? `${ROW} justify-between` : `${ROW} flex-wrap gap-y-0.5`}>
+    <div className={figure ? `${ROW} justify-between` : `${ROW} flex-wrap content-start gap-y-0.5`}>
       <dt title={tip} className={`text-secondary ${figure ? 'min-w-0' : 'w-40 shrink-0'}`}>
         {label}
       </dt>

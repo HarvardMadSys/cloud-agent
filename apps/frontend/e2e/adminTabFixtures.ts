@@ -281,13 +281,21 @@ export const ADMIN_TABS = [
   },
 ] as const;
 
-/** The pages of one account, team, session, turn and sandbox, in the same terms. */
+/** The pages of one account, team, session, turn, sandbox and server, in the same terms. */
 export const ADMIN_DETAILS = [
   { name: 'Account', path: `/admin/users/${account(0).id}`, answered: 'Connected credentials' },
   { name: 'Team', path: '/admin/users/teams/ateam_1', answered: LONG },
   { name: 'Session', path: '/admin/sessions/thread_1', answered: LONG },
   { name: 'Turn', path: '/admin/runs/ajob_1', answered: 'It exited with code 137' },
   { name: 'Sandbox', path: '/admin/sandboxes/sandbox-1', answered: LONG },
+  { name: 'Server', path: '/admin/servers/alloc-0', answered: 'exp-0' },
+  { name: 'Server settings', path: '/admin/servers/alloc-0/settings', answered: 'Turns at once' },
+  { name: 'Server lease', path: '/admin/servers/alloc-0/lease', answered: 'Save renewal policy' },
+  {
+    name: 'Server history',
+    path: '/admin/servers/alloc-0/history',
+    answered: 'Paused new work on runner-a',
+  },
 ];
 
 /**

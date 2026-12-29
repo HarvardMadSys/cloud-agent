@@ -4,6 +4,7 @@ import { useMemo } from 'react';
 import { serverNames, type ServerName } from '@/lib/api/serverNames';
 import { useAdminView } from './adminKept';
 import { computeServers } from './reads/servers';
+import { serverHref } from './serverName';
 import { useAdminRead } from './useAdminRead';
 
 const UNREAD = new Map<string, ServerName>();
@@ -14,10 +15,6 @@ const ignoreDenied = () => {};
 export function useServerNames(): Map<string, ServerName> {
   const { data } = useAdminRead(useAdminView(computeServers), 0, ignoreDenied);
   return useMemo(() => (data ? serverNames(data) : UNREAD), [data]);
-}
-
-export function serverHref(allocationId: string): string {
-  return `/admin/servers?server=${encodeURIComponent(allocationId)}`;
 }
 
 export function HostName({
@@ -31,7 +28,7 @@ export function HostName({
 }) {
   return (
     <Link
-      href={server ? serverHref(server.allocationId) : '/admin/servers'}
+      href={serverHref(server?.allocationId ?? host)}
       className={`block truncate hover:underline ${className}`}
       title={server ? `${server.name} · ${host}` : host}
     >

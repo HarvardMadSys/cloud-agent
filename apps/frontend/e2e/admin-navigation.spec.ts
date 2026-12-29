@@ -150,7 +150,7 @@ test('the sections are in named groups, and Servers keeps what its old address s
   page,
 }) => {
   await page.goto('/admin/hosts?server=gone&from=mail#capacity');
-  await expect(page).toHaveURL(/\/admin\/servers\?server=gone&from=mail#capacity$/);
+  await expect(page).toHaveURL(/\/admin\/servers\/gone\?from=mail#capacity$/);
   const servers = sections(page).getByRole('link', { name: 'Servers' });
   await expect(servers).toHaveAttribute('aria-current', 'page');
   await expect(

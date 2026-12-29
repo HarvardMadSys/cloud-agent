@@ -24,9 +24,7 @@ export { WARNING_TEXT } from '../console';
 export const inputClass = 'ui-input w-full disabled:cursor-not-allowed disabled:opacity-50';
 export const buttonClass = 'ui-button ui-button-secondary';
 export const primaryClass = 'ui-button ui-button-primary';
-/** Opens the confirmation of something that can't be undone. */
-export const dangerClass = 'ui-button ui-button-secondary text-status-error';
-/** Confirms it. */
+/** Confirms something that can't be undone. */
 export const confirmDangerClass = 'ui-button ui-button-danger';
 
 /**
