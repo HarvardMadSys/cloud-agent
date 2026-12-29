@@ -12,7 +12,13 @@ import { SortMark } from '@/components/ui/SortMark';
 import { FOLDS, type ListFold } from './listFolds';
 import { ROW_OPENER, useRowKeys, useRowWalk } from './listKeyboard';
 import { useListWords } from './listWords';
-import { openedRow, rememberRow, rowToReturnTo, useReturnToRow } from './openedRow';
+import {
+  rememberRow,
+  rowToReturnTo,
+  useOpenedRow,
+  useReturnToRow,
+  type OpenedRow,
+} from './openedRow';
 import { RowRoom, useRowSteps } from './rowSteps';
 
 export interface ListColumn<Row> {
@@ -230,6 +236,8 @@ interface TableProps<Row> {
   onWalk?: (key: string) => void;
   sort?: ListSort;
   ticks?: TickedRows<Row>;
+  /** For rows read page by page: how many pages there are after the first, and if more follow. */
+  pages?: { later: number; hasMore: boolean };
 }
 
 function Head<Row>({
@@ -278,6 +286,7 @@ function useRowSet<Row>(rows: Row[], rowKey: (row: Row) => string): number {
 }
 
 function Rows<Row>({
+  name,
   label,
   columns,
   rows,
@@ -286,16 +295,20 @@ function Rows<Row>({
   onWalk,
   sort,
   ticks,
+  pages,
+  opened,
   waiting,
 }: TableProps<Row> & {
+  name: string;
+  /** The row to return to. */
+  opened: OpenedRow | null;
   rows: Row[];
   /** Other rows are on their way. */
   waiting: boolean;
 }) {
   const words = useListWords();
   const table = useRef<HTMLTableElement>(null);
-  const [opened] = useState(openedRow);
-  const returned = rowToReturnTo(rows.map(rowKey), opened);
+  const returned = rowToReturnTo(rows.map(rowKey), opened, !pages?.hasMore);
   const drawn = useRowSteps(rows.length, useRowSet(rows, rowKey), returned);
   useReturnToRow(table, opened, returned);
   useRowKeys(table);
@@ -309,7 +322,10 @@ function Rows<Row>({
     >
       <Head columns={columns} rows={rows} rowKey={rowKey} sort={sort} ticks={ticks} />
       {/* The row's name is the control; a press on the row beside it does the same. */}
-      <tbody onClickCapture={rememberRow} onClick={openRow}>
+      <tbody
+        onClickCapture={(event) => rememberRow(event, { list: name, later: pages?.later ?? 0 })}
+        onClick={openRow}
+      >
         {rows.map((row, at) => {
           const key = rowKey(row);
           return (
@@ -400,6 +416,7 @@ export function ListTable<Row>({
   ...table
 }: ListTableProps<Row>) {
   const words = useListWords();
+  const opened = useOpenedRow(name);
   const [last, setLast] = useState(rows);
   if (rows && rows !== last) setLast(rows);
   const waiting = rows === null && loading && Boolean(last?.length);
@@ -413,7 +430,7 @@ export function ListTable<Row>({
             {words.loading(what)}
           </p>
         ) : null}
-        <Rows {...table} rows={shown} waiting={waiting} />
+        <Rows {...table} {...{ name, opened, waiting }} rows={shown} />
       </>
     );
   else if (shown) body = <NoRows {...{ what, filtered, onClearFilters, empty }} />;

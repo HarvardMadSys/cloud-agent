@@ -91,12 +91,16 @@ interface ListProps {
   onDenied: () => void;
 }
 
+/** The `name` of either list. */
+const listName = (what: 'tasks' | 'turns') => `admin:activity:${what}`;
+
 /** Each task with a matching turn, the one with the newest first. */
 function TaskList({ view, select, onDenied }: ListProps) {
   const { error } = view;
   const { days, filters } = rowsOf(view);
   const [refreshKey, setRefreshKey] = useState(0);
   const list = useCursorPages({
+    name: listName('tasks'),
     first: useAdminView(sessions, days, filters),
     refreshKey,
     unreadable: error,
@@ -138,6 +142,7 @@ function TurnList({ view, select, onDenied }: ListProps) {
   const { days, filters } = rowsOf(view);
   const [refreshKey, setRefreshKey] = useState(0);
   const list = useCursorPages({
+    name: listName('turns'),
     first: useAdminView(turns, days, filters),
     refreshKey,
     unreadable: error,
@@ -245,7 +250,8 @@ function Listing<Row>({
           refreshing={list.reading}
         />
         <ListTable
-          name={`admin:activity:${what}`}
+          name={listName(what)}
+          pages={list}
           label={what === 'tasks' ? 'Tasks' : 'Turns'}
           what={what}
           columns={columns}

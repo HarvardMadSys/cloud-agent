@@ -93,6 +93,7 @@ function ConversationDetails({ threadId, query }: { threadId: string; query: str
   const [denied, setDenied] = useState(false);
   const onDenied = useCallback(() => setDenied(true), []);
   const list = useCursorPages({
+    name: 'admin:task:turns',
     first: useAdminView(session, threadId, linked.filters ?? {}),
     unreadable: linked.error,
     next: (cursor, _last, signal) =>
@@ -144,6 +145,7 @@ function ConversationDetails({ threadId, query }: { threadId: string; query: str
             <ListArea>
               <ListTable
                 name="admin:task:turns"
+                pages={list}
                 label="Turns"
                 what="turns"
                 columns={columns}
