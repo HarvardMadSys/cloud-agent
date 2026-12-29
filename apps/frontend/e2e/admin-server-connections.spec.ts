@@ -125,3 +125,28 @@ test('Add server says what is needed first, and is as wide as a phone', async ({
     .evaluate((main) => main.scrollWidth - main.clientWidth);
   expect(beyond, 'how far the page scrolls sideways').toBe(0);
 });
+
+test.describe('under a finger', () => {
+  test.use({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true });
+
+  for (const name of ['cloud-accounts', 'ssh-keys'])
+    test(`a name of ${name} takes a press over 44 px`, async ({ page }) => {
+      const reads = await open(page, name);
+      for (const read of [...PAGES[name].reads, 'settings', 'queue'] as Read[])
+        await reads.answer(read);
+      await expect(page.getByText(PAGES[name].row, { exact: true })).toBeVisible();
+      // The line under a name lies in its reach, and must not take the press.
+      const reached = await page.locator('[data-row-opener]').evaluateAll((names) =>
+        names.map((control) => {
+          control.scrollIntoView({ block: 'center' });
+          const { x, y, width, height } = control.getBoundingClientRect();
+          let rows = 0;
+          for (let at = Math.ceil(y); at < y + height; at += 1)
+            if (control.contains(document.elementFromPoint(x + width / 2, at))) rows += 1;
+          return rows;
+        }),
+      );
+      expect(reached).toHaveLength(4);
+      expect(Math.min(...reached)).toBeGreaterThanOrEqual(44);
+    });
+});
