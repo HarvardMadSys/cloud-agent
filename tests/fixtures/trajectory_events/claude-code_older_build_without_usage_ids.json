@@ -8,9 +8,9 @@
   ],
   "spans": [
     {"no": 0, "kind": "attempt", "state": "open"},
-    {"no": 1, "kind": "answer", "state": "done", "started_at": "2026-12-29T12:00:00+00:00", "facts": {"input_tokens": 10, "output_tokens": 1}},
+    {"no": 1, "kind": "answer", "state": "done", "started_at": "2026-12-29T12:00:00+00:00", "facts": {"input_tokens": 10, "output_tokens": 1, "prompt_tokens": 10}},
     {"no": 2, "kind": "tool", "name": "Bash", "parent": 1, "state": "done", "started_at": "2026-12-29T12:00:00+00:00", "duration_ms": 2000, "facts": {"call_id": "a"}, "output": "/workspace"},
-    {"no": 3, "kind": "answer", "state": "open", "facts": {"input_tokens": 20, "output_tokens": 30}},
+    {"no": 3, "kind": "answer", "state": "open", "facts": {"input_tokens": 20, "output_tokens": 30, "prompt_tokens": 20}},
     {"no": 4, "kind": "text", "parent": 3, "state": "done", "output": "It is /workspace."}
   ]
 }

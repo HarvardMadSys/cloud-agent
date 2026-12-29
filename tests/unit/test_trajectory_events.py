@@ -385,7 +385,12 @@ def test_the_attempts_own_count_says_which_answers_it_covers() -> None:
         ],
     }
     attempt, *spans = spans_of(turn)
-    assert attempt["facts"] == {"input_tokens": 18, "output_tokens": 2, "counted_through": 3}
+    assert attempt["facts"] == {
+        "input_tokens": 18,
+        "output_tokens": 2,
+        "prompt_tokens": 18,
+        "counted_through": 3,
+    }
     assert [span["no"] for span in _of("answer", spans)] == [1, 3, 5]
     # So nothing is counted twice, whichever spans are summed.
     assert not any("facts" in span for span in _of("event", spans))
@@ -409,7 +414,11 @@ def test_a_request_has_the_id_of_its_answer_and_is_not_the_answer() -> None:
     ("runtime", "usage", "prompt"),
     [
         ("claude-code", {"input_tokens": 5, "cache_read_tokens": 90, "cache_write_tokens": 3}, 98),
-        ("claude-code", {"input_tokens": 5, "cache_read_tokens": 90}, None),
+        # A provider without a cache says nothing of one.
+        ("claude-code", {"input_tokens": 5, "output_tokens": 2}, 5),
+        ("claude-code", {"cache_read_tokens": 90, "cache_write_tokens": 3}, None),
+        # What pi says of an answer that was cut.
+        ("pi", {"input_tokens": 0, "cache_read_tokens": 0, "cache_write_tokens": 0}, None),
         ("codex", {"input_tokens": 95, "cache_read_tokens": 90}, 95),
         ("muse", {"input_tokens": 95, "cache_read_tokens": 90}, None),
     ],
