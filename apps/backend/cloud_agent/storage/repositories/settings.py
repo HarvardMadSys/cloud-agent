@@ -7,6 +7,7 @@ from typing import TYPE_CHECKING, Any, override
 
 from cloud_agent import settings
 from cloud_agent.ports.settings import SettingsRepository
+from cloud_agent.storage._sql.admin_audit import insert_audit_row
 
 if TYPE_CHECKING:
     from collections.abc import Mapping
@@ -62,8 +63,13 @@ class PostgresSettingsRepository(SettingsRepository):
 
     @override
     async def update_settings(
-        self, changes: Mapping[str, Any], *, expected_revision: int | None = None
-    ) -> tuple[int, dict[str, Any], dict[str, Any]]:
+        self,
+        changes: Mapping[str, Any],
+        *,
+        actor_id: str,
+        admin_ip: str,
+        expected_revision: int | None = None,
+    ) -> tuple[int, dict[str, Any]]:
         async with self._pool.acquire() as conn, conn.transaction():
             row = await conn.fetchrow(
                 'SELECT revision, "values" FROM agent_settings WHERE id = TRUE FOR UPDATE'
@@ -76,7 +82,7 @@ class PostgresSettingsRepository(SettingsRepository):
             values = {**previous, **changes}
             settings.validate_settings_update(previous, values)
             if values == previous:
-                return revision, values, previous
+                return revision, values
             updated = await conn.fetchrow(
                 """
                 UPDATE agent_settings
@@ -87,4 +93,14 @@ class PostgresSettingsRepository(SettingsRepository):
                 json.dumps(values),
             )
             revision, values = _snapshot(updated)
-        return revision, values, previous
+            await insert_audit_row(
+                conn,
+                action="agent.settings.update",
+                actor_id=actor_id,
+                admin_ip=admin_ip,
+                details={
+                    "revision": revision,
+                    "changes": settings.recorded_changes(previous, values),
+                },
+            )
+        return revision, values

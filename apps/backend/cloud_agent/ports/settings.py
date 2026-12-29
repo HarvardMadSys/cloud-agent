@@ -20,9 +20,17 @@ class SettingsRepository(Protocol):
         ...
 
     async def update_settings(
-        self, changes: Mapping[str, Any], *, expected_revision: int | None = None
-    ) -> tuple[int, dict[str, Any], dict[str, Any]]:
-        """Atomically merge encoded changes and return revision, current and previous values.
+        self,
+        changes: Mapping[str, Any],
+        *,
+        actor_id: str,
+        admin_ip: str,
+        expected_revision: int | None = None,
+    ) -> tuple[int, dict[str, Any]]:
+        """Merge encoded changes and record them, in one transaction; the revision and values.
+
+        The record says who changed what (``agent.settings.update``). An update
+        that changes nothing keeps the revision and records nothing.
 
         With ``expected_revision``, raise ``SettingsRevisionConflict`` unless
         the stored settings are still at that revision. The check holds the row

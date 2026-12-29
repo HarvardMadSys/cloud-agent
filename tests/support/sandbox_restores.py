@@ -19,6 +19,7 @@ from tests.support.agent_jobs import (
     create_job as _create_job,
     shared_claim_attestation as _shared_claim_attestation,
 )
+from tests.support.audit import BY_ADMIN
 
 from cloud_agent_shared.sandbox_archive_keys import checkpoint_object_key
 from cloud_agent_shared.shared_protocol import SHARED_SANDBOX_CAPABILITY
@@ -49,7 +50,7 @@ ROW_NOT_SHARED_LIVE = [c for c in ARCHIVE_HOST if c != SHARED_SANDBOX_CAPABILITY
 
 async def enable_archives(store: Storage) -> None:
     configured = await store.host_pool.set_sandbox_archive_settings(
-        expected_revision=0, settings=_ARCHIVES
+        expected_revision=0, settings=_ARCHIVES, **BY_ADMIN
     )
     assert configured is not None and configured["revision"] == 1
 

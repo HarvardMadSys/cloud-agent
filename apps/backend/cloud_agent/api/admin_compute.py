@@ -114,8 +114,9 @@ def get_compute_commands(request: Request) -> ComputeCommands:
 
 async def _audit(request: Request, actor: str, action: str, **identifiers: str) -> None:
     # Never audit request bodies, provider parameters, secret material or user supplied
-    # connection names. Only changes are audited: the Servers page polls the reads every 30
-    # seconds.
+    # connection names. The saved forms (defaults, SSH key, autoscaling) are recorded by the
+    # repository that saves them, field by field. Only changes are audited: the Servers page polls
+    # the reads every 30 seconds.
     await log_admin_action(
         app_storage(request),
         get_client_ip(request),
@@ -257,9 +258,7 @@ async def set_sign_in_key(
     commands: ComputeCommands = Depends(get_compute_commands),
 ) -> dict[str, Any]:
     """Name the saved SSH key every server and Server setup's machine sign in with."""
-    result = await commands.set_sign_in_key(payload)
-    await _audit(request, actor, "ssh_key.set", connection_id=payload.ssh_connection_id)
-    return result
+    return await commands.set_sign_in_key(payload, actor_id=actor, admin_ip=get_client_ip(request))
 
 
 @router.get("/compute-defaults/cloudlab", **_answers(CloudLabDefaultsResponse))
@@ -279,8 +278,9 @@ async def set_cloudlab_defaults(
     commands: ComputeCommands = Depends(get_compute_commands),
 ) -> dict[str, Any]:
     """Replace non-secret defaults for new CloudLab servers."""
-    defaults = await commands.set_provider_defaults("cloudlab", payload)
-    await _audit(request, actor, "cloudlab_defaults.set")
+    defaults = await commands.set_provider_defaults(
+        "cloudlab", payload, actor_id=actor, admin_ip=get_client_ip(request)
+    )
     return {"defaults": defaults}
 
 
@@ -301,8 +301,9 @@ async def set_chameleon_defaults(
     commands: ComputeCommands = Depends(get_compute_commands),
 ) -> dict[str, Any]:
     """Replace non-secret defaults for new Chameleon servers and auto-scaling policies."""
-    defaults = await commands.set_provider_defaults("chameleon", payload)
-    await _audit(request, actor, "chameleon_defaults.set")
+    defaults = await commands.set_provider_defaults(
+        "chameleon", payload, actor_id=actor, admin_ip=get_client_ip(request)
+    )
     return {"defaults": defaults}
 
 
@@ -330,9 +331,9 @@ async def set_cloudlab_autoscaling(
     commands: ComputeCommands = Depends(get_compute_commands),
 ) -> dict[str, Any]:
     """Compare and replace the singleton autoscaling policy."""
-    result = await commands.set_cloudlab_autoscaling(payload, actor=actor)
-    await _audit(request, actor, "cloudlab_autoscaling.set")
-    return result
+    return await commands.set_cloudlab_autoscaling(
+        payload, actor_id=actor, admin_ip=get_client_ip(request)
+    )
 
 
 @router.get("/compute-connections", **_answers(ComputeConnectionList))

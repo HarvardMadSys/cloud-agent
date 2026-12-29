@@ -17,6 +17,7 @@ from typing import TYPE_CHECKING, Any
 from cloud_agent.accounts.settings_registry import ACCOUNT_SETTINGS
 from cloud_agent.crypto.credential_cipher import CredentialCipher, CredentialCipherError
 from cloud_agent.crypto.domain_cipher import settings_root_key
+from cloud_agent.domain.audited_changes import audited_changes
 from cloud_agent.domain.loop_passes import pass_recorder
 from cloud_agent.domain.model_sign_in import MODEL_SIGN_IN_SETTINGS
 from cloud_agent.domain.sign_in_provider import SIGN_IN_PROVIDER_SETTINGS
@@ -921,6 +922,18 @@ def validate_settings_update(previous: Mapping[str, Any], encoded: Mapping[str, 
             )
     for setting in SETTINGS:
         _refuse_moving_secret(setting, before, after, changed)
+
+
+def recorded_changes(
+    previous: Mapping[str, Any], encoded: Mapping[str, Any]
+) -> dict[str, dict[str, Any]]:
+    """What the audit record says of an update; a setting nobody saved reads as its default."""
+    return audited_changes(
+        previous,
+        encoded,
+        unset={setting.key: setting.default for setting in SETTINGS if not setting.secret},
+        secrets={setting.key for setting in SETTINGS if setting.secret},
+    )
 
 
 def _refuse_moving_secret(
