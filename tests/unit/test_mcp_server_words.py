@@ -40,7 +40,7 @@ async def _open(
         config=replace(_CONNECTION.config, url=f"https://127.0.0.1:9{path}"),
         auth=AuthProfile(kind=AuthKind.STATIC, header=HeaderAuth("Authorization", scheme)),
     )
-    built = McpHost(policy=EgressPolicy(allow_private=True))
+    built = McpHost(policy=lambda: EgressPolicy(allow_private=True))
     return built, await built.open(connection, secret=secret, key=_KEY)
 
 
