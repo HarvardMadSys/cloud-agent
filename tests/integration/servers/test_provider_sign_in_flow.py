@@ -29,6 +29,7 @@ from httpx import ASGITransport, AsyncClient
 from tests.support.local_accounts import (
     LOCAL_SECRET,
     PASSWORD,
+    act,
     make_account,
 )
 from tests.support.services import use_services
@@ -36,6 +37,7 @@ from tests.support.services import use_services
 from cloud_agent import settings
 from cloud_agent.accounts import config
 from cloud_agent.application import model_sign_in, sign_in_provider as flow
+from cloud_agent.storage._sql.local_erasure import has_work
 from cloud_agent.storage.assembly import Storage
 
 pytestmark = [pytest.mark.dbtest, pytest.mark.asyncio]
@@ -545,3 +547,81 @@ async def test_a_provider_only_account_deletes_itself_by_its_id_and_stays_delete
         again = await _continue_with(http, provider, "gateway-user-10")
         assert again.json()["detail"]["error"]["type"] == "account_deleted"
     assert await _rows(pool, "SELECT count(*) AS n FROM agent_local_accounts") == [{"n": 1}]
+
+
+async def test_an_owner_who_continued_first_deletes_that_account_and_links_the_real_one(
+    env, provider
+):
+    account_id = await make_account(env.state.storage, "eve@example.org", admission="approved")
+    async with _browser(env) as http:
+        extra = (await _continue_with(http, provider, "gateway-eve")).json()["session"]["id"]
+        gone = await http.post("/v1/auth/account/delete", json={"confirm": extra})
+        assert gone.status_code == 200, gone.text
+        await http.post(
+            "/v1/auth/login", json={"identifier": "eve@example.org", "password": PASSWORD}
+        )
+        started = await http.post("/v1/auth/provider/link", json={"password": PASSWORD})
+        linked = await _finish(
+            http, *provider.authorize(started.json()["authorization_url"], "gateway-eve")
+        )
+        assert linked.status_code == 200, linked.text
+    async with _browser(env) as http:
+        returning = await _continue_with(http, provider, "gateway-eve")
+        assert returning.json()["session"]["id"] == account_id
+
+
+async def test_the_refusal_of_a_closed_account_s_link_names_who_can_help(env, provider):
+    await make_account(env.state.storage, "eve@example.org")
+    async with _browser(env) as http:
+        extra = (await _continue_with(http, provider, "gateway-eve")).json()["session"]["id"]
+        await act(env.state.storage, extra, "delete")
+        await http.post(
+            "/v1/auth/login", json={"identifier": "eve@example.org", "password": PASSWORD}
+        )
+        started = await http.post("/v1/auth/provider/link", json={"password": PASSWORD})
+        refused = await _finish(
+            http, *provider.authorize(started.json()["authorization_url"], "gateway-eve")
+        )
+    assert refused.status_code == 409
+    error = refused.json()["detail"]["error"]
+    assert error["type"] == "provider_identity_out_of_use"
+    assert "An administrator can restore it, or erase it" in error["message"]
+
+
+#: What the web app reads when a new account opens New task, Usage and each settings page.
+_READ_BY_THE_PAGES = (
+    "/v1/agent/config",
+    "/v1/agent/conversations",
+    "/v1/agent/conversations/read-receipts",
+    "/v1/agent/environment-globals",
+    "/v1/agent/environments",
+    "/v1/agent/insights",
+    "/v1/agent/integrations",
+    "/v1/agent/mcp/connections",
+    "/v1/agent/memories",
+    "/v1/agent/memories/projects",
+    "/v1/agent/model-connections",
+    "/v1/agent/model-connections/kept-models",
+    "/v1/agent/profile",
+    "/v1/agent/projects",
+    "/v1/agent/sessions",
+    "/v1/agent/skills",
+    "/v1/agent/ssh-servers",
+    "/v1/agent/subscription-logins",
+    "/v1/agent/team-join-requests",
+    "/v1/agent/teams",
+    "/v1/auth/account",
+    "/v1/session/me",
+)
+
+
+async def test_looking_around_leaves_a_new_account_without_work(env, pool, provider):
+    """Or the extra account of someone who only looked could not give its link up."""
+    _configure(**{"sign_in_provider.approve_new_accounts": True})
+    async with _browser(env) as http:
+        created = (await _continue_with(http, provider, "gateway-eve")).json()["session"]
+        assert created["agent_access"]["allowed"] is True
+        answers = {path: (await http.get(path)).status_code for path in _READ_BY_THE_PAGES}
+    assert set(answers.values()) == {200}, answers
+    async with pool.acquire() as conn:
+        assert not await has_work(conn, created["id"])
