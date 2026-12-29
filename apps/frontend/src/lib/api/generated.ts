@@ -353,7 +353,7 @@ export interface ApiSchemas {
     /** Empty when turns are starting; otherwise `execution_unconfigured`, `queued_without_host`, `queue_not_starting`, `queued_for_server_update`, `queued_without_storage`, `sandbox_restore_failing`, `queued_for_removed_host` or `queue_health_unavailable` (the queue could not be read). */
     alarm: string;
     checked_at: string;
-    /** `queued` (turns waiting past the alert age), `unavailable` (of those, turns no serving host may take), `storage_low` (turns that only hosts short of storage or memory could take), `update_outstanding` (turns that wait for a server that takes none until it is updated), `restore_failing` (sandboxes with a waiting turn that several restores have failed), `host_removed` (turns that can only run on a server that was removed, in none of the counts before), `running`, and when the host and worker signing key is empty `control_signing_key_missing` and `control_signing_key_in_environment`. */
+    /** `queued` (turns waiting past the alert age), `unavailable` (of those, turns no serving host may take), `storage_low` (turns that only hosts short of storage or memory could take), `update_outstanding` (turns that wait for a server that takes none until it is updated), `restore_failing` (sandboxes with a waiting turn that several restores have failed), `host_removed` (turns that can only run on a server that was removed, in none of the counts before), `running`, and when the server signing key is empty `control_signing_key_missing` and `control_signing_key_in_environment`. */
     queue: Record<string, number>;
     /** The removed servers that the turns of `host_removed` wait for, by name. Empty while that count is 0, and when the names could not be read. */
     removed_servers: string[];
@@ -3786,6 +3786,8 @@ export interface ApiSchemas {
     description: string;
     /** The host environment variable a host's first complete heartbeat imports. */
     env: string;
+    /** The name the admin pages showed before, a search word. */
+    former_label?: string | null;
     /** The guide section that explains the setting, as page.md#section. */
     guide: string;
     key: string;
@@ -5497,6 +5499,8 @@ export interface ApiSchemas {
     description?: string | null;
     /** The settings that are stored and saved together with it. */
     document: 'application' | 'servers';
+    /** The name the admin pages showed before, a search word. */
+    former_label?: string | null;
     /** The guide section that explains the setting, as page.md#section. */
     guide?: string | null;
     /** Unique in its document. */

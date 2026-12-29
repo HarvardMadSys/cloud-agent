@@ -49,7 +49,7 @@ describe('GitHubAppSetupCard', () => {
             github_app_id: '4436561',
             github_app_install_url: 'https://github.com/apps/example/installations/new',
           },
-          ['GitHub App private key'],
+          ['Private key'],
         )}
       />,
     );
@@ -59,7 +59,7 @@ describe('GitHubAppSetupCard', () => {
       'href',
       'https://github.com/apps/example/installations/new',
     );
-    expect(screen.getByText('Still missing: GitHub App private key.')).toBeInTheDocument();
+    expect(screen.getByText('Still missing: Private key.')).toBeInTheDocument();
     expect(screen.getByRole('link', { name: 'Replace the GitHub App' })).toBeInTheDocument();
   });
 

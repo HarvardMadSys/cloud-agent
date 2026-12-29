@@ -159,6 +159,7 @@ const ANSWERS: Record<string, unknown> = {
   '/admin/agent/overview/security-checks': answerTo('security', 'many'),
   '/admin/agent/servers': answerTo('servers', 'many'),
   '/admin/agent/runner-hosts': answerTo('hosts', 'many'),
+  '/admin/agent/runner-hosts/compute-000/capacity-history': answerTo('capacityHistory', 'many'),
   '/admin/agent/compute-providers': answerTo('providers', 'many'),
   '/admin/agent/compute-connections': answerTo('connections', 'many'),
   '/admin/agent/compute-operations': answerTo('operations', 'many'),

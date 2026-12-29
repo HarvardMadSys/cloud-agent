@@ -190,6 +190,9 @@ class HostSettingDefinition(BaseModel):
         ..., description="The host environment variable a host's first complete heartbeat imports."
     )
     label: str
+    former_label: str | None = Field(
+        None, description="The name the admin pages showed before, a search word."
+    )
     description: str
     guide: str = Field(
         ..., description="The guide section that explains the setting, as page.md#section."
@@ -208,6 +211,7 @@ def host_setting_definitions() -> list[HostSettingDefinition]:
             key=setting.key,
             env=setting.env,
             label=setting.label,
+            former_label=setting.former_label or None,
             description=setting.description,
             guide=setting.guide,
             unit=setting.unit,

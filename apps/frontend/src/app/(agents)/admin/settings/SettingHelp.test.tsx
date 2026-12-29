@@ -23,14 +23,14 @@ describe('SettingAbout', () => {
   const guide = 'deployment-reliability.md#detection-after-deployment';
 
   it('opens the explanation with the guide, which leads to a new tab', () => {
-    render(<SettingAbout name="Alert webhook URL" text="Where alerts are posted." guide={guide} />);
+    render(<SettingAbout name="Webhook" text="Where alerts are posted." guide={guide} />);
     expect(screen.queryByText('Where alerts are posted.')).toBeNull();
 
-    fireEvent.click(screen.getByRole('button', { name: 'About Alert webhook URL' }));
-    const about = screen.getByRole('dialog', { name: 'About Alert webhook URL' });
+    fireEvent.click(screen.getByRole('button', { name: 'About Webhook' }));
+    const about = screen.getByRole('dialog', { name: 'About Webhook' });
     expect(about).toHaveTextContent('Where alerts are posted.');
     const link = within(about).getByRole('link', {
-      name: 'Learn more about Alert webhook URL (opens in a new tab)',
+      name: 'Learn more about Webhook (opens in a new tab)',
     });
     expect(link).toHaveTextContent(/^Learn more/);
     expect(link).toHaveAttribute(

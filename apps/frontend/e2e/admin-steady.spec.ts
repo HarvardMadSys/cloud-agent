@@ -188,7 +188,7 @@ test('notices known from one page are at the foot of the next as it opens', asyn
   await expectSteady(page);
 });
 
-/** What each page is called in the console's own links. */
+/** What each page is called in the console's own links. A server's page is opened from the list. */
 const NAMES = {
   '/admin': 'Overview',
   '/admin/users': 'Users',
@@ -197,7 +197,7 @@ const NAMES = {
   '/admin/models': 'Models',
   '/admin/database': 'Database',
   '/admin/settings': 'Settings',
-} satisfies Record<AdminPath, string>;
+} satisfies Partial<Record<AdminPath, string>>;
 
 /** Which outlines were drawn, frame by frame, and how opaque each was. */
 async function watchOutlines(page: Page) {
@@ -228,7 +228,7 @@ async function watchOutlines(page: Page) {
 test.describe("a page opened from the console's links", () => {
   test.use({ viewport: DESKTOP });
 
-  for (const path of Object.keys(PAGES) as AdminPath[])
+  for (const path of Object.keys(NAMES) as (keyof typeof NAMES)[])
     test(`${path} goes on from the outline drawn at the click`, async ({ page }) => {
       const reads = await heldAdministrator(page, 'few');
       await withoutLongTimers(page);

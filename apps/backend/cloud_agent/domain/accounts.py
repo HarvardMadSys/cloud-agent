@@ -408,7 +408,7 @@ def refuse_undone_by_admin_list(record: AccountRecord, action: str, listed: set[
         and record.email.lower() in listed
     ):
         raise AccountTransitionRefused(
-            "This account's email is in Administrator email addresses (Admin → Settings → "
+            "This account's email is under Always administrators (Admin → Settings → "
             "Accounts), which makes it an administrator again when it signs in. Remove the "
             "address from that list first, or suspend the account.",
             code="listed_admin_address",

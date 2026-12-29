@@ -70,16 +70,20 @@ describe('settings search over provider settings', () => {
     render(<AdminSettingsPage />);
     await settingsRead();
 
-    expect(searchResults('SMTP host')).toEqual(['Open SMTP host in Accounts']);
+    expect(searchResults('SMTP host')).toEqual(['Open SMTP host in Accounts · Account email']);
     expect(searchResults('Tencent SES sender')).toEqual([]);
     expect(searchResults('Tencent SMS template')).toEqual([]);
     expect(searchResults('SecretKey')).toEqual([]);
-    expect(searchResults('tencent sms')).toEqual(['Open Phone sign-in in Accounts']);
-    expect(searchResults('tencent ses')).toEqual(['Open Email provider in Accounts']);
+    expect(searchResults('tencent sms')).toEqual([
+      'Open Phone sign-in in Accounts · Phone sign-in',
+    ]);
+    expect(searchResults('tencent ses')).toEqual([
+      'Open Send email with in Accounts · Account email',
+    ]);
 
     fireEvent.click(
       within(screen.getByRole('region', { name: 'Settings search results' })).getByRole('button', {
-        name: 'Open Email provider in Accounts',
+        name: 'Open Send email with in Accounts · Account email',
       }),
     );
     await waitFor(() => expect(field('accounts.email_provider')).toHaveFocus());
@@ -89,13 +93,15 @@ describe('settings search over provider settings', () => {
     vi.mocked(getAgentAdminSettings).mockResolvedValue(accountProviderSnapshot());
     render(<AdminSettingsPage />);
     await settingsRead();
-    chooseOption(screen.getByRole('combobox', { name: 'Email provider' }), 'Tencent SES');
+    chooseOption(screen.getByRole('combobox', { name: 'Send email with' }), 'Tencent SES');
 
     expect(searchResults('SMTP host')).toEqual([]);
-    expect(searchResults('SecretKey')).toEqual(['Open Tencent Cloud SecretKey in Accounts']);
+    expect(searchResults('SecretKey')).toEqual([
+      'Open SecretKey in Accounts · Tencent Cloud credentials',
+    ]);
     fireEvent.click(
       within(screen.getByRole('region', { name: 'Settings search results' })).getByRole('button', {
-        name: 'Open Tencent Cloud SecretKey in Accounts',
+        name: 'Open SecretKey in Accounts · Tencent Cloud credentials',
       }),
     );
     await waitFor(() => expect(field('accounts.tencent_secret_key')).toHaveFocus());

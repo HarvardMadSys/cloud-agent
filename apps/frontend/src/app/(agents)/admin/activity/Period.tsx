@@ -1,9 +1,9 @@
-import { listDay } from '@/components/features/admin/list/listTime';
 import { Select } from '@/components/ui/Select';
 import type { AdminRunFilters } from '@/lib/api/adminRuns';
 
 import { dateTime } from '../shared';
 import { withDays, type ActivitySelection } from './filters';
+import { utcDay } from './turnSteps';
 
 const PERIODS = [
   { value: '1', label: 'Last 24 hours' },
@@ -12,12 +12,6 @@ const PERIODS = [
   { value: '90', label: 'Last 90 days' },
   { value: '365', label: 'Last year' },
 ];
-
-/** The UTC day of an instant, as Usage draws its days. */
-function utcDay(time: number): string {
-  const at = new Date(time);
-  return listDay(new Date(at.getUTCFullYear(), at.getUTCMonth(), at.getUTCDate()));
-}
 
 /** `26 Dec` or `20 Dec to 26 Dec`: the days a linked window touches. Its end is not in it. */
 function linkedDays({ since, until }: AdminRunFilters): string {
