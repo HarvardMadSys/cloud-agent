@@ -92,6 +92,11 @@ async def _totals(pool, store: Storage, *records: Record) -> AttemptTotals | Non
             id="one call did not say all its input",
         ),
         pytest.param(
+            [_answer(1, prompt=50, output=1), _answer(2, input=0, output=0)],
+            {"prompt_tokens": 50, "input_tokens": 0, "output_tokens": 1},
+            id="a call that was cut takes nothing from the input of the others",
+        ),
+        pytest.param(
             [
                 _answer(1, output=1),
                 _answer(2, output=10),
@@ -283,7 +288,7 @@ def _by_hand(spans: list[Open], whole: dict[str, int], untimed: list[Open]) -> A
         else None
         for name in TOKEN_COUNTS
     }
-    if not all("prompt_tokens" in facts for facts in counted):
+    if not all("prompt_tokens" in facts or facts.get("input_tokens") == 0 for facts in counted):
         tokens["prompt_tokens"] = None
     if tokens["output_tokens"] == 0 and any(span.kind == "text" for span in spans):
         tokens["output_tokens"] = None

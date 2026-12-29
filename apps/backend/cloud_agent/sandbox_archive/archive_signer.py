@@ -105,13 +105,7 @@ class ArchiveSigner:
             for name, value in request.headers.items()
         }
 
-    def sign(
-        self,
-        policy: SandboxArchivePolicy,
-        request: SigningRequest,
-        *,
-        expires_in: int = ARCHIVE_REQUEST_EXPIRES_S,
-    ) -> SignedRequest:
+    def sign(self, policy: SandboxArchivePolicy, request: SigningRequest) -> SignedRequest:
         """Presign one request and return it with every header its signature covers."""
         client = self._client_for(policy)
         self._signing.headers = None
@@ -119,7 +113,7 @@ class ArchiveSigner:
             url = client.generate_presigned_url(
                 ClientMethod=request.client_method,
                 Params=request.params,
-                ExpiresIn=expires_in,
+                ExpiresIn=ARCHIVE_REQUEST_EXPIRES_S,
                 HttpMethod=request.http_method,
             )
             captured: dict[str, str] | None = self._signing.headers
@@ -140,7 +134,10 @@ class ArchiveSigner:
                 raise ArchiveStorageUnavailable(f"the signed header {name} has no value")
             headers[name] = captured[name]
         return SignedRequest(
-            method=request.http_method, url=url, headers=headers, expires_in=expires_in
+            method=request.http_method,
+            url=url,
+            headers=headers,
+            expires_in=ARCHIVE_REQUEST_EXPIRES_S,
         )
 
     def require_versioning(self, policy: SandboxArchivePolicy) -> None:

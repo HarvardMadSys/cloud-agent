@@ -5,13 +5,13 @@ from __future__ import annotations
 import hashlib
 from dataclasses import replace
 from datetime import UTC, datetime
-from types import SimpleNamespace
 from unittest.mock import AsyncMock
 
 import httpx
 import pytest
 from fastapi import FastAPI
 from tests.support.owners import SESSIONS, account_record, use_session_secret
+from tests.support.storage import capability_mock, partial_storage
 
 from cloud_agent.accounts.agent_access import AgentAccess
 from cloud_agent.accounts.directory import LocalOwnerDirectory, OwnerDirectoryError
@@ -76,7 +76,7 @@ def app(monkeypatch):
     use_session_secret(monkeypatch)
     application = FastAPI()
     application.include_router(teams.router)
-    repository = AsyncMock()
+    repository = capability_mock("teams")
     repository.get_team.return_value = TEAM
     gateway = AsyncMock()
     admitted = {"alice", "bob", "carol"}
@@ -87,9 +87,8 @@ def app(monkeypatch):
         user_id: account_record(user_id, email=f"{user_id}@example.com") for user_id in user_ids
     }
     application.dependency_overrides[get_owner_directory] = lambda: gateway
-    application.dependency_overrides[get_storage] = lambda: SimpleNamespace(
-        local_accounts=SESSIONS, teams=repository
-    )
+    store = partial_storage(local_accounts=SESSIONS, teams=repository)
+    application.dependency_overrides[get_storage] = lambda: store
     application.state.repository = repository
     application.state.owners = gateway
     application.state.admitted = admitted

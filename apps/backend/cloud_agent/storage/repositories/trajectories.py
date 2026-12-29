@@ -1,11 +1,11 @@
-"""Postgres implementation of the Trajectories port."""
+"""Reading what was recorded of the turns."""
 
 from __future__ import annotations
 
 import json
 from itertools import groupby
 from operator import itemgetter
-from typing import TYPE_CHECKING, Any, Final, override
+from typing import TYPE_CHECKING, Any, Final
 
 from cloud_agent.domain.trajectory import (
     Attempt,
@@ -19,7 +19,6 @@ from cloud_agent.domain.trajectory import (
     TurnNews,
     TurnState,
 )
-from cloud_agent.ports.trajectories import OwnTurn, Trajectories
 from cloud_agent.storage._sql.attempt_totals import (
     JOIN_TOTALS_SQL,
     TOTALS_COLUMNS_SQL,
@@ -206,15 +205,18 @@ _WHOLE_RECORDS_SQL = f"""
 """
 
 
-class PostgresTrajectoryRepository(Trajectories):
-    """Reads the spans, and what they add up to."""
+class PostgresTrajectoryRepository:
+    """Turns as the spans that were recorded of them.
+
+    A method without ``user_id`` leaves it to the caller to check who may read the turn.
+    """
 
     def __init__(self, pool: asyncpg.Pool) -> None:
         """Wrap the pool the control plane already owns."""
         self._pool = pool
 
-    @override
     async def own_turn(self, job_id: str, *, user_id: str) -> OwnTurn | None:
+        """The user's turn, or None if it is not theirs or its conversation was deleted."""
         rows = await self._pool.fetch(_OWN_TURN_SQL, job_id, user_id)
         if not rows:
             return None
@@ -224,18 +226,18 @@ class PostgresTrajectoryRepository(Trajectories):
             version=rows[0]["version"],
         )
 
-    @override
     async def conversation(self, job_id: str, *, user_id: str) -> dict[str, list[Attempt]] | None:
+        """The attempts of every turn in the conversation of ``job_id``, or None as above."""
         return _by_turn(await self._pool.fetch(_CONVERSATION_SQL, job_id, user_id)) or None
 
-    @override
     async def turn(self, job_id: str) -> list[Attempt]:
+        """The attempts of a turn, oldest first."""
         return _by_turn(await self._pool.fetch(_TURN_SQL, job_id)).get(job_id, [])
 
-    @override
     async def attempt(
         self, *, job_id: str, attempt_id: int, kinds: Collection[Kind], limit: int
     ) -> AttemptTrajectory | None:
+        """The attempt with its first ``limit`` spans of ``kinds``, or None if the turn has no such."""
         async with self._pool.acquire() as conn:
             # First, so that an attempt that ends meanwhile still reads as running, and is read
             # again.
@@ -249,7 +251,6 @@ class PostgresTrajectoryRepository(Trajectories):
             cut=len(spans) > limit,
         )
 
-    @override
     async def history(
         self,
         *,
@@ -259,6 +260,16 @@ class PostgresTrajectoryRepository(Trajectories):
         before: HistoryPlace | None = None,
         limit: int,
     ) -> HistoryPage | None:
+        """The newest attempts of the conversation that the user's turn is in, with their spans.
+
+        Processes and requests are left out, and so is the text that an event grew, which is for
+        whoever reads its records. A page ends after ``limit`` spans, or with the one that makes it
+        large, and so an attempt can be on several, its older spans first.
+
+        :param after: Read only attempts with a higher id.
+        :param before: Go on where another page ended.
+        :returns: None if the turn is not the user's or its conversation is deleted.
+        """
         start = before or HistoryPlace(BIGINT_MAX, 0, 0)
         # One moment for all of it, so that a log ends where its spans say.
         async with (
@@ -318,10 +329,14 @@ class PostgresTrajectoryRepository(Trajectories):
             next=place,
         )
 
-    @override
     async def news(
         self, *, job_id: str, user_id: str, after: LogPlace, limit: int
     ) -> TurnNews | None:
+        """What the log of the user's turn gained after ``after``, and how the turn stands.
+
+        Both are of one moment, unless more may follow. Records of what :meth:`history` leaves out
+        are left out. None if the turn is not the user's.
+        """
         records: list[StoredRecord] = []
         size, looked = 0, 0
         async with self._pool.acquire() as conn:
@@ -353,10 +368,13 @@ class PostgresTrajectoryRepository(Trajectories):
             attempts=turn["attempts"] or "",
         )
 
-    @override
     async def records(
         self, *, job_id: str, attempt_id: int, spans: Sequence[int] | None, after: int, limit: int
     ) -> tuple[list[StoredRecord], bool]:
+        """The attempt's log after the record ``after``, whole, and whether more may follow.
+
+        :param spans: Read only the records of these. The caller has checked who may read the turn.
+        """
         asked = None if spans is None else list(spans)
         async with self._pool.acquire() as conn, conn.transaction(readonly=True):
             rows, more = await _bounded(

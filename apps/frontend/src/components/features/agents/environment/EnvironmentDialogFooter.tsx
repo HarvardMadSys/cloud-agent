@@ -2,8 +2,9 @@
 
 import type { RefObject } from 'react';
 import { useT } from '@/components/providers';
+import { Button } from '@/components/ui/Button';
 import { StatusLine } from '@/components/ui/ErrorText';
-import type { Action } from '@/lib/useAction';
+import type { EnvironmentRequest, Perform } from './environmentRequest';
 
 /**
  * The environment dialog's last row: the status line with Save & test and
@@ -43,13 +44,13 @@ export function EnvironmentDialogFooter({
   /** Whether the environment is still to be saved for the first time. */
   isNew: boolean;
   readOnly: boolean;
-  busy: boolean;
+  busy: EnvironmentRequest | boolean;
   /** Whether a test is still running. */
   testing: boolean;
   testButton: RefObject<HTMLButtonElement>;
   saveAndTest: () => Promise<boolean>;
   save: () => Promise<unknown>;
-  perform: Action<never>['run'];
+  perform: Perform;
 }) {
   const t = useT();
   return (
@@ -86,7 +87,7 @@ export function EnvironmentDialogFooter({
             <button
               ref={testButton}
               type="button"
-              aria-disabled={busy || testing}
+              aria-disabled={busy !== false || testing}
               className="ui-button ui-button-secondary ui-button-held"
               onClick={() => !testing && void saveAndTest()}
             >
@@ -95,14 +96,14 @@ export function EnvironmentDialogFooter({
           )}
           {/* Marked, not disabled, with nothing to save: it keeps focus once saved. */}
           {readOnly ? null : (
-            <button
-              type="button"
-              aria-disabled={busy || (!dirty && !isNew)}
-              className="ui-button ui-button-primary ui-button-held"
-              onClick={() => (dirty || isNew) && void perform(save)}
+            <Button
+              look="primary"
+              busy={busy === 'save'}
+              held={busy !== false || (!dirty && !isNew)}
+              onClick={() => void perform(save, 'save')}
             >
               {t('environment.save')}
-            </button>
+            </Button>
           )}
         </>
       )}

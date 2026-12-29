@@ -9,6 +9,7 @@ from dataclasses import replace
 from datetime import UTC, datetime
 from typing import TYPE_CHECKING, Any
 
+from cloud_agent.ports.trajectories import OwnTurn
 from tests.support.job_reads import read_job
 from tests.support.narrow_fakes import newest_turn_preferences
 from tests.support.owners import (
@@ -31,7 +32,6 @@ from cloud_agent.goals.models import GoalConflict
 from cloud_agent.mcp.registry import mcp_cipher
 from cloud_agent.ports.attempt_commands import AppendedEvents
 from cloud_agent.ports.session_fork import ForkRefused
-from cloud_agent.ports.trajectories import OwnTurn
 from cloud_agent.storage.repositories.goals import _pause_detail
 from cloud_agent_shared.shared_protocol import CLOSED_REPOSITORIES_CAPABILITY
 
@@ -376,6 +376,7 @@ class FakeStorage(EmptySkillLibrary, EmptyAttachments, NoAccounts, AllCapabiliti
         self.live_fence: tuple[int, int] | None = None
         self.terminal_readiness: dict[int, bool] = {}
         self.thread_workspace_readiness: dict[str, bool] = {}
+        self.thread_files_readiness: dict[str, bool] = {}
         #: What every host advertises, as one of this release does.
         self.advertised_capabilities = {CLOSED_REPOSITORIES_CAPABILITY}
         self.workspace_start_fences: list[str] = []
@@ -1167,6 +1168,10 @@ class FakeStorage(EmptySkillLibrary, EmptyAttachments, NoAccounts, AllCapabiliti
                 turn["thread_id"] == source["thread_id"] and turn["state"] == "succeeded"
                 for turn in self.jobs.values()
             ),
+            "prompt_nth": 1,
+            "prompt_of": 1,
+            "prompt_interrupted_to": 0,
+            "prompt_interrupted_after": 0,
             "source_activation_generation": sandbox.get("activation_generation", 1),
             "resident_slot_id": sandbox.get("resident_slot_id", 0),
             "target_thread_id": f"athr_fork_{self._next_job:04d}",
@@ -1650,6 +1655,9 @@ class FakeStorage(EmptySkillLibrary, EmptyAttachments, NoAccounts, AllCapabiliti
 
     async def thread_workspace_ready(self, *, thread_id: str) -> bool:
         return self.thread_workspace_readiness.get(thread_id, True)
+
+    async def thread_files_ready(self, *, thread_id: str) -> bool:
+        return self.thread_files_readiness.get(thread_id, True)
 
     async def fence_workspace_start(
         self, *, thread_id: str, host: str, generation: int

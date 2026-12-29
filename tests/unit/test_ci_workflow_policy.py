@@ -162,8 +162,8 @@ def _trusted_labels(name: str, cell: dict, pools: dict[str, list[str]]) -> list[
     # The x64 image cells and `mcp` run where the catalog says: `chameleon`
     # for the runner and tunnel, a hosted VM for the sandbox. The arm64 cells
     # prefer the arm64 pool. Kata qualification uses `chameleon` only, the
-    # Docker checks a hosted VM. The rest prefer their self-hosted pool and
-    # fall back to a hosted VM.
+    # Docker checks and the database tests a hosted VM. The rest prefer their
+    # self-hosted pool and fall back to a hosted VM.
     hosted = ["ubuntu-24.04"]
     special = {
         "kata": ["self-hosted", "Linux", "X64", "chameleon"],
@@ -172,6 +172,7 @@ def _trusted_labels(name: str, cell: dict, pools: dict[str, list[str]]) -> list[
         "gitleaks": hosted,
         "ci-gate": hosted,
         "test-docker": hosted,
+        "test-db": hosted,
         "compose": pools["arm64"],
     }
     if name in {"artifacts", "mcp"}:
@@ -187,7 +188,7 @@ SANDBOX_CACHE = "type=gha,scope=sandbox-amd64"
 
 #: The jobs a pull request from this repository's own branches runs on the pool.
 #: The image jobs stay hosted for every pull request.
-GENERAL = {"lint", "test", "test-db", "check", "web-build", "docs-build"}
+GENERAL = {"lint", "test", "check", "web-build", "docs-build"}
 
 
 @pytest.mark.parametrize("fork", [True, False], ids=["fork", "same-repository"])

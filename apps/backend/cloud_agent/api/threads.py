@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from typing import TYPE_CHECKING, Any, Protocol
+from typing import TYPE_CHECKING, Any
 
 from fastapi import APIRouter, Depends, HTTPException, Path, Query
 
@@ -16,18 +16,10 @@ from cloud_agent.schemas.conversations import AgentThreadResponse
 from cloud_agent.schemas.messages import AgentThreadMessageResponse
 
 if TYPE_CHECKING:
-    from cloud_agent.ports import ConversationQueries
-    from cloud_agent.ports.trajectories import Trajectories
+    from cloud_agent.storage.assembly import Storage
 
 
 router = APIRouter(prefix="/v1/agent")
-
-
-class _ThreadsStorage(Protocol):
-    """The capabilities the reading surface reaches for."""
-
-    conversation_queries: ConversationQueries
-    trajectories: Trajectories
 
 
 @router.get("/jobs/{job_id}/thread", response_model=AgentThreadResponse)
@@ -42,7 +34,7 @@ async def get_agent_thread(
         False, description="Start at the selected job instead of the newest turn."
     ),
     user: dict[str, Any] = Depends(require_agent_owner),
-    store: _ThreadsStorage | None = Depends(get_storage),
+    store: Storage | None = Depends(get_storage),
 ) -> AgentThreadResponse:
     """Return a bounded recent history page; follow cursors for explicit backfill.
 
@@ -74,7 +66,7 @@ async def get_agent_thread_message(
     offset: int = Query(0, ge=0, le=2**31 - 2),
     limit: int = Query(THREAD_DETAIL_CHARS, ge=1, le=THREAD_DETAIL_CHARS),
     user: dict[str, Any] = Depends(require_agent_owner),
-    store: _ThreadsStorage | None = Depends(get_storage),
+    store: Storage | None = Depends(get_storage),
 ) -> AgentThreadMessageResponse:
     """Read one message in bounded Unicode-character chunks, scoped to its owner."""
     message = await require_store(store).conversation_queries.get_thread_message_chunk(
@@ -93,7 +85,7 @@ async def get_agent_thread_message(
 async def get_agent_thread_stats(
     job_id: str,
     user: dict[str, Any] = Depends(require_agent_owner),
-    store: _ThreadsStorage | None = Depends(get_storage),
+    store: Storage | None = Depends(get_storage),
 ) -> ThreadStats:
     """The tokens of the conversation that a job is in, and how fast its answers were written.
 

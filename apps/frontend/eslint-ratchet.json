@@ -136,10 +136,6 @@
       "rules": { "complexity": ["error", 38] }
     },
     {
-      "files": ["src/app/(agents)/admin/settings/ApplicationSettingGroup.tsx"],
-      "rules": { "complexity": ["error", 39] }
-    },
-    {
       "files": ["src/components/features/agents/sidebar/AgentsSidebar.tsx"],
       "rules": { "complexity": ["error", 41] }
     }

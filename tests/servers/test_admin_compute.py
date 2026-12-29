@@ -87,6 +87,9 @@ class MemoryResources:
         #: The one SSH key every server signs in with.
         self.key: str | None = None
         self.audit_rows: list[dict[str, Any]] = []
+        #: The saved forms the store was asked to record itself: the form and its author. The
+        #: records are checked in ``tests/integration/storage/test_configuration_audit.py``.
+        self.recorded: list[tuple[str, str, str]] = []
 
     async def list_deployment_profiles(self):
         return [
@@ -132,14 +135,18 @@ class MemoryResources:
     async def provider_defaults(self, provider_id):
         return self.defaults.get(provider_id, {})
 
-    async def set_provider_defaults(self, provider_id, defaults):
+    async def set_provider_defaults(self, provider_id, defaults, *, actor_id, admin_ip):
         self.defaults[provider_id] = defaults
+        self.recorded.append((f"{provider_id} defaults", actor_id, admin_ip))
         return defaults
+
+    async def save_setup_request(self, saved):
+        self.defaults["automatic_setup"] = saved
 
     async def sign_in_key(self):
         return self.key
 
-    async def set_sign_in_key(self, connection_id):
+    async def set_sign_in_key(self, connection_id, *, actor_id, admin_ip):
         # As the store does: only a saved SSH key is named.
         key = self.connections.get(connection_id) or {}
         if key.get("provider_id") != "existing_ssh":
@@ -147,6 +154,7 @@ class MemoryResources:
         if key.get("status") != "verified" and self.autoscaling["policy"]["enabled"]:
             raise StorageConflict(ConflictCode.AUTOSCALING_CONNECTION_UNVERIFIED)
         self.key = connection_id
+        self.recorded.append(("SSH key", actor_id, admin_ip))
         return connection_id
 
     async def list_connections(self):
@@ -171,11 +179,12 @@ class MemoryResources:
         return self.autoscaling
 
     async def update_cloudlab_autoscaling(
-        self, *, expected_revision, policy, profile_snapshots, requested_by
+        self, *, expected_revision, policy, profile_snapshots, actor_id, admin_ip
     ):
         if expected_revision != self.autoscaling["policy"]["revision"]:
             raise StorageConflict(ConflictCode.REVISION_CONFLICT)
         revision = expected_revision + 1
+        self.recorded.append(("autoscaling", actor_id, admin_ip))
         self.reserved_profiles.update(policy["deployment_profiles"])
         self.autoscaling["policy"] = {
             **policy,
@@ -681,9 +690,9 @@ async def test_cloudlab_autoscaling_put_is_canonical_revisioned_audited_and_paus
     assert "credential_ref" not in response.text
     assert "private-canary" not in response.text
     assert repo.autoscaling["profile_reservations"][0]["deployment_profile"] == "kata"
-    assert repo.audit_rows[-1]["action"] == "agent.compute.cloudlab_autoscaling.set"
-    assert repo.audit_rows[-1]["actor_id"] == "admin-token"
-    assert repo.audit_rows[-1]["details"] == {}
+    assert repo.recorded == [("autoscaling", "admin-token", "127.0.0.1")]
+    # The store wrote the record with the change; a second one here would show it twice.
+    assert repo.audit_rows == []
 
     conflict = await client.put(
         "/admin/agent/compute-autoscaling/cloudlab",
@@ -888,7 +897,7 @@ async def test_automatic_setup_refusal_returns_safe_503_without_input_or_audit(c
 
 
 @pytest.mark.asyncio
-async def test_cloudlab_defaults_are_saved_audited_and_exposed_in_the_catalog(compute_api):
+async def test_cloudlab_defaults_are_saved_and_exposed_in_the_catalog(compute_api):
     client, repo, _ = compute_api
     defaults = {
         "project": "mad-cloudlab",
@@ -913,8 +922,8 @@ async def test_cloudlab_defaults_are_saved_audited_and_exposed_in_the_catalog(co
     }
     assert saved.json() == {"defaults": effective}
     assert repo.defaults == {"cloudlab": effective}
-    assert repo.audit_rows[-1]["action"] == "agent.compute.cloudlab_defaults.set"
-    assert repo.audit_rows[-1]["details"] == {}
+    assert repo.recorded == [("cloudlab defaults", "admin-token", "127.0.0.1")]
+    assert repo.audit_rows == []
 
     catalog = (await client.get("/admin/agent/compute-providers", headers=ADMIN)).json()
     fields = {field["key"]: field for field in catalog["providers"][0]["fields"]}
@@ -990,8 +999,8 @@ async def test_every_server_signs_in_with_the_one_key_settings_name(compute_api)
     )
     assert saved.status_code == 200, saved.text
     assert saved.json() == {"ssh_connection_id": "node-key"}
-    assert repo.audit_rows[-1]["action"] == "agent.compute.ssh_key.set"
-    assert repo.audit_rows[-1]["details"] == {"connection_id": "node-key"}
+    assert repo.recorded == [("SSH key", "admin-token", "127.0.0.1")]
+    assert [row["action"] for row in repo.audit_rows] == ["agent.compute.connection.create"]
     catalog = (await client.get("/admin/agent/compute-providers", headers=ADMIN)).json()
     assert catalog["ssh_connection_id"] == "node-key"
     assert all("ssh_connection_id" not in provider for provider in catalog["providers"])

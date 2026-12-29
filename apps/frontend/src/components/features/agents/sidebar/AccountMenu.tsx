@@ -54,6 +54,7 @@ import { accountSignInUrl } from '@/lib/auth/signin';
 import { LOCALES, LOCALE_LABELS } from '@/lib/i18n/locales';
 import { THEME_PREFERENCES, type ThemePreference } from '@/lib/theme';
 import { ExitGhost } from '@/lib/exitGhost';
+import { raise } from '@/lib/topLayer';
 import { SectionLink } from '../SectionLink';
 import { useSectionPath } from '../sectionOpening';
 
@@ -330,6 +331,11 @@ export function AccountMenu({ variant }: { variant: 'sidebar' | 'header' }) {
     initialFocus: open === 'pointer' ? 'menu' : 'first',
   });
   useTopLayerEscape(submenu !== null, closeSubmenu, submenuParent);
+
+  useLayoutEffect(
+    () => (submenu && submenuPanel.current ? raise(submenuPanel.current) : undefined),
+    [submenu],
+  );
 
   // Beside its parent item: to the right when it fits, else to the left, else over the menu. Placed
   // again with the menu, and with a window whose edge moved while the menu stayed where it was.

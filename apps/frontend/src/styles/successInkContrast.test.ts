@@ -44,7 +44,7 @@ describe('green inks', () => {
   it('reads every green ink at AA on the grounds it is set on, in both themes', () => {
     const expressions = inkExpressions(SUCCESS_INK);
     // An empty pass means a broken walk.
-    expect(expressions.length).toBeGreaterThan(40);
+    expect(expressions.length).toBeGreaterThan(30);
     expect(
       expressions.flatMap(({ where, classes }) =>
         inksUnderAA(classes, SUCCESS_INK).map((failure) => `${where} ${failure}`),

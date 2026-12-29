@@ -4,9 +4,10 @@ from __future__ import annotations
 
 from typing import Any, Protocol
 
-from fastapi import APIRouter, Depends, Query, Request, Response
+from fastapi import Depends, Query, Request
 
-from cloud_agent.api.deps import get_storage, require_store, verify_admin_access
+from cloud_agent.api._admin_router import admin_router
+from cloud_agent.api.deps import get_storage, require_store
 from cloud_agent.api.errors import typed_error
 from cloud_agent.logging_utils import get_logger
 from cloud_agent.measurement import measurement_writer
@@ -64,15 +65,7 @@ def _reject_unknown_query(request: Request, allowed: frozenset[str]) -> None:
         )
 
 
-def _no_store(response: Response) -> None:
-    """A cached measurement is a measurement read at a time nobody chose."""
-    response.headers["Cache-Control"] = "no-store"
-
-
-router = APIRouter(
-    prefix="/admin/agent",
-    dependencies=[Depends(_no_store), Depends(verify_admin_access)],
-)
+router = admin_router("/admin/agent")
 
 
 @router.get("/profiling-runs", **published(ProfilingRunCatalogue))

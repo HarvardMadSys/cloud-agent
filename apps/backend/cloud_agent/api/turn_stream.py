@@ -6,7 +6,7 @@ import asyncio
 import contextlib
 import json
 from dataclasses import asdict
-from typing import TYPE_CHECKING, Annotated, Any, Final, Protocol
+from typing import TYPE_CHECKING, Annotated, Any, Final
 
 from fastapi import APIRouter, Depends, Header, Query, Request
 from fastapi.responses import StreamingResponse
@@ -35,14 +35,7 @@ if TYPE_CHECKING:
     from collections.abc import AsyncIterator
 
     from cloud_agent.domain.trajectory import StoredRecord, TurnState
-    from cloud_agent.ports import ConversationQueries, Trajectories
-
-
-class _StreamStorage(Protocol):
-    """The capabilities the stream reaches for."""
-
-    conversation_queries: ConversationQueries
-    trajectories: Trajectories
+    from cloud_agent.storage.assembly import Storage
 
 
 router = APIRouter(prefix="/v1/agent", tags=["trajectory"])
@@ -74,7 +67,7 @@ def _turn_frame(turn: TurnState) -> str:
 class _Reader:
     """One stream's reading of a turn, and how far its client has been told."""
 
-    def __init__(self, store: _StreamStorage, job_id: str, user_id: str, after: LogPlace) -> None:
+    def __init__(self, store: Storage, job_id: str, user_id: str, after: LogPlace) -> None:
         self._trajectories = store.trajectories
         self._job_id = job_id
         self._user_id = user_id
@@ -132,7 +125,7 @@ async def stream_turn_trajectory(
         str, Query(pattern=_PLACE_PATTERN, description="The place of the last record held.")
     ] = "0.0",
     user: dict[str, Any] = Depends(require_agent_owner),
-    store: _StreamStorage | None = Depends(get_storage),
+    store: Storage | None = Depends(get_storage),
     signal: JobEventSignal | None = Depends(get_job_event_signal),
 ) -> StreamingResponse:
     """Stream what a turn's log gains as SSE, resumable via ``Last-Event-ID`` or ``after``.

@@ -5,7 +5,7 @@ from __future__ import annotations
 from typing import TYPE_CHECKING, cast, override
 
 from cloud_agent.domain.cursors import cursor_scope, decode_cursor, encode_cursor
-from cloud_agent.domain.execution import EVENT_ATTEMPT_ABORTED
+from cloud_agent.domain.execution import ATTEMPT_ABORTED
 from cloud_agent.domain.read_receipts import READ_RECEIPT_BATCH_SIZE
 from cloud_agent.domain.sandbox_group import GroupState, sql_list
 from cloud_agent.domain.thread_history import THREAD_PAGE_SIZE
@@ -17,6 +17,7 @@ from cloud_agent.storage._sql.jobs import (
     SESSION_FORKING_SQL,
     WAITING_FOR_SIGN_IN_SQL,
     read_job,
+    release_reason_sql,
 )
 from cloud_agent.storage._sql.plans import CUSTOM_PLANS_SQL
 from cloud_agent.storage._sql.rows import job_row_to_dict, load_json
@@ -190,22 +191,22 @@ class PostgresConversationQueries(ConversationQueries):
             return cast(
                 "str | None",
                 await conn.fetchval(
-                    """
-                    SELECT e.payload ->> 'reason'
+                    f"""
+                    SELECT {release_reason_sql("ended")}
                     FROM (
-                        SELECT a.id, a.finished_at FROM agent_attempts a
+                        SELECT a.id, a.status, a.finished_at, a.release_reason
+                        FROM agent_attempts a
                         JOIN agent_jobs j ON j.id = a.job_id
                         WHERE j.id = $1 AND j.user_id = $2 AND j.state IN ('queued', 'running')
                           AND a.finished_at IS NOT NULL
                         ORDER BY a.attempt_no DESC LIMIT 1
                     ) ended
-                    JOIN agent_job_events e ON e.attempt_id = ended.id
-                    WHERE e.event_type = $3
+                    WHERE ended.status = $3
                       AND ended.finished_at > NOW() - make_interval(secs => $4)
                     """,
                     job_id,
                     user_id,
-                    EVENT_ATTEMPT_ABORTED,
+                    ATTEMPT_ABORTED,
                     max_age_s,
                 ),
             )

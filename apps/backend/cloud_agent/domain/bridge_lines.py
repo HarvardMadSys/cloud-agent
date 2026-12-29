@@ -14,6 +14,7 @@ if TYPE_CHECKING:
 #: What OpenCode and Kilo each say in place of a reason.
 _NO_REASON: Final = ("unknown", "other")
 _PART: Final = '"message.part.updated"'
+_COMPACTED: Final = '"session.compacted"'
 #: In a line that was cut to size: the call, and what it printed up to there, with the closing quote
 #: if the line goes on after it. Quotes in a command or its output are escaped, so neither can look
 #: like one of these.
@@ -24,13 +25,19 @@ _OUTPUT: Final = re.compile(r'"output":\s*"((?:[^"\\]|\\u[0-9a-fA-F]{4}|\\["\\/b
 def bridge_event(payload: Mapping[str, Any]) -> tuple[str, dict[str, Any]] | None:
     """The type and payload of the event that a ``raw`` event's line stands for.
 
-    That is the end of a model's answer and what it cost, and all that a running command has printed so far.
+    That is the end of a model's answer and what it cost, all that a running command has printed so
+    far, and a compaction.
     """
     text = payload.get("text")
-    if "protocol" in payload or not isinstance(text, str) or _PART not in text:
+    if "protocol" in payload or not isinstance(text, str):
+        return None
+    if _PART not in text and _COMPACTED not in text:
         return None
     try:
-        part = json.loads(text)["event"]["properties"]["part"]
+        event = json.loads(text)["event"]
+        if event["type"] == "session.compacted":
+            return "lifecycle", {"phase": "compact_boundary", "completed": True}
+        part = event["properties"]["part"]
         kind, state = part["type"], part.get("state")
     except (ValueError, RecursionError):
         return _cut_output(text)
