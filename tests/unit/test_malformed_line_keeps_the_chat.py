@@ -27,7 +27,11 @@ from cloud_agent_host.manager_api import turns
 from cloud_agent_host.resident_transport import ResidentTransport
 from cloud_agent_host.turn import shared_live_attempt, turn_stream
 from cloud_agent_host.turn.run_failure import SANDBOX_FAILED
-from cloud_agent_shared.contract.manager_members import SETTLE
+from cloud_agent_shared.contract.manager_members import (
+    RESUME_FOR_TURN,
+    SETTLE,
+    SUSPEND_FOR_TURN,
+)
 
 
 class _Factory(StandInTransportFactory):
@@ -94,7 +98,9 @@ class _Host:
         del token
         self.owner.abandon("athr_source", self.lease.token, lost=lost)
 
-    def settle(self, call: Any, _thread_id: str, request: Any) -> Any:
+    def send_step(self, call: Any, _thread_id: str, request: Any) -> Any:
+        if call in {SUSPEND_FOR_TURN, RESUME_FOR_TURN}:
+            return {"ok": True}
         assert call is SETTLE
         settled = self.owner.settle(
             "athr_source",
@@ -112,7 +118,7 @@ def _run_attempt(monkeypatch, runtime_id: str, host: _Host) -> tuple[int, Any, A
         control.lease_lost = False
         supervisor.start_shared_turn.side_effect = host.start_turn
         supervisor.abandon_shared.side_effect = host.abandon
-        supervisor.send_step.side_effect = host.settle
+        supervisor.send_step.side_effect = host.send_step
         monkeypatch.setattr(
             shared_live_attempt,
             "_stream_shared_agent_turn",

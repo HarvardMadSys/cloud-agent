@@ -244,6 +244,22 @@ ROUTES: tuple[tuple[str, str, str, str, str | None, tuple[str, ...]], ...] = (
         "SharedAbandonRequest",
         (),
     ),
+    (
+        "POST",
+        "/shared-sandboxes/{thread_id}/suspend-terminals",
+        "suspend_terminals",
+        _answer("call.Done"),
+        "SharedSuspensionRequest",
+        (),
+    ),
+    (
+        "POST",
+        "/shared-sandboxes/{thread_id}/resume-terminals",
+        "resume_terminals",
+        _answer("call.Done"),
+        "SharedSuspensionRequest",
+        (),
+    ),
     ("GET", "/shared-sandboxes/{thread_id}", "shared_chat_sandbox_status", _ANY, None, ()),
     (
         "POST",

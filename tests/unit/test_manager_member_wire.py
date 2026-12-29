@@ -20,9 +20,12 @@ from cloud_agent_host.container.sandbox import SandboxError
 from cloud_agent_host.sandbox_manager_client import SandboxManagerError
 from cloud_agent_host.session_lifecycle import ActivationUnknown, SessionBusy
 from cloud_agent_shared.contract.manager_members import (
+    RESUME_FOR_TURN,
     SANDBOX_MADE,
     SETTLE,
+    SUSPEND_FOR_TURN,
     SharedSettleRequest,
+    SharedSuspensionRequest,
 )
 
 if TYPE_CHECKING:
@@ -92,6 +95,30 @@ STEPS = {
         TURN_S,
         ("abandon", "athr_source", "lease", False, "ajob_1"),
         MEMBER,
+    ),
+    "suspend the terminals": Step(
+        lambda client: client.send_step(
+            SUSPEND_FOR_TURN,
+            "athr_source",
+            SharedSuspensionRequest(token="lease", job_id="ajob_1"),
+        ),
+        "suspend-terminals",
+        b'{"token":"lease","job_id":"ajob_1"}',
+        60.0,
+        ("turn_leases.origin", "athr_source", "lease"),
+        OK,
+    ),
+    "resume the terminals": Step(
+        lambda client: client.send_step(
+            RESUME_FOR_TURN,
+            "athr_source",
+            SharedSuspensionRequest(token="lease", job_id="ajob_1"),
+        ),
+        "resume-terminals",
+        b'{"token":"lease","job_id":"ajob_1"}',
+        60.0,
+        ("turn_leases.origin", "athr_source", "lease"),
+        OK,
     ),
     "interrupt": Step(
         lambda client: client.interrupt_shared("athr_source", token="lease"),

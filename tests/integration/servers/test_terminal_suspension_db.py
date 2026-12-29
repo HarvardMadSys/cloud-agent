@@ -241,49 +241,49 @@ async def test_a_hand_back_thaws_the_terminals_before_the_turn_goes_back(chat: _
     assert (job["state"], job["terminal_resume_pending"]) == ("queued", False)
 
 
-async def test_a_hand_back_whose_one_request_fails_leaves_the_terminals_to_the_next_attempt(
+async def test_a_hand_back_whose_one_request_fails_thaws_the_terminals_all_the_same(
     chat: _Chat, monkeypatch: pytest.MonkeyPatch
 ):
+    """The turn's record does not say that they are frozen, so no replay would thaw them."""
     turn = await chat.freeze()
-    with monkeypatch.context() as patch:
-        patch.setattr(SandboxManagerClient, "resume_terminals", _refused)
-        turn.held.hand_back()
-        await turn.ended()
+    monkeypatch.setattr(SandboxManagerClient, "resume_terminals", _refused)
 
-    # The turn's record does not say that they are frozen, so nothing thaws them.
+    turn.held.hand_back()
+    await turn.ended()
+
+    assert chat.shell.runs()
     job = await chat.job(turn.job_id)
     assert (job["state"], job["terminal_resume_pending"]) == ("queued", False)
-    await chat.reaper_passes()
-    await chat.replay_passes()
-    assert chat.shell.is_frozen()
-
-    again = await chat.run(turn.job_id)
-    again.held.go_on()
-    await again.ended()
-    assert chat.shell.runs()
 
 
-@pytest.mark.parametrize("end", ["lost lease", "killed child", "killed runner"])
-async def test_an_attempt_that_loses_its_lease_leaves_the_terminals_to_the_replay(
-    chat: _Chat, end: str
-):
-    """The rest of the lease, then the reaper, then the replay: each is waited for."""
+async def test_a_turn_that_loses_its_lease_thaws_the_terminals_as_it_ends(chat: _Chat):
     turn = await chat.freeze()
-    if end == "killed child":
-        await turn.killed()
-    elif end == "killed runner":
-        await asyncio.to_thread(chat.runner.kill)
-    # Until the lease ends the turn counts as running, and nothing thaws its terminals.
-    if end != "lost lease":
-        await chat.reaper_passes()
-        await chat.replay_passes()
-        assert chat.shell.is_frozen()
-        assert (await chat.job(turn.job_id))["state"] == "running"
 
     await chat.lease_ends()
     await turn.ended()
-    assert chat.shell.is_frozen()
 
+    assert chat.shell.runs()
+
+
+@pytest.mark.parametrize("killed", ["child", "runner"])
+async def test_a_killed_attempt_leaves_the_terminals_to_the_replay(chat: _Chat, killed: str):
+    """The rest of the lease, then the reaper, then the replay: each is waited for.
+
+    What the turn's process had started in the container may still write meanwhile.
+    """
+    turn = await chat.freeze()
+    if killed == "child":
+        await turn.killed()
+    else:
+        await asyncio.to_thread(chat.runner.kill)
+    # Until the lease ends the turn counts as running, and nothing thaws its terminals.
+    await chat.reaper_passes()
+    await chat.replay_passes()
+    assert chat.shell.is_frozen()
+    assert (await chat.job(turn.job_id))["state"] == "running"
+
+    await chat.lease_ends()
+    await turn.ended()
     await chat.reaper_passes()
     assert chat.shell.is_frozen()
     job = await chat.job(turn.job_id)

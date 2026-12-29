@@ -95,12 +95,15 @@ from cloud_agent_shared.contract.manager_members import (
     POINT_BEFORE_RUN,
     REQUIRE_UNMADE,
     RESIDENCY_LOST,
+    RESUME_FOR_TURN,
     SETTLE,
     SIGN_IN_WAIT,
     STOP_IDLE,
+    SUSPEND_FOR_TURN,
     ContainerChange,
     MemberState,
     SharedSettleRequest,
+    SharedSuspensionRequest,
 )
 from cloud_agent_shared.contract.manager_snapshots import (
     CAPTURE_SNAPSHOT,
@@ -162,6 +165,12 @@ SENT: dict[Call[Any, Any], Callable[[SandboxManagerClient], Any]] = {
         SharedSettleRequest(token="lease", job_id="ajob_1", context_status="live"),
     ),
     ABANDON: lambda client: client.abandon_shared("athr_source", token="lease", lost=False),
+    SUSPEND_FOR_TURN: lambda client: client.send_step(
+        SUSPEND_FOR_TURN, "athr_source", SharedSuspensionRequest(token="lease", job_id="ajob_1")
+    ),
+    RESUME_FOR_TURN: lambda client: client.send_step(
+        RESUME_FOR_TURN, "athr_source", SharedSuspensionRequest(token="lease", job_id="ajob_1")
+    ),
     INTERRUPT: lambda client: client.interrupt_shared("athr_source", token="lease"),
     SIGN_IN_WAIT: lambda client: client.sign_in_wait("athr_source", token="lease"),
     FORGET_INSTALLATION: lambda client: client.forget_installation("athr_source", token="lease"),
