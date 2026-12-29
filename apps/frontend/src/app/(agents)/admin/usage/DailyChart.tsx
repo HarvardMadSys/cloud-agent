@@ -10,8 +10,9 @@ import { Section } from '@/components/ui/Section';
 import { SegmentedControl } from '@/components/ui/SegmentedControl';
 import type { AdminUsageDay, AdminUsageDayCost, AdminUsageFilters } from '@/lib/api/adminUsage';
 
-import { chartDays, type ChartDay, type ChartMeasure } from './chartDays';
+import { chartDays, type ChartMeasure } from './chartDays';
 import { dayBarClass, shortDay } from './dashboard';
+import { FittedFigure } from './FittedFigure';
 import { activityHref, runsHref } from './present';
 
 const REPORTED: { value: ChartMeasure; label: string; name: string }[] = [
@@ -23,10 +24,8 @@ const WITH_COST = [...REPORTED, { value: 'cost', label: 'Cost', name: 'Estimated
 
 /** So many days have the room to say each one's value over its bar. */
 const FEW_DAYS = 8;
-/** From this width of the chart up, each of them also has the room for a long number in full. */
+/** What `FittedFigure` over a bar goes by. */
 const CHART = '[container-type:inline-size]';
-const WIDE_ONLY = 'hidden [@container(min-width:40rem)]:inline';
-const NARROW_ONLY = '[@container(min-width:40rem)]:hidden';
 
 export function MeasureControl({
   value,
@@ -131,7 +130,7 @@ export function DailyChart({
                     className="absolute inset-x-0 mb-1 text-center text-xs leading-4 tabular-nums text-secondary"
                     style={{ bottom: `${height}%` }}
                   >
-                    <BarValue {...read[index]} />
+                    <FittedFigure full={read[index].full} short={read[index].short} />
                   </span>
                 )}
               </Link>
@@ -153,16 +152,6 @@ export function DailyChart({
         )}
       </div>
     </Section>
-  );
-}
-
-function BarValue({ full, short }: ChartDay) {
-  if (full === short) return short;
-  return (
-    <>
-      <span className={WIDE_ONLY}>{full}</span>
-      <span className={NARROW_ONLY}>{short}</span>
-    </>
   );
 }
 

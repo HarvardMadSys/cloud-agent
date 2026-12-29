@@ -5,7 +5,7 @@ import { compactCount } from '@/lib/metricFormat';
 import { formatUsd } from '@/lib/money';
 
 import { number } from '../shared';
-import { isPartialDay, metricValue, shortDay, type UsageMetric } from './dashboard';
+import { isPartialDay, metricValue, shortDay, shortUsd, type UsageMetric } from './dashboard';
 
 export type ChartMeasure = UsageMetric | 'cost';
 
@@ -48,16 +48,9 @@ function reportedReading(day: AdminUsageDay, metric: UsageMetric, value: number 
 }
 
 const HALF_A_CENT = 5_000;
-const HUNDRED_DOLLARS = 100_000_000;
 
-const dollars = (microusd: number) =>
-  microusd > 0 && microusd < HALF_A_CENT ? '<$0.01' : formatUsd(microusd);
-
-/** `$48.32`, `$1,235` or `$12.3K`. */
-const shortDollars = (microusd: number) =>
-  microusd < HUNDRED_DOLLARS - HALF_A_CENT
-    ? dollars(microusd)
-    : `$${compactCount(Math.round(microusd / 1_000_000))}`;
+const dollars = (microusd: number, write = formatUsd) =>
+  microusd > 0 && microusd < HALF_A_CENT ? '<$0.01' : write(microusd);
 
 /** The relay records whole UTC days, so only the day the answer was read on is not complete. */
 function costDay(day: AdminUsageDay, costs: Map<string, AdminUsageDayCost>, readAt: number) {
@@ -72,7 +65,7 @@ function costDay(day: AdminUsageDay, costs: Map<string, AdminUsageDayCost>, read
     value: cost,
     partial,
     full: dollars(cost),
-    short: shortDollars(cost),
+    short: dollars(cost, shortUsd),
     exact: `${formatUsd(cost, { precise: true })} estimated`,
     reading:
       requests === 0

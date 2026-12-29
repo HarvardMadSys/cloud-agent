@@ -24,7 +24,8 @@ import { compactCount } from '@/lib/metricFormat';
 import { AccountName, useAccountNames } from '../accountNames';
 import { Meter } from '../console';
 import { number } from '../shared';
-import { reportedTokens, share } from './dashboard';
+import { reportedTokens, share, shortUsd } from './dashboard';
+import { FittedFigure } from './FittedFigure';
 import { MAX_FILTER_LENGTH, runsHref } from './present';
 import {
   accountStatus,
@@ -48,6 +49,9 @@ const FIGURE = `${CELL} ${NUMERIC} whitespace-nowrap`;
 const RANKING = '[container-type:inline-size]';
 const WIDE_ONLY = 'hidden [@container(min-width:30rem)]:table-cell';
 const NARROW_ONLY = '[@container(min-width:30rem)]:hidden';
+/** Wide enough for a figure in full where `FittedFigure` writes one. */
+const TURNS_WIDTH = 'w-16 [@container(min-width:40rem)]:w-24';
+const COST_WIDTH = 'w-[5.25rem] [@container(min-width:40rem)]:w-28';
 
 interface RankingProps {
   title: string;
@@ -118,7 +122,7 @@ function RankingHead({ noun, costHint }: { noun: RankedNoun; costHint: string | 
         <th scope="col" title="Share of the selection" className={`${HEAD} ${WIDE_ONLY} w-28`}>
           Share
         </th>
-        <th scope="col" className={`${HEAD} ${NUMERIC} w-14`}>
+        <th scope="col" className={`${HEAD} ${NUMERIC} ${TURNS_WIDTH}`}>
           Turns
         </th>
         <th scope="col" className={`${HEAD} ${NUMERIC} w-[4.375rem]`}>
@@ -128,7 +132,7 @@ function RankingHead({ noun, costHint }: { noun: RankedNoun; costHint: string | 
           <th
             scope="col"
             title={costHint}
-            className={`${HEAD} ${NUMERIC} ${WIDE_ONLY} w-[5.25rem]`}
+            className={`${HEAD} ${NUMERIC} ${WIDE_ONLY} ${COST_WIDTH}`}
           >
             Est. cost
           </th>
@@ -179,6 +183,18 @@ function unfilterable(row: RankingRow, noun: RankedNoun, ranked: number): string
   return row.key === null
     ? `An unknown ${noun} cannot be filtered by.`
     : 'Too long to filter by exactly. It is still counted.';
+}
+
+const HUNDRED_DOLLARS = 100_000_000;
+const HUNDRED_THOUSAND_DOLLARS = 1000 * HUNDRED_DOLLARS;
+
+/** What the cost column has room for. */
+function columnCost(microusd: number): { full: string; short: string } {
+  const exact = formatUsdCost(microusd);
+  return {
+    full: microusd < HUNDRED_THOUSAND_DOLLARS ? exact : shortUsd(microusd),
+    short: microusd < HUNDRED_DOLLARS ? exact : shortUsd(microusd),
+  };
 }
 
 function rowDetail(usage: AdminUsageAggregate, tokens: number | null, part: number): string {
@@ -248,7 +264,9 @@ function RankRow({
         <Meter share={part} />
         <span className="ml-2">{formatShare(part)}</span>
       </td>
-      <td className={`${FIGURE} text-secondary`}>{number(usage.run_count)}</td>
+      <td className={`${FIGURE} text-secondary`}>
+        <FittedFigure full={number(usage.run_count)} short={compactCount(usage.run_count)} />
+      </td>
       <td
         className={`${FIGURE} text-foreground`}
         title={tokens === null ? undefined : number(tokens)}
@@ -257,7 +275,7 @@ function RankRow({
       </td>
       {ranking.costs && (
         <td className={`${FIGURE} ${WIDE_ONLY} text-muted`}>
-          {cost === undefined ? '—' : formatUsdCost(cost)}
+          {cost === undefined ? '—' : <FittedFigure {...columnCost(cost)} />}
         </td>
       )}
       <td className={`${DATA_TD} !p-0`}>
