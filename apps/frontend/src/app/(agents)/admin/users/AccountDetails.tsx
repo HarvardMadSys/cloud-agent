@@ -3,8 +3,8 @@
 // note, the message a suspended account is shown at sign-in, and its recent
 // sign-in attempts (which can be purged, once typed confirmation is given), as
 // HybridInference's user detail.
-import Link from 'next/link';
 import { useId, useRef, useState } from 'react';
+import { Button } from '@/components/ui/Button';
 import { FormField } from '@/components/ui/FormField';
 import { useLocale, useT } from '@/components/providers/LocaleProvider';
 import type { AccountEntry } from '@/lib/api/accounts';
@@ -14,14 +14,13 @@ import {
   saveAccountNotes,
   type LoginEvent,
 } from '@/lib/api/accountAdmin';
-import type { Locale } from '@/lib/i18n/locales';
 import type { TranslationKey, Translator } from '@/lib/i18n/translate';
 import { useAction } from '@/lib/useAction';
 import { Section } from '@/components/ui/Section';
 import { FORM_ACTIONS, Notice } from '../console';
-import { dateTime, timeTitle } from '../shared';
+import { Time } from '../shared';
 import { TypedConfirmation } from '../TypedConfirmation';
-import { FLAT_CONFIRMATION } from './detail';
+import { FLAT_CONFIRMATION, HISTORY_ROW } from './detail';
 import { accountLabel, signInLabel } from './naming';
 
 // What the control plane records of a sign-in attempt, as codes.
@@ -52,18 +51,14 @@ function codeLabel(t: Translator, labels: Record<string, TranslationKey>, code: 
   return Object.hasOwn(labels, code) ? t(labels[code]) : code;
 }
 
-/**
- * One attempt: when, how, what came of it and why, and from where. The time is
- * in the administrator's language, as the words around it are, not the browser's.
- */
-function attemptLine(t: Translator, locale: Locale, event: LoginEvent): string {
+/** What came of an attempt and why, how it was made and from where. */
+function attemptLine(t: Translator, event: LoginEvent): string {
   let outcome = codeLabel(t, SIGN_IN_OUTCOMES, event.outcome);
   if (event.failure_reason) {
     const reason = codeLabel(t, SIGN_IN_FAILURES, event.failure_reason);
     outcome = t('adminAccounts.history.withReason', { outcome, reason });
   }
-  const when = dateTime(event.created_at, { locale });
-  return [when, codeLabel(t, SIGN_IN_METHODS, event.method), outcome, event.ip].join(' · ');
+  return [outcome, codeLabel(t, SIGN_IN_METHODS, event.method), event.ip].join(' · ');
 }
 
 const notesOf = (account: AccountEntry) => ({
@@ -135,7 +130,6 @@ export function SignInHistory({ account }: { account: AccountEntry }) {
   const purging = useAction();
   const purges = useRef(0);
   const [confirming, setConfirming] = useState(false);
-  const id = useId();
   async function load() {
     purging.clear();
     const before = purges.current;
@@ -152,65 +146,56 @@ export function SignInHistory({ account }: { account: AccountEntry }) {
   }
   const error = purging.error ?? reading.error;
   return (
-    <Section id={`${id}-history`} title={t('adminAccounts.heading.history')}>
-      <div className="space-y-3">
-        <div className="flex flex-wrap gap-2">
-          <button
-            className="ui-button ui-button-secondary ui-button-held"
-            aria-disabled={reading.busy}
-            onClick={() => void reading.run(load)}
-          >
-            {t('adminAccounts.history.show')}
-          </button>
-          <Link
-            href={`/admin/audit?${new URLSearchParams({ user: accountId }).toString()}`}
-            className="ui-button ui-button-secondary"
-          >
-            {t('adminAccounts.history.audit')}
-          </Link>
-          {events && events.length > 0 && !confirming && (
-            <button className="ui-button ui-button-ghost" onClick={() => setConfirming(true)}>
-              {t('adminAccounts.history.purge')}
-            </button>
-          )}
-        </div>
-        {confirming && (
-          // Deleted records are gone for good: how the account signs in, typed
-          // out, enables the red button.
-          <div className={FLAT_CONFIRMATION}>
-            <TypedConfirmation
-              label={t('adminAccounts.history.purge')}
-              consequence={t('adminAccounts.history.confirm')}
-              warning={t('adminAccounts.history.unrecoverable')}
-              prompt={t('adminAccounts.typed.prompt')}
-              phrase={signInLabel(account)}
-              confirm={t('adminAccounts.history.deleteOf', { label: accountLabel(account, t) })}
-              cancel={t('adminAccounts.confirm.keep')}
-              autoFocus
-              busy={purging.busy}
-              onConfirm={() => void purging.run(purge)}
-              onCancel={() => setConfirming(false)}
-            />
-          </div>
-        )}
-        {error && <Notice error>{error}</Notice>}
-        {events && (
-          <ul className="text-xs leading-5">
-            {events.length === 0 && (
-              <li className="text-secondary">{t('adminAccounts.history.none')}</li>
-            )}
-            {events.map((event, index) => (
-              <li
-                key={index}
-                className="break-all border-b border-border/60 py-1.5 tabular-nums last:border-b-0"
-                title={timeTitle(event.created_at, locale)}
-              >
-                {attemptLine(t, locale, event)}
-              </li>
-            ))}
-          </ul>
+    <div className="space-y-3 pt-3">
+      <div className="flex flex-wrap gap-2">
+        <Button busy={reading.busy !== false} onClick={() => void reading.run(load)}>
+          {t('adminAccounts.history.show')}
+        </Button>
+        {events && events.length > 0 && !confirming && (
+          <Button look="ghost" onClick={() => setConfirming(true)}>
+            {t('adminAccounts.history.purge')}
+          </Button>
         )}
       </div>
-    </Section>
+      {confirming && (
+        // Deleted records are gone for good: how the account signs in, typed
+        // out, enables the red button.
+        <div className={FLAT_CONFIRMATION}>
+          <TypedConfirmation
+            label={t('adminAccounts.history.purge')}
+            consequence={t('adminAccounts.history.confirm')}
+            warning={t('adminAccounts.history.unrecoverable')}
+            prompt={t('adminAccounts.typed.prompt')}
+            phrase={signInLabel(account)}
+            confirm={t('adminAccounts.history.deleteOf', { label: accountLabel(account, t) })}
+            cancel={t('adminAccounts.confirm.keep')}
+            autoFocus
+            busy={purging.busy}
+            onConfirm={() => void purging.run(purge)}
+            onCancel={() => setConfirming(false)}
+          />
+        </div>
+      )}
+      {error && <Notice error>{error}</Notice>}
+      {events && (
+        <ul aria-label={t('adminAccounts.history.signIns')} className="border-t border-border/60">
+          {events.length === 0 && (
+            <li className="py-2.5 text-sm text-secondary">{t('adminAccounts.history.none')}</li>
+          )}
+          {events.map((event, index) => (
+            <li key={index} className={HISTORY_ROW}>
+              <span className="min-w-0 flex-[1_1_14rem] [overflow-wrap:anywhere]">
+                {attemptLine(t, event)}
+              </span>
+              <Time
+                value={event.created_at}
+                locale={locale}
+                className="shrink-0 tabular-nums text-muted"
+              />
+            </li>
+          ))}
+        </ul>
+      )}
+    </div>
   );
 }

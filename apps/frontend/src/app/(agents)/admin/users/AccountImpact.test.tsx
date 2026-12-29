@@ -8,10 +8,10 @@ import type { AccountEntry } from '@/lib/api/accounts';
 import { LocaleProvider } from '@/components/providers/LocaleProvider';
 import { LOCALE_STORAGE_KEY } from '@/lib/i18n/locales';
 import { loadDictionary, translate, type TranslationKey } from '@/lib/i18n/translate';
-import { chooseOption, optionNames } from '@/components/ui/__tests__/select';
 import { deferred } from '@/test/deferred';
 import { expectReady } from '@/test/heldRequest';
-import { ActionEditor } from './AccountActions';
+import { AccessActions } from './AccessActions';
+import { ask, heard, offered } from './accessTestFixtures';
 import { impactLines, RECOUNT_MS, stillStopping } from './AccountImpact';
 import { STATES, stateLabel } from './options';
 import { defaultRunningTurns } from '@/test/accounts';
@@ -90,18 +90,18 @@ const en = (key: TranslationKey, vars?: Record<string, string | number>) =>
 const zh = (key: TranslationKey, vars?: Record<string, string | number>) =>
   translate('zh-CN', key, vars);
 
-/** Choose `action` and press its button once, which opens the confirmation. */
-function confirmStep(action: string): HTMLElement {
-  chooseOption(screen.getByRole('combobox', { name: 'Action' }), action);
-  fireEvent.click(screen.getByRole('button', { name: action }));
-  return screen.getByRole('alertdialog');
+/** A press before the count is there does nothing. */
+function expectHeld(button: HTMLElement) {
+  expect(button).toHaveAttribute('aria-disabled', 'true');
+  fireEvent.click(button);
+  expect(accounts.updateAccount).not.toHaveBeenCalled();
 }
 
 function renderInChinese(account: AccountEntry) {
   window.localStorage.setItem(LOCALE_STORAGE_KEY, 'zh-CN');
   return render(
     <LocaleProvider>
-      <ActionEditor account={account} onDone={vi.fn()} onCancel={vi.fn()} />
+      <AccessActions account={account} {...heard()} />
     </LocaleProvider>,
   );
 }
@@ -122,15 +122,13 @@ afterEach(() => {
 
 describe('the soft delete is called Close account', () => {
   it('in the action menu, the state and the counts, in English and Chinese', () => {
-    render(<ActionEditor account={base} onDone={vi.fn()} onCancel={vi.fn()} />);
-    const names = optionNames(screen.getByRole('combobox', { name: 'Action' }));
+    render(<AccessActions account={base} {...heard()} />);
+    const names = offered();
     expect(names).toContain('Close account');
     expect(names).not.toContain('Delete account');
     cleanup();
-    render(<ActionEditor account={closed} onDone={vi.fn()} onCancel={vi.fn()} />);
-    expect(optionNames(screen.getByRole('combobox', { name: 'Action' }))).toEqual([
-      'Reopen account',
-    ]);
+    render(<AccessActions account={closed} {...heard()} />);
+    expect(offered()).toEqual(['Reopen account', 'Erase permanently']);
     expect(stateLabel(STATES, 'deleted', en)).toBe('Closed');
     expect(stateLabel(STATES, 'deleted', zh)).toBe('已关闭');
     expect(en('adminAccounts.count.deleted')).toBe('Closed');
@@ -139,10 +137,11 @@ describe('the soft delete is called Close account', () => {
     expect(zh('adminAccounts.action.resume')).toBe('重新开启账号');
   });
   it('explains that closing keeps the data and that a reopened account needs a new approval', () => {
-    render(<ActionEditor account={base} onDone={vi.fn()} onCancel={vi.fn()} />);
-    chooseOption(screen.getByRole('combobox', { name: 'Action' }), 'Close account');
+    render(<AccessActions account={base} {...heard()} />);
     expect(
-      screen.getByText(/Its data is kept, and once reopened it needs a new approval/),
+      within(ask('Close account')).getByText(
+        /Its data is kept, and once reopened it needs a new approval/,
+      ),
     ).toBeVisible();
   });
 });
@@ -151,10 +150,10 @@ describe('the confirmation of an action that ends access', () => {
   it('counts what suspending stops, and holds Confirm until it is counted', async () => {
     const counted = deferred<admin.AccountImpact>();
     vi.mocked(admin.getAccountImpact).mockReturnValue(counted.promise);
-    render(<ActionEditor account={base} onDone={vi.fn()} onCancel={vi.fn()} />);
-    const dialog = confirmStep('Suspend account');
+    render(<AccessActions account={base} {...heard()} />);
+    const dialog = ask('Suspend account');
     expect(within(dialog).getByRole('status')).toHaveTextContent('Counting what this affects…');
-    expect(within(dialog).getByRole('button', { name: 'Suspend account' })).toBeDisabled();
+    expectHeld(within(dialog).getByRole('button', { name: 'Suspend account' }));
     expect(admin.getAccountImpact).toHaveBeenCalledWith(base.id, expect.any(AbortSignal));
     counted.resolve(BUSY);
     const list = await within(dialog).findByRole('list', {
@@ -182,26 +181,26 @@ describe('the confirmation of an action that ends access', () => {
     vi.mocked(admin.getAccountImpact)
       .mockResolvedValueOnce(NOTHING)
       .mockReturnValueOnce(second.promise);
-    render(<ActionEditor account={base} onDone={vi.fn()} onCancel={vi.fn()} />);
-    let dialog = confirmStep('Suspend account');
+    render(<AccessActions account={base} {...heard()} />);
+    let dialog = ask('Suspend account');
     expect(await within(dialog).findByText('No running turns')).toBeVisible();
     expectReady(within(dialog).getByRole('button', { name: 'Suspend account' }));
-    fireEvent.click(within(dialog).getByRole('button', { name: 'Go back' }));
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Cancel' }));
+    expect(accounts.updateAccount).not.toHaveBeenCalled();
 
     // A turn started meanwhile: opening again counts again, and waits for it.
-    fireEvent.click(screen.getByRole('button', { name: 'Suspend account' }));
-    dialog = screen.getByRole('alertdialog');
+    dialog = ask('Suspend account');
     expect(admin.getAccountImpact).toHaveBeenCalledTimes(2);
     expect(within(dialog).getByRole('status')).toHaveTextContent('Counting what this affects…');
     expect(within(dialog).queryByText('No running turns')).not.toBeInTheDocument();
-    expect(within(dialog).getByRole('button', { name: 'Suspend account' })).toBeDisabled();
+    expectHeld(within(dialog).getByRole('button', { name: 'Suspend account' }));
     second.resolve(BUSY);
     expect(await within(dialog).findByText('Stops 2 running turns')).toBeVisible();
     expectReady(within(dialog).getByRole('button', { name: 'Suspend account' }));
   });
   it('says a count of nothing in words, and leaves sessions out of withdrawing access', async () => {
-    render(<ActionEditor account={base} onDone={vi.fn()} onCancel={vi.fn()} />);
-    const dialog = confirmStep('Withdraw access');
+    render(<AccessActions account={base} {...heard()} />);
+    const dialog = ask('Withdraw access');
     const list = await within(dialog).findByRole('list', {
       name: 'What this affects, counted now',
     });
@@ -214,8 +213,8 @@ describe('the confirmation of an action that ends access', () => {
   it('lets the administrator confirm when the count fails, and says it failed', async () => {
     vi.mocked(admin.getAccountImpact).mockRejectedValue(new Error('Service unavailable'));
     vi.mocked(accounts.updateAccount).mockResolvedValue(base);
-    render(<ActionEditor account={base} onDone={vi.fn()} onCancel={vi.fn()} />);
-    const dialog = confirmStep('Close account');
+    render(<AccessActions account={base} {...heard()} />);
+    const dialog = ask('Close account');
     expect(
       await within(dialog).findByText('Could not count what this affects: Service unavailable'),
     ).toBeVisible();
@@ -223,10 +222,8 @@ describe('the confirmation of an action that ends access', () => {
     await waitFor(() => expect(accounts.updateAccount).toHaveBeenCalledWith(base, 'delete', ''));
   });
   it('counts nothing for a step that ends no access', () => {
-    render(
-      <ActionEditor account={{ ...base, is_admin: true }} onDone={vi.fn()} onCancel={vi.fn()} />,
-    );
-    const dialog = confirmStep('Remove administrator');
+    render(<AccessActions account={{ ...base, is_admin: true }} {...heard()} />);
+    const dialog = ask('Remove administrator');
     expect(within(dialog).queryByRole('status')).not.toBeInTheDocument();
     expectReady(within(dialog).getByRole('button', { name: 'Remove administrator' }));
     expect(admin.getAccountImpact).not.toHaveBeenCalled();
@@ -234,8 +231,8 @@ describe('the confirmation of an action that ends access', () => {
   it('counts in the administrator’s language', async () => {
     vi.mocked(admin.getAccountImpact).mockResolvedValue(BUSY);
     renderInChinese(base);
-    chooseOption(await screen.findByRole('combobox', { name: '操作' }), '关闭账号');
-    fireEvent.click(screen.getByRole('button', { name: '关闭账号' }));
+    fireEvent.click(await screen.findByRole('button', { name: '更改权限' }));
+    fireEvent.click(screen.getByRole('menuitem', { name: '关闭账号' }));
     const list = await screen.findByRole('list', { name: '此操作影响的内容（当前统计）' });
     expect(within(list).getByText('停止 2 个运行中的轮次')).toBeVisible();
     expect(within(list).getByText('退出 3 个登录会话')).toBeVisible();
@@ -265,7 +262,8 @@ describe('the erasure of a closed account', () => {
       ],
       termination_open: true,
     });
-    render(<ActionEditor account={closed} onDone={vi.fn()} onCancel={vi.fn()} />);
+    render(<AccessActions account={closed} {...heard()} />);
+    ask('Erase permanently');
     const list = await screen.findByRole('list', { name: 'What this affects, counted now' });
     const marked = (text: string) => within(list).getByText(text).className.includes('warning');
     expect(marked('Its work is still being stopped: erase once it has')).toBe(true);
@@ -318,7 +316,8 @@ describe('the erasure of a closed account', () => {
 describe('environment actions erasure waits for', () => {
   it('are listed and marked, as erasure refuses while one still runs', async () => {
     vi.mocked(admin.getAccountImpact).mockResolvedValue({ ...NOTHING, environment_actions: 2 });
-    render(<ActionEditor account={closed} onDone={vi.fn()} onCancel={vi.fn()} />);
+    render(<AccessActions account={closed} {...heard()} />);
+    ask('Erase permanently');
     const list = await screen.findByRole('list', { name: 'What this affects, counted now' });
     expect(
       within(list).getByText('2 environment actions still running: erase once they stop'),
@@ -332,7 +331,7 @@ describe('environment actions erasure waits for', () => {
   });
 });
 
-describe('the Erase panel while the account’s work is still being stopped', () => {
+describe('the question before erasing, while the account’s work is still being stopped', () => {
   it('waits for turns, the termination pass, live sandboxes, and host work', () => {
     expect(stillStopping(NOTHING)).toBe(false);
     // Sandboxes not deleted and shared teams wait for the administrator, not for time.
@@ -350,7 +349,7 @@ describe('the Erase panel while the account’s work is still being stopped', ()
     ])
       expect(stillStopping({ ...NOTHING, ...waiting })).toBe(true);
   });
-  /** Lets the panel's first counts arrive; a findBy query would wait on the faked timers. */
+  /** Lets the first counts arrive; a findBy query would wait on the faked timers. */
   const counted = () => act(async () => vi.advanceTimersByTimeAsync(0));
   it('counts again every few seconds, and stops once nothing is waiting', async () => {
     vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'Date'] });
@@ -358,7 +357,8 @@ describe('the Erase panel while the account’s work is still being stopped', ()
       .mockResolvedValueOnce({ ...NOTHING, termination_open: true })
       .mockResolvedValueOnce({ ...NOTHING, environment_actions: 1 })
       .mockResolvedValue(NOTHING);
-    render(<ActionEditor account={closed} onDone={vi.fn()} onCancel={vi.fn()} />);
+    render(<AccessActions account={closed} {...heard()} />);
+    ask('Erase permanently');
     await counted();
     expect(screen.getByText('Its work is still being stopped: erase once it has')).toBeVisible();
     expect(admin.getAccountImpact).toHaveBeenCalledOnce();
@@ -387,7 +387,8 @@ describe('the Erase panel while the account’s work is still being stopped', ()
       .mockResolvedValueOnce({ ...NOTHING, running_turns: 1 })
       .mockRejectedValueOnce(new Error('Service unavailable'))
       .mockResolvedValue(NOTHING);
-    render(<ActionEditor account={closed} onDone={vi.fn()} onCancel={vi.fn()} />);
+    render(<AccessActions account={closed} {...heard()} />);
+    ask('Erase permanently');
     const working = '1 turn still running or queued: erase once it stops';
     await counted();
     expect(screen.getByText(working)).toBeVisible();
@@ -398,17 +399,16 @@ describe('the Erase panel while the account’s work is still being stopped', ()
     await act(async () => vi.advanceTimersByTimeAsync(RECOUNT_MS));
     expect(screen.getByText('No work running')).toBeVisible();
   });
-  it('stops counting once the panel closes', async () => {
+  it('stops counting once the question closes', async () => {
     vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'Date'] });
     vi.mocked(admin.getAccountImpact).mockResolvedValue({ ...NOTHING, termination_open: true });
-    const { unmount } = render(
-      <ActionEditor account={closed} onDone={vi.fn()} onCancel={vi.fn()} />,
-    );
+    render(<AccessActions account={closed} {...heard()} />);
+    ask('Erase permanently');
     await counted();
     expect(screen.getByText('Its work is still being stopped: erase once it has')).toBeVisible();
     await act(async () => vi.advanceTimersByTimeAsync(RECOUNT_MS));
     expect(admin.getAccountImpact).toHaveBeenCalledTimes(2);
-    unmount();
+    fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
     await act(async () => vi.advanceTimersByTimeAsync(RECOUNT_MS * 3));
     expect(admin.getAccountImpact).toHaveBeenCalledTimes(2);
   });
@@ -418,7 +418,8 @@ describe('the Erase panel while the account’s work is still being stopped', ()
       toFake: ['setTimeout', 'clearTimeout', 'setInterval', 'clearInterval', 'Date'],
     });
     vi.mocked(admin.getAccountImpact).mockResolvedValue({ ...NOTHING, termination_open: true });
-    render(<ActionEditor account={closed} onDone={vi.fn()} onCancel={vi.fn()} />);
+    render(<AccessActions account={closed} {...heard()} />);
+    ask('Erase permanently');
     await counted();
     const hidden = vi.spyOn(document, 'hidden', 'get').mockReturnValue(true);
     fireEvent(document, new Event('visibilitychange'));
@@ -433,8 +434,9 @@ describe('the Erase panel while the account’s work is still being stopped', ()
 });
 
 describe('the comparison of Withdraw access, Suspend, Close and Erase', () => {
-  it('opens from the action menu with what each does to sign-in, access, work and data', () => {
-    render(<ActionEditor account={base} onDone={vi.fn()} onCancel={vi.fn()} />);
+  it('is folded in the question, with what each does to sign-in, access, work and data', () => {
+    render(<AccessActions account={base} {...heard()} />);
+    ask('Suspend account');
     const toggle = screen.getByText('Compare Withdraw access, Suspend, Close and Erase');
     fireEvent.click(toggle);
     const table = screen.getByRole('table', {
@@ -479,21 +481,13 @@ describe('the comparison of Withdraw access, Suspend, Close and Erase', () => {
       'Nothing: it cannot be undone',
     ]);
   });
-  it('is in the administrator’s language, and gone once the account is erased', async () => {
+  it('is in the administrator’s language', async () => {
     renderInChinese(base);
+    fireEvent.click(await screen.findByRole('button', { name: '更改权限' }));
+    fireEvent.click(screen.getByRole('menuitem', { name: '停用账号' }));
     fireEvent.click(await screen.findByText('比较“撤销权限”“停用”“关闭”和“擦除”'));
     const table = screen.getByRole('table', { name: '这四个操作分别会对账号做什么' });
     expect(within(table).getByRole('columnheader', { name: '关闭' })).toBeInTheDocument();
     expect(within(table).getByRole('rowheader', { name: '能否登录' })).toBeInTheDocument();
-    cleanup();
-    window.localStorage.clear();
-    render(
-      <ActionEditor
-        account={{ ...closed, erased_at: '2026-10-29T01:00:00Z' }}
-        onDone={vi.fn()}
-        onCancel={vi.fn()}
-      />,
-    );
-    expect(screen.queryByText(/^Compare /)).not.toBeInTheDocument();
   });
 });

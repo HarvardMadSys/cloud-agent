@@ -1,163 +1,209 @@
 'use client';
-// One account in full, on its own page: who it is and how it came in, its states, its teams and
-// its days.
+// What the page of one user says about the account: its states at the head, its application while
+// that waits, and who it is.
 import type { ReactNode } from 'react';
 import { useLocale, useT } from '@/components/providers/LocaleProvider';
 import { About } from '@/components/ui/About';
 import { Fact, Facts } from '@/components/ui/Facts';
+import { Section } from '@/components/ui/Section';
+import { StatusText, type StatusTone } from '@/components/ui/StatusText';
 import type { AccountEntry, AccountTeam } from '@/lib/api/accounts';
-import type { TranslationKey, Translator } from '@/lib/i18n/translate';
-import { AccountName } from '../accountNames';
+import type { SignupDomains } from '@/lib/api/accountAdmin';
+import type { TranslationKey } from '@/lib/i18n/translate';
+import { CopyId } from '../AccountCard';
+import { useAdminView } from '../adminKept';
 import { EMPTY_VALUE } from '../console';
+import { signupDomains } from '../reads/users';
 import { Time } from '../shared';
+import { useAdminRead } from '../useAdminRead';
 import {
-  AccessState,
   AccountState,
   isVerified,
+  isWaiting,
   TeamLink,
   teamRole,
-  teamWithRole,
+  timeWaited,
 } from './accountStates';
+import { ListedDay, ListedTime } from './ListedTime';
+import { signInLabel } from './naming';
+import { SameNameNotice } from './SameNameNotice';
 
-/**
- * Who decided the application, as every admin page names an account when it
- * is an administrator (an `admin:<id>` actor), else as recorded; and on the
- * line under it, the day.
- */
-function ReviewedBy({ account }: { account: AccountEntry }) {
-  const { locale } = useLocale();
-  const actor = account.reviewed_by;
-  const at = account.waitlist.reviewed_at;
-  if (!actor) return null;
+const ACCESS: Record<AccountEntry['waitlist']['status'], [TranslationKey, StatusTone]> = {
+  pending: ['adminAccounts.access.pending', 'info'],
+  approved: ['adminAccounts.access.approved', 'success'],
+  rejected: ['adminAccounts.access.rejected', 'neutral'],
+  revoked: ['adminAccounts.access.revoked', 'neutral'],
+  not_applied: ['adminAccounts.access.notApplied', 'neutral'],
+};
+
+/** Under the title: what keeps the account from Agent, if anything does, and how it signs in. */
+export function AccountHead({ account }: { account: AccountEntry }) {
+  const t = useT();
+  const { status } = account.waitlist;
+  const [label, tone] = Object.hasOwn(ACCESS, status) ? ACCESS[status] : [null, 'neutral' as const];
+  const signsIn = signInLabel(account);
+  return (
+    <div className="mt-2 flex flex-wrap items-baseline gap-x-4 gap-y-1 text-sm leading-5">
+      {account.status !== 'active' && <AccountState account={account} />}
+      <StatusText tone={tone}>{label ? t(label) : status}</StatusText>
+      {signsIn !== account.id && (
+        <span className="text-secondary [overflow-wrap:anywhere]">{signsIn}</span>
+      )}
+    </div>
+  );
+}
+
+function Verification({ account }: { account: AccountEntry }) {
+  const t = useT();
+  return isVerified(account) ? (
+    t('adminAccounts.identityVerified')
+  ) : (
+    <span className="text-status-warning">{t('adminAccounts.emailUnverified')}</span>
+  );
+}
+
+/** Whether the list has a domain. A wildcard entry has the domains under it, and not itself. */
+export function onDomainList(domain: string, entries: SignupDomains['domains']): boolean {
+  return entries.some((entry) =>
+    entry.is_wildcard ? domain.endsWith(`.${entry.domain}`) : domain === entry.domain,
+  );
+}
+
+function Domain({ domain, onDenied }: { domain: string; onDenied: () => void }) {
+  const t = useT();
+  // Where the list cannot be read, or is empty, there is only the domain to say.
+  const entries = useAdminRead(useAdminView(signupDomains), 0, onDenied).data?.domains;
   return (
     <>
-      {actor.startsWith('admin:') ? <AccountName id={actor} localized /> : actor}
-      {at && <Time value={at} locale={locale} form="day" className="block text-muted" />}
+      <span className="[overflow-wrap:anywhere]">{domain}</span>{' '}
+      {entries?.length ? (
+        <span className="text-muted">
+          {t(
+            onDomainList(domain, entries)
+              ? 'adminAccounts.application.onList'
+              : 'adminAccounts.application.notOnList',
+          )}
+        </span>
+      ) : null}
     </>
   );
 }
 
-function teamList(account: AccountEntry, t: Translator): string {
-  return (account.teams ?? []).map((team) => teamWithRole(team, t)).join(', ');
-}
+const emailOf = (account: AccountEntry) => account.email ?? account.identity?.email ?? null;
 
-/** Who the account is and how it came in, in full: what its row leaves out. */
-export function AccountFacts({ account }: { account: AccountEntry }) {
-  const { t } = useLocale();
-  const identity = account.identity;
-  const facts = (
-    [
-      ['adminAccounts.fact.email', account.email ?? identity?.email ?? ''],
-      ['adminAccounts.fact.username', identity?.login_name ?? ''],
-      ['adminAccounts.fact.phone', identity?.phone ?? ''],
-      [
-        'adminAccounts.fact.verification',
-        t(isVerified(account) ? 'adminAccounts.identityVerified' : 'adminAccounts.emailUnverified'),
-      ],
-      ['adminAccounts.fact.reviewed', account.reviewed_by ? <ReviewedBy account={account} /> : ''],
-      ['adminAccounts.fact.accountId', account.id],
-    ] as [TranslationKey, ReactNode][]
-  ).filter(([, value]) => value);
-  const notes = (
-    [
-      ['adminAccounts.fact.teams', teamList(account, t)],
-      ['adminAccounts.fact.purpose', account.waitlist.purpose ?? ''],
-      ['adminAccounts.fact.reason', account.waitlist.review_reason ?? ''],
-    ] as [TranslationKey, string][]
-  ).filter(([, value]) => value);
-  return (
-    <Facts>
-      {facts.map(([label, value]) => (
-        <Fact key={label} label={t(label)}>
-          {value}
-        </Fact>
-      ))}
-      {notes.map(([label, value]) => (
-        <Fact key={label} label={t(label)}>
-          <span className="whitespace-pre-wrap">{value}</span>
-        </Fact>
-      ))}
-    </Facts>
-  );
-}
-
-/**
- * An account's access and its own state, for the head of its page, each with
- * the name of the column that holds it in People.
- */
-export function AccountStates({ account }: { account: AccountEntry }) {
-  const t = useT();
-  return (
-    <Facts look="inline" className="text-sm leading-5">
-      <Fact label={t('adminAccounts.column.access')}>
-        <AccessState account={account} />
-      </Fact>
-      <Fact label={t('adminAccounts.column.account')}>
-        <AccountState account={account} />
-      </Fact>
-    </Facts>
-  );
-}
-
-/** A day, or "Never" set quietly when there is none. */
-function Day({ value, never }: { value: string | null | undefined; never: TranslationKey }) {
+/** What there is to decide an application by. */
+export function Application({
+  account,
+  onDenied,
+}: {
+  account: AccountEntry;
+  onDenied: () => void;
+}) {
   const { locale, t } = useLocale();
-  if (!value) return <span className={EMPTY_VALUE}>{t(never)}</span>;
-  return <Time value={value} locale={locale} form="day" />;
+  if (!isWaiting(account)) return null;
+  const { purpose, submitted_at: sent } = account.waitlist;
+  const domain = emailOf(account)?.split('@').at(-1)?.toLowerCase();
+  return (
+    <Section title={t('adminAccounts.application.title')}>
+      <Facts look="columns">
+        <Fact label={t('adminAccounts.application.applied')}>
+          <Time value={sent ?? account.created_at} locale={locale}>
+            {t('adminAccounts.application.ago', { waited: timeWaited(account, t) })}
+          </Time>
+        </Fact>
+        <Fact label={t('adminAccounts.fact.verification')}>
+          <Verification account={account} />
+        </Fact>
+        <Fact label={t('adminAccounts.application.reason')}>
+          {purpose ? (
+            <span className="whitespace-pre-wrap [overflow-wrap:anywhere]">{purpose}</span>
+          ) : (
+            <span className={EMPTY_VALUE}>{t('adminAccounts.none')}</span>
+          )}
+        </Fact>
+        {domain && (
+          <Fact label={t('adminAccounts.application.domain')}>
+            <Domain domain={domain} onDenied={onDenied} />
+          </Fact>
+        )}
+      </Facts>
+      <div className="mt-3 empty:hidden">
+        <SameNameNotice account={account} />
+      </div>
+    </Section>
+  );
 }
 
 /** Every team of the account, with its role where it is more than a member. */
 function Teams({ teams }: { teams: AccountTeam[] }) {
   const t = useT();
-  if (teams.length === 0) return <span className="text-muted">{t('adminAccounts.noTeams')}</span>;
+  if (teams.length === 0) return <span className={EMPTY_VALUE}>{t('adminAccounts.noTeams')}</span>;
   return (
-    <ul className="flex flex-wrap gap-x-3 gap-y-1">
+    <ul className="space-y-1">
       {teams.map((team) => (
-        <li key={team.id} className="inline-flex min-w-0 items-baseline gap-1.5">
-          <TeamLink team={team} className="break-words" />
-          <span className="shrink-0 text-xs text-secondary">{teamRole(team, t)}</span>
+        <li key={team.id}>
+          <TeamLink team={team} className="[overflow-wrap:anywhere]" />{' '}
+          <span className="text-xs text-muted">{teamRole(team, t)}</span>
         </li>
       ))}
     </ul>
   );
 }
 
-/**
- * What an account's row says beside its states, for its own page: its teams
- * and its days. What Last active counts is behind an (i), which touch and
- * keyboard reach as well as the pointer.
- */
-export function AccountSummary({ account }: { account: AccountEntry }) {
+function When({ value, never }: { value: string | null | undefined; never: TranslationKey }) {
   const t = useT();
+  if (!value) return <span className={EMPTY_VALUE}>{t(never)}</span>;
+  return <ListedTime value={value} />;
+}
+
+export function AccountFacts({ account }: { account: AccountEntry }) {
+  const t = useT();
+  const { identity } = account;
+  const known = (
+    [
+      ['adminAccounts.fact.email', emailOf(account)],
+      ['adminAccounts.fact.username', identity?.login_name],
+      ['adminAccounts.fact.phone', identity?.phone],
+    ] satisfies [TranslationKey, ReactNode][]
+  ).filter(([, value]) => value);
   return (
-    <Facts look="columns">
-      <Fact label={t('adminAccounts.column.teams')}>
-        <Teams teams={account.teams ?? []} />
-      </Fact>
-      <Fact label={t('adminAccounts.column.lastSignIn')}>
-        <span className="tabular-nums">
-          <Day value={account.last_login_at} never="adminAccounts.never" />
-        </span>
-      </Fact>
-      <Fact
-        label={
-          <span className="inline-flex items-center gap-1">
-            {t('adminAccounts.column.lastActive')}
-            <About name={t('adminAccounts.column.lastActive')}>
-              {t('adminAccounts.lastActiveHint')}
-            </About>
+    <Section title={t('adminAccounts.column.account')}>
+      <Facts>
+        {known.map(([label, value]) => (
+          <Fact key={label} label={t(label)}>
+            <span className="[overflow-wrap:anywhere]">{value}</span>
+          </Fact>
+        ))}
+        <Fact label={t('adminAccounts.fact.verification')}>
+          <Verification account={account} />
+        </Fact>
+        <Fact label={t('adminAccounts.column.teams')}>
+          <Teams teams={account.teams ?? []} />
+        </Fact>
+        <Fact label={t('adminAccounts.column.joined')}>
+          <ListedDay value={account.created_at} />
+        </Fact>
+        <Fact label={t('adminAccounts.column.lastSignIn')}>
+          <When value={account.last_login_at} never="adminAccounts.never" />
+        </Fact>
+        <Fact
+          label={
+            <span className="inline-flex items-center gap-1">
+              {t('adminAccounts.column.lastActive')}
+              <About name={t('adminAccounts.column.lastActive')} className="-my-1">
+                {t('adminAccounts.lastActiveHint')}
+              </About>
+            </span>
+          }
+        >
+          <When value={account.last_active_at} never="adminAccounts.neverActive" />
+        </Fact>
+        <Fact label={t('adminAccounts.fact.accountId')}>
+          <span className="text-xs">
+            <CopyId id={account.id} t={t} />
           </span>
-        }
-      >
-        <span className="tabular-nums">
-          <Day value={account.last_active_at} never="adminAccounts.neverActive" />
-        </span>
-      </Fact>
-      <Fact label={t('adminAccounts.column.joined')}>
-        <span className="tabular-nums">
-          <Day value={account.created_at} never="adminAccounts.never" />
-        </span>
-      </Fact>
-    </Facts>
+        </Fact>
+      </Facts>
+    </Section>
   );
 }

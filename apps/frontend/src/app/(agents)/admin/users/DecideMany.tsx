@@ -12,7 +12,7 @@ import type { AccountEntry } from '@/lib/api/accounts';
 import { AUTH_EXPIRED_EVENT } from '@/lib/api/client';
 import type { TranslationKey, Translator } from '@/lib/i18n/translate';
 import { useMountedRef } from '@/lib/useMountedRef';
-import { actionsFor } from './AccountActions';
+import { actionsFor } from './decisions';
 import { AccessState, AccountState, isWaiting } from './accountStates';
 import { decideEach, type Decision, type Outcome } from './decideEach';
 import { accountName, signInLabel } from './naming';

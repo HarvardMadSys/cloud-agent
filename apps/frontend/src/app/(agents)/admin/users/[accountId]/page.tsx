@@ -1,112 +1,190 @@
 'use client';
-// Admin → Users → People → one account, at an address of its own: what its row
-// in People opens under it, so an administrator can link to a person, and what
-// the account has connected. Its Back and Close return to the People view it
-// was opened from, which its `from` query names. Like People, it follows the
+// Admin → Users → one user, at an address of its own. For an application that waits: what there is
+// to decide it by, the decision, and the way to the next one. Its way back returns to the People
+// view it was opened from, which its `from` query names. Like People, it follows the
 // administrator's language.
-import { useParams, useRouter, useSearchParams } from 'next/navigation';
+import { useParams, useSearchParams } from 'next/navigation';
 import { Suspense, useCallback, useState } from 'react';
 import { useAuth } from '@/components/providers/AuthProvider';
 import { useT } from '@/components/providers/LocaleProvider';
+import { BackLink } from '@/components/ui/BackLink';
+import { Badge } from '@/components/ui/Badge';
+import { Button } from '@/components/ui/Button';
+import { EmptyState } from '@/components/ui/EmptyState';
+import { PageHeader } from '@/components/ui/PageHeader';
 import type { AccountEntry } from '@/lib/api/accounts';
 import type { ErasureResult } from '@/lib/api/accountAdmin';
-import type { Translator } from '@/lib/i18n/translate';
-import { LoadingLine } from '@/components/ui/LoadingLine';
-import { EmptyState } from '@/components/ui/EmptyState';
-import { BackLink } from '@/components/ui/BackLink';
-import { PageHeader } from '@/components/ui/PageHeader';
-import { ReadNotice } from '../../ReadNotice';
 import { useAdminView } from '../../adminKept';
 import { AdminPage } from '../../AdminPage';
+import { DETAIL_COLUMN } from '../../console';
+import { GroupOutline, Outlined } from '../../outlines';
+import { ReadNotice } from '../../ReadNotice';
 import { account as accountRead } from '../../reads/users';
-import { DETAIL_COLUMN, DetailLines } from '../../console';
 import { AdminRequired } from '../../shared';
-import { ErasureSummary, SUMMARY } from '../AccountActions';
-import { AccountPanel } from '../AccountPanel';
-import { ConnectedCredentials } from '../ConnectedCredentials';
-import { peopleHref } from '../filters';
-import { accountName, signInLabel } from '../naming';
-import { AccountStates, AccountSummary } from '../AccountFacts';
 import { useAdminRead } from '../../useAdminRead';
+import { AccessActions } from '../AccessActions';
+import { AccountNotes } from '../AccountDetails';
+import { AccountFacts, AccountHead, Application } from '../AccountFacts';
+import { AccountHistory } from '../AccountHistory';
+import { AccountUsage } from '../AccountUsage';
+import { ConnectedCredentials } from '../ConnectedCredentials';
+import { mayErase, toDecide } from '../decisions';
+import { RESULT_NOTE } from '../detail';
+import { ErasureSummary } from '../Erasure';
+import { filtersFromQuery, peopleHref } from '../filters';
+import { accountName } from '../naming';
+import { OwnedTeams } from '../OwnedTeams';
+import { RunningTurnsCap } from '../RunningTurnsCap';
+import { useOpenedTitle, useWaiting, WaitingSteps } from '../waiting';
 
-/** The account as the page heads it: its name, and how it signs in with its id. */
-function heading(account: AccountEntry | null, id: string, t: Translator) {
-  if (!account) return { title: t('adminAccounts.section'), detail: id };
-  const label = signInLabel(account);
-  return {
-    title: accountName(account) ?? t('adminAccounts.unnamed'),
-    detail: label === account.id ? account.id : `${label} · ${account.id}`,
-  };
+function Sections({
+  account,
+  reload,
+  onSaved,
+  onDenied,
+}: {
+  account: AccountEntry;
+  /** Differs once the account may have changed. */
+  reload: number;
+  onSaved: () => void;
+  onDenied: () => void;
+}) {
+  return (
+    <div className={DETAIL_COLUMN}>
+      <Application account={account} onDenied={onDenied} />
+      {mayErase(account) && <OwnedTeams accountId={account.id} reload={reload} />}
+      <div className="grid gap-x-12 gap-y-9 lg:grid-cols-2">
+        <AccountFacts account={account} />
+        <div className={DETAIL_COLUMN}>
+          <RunningTurnsCap account={account} onSaved={onSaved} />
+          <AccountNotes account={account} onSaved={onSaved} />
+        </div>
+        <AccountUsage accountId={account.id} onDenied={onDenied} />
+        <ConnectedCredentials accountId={account.id} onDenied={onDenied} />
+      </div>
+      <AccountHistory account={account} />
+    </div>
+  );
 }
 
-function AccountView() {
-  const { accountId } = useParams<{ accountId: string }>();
-  const { state, refreshUser } = useAuth();
-  const t = useT();
-  const router = useRouter();
-  const back = peopleHref(useSearchParams()?.get('from') ?? '');
+/** One account by its ID, and its place among those waiting. */
+function useUser(accountId: string, from: string) {
   const [denied, setDenied] = useState(false);
   const onDenied = useCallback(() => setDenied(true), []);
   const [reload, setReload] = useState(0);
   const refresh = useCallback(() => setReload((value) => value + 1), []);
-  const { data, error, stale, retry } = useAdminRead(
-    useAdminView(accountRead, accountId),
-    reload,
-    onDenied,
+  const read = useAdminRead(useAdminView(accountRead, accountId), reload, onDenied);
+  const answered = read.data?.account ?? null;
+  const missing = read.data !== null && answered === null;
+  // Until it is read, only where the reader came from says whether it waits.
+  const mayWait = answered ? toDecide(answered) : filtersFromQuery(from).status === 'pending';
+  const waiting = useWaiting(accountId, from, mayWait, onDenied);
+  const account = answered ?? (missing ? null : waiting.listed);
+  return { account, missing, read, waiting, reload, refresh, denied, onDenied };
+}
+type User = ReturnType<typeof useUser>;
+
+function UserHead({
+  user: { account, missing, waiting, refresh },
+  from,
+  accountId,
+  onErased,
+}: {
+  user: User;
+  from: string;
+  accountId: string;
+  onErased: (result: ErasureResult) => void;
+}) {
+  const t = useT();
+  const { state, refreshUser } = useAuth();
+  const title = useOpenedTitle(accountId, account !== null);
+  const back = <BackLink href={peopleHref(from)}>{t('adminAccounts.section')}</BackLink>;
+  if (!account)
+    return (
+      <PageHeader
+        back={back}
+        title={t(missing ? 'adminAccounts.missingTitle' : 'adminAccounts.column.user')}
+      >
+        {/* Its line is there before it is read, so that nothing moves for it. */}
+        {!missing && <p className="mt-2 text-sm leading-5">&nbsp;</p>}
+      </PageHeader>
+    );
+  const deciding = toDecide(account);
+  return (
+    <PageHeader
+      back={back}
+      title={accountName(account) ?? t('adminAccounts.unnamed')}
+      titleRef={title}
+      mark={account.is_admin && <Badge>{t('adminAccounts.adminBadge')}</Badge>}
+      beside={!deciding}
+      actions={
+        <AccessActions
+          account={account}
+          steps={<WaitingSteps place={waiting.place} from={from} />}
+          onDone={() => {
+            if (accountId === state.user?.id) void refreshUser();
+            // Suspended or closed, it does not wait for a decision any more either.
+            if (!deciding || !waiting.decided()) refresh();
+          }}
+          onChanged={refresh}
+          onErased={(result) => {
+            onErased(result);
+            refresh();
+          }}
+        />
+      }
+    >
+      <AccountHead account={account} />
+    </PageHeader>
   );
-  const account = data?.account ?? null;
-  const missing = data !== null && account === null;
-  // Kept at the page: the account is read again after an erasure, and the
-  // operator still needs its result and archive keys.
+}
+
+function UserView() {
+  const t = useT();
+  const { accountId } = useParams<{ accountId: string }>();
+  const from = useSearchParams()?.get('from') ?? '';
+  const user = useUser(accountId, from);
+  // Kept here: the account is read again after an erasure, and its result is still needed.
   const [erasure, setErasure] = useState<ErasureResult | null>(null);
-  const { title, detail } = heading(account, accountId, t);
-  if (denied) return <AdminRequired />;
+  const { account, missing, read } = user;
+  if (user.denied) return <AdminRequired />;
   return (
     <AdminPage section="users" translated>
-      <PageHeader
-        back={<BackLink href={back}>{t('adminAccounts.back')}</BackLink>}
-        title={title}
-        mark={account?.is_admin && t('adminAccounts.adminBadge')}
-      >
-        <DetailLines states={account && <AccountStates account={account} />} id={detail} />
-      </PageHeader>
+      <UserHead user={user} from={from} accountId={accountId} onErased={setErasure} />
       {erasure && (
-        <div role="status" className={SUMMARY}>
+        <div role="status" className={RESULT_NOTE}>
           <ErasureSummary result={erasure} />
-          <button className="ui-button ui-button-ghost mt-2" onClick={() => setErasure(null)}>
+          <Button look="ghost" className="mt-2" onClick={() => setErasure(null)}>
             {t('adminAccounts.dismiss')}
-          </button>
+          </Button>
         </div>
       )}
-      <ReadNotice translated error={error} stale={stale} onRetry={retry} />
+      {account?.erased_at && <EmptyState>{t('adminAccounts.erasedNothing')}</EmptyState>}
+      <ReadNotice translated error={read.error} stale={read.stale} onRetry={read.retry} />
       {missing && <EmptyState>{t('adminAccounts.missing')}</EmptyState>}
-      {!account && !missing && !error && (
-        <LoadingLine>{t('adminAccounts.loadingAccount')}</LoadingLine>
-      )}
-      {account && (
-        <div className={DETAIL_COLUMN}>
-          <AccountSummary account={account} />
-          <AccountPanel
+      <Outlined
+        name="admin:user"
+        loading={account === null && !missing && !read.error}
+        label={t('adminAccounts.loadingAccount')}
+        outline={<GroupOutline rows={6} />}
+      >
+        {account && (
+          <Sections
             account={account}
-            onClose={() => router.push(back)}
-            onErased={setErasure}
-            onDone={() => {
-              refresh();
-              if (account.id === state.user?.id) void refreshUser();
-            }}
-            onSaved={refresh}
+            reload={user.reload}
+            onSaved={user.refresh}
+            onDenied={user.onDenied}
           />
-          <ConnectedCredentials accountId={account.id} onDenied={onDenied} />
-        </div>
-      )}
+        )}
+      </Outlined>
     </AdminPage>
   );
 }
 
-export default function AccountPage() {
+export default function UserPage() {
   return (
     <Suspense fallback={null}>
-      <AccountView />
+      <UserView />
     </Suspense>
   );
 }

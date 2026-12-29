@@ -1,26 +1,22 @@
 'use client';
-// What an account has connected, on its own page: the model keys it saved,
-// the agent sign-ins kept for its tasks, its GitHub and GitLab connections,
-// its MCP connections and its SSH servers. Read-only, and never a secret:
-// each one is named by what tells it apart (an MCP key's hint, an SSH key's
-// fingerprint). A line says what withdrawing, suspending or closing the
-// account does to them, since none of those actions removes one.
-import { StatusText } from '@/components/ui/StatusText';
-import { useId, type ReactNode } from 'react';
-import { useLocale } from '@/components/providers/LocaleProvider';
-import type { ConnectedCredential, CredentialKind } from '@/lib/api/accountAdmin';
-import type { Locale } from '@/lib/i18n/locales';
-import type { TranslationKey, Translator } from '@/lib/i18n/translate';
+// What an account has connected, a row for each kind. Read-only, and never a secret: each one is
+// named by what tells it apart (an MCP key's hint, an SSH key's fingerprint).
+import type { ReactNode } from 'react';
+import { useT } from '@/components/providers/LocaleProvider';
+import { Disclosure } from '@/components/ui/Disclosure';
+import { Fact, Facts } from '@/components/ui/Facts';
 import { LoadingLine } from '@/components/ui/LoadingLine';
-import { EmptyState } from '@/components/ui/EmptyState';
-import { ReadNotice } from '../ReadNotice';
-import { useAdminView } from '../adminKept';
-import { accountCredentials } from '../reads/users';
-import { EMPTY_VALUE } from '../console';
-import { useAdminRead } from '../useAdminRead';
 import { Section } from '@/components/ui/Section';
+import { StatusText } from '@/components/ui/StatusText';
+import type { ConnectedCredential, CredentialKind } from '@/lib/api/accountAdmin';
+import type { TranslationKey } from '@/lib/i18n/translate';
+import { useAdminView } from '../adminKept';
+import { EMPTY_VALUE } from '../console';
+import { ReadNotice } from '../ReadNotice';
+import { accountCredentials } from '../reads/users';
+import { useAdminRead } from '../useAdminRead';
+import { ListedDay } from './ListedTime';
 
-/** The kinds in the order the page lists them, each under its own heading. */
 const KINDS: { kind: CredentialKind; label: TranslationKey }[] = [
   { kind: 'model_key', label: 'adminAccounts.credentials.kind.model_key' },
   { kind: 'kept_sign_in', label: 'adminAccounts.credentials.kind.kept_sign_in' },
@@ -31,89 +27,106 @@ const KINDS: { kind: CredentialKind; label: TranslationKey }[] = [
 ];
 /** The kinds whose runs record when they were last used. */
 const USE_RECORDED: ReadonlySet<CredentialKind> = new Set(['model_key', 'kept_sign_in']);
-const LABEL = 'text-xs font-semibold leading-5 text-secondary';
 
-/** A day in the administrator's language, its time on hover, as the page's other days. */
-function Day({ value, locale }: { value: string; locale: Locale }) {
-  const at = new Date(value);
+function Off() {
+  const t = useT();
   return (
-    <time dateTime={value} title={at.toLocaleString(locale)}>
-      {at.toLocaleDateString(locale)}
-    </time>
+    <StatusText tone="neutral">
+      <span title={t('adminAccounts.credentials.offHint')}>
+        {t('adminAccounts.credentials.off')}
+      </span>
+    </StatusText>
   );
 }
 
-function lastUsed(item: ConnectedCredential, t: Translator, locale: Locale) {
-  if (item.last_used_at) return <Day value={item.last_used_at} locale={locale} />;
-  return (
-    <span className={EMPTY_VALUE}>
-      {USE_RECORDED.has(item.kind)
-        ? t('adminAccounts.credentials.noRun')
-        : t('adminAccounts.credentials.notRecorded')}
-    </span>
-  );
+function Day({ value, none }: { value: string | null; none: string }) {
+  if (!value) return <span className={EMPTY_VALUE}>{none}</span>;
+  return <ListedDay value={value} />;
 }
 
 function Entry({ item }: { item: ConnectedCredential }) {
-  const { locale, t } = useLocale();
+  const t = useT();
   const kept = item.kind === 'kept_sign_in';
   const provider =
     kept && item.provider
       ? t('adminAccounts.credentials.plan', { account: item.provider })
       : item.provider;
-  const dates: [string, string, ReactNode][] = [
-    [
-      t(kept ? 'adminAccounts.credentials.stored' : 'adminAccounts.credentials.added'),
-      kept ? t('adminAccounts.credentials.storedHint') : '',
-      item.added_at ? (
-        <Day value={item.added_at} locale={locale} />
-      ) : (
-        <span className={EMPTY_VALUE}>—</span>
-      ),
-    ],
-    [
-      t('adminAccounts.credentials.lastUsed'),
-      t('adminAccounts.credentials.lastUsedHint'),
-      lastUsed(item, t, locale),
-    ],
-  ];
   return (
-    <li className="grid gap-x-6 gap-y-1 border-b border-border/60 py-2.5 last:border-b-0 sm:grid-cols-[minmax(0,1fr)_auto]">
-      <div className="min-w-0 text-sm leading-5">
-        <p className="flex flex-wrap items-center gap-x-3 gap-y-0.5">
-          <span className="break-words font-medium text-foreground">{item.name}</span>
-          {!item.enabled && (
-            <span className="text-xs">
-              <StatusText tone="neutral">
-                <span title={t('adminAccounts.credentials.offHint')}>
-                  {t('adminAccounts.credentials.off')}
-                </span>
-              </StatusText>
-            </span>
-          )}
-        </p>
-        {provider && <p className="break-all text-xs leading-5 text-secondary">{provider}</p>}
-        {item.identifier && (
-          <p className="break-all font-mono text-xs leading-5 text-foreground">{item.identifier}</p>
-        )}
-      </div>
-      {/* Two fixed columns, so the days line up from one entry to the next. */}
-      <dl className="grid grid-cols-[7rem_7rem] gap-x-4 text-xs leading-5">
-        {dates.map(([label, hint, value]) => (
-          <div key={label} className="min-w-0">
-            <dt className="text-secondary">
-              {hint ? (
-                <span title={hint} className="cursor-help underline decoration-dotted">
-                  {label}
-                </span>
-              ) : (
-                label
-              )}
-            </dt>
-            <dd className="tabular-nums text-foreground">{value}</dd>
-          </div>
-        ))}
-      </dl>
+    <li className="space-y-1.5 border-t border-border/60 py-2.5 text-[13px] leading-5">
+      <p className="flex flex-wrap items-baseline gap-x-3">
+        <span className="font-medium text-foreground [overflow-wrap:anywhere]">{item.name}</span>
+        {!item.enabled && <Off />}
+      </p>
+      {provider && <p className="text-secondary [overflow-wrap:anywhere]">{provider}</p>}
+      {item.identifier && (
+        <p className="break-all font-mono text-xs leading-5 text-foreground">{item.identifier}</p>
+      )}
+      <Facts look="inline">
+        <Fact
+          label={t(kept ? 'adminAccounts.credentials.stored' : 'adminAccounts.credentials.added')}
+          tip={kept ? t('adminAccounts.credentials.storedHint') : undefined}
+        >
+          <Day value={item.added_at} none={t('adminAccounts.credentials.notRecorded')} />
+        </Fact>
+        <Fact
+          label={t('adminAccounts.credentials.lastUsed')}
+          tip={t('adminAccounts.credentials.lastUsedHint')}
+        >
+          <Day
+            value={item.last_used_at}
+            none={t(
+              USE_RECORDED.has(item.kind)
+                ? 'adminAccounts.credentials.noRun'
+                : 'adminAccounts.credentials.notRecorded',
+            )}
+          />
+        </Fact>
+      </Facts>
+    </li>
+  );
+}
+
+/** As a row of `Facts`: what it is, and its value. */
+function Line({ label, children }: { label: string; children: ReactNode }) {
+  return (
+    <span className="flex min-w-0 flex-1 items-baseline gap-x-6 text-sm leading-5">
+      <span className="w-40 shrink-0 text-secondary">{label}</span>
+      <span className="flex min-w-0 flex-1 flex-wrap items-baseline gap-x-3 text-foreground [overflow-wrap:anywhere]">
+        {children}
+      </span>
+    </span>
+  );
+}
+
+function Kind({ label, items }: { label: string; items: ConnectedCredential[] }) {
+  const t = useT();
+  if (items.length === 0)
+    return (
+      <li className="flex border-b border-border/60 py-2.5">
+        <Line label={label}>
+          <span className={EMPTY_VALUE}>{t('adminAccounts.none')}</span>
+        </Line>
+      </li>
+    );
+  const [only] = items;
+  return (
+    <li className="border-b border-border/60">
+      <Disclosure
+        chevron="end"
+        summaryClassName="min-w-full py-2.5"
+        summary={
+          <Line label={label}>
+            {items.length === 1 ? only.name : items.length}
+            {items.length === 1 && !only.enabled && <Off />}
+          </Line>
+        }
+      >
+        <ul>
+          {items.map((item) => (
+            <Entry key={item.id} item={item} />
+          ))}
+        </ul>
+      </Disclosure>
     </li>
   );
 }
@@ -125,44 +138,38 @@ export function ConnectedCredentials({
   accountId: string;
   onDenied: () => void;
 }) {
-  const { t } = useLocale();
-  const headingId = useId();
+  const t = useT();
   const { data, error, stale, retry } = useAdminRead(
     useAdminView(accountCredentials, accountId),
     0,
     onDenied,
   );
   const credentials = data?.credentials;
-  const groups = KINDS.map(({ kind, label }) => ({
-    kind,
-    label,
-    items: (credentials ?? []).filter((item) => item.kind === kind),
-  })).filter((group) => group.items.length > 0);
   return (
     <Section
-      id={headingId}
       title={t('adminAccounts.credentials.title')}
       about={t('adminAccounts.credentials.about')}
     >
-      <ReadNotice translated error={error} stale={stale} onRetry={retry} className="mt-3" />
+      <ReadNotice translated error={error} stale={stale} onRetry={retry} className="py-2" />
       {!credentials && !error && (
-        <LoadingLine className="mt-3 text-sm">{t('adminAccounts.credentials.loading')}</LoadingLine>
+        <LoadingLine className="py-2.5 text-sm">
+          {t('adminAccounts.credentials.loading')}
+        </LoadingLine>
       )}
       {credentials?.length === 0 && (
-        <EmptyState className="mt-3 text-sm">{t('adminAccounts.credentials.none')}</EmptyState>
+        <p className={`py-2.5 text-sm leading-5 ${EMPTY_VALUE}`}>{t('adminAccounts.none')}</p>
       )}
-      {groups.map(({ kind, label, items }) => (
-        <div key={kind} className="mt-5">
-          <h3 className={LABEL}>
-            {t(label)} <span className="font-normal tabular-nums text-muted">({items.length})</span>
-          </h3>
-          <ul className="mt-1 border-t border-border/60">
-            {items.map((item) => (
-              <Entry key={item.id} item={item} />
-            ))}
-          </ul>
-        </div>
-      ))}
+      {credentials && credentials.length > 0 && (
+        <ul>
+          {KINDS.map(({ kind, label }) => (
+            <Kind
+              key={kind}
+              label={t(label)}
+              items={credentials.filter((item) => item.kind === kind)}
+            />
+          ))}
+        </ul>
+      )}
     </Section>
   );
 }

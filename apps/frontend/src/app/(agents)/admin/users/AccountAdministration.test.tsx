@@ -1,6 +1,7 @@
 // @vitest-environment jsdom
 import '@testing-library/jest-dom/vitest';
-import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import toast from 'react-hot-toast';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import * as accounts from '@/lib/api/accounts';
 import * as admin from '@/lib/api/accountAdmin';
@@ -14,8 +15,12 @@ import { expectReady, expectWaiting, held, press } from '@/test/heldRequest';
 import { LanguageMenu } from '@/test/locale';
 import { chooseOption, optionNames } from '@/components/ui/__tests__/select';
 import { openAbout } from '../aboutTestFixtures';
-import { ActionEditor, actionsFor } from './AccountActions';
+import { AccessActions } from './AccessActions';
+import { ask, heard, offered } from './accessTestFixtures';
 import { AccountNotes, SignInHistory } from './AccountDetails';
+import { actionsFor } from './decisions';
+import { ErasureSummary } from './Erasure';
+import { OwnedTeams } from './OwnedTeams';
 import AccountPolicyPage from './policy/page';
 import { defaultRunningTurns } from '@/test/accounts';
 
@@ -118,30 +123,213 @@ describe('account decisions', () => {
     // A login-name account is verified by its identity, not by an email.
     expect(actionsFor(login)[0]).toBe('approve');
   });
-  it('erases a closed account only with its id typed and reports retained archives', async () => {
-    vi.mocked(admin.eraseAccount).mockResolvedValue({
-      account: { ...base, status: 'deleted', erased_at: 'now' },
-      deleted: { agent_jobs: 3, agent_threads: 1 },
-      retained_archives: ['sandbox-archives/x'],
-      retained_snapshots: [],
-      left_on_removed_hosts: [
-        {
-          host: 'gpu-3',
-          sandboxes: [{ id: 'asbx_1', container_name: 'chat-1', generation: 1 }],
-          environment_runs: [],
-        },
-      ],
-    });
-    const done = vi.fn();
-    render(
-      <ActionEditor account={{ ...base, status: 'deleted' }} onDone={done} onCancel={vi.fn()} />,
+  const pending = { ...base, waitlist: { ...base.waitlist, status: 'pending' as const } };
+  const closed = { ...base, status: 'deleted' as const };
+  const cancel = () => screen.getByRole('button', { name: 'Cancel' });
+  /** The button of the question that applies `action`. */
+  const apply = (action: string) =>
+    within(screen.getByRole('dialog')).getByRole('button', { name: action });
+
+  it('never offers approving an unverified account', () => {
+    expect(actionsFor(pending)).toContain('approve');
+    expect(actionsFor({ ...pending, email_verified: false })).not.toContain('approve');
+    render(<AccessActions account={{ ...pending, email_verified: false }} {...heard()} />);
+    expect(screen.getByRole('button', { name: 'Decline' })).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Approve access' })).toBeNull();
+  });
+
+  it('has Decline and Approve access beside a small menu while an application waits', () => {
+    render(<AccessActions account={pending} {...heard()} />);
+    expect(screen.getAllByRole('button').map((button) => button.textContent)).toEqual([
+      'Decline',
+      'Approve access',
+      '',
+    ]);
+    expect(screen.getByRole('button', { name: 'Approve access' })).toHaveClass('ui-button-primary');
+    expect(offered()).toEqual(['Suspend account', 'Close account']);
+  });
+
+  it.each([
+    [
+      'an approved account',
+      base,
+      ['Withdraw access', 'Grant administrator', 'Suspend account', 'Close account'],
+    ],
+    [
+      'an administrator',
+      { ...base, is_admin: true },
+      ['Withdraw access', 'Remove administrator', 'Suspend account', 'Close account'],
+    ],
+    [
+      'an account whose access was withdrawn',
+      { ...base, waitlist: { ...base.waitlist, status: 'revoked' } },
+      ['Approve access', 'Suspend account', 'Close account'],
+    ],
+    ['a suspended account', { ...base, status: 'suspended' }, ['Restore account', 'Close account']],
+    ['a closed account', closed, ['Reopen account', 'Erase permanently']],
+  ] as const)(
+    'has the actions for %s in one menu, and does none without asking',
+    (_, account, names) => {
+      render(<AccessActions account={account} {...heard()} />);
+      expect(screen.getAllByRole('button')).toHaveLength(1);
+      expect(offered()).toEqual(names);
+      for (const name of names) {
+        fireEvent.keyDown(document.activeElement!, { key: 'Escape' });
+        const dialog = ask(name);
+        // Whom it is for, and Cancel under the first Enter.
+        expect(dialog).toHaveTextContent('user@example.edu');
+        expect(cancel()).toHaveFocus();
+        fireEvent.click(cancel());
+        offered();
+      }
+      expect(accounts.updateAccount).not.toHaveBeenCalled();
+      expect(admin.eraseAccount).not.toHaveBeenCalled();
+    },
+  );
+
+  it('offers nothing for an erased account', () => {
+    const { container } = render(
+      <AccessActions account={{ ...closed, erased_at: '2026-10-29T01:00:00Z' }} {...heard()} />,
     );
-    const erase = screen.getByRole('button', { name: 'Erase account' });
+    expect(container).toBeEmptyDOMElement();
+  });
+
+  it('approves the application that was asked about, also when another version is read meanwhile', async () => {
+    vi.mocked(accounts.updateAccount).mockResolvedValue(base);
+    const said = vi.spyOn(toast, 'success').mockReturnValue('');
+    const events = heard();
+    const { rerender } = render(<AccessActions account={pending} {...events} />);
+    ask('Approve access');
+    const other = { ...pending, waitlist: { ...pending.waitlist, version: 8, purpose: 'Other' } };
+    rerender(<AccessActions account={other} {...events} />);
+    fireEvent.click(apply('Approve access'));
+    await waitFor(() => expect(events.onDone).toHaveBeenCalledOnce());
+    expect(accounts.updateAccount).toHaveBeenCalledExactlyOnceWith(pending, 'approve', '');
+    // The page may show somebody else by then.
+    expect(said).toHaveBeenCalledWith('Approved user@example.edu');
+    expect(screen.queryByRole('dialog')).toBeNull();
+    said.mockRestore();
+  });
+
+  it('is locked by a conflict until it is closed, and has the account read again', async () => {
+    vi.mocked(accounts.updateAccount).mockRejectedValue(
+      new APIError('version_conflict', 'Changed', 409),
+    );
+    const events = heard();
+    render(<AccessActions account={pending} {...events} />);
+    ask('Approve access');
+    fireEvent.click(apply('Approve access'));
+    expect(await screen.findByRole('alert')).toHaveTextContent(/^Somebody changed this account/);
+    expect(events.onChanged).toHaveBeenCalledOnce();
+    expect(apply('Approve access')).toBeDisabled();
+    fireEvent.click(apply('Approve access'));
+    expect(accounts.updateAccount).toHaveBeenCalledTimes(1);
+    expect(events.onDone).not.toHaveBeenCalled();
+  });
+
+  it('shows why it was refused, and can be tried again', async () => {
+    vi.mocked(accounts.updateAccount)
+      .mockRejectedValueOnce(new APIError('last_admin', 'This is the last administrator.', 409))
+      .mockResolvedValue(base);
+    const events = heard();
+    render(<AccessActions account={{ ...base, is_admin: true }} {...events} />);
+    ask('Remove administrator');
+    fireEvent.click(apply('Remove administrator'));
+    expect(await screen.findByRole('alert')).toHaveTextContent('This is the last administrator.');
+    expect(events.onChanged).not.toHaveBeenCalled();
+    fireEvent.click(apply('Remove administrator'));
+    await waitFor(() => expect(events.onDone).toHaveBeenCalledOnce());
+  });
+
+  it('says that the applicant sees the reason of a refusal, and that they can reapply', async () => {
+    vi.mocked(accounts.updateAccount).mockResolvedValue(base);
+    render(<AccessActions account={pending} {...heard()} />);
+    const dialog = ask('Decline application');
+    expect(dialog).toHaveTextContent('Declines the application; the user can reapply.');
+    fireEvent.change(screen.getByLabelText('Reason shown to the applicant (optional)'), {
+      target: { value: 'Please add context' },
+    });
+    fireEvent.click(apply('Decline application'));
+    await waitFor(() =>
+      expect(accounts.updateAccount).toHaveBeenCalledWith(pending, 'reject', 'Please add context'),
+    );
+  });
+
+  it('gives a step that takes something away the red button, and what gives, the normal one', () => {
+    render(<AccessActions account={{ ...base, is_admin: true }} {...heard()} />);
+    for (const name of [
+      'Withdraw access',
+      'Remove administrator',
+      'Suspend account',
+      'Close account',
+    ]) {
+      ask(name);
+      expect(apply(name)).toHaveClass('ui-button-danger');
+      fireEvent.click(cancel());
+    }
+    cleanup();
+    render(<AccessActions account={base} {...heard()} />);
+    ask('Grant administrator');
+    expect(apply('Grant administrator')).toHaveClass('ui-button-primary');
+  });
+
+  it('explains that the administrator list undoes withdrawing a listed account', () => {
+    render(<AccessActions account={{ ...base, is_admin: true }} {...heard()} />);
+    expect(ask('Remove administrator')).toHaveTextContent(
+      /Refused while its email is in Administrator email addresses/,
+    );
+  });
+
+  it('follows the administrator’s language (review F11)', async () => {
+    await loadDictionary('zh-CN');
+    window.localStorage.setItem(LOCALE_STORAGE_KEY, 'zh-CN');
+    try {
+      render(
+        <LocaleProvider>
+          <AccessActions account={base} {...heard()} />
+        </LocaleProvider>,
+      );
+      fireEvent.click(await screen.findByRole('button', { name: '更改权限' }));
+      fireEvent.click(screen.getByRole('menuitem', { name: '撤销权限' }));
+      const dialog = screen.getByRole('dialog', { name: '撤销权限' });
+      expect(dialog).toHaveTextContent(/停止该账号的 Agent 工作/);
+      expect(within(dialog).getByRole('button', { name: '取消' })).toBeInTheDocument();
+    } finally {
+      window.localStorage.clear();
+    }
+  });
+
+  it('closes at the version the administrator read, once what it reaches is counted', async () => {
+    vi.mocked(accounts.updateAccount).mockResolvedValue(base);
+    const suspended = { ...base, status: 'suspended' as const };
+    render(<AccessActions account={suspended} {...heard()} />);
+    ask('Close account');
+    // A click before then does nothing.
+    fireEvent.click(apply('Close account'));
+    expect(accounts.updateAccount).not.toHaveBeenCalled();
+    await waitFor(() => expectReady(apply('Close account')));
+    fireEvent.click(apply('Close account'));
+    await waitFor(() =>
+      expect(accounts.updateAccount).toHaveBeenCalledExactlyOnceWith(suspended, 'delete', ''),
+    );
+  });
+
+  it('erases a closed account only with its id typed', async () => {
+    const result = { deleted: {}, retained_archives: [] } as unknown as admin.ErasureResult;
+    vi.mocked(admin.eraseAccount)
+      .mockRejectedValueOnce(
+        new Error('The account owns teams other members still use: Lab (team-lab).'),
+      )
+      .mockResolvedValue(result);
+    const events = heard();
+    render(<AccessActions account={closed} {...events} />);
+    const dialog = ask('Erase permanently');
+    const erase = apply('Erase account');
     expect(erase).toBeDisabled();
     expect(erase).toHaveClass('ui-button-danger');
     // The id to type is shown, to copy, and the data is said to be gone for good.
-    expect(screen.getByText(base.id)).toBeInTheDocument();
-    expect(screen.getByText('The erased data cannot be recovered.')).toBeInTheDocument();
+    expect(within(dialog).getByText(base.id)).toBeInTheDocument();
+    expect(dialog).toHaveTextContent('The erased data cannot be recovered.');
     const typed = screen.getByLabelText('Type the account id to confirm');
     fireEvent.change(typed, { target: { value: base.id.slice(0, -1) } });
     expect(erase).toBeDisabled();
@@ -149,41 +337,83 @@ describe('account decisions', () => {
     expect(admin.eraseAccount).not.toHaveBeenCalled();
     fireEvent.change(typed, { target: { value: base.id } });
     fireEvent.click(erase);
-    expect(await screen.findByText(/Erased 4 rows/)).toHaveTextContent('1 sandbox archive');
+    // A refusal says why, and what it names is read and counted again.
+    expect(await screen.findByText(/other members still use: Lab/)).toBeInTheDocument();
+    expect(events.onChanged).toHaveBeenCalledOnce();
+    await waitFor(() => expect(admin.getAccountImpact).toHaveBeenCalledTimes(2));
+    fireEvent.click(erase);
+    await waitFor(() => expect(events.onErased).toHaveBeenCalledWith(result));
+    expect(admin.eraseAccount).toHaveBeenLastCalledWith(base.id, base.id);
+    expect(screen.queryByRole('dialog')).toBeNull();
+  });
+});
+
+describe('what an erasure left', () => {
+  const result = {
+    account: { ...base, status: 'deleted' as const, erased_at: 'now' },
+    deleted: { agent_jobs: 1 },
+    retained_archives: [],
+    retained_snapshots: [],
+  };
+  it('names the archives, and what removed servers may still hold', () => {
+    render(
+      <ErasureSummary
+        result={{
+          ...result,
+          deleted: { agent_jobs: 3, agent_threads: 1 },
+          retained_archives: ['sandbox-archives/x'],
+          left_on_removed_hosts: [
+            {
+              host: 'gpu-3',
+              sandboxes: [{ id: 'asbx_1', container_name: 'chat-1', generation: 1 }],
+              environment_runs: [],
+            },
+          ],
+        }}
+      />,
+    );
+    expect(screen.getByText(/Erased 4 rows/)).toHaveTextContent('1 sandbox archive');
     expect(
       screen.getByText(
         /The removed server gpu-3 may still hold files.* Sandboxes: asbx_1 \(chat-1\)\./,
       ),
     ).toBeInTheDocument();
-    expect(admin.eraseAccount).toHaveBeenCalledWith(base.id, base.id);
-    expect(done).toHaveBeenCalled();
   });
-  it('hands a shared team to a member, and lists the obstruction erasure reports', async () => {
-    const team = {
-      id: 'team-lab',
-      name: 'Lab',
-      revision: 2,
-      members: [{ user_id: 'member-1', role: 'admin', label: 'member@example.edu' }],
-      ineligible_members: 0,
-    };
-    vi.mocked(admin.listOwnedTeams).mockResolvedValue({ teams: [team] });
-    vi.mocked(admin.transferOwnedTeam).mockResolvedValue({ teams: [] });
-    vi.mocked(admin.eraseAccount).mockRejectedValue(
-      new Error('The account owns teams other members still use: Lab (team-lab).'),
-    );
+  it('counts the teams deleted and the environments kept', () => {
     render(
-      <ActionEditor account={{ ...base, status: 'deleted' }} onDone={vi.fn()} onCancel={vi.fn()} />,
+      <ErasureSummary
+        result={{
+          ...result,
+          deleted_teams: ['team-alone'],
+          handed_environments: ['env-1', 'env-2'],
+        }}
+      />,
     );
-    expect(await screen.findByText('Teams it owns')).toBeInTheDocument();
+    const text = screen.getByText(/Erased 1 row of Agent data\./);
+    expect(text).toHaveTextContent('1 team it owned alone was deleted.');
+    expect(text).toHaveTextContent('2 team environments it made stay with their teams.');
+  });
+});
+
+describe('the teams a closed account owns', () => {
+  const lab = {
+    id: 'team-lab',
+    name: 'Lab',
+    revision: 2,
+    members: [{ user_id: 'member-1', role: 'admin', label: 'member@example.edu' }],
+    ineligible_members: 0,
+  };
+  const teams = () => render(<OwnedTeams accountId={base.id} reload={0} />);
+
+  it('are handed to a member that the administrator picks', async () => {
+    vi.mocked(admin.listOwnedTeams).mockResolvedValue({ teams: [lab] });
+    vi.mocked(admin.transferOwnedTeam).mockResolvedValue({ teams: [] });
+    teams();
+    expect(await screen.findByRole('region', { name: 'Teams it owns' })).toBeInTheDocument();
     // No member is chosen for the administrator, and nothing is handed over until one is.
     const owner = screen.getByRole('combobox', { name: 'New owner' });
     expect(owner).toHaveTextContent('Choose a member…');
     expect(screen.getByRole('button', { name: 'Hand over' })).toBeDisabled();
-    fireEvent.change(screen.getByLabelText('Type the account id to confirm'), {
-      target: { value: base.id },
-    });
-    fireEvent.click(screen.getByRole('button', { name: 'Erase account' }));
-    expect(await screen.findByText(/other members still use: Lab/)).toBeInTheDocument();
     chooseOption(owner, 'member@example.edu (team admin)');
     fireEvent.click(screen.getByRole('button', { name: 'Hand Lab to member@example.edu' }));
     await waitFor(() =>
@@ -191,24 +421,20 @@ describe('account decisions', () => {
     );
     await waitFor(() => expect(screen.queryByText('Teams it owns')).not.toBeInTheDocument());
   });
-  it('offers a member with no sign-in label as Unnamed user, with the id that tells them apart', async () => {
+
+  it('offer a member with no sign-in label as Unnamed user, with the id that tells them apart', async () => {
     vi.mocked(admin.listOwnedTeams).mockResolvedValue({
       teams: [
         {
-          id: 'team-lab',
-          name: 'Lab',
-          revision: 2,
+          ...lab,
           members: [
             { user_id: '01MEMBERONE', role: 'admin', label: null },
             { user_id: '01MEMBERTWO', role: 'member', label: null },
           ],
-          ineligible_members: 0,
         },
       ],
     });
-    render(
-      <ActionEditor account={{ ...base, status: 'deleted' }} onDone={vi.fn()} onCancel={vi.fn()} />,
-    );
+    teams();
     const owner = await screen.findByRole('combobox', { name: 'New owner' });
     expect(optionNames(owner)).toEqual([
       'Unnamed user (01MEMBERONE) (team admin)',
@@ -217,7 +443,8 @@ describe('account decisions', () => {
     chooseOption(owner, 'Unnamed user (01MEMBERTWO)');
     expectReady(screen.getByRole('button', { name: 'Hand Lab to Unnamed user (01MEMBERTWO)' }));
   });
-  it('says how many members cannot take a team, and never that it has no other member', async () => {
+
+  it('say how many members cannot take a team, and never that it has no other member', async () => {
     const member = { user_id: 'member-1', role: 'member', label: 'member@example.edu' };
     vi.mocked(admin.listOwnedTeams).mockResolvedValue({
       teams: [
@@ -225,9 +452,7 @@ describe('account decisions', () => {
         { id: 'team-b', name: 'B', revision: 1, members: [member], ineligible_members: 2 },
       ],
     });
-    render(
-      <ActionEditor account={{ ...base, status: 'deleted' }} onDone={vi.fn()} onCancel={vi.fn()} />,
-    );
+    teams();
     expect(
       await screen.findByText(
         '1 other member cannot take the team: the account is closed, suspended or not approved.',
@@ -244,176 +469,9 @@ describe('account decisions', () => {
       'member@example.edu',
     ]);
   });
-  it('reports teams deleted and environments kept by an erasure', async () => {
-    vi.mocked(admin.eraseAccount).mockResolvedValue({
-      account: { ...base, status: 'deleted', erased_at: 'now' },
-      deleted: { agent_jobs: 1 },
-      retained_archives: [],
-      retained_snapshots: [],
-      deleted_teams: ['team-alone'],
-      handed_environments: ['env-1', 'env-2'],
-    });
-    render(
-      <ActionEditor account={{ ...base, status: 'deleted' }} onDone={vi.fn()} onCancel={vi.fn()} />,
-    );
-    fireEvent.change(screen.getByLabelText('Type the account id to confirm'), {
-      target: { value: base.id },
-    });
-    fireEvent.click(screen.getByRole('button', { name: 'Erase account' }));
-    const result = await screen.findByText(/Erased 1 row of Agent data\./);
-    expect(result).toHaveTextContent('1 team it owned alone was deleted.');
-    expect(result).toHaveTextContent('2 team environments it made stay with their teams.');
-  });
-  it.each([
-    ['an approved account', base],
-    ['a pending application', { ...base, waitlist: { ...base.waitlist, status: 'pending' } }],
-    ['a suspended account', { ...base, status: 'suspended' }],
-    ['a closed account', { ...base, status: 'deleted' }],
-  ] as const)('chooses no action for %s until the administrator picks one', (_, account) => {
-    render(<ActionEditor account={account} onDone={vi.fn()} onCancel={vi.fn()} />);
-    expect(screen.getByRole('combobox', { name: 'Action' })).toHaveTextContent('Choose an action…');
-    // The button is held until an action is chosen, and then says what it does.
-    expect(screen.getByRole('button', { name: 'Choose an action first' })).toBeDisabled();
-    for (const name of [
-      'Withdraw access',
-      'Approve access',
-      'Decline application',
-      'Restore account',
-    ])
-      expect(screen.queryByRole('button', { name })).not.toBeInTheDocument();
-    expect(accounts.updateAccount).not.toHaveBeenCalled();
-  });
-  it('approves an application only once Approve access is chosen', async () => {
-    const pending = { ...base, waitlist: { ...base.waitlist, status: 'pending' as const } };
-    vi.mocked(accounts.updateAccount).mockResolvedValue(base);
-    render(<ActionEditor account={pending} onDone={vi.fn()} onCancel={vi.fn()} />);
-    chooseOption(screen.getByRole('combobox', { name: 'Action' }), 'Approve access');
-    const approve = screen.getByRole('button', { name: 'Approve access' });
-    // Approving gives access: the normal button, applied at once.
-    expect(approve).toHaveClass('ui-button-primary');
-    fireEvent.click(approve);
-    await waitFor(() =>
-      expect(accounts.updateAccount).toHaveBeenCalledWith(pending, 'approve', ''),
-    );
-  });
-  it('sends the version that was read, and a conflict locks the action until it is read again', async () => {
-    const pending = { ...base, waitlist: { ...base.waitlist, status: 'pending' as const } };
-    vi.mocked(accounts.updateAccount).mockRejectedValue(
-      new APIError('version_conflict', 'Changed', 409),
-    );
-    render(<ActionEditor account={pending} onDone={vi.fn()} onCancel={vi.fn()} />);
-    const action = screen.getByRole('combobox', { name: 'Action' });
-    // It opens on no action, with nothing ready to apply.
-    expect(action).toHaveTextContent('Choose an action…');
-    expect(screen.getByRole('button', { name: 'Choose an action first' })).toBeDisabled();
-    chooseOption(action, 'Approve access');
-    fireEvent.click(screen.getByRole('button', { name: 'Approve access' }));
-    expect(await screen.findByRole('alert')).toHaveTextContent('changed while you were reviewing');
-    expect(screen.getByRole('button', { name: 'Approve access' })).toBeDisabled();
-    fireEvent.click(screen.getByRole('button', { name: 'Approve access' }));
-    expect(accounts.updateAccount).toHaveBeenCalledTimes(1);
-    expect(accounts.updateAccount).toHaveBeenCalledWith(pending, 'approve', '');
-  });
-  it('says that the applicant sees the reason of a refusal', async () => {
-    const pending = { ...base, waitlist: { ...base.waitlist, status: 'pending' as const } };
-    vi.mocked(accounts.updateAccount).mockResolvedValue(base);
-    render(<ActionEditor account={pending} onDone={vi.fn()} onCancel={vi.fn()} />);
-    chooseOption(screen.getByRole('combobox', { name: 'Action' }), 'Decline application');
-    fireEvent.change(screen.getByLabelText('Reason shown to the applicant (optional)'), {
-      target: { value: 'Please add context' },
-    });
-    fireEvent.click(screen.getByRole('button', { name: 'Decline application' }));
-    fireEvent.click(screen.getByRole('button', { name: 'Decline application' }));
-    await waitFor(() =>
-      expect(accounts.updateAccount).toHaveBeenCalledWith(pending, 'reject', 'Please add context'),
-    );
-  });
-  it('never offers approving an unverified account', () => {
-    const pending = { ...base, waitlist: { ...base.waitlist, status: 'pending' as const } };
-    expect(actionsFor(pending)).toContain('approve');
-    expect(actionsFor({ ...pending, email_verified: false })).not.toContain('approve');
-  });
-  it('gives a step that takes something away the red button, named by its verb', () => {
-    render(<ActionEditor account={base} onDone={vi.fn()} onCancel={vi.fn()} />);
-    for (const name of ['Withdraw access', 'Suspend account', 'Close account']) {
-      chooseOption(screen.getByRole('combobox', { name: 'Action' }), name);
-      expect(screen.getByRole('button', { name })).toHaveClass('ui-button-danger');
-    }
-  });
-  it('asks once more before withdrawing access, and goes back on request (#1718)', async () => {
-    vi.mocked(accounts.updateAccount).mockResolvedValue(base);
-    const done = vi.fn();
-    render(<ActionEditor account={base} onDone={done} onCancel={vi.fn()} />);
-    fireEvent.click(screen.getByRole('combobox', { name: 'Action' }));
-    fireEvent.click(screen.getByRole('option', { name: 'Withdraw access' }));
-    fireEvent.click(screen.getByRole('button', { name: 'Withdraw access' }));
-    expect(accounts.updateAccount).not.toHaveBeenCalled();
-    fireEvent.click(screen.getByRole('button', { name: 'Go back' }));
-    expect(screen.queryByRole('alertdialog')).not.toBeInTheDocument();
-    fireEvent.click(screen.getByRole('button', { name: 'Withdraw access' }));
-    await waitFor(() => expectReady(screen.getByRole('button', { name: 'Withdraw access' })));
-    fireEvent.click(screen.getByRole('button', { name: 'Withdraw access' }));
-    await waitFor(() => expect(accounts.updateAccount).toHaveBeenCalledWith(base, 'revoke', ''));
-    expect(done).toHaveBeenCalled();
-  });
-  it('explains that the administrator list undoes withdrawing a listed account', () => {
-    render(
-      <ActionEditor account={{ ...base, is_admin: true }} onDone={vi.fn()} onCancel={vi.fn()} />,
-    );
-    fireEvent.click(screen.getByRole('combobox', { name: 'Action' }));
-    fireEvent.click(screen.getByRole('option', { name: 'Remove administrator' }));
-    expect(
-      screen.getByText(/Refused while its email is in Administrator email addresses/),
-    ).toBeVisible();
-  });
-  it('follows the administrator’s language (review F11)', async () => {
-    await loadDictionary('zh-CN');
-    window.localStorage.setItem(LOCALE_STORAGE_KEY, 'zh-CN');
-    try {
-      render(
-        <LocaleProvider>
-          <ActionEditor account={base} onDone={vi.fn()} onCancel={vi.fn()} />
-        </LocaleProvider>,
-      );
-      fireEvent.click(await screen.findByRole('combobox', { name: '操作' }));
-      fireEvent.click(screen.getByRole('option', { name: '撤销权限' }));
-      expect(screen.getByRole('button', { name: '撤销权限' })).toBeInTheDocument();
-      expect(screen.getByText(/停止该账号的 Agent 工作/)).toBeInTheDocument();
-      expect(screen.getByRole('button', { name: '关闭' })).toBeInTheDocument();
-    } finally {
-      window.localStorage.clear();
-    }
-  });
-  it('closes at the version the administrator read', async () => {
-    vi.mocked(accounts.updateAccount).mockResolvedValue(base);
-    render(
-      <ActionEditor
-        account={{ ...base, status: 'suspended' }}
-        onDone={vi.fn()}
-        onCancel={vi.fn()}
-      />,
-    );
-    fireEvent.click(screen.getByRole('combobox', { name: 'Action' }));
-    fireEvent.click(screen.getByRole('option', { name: 'Close account' }));
-    fireEvent.click(screen.getByRole('button', { name: 'Close account' }));
-    expect(accounts.updateAccount).not.toHaveBeenCalled();
-    expect(screen.getByRole('alertdialog')).toHaveTextContent(
-      'Close account for user@example.edu? This applies at once.',
-    );
-    // Held until what it reaches has been counted: a click before then does nothing.
-    expect(screen.getByRole('button', { name: 'Close account' })).toBeDisabled();
-    fireEvent.click(screen.getByRole('button', { name: 'Close account' }));
-    expect(accounts.updateAccount).not.toHaveBeenCalled();
-    await waitFor(() => expectReady(screen.getByRole('button', { name: 'Close account' })));
-    fireEvent.click(screen.getByRole('button', { name: 'Close account' }));
-    await waitFor(() =>
-      expect(accounts.updateAccount).toHaveBeenCalledWith(
-        { ...base, status: 'suspended' },
-        'delete',
-        '',
-      ),
-    );
-  });
+});
+
+describe('the notes on an account', () => {
   it('saves the private note and the suspension message', async () => {
     vi.mocked(admin.saveAccountNotes).mockResolvedValue(base);
     const saved = vi.fn();
@@ -512,10 +570,10 @@ describe('sign-in history', () => {
     render(<SignInHistory account={base} />);
     fireEvent.click(screen.getByRole('button', { name: 'Show sign-in history' }));
     expect(
-      await screen.findByText(/ · Password · Refused \(wrong password\) · 192\.0\.2\.1$/),
+      await screen.findByText('Refused (wrong password) · Password · 192.0.2.1'),
     ).toBeVisible();
-    expect(screen.getByText(/ · Phone code · Signed in · 192\.0\.2\.2$/)).toBeVisible();
-    expect(screen.getByText(/ · passkey · Refused \(device_lost\) · 192\.0\.2\.3$/)).toBeVisible();
+    expect(screen.getByText('Signed in · Phone code · 192.0.2.2')).toBeVisible();
+    expect(screen.getByText('Refused (device_lost) · passkey · 192.0.2.3')).toBeVisible();
   });
 
   it('purges the account’s records only once how it signs in is typed out', async () => {
@@ -587,9 +645,8 @@ describe('sign-in history', () => {
       );
       fireEvent.click(screen.getByRole('button', { name: 'Show sign-in history' }));
       // The local time, its zone named, and UTC on hover.
-      const english = await screen.findByText(
-        /^Dec 10, 2026, .+ · Phone code · Signed in · 192\.0\.2\.2$/,
-      );
+      expect(await screen.findByText('Signed in · Phone code · 192.0.2.2')).toBeVisible();
+      const english = screen.getByText(/^Dec 10, 2026, .+$/);
       expect(english).toBeVisible();
       expect(english).toHaveAttribute(
         'title',
@@ -597,9 +654,8 @@ describe('sign-in history', () => {
       );
 
       fireEvent.click(screen.getByRole('button', { name: '简体中文' }));
-      const chinese = screen.getByText(
-        /^2026年12月10日 .+ · 手机验证码 · 登录成功 · 192\.0\.2\.2$/,
-      );
+      expect(screen.getByText('登录成功 · 手机验证码 · 192.0.2.2')).toBeVisible();
+      const chinese = screen.getByText(/^2026年12月10日 .+$/);
       expect(chinese).toBeVisible();
       expect(chinese).toHaveAttribute(
         'title',

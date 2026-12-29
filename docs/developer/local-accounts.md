@@ -9,18 +9,25 @@ is an account of this system all the same. There is no mode to choose.
 
 Administrators work in **Admin → Users**. **People** lists every account with
 its access, account state, first team, last activity and the day it joined.
-Ordered by _Recently signed in_, it shows the last sign-in in place of that
-day. A row opens the account's own page, `/admin/users/<account id>`, with its
-actions, note, [limit on running turns](operations.md#running-turns-per-user)
-and sign-in history, and below them what the account has connected
-([below](#what-an-account-has-connected)). An application waiting for review
-says how long it has waited since it was sent. Its page names the
-other accounts that already have the name it gave, compared without case or
-extra spaces, administrators first, by the email, login name or phone each signs
-in with: a name is chosen freely at sign-up. The action menu starts on
-_Choose an action…_ with the button disabled, for an application waiting for
-review as for any other account, so nothing is approved or taken away until you
-choose.
+Ordered by _Recently signed in_, it shows the last sign-in in place of that day.
+A row opens the account's own page, `/admin/users/<account id>`, with its facts,
+notes, [limit on running turns](operations.md#running-turns-per-user), its turns
+and tokens of the last 7 days, what it has connected
+([below](#what-an-account-has-connected)), and its history: the decision about
+its access, its application and, on request, its sign-ins. **Change access**
+holds every action the account's state allows. Each asks first, naming the
+account, with Cancel focused. All but erasing carry the version of the account
+that was asked about, and the service refuses them if that has changed.
+
+The page of an application waiting for review has **Decline** and **Approve
+access** in place of that menu, and what to decide by: when it was sent, whether
+the address is verified, the reason given, whether the address's domain is on
+the [sign-up list](#identity-and-admission), and the other accounts that already
+have the name it gave, compared without case or extra spaces, administrators
+first, by the email, login name or phone each signs in with: a name is chosen
+freely at sign-up. The arrows go to the application before and after it, in the
+order of the view it was opened from and within the first 50. Once one is
+decided, the next one opens.
 
 Under **Waiting**, applications can be ticked and approved or declined together.
 The question names each account ticked with the reason it gave, the accounts with
@@ -840,8 +847,8 @@ longer deletes them.
 
 ### What an action reaches
 
-Under the action menu, **Compare Withdraw access, Suspend, Close and Erase**
-opens this table:
+In the question that each of these four asks, **Compare Withdraw access,
+Suspend, Close and Erase** opens this table:
 
 | | Withdraw access | Suspend | Close | Erase |
 |---|---|---|---|---|
@@ -861,19 +868,19 @@ other members. A count of zero is said in words, such as _No running turns_. The
 confirm button waits for each count; if the count fails, the confirmation says
 so and the action can still be confirmed.
 
-**Erase account** lists what erasure still waits for, marked: turns not yet
-stopped, a termination pass not yet finished, sandboxes not deleted,
-environment runs waiting for their host to clean up, environment actions still
-running, and teams other members use. It also lists what erasure settles: the
-teams the account owns alone, which are deleted, the team environments it made,
-which stay with their teams, the sandbox archives and environment
-snapshots that stay in the bucket, the servers asked to delete any copies moved
-sandboxes left there, and the files that stay on removed servers.
+**Erase permanently**, in the menu of a closed account, lists what erasure still
+waits for, marked: turns not yet stopped, a termination pass not yet finished,
+sandboxes not deleted, environment runs waiting for their host to clean up,
+environment actions still running, and teams other members use. It also lists
+what erasure settles: the teams the account owns alone, which are deleted, the
+team environments it made, which stay with their teams, the sandbox archives and
+environment snapshots that stay in the bucket, the servers asked to delete any
+copies moved sandboxes left there, and the files that stay on removed servers.
 The counts are read again after a team is handed over or an erasure is refused,
-and every 5 seconds while the account's work is still being stopped (turns,
-the termination pass, running sandboxes, host cleanup or environment actions),
-until nothing of it is left or the panel closes. Both reads write nothing, and
-each action checks again when it applies.
+and every 5 seconds while the account's work is still being stopped (turns, the
+termination pass, running sandboxes, host cleanup or environment actions), until
+nothing of it is left or the question closes. Both reads write nothing, and each
+action checks again when it applies.
 
 ## Mail to accounts
 

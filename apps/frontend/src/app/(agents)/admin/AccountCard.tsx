@@ -46,7 +46,8 @@ export function Initial({ text }: { text: string | null }) {
   );
 }
 
-function CopyId({ id, t }: { id: string; t: Translator }) {
+/** An ID to copy, or to select where the browser lets nothing be copied. */
+export function CopyId({ id, t }: { id: string; t: Translator }) {
   const [failed, setFailed] = useState(false);
   return (
     <>

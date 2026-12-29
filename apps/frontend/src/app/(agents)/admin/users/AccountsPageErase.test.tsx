@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-// On the real page of an account an erasure reads the account again, which closes the editor, and
+// On the real page of an account an erasure reads the account again, which closes the question, and
 // its result (rows erased, the sandbox archive keys left in object storage) must still be there.
 import '@testing-library/jest-dom/vitest';
 import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
@@ -7,6 +7,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import * as admin from '@/lib/api/accountAdmin';
 import type { AccountEntry } from '@/lib/api/accounts';
 import AccountPage from './[accountId]/page';
+import { ask } from './accessTestFixtures';
 import { defaultRunningTurns } from '@/test/accounts';
 
 const auth = vi.hoisted(() => ({
@@ -21,6 +22,9 @@ vi.mock('@/lib/api/adminSettings', () => ({
   getAgentAdminSettings: async () => ({ setup: { required: false, groups: [] } }),
 }));
 vi.mock('@/lib/api/accounts', () => ({ updateAccount: vi.fn(), listAccounts: vi.fn() }));
+vi.mock('@/lib/api/adminUsage', () => ({
+  getAdminUsage: async () => ({ summary: { run_count: 0, totals: null } }),
+}));
 vi.mock('next/navigation', () => ({
   useParams: () => ({ accountId: '01ARZ3NDEKTSV4RRFFQ69G5FAV' }),
   useRouter: () => ({ push: vi.fn() }),
@@ -98,16 +102,22 @@ describe("erasing from the account's page", () => {
       handed_environments: [],
     });
     render(<AccountPage />);
-    fireEvent.change(await screen.findByLabelText('Type the account id to confirm'), {
+    await screen.findByRole('heading', { level: 1, name: 'Unnamed user' });
+    expect(screen.getAllByText('gone@example.edu')).not.toHaveLength(0);
+    ask('Erase permanently');
+    fireEvent.change(screen.getByLabelText('Type the account id to confirm'), {
       target: { value: deleted.id },
     });
     fireEvent.click(screen.getByRole('button', { name: 'Erase account' }));
     await waitFor(() => expect(admin.getAccount).toHaveBeenCalledTimes(2));
-    // The editor closed with the refresh; the result is the page's.
+    // The question closed; the result is the page's.
     await waitFor(() =>
       expect(screen.queryByLabelText('Type the account id to confirm')).toBeNull(),
     );
     const result = await screen.findByText(/Erased 3 rows/);
+    // Nothing more can be done to it, and the page says so.
+    expect(await screen.findByText(/^This account was erased/)).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Change access' })).toBeNull();
     expect(result).toHaveTextContent('1 sandbox archive remains');
     const archives = screen.getByRole('list', { name: 'Retained archives' });
     expect(within(archives).getByText('sandbox-archives/x/archive.tar.zst')).toBeInTheDocument();
