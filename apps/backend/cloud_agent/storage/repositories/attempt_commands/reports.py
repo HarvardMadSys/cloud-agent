@@ -13,6 +13,7 @@ from cloud_agent.storage._sql.events import mirrors_answer
 from cloud_agent.storage._sql.fences import leased_attempt_sql, lock_live_attempt
 from cloud_agent.storage._sql.ledger import carries_model_usage
 from cloud_agent.storage._sql.rows import load_json
+from cloud_agent.storage._sql.trajectory_events import record_member_window, record_resources
 from cloud_agent.storage.deadlocks import retry_deadlock_victim
 from cloud_agent.storage.repositories.attempt_commands._common import AttemptCommandsBase
 
@@ -293,6 +294,7 @@ class ReportsMixin(AttemptCommandsBase, AttemptCommands):
                         for process in processes
                     ],
                 )
+            await record_resources(conn, attempt_id, rollup)
             return True
 
     @override
@@ -327,6 +329,7 @@ class ReportsMixin(AttemptCommandsBase, AttemptCommands):
                 report_seq,
             )
             if inserted is not None:
+                await record_member_window(conn, attempt_id, summary)
                 return "stored"
             stored = await conn.fetchrow(
                 """
@@ -358,6 +361,7 @@ class ReportsMixin(AttemptCommandsBase, AttemptCommands):
                 json.dumps(summary),
                 report_seq,
             )
+            await record_member_window(conn, attempt_id, summary)
             return "stored"
 
     @staticmethod

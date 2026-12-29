@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING, Annotated, Any, Literal
 
-from fastapi import APIRouter, Depends, Header, HTTPException, Query, Response
+from fastapi import APIRouter, Depends, Header, HTTPException, Query, Request, Response
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 from cloud_agent.api._body_limits import HostBodyLimitRoute
@@ -12,6 +12,7 @@ from cloud_agent.api._environment_route_policy import EnvironmentSensitiveRoute
 from cloud_agent.api._local_auth import terminal_open_fence
 from cloud_agent.api._owner_auth import require_agent_owner
 from cloud_agent.api._parameters import IdempotencyKey  # noqa: TC001 — FastAPI resolves it.
+from cloud_agent.api._progress_answer import answer_with_progress
 from cloud_agent.api._workspace_access import (
     _fenced_sandbox_manager,
     _registered_sandbox_manager,
@@ -31,7 +32,6 @@ from cloud_agent.domain.projects import conversation_repositories
 from cloud_agent.domain.source_control import REPO_PATTERN
 from cloud_agent.environments.environments import (
     EnvironmentAccessRevoked,
-    EnvironmentConflict,
     EnvironmentForbidden,
     EnvironmentNotFound,
 )
@@ -42,6 +42,7 @@ from cloud_agent.schemas.environments import (
     EnvironmentDefault,
     EnvironmentImportPreview,
     EnvironmentList,
+    EnvironmentPreparationReceipt,
     EnvironmentRunView,
     EnvironmentVersions,
     EnvironmentView,
@@ -56,6 +57,7 @@ from cloud_agent.schemas.environments import (
 from cloud_agent.source_control.entitlement import (
     RepoNotAllowed,
     RepoRenamed,
+    RepoWithheld,
     require_entitled_repo,
     require_repositories,
 )
@@ -74,6 +76,7 @@ from cloud_agent_shared.storable_fields import DbBigint
 from cloud_agent_shared.storable_text import storable_json
 
 if TYPE_CHECKING:
+    from cloud_agent.application.model_connection_check import ReportProgress
     from cloud_agent.domain.execution import JobRow
 
 
@@ -224,7 +227,7 @@ async def _all_entitled(
             ),
             project=project,
         )
-    except RepoRenamed as exc:
+    except (RepoRenamed, RepoWithheld) as exc:
         raise HTTPException(403, str(exc)) from None
     except RepoNotAllowed:
         raise HTTPException(403, "Repository is not available to this owner") from None
@@ -596,9 +599,6 @@ async def import_variables(
     )
     if current["repo"]:
         await _entitled(store, user["user_id"], current["repo"], credentials)
-    global_view = await repository.get_global_environment(user["user_id"])
-    if body.global_revision is not None and global_view["revision"] != body.global_revision:
-        raise EnvironmentConflict("Global variables changed; preview the import again")
     return await repository.save_environment(
         user["user_id"],
         repo=current["repo"],
@@ -1137,14 +1137,31 @@ async def stop_action(
     return await store.environments.update_environment_action_run(user["user_id"], run_id, update)
 
 
-@router.post("/jobs/{job_id}/thread/environment/retry")
+@router.post(
+    "/jobs/{job_id}/thread/environment/retry",
+    response_model=EnvironmentPreparationReceipt,
+    responses={
+        200: {
+            "description": (
+                "What the host answered. A client that accepts `text/event-stream` is sent, once "
+                'the host is asked, a `progress` event `{"state": "preparing"}`, and then one '
+                "`answer` event with the `status` and `body` of the answer."
+            ),
+            "content": {"text/event-stream": {"schema": {"type": "string"}}},
+        }
+    },
+)
 async def retry_preparation(
     job_id: str,
+    request: Request,
     user: dict[str, Any] = Depends(require_agent_owner),
     store: Any = Depends(get_storage),
     credentials: Any = Depends(get_agent_app_credentials),
-) -> dict[str, Any]:
-    """Retry failed preparation using the same workspace binding."""
+) -> EnvironmentPreparationReceipt | Response:
+    """Retry failed preparation using the same workspace binding.
+
+    The scripts run before the answer, which can take minutes.
+    """
     from cloud_agent.api._owner_auth import _owned_job
 
     store = require_store(store)
@@ -1159,12 +1176,19 @@ async def retry_preparation(
         user["user_id"], job["environment_binding_id"]
     )
     # Preparation can start the stopped container.
-    broker = _fenced_sandbox_manager(store, job, broker)
-    receipt = await broker.prepare_environment(str(job["thread_id"]), bound)
-    await store.environments.record_environment_preparation(
-        user["user_id"], str(job["thread_id"]), receipt
-    )
-    return receipt
+    fenced = _fenced_sandbox_manager(store, job, broker)
+
+    async def prepare(report: ReportProgress | None) -> EnvironmentPreparationReceipt:
+        if report is not None:
+            report({"state": "preparing"})
+        receipt = await fenced.prepare_environment(str(job["thread_id"]), bound)
+        await store.environments.record_environment_preparation(
+            user["user_id"], str(job["thread_id"]), receipt
+        )
+        return EnvironmentPreparationReceipt(receipt)
+
+    # A proxy in front may give up a request that is not answered within a minute or two.
+    return await answer_with_progress(request, prepare)
 
 
 class RuntimeRefreshInput(BaseModel):

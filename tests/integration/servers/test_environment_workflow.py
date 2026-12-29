@@ -129,7 +129,12 @@ async def test_environment_create_test_bind_rotate_reuse_and_archive_via_http(ap
     response = await http.patch(f"/v1/agent/environments/{env['id']}", json=update)
     assert response.status_code == 200, response.text
     assert response.json()["revision"] == 2
-    stale = await http.patch(f"/v1/agent/environments/{env['id']}", json=update)
+    # Sent again after a lost answer, it is answered again; another change is refused.
+    repeated = await http.patch(f"/v1/agent/environments/{env['id']}", json=update)
+    assert (repeated.status_code, repeated.json()["revision"]) == (200, 2)
+    stale = await http.patch(
+        f"/v1/agent/environments/{env['id']}", json={**update, "setup_script": "make deps"}
+    )
     assert stale.status_code == 409
     assert stale.json()["current_revision"] == 2
     bound = (await http.get(path)).json()
@@ -285,6 +290,20 @@ async def test_environment_answers_are_what_their_published_models_describe(api,
     _sent(RuntimeRefreshed, refreshed)
     after = _sent(WorkspaceEnvironmentView, await http.get(path))
     assert after["runtime_variables"] is not None
+
+
+async def test_an_import_sent_again_after_its_answer_was_lost_is_answered_again(api):
+    api.app.include_router(environments.router)
+    http = api.client
+    batch = {"revision": 0, "global_revision": 0, "text": "TOKEN=private-one"}
+    for _ in range(2):
+        saved = _sent(EnvironmentView, await http.post("/v1/agent/environment-import", json=batch))
+        assert saved["revision"] == 1
+    other = await http.post(
+        "/v1/agent/environment-import", json=batch | {"text": "TOKEN=another-private-one"}
+    )
+    assert other.status_code == 409
+    assert other.json()["detail"] == "Global variables changed; preview the import again"
 
 
 async def test_a_version_that_is_not_current_is_refused_with_a_code_of_its_own(api, monkeypatch):

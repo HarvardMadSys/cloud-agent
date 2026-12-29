@@ -5,6 +5,7 @@ from __future__ import annotations
 import asyncio
 import ipaddress
 from typing import Any
+from unittest.mock import AsyncMock
 
 import httpcore
 import pytest
@@ -136,6 +137,27 @@ async def test_shared_child_workspace_hydrates_its_db_owned_alias_before_use():
         is sandbox_manager
     )
     assert sandbox_manager.registered == [sandbox]
+
+
+@pytest.mark.parametrize(
+    ("state", "container", "registered"),
+    [
+        ("provisioning", None, False),
+        ("starting", None, False),
+        ("provisioning", "container-1", True),
+        ("starting", "container-1", True),
+    ],
+)
+async def test_a_group_whose_container_no_host_has_made_is_not_registered(
+    state: str, container: str | None, registered: bool
+):
+    """The registration makes a container that is missing, and no turn would know of it."""
+    manager = AsyncMock()
+    sandbox = {"sandbox_id": "asbx_shared", "state": state, "container_id": container}
+
+    assert await hydrate_shared_sandbox_manager({"thread_sandbox": sandbox}, manager) is manager
+
+    assert manager.register_shared_sandbox.called is registered
 
 
 async def test_missing_shared_membership_has_no_sandbox_manager_route():

@@ -9,6 +9,7 @@ import os
 import pathlib
 import queue
 import re
+import shutil
 import signal
 import stat
 import subprocess
@@ -19,11 +20,7 @@ from typing import TYPE_CHECKING, Any, BinaryIO, TypeGuard
 from urllib.parse import urlparse
 
 from cloud_agent_host.bounded_output import pump_process
-from cloud_agent_host.container.chat_sandbox import (
-    CHAT_WORKDIR,
-    ChatSandboxManager,
-    ChatSandboxSpec,
-)
+from cloud_agent_host.container.chat_sandbox_models import CHAT_WORKDIR
 from cloud_agent_host.container.sandbox import SandboxBackend, SandboxSpec
 from cloud_agent_host.project_repositories import (
     missing_commits_script,
@@ -61,9 +58,17 @@ if TYPE_CHECKING:
         ClaimedJob,
         ClaimedRepository,
     )
+    from cloud_agent_host.container.chat_sandbox_models import ChatSandboxSpec
     from cloud_agent_host.container.retained_backend import RetainedChatBackend
+    from cloud_agent_host.container.sandbox_files import SandboxFiles
 
 _GIT_TIMEOUT_S = 300.0
+#: How long to wait before each further try of a fetch that failed for no lasting reason. All
+#: tries together keep to ``_GIT_TIMEOUT_S``.
+_FETCH_RETRY_WAITS_S = (2.0, 8.0)
+#: What has to be left of that for a further try. A shorter one would only run out of time, and
+#: hide what ended the one before it.
+_FETCH_RETRY_MIN_S = 30.0
 #: How often a running git command checks its deadline and a cancellation.
 _CANCEL_POLL_S = 0.1
 #: How often a bounded read of a sandbox command checks its deadline.
@@ -147,8 +152,11 @@ def _run_git(
     input_text: str | None = None,
     stop: threading.Event | None = None,
     max_bytes: int | None = None,
+    timeout_s: float | None = None,
 ) -> subprocess.CompletedProcess[str]:
     """Run one git command hermetically, ending it on ``stop``, a timeout or its size limit.
+
+    ``timeout_s`` is ``_GIT_TIMEOUT_S`` unless given.
 
     ``max_bytes`` bounds what the command may write into ``cwd``, which is on the
     disk every retained chat shares: git is stopped while it writes, not refused
@@ -157,6 +165,7 @@ def _run_git(
     as surrogates.
     """
     check_source_stop(stop)
+    limit_s = _GIT_TIMEOUT_S if timeout_s is None else timeout_s
     input_bytes = None if input_text is None else input_text.encode()
     with subprocess.Popen(
         ["git", *args],
@@ -167,14 +176,14 @@ def _run_git(
         stderr=subprocess.PIPE,
         start_new_session=True,
     ) as process:
-        deadline = time.monotonic() + _GIT_TIMEOUT_S
+        deadline = time.monotonic() + limit_s
         next_look = 0.0
         try:
             while True:
                 check_source_stop(stop)
                 now = time.monotonic()
                 if now >= deadline:
-                    raise subprocess.TimeoutExpired(process.args, _GIT_TIMEOUT_S)
+                    raise subprocess.TimeoutExpired(process.args, limit_s)
                 if cwd is not None and max_bytes is not None and now >= next_look:
                     _refuse_a_large_checkout(cwd, max_bytes)
                     # A look walks the whole checkout, so the wait grows with its cost.
@@ -379,6 +388,67 @@ def _assert_no_credential_on_disk(
             )
 
 
+def _init_repository(workdir: str, stop: threading.Event | None, *, timeout_s: float) -> None:
+    init = _run_git(["init", "--quiet", workdir], stop=stop, timeout_s=timeout_s)
+    if init.returncode != 0:
+        raise WorktreeError(f"git init failed: {init.stderr.strip()[:200]}")
+
+
+def _wait_to_retry(seconds: float, stop: threading.Event | None) -> None:
+    """Wait, ending with ``stop``, which may be an event that only ``is_set`` answers for."""
+    until = time.monotonic() + seconds
+    while (left := until - time.monotonic()) > 0:
+        check_source_stop(stop)
+        time.sleep(min(left, _CANCEL_POLL_S))
+    check_source_stop(stop)
+
+
+def _fetch_commit(
+    workdir: str,
+    url: str,
+    ref: str,
+    *,
+    auth: dict[str, str],
+    stop: threading.Event | None,
+    max_bytes: int | None,
+) -> str | None:
+    """Fetch ``ref`` into a new repository in ``workdir``; what Git said if it could not.
+
+    A failure that names no lasting reason, as a server error or a broken connection, is tried
+    again. Each try starts from an empty repository, as what a broken fetch leaves behind counts
+    toward ``max_bytes``. Raises ``TimeoutExpired`` once all tries took ``_GIT_TIMEOUT_S``.
+    """
+    deadline = time.monotonic() + _GIT_TIMEOUT_S
+    waits = iter(_FETCH_RETRY_WAITS_S)
+    while True:
+        _init_repository(workdir, stop, timeout_s=max(0.0, deadline - time.monotonic()))
+        # `--end-of-options` so a ref that survived the caller's shape check still
+        # cannot be parsed as an option by a git version we did not anticipate.
+        fetch = _run_git(
+            ["fetch", "--quiet", "--depth", "2", url, "--end-of-options", ref],
+            cwd=workdir,
+            env_extra=auth,
+            stop=stop,
+            max_bytes=max_bytes,
+            timeout_s=max(0.0, deadline - time.monotonic()),
+        )
+        if fetch.returncode == 0:
+            return None
+        said = (fetch.stderr or fetch.stdout).strip()
+        wait = next(waits, None)
+        if (
+            wait is None
+            or _fetch_failure_reason(said) is not None
+            or time.monotonic() + wait + _FETCH_RETRY_MIN_S > deadline
+        ):
+            return said
+        _wait_to_retry(wait, stop)
+        try:
+            shutil.rmtree(os.path.join(workdir, ".git"))
+        except OSError as exc:
+            raise WorktreeError("could not remove what an unfinished fetch left") from exc
+
+
 def prepare_worktree(
     *,
     workdir: str,
@@ -407,28 +477,19 @@ def prepare_worktree(
         raise WorktreeError(f"base_sha must be a commit hash, got {base_sha!r}")
 
     url = f"{remote_base.rstrip('/')}/{repo}.git"
-    auth = _auth_env(clone_token)
-
-    init = _run_git(["init", "--quiet", workdir], stop=stop)
-    if init.returncode != 0:
-        raise WorktreeError(f"git init failed: {init.stderr.strip()[:200]}")
-
-    # `--end-of-options` so a ref that survived the shape check above still
-    # cannot be parsed as an option by a git version we did not anticipate.
     ref = base_sha or "HEAD"
-    fetch = _run_git(
-        ["fetch", "--quiet", "--depth", "2", url, "--end-of-options", ref],
-        cwd=workdir,
-        env_extra=auth,
-        stop=stop,
-        max_bytes=max_bytes,
-    )
-    if fetch.returncode != 0:
-        said = (fetch.stderr or fetch.stdout).strip()
+    failed = f"could not fetch {repo}@{ref}"
+    try:
+        said = _fetch_commit(
+            workdir, url, ref, auth=_auth_env(clone_token), stop=stop, max_bytes=max_bytes
+        )
+    except subprocess.TimeoutExpired as exc:
+        minutes = f"{_GIT_TIMEOUT_S / 60:g} minutes"
+        raise RepositoryNotFetched(f"{failed}: it did not arrive within {minutes}") from exc
+    if said is not None:
         reason = _fetch_failure_reason(said)
         if not base_sha and "couldn't find remote ref head" in said.lower():
             reason = "the repository has no commit yet"
-        failed = f"could not fetch {repo}@{ref}"
         raise RepositoryNotFetched(
             failed if reason is None else f"{failed}: {reason}"
         ) from WorktreeError(_without_clone_credential(said, clone_token) or "no output")
@@ -893,7 +954,7 @@ class GitSourcePrefetch(SourcePrefetch):
 def import_retained_base(
     *,
     request: SourceRequest,
-    manager: ChatSandboxManager,
+    files: SandboxFiles,
     spec: ChatSandboxSpec,
     backend: SandboxBackend,
     max_bytes: int | None = None,
@@ -926,7 +987,7 @@ def import_retained_base(
                 ):
                     sub_held = None
                 with build_base_bundle(source, commit=resolved, prerequisite=sub_held) as bundle:
-                    manager.import_base_bundle(
+                    files.import_base_bundle(
                         spec,
                         bundle,
                         commit=resolved,
@@ -946,7 +1007,7 @@ def import_retained_base(
             if held and not _sandbox_has_commit(CHAT_WORKDIR, held, backend):
                 held = None
         with build_base_bundle(source, commit=resolved, prerequisite=held) as bundle:
-            manager.import_base_bundle(
+            files.import_base_bundle(
                 spec,
                 bundle,
                 commit=resolved,

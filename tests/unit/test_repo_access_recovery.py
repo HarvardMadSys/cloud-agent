@@ -12,7 +12,11 @@ from fastapi.testclient import TestClient
 from cloud_agent.api.errors import install_domain_errors
 from cloud_agent.source_control import entitlement
 from cloud_agent.source_control.entitlement import RepoAccessUnavailable, RepoNotAllowed
-from cloud_agent.source_control.github_app import AppConfig, GitHubAppCredentials
+from cloud_agent.source_control.github_app import (
+    AppConfig,
+    GitHubAppCredentials,
+    ReachedInstallations,
+)
 from cloud_agent.source_control.repository_listings import RepositoryListings
 
 # Listing a user's repositories speaks as the user, so no App key is used.
@@ -53,8 +57,10 @@ def _connection(monkeypatch, *, failure: bool):
 
     app = SimpleNamespace(
         cached_user_repositories=lambda *args: None,
+        cached_user_listing=lambda *args: None,
         listings=RepositoryListings(),
         writable_repositories_for_user=repositories,
+        reached_installations=AsyncMock(return_value=ReachedInstallations({}, None)),
         remember_user_repositories=lambda *args: None,
         cached_user_installation_repositories=lambda *args: None,
         remember_user_installation_repositories=lambda *args: None,
@@ -228,7 +234,7 @@ async def test_picker_installations_are_bounded_concurrent_and_cached_individual
         return [f"owner/r{installation_id}"]
 
     app = SimpleNamespace(
-        cached_user_repositories=lambda *args: None,
+        cached_user_listing=lambda *args: None,
         remember_user_repositories=lambda *args: None,
         cached_user_installation_repositories=lambda user_id, installation_id: cache.get(
             (user_id, installation_id)
@@ -238,6 +244,7 @@ async def test_picker_installations_are_bounded_concurrent_and_cached_individual
         ),
         listings=RepositoryListings(),
         writable_repositories_for_user=repositories,
+        reached_installations=AsyncMock(return_value=ReachedInstallations({}, None)),
     )
 
     found = await entitlement.repos_for_user("user", store=store, app_credentials=app, env={})

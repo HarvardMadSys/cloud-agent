@@ -87,6 +87,7 @@ from cloud_agent_host.runtimes.codex.fork_state import CODEX_REBASE_ROLLOUT_PATH
 from cloud_agent_host.runtimes.live import get_driver, member_launch
 from cloud_agent_host.session_lifecycle import resident_start_deadline
 from cloud_agent_host.subscription_sign_in import member_login_dir, require_signed_in
+from cloud_agent_shared.log_context import LogIds
 from cloud_agent_shared.model_connections import is_operator_connection_id
 from cloud_agent_shared.plugins import validate_sandbox_plugins
 from cloud_agent_shared.runtime_catalog import runtime_forks
@@ -537,7 +538,7 @@ class ResidentTransportFactory:
             # A new group's collections, or one whose name a member squatted on before the
             # sandbox user secured it.
             retry_status=UNTRUSTED_COLLECTION_EXIT,
-            before_retry=lambda: self._manager.ensure_private_member_collections(spec),
+            before_retry=lambda: self._manager.files.ensure_private_member_collections(spec),
         )
         run_member_steps(
             self._manager,
@@ -590,7 +591,7 @@ class ResidentTransportFactory:
         )
 
         # A fork may be recovered before the source is ever opened here.
-        self._manager.ensure_private_member_collections(spec)
+        self._manager.files.ensure_private_member_collections(spec)
         source, target = self._manager.pipe_member_exec(
             spec,
             source_argv=["/bin/sh", "-c", archive, "sh", source_dir],
@@ -882,6 +883,7 @@ class ResidentTransportFactory:
             ),
             runtime_version=launch.runtime_version,
             secrets=launch_secrets(launch),
+            log_ids=LogIds(thread_id=launch.thread_id, sandbox_id=spec.sandbox_id),
         )
 
     def fork_native(
@@ -1101,7 +1103,7 @@ class ResidentTransportFactory:
 
     def _normalize_member_files(self, spec: ChatSandboxSpec, slot_id: int) -> None:
 
-        self._manager.normalize_member_files(
+        self._manager.files.normalize_member_files(
             spec,
             slot_id=slot_id,
             user_uid=MEMBER_UID_BASE + slot_id,
