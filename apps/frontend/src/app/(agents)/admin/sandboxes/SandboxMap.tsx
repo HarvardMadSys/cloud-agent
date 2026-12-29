@@ -8,6 +8,7 @@ import { Bone } from '@/components/ui/Bone';
 import { FilterChip } from '@/components/ui/FilterChip';
 import { Section } from '@/components/ui/Section';
 import { ShowMore } from '@/components/ui/ShowMore';
+import { useTouchScreen } from '@/lib/touchScreen';
 
 import { useShownNames } from '../accountNames';
 import { adminSandboxHref } from '../adminLinks';
@@ -38,6 +39,8 @@ export interface SandboxMapProps {
   silent: ReadonlyMap<string, string>;
   /** The sandboxes that the filters leave, or null while they leave them all. */
   kept: ReadonlySet<string> | null;
+  /** Those that every filter but Activity leaves, which the key counts. */
+  counted: SandboxObservation[];
   /** What each host is called. */
   hosts: { value: string; label: string }[];
   host: string;
@@ -78,6 +81,15 @@ function useStill(servers: Map<string, MapServer>): MapServer[] {
   const added = byIdle(servers).filter((host) => !order.includes(host));
   if (added.length > 0) setOrder([...order, ...added]);
   return [...order, ...added].flatMap((host) => servers.get(host) ?? []);
+}
+
+/** `value` and all it has been: what is there because it is chosen stays once it is let go of. */
+function useChosen<T>(value: T): ReadonlySet<T> {
+  const [seen, setSeen] = useState<ReadonlySet<T>>(() => new Set([value]));
+  if (seen.has(value)) return seen;
+  const next = new Set(seen).add(value);
+  setSeen(next);
+  return next;
 }
 
 /** The row of the list under the pointer, whose cell is ringed. */
@@ -127,6 +139,7 @@ function MapOf({
   running,
   silent,
   kept,
+  counted,
   hosts,
   host: chosen,
   activity,
@@ -143,9 +156,12 @@ function MapOf({
   const row = usePointedRow();
   const names = useMemo(() => new Map(hosts.map(({ value, label }) => [value, label])), [hosts]);
   const size = narrow ? 'narrow' : 'wide';
+  // A cell is too small for a finger, which presses the whole block instead.
+  const finger = useTouchScreen() || narrow;
+  const opened = useChosen(chosen);
   const shown = servers.filter(
     ({ host }, at) =>
-      all || at < SERVERS[size] || host === chosen || servers.length <= SERVERS[size],
+      all || at < SERVERS[size] || opened.has(host) || servers.length <= SERVERS[size],
   );
 
   const map = useRef<HTMLDivElement>(null);
@@ -163,6 +179,8 @@ function MapOf({
     if (!cell || event.metaKey || event.ctrlKey || event.shiftKey) return;
     event.preventDefault();
     const id = cell.dataset.id!;
+    // One that is not in the list under the map cannot be ticked there.
+    if (ticked.size > 0 && 'off' in cell.dataset) return;
     if (ticked.size > 0) onTick([id], !ticked.has(id));
     else router.push(adminSandboxHref(id));
   }
@@ -178,13 +196,14 @@ function MapOf({
         name={names.get(host) ?? host}
         silent={silent.get(host)}
         chosen={isChosen}
-        narrow={narrow}
+        finger={finger}
         room={isChosen ? sandboxes.length : folded}
         kept={kept}
         ticked={ticked}
         row={row}
         onChoose={() => {
-          onFilter({ host: isChosen ? '' : host });
+          // The block takes its full height before the list under it is looked for.
+          flushSync(() => onFilter({ host: isChosen ? '' : host }));
           if (narrow && !isChosen) onChosen();
         }}
       />
@@ -202,6 +221,7 @@ function MapOf({
         <div
           ref={watch}
           className={styles.blocks}
+          data-ticking={ticked.size > 0 || undefined}
           onClick={press}
           onPointerOver={(event) =>
             setPointed(
@@ -217,7 +237,13 @@ function MapOf({
             Show all {servers.length} servers
           </ShowMore>
         ) : null}
-        <Key running={running} silent={silent} activity={activity} onFilter={onFilter} />
+        <Key
+          running={running}
+          counted={counted}
+          silent={silent}
+          activity={activity}
+          onFilter={onFilter}
+        />
       </div>
     </Section>
   );
@@ -253,7 +279,7 @@ function Block({
   name,
   silent,
   chosen,
-  narrow,
+  finger,
   room,
   kept,
   ticked,
@@ -264,7 +290,8 @@ function Block({
   name: string;
   silent: string | undefined;
   chosen: boolean;
-  narrow: boolean;
+  /** The whole block is the button, and its cells are only seen. */
+  finger: boolean;
   /** How many of its cells are drawn. */
   room: number;
   kept: ReadonlySet<string> | null;
@@ -288,7 +315,7 @@ function Block({
           aria-pressed={chosen}
           title={name === host ? name : `${name}\n${host}`}
           onClick={onChoose}
-          className={`ui-focus-ring min-w-0 truncate rounded text-left font-medium hover:text-accent ${chosen ? 'text-accent' : 'text-foreground'} ${narrow ? 'after:absolute after:-inset-x-1 after:-inset-y-1.5 after:z-[1]' : ''}`}
+          className={`ui-focus-ring min-w-0 truncate rounded text-left font-medium hover:text-accent ${chosen ? 'text-accent' : 'text-foreground'} ${finger ? 'after:absolute after:-inset-x-1 after:-inset-y-1.5 after:z-[1]' : ''}`}
         >
           {name}
           {chosen ? <span aria-hidden> ×</span> : null}
@@ -319,7 +346,7 @@ function Block({
         ))}
       </div>
       {more > 0 ? (
-        narrow ? (
+        finger ? (
           <p className={`mt-1.5 text-secondary ${SMALL}`}>and {more} more</p>
         ) : (
           <ShowMore
@@ -338,30 +365,37 @@ function Block({
   );
 }
 
-/** What each colour means, with how many there are. Each is a filter too. */
+/** What each colour means, and how many sandboxes it leaves in the list as a filter. */
 function Key({
   running,
+  counted,
   silent,
   activity,
   onFilter,
 }: {
   running: SandboxObservation[];
+  counted: SandboxObservation[];
   silent: ReadonlyMap<string, string>;
   activity: SandboxActivityFilter;
   onFilter: SandboxMapProps['onFilter'];
 }) {
-  const counts = new Map<SandboxActivityFilter, number>();
-  const add = (kind: SandboxActivityFilter) => counts.set(kind, (counts.get(kind) ?? 0) + 1);
-  for (const { sandbox } of running) {
-    add(kindOf(sandbox, silent.has(sandbox.host)));
-    if (sandbox.last_incident) add('incident');
-  }
+  const countKinds = (rows: SandboxObservation[]) => {
+    const counts = new Map<SandboxActivityFilter, number>();
+    const add = (kind: SandboxActivityFilter) => counts.set(kind, (counts.get(kind) ?? 0) + 1);
+    for (const { sandbox } of rows) {
+      add(kindOf(sandbox, silent.has(sandbox.host)));
+      if (sandbox.last_incident) add('incident');
+    }
+    return counts;
+  };
+  const [drawn, counts] = [countKinds(running), countKinds(counted)];
+  const chosen = useChosen(activity);
   const always = ['executing', 'idle'];
   return (
     <div role="group" aria-label="Activity" className="-mx-2 mt-3 flex flex-wrap gap-0.5">
       {ACTIVITIES.filter(
         ({ value }) =>
-          value !== 'all' && (counts.has(value) || always.includes(value) || value === activity),
+          value !== 'all' && (drawn.has(value) || always.includes(value) || chosen.has(value)),
       ).map(({ value, label }) => (
         <FilterChip
           key={value}
@@ -378,16 +412,18 @@ function Key({
   );
 }
 
-/** As tall as a few servers with a line of cells each. */
+/** As tall as four servers with a line of cells each. */
 function Outline() {
   return (
     <Section title="By server" className="mt-3">
       <div className={`${styles.map} pt-2`}>
         <div className={styles.blocks}>
-          <div>
-            <Bone className="mb-[calc(0.375rem+5px)] mt-[5px] h-2.5 w-24" />
-            <Bone className="h-5 w-3/4" />
-          </div>
+          {['w-3/4', 'w-1/2', 'w-3/5', 'w-2/5'].map((width) => (
+            <div key={width}>
+              <Bone className="mb-[calc(0.375rem+5px)] mt-[5px] h-2.5 w-24" />
+              <Bone className={`h-5 ${width}`} />
+            </div>
+          ))}
         </div>
         <div className="mt-3 flex min-h-7 items-center [@media(pointer:coarse)]:min-h-11">
           <Bone className="h-2.5 w-40" />

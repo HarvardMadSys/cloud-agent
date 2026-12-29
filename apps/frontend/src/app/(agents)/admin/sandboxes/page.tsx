@@ -189,7 +189,7 @@ function useRows(
     return removed === 'only' ? read.filter(({ sandbox }) => sandbox.archived_at) : read;
   }, [snapshot, removed]);
   const owner = useShownNames(all.map(({ sandbox }) => sandbox.user_id));
-  const silent = useSilentHosts(all);
+  const silent = useSilentHosts(all, snapshot?.appliedAtMs);
   const rows = useMemo(
     () =>
       selectSandboxes(
@@ -201,7 +201,13 @@ function useRows(
       ),
     [all, search, host, activity, sort, servers, owner, silent],
   );
-  return { all, rows };
+  /** Whatever they do, for the counts beside each choice of it. */
+  const ofAnyKind = useMemo(() => {
+    if (activity === 'all') return rows;
+    const names = { host: (id: string) => servers.get(id)?.name, owner };
+    return selectSandboxes(all, { search, host, activity: 'all' }, sort, names);
+  }, [rows, all, search, host, activity, sort, servers, owner]);
+  return { all, rows, ofAnyKind };
 }
 
 /** Which list the filters turn to. Search, server and activity only narrow it. */
@@ -214,8 +220,8 @@ function MapOfRunning({
   filters,
   ...map
 }: {
-  /** Every one of them, and those that the filters leave. */
-  read: { all: SandboxObservation[]; rows: SandboxObservation[] } | null;
+  /** Every one of them, those that the filters leave, and those that all but Activity leave. */
+  read: Record<'all' | 'rows' | 'ofAnyKind', SandboxObservation[]> | null;
   failed: boolean;
   filters: SandboxFilters;
 } & Pick<SandboxMapProps, 'silent' | 'hosts' | 'onFilter' | 'onChosen' | 'ticked' | 'onTick'>) {
@@ -226,6 +232,7 @@ function MapOfRunning({
       {...map}
       running={read && read.all}
       kept={kept}
+      counted={read?.ofAnyKind ?? NO_ROWS}
       host={filters.host}
       activity={filters.activity}
     />
@@ -245,7 +252,7 @@ function Sandboxes({ onDenied }: { onDenied: () => void }) {
     onDenied,
   );
   const servers = useServerNames();
-  const { all, rows } = useRows(snapshot, filters, servers);
+  const { all, rows, ofAnyKind } = useRows(snapshot, filters, servers);
   const fleet = useFleet(filters, { snapshot, error }, onDenied);
   const ticks = useTicks(snapshot && rows, loading, listName(filters));
   const { ask, open, close, returnFocus } = useAsk();
@@ -287,14 +294,14 @@ function Sandboxes({ onDenied }: { onDenied: () => void }) {
     setFilters({ ...DEFAULT_SANDBOX_FILTERS, ...inView(viewOf(filters) ?? 'running') });
   const hosts = useMemo(() => [...new Set(all.map(({ sandbox }) => sandbox.host))], [all]);
   const serverChoices = hostOptions(hosts, servers, filters.host);
-  const silent = useSilentHosts(fleet.running ?? NO_ROWS);
+  const silent = useSilentHosts(fleet.running ?? NO_ROWS, fleet.readAtMs);
   const list = useRef<HTMLDivElement>(null);
   return (
     <>
       <SandboxFigures running={fleet.running} silent={silent} />
       <OldReads reads={old} busy={loading} onRetry={reload} />
       <MapOfRunning
-        read={snapshot && { all, rows }}
+        read={snapshot && { all, rows, ofAnyKind }}
         failed={error !== null}
         filters={filters}
         silent={silent}

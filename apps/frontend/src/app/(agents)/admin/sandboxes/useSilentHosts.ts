@@ -7,23 +7,39 @@ import { useLiveClock } from '@/lib/liveClock';
 import { shortAge, silentFor } from './liveReadings';
 import type { SandboxObservation } from './present';
 
-/** `Silent 42m` for each host that has stopped answering, kept right as time goes on. */
-export function useSilentHosts(rows: SandboxObservation[]): ReadonlyMap<string, string> {
+/** Longer after a read than the next one takes to come, a host is judged as of the read. */
+const KNOWN_FOR_MS = 45_000;
+
+/**
+ * `Silent 42m` for each host that has stopped answering, kept right as time goes on. What was read
+ * at `readAtMs` and not again cannot tell that a host has stopped answering since.
+ */
+export function useSilentHosts(
+  rows: SandboxObservation[],
+  readAtMs: number | undefined,
+): ReadonlyMap<string, string> {
   const hosts = useMemo(
-    () => [...new Map(rows.map((row) => [row.sandbox.host, row])).values()],
+    () => [
+      ...new Map(
+        rows
+          .filter(({ sandbox }) => sandbox.deletion_state !== 'deleted')
+          .map((row) => [row.sandbox.host, row]),
+      ).values(),
+    ],
     [rows],
   );
   const read = useCallback(
     (nowMs: number) =>
       JSON.stringify(
         hosts.flatMap((row) => {
-          const silent = silentFor(row, nowMs);
-          if (silent === null) return [];
+          const knownMs = Math.min(nowMs, (readAtMs ?? nowMs) + KNOWN_FOR_MS);
+          if (silentFor(row, knownMs) === null) return [];
+          const silent = silentFor(row, nowMs) ?? Infinity;
           const words = Number.isFinite(silent) ? `Silent ${shortAge(silent / 1000)}` : 'Silent';
           return [[row.sandbox.host, words]];
         }),
       ),
-    [hosts],
+    [hosts, readAtMs],
   );
   // As text, which changes only when a word of it does.
   const silent = useLiveClock(read);

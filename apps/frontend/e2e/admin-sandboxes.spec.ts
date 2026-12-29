@@ -364,6 +364,26 @@ test.describe('the map of the running sandboxes', () => {
       await map(page).getByRole('button', { name: 'birch', exact: true }).tap();
       await expect(page.getByRole('link', { name: 'Task birch' })).toBeInViewport();
       await expect(page.getByRole('link', { name: 'Task cedar' })).toHaveCount(0);
+
+      // The block of this one grows by many lines above the list.
+      await map(page).getByRole('button', { name: 'elm', exact: true }).tap();
+      await expect(map(page).locator('a[data-id^="full-"]')).toHaveCount(90);
+      await expect(page.getByRole('link', { name: 'Task full-0', exact: true })).toBeInViewport();
+    });
+  });
+
+  test.describe('with a finger on a wide screen', () => {
+    test.use({ viewport: { width: 1180, height: 820 }, hasTouch: true, isMobile: true });
+
+    test('a whole block is there to press', async ({ page }) => {
+      await serve(page, fleet());
+      await page.goto('/admin/sandboxes');
+      const oak = map(page).getByRole('button', { name: 'oak', exact: true });
+      const block = (await oak.locator('xpath=../..').boundingBox())!;
+      expect(block.height).toBeGreaterThanOrEqual(44);
+      await page.touchscreen.tap(block.x + 12, block.y + block.height - 12);
+      await expect(oak).toHaveAttribute('aria-pressed', 'true');
+      await expect(page).toHaveURL(/host=oak/);
     });
   });
 });

@@ -203,6 +203,51 @@ describe('the map of the running sandboxes', () => {
     expect(titles()).toEqual(['Task one']);
   });
 
+  it('does not call servers silent for the time since a list was read', async () => {
+    fakePollTimers();
+    await open([adminSandbox('one')]);
+    expect(key(/^Idle/)).toHaveTextContent('Idle 1');
+    list.mockRejectedValue(new APIError('SERVER_ERROR', 'boom', 500));
+    await act(async () => vi.advanceTimersByTimeAsync(300_000));
+    expect(key(/^Idle/)).toHaveTextContent('Idle 1');
+    expect(figure('Running')).toBe('Running11 idle');
+  });
+
+  it('counts in its key what each choice leaves, and keeps one that is let go of', async () => {
+    window.history.replaceState(null, '', '/admin/sandboxes?host=host-two&activity=silent');
+    await open(rows);
+    expect(key(/^Running a turn/)).toHaveTextContent('Running a turn 0');
+    expect(key(/^In use/)).toHaveTextContent('In use 1');
+    fireEvent.click(key(/^Silent/));
+    expect(key(/^Silent/)).toHaveAttribute('aria-pressed', 'false');
+  });
+
+  it('ticks no cell whose row is not in the list', async () => {
+    await open(rows);
+    fireEvent.click(within(map()).getByRole('button', { name: 'host-one' }));
+    tick('Select Task turn');
+    const far = cells().find(({ dataset }) => dataset.id === 'far')!;
+    fireEvent.click(far);
+    expect(router.push).not.toHaveBeenCalled();
+    expect('ringed' in far.dataset).toBe(false);
+  });
+
+  it('keeps a server past the first ones once it was chosen', async () => {
+    const many = Array.from({ length: 10 }, (_, at) => adminSandbox(`${at}`, { host: `h-${at}` }));
+    await open(many);
+    const servers = () => within(map()).getAllByRole('button', { name: /^h-/ });
+    const names = servers().map(({ dataset }) => dataset.server);
+    cleanup();
+    const folded = many.find(({ host }) => !names.includes(host))!.host;
+    window.history.replaceState(null, '', `/admin/sandboxes?host=${folded}`);
+    await open(many);
+    const chosen = within(map()).getByRole('button', { name: folded });
+    chosen.focus();
+    fireEvent.click(chosen);
+    expect(chosen).toHaveAttribute('aria-pressed', 'false');
+    expect(chosen).toHaveFocus();
+  });
+
   it('focuses the first server that Show all adds', async () => {
     await open(
       Array.from({ length: 10 }, (_, at) => adminSandbox(`${at}`, { host: `host-${at}` })),

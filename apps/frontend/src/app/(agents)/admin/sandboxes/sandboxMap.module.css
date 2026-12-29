@@ -107,6 +107,15 @@
   outline-offset: 1px;
 }
 
+/* While rows are ticked, one that is not among them cannot be. */
+.blocks[data-ticking] .cell[data-off] {
+  cursor: default;
+}
+
+.blocks[data-ticking] .cell[data-off] .mark {
+  outline: none;
+}
+
 .swatch {
   width: 8px;
   height: 8px;

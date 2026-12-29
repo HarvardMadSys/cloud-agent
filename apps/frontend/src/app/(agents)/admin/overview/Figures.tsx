@@ -101,7 +101,10 @@ function costOf(cost: AdminUsageProvidedCost | null): Shown {
 export function Figures({ label, reads }: { label?: string; reads: OverviewReads }) {
   const { overview, servers, sandboxes, week } = reads;
   const usage = usageHref(week.data?.filters ?? null);
-  const silent = useSilentHosts(sandboxes.data?.sandboxes ?? NO_SANDBOXES);
+  const silent = useSilentHosts(
+    sandboxes.data?.sandboxes ?? NO_SANDBOXES,
+    sandboxes.data?.appliedAtMs,
+  );
   return (
     <StatStrip label={label}>
       <Figure label="Turns running" href={RUNNING_HREF} read={overview}>
