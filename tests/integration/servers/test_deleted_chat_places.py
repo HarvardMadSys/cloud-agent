@@ -42,7 +42,7 @@ async def _slot(api: Api, thread_id: str) -> int | None:
     )
 
 
-@pytest.mark.parametrize("residency", ["held", "ended before"])
+@pytest.mark.parametrize("residency", ["held", "ended before", "unknown to its manager"])
 async def test_the_place_of_a_deleted_chat_is_free_at_once(
     api: Api, host: _Host, residency: str
 ) -> None:
@@ -54,6 +54,11 @@ async def test_the_place_of_a_deleted_chat_is_free_at_once(
             "WHERE thread_id = $1",
             sides[0],
         )
+    if residency == "unknown to its manager":
+        # As after its restart: it is told of a chat again by that chat's next turn.
+        with host.supervisor._state.lock:
+            group = host.supervisor._state.members.pop(sides[0])
+            del group.members[sides[0]]
     await _delete(api, sides[0])
 
     child = await _forked(api, job, "next", **_SIDE)
