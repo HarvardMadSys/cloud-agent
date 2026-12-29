@@ -67,6 +67,7 @@ const queue = (alarm: string, counts: Record<string, number> = {}): AdminQueueSt
   alarm,
   queue: counts,
   servers_to_update: [],
+  removed_servers: [],
   checked_at: iso(NOW),
 });
 
@@ -439,6 +440,9 @@ describe('settings, checks and the audit log', () => {
       /^error: It is not known whether turns are starting/,
     );
     expect(said({ queue: queue('queued_for_server_update') })[0]).toMatch(
+      /^error: Some turns are not starting/,
+    );
+    expect(said({ queue: queue('queued_for_removed_host') })[0]).toMatch(
       /^error: Some turns are not starting/,
     );
   });

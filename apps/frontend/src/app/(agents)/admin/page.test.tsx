@@ -72,6 +72,7 @@ const QUEUE: AdminQueueStatus = {
   alarm: '',
   queue: {},
   servers_to_update: [],
+  removed_servers: [],
   checked_at: iso(NOW),
 };
 
