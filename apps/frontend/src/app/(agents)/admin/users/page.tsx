@@ -49,7 +49,7 @@ function SignUpRules() {
     <Link
       href="/admin/users/policy"
       aria-label={label}
-      className="ui-button ui-button-secondary gap-1.5"
+      className="ui-button ui-button-secondary gap-1.5 max-[480px]:min-w-11"
     >
       <GearIcon className="h-4 w-4" />
       <span className="max-[480px]:hidden">{label}</span>
@@ -160,7 +160,7 @@ function People() {
   return (
     <AdminPage section="users" translated>
       <ListWordsProvider value={words}>
-        <ListHead title={t('adminAccounts.section')} actions={<SignUpRules />} tabs={tabs} />
+        <ListHead title={t('adminAccounts.section')} beside actions={<SignUpRules />} tabs={tabs} />
         <ListArea>
           <ListToolbar
             search={{

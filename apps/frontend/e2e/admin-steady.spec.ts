@@ -116,18 +116,63 @@ for (const [name, viewport] of [
   });
 }
 
-test('the counts of many accounts move no view as they arrive', async ({
+const usersViews = (page: Page) => page.getByRole('group', { name: 'Show' });
+
+/** Where each view of the list starts, and the room between its last word and the next one's. */
+const placesOf = (page: Page) =>
+  usersViews(page).evaluate((group) => {
+    const words = [...group.querySelectorAll('button')].map((view) => {
+      const range = document.createRange();
+      range.selectNodeContents(view);
+      return range.getBoundingClientRect();
+    });
+    return {
+      starts: words.map(({ left }) => left),
+      gaps: words.slice(1).map(({ left }, at) => left - words[at].right),
+    };
+  });
+
+test('the first counts of many accounts move each view by a digit or two, and leave no gap', async ({
   page,
 }) => {
   await page.setViewportSize(DESKTOP);
   const reads = await heldAdministrator(page, 'many');
   await page.goto('/admin/users');
-  const views = page.getByRole('group', { name: 'Show' });
-  const last = views.getByRole('button', { name: /^Closed/ });
-  const before = (await last.boundingBox())!;
+  await expect(usersViews(page).getByRole('button', { name: /^Closed/ })).toBeVisible();
+  const before = await placesOf(page);
   await reads.answer('accounts');
-  await expect(views.getByRole('button', { name: 'All 132' })).toBeVisible();
-  expect(await last.boundingBox()).toEqual(before);
+  await expect(usersViews(page).getByRole('button', { name: 'All 132' })).toBeVisible();
+  const after = await placesOf(page);
+  after.starts.forEach((start, at) =>
+    expect(Math.abs(start - before.starts[at])).toBeLessThanOrEqual(16),
+  );
+  expect(Math.max(...after.gaps) - Math.min(...after.gaps)).toBeLessThan(1);
+});
+
+test('counts read before move no view while they are read again', async ({ page }) => {
+  await page.setViewportSize(DESKTOP);
+  const reads = await heldAdministrator(page, 'many');
+  await page.goto('/admin/users');
+  await reads.answer('accounts');
+  const all = usersViews(page).getByRole('button', { name: 'All 132' });
+  await expect(all).toBeVisible();
+  const places = await placesOf(page);
+  await page.getByRole('link', { name: 'Announcements' }).click();
+  await expect(all).toHaveCount(0);
+  let answer = () => {};
+  const held = new Promise<void>((resolve) => (answer = resolve));
+  await page.route('**/api/v1/admin/accounts?*', async (route) => {
+    await held;
+    await route.fallback();
+  });
+  const again = page.waitForResponse('**/api/v1/admin/accounts?*');
+  await page.getByRole('link', { name: 'People' }).click();
+  await expect(all).toBeVisible();
+  expect(await placesOf(page)).toEqual(places);
+  answer();
+  await again;
+  await expect(page.getByRole('button', { name: 'Refresh' })).toBeEnabled();
+  expect(await placesOf(page)).toEqual(places);
 });
 
 test.describe('a list that is read again', () => {

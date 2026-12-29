@@ -1,6 +1,7 @@
 'use client';
 
 import { useRef, type ReactNode } from 'react';
+import { Bone } from '@/components/ui/Bone';
 import { Button } from '@/components/ui/Button';
 import { FilterChip } from '@/components/ui/FilterChip';
 import { RefreshButton } from '@/components/ui/RefreshButton';
@@ -25,7 +26,7 @@ export interface ListSearch {
 export interface ListView<T extends string = string> {
   value: T;
   label: string;
-  /** How many rows it has. Null while they are being counted, which keeps the number's room. */
+  /** How many rows it has. Null until they are first counted. */
   count?: number | null;
   /** Its rows wait for an administrator. */
   attention?: boolean;
@@ -75,8 +76,19 @@ function Search({ value, onChange, ...field }: ListSearch) {
   );
 }
 
-/** Room for a number of three digits, so that the views after it stand still when it arrives. */
-const COUNT = 'inline-block min-w-[3ch] text-left';
+/**
+ * How many rows a view has, as wide as the number. Until it is first read a bone of two digits is
+ * in its place, so that the views after it move by a digit at most.
+ */
+function Count({ count, attention }: Pick<ListView, 'count' | 'attention'>) {
+  if (count == null)
+    return <Bone className="inline-block h-2.5 w-[2ch] !bg-foreground/10 align-middle" />;
+  return (
+    <span className={attention && count > 0 ? 'font-semibold text-status-info' : undefined}>
+      {count}
+    </span>
+  );
+}
 
 function Views<T extends string>({ items, current, onChange }: ListViews<T>) {
   const words = useListWords();
@@ -97,17 +109,7 @@ function Views<T extends string>({ items, current, onChange }: ListViews<T>) {
           key={value}
           size="bar"
           pressed={value === current}
-          count={
-            count === undefined ? undefined : (
-              // The room is measured in the weight of the number that may come, so the weight does
-              // not wait for it.
-              <span className={`${COUNT} ${attention ? 'font-semibold' : ''}`}>
-                <span className={attention ? (count ? 'text-status-info' : 'font-normal') : ''}>
-                  {count}
-                </span>
-              </span>
-            )
-          }
+          count={count === undefined ? undefined : <Count count={count} attention={attention} />}
           onClick={() => onChange(value)}
           className="shrink-0"
         >

@@ -169,11 +169,12 @@ describe('the views', () => {
     expect(seen).toHaveBeenLastCalledWith(expect.objectContaining({ view: 'waiting' }));
   });
 
-  it('keep the room of a number that is being counted, and call for nothing at 0', () => {
+  it('have a bone in the place of a number until it is counted, and call for nothing at 0', () => {
     const { rerender } = render(<List waiting={null} />);
-    const room = screen.getByRole('button', { name: 'Waiting' }).querySelector('.min-w-\\[3ch\\]');
-    expect(room).toBeInTheDocument();
+    const waiting = screen.getByRole('button', { name: 'Waiting' });
+    expect(waiting.querySelector('.w-\\[2ch\\]')).toBeInTheDocument();
     rerender(<List waiting={0} />);
+    expect(waiting.querySelector('.w-\\[2ch\\]')).not.toBeInTheDocument();
     expect(screen.getByText('0')).not.toHaveClass('text-status-info');
   });
 });
