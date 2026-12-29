@@ -1,5 +1,6 @@
 // @vitest-environment jsdom
-import { threadQueue } from '@/test/jobDetailPage';
+import { laterTurn, settledTurn, threadQueue } from '@/test/jobDetailPage';
+import { answerConversation, ReadTaskPage } from '@/test/readTaskPage';
 import { displayJob } from '@/test/displayJob';
 import { waitingBody } from '@/test/connectionConfig';
 import '@testing-library/jest-dom/vitest';
@@ -14,6 +15,7 @@ import {
   type ThreadMessageResultApi,
 } from '@/lib/api/pendingMessages';
 
+import { resetAgentPush, setAgentPushLive } from '@/components/features/agents/agentPush';
 import { composerDraftStorageKey } from '@/components/features/agents/composer/useComposerDraft';
 import { JobDetail } from './JobDetail';
 import type { AgentJob } from '@/components/features/agents/types';
@@ -280,5 +282,71 @@ describe('a follow-up sent while a turn runs', () => {
     ).toBeInTheDocument();
     expect(within(transcript()).getAllByText(PROMPT)).toHaveLength(1);
     expect(document.querySelector('[data-outgoing-message]')).toBeNull();
+  });
+});
+
+describe('a message that arrives after its page was left and opened again', () => {
+  const onNewerTurn = vi.fn();
+  const page = <ReadTaskPage jobId="ajob_1" onNewerTurn={onNewerTurn} />;
+  // The clock would read the queue every few seconds without it.
+  beforeEach(() => setAgentPushLive(true));
+  afterEach(resetAgentPush);
+
+  it.each([
+    ['as it was left', PROMPT, ''],
+    ['with the draft changed since', 'And the logs?', 'And the logs?'],
+  ])('moves the page to its turn, %s', async (_how, text, left) => {
+    const jobs = [settledTurn('ajob_1', 1, { thread_id: 'ajob_1' })];
+    answerConversation(jobs);
+    vi.mocked(getThreadQueue).mockImplementation(async () =>
+      threadQueue({ latest_job_id: 'ajob_1', latest_turn_no: 1, latest_job_state: 'succeeded' }),
+    );
+    const { answer } = heldSend();
+    const view = render(page);
+    await screen.findByLabelText('Add a follow-up');
+    await send(PROMPT);
+    view.unmount();
+
+    render(page);
+    const box = await screen.findByLabelText('Add a follow-up');
+    fireEvent.change(box, { target: { value: text } });
+    const next = laterTurn({ state: 'running', task_prompt: PROMPT });
+    jobs.push(next);
+    await answer({ pending: null, job: next });
+    await waitFor(() => expect(onNewerTurn).toHaveBeenCalledWith(next.id));
+    expect(box).toHaveValue(left);
+  });
+
+  it('shows where it waits, if a turn still runs', async () => {
+    const running = settledTurn('ajob_1', 1, {
+      thread_id: 'ajob_1',
+      state: 'running',
+      conversation_state: 'running',
+    });
+    answerConversation([running]);
+    const waiting: PendingMessageApi[] = [];
+    vi.mocked(getThreadQueue).mockImplementation(async () =>
+      threadQueue({
+        latest_job_id: 'ajob_1',
+        latest_turn_no: 1,
+        latest_job_state: 'running',
+        pending_messages: [...waiting],
+      }),
+    );
+    const { answer } = heldSend();
+    const view = render(page);
+    await screen.findByLabelText('Add a follow-up');
+    await send(PROMPT);
+    view.unmount();
+
+    render(page);
+    const box = await screen.findByLabelText('Add a follow-up');
+    expect(box).toHaveValue(PROMPT);
+    const pending = { ...pendingMessage(PROMPT), thread_id: 'ajob_1' };
+    waiting.push(pending);
+    await answer({ pending, job: null });
+    const queued = await screen.findByRole('region', { name: 'Queued messages' });
+    expect(within(queued).getByText(PROMPT)).toBeInTheDocument();
+    expect(box).toHaveValue('');
   });
 });
