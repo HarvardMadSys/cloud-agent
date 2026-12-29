@@ -1,7 +1,7 @@
 'use client';
 
 // The server inventory's actions, as one group of buttons alike: Setup,
-// Activity and Add server. Add server is the page's primary action while a
+// Operations and Add server. Add server is the page's primary action while a
 // server can be added. While one cannot, it takes the others' style, faded,
 // and says why in a tooltip and to a screen reader; it waits without one only
 // while the providers are first read.
@@ -62,8 +62,8 @@ export function InventoryActions({
         Setup
       </Link>
       <button className={buttonClass} type="button" onClick={onActivity}>
-        Activity
-        {active > 0 && <span className="text-xs text-status-warning">{active} active</span>}
+        Operations
+        {active > 0 && <span className="text-xs text-muted">{active} open</span>}
       </button>
       {blocked === null ? (
         <button className={primaryClass} type="button" onClick={onAdd}>

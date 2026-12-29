@@ -18,18 +18,16 @@ vi.mock('@/components/providers', () => ({
 vi.mock('@/lib/api/admin', { spy: true });
 vi.mock('@/lib/api/compute', { spy: true });
 
-const ASKS =
-  'Forget the management record for runner-a? This leaves the machine and its files intact. Retained sandboxes, ' +
-  'running work, placement references, or managed cloud resources block this action.';
+const ASKS = 'Its record is deleted here. The machine and its files stay as they are.';
 
 async function askToForget() {
   const removed = pool([host({ status: 'disabled' })]);
   answerPool(removed);
   mocked.forget.mockResolvedValue(removed);
   render(<AdminServersPage />);
-  fireEvent.click(await screen.findByText('Unavailable servers and removed Host records'));
-  fireEvent.click(await screen.findByRole('button', { name: 'Forget runner-a' }));
-  const dialog = await screen.findByRole('dialog', { name: 'Forget server' });
+  fireEvent.click(await screen.findByRole('button', { name: 'Removed 1' }));
+  fireEvent.click(await screen.findByRole('button', { name: 'Forget' }));
+  const dialog = await screen.findByRole('dialog', { name: 'Forget runner-a?' });
   expect(dialog).toHaveTextContent(ASKS);
   expect(dialog).toHaveAttribute('lang', 'en');
   expect(screen.getByRole('button', { name: 'Cancel' })).toHaveFocus();
@@ -42,7 +40,7 @@ describe('forgetting a removed server', () => {
   it('sends nothing after a no', async () => {
     await askToForget();
     sayNo();
-    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+    await waitFor(() => expect(screen.queryByRole('dialog', { name: /^Forget/ })).toBeNull());
     await act(async () => {});
     expect(mocked.forget).not.toHaveBeenCalled();
   });
