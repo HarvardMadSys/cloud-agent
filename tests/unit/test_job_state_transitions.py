@@ -27,7 +27,7 @@ UNFINISHED = frozenset({QUEUED, RUNNING})
 #: writes ``state``. An anchor with several statements is listed once each.
 SITES = (
     # Each of these is ``WHERE ... state = 'queued'``.
-    ("_sql/goals.py", "CANCEL_QUEUED_GOAL_ROUNDS_SQL", {QUEUED}, {CANCELLED}),
+    (LEDGER, "_withdraw_rounds", {QUEUED}, {CANCELLED}),
     ("_sql/jobs.py", "fail_unrunnable_follow_ups", {QUEUED}, {FAILED}),
     ("_sql/jobs.py", "fail_discontinuous_follow_ups", {QUEUED}, {FAILED}),
     (LEDGER, "_cancel_with_chats", {QUEUED}, {CANCELLED}),

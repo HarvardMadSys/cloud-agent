@@ -20,6 +20,7 @@ from cloud_agent.storage._sql.turn_ledger import (
     HandedBack,
     LeaseExpired,
     QueuedCause,
+    RoundsWithdrawn,
     StoppedInQueue,
     end_attempt,
     end_turns,
@@ -302,3 +303,11 @@ async def test_ended_access_names_every_queued_turn_of_the_owner(scene: _Scene) 
     assert await _ends_queued(scene, AccessEnded("user-2")) == {}
     ended = await _ends_queued(scene, AccessEnded("user-1"))
     assert ended == dict.fromkeys([*behind, *others], "cancelled")
+
+
+async def test_a_withdrawn_round_is_the_only_turn_that_ends(scene: _Scene) -> None:
+    await scene.goal_round()
+    await _two_behind(scene)
+    await _another_chat(scene)
+    ended = await _ends_queued(scene, RoundsWithdrawn([scene.chat]))
+    assert ended == {scene.turn["id"]: "cancelled"}

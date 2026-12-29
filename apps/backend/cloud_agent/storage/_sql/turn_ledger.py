@@ -27,13 +27,14 @@ the statements of :mod:`cloud_agent.storage._sql.sandbox_transitions`.
 The other causes end turns that wait in the queue. They have no attempt and are often several.
 :func:`end_turns` takes them too:
 
-==============  =========  ================================
-Cause           The turns  The goal
-==============  =========  ================================
-StoppedInQueue  Cancelled  Pauses if the turn was its round
-ChatsDeleted    Cancelled  Its caller pauses it
-AccessEnded     Cancelled  Its caller pauses it
-==============  =========  ================================
+===============  =========  ================================
+Cause            The turns  The goal
+===============  =========  ================================
+StoppedInQueue   Cancelled  Pauses if the turn was its round
+ChatsDeleted     Cancelled  Its caller pauses it
+AccessEnded      Cancelled  Its caller pauses it
+RoundsWithdrawn  Cancelled  Its caller writes it
+===============  =========  ================================
 
 Both functions run in their caller's transaction and write the turn, its attempt, its chat's
 membership and group, the goal, the turns queued behind it, the messages sent into it, the host's
@@ -219,8 +220,18 @@ class AccessEnded:
     user_id: str
 
 
+@dataclass(frozen=True, slots=True)
+class RoundsWithdrawn:
+    """The goals of these chats stopped, were replaced or were cleared: no queued round may run.
+
+    Its caller has locked the conversations, and writes the goals.
+    """
+
+    thread_ids: Sequence[str]
+
+
 #: Why turns end that wait in the queue.
-type QueuedCause = StoppedInQueue | ChatsDeleted | AccessEnded
+type QueuedCause = StoppedInQueue | ChatsDeleted | AccessEnded | RoundsWithdrawn
 
 
 @dataclass(frozen=True, slots=True)
@@ -261,6 +272,8 @@ async def end_turns(conn: Any, cause: Finished | QueuedCause) -> Ended | list[Ch
             return await _cancel_with_chats(conn, cause)
         case AccessEnded():
             return await _cancel_with_access(conn, cause)
+        case RoundsWithdrawn():
+            return await _withdraw_rounds(conn, cause)
 
 
 @overload
@@ -865,5 +878,38 @@ async def _cancel_with_access(conn: Any, cause: AccessEnded) -> list[ChangedTurn
         "terminal_resume_pending = TRUE, updated_at = NOW() "
         "WHERE user_id = $1 AND state = 'queued' RETURNING id, thread_id",
         cause.user_id,
+    )
+    return [ChangedTurn(row["id"], row["thread_id"], CANCELLED) for row in rows]
+
+
+async def _withdraw_rounds(conn: Any, cause: RoundsWithdrawn) -> list[ChangedTurn]:
+    """Cancel the queued automatic rounds of the chats.
+
+    Withdrawing a round is not the owner's Stop. A settlement reads a newest turn that ended
+    ``cancelled`` as one, and pauses a waiting queue for it, so the withdrawn round's ending is
+    recorded here as already acted on.
+    """
+    rows = await conn.fetch(
+        """
+        WITH withdrawn AS (
+            UPDATE agent_jobs
+            SET state = 'cancelled', cancel_requested = TRUE,
+                terminal_resume_pending = TRUE, updated_at = NOW()
+            WHERE thread_id = ANY($1::text[]) AND state = 'queued' AND turn_source = 'goal'
+            RETURNING id, thread_id, turn_no
+        ), acted_on AS (
+            UPDATE agent_threads t
+            SET queue_settled_job_id = withdrawn.id
+            FROM withdrawn
+            WHERE t.id = withdrawn.thread_id
+              AND NOT EXISTS (
+                    SELECT 1 FROM agent_jobs newer
+                    WHERE newer.thread_id = withdrawn.thread_id
+                      AND newer.turn_no > withdrawn.turn_no
+              )
+        )
+        SELECT id, thread_id FROM withdrawn
+        """,
+        cause.thread_ids,
     )
     return [ChangedTurn(row["id"], row["thread_id"], CANCELLED) for row in rows]

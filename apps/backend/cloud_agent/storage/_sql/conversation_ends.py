@@ -6,12 +6,12 @@ from typing import TYPE_CHECKING, Any
 
 from cloud_agent.domain.conversation_refusals import SelectedSessionForking
 from cloud_agent.domain.pending_messages import QUEUE_PAUSED_ARCHIVED
-from cloud_agent.storage._sql.goals import CANCEL_QUEUED_GOAL_ROUNDS_SQL, PAUSE_GOALS_SQL
+from cloud_agent.storage._sql.goals import PAUSE_GOALS_SQL
 from cloud_agent.storage._sql.jobs import SESSION_FORKING_SQL
 from cloud_agent.storage._sql.pending_messages import PAUSE_QUEUE_SQL
 from cloud_agent.storage._sql.residency_ends import end_residencies
 from cloud_agent.storage._sql.sandbox import lock_memberships
-from cloud_agent.storage._sql.turn_ledger import ChatsDeleted, end_turns
+from cloud_agent.storage._sql.turn_ledger import ChatsDeleted, RoundsWithdrawn, end_turns
 
 if TYPE_CHECKING:
     import asyncpg
@@ -88,7 +88,7 @@ async def set_archived(
             "archived",
             "the conversation was archived; resume the goal to continue it",
         )
-        await conn.execute(CANCEL_QUEUED_GOAL_ROUNDS_SQL, thread_ids)
+        await end_turns(conn, RoundsWithdrawn(thread_ids))
         await conn.execute(PAUSE_QUEUE_SQL, thread_ids, QUEUE_PAUSED_ARCHIVED)
     return {str(row["thread_id"]): dict(row) for row in updated}
 
