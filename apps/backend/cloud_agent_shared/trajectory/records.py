@@ -1,7 +1,8 @@
 """The records a turn's log is made of: a span opened, grew, was noted on, or ended.
 
 A record is written once, as the thing happens, and never changed. One writer numbers the spans it
-opens, and every later record names its span by that number. The host's writer counts up from 1, and
+opens, and every later record names its span by that number. It sends its records in order, so a
+record of a span comes before its opening only if the opening was lost. The host's writer counts up from 1, and
 the control plane's down from -1, so that neither waits for the other. What a host sends with a
 number below 0 is therefore refused by whoever stores it.
 """
@@ -13,7 +14,7 @@ from datetime import UTC, datetime
 from typing import TYPE_CHECKING, Any, Final, Literal, get_args
 
 from cloud_agent_shared.storable_text import finite_json, storable_json
-from cloud_agent_shared.trajectory.facts import Kind, is_count, is_name, known_facts
+from cloud_agent_shared.trajectory.facts import Kind, is_count, is_integer, is_name, known_facts
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Mapping
@@ -34,12 +35,27 @@ class InvalidRecordError(ValueError):
     """A value that is no record, said without its content."""
 
 
+def _need(holds: bool, rule: str) -> None:
+    if not holds:
+        raise InvalidRecordError(rule)
+
+
+def _check(no: int, at: datetime | None) -> None:
+    _need(is_integer(no), "a span has a whole number")
+    _need(at is None or at.tzinfo is not None, "a time names its zone")
+
+
 @dataclass(frozen=True, slots=True)
 class Window:
     """A measured start and length, in place of the times the records have."""
 
     started_at: datetime
     duration_ms: int
+
+    def __post_init__(self) -> None:
+        """Refuse what :func:`read_record` would."""
+        _need(self.started_at.tzinfo is not None, "a time names its zone")
+        _need(is_count(self.duration_ms), "a length is a whole number of milliseconds")
 
 
 @dataclass(frozen=True, slots=True, kw_only=True)
@@ -62,6 +78,21 @@ class Open:
     output: Any = None
     facts: Mapping[str, Any] = field(default_factory=dict)
 
+    def __post_init__(self) -> None:
+        """Refuse what :func:`read_record` would."""
+        _check(self.no, self.at)
+        _need(self.no != ATTEMPT and self.kind != "attempt", "the attempt is open from the start")
+        if self.no < ATTEMPT:
+            uncaused = self.parent == ATTEMPT and self.agent is None
+            _need(uncaused, "a span of the control plane is caused by nothing in the turn")
+        else:
+            older = ATTEMPT <= self.parent < self.no
+            older = older and (self.agent is None or ATTEMPT < self.agent < self.no)
+            _need(older, "a span is caused by an older one")
+        if self.state == "open":
+            unfinished = self.duration_ms is None and self.output is None
+            _need(unfinished, "an open span has no length and no output")
+
 
 @dataclass(frozen=True, slots=True, kw_only=True)
 class Grow:
@@ -72,6 +103,11 @@ class Grow:
     at: datetime | None = None
     #: The piece takes the place of the text so far.
     reset: bool = False
+
+    def __post_init__(self) -> None:
+        """Refuse what :func:`read_record` would."""
+        _check(self.no, self.at)
+        _need(self.no != ATTEMPT, "the attempt itself is only noted on")
 
 
 @dataclass(frozen=True, slots=True, kw_only=True)
@@ -86,6 +122,10 @@ class Note:
     window: Window | None = None
     facts: Mapping[str, Any] = field(default_factory=dict)
 
+    def __post_init__(self) -> None:
+        """Refuse what :func:`read_record` would."""
+        _check(self.no, self.at)
+
 
 @dataclass(frozen=True, slots=True, kw_only=True)
 class End:
@@ -97,6 +137,11 @@ class End:
     #: What came out. None: the text it grew.
     output: Any = None
     facts: Mapping[str, Any] = field(default_factory=dict)
+
+    def __post_init__(self) -> None:
+        """Refuse what :func:`read_record` would."""
+        _check(self.no, self.at)
+        _need(self.no != ATTEMPT, "the attempt itself is only noted on")
 
 
 type Record = Open | Grow | Note | End
@@ -119,6 +164,8 @@ def write_record(record: Record) -> dict[str, Any]:
     value: dict[str, Any] = {"record": _NAMES[type(record)]}
     for each in fields(record):
         held = getattr(record, each.name)
+        if each.name == "facts":
+            held = known_facts(held)
         nothing = not held if each.name == "facts" else held is None or held == each.default
         if nothing and each.name not in _REQUIRED:
             continue
@@ -151,30 +198,14 @@ def read_record(value: Any) -> Record:
     known = {each.name for each in fields(cls)}
     if not given.keys() <= known or not (_REQUIRED & known) <= given.keys():
         raise InvalidRecordError("a record has fields it cannot have, or lacks one")
+    if cls is End and given.get("state") == "open":
+        raise InvalidRecordError("a span cannot end open")
     for name, held in given.items():
         try:
             given[name] = _READERS[name](held) if name in _READERS else held
         except (ValueError, TypeError, OverflowError):
             raise InvalidRecordError(f"a record's {name} cannot be read") from None
-    record = cls(**given)
-    if isinstance(record, Open):
-        _check_open(record)
-    elif isinstance(record, End) and record.state == "open":
-        raise InvalidRecordError("a span cannot end open")
-    if record.no == ATTEMPT and not isinstance(record, Note):
-        raise InvalidRecordError("the attempt itself is only noted on")
-    return record
-
-
-def _check_open(record: Open) -> None:
-    if record.kind == "attempt":
-        raise InvalidRecordError("the attempt is open from the start")
-    if record.no < ATTEMPT and (record.parent, record.agent) != (ATTEMPT, None):
-        raise InvalidRecordError("a span of the control plane is caused by nothing in the turn")
-    if record.no > ATTEMPT and max(record.parent, record.agent or ATTEMPT) >= record.no:
-        raise InvalidRecordError("a span is caused by an older one")
-    if record.state == "open" and (record.duration_ms, record.output) != (None, None):
-        raise InvalidRecordError("an open span has no length and no output")
+    return cls(**given)
 
 
 def _checked(check: Callable[[Any], bool]) -> Callable[[Any], Any]:
@@ -207,13 +238,9 @@ def _facts(held: Any) -> dict[str, Any]:
     return known_facts(held)
 
 
-def _number(held: Any) -> bool:
-    return isinstance(held, int) and is_count(abs(held)) and not isinstance(held, bool)
-
-
 #: ``input`` and ``output`` are any JSON.
 _READERS: Final[dict[str, Callable[[Any], Any]]] = {
-    "no": _checked(_number),
+    "no": _checked(is_integer),
     "kind": _checked(lambda held: held in _KINDS),
     "at": _moment,
     "clock": _checked(lambda held: held in _CLOCKS),

@@ -32,6 +32,11 @@ def is_count(value: Any) -> bool:
     return isinstance(value, int) and not isinstance(value, bool) and 0 <= value <= MAX_COUNT
 
 
+def is_integer(value: Any) -> bool:
+    """Whether ``value`` is a whole number, of either sign, that JSON readers keep exact."""
+    return isinstance(value, int) and is_count(abs(value)) and not isinstance(value, bool)
+
+
 def _flag(value: Any) -> bool:
     return isinstance(value, bool)
 
@@ -75,7 +80,8 @@ FACTS: Final[Mapping[str, Check]] = {
     "call_id": is_name,
     "server": is_name,
     "status": is_name,
-    "exit_code": is_count,
+    # Below 0 where the runtime names the signal that ended it that way.
+    "exit_code": is_integer,
     READ_MS: is_count,
     # It returned to the model after this long, and its work went on.
     "returned_ms": is_count,

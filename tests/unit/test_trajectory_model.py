@@ -120,6 +120,31 @@ def test_anything_else_is_no_record_and_the_error_does_not_repeat_it(value: Any)
     assert "sundial" not in str(raised.value)
 
 
+@pytest.mark.parametrize(
+    "make",
+    [
+        lambda: Open(no=0, kind="event"),
+        lambda: Open(no=1, kind="attempt"),
+        lambda: Open(no=2, kind="tool", parent=2),
+        lambda: Open(no=2, kind="tool", agent=3),
+        lambda: Open(no=-5, kind="event", parent=3),
+        lambda: Open(no=1, kind="tool", output="x"),
+        lambda: Open(no=1, kind="tool", at=NOON.replace(tzinfo=None)),
+        lambda: Grow(no=0, text="x"),
+        lambda: Note(no=1, window=Window(NOON, -1)),
+        lambda: End(no=0),
+    ],
+)
+def test_a_record_that_could_not_be_read_cannot_be_made(make: Any) -> None:
+    with pytest.raises(InvalidRecordError):
+        make()
+
+
+def test_an_exit_code_can_name_a_signal() -> None:
+    record = End(no=1, state="failed", facts={"exit_code": -9})
+    assert read_record(write_record(record)) == record
+
+
 def test_a_record_keeps_only_what_is_a_fact() -> None:
     values = {"exit_code": True, "cpu_usec": -1, "status": "", "calls": [1, "2"], "colour": "red"}
     record = read_record({"record": "note", "no": 1, "facts": {**values, "call_id": "x"}})
