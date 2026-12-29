@@ -28,7 +28,8 @@ from cloud_agent.deployment.operational_health import (
 from cloud_agent_shared.storable_fields import DbBigint
 
 if TYPE_CHECKING:
-    from cloud_agent.ports import AuditRepository, LocalAccountRepository, SettingsRepository
+    from cloud_agent.ports import LocalAccountRepository, SettingsRepository
+    from cloud_agent.storage.assembly import Storage
 
 #: Test alerts allowed in each window, in seconds; a window starts at a multiple of its length.
 #: They count for the whole deployment, whoever sends them and whatever address is saved, so that
@@ -40,13 +41,6 @@ class _SettingsStorage(Protocol):
     """The settings capability, which records each accepted change."""
 
     settings: SettingsRepository
-
-
-class _AlertTestStorage(_SettingsStorage, Protocol):
-    """What a test alert needs beside the settings: the audit trail, and the counted attempts."""
-
-    audit: AuditRepository
-    local_accounts: LocalAccountRepository
 
 
 class AlertTestResult(BaseModel):
@@ -188,7 +182,7 @@ async def update_settings(
 )
 async def post_test_alert(
     request: Request,
-    store: _AlertTestStorage | None = Depends(get_storage),
+    store: Storage | None = Depends(get_storage),
     admin_id: str = Depends(verify_admin_access),
 ) -> AlertTestResult:
     """Post one test message to the saved alert webhook and say what came back."""
