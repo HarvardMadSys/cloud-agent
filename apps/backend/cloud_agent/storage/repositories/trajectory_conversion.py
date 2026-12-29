@@ -30,9 +30,9 @@ if TYPE_CHECKING:
 #: Events read at once.
 _PAGE = 1_000
 
-#: The window's ended attempts that have events, and no log or one older than the newest of them or
-#: than the resource report: whatever is stored of an attempt leaves a record at the same time.
-#: Bounded by ids, so a pass costs the same on any history.
+#: The window's ended attempts that have events, and no totals or no log, or one older than the
+#: newest of them or than the resource report: whatever is stored of an attempt leaves a record at
+#: the same time. Bounded by ids, so a pass costs the same on any history.
 _UNCONVERTED_SQL = """
     /* trajectory_conversion_unsettled */
     WITH recent AS (
@@ -57,7 +57,8 @@ _UNCONVERTED_SQL = """
         ) record ON TRUE
         LEFT JOIN agent_attempt_resources report ON report.attempt_id = r.id
         WHERE r.status <> 'running'
-          AND (record.stored_at IS NULL
+          AND (NOT EXISTS (SELECT FROM agent_attempt_totals WHERE attempt_id = r.id)
+               OR record.stored_at IS NULL
                OR record.stored_at < GREATEST(event.created_at, report.created_at,
                                               report.turn_summary_received_at))
     ) lacking ON TRUE

@@ -13,6 +13,7 @@ from typing import TYPE_CHECKING, Any
 from cloud_agent.domain.trajectory_events import OWNER_STOPPED, EventReader, named_ids
 from cloud_agent.domain.trajectory_resources import REPORT, resource_records
 from cloud_agent.logging_utils import get_logger
+from cloud_agent.storage._sql.attempt_totals import keep_totals
 from cloud_agent.storage._sql.trajectory import append_records, span_of_row
 from cloud_agent_shared.trajectory.records import ATTEMPT, Note
 
@@ -58,7 +59,8 @@ _KNOWN_SQL = f"""
 
 
 _FORGET_SQL = """
-    WITH spans AS (DELETE FROM agent_spans WHERE attempt_id = $1)
+    WITH spans AS (DELETE FROM agent_spans WHERE attempt_id = $1),
+         totals AS (DELETE FROM agent_attempt_totals WHERE attempt_id = $1)
     DELETE FROM agent_records WHERE attempt_id = $1
 """
 
@@ -116,6 +118,15 @@ async def record_member_window(conn: Any, attempt_id: int, summary: Mapping[str,
             await append_records(conn, attempt_id, [note])
         else:
             await forget_records(conn, attempt_id)
+
+
+async def record_end(conn: Any, attempt_id: int) -> None:
+    """Keep what the attempt adds up to, now that it is over."""
+    try:
+        async with conn.transaction():
+            await keep_totals(conn, attempt_id)
+    except Exception:
+        logger.exception("Attempt %s is added up whenever it is read", attempt_id)
 
 
 def read_stored(reader: EventReader, event: ReportedEvent, stored_at: datetime) -> None:
