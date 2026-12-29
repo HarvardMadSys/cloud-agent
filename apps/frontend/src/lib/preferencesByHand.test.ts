@@ -46,7 +46,7 @@ const FOLLOWED_QUERIES = [
 
 /** A read or write of the store, or the store itself kept under another name. */
 const STORE =
-  /\blocalStorage\s*(?:\??\.\s*[gs]etItem\b|\?\.\[|\[)|(?<![=!])=\s*(?:window\.)?localStorage\b/;
+  /\blocalStorage\s*(?:\??\.\s*[gs]etItem\b|\?\.\[|\[)|(?<![=!])=>?\s*(?:window\.)?localStorage\b/;
 const CHANGE_LISTENER =
   /\baddEventListener\s*\(\s*['"]change['"]|\baddListener\s*\(|\.onchange\s*=/;
 
@@ -86,6 +86,7 @@ it.each([
   ["localStorage['a']", true],
   ["window.localStorage?.['a']", true],
   ['const store = window.localStorage;', true],
+  ['const store = () => localStorage;', true],
   ['if (event.storageArea !== window.localStorage) return;', false],
   ['if (event.storageArea === localStorage) return;', false],
   ["sessionStorage.getItem('a')", false],
