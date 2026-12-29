@@ -111,7 +111,7 @@ modules = [
 [host]
 title = "Host"
 package = "cloud_agent_host"
-max_exceptions = 29
+max_exceptions = 28
 layers = [
     { name = "programs", holds = "The runner and the Sandbox Manager: their commands, routes, claims and turns", modules = [
         "archive_relay", "candidate_check", "claimed_job", "control_plane_answers", "control_plane_client",
@@ -141,7 +141,7 @@ layers = [
     ] },
     { name = "guard", holds = "The network guard, and the observers of a sandbox", modules = ["network", "observe"] },
     { name = "engine", holds = "Docker and Kata, and facts about the host", modules = [
-        "action_receipts", "container", "host_capacity", "memory_room", "runtime_images", "storage_admission",
+        "action_receipts", "container", "host_capacity", "memory_room", "storage_admission",
         "storage_attestation",
     ] },
     { name = "foundation", holds = "Helpers that need nothing else of the host", modules = [
@@ -198,7 +198,6 @@ engine = [
     "container.sandbox -> container.chat_sandbox",
     "container.sandbox -> network.network_guard",
     "container.sandbox -> network.network_guard_helper",
-    "container.sandbox -> runtime_images",
     # Data declared beside the code that uses it moves down.
 ]
 foundation = [

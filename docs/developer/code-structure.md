@@ -102,8 +102,8 @@ HOST  cloud_agent_host/
                 container.sandbox_files  container.sandbox_markers
                 container.sandbox_terminals
   guard         network  observe
-  engine        action_receipts  container  host_capacity  memory_room  runtime_images
-                storage_admission  storage_attestation
+  engine        action_receipts  container  host_capacity  memory_room  storage_admission
+                storage_attestation
   foundation    atomic_file  bounded_output  driver_errors  error_pages  github_relay_env
                 guest_json  harness_event  host_credential  line_guard  logging_utils  loops
                 measurement_delivery  operation_call  project_repositories  refused_call
