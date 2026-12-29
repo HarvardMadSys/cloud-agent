@@ -25,6 +25,7 @@ import {
   serverHost,
 } from '@/test/compute';
 import { openAbout } from '../aboutTestFixtures';
+import { serverDrafts } from '@/lib/serverDrafts';
 import AddComputeServer from './AddComputeServer';
 import ComputeConnectionForm from './ComputeConnectionForm';
 import ComputeResourcePanel from './ComputeResourcePanel';
@@ -203,16 +204,28 @@ beforeEach(() => {
     blocked_reasons: [],
   });
 });
-afterEach(cleanup);
+afterEach(() => {
+  cleanup();
+  serverDrafts.clear();
+});
 
 function renderAdd(onOperation = vi.fn(), testCatalog = catalog, saved = connections) {
-  render(<AddComputeServer catalog={testCatalog} connections={saved} onOperation={onOperation} />);
+  render(
+    <AddComputeServer
+      catalog={testCatalog}
+      connections={saved}
+      reread={async () => ({ catalog: testCatalog, connections: saved })}
+      onOperation={onOperation}
+    />,
+  );
+  // The providers come first.
+  fireEvent.click(screen.getByRole('radio', { name: 'Own server' }));
   return onOperation;
 }
 function fillSshForm() {
-  fireEvent.change(screen.getByLabelText('Server name'), { target: { value: 'Test server' } });
+  fireEvent.change(screen.getByLabelText('Name'), { target: { value: 'Test server' } });
   fireEvent.change(screen.getByLabelText('Host address'), { target: { value: 'host.example' } });
-  fireEvent.change(screen.getByLabelText('Sandbox storage path'), {
+  fireEvent.change(screen.getByLabelText('Folder for sandboxes'), {
     target: { value: '/mnt/user-data' },
   });
 }
@@ -251,14 +264,14 @@ describe('server acquisition UI', () => {
     fireEvent.click(screen.getByRole('radio', { name: /CloudLab/ }));
     expect(screen.getByLabelText('Project')).toHaveValue('FAST25-AE');
     expect(screen.getByLabelText('Profile')).toHaveValue('small-lan');
-    fireEvent.change(screen.getByLabelText('Server name'), { target: { value: 'Cloud machine' } });
-    fireEvent.change(screen.getByLabelText('Sandbox storage path'), {
+    fireEvent.change(screen.getByLabelText('Name'), { target: { value: 'Cloud machine' } });
+    fireEvent.change(screen.getByLabelText('Folder for sandboxes'), {
       target: { value: '/mnt/cloudlab-data' },
     });
-    expect(screen.getByText('Additional options')).toBeVisible();
+    expect(screen.getByLabelText('Project group')).not.toBeVisible();
+    fireEvent.click(screen.getByText('More options'));
     expect(screen.getByLabelText('Project group')).toBeVisible();
     expect(screen.getByLabelText('Profile parameters')).toBeVisible();
-    expect(screen.getByLabelText('Project group').closest('details')).toBeNull();
     fireEvent.change(screen.getByLabelText('Project group'), { target: { value: 'research' } });
     fireEvent.click(screen.getByRole('button', { name: 'Create server' }));
     await waitFor(() =>
@@ -285,17 +298,17 @@ describe('server acquisition UI', () => {
   it("starts a new CloudLab server's storage where small-lan mounts its data disk", async () => {
     vi.mocked(api.createComputeServer).mockResolvedValue({ operation: operation() });
     renderAdd();
-    expect(screen.getByLabelText('Sandbox storage path')).toHaveValue('');
+    expect(screen.getByLabelText('Folder for sandboxes')).toHaveValue('');
     fireEvent.click(screen.getByRole('radio', { name: /CloudLab/ }));
-    expect(screen.getByLabelText('Sandbox storage path')).toHaveValue('/mydata');
-    expect(openAbout('Sandbox storage path')).toHaveTextContent(
+    expect(screen.getByLabelText('Folder for sandboxes')).toHaveValue('/mydata');
+    expect(openAbout('Folder for sandboxes')).toHaveTextContent(
       'small-lan profile mounts its data disk at /mydata',
     );
     // An existing experiment's disk is wherever its own profile put it.
-    fireEvent.click(screen.getByRole('radio', { name: 'Connect existing' }));
-    expect(screen.getByLabelText('Sandbox storage path')).toHaveValue('');
-    fireEvent.click(screen.getByRole('radio', { name: 'Create new' }));
-    fireEvent.change(screen.getByLabelText('Server name'), { target: { value: 'Cloud machine' } });
+    fireEvent.click(screen.getByRole('radio', { name: 'One I have' }));
+    expect(screen.getByLabelText('Folder for sandboxes')).toHaveValue('');
+    fireEvent.click(screen.getByRole('radio', { name: 'A new one' }));
+    fireEvent.change(screen.getByLabelText('Name'), { target: { value: 'Cloud machine' } });
     fireEvent.change(screen.getByLabelText('Project'), { target: { value: 'FAST25-AE' } });
     fireEvent.change(screen.getByLabelText('Profile'), { target: { value: 'small-lan' } });
     fireEvent.click(screen.getByRole('button', { name: 'Create server' }));
@@ -313,13 +326,13 @@ describe('server acquisition UI', () => {
   it('keeps a storage path the administrator typed when the server type changes', () => {
     renderAdd();
     fireEvent.click(screen.getByRole('radio', { name: /CloudLab/ }));
-    fireEvent.change(screen.getByLabelText('Sandbox storage path'), {
+    fireEvent.change(screen.getByLabelText('Folder for sandboxes'), {
       target: { value: '/data/cloudlab' },
     });
-    fireEvent.click(screen.getByRole('radio', { name: 'Connect existing' }));
-    expect(screen.getByLabelText('Sandbox storage path')).toHaveValue('/data/cloudlab');
-    fireEvent.click(screen.getByRole('radio', { name: /Existing SSH server/ }));
-    expect(screen.getByLabelText('Sandbox storage path')).toHaveValue('/data/cloudlab');
+    fireEvent.click(screen.getByRole('radio', { name: 'One I have' }));
+    expect(screen.getByLabelText('Folder for sandboxes')).toHaveValue('/data/cloudlab');
+    fireEvent.click(screen.getByRole('radio', { name: 'Own server' }));
+    expect(screen.getByLabelText('Folder for sandboxes')).toHaveValue('/data/cloudlab');
   });
 
   it('warns when a new CloudLab node checks host keys its SSH key does not hold', () => {
@@ -330,17 +343,13 @@ describe('server acquisition UI', () => {
     expect(screen.queryByText(/has no verified host keys/)).not.toBeInTheDocument();
 
     chooseOption(checking, 'Verified keys saved on the SSH key');
-    expect(
-      screen.getByText(
-        'Lab key has no verified host keys, which this server checks. Add them to it under Settings → Compute.',
-      ),
-    ).toBeVisible();
+    expect(screen.getByText(/^Lab key has no verified host keys/)).toBeVisible();
   });
 
   it('checks an existing CloudLab experiment against the keys saved on its SSH key', () => {
     renderAdd(vi.fn(), catalog, [cloudLabSshKey, connections[1]]);
     fireEvent.click(screen.getByRole('radio', { name: /CloudLab/ }));
-    fireEvent.click(screen.getByRole('radio', { name: 'Connect existing' }));
+    fireEvent.click(screen.getByRole('radio', { name: 'One I have' }));
 
     expect(screen.queryByLabelText('SSH host-key checking')).not.toBeInTheDocument();
     expect(screen.getByText(/^Lab key has no verified host keys/)).toBeVisible();
@@ -358,10 +367,10 @@ describe('server acquisition UI', () => {
   ])('rejects invalid sandbox storage path %j before sending anything', async (path) => {
     renderAdd();
     fillSshForm();
-    const storage = screen.getByLabelText('Sandbox storage path');
+    const storage = screen.getByLabelText('Folder for sandboxes');
     fireEvent.change(storage, { target: { value: path } });
     fireEvent.submit(storage.closest('form')!);
-    expect(await screen.findByRole('alert')).toHaveTextContent('Sandbox storage path');
+    expect(await screen.findByRole('alert')).toHaveTextContent('older for sandboxes');
     expect(storage).toHaveAttribute('aria-invalid', 'true');
     expect(storage).toHaveFocus();
     expect(api.createComputeServer).not.toHaveBeenCalled();
@@ -373,11 +382,11 @@ describe('server acquisition UI', () => {
     async (path) => {
       renderAdd();
       fillSshForm();
-      const storage = screen.getByLabelText('Sandbox storage path');
+      const storage = screen.getByLabelText('Folder for sandboxes');
       fireEvent.change(storage, { target: { value: path } });
-      fireEvent.click(screen.getByRole('button', { name: 'Add server' }));
+      fireEvent.click(screen.getByRole('button', { name: 'Check and add' }));
       expect(await screen.findByRole('alert')).toHaveTextContent(
-        'Sandbox storage path must point to a dedicated mounted data disk outside system and service directories.',
+        'The folder for sandboxes must point to a dedicated mounted data disk outside system and service directories.',
       );
       expect(storage).toHaveAttribute('aria-invalid', 'true');
       expect(storage).toHaveFocus();
@@ -394,10 +403,10 @@ describe('server acquisition UI', () => {
     ]);
     fillSshForm();
     expect(screen.queryByRole('combobox', { name: 'Use SSH key' })).not.toBeInTheDocument();
-    expect(screen.getByRole('region', { name: 'SSH key' })).toHaveTextContent(
-      /^SSH keyChange the SSH keyOther key/,
+    expect(screen.getByRole('region', { name: 'Let the service sign in' })).toHaveTextContent(
+      'Other key',
     );
-    fireEvent.click(screen.getByRole('button', { name: 'Add server' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Check and add' }));
     await waitFor(() => expect(api.createComputeServer).toHaveBeenCalled());
     expect(vi.mocked(api.createComputeServer).mock.calls[0][0]).not.toHaveProperty('connection_id');
     expect(api.saveComputeConnection).not.toHaveBeenCalled();
@@ -425,18 +434,18 @@ describe('server acquisition UI', () => {
     const input = screen.getByLabelText('CloudLab experiment name');
     expect(input).toHaveAttribute('maxlength', '16');
     fireEvent.change(input, { target: { value: 'cloud-agent-staging' } });
-    fireEvent.click(screen.getByRole('button', { name: 'Add server' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Check and add' }));
     expect(await screen.findByRole('alert')).toHaveTextContent(
       'CloudLab experiment name must be 16 characters or fewer.',
     );
     expect(input).toHaveFocus();
     expect(input).toBeVisible();
-    expect(input.closest('details')).toBeNull();
+    expect(input.closest('details')).toHaveAttribute('open');
     expect(api.createComputeServer).not.toHaveBeenCalled();
     expect(api.saveComputeConnection).not.toHaveBeenCalled();
   });
 
-  it('focuses visible invalid JSON before saving credentials or creating a server', async () => {
+  it('unfolds and focuses invalid JSON before saving credentials or creating a server', async () => {
     const withJson: ComputeCatalog = {
       ...catalog,
       providers: catalog.providers.map((provider) => ({
@@ -456,9 +465,9 @@ describe('server acquisition UI', () => {
     vi.mocked(api.createComputeServer).mockResolvedValue({ operation: operation() });
     renderAdd(vi.fn(), withJson);
     fillSshForm();
-    expect(screen.getByLabelText('Profile parameters')).toBeVisible();
+    expect(screen.getByLabelText('Profile parameters')).not.toBeVisible();
     fireEvent.change(screen.getByLabelText('Profile parameters'), { target: { value: '{broken' } });
-    fireEvent.click(screen.getByRole('button', { name: 'Add server' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Check and add' }));
     expect(await screen.findByRole('alert')).toHaveTextContent(
       'Profile parameters must contain valid JSON.',
     );
@@ -469,7 +478,7 @@ describe('server acquisition UI', () => {
     fireEvent.change(screen.getByLabelText('Profile parameters'), {
       target: { value: '{"nodes":1}' },
     });
-    fireEvent.click(screen.getByRole('button', { name: 'Add server' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Check and add' }));
     await waitFor(() =>
       expect(api.createComputeServer).toHaveBeenCalledWith(
         expect.objectContaining({
@@ -503,29 +512,23 @@ describe('server acquisition UI', () => {
     });
     renderAdd(vi.fn(), observedCatalog);
     fireEvent.click(screen.getByRole('radio', { name: /CloudLab/ }));
-    expect(screen.getByRole('alert')).toHaveTextContent(
-      'No servers are prepared yet. Prepare them before this one can run sandboxes.',
-    );
     expect(screen.getByRole('button', { name: 'Create server' })).toBeDisabled();
-    fireEvent.click(screen.getByRole('radio', { name: 'Connect existing' }));
-    fireEvent.change(screen.getByLabelText('Server name'), {
+    fireEvent.click(screen.getByRole('radio', { name: 'One I have' }));
+    fireEvent.change(screen.getByLabelText('Name'), {
       target: { value: 'Observed experiment' },
     });
     fireEvent.change(screen.getByLabelText('Experiment ID'), { target: { value: 'experiment-a' } });
     fireEvent.change(screen.getByLabelText('CloudLab SSH user'), { target: { value: 'unused' } });
-    fireEvent.change(screen.getByLabelText('Sandbox storage path'), {
+    fireEvent.change(screen.getByLabelText('Folder for sandboxes'), {
       target: { value: '/mnt/unused-data' },
     });
-    fireEvent.click(
-      screen.getByRole('checkbox', { name: 'Only track this resource (skip server setup)' }),
-    );
-    expect(screen.queryByText(/No servers are prepared yet/)).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole('checkbox', { name: 'Only list it' }));
     expect(screen.queryByLabelText('CloudLab SSH user')).not.toBeInTheDocument();
     // Only tracked: no sign-in SSH key is needed, or shown.
-    expect(screen.queryByRole('region', { name: 'SSH key' })).not.toBeInTheDocument();
-    expectReady(screen.getByRole('button', { name: 'Import resource' }));
-    expect(screen.queryByLabelText('Sandbox storage path')).not.toBeInTheDocument();
-    fireEvent.click(screen.getByRole('button', { name: 'Import resource' }));
+    expect(screen.queryByText('Lab key')).not.toBeInTheDocument();
+    expectReady(screen.getByRole('button', { name: 'Add to the list' }));
+    expect(screen.queryByLabelText('Folder for sandboxes')).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Add to the list' }));
     await waitFor(() =>
       expect(api.importComputeResource).toHaveBeenCalledWith(
         expect.objectContaining({
@@ -542,13 +545,12 @@ describe('server acquisition UI', () => {
     );
     expect(api.createComputeServer).not.toHaveBeenCalled();
     expect(api.saveComputeConnection).not.toHaveBeenCalled();
-    await waitFor(() => expect(screen.getByRole('radio', { name: 'Create new' })).toBeEnabled());
-    fireEvent.click(screen.getByRole('radio', { name: 'Create new' }));
+    await waitFor(() => expect(screen.getByRole('radio', { name: 'A new one' })).toBeEnabled());
+    fireEvent.click(screen.getByRole('radio', { name: 'A new one' }));
     expect(screen.getByRole('button', { name: 'Create server' })).toBeDisabled();
-    expect(screen.getByRole('alert')).toHaveTextContent('No servers are prepared yet.');
-    expect(screen.queryByRole('button', { name: 'Import resource' })).not.toBeInTheDocument();
-    expect(screen.getByRole('region', { name: 'SSH key' })).toHaveTextContent('Lab key');
-    expect(screen.getByLabelText('Sandbox storage path')).toHaveValue('/mnt/unused-data');
+    expect(screen.queryByRole('button', { name: 'Add to the list' })).not.toBeInTheDocument();
+    expect(screen.getByRole('region', { name: 'From settings' })).toHaveTextContent('Lab key');
+    expect(screen.getByLabelText('Folder for sandboxes')).toHaveValue('/mnt/unused-data');
   });
 
   it('recovers an acquisition whose response was lost instead of issuing another create', async () => {
@@ -559,7 +561,7 @@ describe('server acquisition UI', () => {
     }));
     const receive = renderAdd();
     fillSshForm();
-    fireEvent.click(screen.getByRole('button', { name: 'Add server' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Check and add' }));
     await waitFor(() =>
       expect(receive).toHaveBeenCalledWith(expect.objectContaining({ id: next.id }), true),
     );
@@ -574,7 +576,7 @@ describe('server acquisition UI', () => {
     vi.mocked(api.createComputeServer).mockRejectedValue(new Error('Connection interrupted'));
     renderAdd();
     fillSshForm();
-    const submit = screen.getByRole('button', { name: 'Add server' });
+    const submit = screen.getByRole('button', { name: 'Check and add' });
     fireEvent.click(submit);
     await screen.findByRole('alert');
     const first = vi.mocked(api.createComputeServer).mock.calls[0][0];
@@ -582,7 +584,7 @@ describe('server acquisition UI', () => {
     await waitFor(() => expect(api.createComputeServer).toHaveBeenCalledTimes(2));
     expect(vi.mocked(api.createComputeServer).mock.calls[1][0].request_id).toBe(first.request_id);
     await waitFor(() => expectReady(submit));
-    fireEvent.change(screen.getByLabelText('Server name'), {
+    fireEvent.change(screen.getByLabelText('Name'), {
       target: { value: 'Different machine' },
     });
     fireEvent.click(submit);
@@ -592,37 +594,13 @@ describe('server acquisition UI', () => {
     );
   });
 
-  it('with no account saved, points to Settings and sends nothing', async () => {
+  it('waits for an account, which is not typed here', () => {
     renderAdd(vi.fn(), catalog, [connections[0]]);
     fireEvent.click(screen.getByRole('radio', { name: /CloudLab/ }));
-    expect(
-      screen.getByText(
-        'No CloudLab account is saved yet. Add it under Settings → Compute, then choose it here.',
-      ),
-    ).toBeVisible();
-    expect(screen.getByRole('link', { name: 'Add an account in Settings' })).toHaveAttribute(
-      'href',
-      '/admin/settings/servers/cloud-accounts?add=cloudlab',
-    );
-    // The SSH key comes from Settings: none is chosen or added here.
-    expect(screen.queryByRole('link', { name: /SSH key in Settings/ })).not.toBeInTheDocument();
-    // No secret is typed here.
+    expect(screen.getByRole('region', { name: 'Server' })).toHaveTextContent('AccountNone yet');
     expect(screen.queryByLabelText('Portal API token')).not.toBeInTheDocument();
     expect(screen.queryByLabelText('SSH private key')).not.toBeInTheDocument();
-    fireEvent.change(screen.getByLabelText('Server name'), { target: { value: 'Research' } });
-    fireEvent.change(screen.getByLabelText('Project'), { target: { value: 'FAST25' } });
-    fireEvent.change(screen.getByLabelText('Profile'), { target: { value: 'small' } });
-    fireEvent.change(screen.getByLabelText('Sandbox storage path'), {
-      target: { value: '/mnt/cloudlab-data' },
-    });
-    fireEvent.click(screen.getByRole('button', { name: 'Create server' }));
-    expect(
-      await screen.findByText(
-        'Add a CloudLab account under Settings → Compute before adding this server.',
-      ),
-    ).toBeVisible();
-    expect(api.createComputeServer).not.toHaveBeenCalled();
-    expect(api.saveComputeConnection).not.toHaveBeenCalled();
+    expect(screen.getByRole('button', { name: 'Create server' })).toBeDisabled();
   });
 });
 

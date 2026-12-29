@@ -2181,7 +2181,7 @@ export interface ApiSchemas {
     at?: string | null;
     /** Who changed it. Absent when no record says so. */
     by?: string | null;
-    document: 'application' | 'servers' | 'server';
+    document: 'application' | 'servers' | 'server' | 'sandbox-archive';
     /** The server, for the document server. */
     host?: string | null;
     key: string;
@@ -3092,7 +3092,7 @@ export interface ApiSchemas {
   DocumentChanges: {
     /** The new value of each changed setting. null returns one to its default, or on one server to the value for every server. */
     changes: Record<string, unknown>;
-    document: 'application' | 'servers' | 'server';
+    document: 'application' | 'servers' | 'server' | 'sandbox-archive';
     /** The server, for the document server and no other. */
     host?: string | null;
     /** The same of single settings of changes, for each that was reviewed at another revision. */
@@ -5004,7 +5004,7 @@ export interface ApiSchemas {
   };
   /** A setting whose value cannot be saved, or the other half of a pair that does not fit. */
   RefusedSetting: {
-    document: 'application' | 'servers' | 'server';
+    document: 'application' | 'servers' | 'server' | 'sandbox-archive';
     /** The server, for the document server. */
     host?: string | null;
     key: string;
@@ -5355,7 +5355,7 @@ export interface ApiSchemas {
   };
   /** A document after a save. */
   SavedDocumentView: {
-    document: 'application' | 'servers' | 'server';
+    document: 'application' | 'servers' | 'server' | 'sandbox-archive';
     /** The server, for the document server. */
     host?: string | null;
     revision: number;
@@ -5509,7 +5509,7 @@ export interface ApiSchemas {
     default: string | number | boolean;
     description?: string | null;
     /** The settings that are stored and saved together with it. */
-    document: 'application' | 'servers';
+    document: 'application' | 'servers' | 'sandbox-archive';
     /** The name the admin pages showed before, a search word. */
     former_label?: string | null;
     /** The guide section that explains the setting, as page.md#section. */
@@ -5543,7 +5543,7 @@ export interface ApiSchemas {
     advanced: boolean;
     settings: ApiSchemas['SettingDefinition'][];
     title: string;
-    /** Alternatives, each naming application settings and their values: the group is shown while one holds, and always when there is none. */
+    /** Alternatives, each naming settings of the group's own document and their values: the group is shown while one holds, and always when there is none. */
     when: Record<string, string | number | boolean>[];
   };
   /** Whether a setting the deployment should have is set. */

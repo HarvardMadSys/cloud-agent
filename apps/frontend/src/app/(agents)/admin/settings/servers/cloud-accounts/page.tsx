@@ -17,6 +17,7 @@ import type { ComputeConnection, ComputeProvider } from '@/lib/api/compute';
 import { useRefocus } from '@/lib/useRefocus';
 
 import { EMPTY_VALUE } from '../../../console';
+import { savedConnections } from '../../../reads/connections';
 import { ConnectionDialog } from '../ConnectionDialog';
 import { ConnectionState } from '../ConnectionState';
 import { NO_USES, usesLine } from '../connectionUses';
@@ -125,7 +126,7 @@ function AccountDialog({
 }
 
 export default function CloudAccountsPage() {
-  const connections = useConnections();
+  const connections = useConnections(savedConnections);
   const { data, usable } = connections;
   const wanted = useSearchParams().get('add');
   const [open, setOpen] = useState<Open | null>(wanted === null ? null : { add: wanted });

@@ -1126,7 +1126,7 @@ async def test_archive_policy_cas_is_noop_and_lost_response_idempotent(
     assert no_op["updated_at"] == retry["updated_at"] == changed["updated_at"]
 
     conflict = await hosts.set_sandbox_archive_settings(
-        expected_revision=0, settings=_archive_settings(max_archive_bytes=1024**3), **BY_ADMIN
+        expected_revision=0, settings=_archive_settings(enabled=False), **BY_ADMIN
     )
     assert conflict is None
     future = await hosts.set_sandbox_archive_settings(

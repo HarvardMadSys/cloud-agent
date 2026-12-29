@@ -15,10 +15,10 @@ if TYPE_CHECKING:
     from collections.abc import Mapping, Sequence
     from datetime import datetime
 
-DocumentName = Literal["application", "servers", "server"]
+DocumentName = Literal["application", "servers", "server", "sandbox-archive"]
 
 #: Why a value is refused, where a caller has to tell the reasons apart.
-RefusalReason = Literal["invalid", "unknown_server", "autoscaling_managed"]
+RefusalReason = Literal["invalid", "unknown_server", "autoscaling_managed", "bucket_in_use"]
 
 
 @dataclass(frozen=True)

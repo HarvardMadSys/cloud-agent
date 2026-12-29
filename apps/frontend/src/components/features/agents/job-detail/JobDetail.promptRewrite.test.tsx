@@ -71,7 +71,7 @@ async function startWatchingPr() {
     }) as never,
   );
   const watch = screen.getByRole('button', { name: 'Watch PR and merge' });
-  await waitFor(() => expect(watch).toBeEnabled());
+  await waitFor(() => expect(watch).toHaveAttribute('aria-disabled', 'false'));
   fireEvent.click(watch);
   await waitFor(() =>
     expect(submitThreadMessage).toHaveBeenCalledWith(

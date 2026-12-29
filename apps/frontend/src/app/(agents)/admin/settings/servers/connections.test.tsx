@@ -287,6 +287,24 @@ describe('Cloud accounts', () => {
     expect(screen.getByRole('radio', { name: 'CloudLab' })).toBeChecked();
   });
 
+  it('leads back to where it was opened from, also once the form that was asked for is closed', async () => {
+    search.value = 'add=cloudlab&from=add-server';
+    render(<CloudAccountsPage />);
+    const dialog = await screen.findByRole('dialog', { name: 'Add a cloud account' });
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Close' }));
+    expect(screen.getByRole('link', { name: 'Back to Add server' })).toHaveAttribute(
+      'href',
+      '/admin/servers/add',
+    );
+    cleanup();
+    search.value = '';
+    render(<CloudAccountsPage />);
+    expect(await screen.findByRole('link', { name: 'Compute settings' })).toHaveAttribute(
+      'href',
+      '/admin/settings?tab=compute',
+    );
+  });
+
   it('checks an account again, and says so in its row meanwhile', async () => {
     const answer = held<{ connection: ComputeConnection }>();
     vi.mocked(api.validateComputeConnection).mockReturnValue(answer.promise);

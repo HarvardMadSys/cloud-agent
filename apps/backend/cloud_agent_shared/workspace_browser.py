@@ -11,8 +11,6 @@ if TYPE_CHECKING:
 #: Why a repository of a project is closed to its owner now: GitHub no longer lets them work on it, or
 #: could not say.
 ClosedReason = Literal["no_access", "access_unconfirmed"]
-#: The sandbox manager's answer for a path that leads into a closed repository.
-CLOSED_REPOSITORY_STATUS = 423
 
 
 def repository_folders(repositories: Iterable[tuple[str, str, bool]]) -> list[str]:

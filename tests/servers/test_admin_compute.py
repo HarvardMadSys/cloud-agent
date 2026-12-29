@@ -990,6 +990,7 @@ async def test_every_server_signs_in_with_the_one_key_settings_name(compute_api)
     )
     assert refused.status_code == 409, refused.text
     assert refused.json()["detail"]["code"] == "ssh_connection_unverified"
+    assert "under SSH keys" in refused.json()["detail"]["message"]
     repo.autoscaling["policy"]["enabled"] = False
     repo.connections["node-key"]["status"] = "verified"
     saved = await client.put(

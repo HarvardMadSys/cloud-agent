@@ -2,8 +2,14 @@
  * Forced colours drop fills, shadows and rings and draw a transparent border in the text's colour.
  * Current tabs are marked in the system's highlight colour instead: the view and workspace tabs by
  * their rule, the tabs drawn with a fill by an outline, except while the focus ring marks them.
+ * The system greys a disabled button itself, and not a held one.
  */
 @media (forced-colors: active) {
+  button.ui-button-held[aria-disabled='true'] {
+    border-color: GrayText;
+    color: GrayText;
+  }
+
   .agent-view-tabs > [aria-current='page']::after {
     forced-color-adjust: none;
     background-color: Highlight;

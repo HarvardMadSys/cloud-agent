@@ -13093,7 +13093,8 @@
             "enum": [
               "application",
               "servers",
-              "server"
+              "server",
+              "sandbox-archive"
             ],
             "title": "Document",
             "type": "string"
@@ -18394,7 +18395,8 @@
             "enum": [
               "application",
               "servers",
-              "server"
+              "server",
+              "sandbox-archive"
             ],
             "title": "Document",
             "type": "string"
@@ -28540,7 +28542,8 @@
             "enum": [
               "application",
               "servers",
-              "server"
+              "server",
+              "sandbox-archive"
             ],
             "title": "Document",
             "type": "string"
@@ -30578,7 +30581,8 @@
             "enum": [
               "application",
               "servers",
-              "server"
+              "server",
+              "sandbox-archive"
             ],
             "title": "Document",
             "type": "string"
@@ -31417,7 +31421,8 @@
             "description": "The settings that are stored and saved together with it.",
             "enum": [
               "application",
-              "servers"
+              "servers",
+              "sandbox-archive"
             ],
             "title": "Document",
             "type": "string"
@@ -31624,7 +31629,7 @@
             "type": "string"
           },
           "when": {
-            "description": "Alternatives, each naming application settings and their values: the group is shown while one holds, and always when there is none.",
+            "description": "Alternatives, each naming settings of the group's own document and their values: the group is shown while one holds, and always when there is none.",
             "items": {
               "additionalProperties": {
                 "anyOf": [
