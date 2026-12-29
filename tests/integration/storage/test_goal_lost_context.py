@@ -194,6 +194,7 @@ async def _hand_back(store: Storage, claim: dict[str, Any]) -> None:
         attempt_id=claim["attempt_id"],
         lease_generation=claim["lease_generation"],
         reason="sandbox_checkpoint_invalid",
+        retry_after_seconds=0,
     )
 
 

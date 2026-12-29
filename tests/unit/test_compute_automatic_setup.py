@@ -505,6 +505,7 @@ async def test_only_existing_verified_ssh_connections_with_host_keys_can_provisi
     with pytest.raises(ComputeRefusal) as exc:
         await harness.restart().create(request(), **BY_ADMIN)
     assert exc.value.code == "ssh_configuration"
+    assert ("under SSH keys" in str(exc.value)) is (defect == "no-host-keys")
     assert harness.tunnels.calls == []
     assert harness.repository.profiles == {}
 

@@ -111,15 +111,27 @@ function costHeader({ firstDay, lastDay }: RankedCosts): string {
 
 type Cell = string | number | null;
 
+/** What the page is held to, or all turns of its window. */
+export type ShareBase = 'selection' | 'all turns';
+
 interface RankingFile {
   noun: RankedNoun;
   rows: RankingRow[];
   whole: AdminUsageAggregate;
   accounts?: Record<string, AdminUsageAccount>;
   costs?: RankedCosts | null;
+  /** What a share is of. */
+  base?: ShareBase;
 }
 
-export function rankingCsv({ noun, rows, whole, accounts, costs }: RankingFile): string {
+export function rankingCsv({
+  noun,
+  rows,
+  whole,
+  accounts,
+  costs,
+  base = 'selection',
+}: RankingFile): string {
   const users = noun === 'user';
   const header: Cell[] = [
     users ? 'User' : 'Model',
@@ -128,7 +140,7 @@ export function rankingCsv({ noun, rows, whole, accounts, costs }: RankingFile):
     'Tokens',
     'Input tokens',
     'Output tokens',
-    'Share of selection (%)',
+    `Share of ${base} (%)`,
     ...(costs ? [costHeader(costs)] : []),
   ];
   const lines = rows.map((row): Cell[] => {

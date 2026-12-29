@@ -142,7 +142,7 @@ Most are one type or one function in the wrong place.
 | Context lost, sandbox lost | Failed, for every queued turn of the chat | | | Pauses |
 
 
-The host reports what happened, as a code with a sentence for the owner. The control plane decides whether to try again. Today the host decides that for some reasons.
+The host reports what happened, as a code with a sentence for the owner. The control plane decides whether to try again.
 
 **One change of behaviour.** A settlement also stores the outcome that the host has decided. The finish follows once the turn's events are uploaded, as today. If the lease lapses between the two, the reaper, the loop that ends attempts whose lease has expired, applies the stored outcome, with the goal report unavailable. Before, it failed a turn whose agent had completed it. If a message that was sent into the turn has no stored event yet, the queue pauses as today, so the agent does not get it twice.
 
@@ -191,6 +191,8 @@ Six are not declared:
 | `environment/prepare`, `ssh-access` | The control plane sends both too, so they become calls with its other workspace requests, in step 3 |
 | `environment/cancel` | It belongs to `environment/prepare`. It is also a POST whose value is in the query, where a call puts it in the body |
 | `/health` | The control plane and the host's update script read it too. The runner reads one field, and takes an answer that it cannot read for a manager that serves |
+
+The control plane's own requests become calls one group at a time. The refusals of those about a chat's workspace are declared first, in `manager_workspaces`. The control plane acts on three. It still understands two of them from a host that sends the sentence and no code, until every enrolled host is newer. The third has a status of its own.
 
 ### Opening a chat's workspace
 

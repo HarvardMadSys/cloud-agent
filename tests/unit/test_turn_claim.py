@@ -67,7 +67,7 @@ def _store() -> Any:
 
 
 def _released(store: Any) -> None:
-    store.attempt_commands.release_claim.assert_awaited_once_with(**_FENCE, retry_after_seconds=30)
+    store.attempt_commands.release_claim.assert_awaited_once_with(**_FENCE)
     store.attempt_commands.transition.assert_not_awaited()
 
 

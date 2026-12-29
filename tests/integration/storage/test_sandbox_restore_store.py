@@ -295,6 +295,7 @@ async def test_a_group_its_restores_lost_fails_every_chats_queued_turns(
             attempt_id=claim["attempt_id"],
             lease_generation=claim["lease_generation"],
             reason="sandbox_checkpoint_invalid",
+            retry_after_seconds=0,
         )
         if attempt < INVALID_REPORTS_OF_ONE_HOST:
             await _age_restore_failure(job_pool, RESTORE_RETRY_DELAYS_S[attempt - 1])
@@ -346,6 +347,7 @@ async def test_a_goal_round_its_last_restore_failed_under_pauses_its_goal(
             attempt_id=claim["attempt_id"],
             lease_generation=claim["lease_generation"],
             reason="sandbox_checkpoint_invalid",
+            retry_after_seconds=0,
         )
         if attempt < INVALID_REPORTS_OF_ONE_HOST:
             assert (await job_store.goals.get_goal(thread_id=job["thread_id"]))["state"] == "active"
@@ -381,6 +383,7 @@ async def test_restore_failures_during_a_short_outage_do_not_lose_the_chat(
                 attempt_id=claim["attempt_id"],
                 lease_generation=claim["lease_generation"],
                 reason="sandbox_restore_failed",
+                retry_after_seconds=0,
             )
         await _age_restore_failure(job_pool, 10)
 
@@ -431,6 +434,7 @@ async def test_claims_handed_back_before_the_restore_began_spend_no_attempt(
         attempt_id=claim["attempt_id"],
         lease_generation=claim["lease_generation"],
         reason="sandbox_restore_failed",
+        retry_after_seconds=0,
     )
     await _age_restore_failure(job_pool, RESTORE_RETRY_DELAYS_S[0])
 
@@ -490,6 +494,7 @@ async def test_a_claim_handed_back_after_its_host_reserved_the_group_counts(
         job_id=follow_up["id"],
         attempt_id=claim["attempt_id"],
         lease_generation=claim["lease_generation"],
+        retry_after_seconds=0,
     )
 
     state = await _state(job_pool)

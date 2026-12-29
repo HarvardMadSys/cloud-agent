@@ -15,6 +15,7 @@ from typing import TYPE_CHECKING, Any
 from unittest.mock import Mock
 
 import pytest
+from tests.support.runner_fakes import decide_retries
 from tests.unit.test_agent_runner_worktree import _ProbeEnds, remote as remote
 from tests.unit.test_runner_host_settings import _JOB, _stamp
 
@@ -166,9 +167,11 @@ def _run_turn(
     monkeypatch.setenv("AGENT_SHARED_RESIDENT_CAPACITY", "8")
     monkeypatch.setenv("AGENT_CHAT_IDLE_TIMEOUT_S", "1800")
     finish = Mock()
+    job = replace(_JOB, **(job_changes or {}))
+    decide_retries(control, job)
     result = shared_live_attempt._run_shared_live_attempt(
         runtime=get_runtime("claude-code"),
-        job=replace(_JOB, **(job_changes or {})),
+        job=job,
         control=control,
         heart=heart or SimpleNamespace(cancel_requested=False, lease_lost=False, ttl=120.0),
         backend=backend,

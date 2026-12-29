@@ -32,6 +32,10 @@ class SessionInTransition(SessionBusy):
     """
 
 
+class RunsNotEnded(SessionBusy):
+    """The workspace's files may still change under a run, which a copy or a restore waits for."""
+
+
 class SessionLeaseLost(SandboxError):
     """A local operation carried a stale or unknown activation lease."""
 

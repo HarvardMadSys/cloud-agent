@@ -5,7 +5,7 @@ import { act } from '@testing-library/react';
 import { hydrateRoot, type Root } from 'react-dom/client';
 import { renderToString } from 'react-dom/server';
 import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
-import { Providers } from '@/components/providers';
+import { Providers } from '@/app/Providers';
 import type { RequestFacts } from '@/components/providers/requestFacts';
 import { NEUTRAL_SITE_CONFIG } from '@/config/site';
 import { pinAccount } from '@/lib/api/client';
