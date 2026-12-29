@@ -3,7 +3,7 @@
 import { useT } from '@/components/providers';
 
 import type { DiffFileFact } from './diffDisplay';
-import { CHANGE_INK } from '@/components/features/agents/changeInks';
+import { CHANGE_INK } from '@/design/colors/changes';
 
 const FACT_CLASS: Record<DiffFileFact['kind'], string> = {
   added: CHANGE_INK.added,

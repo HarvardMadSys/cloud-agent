@@ -1,6 +1,6 @@
 // The edges of what a reader sees: what a phone's camera, corners and home bar cover, and what a
-// touch keyboard leaves of the window. `styles/tokens.css` has both as properties, for the layers
-// that fill the window.
+// touch keyboard leaves of the window. `design/tokens/edges.css` has both as properties, for
+// the layers that fill the window.
 
 /** Less is a rounding or a bar of the browser, not a keyboard. */
 const LEAST_KEYBOARD_PX = 40;

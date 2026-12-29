@@ -31,7 +31,7 @@ import {
   supportReasonKey,
 } from './contextEventsPresent';
 import { DashCard } from './dashboard/DashCard';
-import { PALETTE } from './dashboard/palette';
+import { PALETTE } from '@/design/colors/context';
 
 /** Events drawn before "show all". */
 const FIRST_EVENTS = 40;

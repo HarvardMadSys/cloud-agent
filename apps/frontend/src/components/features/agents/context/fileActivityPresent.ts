@@ -8,7 +8,7 @@ import type {
   FilePathBasis,
 } from '@/lib/api/agents';
 import type { TranslationKey } from '@/lib/i18n/translate';
-import { CHIP } from '@/components/features/agents/chipInks';
+import { CHIP } from '@/design/colors/chips';
 
 export const SORT_LABEL: Record<FileActivitySort, TranslationKey> = {
   active: 'files.sort.active',

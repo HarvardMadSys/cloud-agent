@@ -2,7 +2,7 @@ import type { Metadata, Viewport } from 'next';
 import localFont from 'next/font/local';
 import { cookies, headers } from 'next/headers';
 
-import '../styles/globals.css';
+import '../design/globals.css';
 import { Providers } from '@/components/providers';
 import { agentApiBase } from '@/config/env';
 import { readRequestSession } from '@/config/session.server';
@@ -25,7 +25,7 @@ import { signedOutStrings } from '@/lib/i18n/signedOutStrings.server';
 
 // Its fallback is size-adjusted, so the text does not move when the font arrives.
 const inter = localFont({
-  src: '../styles/fonts/inter-latin-wght-normal.woff2',
+  src: '../design/fonts/inter-latin-wght-normal.woff2',
   weight: '100 900',
   style: 'normal',
   display: 'swap',

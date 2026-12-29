@@ -5,7 +5,7 @@
    are paced with the beats of demoScript.ts and useDemoPlayer.ts, and a
    stage's bar runs for the stage's length, so these are their own. The
    controls under the window move as the app's controls do, on the motion
-   tokens (styles/motionTokens.test.ts). */
+   tokens (design/tests/motionTokens.test.ts). */
 
 .scene {
   --ease-out: cubic-bezier(0.2, 0.7, 0.2, 1);

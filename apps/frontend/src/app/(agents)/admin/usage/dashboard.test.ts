@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 
 import type { AdminUsageAggregate } from '@/lib/api/adminUsage';
-import { contrast, NON_TEXT, surfaces, themeColor, THEMES } from '@/styles/colorTestSupport';
+import { contrast, NON_TEXT, surfaces, themeColor, THEMES } from '@/design/tests/colorTestSupport';
 
 import {
   change,

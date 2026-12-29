@@ -1,0 +1,99 @@
+@layer base {
+  :root {
+    --ui-surface: 255 255 255;
+    --ui-surface-raised: 255 255 255;
+    --ui-surface-muted: 248 248 250;
+    --ui-surface-hover: 240 240 243;
+    /*
+     * Three text inks: the foreground for titles, body copy and values; the secondary for
+     * descriptions, labels, cells and menu items; the muted for timestamps, counts, keyboard hints
+     * and placeholders.
+     */
+    --ui-foreground: 24 24 27;
+    --ui-ink-secondary: 63 63 70;
+    --ui-muted: 107 107 116;
+    /* The agent's reasoning, set apart from its replies by a cooler ink: the
+       text (6.4:1 on the surface), its label under the pointer, and the rule
+       down the side of an open one. */
+    --ui-reasoning: 92 92 124;
+    --ui-reasoning-strong: 55 55 82;
+    --ui-reasoning-rule: 221 221 234;
+    --ui-border: 228 228 231;
+    --ui-border-strong: 161 161 170;
+    --ui-border-control: 212 212 216;
+    --ui-accent: 165 28 48;
+    --ui-accent-hover: 139 23 41;
+    --ui-accent-subtle: 252 236 239;
+    --ui-accent-foreground: 255 255 255;
+    /* The filled main button and its label: a deeper crimson than the accent in the dark theme. */
+    --ui-accent-fill: 165 28 48;
+    --ui-accent-fill-hover: 139 23 41;
+    --ui-accent-fill-foreground: 255 255 255;
+    /*
+     * The accent marks the primary action; focus is blue and an error vermilion, so neither reads
+     * as the brand.
+     */
+    --ui-focus: 37 99 235;
+    /*
+     * Four states: blue at work, green done, amber waits for the reader or is nearly full, vermilion
+     * failed. The plain name is the ink of words, and of a dot that pulses or stands in a badge;
+     * `mark` is for dots, glyphs and bars; `tint` is the ground under that state's words. An amber
+     * outline takes `line`, since the mark is too light for a thin one.
+     */
+    --ui-status-success: 23 100 63;
+    --ui-status-success-mark: 0 125 73;
+    --ui-status-success-tint: 230 245 237;
+    --ui-status-error: 176 42 12;
+    --ui-status-error-mark: 198 64 34;
+    --ui-status-error-tint: 253 238 234;
+    --ui-status-warning: 135 73 10;
+    --ui-status-warning-mark: 205 122 13;
+    --ui-status-warning-line: 180 105 12;
+    --ui-status-warning-tint: 252 241 228;
+    --ui-status-info: 22 86 149;
+    --ui-status-info-mark: 56 144 210;
+    --ui-status-info-tint: 231 243 253;
+    /* The colours of `ui-page-glow`, as faint as muted text over them needs (design/tests/pageGlow.test.ts). */
+    --ui-glow: 255 201 208 / 0.5;
+    --ui-glow-far: 255 212 251 / 0.4;
+  }
+
+  .dark {
+    --ui-surface: 24 24 27;
+    --ui-surface-raised: 30 30 34;
+    --ui-surface-muted: 19 19 22;
+    --ui-surface-hover: 39 39 44;
+    --ui-foreground: 244 244 245;
+    --ui-ink-secondary: 204 204 210;
+    --ui-muted: 161 161 170;
+    --ui-reasoning: 170 170 200;
+    --ui-reasoning-strong: 208 208 230;
+    --ui-reasoning-rule: 58 58 78;
+    --ui-border: 48 48 54;
+    --ui-border-strong: 113 113 122;
+    --ui-border-control: 63 63 70;
+    --ui-accent: 241 139 155;
+    --ui-accent-hover: 245 172 183;
+    --ui-accent-subtle: 57 36 45;
+    --ui-accent-foreground: 17 24 39;
+    --ui-accent-fill: 191 58 80;
+    --ui-accent-fill-hover: 169 48 70;
+    --ui-accent-fill-foreground: 255 255 255;
+    --ui-focus: 96 165 250;
+    --ui-status-success: 138 217 178;
+    --ui-status-success-mark: 111 207 159;
+    --ui-status-success-tint: 26 49 39;
+    --ui-status-error: 247 154 130;
+    --ui-status-error-mark: 222 94 69;
+    --ui-status-error-tint: 61 34 28;
+    --ui-status-warning: 246 184 138;
+    --ui-status-warning-mark: 235 141 64;
+    --ui-status-warning-line: 235 141 64;
+    --ui-status-warning-tint: 58 40 25;
+    --ui-status-info: 147 203 247;
+    --ui-status-info-mark: 91 169 231;
+    --ui-status-info-tint: 26 44 61;
+    --ui-glow: 155 66 81 / 0.32;
+    --ui-glow-far: 136 71 131 / 0.26;
+  }
+}

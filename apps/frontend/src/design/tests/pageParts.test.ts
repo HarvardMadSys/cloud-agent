@@ -5,7 +5,7 @@ import { describe, expect, it } from 'vitest';
 
 /** Pages, sections and facts are laid out with the parts in `components/ui`, not by hand. */
 
-const SOURCE = join(__dirname, '..');
+const SOURCE = join(__dirname, '../..');
 
 interface Part {
   pattern: RegExp;

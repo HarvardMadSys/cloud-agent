@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { read } from '@/styles/colorTestSupport';
+import { read } from '@/design/tests/colorTestSupport';
 import {
   DARK_CLASS,
   DEFAULT_THEME_PREFERENCE,
@@ -96,7 +96,9 @@ describe("the colour of the browser's own bars", () => {
   beforeEach(() => document.head.replaceChildren());
 
   it("is each theme's surface", () => {
-    const surfaces = [...read('styles/tokens.css').matchAll(/--ui-surface: (\d+) (\d+) (\d+);/g)];
+    const surfaces = [
+      ...read('design/tokens/colors.css').matchAll(/--ui-surface: (\d+) (\d+) (\d+);/g),
+    ];
     const hex = surfaces.map(
       ([, ...rgb]) => `#${rgb.map((part) => Number(part).toString(16).padStart(2, '0')).join('')}`,
     );

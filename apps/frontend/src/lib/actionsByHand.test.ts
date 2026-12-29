@@ -1,6 +1,6 @@
 import ts from 'typescript';
 import { describe, expect, it } from 'vitest';
-import { read, sources } from '@/styles/colorTestSupport';
+import { read, sources } from '@/design/tests/colorTestSupport';
 
 /**
  * What a button sends goes through `useAction`: one request at a time, an error that follows the

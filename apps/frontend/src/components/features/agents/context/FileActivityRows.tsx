@@ -28,8 +28,8 @@ import {
   splitPath,
 } from './fileActivityPresent';
 import { usePagedRead } from './usePagedRead';
-import { CHANGE_INK } from '@/components/features/agents/changeInks';
-import { CHIP } from '@/components/features/agents/chipInks';
+import { CHANGE_INK } from '@/design/colors/changes';
+import { CHIP } from '@/design/colors/chips';
 
 const OPERATIONS_PAGE = 40;
 

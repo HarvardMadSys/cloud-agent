@@ -3,22 +3,12 @@
  * dwarf the rest of the bundle. What it cannot classify stays plain.
  */
 
-type TokenKind = 'plain' | 'comment' | 'string' | 'number' | 'keyword' | 'tag' | 'attr';
+export type TokenKind = 'plain' | 'comment' | 'string' | 'number' | 'keyword' | 'tag' | 'attr';
 
 export interface CodeToken {
   text: string;
   kind: TokenKind;
 }
-
-export const TOKEN_CLASS: Record<TokenKind, string> = {
-  plain: '',
-  comment: 'text-muted',
-  string: 'text-indigo-600 dark:text-indigo-300',
-  number: 'text-cyan-700 dark:text-cyan-300',
-  keyword: 'text-purple-700 dark:text-purple-300',
-  tag: 'text-rose-700 dark:text-rose-300',
-  attr: 'text-amber-700 dark:text-amber-300',
-};
 
 /** Past this size the scan is skipped, so that a huge preview cannot stall the tab. */
 const MAX_HIGHLIGHT_CHARS = 200_000;

@@ -3,6 +3,7 @@
 import { memo } from 'react';
 
 import { useT } from '@/components/providers';
+import { ACTOR_INK, TOOL_INK } from '@/design/colors/trajectory';
 import { formatDuration } from '@/lib/metricFormat';
 import type { Translator } from '@/lib/i18n/translate';
 import { ToolCallRowText } from '../conversation/ToolCallReadingView';
@@ -152,21 +153,6 @@ export function TurnHeader({
 function frameTone(grouped: boolean, range?: 'inside' | 'outside'): string {
   return `${grouped ? 'ml-[15px] border-l border-border' : ''} ${range === 'outside' ? 'opacity-25' : ''}`;
 }
-
-/**
- * Each clears AA on the page and on a hovered row, which amber-700 does not: a tool's name is
- * orange-700.
- */
-const ACTOR_INK: Record<TrajectoryStep['actor'], string> = {
-  user: 'text-sky-700 dark:text-sky-400',
-  assistant: 'text-violet-700 dark:text-violet-400',
-  tool: 'text-orange-700 dark:text-amber-400',
-  system: 'text-muted',
-  runtime: 'text-muted',
-  workspace: 'text-muted',
-};
-
-export const TOOL_INK = ACTOR_INK.tool;
 
 /**
  * A call is named by its tool, so its role is for screen readers and the column stays empty: calls

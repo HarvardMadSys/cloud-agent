@@ -2674,7 +2674,7 @@ files** in place of the tree and preview.
 ## On a phone
 
 The page reaches the edges of the screen, under the camera and the home bar, and
-its controls keep clear of them. `styles/tokens.css` has what is covered at each
+its controls keep clear of them. `design/tokens/edges.css` has what is covered at each
 edge as `--ui-safe-*`. The app's frame, the page and the task list each keep
 their own edge clear (`pt-safe-t`, `pb-safe-b`), so their ground is drawn to it.
 A layer over the whole window takes `top-view-t bottom-view-b` when its ground
@@ -2689,7 +2689,7 @@ these layers to what the keyboard leaves.
 
 Hover styles apply only to a pointer that can hover, since a tap would leave them
 behind: `hover:` classes by a setting in `tailwind.config.ts`, and rules in
-`styles/` by their media query, which `hoverStyles.test.ts` checks. Under a finger
+`design/styles/` by their media query, which `hoverStyles.test.ts` checks. Under a finger
 a control is tinted while it is held instead (`touch.css`), and a menu that a tap
 opened marks none of its rows.
 
@@ -2756,13 +2756,21 @@ are the cards and rows of
 [`SheetList.tsx`](../../apps/frontend/src/components/ui/SheetList.tsx), on the
 `cards` ground of `DialogFrame`.
 
+## Colours and other shared values
+
+Every colour, shadow, duration and typeface is in
+[`src/design`](../../apps/frontend/src/design), and no page writes one of its
+own (`oneHome.test.ts`). Its
+[`README.md`](../../apps/frontend/src/design/README.md) says which file holds
+what, what each colour means and how to change one.
+
 ## Buttons
 
 A button of words is a
 [`Button`](../../apps/frontend/src/components/ui/Button.tsx), and a link that
 looks like one takes `buttonClass(look, size)` from the same file. Each look is
 a set of classes in
-[`controls.css`](../../apps/frontend/src/styles/controls.css), never fills,
+[`controls.css`](../../apps/frontend/src/design/styles/controls.css), never fills,
 borders and corners written by hand:
 
 | `look` | Classes | Use |
@@ -2790,10 +2798,10 @@ on a solid fill with light text written by hand.
 ## Shared components
 
 A style rule for every page goes in the file of
-[`src/styles`](../../apps/frontend/src/styles) for what it styles, and inside
+[`src/design/styles`](../../apps/frontend/src/design/styles) for what it styles, and inside
 that file's `@layer` where it has one, so that a utility class still overrides
 it. A rule in a file without `@layer` beats a utility class.
-[`globals.css`](../../apps/frontend/src/styles/globals.css) lists the files and
+[`globals.css`](../../apps/frontend/src/design/globals.css) lists the files and
 what each holds.
 
 A page is put together from the parts in
@@ -2903,7 +2911,7 @@ What parts and pages do is shared too:
 | Files dropped on a box | [`useFileDrop`](../../apps/frontend/src/components/features/agents/attachments/useFileDrop.ts) |  |
 | Drawing a change as a movement | [`AroundChange`](../../apps/frontend/src/lib/aroundChange.tsx) | With `glide.ts` for what moves, `fade.ts` for what comes and goes, and `exitGhost.tsx` for what has left the page |
 
-Tests beside the parts and in `src/styles` read the source and fail on a copy
+Tests beside the parts and in `src/design/tests` read the source and fail on a copy
 made by hand. Each lists the few places that differ on purpose, with the reason.
 Add to such a list only for a control that is something else.
 

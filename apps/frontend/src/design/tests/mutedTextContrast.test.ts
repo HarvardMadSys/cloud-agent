@@ -1,6 +1,6 @@
 import postcss from 'postcss';
 import { describe, expect, it } from 'vitest';
-import config from '../../tailwind.config';
+import config from '../../../tailwind.config';
 import {
   read,
   AA,
