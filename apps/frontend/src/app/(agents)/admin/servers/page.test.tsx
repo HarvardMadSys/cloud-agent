@@ -123,10 +123,9 @@ describe('AdminServersPage', () => {
     cleanup();
     vi.mocked(getComputeProviders).mockResolvedValue({ ...answer, secret_store_configured: false });
     renderPage();
-    expect(await screen.findByRole('link', { name: 'Create the server credential key' })).toHaveAttribute(
-      'href',
-      '/admin/servers/add',
-    );
+    expect(
+      await screen.findByRole('link', { name: 'Create the server credential key' }),
+    ).toHaveAttribute('href', '/admin/servers/add');
   });
 
   it('admits a free account granted Agent administration', async () => {
