@@ -234,10 +234,10 @@ async def test_a_refused_memory_says_which_rule_it_broke(app, content, reason, w
 @pytest.mark.parametrize(
     ("error", "status", "kind"),
     [
-        (AgentMemoryNotFound("secret text"), 404, "memory_not_found"),
-        (AgentMemoryConflict("secret text"), 409, "memory_changed"),
-        (AgentMemoryExists("secret text"), 409, "memory_exists"),
-        (AgentMemoryFull("secret text"), 409, "memory_scope_full"),
+        (AgentMemoryNotFound(), 404, "memory_not_found"),
+        (AgentMemoryConflict(), 409, "memory_changed"),
+        (AgentMemoryExists(), 409, "memory_exists"),
+        (AgentMemoryFull(), 409, "memory_scope_full"),
     ],
 )
 async def test_repository_failures_use_fixed_answers(app, error, status, kind):

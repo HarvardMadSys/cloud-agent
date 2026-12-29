@@ -201,7 +201,8 @@ no named token reaches with any method:
 
 Three reads that stay open name accounts as the audit trail recorded them: the
 Audit log, the Overview's recent actions, and who added each cloud account and
-SSH key.
+SSH key. The Overview gives a named token how many people wait for approval,
+without their names.
 
 The writes each scope allows:
 
@@ -811,6 +812,14 @@ which follow the bucket's retention policy: no host learns to delete those
 snapshots once their rows are gone. Ids in columns that name a person without owning a row
 (team owners and creators, team audit actors and targets, invitation creators,
 join-request deciders) stay, and resolve to nobody.
+
+The services' logs are personal data, and erasing an account does not reach them.
+Their lines name tasks, conversations and sandboxes by id, and a conversation's
+id leads to its owner, through other lines and on GitHub, where its branch is
+named after it. They end when Docker deletes them, which keeps at most five files
+of 100 MB for each service ([The edge and request
+logs](operations.md#the-edge-and-request-logs)), or when whoever keeps them
+longer deletes them.
 
 ### What an action reaches
 

@@ -9,6 +9,7 @@ from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any
 
 from cloud_agent.logging_utils import get_logger
+from cloud_agent_shared.log_context import bind
 
 if TYPE_CHECKING:
     from datetime import datetime
@@ -76,7 +77,8 @@ async def _run_page(store: Storage, rows: list[dict[str, Any]], cursor: ReplayCu
                 if len(running) >= REPLAY_CONCURRENCY or hosts[host] >= REPLAY_HOST_CONCURRENCY:
                     pending.append((index, row))
                     continue
-                running[asyncio.create_task(_resume(store, row))] = host
+                with bind(job_id=row.get("id"), thread_id=row.get("thread_id")):
+                    running[asyncio.create_task(_resume(store, row))] = host
                 hosts[host] += 1
                 started.add(index)
                 # Only across a contiguous dispatched prefix, so that a deadline
