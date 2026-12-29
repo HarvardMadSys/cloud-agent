@@ -1,6 +1,6 @@
 'use client';
 
-import type { ReactNode } from 'react';
+import { useEffect, useRef, type ReactNode } from 'react';
 import { FormField } from '@/components/ui/FormField';
 import { SearchField } from '@/components/ui/SearchField';
 import { Select } from '@/components/ui/Select';
@@ -76,7 +76,7 @@ export function choiceFilter<T extends string>({
   };
 }
 
-/** Applies once typing pauses, or at once with Enter. */
+/** Applies once typing pauses, or at once with Enter and when its panel closes. */
 function WordsField({
   value,
   onChange,
@@ -90,6 +90,11 @@ function WordsField({
   onChange: (value: string) => void;
 }) {
   const [text, type, searchNow] = useSearchText(value, onChange);
+  const leave = useRef(searchNow);
+  useEffect(() => {
+    leave.current = searchNow;
+  });
+  useEffect(() => () => leave.current(), []);
   return (
     <SearchField
       {...field}

@@ -2728,6 +2728,8 @@ An admin page is an [`AdminPage`](../../apps/frontend/src/app/(agents)/admin/Adm
 a `ReadNotice`, which says so when the page still shows the answer from before.
 A list read page by page is a `CursorList`, or has an `OffsetPager` where the
 page is an offset into it. Its filters are kept in the address by `useQueryFilters`.
+Where a row opens in a drawer, its third argument names the open row, and Back
+then closes the drawer.
 
 A list that is a page of its own is put together from
 [`components/features/admin/list`](../../apps/frontend/src/components/features/admin/list).
