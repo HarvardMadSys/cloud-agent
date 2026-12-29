@@ -1,6 +1,6 @@
 // The web image is built from this folder alone (deploy/control-plane/Dockerfile.web), and
-// `next build` checks the types of every file but the tests. So only a test may import from the rest
-// of the repository.
+// `next build` checks the types of every file but the tests. So only a test may import from the
+// rest of the repository.
 
 import { relative, sep } from 'node:path';
 import { expect, it } from 'vitest';
