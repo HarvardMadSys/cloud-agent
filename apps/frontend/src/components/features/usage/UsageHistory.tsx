@@ -2,6 +2,7 @@
 
 import { useEffect, useState } from 'react';
 import { useLocale } from '@/components/providers';
+import { useSignedInAccount } from '@/components/providers/AuthProvider';
 import { useRead } from '@/components/providers/useRead';
 import { DATA_ROW, DATA_TABLE, DATA_TD, DATA_TH, NUMERIC } from '@/components/ui/dataTable';
 import { TableScroll } from '@/components/ui/TableScroll';
@@ -40,22 +41,21 @@ const DURATION_UNIT: Record<'hours' | 'minutes', TranslationKey> = {
  * `settled` once a range has got that far.
  */
 function useHistory(range: UsageRangePreset) {
+  const account = useSignedInAccount();
   const tokens = useRead(usageTokens, [range]);
   const resources = useRead(usageResources, [range]);
   const loading = tokens.loading || resources.loading;
-  const now = {
-    tokens: tokens.data,
-    resources: resources.data,
-    tokenError: tokens.error === null ? null : errorKey(tokens.error),
-    resourceError: resources.error === null ? null : errorKey(resources.error),
-  };
-  const [before, setBefore] = useState(loading ? null : now);
+  const now = { account, tokens: tokens.data, resources: resources.data };
+  const [last, setLast] = useState(loading ? null : now);
+  const before = last?.account === account ? last : null;
   if (!loading && (before?.tokens !== now.tokens || before.resources !== now.resources)) {
-    setBefore(now);
+    setLast(now);
   }
   const retrying = tokens.refreshing || resources.refreshing;
   return {
-    ...(loading && before ? { ...before, tokenError: null, resourceError: null } : now),
+    ...(loading && before ? before : now),
+    tokenError: tokens.error === null ? null : errorKey(tokens.error),
+    resourceError: resources.error === null ? null : errorKey(resources.error),
     reading: loading || retrying,
     settled: before !== null,
     retrying,

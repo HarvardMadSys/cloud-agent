@@ -94,9 +94,9 @@ export function SshServersSection() {
   const { servers, configured } = read.data ?? UNREAD;
   const loading = read.loading || read.refreshing;
   const { busy, error: refused, run, clear } = useAction<string>();
-  /** How many failed reads came before the last action on a server, which takes the error away. */
-  const [passed, setPassed] = useState(0);
-  const error = refused ?? (read.failures > passed ? unreadMessage(t, read.error) : null);
+  /** The failed read that an action on a server came after: the page no longer says it. */
+  const [passed, setPassed] = useState<unknown>(null);
+  const error = refused ?? (read.error === passed ? null : unreadMessage(t, read.error));
   const [notice, setNotice] = useState<Message | null>(null);
   const [editing, setEditing] = useState<SshServerApi | 'new' | null>(null);
   const [checking, setChecking] = useState<SshServerApi | null>(null);
@@ -118,7 +118,7 @@ export function SshServersSection() {
   }
 
   function act(server: SshServerApi, action: (server: SshServerApi) => Promise<void>) {
-    setPassed(read.failures);
+    setPassed(read.error);
     void run(() => action(server), server.id);
   }
 

@@ -22,8 +22,8 @@ export interface Read<T> extends Shown<T> {
   /** Nothing has been answered yet, neither with data nor with a failure. */
   loading: boolean;
   /**
-   * Reads again. The answer, or null where it failed or a change came first. After a change that
-   * may be in no answer yet, `forget` the kept one before.
+   * Reads again; a read under way is dropped for this one. The answer, or null where it failed or
+   * a change came first. After a change that may be in no answer yet, `forget` the kept one before.
    */
   refresh: () => Promise<T | null>;
   /**
@@ -65,23 +65,26 @@ export function useRead<T, A extends readonly unknown[]>(
     [visit],
   );
 
-  const send = useCallback(async () => {
-    const request = ++visit.last;
-    try {
-      const answer = await resource.read(account, ...visit.args);
-      if (request !== visit.last) return null;
-      show(() => ({ data: answer, error: null, refreshing: false }));
-      return answer;
-    } catch (cause) {
-      if (request === visit.last) {
-        show((old) => ({ error: cause, failures: old.failures + 1, refreshing: false }));
+  const send = useCallback(
+    async (how: 'read' | 'retry') => {
+      const request = ++visit.last;
+      try {
+        const answer = await resource[how](account, ...visit.args);
+        if (request !== visit.last) return null;
+        show(() => ({ data: answer, error: null, refreshing: false }));
+        return answer;
+      } catch (cause) {
+        if (request === visit.last) {
+          show((old) => ({ error: cause, failures: old.failures + 1, refreshing: false }));
+        }
+        return null;
       }
-      return null;
-    }
-  }, [resource, account, visit, show]);
+    },
+    [resource, account, visit, show],
+  );
 
   useEffect(() => {
-    void send();
+    void send('read');
     return () => {
       visit.last += 1;
     };
@@ -89,7 +92,7 @@ export function useRead<T, A extends readonly unknown[]>(
 
   const refresh = useCallback(() => {
     show(() => ({ refreshing: true }));
-    return send();
+    return send('retry');
   }, [show, send]);
 
   const replace = (change: (old: T | null) => T) => {

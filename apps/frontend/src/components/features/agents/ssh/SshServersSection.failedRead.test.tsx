@@ -13,7 +13,10 @@ import { held, press } from '@/test/heldRequest';
 import { sshServer } from '@/test/sshServers';
 import { SshServersSection } from './SshServersSection';
 
-vi.mock('@/components/providers/AuthProvider', () => ({ useSignedInAccount: () => 'alice' }));
+const session = vi.hoisted(() => ({ account: 'alice' }));
+vi.mock('@/components/providers/AuthProvider', () => ({
+  useSignedInAccount: () => session.account,
+}));
 vi.mock('@/lib/api/sshServers', () => ({
   listSshServers: vi.fn(),
   createSshServer: vi.fn(),
@@ -30,6 +33,7 @@ const gpu = sshServer({ id: 'srv-gpu', name: 'gpu', status: 'ready' });
 const added = sshServer({ id: 'srv-db', name: 'db', address: 'db.example.org', status: 'ready' });
 
 beforeEach(() => {
+  session.account = 'alice';
   clearAccountResources();
   vi.mocked(listSshServers).mockRejectedValue(new Error('SSH servers are unavailable.'));
   vi.mocked(createSshServer).mockResolvedValue(added);
@@ -136,6 +140,38 @@ it('says why Retry failed, and no longer why a delete was refused before it', as
   expect(await screen.findByRole('alert')).toHaveTextContent('The server is in use.');
   await retryAndFail();
   expect(screen.getByRole('alert')).toHaveTextContent('SSH servers are unavailable.');
+});
+
+it('sends a read of its own on Retry while the first one is still out', async () => {
+  vi.mocked(listSshServers).mockResolvedValueOnce({ configured: true, servers: [gpu] });
+  const first = render(<SshServersSection />);
+  await screen.findByText('gpu');
+  first.unmount();
+  const [stalled, fresh] = [held<Listed>(), held<Listed>()];
+  vi.mocked(listSshServers).mockReturnValueOnce(stalled.promise).mockReturnValueOnce(fresh.promise);
+  vi.mocked(deleteSshServer).mockRejectedValue(new Error('The server is in use.'));
+  render(<SshServersSection />);
+  press(screen.getByRole('button', { name: 'Manage gpu' }));
+  press(screen.getByRole('menuitem', { name: 'Delete' }));
+  press(within(screen.getByRole('alertdialog')).getByRole('button', { name: 'Delete' }));
+  await screen.findByRole('alert');
+  press(retry());
+  await waitFor(() => expect(listSshServers).toHaveBeenCalledTimes(3));
+  await fresh.answer({ configured: true, servers: [added] });
+  expect(screen.queryByRole('alert')).toBeNull();
+  await stalled.answer({ configured: true, servers: [gpu] });
+  expect(screen.getByText('db')).toBeInTheDocument();
+  expect(screen.queryByText('gpu')).toBeNull();
+});
+
+it('says a failed read of the next account after an action in the one before', async () => {
+  const view = await openedAgain();
+  await deleteServer('gpu');
+  expect(screen.queryByRole('alert')).toBeNull();
+  session.account = 'bob';
+  vi.mocked(listSshServers).mockRejectedValue(new Error('No servers for now.'));
+  view.rerender(<SshServersSection />);
+  expect(await screen.findByRole('alert')).toHaveTextContent('No servers for now.');
 });
 
 it('does not open with the servers from before a check when they could not be read after it', async () => {

@@ -20,6 +20,8 @@ export interface KeptRead<T, A extends readonly unknown[]> {
   keep: (account: Account, answer: T, ...args: A) => void;
   /** For a view that opens. It joins a read under way, and ends even when the view has gone. */
   read: (account: Account, ...args: A) => Promise<T>;
+  /** For Retry: drops a read under way, whose readers get this one's answer. */
+  retry: (account: Account, ...args: A) => Promise<T>;
   /**
    * After a change: drops a read under way, which may hold what was there before it. Its readers
    * get this one's answer. Where this one fails, the answer kept from before is not shown again.
@@ -128,6 +130,11 @@ export function keptRead<T, A extends readonly unknown[] = []>(
     return send(account, args);
   };
 
+  const retry = (account: Account, ...args: A) => {
+    if (account) drop(keyOf(account, ...args));
+    return read(account, ...args);
+  };
+
   return {
     keyOf,
     last,
@@ -145,10 +152,10 @@ export function keptRead<T, A extends readonly unknown[] = []>(
       letOldGo();
     },
     read,
+    retry,
     reread: async (account, ...args) => {
-      if (account) drop(keyOf(account, ...args));
       try {
-        return await read(account, ...args);
+        return await retry(account, ...args);
       } catch (cause) {
         if (account) outdated.add(hashKey(keyOf(account, ...args)));
         throw cause;
