@@ -31,6 +31,7 @@ from cloud_agent_host.container.retained_backend import RetainedChatBackend
 from cloud_agent_host.container.sandbox import SandboxError
 from cloud_agent_host.kept_logins import KeptLoginCopy, read_kept_login
 from cloud_agent_host.logging_utils import get_logger
+from cloud_agent_host.loops import HostLoops
 from cloud_agent_host.manager_api.models import TerminalSignIn
 from cloud_agent_host.member_setup.runtime_install import ensure_downloaded_runtime_once
 from cloud_agent_host.subscription_sign_in import member_vendor_home, sign_in_spec
@@ -248,7 +249,9 @@ class EphemeralSignInManager:
         max_sessions: int = MAX_EPHEMERAL_SIGN_INS,
         ttl_s: float = SIGN_IN_SANDBOX_MAX_S,
         limits: _TerminalLimits | None = None,
+        loops: HostLoops | None = None,
     ) -> None:
+        self._loops = loops or HostLoops()
         self._runner: EphemeralSignInRunner | None = (
             runner
             if runner is not None
@@ -268,6 +271,8 @@ class EphemeralSignInManager:
         #: When to look for containers nobody owns, on the monotonic clock; ``None`` for never.
         #: The first pass finds what an earlier process left.
         self._leftovers_due: float | None = 0.0
+        #: Whether the last listing of them failed. The next one is some passes away.
+        self._leftovers_unlisted = False
         self._lock = threading.RLock()
         self._stop = threading.Event()
         self._reaper: threading.Thread | None = None
@@ -460,7 +465,9 @@ class EphemeralSignInManager:
         failed = True
         try:
             # Listed first: a container is always owned before it exists.
+            self._leftovers_unlisted = True
             found = self._runner.containers()
+            self._leftovers_unlisted = False
             with self._lock:
                 leftovers = [ref for ref, session in found.items() if session not in self._owned]
             kept = [ref for ref in leftovers if not self._remove_leftover(ref)]
@@ -495,11 +502,13 @@ class EphemeralSignInManager:
 
     def _reap_loop(self) -> None:
         while True:
-            for step in (self.reap, self.remove_leftovers):
+            with self._loops.run("sign_in_reaper") as this_pass:
                 try:
-                    step()
-                except Exception:
-                    logger.exception("ephemeral_sign_in_reap_failed")
+                    self.reap()
+                finally:
+                    self.remove_leftovers()
+                if self._leftovers_unlisted:
+                    this_pass.still_failed()
             if self._stop.wait(_REAP_INTERVAL_S):
                 return
 
