@@ -3,17 +3,17 @@ import { describe, expect, it } from 'vitest';
 
 import type {
   AdminSandbox,
-  AdminSandboxTrajectory,
-  AdminSandboxTrajectoryEvent,
+  AdminSandboxHistory,
+  AdminSandboxHistoryEvent,
 } from '@/lib/api/adminSandboxes';
 
-import { mergeEvents, mergeRefresh, orderedEvents } from './trajectoryEvents';
+import { mergeEvents, mergeRefresh, orderedEvents } from './historyEvents';
 
 function event(
   id: number,
   createdAt: string,
   eventType = 'sandbox.event',
-): AdminSandboxTrajectoryEvent {
+): AdminSandboxHistoryEvent {
   return {
     id,
     generation: 1,
@@ -56,10 +56,10 @@ function sandbox(state: AdminSandbox['state']): AdminSandbox {
   };
 }
 
-function trajectory(
-  events: AdminSandboxTrajectoryEvent[],
-  overrides: Partial<AdminSandboxTrajectory> = {},
-): AdminSandboxTrajectory {
+function history(
+  events: AdminSandboxHistoryEvent[],
+  overrides: Partial<AdminSandboxHistory> = {},
+): AdminSandboxHistory {
   return {
     sandbox: sandbox('stopped'),
     members: [],
@@ -73,7 +73,7 @@ function trajectory(
   };
 }
 
-const ids = (events: AdminSandboxTrajectoryEvent[]) => events.map((each) => each.id);
+const ids = (events: AdminSandboxHistoryEvent[]) => events.map((each) => each.id);
 
 describe('orderedEvents', () => {
   it('orders by creation time, then by id, and puts unreadable times last', () => {
@@ -107,20 +107,17 @@ describe('mergeEvents', () => {
 
 describe('mergeRefresh', () => {
   it('takes the refresh whole, its events ordered, when nothing is loaded yet', () => {
-    const next = trajectory([event(2, '2026-10-10T09:01:00Z'), event(1, '2026-10-10T09:00:00Z')], {
+    const next = history([event(2, '2026-10-10T09:01:00Z'), event(1, '2026-10-10T09:00:00Z')], {
       next_cursor: 'page-2',
     });
     expect(mergeRefresh(null, next)).toEqual({ ...next, events: [next.events[1], next.events[0]] });
   });
 
   it('takes the refreshed sandbox, merges the events and keeps the cursor already reached', () => {
-    const current = trajectory(
-      [event(1, '2026-10-10T09:00:00Z'), event(2, '2026-10-10T09:01:00Z')],
-      {
-        next_cursor: 'page-3',
-      },
-    );
-    const next = trajectory([event(3, '2026-10-10T09:02:00Z'), event(2, '2026-10-10T09:01:00Z')], {
+    const current = history([event(1, '2026-10-10T09:00:00Z'), event(2, '2026-10-10T09:01:00Z')], {
+      next_cursor: 'page-3',
+    });
+    const next = history([event(3, '2026-10-10T09:02:00Z'), event(2, '2026-10-10T09:01:00Z')], {
       sandbox: sandbox('cold'),
       observed_at: '2026-10-10T10:05:00Z',
       next_cursor: 'page-2',
@@ -133,8 +130,8 @@ describe('mergeRefresh', () => {
   });
 
   it('keeps a loaded history complete: no cursor stays no cursor', () => {
-    const current = trajectory([event(1, '2026-10-10T09:00:00Z')]);
-    const next = trajectory([event(1, '2026-10-10T09:00:00Z')], { next_cursor: 'page-2' });
+    const current = history([event(1, '2026-10-10T09:00:00Z')]);
+    const next = history([event(1, '2026-10-10T09:00:00Z')], { next_cursor: 'page-2' });
     expect(mergeRefresh(current, next).next_cursor).toBeNull();
   });
 });

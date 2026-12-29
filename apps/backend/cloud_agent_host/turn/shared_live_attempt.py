@@ -119,6 +119,7 @@ from cloud_agent_host.turn.turn_stream import (
 )
 from cloud_agent_host.upload_import import import_uploads as _import_uploads
 from cloud_agent_shared import operation_profiling
+from cloud_agent_shared.contract.manager_members import SETTLE, SharedSettleRequest
 from cloud_agent_shared.git.source_cancellation import SourcePreparationCancelled
 from cloud_agent_shared.operation_profiling import SANDBOX_MANAGER_PRODUCER
 from cloud_agent_shared.runtime_catalog import release_runtimes
@@ -1197,11 +1198,11 @@ class _SharedLiveAttempt:
             local_settle = _retry_lifecycle_receipt(
                 "supervisor_settlement_retry",
                 job.job_id,
-                lambda: supervisor.settle_shared(
-                    job.thread_id,
-                    token=token,
-                    job_id=job.job_id,
-                    context_status=self.context_status,
+                supervisor,
+                SETTLE,
+                job.thread_id,
+                SharedSettleRequest.model_construct(
+                    token=token, job_id=job.job_id, context_status=self.context_status
                 ),
                 heart=self.heart,
             )

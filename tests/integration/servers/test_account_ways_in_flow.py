@@ -24,10 +24,10 @@ from tests.support.local_accounts import (
     PASSWORD,
     make_account,
 )
+from tests.support.services import use_services
 
 from cloud_agent import settings
 from cloud_agent.accounts import config
-from cloud_agent.accounts.directory import LocalOwnerDirectory
 from cloud_agent.storage.assembly import Storage
 
 pytestmark = [pytest.mark.dbtest, pytest.mark.asyncio]
@@ -60,9 +60,7 @@ async def env(pool, monkeypatch):
 
     app = create_app()
     storage = Storage(pool)
-    app.state.storage = storage
-    app.state.owners = LocalOwnerDirectory(storage.local_accounts)
-    app.state.sms_sender = _Texts()
+    use_services(app, storage=storage, sms_sender=lambda texts=_Texts(): texts)
     yield app
     settings.reset_settings()
 
@@ -75,7 +73,7 @@ async def _code(app, http, phone: str, purpose: str, pool) -> str:
         )
     asked = await http.post("/v1/auth/phone/code", json={"phone": phone, "purpose": purpose})
     assert asked.status_code == 200, asked.text
-    return app.state.sms_sender.code_for(phone)
+    return app.state.services.sms_sender().code_for(phone)
 
 
 def _refusal(response: Any) -> tuple[int, str]:
@@ -91,7 +89,7 @@ async def _unlink(http, **proof: str) -> Any:
 
 
 async def _signed_in(app, http, email: str) -> str:
-    account_id = await make_account(app.state.storage, email)
+    account_id = await make_account(app.state.services.storage, email)
     signed_in = await http.post("/v1/auth/login", json={"identifier": email, "password": PASSWORD})
     assert signed_in.status_code == 200, signed_in.text
     return account_id
